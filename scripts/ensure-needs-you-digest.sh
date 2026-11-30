@@ -100,6 +100,15 @@
 # always match this file. The reader has no failure alert of its own: a failed
 # reader run shows in the next digest as 'mail unavailable'.
 #
+# Inference accounts (issue 770): the digest runs on kit's account, the
+# anthropic:api-key profile its row was created with (kit carries it). The mail
+# reader runs on an account the reader agent itself carries, the one the gateway
+# binds when it creates the row as the reader: a reader row left on another
+# agent is removed and created again, never edited across, so no agent's key
+# profile has to be added (no gateway stop, no auth-mode.sh offline-profiles).
+# The converge and --check both fail closed when a live row names an account (payload.model
+# '<model>@<profile>') its agent does not carry.
+#
 # Env overrides:
 #   NEEDS_YOU_DIGEST_CRON  cron expression (default: "0 9,17 * * *": two runs a day)
 #   NEEDS_YOU_DIGEST_TZ    IANA tz (default: Europe/Dublin — house tz of the
@@ -244,8 +253,58 @@ live_jobs() {
     echo "could not re-read the automation list from $GATEWAY to verify" >&2; return 1; }
 }
 
+# The inference accounts an agent carries: the profile ids of its auth store, as
+# `openclaw models status` reports them (the same read as auth-mode.sh status).
+agent_accounts() { # $1 = agent id; stdout = one profile id per line
+  docker exec "$GATEWAY" openclaw models status --agent "$1" --json 2>/dev/null | pick_json auth \
+    | python3 -c '
+import json, sys
+for p in (json.load(sys.stdin)["auth"].get("oauth") or {}).get("profiles") or []:
+    if p.get("profileId"):
+        print(p["profileId"])'
+}
+
+# Fail closed unless the account a live row names (payload.model's @<profile>)
+# is one its agent carries: a row on an account its agent lacks cannot run, and
+# the gateway refuses every edit of it that names the agent.
+verify_row_account() { # $1 = job id, $2 = job name
+  local row agent account accounts
+  row="$(printf '%s' "$jobs" | python3 -c '
+import json, sys
+job = next((j for j in json.load(sys.stdin)["jobs"] if j.get("id") == sys.argv[1]), {})
+model = (job.get("payload") or {}).get("model") or ""
+print(job.get("agentId") or job.get("agent") or "", model.partition("@")[2])' "$1")"
+  agent="${row%% *}" account="${row#* }"
+  [ -n "$account" ] || return 0
+  accounts="$(agent_accounts "$agent")" \
+    || cron_check_fail "could not read the inference accounts of agent '$agent' from $GATEWAY"
+  grep -qxF -- "$account" <<<"$accounts" && return 0
+  echo "refusing: $2 runs on inference account $account, which agent '$agent' does not carry" >&2
+  exit 1
+}
+
 # 1. The mail reader: look it up, create it when absent, converge it.
 reader_id="$(find_job_id "$READER_NAME")" || cron_check_fail "could not read the automation list from $GATEWAY"
+# A row on another agent is removed and declared again as READER_AGENT, never
+# edited across. The row keeps the inference account it was created with (kit's
+# anthropic:api-key), and cron.update re-checks that account in the new agent's
+# store when the edit names the agent: the reader carries no key profile, so the
+# gateway refuses the move (MCP_AUTHORIZATION_RETIRED), and adding the profile
+# needs the gateway stopped (issue 770). cron.add binds the new row to an account
+# its own agent carries, with no offline step. The old row's run history goes
+# with it; the digest says 'the mail read has not run yet' until the next reader
+# run. --check only reports such a row, through the verify below.
+if [ -n "$reader_id" ] && [ "$CRON_CHECK" = 0 ]; then
+  live_reader_agent="$(live_jobs | python3 -c '
+import json, sys
+job = next(j for j in json.load(sys.stdin)["jobs"] if j.get("id") == sys.argv[1])
+print(job.get("agentId") or job.get("agent") or "")' "$reader_id")" || exit 1
+  if [ -n "$live_reader_agent" ] && [ "$live_reader_agent" != "$READER_AGENT" ]; then
+    docker exec "$GATEWAY" openclaw cron rm "$reader_id" >/dev/null
+    echo "removed the '$READER_NAME' row on agent '$live_reader_agent' ($reader_id); declaring it again as agent '$READER_AGENT'"
+    reader_id=""
+  fi
+fi
 if [ -z "$reader_id" ]; then
   cron_check_absent "$READER_NAME"
   docker exec "$GATEWAY" openclaw cron add \
@@ -342,6 +401,7 @@ if bad:
     sys.exit("refusing: the mail reader is not the declared row: " + "; ".join(bad))
 ' "$reader_id" "$READER_TOOLS" "$READER_AGENT" "$DIGEST_MODEL" "$READER_MESSAGE" \
   "$([ "$READER_GATED" -eq 1 ] && cat "$gate_src")" "$READER_CRON" "$CRON_TZ" >&2
+verify_row_account "$reader_id" "$READER_NAME"
 
 MESSAGE="$(digest_message "$reader_id")"
 
@@ -425,6 +485,7 @@ if live_expr != sys.argv[6]:
 if sched.get("tz") != sys.argv[7]:
     sys.exit("refusing: needs-you-digest schedule.tz=" + repr(sched.get("tz")) + ", want " + repr(sys.argv[7]))
 ' "$job_id" "$SESSION_KEY" "$DIGEST_TOOLS" "$DIGEST_MODEL" "$MESSAGE" "$CRON_EXPR" "$CRON_TZ" >&2
+verify_row_account "$job_id" "$JOB_NAME"
 if [ "$CRON_CHECK" = 1 ]; then
   echo "ok: cron '$READER_NAME' ($reader_id) agrees with $(basename "$0")"
 fi
