@@ -328,6 +328,23 @@ wait_healthy() {
   return 1
 }
 
+# gateway_ready -> 0 when the gateway container is healthy (or running with no healthcheck)
+gateway_ready() {
+  local status
+  status="$("$DOCKER" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
+  [[ "$status" == healthy || "$status" == running ]]
+}
+
+# rollback_failed -> say so; exit 3 when the gateway went away under the switch,
+# so the caller re-reads the mode once it is back instead of counting a failure
+rollback_failed() {
+  say "ROLLBACK FAILED: check 'auth-mode.sh status' and the gateway"
+  if ! gateway_ready; then
+    say "gateway unavailable after the failed rollback; the mode needs a re-read once it is back"
+    exit 3
+  fi
+}
+
 # apply_patch FILE -> 0 applied (restarting the gateway only when asked to)
 apply_patch() {
   local log="$work/apply.log"
@@ -504,12 +521,19 @@ switch_to() {
   if [[ -z "$pending" ]]; then
     say "already in $target mode; config unchanged"
   else
+    # A gateway in a crash loop (lifekit-stack#775) takes the patch and then
+    # dies under the verification turns, so the rollback fails too: refuse
+    # before touching the config unless it is healthy now.
+    gateway_ready || {
+      say "gateway unavailable: openclaw-gateway is not healthy; config unchanged"
+      exit 3
+    }
     say "$target mode: changing $(wc -l <<< "$pending" | tr -d ' ') config keys${reason:+ ($reason)}"
     printf '%s\n' "$patch" > "$work/patch.json"
     apply_patch "$work/patch.json" || {
       say "rolling back"
       printf '%s\n' "$rollback" > "$work/rollback.json"
-      apply_patch "$work/rollback.json" || say "ROLLBACK FAILED: check 'auth-mode.sh status' and the gateway"
+      apply_patch "$work/rollback.json" || rollback_failed
       return 1
     }
     changed=1
@@ -518,7 +542,7 @@ switch_to() {
     if ((changed)); then
       say "rolling back to $(other_mode "$target") mode"
       printf '%s\n' "$rollback" > "$work/rollback.json"
-      apply_patch "$work/rollback.json" || say "ROLLBACK FAILED: check 'auth-mode.sh status' and the gateway"
+      apply_patch "$work/rollback.json" || rollback_failed
     fi
     return 1
   fi

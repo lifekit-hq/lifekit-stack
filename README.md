@@ -40,7 +40,7 @@ Autonomous build/agent workloads (swarm and similar) are explicitly **not** sibl
 Every service merges the `x-policy` anchor at the top of `compose/docker-compose.yml` (`compose/openclaw/docker-compose.yml`, `compose/identity/docker-compose.yml` and `compose/edge/docker-compose.yml` carry the same anchor):
 
 - `init: true`
-- `restart: on-failure:5` — restart loop circuit-breaker; gives up after 5 consecutive failures instead of pinning a CPU forever.
+- `restart: on-failure:5` — restart loop circuit-breaker; gives up after 5 consecutive failures instead of pinning a CPU forever. Overridden to `unless-stopped` for `openclaw-gateway` (the reason is commented in `compose/openclaw/docker-compose.yml`).
 - `logging.driver: json-file` with `max-size: 50m` and `max-file: 3` — caps each service's on-disk log footprint at ~150MB.
 - `deploy.resources.limits.memory: 1g` — per-service ceiling. Most services override it with their own limit; the compose files are the source for each value. Every service, profile-gated ones included, must resolve to a limit (a container without one reports the host's total RAM as its limit, which breaks any memory-share signal); `scripts/tests/test_memory_limits.py` fails when one does not.
 - `deploy.resources.limits.pids: 256` — per-service process cap, sized per service in the compose files like the memory limit.

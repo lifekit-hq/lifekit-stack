@@ -721,6 +721,38 @@ def test_container_stopped_or_vanished_silent_during_exporter_outage(up):
     assert code == 0, output
 
 
+RESTARTS = _series("openclaw", "openclaw-gateway", "docker_container_restart_count")
+
+
+@pytest.mark.parametrize(
+    ("uid", "values", "eval_time", "fires"),
+    [
+        # lifekit-stack#775: one heap-crash restart about every 24 minutes
+        ("container-restarting-slow", "0x200 1x24 2x24 3x24 4x24", "296m", True),
+        ("container-restarting", "0x200 1x24 2x24 3x24 4x24", "296m", False),
+        # two restarts in three hours is not a loop
+        ("container-restarting-slow", "0x200 1x60 2x60", "320m", False),
+        # a fast loop trips both
+        ("container-restarting-slow", "0x200 1 2 3 4 5x30", "210m", True),
+        ("container-restarting", "0x200 1 2 3 4 5x30", "210m", True),
+    ],
+)
+def test_restart_rules_catch_fast_and_slow_crash_loops(uid, values, eval_time, fires):
+    rule = RULES[uid]
+    assert rule["labels"]["severity"] == "critical"
+    assert rule["noDataState"] == "OK"
+    (expr,) = queries(rule)
+    op, limit = threshold(rule)
+    assert op == "gt"
+    code, output = promtool_expr_alerts(
+        f"({expr}) > {limit}", [(RESTARTS, values)], eval_time
+    )
+    if fires:
+        assert code != 0 and "got:" in output, output
+    else:
+        assert code == 0, output
+
+
 RUNWAY = "claude_quota_runway_seconds"
 LIMITING = 'claude_quota_limiting_window{window="seven_day"}'
 

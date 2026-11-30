@@ -28,8 +28,12 @@ runtime default applies), not an unreadable one. A gateway that is restarting
 leaves the last metric file untouched (so it is not stamped fresh), prints one
 line and exits 0 while that file is younger than STALE_SECONDS (30 min, three
 passes); older than that, or on any real read error, it exits 2.
-Back-off: a flip that fails (auth-mode.sh exit non-zero, its verification turn
-rolled back) is counted in backoff.json in the state dir. After BACKOFF_FAILURES (3)
+Back-off: a flip that fails (auth-mode.sh exit non-zero other than 3, its
+verification turn rolled back) is counted in backoff.json in the state dir. A
+flip answered with exit 3 (gateway down before or during the switch) exits 1
+uncounted and leaves verify-mode.json; the next pass that reads the mode
+reports it, and a "subscription" mode with no marker gets fallback.json from
+the stored reason. After BACKOFF_FAILURES (3)
 consecutive failures the guard stops attempting the flip until "until" (now +
 BACKOFF_SECONDS, 12 h), prints one line per pass saying so and does not touch the
 gateway config. A successful flip clears the file; reaching "until" clears it too,
@@ -82,6 +86,9 @@ STALE_SECONDS = int(os.environ.get("OPENCLAW_SPEND_STALE_SECONDS", "1800"))
 BACKOFF_FAILURES = int(os.environ.get("OPENCLAW_SPEND_BACKOFF_FAILURES", "3"))
 BACKOFF_SECONDS = int(os.environ.get("OPENCLAW_SPEND_BACKOFF_SECONDS", "43200"))
 BACKOFF_NAME = "backoff.json"
+# Written when a flip found the gateway down or lost it mid-switch; the next pass
+# that reads the mode with the gateway back reports it and clears the file.
+VERIFY_NAME = "verify-mode.json"
 
 
 class InputError(Exception):
@@ -497,6 +504,29 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
     now_s = now_ms // 1000
     backoff_path = Path(args.state_dir) / BACKOFF_NAME
     backoff = read_backoff(backoff_path, now_s)
+    verify_path = Path(args.state_dir) / VERIFY_NAME
+    if verify_path.exists() and not mode_error:
+        print(
+            f"spend guard: gateway back after an interrupted flip; auth mode is {state['mode']}",
+            file=sys.stderr,
+        )
+        try:
+            interrupted = json.loads(verify_path.read_text())
+        except (OSError, ValueError):
+            interrupted = {}
+        if (
+            state["mode"] == "subscription"
+            and not marker
+            and isinstance(interrupted, dict)
+        ):
+            marker = {
+                "reason": interrupted.get("reason") or "unknown",
+                "at": interrupted.get("at", now_s),
+                "used_percent": None,
+            }
+            Path(args.state_dir).mkdir(parents=True, exist_ok=True)
+            marker_path.write_text(json.dumps(marker))
+        verify_path.unlink(missing_ok=True)
     if not reason and backoff["until"] is None and backoff["failures"]:
         backoff_path.unlink(missing_ok=True)
     if reason and backoff["until"] is not None:
@@ -512,7 +542,18 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
             text += f" (estimated {est['used_percent']}% of ${est['credit_usd']:.0f} credit used)"
         proc = auth_mode(args, "subscription", "--reason", text)
         print(text, file=sys.stderr)
-        if proc.returncode == 0:
+        if proc.returncode == GATEWAY_UNAVAILABLE:
+            # Not a failed flip (lifekit-stack#775): the gateway was down or went
+            # down under it. No back-off count; the next pass with the gateway
+            # back re-reads the mode and says what it found.
+            print(
+                f"spend guard: gateway unavailable, flip skipped: {proc.stderr.strip()[-300:]}",
+                file=sys.stderr,
+            )
+            Path(args.state_dir).mkdir(parents=True, exist_ok=True)
+            verify_path.write_text(json.dumps({"at": now_s, "reason": reason}))
+            code = 1
+        elif proc.returncode == 0:
             marker = {
                 "reason": reason,
                 "at": now_ms // 1000,
