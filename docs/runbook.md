@@ -7121,14 +7121,16 @@ is the one switch between them:
 | Mode | The `anthropic/*` models run on | Billed to | Auth |
 | --- | --- | --- | --- |
 | `api` | the direct runtime (`agentRuntime.id: openclaw`) | the prepaid Console credit | profile `anthropic:api-key`, a SecretRef to `ANTHROPIC_API_KEY` (`auth.order.anthropic` is exactly that profile) |
-| `subscription` (the default) | the Claude Code runtime (`claude-cli`): OpenClaw launches the unmodified `claude` binary | the shared Claude account quota | the binary's own native login; `auth.order.anthropic` is empty |
+| `subscription` (the default) | the Claude Code runtime (`claude-cli`): OpenClaw launches `claude`, the image's token wrapper around the unmodified binary | the shared Claude account quota | Claude Code's own credential: the one-year setup token `CLAUDE_OAUTH_TOKEN`, which the wrapper puts in `CLAUDE_CODE_OAUTH_TOKEN` for the Claude Code process only (`docs/secrets-runbook.md` "Claude service token"; the stored interactive login only if the token cannot be resolved); `auth.order.anthropic` is empty |
 
 The Console credit is not valid for Claude Code, so credit is only spent on
 the direct runtime: `api` mode must change the runtime, not just the profile.
 The `anthropic:setup-token` profile is **never** the fallback: OpenClaw's own
 client presenting a subscription OAuth token is the use Anthropic's terms
 exclude (2026-10-31 analysis), so the fallback from the API key is the switch
-to the `claude-cli` runtime.
+to the `claude-cli` runtime. Claude Code itself presenting the setup token is
+Claude Code's own client using it, which is what the token is for; OpenClaw's
+process never holds it.
 
 ```bash
 cd /srv/lifekit-stack/scripts/openclaw-auth
@@ -8038,7 +8040,7 @@ Common causes:
 1. **Telegram token rotated** — compare the account's bot token (a SOPS secret, see `docs/secrets.md`) against your BotFather token. Rotate it there, then `openclaw secrets reload`.
 2. **Polling stalled** — `docker compose -p openclaw restart openclaw-gateway`.
 3. **OpenClaw OOM** — `dmesg | grep -i oom`. If yes, scale up the VPS.
-4. **Anthropic auth failing** — `bash /srv/lifekit-stack/scripts/openclaw-auth/auth-mode.sh status` says which mode the box is in and whether the key probe is accepted ("OpenClaw auth mode" above). In `api` mode a `rejected`/`exhausted` probe or a profile disabled for billing means the spend guard flips to `subscription` on its next pass (or run `auth-mode.sh subscription` now); in `subscription` mode the Claude Code login inside the gateway's Claude home may have expired (`docker exec openclaw-openclaw-gateway-1 claude auth status`; re-login is the captain's interactive `claude auth login`, see the 2026-10-31 usage report). The key's rotation and the SecretRef refs are in `docs/secrets-runbook.md`, "Claude service token"; `openclaw secrets audit --allow-exec` must show no unresolved ref.
+4. **Anthropic auth failing** — `bash /srv/lifekit-stack/scripts/openclaw-auth/auth-mode.sh status` says which mode the box is in and whether the key probe is accepted ("OpenClaw auth mode" above). In `api` mode a `rejected`/`exhausted` probe or a profile disabled for billing means the spend guard flips to `subscription` on its next pass (or run `auth-mode.sh subscription` now); in `subscription` mode check `docker exec openclaw-openclaw-gateway-1 claude auth status --json`: `authMethod` must be `oauth_token` (the setup token); `claude.ai` means the token wrapper fell back to the stored login, whose expiry `claude-credential-expiring` watches, so fix the token source (`docs/secrets-runbook.md` "Claude service token") rather than re-logging in. The key's rotation and the SecretRef refs are in `docs/secrets-runbook.md`, "Claude service token"; `openclaw secrets audit --allow-exec` must show no unresolved ref.
 
 ## When a skill says "command not found" or "sharp: missing native binary"
 

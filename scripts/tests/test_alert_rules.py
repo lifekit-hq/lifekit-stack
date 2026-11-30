@@ -1087,3 +1087,53 @@ def test_openclaw_spend_guard_metrics_are_what_the_guard_writes():
     text = guard.render_prom(est, {"mode": "api"}, "ok", {"reason": "spend", "at": 1})
     for metric in ("openclaw_api_credit_used_percent", "openclaw_api_fallback_active"):
         assert any(line.startswith(metric) for line in text.splitlines())
+
+
+def test_claude_credential_rule_reads_the_exported_expiry_at_seven_days():
+    # Issue 781: alert a week before any gateway Claude credential expires.
+    spec = importlib.util.spec_from_file_location(
+        "claude_auth_expiry", REPO / "scripts/openclaw-auth/claude_auth_expiry.py"
+    )
+    expiry = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(expiry)
+    rule = RULES["claude-credential-expiring"]
+    (expr,) = queries(rule)
+    assert expiry.EXPIRY in expr
+    assert threshold(rule) == ("lt", 7)
+    assert rule["labels"]["severity"] == "warning"
+    # On the setup token there is no series at all; that must not alert.
+    assert rule["noDataState"] == "OK"
+
+
+DAY_S = 86400
+EXPIRY_SERIES = "lifekit_claude_credential_expiry_timestamp_seconds"
+
+
+@pytest.mark.parametrize(
+    ("series", "fires"),
+    [
+        ([], False),
+        # promtool evaluates at 5m = 300s after epoch 0
+        ([(EXPIRY_SERIES + '{credential="claude-code-login",profile=""}', 300 + 30 * DAY_S)], False),
+        ([(EXPIRY_SERIES + '{credential="claude-code-login",profile=""}', 300 + 6 * DAY_S)], True),
+        ([(EXPIRY_SERIES + '{credential="claude-code-login",profile=""}', 0)], True),
+        (
+            [
+                (EXPIRY_SERIES + '{credential="openclaw-profile",profile="anthropic:a"}', 300 + 300 * DAY_S),
+                (EXPIRY_SERIES + '{credential="openclaw-profile",profile="anthropic:b"}', 300 + 2 * DAY_S),
+            ],
+            True,
+        ),
+    ],
+)  # fmt: skip
+def test_claude_credential_rule_fires_inside_seven_days(series, fires):
+    rule = RULES["claude-credential-expiring"]
+    (expr,) = queries(rule)
+    _, limit = threshold(rule)
+    code, output = promtool_expr_alerts(
+        f"({expr}) < {limit}", [(s, f"{v}x10") for s, v in series], "5m"
+    )
+    if fires:
+        assert code != 0 and "got:" in output, output
+    else:
+        assert code == 0, output
