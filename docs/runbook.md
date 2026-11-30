@@ -449,7 +449,7 @@ fails or an answer they cannot read, so a fault never silences the job. A skippe
 read has not run": `mail-check` stamps its last empty check, and the digest prompt (when the reader is gated) runs
 `door.py mail-idle` before it adds a "mail unavailable" line, treating a stamp under 60 minutes old as "No new mail." The deploy installs
 `scan.js` (`ensure-doc-door.sh`); `ensure-needs-you-digest.sh` installs `mail.js` and sets the reader row's `--trigger-script`
-only when the reader agent and its doc-door skill are in place (otherwise the row runs every tick, as before, and a stale trigger is
+only when the row runs as the reader agent ("Inference accounts" under the needs-you digest) and its doc-door skill is in place (otherwise the row runs every tick, as before, and a stale trigger is
 cleared). Check one idle and one busy tick: `openclaw cron run <id> --expect-final --json`. **Undo:**
 `openclaw cron edit <id> --clear-trigger`, and revert the script change.
 
@@ -1233,6 +1233,7 @@ prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, and th
 `agent-mail-sent` alert pings the owner's phone on any send (`severity: critical`). A lapsed Google sign-in, a failed reader
 run or one more than an hour old shows as a `mail unavailable:` line, and the other
 parts still post.
+
 **Inference accounts.** Both rows are pinned explicitly to the `anthropic:api-key` account:
 their `payload.model` is `<cron model>@anthropic:api-key`. The digest runs on Kit's. A gateway
 row keeps the account it is bound to, a bare model shows no account on the row, and an edit that
@@ -2925,7 +2926,8 @@ Verified 2026-11-15 on the running gateway, OpenClaw 2026.10.9 (build 8b18b55):
 ### Reader agent
 
 The `reader` agent is the one agent that reads untrusted text: new mail and the documents
-attached to it. Both reading crons run as it - `doc-door` and `needs-you-mail-reader` - so a
+attached to it. Both reading crons run as it - `doc-door` and `needs-you-mail-reader` (once the reader carries the
+`anthropic:api-key` profile, step 4 below) - so a
 hostile message or document meets an agent that holds no write, send, web or delegation tool,
 not Kit, which does (decided in #528, built in #556). It runs only from those two cron jobs: no
 channel is bound to it, nothing chats with it, and no other agent can reach it.
@@ -3014,7 +3016,7 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
    (`auth-mode.sh offline-profiles`, which stops the gateway) has run; that step is a separate
    follow-up.
 5. Verify the move: `openclaw agents list --bindings` (reader, `bindings: 0`);
-   `openclaw cron list --all --json` - `doc-door` and `needs-you-mail-reader` show `agentId: reader`
+   `openclaw cron list --all --json` - `doc-door` and `needs-you-mail-reader` (once moved, step 4) show `agentId: reader`
    and `payload.toolsAllow` `exec` / the two Gmail reads; `openclaw approvals get --json` - the
    reader's allowlist is the door path and nothing else.
 6. Run both jobs once: `openclaw cron run <id> --expect-final --json`. `doc-door` ends `No new documents.`
