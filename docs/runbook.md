@@ -7133,7 +7133,10 @@ are patched back and the command exits 1. The rollback sets every key the switch
 changed back to its exact old value and **deletes** (null) any key or whole
 profile that did not exist before (for `api`, the `anthropic:api-key` profile),
 so it validates against the schema; a rollback that still fails prints
-`ROLLBACK FAILED`. Switching to the mode already active
+`ROLLBACK FAILED`, and exits 3 instead of 1 when the gateway is no longer
+healthy by then. A switch that would change keys refuses with exit 3, config
+untouched, unless the gateway is healthy (or running with no healthcheck)
+first. Switching to the mode already active
 changes nothing and only verifies. `api` also adds the `anthropic:api-key`
 SecretRef profile (`secrets apply`, id `anthropic-api-key`, no value involved)
 to every agent that lacks it.
@@ -7250,6 +7253,13 @@ old sessions.
   `spend`, `billing`, `key-refused`) until it next sees `api` mode, so the
   alert clears once the operator switches back. If the flip fails (rolled
   back), the pass exits 1 and `host-unit-down-or-failed` reports the timer.
+  A flip that `auth-mode.sh` answers with exit 3 (the gateway was down before
+  the switch or went down under it) also exits 1 but is not a failed flip: it
+  does not count toward the back-off below, and the guard writes
+  `verify-mode.json` in its state dir. The next pass that reads the mode with
+  the gateway back logs the mode it found and clears the file; when that mode
+  is `subscription` and no `fallback.json` exists, it writes one with the
+  stored reason, so `openclaw-api-fallback-engaged` fires as for a clean flip.
   **Back-off:** each attempt hot-reloads the gateway twice (apply, rollback),
   so after 3 consecutive failed flips (e.g. the subscription quota is out until
   its weekly reset) the guard stops attempting the flip for 12 h: it prints one

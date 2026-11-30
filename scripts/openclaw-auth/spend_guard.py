@@ -28,8 +28,12 @@ runtime default applies), not an unreadable one. A gateway that is restarting
 leaves the last metric file untouched (so it is not stamped fresh), prints one
 line and exits 0 while that file is younger than STALE_SECONDS (30 min, three
 passes); older than that, or on any real read error, it exits 2.
-Back-off: a flip that fails (auth-mode.sh exit non-zero, its verification turn
-rolled back) is counted in backoff.json in the state dir. After BACKOFF_FAILURES (3)
+Back-off: a flip that fails (auth-mode.sh exit non-zero other than 3, its
+verification turn rolled back) is counted in backoff.json in the state dir. A
+flip answered with exit 3 (gateway down before or during the switch) exits 1
+uncounted and leaves verify-mode.json; the next pass that reads the mode
+reports it, and a "subscription" mode with no marker gets fallback.json from
+the stored reason. After BACKOFF_FAILURES (3)
 consecutive failures the guard stops attempting the flip until "until" (now +
 BACKOFF_SECONDS, 12 h), prints one line per pass saying so and does not touch the
 gateway config. A successful flip clears the file; reaching "until" clears it too,
