@@ -870,6 +870,86 @@ def test_guard_fails_loudly_when_the_flip_does_not_stick(box):
     assert not (box.spend / "fallback.json").exists()
 
 
+def test_guard_backs_off_after_repeated_failed_flips(box):
+    box.auth("api")
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
+    box.put("probe", "exhausted")
+    box.flag("_turn_fails_on_claude-cli")
+
+    def writes():
+        return sum(
+            "config patch --stdin" in c and "--dry-run" not in c for c in box.calls()
+        )
+
+    setup = writes()
+    for _ in range(guard.BACKOFF_FAILURES):
+        box.run_guard(expect=1)
+    attempts = writes()
+    assert attempts - setup == 2 * guard.BACKOFF_FAILURES  # each flip: apply + rollback
+    backoff = json.loads((box.spend / "backoff.json").read_text())
+    assert backoff["failures"] == guard.BACKOFF_FAILURES
+    assert backoff["until"] == NOW_MS // 1000 + guard.BACKOFF_SECONDS
+    for _ in range(3):
+        proc = box.run_guard()
+        assert "backed off after 3 failed flips until" in proc.stderr
+    assert writes() == attempts  # no config writes while backed off
+
+    # status shows it (the real clock is before the fixture's "until" only if
+    # until is in the future, so stamp one that is)
+    future = int(time.time()) + 3600
+    (box.spend / "backoff.json").write_text(
+        json.dumps({"failures": 3, "until": future})
+    )
+    out = json.loads(box.auth("status", "--json", "--quick").stdout)
+    assert out["guardBackoff"]["failures"] == 3
+    assert out["guardBackoff"]["until"] == future
+    text = box.auth("status", "--quick").stdout
+    assert "spend guard: backed off after 3 failed flips" in text
+
+    # the back-off ends: the guard tries again, and a success clears it
+    (box.spend / "backoff.json").write_text(
+        json.dumps({"failures": 3, "until": NOW_MS // 1000})
+    )
+    (box.state / "_turn_fails_on_claude-cli").unlink()
+    box.run_guard()
+    assert writes() == attempts + 1
+    assert not (box.spend / "backoff.json").exists()
+    assert box.config()["auth"]["order"]["anthropic"] == []
+    assert (
+        json.loads(box.auth("status", "--json", "--quick").stdout)["guardBackoff"]
+        is None
+    )
+
+
+def test_guard_counts_failures_below_the_threshold_without_backing_off(box):
+    box.auth("api")
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
+    box.put("probe", "exhausted")
+    box.flag("_turn_fails_on_claude-cli")
+    box.run_guard(expect=1)
+    backoff = json.loads((box.spend / "backoff.json").read_text())
+    assert backoff == {"failures": 1, "until": None}
+    (box.state / "_turn_fails_on_claude-cli").unlink()
+    box.run_guard()
+    assert not (box.spend / "backoff.json").exists()
+
+
+def test_guard_resets_the_count_when_a_pass_needs_no_flip(box):
+    box.auth("api")
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
+    box.put("probe", "exhausted")
+    box.flag("_turn_fails_on_claude-cli")
+    for _ in range(guard.BACKOFF_FAILURES - 1):
+        box.run_guard(expect=1)
+    box.put("probe", "ok")  # e.g. the operator topped the credit up
+    box.run_guard()
+    assert not (box.spend / "backoff.json").exists()
+    box.put("probe", "exhausted")
+    box.run_guard(expect=1)  # one fresh failure: counted, not a back-off
+    backoff = json.loads((box.spend / "backoff.json").read_text())
+    assert backoff == {"failures": 1, "until": None}
+
+
 def test_guard_still_flips_on_billing_when_usage_extraction_fails(box):
     box.auth("api")
     box.put(

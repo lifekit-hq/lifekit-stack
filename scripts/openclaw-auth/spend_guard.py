@@ -28,6 +28,14 @@ runtime default applies), not an unreadable one. A gateway that is restarting
 leaves the last metric file untouched (so it is not stamped fresh), prints one
 line and exits 0 while that file is younger than STALE_SECONDS (30 min, three
 passes); older than that, or on any real read error, it exits 2.
+Back-off: a flip that fails (auth-mode.sh exit non-zero, its verification turn
+rolled back) is counted in backoff.json in the state dir. After BACKOFF_FAILURES (3)
+consecutive failures the guard stops attempting the flip until "until" (now +
+BACKOFF_SECONDS, 12 h), prints one line per pass saying so and does not touch the
+gateway config. A successful flip clears the file; reaching "until" clears it too,
+which allows BACKOFF_FAILURES fresh attempts. A pass that needs no flip clears a
+count below BACKOFF_FAILURES, so only back-to-back failures add up. auth-mode.sh
+status shows it.
 When only the mode cannot be read (auth-mode.sh retries its reads first) the pass still writes a fresh textfile - openclaw_api_auth_mode{mode=
 "unreadable"} 1, no billing sample, the spend metrics when the estimate worked -
 so the metric is not stale, and exits 2. A broken config file writes nothing.
@@ -68,6 +76,12 @@ GATEWAY_REFUSED = re.compile(
     re.IGNORECASE,
 )
 STALE_SECONDS = int(os.environ.get("OPENCLAW_SPEND_STALE_SECONDS", "1800"))
+# After BACKOFF_FAILURES consecutive failed flips (the verification turn failed and
+# auth-mode.sh rolled back, e.g. while the subscription quota is exhausted), the
+# guard stops flipping for BACKOFF_SECONDS: each attempt hot-reloads the gateway twice.
+BACKOFF_FAILURES = int(os.environ.get("OPENCLAW_SPEND_BACKOFF_FAILURES", "3"))
+BACKOFF_SECONDS = int(os.environ.get("OPENCLAW_SPEND_BACKOFF_SECONDS", "43200"))
+BACKOFF_NAME = "backoff.json"
 
 
 class InputError(Exception):
@@ -426,6 +440,29 @@ def hold_last_metric(args, err: Exception, now_ms: int) -> int:
     return 2
 
 
+def read_backoff(path: Path, now_s: int) -> dict:
+    """{"failures": n, "until": epoch|None}; an expired or unreadable file reads as none."""
+    try:
+        data = json.loads(path.read_text())
+        failures, until = int(data.get("failures", 0)), data.get("until")
+        until = int(until) if until is not None else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {"failures": 0, "until": None}
+    if until is not None and now_s >= until:
+        path.unlink(missing_ok=True)  # the back-off ended: fresh attempts
+        return {"failures": 0, "until": None}
+    return {"failures": failures, "until": until}
+
+
+def write_backoff(path: Path, backoff: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(backoff))
+
+
+def iso(epoch_s: int) -> str:
+    return datetime.fromtimestamp(epoch_s, tz=UTC).strftime("%Y-%m-%dT%H:%MZ")
+
+
 def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
     est = None
     try:
@@ -457,7 +494,19 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
     probe = probe_key(args) if state["mode"] == "api" else None
     reason = decide(state["mode"], est, bool(state.get("billingDisabled")), probe)
     code = 0
-    if reason:
+    now_s = now_ms // 1000
+    backoff_path = Path(args.state_dir) / BACKOFF_NAME
+    backoff = read_backoff(backoff_path, now_s)
+    if not reason and backoff["until"] is None and backoff["failures"]:
+        backoff_path.unlink(missing_ok=True)
+    if reason and backoff["until"] is not None:
+        print(
+            f"spend guard: {reason}, but backed off after {backoff['failures']} failed "
+            f"flips until {iso(backoff['until'])}; not touching the gateway config",
+            file=sys.stderr,
+        )
+        reason = None
+    elif reason:
         text = f"spend guard: {reason}"
         if est:
             text += f" (estimated {est['used_percent']}% of ${est['credit_usd']:.0f} credit used)"
@@ -472,12 +521,22 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
             Path(args.state_dir).mkdir(parents=True, exist_ok=True)
             marker_path.write_text(json.dumps(marker))
             state["mode"] = "subscription"
+            backoff_path.unlink(missing_ok=True)
         else:
             print(
                 f"spend guard: flip to subscription failed: {proc.stderr.strip()[-300:]}",
                 file=sys.stderr,
             )
             code = 1
+            failures = backoff["failures"] + 1
+            until = now_s + BACKOFF_SECONDS if failures >= BACKOFF_FAILURES else None
+            write_backoff(backoff_path, {"failures": failures, "until": until})
+            if until is not None:
+                print(
+                    f"spend guard: {failures} consecutive failed flips; backing off "
+                    f"until {iso(until)}",
+                    file=sys.stderr,
+                )
     elif state["mode"] == "api" and marker:
         marker_path.unlink(missing_ok=True)  # api mode is back: the fallback is over
         marker = None
