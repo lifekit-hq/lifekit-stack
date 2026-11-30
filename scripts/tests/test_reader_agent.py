@@ -1000,7 +1000,9 @@ def test_check_rejects_a_row_that_names_no_account(box, name):
     box.put("jobs", rows)
     check = box.script("ensure-needs-you-digest.sh", "--check")
     assert check.returncode == 1
-    assert f"payload.model='{POLICY_MODEL}', want '{POLICY_MODEL}@{KEY}'" in check.stderr
+    assert (
+        f"payload.model='{POLICY_MODEL}', want '{POLICY_MODEL}@{KEY}'" in check.stderr
+    )
 
 
 @pytest.mark.parametrize(
