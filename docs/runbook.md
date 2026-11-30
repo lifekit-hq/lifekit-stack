@@ -1233,26 +1233,20 @@ prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, and th
 `agent-mail-sent` alert pings the owner's phone on any send (`severity: critical`). A lapsed Google sign-in, a failed reader
 run or one more than an hour old shows as a `mail unavailable:` line, and the other
 parts still post.
-**Inference accounts.** The digest runs on Kit's `anthropic:api-key` account, the
-profile its row was created with; Kit carries it. The mail reader's row is pinned
-explicitly to `<model>@<profile>` (`payload.model`), the profile of the host's auth mode
-(`scripts/openclaw-auth/auth-mode.sh mode`): `anthropic:api-key` in `api` mode,
-`anthropic:setup-token` in `subscription` mode. Before it adds, edits or removes the reader's
-row, the script checks that the reader's agent carries that profile (`openclaw models status
---agent <agent> --json`); when it does not, it exits 1 (`refusing: agent 'reader' does not carry
-the inference account <profile> ...`) and leaves the live row as it is, so the mail reader keeps
-running where it is. A gateway row keeps the account it was created with, and an edit that
-moves it to another agent is refused unless that agent carries the same account (`invalid
-cron.update params: Automation inference account anthropic:api-key ... was removed or signed
-out | MCP_AUTHORIZATION_RETIRED`, issue 770). So a reader row found on another agent is never
-edited across: the script adds the row again as the reader on the pinned account, verifies the
-new row, and only then removes the old one; the digest names the new row's id. No agent's key
-profile is added, and no gateway stop or `auth-mode.sh offline-profiles` step is needed. The
-re-created row starts with an empty run history, so until its next run the digest shows `mail
-unavailable: the mail read has not run yet`. Both the converge and `--check` fail closed on a
-reader row with no pinned account or another one (`payload.model=... want ...`), and on a digest
-row whose account Kit does not carry (`refusing: needs-you-digest runs on inference account
-<profile>, which agent 'kit' does not carry`).
+**Inference accounts.** The digest runs on Kit's `anthropic:api-key` account, the profile
+its row was created with; Kit carries it. A gateway row keeps the account it was created with,
+and an edit that moves it to another agent is refused unless that agent carries the same account
+(`invalid cron.update params: Automation inference account anthropic:api-key ... was removed or
+signed out | MCP_AUTHORIZATION_RETIRED`, issue 770). So the mail reader runs on Kit's
+`anthropic:api-key` account until the reader agent carries an `anthropic:api-key` profile
+(`openclaw models status --agent reader --json`), and then as the reader. Until then
+`scripts/ensure-needs-you-digest.sh` leaves the row on Kit (same id, no add or remove, ungated),
+says `reader agent carries no anthropic:api-key profile: the mail reader job stays on kit until it
+does`, and exits 0; its `--check` applies the same rule. Giving the reader the profile is the
+offline profile step in "OpenClaw auth mode (API key or subscription)", a separate follow-up; the
+script itself needs no offline step and no gateway stop. Both the converge and `--check` fail
+closed on a row whose `payload.model` names an account its agent does not carry (`refusing:
+<job> runs on inference account <profile>, which agent '<agent>' does not carry`).
 
 `scripts/ensure-needs-you-digest.sh` declares both rows and converges on re-run. It
 exits non-zero, before touching the digest, when the reader's live row allows any tool
@@ -3007,15 +3001,15 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
 4. `scripts/ensure-doc-door.sh`: installs the skill into the reader's workspace and moves the
    `doc-door` job to the reader. Then `scripts/ensure-needs-you-digest.sh`: moves
    `needs-you-mail-reader` to the reader (the digest stays on Kit; the deploy runs only its `--check`).
-   Each exits 1 if the live row's `agentId`, `toolsAllow` or delivery differs. The mail reader needs
-   no offline step: the script adds the row again as the reader, pinned to the auth mode's account
-   (`anthropic:setup-token` in subscription mode, `anthropic:api-key` in api mode), verifies it and
-   then removes the row on Kit (see "Inference accounts" under the needs-you digest). When the
-   reader does not carry that account, the script stops before touching the row, which stays on Kit.
-   `ensure-doc-door.sh` still edits its row across agents, which keeps the row's `anthropic:api-key`
-   account: if `auth-mode.sh status` reports the reader without that profile, the gateway refuses
-   that move until the operator step in "OpenClaw auth mode (API key or subscription)"
-   (`auth-mode.sh offline-profiles`, which stops the gateway) has run.
+   Each exits 1 if the live row's `agentId`, `toolsAllow` or delivery differs. Both jobs keep the
+   `anthropic:api-key` account their rows were created with, and the gateway refuses to move a row
+   to an agent that does not carry it. `ensure-needs-you-digest.sh` needs no offline step: while
+   `auth-mode.sh status` reports the reader without that profile, it leaves `needs-you-mail-reader`
+   on Kit, on Kit's account, and exits 0 (see "Inference accounts" under the needs-you digest); once
+   the reader carries it, a re-run moves the row to the reader. `ensure-doc-door.sh` refuses its
+   move the same way until the operator step in "OpenClaw auth mode (API key or subscription)"
+   (`auth-mode.sh offline-profiles`, which stops the gateway) has run; that step is a separate
+   follow-up.
 5. Verify the move: `openclaw agents list --bindings` (reader, `bindings: 0`);
    `openclaw cron list --all --json` - `doc-door` and `needs-you-mail-reader` show `agentId: reader`
    and `payload.toolsAllow` `exec` / the two Gmail reads; `openclaw approvals get --json` - the
