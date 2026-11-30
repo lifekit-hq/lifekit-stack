@@ -82,6 +82,9 @@ STALE_SECONDS = int(os.environ.get("OPENCLAW_SPEND_STALE_SECONDS", "1800"))
 BACKOFF_FAILURES = int(os.environ.get("OPENCLAW_SPEND_BACKOFF_FAILURES", "3"))
 BACKOFF_SECONDS = int(os.environ.get("OPENCLAW_SPEND_BACKOFF_SECONDS", "43200"))
 BACKOFF_NAME = "backoff.json"
+# Written when a flip found the gateway down or lost it mid-switch; the next pass
+# that reads the mode with the gateway back reports it and clears the file.
+VERIFY_NAME = "verify-mode.json"
 
 
 class InputError(Exception):
@@ -497,6 +500,13 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
     now_s = now_ms // 1000
     backoff_path = Path(args.state_dir) / BACKOFF_NAME
     backoff = read_backoff(backoff_path, now_s)
+    verify_path = Path(args.state_dir) / VERIFY_NAME
+    if verify_path.exists() and not mode_error:
+        print(
+            f"spend guard: gateway back after an interrupted flip; auth mode is {state['mode']}",
+            file=sys.stderr,
+        )
+        verify_path.unlink(missing_ok=True)
     if not reason and backoff["until"] is None and backoff["failures"]:
         backoff_path.unlink(missing_ok=True)
     if reason and backoff["until"] is not None:
@@ -512,7 +522,18 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
             text += f" (estimated {est['used_percent']}% of ${est['credit_usd']:.0f} credit used)"
         proc = auth_mode(args, "subscription", "--reason", text)
         print(text, file=sys.stderr)
-        if proc.returncode == 0:
+        if proc.returncode == GATEWAY_UNAVAILABLE:
+            # Not a failed flip (lifekit-stack#775): the gateway was down or went
+            # down under it. No back-off count; the next pass with the gateway
+            # back re-reads the mode and says what it found.
+            print(
+                f"spend guard: gateway unavailable, flip skipped: {proc.stderr.strip()[-300:]}",
+                file=sys.stderr,
+            )
+            Path(args.state_dir).mkdir(parents=True, exist_ok=True)
+            verify_path.write_text(json.dumps({"at": now_s, "reason": reason}))
+            code = 1
+        elif proc.returncode == 0:
             marker = {
                 "reason": reason,
                 "at": now_ms // 1000,

@@ -96,7 +96,7 @@ elif args[0] == "ps":
 elif args[0] == "restart":
     pass
 elif args[0] == "inspect":
-    print("healthy")
+    print("unhealthy" if flag("_unhealthy") else "healthy")
 elif args[0] == "exec":
     rest = args[1:]
     while rest[0] in ("-i", "-e"):
@@ -1204,3 +1204,22 @@ def test_timer_units_are_valid_and_the_wrapper_runs_the_guard(box, tmp_path):
     assert 'openclaw_api_spend_usd{window="since_topup"} 15.0' in lines
     assert 'openclaw_api_auth_mode{mode="subscription"} 1' in lines
     assert (box.spend / "ledger.jsonl").exists()  # the wrapper's state dir
+
+
+def test_guard_skips_the_flip_on_an_unhealthy_gateway_then_re_reads_the_mode(box):
+    box.auth("api")
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
+    box.put("probe", "exhausted")
+    before = json.dumps(box.config())
+    box.flag("_unhealthy")  # crash loop: the container answers exec, then dies
+    proc = box.run_guard(expect=1)
+    assert "flip skipped" in proc.stderr
+    assert "ROLLBACK FAILED" not in proc.stderr
+    assert json.dumps(box.config()) == before  # nothing patched
+    assert not (box.spend / "backoff.json").exists()  # not counted as a failed flip
+    assert (box.spend / "verify-mode.json").exists()
+    (box.state / "_unhealthy").unlink()
+    box.put("probe", "ok")
+    proc = box.run_guard()
+    assert "auth mode is api" in proc.stderr
+    assert not (box.spend / "verify-mode.json").exists()

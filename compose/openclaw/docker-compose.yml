@@ -127,6 +127,11 @@ services:
     # draining gateway and leaves the lease live for 300s, which a new container
     # (new hostname) cannot reclaim.
     stop_grace_period: 330s
+    # Not the policy's on-failure:5 (lifekit-stack#775): a heap crash loop
+    # spent the five retries in two hours and left the gateway stopped until
+    # started by hand. unless-stopped keeps retrying; Grafana's
+    # container-restarting rule reports the loop instead.
+    restart: unless-stopped
     deploy:
       resources:
         limits:
@@ -171,6 +176,11 @@ services:
       # process under compose's own restart policy.
       NODE_COMPILE_CACHE: /var/tmp/openclaw-compile-cache
       OPENCLAW_NO_RESPAWN: "1"
+      # V8 sized its old space at about 2 GB, and the gateway died of heap
+      # exhaustion (exit 134) with most of the 6g limit unused
+      # (lifekit-stack#775). 4 GB keeps ~2 GB of the limit for the agent CLIs,
+      # MCP servers and worker threads that share the container.
+      NODE_OPTIONS: --max-old-space-size=4096
       # The shared job queue's egress (skills/job-queue/jobq.py, docs/runbook.md
       # "Shared job queue"): the proxy queued downloads go out through, a
       # socks5h:// or http:// URL or "direct". Empty means the default, the PC
