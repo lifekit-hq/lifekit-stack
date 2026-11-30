@@ -78,7 +78,7 @@
 # slow "scheduled" section; [] when it cannot be built.
 # The dashboard never reads Lavish or fleet-home state. Writes TEXTFILE_DIR/fleet.prom:
 #   fleet_workers{state}                          active children by state, all homes
-#   fleet_decisions_open                          open captain decisions, all homes
+#   fleet_decisions_open                          open captain decisions (aged ones too), all homes
 #   fleet_oldest_decision_age_seconds             0 when none are open
 #   fleet_usage_limit_events_1h                   ledger lines naming a usage limit in the last hour
 #   fleet_summary_valid                           1 when every home's summary calls itself valid
@@ -423,6 +423,38 @@ publish_home() {
   # The ledger is megabytes: hand it to jq as files, never as arguments.
   : > "$hw/ledger.jsonl"
   [[ -r "$ledger_file" ]] && jq -cR 'fromjson? | objects' "$ledger_file" > "$hw/ledger.jsonl"
+
+  # Captain calls older than the snapshot's aging threshold: the summary
+  # buckets an undated captain hold that old as "aged" and leaves it out of
+  # decisions_open, though the captain still owes it. Its queued row carries it;
+  # it joins decisions_open (and counts.decisions_open) in the snapshot's own
+  # captain-hold shape. Every call then gets days_waited: whole days since its
+  # ledger needs-decision line, else its hold_age_days plus the whole days since
+  # the summary was generated, so the number grows with the publisher's clock.
+  jq --slurpfile ledger "$hw/ledger.jsonl" --argjson now "$NOW" '
+    def later: [((($now - .generated_epoch) / 86400) | floor), 0] | max;
+    def opened($d):
+      [$ledger[] | select(.task == $d.id and .key != null and .key == $d.key and .state == "needs-decision") | .ts | numbers] | min;
+    def waited($later):
+      (opened(.) as $o | if $o != null then [((($now - $o) / 86400) | floor), 0] | max else null end)
+      // (if (.hold_age_days | type) == "number" then (.hold_age_days | floor) + $later else null end);
+    later as $later
+    | ((.decisions_open | arrays) // []) as $dec
+    | [$dec[] | objects | .id] as $listed
+    | [(.queued | arrays | .[]) | objects
+       | select(.hold_bucket == "aged" and (.id | type) == "string" and (.id as $i | $listed | index($i) | not))
+       | {id, key: .id, verb: "captain-hold", summary: .title, reason: .hold_reason,
+          question: (.question // .title), hold_until: (.hold_until // null), hold_bucket,
+          hold_age_days: (.hold_age_days // null), source: "backlog"}] as $aged
+    | if (.decisions_open | type) == "array" or ($aged | length) > 0 then
+        .decisions_open = [($dec + $aged)[] | if type == "object" then . + {days_waited: waited($later)} else . end]
+      else . end
+    | if ($aged | length) > 0 and (.counts | type) == "object" and (.counts.decisions_open | type) == "number"
+      then .counts.decisions_open += ($aged | length) else . end' \
+    "$summary_file" > "$hw/summary.json" 2> "$hw/aged.err" \
+    || { echo "fleet-publisher: $id: aged captain calls not read: $(head -c 200 "$hw/aged.err")" >&2
+         cp "$summary_file" "$hw/summary.json"; }
+  summary_file="$hw/summary.json"
 
   # Start and land times from the ledger: the latest dispatch of each task, and
   # its merge (else its cleanup) as the landing.
