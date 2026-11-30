@@ -7250,6 +7250,15 @@ old sessions.
   `spend`, `billing`, `key-refused`) until it next sees `api` mode, so the
   alert clears once the operator switches back. If the flip fails (rolled
   back), the pass exits 1 and `host-unit-down-or-failed` reports the timer.
+  **Back-off:** each attempt hot-reloads the gateway twice (apply, rollback),
+  so after 3 consecutive failed flips (e.g. the subscription quota is out until
+  its weekly reset) the guard stops attempting the flip for 12 h: it prints one
+  line per pass, exits 0 and leaves the gateway config alone. The count and end
+  live in `backoff.json` in the guard's state dir and show in `auth-mode.sh
+  status` ("spend guard: backed off ... until ..."); a successful flip or the end
+  of the 12 h clears it. `OPENCLAW_SPEND_BACKOFF_FAILURES` /
+  `OPENCLAW_SPEND_BACKOFF_SECONDS` override the defaults; delete `backoff.json`
+  to retry now.
   `auth-mode.sh api` refuses while the estimate is past the threshold unless
   `--force`.
 - **Installing the timer** is a host step, like the other gauges (the deploy

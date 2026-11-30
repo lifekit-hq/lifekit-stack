@@ -40,7 +40,8 @@
 # Env: DOCKER (docker), AUTH_CHECK_AGENTS (kit), AUTH_MODE_HEALTH_WAIT (300 s),
 #      AUTH_MODE_SLEEP (5 s poll), SPEND_GUARD (path of spend_guard.py),
 #      AUTH_MODE_READ_TRIES (3), AUTH_MODE_READ_TIMEOUT (120 s per attempt),
-#      AUTH_MODE_READ_RETRY_SLEEP (5 s) - the bounded retry of each live config read.
+#      AUTH_MODE_READ_RETRY_SLEEP (5 s) - the bounded retry of each live config read,
+#      OPENCLAW_SPEND_STATE_DIR (the spend guard's state: its flip back-off in status).
 # Exit: 0 done, 1 failed or rolled back, 2 cannot run or refused, 3 the gateway is
 #       not reachable right now (container missing, restarting or refusing exec: a
 #       deploy restart takes a minute or two; the spend guard holds its last metric
@@ -56,6 +57,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/openclaw-gateway.sh
 source "$HERE/../lib/openclaw-gateway.sh"
 SPEND_GUARD="${SPEND_GUARD:-$HERE/spend_guard.py}"
+SPEND_STATE_DIR="${OPENCLAW_SPEND_STATE_DIR:-/var/lib/lifekit-openclaw-spend}"
 CHECK_AGENTS="${AUTH_CHECK_AGENTS:-kit}"
 HEALTH_WAIT="${AUTH_MODE_HEALTH_WAIT:-300}"
 POLL="${AUTH_MODE_SLEEP:-5}"
@@ -207,6 +209,13 @@ probe_key() {
     echo '{"result":"unknown","http":null,"detail":"probe could not run"}'
 }
 
+# guard_backoff -> the spend guard's flip back-off {failures, until} while it stands, else null
+guard_backoff() {
+  jq -c --argjson now "$(date +%s)" \
+    'if (.until // null) != null and .until > $now then {failures, until, untilIso: (.until | todate)} else null end' \
+    "$SPEND_STATE_DIR/backoff.json" 2> /dev/null || echo 'null'
+}
+
 spend_json() {
   python3 "$SPEND_GUARD" report --json 2>/dev/null || echo 'null'
 }
@@ -237,7 +246,8 @@ cmd_status() {
     probe="$(cat "$work/probe.json")"
     spend="$(cat "$work/spend.json")"
   fi
-  state="$(jq -c --argjson probe "$probe" --argjson spend "$spend" '. + {probe: $probe, spend: $spend}' <<< "$state")"
+  state="$(jq -c --argjson probe "$probe" --argjson spend "$spend" --argjson backoff "$(guard_backoff)" \
+    '. + {probe: $probe, spend: $spend, guardBackoff: $backoff}' <<< "$state")"
   if ((json)); then
     echo "$state"
     return
@@ -249,7 +259,8 @@ cmd_status() {
     (.agents[] | "agent \(.agent): key profile \(if .profile then "present" else "missing" end)" +
        (if (.disabled | length) > 0 then ", DISABLED (\(.disabled | join(", ")))" else "" end)),
     (if .probe then "key probe: \(.probe.result)" + (if .probe.http then " (http \(.probe.http))" else "" end) else empty end),
-    (if .spend then "spend: $\(.spend.since_topup_usd) of $\(.spend.credit_usd) since \(.spend.since) (\(.spend.used_percent)%), this month $\(.spend.month_usd); guard falls back at \(.spend.fallback_percent)%" else empty end)
+    (if .spend then "spend: $\(.spend.since_topup_usd) of $\(.spend.credit_usd) since \(.spend.since) (\(.spend.used_percent)%), this month $\(.spend.month_usd); guard falls back at \(.spend.fallback_percent)%" else empty end),
+    (if .guardBackoff then "spend guard: backed off after \(.guardBackoff.failures) failed flips to subscription, no flip attempts until \(.guardBackoff.untilIso)" else empty end)
   ' <<< "$state"
 }
 
