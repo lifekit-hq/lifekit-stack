@@ -5,8 +5,10 @@
 #                 "openclaw") with the anthropic:api-key profile, a SecretRef to
 #                 ANTHROPIC_API_KEY (prepaid Console credit)
 #   subscription  anthropic/* models run on the claude-cli runtime: OpenClaw
-#                 launches the unmodified Claude Code binary with its native login.
-#                 The setup-token profile is NEVER the fallback: OpenClaw's own
+#                 launches Claude Code, which runs on the setup token through the
+#                 image's claude-token-wrapper.py (CLAUDE_CODE_OAUTH_TOKEN in the
+#                 Claude Code process only; docs/secrets-runbook.md "Claude
+#                 service token"). The setup-token profile is NEVER the fallback: OpenClaw's own
 #                 client must not present a subscription OAuth token (Anthropic's
 #                 terms), so the fallback is this runtime switch, not a second profile.
 #

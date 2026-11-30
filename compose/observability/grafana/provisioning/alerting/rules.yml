@@ -1471,9 +1471,11 @@ groups:
             model:
               refId: A
               # Days until CLAUDE_OAUTH_TOKEN (the gateway file's one-year
-              # `claude setup-token`, SecretRef claude-oauth-token; read by
-              # devclaw and the other setup-token holders, not used by
-              # OpenClaw's own client) expires.
+              # `claude setup-token`, SecretRef claude-oauth-token; the
+              # gateway's Claude Code runs on it through
+              # claude-token-wrapper.py, devclaw and the other setup-token
+              # holders read it too; OpenClaw's own client never does)
+              # expires.
               # Nothing exports the expiry, so the date is written here: the
               # epoch is the expiry date in the token's docs/secrets.md
               # inventory row (a test keeps them equal). The yearly rotation
@@ -1510,14 +1512,140 @@ groups:
         annotations:
           summary: 'Claude service token expires in {{ printf "%.0f" $values.B.Value }} days'
           description: >-
-            CLAUDE_OAUTH_TOKEN (the one-year `claude setup-token` read by
-            devclaw and the other setup-token holders; OpenClaw's own client
-            does not use it, its fallback is the claude-cli runtime) expires
-            in {{ printf "%.0f" $values.B.Value }} days; after that those
-            consumers fail. Rotate it: `claude setup-token`, then
+            CLAUDE_OAUTH_TOKEN (the one-year `claude setup-token` the
+            OpenClaw gateway's Claude Code runs every agent turn on, also read
+            by devclaw and the other setup-token holders; OpenClaw's own
+            client never presents it) expires in {{ printf "%.0f" $values.B.Value }}
+            days; after that those consumers fail (the gateway falls back to
+            the stored Claude Code login, if one is still valid). Rotate it: `claude setup-token`, then
             `scripts/secrets/edit.sh gateway` (replace CLAUDE_OAUTH_TOKEN),
             and move the expiry date in this rule and in docs/secrets.md in
             the same PR (docs/secrets-runbook.md, "Claude service token").
+
+      - uid: claude-credential-expiring
+        title: A gateway Claude credential expires within 7 days
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Days until each Claude credential the OpenClaw gateway reports
+              # an expiry for (issue 781): the stored Claude Code login, which
+              # `claude auth status` shows only when Claude Code is not on the
+              # setup token, and every Anthropic OpenClaw auth profile with an
+              # expiresAt. Exported every 10 minutes by
+              # lifekit-claude-auth-expiry.timer
+              # (scripts/openclaw-auth/claude_auth_expiry.py).
+              expr: >-
+                (min by (credential, profile)
+                (lifekit_claude_credential_expiry_timestamp_seconds) - time())
+                / 86400
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: lt, params: [7]}
+        # No series is the healthy state on the setup token (no login expiry
+        # to report); a gauge that stopped is textfile-collector-stale's job.
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          service: openclaw
+          severity: warning
+        annotations:
+          summary: >-
+            Gateway Claude credential {{ $labels.credential }} {{ $labels.profile }}
+            expires in {{ printf "%.1f" $values.B.Value }} days
+          description: >-
+            The OpenClaw gateway's {{ $labels.credential }} credential
+            {{ $labels.profile }} expires in {{ printf "%.1f" $values.B.Value }}
+            days (negative: already expired). claude-code-login means Claude
+            Code is running on the stored interactive login instead of the
+            setup token: the login lapses about 30 days after `claude auth
+            login` and then every agent run fails (issue 781). Check
+            `docker exec openclaw-openclaw-gateway-1 claude auth status --json`
+            (authMethod should be oauth_token) and the wrapper's "setup token
+            unavailable" line in the gateway log; fix the SOPS mount or
+            CLAUDE_OAUTH_TOKEN. openclaw-profile is an OpenClaw auth profile:
+            renew it with `openclaw models auth`. docs/secrets-runbook.md,
+            "Claude service token".
+
+      - uid: claude-code-off-setup-token
+        title: Gateway Claude Code is not on the setup token
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # 1 when `claude auth status` in the gateway answered but did not
+              # report authMethod oauth_token (issue 781): claude-token-wrapper.py
+              # could not resolve the setup token and Claude Code fell back to
+              # the stored login, or has no credential at all. Exported every
+              # 10 minutes by lifekit-claude-auth-expiry.timer
+              # (scripts/openclaw-auth/claude_auth_expiry.py).
+              expr: >-
+                absent(lifekit_claude_code_auth_method{method="oauth_token"})
+                and on()
+                (lifekit_claude_auth_source_up{source="claude-auth-status"} == 1)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        # No series is the healthy state (on the token), and also a source
+        # that did not answer: the exporter's unit then fails
+        # (host-unit-down-or-failed), and a gauge that stopped is
+        # textfile-collector-stale's job.
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels:
+          service: openclaw
+          severity: warning
+        annotations:
+          summary: "Gateway Claude Code is not running on the setup token"
+          description: >-
+            `claude auth status` in the OpenClaw gateway has not reported
+            authMethod oauth_token for 10 minutes: claude-token-wrapper.py
+            cannot resolve CLAUDE_OAUTH_TOKEN, so Claude Code runs on the
+            stored interactive login, which lapses about 30 days after `claude
+            auth login` (issue 781), or on no credential at all. Find the
+            wrapper's "setup token unavailable" line in the gateway log and
+            fix the SOPS mount, the gateway age key or the value.
+            docs/secrets-runbook.md, "Claude service token".
 
       - uid: ledger-finance-drift
         title: Ledger finance drift

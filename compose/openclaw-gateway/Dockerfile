@@ -155,6 +155,23 @@ RUN mkdir -p /home/node/.npm-global \
     && cd /home/node \
     && rm -rf /home/node/.npm-global-src
 
+# Claude Code runs on the one-year setup token, not the interactive login
+# (issue 781, docs/secrets-runbook.md "Claude service token"): `claude` is
+# claude-token-wrapper.py, which puts CLAUDE_OAUTH_TOKEN from the SOPS resolver
+# into CLAUDE_CODE_OAUTH_TOKEN for the Claude Code process only and execs the
+# real binary. It sits inside the claude-code package tree on purpose: OpenClaw
+# binds a scheduled run to the realpath of `claude` and only accepts a script
+# that lives in the @anthropic-ai/claude-code package (a "package-tree"
+# runtime artifact); a wrapper elsewhere fails those runs with "executable
+# cannot be bound to one durable absolute owner". The build check runs without
+# the secret mounts, so the wrapper says the token is unavailable and falls
+# through to the binary; the test is that it reaches it.
+COPY --chown=node:node --chmod=0755 claude-token-wrapper.py \
+    /home/node/.npm-global/lib/node_modules/@anthropic-ai/claude-code/bin/lifekit-claude
+RUN ln -sfn ../lib/node_modules/@anthropic-ai/claude-code/bin/lifekit-claude \
+        /home/node/.npm-global/bin/claude \
+    && claude --version 2>/dev/null | grep -q 'Claude Code'
+
 # Keep label for scripts/docker-weekly-prune: deploy.sh retags the image that
 # ran the previous version as lifekit-openclaw:prev, and `docker image prune
 # -a` would delete it (no container uses it). Metadata only, so no layer

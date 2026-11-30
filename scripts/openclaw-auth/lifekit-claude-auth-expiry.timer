@@ -1,0 +1,10 @@
+[Unit]
+Description=Run lifekit-claude-auth-expiry every 10 minutes
+
+[Timer]
+OnBootSec=6min
+OnUnitActiveSec=10min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

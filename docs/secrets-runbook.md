@@ -189,17 +189,72 @@ the plaintext backstop.
 The gateway file holds two Anthropic credentials, and OpenClaw uses at most
 one of them at a time (runbook, "OpenClaw auth mode"): `ANTHROPIC_API_KEY`, a
 Console key with prepaid credit, used in `api` mode; and `CLAUDE_OAUTH_TOKEN`,
-a one-year token from `claude setup-token`, which OpenClaw does **not** use as a
-fallback (its own client must not present a subscription token; the fallback
-from the key is the switch to the `claude-cli` runtime, which uses the Claude
-Code login, not this token). The pieces on the box are host state, not the
-platform patch:
+a one-year token from `claude setup-token`, which OpenClaw's own client does
+**not** use as a fallback (it must not present a subscription token; the
+fallback from the key is the switch to the `claude-cli` runtime). That runtime
+is Claude Code, and Claude Code runs on this token (next section), not on the
+interactive Claude Code login. The OpenClaw pieces on the box are host state,
+not the platform patch:
 
 - each agent's own auth store holds an `anthropic:api-key` profile (type
   `api_key`) with `tokenRef {source: exec, provider: sops, id: anthropic-api-key}`,
   added by `scripts/openclaw-auth/auth-mode.sh api` (or `ensure-profiles`);
 - `auth.order.anthropic` is `["anthropic:api-key"]` in `api` mode and empty in
   `subscription` mode; `auth-mode.sh` sets it together with the model runtimes.
+
+**Claude Code in the gateway runs on this token (issue 781).** Where it lives:
+`CLAUDE_OAUTH_TOKEN` in `secrets/lifekit-gateway.env.sops`, read through the
+same SOPS resolver as every gateway SecretRef (id `claude-oauth-token`). The
+image's `claude` is `compose/openclaw-gateway/claude-token-wrapper.py`: on every
+Claude Code start it resolves the token and puts it in Claude Code's own
+`CLAUDE_CODE_OAUTH_TOKEN` for that process only, then execs the real binary.
+The variable is never in the container env, the compose file or OpenClaw's
+process, so OpenClaw's own client cannot present it; OpenClaw also strips it
+from the child env it builds, which is why the wrapper sets it after that.
+Before this, scheduled and hook-triggered runs (the finance-sentry webhooks,
+cron) ran on the interactive login in the shared Claude home, because OpenClaw
+runs them native-auth-only and never forwards a profile to them; that login's
+refresh token lapses about 30 days after `claude auth login`, and on 2026-11-30
+every finance run failed with "OAuth session expired and could not be
+refreshed". The wrapper leaves the env alone when a credential is already
+chosen (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, an OpenClaw-forwarded
+`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`). When the token cannot be resolved it logs `lifekit claude wrapper:
+setup token unavailable (...)` (never the value) and runs on the stored login.
+
+Check (prints no token):
+
+```bash
+docker exec openclaw-openclaw-gateway-1 claude auth status --json | jq '{authMethod, loginExpiresAt}'
+#   {"authMethod": "oauth_token", "loginExpiresAt": null}   on the token
+#   "claude.ai" plus a date means it fell back to the stored login
+docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper'   # 0
+```
+
+**Expiry alerts.** Three rules, all `warning`:
+
+- `claude-oauth-token-expiring`: 30 days before this token's documented
+  expiry (below). The box cannot read a setup token's expiry, so the date is
+  written in the rule.
+- `claude-credential-expiring`: 7 days before any Claude credential the
+  gateway reports an expiry for. `lifekit-claude-auth-expiry.timer` (every 10
+  minutes, installed by `scripts/host-gauge/install-host-gauges.sh`) runs
+  `scripts/openclaw-auth/claude_auth_expiry.py`, which reads
+  `claude auth status` and `openclaw models status` in the gateway and writes
+  `lifekit_claude_credential_expiry_timestamp_seconds{credential,profile}` to
+  `claude_auth_expiry.prom`. `credential="claude-code-login"` appears only when
+  Claude Code is on the stored login instead of this token: fix the wrapper's
+  source (the SOPS mount, the gateway age key, the value) rather than
+  re-logging in. `credential="openclaw-profile"` is an Anthropic OpenClaw auth
+  profile with an expiry (today the shared store's `anthropic:setup-token`,
+  2027-09-16); renew it the way it was created. On the token, with no
+  expiring profile near, the rule has no series and stays quiet.
+- `claude-code-off-setup-token`: the same exporter's
+  `lifekit_claude_code_auth_method{method}` has not said `oauth_token` for 10
+  minutes while `claude auth status` answers: the wrapper fell back to the
+  stored login (or there is no credential at all), so the setup token is not
+  resolving. It fires whatever the stored login's expiry, including when no
+  login is left to expire. Fix the wrapper's source as above; its
+  `setup token unavailable (...)` line in the gateway log says which part.
 
 **Current token:** created 2026-09-30, expires **2027-09-30**. The Grafana
 rule `claude-oauth-token-expiring` fires 30 days before the expiry. That date
@@ -219,8 +274,9 @@ is the rotation date: it is written in two places, the rule's epoch and the
 4. `pytest scripts/tests/test_secrets.py scripts/tests/test_alert_rules.py`,
    PR, CI green, merge. The gateway file is an OpenClaw deploy path, so the
    deploy runs `openclaw secrets reload`; no recreate. The Grafana reload in
-   the same deploy picks up the new date.
-5. Check it as below.
+   the same deploy picks up the new date. The gateway's Claude Code resolves
+   the token on every start, so it uses the new one from the next run on.
+5. Check it as below, and with `claude auth status` above.
 
 **Check:**
 
@@ -301,8 +357,9 @@ inputs (`scripts/bootstrap-vps.sh` header).
 5. `bash scripts/deploy.sh` as `lifekit`: the platform patch registers the
    provider and the refs on the fresh `openclaw.json`; the dry run proves the
    gateway key opens the file before anything is written.
-6. Interactive re-issues, as before: the Claude Code login, the Codex OAuth
-   login, the Google Workspace refresh token. Telegram needs nothing: the
+6. Interactive re-issues, as before: the Codex OAuth login, the Google
+   Workspace refresh token. The gateway's Claude Code needs no login: it runs
+   on `CLAUDE_OAUTH_TOKEN` from the gateway file ("Claude service token"). Telegram needs nothing: the
    tokens came from the gateway file.
 
 **Dry run, 2026-09-19.** Exercised in a scratch clone with scratch keys

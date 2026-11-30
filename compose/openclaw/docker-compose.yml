@@ -255,8 +255,10 @@ services:
       # anthropic/* models to "openclaw", scripts/openclaw-auth/auth-mode.sh,
       # docs/runbook.md "OpenClaw auth mode"): session files land in
       # .claude/projects (scripts/quota-share reads them). In subscription mode
-      # the claude binary authenticates with the native login kept in this
-      # home, not through an OpenClaw auth profile.
+      # Claude Code runs on the setup token through the image's
+      # claude-token-wrapper.py, not through an OpenClaw auth profile; the
+      # interactive login kept in this home is only its fallback
+      # (docs/secrets-runbook.md "Claude service token").
       - ${LIFEKIT_CLAUDE_HOME:-/home/lifekit/.claude}:/home/node/.claude
       - ${LIFEKIT_CLAUDE_JSON:-/home/lifekit/.claude.json}:/home/node/.claude.json
       # gh CLI auth for the Phase 5.5 code-task skill — set up once on the

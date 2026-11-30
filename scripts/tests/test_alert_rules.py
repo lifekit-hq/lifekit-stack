@@ -1087,3 +1087,119 @@ def test_openclaw_spend_guard_metrics_are_what_the_guard_writes():
     text = guard.render_prom(est, {"mode": "api"}, "ok", {"reason": "spend", "at": 1})
     for metric in ("openclaw_api_credit_used_percent", "openclaw_api_fallback_active"):
         assert any(line.startswith(metric) for line in text.splitlines())
+
+
+def load_claude_auth_expiry():
+    spec = importlib.util.spec_from_file_location(
+        "claude_auth_expiry", REPO / "scripts/openclaw-auth/claude_auth_expiry.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+EXPIRY_EXPORTER = load_claude_auth_expiry()
+
+
+def exported_series(samples: list) -> list[tuple[str, float]]:
+    """(selector, value) pairs from the exporter's own textfile output."""
+    text = EXPIRY_EXPORTER.render_prom(samples)
+    pairs = []
+    for line in text.splitlines():
+        if line and not line.startswith("#"):
+            selector, value = line.rsplit(" ", 1)
+            pairs.append((selector, float(value)))
+    return pairs
+
+
+def test_claude_credential_rule_alerts_a_week_ahead():
+    # Issue 781: alert a week before any gateway Claude credential expires.
+    rule = RULES["claude-credential-expiring"]
+    assert threshold(rule) == ("lt", 7)
+    assert rule["labels"]["severity"] == "warning"
+    # On the setup token there is no series at all; that must not alert.
+    assert rule["noDataState"] == "OK"
+
+
+DAY_S = 86400
+# promtool evaluates at 5m = 300s after epoch 0; the exporter reads ms epochs.
+AT = 300
+
+
+def login(days: float) -> dict:
+    return {"authMethod": "claude.ai", "loginExpiresAt": (AT + days * DAY_S) * 1000}
+
+
+def profiles(*days: float) -> dict:
+    return {
+        "auth": {
+            "oauth": {
+                "profiles": [
+                    {
+                        "profileId": f"anthropic:{i}",
+                        "provider": "anthropic",
+                        "expiresAt": (AT + d * DAY_S) * 1000,
+                    }
+                    for i, d in enumerate(days)
+                ]
+            }
+        }
+    }
+
+
+ON_TOKEN = {"authMethod": "oauth_token", "loginExpiresAt": None}
+
+
+@pytest.mark.parametrize(
+    ("status", "models", "fires"),
+    [
+        (ON_TOKEN, profiles(), False),
+        (login(30), profiles(), False),
+        (login(6), profiles(), True),
+        (login(-AT / DAY_S), profiles(), True),
+        (ON_TOKEN, profiles(300, 2), True),
+        (ON_TOKEN, profiles(300, 8), False),
+    ],
+)
+def test_claude_credential_rule_fires_inside_seven_days(status, models, fires):
+    e = EXPIRY_EXPORTER
+    series = exported_series(e.claude_samples(status) + e.profile_samples(models))
+    rule = RULES["claude-credential-expiring"]
+    (expr,) = queries(rule)
+    _, limit = threshold(rule)
+    code, output = promtool_expr_alerts(
+        f"({expr}) < {limit}", [(s, f"{v}x10") for s, v in series], "5m"
+    )
+    if fires:
+        assert code != 0 and "got:" in output, output
+    else:
+        assert code == 0, output
+
+
+def test_claude_code_off_setup_token_rule_waits_ten_minutes():
+    rule = RULES["claude-code-off-setup-token"]
+    assert rule["for"] == "10m"
+    assert rule["labels"] == {"service": "openclaw", "severity": "warning"}
+    assert rule["noDataState"] == "OK"
+
+
+@pytest.mark.parametrize(
+    ("status", "fires"),
+    [
+        # On the setup token.
+        (ON_TOKEN, False),
+        # The wrapper fell back to the stored login, however far its expiry.
+        (login(25), True),
+        # No credential left: signed out, no authMethod at all.
+        ({"loggedIn": False}, True),
+        # `claude auth status` did not answer: the unit failing says so instead.
+        (None, False),
+    ],
+)
+def test_claude_code_off_setup_token_rule_fires_off_the_token(status, fires):
+    series = exported_series(EXPIRY_EXPORTER.claude_samples(status))
+    code, output = promtool_alerts("claude-code-off-setup-token", series)
+    if fires:
+        assert code != 0 and "got:" in output, output
+    else:
+        assert code == 0, output

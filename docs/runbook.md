@@ -7121,14 +7121,16 @@ is the one switch between them:
 | Mode | The `anthropic/*` models run on | Billed to | Auth |
 | --- | --- | --- | --- |
 | `api` | the direct runtime (`agentRuntime.id: openclaw`) | the prepaid Console credit | profile `anthropic:api-key`, a SecretRef to `ANTHROPIC_API_KEY` (`auth.order.anthropic` is exactly that profile) |
-| `subscription` (the default) | the Claude Code runtime (`claude-cli`): OpenClaw launches the unmodified `claude` binary | the shared Claude account quota | the binary's own native login; `auth.order.anthropic` is empty |
+| `subscription` (the default) | the Claude Code runtime (`claude-cli`): OpenClaw launches `claude`, the image's token wrapper around the unmodified binary | the shared Claude account quota | Claude Code's own credential: the one-year setup token `CLAUDE_OAUTH_TOKEN`, which the wrapper puts in `CLAUDE_CODE_OAUTH_TOKEN` for the Claude Code process only (`docs/secrets-runbook.md` "Claude service token"; the stored interactive login only if the token cannot be resolved); `auth.order.anthropic` is empty |
 
 The Console credit is not valid for Claude Code, so credit is only spent on
 the direct runtime: `api` mode must change the runtime, not just the profile.
 The `anthropic:setup-token` profile is **never** the fallback: OpenClaw's own
 client presenting a subscription OAuth token is the use Anthropic's terms
 exclude (2026-10-31 analysis), so the fallback from the API key is the switch
-to the `claude-cli` runtime.
+to the `claude-cli` runtime. Claude Code itself presenting the setup token is
+Claude Code's own client using it, which is what the token is for; OpenClaw's
+process never holds it.
 
 ```bash
 cd /srv/lifekit-stack/scripts/openclaw-auth
@@ -7980,6 +7982,8 @@ the rule, labels, what was done and the verification result:
 | `notify-relay-cannot-deliver` (critical) | `docker logs compose-notify-relay-1 --tail 100` | Repairing the Telegram bot setup | At once: R4 (the owner's incident path is down) |
 | `openclaw-run-failed` (critical) | `docker exec openclaw-openclaw-gateway-1 openclaw cron list --all`, `cron runs <id> --limit 5`, `tasks list --status failed`. Timeouts and "receipt authority unavailable" are transient: log-only (the next scheduled run is the retry). A config or code cause: ISSUE | A gateway restart; a manual re-run of a job that announces to the owner | The same job fails 3 in a row, or one error class 3 or more times in 7 days: ISSUE and report. An auth-class error: report |
 | `claude-oauth-token-expiring` (warning) | Prepare the branch with the date edits (`docs/secrets-runbook.md`, token rotation) | Renewing the token | First firing |
+| `claude-credential-expiring` (warning) | `docker exec openclaw-openclaw-gateway-1 claude auth status --json` (authMethod, no token value) and the wrapper's "setup token unavailable" line in the gateway log (`docs/secrets-runbook.md`, "Claude service token") | Fixing the SOPS mount or `CLAUDE_OAUTH_TOKEN`; `openclaw models auth` for an `openclaw-profile` | First firing; an already expired credential: R4 |
+| `claude-code-off-setup-token` (warning) | As `claude-credential-expiring`: find the wrapper's "setup token unavailable" line and its cause | Fixing the SOPS mount, the gateway age key or the value, then a gateway restart | First firing |
 | `ledger-finance-drift` (warning) | Read the drifting file; with no finance facts in it, a PR adding it to `WORKSPACE_ALLOW` | Carrying the facts to finance-sentry and retiring the file | Finance facts present: one request for a decision |
 | `openclaw-api-credit-50` (warning) | `bash /srv/lifekit-stack/scripts/openclaw-auth/auth-mode.sh status` for the estimate and key state ("OpenClaw auth mode") | Top-ups, key changes, switching modes | Log-only; the 75% rule is the page |
 | `openclaw-api-credit-75` (critical) | As `openclaw-api-credit-50`; report the estimate and the days left at the current burn | Top-ups (captain: Console credit, then `credit_usd` in `scripts/openclaw-auth/credit.json` by PR) | One request for the captain: top up or let the guard fall back at 95% |
@@ -8038,7 +8042,7 @@ Common causes:
 1. **Telegram token rotated** — compare the account's bot token (a SOPS secret, see `docs/secrets.md`) against your BotFather token. Rotate it there, then `openclaw secrets reload`.
 2. **Polling stalled** — `docker compose -p openclaw restart openclaw-gateway`.
 3. **OpenClaw OOM** — `dmesg | grep -i oom`. If yes, scale up the VPS.
-4. **Anthropic auth failing** — `bash /srv/lifekit-stack/scripts/openclaw-auth/auth-mode.sh status` says which mode the box is in and whether the key probe is accepted ("OpenClaw auth mode" above). In `api` mode a `rejected`/`exhausted` probe or a profile disabled for billing means the spend guard flips to `subscription` on its next pass (or run `auth-mode.sh subscription` now); in `subscription` mode the Claude Code login inside the gateway's Claude home may have expired (`docker exec openclaw-openclaw-gateway-1 claude auth status`; re-login is the captain's interactive `claude auth login`, see the 2026-10-31 usage report). The key's rotation and the SecretRef refs are in `docs/secrets-runbook.md`, "Claude service token"; `openclaw secrets audit --allow-exec` must show no unresolved ref.
+4. **Anthropic auth failing** — `bash /srv/lifekit-stack/scripts/openclaw-auth/auth-mode.sh status` says which mode the box is in and whether the key probe is accepted ("OpenClaw auth mode" above). In `api` mode a `rejected`/`exhausted` probe or a profile disabled for billing means the spend guard flips to `subscription` on its next pass (or run `auth-mode.sh subscription` now); in `subscription` mode check `docker exec openclaw-openclaw-gateway-1 claude auth status --json`: `authMethod` must be `oauth_token` (the setup token); `claude.ai` means the token wrapper fell back to the stored login, whose expiry `claude-credential-expiring` watches, so fix the token source (`docs/secrets-runbook.md` "Claude service token") rather than re-logging in. The key's rotation and the SecretRef refs are in `docs/secrets-runbook.md`, "Claude service token"; `openclaw secrets audit --allow-exec` must show no unresolved ref.
 
 ## When a skill says "command not found" or "sharp: missing native binary"
 
