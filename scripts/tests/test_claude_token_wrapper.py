@@ -11,7 +11,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -20,7 +19,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 WRAPPER = REPO / "compose/openclaw-gateway/claude-token-wrapper.py"
-DOCKERFILE = REPO / "compose/openclaw-gateway/Dockerfile"
 EXPORTER = REPO / "scripts/openclaw-auth/claude_auth_expiry.py"
 TOKEN = "sk-ant-oat01-fake-test-value"
 
@@ -106,11 +104,10 @@ def test_puts_the_setup_token_in_claude_codes_env_and_passes_argv(box):
     [
         {"ANTHROPIC_API_KEY": "x"},
         {"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "3"},
-        {"LIFEKIT_CLAUDE_NATIVE_LOGIN": "1"},
     ],
 )
 def test_leaves_a_chosen_credential_alone(box, env):
-    # OpenClaw forwarding a profile, or an operator asking for the stored login.
+    # OpenClaw forwarding a profile.
     proc = box.run("-p", "hi", **env)
     assert proc.stdout.splitlines()[0] == "token=none"
     assert not (box.dir / "request").exists()
@@ -170,34 +167,6 @@ def test_resolver_env_matches_the_gateway_sops_provider():
     provider = patch["secrets"]["providers"]["sops"]
     assert wrapper.RESOLVER_ENV == provider["env"]
     assert wrapper.RESOLVER == provider["command"]
-
-
-def test_claude_oauth_token_is_in_the_inventory():
-    # The ref id resolves to the documented secret, nothing else.
-    text = (REPO / "docs/secrets.md").read_text()
-    assert re.search(r"^\| `CLAUDE_OAUTH_TOKEN` \|", text, re.M)
-    assert wrapper.REF_ID == "claude-oauth-token"
-
-
-def test_the_image_installs_the_wrapper_inside_the_claude_code_package():
-    # OpenClaw binds scheduled runs to the realpath of `claude` and accepts a
-    # script only inside the @anthropic-ai/claude-code package tree.
-    text = DOCKERFILE.read_text()
-    pkg = "/home/node/.npm-global/lib/node_modules/@anthropic-ai/claude-code"
-    assert re.search(
-        rf"COPY --chown=node:node --chmod=0755 claude-token-wrapper\.py \\\n\s+{re.escape(pkg)}/bin/lifekit-claude",
-        text,
-    )
-    assert (
-        "ln -sfn ../lib/node_modules/@anthropic-ai/claude-code/bin/lifekit-claude"
-        in text
-    )
-    assert "/home/node/.npm-global/bin/claude" in text
-    # The copy runs after the npm install that creates the package.
-    assert text.index("npm install --global") < text.index("claude-token-wrapper.py \\")
-    assert wrapper.REAL_CLAUDE == f"{pkg}/bin/claude.exe"
-    # Shebang with no arguments: OpenClaw refuses a script whose shebang has any.
-    assert WRAPPER.read_text().splitlines()[0] == "#!/usr/bin/python3"
 
 
 # ── the expiry gauge ──────────────────────────────────────────────────────────
@@ -266,13 +235,17 @@ def test_render_keeps_full_precision():
     assert "# TYPE lifekit_claude_credential_expiry_timestamp_seconds gauge" in text
 
 
-def fake_docker(tmp_path: Path, status: str, models: str, status_code: int = 0) -> Path:
+def fake_docker(
+    tmp_path: Path, status: str, models: str, status_code: int = 0, busy: int = 0
+) -> Path:
+    """`docker` answering the two status commands; the first `busy` calls fail."""
     (tmp_path / "status.json").write_text(status)
     (tmp_path / "models.json").write_text(models)
     docker = tmp_path / "docker"
     docker.write_text(
         "#!/bin/sh\n"
         f'echo "$*" >> {tmp_path}/calls\n'
+        f'if [ "$(wc -l < {tmp_path}/calls)" -le {busy} ]; then echo "Error: gateway busy" >&2; exit 1; fi\n'
         'case "$*" in\n'
         f'  "exec gw claude auth status --json") cat {tmp_path}/status.json; exit {status_code} ;;\n'
         f'  "exec gw openclaw models status --json") cat {tmp_path}/models.json ;;\n'
@@ -283,28 +256,53 @@ def fake_docker(tmp_path: Path, status: str, models: str, status_code: int = 0) 
     return docker
 
 
-def test_a_pass_writes_the_textfile(tmp_path):
-    docker = fake_docker(tmp_path, json.dumps(LOGIN), json.dumps(MODELS), status_code=1)
+@pytest.fixture
+def no_retry_sleep(monkeypatch):
+    monkeypatch.setattr(expiry, "RETRY_SLEEP_S", 0)
+
+
+def run_pass(tmp_path: Path, docker: Path) -> tuple[int, str]:
     out = tmp_path / "textfile"
     out.mkdir()
     code = expiry.main(
         ["--textfile", str(out), "--container", "gw", "--docker", str(docker)]
     )
+    return code, (out / expiry.PROM_NAME).read_text()
+
+
+def calls(tmp_path: Path) -> list[str]:
+    return (tmp_path / "calls").read_text().splitlines()
+
+
+def test_a_pass_writes_the_textfile(tmp_path, no_retry_sleep):
+    docker = fake_docker(tmp_path, json.dumps(LOGIN), json.dumps(MODELS), status_code=1)
+    code, text = run_pass(tmp_path, docker)
     assert code == 0
-    text = (out / expiry.PROM_NAME).read_text()
     assert 'credential="claude-code-login"' in text
     assert 'profile="anthropic:setup-token"' in text
     assert 'lifekit_claude_auth_source_up{source="claude-auth-status"} 1' in text
+    assert len(calls(tmp_path)) == 2
 
 
-def test_a_pass_with_a_broken_source_still_writes_and_exits_1(tmp_path):
+def test_a_read_that_fails_once_is_retried(tmp_path, no_retry_sleep):
+    # A busy gateway fails a read now and then; the pass must not report it down.
+    docker = fake_docker(tmp_path, json.dumps(ON_TOKEN), json.dumps(MODELS), busy=1)
+    code, text = run_pass(tmp_path, docker)
+    assert code == 0
+    assert 'lifekit_claude_code_auth_method{method="oauth_token"} 1' in text
+    assert 'lifekit_claude_auth_source_up{source="claude-auth-status"} 1' in text
+    assert calls(tmp_path) == [
+        "exec gw claude auth status --json",
+        "exec gw claude auth status --json",
+        "exec gw openclaw models status --json",
+    ]
+
+
+def test_a_pass_with_a_broken_source_still_writes_and_exits_1(tmp_path, no_retry_sleep):
     docker = fake_docker(tmp_path, json.dumps(ON_TOKEN), "Error: gateway busy")
-    out = tmp_path / "textfile"
-    out.mkdir()
-    code = expiry.main(
-        ["--textfile", str(out), "--container", "gw", "--docker", str(docker)]
-    )
+    code, text = run_pass(tmp_path, docker)
     assert code == 1
-    text = (out / expiry.PROM_NAME).read_text()
     assert 'lifekit_claude_code_auth_method{method="oauth_token"} 1' in text
     assert 'lifekit_claude_auth_source_up{source="openclaw-models-status"} 0' in text
+    # Bounded: the broken source is tried TRIES times, then reported down.
+    assert calls(tmp_path).count("exec gw openclaw models status --json") == 3

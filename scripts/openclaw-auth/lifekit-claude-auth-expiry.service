@@ -9,9 +9,10 @@ Type=oneshot
 # exec calls, and owner of the textfile directory. install-host-gauges.sh
 # substitutes the placeholder at install time.
 User=__ADMIN_USER__
-# Two gateway calls (claude auth status, openclaw models status) at up to
-# 2 minutes each; a hung gateway must not pile up runs behind the timer.
-TimeoutStartSec=5min
+# Two gateway calls (claude auth status, openclaw models status), each up to
+# 3 attempts of 1 minute; a hung gateway must not run into the next 10-minute
+# pass.
+TimeoutStartSec=9min
 ExecStart=/usr/local/bin/lifekit-claude-auth-expiry.sh /var/lib/node_exporter/textfile
 NoNewPrivileges=yes
 PrivateTmp=yes

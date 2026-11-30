@@ -19,12 +19,11 @@ cannot present the token (docs/secrets-runbook.md "Claude service token").
 
 It leaves the environment alone when a credential is already chosen:
 ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN or CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR
-set (OpenClaw forwarding a profile), or LIFEKIT_CLAUDE_NATIVE_LOGIN=1 (an
-operator who wants the stored login, e.g. `claude auth login`). When the token
-cannot be resolved it says so on stderr, without the value, and runs Claude Code
-on the stored login: a run that can still work beats one that certainly fails,
-and the expiry alert (claude-credential-expiring) sees the stored login's
-expiry reappear in `claude auth status`.
+set (OpenClaw forwarding a profile). When the token cannot be resolved it says
+so on stderr, without the value, and runs Claude Code on the stored login: a
+run that can still work beats one that certainly fails, and the
+claude-code-off-setup-token alert sees `claude auth status` report a method
+other than oauth_token.
 
 Stdlib only. The value is never written to a file, argv or stderr.
 """
@@ -101,9 +100,7 @@ def resolve() -> str | None:
 
 def main() -> None:
     env = dict(os.environ)
-    if env.get("LIFEKIT_CLAUDE_NATIVE_LOGIN") != "1" and not any(
-        env.get(k) for k in CHOSEN
-    ):
+    if not any(env.get(k) for k in CHOSEN):
         token = resolve()
         if token:
             env["CLAUDE_CODE_OAUTH_TOKEN"] = token

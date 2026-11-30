@@ -1089,16 +1089,32 @@ def test_openclaw_spend_guard_metrics_are_what_the_guard_writes():
         assert any(line.startswith(metric) for line in text.splitlines())
 
 
-def test_claude_credential_rule_reads_the_exported_expiry_at_seven_days():
-    # Issue 781: alert a week before any gateway Claude credential expires.
+def load_claude_auth_expiry():
     spec = importlib.util.spec_from_file_location(
         "claude_auth_expiry", REPO / "scripts/openclaw-auth/claude_auth_expiry.py"
     )
-    expiry = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(expiry)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+EXPIRY_EXPORTER = load_claude_auth_expiry()
+
+
+def exported_series(samples: list) -> list[tuple[str, float]]:
+    """(selector, value) pairs from the exporter's own textfile output."""
+    text = EXPIRY_EXPORTER.render_prom(samples)
+    pairs = []
+    for line in text.splitlines():
+        if line and not line.startswith("#"):
+            selector, value = line.rsplit(" ", 1)
+            pairs.append((selector, float(value)))
+    return pairs
+
+
+def test_claude_credential_rule_alerts_a_week_ahead():
+    # Issue 781: alert a week before any gateway Claude credential expires.
     rule = RULES["claude-credential-expiring"]
-    (expr,) = queries(rule)
-    assert expiry.EXPIRY in expr
     assert threshold(rule) == ("lt", 7)
     assert rule["labels"]["severity"] == "warning"
     # On the setup token there is no series at all; that must not alert.
@@ -1106,33 +1122,83 @@ def test_claude_credential_rule_reads_the_exported_expiry_at_seven_days():
 
 
 DAY_S = 86400
-EXPIRY_SERIES = "lifekit_claude_credential_expiry_timestamp_seconds"
+# promtool evaluates at 5m = 300s after epoch 0; the exporter reads ms epochs.
+AT = 300
+
+
+def login(days: float) -> dict:
+    return {"authMethod": "claude.ai", "loginExpiresAt": (AT + days * DAY_S) * 1000}
+
+
+def profiles(*days: float) -> dict:
+    return {
+        "auth": {
+            "oauth": {
+                "profiles": [
+                    {
+                        "profileId": f"anthropic:{i}",
+                        "provider": "anthropic",
+                        "expiresAt": (AT + d * DAY_S) * 1000,
+                    }
+                    for i, d in enumerate(days)
+                ]
+            }
+        }
+    }
+
+
+ON_TOKEN = {"authMethod": "oauth_token", "loginExpiresAt": None}
 
 
 @pytest.mark.parametrize(
-    ("series", "fires"),
+    ("status", "models", "fires"),
     [
-        ([], False),
-        # promtool evaluates at 5m = 300s after epoch 0
-        ([(EXPIRY_SERIES + '{credential="claude-code-login",profile=""}', 300 + 30 * DAY_S)], False),
-        ([(EXPIRY_SERIES + '{credential="claude-code-login",profile=""}', 300 + 6 * DAY_S)], True),
-        ([(EXPIRY_SERIES + '{credential="claude-code-login",profile=""}', 0)], True),
-        (
-            [
-                (EXPIRY_SERIES + '{credential="openclaw-profile",profile="anthropic:a"}', 300 + 300 * DAY_S),
-                (EXPIRY_SERIES + '{credential="openclaw-profile",profile="anthropic:b"}', 300 + 2 * DAY_S),
-            ],
-            True,
-        ),
+        (ON_TOKEN, profiles(), False),
+        (login(30), profiles(), False),
+        (login(6), profiles(), True),
+        (login(-AT / DAY_S), profiles(), True),
+        (ON_TOKEN, profiles(300, 2), True),
+        (ON_TOKEN, profiles(300, 8), False),
     ],
-)  # fmt: skip
-def test_claude_credential_rule_fires_inside_seven_days(series, fires):
+)
+def test_claude_credential_rule_fires_inside_seven_days(status, models, fires):
+    e = EXPIRY_EXPORTER
+    series = exported_series(e.claude_samples(status) + e.profile_samples(models))
     rule = RULES["claude-credential-expiring"]
     (expr,) = queries(rule)
     _, limit = threshold(rule)
     code, output = promtool_expr_alerts(
         f"({expr}) < {limit}", [(s, f"{v}x10") for s, v in series], "5m"
     )
+    if fires:
+        assert code != 0 and "got:" in output, output
+    else:
+        assert code == 0, output
+
+
+def test_claude_code_off_setup_token_rule_waits_ten_minutes():
+    rule = RULES["claude-code-off-setup-token"]
+    assert rule["for"] == "10m"
+    assert rule["labels"] == {"service": "openclaw", "severity": "warning"}
+    assert rule["noDataState"] == "OK"
+
+
+@pytest.mark.parametrize(
+    ("status", "fires"),
+    [
+        # On the setup token.
+        (ON_TOKEN, False),
+        # The wrapper fell back to the stored login, however far its expiry.
+        (login(25), True),
+        # No credential left: signed out, no authMethod at all.
+        ({"loggedIn": False}, True),
+        # `claude auth status` did not answer: the unit failing says so instead.
+        (None, False),
+    ],
+)
+def test_claude_code_off_setup_token_rule_fires_off_the_token(status, fires):
+    series = exported_series(EXPIRY_EXPORTER.claude_samples(status))
+    code, output = promtool_alerts("claude-code-off-setup-token", series)
     if fires:
         assert code != 0 and "got:" in output, output
     else:

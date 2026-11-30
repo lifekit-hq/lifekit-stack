@@ -21,7 +21,9 @@ date is the claude-oauth-token-expiring rule's (30 days).
 Writes claude_auth_expiry.prom into node-exporter's textfile directory for the
 container given (lifekit-claude-auth-expiry.sh finds the production gateway;
 with none running it skips the pass, so textfile-collector-stale says the gauge
-stopped instead of the alert going quiet). A source that does not answer is
+stopped instead of the alert going quiet). A busy gateway fails a read now and
+then (scripts/openclaw-auth/auth-mode.sh retries its reads for the same
+reason), so each source gets TRIES attempts; one that still does not answer is
 exported as lifekit_claude_auth_source_up 0 and the pass exits 1. Stdlib only;
 no credential value is read, only the status fields.
 
@@ -37,34 +39,42 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
 PROM_NAME = "claude_auth_expiry.prom"
-TIMEOUT_S = 120
+TIMEOUT_S = 60
+TRIES = 3
+RETRY_SLEEP_S = 5
 EXPIRY = "lifekit_claude_credential_expiry_timestamp_seconds"
 METHOD = "lifekit_claude_code_auth_method"
 SOURCE_UP = "lifekit_claude_auth_source_up"
 
 
 def gateway_json(docker: str, cid: str, *cmd: str) -> dict | None:
-    """Run cmd in the gateway; its JSON reply, or None when there is none."""
-    try:
-        proc = subprocess.run(
-            [docker, "exec", cid, *cmd],
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_S,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return None
-    # `claude auth status` exits non-zero when signed out but still prints JSON.
-    try:
-        reply = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        return None
-    return reply if isinstance(reply, dict) else None
+    """Run cmd in the gateway; its JSON reply, or None when no attempt gave one."""
+    for attempt in range(TRIES):
+        if attempt:
+            time.sleep(RETRY_SLEEP_S)
+        try:
+            proc = subprocess.run(
+                [docker, "exec", cid, *cmd],
+                capture_output=True,
+                text=True,
+                timeout=TIMEOUT_S,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        # `claude auth status` exits non-zero when signed out but still prints JSON.
+        try:
+            reply = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(reply, dict):
+            return reply
+    return None
 
 
 def epoch_seconds(value) -> float | None:

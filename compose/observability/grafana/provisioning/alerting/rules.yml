@@ -1587,6 +1587,66 @@ groups:
             renew it with `openclaw models auth`. docs/secrets-runbook.md,
             "Claude service token".
 
+      - uid: claude-code-off-setup-token
+        title: Gateway Claude Code is not on the setup token
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # 1 when `claude auth status` in the gateway answered but did not
+              # report authMethod oauth_token (issue 781): claude-token-wrapper.py
+              # could not resolve the setup token and Claude Code fell back to
+              # the stored login, or has no credential at all. Exported every
+              # 10 minutes by lifekit-claude-auth-expiry.timer
+              # (scripts/openclaw-auth/claude_auth_expiry.py).
+              expr: >-
+                absent(lifekit_claude_code_auth_method{method="oauth_token"})
+                and on()
+                (lifekit_claude_auth_source_up{source="claude-auth-status"} == 1)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        # No series is the healthy state (on the token), and also a source
+        # that did not answer: the exporter's unit then fails
+        # (host-unit-down-or-failed), and a gauge that stopped is
+        # textfile-collector-stale's job.
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels:
+          service: openclaw
+          severity: warning
+        annotations:
+          summary: "Gateway Claude Code is not running on the setup token"
+          description: >-
+            `claude auth status` in the OpenClaw gateway has not reported
+            authMethod oauth_token for 10 minutes: claude-token-wrapper.py
+            cannot resolve CLAUDE_OAUTH_TOKEN, so Claude Code runs on the
+            stored interactive login, which lapses about 30 days after `claude
+            auth login` (issue 781), or on no credential at all. Find the
+            wrapper's "setup token unavailable" line in the gateway log and
+            fix the SOPS mount, the gateway age key or the value.
+            docs/secrets-runbook.md, "Claude service token".
+
       - uid: ledger-finance-drift
         title: Ledger finance drift
         condition: C

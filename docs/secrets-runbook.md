@@ -218,8 +218,7 @@ refresh token lapses about 30 days after `claude auth login`, and on 2026-11-30
 every finance run failed with "OAuth session expired and could not be
 refreshed". The wrapper leaves the env alone when a credential is already
 chosen (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, an OpenClaw-forwarded
-`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`) or `LIFEKIT_CLAUDE_NATIVE_LOGIN=1`
-is set. When the token cannot be resolved it logs `lifekit claude wrapper:
+`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`). When the token cannot be resolved it logs `lifekit claude wrapper:
 setup token unavailable (...)` (never the value) and runs on the stored login.
 
 Check (prints no token):
@@ -231,7 +230,7 @@ docker exec openclaw-openclaw-gateway-1 claude auth status --json | jq '{authMet
 docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper'   # 0
 ```
 
-**Expiry alerts.** Two rules, both `warning`:
+**Expiry alerts.** Three rules, all `warning`:
 
 - `claude-oauth-token-expiring`: 30 days before this token's documented
   expiry (below). The box cannot read a setup token's expiry, so the date is
@@ -249,6 +248,13 @@ docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper' 
   profile with an expiry (today the shared store's `anthropic:setup-token`,
   2027-09-16); renew it the way it was created. On the token, with no
   expiring profile near, the rule has no series and stays quiet.
+- `claude-code-off-setup-token`: the same exporter's
+  `lifekit_claude_code_auth_method{method}` has not said `oauth_token` for 10
+  minutes while `claude auth status` answers: the wrapper fell back to the
+  stored login (or there is no credential at all), so the setup token is not
+  resolving. It fires whatever the stored login's expiry, including when no
+  login is left to expire. Fix the wrapper's source as above; its
+  `setup token unavailable (...)` line in the gateway log says which part.
 
 **Current token:** created 2026-09-30, expires **2027-09-30**. The Grafana
 rule `claude-oauth-token-expiring` fires 30 days before the expiry. That date
