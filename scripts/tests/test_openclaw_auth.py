@@ -1228,6 +1228,8 @@ def test_guard_skips_the_flip_on_an_unhealthy_gateway_then_re_reads_the_mode(box
     proc = box.run_guard()
     assert "auth mode is api" in proc.stderr
     assert not (box.spend / "verify-mode.json").exists()
+    assert not (box.spend / "fallback.json").exists()
+    assert not any(ln.startswith("openclaw_api_fallback_active") for ln in box.prom())
 
 
 def test_guard_does_not_count_a_gateway_lost_mid_flip_and_re_reads_the_mode(box):
@@ -1247,3 +1249,6 @@ def test_guard_does_not_count_a_gateway_lost_mid_flip_and_re_reads_the_mode(box)
     proc = box.run_guard()
     assert "auth mode is subscription" in proc.stderr
     assert not (box.spend / "verify-mode.json").exists()
+    assert 'openclaw_api_fallback_active{reason="key-refused"} 1' in box.prom()
+    marker = json.loads((box.spend / "fallback.json").read_text())
+    assert marker["reason"] == "key-refused"

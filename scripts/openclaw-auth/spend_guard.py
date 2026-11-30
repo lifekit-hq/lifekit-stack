@@ -506,6 +506,22 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
             f"spend guard: gateway back after an interrupted flip; auth mode is {state['mode']}",
             file=sys.stderr,
         )
+        try:
+            interrupted = json.loads(verify_path.read_text())
+        except (OSError, ValueError):
+            interrupted = {}
+        if (
+            state["mode"] == "subscription"
+            and not marker
+            and isinstance(interrupted, dict)
+        ):
+            marker = {
+                "reason": interrupted.get("reason") or "unknown",
+                "at": interrupted.get("at", now_s),
+                "used_percent": None,
+            }
+            Path(args.state_dir).mkdir(parents=True, exist_ok=True)
+            marker_path.write_text(json.dumps(marker))
         verify_path.unlink(missing_ok=True)
     if not reason and backoff["until"] is None and backoff["failures"]:
         backoff_path.unlink(missing_ok=True)
