@@ -2768,7 +2768,15 @@ def goal_pr_outcomes(
     """(goal, outcome) for each PR of a goal repo the fleet merged in the
     window (ledger_merges) whose closing issue carries a Done when: that line
     is the outcome's text. The gh reads stop at GOAL_PR_BUDGET seconds or at
-    `run_deadline`, whichever comes first."""
+    `run_deadline`, whichever comes first. A cached PR merged (or, unmerged,
+    last read) before the window is dropped: the ledger no longer lists it."""
+    for url in [
+        u
+        for u, e in cache.items()
+        if not isinstance(e, dict)
+        or int(e.get("merged_at") or e.get("as_of") or 0) < since
+    ]:
+        del cache[url]
     urls: dict[str, str] = {}
     for pr, _ts in merges:
         m = PULL_URL_RE.fullmatch(pr.strip())

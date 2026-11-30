@@ -360,6 +360,18 @@ def test_no_goal_pr_is_read_once_the_run_deadline_has_passed(world):
     assert errors == []
 
 
+def test_cached_prs_from_before_the_window_are_dropped(world):
+    fresh = {"merged_at": NOW - DAY, "issue": None, "done_when": None, "as_of": NOW}
+    cache = {
+        pull("shop", 1): {**fresh, "merged_at": SINCE - 1},
+        pull("shop", 2): fresh,
+        pull("shop", 3): {**fresh, "merged_at": None, "as_of": SINCE - 1},
+        pull("shop", 4): {**fresh, "merged_at": None, "as_of": NOW},
+    }
+    world.run(cache=cache)
+    assert set(cache) == {pull("shop", 2), pull("shop", 4)}
+
+
 def test_an_outcome_holding_a_credential_is_withheld_and_not_counted(world):
     world.ledger(
         {"ts": NOW - DAY, "event": "task.merged", "task": "a", "pr": pull("money", 1)}
