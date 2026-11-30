@@ -163,6 +163,8 @@ install -m 755 "$HERE/fleet_status.py" "$INSTALL_ROOT/usr/local/bin/lifekit-flee
 install -m 644 "$HERE/fleet-stalled.json" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-stalled.json"
 # The decision follow-through config (brief time, back-filled items), read beside the helper.
 install -m 644 "$HERE/fleet-decisions.json" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-decisions.json"
+# The goal-to-source map behind goal_outcomes, read beside the helper too.
+install -m 644 "$HERE/fleet-goals.json" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-goals.json"
 # The "Taken for you" feed helper, found the same way.
 install -m 755 "$HERE/taken_feed.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-taken.py"
 # The "Screen changes" feed helper, found the same way.

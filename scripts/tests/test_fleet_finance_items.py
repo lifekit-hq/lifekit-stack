@@ -20,6 +20,8 @@ SCRIPT = DIR / "finance_items.py"
 # Made-up finance-sentry UserIds: the owner, and another user of the same app.
 OWNER = "0b8f6a52-3c1d-4e7a-9f20-5d6c7b8a9e01"
 OTHER = "7e2d4c19-8a5b-4f36-b1c0-2a9d8e7f6c54"
+# The fake database's now(), a day after the newest decision below.
+PG_NOW = 1795286400
 
 # Every row finance-sentry holds, each with its "UserId" (`_user`), which the
 # fake psql filters on the way a real one would and never prints.
@@ -73,6 +75,65 @@ ROWS = {
             "since": 1795000001,
         },
     ],
+    # The owner's answers of the last 7 days (the query's window).
+    "decided": [
+        {
+            "_user": OWNER,
+            "kind": "thesis-revision",
+            "id": "rev-0",
+            "what": "Promote",
+            "ticker": "CBRS",
+            "status": "Confirmed",
+            "at": 1795100000,
+        },
+        {
+            "_user": OWNER,
+            "kind": "recommendation",
+            "id": "rec-0",
+            "what": "Exit",
+            "ticker": None,
+            "status": "Rejected",
+            "at": 1795200000,
+        },
+        {
+            "_user": OTHER,
+            "kind": "recommendation",
+            "id": "rec-other-0",
+            "what": "Buy",
+            "ticker": "ACME",
+            "status": "Confirmed",
+            "at": 1795200001,
+        },
+        # Not the owner's answer: the revision expired, the draft was replaced.
+        {
+            "_user": OWNER,
+            "kind": "thesis-revision",
+            "id": "rev-expired",
+            "what": "Retire",
+            "ticker": "ACME",
+            "status": "Expired",
+            "at": 1795150000,
+        },
+        {
+            "_user": OWNER,
+            "kind": "recommendation",
+            "id": "rec-superseded",
+            "what": "Buy",
+            "ticker": "IREN",
+            "status": "Superseded",
+            "at": 1795150001,
+        },
+        # Answered 8 days before the database's now(): outside the window.
+        {
+            "_user": OWNER,
+            "kind": "recommendation",
+            "id": "rec-old",
+            "what": "Trim",
+            "ticker": "CBRS",
+            "status": "Confirmed",
+            "at": PG_NOW - 8 * 86400,
+        },
+    ],
 }
 
 # `docker exec` runs the command it is given locally, with the postgres
@@ -100,9 +161,11 @@ os.execvpe(args[1], args[1:], env)
 
 # psql as finance-sentry's database answers the finance query: `-v` variables
 # interpolate `:'name'`, and a table's rows are filtered to the owner only when
-# its subquery says `"UserId" = :'owner'`.
+# its subquery says `"UserId" = :'owner'`. Each `decided` branch keeps its own
+# kind's rows, only of the statuses its `"Status" IN (...)` names and decided
+# within its `"DecidedAt" > now() - interval 'N days'` (now() is PG_NOW).
 FAKE_PSQL = """#!/usr/bin/env python3
-import json, os, sys
+import json, os, re, sys
 argv = sys.argv[1:]
 query = sys.stdin.read()
 with open(os.environ["DOCKER_LOG"], "a") as f:
@@ -121,19 +184,33 @@ if not isinstance(rows, dict):
     sys.stdout.write(os.environ["DOCKER_OUT"])
     sys.exit(0)
 tables = {
-    "revisions": "research.thesis_revisions",
-    "recommendations": "research.recommendations",
-    "events": "companion.companion_events",
+    "revisions": "FROM research.thesis_revisions",
+    "recommendations": "FROM research.recommendations",
+    "events": "FROM companion.companion_events",
+    "decided": "'decided', (",
 }
 doc = {}
-for key, table in tables.items():
-    sub = query.split("FROM " + table, 1)[1].split(") r)", 1)[0]
+for key, marker in tables.items():
+    sub = query.split(marker, 1)[1].split(") r)", 1)[0]
     scoped = "\\"UserId\\" = :'owner'" in sub
-    doc[key] = [
-        {k: v for k, v in r.items() if k != "_user"}
-        for r in rows[key]
-        if not scoped or r["_user"] == variables["owner"]
-    ]
+    got = [r for r in rows[key] if not scoped or r["_user"] == variables["owner"]]
+    if key == "decided":
+        now = int(os.environ["PG_NOW"])
+        kept = []
+        for branch in sub.split("UNION ALL"):
+            kind = re.search(r"'([\\w-]+)' AS kind", branch).group(1)
+            listed = re.search(r'"Status" IN \\(([^)]*)\\)', branch)
+            window = re.search(
+                r'"DecidedAt" > now\\(\\) - interval .(\\d+) days.', branch
+            )
+            kept += [
+                r for r in got
+                if r["kind"] == kind
+                and (not listed or r["status"] in re.findall(r"'(\\w+)'", listed.group(1)))
+                and (not window or r["at"] > now - int(window.group(1)) * 86400)
+            ]
+        got = sorted(kept, key=lambda r: r["at"])
+    doc[key] = [{k: v for k, v in r.items() if k != "_user"} for r in got]
 print(json.dumps(doc))
 """
 
@@ -154,6 +231,7 @@ def run(tmp_path, *args, out=None, owner=OWNER, **env):
             **base,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "DOCKER_LOG": str(log),
+            "PG_NOW": str(PG_NOW),
             "DOCKER_OUT": json.dumps(ROWS) + "\n" if out is None else out,
             **({} if owner is None else {"FLEET_FINANCE_OWNER": owner}),
             **env,
@@ -204,6 +282,21 @@ def test_prints_the_pending_items_in_the_publishers_list_shape(tmp_path):
             "acceptance": "Ledger delivers the event and acknowledges it",
             "since": 1795000001,
         },
+        # The owner's decisions: the goal outcomes' finance rows.
+        {
+            "kind": "decision",
+            "id": "thesis-revision/rev-0",
+            "title": "CBRS: thesis promote confirmed",
+            "decided": "confirmed",
+            "since": 1795100000,
+        },
+        {
+            "kind": "decision",
+            "id": "recommendation/rec-0",
+            "title": "Portfolio: exit recommendation rejected",
+            "decided": "rejected",
+            "since": 1795200000,
+        },
     ]
 
 
@@ -250,6 +343,8 @@ def test_only_the_owners_rows_are_listed(tmp_path):
         "rec-1",
         "ev-1",
         "ev-2",
+        "thesis-revision/rev-0",
+        "recommendation/rec-0",
     ]
     psql = calls[-1]["argv"]
     assert psql[psql.index(f"owner={OWNER}") - 1] == "-v"

@@ -1726,6 +1726,8 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     assert helper.read_text() == (DIR / "fleet_status.py").read_text()
     stalled = root / "usr/local/bin/lifekit-fleet-stalled.json"
     assert stalled.read_text() == (DIR / "fleet-stalled.json").read_text()
+    goals = root / "usr/local/bin/lifekit-fleet-goals.json"
+    assert goals.read_text() == (DIR / "fleet-goals.json").read_text()
     taken = root / "usr/local/bin/lifekit-fleet-taken.py"
     assert os.access(taken, os.X_OK)
     assert taken.read_text() == (DIR / "taken_feed.py").read_text()
@@ -4532,6 +4534,42 @@ def test_the_side_hustle_section_is_null_and_no_stats_feed_is_read(homes):
     page = status(homes)
     assert page["side_hustles"] is None
     assert not any("stats feed" in e for e in page["errors"])
+
+
+# --- goal outcomes ----------------------------------------------------------------
+
+
+def test_the_status_page_publishes_a_row_per_goal_of_the_goal_map(homes):
+    # Issue 800: every goal gets a row, zero when nothing landed; with no vault
+    # the map's order stands, and with gh off the PR source says why.
+    vps = status_home(
+        homes.tmp,
+        "fm-vps",
+        [],
+        ledger=[
+            {
+                "ts": NOW - 3600,
+                "event": "task.merged",
+                "task": "t",
+                "pr": "https://github.com/lifekit-hq/finance-sentry/pull/1",
+            }
+        ],
+    )
+    res = homes.run(vps, FLEET_NOW=str(NOW))
+    assert res.returncode == 0, res.stderr
+    page = status(homes)
+    shipped = json.loads((DIR / "fleet-goals.json").read_text())
+    assert [g["goal"] for g in page["goal_outcomes"]] == [
+        g["goal"] for g in shipped["goals"]
+    ]
+    for row in page["goal_outcomes"]:
+        assert row["outcomes"] == [] and row["landed_count"] == 0
+        assert row["since"] == NOW - 7 * 86400
+    assert page["goal_sources"]["pr"] == {"read": False, "reason": "FLEET_GH is empty"}
+    assert page["goal_sources"]["page"] == {
+        "read": False,
+        "reason": "system/goals.md unreadable: map order",
+    }
 
 
 # --- clip queue rows and the clip and scout stalled sources -----------------------

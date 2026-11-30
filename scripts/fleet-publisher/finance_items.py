@@ -4,9 +4,12 @@
 The publisher's FLEET_FINANCE_CMD (README "Queue items"): prints one JSON list of
 `{kind, id, title, acceptance, url, since}` on stdout, where `kind` is
 `thesis-revision` (a pending revision not yet expired), `recommendation` (a
-pending recommendation not yet expired) or `companion-event` (an event Ledger has
+pending recommendation not yet expired), `companion-event` (an event Ledger has
 not delivered yet: the dispositions finance-sentry's own pending-events query
-returns, held-for-digest left out). The list is the raw table read: it does not
+returns, held-for-digest left out), and `decision` (a revision or
+recommendation the owner confirmed or rejected in the last 7 days, `since` its
+decision time, `decided` the answer: the goal outcomes' finance decisions, which
+the item list skips). The list is the raw table read: it does not
 apply finance-sentry's reconcile step (SyncFailureReconciler), so a resolved
 alert's companion event can still show until Ledger next polls the
 pending-events API, and a held-for-digest event appears late, only once a Ledger
@@ -47,6 +50,10 @@ POSTGRES_LABELS = (
 GUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 # GetPendingCompanionEventsQuery's undelivered set, held-for-digest excluded.
 UNDELIVERED = ("Pending", "Dispatched", "DeferredQuietHours", "SuppressedByRateLimit")
+# The owner's answers (finance-sentry's RecommendationStatus and the revision
+# statuses): what he decided, as against expiry or a superseding draft.
+DECIDED = ("Confirmed", "Rejected")
+DECIDED_DAYS = 7
 # One document: the three lists, each row with the columns the items need.
 QUERY = """
 SELECT json_build_object(
@@ -68,9 +75,25 @@ SELECT json_build_object(
     SELECT "Id" AS id, "Kind" AS kind, "Subject" AS subject, "Summary" AS summary,
            "AppPath" AS app_path, extract(epoch FROM "OccurredAt")::bigint AS since
     FROM companion.companion_events
-    WHERE "UserId" = :'owner' AND "Disposition" IN ({undelivered})) r)
+    WHERE "UserId" = :'owner' AND "Disposition" IN ({undelivered})) r),
+  'decided', (SELECT coalesce(json_agg(r ORDER BY r.at), '[]') FROM (
+    SELECT 'thesis-revision' AS kind, "Id" AS id, "Kind" AS what, "Ticker" AS ticker,
+           "Status" AS status, extract(epoch FROM "DecidedAt")::bigint AS at
+    FROM research.thesis_revisions
+    WHERE "UserId" = :'owner' AND "Status" IN ({decided})
+      AND "DecidedAt" > now() - interval '{days} days'
+    UNION ALL
+    SELECT 'recommendation' AS kind, "Id" AS id, "Action" AS what, "Ticker" AS ticker,
+           "Status" AS status, extract(epoch FROM "DecidedAt")::bigint AS at
+    FROM research.recommendations
+    WHERE "UserId" = :'owner' AND "Status" IN ({decided})
+      AND "DecidedAt" > now() - interval '{days} days') r)
 );
-""".format(undelivered=", ".join(f"'{d}'" for d in UNDELIVERED))
+""".format(
+    undelivered=", ".join(f"'{d}'" for d in UNDELIVERED),
+    decided=", ".join(f"'{d}'" for d in DECIDED),
+    days=DECIDED_DAYS,
+)
 PSQL = (
     'exec psql -X -q -A -t -v ON_ERROR_STOP=1 -v owner="$1"'
     ' -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
@@ -174,6 +197,25 @@ def items(doc: dict[str, Any], base_url: str | None) -> list[dict[str, Any]]:
         if url := app_url(base_url, r.get("app_path")):
             item["url"] = url
         out.append(item)
+    for r in doc.get("decided") or []:
+        if r.get("kind") not in ("thesis-revision", "recommendation"):
+            continue
+        what = str(r.get("what") or "").lower()
+        status = str(r.get("status") or "decided").lower()
+        noun = (
+            f"thesis {what}"
+            if r["kind"] == "thesis-revision"
+            else f"{what} recommendation"
+        ).strip()
+        out.append(
+            {
+                "kind": "decision",
+                "id": f"{r['kind']}/{r['id']}",
+                "title": f"{r.get('ticker') or 'Portfolio'}: {noun} {status}",
+                "decided": status,
+                "since": r.get("at"),
+            }
+        )
     return out
 
 
