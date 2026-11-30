@@ -357,8 +357,9 @@ inputs (`scripts/bootstrap-vps.sh` header).
 5. `bash scripts/deploy.sh` as `lifekit`: the platform patch registers the
    provider and the refs on the fresh `openclaw.json`; the dry run proves the
    gateway key opens the file before anything is written.
-6. Interactive re-issues, as before: the Claude Code login, the Codex OAuth
-   login, the Google Workspace refresh token. Telegram needs nothing: the
+6. Interactive re-issues, as before: the Codex OAuth login, the Google
+   Workspace refresh token. The gateway's Claude Code needs no login: it runs
+   on `CLAUDE_OAUTH_TOKEN` from the gateway file ("Claude service token"). Telegram needs nothing: the
    tokens came from the gateway file.
 
 **Dry run, 2026-09-19.** Exercised in a scratch clone with scratch keys
