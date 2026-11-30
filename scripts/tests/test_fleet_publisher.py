@@ -2178,6 +2178,133 @@ def test_no_pc_cache_in_any_home_means_no_pc_entry(homes):
     assert homes_pc_entry(homes) == []
 
 
+# --- PC summary read from the PC itself (issue 792) ---------------------------
+
+
+def pc_registered(home, fm_on_body):
+    """Register the PC as a second mate of <home> and stub its fm-on.sh, which
+    logs its arguments and FM_HOME to <home>/fm-on.log."""
+    (home / "data/secondmates.md").write_text(
+        "- pc - Overflow second mate (host: pc-box; home: /pc/fm-pc)\n"
+    )
+    (home / "bin").mkdir(exist_ok=True)
+    stub(
+        home / "bin/fm-on.sh",
+        f'echo "$FM_HOME $*" >> "{home}/fm-on.log"\n' + fm_on_body,
+    )
+
+
+def pc_reads(body):
+    return f"cat <<'JSON'\n{json.dumps(body)}\nJSON\n"
+
+
+def test_a_fresh_pc_read_beats_a_stale_snapshot_cache(homes):
+    first = make_home(homes.tmp, "fm-vps", summary(home_id="vps"))
+    main = make_home(homes.tmp, "firstmate", summary(home_id="main"))
+    # The snapshot cache is a month old: alone, it reads as off.
+    pc_cache_in(main).write_text(json.dumps(summary(generated_epoch=NOW - 2_900_000)))
+    pc_registered(
+        main,
+        pc_reads(
+            summary(
+                generated_epoch=NOW - 40,
+                counts={"active_children": 0},
+                lane_capacity=lane_capacity(),
+                queued=[],
+            )
+        ),
+    )
+    result = homes.run(first, main)
+    assert result.returncode == 0, result.stderr
+    # The read ran once, through the registering home, for the summary file.
+    assert (main / "fm-on.log").read_text() == (
+        f"{main} pc fm-remote-file.sh get state/home-summary.json 1048576\n"
+    )
+    copy = homes.tmp / "state/pc-summary.json"
+    assert json.loads(copy.read_text())["generated_epoch"] == NOW - 40
+    assert copy.stat().st_mode & 0o777 == 0o600
+    # The next run publishes from the fresh copy: on, with its capacity.
+    result = homes.run(first, main, FLEET_NOW=str(NOW + 60))
+    assert result.returncode == 0, result.stderr
+    (pc,) = homes_pc_entry(homes)
+    assert (pc["state"], pc["last_seen_epoch"]) == ("idle", NOW - 40)
+    (row,) = [c for c in status(homes)["capacity"] if c["home_id"] == "pc"]
+    assert (row["machine"], row["allowed"]) == ("pc-box", 3)
+    # Inside the cadence the PC is not read again.
+    assert len((main / "fm-on.log").read_text().splitlines()) == 1
+
+
+def test_a_pc_that_stops_answering_goes_off_from_its_last_copy(homes):
+    first = make_home(homes.tmp, "fm-vps", summary(home_id="vps"))
+    main = make_home(homes.tmp, "firstmate", summary(home_id="main"))
+    pc_registered(main, pc_reads(summary(generated_epoch=NOW - 40)))
+    assert homes.run(first, main).returncode == 0
+    # The PC switches off: ssh fails, the copy stays and ages past the limit.
+    pc_registered(main, "echo 'ssh: connect timed out' >&2; exit 255\n")
+    later = NOW + 1300
+    result = homes.run(first, main, FLEET_NOW=str(later))
+    assert result.returncode == 0, result.stderr
+    assert "the PC summary read failed (exit 255)" in result.stderr
+    (pc,) = homes_pc_entry(homes)
+    assert (pc["state"], pc["last_seen_epoch"]) == ("off", NOW - 40)
+    result = homes.run(first, main, FLEET_NOW=str(later + 60))
+    (row,) = [c for c in status(homes)["capacity"] if c["home_id"] == "pc"]
+    assert (row["idle_reason"], row["generated_epoch"]) == ("host-offline", NOW - 40)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "echo 'not json'\n",
+        pc_reads({"schema": "other"}),
+        "echo '" + json.dumps(summary(note="sk-ant-" + "x" * 30)) + "'\n",
+        "sleep 5\n",
+    ],
+)
+def test_a_bad_or_hung_pc_read_keeps_the_previous_copy(homes, body):
+    first = make_home(homes.tmp, "fm-vps", summary(home_id="vps"))
+    main = make_home(homes.tmp, "firstmate", summary(home_id="main"))
+    pc_registered(main, pc_reads(summary(generated_epoch=NOW - 40)))
+    assert homes.run(first, main).returncode == 0
+    pc_registered(main, body)
+    result = homes.run(first, main, FLEET_NOW=str(NOW + 300), PC_FETCH_TIMEOUT="1")
+    assert result.returncode == 0, result.stderr
+    copy = homes.tmp / "state/pc-summary.json"
+    assert json.loads(copy.read_text())["generated_epoch"] == NOW - 40
+    assert not list((homes.tmp / "state").glob(".pc-summary.*"))
+
+
+def test_with_no_source_at_all_there_is_no_pc_entry(homes):
+    first = make_home(homes.tmp, "fm-vps", summary(home_id="vps"))
+    main = make_home(homes.tmp, "firstmate", summary(home_id="main"))
+    pc_registered(main, "exit 255\n")
+    assert homes.run(first, main).returncode == 0
+    assert not (homes.tmp / "state/pc-summary.json").exists()
+    assert homes.run(first, main, FLEET_NOW=str(NOW + 60)).returncode == 0
+    assert homes_pc_entry(homes) == []
+
+
+def test_a_newer_snapshot_cache_beats_an_older_pc_copy(homes):
+    first = make_home(homes.tmp, "fm-vps", summary(home_id="vps"))
+    main = make_home(homes.tmp, "firstmate", summary(home_id="main"))
+    (homes.tmp / "state").mkdir()
+    (homes.tmp / "state/pc-summary.json").write_text(
+        json.dumps(summary(generated_epoch=NOW - 900))
+    )
+    pc_cache_in(main)  # generated NOW - 60
+    assert homes.run(first, main).returncode == 0
+    assert homes_pc_entry(homes)[0]["last_seen_epoch"] == NOW - 60
+
+
+def test_an_unregistered_pc_is_never_read(homes):
+    first = make_home(homes.tmp, "fm-vps", summary(home_id="vps"))
+    main = make_home(homes.tmp, "firstmate", summary(home_id="main"))
+    pc_registered(main, pc_reads(summary()))
+    (main / "data/secondmates.md").write_text("- vps - the VPS mate\n")
+    assert homes.run(first, main).returncode == 0
+    assert not (main / "fm-on.log").exists()
+
+
 # --- quota history and snapshot ------------------------------------------
 
 

@@ -4241,7 +4241,7 @@ run that dies before replacing `fleet.prom` still rewrites its freshness gauges
 from each home's own summary. Read how a run spent its time from the unit's
 journal (`journalctl -u lifekit-fleet-publisher.service -n 5`): the last line of a
 run is `fleet-publisher: timings_ms total=... homes=... status_page=... screens=...
-journal=... scheduled=...` with `skipped=` naming sections the cadence or budget skipped. The
+journal=... scheduled=... pc=...` with `skipped=` naming sections the cadence or budget skipped. The
 per-section table is in `scripts/fleet-publisher/README.md` "Run cadence and what a
 loaded host does". The 15 minute alert threshold is unchanged.
 
