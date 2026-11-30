@@ -259,6 +259,7 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `side_hustles` | Always `null` (retired, see "Side hustles"); the key stays so v1 consumers are unchanged |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
 | `items[]`, `item_sources` | One record per open finance item, needs-you decision, doc-door document, devclaw goal or task and unrouted ask or promise, with the item envelope (see "Queue items"), and each source's `{read, reason}` |
+| `goal_outcomes[]`, `goal_sources` | Per ranked goal of the goals page, what landed in the last 7 days in the owner's terms (see "Goal outcomes"): `{goal, outcomes[], landed_count, since}`, and each outcome source's `{read, reason}`; both `null` when the goal map could not be read |
 | `delivered[]` | The 3-line outcomes of accepted decisions whose items are all closed (see "Delivered decisions"), or `null` when the mark file could not be read |
 | `follow_ups[]` | The owner pages still to be written |
 | `errors[]` | One line per source that could not be read this run |
@@ -584,7 +585,10 @@ so the dashboard can link through. Read-only; no store is written.
   app's public URL>` adds a companion event's app link as `url`; the others carry
   none. It reads with one SELECT through `docker exec` into finance-sentry's
   postgres container (by compose labels), in a read-only session, and exits
-  nonzero printing nothing when it cannot read.
+  nonzero printing nothing when it cannot read. It also prints the owner's
+  finance decisions of the last 7 days, `kind: decision` rows (a thesis revision
+  or recommendation the owner confirmed or rejected, `since` the decision time):
+  the items reader skips them, and they feed "Goal outcomes".
 - **The devclaw command.** `devclaw_items.py` (installed as
   `/usr/local/bin/lifekit-fleet-devclaw.py`) is the VPS's `FLEET_DEVCLAW_CMD`: it
   runs devclaw's own read-only export, `devclaw tasks --json`, with `docker exec`
@@ -605,6 +609,45 @@ so the dashboard can link through. Read-only; no store is written.
 - **Schema.** Still `fleet-status-page.v1`: `items`, `item_sources` and the clip
   rows' envelope keys are new optional keys, and a consumer that ignores them is
   unchanged. The dashboard's rendering is its own issue.
+
+## Goal outcomes (`status_page.goal_outcomes`)
+
+The life-side scoreboard: per goal of the vault's goals page, in its rank order,
+what landed in the last 7 days in the owner's terms, not PR titles.
+
+- **The goal map.** `fleet-goals.json` (beside the helper, installed as
+  `/usr/local/bin/lifekit-fleet-goals.json`; `FLEET_GOALS_CONFIG` overrides) names
+  the goals page (`page`, under `FLEET_VAULT`), the window (`days`), the machine
+  repos (`machine`), and per goal its `anchor` (the line the page names it with)
+  and the `repos`, `stores` and job `classes` that feed it. A repo, store or class
+  feeds at most one goal; a machine repo (the fleet's own: lifekit-stack,
+  fleet-policy, memory, firstmate) feeds none, since it is how the work is done,
+  not an outcome. A missing or malformed map publishes `goal_outcomes: null` with
+  an `errors[]` line.
+- **Rank.** Goals are ordered by where their anchor sits on the goals page. A goal
+  the page no longer names is left out, and a numbered goal heading (`## N. ...`)
+  the map lacks is named, each with an `errors[]` line; an unreadable page keeps
+  the map's order.
+- **Outcomes.** Each is `{text, kind, ref, at}` (`at` epoch seconds), newest
+  first, at most 20 per goal; `landed_count` counts them all, and a goal with
+  none publishes `landed_count: 0` and `outcomes: []`, never no row. `since` is
+  the window's start.
+  - `pr`: a PR of a goal repo the fleet merged in the window (a `task.merged`
+    event in a home's `state/fleet-ledger.jsonl`), whose first closing issue that
+    carries a Done when gives the text (its inline text, else its bullets joined
+    with `; `). A PR whose issues carry none is not an outcome. The PR and issue
+    are read with `gh`, at most 15 s a run; a merged PR's answer is cached for
+    good in `status-goal-prs.json`, so a backlog converges over a few runs while
+    `goal_sources.pr` reads `read: false`.
+  - `item`: a job the queue finished in the window that carries an `acceptance`
+    line (the text), mapped by the `jobq` store, else its class.
+  - `clip`: a clip the queue published in the window (`events.jsonl`), mapped by
+    the `clip-queue` store; `ref` is its URL.
+  - `finance`: a finance decision (the finance command's `decision` rows), mapped
+    by the `finance-db` store; `ref` is `<kind>/<id>`.
+- **Sources.** `goal_sources` is `{page, pr, clip, finance, jobq}`, each `{read, reason}` (`page`: whether the goals page was read for the rank).
+- **Schema.** Still `fleet-status-page.v1`: both keys are new optional keys. The
+  dashboard's rendering is its own issue.
 
 ## Delivered decisions (`status_page.delivered`)
 

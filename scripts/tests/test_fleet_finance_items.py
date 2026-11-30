@@ -73,6 +73,36 @@ ROWS = {
             "since": 1795000001,
         },
     ],
+    # The owner's answers of the last 7 days (the query's window).
+    "decided": [
+        {
+            "_user": OWNER,
+            "kind": "thesis-revision",
+            "id": "rev-0",
+            "what": "Promote",
+            "ticker": "CBRS",
+            "status": "Confirmed",
+            "at": 1795100000,
+        },
+        {
+            "_user": OWNER,
+            "kind": "recommendation",
+            "id": "rec-0",
+            "what": "Exit",
+            "ticker": None,
+            "status": "Rejected",
+            "at": 1795200000,
+        },
+        {
+            "_user": OTHER,
+            "kind": "recommendation",
+            "id": "rec-other-0",
+            "what": "Buy",
+            "ticker": "ACME",
+            "status": "Confirmed",
+            "at": 1795200001,
+        },
+    ],
 }
 
 # `docker exec` runs the command it is given locally, with the postgres
@@ -121,13 +151,14 @@ if not isinstance(rows, dict):
     sys.stdout.write(os.environ["DOCKER_OUT"])
     sys.exit(0)
 tables = {
-    "revisions": "research.thesis_revisions",
-    "recommendations": "research.recommendations",
-    "events": "companion.companion_events",
+    "revisions": "FROM research.thesis_revisions",
+    "recommendations": "FROM research.recommendations",
+    "events": "FROM companion.companion_events",
+    "decided": "'decided', (",
 }
 doc = {}
-for key, table in tables.items():
-    sub = query.split("FROM " + table, 1)[1].split(") r)", 1)[0]
+for key, marker in tables.items():
+    sub = query.split(marker, 1)[1].split(") r)", 1)[0]
     scoped = "\\"UserId\\" = :'owner'" in sub
     doc[key] = [
         {k: v for k, v in r.items() if k != "_user"}
@@ -204,6 +235,21 @@ def test_prints_the_pending_items_in_the_publishers_list_shape(tmp_path):
             "acceptance": "Ledger delivers the event and acknowledges it",
             "since": 1795000001,
         },
+        # The owner's decisions: the goal outcomes' finance rows.
+        {
+            "kind": "decision",
+            "id": "thesis-revision/rev-0",
+            "title": "CBRS: thesis promote confirmed",
+            "decided": "confirmed",
+            "since": 1795100000,
+        },
+        {
+            "kind": "decision",
+            "id": "recommendation/rec-0",
+            "title": "Portfolio: exit recommendation rejected",
+            "decided": "rejected",
+            "since": 1795200000,
+        },
     ]
 
 
@@ -239,6 +285,9 @@ def test_the_read_is_one_select_in_a_read_only_session(tmp_path):
         in query
     )
     assert "HeldForDigest" not in query
+    # Decisions are the owner's answers within the window, never expiries.
+    assert "\"Status\" IN ('Confirmed', 'Rejected')" in query
+    assert "interval '7 days'" in query
 
 
 def test_only_the_owners_rows_are_listed(tmp_path):
@@ -250,6 +299,8 @@ def test_only_the_owners_rows_are_listed(tmp_path):
         "rec-1",
         "ev-1",
         "ev-2",
+        "thesis-revision/rev-0",
+        "recommendation/rec-0",
     ]
     psql = calls[-1]["argv"]
     assert psql[psql.index(f"owner={OWNER}") - 1] == "-v"

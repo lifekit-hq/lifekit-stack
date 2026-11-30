@@ -1,0 +1,58 @@
+{
+  "page": "system/goals.md",
+  "days": 7,
+  "machine": ["lifekit-stack", "fleet-policy", "memory", "firstmate"],
+  "goals": [
+    {
+      "goal": "Interview prep",
+      "anchor": "## Current priority: interview prep",
+      "repos": ["career-kit", "fundamentals", "neetcode-submissions"],
+      "stores": [],
+      "classes": []
+    },
+    {
+      "goal": "Finance",
+      "anchor": "- **Finance.**",
+      "repos": ["finance-sentry"],
+      "stores": ["finance-db"],
+      "classes": ["finance"]
+    },
+    {
+      "goal": "A predictable, manageable, maintainable VPS",
+      "anchor": "## 1. A predictable, manageable, maintainable VPS",
+      "repos": [],
+      "stores": [],
+      "classes": []
+    },
+    {
+      "goal": "One memory",
+      "anchor": "## 2. One memory",
+      "repos": [],
+      "stores": [],
+      "classes": []
+    },
+    {
+      "goal": "Each project, fitting one ecosystem",
+      "anchor": "## 3. Each project, fitting one ecosystem",
+      "repos": [
+        "devclaw",
+        "lifekit-dashboard",
+        "lifekit-common",
+        "basket",
+        "lifekit-health",
+        "health-claw",
+        "workout-claw",
+        "reminder-bot"
+      ],
+      "stores": ["devclaw"],
+      "classes": ["life"]
+    },
+    {
+      "goal": "AI business automation",
+      "anchor": "## 4. AI business automation",
+      "repos": ["clip", "clip-site"],
+      "stores": ["clip-queue"],
+      "classes": []
+    }
+  ]
+}

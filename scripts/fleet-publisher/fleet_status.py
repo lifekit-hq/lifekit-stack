@@ -38,6 +38,11 @@ sections"). Everything is read from structured sources, never from prose:
                 devclaw goal or task (FLEET_DEVCLAW_CMD), each with the item
                 envelope (owner, class, store, ref, and acceptance when the
                 source has one)
+  goal_outcomes per goal of the vault goals page (fleet-goals.json maps
+                repos, stores and classes to goals), in its rank order, what
+                landed in the last 7 days: merged PRs (home ledgers) by their
+                issue's Done when, finished jobs' acceptance, published clips,
+                finance decisions; `landed_count: 0` when nothing did
   problems      the three oldest stalled items by first-seen age, one brief line
   side_hustles  always null: retired, its stats feed was never written
 
@@ -1258,11 +1263,10 @@ def clip_counts(queue: Path, channel: str) -> dict[str, int] | None:
     return counts
 
 
-def clip_events(path: Path, now: int) -> dict[str, dict[str, Any]] | None:
-    """Per channel, the events.jsonl counts of the last 7 days by kind
-    (published, judged, failed) and the newest `published` time (epoch). Only
-    the newest CLIP_EVENTS_TAIL bytes are read; None when the file is
-    missing or unreadable. A line that does not parse is skipped."""
+def clip_event_rows(path: Path) -> list[dict[str, Any]] | None:
+    """The events.jsonl rows (objects) in the newest CLIP_EVENTS_TAIL bytes;
+    None when the file is missing or unreadable. A line that does not parse is
+    skipped."""
     try:
         with path.open("rb") as f:
             f.seek(0, os.SEEK_END)
@@ -1274,14 +1278,26 @@ def clip_events(path: Path, now: int) -> dict[str, dict[str, Any]] | None:
     lines = raw.decode("utf-8", "replace").splitlines()
     if size > CLIP_EVENTS_TAIL and lines:
         lines = lines[1:]  # the first line may be cut mid-row
-    out: dict[str, dict[str, Any]] = {}
+    rows = []
     for line in lines:
         try:
             ev = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(ev, dict):
-            continue
+        if isinstance(ev, dict):
+            rows.append(ev)
+    return rows
+
+
+def clip_events(path: Path, now: int) -> dict[str, dict[str, Any]] | None:
+    """Per channel, the events.jsonl counts of the last 7 days by kind
+    (published, judged, failed) and the newest `published` time (epoch), from
+    clip_event_rows; None when the file is missing or unreadable."""
+    rows = clip_event_rows(path)
+    if rows is None:
+        return None
+    out: dict[str, dict[str, Any]] = {}
+    for ev in rows:
         name, kind, at = ev.get("channel"), ev.get("kind"), feed_epoch(ev.get("at"))
         if not isinstance(name, str) or kind not in CLIP_EVENT_KINDS or at is None:
             continue
@@ -1521,20 +1537,36 @@ def envelope_item(
     return item
 
 
-def finance_items(errors: list[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Finance's open items (alerts, companion events, thesis revisions,
-    recommendations) from FLEET_FINANCE_CMD, a command printing a JSON list of
-    `{kind, id, title, acceptance, url, since}` (acceptance, url and since
-    optional). Unset, the source says so: nothing is guessed."""
+def finance_feed(errors: list[str]) -> tuple[list[Any] | None, dict[str, Any]]:
+    """FLEET_FINANCE_CMD's JSON list (finance_items.py: the open items, plus the
+    owner's decisions of the last 7 days as `kind: decision`), or None with the
+    source's `{read, reason}` when it is unset or unreadable."""
     argv = shlex.split(os.environ.get("FLEET_FINANCE_CMD") or "")
     if not argv:
-        return [], {"read": False, "reason": "FLEET_FINANCE_CMD is not set"}
+        return None, {"read": False, "reason": "FLEET_FINANCE_CMD is not set"}
     try:
         doc = json.loads(run(argv, timeout=15))
         assert isinstance(doc, list)
     except (OSError, ValueError, AssertionError, subprocess.SubprocessError) as exc:
         errors.append(f"finance items unreadable ({exc.__class__.__name__})")
-        return [], {"read": False, "reason": "finance items unreadable"}
+        return None, {"read": False, "reason": "finance items unreadable"}
+    return doc, {"read": True, "reason": None}
+
+
+def finance_items(errors: list[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Finance's open items (alerts, companion events, thesis revisions,
+    recommendations) from FLEET_FINANCE_CMD, a command printing a JSON list of
+    `{kind, id, title, acceptance, url, since}` (acceptance, url and since
+    optional). Unset, the source says so: nothing is guessed."""
+    return finance_items_from(*finance_feed(errors))
+
+
+def finance_items_from(
+    doc: list[Any] | None, source: dict[str, Any]
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The open items of a finance_feed read; a `decision` row is not an item."""
+    if doc is None:
+        return [], source
     items = []
     for e in doc:
         if not isinstance(e, dict) or e.get("kind") not in FINANCE_KINDS:
@@ -1554,7 +1586,7 @@ def finance_items(errors: list[str]) -> tuple[list[dict[str, Any]], dict[str, An
                 acceptance=e.get("acceptance"),
             )
         )
-    return items, {"read": True, "reason": None}
+    return items, source
 
 
 def needs_you_acceptance(entry: dict[str, Any]) -> str:
@@ -2531,6 +2563,368 @@ def feed_int(value: Any) -> int | None:
     return value
 
 
+# --- goal outcomes ---------------------------------------------------------------
+
+GOALS_CONFIG = ("fleet-goals.json", "lifekit-fleet-goals.json")
+GOAL_SHOWN = 20  # outcomes listed per goal; landed_count counts them all
+GOAL_PR_BUDGET = 15  # seconds of gh reads per run for PRs not yet cached
+GOAL_TEXT_CUT = 240
+GOAL_HEADING_RE = re.compile(r"^## \d+\. .+$", re.M)
+PULL_URL_RE = re.compile(
+    r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)"
+)
+DONE_WHEN_RE = re.compile(r"^[\s>*_#-]*done when\b[\s*_]*:?[\s*_]*(.*)$", re.I)
+BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*\S)\s*$")
+
+
+def goals_config(errors: list[str]) -> dict[str, Any] | None:
+    """The goal-to-source map (fleet-goals.json beside this script, or
+    FLEET_GOALS_CONFIG), or None with an `errors` line when it is missing or
+    malformed. A repo or store maps to at most one goal, and never a machine
+    repo: the fleet's own repos are how the work is done, not an outcome."""
+    here = Path(__file__).resolve().parent
+    named = os.environ.get("FLEET_GOALS_CONFIG")
+    paths = [Path(named)] if named else [here / n for n in GOALS_CONFIG]
+    path = next((p for p in paths if p.is_file()), None)
+    if path is None:
+        errors.append("goal map not found: goal_outcomes not published")
+        return None
+    try:
+        cfg = json.loads(path.read_text())
+        assert isinstance(cfg["page"], str) and cfg["page"].endswith(".md")
+        days = cfg["days"]
+        assert isinstance(days, int) and not isinstance(days, bool) and days > 0
+        machine = cfg["machine"]
+        assert isinstance(machine, list) and all(isinstance(m, str) for m in machine)
+        goals = cfg["goals"]
+        assert isinstance(goals, list) and goals
+        seen: dict[str, set[str]] = {"repos": set(), "stores": set(), "classes": set()}
+        names = set()
+        for g in goals:
+            assert isinstance(g["goal"], str) and g["goal"] and g["goal"] not in names
+            assert isinstance(g["anchor"], str) and g["anchor"]
+            names.add(g["goal"])
+            for key, taken in seen.items():
+                vals = g.get(key, [])
+                assert isinstance(vals, list)
+                assert all(isinstance(v, str) and v for v in vals)
+                assert not taken & set(vals)
+                taken.update(vals)
+        assert not seen["repos"] & {m.lower() for m in machine}
+    except (OSError, ValueError, KeyError, TypeError, AssertionError):
+        errors.append(f"goal map {path.name} unreadable: goal_outcomes not published")
+        return None
+    return cfg
+
+
+def ranked_goals(
+    cfg: dict[str, Any], vault: Path, errors: list[str], page_source: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The map's goals in the goals page's order (each found by its `anchor`,
+    the line the page names it with). A goal the page no longer names is left
+    out and a numbered goal heading the map lacks is named, each with an
+    `errors` line; an unreadable page keeps the map's order."""
+    try:
+        text = (vault / cfg["page"]).read_text()
+    except (OSError, UnicodeDecodeError):
+        page_source.update(read=False, reason=f"{cfg['page']} unreadable: map order")
+        return list(cfg["goals"])
+    found = []
+    for g in cfg["goals"]:
+        at = text.find(g["anchor"])
+        if at < 0:
+            errors.append(f"goal {g['goal']!r} is not on the goals page: left out")
+        else:
+            found.append((at, g))
+    for m in GOAL_HEADING_RE.finditer(text):
+        if not any(m.group(0).startswith(g["anchor"]) for g in cfg["goals"]):
+            errors.append(f"goals page heading {m.group(0)!r} has no goal map entry")
+    return [g for _, g in sorted(found, key=lambda pair: pair[0])]
+
+
+def done_when(body: Any) -> str | None:
+    """An issue body's Done when, as one line: the text after `Done when:`, else
+    its bullets below (joined with `; `), up to the next blank-after-bullets,
+    heading or rule. None when the body has none."""
+    if not isinstance(body, str):
+        return None
+    lines = body.splitlines()
+    for i, line in enumerate(lines):
+        m = DONE_WHEN_RE.match(line)
+        if not m:
+            continue
+        if inline := m.group(1).strip().strip("*_").strip():
+            return one_line(inline, GOAL_TEXT_CUT)
+        bullets: list[str] = []
+        for nxt in lines[i + 1 :]:
+            if b := BULLET_RE.match(nxt):
+                bullets.append(b.group(1).strip())
+            elif bullets or nxt.lstrip().startswith(("#", "---")):
+                break
+            elif nxt.strip():
+                bullets.append(nxt.strip())
+                break
+        return one_line("; ".join(bullets), GOAL_TEXT_CUT) if bullets else None
+    return None
+
+
+def pr_outcome(
+    url: str, cache: dict[str, Any], now: int, deadline: float
+) -> dict[str, Any] | None:
+    """{merged_at, issue, done_when} of a PR: when it merged and the Done when
+    of the first issue it closes that carries one. A merged PR is cached for
+    good (it no longer changes); an unmerged one is looked up again after
+    FLEET_PR_TTL seconds. None when gh is off, out of budget or failed."""
+    hit = cache.get(url)
+    ttl = int(os.environ.get("FLEET_PR_TTL") or 600)
+    if isinstance(hit, dict) and (
+        hit.get("merged_at") or now - int(hit.get("as_of") or 0) < ttl
+    ):
+        return hit
+    gh = shlex.split(os.environ.get("FLEET_GH", "gh"))
+    left = deadline - time.monotonic()
+    if not gh or left < 1:
+        return None
+    raw = json.loads(
+        run(
+            [*gh, "pr", "view", url, "--json", "mergedAt,closingIssuesReferences"],
+            timeout=min(15, int(left)),
+        )
+    )
+    got: dict[str, Any] = {
+        "merged_at": parse_time(raw.get("mergedAt")),
+        "issue": None,
+        "done_when": None,
+        "as_of": now,
+    }
+    for ref in raw.get("closingIssuesReferences") or []:
+        repo = (ref.get("repository") or {}) if isinstance(ref, dict) else {}
+        owner = (repo.get("owner") or {}).get("login")
+        name, number = repo.get("name"), ref.get("number")
+        if not (owner and name and isinstance(number, int)):
+            continue
+        left = deadline - time.monotonic()
+        if left < 1:
+            return None
+        body = json.loads(
+            run(
+                [*gh, "issue", "view", str(number), "-R", f"{owner}/{name}"]
+                + ["--json", "body"],
+                timeout=min(15, int(left)),
+            )
+        ).get("body")
+        if text := done_when(body):
+            got["issue"] = f"{owner}/{name}#{number}"
+            got["done_when"] = text
+            break
+    cache[url] = got
+    return got
+
+
+def ledger_merges(
+    homes: list[tuple[str, str]], since: int, errors: list[str]
+) -> list[tuple[str, int]]:
+    """(PR URL, epoch) of each `task.merged` event in the homes' ledgers
+    (state/fleet-ledger.jsonl) since `since`: the fleet's merged PRs, kept
+    there for longer than the backlog keeps its done records. A missing
+    ledger is a home without one; an unreadable one is an `errors` line."""
+    out = []
+    for home_id, home in homes:
+        path = Path(home) / "state/fleet-ledger.jsonl"
+        try:
+            with path.open(encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if '"task.merged"' not in line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
+                        continue
+                    ts, pr = ev.get("ts"), ev.get("pr")
+                    if (
+                        ev.get("event") == "task.merged"
+                        and isinstance(ts, int)
+                        and ts >= since
+                        and isinstance(pr, str)
+                    ):
+                        out.append((pr, ts))
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            errors.append(f"{home_id}: ledger unreadable ({exc.__class__.__name__})")
+    return out
+
+
+def goal_pr_outcomes(
+    merges: list[tuple[str, int]],
+    repo_goal: dict[str, str],
+    cache: dict[str, Any],
+    since: int,
+    now: int,
+    errors: list[str],
+) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
+    """(goal, outcome) for each PR of a goal repo the fleet merged in the
+    window (ledger_merges) whose closing issue carries a Done when: that line
+    is the outcome's text."""
+    urls: dict[str, str] = {}
+    for pr, _ts in merges:
+        m = PULL_URL_RE.fullmatch(pr.strip())
+        goal = repo_goal.get(m.group(2).lower()) if m else None
+        if goal:
+            urls.setdefault(m.group(0), goal)
+    if not urls:
+        return [], {"read": True, "reason": None}
+    deadline = time.monotonic() + GOAL_PR_BUDGET
+    out, unread = [], 0
+    for url, goal in sorted(urls.items()):
+        try:
+            got = pr_outcome(url, cache, now, deadline)
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            got = None
+        if got is None:
+            unread += 1
+            continue
+        at = got.get("merged_at")
+        if got.get("done_when") and isinstance(at, int) and since <= at <= now:
+            out.append(
+                (goal, {"text": got["done_when"], "kind": "pr", "ref": url, "at": at})
+            )
+    if not unread:
+        return out, {"read": True, "reason": None}
+    if not os.environ.get("FLEET_GH", "gh"):
+        return out, {"read": False, "reason": "FLEET_GH is empty"}
+    errors.append(f"{unread} goal PR(s) unread: gh failed or ran out of time")
+    return out, {"read": False, "reason": f"{unread} PR(s) unread"}
+
+
+def goal_clip_outcomes(
+    rows: list[dict[str, Any]] | None, since: int, now: int
+) -> list[dict[str, Any]]:
+    """One outcome per clip published in the window (events.jsonl `published`):
+    the channel, and the day it goes public when the upload is scheduled."""
+    out = []
+    for ev in rows or []:
+        at = feed_epoch(ev.get("at"))
+        channel = ev.get("channel")
+        if ev.get("kind") != "published" or at is None or not since <= at <= now:
+            continue
+        if not isinstance(channel, str) or not CHANNEL_RE.match(channel):
+            continue
+        text = f"{channel} clip published"
+        public = feed_epoch(ev.get("publish_at"))
+        if public is not None and public > at:
+            day = dt.datetime.fromtimestamp(public, dt.timezone.utc).date()
+            text += f", public {day.isoformat()}"
+        url = ev.get("url")
+        ref = url if isinstance(url, str) and url.startswith("https://") else None
+        ref = ref or one_line(ev.get("clip"), TITLE_CUT) or channel
+        out.append({"text": text, "kind": "clip", "ref": ref, "at": at})
+    return out
+
+
+def goal_finance_outcomes(
+    doc: list[Any] | None, since: int, now: int
+) -> list[dict[str, Any]]:
+    """One outcome per finance decision in the window (finance_feed's
+    `decision` rows: a revision or recommendation the owner confirmed or
+    rejected)."""
+    out = []
+    for e in doc or []:
+        if not isinstance(e, dict) or e.get("kind") != "decision":
+            continue
+        at = parse_time(e.get("since"))
+        text = one_line(e.get("title"), GOAL_TEXT_CUT)
+        native = e.get("id")
+        if at is None or not text or not isinstance(native, str) or not native:
+            continue
+        if since <= at <= now:
+            out.append({"text": text, "kind": "finance", "ref": native, "at": at})
+    return out
+
+
+def goal_item_outcomes(
+    doc: dict[str, Any] | None,
+    store_goal: dict[str, str],
+    class_goal: dict[str, str],
+    since: int,
+    now: int,
+) -> list[tuple[str, dict[str, Any]]]:
+    """(goal, outcome) per job the queue finished in the window that carries an
+    acceptance line (the line is the text): mapped by its store, else its class."""
+    out = []
+    for job in (doc or {}).get("jobs", []):
+        native = job_native(job)
+        if native is None or job.get("stage") != "done":
+            continue
+        if job.get("state") not in (None, "completed"):
+            continue
+        text = one_line(job.get("acceptance"), GOAL_TEXT_CUT)
+        at = parse_time(job.get("finished_at"))
+        goal = store_goal.get("jobq") or class_goal.get(str(job.get("class")))
+        if text and goal and at is not None and since <= at <= now:
+            out.append((goal, {"text": text, "kind": "item", "ref": native, "at": at}))
+    return out
+
+
+def goal_outcomes(
+    cfg: dict[str, Any] | None,
+    vault: Path,
+    homes: list[tuple[str, str]],
+    sources: dict[str, Any],
+    cache: dict[str, Any],
+    now: int,
+    errors: list[str],
+) -> tuple[list[dict[str, Any]] | None, dict[str, Any] | None]:
+    """Per ranked goal, what landed in the last `days` in the owner's terms:
+    merged PRs whose issue carries a Done when, finished jobs' acceptance lines,
+    published clips and finance decisions, mapped to a goal by the goal map.
+    Every goal gets an entry, `landed_count: 0` when nothing landed. Returns
+    (the list, each outcome source's `{read, reason}`), or (None, None) when
+    the goal map is unreadable."""
+    if cfg is None:
+        return None, None
+    since = now - cfg["days"] * 86400
+    page_source: dict[str, Any] = {"read": True, "reason": None}
+    goals = ranked_goals(cfg, vault, errors, page_source)
+    repo_goal = {r.lower(): g["goal"] for g in cfg["goals"] for r in g.get("repos", [])}
+    store_goal = {s: g["goal"] for g in cfg["goals"] for s in g.get("stores", [])}
+    class_goal = {c: g["goal"] for g in cfg["goals"] for c in g.get("classes", [])}
+    found: list[tuple[str, dict[str, Any]]] = []
+    merges = ledger_merges(homes, since, errors)
+    prs, pr_source = goal_pr_outcomes(merges, repo_goal, cache, since, now, errors)
+    found += prs
+    if goal := store_goal.get("clip-queue"):
+        found += [(goal, o) for o in goal_clip_outcomes(sources["clip"], since, now)]
+    if goal := store_goal.get("finance-db"):
+        found += [
+            (goal, o) for o in goal_finance_outcomes(sources["finance"], since, now)
+        ]
+    found += goal_item_outcomes(sources["jobq"], store_goal, class_goal, since, now)
+    out = []
+    for g in goals:
+        mine = sorted(
+            (o for name, o in found if name == g["goal"]),
+            key=lambda o: (-o["at"], o["kind"], o["ref"]),
+        )
+        out.append(
+            {
+                "goal": g["goal"],
+                "outcomes": mine[:GOAL_SHOWN],
+                "landed_count": len(mine),
+                "since": since,
+            }
+        )
+    return out, {
+        "page": page_source,
+        "pr": pr_source,
+        "clip": {"read": sources["clip"] is not None, "reason": None}
+        if sources["clip"] is not None
+        else {"read": False, "reason": "no clip events.jsonl"},
+        "finance": sources["finance_source"],
+        "jobq": sources["jobq_source"],
+    }
+
+
 # --- assembly --------------------------------------------------------------------
 
 
@@ -2923,8 +3317,9 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     item_sources: dict[str, dict[str, Any]] = {}
     door_read = (doc_door_items(door_entries), door_source)
     devclaw_got = (devclaw_items(devclaw_entries), devclaw_source)
+    finance_doc, finance_source = finance_feed(errors)
     for name, read in (
-        ("finance", finance_items),
+        ("finance", lambda _errors: finance_items_from(finance_doc, finance_source)),
         ("needs_you", needs_you_items),
         ("doc_door", lambda _errors: door_read),
         ("devclaw", lambda _errors: devclaw_got),
@@ -2947,6 +3342,23 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             " they hold a credential"
         )
     items.extend(safe)
+    goal_cache = load_cache(state / "status-goal-prs.json")
+    goals, goal_sources = goal_outcomes(
+        goals_config(errors),
+        vault,
+        homes,
+        {
+            "clip": clip_event_rows(clip_dir() / CLIP_FILES[3]),
+            "finance": finance_doc,
+            "finance_source": finance_source,
+            "jobq": job_doc,
+            "jobq_source": jobq,
+        },
+        goal_cache,
+        args.now,
+        errors,
+    )
+    save_cache(state / "status-goal-prs.json", goal_cache)
     save_cache(state / "status-records.json", record_cache)
     save_cache(state / "status-open-prs.json", pr_cache)
     return {
@@ -2969,6 +3381,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "clip_queue": clip_section,
         "items": items,
         "item_sources": item_sources,
+        "goal_outcomes": goals,
+        "goal_sources": goal_sources,
         "follow_ups": [
             f"owner page for {h['title'].lower()}" for h in how if not h["url"]
         ],
