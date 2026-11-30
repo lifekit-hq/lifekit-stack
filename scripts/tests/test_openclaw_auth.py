@@ -934,6 +934,22 @@ def test_guard_counts_failures_below_the_threshold_without_backing_off(box):
     assert not (box.spend / "backoff.json").exists()
 
 
+def test_guard_resets_the_count_when_a_pass_needs_no_flip(box):
+    box.auth("api")
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
+    box.put("probe", "exhausted")
+    box.flag("_turn_fails_on_claude-cli")
+    for _ in range(guard.BACKOFF_FAILURES - 1):
+        box.run_guard(expect=1)
+    box.put("probe", "ok")  # e.g. the operator topped the credit up
+    box.run_guard()
+    assert not (box.spend / "backoff.json").exists()
+    box.put("probe", "exhausted")
+    box.run_guard(expect=1)  # one fresh failure: counted, not a back-off
+    backoff = json.loads((box.spend / "backoff.json").read_text())
+    assert backoff == {"failures": 1, "until": None}
+
+
 def test_guard_still_flips_on_billing_when_usage_extraction_fails(box):
     box.auth("api")
     box.put(

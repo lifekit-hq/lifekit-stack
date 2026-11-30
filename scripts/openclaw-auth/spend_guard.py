@@ -33,7 +33,9 @@ rolled back) is counted in backoff.json in the state dir. After BACKOFF_FAILURES
 consecutive failures the guard stops attempting the flip until "until" (now +
 BACKOFF_SECONDS, 12 h), prints one line per pass saying so and does not touch the
 gateway config. A successful flip clears the file; reaching "until" clears it too,
-which allows BACKOFF_FAILURES fresh attempts. auth-mode.sh status shows it.
+which allows BACKOFF_FAILURES fresh attempts. A pass that needs no flip clears a
+count below BACKOFF_FAILURES, so only back-to-back failures add up. auth-mode.sh
+status shows it.
 When only the mode cannot be read (auth-mode.sh retries its reads first) the pass still writes a fresh textfile - openclaw_api_auth_mode{mode=
 "unreadable"} 1, no billing sample, the spend metrics when the estimate worked -
 so the metric is not stale, and exits 2. A broken config file writes nothing.
@@ -495,6 +497,8 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
     now_s = now_ms // 1000
     backoff_path = Path(args.state_dir) / BACKOFF_NAME
     backoff = read_backoff(backoff_path, now_s)
+    if not reason and backoff["until"] is None and backoff["failures"]:
+        backoff_path.unlink(missing_ok=True)
     if reason and backoff["until"] is not None:
         print(
             f"spend guard: {reason}, but backed off after {backoff['failures']} failed "

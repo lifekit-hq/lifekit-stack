@@ -7256,7 +7256,8 @@ old sessions.
   line per pass, exits 0 and leaves the gateway config alone. The count and end
   live in `backoff.json` in the guard's state dir and show in `auth-mode.sh
   status` ("spend guard: backed off ... until ..."); a successful flip or the end
-  of the 12 h clears it. `OPENCLAW_SPEND_BACKOFF_FAILURES` /
+  of the 12 h clears it, and a pass that needs no flip clears a count still
+  below 3. `OPENCLAW_SPEND_BACKOFF_FAILURES` /
   `OPENCLAW_SPEND_BACKOFF_SECONDS` override the defaults; delete `backoff.json`
   to retry now.
   `auth-mode.sh api` refuses while the estimate is past the threshold unless
