@@ -27,7 +27,8 @@ print(model)' "$_CRON_MODEL_PATCH"
 # takes this form. The gateway also records this suffix on live rows itself, so
 # --check and the converges (scripts/lib/cron-check.sh) treat
 # '<cron model>@anthropic:api-key' as the declared model, and no other suffix.
-# The account is the api-key profile every agent carries (docs/secrets.md).
+# The account is the api-key profile (docs/secrets.md); the reader agent may not
+# carry it yet (docs/runbook.md, needs-you digest "Inference accounts").
 cron_model_account() {
   local model
   model="$(cron_model)" || return 1

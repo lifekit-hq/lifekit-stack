@@ -88,6 +88,40 @@ def apply(job, f):
         job["trigger"] = {"script": open(path).read()}
     if "--clear-trigger" in f:
         job.pop("trigger", None)
+def accounts(agent):
+    # The inference accounts an agent carries; every agent the api key unless the
+    # test says otherwise (issue 770: the reader carried none).
+    return load("profiles", {}).get(agent, ["anthropic:api-key"])
+def bind(job, f, verb):
+    # The gateway keeps the account a row is bound to (inferenceBinding, not listed),
+    # as OpenClaw 2026.11.9 does live (issue 770): '--model <model>@<profile>' binds
+    # that profile, which the agent must carry, and is stored as given; a bare model
+    # is stored bare and names no account. A row with no binding takes the auth
+    # order's account (anthropic:api-key). An edit that moves a bound row to another
+    # agent without naming the account again is refused ('was replaced'), and so is
+    # one whose new agent lacks it (MCP_AUTHORIZATION_RETIRED).
+    current = job.get("agentId")
+    agent = current if load("stuck_agent") else f.get("--agent", current)
+    pinned = f.get("--model", "").partition("@")[2]
+    bound = job.get("inferenceBinding")
+    def refused(account, why):
+        return (f"invalid cron.{verb} params: Automation inference account {account} {why}. "
+                "Explicitly select an authorized account again.")
+    retired = "(no recorded runtime) was removed or signed out"
+    if pinned:
+        if pinned not in accounts(agent):
+            return refused(pinned, retired) + " | MCP_AUTHORIZATION_RETIRED"
+        job["inferenceBinding"] = pinned
+    elif bound:
+        if current is not None and agent != current and not load("bare_moves"):
+            if bound not in accounts(agent):
+                return refused(bound, retired) + " | MCP_AUTHORIZATION_RETIRED"
+            return refused(bound, "on runtime openclaw was replaced")
+    else:
+        if "anthropic:api-key" not in accounts(agent):
+            return (f"invalid cron.{verb} params: Automation requires a stored inference account "
+                    f"for agent {agent}. Select an account with model@profile.")
+        job["inferenceBinding"] = "anthropic:api-key"
 def log_call(argv):
     with open(f"{state}/calls.jsonl", "a") as fh:
         fh.write(json.dumps(argv) + "\n")
@@ -157,14 +191,26 @@ elif cmd[:3] == ["approvals", "allowlist", "add"]:
 elif cmd[:2] == ["approvals", "get"]:
     rows = [{"pattern": p} for p in load("allow", [])]
     print(json.dumps({"file": {"agents": {"reader": {"allowlist": rows}}}}))
+elif cmd[:2] == ["models", "status"]:
+    agent = cmd[cmd.index("--agent") + 1]
+    profiles = [{"profileId": p} for p in accounts(agent)]
+    print("[gateway] noise before the JSON")
+    print(json.dumps({"agentDir": agent, "auth": {"oauth": {"profiles": profiles}}}))
 elif cmd[:2] == ["cron", "list"]:
     print("[gateway] noise before the JSON")
-    print(json.dumps({"jobs": load("jobs", [])}))
+    rows = [{k: v for k, v in j.items() if k != "inferenceBinding"} for j in load("jobs", [])]
+    print(json.dumps({"jobs": rows}))
 elif cmd[:2] == ["cron", "add"]:
     log_call(cmd)
     jobs = load("jobs", [])
     f = flags(cmd[2:])
     job = {"id": f"job{len(jobs) + 1}", "name": f["--name"]}
+    if load("stuck_agent"):
+        job["agentId"] = "kit"  # the gateway's default agent
+    refusal = bind(job, f, "add")
+    if refusal:
+        print(refusal, file=sys.stderr)
+        sys.exit(1)
     apply(job, f)
     jobs.append(job)
     save("jobs", jobs)
@@ -177,7 +223,12 @@ elif cmd[:2] == ["cron", "edit"]:
     jobs = load("jobs", [])
     for job in jobs:
         if job["id"] == cmd[2]:
-            apply(job, flags(cmd[3:]))
+            f = flags(cmd[3:])
+            refusal = bind(job, f, "update")
+            if refusal:
+                print(refusal, file=sys.stderr)
+                sys.exit(1)
+            apply(job, f)
     save("jobs", jobs)
 elif cmd[:2] == ["cron", "enable"]:
     jobs = load("jobs", [])
@@ -833,9 +884,10 @@ def test_every_declared_job_runs_on_the_policy_model(box):
     declared = [c for c in box.calls() if c[:2] in (["cron", "add"], ["cron", "edit"])]
     assert len(declared) >= 6  # an add and an edit each for door, reader, digest
     for call in declared:
-        assert call[call.index("--model") + 1] == POLICY_MODEL, call
+        # the needs-you rows name their inference account explicitly (issue 770)
+        assert call[call.index("--model") + 1].partition("@")[0] == POLICY_MODEL, call
     for name in ("doc-door", "needs-you-mail-reader", "needs-you-digest"):
-        assert box.job(name)["payload"]["model"] == POLICY_MODEL
+        assert box.job(name)["payload"]["model"].partition("@")[0] == POLICY_MODEL
 
 
 def test_the_doc_door_gate_is_set_for_the_reader_and_cleared_on_the_kit_rollback(box):
@@ -846,9 +898,132 @@ def test_the_doc_door_gate_is_set_for_the_reader_and_cleared_on_the_kit_rollback
     scan = (REPO / "scripts/doc-door-gate/scan.js").read_text()
     assert box.job("doc-door")["trigger"]["script"] == scan
     box.workspace.parent.parent.joinpath("kit/workspace").mkdir(parents=True)
+    # ensure-doc-door.sh moves its row with a bare model, which the gateway refuses
+    # ('was replaced'); that script is outside issue 770, so this test lets it pass
+    box.put("bare_moves", True)
     done = box.script("ensure-doc-door.sh", DOC_DOOR_AGENT="kit")
     assert done.returncode == 0, done.stderr
     edit = [c for c in box.calls() if c[:2] == ["cron", "edit"]][-1]
     assert "--clear-trigger" in edit and "--trigger-script" not in edit
     row = box.job("doc-door")
     assert row["agentId"] == "kit" and "trigger" not in row
+
+
+# --- issue 770: the reader carries no key profile ------------------------------------
+
+KEY = "anthropic:api-key"
+SETUP_TOKEN = "anthropic:setup-token"
+
+
+def live_before_770(box, reader_profiles):
+    """The host after #751: both rows on kit, bound to kit's api-key account with
+    the bare model (the gateway lists no account for it), the digest still on the
+    old announce shape, and the reader agent installed."""
+    box.put("entry", ENTRY)
+    assert box.run().returncode == 0
+    box.put("profiles", {"reader": reader_profiles})
+    rows = [
+        {
+            "id": "old-reader",
+            "name": "needs-you-mail-reader",
+            "agentId": "kit",
+            "inferenceBinding": KEY,
+            "sessionTarget": "isolated",
+            "delivery": {"mode": "none", "channel": "last"},
+            "payload": {"model": POLICY_MODEL},
+        },
+        {
+            "id": "digest1",
+            "name": "needs-you-digest",
+            "agentId": "kit",
+            "inferenceBinding": KEY,
+            "sessionTarget": "current",
+            "sessionKey": "agent:kit:main",
+            "delivery": {"mode": "announce", "channel": "last"},
+            "payload": {"model": POLICY_MODEL},
+        },
+    ]
+    box.put("jobs", rows)
+
+
+def test_both_rows_converge_when_the_reader_carries_no_key_profile(box):
+    # the gateway refuses to move the reader row to the reader
+    # (MCP_AUTHORIZATION_RETIRED)
+    live_before_770(box, [SETUP_TOKEN])
+    done = box.script("ensure-needs-you-digest.sh")
+    assert done.returncode == 0, done.stderr
+    assert "the mail reader job stays on kit" in done.stdout
+    # the reader row is the same row, on kit's account, never added again or moved
+    assert not [c for c in box.calls() if c[:2] == ["cron", "add"]]
+    reader, digest = box.job("needs-you-mail-reader"), box.job("needs-you-digest")
+    assert reader["id"] == "old-reader" and reader["agentId"] == "kit"
+    assert reader["payload"]["model"] == f"{POLICY_MODEL}@{KEY}"
+    assert reader["delivery"] == {"mode": "none"}
+    # the digest converges to the new shape on kit's account and reads that row
+    assert digest["id"] == "digest1" and digest["agentId"] == "kit"
+    assert digest["payload"]["model"] == f"{POLICY_MODEL}@{KEY}"
+    assert digest["sessionTarget"] == "session:agent:kit:main"
+    assert "sessionKey" not in digest and digest["delivery"] == {"mode": "none"}
+    assert "openclaw cron runs old-reader " in digest["payload"]["message"]
+    check = box.script("ensure-needs-you-digest.sh", "--check")
+    assert check.returncode == 0, check.stderr
+    assert "ok: cron 'needs-you-mail-reader' (old-reader)" in check.stdout
+
+
+def test_the_mail_reader_moves_to_the_reader_once_it_carries_the_key_profile(box):
+    live_before_770(box, [SETUP_TOKEN])
+    assert box.script("ensure-needs-you-digest.sh").returncode == 0
+    box.put("profiles", {"reader": [SETUP_TOKEN, KEY]})
+    # until the next converge the deploy check reports the row still on kit
+    check = box.script("ensure-needs-you-digest.sh", "--check")
+    assert check.returncode == 1
+    assert "agentId='kit', want 'reader'" in check.stderr
+    done = box.script("ensure-needs-you-digest.sh")
+    assert done.returncode == 0, done.stderr
+    assert not [c for c in box.calls() if c[:2] == ["cron", "add"]]
+    reader = box.job("needs-you-mail-reader")
+    assert reader["id"] == "old-reader" and reader["agentId"] == "reader"
+    assert reader["payload"]["model"] == f"{POLICY_MODEL}@{KEY}"
+    assert box.script("ensure-needs-you-digest.sh", "--check").returncode == 0
+
+
+@pytest.mark.parametrize("name", ["needs-you-mail-reader", "needs-you-digest"])
+def test_check_rejects_a_row_that_names_no_account(box, name):
+    # a bare model names no account on the live row, so --check cannot tell
+    # whether its agent carries the one the row runs on
+    live_before_770(box, [SETUP_TOKEN])
+    assert box.script("ensure-needs-you-digest.sh").returncode == 0
+    rows = box.get("jobs")
+    for row in rows:
+        if row["name"] == name:
+            row["payload"]["model"] = POLICY_MODEL
+    box.put("jobs", rows)
+    check = box.script("ensure-needs-you-digest.sh", "--check")
+    assert check.returncode == 1
+    assert (
+        f"payload.model='{POLICY_MODEL}', want '{POLICY_MODEL}@{KEY}'" in check.stderr
+    )
+
+
+@pytest.mark.parametrize(
+    "reader_profiles,lost,name",
+    [
+        (
+            [SETUP_TOKEN],
+            {"reader": [SETUP_TOKEN], "kit": [SETUP_TOKEN]},
+            "needs-you-mail-reader",
+        ),
+        ([KEY], {"kit": [SETUP_TOKEN]}, "needs-you-digest"),
+    ],
+)
+def test_check_rejects_a_row_on_an_account_its_agent_does_not_carry(
+    box, reader_profiles, lost, name
+):
+    live_before_770(box, reader_profiles)
+    assert box.script("ensure-needs-you-digest.sh").returncode == 0
+    assert box.script("ensure-needs-you-digest.sh", "--check").returncode == 0
+    box.put("profiles", lost)
+    check = box.script("ensure-needs-you-digest.sh", "--check")
+    assert check.returncode == 1
+    assert f"refusing: {name} runs on inference account {KEY}" in check.stderr
+    assert "which agent 'kit' does not carry" in check.stderr

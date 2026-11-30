@@ -1083,6 +1083,9 @@ data = json.loads(state.read_text())
 if cmd[:2] == ["config", "get"]:  # ensure-reader-agent.sh --check: no reader agent here
     print("Config path not found: " + cmd[2], file=sys.stderr)
     sys.exit(1)
+if cmd[:2] == ["models", "status"]:  # every agent carries the api-key profile
+    print(json.dumps({"auth": {"oauth": {"profiles": [{"profileId": "anthropic:api-key"}]}}}))
+    sys.exit(0)
 if cmd[:2] == ["cron", "list"]:
     print(json.dumps(data))
     sys.exit(0)
@@ -1365,7 +1368,8 @@ def test_digest_runs_on_sonnet_and_refuses_a_row_on_another_model(tmp_path):
         digest_edit = [c for c in calls if c[:3] == ["cron", verb, "job1"]][0]
         assert (
             digest_edit[digest_edit.index("--model") + 1]
-            == "anthropic/claude-sonnet-5-5"
+            # pinned to its inference account (issue 770)
+            == "anthropic/claude-sonnet-5-5@anthropic:api-key"
         )
     sub = tmp_path / "other"
     sub.mkdir()

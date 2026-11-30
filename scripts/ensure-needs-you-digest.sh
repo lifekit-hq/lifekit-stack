@@ -100,11 +100,24 @@
 # always match this file. The reader has no failure alert of its own: a failed
 # reader run shows in the next digest as 'mail unavailable'.
 #
+# Inference accounts (issue 770): both rows are pinned explicitly to the
+# anthropic:api-key account, '<model>@anthropic:api-key' (ROW_MODEL below); the
+# gateway does not record a bare model's account on the row, and it refuses an
+# edit that moves a row to another agent without an explicit account ('was
+# replaced'), or to an agent lacking it (MCP_AUTHORIZATION_RETIRED). The digest
+# runs on kit's account. The mail reader runs on kit's account until the reader
+# agent carries an anthropic:api-key profile (`openclaw models status --agent
+# reader`), and then on the reader's. Giving the reader that profile is the
+# offline profile step in docs/runbook.md, "OpenClaw auth mode", a separate
+# follow-up: this script needs no offline step and no gateway stop. The converge
+# and --check both fail closed on a row that is not pinned to that account or
+# whose agent does not carry it.
+#
 # Env overrides:
 #   NEEDS_YOU_DIGEST_CRON  cron expression (default: "0 9,17 * * *": two runs a day)
 #   NEEDS_YOU_DIGEST_TZ    IANA tz (default: Europe/Dublin — house tz of the
 #                          existing jobs), for both jobs
-#   NEEDS_YOU_DIGEST_MODEL the model of both jobs (default: the repo's cron model,
+#   NEEDS_YOU_DIGEST_MODEL the model of both jobs, pinned to anthropic:api-key (default: the repo's cron model,
 #                          scripts/lib/cron-model.sh; the reads are precomputed by
 #                          skills/secondmate-relay/needs-you-digest.mjs, so no
 #                          stronger model is needed)
@@ -155,6 +168,9 @@ DIGEST_TOOLS="read,exec,process"
 # Both jobs only compose fixed-format text from precomputed or read-only data, so
 # they run on the repo's cron model, not the agent default (Opus).
 DIGEST_MODEL="${NEEDS_YOU_DIGEST_MODEL:-$(cron_model)}"
+# Both rows name their inference account explicitly (header: "Inference accounts").
+ROW_ACCOUNT=anthropic:api-key
+ROW_MODEL="${DIGEST_MODEL}@${ROW_ACCOUNT}"
 READER_NAME=needs-you-mail-reader
 READER_CRON="${NEEDS_YOU_MAIL_CRON:-45 8,16 * * *}"
 # The only tools the mail reader's run has. MCP tools are named
@@ -162,24 +178,10 @@ READER_CRON="${NEEDS_YOU_MAIL_CRON:-45 8,16 * * *}"
 READER_TOOLS="google-workspace__search_gmail_messages,google-workspace__get_gmail_messages_content_batch"
 ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
 
-# The reader's trigger script: `door.py mail-check` (scripts/doc-door-gate/mail.js)
-# fires the reader only when mail arrived in its window (or the check could not
-# say), so an empty window costs no model turn (docs/runbook.md, "Gates for the
-# scheduled mail jobs"). door.py is the doc-door skill's, installed in the reader
-# agent's workspace by ensure-doc-door.sh; with the reader not installed, or the
-# skill not there yet, the job stays ungated and the digest prompt is unchanged.
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 gate_src="${repo_root}/scripts/doc-door-gate/mail.js"
 gate_dest="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/gates/needs-you-mail"
 [ -s "$gate_src" ] || { echo "missing or empty: $gate_src" >&2; exit 1; }
-READER_GATED=0
-if [ "$READER_AGENT" = reader ] \
-  && [ -f "${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/agents/reader/workspace/skills/doc-door/door.py" ]; then
-  READER_GATED=1
-  [ "$CRON_CHECK" = 1 ] || install -D -m 0644 "$gate_src" "$gate_dest/mail.js"
-else
-  echo "mail reader gate not installed: needs the reader agent and its doc-door skill (run ensure-doc-door.sh); the reader job runs every tick"
-fi
 
 ALERT_CHAT="${NEEDS_YOU_ALERT_CHAT:-}"
 if [ -z "$ALERT_CHAT" ] && [ -r "$ENV_FILE" ]; then
@@ -244,6 +246,64 @@ live_jobs() {
     echo "could not re-read the automation list from $GATEWAY to verify" >&2; return 1; }
 }
 
+# The inference accounts an agent carries: the profile ids of its auth store, as
+# `openclaw models status` reports them (the same read as auth-mode.sh status).
+agent_accounts() { # $1 = agent id; stdout = one profile id per line
+  docker exec "$GATEWAY" openclaw models status --agent "$1" --json 2>/dev/null | pick_json auth \
+    | python3 -c '
+import json, sys
+for p in (json.load(sys.stdin)["auth"].get("oauth") or {}).get("profiles") or []:
+    if p.get("profileId"):
+        print(p["profileId"])'
+}
+
+# Fail closed unless the account a live row names (payload.model's @<profile>)
+# is one its agent carries: a row on an account its agent lacks cannot run, and
+# the gateway refuses every edit of it that names the agent. The model checks
+# before it make every row name ROW_ACCOUNT.
+verify_row_account() { # $1 = job id, $2 = job name
+  local row agent account accounts
+  row="$(printf '%s' "$jobs" | python3 -c '
+import json, sys
+job = next((j for j in json.load(sys.stdin)["jobs"] if j.get("id") == sys.argv[1]), {})
+model = (job.get("payload") or {}).get("model") or ""
+print(job.get("agentId") or job.get("agent") or "", model.partition("@")[2])' "$1")"
+  agent="${row%% *}" account="${row#* }"
+  accounts="$(agent_accounts "$agent")" \
+    || cron_check_fail "could not read the inference accounts of agent '$agent' from $GATEWAY"
+  grep -qxF -- "$account" <<<"$accounts" && return 0
+  echo "refusing: $2 runs on inference account $account, which agent '$agent' does not carry" >&2
+  exit 1
+}
+
+# 0. The mail reader runs as the reader only once that agent carries ROW_ACCOUNT:
+#    the gateway refuses an edit that moves a row to an agent lacking its account
+#    (MCP_AUTHORIZATION_RETIRED, issue 770). Until then the row stays on kit, on
+#    kit's account, ungated.
+if [ "$READER_AGENT" = reader ]; then
+  reader_accounts="$(agent_accounts reader)" \
+    || cron_check_fail "could not read the inference accounts of agent 'reader' from $GATEWAY"
+  if ! grep -qxF -- "$ROW_ACCOUNT" <<<"$reader_accounts"; then
+    READER_AGENT=kit
+    echo "reader agent carries no anthropic:api-key profile: the mail reader job stays on kit until it does (docs/runbook.md, \"OpenClaw auth mode (API key or subscription)\", the offline profile step)"
+  fi
+fi
+
+# The reader's trigger script: `door.py mail-check` (scripts/doc-door-gate/mail.js)
+# fires the reader only when mail arrived in its window (or the check could not
+# say), so an empty window costs no model turn (docs/runbook.md, "Gates for the
+# scheduled mail jobs"). door.py is the doc-door skill's, installed in the reader
+# agent's workspace by ensure-doc-door.sh; with the reader not installed, or the
+# skill not there yet, the job stays ungated and the digest prompt is unchanged.
+READER_GATED=0
+if [ "$READER_AGENT" = reader ] \
+  && [ -f "${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/agents/reader/workspace/skills/doc-door/door.py" ]; then
+  READER_GATED=1
+  [ "$CRON_CHECK" = 1 ] || install -D -m 0644 "$gate_src" "$gate_dest/mail.js"
+else
+  echo "mail reader gate not installed: needs the reader agent and its doc-door skill (run ensure-doc-door.sh); the reader job runs every tick"
+fi
+
 # 1. The mail reader: look it up, create it when absent, converge it.
 reader_id="$(find_job_id "$READER_NAME")" || cron_check_fail "could not read the automation list from $GATEWAY"
 if [ -z "$reader_id" ]; then
@@ -255,7 +315,7 @@ if [ -z "$reader_id" ]; then
     --cron "$READER_CRON" --tz "$CRON_TZ" --exact \
     --agent "$READER_AGENT" --session isolated \
     --message "$READER_MESSAGE" \
-    --model "$DIGEST_MODEL" \
+    --model "$ROW_MODEL" \
     --tools "$READER_TOOLS" \
     --light-context \
     --timeout-seconds 300 \
@@ -285,7 +345,7 @@ if [ "$CRON_CHECK" = 0 ]; then
     --cron "$READER_CRON" --tz "$CRON_TZ" --exact \
     --agent "$READER_AGENT" --session isolated \
     --message "$READER_MESSAGE" \
-    --model "$DIGEST_MODEL" "${gate_args[@]}" \
+    --model "$ROW_MODEL" "${gate_args[@]}" \
     --tools "$READER_TOOLS" \
     --light-context \
     --timeout-seconds 300 \
@@ -317,8 +377,7 @@ mode = (job.get("delivery") or {}).get("mode")
 if mode != "none":
     bad.append("delivery.mode=" + repr(mode) + ", want none")
 live_model = (job.get("payload") or {}).get("model")
-# model@anthropic:api-key is the same model with its inference account recorded.
-if live_model not in (sys.argv[4], sys.argv[4] + "@anthropic:api-key"):
+if live_model != sys.argv[4]:
     bad.append("payload.model=" + repr(live_model) + ", want " + repr(sys.argv[4]))
 if bad:
     sys.exit("refusing: the mail reader could do more than read mail: " + "; ".join(bad))
@@ -340,8 +399,9 @@ if sched.get("tz") != sys.argv[8]:
     bad.append("schedule.tz=" + repr(sched.get("tz")) + ", want " + repr(sys.argv[8]))
 if bad:
     sys.exit("refusing: the mail reader is not the declared row: " + "; ".join(bad))
-' "$reader_id" "$READER_TOOLS" "$READER_AGENT" "$DIGEST_MODEL" "$READER_MESSAGE" \
+' "$reader_id" "$READER_TOOLS" "$READER_AGENT" "$ROW_MODEL" "$READER_MESSAGE" \
   "$([ "$READER_GATED" -eq 1 ] && cat "$gate_src")" "$READER_CRON" "$CRON_TZ" >&2
+verify_row_account "$reader_id" "$READER_NAME"
 
 MESSAGE="$(digest_message "$reader_id")"
 
@@ -357,7 +417,7 @@ if [ -z "$job_id" ]; then
     --cron "$CRON_EXPR" --tz "$CRON_TZ" \
     --agent "$AGENT" --session "session:$SESSION_KEY" \
     --message "$MESSAGE" \
-    --model "$DIGEST_MODEL" \
+    --model "$ROW_MODEL" \
     --tools "$DIGEST_TOOLS" \
     --timeout-seconds 300 \
     --no-deliver \
@@ -373,7 +433,7 @@ if [ "$CRON_CHECK" = 0 ]; then
     --cron "$CRON_EXPR" --tz "$CRON_TZ" \
     --agent "$AGENT" --session "session:$SESSION_KEY" --clear-session-key \
     --message "$MESSAGE" \
-    --model "$DIGEST_MODEL" \
+    --model "$ROW_MODEL" \
     --tools "$DIGEST_TOOLS" \
     --timeout-seconds 300 \
     --no-deliver --clear-channel --clear-to --clear-account \
@@ -410,7 +470,7 @@ allow = (job.get("payload") or {}).get("toolsAllow")
 if not isinstance(allow, list) or sorted(allow) != sorted(tools):
     sys.exit("refusing: needs-you-digest payload.toolsAllow=" + repr(allow) + ", want exactly " + repr(tools))
 live_model = (job.get("payload") or {}).get("model")
-if live_model not in (model, model + "@anthropic:api-key"):
+if live_model != model:
     sys.exit("refusing: needs-you-digest payload.model=" + repr(live_model) + ", want " + repr(model))
 if job.get("enabled") is False:
     sys.exit("refusing: needs-you-digest enabled=False, want enabled")
@@ -424,13 +484,14 @@ if live_expr != sys.argv[6]:
     sys.exit("refusing: needs-you-digest schedule " + repr(live_expr) + ", want " + repr(sys.argv[6]))
 if sched.get("tz") != sys.argv[7]:
     sys.exit("refusing: needs-you-digest schedule.tz=" + repr(sched.get("tz")) + ", want " + repr(sys.argv[7]))
-' "$job_id" "$SESSION_KEY" "$DIGEST_TOOLS" "$DIGEST_MODEL" "$MESSAGE" "$CRON_EXPR" "$CRON_TZ" >&2
+' "$job_id" "$SESSION_KEY" "$DIGEST_TOOLS" "$ROW_MODEL" "$MESSAGE" "$CRON_EXPR" "$CRON_TZ" >&2
+verify_row_account "$job_id" "$JOB_NAME"
 if [ "$CRON_CHECK" = 1 ]; then
   echo "ok: cron '$READER_NAME' ($reader_id) agrees with $(basename "$0")"
 fi
 cron_check_agrees "$JOB_NAME" "$job_id"
 
-echo "cron '$READER_NAME' ($reader_id) converged: $READER_CRON @ $CRON_TZ, agent:$READER_AGENT isolated, model $DIGEST_MODEL, tools $READER_TOOLS only, no delivery (verified)$([ "$READER_GATED" -eq 1 ] && echo ', gated')"
+echo "cron '$READER_NAME' ($reader_id) converged: $READER_CRON @ $CRON_TZ, agent:$READER_AGENT isolated, model $ROW_MODEL, tools $READER_TOOLS only, no delivery (verified)$([ "$READER_GATED" -eq 1 ] && echo ', gated')"
 echo "cron '$JOB_NAME' ($job_id) converged: $CRON_EXPR @ $CRON_TZ, agent:$AGENT -> $SESSION_KEY (no delivery, verified in-chat only), tools $DIGEST_TOOLS, failure alert after 1 via telegram:default"
 echo "verify: docker exec $GATEWAY openclaw cron show $job_id   # delivery preview: none; session session:$SESSION_KEY"
 echo "        docker exec $GATEWAY openclaw cron run $reader_id --expect-final --json   # the mail section, or 'No new mail.'"
