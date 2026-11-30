@@ -138,6 +138,7 @@ the stamp's critical path. Order and cadence of a run:
 | screen changes feed (`screen_changes.py`, gh) | every `FLEET_SCREENS_EVERY` s (default 300) | `screen-changes.json`, `screen-changes/` | 18 s |
 | activity journal (`activity_journal.py`) | every `FLEET_JOURNAL_EVERY` s (default 900) | `journal/` | 19 s |
 | scheduled work, gateway side (`scheduled.py gateway`) | every `FLEET_SCHEDULED_EVERY` s (default 300) | `scheduled-gateway.json` in the state directory, joined into `scheduled` from the next run | 11 s |
+| the PC's own summary (`fm-on.sh` over ssh, see "The PC (remote home)") | every `PC_FETCH_EVERY` s (default 300) | `pc-summary.json` in the state directory, read into the PC entry from the next run | bounded by `PC_FETCH_TIMEOUT` (default 45 s) |
 
 - **The stamp comes first.** `fleet.prom` (`fleet_summary_generated_timestamp_seconds`,
   `fleet_publisher_last_success_timestamp_seconds`) is replaced before any slow
