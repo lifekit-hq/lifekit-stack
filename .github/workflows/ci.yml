@@ -38,13 +38,36 @@ jobs:
 
   pytest:
     name: Tests (container-exporter, quota-share, ops-report, platform-contract)
-    uses: lifekit-hq/.github/.github/workflows/python-ci.yml@v1
-    with:
-      install: "-r requirements.txt"
-      run: >-
-        python -m pytest -q compose/container-exporter/tests compose/learn-mcp/tests
-        scripts/quota-share/tests scripts/ops-report/tests scripts/tests
-      runner: '"ubuntu-latest"'
+    # Inlined from lifekit-hq/.github python-ci.yml@v1, whose job hard-codes
+    # timeout-minutes: 15. The full suite takes about 14 minutes on a hosted
+    # runner (831s on run 46402229642) and has been cancelled at 15 (runs
+    # 46404883116, 46378422334), which skips the deploy that needs this job.
+    # 45 leaves headroom over the ~36 minutes measured on a loaded machine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet -r requirements.txt
+
+      # --durations lists the slowest tests, the input for trimming or
+      # splitting the suite later.
+      - name: Run
+        run: >-
+          python -m pytest -q --durations=25
+          compose/container-exporter/tests compose/learn-mcp/tests
+          scripts/quota-share/tests scripts/ops-report/tests scripts/tests
 
   notify-relay-tests:
     name: Tests (notify-relay)

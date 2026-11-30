@@ -43,7 +43,7 @@ pre-commit install
 pre-commit run --all-files
 ```
 
-The Python tests run in a throwaway venv, the same way CI runs them:
+The Python tests run in a throwaway venv, with the same requirements and test paths CI uses:
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install --quiet -r requirements.txt
