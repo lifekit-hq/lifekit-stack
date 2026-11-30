@@ -1080,9 +1080,18 @@ if args[0] == "ps":
     sys.exit(0)
 cmd = args[args.index("openclaw") + 1:]
 data = json.loads(state.read_text())
+if cmd[:3] == ["config", "get", "agents"]:  # auth-mode.sh mode: api
+    print(json.dumps({"defaults": {"models": {"anthropic/model": {"agentRuntime": {"id": "openclaw"}}}}}))
+    sys.exit(0)
+if cmd[:3] == ["config", "get", "auth"]:
+    print(json.dumps({"order": {"anthropic": ["anthropic:api-key"]}}))
+    sys.exit(0)
 if cmd[:2] == ["config", "get"]:  # ensure-reader-agent.sh --check: no reader agent here
     print("Config path not found: " + cmd[2], file=sys.stderr)
     sys.exit(1)
+if cmd[:2] == ["models", "status"]:  # every agent carries the api-key profile
+    print(json.dumps({"auth": {"oauth": {"profiles": [{"profileId": "anthropic:api-key"}]}}}))
+    sys.exit(0)
 if cmd[:2] == ["cron", "list"]:
     print(json.dumps(data))
     sys.exit(0)
@@ -1094,6 +1103,7 @@ if cmd[:2] == ["cron", "add"]:
     name = cmd[cmd.index("--name") + 1]
     data["jobs"].append({"id": "reader1" if name == "needs-you-mail-reader" else "job1", "name": name})
     state.write_text(json.dumps(data))
+    print(json.dumps(data["jobs"][-1]))
 elif cmd[:2] == ["cron", "edit"]:
     # what the live row reads back as after the edit
     for job in data["jobs"]:
