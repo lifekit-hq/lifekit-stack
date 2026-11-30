@@ -201,7 +201,12 @@ elif args[0] == "exec":
             models = config["agents"]["entries"][agent].get("models") or config["agents"]["defaults"]["models"]
             runtime = models[model]["agentRuntime"]["id"]
             provider = "anthropic" if runtime == "openclaw" else "claude-cli"
-            if flag("_turn_fails_on_" + provider):
+            if flag("_dies_on_turn"):
+                # the heap crash: the gateway goes down mid-turn and stops taking patches
+                for name in ("_unhealthy", "_patch_rejects"):
+                    open(f"{state}/{name}", "w").close()
+                print(json.dumps({"status": "error"}))
+            elif flag("_turn_fails_on_" + provider):
                 print(json.dumps({"status": "error"}))
             else:
                 print(json.dumps({"status": "ok", "result": {"meta": {"executionTrace": {"winnerProvider": provider}}}}))
@@ -1222,4 +1227,23 @@ def test_guard_skips_the_flip_on_an_unhealthy_gateway_then_re_reads_the_mode(box
     box.put("probe", "ok")
     proc = box.run_guard()
     assert "auth mode is api" in proc.stderr
+    assert not (box.spend / "verify-mode.json").exists()
+
+
+def test_guard_does_not_count_a_gateway_lost_mid_flip_and_re_reads_the_mode(box):
+    box.auth("api")
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
+    box.put("probe", "exhausted")
+    box.flag("_dies_on_turn")  # healthy at the pre-check, gone under the turn
+    proc = box.run_guard(expect=1)
+    assert "ROLLBACK FAILED" in proc.stderr
+    assert "flip skipped" in proc.stderr
+    assert not (box.spend / "backoff.json").exists()  # not a failed flip
+    assert (box.spend / "verify-mode.json").exists()
+    assert box.config()["auth"]["order"]["anthropic"] == []  # the patch stuck
+    for name in ("_dies_on_turn", "_unhealthy", "_patch_rejects"):
+        (box.state / name).unlink()
+    box.put("probe", "ok")
+    proc = box.run_guard()
+    assert "auth mode is subscription" in proc.stderr
     assert not (box.spend / "verify-mode.json").exists()

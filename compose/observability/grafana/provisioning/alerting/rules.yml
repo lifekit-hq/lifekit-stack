@@ -273,6 +273,51 @@ groups:
             more than twice in the last 15 minutes and it is still happening.
             `docker logs --tail 50 {{ $labels.name }}` shows why each start dies.
 
+      - uid: container-restarting-slow
+        title: container keeps restarting
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 10800, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Restarts the daemon performed in the last 3 hours. A loop
+              # slower than container-restarting's 15 minutes never trips that
+              # rule: the openclaw gateway's heap crash loop restarted about
+              # every 24 minutes (lifekit-stack#775).
+              expr: increase(docker_container_restart_count[3h])
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [2]}
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.name }} keeps restarting"
+          description: >-
+            The daemon restarted {{ $labels.name }} (compose {{ $labels.project }}/{{ $labels.service }})
+            more than twice in the last 3 hours.
+            `docker logs --tail 50 {{ $labels.name }}` shows why each start dies.
+
       - uid: container-unhealthy
         title: container healthcheck is failing
         condition: C
