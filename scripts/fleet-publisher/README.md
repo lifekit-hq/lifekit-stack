@@ -637,8 +637,8 @@ what landed in the last 7 days in the owner's terms, not PR titles.
     carries a Done when gives the text (its inline text, else its bullets joined
     with `; `). A PR whose issues carry none is not an outcome. The PR and issue
     are read with `gh`, at most 15 s a run and none once the run is 40 s old
-    (the helper is bounded to 50 s); a merged PR's answer is cached for
-    good in `status-goal-prs.json`, so a backlog converges over a few runs while
+    (the helper is bounded to 50 s); a merged PR's answer is cached in
+    `status-goal-prs.json` until it leaves the window, so a backlog converges over a few runs while
     `goal_sources.pr` reads `read: false`.
   - `item`: a job the queue finished in the window that carries an `acceptance`
     line (the text), mapped by the `jobq` store, else its class.
