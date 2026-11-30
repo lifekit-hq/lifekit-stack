@@ -96,11 +96,22 @@ added or, with more than one home, aggregated. The fleet homes are only ever rea
   an optional `https://` `link`. It is published normalised (`recommended`
   always a boolean, `link` `null` when absent). An invalid file is logged and
   skipped; the decision then carries no `ask`, as before.
-- **The PC (remote home).** A fleet home caches the PC's secondmate summary in
-  its `state/secondmate-summary-cache/`; `PC_SUMMARY_FILE` names the file, else
-  the first home in `FM_HOMES` order whose cache holds exactly one `*.json`
-  gives it (a home with none, or several, is skipped; no such home means no PC
-  entry). `homes[]`
+- **The PC (remote home).** The publisher reads the PC's own secondmate
+  summary itself, so the row follows the PC without anyone running a command.
+  Every `PC_FETCH_EVERY` seconds (default 300, a slow section, so it never
+  delays the freshness stamp) it runs, from the fleet home that registers the
+  PC (`PC_FETCH_HOME`, else the first home in `FM_HOMES` order with an
+  executable `bin/fm-on.sh` and a `- pc - ` line in `data/secondmates.md`),
+  `fm-on.sh pc fm-remote-file.sh get state/home-summary.json 1048576` over
+  ssh, bounded by `PC_FETCH_TIMEOUT` seconds (default 45). A home summary with
+  no credential atomically replaces `pc-summary.json` (mode 600) in the state
+  dir; a failed, hung, oversized or bad read is logged and keeps the previous
+  copy, which ages until the row goes `off`. The row's source is the fresher
+  (by `generated_epoch`) of that copy and the snapshot cache: the single
+  `*.json` in the first home's `state/secondmate-summary-cache/` (a home with
+  none, or several, is skipped), which only an on-demand firstmate fleet
+  snapshot writes. `PC_SUMMARY_FILE` names the only source instead. With no
+  source there is no PC entry. `homes[]`
   gains one entry appended after the aggregation:
   `{id: "pc" (PC_HOME_ID), path: null, published: true, remote: true, valid: true, reason: null, last_seen_epoch, state}`.
   `state` is `working` (the summary has active children), `idle`, or `off`
@@ -277,8 +288,9 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
   (runway `exhausted_now`), `all-held` (nothing queued, something held),
   `queue-empty`; else `null` (room and open work). A home whose backlog is
   unreadable gets `null`.
-- **The PC row** comes from the publisher's read of the PC's cached summary
-  (`--remote`), never from the PC itself. Its state `off` gives a row of nulls
+- **The PC row** comes from the publisher's PC entry (`--remote`): the
+  summary it last read from the PC, or the snapshot cache (see "The PC
+  (remote home)"); `fleet_status.py` never reads the PC itself. Its state `off` gives a row of nulls
   with `idle_reason` `host-offline` and `generated_epoch` its last-seen time.
   On, a summary that carries `lane_capacity` (the PC home's
   `fm-lane-capacity.v1` document, as its `fm-capacity.sh --publish` writes it)

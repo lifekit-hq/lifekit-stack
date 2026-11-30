@@ -46,8 +46,9 @@
 # task.dispatched), landed_at (landed: its task.merged, else task.cleaned_up)
 # and priority (queued: the backlog line's "(priority: N)"); decisions_open
 # items the snapshot gives no ask gain the validated data/<id>/ask.json.
-# A remote home (the PC) appears in homes[] from a fleet home's cached
-# secondmate summary as state and last-seen only. OUT_DIR/metrics also gets
+# A remote home (the PC) appears in homes[] from its secondmate summary as
+# state and last-seen only: the fresher of the copy this publisher reads from
+# the PC itself on the slow "pc" cadence and a fleet home's cached copy. OUT_DIR/metrics also gets
 # quota.jsonl and quota-snapshot.json: percentages and reset times only, never
 # an account identifier (contract in README.md).
 # status_page holds the living status page's sections, from fleet_status.py
@@ -95,7 +96,9 @@
 # (default 300) and the activity journal (a row per finished day) every
 # FLEET_JOURNAL_EVERY seconds (default 900), and the gateway read behind
 # scheduled (openclaw cron list, ~10 s) every FLEET_SCHEDULED_EVERY seconds
-# (default 300); none starts once the run is
+# (default 300), and the PC's own summary read (ssh, bounded by
+# PC_FETCH_TIMEOUT, default 45) every PC_FETCH_EVERY seconds (default 300);
+# none starts once the run is
 # FLEET_SLOW_BUDGET seconds old (default 120), it stays due for the next run.
 # A section not due leaves its previous output as it was. Cadence stamps live in
 # the state dir (cadence-<section>), measured on the run's own clock (FLEET_NOW in
@@ -130,6 +133,9 @@ SCREENS_EVERY="${FLEET_SCREENS_EVERY:-300}"
 JOURNAL_EVERY="${FLEET_JOURNAL_EVERY:-900}"
 SCHEDULED_EVERY="${FLEET_SCHEDULED_EVERY:-300}"
 SLOW_BUDGET="${FLEET_SLOW_BUDGET:-120}"
+PC_FETCH_EVERY="${PC_FETCH_EVERY:-300}"
+PC_FETCH_TIMEOUT="${PC_FETCH_TIMEOUT:-45}"
+PC_FETCH_MAX_BYTES=1048576
 WORK_STALE_MINUTES=1440
 
 read -r -a homes <<< "${FM_HOMES:-${FM_HOME:-}}"
@@ -185,7 +191,7 @@ section_due() {
   [[ "$last" =~ ^[0-9]+$ ]] || last=0
   ((NOW - last >= $2 || last > NOW))
 }
-# run_slow <screens|journal|scheduled> <every seconds>: runs the section's function when it is
+# run_slow <screens|journal|scheduled|pc> <every seconds>: runs the section's function when it is
 # due and the run is still inside SLOW_BUDGET seconds, and returns its
 # status; otherwise records the skip and returns 0, leaving the section's
 # previous output in place. The cadence stamp is written when the section starts,
@@ -202,6 +208,7 @@ run_slow() {
       screens) publish_screens || status=$? ;;
       journal) publish_journal || status=$? ;;
       scheduled) refresh_scheduled_gateway || status=$? ;;
+      pc) fetch_pc_summary || status=$? ;;
     esac
   fi
   tick "$section"
@@ -689,26 +696,41 @@ done
 [[ -s "$work/published.jsonl" ]] || exit "$rc"
 tick homes
 
-# A remote home (the PC) is not a fleet home this host owns: a fleet home
-# caches its secondmate summary, and only its state and last-seen time are
-# published. It is appended to homes[] after the aggregation, so it never
+# A remote home (the PC) is not a fleet home this host owns: only its state
+# and last-seen time are published, from its secondmate summary. It is appended to homes[] after the aggregation, so it never
 # changes the fleet's valid, reason, counts or generated_epoch, and it is
 # "off" rather than an error when its cache is missing, stale or unreadable.
-# PC_SUMMARY_FILE names the cache file; unset, the first home in FM_HOMES
-# order whose state/secondmate-summary-cache/ holds exactly one *.json gives
-# that file (a home with none, or several, is skipped).
+# PC_SUMMARY_FILE names the only source; unset, there are two: the copy the
+# slow "pc" section last read from the PC itself (STATE_DIR/pc-summary.json)
+# and the first home in FM_HOMES order whose state/secondmate-summary-cache/
+# holds exactly one *.json (a home with none, or several, is skipped; that
+# cache is written only by a firstmate fleet snapshot, which nothing runs on a
+# schedule). The readable one with the newer generated_epoch wins; with
+# neither readable, the first that exists is read (and so is "off").
 publish_remote_home() {
-  local file="${PC_SUMMARY_FILE:-}" home cache found=()
+  local file="${PC_SUMMARY_FILE:-}" home cache found=() candidates=() c epoch best=-1
   echo '[]' > "$work/remote.json"
   echo '[]' > "$work/remote-status.json"
   [[ " ${ids[*]} " != *" $PC_HOME_ID "* && "$PC_HOME_ID" =~ $SLUG_RE ]] || return 0
-  for home in "${homes[@]}"; do
-    [[ -z "$file" && -n "$home" ]] || break
-    cache="$home/state/secondmate-summary-cache"
-    [[ -d "$cache" ]] || continue
-    found=("$cache"/*.json)
-    [[ ${#found[@]} -eq 1 && -f "${found[0]}" ]] && file="${found[0]}"
-  done
+  if [[ -z "$file" ]]; then
+    [[ ! -e "$STATE_DIR/pc-summary.json" ]] || candidates+=("$STATE_DIR/pc-summary.json")
+    for home in "${homes[@]}"; do
+      [[ -n "$home" ]] || continue
+      cache="$home/state/secondmate-summary-cache"
+      [[ -d "$cache" ]] || continue
+      found=("$cache"/*.json)
+      if [[ ${#found[@]} -eq 1 && -f "${found[0]}" ]]; then
+        candidates+=("${found[0]}")
+        break
+      fi
+    done
+    for c in "${candidates[@]}"; do
+      [[ -n "$file" ]] || file="$c"
+      [[ -r "$c" && -z "$(summary_problem "$c")" ]] || continue
+      epoch="$(jq -r '.generated_epoch | floor' "$c" 2> /dev/null)" || continue
+      [[ "$epoch" =~ ^[0-9]+$ ]] && ((epoch > best)) && best="$epoch" file="$c"
+    done
+  fi
   [[ -n "$file" ]] || return 0
   jq -n --arg id "$PC_HOME_ID" --argjson now "$NOW" --argjson stale "$PC_STALE_SECONDS" --slurpfile s <(
     if [[ -r "$file" ]] && ! grep -Eq "$CREDENTIAL_RE" "$file"; then jq -c 'objects' "$file" 2> /dev/null || true; fi
@@ -737,7 +759,7 @@ publish_remote_home
 # projects, capacity, queue, intake and how-it-works, built by fleet_status.py
 # beside this script (FLEET_STATUS overrides it) from each on-host home's
 # backlog and capacity, gh, the job queue and the daily metrics. The PC is
-# never read here: its capacity row comes from its cached summary alone. A helper that fails or
+# never read here: its capacity row comes from the PC entry publish_remote_home built. A helper that fails or
 # overruns, or output that looks like a credential, publishes status_page as
 # null; it never stops the summary.
 publish_status_page() {
@@ -1104,4 +1126,52 @@ refresh_scheduled_gateway() {
     echo "fleet-publisher: scheduled.py gateway printed no JSON object; the cached gateway rows stay" >&2
 }
 run_slow scheduled "$SCHEDULED_EVERY" || true
+# The PC's own summary, read from the PC (README "The PC (remote home)") so its
+# row follows the PC without anyone running a fleet snapshot. The read goes
+# through the fleet home that registers the PC as a second mate (PC_FETCH_HOME,
+# else the first home in FM_HOMES order with an executable bin/fm-on.sh and a
+# "- <PC_HOME_ID> - " line in data/secondmates.md): its fm-on.sh runs
+# fm-remote-file.sh on the PC over ssh, bounded by PC_FETCH_TIMEOUT seconds and
+# PC_FETCH_MAX_BYTES. A home summary with no credential replaces
+# STATE_DIR/pc-summary.json (mode 600) atomically, which the next run's
+# publish_remote_home reads. A PC that is off fails the read: that is logged,
+# the previous copy stays and ages, and the run never fails for it.
+pc_fetch_home() {
+  local home
+  if [[ -n "${PC_FETCH_HOME:-}" ]]; then
+    printf '%s' "$PC_FETCH_HOME"
+    return 0
+  fi
+  for home in "${homes[@]}"; do
+    [[ -n "$home" && -x "$home/bin/fm-on.sh" && -r "$home/data/secondmates.md" ]] || continue
+    if grep -Fq -- "- $PC_HOME_ID - " "$home/data/secondmates.md"; then
+      printf '%s' "$home"
+      return 0
+    fi
+  done
+  return 1
+}
+fetch_pc_summary() {
+  local home out status=0 bytes problem
+  home="$(pc_fetch_home)" || return 0
+  install -d -m 700 "$STATE_DIR" || return 0
+  # The temporary copy sits beside its destination so the rename is atomic.
+  out="$(umask 077 && mktemp "$STATE_DIR/.pc-summary.XXXXXX")" || return 0
+  (cd "$home" && FM_HOME="$home" timeout "$PC_FETCH_TIMEOUT" "$home/bin/fm-on.sh" "$PC_HOME_ID" \
+    fm-remote-file.sh get state/home-summary.json "$PC_FETCH_MAX_BYTES") \
+    < /dev/null > "$out" 2> "$work/pc-fetch.err" || status=$?
+  bytes="$(wc -c < "$out")"
+  if ((status != 0)); then
+    echo "fleet-publisher: the PC summary read failed (exit $status); the previous copy stays" >&2
+  elif ((bytes > PC_FETCH_MAX_BYTES)); then
+    echo "fleet-publisher: the PC summary is over $PC_FETCH_MAX_BYTES bytes; the previous copy stays" >&2
+  elif problem="$(summary_problem "$out")" && [[ -n "$problem" ]]; then
+    echo "fleet-publisher: the PC summary was not kept: $problem" >&2
+  elif chmod 600 "$out" && mv -f "$out" "$STATE_DIR/pc-summary.json"; then
+    return 0
+  fi
+  rm -f "$out"
+  return 0
+}
+run_slow pc "$PC_FETCH_EVERY" || true
 exit "$rc"
