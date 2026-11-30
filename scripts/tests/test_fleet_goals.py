@@ -131,7 +131,7 @@ def world(tmp_path, monkeypatch):
                 else []
             )
 
-        def run(self, sources=None, cache=None):
+        def run(self, sources=None, cache=None, pattern=None, deadline=None):
             errors: list[str] = []
             src = {
                 "clip": None,
@@ -148,6 +148,8 @@ def world(tmp_path, monkeypatch):
                 src,
                 {} if cache is None else cache,
                 NOW,
+                fleet_status.time.monotonic() + 60 if deadline is None else deadline,
+                pattern,
                 errors,
             )
             return out, got, errors
@@ -332,6 +334,63 @@ def test_a_failing_gh_is_an_error_line_and_an_unread_source(world):
     assert by_goal(out)["Side projects"]["landed_count"] == 0
     assert sources["pr"] == {"read": False, "reason": "1 PR(s) unread"}
     assert errors == ["1 goal PR(s) unread: gh failed or ran out of time"]
+
+
+def test_no_goal_pr_is_read_once_the_run_deadline_has_passed(world):
+    world.ledger(
+        {"ts": NOW - DAY, "event": "task.merged", "task": "a", "pr": pull("shop", 1)}
+    )
+    world.github(
+        prs={
+            pull("shop", 1): {
+                "mergedAt": "2027-01-14T08:00:00Z",
+                "closingIssuesReferences": closes(("shop", 10)),
+            }
+        },
+        issues={"o/shop#10": "Done when: the shop opens."},
+    )
+    late = fleet_status.time.monotonic()
+    out, sources, errors = world.run(deadline=late)
+    assert world.gh_calls() == []
+    assert by_goal(out)["Side projects"]["landed_count"] == 0
+    assert sources["pr"] == {"read": False, "reason": "1 PR(s) unread"}
+    assert errors == ["1 goal PR(s) unread: gh failed or ran out of time"]
+    out, sources, errors = world.run()
+    assert by_goal(out)["Side projects"]["landed_count"] == 1
+    assert errors == []
+
+
+def test_an_outcome_holding_a_credential_is_withheld_and_not_counted(world):
+    world.ledger(
+        {"ts": NOW - DAY, "event": "task.merged", "task": "a", "pr": pull("money", 1)}
+    )
+    world.github(
+        prs={
+            pull("money", 1): {
+                "mergedAt": "2027-01-14T08:00:00Z",
+                "closingIssuesReferences": closes(("money", 10)),
+            }
+        },
+        issues={"o/money#10": "Done when: gitleaks rejects tskey-abc123 in a diff."},
+    )
+    finance = [
+        {
+            "kind": "decision",
+            "id": "thesis-revision/r1",
+            "title": "CBRS: thesis promote confirmed",
+            "since": NOW - DAY,
+        }
+    ]
+    out, _, errors = world.run(
+        {"finance": finance}, pattern=fleet_status.re.compile(r"tskey-[A-Za-z0-9]+")
+    )
+    fin = by_goal(out)["Finance"]
+    assert fin["landed_count"] == 1
+    assert [o["text"] for o in fin["outcomes"]] == ["CBRS: thesis promote confirmed"]
+    assert "tskey-" not in json.dumps(out)
+    assert errors == [
+        "1 goal outcome(s) withheld: they look like they hold a credential"
+    ]
 
 
 def test_clips_finance_decisions_and_finished_jobs_are_outcomes(world):

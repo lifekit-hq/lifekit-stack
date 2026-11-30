@@ -109,6 +109,7 @@ THROUGHPUT_DAYS = 7
 LIST_LIMIT = 1000
 PR_BUDGET = 15
 SHOW_BUDGET = 20
+RUN_BUDGET = 40  # seconds a run may spend before the goal PR reads start no more
 LIST_FIELDS = (
     "held,hold_kind,hold_until,hold_reason,priority,closed,links,blocked,created"
 )
@@ -2761,11 +2762,13 @@ def goal_pr_outcomes(
     cache: dict[str, Any],
     since: int,
     now: int,
+    run_deadline: float,
     errors: list[str],
 ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
     """(goal, outcome) for each PR of a goal repo the fleet merged in the
     window (ledger_merges) whose closing issue carries a Done when: that line
-    is the outcome's text."""
+    is the outcome's text. The gh reads stop at GOAL_PR_BUDGET seconds or at
+    `run_deadline`, whichever comes first."""
     urls: dict[str, str] = {}
     for pr, _ts in merges:
         m = PULL_URL_RE.fullmatch(pr.strip())
@@ -2774,7 +2777,7 @@ def goal_pr_outcomes(
             urls.setdefault(m.group(0), goal)
     if not urls:
         return [], {"read": True, "reason": None}
-    deadline = time.monotonic() + GOAL_PR_BUDGET
+    deadline = min(time.monotonic() + GOAL_PR_BUDGET, run_deadline)
     out, unread = [], 0
     for url, goal in sorted(urls.items()):
         try:
@@ -2873,12 +2876,15 @@ def goal_outcomes(
     sources: dict[str, Any],
     cache: dict[str, Any],
     now: int,
+    run_deadline: float,
+    pattern: re.Pattern[str] | None,
     errors: list[str],
 ) -> tuple[list[dict[str, Any]] | None, dict[str, Any] | None]:
     """Per ranked goal, what landed in the last `days` in the owner's terms:
     merged PRs whose issue carries a Done when, finished jobs' acceptance lines,
     published clips and finance decisions, mapped to a goal by the goal map.
-    Every goal gets an entry, `landed_count: 0` when nothing landed. Returns
+    Every goal gets an entry, `landed_count: 0` when nothing landed; an
+    outcome that looks like it holds a credential is withheld. Returns
     (the list, each outcome source's `{read, reason}`), or (None, None) when
     the goal map is unreadable."""
     if cfg is None:
@@ -2891,7 +2897,9 @@ def goal_outcomes(
     class_goal = {c: g["goal"] for g in cfg["goals"] for c in g.get("classes", [])}
     found: list[tuple[str, dict[str, Any]]] = []
     merges = ledger_merges(homes, since, errors)
-    prs, pr_source = goal_pr_outcomes(merges, repo_goal, cache, since, now, errors)
+    prs, pr_source = goal_pr_outcomes(
+        merges, repo_goal, cache, since, now, run_deadline, errors
+    )
     found += prs
     if goal := store_goal.get("clip-queue"):
         found += [(goal, o) for o in goal_clip_outcomes(sources["clip"], since, now)]
@@ -2900,6 +2908,13 @@ def goal_outcomes(
             (goal, o) for o in goal_finance_outcomes(sources["finance"], since, now)
         ]
     found += goal_item_outcomes(sources["jobq"], store_goal, class_goal, since, now)
+    safe = [(name, o) for name, o in found if not withheld(o, pattern)]
+    if len(safe) < len(found):
+        errors.append(
+            f"{len(found) - len(safe)} goal outcome(s) withheld: they look like"
+            " they hold a credential"
+        )
+    found = safe
     out = []
     for g in goals:
         mine = sorted(
@@ -3175,6 +3190,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     records: list[dict[str, Any]] = []
     by_home: dict[str, list[dict[str, Any]] | None] = {}
     kept = unresolved = 0
+    run_deadline = time.monotonic() + RUN_BUDGET
     show_deadline = time.monotonic() + SHOW_BUDGET
     for home_id, home in homes:
         try:
@@ -3356,6 +3372,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         },
         goal_cache,
         args.now,
+        run_deadline,
+        pattern,
         errors,
     )
     save_cache(state / "status-goal-prs.json", goal_cache)

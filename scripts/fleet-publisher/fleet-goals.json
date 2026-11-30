@@ -44,7 +44,7 @@
         "workout-claw",
         "reminder-bot"
       ],
-      "stores": ["devclaw"],
+      "stores": [],
       "classes": ["life"]
     },
     {

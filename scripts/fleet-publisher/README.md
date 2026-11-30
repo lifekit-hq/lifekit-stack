@@ -636,7 +636,8 @@ what landed in the last 7 days in the owner's terms, not PR titles.
     event in a home's `state/fleet-ledger.jsonl`), whose first closing issue that
     carries a Done when gives the text (its inline text, else its bullets joined
     with `; `). A PR whose issues carry none is not an outcome. The PR and issue
-    are read with `gh`, at most 15 s a run; a merged PR's answer is cached for
+    are read with `gh`, at most 15 s a run and none once the run is 40 s old
+    (the helper is bounded to 50 s); a merged PR's answer is cached for
     good in `status-goal-prs.json`, so a backlog converges over a few runs while
     `goal_sources.pr` reads `read: false`.
   - `item`: a job the queue finished in the window that carries an `acceptance`
@@ -645,6 +646,8 @@ what landed in the last 7 days in the owner's terms, not PR titles.
     the `clip-queue` store; `ref` is its URL.
   - `finance`: a finance decision (the finance command's `decision` rows), mapped
     by the `finance-db` store; `ref` is `<kind>/<id>`.
+- **Withheld.** An outcome that matches `CREDENTIAL_RE` is left out and not
+  counted, with one `errors[]` line; the rest of the page still publishes.
 - **Sources.** `goal_sources` is `{page, pr, clip, finance, jobq}`, each `{read, reason}` (`page`: whether the goals page was read for the rank).
 - **Schema.** Still `fleet-status-page.v1`: both keys are new optional keys. The
   dashboard's rendering is its own issue.
