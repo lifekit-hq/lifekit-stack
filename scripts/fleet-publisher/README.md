@@ -10,8 +10,9 @@ this output, not to the source summaries. Operations (install, alerts, metrics) 
 `docs/runbook.md` "Fleet publisher"; behaviour is pinned by
 `scripts/tests/test_fleet_publisher.py`.
 
-Every source field passes through unchanged, except that `counts.decisions_open`
-no longer includes a child home's folded decisions (below); the fields below are
+Every source field passes through unchanged, except that `decisions_open` and
+`counts.decisions_open` gain the home's aged captain calls and lose a child home's
+folded decisions (both below); the fields below are
 added or, with more than one home, aggregated. The fleet homes are only ever read (files,
 `fm-captain-hold.sh binding`, `tasks-axi show`, and for the status page
 `fm-tasks-axi.sh list`/`show` and `fm-capacity.sh --json`).
@@ -33,6 +34,8 @@ added or, with more than one home, aggregated. The fleet homes are only ever rea
 | `landed[]` | `landed_at` | Epoch of the task's latest `task.merged` in the ledger, else its latest `task.cleaned_up`; absent when neither exists |
 | `queued[]` | `priority` | The number in the item's `(priority: N)` on its `- [ ] <id> - ...` line in the home's `data/backlog.md`; absent when the line has none |
 | `decisions_open[]` | `ask` | The validated `data/<id>/ask.json` when the snapshot's own item has no `ask` (below) |
+| `decisions_open[]` | `days_waited` | Whole days the call has waited, a number and nothing else: since the home ledger's `needs-decision` line for it, else its `hold_age_days` plus the whole days since the summary's `generated_epoch` (so it grows on each day's run even from an unchanged summary); `null` when neither is known |
+| `decisions_open[]` | (aged captain calls) | A captain call the summary buckets `aged` (`hold_bucket`, below) is listed too, and counted in `counts.decisions_open` |
 
 - **One home** (today's single `FM_HOME`): the output is that home's summary with
   the fields above added; nothing else changes.
@@ -52,6 +55,18 @@ added or, with more than one home, aggregated. The fleet homes are only ever rea
   published count equals the listed items. A count beyond the list's cap loses only
   the folded items that are listed. Items naming a secondmate whose home is not
   published (or whose summary is unreadable) are kept.
+- **Aged captain calls stay counted.** The home summary buckets an undated captain
+  hold older than its `FM_SNAPSHOT_UNDATED_HOLD_AGE_DAYS` (14 by default) as
+  `hold_bucket: "aged"` and leaves it out of `decisions_open`, though the captain
+  still owes it. The summary carries it as a `queued` row; the publisher adds each
+  such row not already listed to `decisions_open` in the snapshot's captain-hold
+  shape (`id`, `key` = `id`, `verb: "captain-hold"`, `summary` = the row's
+  `title`, `reason` = its `hold_reason`, `question`, `hold_until`, `hold_bucket`,
+  `hold_age_days`, `source: "backlog"`), raises `counts.decisions_open` by the
+  number added, and counts them in `fleet_decisions_open` and the oldest-decision
+  age. The `queued` row itself stays. Only the rows the summary lists are seen: a
+  `queued` list cut by the snapshot's cap (counted in `omitted`) can hide an aged
+  call.
 - **`queued_open`** is read from each home's `queued` list, so it is exact while that
   list holds every queued item; if the cap cuts the list it counts the listed unheld
   items (the live-held ones sort last, so they are cut first). A home with no `counts` object, or
@@ -333,7 +348,7 @@ line), never a guess.
 | Open doc-door document | open (report, Drive filing, report copy or vault log line still to do) for `doc_door.open_hours` (24) | `doc_door.open_hours` | when the door took the document in | `doc_door.owner` (`life`) |
 | Open devclaw goal or task | its `since` older than `devclaw.idle_hours` (48) | `devclaw.idle_hours` | the envelope's `since` (a goal's latest session start or end, else its creation; a task's start or creation) | the envelope's `class` when it is an owner (`dev`), else `devclaw.owner` (`dev`) |
 | fm-inbox note (`<home>/state/inbox/*.note` of each home; acknowledging moves it to `handled/`) | pending for `inbox.hours` (48) | `inbox.hours` | the note's `at` | `inbox.owner` (`firstmate`) |
-| Captain call | unchanged: days waited, as before | - | - | - |
+| Captain call | not marked stalled: every open call, aged ones included (above, "Aged captain calls stay counted"), is listed in `decisions_open` with its `days_waited` | - | - | - |
 
 - **Shape.** `records[].stalled` and `queue.top[].stalled` are `null` or
   `{since, threshold, owner}` (epoch seconds; `threshold` 0 for a rule with no

@@ -4100,8 +4100,8 @@ with its `home_id` and listing the homes in `homes[]` (output contract in
 `/var/lib/lifekit-fleet/home-summary.json`, world-readable, for the dashboard
 to bind-mount read-only. It also writes `fleet.prom` into the textfile
 directory, totals over every home: `fleet_workers{state}`,
-`fleet_decisions_open`, `fleet_oldest_decision_age_seconds` (from the home
-ledger's `needs-decision` line for the decision, else its hold age),
+`fleet_decisions_open` (aged captain calls included),
+`fleet_oldest_decision_age_seconds` (from the home ledger's `needs-decision` line for the decision, else its hold age),
 `fleet_usage_limit_events_1h` (ledger lines naming a usage limit),
 `fleet_summary_valid` (every home valid), `fleet_summary_generated_timestamp_seconds`
 (the oldest home's), and per home `fleet_home_summary_valid{home}` and

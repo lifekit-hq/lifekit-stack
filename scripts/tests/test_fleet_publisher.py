@@ -656,6 +656,89 @@ def test_oldest_decision_age_uses_ledger_open_time_then_hold_days(fleet):
     assert m["fleet_oldest_decision_age_seconds"] == 2 * 86400
 
 
+def aged_call(id_, days, **extra):
+    """A captain call the snapshot bucketed as aged: it sits in queued only."""
+    return {
+        "id": id_,
+        "title": f"Call {id_}",
+        "question": f"Call {id_}: pick one",
+        "hold_reason": "pick one",
+        "hold_kind": "captain",
+        "hold_bucket": "aged",
+        "hold_age_days": days,
+        "hold_until": None,
+        "captain_actionable": False,
+        **extra,
+    }
+
+
+def test_a_call_held_20_days_is_counted_and_its_wait_grows_each_day(fleet):
+    fleet.write(
+        summary(
+            generated_epoch=NOW,
+            decisions_open=[decision("live", hold_age_days=3)],
+            queued=[{"id": "q"}, aged_call("old", 20), held("dat", "dated")],
+            counts={"decisions_open": 1, "queued": 3},
+        )
+    )
+    assert fleet.run().returncode == 0
+    got = fleet.published()
+    assert got["counts"]["decisions_open"] == 2
+    assert [(d["id"], d["days_waited"]) for d in got["decisions_open"]] == [
+        ("live", 3),
+        ("old", 20),
+    ]
+    old = got["decisions_open"][1]
+    assert old["verb"] == "captain-hold"
+    assert old["question"] == "Call old: pick one"
+    assert old["summary"] == "Call old"
+    assert old["hold_bucket"] == "aged"
+    assert old["home_id"] == fleet.tmp.name
+    assert len(got["queued"]) == 3  # the queued list itself is unchanged
+    m = fleet.metrics()
+    assert m["fleet_decisions_open"] == 2
+    assert m["fleet_oldest_decision_age_seconds"] == 20 * 86400
+
+    # The next day, with the same summary, the wait reads one day longer.
+    assert fleet.run(FLEET_NOW=str(NOW + 86400)).returncode == 0
+    assert [d["days_waited"] for d in fleet.published()["decisions_open"]] == [4, 21]
+
+
+def test_days_waited_comes_from_the_ledger_before_the_hold_age(fleet):
+    fleet.write(
+        summary(
+            generated_epoch=NOW,
+            decisions_open=[
+                decision("asked", "k1", hold_age_days=9),
+                decision("unknown", "k2"),
+            ],
+        ),
+        ledger=[event(NOW - 2 * 86400 - 5, "asked", "needs-decision", "k1")],
+    )
+    assert fleet.run().returncode == 0
+    got = fleet.published()["decisions_open"]
+    assert [(d["id"], d["days_waited"]) for d in got] == [
+        ("asked", 2),
+        ("unknown", None),
+    ]
+
+
+def test_an_aged_call_already_listed_or_folded_is_not_added_twice(homes):
+    vps = make_home(
+        homes.tmp,
+        "fm-vps",
+        summary(
+            decisions_open=[decision("old", hold_age_days=15)],
+            queued=[aged_call("old", 15), aged_call("other", 16)],
+            counts={"decisions_open": 1},
+        ),
+    )
+    assert homes.run(vps).returncode == 0
+    got = homes.published()
+    assert [d["id"] for d in got["decisions_open"]] == ["old", "other"]
+    assert got["counts"]["decisions_open"] == 2
+
+
 def test_oldest_decision_age_from_ledger_alone(fleet):
     fleet.write(
         summary(decisions_open=[decision("a", "k1"), decision("b", "k2")]),
