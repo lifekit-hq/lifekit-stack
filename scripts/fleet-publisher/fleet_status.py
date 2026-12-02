@@ -3866,8 +3866,120 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "no decision-measures adapter merged",
         )
     )
+    out.append(
+        unadapted(
+            "alerts",
+            "Alerts",
+            "capture",
+            "alert-feed",
+            "ops",
+            "no alert-feed adapter merged",
+        )
+    )
+    return pipeline_rows(out)
+
+
+# The pipeline view (decision 0019, "Four stores, one pipeline"): one row per item
+# type x stage, never per store. Each legacy source maps to the type its items
+# are; the store is a detail of the row. `counted` is False for a store that
+# holds only a reference to an item another store owns (the backlog row and the
+# devclaw goal of a GitHub issue), so nothing is counted twice.
+PIPELINE_TYPES = (
+    "build",
+    "idea",
+    "scout",
+    "clip",
+    "finance",
+    "doc",
+    "ask",
+    "alert",
+    "ops",
+)
+PIPELINE_SOURCES = {
+    # source id: (type, counted)
+    "inbox": ("ask", True),
+    "unrouted": ("ask", True),
+    "intake-spool": ("idea", True),
+    "ops-door-spool": ("ops", True),
+    "alerts": ("alert", True),
+    "scout": ("scout", True),
+    "intake-index": ("idea", True),
+    "finance": ("finance", True),
+    "kit-held": ("ask", True),
+    "needs-you": ("ask", True),
+    "shape-clock": ("build", True),
+    "github-issues": ("build", True),
+    "backlog": ("build", False),
+    "devclaw-goals": ("build", False),
+    "clip-pending": ("clip", True),
+    "jobq": ("ops", True),
+    "a2a": ("ask", True),
+    "clip-buffer": ("clip", True),
+    "doc-door": ("doc", True),
+    "installed": ("build", True),
+    "crons": ("ops", True),
+    "decision-measures": ("ask", True),
+}
+# Who owns the next move of a pipeline row.
+PIPELINE_OWNERS = {
+    "ask": "firstmate",
+    "idea": "firstmate",
+    "ops": "ops",
+    "alert": "ops",
+    "scout": "firstmate",
+    "finance": "finance",
+    "build": "dev",
+    "clip": "clip",
+    "doc": "life",
+}
+
+
+def pipeline_rows(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge the per-source rows into one row per (type, stage), in stage order.
+    A row is read only when every store that counts into it is read: a partial
+    sum is never published as the whole. Its `count` and `stalled` add up its
+    counted stores, `oldest_age_s` is the oldest of them and `threshold_s` the
+    tightest rule; `stores` names the counted stores and `references` the stores
+    that hold only a ref to the same items."""
+    groups: dict[tuple[str, str], list[tuple[dict[str, Any], bool]]] = {}
+    for part in parts:
+        kind, counted = PIPELINE_SOURCES[part["id"]]
+        groups.setdefault((kind, part["stage"]), []).append((part, counted))
     order = {s: n for n, s in enumerate(QUEUE_STAGES)}
-    return sorted(out, key=lambda r: order[r["stage"]])
+    rows = []
+    for (kind, stage), members in sorted(
+        groups.items(), key=lambda g: (order[g[0][1]], PIPELINE_TYPES.index(g[0][0]))
+    ):
+        counted = [p for p, c in members if c]
+        refs = [p["store"] for p, c in members if not c]
+        unread = [p for p in counted if not p["read"]]
+        read = not unread
+        if read:
+            reason = None
+        elif len(counted) == 1:
+            reason = unread[0]["reason"]
+        else:
+            reason = "; ".join(f"{p['store']}: {p['reason']}" for p in unread)
+        ages = [p["oldest_age_s"] for p in counted if p["oldest_age_s"] is not None]
+        cuts = [p["threshold_s"] for p in counted if p["threshold_s"] is not None]
+        hits = [p["stalled"] for p in counted if p["stalled"] is not None]
+        rows.append(
+            {
+                "id": f"{kind}:{stage}",
+                "type": kind,
+                "stage": stage,
+                "owner": PIPELINE_OWNERS[kind],
+                "stores": [p["store"] for p in counted],
+                "references": refs,
+                "count": sum(p["count"] for p in counted) if read else None,
+                "oldest_age_s": max(ages, default=None) if read else None,
+                "threshold_s": min(cuts, default=None),
+                "read": read,
+                "reason": reason,
+                "stalled": (sum(hits) if hits else None) if read else None,
+            }
+        )
+    return rows
 
 
 def clip_totals(
@@ -4248,7 +4360,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "clip_queue": clip_section,
         "items": items,
         "item_sources": item_sources,
-        "queues": queues,
+        "pipeline": queues,
         "goal_outcomes": goals,
         "goal_sources": goal_sources,
         "follow_ups": [

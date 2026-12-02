@@ -6660,37 +6660,35 @@ def test_an_unmapped_native_state_is_null_with_the_native_name_kept():
     assert item["profile"] == {"id": "idea", "version": "8"}
 
 
-# --- the queue summary: one row per queue of the six-stage model (0019, issue 823) -
+# --- the pipeline view: one row per item type x stage (0019, issue 823) -----------
 
-QUEUE_IDS = (
-    "inbox",
-    "intake-spool",
-    "ops-door-spool",
-    "unrouted",
-    "scout",
-    "intake-index",
-    "finance",
-    "shape-clock",
-    "kit-held",
-    "needs-you",
-    "clip-pending",
-    "github-issues",
-    "backlog",
-    "devclaw-goals",
-    "jobq",
-    "a2a",
-    "clip-buffer",
-    "doc-door",
-    "installed",
-    "crons",
-    "decision-measures",
+PIPELINE_IDS = (
+    "ask:capture",
+    "idea:capture",
+    "ops:capture",
+    "alert:capture",
+    "scout:evaluate",
+    "idea:evaluate",
+    "finance:evaluate",
+    "ask:shape",
+    "build:shape",
+    "build:build",
+    "clip:build",
+    "ops:build",
+    "ask:build",
+    "clip:deliver",
+    "doc:deliver",
+    "build:deliver",
+    "ops:deliver",
+    "ask:learn",
 )
-QUEUE_KEYS = {
+PIPELINE_KEYS = {
     "id",
-    "title",
+    "type",
     "stage",
-    "store",
     "owner",
+    "stores",
+    "references",
     "count",
     "oldest_age_s",
     "threshold_s",
@@ -6699,75 +6697,96 @@ QUEUE_KEYS = {
     "stalled",
 }
 STAGES = ("capture", "evaluate", "shape", "build", "deliver", "learn")
+TYPES = ("build", "idea", "scout", "clip", "finance", "doc", "ask", "alert", "ops")
 
 
-def queues_by_id(page):
-    return {q["id"]: q for q in page["queues"]}
+def pipeline_by_id(page):
+    return {q["id"]: q for q in page["pipeline"]}
 
 
-def test_queues_list_every_queue_with_the_row_schema_in_stage_order(homes):
+def test_pipeline_has_one_row_per_type_and_stage_in_stage_order(homes):
     assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
     page = status(homes)
-    assert page["schema"] == "fleet-status-page.v1"  # `queues` is an optional new key
-    assert sorted(q["id"] for q in page["queues"]) == sorted(QUEUE_IDS)
-    ranks = [STAGES.index(q["stage"]) for q in page["queues"]]
+    assert page["schema"] == "fleet-status-page.v1"  # `pipeline` is an optional key
+    assert sorted(q["id"] for q in page["pipeline"]) == sorted(PIPELINE_IDS)
+    ranks = [STAGES.index(q["stage"]) for q in page["pipeline"]]
     assert ranks == sorted(ranks) and set(ranks) == set(range(6))
-    for q in page["queues"]:
-        assert set(q) == QUEUE_KEYS
-        assert q["store"] and q["owner"] and q["title"]
+    for q in page["pipeline"]:
+        assert set(q) == PIPELINE_KEYS
+        assert q["id"] == f"{q['type']}:{q['stage']}" and q["type"] in TYPES
+        assert q["owner"] and q["stores"]
 
 
-def test_an_unread_queue_says_why_with_null_numbers_never_zero(homes):
+def test_every_legacy_store_is_in_exactly_one_row_and_a_reference_is_not_counted(
+    homes,
+):
     assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
-    got = queues_by_id(status(homes))
+    page = status(homes)
+    got = pipeline_by_id(page)
+    # The issue owns a build item: the backlog row and the devclaw goal hold refs.
+    assert got["build:build"]["stores"] == ["gh"]
+    assert got["build:build"]["references"] == ["backlog-dispatch", "devclaw"]
+    counted = {q["id"]: q["stores"] for q in page["pipeline"]}
+    assert not any("devclaw" in v for v in counted.values())
+    assert [k for k, v in counted.items() if "backlog-dispatch" in v] == ["build:shape"]
+
+
+def test_an_unread_row_says_why_with_null_numbers_never_zero(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    got = pipeline_by_id(status(homes))
     unread = [q for q in got.values() if not q["read"]]
-    assert {"ops-door-spool", "intake-index", "crons", "decision-measures"} <= {
+    assert {"ops:capture", "idea:evaluate", "ops:deliver", "ask:learn"} <= {
         q["id"] for q in unread
     }
     for q in unread:
         assert q["reason"], q["id"]
         assert q["count"] is None and q["oldest_age_s"] is None, q["id"]
         assert q["stalled"] is None, q["id"]
-    assert got["needs-you"]["reason"] == "FLEET_NEEDS_YOU_LEDGER is not set"
-    assert got["finance"]["reason"] == "FLEET_FINANCE_CMD is not set"
+    assert got["finance:evaluate"]["reason"] == "FLEET_FINANCE_CMD is not set"
     for q in got.values():
         if q["read"]:
             assert q["reason"] is None
 
 
-def test_a_read_queue_counts_and_ages_while_an_unread_one_stays_null(homes):
-    ledger = homes.tmp / "kit/needs-you/open.json"
-    ledger.parent.mkdir(parents=True)
-    ledger.write_text(
+def test_a_read_row_counts_and_ages_while_an_unread_one_stays_null(homes):
+    feed = homes.tmp / "finance.json"
+    feed.write_text(
         json.dumps(
             [
-                {"id": "a", "ask": "First?", "opened": "2027-01-10"},
-                {"id": "b", "ask": "Second?", "opened": "2027-01-12"},
+                {"kind": "alert", "id": "a", "title": "A", "since": "2027-01-10"},
+                {"kind": "alert", "id": "b", "title": "B", "since": "2027-01-12"},
             ]
         )
     )
-    env = {
-        "FLEET_NOW": str(NOW),
-        "FLEET_NEEDS_YOU_LEDGER": str(ledger),
-        "FLEET_FINANCE_CMD": "false",
-    }
+    env = {"FLEET_NOW": str(NOW), "FLEET_FINANCE_CMD": f"cat {feed}"}
     assert homes.run(side_home(homes), **env).returncode == 0
-    got = queues_by_id(status(homes))
-    mine = got["needs-you"]
-    assert mine["read"] is True and mine["reason"] is None
-    assert mine["stage"] == "shape" and mine["store"] == "needs-you"
-    assert mine["count"] == 2
-    assert mine["oldest_age_s"] == 5 * DAY + 8 * 3600  # 2027-01-10
-    fin = got["finance"]
-    assert fin["read"] is False and fin["reason"] == "finance items unreadable"
-    assert fin["count"] is None and fin["oldest_age_s"] is None
+    got = pipeline_by_id(status(homes))
+    fin = got["finance:evaluate"]
+    assert fin["read"] is True and fin["reason"] is None
+    assert fin["stores"] == ["finance-db"] and fin["owner"] == "finance"
+    assert fin["count"] == 2
+    assert fin["oldest_age_s"] == 5 * DAY + 8 * 3600  # 2027-01-10
+    bad = got["ops:capture"]
+    assert bad["read"] is False and bad["count"] is None
+
+
+def test_a_row_fed_by_two_stores_is_unread_when_either_is_unread(homes):
+    ledger = homes.tmp / "kit/needs-you/open.json"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(json.dumps([{"id": "a", "ask": "First?"}]))
+    env = {"FLEET_NOW": str(NOW), "FLEET_NEEDS_YOU_LEDGER": str(ledger)}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    row = pipeline_by_id(status(homes))["ask:shape"]
+    assert row["stores"] == ["kit-notes", "needs-you"]
+    # needs-you is read, Kit's held items are not: never a partial sum.
+    assert row["read"] is False and row["count"] is None
+    assert row["reason"] == "kit-notes: FLEET_KIT_HELD_CMD is not set"
 
 
 def test_a_source_read_as_empty_is_zero_and_read(homes):
-    ledger = homes.tmp / "kit/needs-you/open.json"
-    ledger.parent.mkdir(parents=True)
-    ledger.write_text("[]")
-    env = {"FLEET_NOW": str(NOW), "FLEET_NEEDS_YOU_LEDGER": str(ledger)}
+    feed = homes.tmp / "finance.json"
+    feed.write_text("[]")
+    env = {"FLEET_NOW": str(NOW), "FLEET_FINANCE_CMD": f"cat {feed}"}
     assert homes.run(side_home(homes), **env).returncode == 0
-    got = queues_by_id(status(homes))["needs-you"]
+    got = pipeline_by_id(status(homes))["finance:evaluate"]
     assert got["read"] is True and got["count"] == 0 and got["oldest_age_s"] is None
