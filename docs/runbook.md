@@ -4161,11 +4161,11 @@ behind the rest, so it never blocks the fill; when more than a quarter of the ca
 are skipped the source is unreadable ("too many sessions unread"), not an empty list. A cache the timer has not refreshed for an hour
 is unreadable too ("cache is stale"): check `journalctl -u lifekit-fleet-a2a.service`. Watch it with
 `journalctl -u lifekit-fleet-a2a.service` and `systemctl list-timers lifekit-fleet-a2a.timer`. The queue items
-The queue items
 (`status_page.items`, README "Queue items") read `FLEET_FINANCE_CMD`,
 `FLEET_DEVCLAW_CMD` and `FLEET_NEEDS_YOU_LEDGER`. The installer carries them, and
-`FLEET_A2A_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` and `FLEET_UNROUTED_STATE`, into the unit the same way as `FLEET_PLAN_MAP`: only
+`FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` and `FLEET_UNROUTED_STATE`, into the unit the same way as `FLEET_PLAN_MAP`: only
 when set and non-empty, so a re-install without them drops the line. The exceptions are
+`FLEET_A2A_CMD`, which defaults to the A2A reader above (`FLEET_A2A_CMD=` turns it off),
 `FLEET_KIT_HELD_CMD`, which defaults to the installed check
 (`/usr/local/libexec/kit-held/kit_held.py check --notes /srv/memory/agents/kit/memory`, a
 `--home` per `FM_HOMES` entry in order, `--seen /var/lib/lifekit-fleet/kit-held-seen.json`;
@@ -4305,7 +4305,7 @@ the one optional pin left out here: pass it only when a repo spelling needs fold
 
 `bootstrap-vps.sh` runs the same installer when `FM_HOMES` (or `FM_HOME`) is
 set and skips it otherwise (it passes no `FLEET_PLAN_MAP`,
-`FLEET_FINANCE_CMD`, `FLEET_FINANCE_OWNER`, `FLEET_DEVCLAW_CMD`, `FLEET_A2A_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` or `FLEET_UNROUTED_STATE`, so re-run the installer by hand
+`FLEET_FINANCE_CMD`, `FLEET_FINANCE_OWNER`, `FLEET_DEVCLAW_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` or `FLEET_UNROUTED_STATE`, so re-run the installer by hand
 to restore one). Re-running the installer is how a home is
 added or removed: it reinstalls the script and rewrites the unit's `FM_HOMES`.
 The `lifekit-*.timer` glob in the unit gauge picks the timer up with no further

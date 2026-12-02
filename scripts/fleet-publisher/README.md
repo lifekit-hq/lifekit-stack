@@ -617,9 +617,10 @@ so the dashboard can link through. Read-only; no store is written.
   printing nothing, so the source reads `read: false` with an `errors[]` line
   and the rest of the page still publishes.
 - **Wiring.** The installer carries `FLEET_NEEDS_YOU_LEDGER`, `FLEET_FINANCE_CMD`,
-  `FLEET_FINANCE_OWNER` (refused unless a GUID), `FLEET_DEVCLAW_CMD` (and `FLEET_A2A_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` for the stalled sources, `FLEET_UNROUTED_STATE` for both) into the
+  `FLEET_FINANCE_OWNER` (refused unless a GUID), `FLEET_DEVCLAW_CMD` (and `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` for the stalled sources, `FLEET_UNROUTED_STATE` for both) into the
   unit, each only when set and non-empty. `FLEET_KIT_HELD_CMD` is carried too, defaulting to
-  the installed `kit_held.py check` (see "Kit's held items" above). The ledger defaults to Kit's
+  the installed `kit_held.py check` (see "Kit's held items" above), and `FLEET_A2A_CMD`,
+  defaulting to the installed `a2a_threads.py` (see "Stalled items" above). The ledger defaults to Kit's
   (`/srv/openclaw/config/agents/kit/workspace/needs-you/open.json`); since Kit's
   workspace is not the admin account's to read, the unit binds the ledger's
   directory read-only at `/run/lifekit-fleet-needs-you` and points the variable
