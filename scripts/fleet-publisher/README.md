@@ -397,7 +397,11 @@ line), never a guess.
   budget counted after the list, saving the cache after each session; a re-read keeps the
   session's earlier cached turns, so envelopes that scrolled out of the 200-message window
   still count. The first fill of ~460 sessions takes about 14 passes (roughly two and a half
-  hours); until it completes the source reads as unreadable, not empty. A thread is stalled past its `deadline`, or with
+  hours); until a pass has attempted every session the source reads as unreadable, not empty. A
+  session whose read fails counts as attempted: the cache records it as skipped with its
+  reason, keeps its earlier turns, and retries it after an hour, behind the other sessions.
+  Each finished pass stamps the cache with its time; a cache not refreshed in the last hour
+  (six timer runs) reads as unreadable too (`cache is stale`), never as frozen threads. A thread is stalled past its `deadline`, or with
   no turn for the `a2a` hours in `fleet-stalled.json`. With `FLEET_A2A_CMD=` empty
   the source is `{read: false, reason: "intentionally unread: FLEET_A2A_CMD is not set"}`.
 - **Clip and scout** thresholds are optional blocks of `fleet-stalled.json`; a

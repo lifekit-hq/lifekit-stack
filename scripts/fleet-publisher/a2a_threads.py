@@ -26,11 +26,16 @@ the latest status an envelope carries (an ack's `state`, or a `type` that is an
 A2A state name), else `submitted`. Closed threads (completed, failed, canceled,
 rejected) are not printed.
 
-Until a refresh has covered every session in the window once, the cache is not
-filled: reading exits nonzero with a one-line reason on stderr and prints
-nothing, so the publisher reports the source unreadable rather than empty. A
-failed refresh with no filled cache does the same, and one with a filled cache
-leaves it answering.
+A session whose read fails counts as attempted: the cache records it as skipped
+with its reason and the time, keeps its earlier turns, and retries it only after
+an hour, behind the sessions that were not skipped. Until a refresh has attempted
+every session in the window once, the cache is not filled: reading exits nonzero
+with a one-line reason on stderr and prints nothing, so the publisher reports the
+source unreadable rather than empty. Every refresh that finishes stamps the cache
+with its time, and reading a cache not refreshed in the last hour does the same
+(stale): frozen threads are never served as current. A failed refresh with no
+filled cache leaves it unfilled, and one with a filled cache leaves it answering
+until it goes stale.
 
   python3 a2a_threads.py --cache <file> [--refresh [--budget 420] [--window-days 30]]
 """
@@ -70,6 +75,8 @@ LIST_TIMEOUT = 40
 CALL_TIMEOUT = 20
 MAX_DEPTH = 6
 CACHE_VERSION = 1
+RETRY_AFTER = 3600
+STALE_AFTER = 3600
 
 
 def gateway() -> str:
@@ -277,40 +284,66 @@ def refresh(
 ) -> dict[str, Any]:
     """The cache with every new or changed session re-read, newest first, until
     the budget (counted from after the session list) is spent; sessions that left
-    the window are dropped. `filled` turns true once a pass reaches every session
-    and stays true. `checkpoint` gets the cache after each re-read, so a run killed
-    mid-pass keeps its progress."""
+    the window are dropped. A session whose read failed is kept with its earlier
+    turns and a `skipped` record, and is not retried for RETRY_AFTER seconds
+    (then last). `filled` turns true once a pass has attempted every session and
+    stays true; `refreshed` is the time the pass finished. `checkpoint` gets the
+    cache after each session, so a run killed mid-pass keeps its progress."""
     listed = sorted(
         list_sessions(container, window_days),
         key=lambda s: -s["updatedAt"],
     )
     deadline = time.monotonic() + budget
+    now = int(time.time())
     old = cache.get("sessions", {})
     kept: dict[str, Any] = {}
     stale = []
+    retries = []
     for s in listed:
         have = old.get(s["key"])
+        skipped = (have or {}).get("skipped")
+        failed = (
+            isinstance(skipped, dict)
+            and skipped.get("updatedAt") == s["updatedAt"]
+            and isinstance(skipped.get("at"), int)
+        )
         if have and have.get("updatedAt") == s["updatedAt"]:
             kept[s["key"]] = have
+        elif failed and now - skipped["at"] < RETRY_AFTER:
+            kept[s["key"]] = have
         else:
-            stale.append(s)
+            (retries if failed else stale).append(s)
             if have:
                 kept[s["key"]] = have  # the old turns stand until it is re-read
 
-    def doc(complete: bool) -> dict[str, Any]:
+    def doc(complete: bool, refreshed: Any) -> dict[str, Any]:
         filled = bool(cache.get("filled")) or complete
-        return {"version": CACHE_VERSION, "filled": filled, "sessions": kept}
+        return {
+            "version": CACHE_VERSION,
+            "filled": filled,
+            "refreshed": refreshed,
+            "sessions": kept,
+        }
 
     complete = True
-    for s in stale:
+    for s in stale + retries:
         if deadline - time.monotonic() < CALL_TIMEOUT:
             complete = False
             break
         have = old.get(s["key"])
         try:
             messages = session_messages(container, s["key"], CALL_TIMEOUT)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            complete = False  # one unreadable session never hides the others
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            kept[s["key"]] = {
+                "updatedAt": (have or {}).get("updatedAt"),
+                "turns": (have or {}).get("turns", []),
+                "skipped": {
+                    "updatedAt": s["updatedAt"],
+                    "at": now,
+                    "reason": exc.__class__.__name__,
+                },
+            }
+            checkpoint(doc(False, cache.get("refreshed")))
             continue
         seen = {tuple(t.values()) for t in (have or {}).get("turns", [])}
         turns = list((have or {}).get("turns", []))
@@ -319,8 +352,8 @@ def refresh(
                 seen.add(tuple(t.values()))
                 turns.append(t)
         kept[s["key"]] = {"updatedAt": s["updatedAt"], "turns": turns}
-        checkpoint(doc(False))
-    return doc(complete)
+        checkpoint(doc(False, cache.get("refreshed")))
+    return doc(complete, now)
 
 
 def main(argv: list[str]) -> int:
@@ -348,6 +381,13 @@ def main(argv: list[str]) -> int:
     if not cache.get("filled"):
         print(
             "A2A threads unread: the cache is not filled yet (lifekit-fleet-a2a.timer fills it)",
+            file=sys.stderr,
+        )
+        return 1
+    refreshed = cache.get("refreshed")
+    if not isinstance(refreshed, int) or time.time() - refreshed > STALE_AFTER:
+        print(
+            "A2A threads unread: the cache is stale (lifekit-fleet-a2a.timer has not refreshed it in an hour)",
             file=sys.stderr,
         )
         return 1
