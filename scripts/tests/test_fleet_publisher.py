@@ -1710,6 +1710,10 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
         service["Service"]["Environment"]
         == '"FM_HOMES=/srv/fleet-home /srv/main-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
         ' "FLEET_NEEDS_YOU_LEDGER=/run/lifekit-fleet-needs-you/open.json"'
+        ' "FLEET_KIT_HELD_CMD=/usr/local/libexec/kit-held/kit_held.py check'
+        " --notes /srv/memory/agents/kit/memory --home /srv/fleet-home"
+        " --home /srv/main-home"
+        ' --seen /var/lib/lifekit-fleet/kit-held-seen.json"'
     )
     assert service["Service"]["Type"] == "oneshot"
     assert "__" not in (units / "lifekit-fleet-publisher.service").read_text()
@@ -1804,6 +1808,7 @@ def run_installer(tmp_path, **env):
         "INSTALL_ROOT": str(tmp_path / "root"),
         "SYSTEMCTL": str(fake),
         "FLEET_NEEDS_YOU_LEDGER": "",
+        "FLEET_KIT_HELD_CMD": "",
         **env,
     }
     return subprocess.run(
@@ -1953,6 +1958,23 @@ def test_installer_leaves_empty_item_sources_out_of_the_unit(tmp_path):
         '"FM_HOMES=/srv/fleet-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
     )
     assert "BindReadOnlyPaths" not in service
+
+
+def test_installer_defaults_the_kit_held_command_from_the_homes(tmp_path):
+    result = run_installer(
+        tmp_path,
+        FM_HOMES="/srv/fleet-home /srv/second-home",
+        FLEET_KIT_HELD_CMD=None,
+    )
+    assert result.returncode == 0, result.stderr
+    assert installed_service(tmp_path)["Environment"] == (
+        '"FM_HOMES=/srv/fleet-home /srv/second-home"'
+        ' "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_KIT_HELD_CMD=/usr/local/libexec/kit-held/kit_held.py check'
+        " --notes /srv/memory/agents/kit/memory --home /srv/fleet-home"
+        " --home /srv/second-home"
+        ' --seen /var/lib/lifekit-fleet/kit-held-seen.json"'
+    )
 
 
 @pytest.mark.parametrize(
