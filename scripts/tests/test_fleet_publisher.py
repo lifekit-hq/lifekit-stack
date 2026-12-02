@@ -6385,3 +6385,47 @@ def test_an_unmapped_native_state_is_null_with_the_native_name_kept():
 )
 def test_a_held_profile_without_a_usable_version_is_never_given_one(held, want):
     assert fleet_status.item_profile("devclaw", held) == want
+
+
+def test_a_failed_or_running_source_past_its_threshold_is_a_stalled_row(homes):
+    env = clip_world(homes, {"mind": clip_channel(), "yc": clip_channel()})
+    mind = homes.tmp / CLIP_QUEUE / "mind"
+    for state in ("failed", "running"):
+        (mind / state).mkdir()
+    clip_aged(mind / "failed/old", 80 * 3600)  # past failed_hours (72)
+    clip_aged(mind / "failed/fresh", 3600)
+    clip_aged(mind / "running/stuck", 7 * 3600)  # past running_hours (6)
+    yc = homes.tmp / CLIP_QUEUE / "yc"
+    (yc / "failed").mkdir()
+    clip_aged(yc / "failed/recent", 70 * 3600)  # inside the threshold
+    page, rows = clip_rows(homes, env)
+    assert rows["mind"]["stalled"] is True
+    assert rows["yc"]["stalled"] is False
+    hits = {
+        i["id"]: i for g in page["stalled"] for i in g["items"] if i["source"] == "clip"
+    }
+    assert sorted(hits) == ["mind:failed-old", "mind:running-stuck"]
+    failed = hits["mind:failed-old"]
+    assert failed["reason"] == "failed-old" and failed["threshold"] == 72 * 3600
+    assert failed["since"] == NOW - 80 * 3600
+    assert hits["mind:running-stuck"]["threshold"] == 6 * 3600
+
+
+def test_an_aged_pending_source_is_stalled_only_when_nothing_else_is_waited_on(homes):
+    chans = {"yc": clip_channel()}
+    env = clip_world(homes, chans)
+    pend = homes.tmp / CLIP_QUEUE / "yc/pending"
+    (pend / "a").write_text(f"https://x/a\nadded: {clip_iso(23 * 86400)}\n")
+    page, rows = clip_rows(homes, env)
+    assert rows["yc"]["waiting_on"] == "none"
+    assert rows["yc"]["oldest"] == 23 * 86400
+    assert rows["yc"]["stalled"] is True
+    assert rows["yc"]["stalled_reason"] == "pending-aged"
+    (item,) = (i for g in page["stalled"] for i in g["items"] if i["source"] == "clip")
+    assert item["id"] == "yc:pending-aged" and item["threshold"] == 168 * 3600
+    # The same age while the egress is down is the egress's wait, not a stall.
+    env = clip_world(homes, chans, egress="pc-down")
+    page, rows = clip_rows(homes, env)
+    assert rows["yc"]["waiting_on"] == "egress"
+    assert rows["yc"]["stalled"] is False
+    assert not any(i["source"] == "clip" for g in page["stalled"] for i in g["items"])
