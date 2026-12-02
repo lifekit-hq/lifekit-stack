@@ -127,6 +127,37 @@ def test_empty_output_fails():
     assert run("") == "FAIL no JSON: "
 
 
+# The 2026-12-02 deploys (#844): the turn returned after ~14s with gateway log
+# lines only, so the last JSON object had no "status" and the verdict printed
+# the null triple, hiding why. It now names the end of the output.
+LOG_ONLY = (
+    '{"time":"2026-12-02T20:26:20.101+00:00","level":"warn","message":"mcp retry"}\n'
+    "\x1b[31mError: claude-cli exited 1: session store locked\x1b[0m\n"
+    '{"time":"2026-12-02T20:26:33.001+00:00","level":"info","message":"closing"}\n'
+)
+
+
+def test_a_turn_with_no_reply_object_fails_naming_the_end_of_the_output():
+    out = run(LOG_ONLY)
+    assert out.startswith("FAIL no reply object in the output; it ends: ")
+    assert "session store locked" in out
+    assert "\x1b" not in out and "\n" not in out
+    assert '"status": null' not in out
+
+
+def test_the_tail_is_bounded_and_keeps_the_last_characters():
+    out = run('{"level": "info"}\n' + "x" * 2000 + " END")
+    assert out.endswith(" END")
+    assert len(out) < 500
+
+
+def test_a_log_only_turn_is_never_a_soft_verdict():
+    # "authentication refused (401)" in a log line is not an auth answer for the turn.
+    assert run('{"message":"authentication refused (401)"}\n').startswith(
+        "FAIL no reply object"
+    )
+
+
 def smoke_phase(tmp_path: Path, cli_output: str) -> subprocess.CompletedProcess:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -182,3 +213,11 @@ def test_smoke_phase_queues_a_failure_for_a_bad_reply(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "kit: ok" not in r.stdout
     assert failures(r) == ["kit: no JSON: Error: gateway not reachable"]
+
+
+def test_smoke_phase_queues_the_cause_of_a_turn_with_no_reply(tmp_path):
+    r = smoke_phase(tmp_path, LOG_ONLY)
+    assert r.returncode == 0, r.stdout + r.stderr
+    (failure,) = failures(r)
+    assert failure.startswith("kit: no reply object in the output; it ends: ")
+    assert "session store locked" in failure

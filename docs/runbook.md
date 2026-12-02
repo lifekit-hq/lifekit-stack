@@ -30,7 +30,9 @@ cooldown so upstream's own hotfix cycle has landed. The loop:
    the `openai/gpt-5.5` entry keeps `openclaw`);
    OpenAI/codex is not primary for any agent right now. `fable`, the second
    smoke agent, was retired in the 2026-09 fleet reshape. A runtime error fails the run; auth and quota
-   errors (expired OAuth, weekly cap) only warn. On a version change it also
+   errors (expired OAuth, weekly cap) only warn. A turn whose output holds no reply object (no
+   JSON with a `status`: the CLI died or timed out before printing one) fails with the last 400
+   characters of its output, not with an empty reply (issue 844). On a version change it also
    refuses to migrate over files not owned by uid 1000 and asserts every
    official plugin matches the core version afterwards (one update attempt,
    then a red run). First real Telegram message + first cron run remain the
@@ -3050,6 +3052,15 @@ unconverged row as drift, so the deploy as a whole goes red until an edit lands.
 still red. If the line repeats across deploys, the authorization is genuinely gone: restore it as an operator
 step (reconnect the Workspace MCP, `docs/google-mcp-setup.md`), then re-run `scripts/ensure-doc-door.sh`.
 
+If the reconnect does not clear it, or the row is also on the wrong agent (the declarations check says
+`agentId='kit', want 'reader'` with `payload.message is not the declared message`: a row created before
+the door moved to the reader, which `cron.update` can no longer edit), the row has to be recreated, which
+a fresh `cron add` does with live authority. As the admin account: `docker exec <gateway> openclaw cron rm
+<job id>` (the id is in the `NOT updated` line and in `openclaw cron list`), then `bash
+/srv/lifekit-stack/scripts/ensure-doc-door.sh`, which adds the row as declared and runs its fail-closed
+check. The run history of the old row goes with it. That was the cause of the doc-door line in the deploys
+of 2026-12-02 (issue 844); no code change makes the deploy recreate a row on its own.
+
 ### Document door
 
 New document attachments in the owner's mailbox become one short cited report each, with no step
@@ -4750,7 +4761,48 @@ Every deploy prints the same reading in its log (step "installed host components
 `scripts/release-gauge/installed-behind.sh` runs the gauge's drift half (`--installed-only`, no
 GitHub read) against the deploy checkout and prints one `✗ <component>: behind main since <time>
 (installed <commit>)` line per behind component, then one line listing the components with no
-usable stamp. It is report-only: the lines print red, but the deploy never installs and never fails on it.
+usable stamp. The deploy never installs and never fails on it; what it does with the reading is
+the next section.
+
+### Deploy ends needs host step
+
+A host component is installed by a root `install-*.sh` the deploy account cannot run, so a merge to
+`main` leaves it behind (or unstamped) until an operator runs the installer. Before issue 844 that
+only printed red lines in a log nobody read, and the same step sat next to real failures. Now the
+"installed host components" step also asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the
+exact installer command of every behind or unstamped component. The installer is the script that
+calls `lib/install-stamp.sh <component>`; its `kind` is `host` for an `install-*.sh` (printed as
+`sudo <required env> bash /srv/lifekit-stack/<path>`, the env being the `${VAR:?}` the script
+requires; `fleet-publisher` takes `FM_HOMES`), `deploy` for an `ensure-*.sh` the deploy's own
+OpenClaw phases run, `unknown` when no script stamps it (a manifest bug,
+`test_every_real_component_has_a_known_installer`). The deploy then ends in one of three states,
+written to `/var/lib/lifekit/deploy-state.json` (`scripts/lib/deploy-state.sh`):
+
+| State | When | Exit | Fleet page |
+| --- | --- | --- | --- |
+| `ok` | every assertion passed and no `host` step is pending | 0 | no row |
+| `needs-host-step` | every assertion passed; at least one `host` step is pending | 0 (CI shows a `Deploy needs host step` warning annotation) | `deploy` stalled row, `needs-host-step`, owner `ops`, after `deploy.hours` (1) |
+| `failed` | a queued assertion failed (`DEPLOY_FAILURES`) or the deploy died mid-way | 1 | `deploy` stalled row, `deploy-failed` |
+
+Only the host installers are downgraded: every other assertion (smoke turns, platform contract,
+doc door, cron declarations, ...) stays a hard failure, and a failure with host steps pending is
+`failed`. A `needs-host-step` deploy is complete, so it advances the OpenClaw last-deployed ref.
+The state file is rewritten by the next deploy, which clears the row; the row reads
+`deploy: <components> needs host step`.
+
+To clear the state, run the commands the deploy printed (they are in the log under "installed host
+components", and in `steps` of the state file) as the admin account, with the placeholders filled in,
+then wait for the next deploy or re-run it:
+
+```bash
+python3 -m json.tool /var/lib/lifekit/deploy-state.json   # state, commit, steps[].command
+sudo FM_HOMES="<fleet home> [<fleet home> ...]" bash /srv/lifekit-stack/scripts/fleet-publisher/install-fleet-publisher.sh
+```
+
+The fleet publisher reads the file through `FLEET_DEPLOY_STATE` (default
+`/var/lib/lifekit/deploy-state.json`, readable by the admin account through the `lifekit` group); the
+`deploy` block in `fleet-stalled.json` holds the threshold and owner. A file the deploy account
+cannot write warns in the deploy log and leaves the previous state; it never fails the deploy.
 
 ## Runner restart drop-ins
 

@@ -34,8 +34,14 @@ source "${SCRIPT_DIR}/lib/deploy-common.sh"
 source "${SCRIPT_DIR}/deploy-openclaw.sh"
 # shellcheck source=scripts/lib/openclaw-paths.sh
 source "${SCRIPT_DIR}/lib/openclaw-paths.sh"
+# shellcheck source=scripts/lib/deploy-state.sh
+source "${SCRIPT_DIR}/lib/deploy-state.sh"
 
 DEPLOY_COMPLETE=0
+# Set once every step has run and only the queued assertions (fail_later) are
+# left to report: the exit trap then says so instead of "every step after that
+# one did NOT run", which is false there (issue 844).
+DEPLOY_ASSERTIONS_REPORTED=0
 
 # A deploy that dies mid-script must announce it — `set -e` otherwise skips
 # every later step with nothing but a log tail to show for it (2026-07-11: a
@@ -45,10 +51,16 @@ on_exit() {
   local code=$?
   if [[ "${DEPLOY_COMPLETE}" != "1" ]]; then
     printf '\n\033[1;31m✗ DEPLOY FAILED (exit %s) during: %s\033[0m\n' "${code}" "${CURRENT_STEP}" >&2
-    printf '\033[1;31m  Every step after that one did NOT run.\033[0m\n' >&2
+    if [[ "${DEPLOY_ASSERTIONS_REPORTED}" == "1" ]]; then
+      printf '\033[1;31m  Every step ran; the post-deploy assertions listed above failed.\033[0m\n' >&2
+    else
+      printf '\033[1;31m  Every step after that one did NOT run.\033[0m\n' >&2
+      deploy_state_write failed "" "died during: ${CURRENT_STEP}"
+    fi
     printf '\033[1;31m  Fix the failure and re-run deploy.sh — it is idempotent.\033[0m\n' >&2
   fi
   if [[ -n "${DEPLOY_DOCKER_CONFIG:-}" ]]; then rm -rf "${DEPLOY_DOCKER_CONFIG}"; fi
+  if [[ -n "${INSTALLED_STEPS:-}" ]]; then rm -f "${INSTALLED_STEPS}"; fi
 }
 trap on_exit EXIT
 
@@ -767,7 +779,7 @@ if [[ "${FIREWALL_STATUS}" != 0 ]]; then
   printf '\033[1;31m✗ host firewall: the box has not converged on the repository ruleset (installed copy, unit enabled and active, no nftables.service or ufw); apply it with the timed-rollback cutover in docs/runbook.md "Host firewall (nftables)"\033[0m\n' >&2
 fi
 
-# ─── Installed host components: behind main, report-only ────────────────────
+# ─── Installed host components: the "needs host step" state ────────────────
 #
 # Host components (fleet publisher, kit-relay, release gauge, intake-shape,
 # ...) are installed by root installers the deploy cannot run; each stamps
@@ -775,18 +787,43 @@ fi
 # prints one "behind main" line per component whose owned paths
 # (scripts/release-gauge/components.txt) changed on main after its stamp, and
 # lists the unstamped ones, so a merged-but-never-installed component is never
-# silent (issue 734). Same reading as the lifekit_installed.prom gauge. Never
-# installs and never turns the deploy red; the fix is the component's
-# installer, run as the host step its docs/runbook.md section names.
+# silent (issue 734). Same reading as the lifekit_installed.prom gauge. It never
+# installs. A component whose installer is a root `install-*.sh` is a host
+# step: the deploy prints its exact command, and when nothing else failed it
+# ends in the distinct "needs host step" state (exit 0, the fleet page shows a
+# stalled row) rather than failed (issue 844). A component whose installer is
+# an `ensure-*.sh` is one this deploy's own OpenClaw phases run: it is listed
+# with its command and stays report-only here, as before.
 say "installed host components (host fact, report-only)"
 INSTALLED_STATUS=0
-INSTALLED_OUT="$(bash "${REPO_DIR}/scripts/release-gauge/installed-behind.sh" "${REPO_DIR}")" || INSTALLED_STATUS=$?
+INSTALLED_STEPS="$(mktemp)"
+INSTALLED_OUT="$(INSTALLED_STEPS_FILE="${INSTALLED_STEPS}" bash "${REPO_DIR}/scripts/release-gauge/installed-behind.sh" "${REPO_DIR}")" || INSTALLED_STATUS=$?
+HOST_STEPS=0
 case "${INSTALLED_STATUS}" in
   0) echo "  every installed component is current with main" ;;
   2) warn "installed host components: could not read the install stamps (output above); drift undetermined" ;;
   *)
-    printf '\033[1;31m%s\033[0m\n' "${INSTALLED_OUT}" >&2
-    printf '\033[1;31m✗ installed host components: re-run each listed installer as the host step its docs/runbook.md section names\033[0m\n' >&2
+    printf '\033[1;33m%s\033[0m\n' "${INSTALLED_OUT}" >&2
+    HOST_STEPS="$(python3 - "${INSTALLED_STEPS}" << 'PY'
+import json
+import sys
+
+try:
+    steps = json.load(open(sys.argv[1]))
+except (OSError, ValueError):
+    steps = []
+for kind, heading in (("host", "host step"), ("deploy", "run by the deploy's OpenClaw phases")):
+    for step in steps:
+        if step["kind"] == kind:
+            print(f"  {heading}: {step['component']} ({step['why']}): {step['command']}", file=sys.stderr)
+print(sum(1 for step in steps if step["kind"] == "host"))
+PY
+    )" || HOST_STEPS=0
+    if [[ "${HOST_STEPS}" != 0 ]]; then
+      printf '\033[1;33m◆ installed host components: %s need a host step (commands above, docs/runbook.md "Deploy ends needs host step"); with no other assertion failed, the deploy ends in that state, not failed\033[0m\n' "${HOST_STEPS}" >&2
+    else
+      printf '\033[1;33m◆ installed host components: behind or unstamped, none a host step; the deploy phases that own them install them (commands above)\033[0m\n' >&2
+    fi
     ;;
 esac
 
@@ -831,6 +868,8 @@ fi
 if (( ${#DEPLOY_FAILURES[@]} )); then
   say "post-deploy assertions failed"
   printf '  - %s\n' "${DEPLOY_FAILURES[@]}" >&2
+  DEPLOY_ASSERTIONS_REPORTED=1
+  deploy_state_write failed "${INSTALLED_STEPS}" "${DEPLOY_FAILURES[@]}"
   exit 1
 fi
 
@@ -839,7 +878,17 @@ DEPLOY_COMPLETE=1
 # so a failed or superseded run never hides its OpenClaw change.
 git update-ref "${OPENCLAW_LAST_DEPLOYED_REF}" HEAD \
   || warn "could not record ${OPENCLAW_LAST_DEPLOYED_REF}; the next deploy runs the OpenClaw phases"
-say "✓ deploy complete."
+if [[ "${HOST_STEPS}" != 0 ]]; then
+  deploy_state_write needs-host-step "${INSTALLED_STEPS}"
+  say "✓ deploy complete - needs host step (${HOST_STEPS} installer(s) to run on the host)"
+  # The one line a CI run page shows for this state; the commands are in the log above.
+  [[ "${GITHUB_ACTIONS:-}" != true ]] \
+    || echo "::warning title=Deploy needs host step::${HOST_STEPS} host installer(s) have not run (docs/runbook.md \"Deploy ends needs host step\"); the deploy itself is complete"
+else
+  deploy_state_write ok "${INSTALLED_STEPS}"
+  say "✓ deploy complete."
+fi
+rm -f "${INSTALLED_STEPS}"
 
 }
 

@@ -20,6 +20,13 @@
 # section names.
 #
 # Env: LIFEKIT_INSTALLED_DIR and RELEASE_STACK_REF, passed through to the gauge.
+# INSTALLED_STEPS_FILE (optional): also write, one JSON array, an entry per
+# behind or unstamped component naming the exact installer command to run
+# (issue 844): {"component", "why": "behind"|"unstamped", "kind": "host"|"deploy"|"unknown",
+# "command"}. The installer is the script that stamps the component
+# (`lib/install-stamp.sh <component>`); `host` is an install-*.sh a root
+# operator runs, `deploy` is an ensure-*.sh the deploy's own phases run. The
+# stdout report above is unchanged by it.
 set -euo pipefail
 
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -52,6 +59,49 @@ while read -r name value; do
       ;;
   esac
 done < <(grep -v '^#' "$out/lifekit_installed.prom")
+
+# The installer script of a component, repo-relative: the one script that stamps it.
+installer_of() {
+  grep -rlE "lib/install-stamp\.sh\"? +\"?$1\"?([ ;)|&]|\$)" \
+    "$repo/scripts" --include='*.sh' 2> /dev/null | grep -v '/scripts/lib/' | sort | head -n 1 \
+    | sed "s#^$repo/##"
+}
+
+# The exact command for a component's installer. An install-*.sh is a root step
+# on the box; its required variables (`${VAR:?...}`) are shown as placeholders,
+# and fleet-publisher's FM_HOMES (read with a fallback, so not `:?`) likewise.
+installer_command() {
+  local c="$1" rel stack="${LIFEKIT_STACK_DIR:-/srv/lifekit-stack}" env_words="" v
+  rel="$(installer_of "$c")"
+  [[ -n "$rel" ]] || {
+    printf 'unknown\tno script stamps %s: see its docs/runbook.md section\n' "$c"
+    return 0
+  }
+  if [[ "$(basename "$rel")" == ensure-* ]]; then
+    printf 'deploy\tbash %s/%s\n' "$stack" "$rel"
+    return 0
+  fi
+  while read -r v; do
+    [[ -n "$v" ]] && env_words+=" $v=\"<$v>\""
+  done < <(grep -oE '\$\{[A-Z][A-Z0-9_]*:\?' "$repo/$rel" | sed -E 's/^..//; s/:\?$//' | sort -u)
+  [[ "$c" != fleet-publisher ]] || env_words=' FM_HOMES="<fleet home> [<fleet home> ...]"'
+  printf 'host\tsudo%s bash %s/%s\n' "$env_words" "$stack" "$rel"
+}
+
+steps_json="[]"
+if [[ -n "${INSTALLED_STEPS_FILE:-}" ]]; then
+  rows=""
+  for c in "${behind[@]}"; do rows+="$(printf 'behind\t%s\t%s' "$c" "$(installer_command "$c")")"$'\n'; done
+  for c in "${unknown[@]}"; do rows+="$(printf 'unstamped\t%s\t%s' "$c" "$(installer_command "$c")")"$'\n'; done
+  steps_json="$(printf '%s' "$rows" | python3 -c '
+import json, sys
+steps = []
+for line in sys.stdin.read().splitlines():
+    why, component, kind, command = line.split("\t", 3)
+    steps.append({"component": component, "why": why, "kind": kind, "command": command})
+print(json.dumps(steps))')"
+  printf '%s\n' "$steps_json" > "$INSTALLED_STEPS_FILE"
+fi
 
 for c in "${behind[@]}"; do
   at="$(date -u -d "@${since[$c]:-0}" '+%Y-%m-%d %H:%M UTC')"

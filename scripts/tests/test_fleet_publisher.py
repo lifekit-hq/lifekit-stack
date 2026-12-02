@@ -32,6 +32,7 @@ NO_LIVE_SOURCES = {
     "FLEET_CRON_CMD": "",
     "FLEET_INTENTS_CMD": "",
     "FLEET_SCHEDULED_MANIFEST": "/nonexistent",
+    "FLEET_DEPLOY_STATE": "",
 }
 
 
@@ -5023,6 +5024,98 @@ def test_a_stale_or_missing_installed_gauge_is_unread_not_current(homes):
     assert page["stalled_sources"]["installed"] == {
         "read": False,
         "reason": "installed-commit gauge is stale",
+    }
+
+
+def deploy_state(homes, state, steps=(), at=NOW - 2 * 3600):
+    path = homes.tmp / "deploy-state.json"
+    path.write_text(
+        json.dumps(
+            {
+                "state": state,
+                "commit": "abc1234",
+                "at": at,
+                "steps": list(steps),
+                "failures": [],
+            }
+        )
+    )
+    return {"FLEET_DEPLOY_STATE": str(path)}
+
+
+def deploy_rows(page):
+    return [i for g in page["stalled"] for i in g["items"] if i["source"] == "deploy"]
+
+
+HOST_STEPS = [
+    {
+        "component": "host-gauges",
+        "why": "behind",
+        "kind": "host",
+        "command": "sudo bash /srv/lifekit-stack/scripts/release-gauge/install-release-gauge.sh",
+    },
+    {
+        "component": "fleet-publisher",
+        "why": "behind",
+        "kind": "host",
+        "command": "sudo bash x",
+    },
+    {"component": "doc-door", "why": "behind", "kind": "deploy", "command": "bash y"},
+]
+
+
+def test_a_deploy_waiting_on_a_host_step_is_a_stalled_row_not_a_failure(homes):
+    # Issue 844: everything the deploy owns passed; a root installer is left.
+    env = deploy_state(homes, "needs-host-step", HOST_STEPS)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    (row,) = deploy_rows(page)
+    assert row["id"] == "needs-host-step" and row["reason"] == "needs-host-step"
+    assert row["title"] == "deploy: fleet-publisher, host-gauges"
+    assert row["since"] == NOW - 2 * 3600 and row["threshold"] == 3600
+    (group,) = [g for g in page["stalled"] if row in g["items"]]
+    assert group["owner"] == "ops"
+    assert page["stalled_sources"]["deploy"] == {
+        "read": True,
+        "reason": None,
+        "state": "needs-host-step",
+    }
+    labels = [p["label"] for p in page["problems"]["shown"]]
+    assert "deploy: fleet-publisher, host-gauges needs host step" in labels
+
+
+def test_a_failed_deploy_is_its_own_stalled_reason(homes):
+    env = deploy_state(homes, "failed")
+    assert homes.run(side_home(homes), **env).returncode == 0
+    (row,) = deploy_rows(status(homes))
+    assert row["reason"] == "deploy-failed" and row["title"] == "last deploy"
+
+
+def test_an_ok_or_fresh_deploy_state_has_no_row(homes):
+    ok = deploy_state(homes, "ok")
+    assert homes.run(side_home(homes), **ok).returncode == 0
+    page = status(homes)
+    assert not deploy_rows(page)
+    assert page["stalled_sources"]["deploy"]["state"] == "ok"
+    fresh = deploy_state(homes, "needs-host-step", HOST_STEPS, at=NOW - 60)
+    assert homes.run(side_home(homes), **fresh).returncode == 0
+    assert not deploy_rows(status(homes))
+
+
+def test_an_unset_or_unreadable_deploy_state_is_unread_not_ok(homes):
+    assert homes.run(side_home(homes)).returncode == 0
+    assert status(homes)["stalled_sources"]["deploy"] == {
+        "read": False,
+        "reason": "FLEET_DEPLOY_STATE is not set",
+    }
+    env = deploy_state(homes, "needs-host-step", HOST_STEPS)
+    Path(env["FLEET_DEPLOY_STATE"]).write_text('{"state": "weird", "at": 1}')
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert not deploy_rows(page)
+    assert page["stalled_sources"]["deploy"] == {
+        "read": False,
+        "reason": "deploy state unreadable",
     }
 
 

@@ -363,7 +363,7 @@ def test_an_unreadable_manifest_keeps_the_previous_file_and_fails(gauge, stack):
 BEHIND = REPO / "scripts/release-gauge/installed-behind.sh"
 
 
-def behind_report(tmp_path, stack, expect):
+def behind_report(tmp_path, stack, expect, steps=None):
     """Run installed-behind.sh with no gh on PATH: it must never read GitHub."""
     bin_dir = tmp_path / "nogh"
     bin_dir.mkdir(exist_ok=True)
@@ -371,6 +371,8 @@ def behind_report(tmp_path, stack, expect):
     (bin_dir / "gh").chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
     env["LIFEKIT_INSTALLED_DIR"] = str(stack.stamps)
+    if steps is not None:
+        env["INSTALLED_STEPS_FILE"] = str(steps)
     proc = subprocess.run(
         ["bash", str(BEHIND), str(stack.repo)],
         env=env,
@@ -408,6 +410,73 @@ def test_the_report_lists_unstamped_components_and_is_silent_when_current(
     stack.stamp("c", head)
     stack.stamp("d", head)
     assert behind_report(tmp_path, stack, expect=0) == []
+
+
+def test_the_steps_file_names_the_exact_installer_command_per_component(
+    tmp_path, stack
+):
+    # Issue 844: a root install-*.sh is a host step with the env it requires;
+    # an ensure-*.sh is run by the deploy's own phases; no installer is unknown.
+    world(stack)
+    stack.commit(
+        T1 + 120,
+        **{
+            "scripts__a__install-a.sh": 'bash "$here/lib/install-stamp.sh" a\n'
+            ': "${A_HOME:?set A_HOME}" "${A_PORT:?}"\n',
+            "scripts__b__ensure-b.sh": 'bash "$(dirname "$0")/lib/install-stamp.sh" b\n',
+        },
+    )
+    head = stack.git("rev-parse", "HEAD")
+    stack.stamp("a", stack.git("rev-parse", "HEAD~1"))
+    stack.stamp("b", head)
+    stack.stamp("c", head)
+    steps = tmp_path / "steps.json"
+    behind_report(tmp_path, stack, expect=1, steps=steps)
+    by_name = {s["component"]: s for s in json.loads(steps.read_text())}
+    assert set(by_name) == {"a", "d"}
+    assert by_name["a"] == {
+        "component": "a",
+        "why": "behind",
+        "kind": "host",
+        "command": 'sudo A_HOME="<A_HOME>" A_PORT="<A_PORT>" bash /srv/lifekit-stack/scripts/a/install-a.sh',
+    }
+    assert by_name["d"]["why"] == "unstamped" and by_name["d"]["kind"] == "unknown"
+    assert "no script stamps d" in by_name["d"]["command"]
+
+
+def test_ensure_installers_are_deploy_steps_not_host_steps(tmp_path, stack):
+    world(stack)
+    stack.commit(
+        T1 + 120,
+        **{
+            "scripts__b__ensure-b.sh": 'bash "$(dirname "$0")/lib/install-stamp.sh" b\n'
+        },
+    )
+    head = stack.git("rev-parse", "HEAD")
+    for c in "acd":
+        stack.stamp(c, head)
+    steps = tmp_path / "steps.json"
+    behind_report(tmp_path, stack, expect=1, steps=steps)
+    (step,) = json.loads(steps.read_text())
+    assert step["component"] == "b" and step["kind"] == "deploy"
+    assert step["command"] == "bash /srv/lifekit-stack/scripts/b/ensure-b.sh"
+
+
+def test_every_real_component_has_a_known_installer():
+    # A component whose stamping script cannot be found would be reported
+    # "unknown" with no command to run; the manifest and the installers must agree.
+    manifest = (REPO / "scripts/release-gauge/components.txt").read_text()
+    names = {
+        line.split()[0]
+        for line in manifest.splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    scripts = [p.read_text() for p in (REPO / "scripts").rglob("*.sh")]
+    for name in names:
+        pattern = re.compile(
+            rf'lib/install-stamp\.sh"? +"?{re.escape(name)}"?([ ;)|&]|$)', re.M
+        )
+        assert any(pattern.search(t) for t in scripts), name
 
 
 def test_the_report_fails_distinctly_when_the_stamps_cannot_be_read(tmp_path, stack):
