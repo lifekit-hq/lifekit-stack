@@ -4146,12 +4146,26 @@ Stalled items (`status_page.stalled`, README "Stalled items") are marked by one
 mechanical age check over every queue; the thresholds are the one
 `scripts/fleet-publisher/fleet-stalled.json` (installed beside the helper), so
 changing a number is a PR to that file and a re-install, never a code change.
-The A2A source is `FLEET_A2A_CMD`, intentionally unset until a relay or session
-store holding A2A threads exists; the page says so (`stalled_sources.a2a.reason`). The queue items
+The A2A source is `FLEET_A2A_CMD`, which the installer defaults to
+`a2a_threads.py` reading `/var/lib/lifekit-fleet/a2a-threads.json` (README "Stalled
+items"); `FLEET_A2A_CMD=` empty turns it off and the page says so
+(`stalled_sources.a2a.reason`). The cache is filled by `lifekit-fleet-a2a.timer`
+(every 10 minutes, the installer enables it): the openclaw CLI takes about 12 s per
+session read and 17-19 s to list the sessions, far over the publisher's 50 s build,
+so the timer's pass re-reads sessions inside a 420 s budget and the publisher only
+reads the cache. The first fill of a 30-day window of ~460 sessions takes about 14 passes,
+roughly two and a half hours; until a pass has attempted every session the source is unreadable
+(`stalled_sources.a2a.read: false`, "A2A threads unreadable"), never empty. A session whose
+read keeps failing is recorded as skipped (reason and time in the cache) and retried hourly
+behind the rest, so it never blocks the fill; when more than a quarter of the cached sessions
+are skipped the source is unreadable ("too many sessions unread"), not an empty list. A cache the timer has not refreshed for an hour
+is unreadable too ("cache is stale"): check `journalctl -u lifekit-fleet-a2a.service`. Watch it with
+`journalctl -u lifekit-fleet-a2a.service` and `systemctl list-timers lifekit-fleet-a2a.timer`. The queue items
 (`status_page.items`, README "Queue items") read `FLEET_FINANCE_CMD`,
 `FLEET_DEVCLAW_CMD` and `FLEET_NEEDS_YOU_LEDGER`. The installer carries them, and
-`FLEET_A2A_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` and `FLEET_UNROUTED_STATE`, into the unit the same way as `FLEET_PLAN_MAP`: only
+`FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` and `FLEET_UNROUTED_STATE`, into the unit the same way as `FLEET_PLAN_MAP`: only
 when set and non-empty, so a re-install without them drops the line. The exceptions are
+`FLEET_A2A_CMD`, which defaults to the A2A reader above (`FLEET_A2A_CMD=` turns it off),
 `FLEET_KIT_HELD_CMD`, which defaults to the installed check
 (`/usr/local/libexec/kit-held/kit_held.py check --notes /srv/memory/agents/kit/memory`, a
 `--home` per `FM_HOMES` entry in order, `--seen /var/lib/lifekit-fleet/kit-held-seen.json`;
@@ -4282,8 +4296,7 @@ jq '.status_page | {items: [.items[].id], item_sources, stalled_sources, intake_
 After the next run, every `item_sources` entry (`finance`, `needs_you`, `jobq`,
 `doc_door`, `devclaw`, `unrouted`) is `read: true` and `items` lists the open finance items,
 needs-you decisions, jobs, open documents, devclaw goals and tasks and unrouted asks and promises. Every
-`stalled_sources` entry is `read: true` except `a2a`, intentionally unread (its
-reason says so), and `intake_spool` is an object, not `null`. `jobq`, `doc_door`
+`stalled_sources` entry is `read: true` (`a2a` once the timer's first fill has completed), and `intake_spool` is an object, not `null`. `jobq`, `doc_door`
 and the intake spool need no variable: they are read by `docker exec` into the
 production gateway, found by its compose labels plus `oneoff=False` and the deploy
 checkout's compose dir (as `scripts/lib/openclaw-gateway.sh`), so a canary or
@@ -4292,7 +4305,7 @@ the one optional pin left out here: pass it only when a repo spelling needs fold
 
 `bootstrap-vps.sh` runs the same installer when `FM_HOMES` (or `FM_HOME`) is
 set and skips it otherwise (it passes no `FLEET_PLAN_MAP`,
-`FLEET_FINANCE_CMD`, `FLEET_FINANCE_OWNER`, `FLEET_DEVCLAW_CMD`, `FLEET_A2A_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` or `FLEET_UNROUTED_STATE`, so re-run the installer by hand
+`FLEET_FINANCE_CMD`, `FLEET_FINANCE_OWNER`, `FLEET_DEVCLAW_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` or `FLEET_UNROUTED_STATE`, so re-run the installer by hand
 to restore one). Re-running the installer is how a home is
 added or removed: it reinstalls the script and rewrites the unit's `FM_HOMES`.
 The `lifekit-*.timer` glob in the unit gauge picks the timer up with no further

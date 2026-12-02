@@ -386,10 +386,27 @@ line), never a guess.
 - **A2A threads** come from `FLEET_A2A_CMD`, a command printing a JSON list of
   `{thread, owner, deadline, last_turn, state, title}` (times as epoch or ISO;
   a thread whose `state` is completed, failed, canceled or rejected is closed).
-  Today no relay or session store holds those, so the source is intentionally
-  not read: the installer pins no `FLEET_A2A_CMD`, and unset,
-  `stalled_sources.a2a` is `{read: false, reason: "intentionally unread: no A2A thread store exists yet"}`:
-  the page says so rather than guessing. Wire it once such a store exists.
+  The installer pins `a2a_threads.py` (installed as `lifekit-fleet-a2a.py`), which
+  prints the open threads from a cache (`/var/lib/lifekit-fleet/a2a-threads.json`)
+  and never calls the gateway. `lifekit-fleet-a2a.timer` (every 10 minutes) fills the
+  cache with `--refresh`: it reads the shared A2A envelopes (#542) out of the gateway's
+  session records through the openclaw CLI inside the production gateway
+  (`openclaw sessions list`, then `openclaw gateway call sessions.get` per session;
+  never the config file). The CLI is slow (about 12 s per session, 17-19 s for the
+  list), so a pass re-reads only new or changed sessions, newest first, inside a 420 s
+  budget counted after the list, saving the cache after each session; a re-read keeps the
+  session's earlier cached turns, so envelopes that scrolled out of the 200-message window
+  still count. The first fill of ~460 sessions takes about 14 passes (roughly two and a half
+  hours); until a pass has attempted every session the source reads as unreadable, not empty. A
+  session whose read fails counts as attempted: the cache records it as skipped with its
+  reason, keeps its earlier turns, and retries it after an hour, behind the other sessions.
+  When more than a quarter of the cached sessions are skipped the source reads as
+  unreadable too ("too many sessions unread"), so a gateway-wide read failure never shows
+  as an empty queue; one bad session leaves it readable.
+  Each finished pass stamps the cache with its time; a cache not refreshed in the last hour
+  (six timer runs) reads as unreadable too (`cache is stale`), never as frozen threads. A thread is stalled past its `deadline`, or with
+  no turn for the `a2a` hours in `fleet-stalled.json`. With `FLEET_A2A_CMD=` empty
+  the source is `{read: false, reason: "intentionally unread: FLEET_A2A_CMD is not set"}`.
 - **Clip and scout** thresholds are optional blocks of `fleet-stalled.json`; a
   file without one leaves that source unread (`stalled_sources` says so). The clip
   rows are read from the clip queue directory (see "Clip queue" below); the scout reads
@@ -616,9 +633,10 @@ so the dashboard can link through. Read-only; no store is written.
   printing nothing, so the source reads `read: false` with an `errors[]` line
   and the rest of the page still publishes.
 - **Wiring.** The installer carries `FLEET_NEEDS_YOU_LEDGER`, `FLEET_FINANCE_CMD`,
-  `FLEET_FINANCE_OWNER` (refused unless a GUID), `FLEET_DEVCLAW_CMD` (and `FLEET_A2A_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` for the stalled sources, `FLEET_UNROUTED_STATE` for both) into the
+  `FLEET_FINANCE_OWNER` (refused unless a GUID), `FLEET_DEVCLAW_CMD` (and `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` for the stalled sources, `FLEET_UNROUTED_STATE` for both) into the
   unit, each only when set and non-empty. `FLEET_KIT_HELD_CMD` is carried too, defaulting to
-  the installed `kit_held.py check` (see "Kit's held items" above). The ledger defaults to Kit's
+  the installed `kit_held.py check` (see "Kit's held items" above), and `FLEET_A2A_CMD`,
+  defaulting to the installed `a2a_threads.py` (see "Stalled items" above). The ledger defaults to Kit's
   (`/srv/openclaw/config/agents/kit/workspace/needs-you/open.json`); since Kit's
   workspace is not the admin account's to read, the unit binds the ledger's
   directory read-only at `/run/lifekit-fleet-needs-you` and points the variable

@@ -1710,6 +1710,8 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
         service["Service"]["Environment"]
         == '"FM_HOMES=/srv/fleet-home /srv/main-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
         ' "FLEET_NEEDS_YOU_LEDGER=/run/lifekit-fleet-needs-you/open.json"'
+        ' "FLEET_A2A_CMD=python3 /usr/local/bin/lifekit-fleet-a2a.py'
+        ' --cache /var/lib/lifekit-fleet/a2a-threads.json"'
         ' "FLEET_KIT_HELD_CMD=/usr/local/libexec/kit-held/kit_held.py check'
         " --notes /srv/memory/agents/kit/memory --home /srv/fleet-home"
         " --home /srv/main-home"
@@ -1721,6 +1723,20 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     timer = configparser.ConfigParser(interpolation=None)
     timer.read_string((units / "lifekit-fleet-publisher.timer").read_text())
     assert timer["Timer"]["OnUnitActiveSec"] == "1min"
+
+    a2a_service = configparser.ConfigParser(interpolation=None)
+    a2a_service.optionxform = str
+    a2a_service.read_string((units / "lifekit-fleet-a2a.service").read_text())
+    assert a2a_service["Service"]["User"] == "fleetadmin"
+    assert a2a_service["Service"]["Type"] == "oneshot"
+    assert a2a_service["Service"]["ExecStart"].endswith(
+        "/usr/local/bin/lifekit-fleet-a2a.py --refresh"
+        " --cache /var/lib/lifekit-fleet/a2a-threads.json"
+    )
+    assert "__" not in (units / "lifekit-fleet-a2a.service").read_text()
+    a2a_timer = configparser.ConfigParser(interpolation=None)
+    a2a_timer.read_string((units / "lifekit-fleet-a2a.timer").read_text())
+    assert a2a_timer["Timer"]["OnUnitActiveSec"] == "10min"
 
     script = root / "usr/local/bin/lifekit-fleet-publisher.sh"
     assert os.access(script, os.X_OK)
@@ -1757,6 +1773,7 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     assert calls.read_text().splitlines() == [
         "daemon-reload",
         "enable --now lifekit-fleet-publisher.timer",
+        "enable --now lifekit-fleet-a2a.timer",
     ]
 
 
@@ -1809,6 +1826,7 @@ def run_installer(tmp_path, **env):
         "SYSTEMCTL": str(fake),
         "FLEET_NEEDS_YOU_LEDGER": "",
         "FLEET_KIT_HELD_CMD": "",
+        "FLEET_A2A_CMD": "",
         **env,
     }
     return subprocess.run(
@@ -1947,6 +1965,18 @@ def test_installer_carries_every_item_source_into_the_unit(tmp_path):
     devclaw = tmp_path / "root/usr/local/bin/lifekit-fleet-devclaw.py"
     assert os.access(devclaw, os.X_OK)
     assert devclaw.read_text() == (DIR / "devclaw_items.py").read_text()
+
+
+def test_installer_defaults_the_a2a_command_to_the_installed_threads_reader(tmp_path):
+    result = run_installer(tmp_path, FM_HOMES="/srv/fleet-home", FLEET_A2A_CMD=None)
+    assert result.returncode == 0, result.stderr
+    assert (
+        ' "FLEET_A2A_CMD=python3 /usr/local/bin/lifekit-fleet-a2a.py'
+        ' --cache /var/lib/lifekit-fleet/a2a-threads.json"'
+    ) in installed_service(tmp_path)["Environment"]
+    reader = tmp_path / "root/usr/local/bin/lifekit-fleet-a2a.py"
+    assert os.access(reader, os.X_OK)
+    assert reader.read_text() == (DIR / "a2a_threads.py").read_text()
 
 
 def test_installer_leaves_empty_item_sources_out_of_the_unit(tmp_path):
@@ -4290,7 +4320,7 @@ def test_an_unreachable_a2a_source_is_said_not_guessed(homes):
     page = status(homes)
     assert page["stalled_sources"]["a2a"] == {
         "read": False,
-        "reason": "intentionally unread: no A2A thread store exists yet",
+        "reason": "intentionally unread: FLEET_A2A_CMD is not set",
     }
     assert page["errors"] == []
     assert stalled_ids(page)["finance"] == []
