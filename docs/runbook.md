@@ -4187,8 +4187,8 @@ scout reads `FLEET_SCOUT_STATE` (its state dir), which the installer carries (ab
 Unset, the page says `read: false`. Scout judging is its own stalled source
 (`scout.judge_hours`, 24): a candidates day the scout announced (`.sent`) with no
 `judged.tsv` row and no `digest/<day>.md` in the judging home (`FLEET_SCOUT_JUDGE`)
-is a stalled row under `firstmate`, with its line count per lens. Kit's held items are one more (`kit_held.hours`, `FLEET_KIT_HELD_CMD`, also a
-drop-in: "Held items become shaping items"). The daily unrouted check is one more
+is a stalled row under `firstmate`, with its line count per lens. Kit's held items are one more (`kit_held.hours`, `FLEET_KIT_HELD_CMD`, installer-defaulted:
+"Held items become shaping items"). The daily unrouted check is one more
 (`unrouted.hours`, 26, `FLEET_UNROUTED_STATE`: "Daily unrouted check"). Open doc-door documents are one more
 (`doc_door.open_hours`, 24, owner `life`), read by `docker exec` into the gateway like the job
 ages ("Document door").
