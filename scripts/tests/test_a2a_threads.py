@@ -8,6 +8,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -310,9 +311,6 @@ def test_a_permanently_failing_session_does_not_block_the_fill(tmp_path):
     env = {"FAIL_KEY": "agent:idle:main"}
     done, calls = refresh(tmp_path, env=env)
     assert done.returncode == 0, done.stderr
-    result, _ = run(tmp_path)
-    assert result.returncode == 0, result.stderr
-    assert {r["thread"] for r in json.loads(result.stdout)} == {"t-open", "t-two"}
     cache = json.loads((tmp_path / "cache.json").read_text())
     assert cache["filled"] is True
     skipped = cache["sessions"]["agent:idle:main"]["skipped"]
@@ -322,6 +320,47 @@ def test_a_permanently_failing_session_does_not_block_the_fill(tmp_path):
     again, _ = refresh(tmp_path, env=env)
     assert again.returncode == 0
     assert gets(calls) == []
+
+
+def filled_cache(tmp_path, total, skipped):
+    sessions = {
+        f"s{i}": {"updatedAt": 1, "turns": []}
+        | (
+            {"skipped": {"updatedAt": 1, "at": 1, "reason": "ValueError"}}
+            if i < skipped
+            else {}
+        )
+        for i in range(total)
+    }
+    sessions["s0"]["turns"] = [
+        {"thread": "t-1", "at": T0, "owner": "dev", "deadline": None, "state": None}
+    ]
+    (tmp_path / "cache.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "filled": True,
+                "refreshed": int(time.time()),
+                "sessions": sessions,
+            }
+        )
+    )
+
+
+def test_one_bad_session_among_many_still_reads(tmp_path):
+    filled_cache(tmp_path, total=5, skipped=1)
+    result, _ = run(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert [r["thread"] for r in json.loads(result.stdout)] == ["t-1"]
+
+
+def test_a_systemic_read_failure_is_unreadable_not_empty(tmp_path):
+    for total, skipped in ((5, 2), (3, 3)):
+        filled_cache(tmp_path, total=total, skipped=skipped)
+        result, _ = run(tmp_path)
+        assert result.returncode == 1 and result.stdout == ""
+        assert "too many sessions unread" in result.stderr
+        assert result.stderr.strip().count("\n") == 0
 
 
 def test_a_skipped_session_is_retried_after_the_backoff_and_last(tmp_path, monkeypatch):

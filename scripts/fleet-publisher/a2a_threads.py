@@ -31,7 +31,9 @@ with its reason and the time, keeps its earlier turns, and retries it only after
 an hour, behind the sessions that were not skipped. Until a refresh has attempted
 every session in the window once, the cache is not filled: reading exits nonzero
 with a one-line reason on stderr and prints nothing, so the publisher reports the
-source unreadable rather than empty. Every refresh that finishes stamps the cache
+source unreadable rather than empty. So does a cache in which more than a quarter
+of the sessions are skipped (SKIPPED_MAX_SHARE): one bad session reads on, a
+systemic read failure does not pass as no open threads. Every refresh that finishes stamps the cache
 with its time, and reading a cache not refreshed in the last hour does the same
 (stale): frozen threads are never served as current. A failed refresh with no
 filled cache leaves it unfilled, and one with a filled cache leaves it answering
@@ -77,6 +79,7 @@ MAX_DEPTH = 6
 CACHE_VERSION = 1
 RETRY_AFTER = 3600
 STALE_AFTER = 3600
+SKIPPED_MAX_SHARE = 0.25
 
 
 def gateway() -> str:
@@ -391,7 +394,17 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
-    json.dump(fold(cache["sessions"]), sys.stdout)
+    sessions = cache["sessions"]
+    skipped = sum(
+        1 for s in sessions.values() if isinstance(s, dict) and s.get("skipped")
+    )
+    if skipped > SKIPPED_MAX_SHARE * len(sessions):
+        print(
+            f"A2A threads unread: too many sessions unread ({skipped} of {len(sessions)} failed to read)",
+            file=sys.stderr,
+        )
+        return 1
+    json.dump(fold(sessions), sys.stdout)
     sys.stdout.write("\n")
     return 0
 

@@ -400,6 +400,9 @@ line), never a guess.
   hours); until a pass has attempted every session the source reads as unreadable, not empty. A
   session whose read fails counts as attempted: the cache records it as skipped with its
   reason, keeps its earlier turns, and retries it after an hour, behind the other sessions.
+  When more than a quarter of the cached sessions are skipped the source reads as
+  unreadable too ("too many sessions unread"), so a gateway-wide read failure never shows
+  as an empty queue; one bad session leaves it readable.
   Each finished pass stamps the cache with its time; a cache not refreshed in the last hour
   (six timer runs) reads as unreadable too (`cache is stale`), never as frozen threads. A thread is stalled past its `deadline`, or with
   no turn for the `a2a` hours in `fleet-stalled.json`. With `FLEET_A2A_CMD=` empty

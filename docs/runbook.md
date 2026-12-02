@@ -4157,7 +4157,8 @@ reads the cache. The first fill of a 30-day window of ~460 sessions takes about 
 roughly two and a half hours; until a pass has attempted every session the source is unreadable
 (`stalled_sources.a2a.read: false`, "A2A threads unreadable"), never empty. A session whose
 read keeps failing is recorded as skipped (reason and time in the cache) and retried hourly
-behind the rest, so it never blocks the fill. A cache the timer has not refreshed for an hour
+behind the rest, so it never blocks the fill; when more than a quarter of the cached sessions
+are skipped the source is unreadable ("too many sessions unread"), not an empty list. A cache the timer has not refreshed for an hour
 is unreadable too ("cache is stale"): check `journalctl -u lifekit-fleet-a2a.service`. Watch it with
 `journalctl -u lifekit-fleet-a2a.service` and `systemctl list-timers lifekit-fleet-a2a.timer`. The queue items
 The queue items
