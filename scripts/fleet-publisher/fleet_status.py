@@ -1143,7 +1143,7 @@ def job_stalls(
 
 JOB_OPEN = ("queued", "running")
 JOB_CLASSES = ("dev", "ops", "finance", "life", "unclear")
-JOB_ITEM_KEYS = ("stage", "state", "fingerprint", "thread", "waiting_on", "waiting")
+JOB_ITEM_KEYS = ("waiting_on", "waiting")
 
 
 def job_items(doc: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -1167,6 +1167,11 @@ def job_items(doc: dict[str, Any] | None) -> list[dict[str, Any]]:
             since=job.get("since"),
             acceptance=job.get("acceptance"),
             origin=job.get("origin"),
+            state=job.get("state"),
+            fingerprint=job.get("fingerprint"),
+            thread=job.get("thread"),
+            stage=job.get("stage"),
+            profile=job.get("profile"),
         )
         for key in JOB_ITEM_KEYS:
             if line := one_line(job.get(key), TITLE_CUT):
@@ -1555,6 +1560,89 @@ def clip_queue(
     return section, stalled_rows, source, checked and check is not None
 
 
+# The item record's optional fields (0019): every published item carries each,
+# null when its source does not hold it.
+RECORD_KEYS = (
+    "acceptance",
+    "origin",
+    "state",
+    "fingerprint",
+    "thread",
+    "stage",
+    "profile",
+)
+# The A2A state names (0016); a source's own state is mapped to one of them.
+A2A_STATES = (
+    "submitted",
+    "working",
+    "input-required",
+    "auth-required",
+    "completed",
+    "failed",
+    "canceled",
+    "rejected",
+)
+# Native state -> A2A name, per source. A native state not listed (and not an A2A
+# name already) publishes `state` null with the native name in `native_state`.
+NATIVE_A2A = {
+    "doc-door": {
+        "report-pending": "submitted",
+        "drive-pending": "working",
+        "copy-pending": "working",
+        "log-pending": "working",
+    },
+    "unrouted": {"not filed": "submitted"},
+    "devclaw": {
+        "new": "submitted",
+        "pending": "submitted",
+        "running": "working",
+        "in_progress": "working",
+        "blocked": "input-required",
+        "done": "completed",
+        "cancelled": "canceled",
+    },
+}
+# The flow profile (0019) each source's items belong to, with its version. jobq
+# serves several flows, so its items carry a profile only when the job names one.
+PROFILE_VERSION = "1"
+SOURCE_PROFILES = {
+    "finance": "finance",
+    "needs-you": "life",
+    "doc-door": "mail-doc",
+    "devclaw": "build",
+    "unrouted": "chat-ask",
+}
+
+
+def a2a_state(source: str, native: str) -> str | None:
+    """The A2A name of a source's native state; None when it has none."""
+    if native in A2A_STATES:
+        return native
+    if native.startswith("filed ") and source == "unrouted":
+        return "working"
+    return NATIVE_A2A.get(source, {}).get(native)
+
+
+def item_profile(source: str, held: Any = None) -> dict[str, str] | None:
+    """`{id, version}`: the profile the source's own record names (a `{id,
+    version}` object or `id@version`), else the source's profile at the current
+    version when the record names none. A named profile without a usable id
+    and version is None, never a guessed version."""
+    if held is None:
+        pid = SOURCE_PROFILES.get(source, "")
+        return {"id": pid, "version": PROFILE_VERSION} if pid else None
+    if isinstance(held, dict):
+        version = held.get("version")
+        if isinstance(version, int) and not isinstance(version, bool):
+            version = str(version)
+        pid, ver = one_line(held.get("id"), TITLE_CUT), one_line(version, 40)
+    elif isinstance(held, str):
+        pid, _, ver = one_line(held, TITLE_CUT).partition("@")
+    else:
+        return None
+    return {"id": pid, "version": ver} if pid and ver else None
+
+
 def envelope_item(
     envelope: dict[str, str],
     source: str,
@@ -1568,11 +1656,16 @@ def envelope_item(
     origin: Any = None,
     state: Any = None,
     fingerprint: Any = None,
+    thread: Any = None,
+    stage: Any = None,
+    profile: Any = None,
 ) -> dict[str, Any]:
     """One item record (0019): `id` is `<store>:<native id>`, `ref` the item's URL
-    when the source gives one, else its native id. `acceptance`, `origin`, `state`
-    and `fingerprint` are present only when the source holds them: an item without
-    one still publishes."""
+    when the source gives one, else its native id. `acceptance`, `origin`,
+    `fingerprint`, `thread` and `stage` are carried as the source holds them,
+    `state` as its A2A name (a native state with none is null, the native name in
+    `native_state`), `profile` as `{id, version}`; each is null when the source
+    does not hold it, so every item has every record key."""
     item = {
         "id": f"{envelope['store']}:{native}",
         "source": source,
@@ -1581,15 +1674,18 @@ def envelope_item(
         **envelope,
         "ref": ref if isinstance(ref, str) and ref else native,
         "since": parse_time(since),
+        "acceptance": one_line(acceptance, TITLE_CUT) or None,
+        "origin": one_line(origin, TITLE_CUT) or None,
+        "state": None,
+        "fingerprint": one_line(fingerprint, TITLE_CUT) or None,
+        "thread": one_line(thread, TITLE_CUT) or None,
+        "stage": one_line(stage, TITLE_CUT) or None,
+        "profile": item_profile(source, profile),
     }
-    if line := one_line(acceptance, TITLE_CUT):
-        item["acceptance"] = line
-    if line := one_line(origin, TITLE_CUT):
-        item["origin"] = line
-    if line := one_line(state, TITLE_CUT):
-        item["state"] = line
-    if line := one_line(fingerprint, TITLE_CUT):
-        item["fingerprint"] = line
+    if native_state := one_line(state, TITLE_CUT):
+        item["state"] = a2a_state(source, native_state)
+        if item["state"] != native_state:
+            item["native_state"] = native_state
     return item
 
 
@@ -1798,7 +1894,15 @@ def doc_door_stalls(
 
 
 DEVCLAW_ID_RE = re.compile(r"^devclaw:\S+$")
-DEVCLAW_ITEM_KEYS = ("stage", "state")
+DEVCLAW_ITEM_KEYS = (
+    "stage",
+    "state",
+    "origin",
+    "acceptance",
+    "fingerprint",
+    "thread",
+    "profile",
+)
 
 
 def devclaw_read(
@@ -1835,23 +1939,23 @@ def devclaw_items(entries: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     items = []
     for e in entries or []:
         ref = one_line(e.get("ref"), TITLE_CUT)
-        item = {
-            "id": e["id"],
-            "source": "devclaw",
-            "kind": one_line(e.get("kind"), TITLE_CUT),
-            "title": ref,
-            "owner": one_line(e.get("owner"), TITLE_CUT),
-            "class": one_line(e.get("class"), TITLE_CUT),
-            "store": "devclaw",
-            "ref": ref or e["id"].removeprefix("devclaw:"),
-            "since": parse_time(e.get("since")),
-        }
+        item = envelope_item(
+            {
+                "owner": one_line(e.get("owner"), TITLE_CUT),
+                "class": one_line(e.get("class"), TITLE_CUT),
+                "store": "devclaw",
+            },
+            "devclaw",
+            one_line(e.get("kind"), TITLE_CUT),
+            e["id"].removeprefix("devclaw:"),
+            title=ref,
+            ref=ref,
+            since=e.get("since"),
+            **{k: e.get(k) for k in DEVCLAW_ITEM_KEYS},
+        )
         refs = e.get("refs")
         if isinstance(refs, list) and all(isinstance(r, str) for r in refs):
             item["refs"] = refs
-        for key in DEVCLAW_ITEM_KEYS:
-            if line := one_line(e.get(key), TITLE_CUT):
-                item[key] = line
         items.append(item)
     return items
 

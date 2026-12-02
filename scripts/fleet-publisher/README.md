@@ -549,12 +549,28 @@ so the dashboard can link through. Read-only; no store is written.
 | `unrouted` | `FLEET_UNROUTED_STATE`, the daily unrouted check's `unrouted.json` (`kind` `unrouted`, `title` `<agent> <day>: <quote>`, `origin` the agent, `state` `filed <door receipt>` or `not filed`; the asks and promises of the last 7 days with no receipt; a missing file is not read) | `firstmate` / `unclear` | `unrouted` | the item's fingerprint |
 
 - **Shape.** `items[]` is `[{id, source, kind, title, owner, class, store, ref,
-  since, acceptance?, origin?, state?, fingerprint?}]`: `id` is `<store>:<native id>`, `since` the item's
-  own time (epoch, `null` when it has none), `acceptance` its one-line done-when,
-  `origin` its door, `state` its open state and `fingerprint` its content hash. Each is present only when the source holds it: a record
-  without one publishes without the key, never fails. A needs-you record carries
-  `origin` `kit` (the door) and the `acceptance` line "The owner answers in
-  Kit's chat", with its options when it has them.
+  since, acceptance, origin, state, fingerprint, thread, stage, profile}]`
+  (decision 0019): `id` is `<store>:<native id>`, `since` the item's own time
+  (epoch, `null` when it has none), `acceptance` its one-line done-when, `origin`
+  its door, `fingerprint` its content hash (the #1023 repeat rule across stores),
+  `thread` its conversation, `stage` its stage as the source names it, `state` its
+  **A2A name** (`submitted`, `working`, `input-required`, `auth-required`,
+  `completed`, `failed`, `canceled`, `rejected`) and `profile` `{id, version}`,
+  the flow it belongs to (`finance`, `life`, `mail-doc`, `build`, `chat-ask`, each
+  at version `1`; a job or devclaw envelope that names its own profile, as an
+  object or `id@version`, wins, and one without a usable id and version is
+  `null`, never a guessed version; jobq items carry none otherwise). **Every item
+  carries every one of those keys, `null` when its source does not hold it:** a
+  record without one still publishes, never fails.
+  A source's own state is mapped to its A2A name (doc-door `report-pending` ->
+  `submitted`, `drive-pending`, `copy-pending` and `log-pending` -> `working`;
+  unrouted `not filed` -> `submitted`, `filed <receipt>` -> `working`; devclaw
+  `new`, `pending` -> `submitted`, `running`, `in_progress` -> `working`,
+  `blocked` -> `input-required`, `done` -> `completed`, `cancelled` ->
+  `canceled`); a state with no mapping publishes `state: null`, and whenever the
+  native name differs from the A2A one it is kept in `native_state`. A needs-you
+  record carries `origin` `kit` (the door) and the `acceptance` line "The owner
+  answers in Kit's chat", with its options when it has them.
   A jobq record adds the queue's own `stage` (`queued`, `running`) and A2A `state`
   (`submitted`, `working`), and `fingerprint` and `thread` when its envelope has them;
   a queued one adds `waiting_on` (`egress`: its probe host must answer through the
@@ -563,9 +579,9 @@ so the dashboard can link through. Read-only; no store is written.
 - **devclaw items** publish the envelope's fields as given: `id` (already
   `devclaw:<id>`), `kind` (`goal`, `task`), `ref`, `refs` (every issue of a
   goal), `stage`, `state`, `owner` and `class`, with `since` turned into the
-  page's epoch. The export carries no issue text (the issue owns the item), so
-  the `title` is the `ref`. The state names are devclaw's own; the publisher
-  does not map them.
+  page's epoch, plus `origin`, `acceptance`, `fingerprint`, `thread` and `profile` when the
+  envelope has them. The export carries no issue text (the issue owns the item),
+  so the `title` is the `ref`. The `state` is mapped to its A2A name as above.
 - **Sources.** `item_sources` is `{finance, needs_you, jobq, doc_door, devclaw, unrouted}`, each `{read, reason}`
   like `stalled_sources`: unset, the source is `read: false` and says so. An
   unreadable source adds an `errors[]` line; an item matching `CREDENTIAL_RE` is
