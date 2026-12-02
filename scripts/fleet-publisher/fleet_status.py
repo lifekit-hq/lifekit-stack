@@ -78,6 +78,8 @@ FLEET_DOC_DOOR_CMD (the same for doc-door's open documents, `door.py list
 --json`; empty skips them, unset skips them too when FLEET_INTAKE_CMD is set),
 FLEET_INSTALLED_PROM (the release gauge's lifekit_installed.prom, which says
 per installed component whether it is behind main; unset: not read),
+FLEET_DEPLOY_STATE (the deploy's deploy-state.json, which says how the last
+deploy ended - ok, needs-host-step or failed; unset: not read),
 FLEET_STALLED_CONFIG (the thresholds file, else fleet-stalled.json beside this
 script), FLEET_GOALS_CONFIG (the goal map, else fleet-goals.json beside this
 script), OPENCLAW_GATEWAY_WORKDIR (the deploy checkout's compose dir that picks
@@ -895,6 +897,7 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             ("kit_held", ("hours",)),
             ("unrouted", ("hours",)),
             ("installed", ("behind_hours",)),
+            ("deploy", ("hours",)),
             ("shape", ("days",)),
             ("doc_door", ("open_hours",)),
             ("devclaw", ("idle_hours",)),
@@ -2561,6 +2564,71 @@ def installed_stalls(
     return rows, {"read": True, "reason": None}
 
 
+DEPLOY_STATES = ("ok", "needs-host-step", "failed")
+
+
+def deploy_stalls(
+    cfg: dict[str, Any] | None, now: int
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """How the last deploy ended (issue 844): scripts/lib/deploy-state.sh writes
+    `deploy-state.json` (FLEET_DEPLOY_STATE) at the end of every deploy, with a
+    state of `ok`, `needs-host-step` (everything the deploy owns passed; a root
+    installer still has to run on the host, `steps` carries its exact command)
+    or `failed`. The two that are not `ok` are one row each once they are older
+    than `deploy.hours`, the row's title naming the components, so a deploy that
+    only waits on a host step reads as that on the fleet page, not as a red
+    deploy. The next deploy rewrites the file, which clears the row. A file
+    unset, unreadable or of a shape this does not know is unread: the state is
+    never guessed."""
+    path = os.environ.get("FLEET_DEPLOY_STATE", "")
+    if cfg is None or "deploy" not in cfg:
+        return [], {
+            "read": False,
+            "reason": "no deploy thresholds in fleet-stalled.json",
+        }
+    if not path:
+        return [], {"read": False, "reason": "FLEET_DEPLOY_STATE is not set"}
+    try:
+        doc = json.loads(Path(path).read_text())
+        state, at = doc["state"], doc["at"]
+        assert state in DEPLOY_STATES
+        assert isinstance(at, int) and not isinstance(at, bool)
+        steps = doc.get("steps", [])
+        assert isinstance(steps, list)
+    except (OSError, ValueError, KeyError, TypeError, AssertionError):
+        return [], {"read": False, "reason": "deploy state unreadable"}
+    window = int(cfg["deploy"]["hours"] * 3600)
+    source = {"read": True, "reason": None, "state": state}
+    if state == "ok" or now - at < window:
+        return [], source
+    components = sorted(
+        str(step["component"])
+        for step in steps
+        if isinstance(step, dict)
+        and step.get("kind") == "host"
+        and step.get("component")
+    )
+    if state == "needs-host-step":
+        title = "deploy: " + (", ".join(components) or "installer")
+        reason = "needs-host-step"
+    else:
+        title = "last deploy"
+        reason = "deploy-failed"
+    return [
+        {
+            "source": "deploy",
+            "id": state,
+            "home_id": None,
+            "title": one_line(title, 200),
+            "url": None,
+            "reason": reason,
+            "since": at,
+            "threshold": window,
+            "owner": cfg["deploy"].get("owner", "ops"),
+        }
+    ], source
+
+
 def stalled_section(
     rows: list[dict[str, Any]], owners: list[str]
 ) -> list[dict[str, Any]]:
@@ -2597,6 +2665,7 @@ PROBLEM_SOURCE_KEY = {
     "held": "kit_held",
     "unrouted": "unrouted",
     "installed": "installed",
+    "deploy": "deploy",
     "shape": "shape",
     "doc": "doc_door",
     "devclaw": "devclaw",
@@ -2619,6 +2688,8 @@ PROBLEM_PHRASE = {
     "not-filed": "held, not filed",
     "no-run": "check not run",
     "behind-main": "behind main",
+    "needs-host-step": "needs host step",
+    "deploy-failed": "failed",
     "not-ready": "stuck in Shape",
     "open": "document open",
     "idle": "idle",
@@ -3421,6 +3492,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             unrouted_doc, unrouted_source, cfg, args.now
         )
         installed_rows, installed_source = installed_stalls(cfg, args.now)
+        deploy_rows, deploy_source = deploy_stalls(cfg, args.now)
         shape_rows, shape_source = shape_stalls(
             records,
             by_home,
@@ -3448,6 +3520,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             + held_rows
             + unrouted_rows
             + installed_rows
+            + deploy_rows
             + shape_rows
             + door_rows
             + devclaw_rows
@@ -3470,6 +3543,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "kit_held": held_source,
             "unrouted": unrouted_stalled,
             "installed": installed_source,
+            "deploy": deploy_source,
             "shape": shape_source,
             "doc_door": door_stalled,
             "devclaw": devclaw_stalled,

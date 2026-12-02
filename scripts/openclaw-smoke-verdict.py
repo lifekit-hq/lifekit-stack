@@ -12,6 +12,13 @@ among log lines that may carry braces of their own. Slicing from the first "{"
 to the last "}" broke on that (#382: a valid pretty-printed reply judged
 "no JSON"), so every top-level JSON object is decoded in turn and the last one
 with a "status" key is the reply (the last object at all when none has one).
+
+A run whose output holds no object with a "status" key has no reply to judge:
+the CLI died or timed out before printing one, and the objects left are its log
+lines. That used to print `{"status": null, "summary": null, "reply": []}` and
+hide the cause (the 2026-12-02 deploys, #844); it now fails naming the end of
+the output, which is where the CLI says why. It is never a soft verdict: a
+turn that produced nothing is not an auth or quota answer.
 """
 
 from __future__ import annotations
@@ -44,10 +51,22 @@ def find_reply(raw: str) -> dict | None:
     return reply if reply is not None else last
 
 
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+TAIL = 400
+
+
+def output_tail(raw: str) -> str:
+    """The last TAIL characters of the output, one line, colour codes dropped."""
+    text = " ".join(ANSI.sub("", raw).split())
+    return text[-TAIL:]
+
+
 def verdict(raw: str) -> str:
     d = find_reply(raw)
     if d is None:
         return "FAIL no JSON: " + raw[:200].replace("\n", " ")
+    if "status" not in d and "error" not in d:
+        return "FAIL no reply object in the output; it ends: " + output_tail(raw)
     texts = [p.get("text") or "" for p in (d.get("result") or {}).get("payloads") or []]
     if d.get("status") == "ok" and "".join(texts).strip():
         return "PASS"

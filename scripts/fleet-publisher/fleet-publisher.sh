@@ -813,6 +813,7 @@ publish_status_page() {
   # The release gauge's installed-vs-main file (issue 689) sits beside fleet.prom.
   CREDENTIAL_RE="$CREDENTIAL_RE" TASKS_AXI="$TASKS_AXI" \
     FLEET_INSTALLED_PROM="${FLEET_INSTALLED_PROM-$TEXTFILE_DIR/lifekit_installed.prom}" \
+    FLEET_DEPLOY_STATE="${FLEET_DEPLOY_STATE-/var/lib/lifekit/deploy-state.json}" \
     timeout 50 python3 "$helper" "${args[@]}" \
     --now "$NOW" --state-dir "$STATE_DIR" \
     --daily "$OUT_DIR/metrics/daily.jsonl" --daily "$work/daily-source.jsonl" \

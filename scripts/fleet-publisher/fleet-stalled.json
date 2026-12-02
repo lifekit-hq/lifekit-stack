@@ -14,6 +14,7 @@
   "kit_held": {"hours": 24, "owner": "firstmate"},
   "unrouted": {"hours": 26, "owner": "firstmate"},
   "installed": {"behind_hours": 24, "owner": "ops"},
+  "deploy": {"hours": 1, "owner": "ops"},
   "shape": {
     "days": 3,
     "owner": "firstmate",

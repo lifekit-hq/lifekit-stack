@@ -29,6 +29,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 OPENCLAW = REPO / "scripts/deploy-openclaw.sh"
 LIB = REPO / "scripts/lib/deploy-common.sh"
+STATE_LIB = REPO / "scripts/lib/deploy-state.sh"
 GATEWAY_LIB = REPO / "scripts/lib/openclaw-gateway.sh"
 OPENCLAW_SERVICES = ("openclaw-cli", "openclaw-gateway", "google-workspace-mcp")
 
@@ -279,6 +280,7 @@ def full_deploy(
     shutil.copy(REPO / "scripts/deploy.sh", fake / "scripts/deploy.sh")
     shutil.copy(LIB, fake / "scripts/lib/deploy-common.sh")
     shutil.copy(PATHS_LIB, fake / "scripts/lib/openclaw-paths.sh")
+    shutil.copy(STATE_LIB, fake / "scripts/lib/deploy-state.sh")
     stub(
         fake / "scripts/deploy-openclaw.sh",
         "".join(
@@ -1534,6 +1536,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     shutil.copy(REPO / "scripts/deploy.sh", fake / "scripts/deploy.sh")
     shutil.copy(LIB, fake / "scripts/lib/deploy-common.sh")
     shutil.copy(PATHS_LIB, fake / "scripts/lib/openclaw-paths.sh")
+    shutil.copy(STATE_LIB, fake / "scripts/lib/deploy-state.sh")
     stub(
         fake / "scripts/deploy-openclaw.sh",
         "".join(
