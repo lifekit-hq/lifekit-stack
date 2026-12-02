@@ -5302,6 +5302,98 @@ def test_no_inbox_threshold_leaves_the_inbox_unread(homes):
     assert page["stalled_sources"]["inbox"]["read"] is False
 
 
+# --- OpenClaw cron jobs stall when failing or late (issue 738) ------------------
+
+
+def cron_cache(homes, jobs, read=NOW - 60):
+    state = homes.tmp / "state"
+    state.mkdir(exist_ok=True)
+    (state / "scheduled-gateway.json").write_text(
+        json.dumps({"cron": jobs, "cron_read_epoch": read})
+    )
+
+
+def cron_job(name, agent="ops", **fields):
+    return {
+        "name": name,
+        "agent": agent,
+        "enabled": True,
+        "next": NOW + 3600,
+        "last": NOW - 3600,
+        "result": "ok",
+        "failures": 0,
+        **fields,
+    }
+
+
+def cron_rows(page):
+    return {
+        i["id"]: i for g in page["stalled"] for i in g["items"] if i["source"] == "cron"
+    }
+
+
+def test_an_ok_cron_job_is_not_stalled_and_is_counted(homes):
+    home = side_home(homes)
+    cron_cache(homes, [cron_job("ok-job"), cron_job("off", enabled=False, next=1)])
+    assert homes.run(home).returncode == 0
+    page = status(homes)
+    assert not cron_rows(page)
+    assert page["stalled_sources"]["cron"] == {"read": True, "reason": None, "open": 2}
+
+
+def test_a_cron_job_failing_twice_in_a_row_is_stalled_under_its_agent(homes):
+    home = side_home(homes)
+    cron_cache(
+        homes,
+        [
+            cron_job("flaky", agent="finance", result="error", failures=2),
+            cron_job("once", result="error", failures=1),
+            cron_job("legacy", result="error", failures=None),
+            cron_job("recovered", result="ok", failures=3),
+        ],
+    )
+    assert homes.run(home).returncode == 0
+    page = status(homes)
+    rows = cron_rows(page)
+    assert list(rows) == ["finance:flaky"]
+    row = rows["finance:flaky"]
+    assert row["reason"] == "run-failed"
+    assert row["since"] == NOW - 3600
+    group = next(g for g in page["stalled"] if g["owner"] == "finance")
+    assert row in group["items"]
+
+
+def test_a_cron_job_past_its_next_run_by_the_threshold_is_stalled(homes):
+    home = side_home(homes)
+    cron_cache(
+        homes,
+        [
+            cron_job("late", agent="kit", next=NOW - 7 * 3600),
+            cron_job("a-little-late", next=NOW - 3600),
+        ],
+    )
+    assert homes.run(home).returncode == 0
+    rows = cron_rows(status(homes))
+    assert list(rows) == ["kit:late"]
+    assert rows["kit:late"]["reason"] == "run-late"
+    assert rows["kit:late"]["since"] == NOW - 7 * 3600
+    assert rows["kit:late"]["threshold"] == 6 * 3600
+    # kit is no configured owner: the cron block's owner takes it
+    group = next(g for g in status(homes)["stalled"] if g["owner"] == "ops")
+    assert "kit:late" in [i["id"] for i in group["items"]]
+
+
+def test_a_stale_or_missing_cron_cache_leaves_the_source_unread(homes):
+    home = side_home(homes)
+    assert homes.run(home).returncode == 0
+    assert status(homes)["stalled_sources"]["cron"]["read"] is False
+    cron_cache(homes, [cron_job("late", next=NOW - 9 * 3600)], read=NOW - 3 * 3600)
+    assert homes.run(home).returncode == 0
+    page = status(homes)
+    assert not cron_rows(page)
+    assert page["stalled_sources"]["cron"]["read"] is False
+
+
 # --- the daily unrouted check (issue 687) ---------------------------------------
 
 

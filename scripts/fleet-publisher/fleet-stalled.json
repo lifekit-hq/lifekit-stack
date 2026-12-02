@@ -24,5 +24,6 @@
   },
   "doc_door": {"open_hours": 24, "owner": "life"},
   "devclaw": {"idle_hours": 48, "owner": "dev"},
-  "inbox": {"hours": 48, "owner": "firstmate"}
+  "inbox": {"hours": 48, "owner": "firstmate"},
+  "cron": {"failed_runs": 2, "late_hours": 6, "owner": "ops"}
 }

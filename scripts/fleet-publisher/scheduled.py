@@ -248,6 +248,10 @@ def cron_rows(doc: dict[str, Any]) -> list[dict[str, Any]]:
                 "next": epoch(state.get("nextRunAtMs")),
                 "last": epoch(state.get("lastRunAtMs")),
                 "result": state.get("lastRunStatus") or state.get("lastStatus"),
+                "failures": state.get("consecutiveErrors")
+                if isinstance(state.get("consecutiveErrors"), int)
+                and not isinstance(state.get("consecutiveErrors"), bool)
+                else None,
             }
         )
     return rows

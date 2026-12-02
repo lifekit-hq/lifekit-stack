@@ -902,6 +902,7 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             ("doc_door", ("open_hours",)),
             ("devclaw", ("idle_hours",)),
             ("inbox", ("hours",)),
+            ("cron", ("failed_runs", "late_hours")),
         ):
             if key in cfg:  # optional: absent leaves that source unread
                 block = cfg[key]
@@ -2564,6 +2565,68 @@ def installed_stalls(
     return rows, {"read": True, "reason": None}
 
 
+CRON_CACHE = "scheduled-gateway.json"
+CRON_CACHE_FRESH = 3600
+CRON_FAILED = ("error", "failed")
+
+
+def cron_stalls(
+    cfg: dict[str, Any] | None, now: int, state: Path
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """An enabled OpenClaw cron job is stalled when its last run failed
+    `cron.failed_runs` times in a row (`consecutiveErrors`; a failed last run
+    with no count is one), or its next run time passed more than
+    `cron.late_hours` ago (a job that should have fired and did not). One row
+    per job, the failure first, owned by its agent when that is an owner. Read
+    from the gateway rows `scheduled.py gateway` caches in the state directory;
+    a missing, unreadable or stale cache leaves the source unread, never read
+    as healthy."""
+    if cfg is None or "cron" not in cfg:
+        return [], {"read": False, "reason": "no cron thresholds in fleet-stalled.json"}
+    doc = load_cache(state / CRON_CACHE)
+    read, jobs = doc.get("cron_read_epoch"), doc.get("cron")
+    if not isinstance(jobs, list) or not isinstance(read, int):
+        return [], {"read": False, "reason": "no cron rows cached yet"}
+    if now - read > CRON_CACHE_FRESH:
+        return [], {"read": False, "reason": "cached cron rows are stale"}
+    need = cfg["cron"]["failed_runs"]
+    late = int(cfg["cron"]["late_hours"] * 3600)
+    fallback = cfg["cron"].get("owner", "firstmate")
+    rows: list[dict[str, Any]] = []
+    for job in jobs:
+        if not isinstance(job, dict) or not job.get("enabled"):
+            continue
+        name, agent = job.get("name"), job.get("agent")
+        if not isinstance(name, str):
+            continue
+        failures = job.get("failures")
+        if not isinstance(failures, int):
+            failures = 1 if job.get("result") in CRON_FAILED else 0
+        elif job.get("result") not in CRON_FAILED:
+            failures = 0
+        due = job.get("next")
+        if failures >= need:
+            reason, since, threshold = "run-failed", job.get("last") or now, 0
+        elif isinstance(due, int) and now - due > late:
+            reason, since, threshold = "run-late", due, late
+        else:
+            continue
+        rows.append(
+            {
+                "source": "cron",
+                "id": f"{agent}:{name}" if agent else name,
+                "home_id": None,
+                "title": one_line(name, TITLE_CUT),
+                "url": None,
+                "reason": reason,
+                "since": since,
+                "threshold": threshold,
+                "owner": agent if agent in cfg["owners"] else fallback,
+            }
+        )
+    return rows, {"read": True, "reason": None, "open": len(jobs)}
+
+
 DEPLOY_STATES = ("ok", "needs-host-step", "failed")
 
 
@@ -2670,6 +2733,7 @@ PROBLEM_SOURCE_KEY = {
     "doc": "doc_door",
     "devclaw": "devclaw",
     "note": "inbox",
+    "cron": "cron",
 }
 PROBLEM_PHRASE = {
     "no-status-line": "silent",
@@ -2694,6 +2758,8 @@ PROBLEM_PHRASE = {
     "open": "document open",
     "idle": "idle",
     "unacknowledged": "not acknowledged",
+    "run-failed": "cron failing",
+    "run-late": "cron late",
 }
 
 
@@ -3509,6 +3575,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             devclaw_entries, devclaw_source, cfg, args.now
         )
         inbox_rows, inbox_source = inbox_stalls(homes, cfg, args.now, errors)
+        cron_rows, cron_source = cron_stalls(cfg, args.now, state)
         stalled_rows = (
             found
             + issues
@@ -3525,6 +3592,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             + door_rows
             + devclaw_rows
             + inbox_rows
+            + cron_rows
         )
         stalled = stalled_section(stalled_rows, cfg["owners"])
         sources = {
@@ -3548,6 +3616,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "doc_door": door_stalled,
             "devclaw": devclaw_stalled,
             "inbox": inbox_source,
+            "cron": cron_source,
         }
     depth: dict[str, Any] | None = None
     if os.environ.get("FLEET_INTAKE_CMD") != "":

@@ -189,6 +189,17 @@ def test_the_gateway_cache_keeps_no_payload_delivery_target_or_id(box):
         assert private not in text
 
 
+def test_the_gateway_cache_keeps_the_failure_streak_for_the_stalled_rule(box):
+    failing = json.loads(json.dumps(CRON_LIST))
+    state = failing["jobs"][0]["state"]
+    state.update(lastRunStatus="error", consecutiveErrors=3)
+    rows = json.loads(gateway_cache(box, cron=failing).read_text())["cron"]
+    assert rows[0]["result"] == "error"
+    assert rows[0]["failures"] == 3
+    # a store that carries no count leaves it null, never a guess
+    assert json.loads(gateway_cache(box).read_text())["cron"][0]["failures"] is None
+
+
 def test_standing_intents_of_kit_and_ledger_are_listed_while_active(box):
     intents = [
         {
