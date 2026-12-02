@@ -11,22 +11,28 @@ the sessions, `openclaw gateway call sessions.get` for each one's messages.
 Both are reads. It never opens the config file or a session file, and writes
 nothing but its own cache.
 
-The CLI starts in seconds per call, so the answer is built incrementally: the
-cache (--cache) keeps each session's envelopes beside the session's
-`updatedAt`; a refresh re-reads only sessions that are new or changed, newest
-first, inside --budget seconds, and runs at most once per --max-age seconds.
-A first run therefore fills the cache over a few refreshes. A thread's fields
+Each CLI call takes seconds (the installed CLI measured 7 s to start, about
+12 s per `sessions.get`, 17-19 s for `sessions list`), far beyond what the
+publisher's 50 s status build can spend, so the work is split in two. `--refresh`
+(run by lifekit-fleet-a2a.timer every 10 minutes) does the CLI reads: it lists the
+sessions, then re-reads the ones that are new or changed, newest first, until
+--budget seconds are spent, keeping each session's envelopes beside its
+`updatedAt` in the cache (--cache, saved after every session so a killed run
+keeps its progress). Without `--refresh` (what FLEET_A2A_CMD runs) the command
+only reads that cache, and never touches the gateway. A thread's fields
 come from its envelopes in time order: `owner` and `deadline` from the latest
 that carry one, `last_turn` from the latest envelope of any kind, `state` from
 the latest status an envelope carries (an ack's `state`, or a `type` that is an
 A2A state name), else `submitted`. Closed threads (completed, failed, canceled,
 rejected) are not printed.
 
-A failed read with no cache to fall back on exits nonzero with a one-line
-reason on stderr and prints nothing, so the publisher reports the source
-unreadable rather than empty.
+Until a refresh has covered every session in the window once, the cache is not
+filled: reading exits nonzero with a one-line reason on stderr and prints
+nothing, so the publisher reports the source unreadable rather than empty. A
+failed refresh with no filled cache does the same, and one with a filled cache
+leaves it answering.
 
-  python3 a2a_threads.py --cache <file> [--budget 12] [--max-age 600] [--window-days 30]
+  python3 a2a_threads.py --cache <file> [--refresh [--budget 420] [--window-days 30]]
 """
 
 from __future__ import annotations
@@ -60,10 +66,10 @@ STATES = (
 )
 CLOSED = ("completed", "failed", "canceled", "rejected")
 MESSAGES = 200
-CALL_TIMEOUT = 30
+LIST_TIMEOUT = 40
+CALL_TIMEOUT = 20
 MAX_DEPTH = 6
 CACHE_VERSION = 1
-RETRY = 120  # seconds until an unfinished refresh continues
 
 
 def gateway() -> str:
@@ -90,9 +96,7 @@ def openclaw(container: str, *args: str, timeout: float = CALL_TIMEOUT) -> Any:
     return json.loads(out)
 
 
-def list_sessions(
-    container: str, window_days: int, timeout: float = CALL_TIMEOUT
-) -> list[dict[str, Any]]:
+def list_sessions(container: str, window_days: int) -> list[dict[str, Any]]:
     doc = openclaw(
         container,
         "sessions",
@@ -103,7 +107,7 @@ def list_sessions(
         "all",
         "--active",
         str(window_days * 24 * 60),
-        timeout=timeout,
+        timeout=LIST_TIMEOUT,
     )
     sessions = doc.get("sessions") if isinstance(doc, dict) else None
     if not isinstance(sessions, list):
@@ -269,18 +273,18 @@ def refresh(
     container: str,
     window_days: int,
     budget: float,
-    max_age: float,
-    now: float,
-    checkpoint: Callable[[dict[str, Any]], None] | None = None,
+    checkpoint: Callable[[dict[str, Any]], None],
 ) -> dict[str, Any]:
     """The cache with every new or changed session re-read, newest first, until
-    the budget is spent; sessions that left the window are dropped. `checkpoint`
-    gets the cache after each re-read, so a run killed mid-pass keeps its progress."""
-    deadline = time.monotonic() + budget
+    the budget (counted from after the session list) is spent; sessions that left
+    the window are dropped. `filled` turns true once a pass reaches every session
+    and stays true. `checkpoint` gets the cache after each re-read, so a run killed
+    mid-pass keeps its progress."""
     listed = sorted(
-        list_sessions(container, window_days, budget),
+        list_sessions(container, window_days),
         key=lambda s: -s["updatedAt"],
     )
+    deadline = time.monotonic() + budget
     old = cache.get("sessions", {})
     kept: dict[str, Any] = {}
     stale = []
@@ -292,15 +296,19 @@ def refresh(
             stale.append(s)
             if have:
                 kept[s["key"]] = have  # the old turns stand until it is re-read
+
+    def doc(complete: bool) -> dict[str, Any]:
+        filled = bool(cache.get("filled")) or complete
+        return {"version": CACHE_VERSION, "filled": filled, "sessions": kept}
+
     complete = True
     for s in stale:
-        left = deadline - time.monotonic()
-        if left < 5:
+        if deadline - time.monotonic() < CALL_TIMEOUT:
             complete = False
             break
         have = old.get(s["key"])
         try:
-            messages = session_messages(container, s["key"], min(CALL_TIMEOUT, left))
+            messages = session_messages(container, s["key"], CALL_TIMEOUT)
         except (OSError, ValueError, subprocess.SubprocessError):
             complete = False  # one unreadable session never hides the others
             continue
@@ -311,47 +319,38 @@ def refresh(
                 seen.add(tuple(t.values()))
                 turns.append(t)
         kept[s["key"]] = {"updatedAt": s["updatedAt"], "turns": turns}
-        if checkpoint:
-            checkpoint(
-                {
-                    "version": CACHE_VERSION,
-                    "scanned_at": cache.get("scanned_at", 0),
-                    "sessions": kept,
-                }
-            )
-    # An unfinished pass is retried soon, a finished one after the full max-age.
-    scanned = now if complete else now - max_age + RETRY
-    return {"version": CACHE_VERSION, "scanned_at": int(scanned), "sessions": kept}
+        checkpoint(doc(False))
+    return doc(complete)
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="a2a_threads.py")
     ap.add_argument("--cache", required=True, type=Path)
-    ap.add_argument("--budget", type=float, default=12)
-    ap.add_argument("--max-age", type=float, default=600)
+    ap.add_argument("--refresh", action="store_true")
+    ap.add_argument("--budget", type=float, default=420)
     ap.add_argument("--window-days", type=int, default=30)
     args = ap.parse_args(argv)
-    now = time.time()
     cache = load_cache(args.cache)
-    if now - cache.get("scanned_at", 0) >= args.max_age:
+    if args.refresh:
         try:
             cache = refresh(
                 cache,
                 gateway(),
                 args.window_days,
                 args.budget,
-                args.max_age,
-                now,
                 lambda doc: save_cache(args.cache, doc),
             )
             save_cache(args.cache, cache)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-            if not cache:
-                print(
-                    f"A2A threads unreadable: {exc.__class__.__name__}", file=sys.stderr
-                )
-                return 1
-            # a refresh that failed leaves the last cache answering, retried next run
+            print(f"A2A refresh failed: {exc.__class__.__name__}", file=sys.stderr)
+            return 1
+        return 0
+    if not cache.get("filled"):
+        print(
+            "A2A threads unread: the cache is not filled yet (lifekit-fleet-a2a.timer fills it)",
+            file=sys.stderr,
+        )
+        return 1
     json.dump(fold(cache["sessions"]), sys.stdout)
     sys.stdout.write("\n")
     return 0
