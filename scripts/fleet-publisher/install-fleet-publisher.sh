@@ -33,8 +33,9 @@
 #   FLEET_FINANCE_OWNER     the owner's finance-sentry UserId (a GUID); the
 #                           finance command lists only that user's rows and
 #                           reads nothing without it.
-#   FLEET_A2A_CMD           prints the open A2A threads; none exists yet, so
-#                           the VPS leaves it unset (the page says why).
+#   FLEET_A2A_CMD           prints the open A2A threads; unset, the default below
+#                           (a2a_threads.py, installed here, read through the
+#                           openclaw CLI in the gateway; empty: not read).
 #   FLEET_KIT_HELD_CMD      Kit's held items with no shaping item; on the VPS
 #                           "python3 /srv/lifekit-stack/scripts/kit-held/kit_held.py
 #                           check --notes /srv/memory/agents/kit/memory --home
@@ -102,6 +103,7 @@ if [[ -n "$FLEET_NEEDS_YOU_LEDGER" ]]; then
   needs_you_bind="\nBindReadOnlyPaths=-${FLEET_NEEDS_YOU_LEDGER%/*}:${NEEDS_YOU_BIND}"
   sources_env+=" \"FLEET_NEEDS_YOU_LEDGER=${NEEDS_YOU_BIND}/${FLEET_NEEDS_YOU_LEDGER##*/}\""
 fi
+FLEET_A2A_CMD="${FLEET_A2A_CMD-python3 /usr/local/bin/lifekit-fleet-a2a.py --cache /var/lib/lifekit-fleet/a2a-threads.json}"
 for name in FLEET_FINANCE_CMD FLEET_A2A_CMD FLEET_DEVCLAW_CMD FLEET_KIT_HELD_CMD; do
   value="${!name:-}"
   [[ -n "$value" ]] || continue
@@ -176,6 +178,8 @@ install -m 755 "$HERE/scheduled.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-s
 install -m 755 "$HERE/finance_items.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-finance.py"
 # The devclaw items command (FLEET_DEVCLAW_CMD), devclaw's read-only export.
 install -m 755 "$HERE/devclaw_items.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-devclaw.py"
+# The A2A threads command (FLEET_A2A_CMD), read-only through the openclaw CLI.
+install -m 755 "$HERE/a2a_threads.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-a2a.py"
 manifest_tmp="$(mktemp)"
 python3 -I "$HERE/scheduled.py" manifest --repo "$(cd "$HERE/../.." && pwd)" > "$manifest_tmp"
 install -m 644 "$manifest_tmp" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-scheduled.json"

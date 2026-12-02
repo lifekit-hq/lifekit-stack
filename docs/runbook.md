@@ -4146,8 +4146,11 @@ Stalled items (`status_page.stalled`, README "Stalled items") are marked by one
 mechanical age check over every queue; the thresholds are the one
 `scripts/fleet-publisher/fleet-stalled.json` (installed beside the helper), so
 changing a number is a PR to that file and a re-install, never a code change.
-The A2A source is `FLEET_A2A_CMD`, intentionally unset until a relay or session
-store holding A2A threads exists; the page says so (`stalled_sources.a2a.reason`). The queue items
+The A2A source is `FLEET_A2A_CMD`, which the installer defaults to
+`a2a_threads.py` (open threads read from the gateway's session records through the
+openclaw CLI, cached in `/var/lib/lifekit-fleet/a2a-threads.json`; README "Stalled
+items"); `FLEET_A2A_CMD=` empty turns it off and the page says so
+(`stalled_sources.a2a.reason`). The first pass fills the cache over several runs. The queue items
 (`status_page.items`, README "Queue items") read `FLEET_FINANCE_CMD`,
 `FLEET_DEVCLAW_CMD` and `FLEET_NEEDS_YOU_LEDGER`. The installer carries them, and
 `FLEET_A2A_CMD`, `FLEET_KIT_HELD_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` and `FLEET_UNROUTED_STATE`, into the unit the same way as `FLEET_PLAN_MAP`: only
@@ -4281,8 +4284,7 @@ jq '.status_page | {items: [.items[].id], item_sources, stalled_sources, intake_
 After the next run, every `item_sources` entry (`finance`, `needs_you`, `jobq`,
 `doc_door`, `devclaw`, `unrouted`) is `read: true` and `items` lists the open finance items,
 needs-you decisions, jobs, open documents, devclaw goals and tasks and unrouted asks and promises. Every
-`stalled_sources` entry is `read: true` except `a2a`, intentionally unread (its
-reason says so), and `intake_spool` is an object, not `null`. `jobq`, `doc_door`
+`stalled_sources` entry is `read: true`, and `intake_spool` is an object, not `null`. `jobq`, `doc_door`
 and the intake spool need no variable: they are read by `docker exec` into the
 production gateway, found by its compose labels plus `oneoff=False` and the deploy
 checkout's compose dir (as `scripts/lib/openclaw-gateway.sh`), so a canary or

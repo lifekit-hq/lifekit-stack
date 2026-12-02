@@ -59,8 +59,8 @@ the stalled check and the items read, `jobq.py list --json`; empty skips them, u
 FLEET_INTAKE_CMD is set), FLEET_INTAKE_SPOOL_CMD (the same for the intake
 door's spool count; empty skips it, unset skips it too when FLEET_INTAKE_CMD is
 set),
-FLEET_A2A_CMD (prints the open A2A threads as JSON; unset: intentionally unread,
-no A2A thread store exists yet),
+FLEET_A2A_CMD (prints the open A2A threads as JSON, a2a_threads.py; unset:
+intentionally unread),
 FLEET_FINANCE_CMD (prints finance's open items as JSON; unset: not read),
 FLEET_DEVCLAW_CMD (prints `devclaw tasks --json`; unset: not read),
 FLEET_NEEDS_YOU_LEDGER (Kit's needs-you/open.json; unset: not read),
@@ -1175,17 +1175,16 @@ def thread_stalls(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Open A2A threads past their own deadline, or with no turn inside the
     threshold, from FLEET_A2A_CMD (a JSON list of `{thread, owner, deadline,
-    last_turn, state}`). No relay or session store holds such threads yet, so
-    unset is the deliberate default and the page says why: a thread's age is
-    never guessed."""
+    last_turn, state}`; a2a_threads.py reads them from the gateway's session
+    records). Unset the page says why: a thread's age is never guessed."""
     argv = shlex.split(os.environ.get("FLEET_A2A_CMD") or "")
     if not argv:
         return [], {
             "read": False,
-            "reason": "intentionally unread: no A2A thread store exists yet",
+            "reason": "intentionally unread: FLEET_A2A_CMD is not set",
         }
     try:
-        doc = json.loads(run(argv, timeout=15))
+        doc = json.loads(run(argv, timeout=60))
         assert isinstance(doc, list)
     except (OSError, ValueError, AssertionError, subprocess.SubprocessError) as exc:
         errors.append(f"A2A threads unreadable ({exc.__class__.__name__})")

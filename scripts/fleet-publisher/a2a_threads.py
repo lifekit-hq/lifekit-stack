@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""a2a_threads.py - print the open A2A threads for the fleet publisher.
+
+The publisher's FLEET_A2A_CMD (README "Stalled items"): a JSON list of
+`{thread, owner, deadline, last_turn, state}`, one per open thread. The threads
+are the shared A2A envelopes (defaults/agents/shared/a2a-envelope.md) agents
+send each other with `sessions_send`; they live only in the gateway's session
+records, so this reads them through the openclaw CLI inside the production
+gateway container (found by its compose labels): `openclaw sessions list` for
+the sessions, `openclaw gateway call sessions.get` for each one's messages.
+Both are reads. It never opens the config file or a session file, and writes
+nothing but its own cache.
+
+The CLI starts in seconds per call, so the answer is built incrementally: the
+cache (--cache) keeps each session's envelopes beside the session's
+`updatedAt`; a refresh re-reads only sessions that are new or changed, newest
+first, inside --budget seconds, and runs at most once per --max-age seconds.
+A first run therefore fills the cache over a few refreshes. A thread's fields
+come from its envelopes in time order: `owner` and `deadline` from the latest
+that carry one, `last_turn` from the latest envelope of any kind, `state` from
+the latest status an envelope carries (an ack's `state`, or a `type` that is an
+A2A state name), else `submitted`. Closed threads (completed, failed, canceled,
+rejected) are not printed.
+
+A failed read with no cache to fall back on exits nonzero with a one-line
+reason on stderr and prints nothing, so the publisher reports the source
+unreadable rather than empty.
+
+  python3 a2a_threads.py --cache <file> [--budget 40] [--max-age 600] [--window-days 30]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Iterator
+
+GATEWAY_LABELS = (
+    "label=com.docker.compose.project=openclaw",
+    "label=com.docker.compose.service=openclaw-gateway",
+    "label=com.docker.compose.oneoff=False",
+    "label=com.docker.compose.project.working_dir="
+    + os.environ.get("OPENCLAW_GATEWAY_WORKDIR", "/srv/lifekit-stack/compose/openclaw"),
+)
+STATES = (
+    "submitted",
+    "working",
+    "input-required",
+    "auth-required",
+    "completed",
+    "failed",
+    "canceled",
+    "rejected",
+)
+CLOSED = ("completed", "failed", "canceled", "rejected")
+MESSAGES = 200
+CALL_TIMEOUT = 30
+MAX_DEPTH = 6
+CACHE_VERSION = 1
+RETRY = 120  # seconds until an unfinished refresh continues
+
+
+def gateway() -> str:
+    found = subprocess.run(
+        ["docker", "ps", "-q", *(a for f in GATEWAY_LABELS for a in ("--filter", f))],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    ).stdout.split()
+    if len(found) != 1:
+        raise RuntimeError(f"{len(found)} openclaw gateway containers running")
+    return found[0]
+
+
+def openclaw(container: str, *args: str, timeout: float = CALL_TIMEOUT) -> Any:
+    out = subprocess.run(
+        ["docker", "exec", container, "openclaw", *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=True,
+    ).stdout
+    return json.loads(out)
+
+
+def list_sessions(container: str, window_days: int) -> list[dict[str, Any]]:
+    doc = openclaw(
+        container,
+        "sessions",
+        "list",
+        "--all-agents",
+        "--json",
+        "--limit",
+        "all",
+        "--active",
+        str(window_days * 24 * 60),
+    )
+    sessions = doc.get("sessions") if isinstance(doc, dict) else None
+    if not isinstance(sessions, list):
+        raise ValueError("sessions list has no sessions")
+    return [
+        s
+        for s in sessions
+        if isinstance(s, dict)
+        and isinstance(s.get("key"), str)
+        and isinstance(s.get("updatedAt"), (int, float))
+    ]
+
+
+def session_messages(container: str, key: str, timeout: float) -> list[Any]:
+    doc = openclaw(
+        container,
+        "gateway",
+        "call",
+        "sessions.get",
+        "--json",
+        "--params",
+        json.dumps({"key": key, "limit": MESSAGES}),
+        timeout=timeout,
+    )
+    messages = doc.get("messages") if isinstance(doc, dict) else None
+    if not isinstance(messages, list):
+        raise ValueError("sessions.get has no messages")
+    return messages
+
+
+def strings(node: Any, depth: int = 0) -> Iterator[str]:
+    """Every string leaf of a message: its text, or a tool call's arguments."""
+    if isinstance(node, str):
+        yield node
+    elif depth < MAX_DEPTH and isinstance(node, dict):
+        for value in node.values():
+            yield from strings(value, depth + 1)
+    elif depth < MAX_DEPTH and isinstance(node, list):
+        for value in node:
+            yield from strings(value, depth + 1)
+
+
+def envelopes_in(text: str, depth: int = 0) -> Iterator[dict[str, Any]]:
+    """The A2A envelopes embedded in one string: JSON objects carrying
+    `"a2a"` and a thread id, found by decoding from each `{`, and one level of
+    a string that is itself JSON (a tool call's arguments)."""
+    if "a2a" not in text:
+        return
+    decoder = json.JSONDecoder()
+    at = text.find("{")
+    while at != -1:
+        try:
+            obj, end = decoder.raw_decode(text, at)
+        except ValueError:
+            at = text.find("{", at + 1)
+            continue
+        if (
+            isinstance(obj, dict)
+            and obj.get("a2a")
+            and isinstance(obj.get("thread"), str)
+        ):
+            yield obj
+        elif depth < MAX_DEPTH:
+            for leaf in strings(obj):
+                yield from envelopes_in(leaf, depth + 1)
+        at = text.find("{", end)
+
+
+def epoch(value: Any) -> int | None:
+    """An epoch in seconds from seconds, milliseconds or an ISO 8601 time."""
+    from datetime import datetime, timezone
+
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value / 1000 if value > 10**11 else value)
+    if isinstance(value, str) and value:
+        try:
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return int(when.timestamp())
+    return None
+
+
+def session_turns(messages: list[Any]) -> list[dict[str, Any]]:
+    """One record per envelope in a session: `{thread, at, owner, deadline,
+    state}`, the envelope's own time falling back to its message's."""
+    turns = []
+    for message in messages:
+        stamp = message.get("timestamp") if isinstance(message, dict) else None
+        for leaf in strings(message):
+            for env in envelopes_in(leaf):
+                state = env.get("state")
+                if state not in STATES:
+                    state = env.get("type") if env.get("type") in STATES else None
+                at = epoch(env.get("at") or env.get("ts")) or epoch(stamp)
+                turns.append(
+                    {
+                        "thread": env["thread"],
+                        "at": at,
+                        "owner": env.get("owner")
+                        if isinstance(env.get("owner"), str)
+                        else None,
+                        "deadline": epoch(env.get("deadline")),
+                        "state": state,
+                    }
+                )
+    return turns
+
+
+def fold(sessions: dict[str, Any]) -> list[dict[str, Any]]:
+    """The open threads over every cached session's envelopes."""
+    turns = [t for s in sessions.values() for t in s.get("turns", [])]
+    turns.sort(key=lambda t: t["at"] or 0)
+    threads: dict[str, dict[str, Any]] = {}
+    for t in turns:
+        row = threads.setdefault(
+            t["thread"],
+            {
+                "thread": t["thread"],
+                "owner": None,
+                "deadline": None,
+                "last_turn": None,
+                "state": "submitted",
+            },
+        )
+        if t["owner"]:
+            row["owner"] = t["owner"]
+        if t["deadline"] is not None:
+            row["deadline"] = t["deadline"]
+        if t["at"] is not None:
+            row["last_turn"] = t["at"]
+        if t["state"]:
+            row["state"] = t["state"]
+    return [r for _, r in sorted(threads.items()) if r["state"] not in CLOSED]
+
+
+def load_cache(path: Path) -> dict[str, Any]:
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(doc, dict) or doc.get("version") != CACHE_VERSION:
+        return {}
+    if not isinstance(doc.get("sessions"), dict):
+        return {}
+    return doc
+
+
+def save_cache(path: Path, doc: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+    with os.fdopen(fd, "w") as handle:
+        json.dump(doc, handle)
+    os.replace(tmp, path)
+
+
+def refresh(
+    cache: dict[str, Any],
+    container: str,
+    window_days: int,
+    budget: float,
+    max_age: float,
+    now: float,
+) -> dict[str, Any]:
+    """The cache with every new or changed session re-read, newest first, until
+    the budget is spent; sessions that left the window are dropped."""
+    deadline = time.monotonic() + budget
+    listed = sorted(
+        list_sessions(container, window_days), key=lambda s: -s["updatedAt"]
+    )
+    old = cache.get("sessions", {})
+    kept: dict[str, Any] = {}
+    stale = []
+    for s in listed:
+        have = old.get(s["key"])
+        if have and have.get("updatedAt") == s["updatedAt"]:
+            kept[s["key"]] = have
+        else:
+            stale.append(s)
+            if have:
+                kept[s["key"]] = have  # the old turns stand until it is re-read
+    complete = True
+    for s in stale:
+        left = deadline - time.monotonic()
+        if left < 5:
+            complete = False
+            break
+        try:
+            messages = session_messages(container, s["key"], min(CALL_TIMEOUT, left))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            complete = False  # one unreadable session never hides the others
+            continue
+        kept[s["key"]] = {"updatedAt": s["updatedAt"], "turns": session_turns(messages)}
+    # An unfinished pass is retried soon, a finished one after the full max-age.
+    scanned = now if complete else now - max_age + RETRY
+    return {"version": CACHE_VERSION, "scanned_at": int(scanned), "sessions": kept}
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="a2a_threads.py")
+    ap.add_argument("--cache", required=True, type=Path)
+    ap.add_argument("--budget", type=float, default=40)
+    ap.add_argument("--max-age", type=float, default=600)
+    ap.add_argument("--window-days", type=int, default=30)
+    args = ap.parse_args(argv)
+    now = time.time()
+    cache = load_cache(args.cache)
+    if now - cache.get("scanned_at", 0) >= args.max_age:
+        try:
+            cache = refresh(
+                cache, gateway(), args.window_days, args.budget, args.max_age, now
+            )
+            save_cache(args.cache, cache)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            if not cache:
+                print(
+                    f"A2A threads unreadable: {exc.__class__.__name__}", file=sys.stderr
+                )
+                return 1
+            # a refresh that failed leaves the last cache answering, retried next run
+    json.dump(fold(cache["sessions"]), sys.stdout)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
