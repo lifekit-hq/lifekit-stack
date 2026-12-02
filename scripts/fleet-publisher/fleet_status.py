@@ -3585,9 +3585,8 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     items, item_sources = ctx["items"], ctx["item_sources"]
 
     def hours(key: str, field: str) -> float | None:
-        if cfg is None or key not in cfg:
-            return None
-        return cfg[key][field] * 3600
+        value = (cfg or {}).get(key, {}).get(field)
+        return None if value is None else value * 3600
 
     def hit(threshold: float | None, source: str, *reasons: str) -> int | None:
         """Stalled rows of a source (of the given reasons, when named); null when

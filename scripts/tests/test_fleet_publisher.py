@@ -6790,3 +6790,20 @@ def test_a_source_read_as_empty_is_zero_and_read(homes):
     assert homes.run(side_home(homes), **env).returncode == 0
     got = pipeline_by_id(status(homes))["finance:evaluate"]
     assert got["read"] is True and got["count"] == 0 and got["oldest_age_s"] is None
+
+
+def test_a_scout_block_without_judge_hours_leaves_the_scout_row_unread(homes):
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    del cfg["scout"]["judge_hours"]
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    home = side_home(homes)
+    assert (
+        homes.run(
+            home, FLEET_NOW=str(NOW), FLEET_STALLED_CONFIG=str(path)
+        ).returncode
+        == 0
+    )
+    rows = [q for q in status(homes)["pipeline"] if q["type"] == "scout"]
+    assert rows
+    assert all(q["threshold_s"] is None for q in rows)
