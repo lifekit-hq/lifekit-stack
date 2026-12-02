@@ -4238,7 +4238,12 @@ def test_every_queue_marks_its_aged_items_stalled_with_the_right_owner(homes):
     assert flat["waiting"]["reason"] == "waiting"
     assert flat["late"]["reason"] == "past-deadline"
     assert flat["quiet"]["reason"] == "no-turn"
-    assert page["stalled_sources"]["a2a"] == {"read": True, "reason": None}
+    assert page["stalled_sources"]["a2a"] == {
+        "read": True,
+        "reason": None,
+        "open": 3,
+        "oldest": 1799827200,
+    }
 
 
 def test_a_stalled_record_carries_its_owner_and_a_fresh_one_carries_null(homes):
@@ -4969,6 +4974,8 @@ def test_an_announced_scout_day_without_a_judge_record_is_stalled(homes):
         "read": True,
         "reason": None,
         "announced": 10,
+        "open": 8,
+        "oldest": 1799827200,
     }
     # The judge's row for a day clears it.
     with (judge / "data/scout/judged.tsv").open("a") as fh:
@@ -5034,7 +5041,12 @@ def test_a_component_behind_main_for_over_a_day_is_a_stalled_source(homes):
     assert row["threshold"] == 24 * 3600
     (group,) = [g for g in page["stalled"] if row in g["items"]]
     assert group["owner"] == "ops"
-    assert page["stalled_sources"]["installed"] == {"read": True, "reason": None}
+    assert page["stalled_sources"]["installed"] == {
+        "read": True,
+        "reason": None,
+        "open": 2,
+        "oldest": 1799827200,
+    }
     labels = [p["label"] for p in page["problems"]["shown"]]
     assert "fleet-publisher behind main" in labels
 
@@ -5192,6 +5204,7 @@ def test_a_held_fleet_task_left_unfiled_is_stalled_after_a_day(homes):
         "read": True,
         "reason": None,
         "open": 2,
+        "oldest": 1799910000,
     }
 
 
@@ -5615,7 +5628,12 @@ def test_an_item_in_shape_past_three_days_is_stalled_with_owner_and_age(homes):
         "threshold": 3 * DAY,
         "owner": "firstmate",
     }
-    assert page["stalled_sources"]["shape"] == {"read": True, "reason": None, "open": 4}
+    assert page["stalled_sources"]["shape"] == {
+        "read": True,
+        "reason": None,
+        "open": 4,
+        "oldest": 1799539200,
+    }
     assert any("stuck in Shape" in p["label"] for p in page["problems"]["shown"])
 
 
@@ -6640,3 +6658,116 @@ def test_an_unmapped_native_state_is_null_with_the_native_name_kept():
     )
     assert item["state"] is None and item["native_state"] == "weird"
     assert item["profile"] == {"id": "idea", "version": "8"}
+
+
+# --- the queue summary: one row per queue of the six-stage model (0019, issue 823) -
+
+QUEUE_IDS = (
+    "inbox",
+    "intake-spool",
+    "ops-door-spool",
+    "unrouted",
+    "scout",
+    "intake-index",
+    "finance",
+    "shape-clock",
+    "kit-held",
+    "needs-you",
+    "clip-pending",
+    "github-issues",
+    "backlog",
+    "devclaw-goals",
+    "jobq",
+    "a2a",
+    "clip-buffer",
+    "doc-door",
+    "installed",
+    "crons",
+    "decision-measures",
+)
+QUEUE_KEYS = {
+    "id",
+    "title",
+    "stage",
+    "store",
+    "owner",
+    "count",
+    "oldest_age_s",
+    "threshold_s",
+    "read",
+    "reason",
+    "stalled",
+}
+STAGES = ("capture", "evaluate", "shape", "build", "deliver", "learn")
+
+
+def queues_by_id(page):
+    return {q["id"]: q for q in page["queues"]}
+
+
+def test_queues_list_every_queue_with_the_row_schema_in_stage_order(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    page = status(homes)
+    assert page["schema"] == "fleet-status-page.v1"  # `queues` is an optional new key
+    assert sorted(q["id"] for q in page["queues"]) == sorted(QUEUE_IDS)
+    ranks = [STAGES.index(q["stage"]) for q in page["queues"]]
+    assert ranks == sorted(ranks) and set(ranks) == set(range(6))
+    for q in page["queues"]:
+        assert set(q) == QUEUE_KEYS
+        assert q["store"] and q["owner"] and q["title"]
+
+
+def test_an_unread_queue_says_why_with_null_numbers_never_zero(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    got = queues_by_id(status(homes))
+    unread = [q for q in got.values() if not q["read"]]
+    assert {"ops-door-spool", "intake-index", "crons", "decision-measures"} <= {
+        q["id"] for q in unread
+    }
+    for q in unread:
+        assert q["reason"], q["id"]
+        assert q["count"] is None and q["oldest_age_s"] is None, q["id"]
+        assert q["stalled"] is None, q["id"]
+    assert got["needs-you"]["reason"] == "FLEET_NEEDS_YOU_LEDGER is not set"
+    assert got["finance"]["reason"] == "FLEET_FINANCE_CMD is not set"
+    for q in got.values():
+        if q["read"]:
+            assert q["reason"] is None
+
+
+def test_a_read_queue_counts_and_ages_while_an_unread_one_stays_null(homes):
+    ledger = homes.tmp / "kit/needs-you/open.json"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(
+        json.dumps(
+            [
+                {"id": "a", "ask": "First?", "opened": "2027-01-10"},
+                {"id": "b", "ask": "Second?", "opened": "2027-01-12"},
+            ]
+        )
+    )
+    env = {
+        "FLEET_NOW": str(NOW),
+        "FLEET_NEEDS_YOU_LEDGER": str(ledger),
+        "FLEET_FINANCE_CMD": "false",
+    }
+    assert homes.run(side_home(homes), **env).returncode == 0
+    got = queues_by_id(status(homes))
+    mine = got["needs-you"]
+    assert mine["read"] is True and mine["reason"] is None
+    assert mine["stage"] == "shape" and mine["store"] == "needs-you"
+    assert mine["count"] == 2
+    assert mine["oldest_age_s"] == 5 * DAY + 8 * 3600  # 2027-01-10
+    fin = got["finance"]
+    assert fin["read"] is False and fin["reason"] == "finance items unreadable"
+    assert fin["count"] is None and fin["oldest_age_s"] is None
+
+
+def test_a_source_read_as_empty_is_zero_and_read(homes):
+    ledger = homes.tmp / "kit/needs-you/open.json"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text("[]")
+    env = {"FLEET_NOW": str(NOW), "FLEET_NEEDS_YOU_LEDGER": str(ledger)}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    got = queues_by_id(status(homes))["needs-you"]
+    assert got["read"] is True and got["count"] == 0 and got["oldest_age_s"] is None

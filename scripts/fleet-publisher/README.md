@@ -259,6 +259,7 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `side_hustles` | Always `null` (retired, see "Side hustles"); the key stays so v1 consumers are unchanged |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
 | `items[]`, `item_sources` | One record per open finance item, needs-you decision, doc-door document, devclaw goal or task and unrouted ask or promise, with the item envelope (see "Queue items"), and each source's `{read, reason}` |
+| `queues[]` | One row per queue of decision 0019's six-stage model, in stage order (see "Queue summary"): `{id, title, stage, store, owner, count, oldest_age_s, threshold_s, read, reason, stalled}` |
 | `goal_outcomes[]`, `goal_sources` | Per ranked goal of the goals page, what landed in the last 7 days in the owner's terms (see "Goal outcomes"): `{goal, outcomes[], landed_count, since}`, and each outcome source's `{read, reason}`; both `null` when the goal map could not be read |
 | `delivered[]` | The 3-line outcomes of accepted decisions whose items are all closed (see "Delivered decisions"), or `null` when the mark file could not be read |
 | `follow_ups[]` | The owner pages still to be written |
@@ -655,6 +656,54 @@ so the dashboard can link through. Read-only; no store is written.
 - **Schema.** Still `fleet-status-page.v1`: `items`, `item_sources` and the clip
   rows' envelope keys are new optional keys, and a consumer that ignores them is
   unchanged. The dashboard's rendering is its own issue.
+
+## Queue summary (`status_page.queues`)
+
+The fleet page shows the queue system by stage (decision 0019: Capture, Evaluate,
+Shape, Build, Deliver, Learn), so the publisher emits one row per queue, built
+from what the same run already read: no store is read twice or written.
+
+`{id, title, stage, store, owner, count, oldest_age_s, threshold_s, read, reason,
+stalled}`, sorted by stage:
+
+- `stage` is `capture`, `evaluate`, `shape`, `build`, `deliver` or `learn`;
+  `store` and `owner` are the owning store and the owner of the next move.
+- `count` is the open items, `oldest_age_s` the age in seconds of the oldest
+  (null when nothing waits). `threshold_s` is the seconds after which an item is
+  stalled and `stalled` how many are; both are null when no rule governs the
+  queue (no threshold in `fleet-stalled.json`, or none read).
+- **Unread is never zero.** A queue whose source is unset, unreadable or has no
+  adapter yet is `read: false` with its `reason`, and `count`, `oldest_age_s` and
+  `stalled` are null. A source read as empty is `read: true`, `count: 0`.
+
+| `id` | Stage | Store | Source |
+| --- | --- | --- | --- |
+| `inbox` | capture | `fm-inbox` | `stalled_sources.inbox` |
+| `intake-spool` | capture | `intake-spool` | the intake door's spool count |
+| `ops-door-spool` | capture | `ops-door-spool` | no adapter yet: unread |
+| `unrouted` | capture | `unrouted` | `items` of the unrouted check |
+| `scout` | evaluate | `scout` | announced candidate days not yet judged |
+| `intake-index` | evaluate | `intake-index` | no adapter yet: unread |
+| `finance` | evaluate | `finance-db` | `items` |
+| `shape-clock` | shape | `backlog-dispatch` | `stalled_sources.shape` |
+| `kit-held` | shape | `kit-notes` | `stalled_sources.kit_held` |
+| `needs-you` | shape | `needs-you` | `items` |
+| `clip-pending` | build | `clip-queue` | sources in the channels' `pending/` (read only when every channel is) |
+| `github-issues` | build | `gh` | open issues of the registered projects |
+| `backlog` | build | `backlog-dispatch` | queued and in-flight records |
+| `devclaw-goals` | build | `devclaw` | `items` |
+| `jobq` | build | `jobq` | `items` |
+| `a2a` | build | `a2a` | open threads |
+| `clip-buffer` | deliver | `clip-queue` | `buffer_waiting` over the channels; `stalled` counts the other clip rules |
+| `doc-door` | deliver | `doc-door` | `items` |
+| `installed` | deliver | `release-gauge` | components behind main |
+| `crons` | deliver | `openclaw-cron` | no status-page adapter (the summary's `scheduled` list): unread |
+| `decision-measures` | learn | `decision-measures` | no adapter yet: unread |
+
+A queue that gains an adapter changes only its row, from unread to read.
+Optional key; `fleet-status-page.v1` is unchanged for consumers that ignore it.
+The sources that gained `open`/`oldest` for this (`shape`, `kit_held`, `a2a`,
+`scout_judge`, `installed` in `stalled_sources`) add them as optional keys too.
 
 ## Goal outcomes (`status_page.goal_outcomes`)
 
