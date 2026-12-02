@@ -5522,11 +5522,17 @@ def test_finance_items_carry_the_envelope_and_their_own_acceptance(homes):
         "ref": "https://finance.example/research/thesis-revisions/41",
         "since": NOW - DAY,  # NOW is 2027-01-15T08:00:00Z
         "acceptance": "The revised thesis is confirmed or rejected",
+        "origin": None,
+        "state": None,
+        "fingerprint": None,
+        "thread": None,
+        "stage": None,
+        "profile": {"id": "finance", "version": "1"},
     }
     # No acceptance and no URL in the source: published without the key, ref the
     # native id, never a failure.
     alert = got["finance-db:alert/a-7"]
-    assert "acceptance" not in alert
+    assert alert["acceptance"] is None
     assert alert["ref"] == "alert/a-7" and alert["since"] is None
     assert alert["owner"] == "finance" and alert["class"] == "finance"
     assert page["errors"] == []
@@ -5576,6 +5582,11 @@ def test_a_needs_you_decision_lands_as_a_kit_life_item_with_its_acceptance(homes
         "since": NOW - 5 * DAY - 8 * 3600,  # 2027-01-10
         "acceptance": "The owner answers in Kit's chat: Tuesday / Friday",
         "origin": "kit",
+        "state": None,
+        "fingerprint": None,
+        "thread": None,
+        "stage": None,
+        "profile": {"id": "life", "version": "1"},
     }
     # Kit's contract makes options a list of labels; anything else is none.
     for ref in ("no-options", "options-a-number", "options-a-string"):
@@ -5714,6 +5725,7 @@ def test_waiting_and_running_jobs_are_items_with_their_envelope(homes):
         "state": "submitted",
         "fingerprint": "https://example/reel",
         "thread": "reel-AAA111",
+        "profile": None,
         "waiting_on": "egress",
         "waiting": "waits for the PC relay to reach www.instagram.com",
     }
@@ -5725,7 +5737,7 @@ def test_waiting_and_running_jobs_are_items_with_their_envelope(homes):
         "running",
         "working",
     )
-    assert "acceptance" not in run and "waiting" not in run
+    assert run["acceptance"] is None and "waiting" not in run
     assert page["errors"] == []
 
 
@@ -5815,11 +5827,15 @@ def test_open_documents_are_life_items_and_stall_after_the_threshold(homes):
         "since": NOW - 3600,
         "acceptance": "the original is filed in its Drive subject folder",
         "origin": "mail",
-        "state": "drive-pending",
+        "state": "working",
+        "native_state": "drive-pending",
+        "thread": None,
+        "stage": None,
+        "profile": {"id": "mail-doc", "version": "1"},
         "fingerprint": "sha256:bbbbbbbbbbbbbbbb",
     }
     waiting = got["doc-door:aaaaaaaaaaaaaaaa"]
-    assert waiting["title"] is None and waiting["state"] == "report-pending"
+    assert waiting["title"] is None and waiting["state"] == "submitted"
     for private in ("payslip.pdf", "Your payslip"):  # the title only
         assert private not in json.dumps(page["items"])
     rows = [i for g in page["stalled"] for i in g["items"] if i["source"] == "doc"]
@@ -5923,10 +5939,16 @@ def test_devclaw_envelopes_are_items_as_given_and_stall_after_the_threshold(home
         "refs": ["lifekit-hq/devclaw#1061", "lifekit-hq/devclaw#1062"],
         "since": NOW - 3600,
         "stage": "build",
-        "state": "running",
+        "state": "working",
+        "native_state": "running",
+        "acceptance": None,
+        "origin": None,
+        "fingerprint": None,
+        "thread": None,
+        "profile": {"id": "build", "version": "1"},
     }
     blocked = got["devclaw:goal-2"]
-    assert blocked["owner"] == "owner" and blocked["state"] == "blocked"
+    assert blocked["owner"] == "owner" and blocked["state"] == "input-required"
     assert got["devclaw:task-3"]["kind"] == "task"
     rows = [i for g in page["stalled"] for i in g["items"] if i["source"] == "devclaw"]
     assert [(r["id"], r["reason"]) for r in rows] == [("devclaw:goal-2", "idle")]
@@ -6244,3 +6266,106 @@ def test_an_aged_pending_source_is_stalled_only_when_nothing_else_is_waited_on(h
     assert rows["yc"]["waiting_on"] == "egress"
     assert rows["yc"]["stalled"] is False
     assert not any(i["source"] == "clip" for g in page["stalled"] for i in g["items"])
+
+
+# --- the 0019 item record: every item has every record field --------------------
+
+RECORD_FIELDS = (
+    "acceptance",
+    "origin",
+    "state",
+    "fingerprint",
+    "thread",
+    "stage",
+    "profile",
+)
+A2A_NAMES = {
+    "submitted",
+    "working",
+    "input-required",
+    "auth-required",
+    "completed",
+    "failed",
+    "canceled",
+    "rejected",
+}
+
+
+def all_source_items():
+    fs = fleet_status
+    door = [
+        {"ref": "0123456789abcdef", "state": "drive-pending", "fingerprint": "sha256:0"}
+    ]
+    devclaw = [
+        {"id": "devclaw:g1", "store": "devclaw", "ref": "o/r#1", "state": "blocked"}
+    ]
+    job = {
+        "id": "jobq:j1",
+        "store": "jobq",
+        "ref": "j1",
+        "stage": "queued",
+        "state": "submitted",
+        "kind": "video",
+        "thread": "t-1",
+        "fingerprint": "fp-1",
+    }
+    unrouted = {
+        "items": [{"fingerprint": "u1", "agent": "kit", "day": "d", "filed": "R-9"}]
+    }
+    ledger = [{"kind": "alert", "id": 1, "title": "t"}]
+    return (
+        fs.job_items({"jobs": [job]})
+        + fs.doc_door_items(door)
+        + fs.devclaw_items(devclaw)
+        + fs.unrouted_items(unrouted)
+        + fs.finance_items_from(ledger, {})[0]
+    )
+
+
+def test_every_item_carries_every_0019_record_field_null_when_absent():
+    items = all_source_items()
+    assert {i["source"] for i in items} == {
+        "jobq",
+        "doc-door",
+        "devclaw",
+        "unrouted",
+        "finance",
+    }
+    for item in items:
+        assert set(RECORD_FIELDS) <= set(item), item["id"]
+        assert item["state"] is None or item["state"] in A2A_NAMES
+    bare = next(i for i in items if i["source"] == "finance")
+    for key in ("acceptance", "origin", "state", "fingerprint", "thread", "stage"):
+        assert bare[key] is None
+    assert bare["profile"] == {"id": "finance", "version": "1"}
+
+
+def test_item_fields_are_carried_through_and_native_states_mapped_to_a2a():
+    got = {i["source"]: i for i in all_source_items()}
+    job = got["jobq"]
+    assert (job["stage"], job["state"], job["thread"]) == ("queued", "submitted", "t-1")
+    assert job["fingerprint"] == "fp-1" and job["profile"] is None
+    assert "native_state" not in job
+    door = got["doc-door"]
+    assert door["state"] == "working" and door["native_state"] == "drive-pending"
+    assert door["fingerprint"] == "sha256:0"
+    assert door["profile"] == {"id": "mail-doc", "version": "1"}
+    assert got["devclaw"]["state"] == "input-required"
+    assert got["devclaw"]["profile"] == {"id": "build", "version": "1"}
+    assert got["unrouted"]["state"] == "working"
+    assert got["unrouted"]["native_state"] == "filed R-9"
+    assert got["unrouted"]["fingerprint"] == "u1"
+
+
+def test_an_unmapped_native_state_is_null_with_the_native_name_kept():
+    item = fleet_status.envelope_item(
+        {"owner": "o", "class": "dev", "store": "devclaw"},
+        "devclaw",
+        "goal",
+        "x",
+        title="t",
+        state="weird",
+        profile={"id": "idea", "version": "8"},
+    )
+    assert item["state"] is None and item["native_state"] == "weird"
+    assert item["profile"] == {"id": "idea", "version": "8"}
