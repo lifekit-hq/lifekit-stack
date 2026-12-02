@@ -26,7 +26,7 @@ A failed read with no cache to fall back on exits nonzero with a one-line
 reason on stderr and prints nothing, so the publisher reports the source
 unreadable rather than empty.
 
-  python3 a2a_threads.py --cache <file> [--budget 40] [--max-age 600] [--window-days 30]
+  python3 a2a_threads.py --cache <file> [--budget 12] [--max-age 600] [--window-days 30]
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 GATEWAY_LABELS = (
     "label=com.docker.compose.project=openclaw",
@@ -90,7 +90,9 @@ def openclaw(container: str, *args: str, timeout: float = CALL_TIMEOUT) -> Any:
     return json.loads(out)
 
 
-def list_sessions(container: str, window_days: int) -> list[dict[str, Any]]:
+def list_sessions(
+    container: str, window_days: int, timeout: float = CALL_TIMEOUT
+) -> list[dict[str, Any]]:
     doc = openclaw(
         container,
         "sessions",
@@ -101,6 +103,7 @@ def list_sessions(container: str, window_days: int) -> list[dict[str, Any]]:
         "all",
         "--active",
         str(window_days * 24 * 60),
+        timeout=timeout,
     )
     sessions = doc.get("sessions") if isinstance(doc, dict) else None
     if not isinstance(sessions, list):
@@ -268,12 +271,15 @@ def refresh(
     budget: float,
     max_age: float,
     now: float,
+    checkpoint: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """The cache with every new or changed session re-read, newest first, until
-    the budget is spent; sessions that left the window are dropped."""
+    the budget is spent; sessions that left the window are dropped. `checkpoint`
+    gets the cache after each re-read, so a run killed mid-pass keeps its progress."""
     deadline = time.monotonic() + budget
     listed = sorted(
-        list_sessions(container, window_days), key=lambda s: -s["updatedAt"]
+        list_sessions(container, window_days, budget),
+        key=lambda s: -s["updatedAt"],
     )
     old = cache.get("sessions", {})
     kept: dict[str, Any] = {}
@@ -298,6 +304,14 @@ def refresh(
             complete = False  # one unreadable session never hides the others
             continue
         kept[s["key"]] = {"updatedAt": s["updatedAt"], "turns": session_turns(messages)}
+        if checkpoint:
+            checkpoint(
+                {
+                    "version": CACHE_VERSION,
+                    "scanned_at": cache.get("scanned_at", 0),
+                    "sessions": kept,
+                }
+            )
     # An unfinished pass is retried soon, a finished one after the full max-age.
     scanned = now if complete else now - max_age + RETRY
     return {"version": CACHE_VERSION, "scanned_at": int(scanned), "sessions": kept}
@@ -306,7 +320,7 @@ def refresh(
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="a2a_threads.py")
     ap.add_argument("--cache", required=True, type=Path)
-    ap.add_argument("--budget", type=float, default=40)
+    ap.add_argument("--budget", type=float, default=12)
     ap.add_argument("--max-age", type=float, default=600)
     ap.add_argument("--window-days", type=int, default=30)
     args = ap.parse_args(argv)
@@ -315,7 +329,13 @@ def main(argv: list[str]) -> int:
     if now - cache.get("scanned_at", 0) >= args.max_age:
         try:
             cache = refresh(
-                cache, gateway(), args.window_days, args.budget, args.max_age, now
+                cache,
+                gateway(),
+                args.window_days,
+                args.budget,
+                args.max_age,
+                now,
+                lambda doc: save_cache(args.cache, doc),
             )
             save_cache(args.cache, cache)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

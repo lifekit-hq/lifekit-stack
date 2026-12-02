@@ -78,6 +78,10 @@ elif args[3:5] == ["sessions", "list"]:
     print(json.dumps({{"sessions": [
         {{"key": k, "updatedAt": 1000 + i}} for i, k in enumerate(fx)]}}))
 elif args[3:6] == ["gateway", "call", "sessions.get"]:
+    import os, signal
+    if os.environ.get("KILL_ON_GET") and args.count("sessions.get") and open({str(calls)!r}).read().count("sessions.get") >= int(os.environ["KILL_ON_GET"]):
+        os.kill(os.getppid(), signal.SIGKILL)
+        sys.exit(1)
     key = json.loads(args[args.index("--params") + 1])["key"]
     print(json.dumps({{"messages": fx[key]}}))
 else:
@@ -88,7 +92,7 @@ else:
     return script.parent
 
 
-def run(tmp_path, *extra):
+def run(tmp_path, *extra, env=None):
     calls = tmp_path / "calls.log"
     path = (
         fake_docker(tmp_path, calls)
@@ -104,7 +108,7 @@ def run(tmp_path, *extra):
             str(tmp_path / "cache.json"),
             *extra,
         ],
-        env={"PATH": f"{path}:{os.environ['PATH']}"},
+        env={"PATH": f"{path}:{os.environ['PATH']}", **(env or {})},
         capture_output=True,
         text=True,
         check=False,
@@ -170,3 +174,16 @@ def test_no_gateway_and_no_cache_is_unreadable_not_empty(tmp_path):
     )
     assert result.returncode == 1
     assert result.stdout == "" and "unreadable" in result.stderr
+
+
+def test_a_run_killed_mid_pass_keeps_the_sessions_it_had_read(tmp_path):
+    # the publisher's `timeout` SIGKILLs the process; the second session read dies with it
+    killed, _ = run(tmp_path, env={"KILL_ON_GET": "2"})
+    assert killed.returncode != 0 and killed.stdout == ""
+    calls = tmp_path / "calls.log"
+    calls.unlink()
+    result, _ = run(tmp_path)
+    assert result.returncode == 0, result.stderr
+    gets = [c for c in calls.read_text().splitlines() if "sessions.get" in c]
+    assert len(gets) == 2  # three sessions, the first was already saved
+    assert len(json.loads(result.stdout)) == 2

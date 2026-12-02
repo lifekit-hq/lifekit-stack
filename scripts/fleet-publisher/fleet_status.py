@@ -1184,7 +1184,7 @@ def thread_stalls(
             "reason": "intentionally unread: FLEET_A2A_CMD is not set",
         }
     try:
-        doc = json.loads(run(argv, timeout=60))
+        doc = json.loads(run(argv, timeout=30))
         assert isinstance(doc, list)
     except (OSError, ValueError, AssertionError, subprocess.SubprocessError) as exc:
         errors.append(f"A2A threads unreadable ({exc.__class__.__name__})")
