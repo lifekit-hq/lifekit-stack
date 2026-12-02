@@ -352,7 +352,7 @@ line), never a guess.
 | Firstmate backlog record | `queued` or `in_flight` (held and done keep their own buckets), no status line for 48 hours | `backlog.hours` | the newer of the record's creation date and the last `[at=<epoch>]` in `<home>/state/<id>.status` | `firstmate` |
 | jobq job | attempts exhausted (`attempts` at the queue's `max_attempts`, `failed` or `queued`), or `queued` more than 24 hours | `jobq.waiting_hours` | finish time (exhausted) or `queued_at` | the envelope's `class` when it is an owner, else `firstmate` |
 | A2A thread | open and past its own `deadline`, or no turn for 24 hours | `a2a.idle_hours` | the `deadline`, or the last turn | the thread's `owner` when it is one, else `firstmate` |
-| Clip channel | `buffer_days` under `clip.buffer_floor_days` (1), or no post inside `clip.slot_window_hours` (30; a channel that never posted counts) | `clip.buffer_floor_days`, `clip.slot_window_hours` | the last post (or the slot, never posted), or the check time for a short buffer | `clip.owner` (`firstmate`) |
+| Clip channel | `buffer_days` under `clip.buffer_floor_days` (1), or no post inside `clip.slot_window_hours` (30; a channel that never posted counts), or a source in `failed/` older than `clip.failed_hours` (72), in `running/` older than `clip.running_hours` (6), or the oldest `pending/` source older than `clip.pending_hours` (168) while the row's `waiting_on` is `none` (the egress is up or unknown; a down egress is its own wait). Each rule is its own row (`id` `<channel>:<reason>` for the last three) and a rule whose key is missing is off | `clip.buffer_floor_days`, `clip.slot_window_hours`, `clip.failed_hours`, `clip.running_hours`, `clip.pending_hours` | the last post (or the slot, never posted), or the check time for a short buffer; the oldest source's file time for failed and running; its `added:` time for pending | `clip.owner` (`firstmate`) |
 | Scout | no new candidates file for `scout.idle_hours` (96) | `scout.idle_hours` | the newest `candidates/*.txt` of `FLEET_SCOUT_STATE`, by modification time | `scout.owner` (`firstmate`) |
 | Scout judging | a candidates day announced (`candidates/<day>.sent`) for `scout.judge_hours` (24) with no row dated that day in the judging home's `data/scout/judged.tsv` and no `data/scout/digest/<day>.md` (`FLEET_SCOUT_JUDGE`): `.sent` is the announcement, only the judge's record clears it | `scout.judge_hours` | the day's `.sent` modification time | `scout.owner` (`firstmate`) |
 | Kit's held item | an open line of Kit's daily notes that names a fleet task and has no shaping item, for `kit_held.hours` (24) | `kit_held.hours` | when `kit_held.py check` first saw it unfiled | `kit_held.owner` (`firstmate`) |
@@ -371,7 +371,7 @@ line), never a guess.
   threshold}]}]` in the config's `owners` order (a count of 0 is kept), oldest
   `since` first. `source` is `backlog`, `issue`, `job`, `thread`, `clip`, `scout`, `scout-judge`, `held`, `installed`, `shape`, `doc`, `devclaw`, `note` or `unrouted`; `reason` is
   `no-status-line`, `no-update`, `attempts-exhausted`, `waiting`,
-  `past-deadline`, `no-turn`, `no-post`, `buffer-short`, `no-output`, `not-judged`, `not-filed`, `behind-main`, `not-ready`, `open`, `idle`, `unacknowledged` or `no-run` (an `installed` row's `id` and `title` are the component name; a `doc` row's `id` is the doc id and its `title` the report's, `null` before one is filed; a `devclaw` row's `id` is the envelope's `id` and its `title` the `ref`; a `scout-judge` row's `id` is the candidates file's name and it adds `lenses`, the file's line count per lens, also in its `title`; a `note` row's `id` is the note's `id` and its `title` `fm-inbox note from <source>`, never the body). The schema stays `fleet-status-page.v1`; these
+  `past-deadline`, `no-turn`, `no-post`, `buffer-short`, `failed-old`, `running-stuck`, `pending-aged`, `no-output`, `not-judged`, `not-filed`, `behind-main`, `not-ready`, `open`, `idle`, `unacknowledged` or `no-run` (an `installed` row's `id` and `title` are the component name; a `doc` row's `id` is the doc id and its `title` the report's, `null` before one is filed; a `devclaw` row's `id` is the envelope's `id` and its `title` the `ref`; a `scout-judge` row's `id` is the candidates file's name and it adds `lenses`, the file's line count per lens, also in its `title`; a `note` row's `id` is the note's `id` and its `title` `fm-inbox note from <source>`, never the body). The schema stays `fleet-status-page.v1`; these
   are new optional keys, and a consumer that ignores them is unchanged. The
   dashboard's rendering is its own issue.
 - **GitHub issues** come from `gh issue list -R <owner/name> --state open`
@@ -504,16 +504,16 @@ no derived feed is read.
 | `egress.json` | `egress` on every row and the section's `egress` |
 | `queue-run.json` | the section's `queue_run` |
 | `events.jsonl` (appended by `clip run-queue`) | `events_7d` (`published`, `judged`, `failed` events of the last 7 days) and `last_published_at` (the newest `published` event); only its newest 4 MiB are read |
-| `<channel>/{pending,running,done,failed}/` | `counts` (files in each state directory; a state directory the channel lacks counts 0) and `oldest_age_s` (the oldest `added:` line in `pending/`) |
+| `<channel>/{pending,running,done,failed}/` | `counts` (files in each state directory; a state directory the channel lacks counts 0) and `oldest` (age in seconds of the oldest `added:` line in `pending/`); failed and running sources age by file modification time |
 
 - **Rows.** `channels[]` has `cosmos`, `mind`, `neural`, `yc` and `vice-footage`
   always (then any other channel `daily-check.json` lists), each
-  `{channel, status, waiting, oldest_age_s, buffer_days, counts, events_7d,
+  `{queue, status, count, oldest, waiting_on, buffer_days, counts, events_7d,
   last_published_at, egress, stalled, stalled_reason, unavailable[]}`:
-  `oldest_age_s` is `null` when nothing waits, `buffer_days` as clip counts it,
+  `queue`, `count` and `oldest` are decision 0019's names (`count` is `buffer_waiting`, `oldest` the age in seconds); `waiting_on` is `egress` while the egress is not `up`, else `none`; `oldest` is `null` when nothing waits, `buffer_days` as clip counts it,
   `egress` the queue-wide state (`up`, `pc-down`, `relay-down`, `bot-check`,
   `cookies-stale`), `stalled` the flag the stalled sources use (`stalled_reason`
-  `no-post` or `buffer-short`). Each row also carries the item envelope (see
+  the first of `no-post`, `buffer-short`, `failed-old`, `running-stuck`, `pending-aged`). Each row also carries the item envelope (see
   "Queue items"): `owner: "clip"` (the clip pipeline), `class: "ops"`, `store:
   "clip-queue"`, `ref` the channel name; no `acceptance`.
 - **Unavailable, never zero.** A missing or unreadable input, or a channel absent

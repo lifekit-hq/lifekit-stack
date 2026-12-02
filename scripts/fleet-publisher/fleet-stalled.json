@@ -9,7 +9,7 @@
   "backlog": {"hours": 48},
   "jobq": {"waiting_hours": 24},
   "a2a": {"idle_hours": 24},
-  "clip": {"buffer_floor_days": 1, "slot_window_hours": 30, "owner": "firstmate"},
+  "clip": {"buffer_floor_days": 1, "slot_window_hours": 30, "failed_hours": 72, "running_hours": 6, "pending_hours": 168, "owner": "firstmate"},
   "scout": {"idle_hours": 96, "judge_hours": 24, "owner": "firstmate"},
   "kit_held": {"hours": 24, "owner": "firstmate"},
   "unrouted": {"hours": 26, "owner": "firstmate"},
