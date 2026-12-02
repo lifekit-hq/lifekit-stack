@@ -4154,8 +4154,11 @@ items"); `FLEET_A2A_CMD=` empty turns it off and the page says so
 session read and 17-19 s to list the sessions, far over the publisher's 50 s build,
 so the timer's pass re-reads sessions inside a 420 s budget and the publisher only
 reads the cache. The first fill of a 30-day window of ~460 sessions takes about 14 passes,
-roughly two and a half hours; until it completes the source is unreadable
-(`stalled_sources.a2a.read: false`, "A2A threads unreadable"), never empty. Watch it with
+roughly two and a half hours; until a pass has attempted every session the source is unreadable
+(`stalled_sources.a2a.read: false`, "A2A threads unreadable"), never empty. A session whose
+read keeps failing is recorded as skipped (reason and time in the cache) and retried hourly
+behind the rest, so it never blocks the fill. A cache the timer has not refreshed for an hour
+is unreadable too ("cache is stale"): check `journalctl -u lifekit-fleet-a2a.service`. Watch it with
 `journalctl -u lifekit-fleet-a2a.service` and `systemctl list-timers lifekit-fleet-a2a.timer`. The queue items
 The queue items
 (`status_page.items`, README "Queue items") read `FLEET_FINANCE_CMD`,

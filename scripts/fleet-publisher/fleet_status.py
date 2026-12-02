@@ -2126,7 +2126,7 @@ def held_stalls(
     if not argv:
         return [], {"read": False, "reason": "FLEET_KIT_HELD_CMD is not set"}
     try:
-        doc = json.loads(run(argv, timeout=15))
+        doc = json.loads(run(argv, timeout=30))
         assert isinstance(doc, list)
     except (OSError, ValueError, AssertionError, subprocess.SubprocessError) as exc:
         errors.append(f"Kit's held items unreadable ({exc.__class__.__name__})")

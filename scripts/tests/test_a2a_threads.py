@@ -84,6 +84,8 @@ elif args[3:6] == ["gateway", "call", "sessions.get"]:
         os.kill(os.getppid(), signal.SIGKILL)
         sys.exit(1)
     key = json.loads(args[args.index("--params") + 1])["key"]
+    if key == os.environ.get("FAIL_KEY"):
+        sys.exit(1)
     print(json.dumps({{"messages": fx[key]}}))
 else:
     sys.exit(2)
@@ -302,3 +304,74 @@ def test_filled_stays_true_while_a_later_pass_is_still_catching_up(
     out = a2a.refresh(cache, "c", 30, 0, lambda doc: None)  # no budget to re-read s0
     assert out["filled"] is True
     assert out["sessions"]["s0"]["updatedAt"] == 1  # the old turns stand
+
+
+def test_a_permanently_failing_session_does_not_block_the_fill(tmp_path):
+    env = {"FAIL_KEY": "agent:idle:main"}
+    done, calls = refresh(tmp_path, env=env)
+    assert done.returncode == 0, done.stderr
+    result, _ = run(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert {r["thread"] for r in json.loads(result.stdout)} == {"t-open", "t-two"}
+    cache = json.loads((tmp_path / "cache.json").read_text())
+    assert cache["filled"] is True
+    skipped = cache["sessions"]["agent:idle:main"]["skipped"]
+    assert skipped["reason"] and isinstance(skipped["at"], int)
+    # inside the backoff the failing session is not read again, the rest are not either
+    calls.unlink()
+    again, _ = refresh(tmp_path, env=env)
+    assert again.returncode == 0
+    assert gets(calls) == []
+
+
+def test_a_skipped_session_is_retried_after_the_backoff_and_last(tmp_path, monkeypatch):
+    a2a = load_module()
+    clock = {"now": 10_000}
+    monkeypatch.setattr(a2a.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(a2a.time, "monotonic", lambda: 0.0)
+    listed = [
+        {"key": "bad", "updatedAt": 100},
+        {"key": "new", "updatedAt": 90},
+    ]
+    monkeypatch.setattr(a2a, "list_sessions", lambda c, w: list(listed))
+    reads = []
+
+    def get(container, key, timeout):
+        reads.append(key)
+        if key == "bad":
+            raise ValueError("no messages")
+        return []
+
+    monkeypatch.setattr(a2a, "session_messages", get)
+    first = a2a.refresh({}, "c", 30, 100, lambda doc: None)
+    assert first["filled"] is True and reads == ["bad", "new"]
+    assert first["sessions"]["bad"]["skipped"]["reason"] == "ValueError"
+
+    reads.clear()
+    clock["now"] += a2a.RETRY_AFTER - 1
+    a2a.refresh(first, "c", 30, 100, lambda doc: None)
+    assert reads == []
+
+    clock["now"] += 1
+    listed.append({"key": "fresh", "updatedAt": 80})
+    a2a.refresh(first, "c", 30, 100, lambda doc: None)
+    assert reads == ["fresh", "bad"]  # the skipped one goes behind the rest
+
+
+def test_a_stale_cache_is_unreadable_not_frozen(tmp_path):
+    refresh(tmp_path)
+    cache = json.loads((tmp_path / "cache.json").read_text())
+    cache["refreshed"] -= 3601
+    (tmp_path / "cache.json").write_text(json.dumps(cache))
+    result, calls = run(tmp_path)
+    assert result.returncode == 1 and result.stdout == ""
+    assert result.stderr.strip().count("\n") == 0 and "stale" in result.stderr
+    # a cache that never recorded a refresh is just as unreadable
+    del cache["refreshed"]
+    (tmp_path / "cache.json").write_text(json.dumps(cache))
+    result, _ = run(tmp_path)
+    assert result.returncode == 1 and "stale" in result.stderr
+    # the next successful refresh makes it readable again
+    refresh(tmp_path, env={"BUMP": "1"})
+    result, _ = run(tmp_path)
+    assert result.returncode == 0, result.stderr
