@@ -298,12 +298,19 @@ def refresh(
         if left < 5:
             complete = False
             break
+        have = old.get(s["key"])
         try:
             messages = session_messages(container, s["key"], min(CALL_TIMEOUT, left))
         except (OSError, ValueError, subprocess.SubprocessError):
             complete = False  # one unreadable session never hides the others
             continue
-        kept[s["key"]] = {"updatedAt": s["updatedAt"], "turns": session_turns(messages)}
+        seen = {tuple(t.values()) for t in (have or {}).get("turns", [])}
+        turns = list((have or {}).get("turns", []))
+        for t in session_turns(messages):
+            if tuple(t.values()) not in seen:
+                seen.add(tuple(t.values()))
+                turns.append(t)
+        kept[s["key"]] = {"updatedAt": s["updatedAt"], "turns": turns}
         if checkpoint:
             checkpoint(
                 {

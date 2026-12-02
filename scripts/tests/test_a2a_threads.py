@@ -68,7 +68,7 @@ def fake_docker(tmp_path, calls):
     script.parent.mkdir()
     script.write_text(
         f"""#!{sys.executable}
-import json, sys
+import json, os, sys
 args = sys.argv[1:]
 open({str(calls)!r}, "a").write(json.dumps(args) + "\\n")
 fx = json.load(open({str(fixture)!r}))
@@ -76,7 +76,7 @@ if args[0] == "ps":
     print("c0ffee")
 elif args[3:5] == ["sessions", "list"]:
     print(json.dumps({{"sessions": [
-        {{"key": k, "updatedAt": 1000 + i}} for i, k in enumerate(fx)]}}))
+        {{"key": k, "updatedAt": 1000 + i + int(os.environ.get("BUMP", 0))}} for i, k in enumerate(fx)]}}))
 elif args[3:6] == ["gateway", "call", "sessions.get"]:
     import os, signal
     if os.environ.get("KILL_ON_GET") and args.count("sessions.get") and open({str(calls)!r}).read().count("sessions.get") >= int(os.environ["KILL_ON_GET"]):
@@ -187,3 +187,18 @@ def test_a_run_killed_mid_pass_keeps_the_sessions_it_had_read(tmp_path):
     gets = [c for c in calls.read_text().splitlines() if "sessions.get" in c]
     assert len(gets) == 2  # three sessions, the first was already saved
     assert len(json.loads(result.stdout)) == 2
+
+
+def test_a_thread_whose_envelopes_left_the_message_window_stays_open(tmp_path):
+    first, _ = run(tmp_path)
+    assert {r["thread"] for r in json.loads(first.stdout)} == {"t-open", "t-two"}
+    # the session took more traffic: the window now holds none of the envelopes
+    later = [user(f"unrelated {i}", T0 + 100 + i) for i in range(3)]
+    (tmp_path / "fixture.json").write_text(
+        json.dumps(SESSIONS | {"agent:kit:main": later})
+    )
+    result, _ = run(tmp_path, "--max-age", "0", env={"BUMP": "50"})
+    assert result.returncode == 0, result.stderr
+    rows = {r["thread"]: r for r in json.loads(result.stdout)}
+    assert set(rows) == {"t-open", "t-two"}
+    assert rows["t-open"]["state"] == "working" and rows["t-open"]["owner"] == "dev"
