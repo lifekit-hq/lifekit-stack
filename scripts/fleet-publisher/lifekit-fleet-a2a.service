@@ -8,4 +8,8 @@ Type=oneshot
 # lookup (10 s) and the re-read budget (420 s), so it ends before the next run.
 User=__ADMIN_USER__
 TimeoutStartSec=540
+# The refresh writes only the cache directory; docker is reached over its socket,
+# which a read-only filesystem does not block.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lifekit-fleet
 ExecStart=/usr/bin/python3 /usr/local/bin/lifekit-fleet-a2a.py --refresh --cache /var/lib/lifekit-fleet/a2a-threads.json
