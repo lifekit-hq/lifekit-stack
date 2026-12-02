@@ -386,10 +386,16 @@ line), never a guess.
 - **A2A threads** come from `FLEET_A2A_CMD`, a command printing a JSON list of
   `{thread, owner, deadline, last_turn, state, title}` (times as epoch or ISO;
   a thread whose `state` is completed, failed, canceled or rejected is closed).
-  Today no relay or session store holds those, so the source is intentionally
-  not read: the installer pins no `FLEET_A2A_CMD`, and unset,
-  `stalled_sources.a2a` is `{read: false, reason: "intentionally unread: no A2A thread store exists yet"}`:
-  the page says so rather than guessing. Wire it once such a store exists.
+  The installer pins `a2a_threads.py` (installed as `lifekit-fleet-a2a.py`): it reads
+  the shared A2A envelopes (#542) out of the gateway's session records through the
+  openclaw CLI inside the production gateway (`openclaw sessions list`, then
+  `openclaw gateway call sessions.get` per session; never the config file) and
+  prints the open threads. The CLI takes seconds per call, so it keeps a cache
+  (`/var/lib/lifekit-fleet/a2a-threads.json`), re-reads only new or changed
+  sessions inside a 40 s budget and refreshes at most every 10 minutes (every 2
+  until the first pass completes). A thread is stalled past its `deadline`, or with
+  no turn for the `a2a` hours in `fleet-stalled.json`. With `FLEET_A2A_CMD=` empty
+  the source is `{read: false, reason: "intentionally unread: FLEET_A2A_CMD is not set"}`.
 - **Clip and scout** thresholds are optional blocks of `fleet-stalled.json`; a
   file without one leaves that source unread (`stalled_sources` says so). The clip
   rows are read from the clip queue directory (see "Clip queue" below); the scout reads
