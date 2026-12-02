@@ -913,6 +913,11 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             judge = cfg["scout"]["judge_hours"]
             assert isinstance(judge, (int, float)) and not isinstance(judge, bool)
             assert judge > 0
+        for key in ("failed_hours", "running_hours", "pending_hours"):
+            if key in cfg.get("clip", {}):  # optional: absent, that rule unread
+                value = cfg["clip"][key]
+                assert isinstance(value, (int, float)) and not isinstance(value, bool)
+                assert value > 0
         if "shape" in cfg:
             shape = cfg["shape"]
             assert isinstance(shape.get("ready_label", "ready"), str)

@@ -4247,6 +4247,20 @@ def test_a_missing_or_broken_threshold_file_marks_nothing_and_says_so(homes):
     assert any("stalled thresholds" in e for e in page["errors"])
 
 
+@pytest.mark.parametrize("key", ["failed_hours", "running_hours", "pending_hours"])
+@pytest.mark.parametrize("bad", [None, "72", 0, -1, True])
+def test_a_bad_clip_age_threshold_rejects_the_file_not_the_run(homes, key, bad):
+    vps, env = stalled_world(homes)
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    cfg["clip"][key] = bad
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    assert homes.run(vps, FLEET_STALLED_CONFIG=str(path), **env).returncode == 0
+    page = status(homes)
+    assert page["stalled"] is None
+    assert any("stalled thresholds" in e for e in page["errors"])
+
+
 def test_an_unreachable_a2a_source_is_said_not_guessed(homes):
     vps, env = stalled_world(homes)
     del env["FLEET_A2A_CMD"]
