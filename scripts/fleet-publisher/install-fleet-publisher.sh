@@ -34,8 +34,9 @@
 #                           finance command lists only that user's rows and
 #                           reads nothing without it.
 #   FLEET_A2A_CMD           prints the open A2A threads; unset, the default below
-#                           (a2a_threads.py, installed here, read through the
-#                           openclaw CLI in the gateway; empty: not read).
+#                           (a2a_threads.py, installed here, reading the cache
+#                           lifekit-fleet-a2a.timer fills through the openclaw
+#                           CLI in the gateway; empty: not read).
 #   FLEET_KIT_HELD_CMD      Kit's held items with no shaping item; on the VPS
 #                           "python3 /srv/lifekit-stack/scripts/kit-held/kit_held.py
 #                           check --notes /srv/memory/agents/kit/memory --home
@@ -189,8 +190,12 @@ sed -e "s|__ADMIN_USER__|${ADMIN_USER}|" -e "s|__FM_HOMES__|${FM_HOMES}|" -e "s|
   -e "s|__FLEET_SOURCES_ENV__|${sources_env}|" -e "s|__NEEDS_YOU_BIND__|${needs_you_bind}|" \
   "$HERE/lifekit-fleet-publisher.service" > "$UNIT_DIR/lifekit-fleet-publisher.service"
 install -m 644 "$HERE/lifekit-fleet-publisher.timer" "$UNIT_DIR/lifekit-fleet-publisher.timer"
+# The A2A cache refresh (the slow CLI reads FLEET_A2A_CMD's reader never makes).
+sed -e "s|__ADMIN_USER__|${ADMIN_USER}|" "$HERE/lifekit-fleet-a2a.service" > "$UNIT_DIR/lifekit-fleet-a2a.service"
+install -m 644 "$HERE/lifekit-fleet-a2a.timer" "$UNIT_DIR/lifekit-fleet-a2a.timer"
 "$SYSTEMCTL" daemon-reload
 "$SYSTEMCTL" enable --now lifekit-fleet-publisher.timer
+"$SYSTEMCTL" enable --now lifekit-fleet-a2a.timer
 
 # Record the installed commit (issue 689; the release gauge reads it).
 bash "$(dirname "${BASH_SOURCE[0]}")/../lib/install-stamp.sh" fleet-publisher

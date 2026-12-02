@@ -1184,7 +1184,7 @@ def thread_stalls(
             "reason": "intentionally unread: FLEET_A2A_CMD is not set",
         }
     try:
-        doc = json.loads(run(argv, timeout=30))
+        doc = json.loads(run(argv, timeout=15))
         assert isinstance(doc, list)
     except (OSError, ValueError, AssertionError, subprocess.SubprocessError) as exc:
         errors.append(f"A2A threads unreadable ({exc.__class__.__name__})")
@@ -2072,7 +2072,7 @@ def held_stalls(
     if not argv:
         return [], {"read": False, "reason": "FLEET_KIT_HELD_CMD is not set"}
     try:
-        doc = json.loads(run(argv, timeout=30))
+        doc = json.loads(run(argv, timeout=15))
         assert isinstance(doc, list)
     except (OSError, ValueError, AssertionError, subprocess.SubprocessError) as exc:
         errors.append(f"Kit's held items unreadable ({exc.__class__.__name__})")

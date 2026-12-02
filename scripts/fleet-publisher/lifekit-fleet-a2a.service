@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the A2A thread cache the fleet publisher reads
+
+[Service]
+Type=oneshot
+# The account that owns the cache directory and may exec into the gateway (the
+# publisher's account). One pass is a session list (up to 40 s), the docker
+# lookup (10 s) and the re-read budget (420 s), so it ends before the next run.
+User=__ADMIN_USER__
+TimeoutStartSec=540
+ExecStart=/usr/bin/python3 /usr/local/bin/lifekit-fleet-a2a.py --refresh --cache /var/lib/lifekit-fleet/a2a-threads.json

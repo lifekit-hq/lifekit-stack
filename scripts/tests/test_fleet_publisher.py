@@ -1720,6 +1720,20 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     timer.read_string((units / "lifekit-fleet-publisher.timer").read_text())
     assert timer["Timer"]["OnUnitActiveSec"] == "1min"
 
+    a2a_service = configparser.ConfigParser(interpolation=None)
+    a2a_service.optionxform = str
+    a2a_service.read_string((units / "lifekit-fleet-a2a.service").read_text())
+    assert a2a_service["Service"]["User"] == "fleetadmin"
+    assert a2a_service["Service"]["Type"] == "oneshot"
+    assert a2a_service["Service"]["ExecStart"].endswith(
+        "/usr/local/bin/lifekit-fleet-a2a.py --refresh"
+        " --cache /var/lib/lifekit-fleet/a2a-threads.json"
+    )
+    assert "__" not in (units / "lifekit-fleet-a2a.service").read_text()
+    a2a_timer = configparser.ConfigParser(interpolation=None)
+    a2a_timer.read_string((units / "lifekit-fleet-a2a.timer").read_text())
+    assert a2a_timer["Timer"]["OnUnitActiveSec"] == "10min"
+
     script = root / "usr/local/bin/lifekit-fleet-publisher.sh"
     assert os.access(script, os.X_OK)
     assert script.read_text() == SCRIPT.read_text()
@@ -1755,6 +1769,7 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     assert calls.read_text().splitlines() == [
         "daemon-reload",
         "enable --now lifekit-fleet-publisher.timer",
+        "enable --now lifekit-fleet-a2a.timer",
     ]
 
 

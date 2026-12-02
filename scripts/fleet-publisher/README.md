@@ -386,14 +386,18 @@ line), never a guess.
 - **A2A threads** come from `FLEET_A2A_CMD`, a command printing a JSON list of
   `{thread, owner, deadline, last_turn, state, title}` (times as epoch or ISO;
   a thread whose `state` is completed, failed, canceled or rejected is closed).
-  The installer pins `a2a_threads.py` (installed as `lifekit-fleet-a2a.py`): it reads
-  the shared A2A envelopes (#542) out of the gateway's session records through the
-  openclaw CLI inside the production gateway (`openclaw sessions list`, then
-  `openclaw gateway call sessions.get` per session; never the config file) and
-  prints the open threads. The CLI takes seconds per call, so it keeps a cache
-  (`/var/lib/lifekit-fleet/a2a-threads.json`), re-reads only new or changed
-  sessions inside a 12 s budget (saved after each session, so the 50 s status cap never loses progress; a re-read keeps the session's earlier cached turns, so envelopes that scrolled out of the 200-message window still count) and refreshes at most every 10 minutes (every 2
-  until the first pass completes). A thread is stalled past its `deadline`, or with
+  The installer pins `a2a_threads.py` (installed as `lifekit-fleet-a2a.py`), which
+  prints the open threads from a cache (`/var/lib/lifekit-fleet/a2a-threads.json`)
+  and never calls the gateway. `lifekit-fleet-a2a.timer` (every 10 minutes) fills the
+  cache with `--refresh`: it reads the shared A2A envelopes (#542) out of the gateway's
+  session records through the openclaw CLI inside the production gateway
+  (`openclaw sessions list`, then `openclaw gateway call sessions.get` per session;
+  never the config file). The CLI is slow (about 12 s per session, 17-19 s for the
+  list), so a pass re-reads only new or changed sessions, newest first, inside a 420 s
+  budget counted after the list, saving the cache after each session; a re-read keeps the
+  session's earlier cached turns, so envelopes that scrolled out of the 200-message window
+  still count. The first fill of ~460 sessions takes about 14 passes (roughly two and a half
+  hours); until it completes the source reads as unreadable, not empty. A thread is stalled past its `deadline`, or with
   no turn for the `a2a` hours in `fleet-stalled.json`. With `FLEET_A2A_CMD=` empty
   the source is `{read: false, reason: "intentionally unread: FLEET_A2A_CMD is not set"}`.
 - **Clip and scout** thresholds are optional blocks of `fleet-stalled.json`; a

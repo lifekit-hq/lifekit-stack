@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import stat
@@ -115,8 +116,26 @@ def run(tmp_path, *extra, env=None):
     ), calls
 
 
-def test_prints_open_threads_folded_from_envelopes(tmp_path):
-    result, calls = run(tmp_path)
+def refresh(tmp_path, *extra, env=None):
+    return run(tmp_path, "--refresh", *extra, env=env)
+
+
+def gets(calls):
+    return [c for c in calls.read_text().splitlines() if "sessions.get" in c]
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("a2a_threads", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_reads_open_threads_folded_from_envelopes_after_a_refresh(tmp_path):
+    done, calls = refresh(tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == ""
+    result, _ = run(tmp_path)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [
         {
@@ -145,8 +164,16 @@ def test_prints_open_threads_folded_from_envelopes(tmp_path):
         )
 
 
-def test_a_fresh_cache_answers_without_calling_the_gateway(tmp_path):
-    run(tmp_path)
+def test_reading_an_unfilled_cache_is_unreadable_not_empty(tmp_path):
+    result, calls = run(tmp_path)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.strip().count("\n") == 0 and "not filled" in result.stderr
+    assert not calls.exists()  # reading never calls the gateway
+
+
+def test_reading_never_calls_the_gateway_however_old_the_cache(tmp_path):
+    refresh(tmp_path)
     calls = tmp_path / "calls.log"
     calls.unlink()
     result, _ = run(tmp_path)
@@ -155,41 +182,51 @@ def test_a_fresh_cache_answers_without_calling_the_gateway(tmp_path):
 
 
 def test_a_refresh_rereads_only_changed_sessions(tmp_path):
-    run(tmp_path)
-    calls = tmp_path / "calls.log"
+    _, calls = refresh(tmp_path)
+    assert len(gets(calls)) == 3
     calls.unlink()
-    result, _ = run(tmp_path, "--max-age", "0")
+    result, _ = refresh(tmp_path)
     assert result.returncode == 0
-    gets = [c for c in calls.read_text().splitlines() if "sessions.get" in c]
-    assert gets == []  # same updatedAt: nothing re-read
+    assert gets(calls) == []  # same updatedAt: nothing re-read
 
 
-def test_no_gateway_and_no_cache_is_unreadable_not_empty(tmp_path):
+def test_a_refresh_with_no_gateway_and_no_cache_fails_without_a_cache(tmp_path):
     result = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), "--cache", str(tmp_path / "c.json")],
+        [
+            sys.executable,
+            "-I",
+            str(SCRIPT),
+            "--cache",
+            str(tmp_path / "c.json"),
+            "--refresh",
+        ],
         env={"PATH": str(tmp_path)},
         capture_output=True,
         text=True,
         check=False,
     )
-    assert result.returncode == 1
-    assert result.stdout == "" and "unreadable" in result.stderr
+    assert result.returncode == 1 and result.stdout == ""
+    assert "refresh failed" in result.stderr
+    assert not (tmp_path / "c.json").exists()
 
 
-def test_a_run_killed_mid_pass_keeps_the_sessions_it_had_read(tmp_path):
-    # the publisher's `timeout` SIGKILLs the process; the second session read dies with it
-    killed, _ = run(tmp_path, env={"KILL_ON_GET": "2"})
-    assert killed.returncode != 0 and killed.stdout == ""
+def test_a_refresh_killed_mid_pass_keeps_the_sessions_it_had_read(tmp_path):
+    # a SIGKILL (the unit's timeout) lands on the second session read
+    killed, _ = refresh(tmp_path, env={"KILL_ON_GET": "2"})
+    assert killed.returncode != 0
+    unfilled, _ = run(tmp_path)
+    assert unfilled.returncode == 1 and unfilled.stdout == ""
     calls = tmp_path / "calls.log"
     calls.unlink()
-    result, _ = run(tmp_path)
+    result, _ = refresh(tmp_path)
     assert result.returncode == 0, result.stderr
-    gets = [c for c in calls.read_text().splitlines() if "sessions.get" in c]
-    assert len(gets) == 2  # three sessions, the first was already saved
-    assert len(json.loads(result.stdout)) == 2
+    assert len(gets(calls)) == 2  # three sessions, the first was already saved
+    final, _ = run(tmp_path)
+    assert len(json.loads(final.stdout)) == 2
 
 
 def test_a_thread_whose_envelopes_left_the_message_window_stays_open(tmp_path):
+    refresh(tmp_path)
     first, _ = run(tmp_path)
     assert {r["thread"] for r in json.loads(first.stdout)} == {"t-open", "t-two"}
     # the session took more traffic: the window now holds none of the envelopes
@@ -197,8 +234,71 @@ def test_a_thread_whose_envelopes_left_the_message_window_stays_open(tmp_path):
     (tmp_path / "fixture.json").write_text(
         json.dumps(SESSIONS | {"agent:kit:main": later})
     )
-    result, _ = run(tmp_path, "--max-age", "0", env={"BUMP": "50"})
+    refresh(tmp_path, env={"BUMP": "50"})
+    result, _ = run(tmp_path)
     assert result.returncode == 0, result.stderr
     rows = {r["thread"]: r for r in json.loads(result.stdout)}
     assert set(rows) == {"t-open", "t-two"}
     assert rows["t-open"]["state"] == "working" and rows["t-open"]["owner"] == "dev"
+
+
+class Clock:
+    """A monotonic clock the fake CLI advances: the list takes 40 s, a read 12 s."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+def test_the_budget_counts_from_after_the_slow_session_list(tmp_path, monkeypatch):
+    a2a = load_module()
+    clock = Clock()
+    monkeypatch.setattr(a2a.time, "monotonic", clock.monotonic)
+    listed = [
+        {"key": f"s{i}", "updatedAt": 100 - i} for i in range(3)
+    ]  # s0 is the newest
+
+    def slow_list(container, window_days):
+        clock.now += 40
+        return listed
+
+    reads = []
+
+    def slow_get(container, key, timeout):
+        assert timeout == a2a.CALL_TIMEOUT
+        reads.append(key)
+        clock.now += 12
+        return []
+
+    monkeypatch.setattr(a2a, "list_sessions", slow_list)
+    monkeypatch.setattr(a2a, "session_messages", slow_get)
+    # 40 s of budget after the list: reads at 40 s and 28 s left, then 16 s is under a call
+    first = a2a.refresh({}, "c", 30, 40, lambda doc: None)
+    assert reads == ["s0", "s1"]
+    assert first["filled"] is False
+
+    reads.clear()
+    second = a2a.refresh(first, "c", 30, 40, lambda doc: None)
+    assert reads == ["s2"]  # newest-first order, finished sessions are not re-read
+    assert second["filled"] is True
+
+
+def test_filled_stays_true_while_a_later_pass_is_still_catching_up(
+    tmp_path, monkeypatch
+):
+    a2a = load_module()
+    monkeypatch.setattr(
+        a2a, "list_sessions", lambda c, w: [{"key": "s0", "updatedAt": 2}]
+    )
+    monkeypatch.setattr(a2a, "session_messages", lambda c, k, t: [])
+    cache = {
+        "version": 1,
+        "filled": True,
+        "sessions": {"s0": {"updatedAt": 1, "turns": []}},
+    }
+    monkeypatch.setattr(a2a.time, "monotonic", lambda: 0.0)
+    out = a2a.refresh(cache, "c", 30, 0, lambda doc: None)  # no budget to re-read s0
+    assert out["filled"] is True
+    assert out["sessions"]["s0"]["updatedAt"] == 1  # the old turns stand
