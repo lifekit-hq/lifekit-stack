@@ -558,7 +558,8 @@ so the dashboard can link through. Read-only; no store is written.
   `completed`, `failed`, `canceled`, `rejected`) and `profile` `{id, version}`,
   the flow it belongs to (`finance`, `life`, `mail-doc`, `build`, `chat-ask`, each
   at version `1`; a job or devclaw envelope that names its own profile, as an
-  object or `id@version`, wins; jobq items carry none otherwise). **Every item
+  object or `id@version`, wins, and one without a usable id and version is
+  `null`, never a guessed version; jobq items carry none otherwise). **Every item
   carries every one of those keys, `null` when its source does not hold it:** a
   record without one still publishes, never fails.
   A source's own state is mapped to its A2A name (doc-door `report-pending` ->
