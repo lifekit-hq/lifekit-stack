@@ -4171,9 +4171,9 @@ list --json` in the gateway, README "Jobs"). Open doc-door documents need no
 setting either: they are read by `docker exec` into the gateway by default
 ("Document door").
 Clip and scout are two more stalled sources (`clip`, `scout` blocks of the same file:
-`buffer_floor_days`, `slot_window_hours`, `idle_hours`), and
+`buffer_floor_days`, `slot_window_hours`, `failed_hours`, `running_hours`, `pending_hours`, `idle_hours`), and
 `status_page.clip_queue` publishes one row per clip channel (cosmos, mind, neural, yc,
-vice-footage: waiting, oldest age, buffer days, state counts, 7-day events, egress,
+vice-footage: queue, count, oldest, waiting on, buffer days, state counts, 7-day events, egress,
 stalled; README "Clip queue"). Both are read by the publisher's existing run, read-only:
 the clip sources are the queue directory's own outputs (`daily-check.json` for waiting,
 buffer days and the stall check, `egress.json`, `queue-run.json`, `events.jsonl` for the

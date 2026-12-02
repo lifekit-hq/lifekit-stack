@@ -913,6 +913,11 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             judge = cfg["scout"]["judge_hours"]
             assert isinstance(judge, (int, float)) and not isinstance(judge, bool)
             assert judge > 0
+        for key in ("failed_hours", "running_hours", "pending_hours"):
+            if key in cfg.get("clip", {}):  # optional: absent, that rule unread
+                value = cfg["clip"][key]
+                assert isinstance(value, (int, float)) and not isinstance(value, bool)
+                assert value > 0
         if "shape" in cfg:
             shape = cfg["shape"]
             assert isinstance(shape.get("ready_label", "ready"), str)
@@ -1342,6 +1347,24 @@ def clip_oldest_waiting(queue: Path, channel: str, now: int) -> tuple[bool, int 
     return True, max(0, now - min(added)) if added else None
 
 
+def clip_state_ages(
+    queue: Path, channel: str, state: str, now: int
+) -> list[int] | None:
+    """The ages in seconds (oldest first) of the files in `<channel>/<state>/`,
+    by modification time (clip moves a source in when it enters the state); a
+    missing directory holds none, an unreadable one gives None."""
+    d = queue / channel / state
+    if not CHANNEL_RE.match(channel) or not d.is_dir():
+        return [] if CHANNEL_RE.match(channel) else None
+    try:
+        return sorted(
+            (max(0, now - int(f.stat().st_mtime)) for f in d.iterdir() if f.is_file()),
+            reverse=True,
+        )
+    except OSError:
+        return None
+
+
 def clip_channel_row(
     name: str,
     check: dict[str, Any] | None,
@@ -1350,8 +1373,10 @@ def clip_channel_row(
     queue: Path,
     cfg: dict[str, Any] | None,
     now: int,
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """One channel's published row and, when it is stalled, its stalled row.
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """One channel's published row and its stalled rows (none when it is not
+    stalled; the slot and buffer rule gives at most one, the failed, running and
+    pending-age rules one each).
     A number the inputs do not hold is None and named in `unavailable`: never 0."""
     rec = check.get("channels", {}).get(name) if check else None
     rec = rec if isinstance(rec, dict) else None
@@ -1363,17 +1388,20 @@ def clip_channel_row(
         if isinstance(days, (int, float)) and not isinstance(days, bool) and days >= 0:
             buffer_days = days
     if waiting is None:
-        unavailable.append("waiting")
+        unavailable.append("count")
     if buffer_days is None:
         unavailable.append("buffer_days")
     readable, oldest = clip_oldest_waiting(queue, name, now)
     if not readable:
-        unavailable.append("oldest_age_s")
+        unavailable.append("oldest")
     if egress is None:
         unavailable.append("egress")
     counts = clip_counts(queue, name)
     if counts is None:
         unavailable.append("counts")
+    # What the pending items wait on: the egress while it is not up (clip posts
+    # nothing then), else nothing. An unknown egress is not a wait.
+    waiting_on = "none" if egress in (None, "up") else "egress"
     if events is None:
         unavailable += ["events_7d", "last_published_at"]
         week = last_published = None
@@ -1406,37 +1434,64 @@ def clip_channel_row(
             stalled = True
         elif post_ok is not None and buffer_ok is not None:
             stalled = False
+    extra: list[tuple[str, int, int]] = []  # (reason, since, threshold in seconds)
+    if cfg is not None and "clip" in cfg:
+        ccfg = cfg["clip"]
+        for state, why, key in (
+            ("failed", "failed-old", "failed_hours"),
+            ("running", "running-stuck", "running_hours"),
+        ):
+            if key not in ccfg:
+                continue
+            ages = clip_state_ages(queue, name, state, now)
+            cut_s = int(ccfg[key] * 3600)
+            if ages is None:
+                unavailable.append(f"{state}_age")
+            elif ages and ages[0] > cut_s:
+                extra.append((why, now - ages[0], cut_s))
+        if "pending_hours" in ccfg and waiting_on == "none" and readable:
+            cut_s = int(ccfg["pending_hours"] * 3600)
+            if oldest is not None and oldest > cut_s:
+                extra.append(("pending-aged", now - oldest, cut_s))
+        if extra:
+            stalled = True
     if stalled is None:
         unavailable.append("stalled")
     row = {
-        "channel": name,
+        "queue": name,
         "status": "unavailable" if rec is None else "ok",
-        "waiting": waiting,
-        "oldest_age_s": oldest if readable else None,
+        "count": waiting,
+        "oldest": oldest if readable else None,
+        "waiting_on": waiting_on,
         "buffer_days": buffer_days,
         "counts": counts,
         "events_7d": week,
         "last_published_at": last_published,
         "egress": egress,
         "stalled": stalled,
-        "stalled_reason": reason,
+        "stalled_reason": reason or (extra[0][0] if extra else None),
         "unavailable": unavailable,
         **CLIP_ENVELOPE,
         "ref": name,
     }
-    out = None
-    if reason and cfg is not None:
-        out = {
-            "source": "clip",
-            "id": name,
-            "home_id": None,
-            "title": f"clip channel {name}",
-            "url": None,
-            "reason": reason,
-            "since": int(since),
-            "threshold": int(cut),
-            "owner": cfg["clip"].get("owner", "firstmate"),
-        }
+    out = []
+    if cfg is not None and "clip" in cfg:
+        owner = cfg["clip"].get("owner", "firstmate")
+        hits = ([(reason, int(since), int(cut))] if reason else []) + extra
+        for why, at, limit in hits:
+            out.append(
+                {
+                    "source": "clip",
+                    "id": name if why == reason else f"{name}:{why}",
+                    "home_id": None,
+                    "title": f"clip channel {name}",
+                    "url": None,
+                    "reason": why,
+                    "since": int(at),
+                    "threshold": int(limit),
+                    "owner": owner,
+                }
+            )
     return row, out
 
 
@@ -1473,10 +1528,9 @@ def clip_queue(
         names += sorted(n for n in check["channels"] if n not in CLIP_CHANNELS)
     rows, stalled_rows = [], []
     for name in names:
-        row, hit = clip_channel_row(name, check, egress, events, queue, cfg, now)
+        row, hits = clip_channel_row(name, check, egress, events, queue, cfg, now)
         rows.append(row)
-        if hit:
-            stalled_rows.append(hit)
+        stalled_rows += hits
     ran = run_doc.get("at") if run_doc else None
     ran_at = feed_epoch(ran)
     section = {
@@ -2454,6 +2508,9 @@ PROBLEM_PHRASE = {
     "no-turn": "thread quiet",
     "no-post": "no post",
     "buffer-short": "buffer short",
+    "failed-old": "failed source",
+    "running-stuck": "source stuck running",
+    "pending-aged": "intake aging",
     "no-output": "no output",
     "not-judged": "not judged",
     "not-filed": "held, not filed",

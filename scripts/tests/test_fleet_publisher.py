@@ -4247,6 +4247,20 @@ def test_a_missing_or_broken_threshold_file_marks_nothing_and_says_so(homes):
     assert any("stalled thresholds" in e for e in page["errors"])
 
 
+@pytest.mark.parametrize("key", ["failed_hours", "running_hours", "pending_hours"])
+@pytest.mark.parametrize("bad", [None, "72", 0, -1, True])
+def test_a_bad_clip_age_threshold_rejects_the_file_not_the_run(homes, key, bad):
+    vps, env = stalled_world(homes)
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    cfg["clip"][key] = bad
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    assert homes.run(vps, FLEET_STALLED_CONFIG=str(path), **env).returncode == 0
+    page = status(homes)
+    assert page["stalled"] is None
+    assert any("stalled thresholds" in e for e in page["errors"])
+
+
 def test_an_unreachable_a2a_source_is_said_not_guessed(homes):
     vps, env = stalled_world(homes)
     del env["FLEET_A2A_CMD"]
@@ -4613,10 +4627,15 @@ def clip_world(homes, channels, *, egress="up", files=True, events=()):
     return {"FLEET_NOW": str(NOW)}
 
 
+def clip_aged(path, age_s):
+    path.write_text("https://x/s\n")
+    os.utime(path, (NOW - age_s, NOW - age_s))
+
+
 def clip_rows(homes, env):
     assert homes.run(side_home(homes), **env).returncode == 0
     page = status(homes)
-    return page, {r["channel"]: r for r in page["clip_queue"]["channels"]}
+    return page, {r["queue"]: r for r in page["clip_queue"]["channels"]}
 
 
 def test_a_healthy_clip_channel_is_published_not_stalled(homes):
@@ -4626,10 +4645,11 @@ def test_a_healthy_clip_channel_is_published_not_stalled(homes):
     (pend / "b").write_text(f"https://x/b\nadded: {clip_iso(3600)}\nby: seed\n")
     page, rows = clip_rows(homes, env)
     assert rows["cosmos"] == {
-        "channel": "cosmos",
+        "queue": "cosmos",
         "status": "ok",
-        "waiting": 3,
-        "oldest_age_s": 7200,
+        "count": 3,
+        "oldest": 7200,
+        "waiting_on": "none",
         "buffer_days": 3.0,
         "counts": {"pending": 2, "running": 0, "done": 0, "failed": 0},
         "events_7d": {"published": 0, "judged": 0, "failed": 0},
@@ -4655,15 +4675,15 @@ def test_every_live_channel_has_a_row_and_the_missing_ones_say_unavailable(homes
     assert list(rows) == ["cosmos", "mind", "neural", "yc", "vice-footage"]
     gone = rows["vice-footage"]
     assert gone["status"] == "unavailable"
-    assert gone["waiting"] is None and gone["buffer_days"] is None
-    assert gone["stalled"] is None and "waiting" in gone["unavailable"]
+    assert gone["count"] is None and gone["buffer_days"] is None
+    assert gone["stalled"] is None and "count" in gone["unavailable"]
 
 
 def test_missing_clip_inputs_are_unavailable_never_zero(homes):
     env = clip_world(homes, {"cosmos": clip_channel()}, files=False)
     page, rows = clip_rows(homes, env)
     for row in rows.values():
-        assert row["waiting"] is None and row["buffer_days"] is None
+        assert row["count"] is None and row["buffer_days"] is None
         assert row["egress"] is None and row["stalled"] is None
         assert row["events_7d"] is None and row["last_published_at"] is None
     assert page["clip_queue"]["unavailable"] == [
@@ -4700,7 +4720,7 @@ def test_counts_and_seven_day_events_come_from_the_queue_and_events_jsonl(homes)
     for state, n in (("running", 1), ("done", 3), ("failed", 2)):
         (queue / state).mkdir()
         for i in range(n):
-            (queue / state / f"s{i}").write_text("u\n")
+            clip_aged(queue / state / f"s{i}", 60)
     page, rows = clip_rows(homes, env)
     cosmos = rows["cosmos"]
     assert cosmos["counts"] == {"pending": 0, "running": 1, "done": 3, "failed": 2}
@@ -4719,7 +4739,7 @@ def test_a_missing_events_file_is_one_unread_source_and_the_rest_still_reads(hom
     (homes.tmp / CLIP_QUEUE / "events.jsonl").unlink()
     page, rows = clip_rows(homes, env)
     cosmos = rows["cosmos"]
-    assert cosmos["waiting"] == 3 and cosmos["stalled"] is False
+    assert cosmos["count"] == 3 and cosmos["stalled"] is False
     assert cosmos["events_7d"] is None
     assert "events_7d" in cosmos["unavailable"]
     assert page["clip_queue"]["unavailable"] == ["events.jsonl"]
@@ -4771,8 +4791,8 @@ def test_an_empty_buffer_is_a_stalled_channel_with_a_real_zero(homes):
     chans = {"neural": clip_channel(buffer_days=0.0, buffer_waiting=0)}
     env = clip_world(homes, chans)
     page, rows = clip_rows(homes, env)
-    assert rows["neural"]["waiting"] == 0 and rows["neural"]["buffer_days"] == 0.0
-    assert rows["neural"]["oldest_age_s"] is None  # nothing waits: no age
+    assert rows["neural"]["count"] == 0 and rows["neural"]["buffer_days"] == 0.0
+    assert rows["neural"]["oldest"] is None  # nothing waits: no age
     assert rows["neural"]["stalled"] is True
     assert rows["neural"]["stalled_reason"] == "buffer-short"
     items = {i["id"]: i for g in page["stalled"] for i in g["items"]}
@@ -6158,3 +6178,47 @@ def test_a_failed_run_with_no_readable_home_leaves_fleet_prom_alone(fleet):
     fleet.write("not json")
     assert fleet.run(FLEET_NOW=str(NOW + 600)).returncode != 0
     assert (fleet.prom / "fleet.prom").read_text() == before
+
+
+def test_a_failed_or_running_source_past_its_threshold_is_a_stalled_row(homes):
+    env = clip_world(homes, {"mind": clip_channel(), "yc": clip_channel()})
+    mind = homes.tmp / CLIP_QUEUE / "mind"
+    for state in ("failed", "running"):
+        (mind / state).mkdir()
+    clip_aged(mind / "failed/old", 80 * 3600)  # past failed_hours (72)
+    clip_aged(mind / "failed/fresh", 3600)
+    clip_aged(mind / "running/stuck", 7 * 3600)  # past running_hours (6)
+    yc = homes.tmp / CLIP_QUEUE / "yc"
+    (yc / "failed").mkdir()
+    clip_aged(yc / "failed/recent", 70 * 3600)  # inside the threshold
+    page, rows = clip_rows(homes, env)
+    assert rows["mind"]["stalled"] is True
+    assert rows["yc"]["stalled"] is False
+    hits = {
+        i["id"]: i for g in page["stalled"] for i in g["items"] if i["source"] == "clip"
+    }
+    assert sorted(hits) == ["mind:failed-old", "mind:running-stuck"]
+    failed = hits["mind:failed-old"]
+    assert failed["reason"] == "failed-old" and failed["threshold"] == 72 * 3600
+    assert failed["since"] == NOW - 80 * 3600
+    assert hits["mind:running-stuck"]["threshold"] == 6 * 3600
+
+
+def test_an_aged_pending_source_is_stalled_only_when_nothing_else_is_waited_on(homes):
+    chans = {"yc": clip_channel()}
+    env = clip_world(homes, chans)
+    pend = homes.tmp / CLIP_QUEUE / "yc/pending"
+    (pend / "a").write_text(f"https://x/a\nadded: {clip_iso(23 * 86400)}\n")
+    page, rows = clip_rows(homes, env)
+    assert rows["yc"]["waiting_on"] == "none"
+    assert rows["yc"]["oldest"] == 23 * 86400
+    assert rows["yc"]["stalled"] is True
+    assert rows["yc"]["stalled_reason"] == "pending-aged"
+    (item,) = (i for g in page["stalled"] for i in g["items"] if i["source"] == "clip")
+    assert item["id"] == "yc:pending-aged" and item["threshold"] == 168 * 3600
+    # The same age while the egress is down is the egress's wait, not a stall.
+    env = clip_world(homes, chans, egress="pc-down")
+    page, rows = clip_rows(homes, env)
+    assert rows["yc"]["waiting_on"] == "egress"
+    assert rows["yc"]["stalled"] is False
+    assert not any(i["source"] == "clip" for g in page["stalled"] for i in g["items"])
