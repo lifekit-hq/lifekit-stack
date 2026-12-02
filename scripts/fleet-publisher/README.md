@@ -404,8 +404,9 @@ line), never a guess.
   (`{id, note, title, since}`: open lines of Kit's daily notes that name a fleet
   task and carry no `(shaping: <id>)` of an existing shaping item). An item is a
   stalled row (`source` `held`, `reason` `not-filed`) once it has waited
-  `kit_held.hours`; `stalled_sources.kit_held.open` counts all of them. Unset,
-  or with no `kit_held` block, the source is `read: false`. Setup: docs/runbook.md,
+  `kit_held.hours`; `stalled_sources.kit_held.open` counts all of them. The installer
+  defaults the command to the installed `kit_held.py check`; unset (installed with
+  `FLEET_KIT_HELD_CMD=`), or with no `kit_held` block, the source is `read: false`. Setup: docs/runbook.md,
   "Held items become shaping items".
 - **Installed components** (issue 689) are an optional `installed` block too. The
   source is the release gauge's `lifekit_installed.prom` (`FLEET_INSTALLED_PROM`,
@@ -599,8 +600,9 @@ so the dashboard can link through. Read-only; no store is written.
   printing nothing, so the source reads `read: false` with an `errors[]` line
   and the rest of the page still publishes.
 - **Wiring.** The installer carries `FLEET_NEEDS_YOU_LEDGER`, `FLEET_FINANCE_CMD`,
-  `FLEET_FINANCE_OWNER` (refused unless a GUID), `FLEET_DEVCLAW_CMD` (and `FLEET_A2A_CMD`, `FLEET_KIT_HELD_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` for the stalled sources, `FLEET_UNROUTED_STATE` for both) into the
-  unit, each only when set and non-empty. The ledger defaults to Kit's
+  `FLEET_FINANCE_OWNER` (refused unless a GUID), `FLEET_DEVCLAW_CMD` (and `FLEET_A2A_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` for the stalled sources, `FLEET_UNROUTED_STATE` for both) into the
+  unit, each only when set and non-empty. `FLEET_KIT_HELD_CMD` is carried too, defaulting to
+  the installed `kit_held.py check` (see "Kit's held items" above). The ledger defaults to Kit's
   (`/srv/openclaw/config/agents/kit/workspace/needs-you/open.json`); since Kit's
   workspace is not the admin account's to read, the unit binds the ledger's
   directory read-only at `/run/lifekit-fleet-needs-you` and points the variable
