@@ -14,7 +14,7 @@ Some fetches cannot leave this server, so a skill queues them and they run when 
 python3 {baseDir}/jobq.py list
 ```
 
-One line per job: id, status (`queued`, `running`, `done`, `failed`), when it was queued, attempts, and for a finished job the first line of its result. Finished jobs stay listed for two weeks. Answer the owner plainly: how many wait, and that they run when the PC is on.
+One line per job: id, status (`queued`, `running`, `done`, `failed`), when it was queued, attempts, its `type/stage` when it has them, and for a finished job the first line of its result. Finished jobs stay listed for two weeks (a type may set its own days). A line marked `record-only` is an item its owner works, not a job: the queue never runs it and it does not wait for the PC, so leave it out of that count. Answer the owner plainly: how many wait, and that they run when the PC is on.
 
 ```
 python3 {baseDir}/jobq.py drop <id>
@@ -24,4 +24,4 @@ Removes one job, only when the owner asks to cancel it. Never drop a job to "fix
 
 `jobq.py next` is the drain cron's check, and it starts each run (through `jobq.py launcher`, which the gateway runs); `jobq.py runner` is that run. None of them is for you. A drain turn's `Run exactly: ... jobq.py output <id>` prints a finished run's output once, for the skill that owns the job to answer.
 
-A script queues a job with `jobq.py enqueue <kind> <key> --skill S --handler JSON [--origin --owner --class --acceptance --fingerprint --thread]`; it prints the receipt `{"id","url","state"}`, and `jobq.py status <id>` prints it again later. You do not call these.
+A script queues a job with `jobq.py enqueue <kind> <key> --skill S --handler JSON [--origin --owner --class --acceptance --fingerprint --thread]`; it prints the receipt `{"id","url","state"}`, and `jobq.py status <id>` prints it again later. A record-only item takes `--type` and `--stage` and no `--skill` or `--handler`, and is moved by `claim`, `finish` and `close`. You do not call these.

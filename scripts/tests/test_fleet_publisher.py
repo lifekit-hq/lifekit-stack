@@ -5782,6 +5782,46 @@ def test_a_broken_ledger_file_is_an_error(monkeypatch, tmp_path, text, error):
     assert errors == [f"needs-you ledger unreadable ({error})"]
 
 
+def test_a_job_with_a_pipeline_stage_is_an_item_of_its_type_and_stage(homes):
+    """`stage` is then 0019's, and the queue's own state is `status`."""
+
+    def row(ref, status, **fields):
+        return jobq_row(
+            ref, "Capture", kind="alert", status=status, attempts=0, **fields
+        )
+
+    feed = homes.tmp / "jobs.json"
+    feed.write_text(
+        json.dumps(
+            {
+                "schema": "jobq-list.v1",
+                "max_attempts": 3,
+                "jobs": [
+                    row(
+                        "alert-old",
+                        "queued",
+                        type="alert",
+                        queued_at=NOW - 90 * DAY,
+                        waiting_on="claim",
+                    ),
+                    row("alert-held", "running", type="alert", queued_at=NOW - 90),
+                    row("alert-done", "done", type="alert", queued_at=NOW - 90),
+                ],
+            }
+        )
+    )
+    env = {"FLEET_NOW": str(NOW), "FLEET_JOBS_CMD": f"cat {feed}"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    got = items_by_id(page)
+    assert set(got) == {"jobq:alert-old", "jobq:alert-held"}
+    assert got["jobq:alert-old"]["waiting_on"] == "claim"
+    for item in got.values():
+        assert (item["type"], item["stage"]) == ("alert", "Capture")
+    rows = [i for g in page["stalled"] for i in g["items"] if i["source"] == "job"]
+    assert [(r["id"], r["reason"]) for r in rows] == [("alert-old", "waiting")]
+
+
 def test_waiting_and_running_jobs_are_items_with_their_envelope(homes):
     feed = homes.tmp / "jobs.json"
     envelope = {

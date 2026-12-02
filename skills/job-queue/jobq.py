@@ -13,6 +13,10 @@
     jobq.py drop <id>   remove one job
     jobq.py enqueue <kind> <key> ...  queue a job from a script, print its receipt
     jobq.py status <id> the receipt of one job, as it stands now
+    jobq.py claim <id>  take a record-only item: submitted -> working, on a lease
+    jobq.py finish <id> [result]  end a claimed record-only item: completed
+    jobq.py close <id> completed|failed [result]  end an open record-only item,
+                        claimed or not
     jobq.py runner <id> the run itself, started by the launcher (or `next`),
                         never by hand
     jobq.py launcher    the long-lived process that starts runs, run by the
@@ -72,6 +76,20 @@ A quiet job (one filed by an agent that reads its status, not by the owner)
 is given up with NO_REPLY instead: its producer polls the job.
 Finished jobs stay JOBQ_KEEP_DAYS (default 14) for `list`, then are pruned.
 
+The same store is the fleet store of decision 0019: every item with no system
+of record of its own. An item may carry a type (TYPES) and a pipeline stage
+(STAGES; Capture when only a type is given). A finished item of a type is kept
+JOBQ_KEEP_DAYS_<TYPE> days (JOBQ_KEEP_DAYS_NEEDS_YOU for needs-you), else
+JOBQ_KEEP_DAYS; an open item is never pruned, whatever its type or age. A kind
+in RECORD_KINDS is record-only: its items have no handler, no probe and no run,
+so the gate and the launcher never start one and it holds no job back. Its
+envelope is required (nothing else names its owner), and whoever works it moves
+it itself: `claim` takes it (another claim is refused until the lease,
+JOBQ_LEASE_MINUTES, has passed), `finish` completes a claimed one, and `close`
+ends an open one either way, such as an alert that resolved. Each is one step
+under the queue's lock. A claim is no attempt and no limit applies: nothing
+gives up on a record-only item but its owner.
+
 A door carries the envelope and returns a receipt (docs/runbook.md, "Envelope
 and receipt"; the text is one build-standards entry in the vault, cited there,
 never restated here). `enqueue` takes the envelope fields as flags and prints
@@ -127,6 +145,12 @@ NO_REPLY = "NO_REPLY"
 CLASSES = ("dev", "ops", "finance", "life", "unclear")
 ENVELOPE_REQUIRED = ("origin", "owner", "class", "acceptance")
 ENVELOPE_FIELDS = (*ENVELOPE_REQUIRED, "fingerprint", "thread")
+# The fleet store's item types and the six pipeline stages (decision 0019).
+TYPES = ("idea", "ask", "alert", "scout", "needs-you", "doc")
+STAGES = ("Capture", "Evaluate", "Shape", "Build", "Deliver", "Learn")
+# Record-only kinds and the type of their items: no handler, no egress, no run.
+# A producer with a kind of its own registers it here.
+RECORD_KINDS = {t: t for t in TYPES}
 STATE_NAMES = {
     QUEUED: "submitted",
     RUNNING: "working",
@@ -275,10 +299,26 @@ def _stale(job: dict, now: float) -> bool:
     return True
 
 
+def _keep_seconds(job: dict) -> int:
+    """How long a finished job stays: its type's own setting, else the queue's."""
+    days = _int_env("JOBQ_KEEP_DAYS", DEFAULT_KEEP_DAYS)
+    if job.get("type"):
+        name = job["type"].upper().replace("-", "_")
+        days = _int_env(f"JOBQ_KEEP_DAYS_{name}", days)
+    return days * 86400
+
+
+def _expired(job: dict, now: float) -> bool:
+    """A finished job past its retention. An open one never is, whatever its
+    type or age."""
+    if job["status"] not in (DONE, FAILED):
+        return False
+    return now - job.get("finished_at", 0) > _keep_seconds(job)
+
+
 def _prune(d: Path, now: float) -> None:
-    keep = _int_env("JOBQ_KEEP_DAYS", DEFAULT_KEEP_DAYS) * 86400
     for p, job in _jobs(d):
-        if job["status"] in (DONE, FAILED) and now - job.get("finished_at", 0) > keep:
+        if _expired(job, now):
             p.unlink(missing_ok=True)
             _out(d, job["id"]).unlink(missing_ok=True)
             _err(d, job["id"]).unlink(missing_ok=True)
@@ -295,6 +335,8 @@ def add(
     label: str = "",
     quiet: bool = False,
     envelope: dict | None = None,
+    type: str = "",
+    stage: str = "",
     now: float | None = None,
 ) -> tuple[bool, int]:
     """Queue a job. Returns (added, jobs waiting): added is False when the
@@ -304,8 +346,25 @@ def add(
     nothing to the owner. The envelope (see `make_envelope`) is kept as given.
     A repeat of a job still waiting or running adds to its count and records
     the latest occurrence; a finished job queued again names the one it
-    reopens."""
+    reopens. A record-only kind (RECORD_KINDS) takes no handler and no probe,
+    needs the envelope, and its type is the one it is registered with. The type
+    and stage of a job already open stay as they are on a repeat."""
     now = time.time() if now is None else now
+    record = kind in RECORD_KINDS
+    if record:
+        if handler or probe or quiet:
+            raise ValueError(f"{kind} is record-only: no handler, probe or quiet")
+        if not envelope:
+            raise ValueError(f"{kind} is record-only: it needs the envelope")
+        if type and type != RECORD_KINDS[kind]:
+            raise ValueError(f"the type of kind {kind} is {RECORD_KINDS[kind]}")
+        type = RECORD_KINDS[kind]
+    if type and type not in TYPES:
+        raise ValueError(f"type must be one of {', '.join(TYPES)}")
+    if stage and stage not in STAGES:
+        raise ValueError(f"stage must be one of {', '.join(STAGES)}")
+    if type and not stage:
+        stage = STAGES[0]
     if probe and not HOST.fullmatch(probe):
         raise ValueError(f"bad probe host: {probe!r}")
     jid = job_id(kind, key)
@@ -336,6 +395,12 @@ def add(
             }
             if envelope:
                 job["envelope"] = dict(envelope)
+            if record:
+                job["record"] = True
+            if type:
+                job["type"] = type
+            if stage:
+                job["stage"] = stage
             if old is not None:
                 job["reopens"] = {
                     "id": jid,
@@ -343,8 +408,18 @@ def add(
                     "finished_at": old.get("finished_at", 0),
                 }
             _save(p, job)
-        waiting = sum(1 for _, j in _jobs(d) if j["status"] in (QUEUED, RUNNING))
+        waiting = sum(1 for j in _runs(d) if j["status"] in (QUEUED, RUNNING))
     return added, waiting
+
+
+def _runs(d: Path) -> list[dict]:
+    """The jobs the queue runs itself: every one that is not record-only."""
+    return [j for _, j in _jobs(d) if not j.get("record")]
+
+
+def _pipeline(job: dict) -> dict:
+    """The type and the pipeline stage a job carries, when it carries them."""
+    return {k: job[k] for k in ("type", "stage") if job.get(k)}
 
 
 def _latest(envelope: dict | None) -> dict:
@@ -386,11 +461,15 @@ def status_command(jid: str) -> str:
 
 
 def job_receipt(jid: str, url: str = "") -> dict | None:
-    """The receipt of a job as it stands now, or None when there is no such job."""
+    """The receipt of a job as it stands now, with its type and stage when it
+    has them, or None when there is no such job."""
     job = get(jid)
     if job is None:
         return None
-    return receipt(jid, url or status_command(jid), job["status"])
+    return {
+        **receipt(jid, url or status_command(jid), job["status"]),
+        **_pipeline(job),
+    }
 
 
 def get(jid: str) -> dict | None:
@@ -405,7 +484,7 @@ def position(jid: str) -> tuple[int, int] | None:
     passed by a file that needs none, so the place is the queue's order, not
     a promise."""
     with locked() as d:
-        live = [j for _, j in _jobs(d) if j["status"] in (QUEUED, RUNNING)]
+        live = [j for j in _runs(d) if j["status"] in (QUEUED, RUNNING)]
     live.sort(key=lambda j: (j["status"] != RUNNING, j["queued_at"]))
     for n, j in enumerate(live, 1):
         if j["id"] == jid:
@@ -417,7 +496,7 @@ def _runnable(d: Path, now: float) -> list[dict]:
     """The jobs that may run, oldest first; none while another is running: one
     at a time, so a backlog never runs several downloads and transcriptions at
     once."""
-    jobs = [j for _, j in _jobs(d)]
+    jobs = _runs(d)
     if any(j["status"] == RUNNING and not _stale(j, now) for j in jobs):
         return []
     ready = [j for j in jobs if j["status"] == QUEUED or _stale(j, now)]
@@ -447,7 +526,7 @@ def claim(jid: str, now: float | None = None) -> dict | None:
     """Mark the job running and count the attempt, with no runner: `next`
     claims and starts a job in one step. None when it is not the job to run
     (gone, finished, another one is running, or an older job whose egress
-    answers goes first)."""
+    answers goes first). A record-only item is claimed by `claim_record`."""
     now = time.time() if now is None else now
     with locked() as d:
         ready = _runnable(d, now)
@@ -461,6 +540,58 @@ def claim(jid: str, now: float | None = None) -> dict | None:
         _claim(job, now)
         _save(_path(d, jid), job)
         return job
+
+
+def _load_record(d: Path, jid: str) -> dict:
+    """Under the lock: a record-only item, or ValueError naming what it is not."""
+    job = _load(_path(d, jid))
+    if job is None:
+        raise ValueError(f"no job {jid}")
+    if not job.get("record"):
+        raise ValueError(f"{jid} is not record-only: the queue runs it")
+    return job
+
+
+def claim_record(jid: str, now: float | None = None) -> dict:
+    """Take a record-only item: submitted, or working past its lease, becomes
+    working. ValueError when another claim holds it or it is finished."""
+    now = time.time() if now is None else now
+    with locked() as d:
+        job = _load_record(d, jid)
+        if job["status"] != QUEUED and not _stale(job, now):
+            raise ValueError(f"{jid} is {STATE_NAMES[job['status']]}: not claimed")
+        job.update(status=RUNNING, claimed_at=now)
+        _save(_path(d, jid), job)
+        return job
+
+
+def _end_record(
+    jid: str, frm: tuple[str, ...], to: str, result: str, now: float | None
+) -> None:
+    now = time.time() if now is None else now
+    with locked() as d:
+        job = _load_record(d, jid)
+        if job["status"] not in frm:
+            names = " or ".join(STATE_NAMES[s] for s in frm)
+            raise ValueError(f"{jid} is {STATE_NAMES[job['status']]}, not {names}")
+        job.update(status=to, result=" ".join(result.split())[:500], finished_at=now)
+        _save(_path(d, jid), job)
+
+
+def finish_record(jid: str, result: str = "", now: float | None = None) -> None:
+    """A claimed record-only item is completed. A lease that ran out with no
+    other claim does not matter: the work is done."""
+    _end_record(jid, (RUNNING,), DONE, result, now)
+
+
+def close_record(
+    jid: str, state: str, result: str = "", now: float | None = None
+) -> None:
+    """An open record-only item, claimed or not, is `completed` or `failed`."""
+    to = {STATE_NAMES[s]: s for s in (DONE, FAILED)}.get(state)
+    if to is None:
+        raise ValueError("close takes completed or failed")
+    _end_record(jid, (QUEUED, RUNNING), to, result, now)
 
 
 def running(jid: str) -> dict | None:
@@ -718,11 +849,20 @@ def output(jid: str, now: float | None = None) -> str:
     return text or NO_REPLY
 
 
+def _load_run(p: Path) -> dict | None:
+    """Under the lock: the job a handler reports back for. A record-only item
+    has no handler: it moves by claim_record, finish_record and close_record."""
+    job = _load(p)
+    if job is not None and job.get("record"):
+        raise ValueError(f"{job['id']} is record-only: no handler reports for it")
+    return job
+
+
 def _finish(jid: str, status: str, result: str, now: float | None) -> None:
     now = time.time() if now is None else now
     with locked() as d:
         p = _path(d, jid)
-        job = _load(p)
+        job = _load_run(p)
         if job is not None:
             job.update(status=status, result=result[:500], finished_at=now)
             _save(p, job)
@@ -738,7 +878,7 @@ def retry(jid: str, error: str, now: float | None = None) -> bool:
     failed. Returns True when that was the last attempt."""
     with locked() as d:
         p = _path(d, jid)
-        job = _load(p)
+        job = _load_run(p)
         if job is None:
             return True
         final = job["attempts"] >= max_attempts()
@@ -755,7 +895,7 @@ def release(jid: str) -> None:
     """The egress went away mid-run: back in the queue, the attempt uncounted."""
     with locked() as d:
         p = _path(d, jid)
-        job = _load(p)
+        job = _load_run(p)
         if job is not None and job["status"] == RUNNING:
             job.update(status=QUEUED, attempts=max(0, job["attempts"] - 1))
             _save(p, job)
@@ -999,6 +1139,10 @@ def listing(now: float | None = None) -> str:
     for j in sorted(jobs, key=lambda j: j["queued_at"]):
         at = time.strftime("%Y-%m-%d %H:%M", time.gmtime(j["queued_at"]))
         line = f"{j['id']}  {j['status']}  queued {at} UTC  attempts {j['attempts']}"
+        if j.get("type") or j.get("stage"):
+            line += f"  {j.get('type', '-')}/{j['stage']}"
+        if j.get("record"):
+            line += "  record-only"
         if j.get("label"):
             line += f"  {j['label']}"
         if j.get("result"):
@@ -1009,11 +1153,12 @@ def listing(now: float | None = None) -> str:
 
 def depth(now: float | None = None) -> dict:
     """How many jobs wait, run, and finished in the last 24 h: counts only, no
-    job id, label or result, so the fleet publisher can show them anywhere.
+    job id, label or result, so the fleet publisher can show them anywhere. A
+    record-only item is no job the queue runs, so it is not counted.
     Read-only: it takes no lock and prunes nothing (each job file is replaced
     whole, so a read never sees half of one)."""
     now = time.time() if now is None else now
-    jobs = [j for _, j in _jobs(root())]
+    jobs = _runs(root())
 
     def finished(status: str) -> int:
         return sum(
@@ -1066,7 +1211,10 @@ def _since(job: dict) -> float:
 def _waiting(job: dict, others_running: bool) -> dict:
     """Why a queued job has not run yet: `waiting_on` names the thing it waits
     for, `waiting` says it in one line. A job with a probe host waits for the
-    egress (by default the PC relay); one without waits for its turn."""
+    egress (by default the PC relay); one without waits for its turn; a
+    record-only item waits for whoever claims it."""
+    if job.get("record"):
+        return {"waiting_on": "claim", "waiting": "waits to be claimed"}
     if job["probe"]:
         via = "the PC relay" if egress() == DEFAULT_EGRESS else "the egress"
         return {
@@ -1083,17 +1231,13 @@ def envelopes(now: float | None = None) -> dict:
     `jobq:<job id>`, `store` jobq and `ref` the job id; `stage` the queue's own
     state and `state` its A2A name; `since` the last state change; and the
     envelope fields the job carries (`origin`, `owner`, `class`, `fingerprint`,
-    `acceptance`, `thread`). `owner` is the envelope's, else the skill that
+    `acceptance`, `thread`). An item with a type gives it, and one with a
+    pipeline stage gives that as `stage` and the queue's own state as `status`. `owner` is the envelope's, else the skill that
     answers the job. A queued job says what it waits on. Never the job's label,
     result or payload. Read-only, like `depth`: the claim stays `next`'s move."""
     now = time.time() if now is None else now
-    keep = _int_env("JOBQ_KEEP_DAYS", DEFAULT_KEEP_DAYS) * 86400
-    jobs = [
-        j
-        for _, j in _jobs(root())
-        if j["status"] not in (DONE, FAILED) or now - j.get("finished_at", 0) <= keep
-    ]
-    others_running = any(j["status"] == RUNNING for j in jobs)
+    jobs = [j for _, j in _jobs(root()) if not _expired(j, now)]
+    others_running = any(j["status"] == RUNNING and not j.get("record") for j in jobs)
     out = []
     for j in sorted(jobs, key=lambda j: j["queued_at"]):
         env = j.get("envelope") or {}
@@ -1109,7 +1253,10 @@ def envelopes(now: float | None = None) -> dict:
             "finished_at": j.get("finished_at"),
             "attempts": j["attempts"],
             "owner": env.get("owner") or j["owner"],
+            **_pipeline(j),
         }
+        if j.get("stage"):
+            item["status"] = j["status"]
         for k in ("origin", "class", "fingerprint", "acceptance", "thread"):
             if env.get(k):
                 item[k] = env[k]
@@ -1133,22 +1280,29 @@ def _enqueue(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="jobq.py enqueue", exit_on_error=False)
     ap.add_argument("kind")
     ap.add_argument("key")
-    ap.add_argument("--skill", required=True, help="the skill that answers the owner")
-    ap.add_argument("--handler", required=True, help="the handler command, a JSON list")
+    ap.add_argument("--skill", default="", help="the skill that answers the owner")
+    ap.add_argument("--handler", default="", help="the handler command, a JSON list")
     ap.add_argument("--probe", default="")
     ap.add_argument("--label", default="")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--payload", default="{}", help="a JSON object")
     ap.add_argument("--url", default="", help="what the receipt's url names")
+    ap.add_argument("--type", default="", choices=("", *TYPES))
+    ap.add_argument("--stage", default="", choices=("", *STAGES))
     for f in ENVELOPE_FIELDS:
         ap.add_argument(f"--{f}", default=None)
     try:
         a = ap.parse_args(argv)
-        handler = json.loads(a.handler)
+        record = a.kind in RECORD_KINDS
+        if record and (a.skill or a.handler):
+            raise ValueError(f"{a.kind} is record-only: no --skill or --handler")
+        if not record and not (a.skill and a.handler):
+            raise ValueError("--skill and --handler are required")
+        handler = [] if record else json.loads(a.handler)
         payload = json.loads(a.payload)
     except (argparse.ArgumentError, ValueError) as e:
         raise ValueError(f"enqueue: {e}") from e
-    if not (
+    if not record and not (
         isinstance(handler, list)
         and handler
         and all(isinstance(x, str) for x in handler)
@@ -1160,22 +1314,32 @@ def _enqueue(argv: list[str]) -> int:
     given = {f: getattr(a, f) for f in ENVELOPE_FIELDS if getattr(a, f)}
     envelope = (
         make_envelope(given, default_fingerprint=a.label or jid, default_thread=jid)
-        if given
+        if given or record
         else None
     )
     add(
         a.kind,
         a.key,
-        owner=a.skill,
+        owner=a.skill or envelope["owner"],
         handler=handler,
         probe=a.probe,
         payload=payload,
         label=a.label,
         quiet=a.quiet,
         envelope=envelope,
+        type=a.type,
+        stage=a.stage,
     )
     print(json.dumps(job_receipt(jid, a.url), separators=(",", ":")))
     return 0
+
+
+# The moves of a record-only item: the function and the argv lengths it takes.
+MOVES = {
+    "claim": (claim_record, (3,)),
+    "finish": (finish_record, (3, 4)),
+    "close": (close_record, (4, 5)),
+}
 
 
 def main(argv: list[str]) -> int:
@@ -1216,6 +1380,10 @@ def main(argv: list[str]) -> int:
             r = job_receipt(argv[2])
             print(json.dumps(r, separators=(",", ":")) if r else f"no job {argv[2]}")
             return 0 if r else 1
+        if cmd in MOVES and len(argv) in MOVES[cmd][1]:
+            MOVES[cmd][0](*argv[2:])
+            print(json.dumps(job_receipt(argv[2]), separators=(",", ":")))
+            return 0
         if cmd == "drop" and len(argv) == 3:
             print(f"dropped {argv[2]}" if drop(argv[2]) else f"no job {argv[2]}")
             return 0
@@ -1226,7 +1394,9 @@ def main(argv: list[str]) -> int:
         "usage: jobq.py next | output <id> | list [--json] | depth | ages | drop <id> | status <id>\n"
         "       jobq.py enqueue <kind> <key> --skill S --handler JSON [--probe H] [--label L]\n"
         "         [--quiet] [--payload JSON] [--url U] [--origin O --owner W --class C\n"
-        "         --acceptance A [--fingerprint F] [--thread T]]",
+        "         --acceptance A [--fingerprint F] [--thread T]] [--type T] [--stage S]\n"
+        f"         (a record-only kind, {', '.join(RECORD_KINDS)}: no --skill or --handler)\n"
+        "       jobq.py claim <id> | finish <id> [result] | close <id> completed|failed [result]",
         file=sys.stderr,
     )
     return 2
