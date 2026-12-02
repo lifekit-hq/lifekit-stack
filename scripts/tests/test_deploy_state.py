@@ -18,10 +18,12 @@ REPO = Path(__file__).resolve().parents[2]
 DEPLOY = (REPO / "scripts/deploy.sh").read_text()
 LIB = REPO / "scripts/lib"
 
-INSTALLED_FROM = "say \"installed host components (host fact, report-only)\""
+INSTALLED_FROM = 'say "installed host components (host fact, report-only)"'
 INSTALLED_TO = "# ─── Identity provider: host facts, report-only"
-CLOSING_FROM = "if (( ${#DEPLOY_FAILURES[@]} )); then\n  say \"post-deploy assertions failed\""
-CLOSING_TO = "\n}\n\nmain \"$@\""
+CLOSING_FROM = (
+    'if (( ${#DEPLOY_FAILURES[@]} )); then\n  say "post-deploy assertions failed"'
+)
+CLOSING_TO = '\n}\n\nmain "$@"'
 
 HOST = {
     "component": "fleet-publisher",
@@ -54,7 +56,18 @@ def run_end(tmp_path, steps, status, failures=()):
     git = ["git", "-C", str(repo)]
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run(
-        [*git, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"],
+        [
+            *git,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
         check=True,
     )
     state = tmp_path / "state/deploy-state.json"
@@ -139,7 +152,15 @@ def test_another_failed_assertion_stays_a_hard_failure_even_with_host_steps(tmp_
     assert doc["steps"] == [HOST]
     # A failed deploy never advances the OpenClaw gate.
     ref = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "-q", "refs/lifekit/last-deployed"],
+        [
+            "git",
+            "-C",
+            str(repo),
+            "rev-parse",
+            "--verify",
+            "-q",
+            "refs/lifekit/last-deployed",
+        ],
         capture_output=True,
         text=True,
         check=False,
