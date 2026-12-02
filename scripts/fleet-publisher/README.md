@@ -392,7 +392,7 @@ line), never a guess.
   `openclaw gateway call sessions.get` per session; never the config file) and
   prints the open threads. The CLI takes seconds per call, so it keeps a cache
   (`/var/lib/lifekit-fleet/a2a-threads.json`), re-reads only new or changed
-  sessions inside a 40 s budget and refreshes at most every 10 minutes (every 2
+  sessions inside a 12 s budget (saved after each session, so the 50 s status cap never loses progress) and refreshes at most every 10 minutes (every 2
   until the first pass completes). A thread is stalled past its `deadline`, or with
   no turn for the `a2a` hours in `fleet-stalled.json`. With `FLEET_A2A_CMD=` empty
   the source is `{read: false, reason: "intentionally unread: FLEET_A2A_CMD is not set"}`.
