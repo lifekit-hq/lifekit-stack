@@ -3651,7 +3651,8 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         threshold: float | None = None,
         stalled_source: str | None = None,
     ) -> dict[str, Any]:
-        """A queue counted by its published items (`item_sources[source]`)."""
+        """A queue counted by every item its source read (`item_sources[source]`),
+        withheld ones included: withholding hides details, never the count."""
         src = item_sources.get(source) or {"read": False, "reason": "source not read"}
         if not src.get("read"):
             return of(
@@ -4074,8 +4075,9 @@ def github_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
         if not isinstance(issues, list):
             missing.append(slug)
             continue
-        count += len(issues)
-        created += [i["created"] for i in issues if i.get("created") is not None]
+        mine = [i for i in issues if not (cfg and issue_in_shape(i, cfg))]
+        count += len(mine)
+        created += [i["created"] for i in mine if i.get("created") is not None]
     if missing:
         return of(*args, read=False, reason=f"issues not read for {', '.join(missing)}")
     cut = cfg["github"]["days"] * 86400 if cfg else None
@@ -4272,6 +4274,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     problem_sources = sources and {**sources, "clip": {"read": clip_checked}}
     problem_list = problems(stalled_rows, problem_sources, state, args.now, errors)
     items: list[dict[str, Any]] = []
+    counted: list[dict[str, Any]] = []
     item_sources: dict[str, dict[str, Any]] = {}
     door_read = (doc_door_items(door_entries), door_source)
     devclaw_got = (devclaw_items(devclaw_entries), devclaw_source)
@@ -4284,6 +4287,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         ("unrouted", lambda _errors: (unrouted_items(unrouted_doc), unrouted_source)),
     ):
         got, item_sources[name] = read(errors)
+        counted.extend(got)
         safe = [i for i in got if not withheld(i, pattern)]
         if len(safe) < len(got):
             errors.append(
@@ -4293,6 +4297,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         items.extend(safe)
     item_sources["jobq"] = jobq
     got = job_items(job_doc)
+    counted.extend(got)
     safe = [i for i in got if not withheld(i, pattern)]
     if len(safe) < len(got):
         errors.append(
@@ -4327,7 +4332,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "cfg": cfg,
             "rows": stalled_rows,
             "sources": sources,
-            "items": items,
+            "items": counted,
             "item_sources": item_sources,
             "clip": clip_section,
             "clip_source": clip_source,

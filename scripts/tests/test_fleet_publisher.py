@@ -6783,6 +6783,45 @@ def test_a_row_fed_by_two_stores_is_unread_when_either_is_unread(homes):
     assert row["reason"] == "kit-notes: FLEET_KIT_HELD_CMD is not set"
 
 
+def test_a_withheld_item_still_counts_in_its_read_row(homes):
+    feed = homes.tmp / "finance.json"
+    feed.write_text(
+        json.dumps(
+            [
+                {"kind": "alert", "id": "a", "title": "A", "since": "2027-01-10"},
+                {
+                    "kind": "alert",
+                    "id": "b",
+                    "title": "key ghp_" + "a" * 30,
+                    "since": "2027-01-08",
+                },
+            ]
+        )
+    )
+    env = {"FLEET_NOW": str(NOW), "FLEET_FINANCE_CMD": f"cat {feed}"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert [i["id"] for i in page["items"] if i["store"] == "finance-db"] == [
+        "finance-db:alert/a"
+    ]
+    fin = pipeline_by_id(page)["finance:evaluate"]
+    assert fin["read"] is True and fin["count"] == 2
+    assert fin["oldest_age_s"] == 7 * DAY + 8 * 3600  # the withheld item, 2027-01-08
+
+
+def test_an_issue_in_shape_is_counted_in_shape_not_again_in_build(homes):
+    vps, env = shape_world(
+        homes,
+        [task("t", repo="o/alpha")],
+        [gh_issue(5, 5 * DAY, ["intake:ask"]), gh_issue(6, 2 * DAY, ["bug"])],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    got = pipeline_by_id(status(homes))
+    assert got["build:build"]["read"] is True
+    assert got["build:build"]["count"] == 1
+    assert got["build:build"]["oldest_age_s"] == 2 * DAY
+
+
 def test_a_source_read_as_empty_is_zero_and_read(homes):
     feed = homes.tmp / "finance.json"
     feed.write_text("[]")
@@ -6799,9 +6838,7 @@ def test_a_scout_block_without_judge_hours_leaves_the_scout_row_unread(homes):
     path.write_text(json.dumps(cfg))
     home = side_home(homes)
     assert (
-        homes.run(
-            home, FLEET_NOW=str(NOW), FLEET_STALLED_CONFIG=str(path)
-        ).returncode
+        homes.run(home, FLEET_NOW=str(NOW), FLEET_STALLED_CONFIG=str(path)).returncode
         == 0
     )
     rows = [q for q in status(homes)["pipeline"] if q["type"] == "scout"]
