@@ -6369,3 +6369,19 @@ def test_an_unmapped_native_state_is_null_with_the_native_name_kept():
     )
     assert item["state"] is None and item["native_state"] == "weird"
     assert item["profile"] == {"id": "idea", "version": "8"}
+
+
+@pytest.mark.parametrize(
+    ("held", "want"),
+    [
+        ({"id": "build", "version": 2}, {"id": "build", "version": "2"}),
+        ("build@3", {"id": "build", "version": "3"}),
+        ({"id": "build"}, None),
+        ({"id": "build", "version": ["2"]}, None),
+        ({"id": "build", "version": True}, None),
+        ("build", None),
+        (7, None),
+    ],
+)
+def test_a_held_profile_without_a_usable_version_is_never_given_one(held, want):
+    assert fleet_status.item_profile("devclaw", held) == want

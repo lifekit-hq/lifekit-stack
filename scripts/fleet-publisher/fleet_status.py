@@ -1626,17 +1626,21 @@ def a2a_state(source: str, native: str) -> str | None:
 def item_profile(source: str, held: Any = None) -> dict[str, str] | None:
     """`{id, version}`: the profile the source's own record names (a `{id,
     version}` object or `id@version`), else the source's profile at the current
-    version; None for a source with neither."""
+    version when the record names none. A named profile without a usable id
+    and version is None, never a guessed version."""
+    if held is None:
+        pid = SOURCE_PROFILES.get(source, "")
+        return {"id": pid, "version": PROFILE_VERSION} if pid else None
     if isinstance(held, dict):
-        pid, ver = (
-            one_line(held.get("id"), TITLE_CUT),
-            one_line(held.get("version"), 40),
-        )
+        version = held.get("version")
+        if isinstance(version, int) and not isinstance(version, bool):
+            version = str(version)
+        pid, ver = one_line(held.get("id"), TITLE_CUT), one_line(version, 40)
     elif isinstance(held, str):
         pid, _, ver = one_line(held, TITLE_CUT).partition("@")
     else:
-        pid, ver = SOURCE_PROFILES.get(source, ""), PROFILE_VERSION
-    return {"id": pid, "version": ver or PROFILE_VERSION} if pid else None
+        return None
+    return {"id": pid, "version": ver} if pid and ver else None
 
 
 def envelope_item(
