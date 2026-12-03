@@ -47,6 +47,8 @@ reports/. The converter is MarkItDown in the job's own pinned venv
 from __future__ import annotations
 
 import base64
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -127,6 +129,23 @@ def _private(path: Path) -> Path:
 def load_state() -> dict:
     f = HOME / "state.json"
     return json.loads(f.read_text()) if f.exists() else {"docs": {}}
+
+
+@contextlib.contextmanager
+def state_lock():
+    """Exclusive lock for a command that loads, changes and saves state.json.
+
+    Held for the whole of `scan` and `report`, so an overlapping run waits
+    instead of saving over the other's write. Not re-entrant: take it once, at
+    the command, never inside a helper.
+    """
+    _private(HOME)
+    fd = os.open(HOME / "state.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)  # closing releases the lock
 
 
 def save_state(state: dict) -> None:
@@ -314,6 +333,11 @@ def print_guide() -> None:
 
 
 def scan(days: int, limit: int) -> int:
+    with state_lock():
+        return _scan(days, limit)
+
+
+def _scan(days: int, limit: int) -> int:
     state = load_state()
     flush_logs(state)
     copy_pending(state)
@@ -701,6 +725,11 @@ def body_from_flags(args: list[str]) -> str | None:
 
 
 def report(doc_id: str, args: list[str] | None = None) -> int:
+    with state_lock():
+        return _report(doc_id, args)
+
+
+def _report(doc_id: str, args: list[str] | None = None) -> int:
     state = load_state()
     rec = state["docs"].get(doc_id)
     if rec is None:
