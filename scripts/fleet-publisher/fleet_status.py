@@ -3543,12 +3543,14 @@ def withheld(item: dict[str, Any], pattern: re.Pattern[str] | None) -> bool:
     return bool(pattern and pattern.search(json.dumps(item)))
 
 
-# --- queues: one summary row per queue of the six-stage model ---------------------
+# --- queues: one part per legacy source, folded into the pipeline view ------------
 #
-# Decision 0019: every queue sits in one of six stages, and the fleet page shows
-# the queue system by stage. One row per queue, read from what this run already
-# read (no second read of any store). A queue whose source is unread carries
-# `read: false`, a reason, and null `count`, `oldest_age_s` and `stalled`: never 0.
+# Decision 0019: every item has a type and sits in one of six stages, and the fleet
+# page shows the queue system by stage. `queue_summary` builds one part per legacy
+# source from what this run already read (no second read of any store); the
+# published rows are the per-type x stage fold of `pipeline_rows`. A part whose
+# source is unread carries `read: false`, a reason, and null `count`,
+# `oldest_age_s` and `stalled`: never 0.
 
 QUEUE_STAGES = ("capture", "evaluate", "shape", "build", "deliver", "learn")
 NO_THRESHOLDS = "no stalled thresholds read"
@@ -3569,10 +3571,10 @@ def queue_row(
     stalled: int | None = None,
     now: int = 0,
 ) -> dict[str, Any]:
-    """One queue row. `oldest` is the epoch of the oldest waiting item, published
-    as an age; `threshold` the seconds after which an item is stalled (null when
-    no rule governs the queue, then `stalled` is null too). An unread row keeps
-    only its reason."""
+    """One source part of a pipeline row. `oldest` is the epoch of the oldest
+    waiting item, published as an age; `threshold` the seconds after which an
+    item is stalled (null when no rule governs the queue, then `stalled` is null
+    too). An unread row keeps only its reason."""
     assert stage in QUEUE_STAGES
     if not read:
         count = oldest = stalled = None
@@ -3595,7 +3597,7 @@ def queue_row(
 
 
 def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
-    """The queue rows, in stage order. `ctx` holds what `build` already read:
+    """The pipeline rows, in stage order. `ctx` holds what `build` already read:
     now, cfg, stalled rows, `stalled_sources`, items and `item_sources`, the clip
     section and source, the intake spool, the backlog records and the issues of
     the registered projects. A queue with no adapter merged is published unread
