@@ -16,7 +16,11 @@ import { accessSync, constants } from "node:fs";
 
 const RUN_TIMEOUT_MS = 15_000;
 
-/** `run` for the real script: no shell, a bare environment, bounded in time. */
+/** Retention is read from the environment by every call (it prunes the whole store). */
+const retentionEnv = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("JOBQ_KEEP_DAYS")));
+
+/** `run` for the real script: no shell, a bare environment plus the queue's retention, bounded in time. */
 export function execRunner({ python = "python3", script, dir }) {
   return (args) =>
     new Promise((resolve) => {
@@ -26,7 +30,7 @@ export function execRunner({ python = "python3", script, dir }) {
         {
           timeout: RUN_TIMEOUT_MS,
           maxBuffer: 1_000_000,
-          env: { PATH: process.env.PATH, JOBQ_DIR: dir, PYTHONDONTWRITEBYTECODE: "1", HOME: "/tmp" },
+          env: { ...retentionEnv(), PATH: process.env.PATH, JOBQ_DIR: dir, PYTHONDONTWRITEBYTECODE: "1", HOME: "/tmp" },
         },
         (err, stdout, stderr) => {
           const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
@@ -52,7 +56,7 @@ export function createJobqStore({ run, dir = "", writable = (d) => accessSync(d,
     /** The item's receipt, or null when there is no such item. */
     async status(id) {
       const out = await run(["status", id]);
-      if (out.code === 1 && !parseReceipt(out)) return null;
+      if (out.code === 1 && /^no job /.test(out.stdout)) return null;
       if (out.code !== 0) throw fail("status", out);
       return parseReceipt(out);
     },

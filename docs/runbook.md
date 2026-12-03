@@ -7963,7 +7963,7 @@ still uses it.
 notes: the same alert would arrive twice. It still runs (until the follow-up issue removes it
 together with the `ops-door-escalate` timer, the spool and the alert half of the fm-inbox), still
 tracks each rule's state, and still notes a Prometheus or Loki outage, which Grafana cannot
-report about itself. `poll_alerts.py --rule-notes` brings the per-rule notes back.
+report about itself.
 
 `scripts/alert-inbox/poll_alerts.py` (see `scripts/alert-inbox/README.md`) reads the
 provisioned alert rules' own queries from `rules.yml` (PromQL) and `rules-agent-mail.yml`
@@ -8065,7 +8065,7 @@ with a trace id; `/metrics` carries `ops_door_events_total{outcome=...}`
 **Until the follow-up lands.** The `ops-door-escalate` timer and its spool
 (`scripts/ops-door/`) are left installed and idle: the door no longer spools anything, so the
 timer finds nothing. `install-ops-door.sh --check` still reports on it. The poller above still
-runs, with its rule notes off. The follow-up issue removes the poller, the escalator timer and
+runs, with no per-rule notes. The follow-up issue removes the poller, the escalator timer and
 spool, and the alert half of the fm-inbox.
 The fleet publisher still reads the spool directory (`FLEET_OPS_SPOOL_DIR`) for its
 `ops_spool` stalled row (a call waiting longer than `ops_spool.minutes` in

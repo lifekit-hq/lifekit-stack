@@ -8,7 +8,7 @@ a new listener, a Grafana contact-point change, or Grafana admin credentials.
 > the fleet store (`docs/runbook.md` "Ops door"). So the poller no longer notes
 > a rule starting to fire or resolving: the same alert would arrive twice. It
 > still tracks state and still notes a Prometheus or Loki outage, which Grafana
-> cannot report about itself; `--rule-notes` turns the per-rule notes back on.
+> cannot report about itself.
 > The poller, its timer and the alert half of the fm-inbox are removed in a
 > follow-up issue; read the rest of this page as what it did until then.
 
@@ -53,12 +53,8 @@ Each run:
    `alerting` -> `normal`) kept in a JSON file under
    `~/.local/state/lifekit-alert-inbox/state.json` (`--state-file` to
    override).
-3. With `--rule-notes` only (off by default, see the note at the top), calls
-   `fm-inbox.sh note` exactly once per transition: a rule starting to
-   fire ("alert firing: ..."), or the same rule resolving ("alert
-   resolved: ..."). A resolved note is sent for every severity except
-   `warning`; a warning's firing note is its only note. An already-firing rule
-   is silent on every subsequent poll — no repeat notifications.
+3. Sends no per-rule note (see the note at the top): a rule starting to fire
+   or resolving reaches an agent through the ops door instead.
 4. If Prometheus or Loki cannot be reached, that is its own transition per
    backend ("cannot reach ..." / "... is reachable again"), so an outage is
    reported once, not every poll. The other backend's rules are still

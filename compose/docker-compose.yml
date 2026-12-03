@@ -517,6 +517,15 @@ services:
       OPS_DOOR_JOBQ_SCRIPT: /opt/job-queue/jobq.py
       OPS_DOOR_JOBQ_DIR: /jobq-store
       OPS_DOOR_OWNER: ${OPS_DOOR_OWNER:-firstmate}
+      # The gateway's per-type retention (compose/openclaw/docker-compose.yml):
+      # every jobq.py call prunes the whole store, so the door must prune by the
+      # same days or it deletes finished items the gateway means to keep.
+      JOBQ_KEEP_DAYS_IDEA: ${JOBQ_KEEP_DAYS_IDEA:-}
+      JOBQ_KEEP_DAYS_ASK: ${JOBQ_KEEP_DAYS_ASK:-}
+      JOBQ_KEEP_DAYS_ALERT: ${JOBQ_KEEP_DAYS_ALERT:-}
+      JOBQ_KEEP_DAYS_SCOUT: ${JOBQ_KEEP_DAYS_SCOUT:-}
+      JOBQ_KEEP_DAYS_NEEDS_YOU: ${JOBQ_KEEP_DAYS_NEEDS_YOU:-}
+      JOBQ_KEEP_DAYS_DOC: ${JOBQ_KEEP_DAYS_DOC:-}
       TZ: ${OPENCLAW_TZ:-UTC}
     volumes:
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/job-queue:/jobq-store

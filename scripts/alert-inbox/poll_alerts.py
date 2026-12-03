@@ -44,9 +44,9 @@ so this poller no longer notes them - the same alert would arrive twice. It
 still tracks state, and still notes a backend outage (a Prometheus connection
 failure is its own transition, "prometheus-unreachable" starting/resolving;
 likewise "loki-unreachable", reported once, not every poll), which Grafana
-cannot report about itself. `--rule-notes` turns the per-rule notes back on
-(`fm-inbox.sh note`, one line per transition). The poller, its timer and the
-alert half of the fm-inbox are removed in a follow-up issue.
+cannot report about itself (`fm-inbox.sh note`, one line per transition). The
+poller, its timer and the alert half of the fm-inbox are removed in a follow-up
+issue.
 """
 
 from __future__ import annotations
@@ -292,16 +292,6 @@ def notify(fm_inbox_bin: str, fm_home: str | None, text: str, dry_run: bool) -> 
     subprocess.run([fm_inbox_bin, "note", "--", text], check=True, env=env)
 
 
-def notify_resolved(
-    fm_inbox_bin: str, fm_home: str | None, rule: "Rule", text: str, dry_run: bool
-) -> None:
-    # A warning clearing needs no one: its firing note was the signal, and every
-    # note wakes firstmate. Other severities still say when they are over.
-    if rule.severity == "warning":
-        return
-    notify(fm_inbox_bin, fm_home, text, dry_run)
-
-
 def poll(
     rules_files: Sequence[Path],
     prometheus_url: str,
@@ -311,14 +301,12 @@ def poll(
     dry_run: bool,
     now: float | None = None,
     loki_url: str = DEFAULT_LOKI_URL,
-    rule_notes: bool = False,
 ) -> int:
-    """One poll. `rule_notes` is off by default: a rule starting to fire or
-    resolving reaches an agent through the ops door (Grafana's webhook, one
-    `alert` item per fingerprint, docs/runbook.md "Ops door"), so a note from
-    here would be the same alert twice. The state machine still runs, so
-    turning it back on (`--rule-notes`) does not replay what already fired. A
-    backend outage is not a rule and stays a note."""
+    """One poll. A rule starting to fire or resolving reaches an agent through
+    the ops door (Grafana's webhook, one `alert` item per fingerprint,
+    docs/runbook.md "Ops door"), so a note from here would be the same alert
+    twice: the state machine still runs, but only a backend outage, which is
+    not a rule, is noted."""
     import yaml
 
     now = time.time() if now is None else now
@@ -342,14 +330,6 @@ def poll(
         for uid in [u for u in rules_state if u not in known_uids]:
             print(f"alert-inbox: dropping state of retired rule {uid}", file=sys.stderr)
             del rules_state[uid]
-
-    def rule_firing(text: str) -> None:
-        if rule_notes:
-            notify(fm_inbox_bin, fm_home, text, dry_run)
-
-    def rule_resolved(rule: Rule, text: str) -> None:
-        if rule_notes:
-            notify_resolved(fm_inbox_bin, fm_home, rule, text, dry_run)
 
     urls = {"prometheus": prometheus_url, "loki": loki_url}
     queries = {"prometheus": query_instant, "loki": query_loki_instant}
@@ -408,68 +388,30 @@ def poll(
             condition_true = evaluate_condition(
                 value, rule.evaluator_type, rule.evaluator_param
             )
-            new_entry, transition = advance_state(
+            new_entry, _ = advance_state(
                 rule_state.get(fp), condition_true, now, rule.for_seconds
             )
             if new_entry is None:
                 rule_state.pop(fp, None)
             else:
                 rule_state[fp] = new_entry
-            if transition:
-                labels = {
-                    k: v for k, v in series.get("metric", {}).items() if k != "__name__"
-                }
-                label_text = ", ".join(f"{k}={v}" for k, v in sorted(labels.items()))
-                if transition == "start":
-                    rule_firing(
-                        f"alert firing: {rule.title} [{rule.severity}]"
-                        f" ({label_text}) since {format_started(new_entry['since'])}"
-                    )
-                else:
-                    rule_resolved(
-                        rule,
-                        f"alert resolved: {rule.title} [{rule.severity}]"
-                        f" ({label_text})",
-                    )
 
         if not results and rule.no_data_state == "Alerting":
             fp = "__no_data__"
-            new_entry, transition = advance_state(
+            new_entry, _ = advance_state(
                 rule_state.get(fp), True, now, rule.for_seconds
             )
             rule_state[fp] = new_entry
-            if transition == "start":
-                rule_firing(
-                    f"alert firing: {rule.title} [{rule.severity}]"
-                    f" (no data) since {format_started(new_entry['since'])}"
-                )
         else:
             for fp in list(rule_state.keys()):
                 if fp == "__no_data__" and results and rule.no_data_state == "Alerting":
-                    entry = rule_state[fp]
-                    new_entry, transition = advance_state(entry, False, now, 0.0)
+                    new_entry, _ = advance_state(rule_state[fp], False, now, 0.0)
                     if new_entry is None:
                         rule_state.pop(fp, None)
-                    if transition == "resolve":
-                        rule_resolved(
-                            rule,
-                            f"alert resolved: {rule.title} [{rule.severity}] (no data)",
-                        )
                 elif fp not in seen_fingerprints and fp != "__no_data__":
-                    entry = rule_state[fp]
-                    new_entry, transition = advance_state(entry, False, now, 0.0)
+                    new_entry, _ = advance_state(rule_state[fp], False, now, 0.0)
                     if new_entry is None:
                         rule_state.pop(fp, None)
-                    if transition == "resolve":
-                        labels = json.loads(fp)
-                        label_text = ", ".join(
-                            f"{k}={v}" for k, v in sorted(labels.items())
-                        )
-                        rule_resolved(
-                            rule,
-                            f"alert resolved: {rule.title} [{rule.severity}]"
-                            f" ({label_text})",
-                        )
 
         if not rule_state:
             rules_state.pop(rule.uid, None)
@@ -506,12 +448,6 @@ def main(argv: list[str] | None = None) -> int:
         "defaults to fm-inbox.sh's own home",
     )
     parser.add_argument(
-        "--rule-notes",
-        action="store_true",
-        help="also note a rule starting to fire or resolving; off by default, "
-        "the ops door carries those (docs/runbook.md 'Ops door')",
-    )
-    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="print notifications instead of calling fm-inbox.sh",
@@ -529,7 +465,6 @@ def main(argv: list[str] | None = None) -> int:
         fm_inbox_bin=args.fm_inbox_bin,
         fm_home=args.fm_home,
         dry_run=args.dry_run,
-        rule_notes=args.rule_notes,
     )
 
 
