@@ -478,6 +478,10 @@ line), never a guess.
   command (empty skips); unset, it is skipped when `FLEET_INTAKE_CMD` is set. One
   read feeds both the stalled rows and the queue items below. Their threshold is
   an optional `doc_door` block; without it the stalled source is `read: false`.
+- **Open needs-you entries** come from Kit's ledger (`FLEET_NEEDS_YOU_LEDGER`, see
+  "Queue items"), read once per run for both these rows and the queue items. Their
+  threshold is an optional `needs_you` block; without it the stalled source is
+  `read: false`. An entry with no readable `opened` date is never a row.
 - **Open devclaw goals and tasks** (lifekit-stack#754) come from
   `FLEET_DEVCLAW_CMD` (see "Queue items"), read once per run for both these
   rows and the queue items. Their threshold is an optional `devclaw` block;

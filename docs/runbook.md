@@ -4271,7 +4271,8 @@ is a stalled row under `firstmate`, with its line count per lens. Kit's held ite
 "Held items become shaping items"). The daily unrouted check is one more
 (`unrouted.hours`, 26, `FLEET_UNROUTED_STATE`: "Daily unrouted check"). Open doc-door documents are one more
 (`doc_door.open_hours`, 24, owner `life`), read by `docker exec` into the gateway like the job
-ages ("Document door").
+ages ("Document door"). Open needs-you entries are one more (`needs_you.hours`, 24, owner `life`),
+read from Kit's ledger (`FLEET_NEEDS_YOU_LEDGER`) by the same read as the queue items.
 Pending fm-inbox notes are one more (`inbox.hours`, 48, owner `firstmate`): each
 `FM_HOMES` home's `state/inbox/*.note`, needing no setting (README "Stalled items").
 The two door spools are one more each (issue 744): the intake door's gateway spool after
