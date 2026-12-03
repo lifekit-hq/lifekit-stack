@@ -195,6 +195,24 @@ def test_publishes_world_readable_copy_and_worker_counts(fleet):
     assert not [p for p in fleet.prom.iterdir() if p.name != "fleet.prom"]
 
 
+def test_invalid_reason_gauge_carries_the_invalidity_kind(fleet):
+    fleet.write(
+        summary(
+            valid=False,
+            reason="in-flight backlog item has no child metadata: x",
+            invalidity={"kind": "orphan_in_flight", "ids": ["x"]},
+        )
+    )
+    assert fleet.run().returncode == 0
+    home = fleet.tmp.name
+    assert (
+        fleet.metrics()[
+            f'fleet_home_summary_invalid_reason{{home="{home}",kind="orphan_in_flight"}}'
+        ]
+        == 1
+    )
+
+
 def test_home_invalidity_is_passed_through_as_is(fleet):
     invalidity = {"kind": "terminal_in_flight", "ids": ["done-task", "other"]}
     fleet.write(
@@ -1214,6 +1232,15 @@ def test_every_home_is_published_with_each_item_tagged_by_its_home(homes):
     assert m["fleet_summary_generated_timestamp_seconds"] == NOW - 90
     assert m['fleet_home_summary_valid{home="fm-vps"}'] == 1
     assert m['fleet_home_summary_valid{home="firstmate"}'] == 0
+    # An invalid home carries its reason kind next to the gauge; a valid one none.
+    assert (
+        m['fleet_home_summary_invalid_reason{home="firstmate",kind="unspecified"}'] == 1
+    )
+    assert not [
+        k
+        for k in m
+        if k.startswith("fleet_home_summary_invalid_reason") and "fm-vps" in k
+    ]
     assert m['fleet_home_summary_generated_timestamp_seconds{home="fm-vps"}'] == (
         NOW - 30
     )
@@ -1547,6 +1574,7 @@ def test_an_unreadable_home_is_left_out_and_fails_the_run(homes, source, code):
     assert "ghp_" not in (homes.out / "home-summary.json").read_text()
     m = homes.metrics()
     assert m['fleet_home_summary_valid{home="broken"}'] == 0
+    assert m['fleet_home_summary_invalid_reason{home="broken",kind="unpublished"}'] == 1
     assert 'fleet_home_summary_generated_timestamp_seconds{home="broken"}' not in m
     assert m["fleet_summary_generated_timestamp_seconds"] == NOW - 30
 
@@ -6869,6 +6897,10 @@ def test_a_failed_run_reports_an_invalid_home_invalid_not_fresh(fleet):
     assert fleet.run().returncode == 3
     m = fleet.metrics()
     assert m["fleet_summary_valid"] == 0
+    home = fleet.tmp.name
+    assert (
+        m[f'fleet_home_summary_invalid_reason{{home="{home}",kind="unspecified"}}'] == 1
+    )
     assert m["fleet_summary_generated_timestamp_seconds"] == NOW - 20
 
 

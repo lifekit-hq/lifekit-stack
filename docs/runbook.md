@@ -4173,6 +4173,7 @@ directory, totals over every home: `fleet_workers{state}`,
 `fleet_summary_valid` (every home valid), `fleet_summary_generated_timestamp_seconds`
 (the oldest home's), and per home `fleet_home_summary_valid{home}` and
 `fleet_home_summary_generated_timestamp_seconds{home}`, plus
+`fleet_home_summary_invalid_reason{home,kind}` (1 for each invalid home; the reason text is the home's row under `homes` on the fleet page), plus
 `fleet_publisher_last_success_timestamp_seconds`. Grafana's `box` dashboard has
 a Fleet row for them. It also copies each home's validated
 `data/fleet-metrics/daily.jsonl` rows into
@@ -8149,6 +8150,7 @@ the rule, labels, what was done and the verification result:
 | `finance-retention-stale` (warning) | As `finance-backup-verify-stale` for the retention jobs; ISSUE | | 3 days |
 | `finance-job-consecutive-failures` (warning) | Grep the job in the API logs; a provider outage or rate limit is log-only; a code cause: ISSUE | An expired bank consent or API key | A credential cause: report. Failing over 24 h |
 | `fleet-summary-stale` (warning) | Read `fleet_home_summary_generated_timestamp_seconds{home}` in `/var/lib/node_exporter/textfile/fleet.prom`. For the agent's own home, run its session-start recovery; for any other home, log-only (its keeper restarts it; never touch another home) | | Another home stale over 60 min |
+| `fleet-summary-invalid` (warning) | Open the fleet page: the `homes` row of each invalid home carries `reason` and `invalidity`; `fleet_home_summary_invalid_reason{home,kind}` names the home and kind. The cause is that home's state (e.g. `orphan_in_flight`): report it to the owning home, never edit it from here | | Invalid over 24 h |
 | `grafana-notification-delivery-failing` (critical) | `docker logs compose-grafana-1 --since 30m \| grep -i notif` | Repairing the Telegram bot setup | R1: R4 (the phone path is blind) |
 | `grafana-rule-evaluation-failing` (critical) | Grafana's log names the rule uid; ISSUE: a fix PR to the rule file (the deploy reloads Grafana) | | R2, or over 2 h |
 | `prometheus-config-reload-failing` (critical) | `docker logs compose-prometheus-1 --tail 50`; ISSUE | | R1 |

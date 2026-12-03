@@ -167,7 +167,7 @@ the stamp's critical path. Order and cadence of a run:
 - **A run that fails still refreshes the freshness gauges.** If a run dies before
   `fleet.prom` is replaced, the four freshness gauges (`fleet_summary_valid`,
   `fleet_summary_generated_timestamp_seconds`, `fleet_home_summary_valid{home}`,
-  `fleet_home_summary_generated_timestamp_seconds{home}`) are rewritten in place from
+  `fleet_home_summary_generated_timestamp_seconds{home}`; plus `fleet_home_summary_invalid_reason{home,kind}` for an invalid home) are rewritten in place from
   each home's own summary; every other line, and the last-success time, stay the
   last good run's. The value is the home's real `generated_epoch`, so a home whose
   own loop died still ages. With no readable home nothing is touched, so the
