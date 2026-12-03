@@ -199,6 +199,7 @@ if [ ! -d "${STATE_DIR}" ]; then
     "${STATE_DIR}/tasks" \
     "${STATE_DIR}/.curator-proposed"
 fi
+sudo install -d -o "$(whoami)" -g "$(whoami)" -m 0700 "${STATE_DIR}/job-queue"
 
 # ─── Runtime state out of the vault ──────────────────────────────────────────
 #

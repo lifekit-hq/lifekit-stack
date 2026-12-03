@@ -8031,6 +8031,9 @@ door holds no credential.
 (`scripts/ensure-job-queue.sh`, run by the deploy); the deploy goes red at "ops door:
 receiver live" until the store directory and the script are in place.
 
+0. The deploy creates the store directory (`/var/lib/lifekit/job-queue`, the `lifekit`
+   account's uid 1000, mode 0700, matching `jobq.py`'s own `mkdir`) before `compose up`, so a
+   fresh install does not leave Docker to create it root-owned; nothing to do by hand.
 1. Merge; the deploy rebuilds and recreates `ops-door` (python3 is in the image now) and
    reloads Grafana's provisioning. Nothing is minted or placed: delete
    `OPS_DOOR_GITHUB_TOKEN` and `OPS_DOOR_*` threshold/spool lines from the master file if
