@@ -6797,6 +6797,21 @@ def test_stalled_counts_only_the_items_the_build_row_counts(homes):
     assert pipeline_by_id(page)["build:build"]["stalled"] == 1
 
 
+def test_the_ask_row_threshold_is_the_inbox_rule_never_the_unrouted_dead_man_window(
+    homes,
+):
+    home = side_home(homes)
+    inbox_note(home, "1-held", NOW - 30 * 3600)
+    path = unrouted_state(homes, NOW - 3600, [])
+    env = {"FLEET_NOW": str(NOW), "FLEET_UNROUTED_STATE": str(path)}
+    assert homes.run(home, **env).returncode == 0
+    row = pipeline_by_id(status(homes))["ask:capture"]
+    assert row["read"] is True, row["reason"]
+    assert row["oldest_age_s"] == 30 * 3600
+    assert row["threshold_s"] == 48 * 3600  # not the unrouted check's 26h window
+    assert row["stalled"] == 0
+
+
 def test_a_build_row_is_unread_when_devclaw_is_not_read(homes):
     vps, env = shape_world(
         homes, [task("t", repo="o/alpha")], [gh_issue(6, 2 * DAY, ["bug"])]

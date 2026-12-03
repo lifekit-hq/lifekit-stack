@@ -3758,8 +3758,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "capture",
             "unrouted",
             "unrouted",
-            threshold=hours("unrouted", "hours"),
-            stalled_source="unrouted",
         )
     )
     out.append(
