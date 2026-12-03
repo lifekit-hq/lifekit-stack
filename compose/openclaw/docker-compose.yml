@@ -190,6 +190,14 @@ services:
       # socks5h:// or http:// URL or "direct". Empty means the default, the PC
       # relay at socks5h://host.docker.internal:18081.
       LIFEKIT_EGRESS_PROXY: ${LIFEKIT_EGRESS_PROXY:-}
+      # Days the queue keeps a finished item of each type (runbook, same
+      # section). Empty means 14.
+      JOBQ_KEEP_DAYS_IDEA: ${JOBQ_KEEP_DAYS_IDEA:-}
+      JOBQ_KEEP_DAYS_ASK: ${JOBQ_KEEP_DAYS_ASK:-}
+      JOBQ_KEEP_DAYS_ALERT: ${JOBQ_KEEP_DAYS_ALERT:-}
+      JOBQ_KEEP_DAYS_SCOUT: ${JOBQ_KEEP_DAYS_SCOUT:-}
+      JOBQ_KEEP_DAYS_NEEDS_YOU: ${JOBQ_KEEP_DAYS_NEEDS_YOU:-}
+      JOBQ_KEEP_DAYS_DOC: ${JOBQ_KEEP_DAYS_DOC:-}
       # The owner's chat, where the job-queue drain announces kit's verdicts:
       # the video drop door (plugins/video-drop-door, docs/runbook.md "Video
       # drop door") opens only for a message from this chat, so a verdict

@@ -2094,6 +2094,8 @@ Work that needs an egress the server lacks waits on one shared, typed queue and 
 own when the egress answers. Today the egress is the owner's PC (the yt-tunnel relay, "YouTube
 transcripts through the PC"), so the owner can send work while the PC is off and get each
 answer once it is on. Video evaluations are its first kind ("Video evaluation").
+The same store is the fleet store of decision 0019: it also holds record-only items, which
+nothing runs ("The fleet store" below).
 
 - **Skill:** `skills/job-queue` (`jobq.py`, stdlib only, plus `drain-gate.js` and a short
   `SKILL.md`), installed by the deploy into the gateway's shared skills directory
@@ -2105,7 +2107,7 @@ answer once it is on. Video evaluations are its first kind ("Video evaluation").
   (mode 0700). A job is keyed by its kind and key (a reel's shortcode, say), so the same reel
   sent twice is one job; it names the handler command the queue runs, the host its egress pre-check
   connects to (none for a file already here), its payload and a one-line label. Finished jobs are pruned after 14 days
-  (`JOBQ_KEEP_DAYS`). Nothing about a job's result beyond its first line is kept here, except a
+  (`JOBQ_KEEP_DAYS`, or the item type's own setting, "The fleet store"). Nothing about a job's result beyond its first line is kept here, except a
   finished run's output (`<job id>.out`, 0600) until a drain turn reads it. A run that dies is
   never silent: the job records the run's exit status (`run.exit`; a signal reads
   `killed by SIGKILL`) and its last stderr lines in `last_error`, a runner told to stop
@@ -2231,6 +2233,42 @@ docker exec "$G" openclaw cron edit "$ID" \
   needs no egress (a file already on the host) passes `probe=""`, and one whose producer polls
   instead of hearing an answer passes `quiet=True`. The queue,
   the gate and the cron row stay as they are.
+- **The fleet store: type, stage, record-only items** (lifekit-stack#834, decision 0019).
+  - *Type and stage.* `enqueue --type` takes `idea`, `ask`, `alert`, `scout`, `needs-you` or
+    `doc` (mail and documents are both `doc`); `--stage` takes `Capture`, `Evaluate`, `Shape`,
+    `Build`, `Deliver` or `Learn` (`Capture` when only a type is given). Both are in the receipt
+    and in `list --json`, where such an item's `stage` is the pipeline stage and `status` the
+    queue's own state; an item with neither lists as before. The fleet page's jobq items carry
+    both.
+  - *Record-only kinds.* A kind in `RECORD_KINDS` (`jobq.py`; today one per type, under the
+    type's own name) takes no `--skill`, `--handler`, `--probe` or `--quiet` and needs the
+    envelope. The drain gate and the launcher never start such an item, it holds no job back,
+    `depth` does not count it, and `list --json` shows it waiting on `claim`. Whoever works it
+    moves it: `claim <id>` (submitted to working; another claim is refused for
+    `JOBQ_LEASE_MINUTES`, 30), `finish <id> [result]` (a claimed one to completed) and
+    `close <id> completed|failed [result]` (an open one, claimed or not). Each is one step under
+    the queue's lock, prints the receipt, and exits 1 when refused. A claim past its lease can
+    be taken again and is never given up. A repeat `enqueue` of an open item adds to its count;
+    of a finished one it opens it again with `reopens`.
+  - *Retention.* A finished item is kept `JOBQ_KEEP_DAYS_<TYPE>` days (`_IDEA`, `_ASK`, `_ALERT`,
+    `_SCOUT`, `_NEEDS_YOU`, `_DOC`), else `JOBQ_KEEP_DAYS`, 14 when neither is set. Set them in `/srv/lifekit-secrets/stack.env`;
+    `compose/openclaw/docker-compose.yml` passes them to the gateway, so a change recreates it on
+    the next deploy. An open item is never pruned, whatever its type or age.
+  - *Where it lives and how a producer reaches it.* The store is the one directory above,
+    `/var/lib/lifekit/job-queue/` on the host (0700, the gateway's user), and `jobq.py` in the
+    gateway is its only writer: a producer never writes the files. One on the host (the alert
+    poller and the scout, which run as the admin account in the `docker` group) calls it through
+    the gateway, resolved with `openclaw_gateway_id` (`scripts/lib/openclaw-gateway.sh`):
+
+    ```bash
+    docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py enqueue alert <key> \
+      --origin alert-inbox --owner firstmate --class ops --acceptance "the alert is resolved"
+    docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py close alert-<key> completed "resolved"
+    ```
+
+    One inside the gateway (Kit; `door.py`, the one command the reader agent may run) calls the
+    same script with no `docker exec`. With the gateway down the call fails and the producer
+    keeps the item and tries again; nothing is queued on the side.
 - **Rollback:** `docker exec "$G" openclaw cron rm "$ID"`, revert the PR, then on the host
   `rm -r /srv/openclaw/config/skills/job-queue /var/lib/lifekit/job-queue` (the second drops
   every waiting job).
@@ -2560,7 +2598,7 @@ restated here. This section is only where this repo enforces it.
 
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
-| Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job file; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
+| Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job file (required for a record-only kind), plus `--type` and `--stage`; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`, with `type` and `stage` when the item has them; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
 | Video intake, jobs | `scripts/video-eval.sh enqueue` (also `backfill`'s `ingest` and `voice` through `video.py`) | the same flags after the link; origin is `VIDEO_EVAL_ORIGIN` | the usual line, then the receipt line; `url` is `video-eval.sh status <id>`, or the report when the item was judged before | the item's normalized link |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
 | Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |

@@ -71,7 +71,7 @@ The permission-engine hook that stops an agent at an action the owner has ruled 
 A one-pipe forced-command bridge by which an agent passes the owner's words to the supervising firstmate's captain inbox and reads replies (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send.
 
 **Shared job queue**:
-One typed queue (`skills/job-queue`) for work that needs an egress the server lacks, such as the owner's PC; jobs wait and drain when the egress answers.
+One typed queue (`skills/job-queue`) for work that needs an egress the server lacks, such as the owner's PC; jobs wait and drain when the egress answers. It is also the fleet store: every item with no system of record of its own, with a type and a pipeline stage; a record-only item is claimed and closed by its owner and never run.
 
 **Sign-in gate**:
 The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in front of the dashboard, the devclaw console and the OpenClaw dashboard, with Logto as the identity provider.

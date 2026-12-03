@@ -1105,6 +1105,12 @@ def job_native(job: Any) -> str | None:
     return ref
 
 
+def job_status(job: dict[str, Any]) -> Any:
+    """The queue's own state of a listed job: `status` for an item whose `stage`
+    is its pipeline stage (0019), else `stage` itself."""
+    return job.get("status", job.get("stage"))
+
+
 def job_stalls(
     cfg: dict[str, Any], now: int, doc: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -1117,7 +1123,7 @@ def job_stalls(
         native = job_native(job)
         if native is None:
             continue
-        status, attempts = job.get("stage"), job.get("attempts")
+        status, attempts = job_status(job), job.get("attempts")
         queued, finished = job.get("queued_at"), job.get("finished_at")
         if not all(isinstance(n, (int, float)) for n in (attempts, queued)):
             continue
@@ -1147,18 +1153,19 @@ def job_stalls(
 
 JOB_OPEN = ("queued", "running")
 JOB_CLASSES = ("dev", "ops", "finance", "life", "unclear")
-JOB_ITEM_KEYS = ("waiting_on", "waiting")
+JOB_ITEM_KEYS = ("type", "waiting_on", "waiting")
 
 
 def job_items(doc: dict[str, Any] | None) -> list[dict[str, Any]]:
     """One item per job still waiting or running, from the queue's own envelopes:
     a job carries its envelope's owner and class when it has one (else the skill
-    that answers it, and `unclear`), its queue stage and A2A state, and for a
+    that answers it, and `unclear`), its stage (the pipeline stage it carries,
+    else the queue's own), its type when it has one, its A2A state, and for a
     queued job what it waits on (the egress, today the PC relay, or its turn)."""
     items = []
     for job in (doc or {}).get("jobs", []):
         native = job_native(job)
-        if native is None or job.get("stage") not in JOB_OPEN:
+        if native is None or job_status(job) not in JOB_OPEN:
             continue
         owner = job.get("owner") if isinstance(job.get("owner"), str) else ""
         klass = job.get("class") if job.get("class") in JOB_CLASSES else "unclear"
@@ -3163,7 +3170,7 @@ def goal_item_outcomes(
     out = []
     for job in (doc or {}).get("jobs", []):
         native = job_native(job)
-        if native is None or job.get("stage") != "done":
+        if native is None or job_status(job) != "done":
             continue
         if job.get("state") not in (None, "completed"):
             continue

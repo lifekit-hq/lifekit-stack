@@ -595,10 +595,13 @@ so the dashboard can link through. Read-only; no store is written.
   native name differs from the A2A one it is kept in `native_state`. A needs-you
   record carries `origin` `kit` (the door) and the `acceptance` line "The owner
   answers in Kit's chat", with its options when it has them.
-  A jobq record adds the queue's own `stage` (`queued`, `running`) and A2A `state`
+  A jobq record adds its `stage` (the pipeline stage the item carries, `Capture` to
+  `Learn`; else the queue's own, `queued` or `running`), its `type` when it has one
+  (`idea`, `ask`, `alert`, `scout`, `needs-you`, `doc`), its A2A `state`
   (`submitted`, `working`), and `fingerprint` and `thread` when its envelope has them;
   a queued one adds `waiting_on` (`egress`: its probe host must answer through the
-  egress, by default the PC relay; `turn`: it runs when no other job is running) and
+  egress, by default the PC relay; `turn`: it runs when no other job is running;
+  `claim`: a record-only item nobody has claimed) and
   `waiting`, that reason in one line.
 - **devclaw items** publish the envelope's fields as given: `id` (already
   `devclaw:<id>`), `kind` (`goal`, `task`), `ref`, `refs` (every issue of a
