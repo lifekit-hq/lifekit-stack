@@ -3559,7 +3559,7 @@ def queue_row(
     title: str,
     stage: str,
     store: str,
-    owner: str,
+    owner: str | None,
     *,
     read: bool,
     reason: str | None = None,
@@ -3623,20 +3623,26 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             return None
         return sum(
             r["source"] == source
+            and not is_alert(r)
             and (not reasons or r["reason"] in reasons)
             and (r["home_id"], r["id"]) not in skip
             for r in rows
         )
 
-    def of(qid: str, title: str, stage: str, store: str, owner: str, **kw: Any):
-        return queue_row(qid, title, stage, store, owner, now=now, **kw)
+    def owner_of(qid: str) -> str | None:
+        block = (cfg or {}).get(OWNER_BLOCKS.get(qid, ""))
+        if not block:
+            return None
+        return block.get("default_owner" if qid == "github-issues" else "owner", "firstmate")
+
+    def of(qid: str, title: str, stage: str, store: str, **kw: Any):
+        return queue_row(qid, title, stage, store, owner_of(qid), now=now, **kw)
 
     def from_source(
         qid: str,
         title: str,
         stage: str,
         store: str,
-        owner: str,
         key: str,
         *,
         threshold: float | None,
@@ -3645,14 +3651,13 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         """A queue counted by a stalled source's own `open` and `oldest`."""
         src = (sources or {}).get(key)
         if src is None:
-            return of(qid, title, stage, store, owner, read=False, reason=NO_THRESHOLDS)
+            return of(qid, title, stage, store, read=False, reason=NO_THRESHOLDS)
         if not src.get("read") or not isinstance(src.get("open"), int):
             return of(
                 qid,
                 title,
                 stage,
                 store,
-                owner,
                 read=False,
                 reason=src.get("reason") or "source not read",
             )
@@ -3661,7 +3666,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             title,
             stage,
             store,
-            owner,
             read=True,
             count=src["open"],
             oldest=src.get("oldest"),
@@ -3674,7 +3678,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         title: str,
         stage: str,
         store: str,
-        owner: str,
         source: str,
         *,
         threshold: float | None = None,
@@ -3686,9 +3689,7 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         to the issues row."""
         src = item_sources.get(source) or {"read": False, "reason": "source not read"}
         if not src.get("read"):
-            return of(
-                qid, title, stage, store, owner, read=False, reason=src.get("reason")
-            )
+            return of(qid, title, stage, store, read=False, reason=src.get("reason"))
         here = [i for i in items if i["store"] == store]
         mine = [i for i in here if not known.intersection(i.get("refs") or ())]
         linked = {(None, i["id"]) for i in here if i not in mine}
@@ -3698,7 +3699,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             title,
             stage,
             store,
-            owner,
             read=True,
             count=len(mine),
             oldest=min(since, default=None),
@@ -3708,8 +3708,8 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             else None,
         )
 
-    def unadapted(qid: str, title: str, stage: str, store: str, owner: str, why: str):
-        return of(qid, title, stage, store, owner, read=False, reason=why)
+    def unadapted(qid: str, title: str, stage: str, store: str, why: str):
+        return of(qid, title, stage, store, read=False, reason=why)
 
     out: list[dict[str, Any]] = []
     out.append(
@@ -3718,7 +3718,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Inbox notes",
             "capture",
             "fm-inbox",
-            "firstmate",
             "inbox",
             threshold=hours("inbox", "hours"),
             stalled_source="note",
@@ -3731,7 +3730,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Intake spool",
             "capture",
             "intake-spool",
-            "firstmate",
             read=spool is not None,
             reason=ctx["spool_reason"],
             count=None if spool is None else spool["pending"],
@@ -3744,7 +3742,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Ops-door spool",
             "capture",
             "ops-door-spool",
-            "ops",
             "no ops-door spool adapter merged",
         )
     )
@@ -3754,7 +3751,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Unrouted asks",
             "capture",
             "unrouted",
-            "firstmate",
             "unrouted",
             threshold=hours("unrouted", "hours"),
             stalled_source="unrouted",
@@ -3766,7 +3762,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Scout candidates",
             "evaluate",
             "scout",
-            "firstmate",
             "scout_judge",
             threshold=hours("scout", "judge_hours"),
             stalled_source="scout-judge",
@@ -3778,13 +3773,12 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Intake index",
             "evaluate",
             "intake-index",
-            "kit",
             "no intake-index adapter merged",
         )
     )
     out.append(
         from_items(
-            "finance", "Finance items", "evaluate", "finance-db", "finance", "finance"
+            "finance", "Finance items", "evaluate", "finance-db", "finance"
         )
     )
     out.append(
@@ -3793,7 +3787,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Shape clock",
             "shape",
             "backlog-dispatch",
-            "firstmate",
             "shape",
             threshold=None
             if cfg is None or "shape" not in cfg
@@ -3807,14 +3800,13 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Kit-held items",
             "shape",
             "kit-notes",
-            "firstmate",
             "kit_held",
             threshold=hours("kit_held", "hours"),
             stalled_source="held",
         )
     )
     out.append(
-        from_items("needs-you", "Needs you", "shape", "needs-you", "kit", "needs_you")
+        from_items("needs-you", "Needs you", "shape", "needs-you", "needs_you")
     )
     out.append(clip_pending_row(ctx, of))
     out.append(github_row(ctx, of, hit))
@@ -3825,7 +3817,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Devclaw goals",
             "build",
             "devclaw",
-            "dev",
             "devclaw",
             threshold=hours("devclaw", "idle_hours"),
             stalled_source="devclaw",
@@ -3837,7 +3828,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Job queue",
             "build",
             "jobq",
-            "firstmate",
             "jobq",
             threshold=None if cfg is None else cfg["jobq"]["waiting_hours"] * 3600,
             stalled_source="job",
@@ -3849,7 +3839,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "A2A threads",
             "build",
             "a2a",
-            "firstmate",
             "a2a",
             threshold=None if cfg is None else cfg["a2a"]["idle_hours"] * 3600,
             stalled_source="thread",
@@ -3862,7 +3851,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Doc-door documents",
             "deliver",
             "doc-door",
-            "life",
             "doc_door",
             threshold=hours("doc_door", "open_hours"),
             stalled_source="doc",
@@ -3874,7 +3862,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Installed gauge",
             "deliver",
             "release-gauge",
-            "ops",
             "installed",
             threshold=hours("installed", "behind_hours"),
             stalled_source="installed",
@@ -3886,7 +3873,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Crons",
             "deliver",
             "openclaw-cron",
-            "ops",
             "no cron count adapter in the status page: scheduled work is the"
             " summary's `scheduled` list",
         )
@@ -3897,20 +3883,10 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "Decision measures",
             "learn",
             "decision-measures",
-            "firstmate",
             "no decision-measures adapter merged",
         )
     )
-    out.append(
-        unadapted(
-            "alerts",
-            "Alerts",
-            "capture",
-            "alert-feed",
-            "ops",
-            "no alert-feed adapter merged",
-        )
-    )
+    out.append(alert_row(ctx, of))
     return pipeline_rows(out)
 
 
@@ -3954,18 +3930,28 @@ PIPELINE_SOURCES = {
     "crons": "ops",
     "decision-measures": "ask",
 }
-# Who owns the next move of a pipeline row.
-PIPELINE_OWNERS = {
-    "ask": "firstmate",
-    "idea": "firstmate",
-    "ops": "ops",
-    "alert": "ops",
-    "scout": "firstmate",
-    "finance": "finance",
-    "build": "dev",
-    "clip": "clip",
-    "doc": "life",
+# The fleet-stalled.json block whose `owner` a pipeline source carries (the GitHub
+# block's is `default_owner`). A source with no block there has no owner.
+OWNER_BLOCKS = {
+    "inbox": "inbox",
+    "unrouted": "unrouted",
+    "scout": "scout",
+    "shape-clock": "shape",
+    "kit-held": "kit_held",
+    "github-issues": "github",
+    "devclaw-goals": "devclaw",
+    "clip-pending": "clip",
+    "clip-buffer": "clip",
+    "doc-door": "doc_door",
+    "installed": "installed",
 }
+# Dead-man signals and jobs past their attempts are alerts, never items of the
+# queue they were raised on: (source, reason) of a stalled row.
+ALERT_STALLS = {("unrouted", "no-run"), ("job", "attempts-exhausted")}
+
+
+def is_alert(row: dict[str, Any]) -> bool:
+    return (row["source"], row["reason"]) in ALERT_STALLS
 
 
 def pipeline_rows(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3995,12 +3981,13 @@ def pipeline_rows(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ages = [p["oldest_age_s"] for p in members if p["oldest_age_s"] is not None]
         cuts = [p["threshold_s"] for p in members if p["threshold_s"] is not None]
         hits = [p["stalled"] for p in members if p["stalled"] is not None]
+        owners = {p["owner"] for p in members if p["owner"]}
         rows.append(
             {
                 "id": f"{kind}:{stage}",
                 "type": kind,
                 "stage": stage,
-                "owner": PIPELINE_OWNERS[kind],
+                "owner": next(iter(owners)) if len(owners) == 1 else None,
                 "stores": [p["store"] for p in members],
                 "count": sum(p["count"] for p in members) if read else None,
                 "oldest_age_s": max(ages, default=None) if read else None,
@@ -4053,7 +4040,6 @@ def clip_pending_row(ctx: dict[str, Any], of: Any) -> dict[str, Any]:
         "Clip pending",
         "build",
         "clip-queue",
-        "clip",
         read=total is not None,
         reason=why,
         count=total,
@@ -4081,12 +4067,37 @@ def clip_buffer_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
         "Clip buffer",
         "deliver",
         "clip-queue",
-        "clip",
         read=total is not None,
         reason=why,
         count=total,
         threshold=cut,
         stalled=stalled,
+    )
+
+
+def alert_row(ctx: dict[str, Any], of: Any) -> dict[str, Any]:
+    """Alerts: the stalled rows that are signals, not items of a queue (the daily
+    unrouted check's dead-man, a job past its attempts). Every alert is past its
+    rule, so `stalled` is the count. Read only when both sources are."""
+    args = ("alerts", "Alerts", "capture", "stalled-rules")
+    rows, sources = ctx["rows"], ctx["sources"]
+    if rows is None or sources is None:
+        return of(*args, read=False, reason=NO_THRESHOLDS)
+    unread = [
+        f"{key}: {sources[key].get('reason') or 'source not read'}"
+        for key in ("unrouted", "jobq")
+        if not sources[key].get("read")
+    ]
+    if unread:
+        return of(*args, read=False, reason="; ".join(unread))
+    mine = [r for r in rows if is_alert(r)]
+    return of(
+        *args,
+        read=True,
+        count=len(mine),
+        oldest=min((r["since"] for r in mine), default=None),
+        threshold=min((r["threshold"] for r in mine), default=None),
+        stalled=len(mine),
     )
 
 
@@ -4104,7 +4115,7 @@ def github_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
     """Open issues of the registered projects, from the issues the open-PR
     refresh read."""
     cfg, slugs, cache = ctx["cfg"], ctx["slugs"], ctx["pr_cache"]
-    args = ("github-issues", "GitHub issues", "build", "gh", "dev")
+    args = ("github-issues", "GitHub issues", "build", "gh")
     if not os.environ.get("FLEET_GH", "gh"):
         return of(*args, read=False, reason="FLEET_GH is empty")
     if not slugs:
@@ -4139,7 +4150,7 @@ def backlog_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
     record linking an open issue is that issue's own item and is left to the
     issues row."""
     cfg = ctx["cfg"]
-    args = ("backlog", "Backlog", "build", "backlog-dispatch", "firstmate")
+    args = ("backlog", "Backlog", "build", "backlog-dispatch")
     if not ctx["backlog_read"]:
         return of(*args, read=False, reason="a home's backlog is unreadable")
     known = known_issues(ctx)

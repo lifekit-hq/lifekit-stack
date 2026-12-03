@@ -679,7 +679,17 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 - `count` adds the counted stores, `oldest_age_s` is the oldest of them (null
   when nothing waits), `threshold_s` the tightest rule among them and `stalled`
   how many items are past their own rule; `threshold_s` and `stalled` are null
-  when no rule governs the row (no threshold in `fleet-stalled.json`).
+  when no rule governs the row (no threshold in `fleet-stalled.json`). `stalled`
+  counts only stalled rows of the row's own items, so it never exceeds `count`.
+- `owner` is the `owner` of the row's source in `fleet-stalled.json` (the GitHub
+  block's `default_owner`), the same owner its stalled rows carry. It is null when
+  no store of the row has one there (jobq, A2A, the backlog, finance) or when the
+  stores name different owners.
+- **Alerts are their own row.** The stalled rows that are signals, not items of a
+  queue (the daily unrouted check's dead-man `no-run`, a job past its attempts),
+  count in `alert:capture` (store `stalled-rules`; `stalled` equals `count`), never
+  in the row of the queue they were raised on. The row is read only when the
+  unrouted check and the job queue both are.
 - **Unread is never zero.** A row is `read: false` with a `reason` and null
   `count`, `oldest_age_s` and `stalled` when any counted store is unset,
   unreadable or has no adapter yet (a partial sum is never published as the
@@ -692,7 +702,7 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 | `ask:capture` | `fm-inbox` (inbox notes), `unrouted` |
 | `idea:capture` | `intake-spool` |
 | `ops:capture` | `ops-door-spool`: no adapter yet, unread |
-| `alert:capture` | `alert-feed`: no adapter yet, unread |
+| `alert:capture` | `stalled-rules` (the dead-man and spent-job stalled rows) |
 | `scout:evaluate` | `scout` (announced candidate days not yet judged) |
 | `idea:evaluate` | `intake-index`: no adapter yet, unread |
 | `finance:evaluate` | `finance-db` |

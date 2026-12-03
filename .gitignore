@@ -87,7 +87,8 @@ compose/observability/grafana/provisioning/alerting/heartbeat.yml
 # under the project workspace; never this repo's own content.
 .goals/
 
-# sandbox placeholder files (zero-byte, recreated on disk)
+# Sandbox placeholder files (zero-byte stand-ins an agent sandbox recreates in
+# the worktree); never tracked.
 /.bash_profile
 /.bashrc
 /.claude/agents

@@ -4203,6 +4203,10 @@ def stalled_world(homes, *, a2a=True, jobs=True, issues=True):
     return vps, env
 
 
+def flat_stalled(page):
+    return [dict(i, owner=g["owner"]) for g in page["stalled"] for i in g["items"]]
+
+
 def stalled_ids(page):
     return {g["owner"]: sorted(i["id"] for i in g["items"]) for g in page["stalled"]}
 
@@ -6713,7 +6717,7 @@ def test_pipeline_has_one_row_per_type_and_stage_in_stage_order(homes):
     for q in page["pipeline"]:
         assert set(q) == PIPELINE_KEYS
         assert q["id"] == f"{q['type']}:{q['stage']}" and q["type"] in TYPES
-        assert q["owner"] and q["stores"]
+        assert q["stores"] and (q["owner"] is None or isinstance(q["owner"], str))
 
 
 def test_each_legacy_store_feeds_the_rows_of_its_own_records(homes):
@@ -6852,7 +6856,7 @@ def test_a_read_row_counts_and_ages_while_an_unread_one_stays_null(homes):
     got = pipeline_by_id(status(homes))
     fin = got["finance:evaluate"]
     assert fin["read"] is True and fin["reason"] is None
-    assert fin["stores"] == ["finance-db"] and fin["owner"] == "finance"
+    assert fin["stores"] == ["finance-db"] and fin["owner"] is None
     assert fin["count"] == 2
     assert fin["oldest_age_s"] == 5 * DAY + 8 * 3600  # 2027-01-10
     bad = got["ops:capture"]
@@ -6910,6 +6914,96 @@ def test_an_issue_in_shape_is_counted_in_shape_not_again_in_build(homes):
     assert got["build:build"]["read"] is True
     assert got["build:build"]["count"] == 1
     assert got["build:build"]["oldest_age_s"] == 2 * DAY
+
+
+def stalled_config_with(homes, **blocks):
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    for key, fields in blocks.items():
+        cfg[key].update(fields)
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    return {"FLEET_STALLED_CONFIG": str(path)}
+
+
+def test_a_row_owner_is_the_one_its_stalled_rules_are_configured_with(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    got = pipeline_by_id(status(homes))
+    # fleet-stalled.json: shape owner firstmate, installed ops, doc_door life,
+    # github default_owner dev; jobq and the finance feed have no owner there
+    assert got["build:shape"]["owner"] == "firstmate"
+    assert got["build:deliver"]["owner"] == "ops"
+    assert got["doc:deliver"]["owner"] == "life"
+    assert got["build:build"]["owner"] == "dev"
+    assert got["ops:build"]["owner"] is None
+    assert got["finance:evaluate"]["owner"] is None
+
+
+def test_a_row_owner_follows_the_config_and_is_null_when_its_stores_disagree(homes):
+    env = stalled_config_with(homes, installed={"owner": "dev"}, devclaw={"owner": "ops"})
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW), **env).returncode == 0
+    got = pipeline_by_id(status(homes))
+    assert got["build:deliver"]["owner"] == "dev"
+    # gh (dev) and devclaw (ops) count into build:build: no single owner
+    assert got["build:build"]["owner"] is None
+
+
+def test_a_dead_man_and_a_failed_job_are_alerts_not_queue_stalls(homes):
+    unrouted = unrouted_state(homes, NOW - 2 * DAY, [UNROUTED_ITEM])
+    jobs = homes.tmp / "jobs.json"
+    job = {"kind": "video", "attempts": 0, "queued_at": NOW - DAY // 2}
+    jobs.write_text(
+        json.dumps(
+            {
+                "schema": "jobq-list.v1",
+                "max_attempts": 3,
+                "jobs": [
+                    jobq_row(
+                        "spent",
+                        "failed",
+                        **{**job, "attempts": 3, "finished_at": NOW - 5000},
+                    ),
+                    jobq_row(
+                        "waiting", "queued", **{**job, "queued_at": NOW - 2 * DAY}
+                    ),
+                ],
+            }
+        )
+    )
+    env = {
+        "FLEET_NOW": str(NOW),
+        "FLEET_UNROUTED_STATE": str(unrouted),
+        "FLEET_JOBS_CMD": f"cat {jobs}",
+    }
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    got = pipeline_by_id(page)
+    # the late check and the spent job are stalled rows of the page ...
+    assert {(r["source"], r["id"]) for r in flat_stalled(page)} >= {
+        ("unrouted", "unrouted-check"),
+        ("job", "spent"),
+        ("job", "waiting"),
+    }
+    # ... counted in the alert row, never in the queue they were raised on
+    assert got["ops:build"]["count"] == 1 and got["ops:build"]["stalled"] == 1
+    assert got["ask:capture"]["count"] == 1 and got["ask:capture"]["stalled"] == 0
+    alerts = got["alert:capture"]
+    assert alerts["read"] is True and alerts["count"] == 2 and alerts["stalled"] == 2
+    assert alerts["oldest_age_s"] == 2 * DAY
+    for q in got.values():
+        if q["stalled"] is not None:
+            assert q["stalled"] <= q["count"], q["id"]
+
+
+def test_the_alert_row_is_unread_when_a_source_of_its_alerts_is_unread(homes):
+    jobs = homes.tmp / "jobs.json"
+    jobs.write_text(json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []}))
+    env = {"FLEET_NOW": str(NOW), "FLEET_JOBS_CMD": f"cat {jobs}"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    alerts = pipeline_by_id(status(homes))["alert:capture"]
+    assert alerts["read"] is False and alerts["count"] is None
+    assert alerts["stalled"] is None
+    assert alerts["reason"].startswith("unrouted: ")
+    assert "jobq" not in alerts["reason"]
 
 
 def test_a_source_read_as_empty_is_zero_and_read(homes):
