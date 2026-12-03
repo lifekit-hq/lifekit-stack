@@ -129,6 +129,9 @@ TRUNCATED = "\n... (truncated, "
 TOON_TABLE_RE = re.compile(r"^tasks\[\d+\]\{([^}]*)\}:$")
 TOON_FIELD_RE = re.compile(r"^  ([a-z_]+): (.*)$")
 PR_LINK_RE = re.compile(r"pr:(https://github\.com/[^\s,;\"]+)")
+ISSUE_LINK_RE = re.compile(
+    r"https://github\.com/([^/\s,;\"]+/[^/\s,;\"]+)/issues/([0-9]+)"
+)
 GITHUB_REMOTE_RE = re.compile(
     r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
     r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
@@ -256,6 +259,7 @@ def record(home_id: str, row: dict[str, str | None]) -> dict[str, Any]:
         "blocked": row.get("blocked") == "yes",
         "closed": row.get("closed"),
         "pr_url": pr.group(1) if pr else None,
+        "issues": [f"{repo}#{n}" for repo, n in ISSUE_LINK_RE.findall(links)],
         "hold": None,
         "created": row.get("created"),
         "stalled": None,
@@ -454,6 +458,20 @@ def open_prs(
             errors.append(
                 f"open issues of {slug} unreadable ({exc.__class__.__name__})"
             )
+
+
+def issues_unread(missing: list[str], capped: list[str]) -> str | None:
+    """Why the open issues of the registered projects are not all read: a
+    project whose list was not read, or whose list hit ISSUE_LIMIT (the oldest
+    are the ones dropped, so neither a count nor an oldest age is whole)."""
+    parts = []
+    if missing:
+        parts.append(f"issues not read for {', '.join(missing)}")
+    if capped:
+        parts.append(
+            f"open issues of {', '.join(capped)} hit the {ISSUE_LIMIT}-issue limit"
+        )
+    return "; ".join(parts) or None
 
 
 def slim_issue(raw: Any) -> dict[str, Any] | None:
@@ -1213,12 +1231,16 @@ def thread_stalls(
     idle = cfg["a2a"]["idle_hours"] * 3600
     owners = cfg["owners"]
     rows = []
+    listed, turns = 0, []
     for t in doc:
         if not isinstance(t, dict) or not isinstance(t.get("thread"), str):
             continue
         if t.get("state") in A2A_CLOSED:
             continue
+        listed += 1
         deadline, turn = parse_time(t.get("deadline")), parse_time(t.get("last_turn"))
+        if turn is not None:
+            turns.append(turn)
         if deadline is not None and now > deadline:
             since, reason, cut = deadline, "past-deadline", 0
         elif turn is not None and now - turn >= idle:
@@ -1239,7 +1261,12 @@ def thread_stalls(
                 "owner": owner,
             }
         )
-    return rows, {"read": True, "reason": None}
+    return rows, {
+        "read": True,
+        "reason": None,
+        "open": listed,
+        "oldest": min(turns, default=None),
+    }
 
 
 CLIP_CHANNELS = ("cosmos", "mind", "neural", "yc", "vice-footage")
@@ -2194,6 +2221,7 @@ def scout_judge_stalls(
     window = int(cfg["scout"]["judge_hours"] * 3600)
     owner = cfg["scout"].get("owner", "firstmate")
     rows = []
+    unjudged = [since for _, day, since in announced if day not in judged]
     for f, day, since in announced:
         if day in judged or now - since < window:
             continue
@@ -2221,7 +2249,13 @@ def scout_judge_stalls(
                 "lenses": lenses,
             }
         )
-    return rows, {"read": True, "reason": None, "announced": len(announced)}
+    return rows, {
+        "read": True,
+        "reason": None,
+        "announced": len(announced),
+        "open": len(unjudged),
+        "oldest": min(unjudged, default=None),
+    }
 
 
 def held_stalls(
@@ -2249,6 +2283,7 @@ def held_stalls(
     window = int(cfg["kit_held"]["hours"] * 3600)
     owner = cfg["kit_held"].get("owner", "firstmate")
     rows, listed = [], 0
+    sinces: list[int] = []
     for item in doc:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
             continue
@@ -2256,6 +2291,7 @@ def held_stalls(
         if not isinstance(since, int) or isinstance(since, bool):
             continue
         listed += 1
+        sinces.append(since)
         if now - since < window:
             continue
         rows.append(
@@ -2271,7 +2307,12 @@ def held_stalls(
                 "owner": owner,
             }
         )
-    return rows, {"read": True, "reason": None, "open": listed}
+    return rows, {
+        "read": True,
+        "reason": None,
+        "open": listed,
+        "oldest": min(sinces, default=None),
+    }
 
 
 def unrouted_read(errors: list[str]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
@@ -2441,6 +2482,7 @@ def shape_stalls(
     owner = cfg["shape"].get("owner", "firstmate")
     rows: list[dict[str, Any]] = []
     listed = 0
+    sinces: list[int] = []
     path = state / "shape-seen.json"
     marks = load_cache(path)
     kept: dict[str, Any] = {}
@@ -2460,6 +2502,7 @@ def shape_stalls(
         since = (
             created if created is not None else kept[f"{rec['home_id']}\t{rec['id']}"]
         )
+        sinces.append(since)
         if now - since < window:
             continue
         rec["stalled"] = stall(since, window, owner)
@@ -2476,17 +2519,20 @@ def shape_stalls(
                 "owner": owner,
             }
         )
-    missing = []
+    missing, capped = [], []
     for slug in sorted(slugs):
         hit = pr_cache.get(slug)
         issues = hit.get("issues") if isinstance(hit, dict) else None
         if not isinstance(issues, list):
             missing.append(slug)
             continue
+        if len(issues) >= ISSUE_LIMIT:
+            capped.append(slug)
         for issue in issues:
             if not issue_in_shape(issue, cfg) or issue.get("created") is None:
                 continue
             listed += 1
+            sinces.append(issue["created"])
             if now - issue["created"] < window:
                 continue
             rows.append(
@@ -2506,11 +2552,11 @@ def shape_stalls(
         source = {"read": False, "reason": "a home's backlog is unreadable"}
     elif not os.environ.get("FLEET_GH", "gh"):
         source = {"read": False, "reason": "FLEET_GH is empty"}
-    elif missing:
-        source = {"read": False, "reason": f"issues not read for {', '.join(missing)}"}
+    elif missing or capped:
+        source = {"read": False, "reason": issues_unread(missing, capped)}
     else:
         source = {"read": True, "reason": None}
-    return rows, {**source, "open": listed}
+    return rows, {**source, "open": listed, "oldest": min(sinces, default=None)}
 
 
 INSTALLED_PROM_FRESH = 3600  # the gauge rewrites it every 5 minutes
@@ -2554,6 +2600,7 @@ def installed_stalls(
             (since if m.group(1) else behind)[m.group(2)] = int(m.group(3))
     window = int(cfg["installed"]["behind_hours"] * 3600)
     owner = cfg["installed"].get("owner", "firstmate")
+    lagging = [since[n] for n in behind if behind[n] == 1 and n in since]
     rows = [
         {
             "source": "installed",
@@ -2569,7 +2616,12 @@ def installed_stalls(
         for name in sorted(behind)
         if behind[name] == 1 and name in since and now - since[name] >= window
     ]
-    return rows, {"read": True, "reason": None}
+    return rows, {
+        "read": True,
+        "reason": None,
+        "open": len(lagging),
+        "oldest": min(lagging, default=None),
+    }
 
 
 CRON_CACHE = "scheduled-gateway.json"
@@ -3491,6 +3543,644 @@ def withheld(item: dict[str, Any], pattern: re.Pattern[str] | None) -> bool:
     return bool(pattern and pattern.search(json.dumps(item)))
 
 
+# --- queues: one part per legacy source, folded into the pipeline view ------------
+#
+# Decision 0019: every item has a type and sits in one of six stages, and the fleet
+# page shows the queue system by stage. `queue_summary` builds one part per legacy
+# source from what this run already read (no second read of any store); the
+# published rows are the per-type x stage fold of `pipeline_rows`. A part whose
+# source is unread carries `read: false`, a reason, and null `count`,
+# `oldest_age_s` and `stalled`: never 0.
+
+QUEUE_STAGES = ("capture", "evaluate", "shape", "build", "deliver", "learn")
+NO_THRESHOLDS = "no stalled thresholds read"
+
+
+def queue_row(
+    qid: str,
+    title: str,
+    stage: str,
+    store: str,
+    owner: str | None,
+    *,
+    read: bool,
+    reason: str | None = None,
+    count: int | None = None,
+    oldest: int | None = None,
+    threshold: float | None = None,
+    stalled: int | None = None,
+    now: int = 0,
+) -> dict[str, Any]:
+    """One source part of a pipeline row. `oldest` is the epoch of the oldest
+    waiting item, published as an age; `threshold` the seconds after which an
+    item is stalled (null when no rule governs the queue, then `stalled` is null
+    too). An unread row keeps only its reason."""
+    assert stage in QUEUE_STAGES
+    if not read:
+        count = oldest = stalled = None
+        reason = reason or "unread"
+    else:
+        reason = None
+    return {
+        "id": qid,
+        "title": title,
+        "stage": stage,
+        "store": store,
+        "owner": owner,
+        "count": count,
+        "oldest_age_s": None if oldest is None else max(0, now - int(oldest)),
+        "threshold_s": None if threshold is None else int(threshold),
+        "read": read,
+        "reason": reason,
+        "stalled": stalled,
+    }
+
+
+def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """The pipeline rows, in stage order. `ctx` holds what `build` already read:
+    now, cfg, stalled rows, `stalled_sources`, items and `item_sources`, the clip
+    section and source, the intake spool, the backlog records and the issues of
+    the registered projects. A queue with no adapter merged is published unread
+    with that reason, so the page still lists it."""
+    now, cfg = ctx["now"], ctx["cfg"]
+    rows, sources = ctx["rows"], ctx["sources"]
+    items, item_sources = ctx["items"], ctx["item_sources"]
+
+    def hours(key: str, field: str) -> float | None:
+        value = (cfg or {}).get(key, {}).get(field)
+        return None if value is None else value * 3600
+
+    known = known_issues(ctx)
+
+    def hit(
+        threshold: float | None,
+        source: str,
+        *reasons: str,
+        skip: Any = frozenset(),
+    ) -> int | None:
+        """Stalled rows of a source (of the given reasons, when named, without
+        the `(home_id, id)` pairs in `skip`); null when no threshold governs the
+        queue."""
+        if threshold is None or rows is None:
+            return None
+        return sum(
+            r["source"] == source
+            and not is_alert(r)
+            and (not reasons or r["reason"] in reasons)
+            and (r["home_id"], r["id"]) not in skip
+            for r in rows
+        )
+
+    def owner_of(qid: str) -> str | None:
+        block = (cfg or {}).get(OWNER_BLOCKS.get(qid, ""))
+        if not block:
+            return None
+        return block.get(
+            "default_owner" if qid == "github-issues" else "owner", "firstmate"
+        )
+
+    def of(qid: str, title: str, stage: str, store: str, **kw: Any):
+        return queue_row(qid, title, stage, store, owner_of(qid), now=now, **kw)
+
+    def from_source(
+        qid: str,
+        title: str,
+        stage: str,
+        store: str,
+        key: str,
+        *,
+        threshold: float | None,
+        stalled_source: str,
+    ) -> dict[str, Any]:
+        """A queue counted by a stalled source's own `open` and `oldest`."""
+        src = (sources or {}).get(key)
+        if src is None:
+            return of(qid, title, stage, store, read=False, reason=NO_THRESHOLDS)
+        if not src.get("read") or not isinstance(src.get("open"), int):
+            return of(
+                qid,
+                title,
+                stage,
+                store,
+                read=False,
+                reason=src.get("reason") or "source not read",
+            )
+        return of(
+            qid,
+            title,
+            stage,
+            store,
+            read=True,
+            count=src["open"],
+            oldest=src.get("oldest"),
+            threshold=threshold,
+            stalled=hit(threshold, stalled_source),
+        )
+
+    def from_items(
+        qid: str,
+        title: str,
+        stage: str,
+        store: str,
+        source: str,
+        *,
+        threshold: float | None = None,
+        stalled_source: str | None = None,
+    ) -> dict[str, Any]:
+        """A queue counted by every item its source read (`item_sources[source]`),
+        withheld ones included: withholding hides details, never the count. An
+        item that refs an open GitHub issue is that issue's own item and is left
+        to the issues row, and one whose stalled row is an alert is the alerts
+        row's."""
+        src = item_sources.get(source) or {"read": False, "reason": "source not read"}
+        if not src.get("read"):
+            return of(qid, title, stage, store, read=False, reason=src.get("reason"))
+        here = [i for i in items if i["store"] == store]
+        alerts = {f"{store}:{r['id']}" for r in rows or () if is_alert(r)}
+        mine = [
+            i
+            for i in here
+            if not known.intersection(i.get("refs") or ()) and i["id"] not in alerts
+        ]
+        linked = {(None, i["id"]) for i in here if i not in mine}
+        since = [i["since"] for i in mine if i["since"] is not None]
+        return of(
+            qid,
+            title,
+            stage,
+            store,
+            read=True,
+            count=len(mine),
+            oldest=min(since, default=None),
+            threshold=threshold,
+            stalled=hit(threshold, stalled_source, skip=linked)
+            if stalled_source
+            else None,
+        )
+
+    def unadapted(qid: str, title: str, stage: str, store: str, why: str):
+        return of(qid, title, stage, store, read=False, reason=why)
+
+    out: list[dict[str, Any]] = []
+    out.append(
+        from_source(
+            "inbox",
+            "Inbox notes",
+            "capture",
+            "fm-inbox",
+            "inbox",
+            threshold=hours("inbox", "hours"),
+            stalled_source="note",
+        )
+    )
+    spool = ctx["spool"]
+    out.append(
+        of(
+            "intake-spool",
+            "Intake spool",
+            "capture",
+            "intake-spool",
+            read=spool is not None,
+            reason=ctx["spool_reason"],
+            count=None if spool is None else spool["pending"],
+            oldest=None if spool is None else spool["oldest_epoch"],
+        )
+    )
+    out.append(
+        unadapted(
+            "ops-door-spool",
+            "Ops-door spool",
+            "capture",
+            "ops-door-spool",
+            "no ops-door spool adapter merged",
+        )
+    )
+    out.append(
+        from_items(
+            "unrouted",
+            "Unrouted asks",
+            "capture",
+            "unrouted",
+            "unrouted",
+        )
+    )
+    out.append(
+        from_source(
+            "scout",
+            "Scout candidates",
+            "evaluate",
+            "scout",
+            "scout_judge",
+            threshold=hours("scout", "judge_hours"),
+            stalled_source="scout-judge",
+        )
+    )
+    out.append(
+        unadapted(
+            "intake-index",
+            "Intake index",
+            "evaluate",
+            "intake-index",
+            "no intake-index adapter merged",
+        )
+    )
+    out.append(
+        from_items("finance", "Finance items", "evaluate", "finance-db", "finance")
+    )
+    out.append(
+        from_source(
+            "shape-clock",
+            "Shape clock",
+            "shape",
+            "backlog-dispatch",
+            "shape",
+            threshold=None
+            if cfg is None or "shape" not in cfg
+            else cfg["shape"]["days"] * 86400,
+            stalled_source="shape",
+        )
+    )
+    out.append(
+        from_source(
+            "kit-held",
+            "Kit-held items",
+            "shape",
+            "kit-notes",
+            "kit_held",
+            threshold=hours("kit_held", "hours"),
+            stalled_source="held",
+        )
+    )
+    out.append(from_items("needs-you", "Needs you", "shape", "needs-you", "needs_you"))
+    out.append(clip_pending_row(ctx, of))
+    out.append(github_row(ctx, of, hit))
+    out.append(backlog_row(ctx, of, hit))
+    out.append(
+        from_items(
+            "devclaw-goals",
+            "Devclaw goals",
+            "build",
+            "devclaw",
+            "devclaw",
+            threshold=hours("devclaw", "idle_hours"),
+            stalled_source="devclaw",
+        )
+    )
+    out.append(
+        from_items(
+            "jobq",
+            "Job queue",
+            "build",
+            "jobq",
+            "jobq",
+            threshold=None if cfg is None else cfg["jobq"]["waiting_hours"] * 3600,
+            stalled_source="job",
+        )
+    )
+    out.append(
+        from_source(
+            "a2a",
+            "A2A threads",
+            "build",
+            "a2a",
+            "a2a",
+            threshold=None if cfg is None else cfg["a2a"]["idle_hours"] * 3600,
+            stalled_source="thread",
+        )
+    )
+    out.append(clip_buffer_row(ctx, of, hit))
+    out.append(
+        from_items(
+            "doc-door",
+            "Doc-door documents",
+            "deliver",
+            "doc-door",
+            "doc_door",
+            threshold=hours("doc_door", "open_hours"),
+            stalled_source="doc",
+        )
+    )
+    out.append(
+        from_source(
+            "installed",
+            "Installed gauge",
+            "deliver",
+            "release-gauge",
+            "installed",
+            threshold=hours("installed", "behind_hours"),
+            stalled_source="installed",
+        )
+    )
+    out.append(
+        unadapted(
+            "crons",
+            "Crons",
+            "deliver",
+            "openclaw-cron",
+            "no cron count adapter in the status page: scheduled work is the"
+            " summary's `scheduled` list",
+        )
+    )
+    out.append(
+        unadapted(
+            "decision-measures",
+            "Decision measures",
+            "learn",
+            "decision-measures",
+            "no decision-measures adapter merged",
+        )
+    )
+    out.append(alert_row(ctx, of))
+    return pipeline_rows(out)
+
+
+# The pipeline view (decision 0019, "Four stores, one pipeline"): one row per item
+# type x stage, never per store. Each legacy source maps to the type its items
+# are; the store is a detail of the row. A backlog record or devclaw goal that
+# names an open GitHub issue is that issue's own item, counted once as the issue.
+PIPELINE_TYPES = (
+    "build",
+    "idea",
+    "scout",
+    "clip",
+    "finance",
+    "doc",
+    "ask",
+    "alert",
+    "ops",
+)
+PIPELINE_SOURCES = {
+    # source id: type
+    "inbox": "ask",
+    "unrouted": "ask",
+    "intake-spool": "idea",
+    "ops-door-spool": "ops",
+    "alerts": "alert",
+    "scout": "scout",
+    "intake-index": "idea",
+    "finance": "finance",
+    "kit-held": "ask",
+    "needs-you": "ask",
+    "shape-clock": "build",
+    "github-issues": "build",
+    "backlog": "build",
+    "devclaw-goals": "build",
+    "clip-pending": "clip",
+    "jobq": "ops",
+    "a2a": "ask",
+    "clip-buffer": "clip",
+    "doc-door": "doc",
+    "installed": "build",
+    "crons": "ops",
+    "decision-measures": "ask",
+}
+# The fleet-stalled.json block whose `owner` a pipeline source carries (the GitHub
+# block's is `default_owner`). A source with no block there has no owner.
+OWNER_BLOCKS = {
+    "inbox": "inbox",
+    "unrouted": "unrouted",
+    "scout": "scout",
+    "shape-clock": "shape",
+    "kit-held": "kit_held",
+    "github-issues": "github",
+    "devclaw-goals": "devclaw",
+    "clip-pending": "clip",
+    "clip-buffer": "clip",
+    "doc-door": "doc_door",
+    "installed": "installed",
+}
+# Dead-man signals, jobs past their attempts and the clip channels' own rules are
+# alerts, never items of the queue they were raised on: (source, reason) of a
+# stalled row.
+ALERT_STALLS = {
+    ("unrouted", "no-run"),
+    ("job", "attempts-exhausted"),
+    ("clip", "no-post"),
+    ("clip", "buffer-short"),
+    ("clip", "failed-old"),
+    ("clip", "running-stuck"),
+}
+
+
+def is_alert(row: dict[str, Any]) -> bool:
+    return (row["source"], row["reason"]) in ALERT_STALLS
+
+
+def pipeline_rows(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge the per-source rows into one row per (type, stage), in stage order.
+    A row is read only when every store that counts into it is read: a partial
+    sum is never published as the whole. Its `count` and `stalled` add up its
+    stores, `oldest_age_s` is the oldest of them and `threshold_s` the tightest
+    rule."""
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for part in parts:
+        groups.setdefault((PIPELINE_SOURCES[part["id"]], part["stage"]), []).append(
+            part
+        )
+    order = {s: n for n, s in enumerate(QUEUE_STAGES)}
+    rows = []
+    for (kind, stage), members in sorted(
+        groups.items(), key=lambda g: (order[g[0][1]], PIPELINE_TYPES.index(g[0][0]))
+    ):
+        unread = [p for p in members if not p["read"]]
+        read = not unread
+        if read:
+            reason = None
+        elif len(members) == 1:
+            reason = unread[0]["reason"]
+        else:
+            reason = "; ".join(f"{p['store']}: {p['reason']}" for p in unread)
+        ages = [p["oldest_age_s"] for p in members if p["oldest_age_s"] is not None]
+        cuts = [p["threshold_s"] for p in members if p["threshold_s"] is not None]
+        hits = [p["stalled"] for p in members if p["stalled"] is not None]
+        owners = {p["owner"] for p in members if p["owner"]}
+        rows.append(
+            {
+                "id": f"{kind}:{stage}",
+                "type": kind,
+                "stage": stage,
+                "owner": next(iter(owners)) if len(owners) == 1 else None,
+                "stores": [p["store"] for p in members],
+                "count": sum(p["count"] for p in members) if read else None,
+                "oldest_age_s": max(ages, default=None) if read else None,
+                "threshold_s": min(cuts, default=None),
+                "read": read,
+                "reason": reason,
+                "stalled": (sum(hits) if hits else None) if read else None,
+            }
+        )
+    return rows
+
+
+def clip_totals(
+    ctx: dict[str, Any], count_of: Any
+) -> tuple[int | None, str | None, list[dict[str, Any]]]:
+    """(the total over the channels, why it is unread, the channel rows): unread
+    when the clip section is missing or any channel's number is unavailable,
+    never a partial sum."""
+    section = ctx["clip"]
+    if section is None:
+        return None, ctx["clip_source"].get("reason") or "no clip queue", []
+    chans = section["channels"]
+    values = [count_of(c) for c in chans]
+    lost = [c["queue"] for c, v in zip(chans, values, strict=True) if v is None]
+    if lost:
+        return None, f"clip count unavailable for {', '.join(lost)}", chans
+    return sum(values), None, chans
+
+
+def clip_pending_row(ctx: dict[str, Any], of: Any) -> dict[str, Any]:
+    """Sources waiting in the channels' `pending/` directories."""
+    cfg = ctx["cfg"]
+    total, why, chans = clip_totals(
+        ctx, lambda c: (c["counts"] or {}).get("pending") if c["counts"] else None
+    )
+    oldest_ages = [c["oldest"] for c in chans if c["oldest"] is not None]
+    cut = (
+        cfg["clip"]["pending_hours"] * 3600
+        if cfg and "pending_hours" in cfg.get("clip", {})
+        else None
+    )
+    rows = ctx["rows"]
+    stalled = (
+        None
+        if cut is None or rows is None
+        else sum(r["source"] == "clip" and r["reason"] == "pending-aged" for r in rows)
+    )
+    return of(
+        "clip-pending",
+        "Clip pending",
+        "build",
+        "clip-queue",
+        read=total is not None,
+        reason=why,
+        count=total,
+        oldest=None if not oldest_ages else ctx["now"] - max(oldest_ages),
+        threshold=cut,
+        stalled=stalled,
+    )
+
+
+def clip_buffer_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
+    """Rendered clips waiting to publish (`buffer_waiting`). The channels' own
+    rules (no post in the slot window, buffer short, failed, running too long)
+    are alerts, so no rule stalls an item of this row."""
+    cfg = ctx["cfg"]
+    total, why, _ = clip_totals(ctx, lambda c: c["count"])
+    cut = cfg["clip"]["slot_window_hours"] * 3600 if cfg and "clip" in cfg else None
+    stalled = None if cut is None or ctx["rows"] is None else 0
+    return of(
+        "clip-buffer",
+        "Clip buffer",
+        "deliver",
+        "clip-queue",
+        read=total is not None,
+        reason=why,
+        count=total,
+        threshold=cut,
+        stalled=stalled,
+    )
+
+
+def alert_row(ctx: dict[str, Any], of: Any) -> dict[str, Any]:
+    """Alerts: the stalled rows that are signals, not items of a queue (the daily
+    unrouted check's dead-man, a job past its attempts, a clip channel's own
+    rules). Every alert is past its rule, so `stalled` is the count. Read only
+    when all three sources are."""
+    args = ("alerts", "Alerts", "capture", "stalled-rules")
+    rows, sources = ctx["rows"], ctx["sources"]
+    if rows is None or sources is None:
+        return of(*args, read=False, reason=NO_THRESHOLDS)
+    unread = [
+        f"{key}: {sources[key].get('reason') or 'source not read'}"
+        for key in ("unrouted", "jobq", "clip")
+        if not sources[key].get("read")
+    ]
+    if unread:
+        return of(*args, read=False, reason="; ".join(unread))
+    mine = [r for r in rows if is_alert(r)]
+    return of(
+        *args,
+        read=True,
+        count=len(mine),
+        oldest=min((r["since"] for r in mine), default=None),
+        threshold=min((r["threshold"] for r in mine), default=None),
+        stalled=len(mine),
+    )
+
+
+def known_issues(ctx: dict[str, Any]) -> set[str]:
+    """`owner/repo#N` of every open issue read for the registered projects."""
+    found = set()
+    for slug in ctx["slugs"]:
+        hit = ctx["pr_cache"].get(slug)
+        issues = hit.get("issues") if isinstance(hit, dict) else None
+        found.update(f"{slug}#{i['number']}" for i in issues or [])
+    return found
+
+
+def github_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
+    """Open issues of the registered projects, from the issues the open-PR
+    refresh read."""
+    cfg, slugs, cache = ctx["cfg"], ctx["slugs"], ctx["pr_cache"]
+    args = ("github-issues", "GitHub issues", "build", "gh")
+    if not os.environ.get("FLEET_GH", "gh"):
+        return of(*args, read=False, reason="FLEET_GH is empty")
+    if not slugs:
+        return of(*args, read=False, reason="no registered project has a GitHub repo")
+    count, created, missing, capped = 0, [], [], []
+    for slug in sorted(slugs):
+        hit_ = cache.get(slug)
+        issues = hit_.get("issues") if isinstance(hit_, dict) else None
+        if not isinstance(issues, list):
+            missing.append(slug)
+            continue
+        if len(issues) >= ISSUE_LIMIT:
+            capped.append(slug)
+        mine = [i for i in issues if not (cfg and issue_in_shape(i, cfg))]
+        count += len(mine)
+        created += [i["created"] for i in mine if i.get("created") is not None]
+    if missing or capped:
+        return of(*args, read=False, reason=issues_unread(missing, capped))
+    cut = cfg["github"]["days"] * 86400 if cfg else None
+    return of(
+        *args,
+        read=True,
+        count=count,
+        oldest=min(created, default=None),
+        threshold=cut,
+        stalled=hit(cut, "issue"),
+    )
+
+
+def backlog_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
+    """Queued and in-flight backlog records, dated by their creation day. A
+    record linking an open issue is that issue's own item and is left to the
+    issues row."""
+    cfg = ctx["cfg"]
+    args = ("backlog", "Backlog", "build", "backlog-dispatch")
+    if not ctx["backlog_read"]:
+        return of(*args, read=False, reason="a home's backlog is unreadable")
+    known = known_issues(ctx)
+    live = [r for r in ctx["records"] if r["state"] in ("queued", "in_flight")]
+    open_ = [r for r in live if not known.intersection(r["issues"])]
+    linked = {(r["home_id"], r["id"]) for r in live if r not in open_}
+    made = [
+        t
+        for r in open_
+        if r["created"] and (t := parse_time(f"{r['created']}T00:00:00Z")) is not None
+    ]
+    cut = cfg["backlog"]["hours"] * 3600 if cfg else None
+    return of(
+        *args,
+        read=True,
+        count=len(open_),
+        oldest=min(made, default=None),
+        threshold=cut,
+        stalled=hit(cut, "backlog", skip=linked),
+    )
+
+
 def build(args: argparse.Namespace) -> dict[str, Any]:
     homes: list[tuple[str, str]] = args.home
     tasks_axi = os.environ.get("TASKS_AXI", "")
@@ -3632,12 +4322,14 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(f"intake depth unreadable ({exc.__class__.__name__})")
     spool: dict[str, Any] | None = None
+    spool_reason = "intake spool skipped"
     spool_argv = spool_cmd()
     if spool_argv is not None:
         try:
             spool = intake_spool(spool_argv)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(f"intake spool unreadable ({exc.__class__.__name__})")
+            spool_reason = "intake spool unreadable"
     vault = Path(os.environ.get("FLEET_VAULT") or "/srv/memory")
     how = []
     for wid, title, page in WORKFLOWS:
@@ -3649,6 +4341,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     problem_sources = sources and {**sources, "clip": {"read": clip_checked}}
     problem_list = problems(stalled_rows, problem_sources, state, args.now, errors)
     items: list[dict[str, Any]] = []
+    counted: list[dict[str, Any]] = []
     item_sources: dict[str, dict[str, Any]] = {}
     door_read = (doc_door_items(door_entries), door_source)
     devclaw_got = (devclaw_items(devclaw_entries), devclaw_source)
@@ -3661,6 +4354,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         ("unrouted", lambda _errors: (unrouted_items(unrouted_doc), unrouted_source)),
     ):
         got, item_sources[name] = read(errors)
+        counted.extend(got)
         safe = [i for i in got if not withheld(i, pattern)]
         if len(safe) < len(got):
             errors.append(
@@ -3670,6 +4364,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         items.extend(safe)
     item_sources["jobq"] = jobq
     got = job_items(job_doc)
+    counted.extend(got)
     safe = [i for i in got if not withheld(i, pattern)]
     if len(safe) < len(got):
         errors.append(
@@ -3698,6 +4393,24 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     save_cache(state / "status-goal-prs.json", goal_cache)
     save_cache(state / "status-records.json", record_cache)
     save_cache(state / "status-open-prs.json", pr_cache)
+    queues = queue_summary(
+        {
+            "now": args.now,
+            "cfg": cfg,
+            "rows": stalled_rows,
+            "sources": sources,
+            "items": counted,
+            "item_sources": item_sources,
+            "clip": clip_section,
+            "clip_source": clip_source,
+            "spool": spool,
+            "spool_reason": spool_reason,
+            "records": records,
+            "backlog_read": all(v is not None for v in by_home.values()),
+            "slugs": {r["github"] for r in rows if r["github"]},
+            "pr_cache": pr_cache,
+        }
+    )
     return {
         "schema": SCHEMA,
         "generated_epoch": args.now,
@@ -3718,6 +4431,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "clip_queue": clip_section,
         "items": items,
         "item_sources": item_sources,
+        "pipeline": queues,
         "goal_outcomes": goals,
         "goal_sources": goal_sources,
         "follow_ups": [

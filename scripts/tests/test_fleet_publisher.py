@@ -4203,6 +4203,10 @@ def stalled_world(homes, *, a2a=True, jobs=True, issues=True):
     return vps, env
 
 
+def flat_stalled(page):
+    return [dict(i, owner=g["owner"]) for g in page["stalled"] for i in g["items"]]
+
+
 def stalled_ids(page):
     return {g["owner"]: sorted(i["id"] for i in g["items"]) for g in page["stalled"]}
 
@@ -4238,7 +4242,12 @@ def test_every_queue_marks_its_aged_items_stalled_with_the_right_owner(homes):
     assert flat["waiting"]["reason"] == "waiting"
     assert flat["late"]["reason"] == "past-deadline"
     assert flat["quiet"]["reason"] == "no-turn"
-    assert page["stalled_sources"]["a2a"] == {"read": True, "reason": None}
+    assert page["stalled_sources"]["a2a"] == {
+        "read": True,
+        "reason": None,
+        "open": 3,
+        "oldest": 1799827200,
+    }
 
 
 def test_a_stalled_record_carries_its_owner_and_a_fresh_one_carries_null(homes):
@@ -4643,6 +4652,7 @@ def test_the_status_page_publishes_a_row_per_goal_of_the_goal_map(homes):
 
 
 CLIP_QUEUE = "home/clip-data/queue"
+CLIP_LIVE = ("cosmos", "mind", "neural", "yc", "vice-footage")
 
 
 def clip_iso(age):
@@ -4969,6 +4979,8 @@ def test_an_announced_scout_day_without_a_judge_record_is_stalled(homes):
         "read": True,
         "reason": None,
         "announced": 10,
+        "open": 8,
+        "oldest": 1799827200,
     }
     # The judge's row for a day clears it.
     with (judge / "data/scout/judged.tsv").open("a") as fh:
@@ -5034,7 +5046,12 @@ def test_a_component_behind_main_for_over_a_day_is_a_stalled_source(homes):
     assert row["threshold"] == 24 * 3600
     (group,) = [g for g in page["stalled"] if row in g["items"]]
     assert group["owner"] == "ops"
-    assert page["stalled_sources"]["installed"] == {"read": True, "reason": None}
+    assert page["stalled_sources"]["installed"] == {
+        "read": True,
+        "reason": None,
+        "open": 2,
+        "oldest": 1799827200,
+    }
     labels = [p["label"] for p in page["problems"]["shown"]]
     assert "fleet-publisher behind main" in labels
 
@@ -5192,6 +5209,7 @@ def test_a_held_fleet_task_left_unfiled_is_stalled_after_a_day(homes):
         "read": True,
         "reason": None,
         "open": 2,
+        "oldest": 1799910000,
     }
 
 
@@ -5615,7 +5633,12 @@ def test_an_item_in_shape_past_three_days_is_stalled_with_owner_and_age(homes):
         "threshold": 3 * DAY,
         "owner": "firstmate",
     }
-    assert page["stalled_sources"]["shape"] == {"read": True, "reason": None, "open": 4}
+    assert page["stalled_sources"]["shape"] == {
+        "read": True,
+        "reason": None,
+        "open": 4,
+        "oldest": 1799539200,
+    }
     assert any("stuck in Shape" in p["label"] for p in page["problems"]["shown"])
 
 
@@ -6640,3 +6663,446 @@ def test_an_unmapped_native_state_is_null_with_the_native_name_kept():
     )
     assert item["state"] is None and item["native_state"] == "weird"
     assert item["profile"] == {"id": "idea", "version": "8"}
+
+
+# --- the pipeline view: one row per item type x stage (0019, issue 823) -----------
+
+PIPELINE_IDS = (
+    "ask:capture",
+    "idea:capture",
+    "ops:capture",
+    "alert:capture",
+    "scout:evaluate",
+    "idea:evaluate",
+    "finance:evaluate",
+    "ask:shape",
+    "build:shape",
+    "build:build",
+    "clip:build",
+    "ops:build",
+    "ask:build",
+    "clip:deliver",
+    "doc:deliver",
+    "build:deliver",
+    "ops:deliver",
+    "ask:learn",
+)
+PIPELINE_KEYS = {
+    "id",
+    "type",
+    "stage",
+    "owner",
+    "stores",
+    "count",
+    "oldest_age_s",
+    "threshold_s",
+    "read",
+    "reason",
+    "stalled",
+}
+STAGES = ("capture", "evaluate", "shape", "build", "deliver", "learn")
+TYPES = ("build", "idea", "scout", "clip", "finance", "doc", "ask", "alert", "ops")
+
+
+def pipeline_by_id(page):
+    return {q["id"]: q for q in page["pipeline"]}
+
+
+def test_pipeline_has_one_row_per_type_and_stage_in_stage_order(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    page = status(homes)
+    assert page["schema"] == "fleet-status-page.v1"  # `pipeline` is an optional key
+    assert sorted(q["id"] for q in page["pipeline"]) == sorted(PIPELINE_IDS)
+    ranks = [STAGES.index(q["stage"]) for q in page["pipeline"]]
+    assert ranks == sorted(ranks) and set(ranks) == set(range(6))
+    for q in page["pipeline"]:
+        assert set(q) == PIPELINE_KEYS
+        assert q["id"] == f"{q['type']}:{q['stage']}" and q["type"] in TYPES
+        assert q["stores"] and (q["owner"] is None or isinstance(q["owner"], str))
+
+
+def test_each_legacy_store_feeds_the_rows_of_its_own_records(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    page = status(homes)
+    got = pipeline_by_id(page)
+    assert got["build:build"]["stores"] == ["gh", "backlog-dispatch", "devclaw"]
+    # Shape counts the captain-held records, Build the queued and in-flight ones
+    assert [q["id"] for q in page["pipeline"] if "backlog-dispatch" in q["stores"]] == [
+        "build:shape",
+        "build:build",
+    ]
+    assert [q["id"] for q in page["pipeline"] if "devclaw" in q["stores"]] == [
+        "build:build"
+    ]
+
+
+def build_world(homes, records, issues, envelopes):
+    """Records of o/alpha, its open issues, and a devclaw export: the three
+    stores that count into `build:build`."""
+    vps, env = shape_world(homes, records, issues)
+    feed = homes.tmp / "devclaw.json"
+    feed.write_text(json.dumps(envelopes))
+    return vps, {**env, "FLEET_NOW": str(NOW), "FLEET_DEVCLAW_CMD": f"cat {feed}"}
+
+
+def test_a_backlog_record_or_devclaw_goal_with_no_issue_is_its_own_build_item(homes):
+    vps, env = build_world(
+        homes,
+        [
+            task("linked", repo="o/alpha", links="https://github.com/o/alpha/issues/7"),
+            task("bare", repo="o/alpha", created="2027-01-10"),
+        ],
+        [gh_issue(7, 2 * DAY, ["bug"])],
+        [
+            devclaw_envelope("on-issue", "2027-01-15T07:00:00Z", refs=["o/alpha#7"]),
+            devclaw_envelope("bare", "2027-01-15T07:00:00Z", refs=[]),
+        ],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    row = pipeline_by_id(status(homes))["build:build"]
+    assert row["read"] is True and row["reason"] is None
+    # the issue, the unlinked record and the unlinked goal: three items, not five
+    assert row["count"] == 3
+    assert row["oldest_age_s"] == 5 * DAY + 8 * 3600  # the bare record, 2027-01-10
+
+
+def test_a_record_linking_an_issue_that_is_not_open_is_its_own_item(homes):
+    vps, env = build_world(
+        homes,
+        [task("gone", repo="o/alpha", links="https://github.com/o/alpha/issues/99")],
+        [gh_issue(7, 2 * DAY, ["bug"])],
+        [],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    assert pipeline_by_id(status(homes))["build:build"]["count"] == 2
+
+
+def test_stalled_counts_only_the_items_the_build_row_counts(homes):
+    vps, env = build_world(
+        homes,
+        [
+            task(
+                "linked",
+                repo="o/alpha",
+                created="2026-12-01",
+                links="https://github.com/o/alpha/issues/7",
+            ),
+            task("bare", repo="o/alpha", created="2026-12-01"),
+        ],
+        [gh_issue(7, 2 * DAY, ["bug"])],
+        [],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    page = status(homes)
+    assert pipeline_by_id(page)["build:build"]["stalled"] == 1
+
+
+def test_the_ask_row_threshold_is_the_inbox_rule_never_the_unrouted_dead_man_window(
+    homes,
+):
+    home = side_home(homes)
+    inbox_note(home, "1-held", NOW - 30 * 3600)
+    path = unrouted_state(homes, NOW - 3600, [])
+    env = {"FLEET_NOW": str(NOW), "FLEET_UNROUTED_STATE": str(path)}
+    assert homes.run(home, **env).returncode == 0
+    row = pipeline_by_id(status(homes))["ask:capture"]
+    assert row["read"] is True, row["reason"]
+    assert row["oldest_age_s"] == 30 * 3600
+    assert row["threshold_s"] == 48 * 3600  # not the unrouted check's 26h window
+    assert row["stalled"] == 0
+
+
+def test_a_build_row_is_unread_when_devclaw_is_not_read(homes):
+    vps, env = shape_world(
+        homes, [task("t", repo="o/alpha")], [gh_issue(6, 2 * DAY, ["bug"])]
+    )
+    assert homes.run(vps, **env).returncode == 0
+    row = pipeline_by_id(status(homes))["build:build"]
+    assert row["read"] is False and row["count"] is None
+    assert row["reason"] == "devclaw: FLEET_DEVCLAW_CMD is not set"
+
+
+def test_a_project_whose_issue_list_hits_the_limit_is_unread_not_capped(homes):
+    vps, env = build_world(
+        homes,
+        [task("t", repo="o/alpha")],
+        [gh_issue(n, DAY + n, ["bug"]) for n in range(1, 201)],
+        [],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    page = status(homes)
+    build_row = pipeline_by_id(page)["build:build"]
+    assert build_row["read"] is False and build_row["count"] is None
+    assert build_row["oldest_age_s"] is None
+    assert "o/alpha hit the 200-issue limit" in build_row["reason"]
+    shape = pipeline_by_id(page)["build:shape"]
+    assert shape["read"] is False and shape["count"] is None
+    assert "o/alpha hit the 200-issue limit" in shape["reason"]
+
+
+def test_an_unread_row_says_why_with_null_numbers_never_zero(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    got = pipeline_by_id(status(homes))
+    unread = [q for q in got.values() if not q["read"]]
+    assert {"ops:capture", "idea:evaluate", "ops:deliver", "ask:learn"} <= {
+        q["id"] for q in unread
+    }
+    for q in unread:
+        assert q["reason"], q["id"]
+        assert q["count"] is None and q["oldest_age_s"] is None, q["id"]
+        assert q["stalled"] is None, q["id"]
+    assert got["finance:evaluate"]["reason"] == "FLEET_FINANCE_CMD is not set"
+    for q in got.values():
+        if q["read"]:
+            assert q["reason"] is None
+
+
+def test_a_read_row_counts_and_ages_while_an_unread_one_stays_null(homes):
+    feed = homes.tmp / "finance.json"
+    feed.write_text(
+        json.dumps(
+            [
+                {"kind": "alert", "id": "a", "title": "A", "since": "2027-01-10"},
+                {"kind": "alert", "id": "b", "title": "B", "since": "2027-01-12"},
+            ]
+        )
+    )
+    env = {"FLEET_NOW": str(NOW), "FLEET_FINANCE_CMD": f"cat {feed}"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    got = pipeline_by_id(status(homes))
+    fin = got["finance:evaluate"]
+    assert fin["read"] is True and fin["reason"] is None
+    assert fin["stores"] == ["finance-db"] and fin["owner"] is None
+    assert fin["count"] == 2
+    assert fin["oldest_age_s"] == 5 * DAY + 8 * 3600  # 2027-01-10
+    bad = got["ops:capture"]
+    assert bad["read"] is False and bad["count"] is None
+
+
+def test_a_row_fed_by_two_stores_is_unread_when_either_is_unread(homes):
+    ledger = homes.tmp / "kit/needs-you/open.json"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(json.dumps([{"id": "a", "ask": "First?"}]))
+    env = {"FLEET_NOW": str(NOW), "FLEET_NEEDS_YOU_LEDGER": str(ledger)}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    row = pipeline_by_id(status(homes))["ask:shape"]
+    assert row["stores"] == ["kit-notes", "needs-you"]
+    # needs-you is read, Kit's held items are not: never a partial sum.
+    assert row["read"] is False and row["count"] is None
+    assert row["reason"] == "kit-notes: FLEET_KIT_HELD_CMD is not set"
+
+
+def test_a_withheld_item_still_counts_in_its_read_row(homes):
+    feed = homes.tmp / "finance.json"
+    feed.write_text(
+        json.dumps(
+            [
+                {"kind": "alert", "id": "a", "title": "A", "since": "2027-01-10"},
+                {
+                    "kind": "alert",
+                    "id": "b",
+                    "title": "key ghp_" + "a" * 30,
+                    "since": "2027-01-08",
+                },
+            ]
+        )
+    )
+    env = {"FLEET_NOW": str(NOW), "FLEET_FINANCE_CMD": f"cat {feed}"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert [i["id"] for i in page["items"] if i["store"] == "finance-db"] == [
+        "finance-db:alert/a"
+    ]
+    fin = pipeline_by_id(page)["finance:evaluate"]
+    assert fin["read"] is True and fin["count"] == 2
+    assert fin["oldest_age_s"] == 7 * DAY + 8 * 3600  # the withheld item, 2027-01-08
+
+
+def test_an_issue_in_shape_is_counted_in_shape_not_again_in_build(homes):
+    vps, env = build_world(
+        homes,
+        [task("t", repo="o/alpha", links="https://github.com/o/alpha/issues/6")],
+        [gh_issue(5, 5 * DAY, ["intake:ask"]), gh_issue(6, 2 * DAY, ["bug"])],
+        [],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    got = pipeline_by_id(status(homes))
+    assert got["build:build"]["read"] is True
+    assert got["build:build"]["count"] == 1
+    assert got["build:build"]["oldest_age_s"] == 2 * DAY
+
+
+def stalled_config_with(homes, **blocks):
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    for key, fields in blocks.items():
+        cfg[key].update(fields)
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    return {"FLEET_STALLED_CONFIG": str(path)}
+
+
+def test_a_row_owner_is_the_one_its_stalled_rules_are_configured_with(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    got = pipeline_by_id(status(homes))
+    # fleet-stalled.json: shape owner firstmate, installed ops, doc_door life,
+    # github default_owner dev; jobq and the finance feed have no owner there
+    assert got["build:shape"]["owner"] == "firstmate"
+    assert got["build:deliver"]["owner"] == "ops"
+    assert got["doc:deliver"]["owner"] == "life"
+    assert got["build:build"]["owner"] == "dev"
+    assert got["ops:build"]["owner"] is None
+    assert got["finance:evaluate"]["owner"] is None
+
+
+def test_a_row_owner_follows_the_config_and_is_null_when_its_stores_disagree(homes):
+    env = stalled_config_with(
+        homes, installed={"owner": "dev"}, devclaw={"owner": "ops"}
+    )
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW), **env).returncode == 0
+    got = pipeline_by_id(status(homes))
+    assert got["build:deliver"]["owner"] == "dev"
+    # gh (dev) and devclaw (ops) count into build:build: no single owner
+    assert got["build:build"]["owner"] is None
+
+
+def test_a_dead_man_and_a_failed_job_are_alerts_not_queue_stalls(homes):
+    unrouted = unrouted_state(homes, NOW - 2 * DAY, [UNROUTED_ITEM])
+    jobs = homes.tmp / "jobs.json"
+    job = {"kind": "video", "attempts": 0, "queued_at": NOW - DAY // 2}
+    jobs.write_text(
+        json.dumps(
+            {
+                "schema": "jobq-list.v1",
+                "max_attempts": 3,
+                "jobs": [
+                    jobq_row(
+                        "spent",
+                        "failed",
+                        **{**job, "attempts": 3, "finished_at": NOW - 5000},
+                    ),
+                    jobq_row(
+                        "waiting", "queued", **{**job, "queued_at": NOW - 2 * DAY}
+                    ),
+                ],
+            }
+        )
+    )
+    env = {
+        **clip_world(homes, {n: clip_channel() for n in CLIP_LIVE}),
+        "FLEET_UNROUTED_STATE": str(unrouted),
+        "FLEET_JOBS_CMD": f"cat {jobs}",
+    }
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    got = pipeline_by_id(page)
+    # the late check and the spent job are stalled rows of the page ...
+    assert {(r["source"], r["id"]) for r in flat_stalled(page)} >= {
+        ("unrouted", "unrouted-check"),
+        ("job", "spent"),
+        ("job", "waiting"),
+    }
+    # ... counted in the alert row, never in the queue they were raised on
+    assert got["ops:build"]["count"] == 1 and got["ops:build"]["stalled"] == 1
+    assert got["ask:capture"]["count"] == 1 and got["ask:capture"]["stalled"] == 0
+    alerts = got["alert:capture"]
+    assert alerts["read"] is True and alerts["count"] == 2 and alerts["stalled"] == 2
+    assert alerts["oldest_age_s"] == 2 * DAY
+    for q in got.values():
+        if q["stalled"] is not None:
+            assert q["stalled"] <= q["count"], q["id"]
+
+
+def test_a_queued_job_at_its_attempt_limit_is_an_alert_not_a_build_item(homes):
+    jobs = homes.tmp / "jobs.json"
+    job = {"kind": "video", "attempts": 0, "queued_at": NOW - 600}
+    jobs.write_text(
+        json.dumps(
+            {
+                "schema": "jobq-list.v1",
+                "max_attempts": 3,
+                "jobs": [
+                    jobq_row("x", "queued", **{**job, "attempts": 3}),
+                    jobq_row("y", "queued", **job),
+                ],
+            }
+        )
+    )
+    env = {
+        **clip_world(homes, {n: clip_channel() for n in CLIP_LIVE}),
+        "FLEET_UNROUTED_STATE": str(unrouted_state(homes, NOW - 600, [])),
+        "FLEET_JOBS_CMD": f"cat {jobs}",
+    }
+    assert homes.run(side_home(homes), **env).returncode == 0
+    got = pipeline_by_id(status(homes))
+    assert got["ops:build"]["count"] == 1 and got["ops:build"]["stalled"] == 0
+    assert got["alert:capture"]["count"] == 1
+    assert got["alert:capture"]["stalled"] == 1
+
+
+def test_a_clip_channel_rule_is_an_alert_not_a_stalled_buffer_item(homes):
+    channels = {
+        n: clip_channel(buffer_waiting=0, last_post=clip_iso(3 * DAY))
+        if n == "cosmos"
+        else clip_channel()
+        for n in CLIP_LIVE
+    }
+    jobs = homes.tmp / "jobs.json"
+    jobs.write_text(
+        json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []})
+    )
+    env = {
+        **clip_world(homes, channels),
+        "FLEET_UNROUTED_STATE": str(unrouted_state(homes, NOW - 600, [])),
+        "FLEET_JOBS_CMD": f"cat {jobs}",
+    }
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    got = pipeline_by_id(page)
+    assert any(
+        r["source"] == "clip" and r["reason"] == "no-post" for r in flat_stalled(page)
+    )
+    buffer = got["clip:deliver"]
+    assert buffer["read"] is True and buffer["count"] == 12 and buffer["stalled"] == 0
+    assert got["alert:capture"]["read"] is True
+    assert got["alert:capture"]["count"] == 1 and got["alert:capture"]["stalled"] == 1
+    for q in got.values():
+        if q["stalled"] is not None:
+            assert q["stalled"] <= q["count"], q["id"]
+
+
+def test_the_alert_row_is_unread_when_a_source_of_its_alerts_is_unread(homes):
+    jobs = homes.tmp / "jobs.json"
+    jobs.write_text(
+        json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []})
+    )
+    env = {"FLEET_NOW": str(NOW), "FLEET_JOBS_CMD": f"cat {jobs}"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    alerts = pipeline_by_id(status(homes))["alert:capture"]
+    assert alerts["read"] is False and alerts["count"] is None
+    assert alerts["stalled"] is None
+    assert alerts["reason"].startswith("unrouted: ")
+    assert "jobq" not in alerts["reason"]
+
+
+def test_a_source_read_as_empty_is_zero_and_read(homes):
+    feed = homes.tmp / "finance.json"
+    feed.write_text("[]")
+    env = {"FLEET_NOW": str(NOW), "FLEET_FINANCE_CMD": f"cat {feed}"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    got = pipeline_by_id(status(homes))["finance:evaluate"]
+    assert got["read"] is True and got["count"] == 0 and got["oldest_age_s"] is None
+
+
+def test_a_scout_block_without_judge_hours_leaves_the_scout_row_unread(homes):
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    del cfg["scout"]["judge_hours"]
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    home = side_home(homes)
+    assert (
+        homes.run(home, FLEET_NOW=str(NOW), FLEET_STALLED_CONFIG=str(path)).returncode
+        == 0
+    )
+    rows = [q for q in status(homes)["pipeline"] if q["type"] == "scout"]
+    assert rows
+    assert all(q["threshold_s"] is None for q in rows)

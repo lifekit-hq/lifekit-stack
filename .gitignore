@@ -86,3 +86,27 @@ compose/observability/grafana/provisioning/alerting/heartbeat.yml
 # devclaw per-goal checkouts (boilerplate revision 2) — one goal, one clone
 # under the project workspace; never this repo's own content.
 .goals/
+
+# Sandbox placeholder files (zero-byte stand-ins an agent sandbox recreates in
+# the worktree); never tracked.
+/.bash_profile
+/.bashrc
+/.claude/agents
+/.claude/commands
+/.claude/hooks
+/.claude/launch.json
+/.claude/loop.md
+/.claude/output-styles
+/.claude/routines
+/.claude/settings.json
+/.claude/skills
+/.claude/workflows
+/.gitconfig
+/.gitmodules
+/.idea
+/.mcp.json
+/.profile
+/.ripgreprc
+/.vscode
+/.zprofile
+/.zshrc
