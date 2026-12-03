@@ -5453,7 +5453,7 @@ def test_an_intake_hand_off_past_its_hours_is_a_stalled_row_with_its_failures(ho
     assert row["since"] == since and row["threshold"] == 6 * 3600
     assert (row["attempts"], row["last_reason"]) == (41, "unknown project")
     assert (row["kind"], row["stage"], row["store"], row["state"]) == (
-        "intake",
+        "idea",
         "capture",
         "intake-door",
         "spooled",
@@ -5627,7 +5627,7 @@ def test_an_ops_call_waiting_past_its_minutes_is_a_stalled_row(homes):
     assert row["since"] == NOW - 30 * 60 and row["threshold"] == 15 * 60
     assert row["attempts"] is None and row["last_reason"] is None
     assert (row["kind"], row["stage"], row["store"], row["state"]) == (
-        "call",
+        "ops",
         "capture",
         "ops-door",
         "spooled",
