@@ -686,10 +686,12 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
   no store of the row has one there (jobq, A2A, the backlog, finance) or when the
   stores name different owners.
 - **Alerts are their own row.** The stalled rows that are signals, not items of a
-  queue (the daily unrouted check's dead-man `no-run`, a job past its attempts),
-  count in `alert:capture` (store `stalled-rules`; `stalled` equals `count`), never
-  in the row of the queue they were raised on. The row is read only when the
-  unrouted check and the job queue both are.
+  queue (the daily unrouted check's dead-man `no-run`, a job past its attempts,
+  a clip channel's own rules: `no-post`, `buffer-short`, `failed-old`,
+  `running-stuck`), count in `alert:capture` (store `stalled-rules`; `stalled`
+  equals `count`), never in the row of the queue they were raised on, and a
+  queued job past its attempts is left out of `ops:build`'s count. The row is
+  read only when the unrouted check, the job queue and the clip queue all are.
 - **Unread is never zero.** A row is `read: false` with a `reason` and null
   `count`, `oldest_age_s` and `stalled` when any counted store is unset,
   unreadable or has no adapter yet (a partial sum is never published as the
@@ -712,7 +714,7 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 | `clip:build` | `clip-queue` sources in `pending/` (read only when every channel is) |
 | `ops:build` | `jobq` |
 | `ask:build` | `a2a` open threads |
-| `clip:deliver` | `clip-queue` buffer (`buffer_waiting`); `stalled` counts the other clip rules |
+| `clip:deliver` | `clip-queue` buffer (`buffer_waiting`); no rule stalls a buffered clip, the channel rules are alerts |
 | `doc:deliver` | `doc-door` |
 | `build:deliver` | `release-gauge` (components behind main) |
 | `ops:deliver` | `openclaw-cron`: no status-page adapter (the summary's `scheduled` list), unread |

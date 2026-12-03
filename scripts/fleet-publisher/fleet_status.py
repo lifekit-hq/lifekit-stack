@@ -3686,12 +3686,18 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         """A queue counted by every item its source read (`item_sources[source]`),
         withheld ones included: withholding hides details, never the count. An
         item that refs an open GitHub issue is that issue's own item and is left
-        to the issues row."""
+        to the issues row, and one whose stalled row is an alert is the alerts
+        row's."""
         src = item_sources.get(source) or {"read": False, "reason": "source not read"}
         if not src.get("read"):
             return of(qid, title, stage, store, read=False, reason=src.get("reason"))
         here = [i for i in items if i["store"] == store]
-        mine = [i for i in here if not known.intersection(i.get("refs") or ())]
+        alerts = {f"{store}:{r['id']}" for r in rows or () if is_alert(r)}
+        mine = [
+            i
+            for i in here
+            if not known.intersection(i.get("refs") or ()) and i["id"] not in alerts
+        ]
         linked = {(None, i["id"]) for i in here if i not in mine}
         since = [i["since"] for i in mine if i["since"] is not None]
         return of(
@@ -3945,9 +3951,17 @@ OWNER_BLOCKS = {
     "doc-door": "doc_door",
     "installed": "installed",
 }
-# Dead-man signals and jobs past their attempts are alerts, never items of the
-# queue they were raised on: (source, reason) of a stalled row.
-ALERT_STALLS = {("unrouted", "no-run"), ("job", "attempts-exhausted")}
+# Dead-man signals, jobs past their attempts and the clip channels' own rules are
+# alerts, never items of the queue they were raised on: (source, reason) of a
+# stalled row.
+ALERT_STALLS = {
+    ("unrouted", "no-run"),
+    ("job", "attempts-exhausted"),
+    ("clip", "no-post"),
+    ("clip", "buffer-short"),
+    ("clip", "failed-old"),
+    ("clip", "running-stuck"),
+}
 
 
 def is_alert(row: dict[str, Any]) -> bool:
@@ -4050,18 +4064,13 @@ def clip_pending_row(ctx: dict[str, Any], of: Any) -> dict[str, Any]:
 
 
 def clip_buffer_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
-    """Rendered clips waiting to publish (`buffer_waiting`); its stalled count is
-    every other clip rule (no post in the slot window, buffer short, failed,
-    running too long)."""
+    """Rendered clips waiting to publish (`buffer_waiting`). The channels' own
+    rules (no post in the slot window, buffer short, failed, running too long)
+    are alerts, so no rule stalls an item of this row."""
     cfg = ctx["cfg"]
     total, why, _ = clip_totals(ctx, lambda c: c["count"])
     cut = cfg["clip"]["slot_window_hours"] * 3600 if cfg and "clip" in cfg else None
-    rows = ctx["rows"]
-    stalled = (
-        None
-        if cut is None or rows is None
-        else sum(r["source"] == "clip" and r["reason"] != "pending-aged" for r in rows)
-    )
+    stalled = None if cut is None or ctx["rows"] is None else 0
     return of(
         "clip-buffer",
         "Clip buffer",
@@ -4077,15 +4086,16 @@ def clip_buffer_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
 
 def alert_row(ctx: dict[str, Any], of: Any) -> dict[str, Any]:
     """Alerts: the stalled rows that are signals, not items of a queue (the daily
-    unrouted check's dead-man, a job past its attempts). Every alert is past its
-    rule, so `stalled` is the count. Read only when both sources are."""
+    unrouted check's dead-man, a job past its attempts, a clip channel's own
+    rules). Every alert is past its rule, so `stalled` is the count. Read only
+    when all three sources are."""
     args = ("alerts", "Alerts", "capture", "stalled-rules")
     rows, sources = ctx["rows"], ctx["sources"]
     if rows is None or sources is None:
         return of(*args, read=False, reason=NO_THRESHOLDS)
     unread = [
         f"{key}: {sources[key].get('reason') or 'source not read'}"
-        for key in ("unrouted", "jobq")
+        for key in ("unrouted", "jobq", "clip")
         if not sources[key].get("read")
     ]
     if unread:

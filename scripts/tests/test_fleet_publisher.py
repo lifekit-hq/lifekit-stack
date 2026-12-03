@@ -4652,6 +4652,7 @@ def test_the_status_page_publishes_a_row_per_goal_of_the_goal_map(homes):
 
 
 CLIP_QUEUE = "home/clip-data/queue"
+CLIP_LIVE = ("cosmos", "mind", "neural", "yc", "vice-footage")
 
 
 def clip_iso(age):
@@ -6970,7 +6971,7 @@ def test_a_dead_man_and_a_failed_job_are_alerts_not_queue_stalls(homes):
         )
     )
     env = {
-        "FLEET_NOW": str(NOW),
+        **clip_world(homes, {n: clip_channel() for n in CLIP_LIVE}),
         "FLEET_UNROUTED_STATE": str(unrouted),
         "FLEET_JOBS_CMD": f"cat {jobs}",
     }
@@ -6989,6 +6990,62 @@ def test_a_dead_man_and_a_failed_job_are_alerts_not_queue_stalls(homes):
     alerts = got["alert:capture"]
     assert alerts["read"] is True and alerts["count"] == 2 and alerts["stalled"] == 2
     assert alerts["oldest_age_s"] == 2 * DAY
+    for q in got.values():
+        if q["stalled"] is not None:
+            assert q["stalled"] <= q["count"], q["id"]
+
+
+def test_a_queued_job_at_its_attempt_limit_is_an_alert_not_a_build_item(homes):
+    jobs = homes.tmp / "jobs.json"
+    job = {"kind": "video", "attempts": 0, "queued_at": NOW - 600}
+    jobs.write_text(
+        json.dumps(
+            {
+                "schema": "jobq-list.v1",
+                "max_attempts": 3,
+                "jobs": [
+                    jobq_row("x", "queued", **{**job, "attempts": 3}),
+                    jobq_row("y", "queued", **job),
+                ],
+            }
+        )
+    )
+    env = {
+        **clip_world(homes, {n: clip_channel() for n in CLIP_LIVE}),
+        "FLEET_UNROUTED_STATE": str(unrouted_state(homes, NOW - 600, [])),
+        "FLEET_JOBS_CMD": f"cat {jobs}",
+    }
+    assert homes.run(side_home(homes), **env).returncode == 0
+    got = pipeline_by_id(status(homes))
+    assert got["ops:build"]["count"] == 1 and got["ops:build"]["stalled"] == 0
+    assert got["alert:capture"]["count"] == 1
+    assert got["alert:capture"]["stalled"] == 1
+
+
+def test_a_clip_channel_rule_is_an_alert_not_a_stalled_buffer_item(homes):
+    channels = {
+        n: clip_channel(buffer_waiting=0, last_post=clip_iso(3 * DAY))
+        if n == "cosmos"
+        else clip_channel()
+        for n in CLIP_LIVE
+    }
+    jobs = homes.tmp / "jobs.json"
+    jobs.write_text(json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []}))
+    env = {
+        **clip_world(homes, channels),
+        "FLEET_UNROUTED_STATE": str(unrouted_state(homes, NOW - 600, [])),
+        "FLEET_JOBS_CMD": f"cat {jobs}",
+    }
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    got = pipeline_by_id(page)
+    assert any(
+        r["source"] == "clip" and r["reason"] == "no-post" for r in flat_stalled(page)
+    )
+    buffer = got["clip:deliver"]
+    assert buffer["read"] is True and buffer["count"] == 12 and buffer["stalled"] == 0
+    assert got["alert:capture"]["read"] is True
+    assert got["alert:capture"]["count"] == 1 and got["alert:capture"]["stalled"] == 1
     for q in got.values():
         if q["stalled"] is not None:
             assert q["stalled"] <= q["count"], q["id"]
