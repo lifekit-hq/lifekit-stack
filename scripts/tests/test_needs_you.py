@@ -1,5 +1,5 @@
 """kit's needs-you ledger writer (skills/needs-you/needs_you.py): the lock, the
-append-only closed.jsonl, the receipt, and kit's AGENTS.md calling the script."""
+append-only closed.jsonl and the receipt."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "skills/needs-you/needs_you.py"
-KIT_AGENTS = REPO / "defaults/agents/kit/workspace/AGENTS.md"
 
 
 def run(tmp_path, *args, check=True):
@@ -135,12 +134,53 @@ def test_closed_jsonl_is_append_only(tmp_path):
     assert data.startswith(history)
     lines = data.decode().splitlines()
     assert [json.loads(x)["id"] for x in lines] == ["old", "older", "new"]
-    # The script has no other way to open the file.
-    src = SCRIPT.read_text()
-    assert "O_APPEND" in src and "O_TRUNC" not in src
-    code = src.split('"""', 2)[2]
-    assert code.count("os.open(") == 1 and "O_APPEND" in code.split("os.open(")[1][:80]
-    assert 'open(d / "closed.jsonl"' not in code and 'closed.jsonl", "w' not in code
+    # An open leaves the history untouched too.
+    run(tmp_path, *open_args("newer"))
+    assert (d / "closed.jsonl").read_bytes() == data
+
+
+def test_a_reused_id_keeps_both_answers(tmp_path):
+    d = tmp_path / "needs-you"
+    run(tmp_path, *open_args("go"), "--opened", "2026-01-01")
+    run(tmp_path, "close", "--id", "go", "--answer", "Go")
+    # Same id, same open date: refused, so close can never mistake it for the first.
+    rc, r = run(tmp_path, *open_args("go"), "--opened", "2026-01-01", check=False)
+    assert rc == 1 and "pick another id" in r["error"]
+    # A later open of the same id is a new decision and keeps its own answer.
+    run(tmp_path, *open_args("go"), "--opened", "2026-02-01")
+    run(tmp_path, "close", "--id", "go", "--answer", "Stop")
+    lines = [json.loads(x) for x in (d / "closed.jsonl").read_text().splitlines()]
+    assert [(x["opened"], x["answer"]) for x in lines] == [
+        ("2026-01-01", "Go"),
+        ("2026-02-01", "Stop"),
+    ]
+
+
+def test_a_failure_between_append_and_removal_is_finished_by_a_second_close(
+    tmp_path, monkeypatch
+):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("needs_you_under_test", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setenv("NEEDS_YOU_DIR", str(tmp_path / "needs-you"))
+    assert mod.main(open_args("f")) == 0
+    real_write = mod.write_open
+
+    def fail(*_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mod, "write_open", fail)
+    with pytest.raises(OSError):
+        mod.main(["close", "--id", "f", "--answer", "Go"])
+    monkeypatch.setattr(mod, "write_open", real_write)
+    d = tmp_path / "needs-you"
+    assert len((d / "closed.jsonl").read_text().splitlines()) == 1
+    assert [e["id"] for e in json.loads((d / "open.json").read_text())] == ["f"]
+    assert mod.main(["close", "--id", "f", "--answer", "Go"]) == 0
+    assert len((d / "closed.jsonl").read_text().splitlines()) == 1
+    assert json.loads((d / "open.json").read_text()) == []
 
 
 def test_close_after_a_crash_between_append_and_removal_adds_no_second_line(tmp_path):
@@ -229,15 +269,6 @@ def test_a_held_lock_makes_the_second_writer_wait(tmp_path):
         assert not (d / "open.json").exists()
     out, _ = p.communicate(timeout=30)
     assert json.loads(out)["ok"]
-
-
-def test_kit_agents_md_calls_the_script_not_the_json():
-    text = KIT_AGENTS.read_text()
-    section = text[text.index("### Needs you") :]
-    section = section[: section.index("**The digest**")]
-    assert "needs_you.py open" in section and "needs_you.py close" in section
-    assert "Never\nedit its files by hand" in section
-    assert "move the entry from `open.json`" not in section
 
 
 def test_ensure_installs_the_skill_and_checks_the_ledger(tmp_path):

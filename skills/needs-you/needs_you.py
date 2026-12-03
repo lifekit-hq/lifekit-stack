@@ -158,6 +158,13 @@ def cmd_open(args: argparse.Namespace) -> dict:
         entries = read_open(d / "open.json")
         if any(e.get("id") == args.id for e in entries):
             raise LedgerError(f"id '{args.id}' is already open; pick another id")
+        if any(
+            c.get("id") == args.id and c.get("opened") == opened
+            for c in closed_lines(d / "closed.jsonl")
+        ):
+            raise LedgerError(
+                f"id '{args.id}' was already opened and closed on {opened}; pick another id"
+            )
         entries.append(entry)
         write_open(d / "open.json", entries)
         count = len(read_open(d / "open.json"))
