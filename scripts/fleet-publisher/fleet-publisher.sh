@@ -814,6 +814,7 @@ publish_status_page() {
   CREDENTIAL_RE="$CREDENTIAL_RE" TASKS_AXI="$TASKS_AXI" \
     FLEET_INSTALLED_PROM="${FLEET_INSTALLED_PROM-$TEXTFILE_DIR/lifekit_installed.prom}" \
     FLEET_DEPLOY_STATE="${FLEET_DEPLOY_STATE-/var/lib/lifekit/deploy-state.json}" \
+    FLEET_OPS_SPOOL_DIR="${FLEET_OPS_SPOOL_DIR-/var/lib/lifekit/ops-door/escalations}" \
     timeout 50 python3 "$helper" "${args[@]}" \
     --now "$NOW" --state-dir "$STATE_DIR" \
     --daily "$OUT_DIR/metrics/daily.jsonl" --daily "$work/daily-source.jsonl" \

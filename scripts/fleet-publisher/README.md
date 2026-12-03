@@ -252,9 +252,10 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `queue` | `count` (open queued records, all homes), `held`, `held_external` (as in `projects[]`), `top` (10: `id`, `home_id`, `title`, `repo`, `priority`, `blocked`, `stalled`), `throughput` (`{days: 7, from, to, days_with_data, merged_prs, runs}` over the 7 whole UTC days before today, from the daily metrics), from which the dashboard computes an ETA |
 | `intake` | The shared job queue's depth: `{waiting, running, done_24h, failed_24h}`, or `null` |
 | `intake_spool` | The intake door's held hand-offs: `{pending, oldest_epoch}` (`pending` = occurrences waiting for the retry, `oldest_epoch` = when the oldest was spooled, `null` when none is), or `null` |
+| `ops_spool` | The ops door's spooled Tier 2 calls waiting for the host drainer, the same shape: `{pending, oldest_epoch}` (the oldest file's modification time), or `null` when `FLEET_OPS_SPOOL_DIR` is unset or its directory is missing or unreadable |
 | `how_it_works[]` | `{id, title, url}` for `intake`, `queue-to-merge`, `monday-loop`: the workflow's vault owner page (`system/workflows/<id>.md`), `url: null` when the vault lacks it |
 | `stalled[]` | The stalled items grouped by owner (see "Stalled items"): one group per configured owner, `{owner, count, items[]}`, or `null` when the thresholds could not be read |
-| `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`): `{read, reason}` (`kit_held`, `unrouted`, `shape`, `doc_door`, `devclaw`, `inbox` and `cron` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none; `scout_judge` adds `announced`, every announced candidates day; `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
+| `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool`): `{read, reason}` (`kit_held`, `unrouted`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`, `intake_spool` and `ops_spool` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none (`intake_spool` and `ops_spool` add it too, the oldest item's epoch); `scout_judge` adds `announced`, every announced candidates day; `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
 | `problems` | The brief's Problems line (below): `{count, shown[], more, line}`, or `null` when there are none |
 | `side_hustles` | Always `null` (retired, see "Side hustles"); the key stays so v1 consumers are unchanged |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
@@ -324,10 +325,20 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
   (`OPENCLAW_GATEWAY_WORKDIR`), so a canary or rehearsal of the same image is
   never asked; two matches are an error, not a guess. `FLEET_INTAKE_CMD` replaces
   that command (empty skips intake). Counts only: no job, label or result.
-- **Intake spool** runs `node spool.mjs count` from the gateway's
-  `intake-door` plugin the same way (`docs/runbook.md`, "Intake door");
-  `FLEET_INTAKE_SPOOL_CMD` replaces it (empty skips it; unset skips it too when
-  `FLEET_INTAKE_CMD` is set). Counts only: no item text.
+- **Intake spool** reads the intake door's spool in the gateway the same way
+  (`docs/runbook.md`, "Intake door"): a short Python reader (`SPOOL_READER` in
+  `fleet_status.py`) that counts the spool as `spool.mjs count` does and adds
+  the oldest occurrence's key, project, attempt count and last reason, so the
+  door's own code is not touched. `FLEET_INTAKE_SPOOL_CMD` replaces it (empty
+  skips it; unset skips it too when `FLEET_INTAKE_CMD` is set); a replacement
+  printing only `spool.mjs count`'s fields still works, its stalled row bare.
+  No item text beyond the project name and devclaw's refusal reason.
+- **Ops spool** reads `FLEET_OPS_SPOOL_DIR` (default
+  `/var/lib/lifekit/ops-door/escalations`, the receiver's spool the
+  `ops-door-escalate` timer drains; `docs/runbook.md` "Ops door") from the
+  host: its `*.json` files (`done/` holds the filed ones) are the calls
+  waiting. Unset or empty skips it; a missing directory (the installer has not
+  run) leaves the source `read: false`.
 - **Failure** of any source empties its own part and adds an `errors` line.
   The helper is bounded to 50 s; if it fails, overruns, prints no JSON object,
   or prints anything matching a credential pattern, `status_page` is `null` and
@@ -364,6 +375,8 @@ line), never a guess.
 | Open doc-door document | open (report, Drive filing, report copy or vault log line still to do) for `doc_door.open_hours` (24) | `doc_door.open_hours` | when the door took the document in | `doc_door.owner` (`life`) |
 | Open devclaw goal or task | its `since` older than `devclaw.idle_hours` (48) | `devclaw.idle_hours` | the envelope's `since` (a goal's latest session start or end, else its creation; a task's start or creation) | the envelope's `class` when it is an owner (`dev`), else `devclaw.owner` (`dev`) |
 | fm-inbox note (`<home>/state/inbox/*.note` of each home; acknowledging moves it to `handled/`) | pending for `inbox.hours` (48) | `inbox.hours` | the note's `at` | `inbox.owner` (`firstmate`) |
+| Intake-door spool (issue 744: a hand-off the door could not file stays in its spool, retried every ten minutes) | its oldest hand-off has waited `intake_spool.hours` (6): one row for the spool, the oldest hand-off's, carrying its `attempts` and `last_reason` (devclaw's refusal), `pending` (all waiting), `kind` `idea`, `stage` `capture`, `store` `intake-door`, `state` `spooled`; `id` is the hand-off's key, `title` `intake hand-off for <project>` | `intake_spool.hours` | when the oldest hand-off was spooled | `intake_spool.owner` (`ops`) |
+| Ops-door spool (issue 744: a repeated alert's Tier 2 call waits here for the host drainer, which runs every minute) | its oldest call has waited `ops_spool.minutes` (15): one row for the spool, the oldest call's, with `pending`, `kind` `ops`, `stage` `capture`, `store` `ops-door`, `state` `spooled`; `id` is the call id, `title` the call's. The drainer keeps no attempt count: `attempts` is `null`, and `last_reason` is `malformed request` when the drainer would refuse the file, else `null` | `ops_spool.minutes` | the oldest call file's modification time | `ops_spool.owner` (`ops`) |
 | OpenClaw cron job (issue 738: the enabled rows of `openclaw cron list`, as `scheduled.py gateway` caches them in `scheduled-gateway.json` of the state directory) | its last `cron.failed_runs` (2) runs in a row failed (`consecutiveErrors`; a failed last run with no count is one), or its next run time passed more than `cron.late_hours` (6) ago. One row per job, the failure first; the cache must have been read within the hour, else the source is unread | `cron.failed_runs`, `cron.late_hours` | the last run (failed), or the missed next run time (late) | the job's agent when it is an owner, else `cron.owner` (`ops`) |
 | Captain call | not marked stalled: every open call, aged ones included (above, "Aged captain calls stay counted"), is listed in `decisions_open` with its `days_waited` | - | - | - |
 
@@ -372,9 +385,9 @@ line), never a guess.
   duration, an exhausted job or a passed deadline). `stalled[]` is
   `[{owner, count, items: [{source, id, home_id, title, url, reason, since,
   threshold}]}]` in the config's `owners` order (a count of 0 is kept), oldest
-  `since` first. `source` is `backlog`, `issue`, `job`, `thread`, `clip`, `scout`, `scout-judge`, `held`, `installed`, `shape`, `doc`, `devclaw`, `note`, `cron` or `unrouted`; `reason` is
+  `since` first. `source` is `backlog`, `issue`, `job`, `thread`, `clip`, `scout`, `scout-judge`, `held`, `installed`, `shape`, `doc`, `devclaw`, `note`, `cron`, `intake-spool`, `ops-spool` or `unrouted`; `reason` is
   `no-status-line`, `no-update`, `attempts-exhausted`, `waiting`,
-  `past-deadline`, `no-turn`, `no-post`, `buffer-short`, `failed-old`, `running-stuck`, `pending-aged`, `no-output`, `not-judged`, `not-filed`, `behind-main`, `needs-host-step`, `deploy-failed`, `not-ready`, `open`, `idle`, `unacknowledged`, `run-failed`, `run-late` or `no-run` (a `cron` row's `id` is `<agent>:<job name>`; an `installed` row's `id` and `title` are the component name; a `doc` row's `id` is the doc id and its `title` the report's, `null` before one is filed; a `devclaw` row's `id` is the envelope's `id` and its `title` the `ref`; a `scout-judge` row's `id` is the candidates file's name and it adds `lenses`, the file's line count per lens, also in its `title`; a `note` row's `id` is the note's `id` and its `title` `fm-inbox note from <source>`, never the body). The schema stays `fleet-status-page.v1`; these
+  `past-deadline`, `no-turn`, `no-post`, `buffer-short`, `failed-old`, `running-stuck`, `pending-aged`, `no-output`, `not-judged`, `not-filed`, `behind-main`, `needs-host-step`, `deploy-failed`, `not-ready`, `open`, `idle`, `unacknowledged`, `run-failed`, `run-late`, `spool-aged` or `no-run` (a `cron` row's `id` is `<agent>:<job name>`; an `installed` row's `id` and `title` are the component name; a `doc` row's `id` is the doc id and its `title` the report's, `null` before one is filed; a `devclaw` row's `id` is the envelope's `id` and its `title` the `ref`; a `scout-judge` row's `id` is the candidates file's name and it adds `lenses`, the file's line count per lens, also in its `title`; a `note` row's `id` is the note's `id` and its `title` `fm-inbox note from <source>`, never the body). The schema stays `fleet-status-page.v1`; these
   are new optional keys, and a consumer that ignores them is unchanged. The
   dashboard's rendering is its own issue.
 - **GitHub issues** come from `gh issue list -R <owner/name> --state open`
@@ -435,6 +448,12 @@ line), never a guess.
   `behind_hours` is a row. A component with no stamp yet (-1) is unknown and
   never a row; a file unset, unreadable or not rewritten for an hour leaves the
   source `read: false`.
+- **The two door spools** (issue 744) are optional `intake_spool` (`hours`) and
+  `ops_spool` (`minutes`) blocks, each with the usual `owner`. Both hold items
+  at the Capture stage, so a row carries `kind`, `stage`, `store` and `state`
+  and the store is a detail of it; the oldest waiting item makes the one row of
+  its spool, and `stalled_sources.<block>.open` counts every item waiting. A
+  spool that could not be read is `read: false`, never read as empty.
 - **The deploy's end state** (issue 844) is an optional `deploy` block. The source is
   `deploy-state.json` (`FLEET_DEPLOY_STATE`, default `/var/lib/lifekit/deploy-state.json`; `docs/runbook.md`
   "Deploy ends needs host step"): a `needs-host-step` or `failed` state older than `hours` is one
@@ -702,8 +721,8 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 | `id` | Counted stores (source) |
 | --- | --- |
 | `ask:capture` | `fm-inbox` (inbox notes), `unrouted` |
-| `idea:capture` | `intake-spool` |
-| `ops:capture` | `ops-door-spool`: no adapter yet, unread |
+| `idea:capture` | `intake-spool` (held hand-offs; `stalled` counts the `intake_spool.hours` row) |
+| `ops:capture` | `ops-door-spool` (spooled Tier 2 calls; `stalled` counts the `ops_spool.minutes` row, unread when `FLEET_OPS_SPOOL_DIR` is unset) |
 | `alert:capture` | `stalled-rules` (the dead-man and spent-job stalled rows) |
 | `scout:evaluate` | `scout` (announced candidate days not yet judged) |
 | `idea:evaluate` | `intake-index`: no adapter yet, unread |
