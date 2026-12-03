@@ -200,7 +200,9 @@ as `lifekit-fleet-scheduled.py`), sorted timers, cron rows, intents, then name:
   `lifekit-fleet-scheduled.json` beside the script (`scheduled.py manifest`): the
   repo's timer files and the cron rows each declaring script names
   (`check-cron-declarations.sh --list`, through `cron_check_declares` in
-  `scripts/lib/cron-check.sh`, the same declarations the deploy sweep checks).
+  `scripts/lib/cron-check.sh`, the same declarations the deploy sweep checks),
+  each with its script's top-level `AGENT=` (`null` when it has none), which
+  owns the stalled row when the gateway lists no such cron (see "Stalled items").
   The publisher never reads the checkout; a new timer or declaring script shows
   after a re-install.
 - **Live comes from systemd every run, and from the gateway on cadence.**

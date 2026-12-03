@@ -8,7 +8,8 @@ Three subcommands, each printing JSON to stdout (contract in README.md,
       What the repo declares, read at install time: every scripts/**/*.timer
       unit with its schedule and the service it starts, and every cron row a
       declaring script names (`check-cron-declarations.sh --list`, which reads
-      the names through scripts/lib/cron-check.sh). The installer writes it
+      the names through scripts/lib/cron-check.sh), each with its script's
+      top-level `AGENT=` as `agent`. The installer writes it
       beside the publisher, so the publisher never reads or runs the checkout.
 
   gateway
