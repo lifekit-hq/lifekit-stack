@@ -4390,6 +4390,43 @@ until an operator points the variable (a systemd drop-in for the unit) at the
 side-hustle feed. Feed format and how the retro board treats an unset variable:
 README "Activity journal and retro board".
 
+## Scout judge job
+
+Why it exists: the scout's `.sent` marker only says a note was written for firstmate's
+inbox (`scout-fetch.sh`, after the note); it is not a claim. Judging waited for a mate to
+read that note and dispatch a judge, so announced days stayed unjudged while the inbox sat
+unread (issue 794). `lifekit-scout-judge.timer` runs `scripts/scout/scout-judge.sh` hourly at
+:40 Europe/London: for each announced day of the last 7 with no `judged.tsv` row and no
+`digest/<day>.md` in the judging home, it claims the job-queue item `scout-judge-<day>`
+(record-only kind `scout`, the 0019 pull rule: one atomic mark), runs the judge for that day
+alone, appends one line `<day>  scout-judge  judged <n>` to the judging home's
+`data/scout/judged.tsv` (the record "Fleet publisher" reads), and finishes the item. The
+claims go through the OpenClaw gateway (`docker exec ... jobq.py`), so a run while the
+gateway is down fails without claiming and the next hour retries.
+
+**Install (operator).** The installer lays the units down and enables nothing:
+
+```bash
+sudo FM_INBOX_BIN=<fm-inbox.sh> FM_INBOX_HOME=<judging home> \
+  bash /srv/lifekit-stack/scripts/scout/install-scout.sh
+sudo systemctl enable --now lifekit-scout-judge.timer
+```
+
+`CLAUDE_BIN=/abs/path/claude` names Claude Code when the scout user's login shell does not
+find it. The run of the install shows `scout: installed` and, when a path is missing, the
+reason the judge units were skipped.
+
+**A day that fails.** The claim stays held for the lease (`JOBQ_LEASE_MINUTES`, 30); the
+first run after it retries once. A second failure closes the item `failed` and leaves the
+day unjudged, so "Fleet publisher" shows it stalled after `scout.judge_hours` (24). Read why in
+`~/.local/state/lifekit-scout/judge/<day>.log`; once fixed, `scout-judge.sh <day>` (as the
+scout user, with the scout env file sourced) reruns that day even after it was given up.
+
+**Proof (issue 794).** Seven consecutive announced days judged on the day: compare
+`~/.local/state/lifekit-scout/candidates/<day>.sent` with the judging home's
+`data/scout/judged.tsv` row for that day, and `jobq status scout-judge-<day>` shows the
+claim (`completed`). The unit's journal (`journalctl -u lifekit-scout-judge`) has each run.
+
 ## Reply pusher
 
 When firstmate answers one of the owner's notes sent through Kit (a `kit-` request id),

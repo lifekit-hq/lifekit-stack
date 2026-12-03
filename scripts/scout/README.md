@@ -16,7 +16,10 @@ call. Judging, filing and the digest are other units and live elsewhere.
 | `scout_echo.py` | feed2exec output plugin: the echo plugin's line plus the item's feed and date |
 | `scout_order.py` | which feeds are new (to catch up), and each lens's order and cap |
 | `lifekit-scout.service` / `.timer` | oneshot unit, daily 05:30 Europe/London, `Persistent=true` |
-| `install-scout.sh` | `apt-get install feed2exec`, installs both units, writes `/etc/lifekit/scout.env`. **Does not enable the timer.** |
+| `scout-judge.sh` | the judge job: every announced, unjudged day, one claim per day in the job queue, one `judged.tsv` line per day judged |
+| `judge-run.sh` | the default judge for one day: a headless Claude Code run of the scout-pipeline judge brief |
+| `lifekit-scout-judge.service` / `.timer` | oneshot unit, hourly at :40 Europe/London, `Persistent=true` |
+| `install-scout.sh` | `apt-get install feed2exec`, installs the fetch and judge units, writes `/etc/lifekit/scout.env`. **Does not enable either timer.** |
 
 ## Lens pages
 
@@ -91,19 +94,56 @@ note.
 Note text: `scout: N new items from M lens(es); candidates: <path>`, request id
 `scout-<date>-<N>`, N being the candidates file's line count (a retry of the same content is a no-op for the inbox; a later same-day run with new items sends its own note).
 
+## Judge
+
+`.sent` only says a note was written for firstmate's inbox; nothing there says
+anyone took the day. Judging used to wait for a mate to read that note and
+dispatch a judge, so announced days went unjudged for as long as the inbox sat
+unread (lifekit-stack#794). `lifekit-scout-judge.timer` makes it a job of its
+own, hourly at :40 (ten minutes after the fetch, and the retry slot after the
+claim's lease).
+
+Each run takes every announced day of the last `SCOUT_JUDGE_DAYS` (7) that has no
+`judged.tsv` row and no `digest/<day>.md` in the judging home (`SCOUT_JUDGE_HOME`,
+else `FM_INBOX_HOME`), oldest first:
+
+1. **Claim.** `jobq.py` item `scout-judge-<day>` (record-only kind `scout`, origin
+   `scout-judge`), claimed atomically; a day another run holds is skipped.
+2. **Judge.** `SCOUT_JUDGE_CMD <day> <candidates> <work>` (default `judge-run.sh`,
+   a headless Claude Code run of the vault-side judge brief) writes `manifest.tsv`
+   and `counts.txt` into `<home>/data/scout/work/<day>`.
+3. **Record.** One line `<day><TAB>scout-judge<TAB>judged <n>` is appended to
+   `data/scout/judged.tsv`, dated that day whichever days the run covers, and the
+   item is finished. A day with no picks still gets its line. When picks or videos
+   exist, firstmate gets one note (`--request-id scout-judged-<day>`) to file them.
+
+A day that fails (judge exit, `SCOUT_JUDGE_TIMEOUT`, or no `manifest.tsv` and
+`counts.txt`) keeps its claim; the first run after the lease (`JOBQ_LEASE_MINUTES`,
+30) retries it once. A second failure closes the item `failed` and the day stays
+unjudged, which the fleet publisher shows as a stalled row after
+`scout.judge_hours` (runbook, "Scout judge job"). `scout-judge.sh <day>` reruns one
+day by hand, even a given-up one. Logs: `~/.local/state/lifekit-scout/judge/<day>.log`.
+
 ## Install (operator, not enabled)
 
 ```bash
 sudo FM_INBOX_BIN=/path/to/fm-inbox.sh FM_INBOX_HOME=/path/to/home \
   bash /srv/lifekit-stack/scripts/scout/install-scout.sh
 # later, after the measured firing:  sudo systemctl enable --now lifekit-scout.timer
+# the judge job (needs the OpenClaw gateway up for its claims, Claude Code for the scout user):
+sudo systemctl enable --now lifekit-scout-judge.timer
 ```
 
-Undo: `apt-get remove feed2exec`, remove `/etc/systemd/system/lifekit-scout.*`
+`CLAUDE_BIN=/abs/path/claude` names Claude Code when it is not on the scout user's
+login `PATH`; without it the judge units are not installed (a warning says so).
+
+Undo: `apt-get remove feed2exec`, remove `/etc/systemd/system/lifekit-scout*`
 and `/etc/lifekit/scout.env`, delete the state directory.
 
 ## Tests
 
+`scripts/tests/test_scout_judge.py` runs the judge job against the real `jobq.py` in
+a private `JOBQ_DIR` with stub judge, `fm-inbox.sh` and `claude`.
 `scripts/tests/test_scout_fetch.py` runs the script against a stub `feed2exec`
 and a stub `fm-inbox.sh` (the real `fm-inbox.sh note [--request-id <id>] [--] <text>`
 usage is documented in its header), and checks the timer with `systemd-analyze
