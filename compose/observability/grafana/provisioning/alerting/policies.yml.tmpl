@@ -3,12 +3,12 @@
 # The notification policy tree: only `severity: critical` pages the Telegram
 # contact point (the owner's phone). Every other alert is routed to the same
 # receiver but muted around the clock, so it is still evaluated and visible in
-# Grafana; the fleet inbox gets all alerts regardless, because
-# scripts/alert-inbox/poll_alerts.py reads the rules from Prometheus and never
-# touches this tree. (Grafana drops a contact point with no integrations, so
+# Grafana. (Grafana drops a contact point with no integrations, so
 # "no receiver" is spelled as an always-on mute timing.)
 # One ping when an alert starts firing, one when it resolves; a still-firing
 # alert is repeated every 4h so a silent night is never mistaken for a fixed one.
+# The fleet store gets every alert regardless of severity, through the ops-door
+# route below (firing opens or counts an `alert` item, resolved closes it).
 apiVersion: 1
 
 muteTimes:
@@ -28,10 +28,11 @@ policies:
     repeat_interval: 4h
     routes:
 __HEARTBEAT_ROUTES__
-      # The ops queue's door (docs/runbook.md "Ops door") sees every alert, any
-      # severity, and does not stop the match: Telegram delivery below is
-      # unchanged. It sits after the heartbeat route, which is not `continue`,
-      # so the external dead-man alert is the one it never files.
+      # The alert door of the fleet store (docs/runbook.md "Ops door") sees
+      # every alert, any severity, and does not stop the match: Telegram
+      # delivery below is unchanged. It sits after the heartbeat route, which is
+      # not `continue`, so the external dead-man alert is the one it never
+      # records.
       - receiver: ops-door
         continue: true
         group_by: ['alertname']

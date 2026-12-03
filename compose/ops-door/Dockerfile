@@ -1,13 +1,21 @@
-# ops-door - the ops queue's door: an Alertmanager-compatible webhook becomes a
-# lifekit-stack GitHub issue (docs/runbook.md "Ops door"). Node only, no
-# dependencies. The GitHub token comes from the env, never the image.
+# ops-door - the alert door of the fleet store: an Alertmanager-compatible
+# webhook becomes an `alert` item per fingerprint (docs/runbook.md "Ops door").
+# Node for the receiver, no dependencies; python3 only to run the queue's own
+# script (jobq.py, mounted read-only from the installed skill), which stays the
+# store's one writer. No credential is baked in or needed.
 
 FROM node:22-trixie-slim
 
-WORKDIR /app
-COPY package.json server.js app.js http.js /app/
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
 
-ENV OPS_DOOR_PORT=8097
+WORKDIR /app
+COPY package.json server.js app.js http.js store.js /app/
+
+ENV OPS_DOOR_PORT=8097 \
+    PYTHONDONTWRITEBYTECODE=1
 
 EXPOSE 8097
 

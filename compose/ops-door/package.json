@@ -2,7 +2,7 @@
   "name": "ops-door",
   "private": true,
   "type": "module",
-  "description": "Alertmanager/Grafana webhook receiver that files and updates lifekit-stack GitHub issues. No dependencies.",
+  "description": "Alertmanager/Grafana webhook receiver that writes and closes alert items in the fleet store. No dependencies.",
   "scripts": {
     "test": "node --test"
   }

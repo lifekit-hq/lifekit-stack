@@ -2271,7 +2271,8 @@ docker exec "$G" openclaw cron edit "$ID" \
     `/var/lib/lifekit/job-queue/` on the host (0700, the gateway's user), and `jobq.py` in the
     gateway is its only writer: a producer never writes the files. One on the host (the alert
     poller and the scout, which run as the admin account in the `docker` group) calls it through
-    the gateway, resolved with `openclaw_gateway_id` (`scripts/lib/openclaw-gateway.sh`):
+    the gateway (the ops door, the alert producer since lifekit-stack#827, runs the same installed
+    script in its own container against the same directory, "Ops door"), resolved with `openclaw_gateway_id` (`scripts/lib/openclaw-gateway.sh`):
 
     ```bash
     docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py enqueue alert <key> \
@@ -4770,7 +4771,7 @@ rewriting the file, so *host systemd unit is down or failed* and then *textfile 
 stale* report it instead of a blocked release reading as healthy.
 
 The *Weekly Release stopped without merging* alert (`weekly-release-not-merged`, `rules.yml`)
-fires warning per repo while the gauge reads 1 (muted off the phone; it reaches the fleet inbox through `alert-inbox`); the message names the repo, the release PR and the
+fires warning per repo while the gauge reads 1 (muted off the phone; it reaches the fleet store through the ops door); the message names the repo, the release PR and the
 run. Fix the PR's checks (the run log names the cause), then
 `gh workflow run weekly-release.yml -R <owner/repo>`; the alert resolves once a run succeeds or the
 PR is merged. The default notification policy repeats a still-firing alert every 4h.
@@ -7203,9 +7204,9 @@ went stale while finance-sentry moved on; they were cleaned up by hand twice.
   `ledger_finance_drift_files` into the textfile directory
   (`ledger_finance_drift.prom`). The *Ledger finance drift* rule
   (`ledger-finance-drift`, `rules.yml`) fires warning per file, which the
-  notification policy mutes off the owner's phone, and reaches main through
-  `alert-inbox` (`scripts/alert-inbox/poll_alerts.py`, one "alert firing" note
-  per file). A run that cannot finish leaves the file untouched, so *host
+  notification policy mutes off the owner's phone, and reaches an agent through
+  the ops door (Grafana's webhook, one `alert` item per fingerprint in the
+  fleet store - "Ops door"). A run that cannot finish leaves the file untouched, so *host
   systemd unit is down or failed* and then *textfile metrics are stale* report
   it instead.
 
@@ -7957,12 +7958,17 @@ still uses it.
 
 ## Pull-based alert-to-inbox polling
 
-Grafana's alerts route to Telegram only (the phone, for `severity: critical`), so nothing reaches an agent unless
-something pulls. `scripts/alert-inbox/poll_alerts.py` (see
-`scripts/alert-inbox/README.md`) reads the provisioned alert rules' own
-queries from `rules.yml` (PromQL) and `rules-agent-mail.yml` (LogQL) and
-evaluates them against Prometheus's and Loki's open, loopback-bound query
-APIs — no Grafana admin credentials, no new listener. State kept for a rule
+**Retiring.** Grafana's webhook now reaches the ops door, which writes the `alert` items
+("Ops door"), so this poller no longer sends the per-rule "alert firing" / "alert resolved"
+notes: the same alert would arrive twice. It still runs (until the follow-up issue removes it
+together with the `ops-door-escalate` timer, the spool and the alert half of the fm-inbox), still
+tracks each rule's state, and still notes a Prometheus or Loki outage, which Grafana cannot
+report about itself. `poll_alerts.py --rule-notes` brings the per-rule notes back.
+
+`scripts/alert-inbox/poll_alerts.py` (see `scripts/alert-inbox/README.md`) reads the
+provisioned alert rules' own queries from `rules.yml` (PromQL) and `rules-agent-mail.yml`
+(LogQL) and evaluates them against Prometheus's and Loki's open, loopback-bound query
+APIs - no Grafana admin credentials, no new listener. State kept for a rule
 uid that is no longer provisioned is dropped on the next run.
 Installed by `bootstrap-vps.sh` as the `alert-inbox.timer` systemd unit (every
 5 minutes, as the admin account) when `FM_INBOX_BIN` / `FM_INBOX_HOME` are in
@@ -7976,86 +7982,99 @@ sudo FM_INBOX_BIN=/path/to/fm-inbox.sh FM_INBOX_HOME=/path/to/target/home \
 crontab -e   # delete: */5 * * * * ... scripts/alert-inbox/poll_alerts.py ...
 ```
 
-Logs go to the journal (`journalctl -u alert-inbox`).
-
-Notifies only on transitions (a rule starting to fire, the same rule
-resolving; a `warning` rule's resolve is silent) via `fm-inbox.sh note`; a
-Prometheus or Loki outage is its own transition so it is reported once, not every poll. Does not touch Grafana contact
+Logs go to the journal (`journalctl -u alert-inbox`). Does not touch Grafana contact
 points, policies, or credentials.
 
 ## Ops door
 
-The ops queue is this repo's issues, and its door is the alert itself
-(decision 0016, issue #543). Grafana's webhook contact point `ops-door`
+The alert door of the fleet store (decision 0019, lifekit-stack#827, on #834). Grafana's
+webhook contact point `ops-door`
 (`compose/observability/grafana/provisioning/alerting/contact-points.yml.tmpl`)
-POSTs every alert notice, any severity, to the `ops-door` compose service
-(`compose/ops-door/`, `:8097`, internal-only, 128m), which files or updates a
-GitHub issue in `lifekit-hq/lifekit-stack`. The envelope on each issue and the
-receipt in each reply are the build-standards entry "Envelope and receipt at
-every door" (vault, 2026-11-16); the receiver enforces it where the issue is
-made and this section does not restate it. The route in `policies.yml.tmpl`
-is `continue: true`, so Telegram delivery for incidents is unchanged, and it
-sits after the external-heartbeat route, so the dead-man alert is never filed.
+POSTs every alert notice, firing and resolved, any severity, to the `ops-door` compose service
+(`compose/ops-door/`, `:8097`, internal-only, 128m), which writes one `alert` item per
+fingerprint into the fleet store ("The fleet store" under the job queue). This is the one
+path from Grafana to an agent; it replaces the plan to file a GitHub issue per alert (and the
+GitHub token that needed, #785). The envelope on each item and the receipt in each reply
+(`{id, url, state}`) are the build-standards entry "Envelope and receipt at every door"
+(vault, 2026-11-16); the receiver enforces it where the item is made and this section does
+not restate it. The route in `policies.yml.tmpl` is `continue: true`, so Telegram delivery
+for critical alerts is unchanged, and it sits after the external-heartbeat route, so the
+dead-man alert is never recorded.
 
 What it does, per alert fingerprint (alert name plus identifying labels;
 `severity` and `grafana_folder` are left out so a re-grading does not fork an
-incident):
+incident). The item id is `alert-<12 hex of the fingerprint>`:
 
-- **First firing** opens one issue labelled `ops` and returns the receipt.
-- **A repeat** on the open issue adds a count and the latest occurrence (the
-  count and the other state live in a marker inside the issue body, so the
-  receiver keeps none of its own) and one comment, with the same receipt.
-- **Past the threshold** (`OPS_DOOR_REPEAT_THRESHOLD`, default 3 notices) the
-  next repeat files exactly one Tier 2 call instead of another comment: the
-  receiver spools `ops-repeat-<fingerprint>-<issue>.json`, the host timer
-  `ops-door-escalate` runs `fleet-policy decide` for it, and the issue records
-  the call id, so later repeats only raise the count.
-- **A resolve** comments and leaves closing to the merged fix.
-- **A firing after close** opens a new issue that links the closed one.
+- **First firing** opens the item: origin `grafana`, owner `firstmate` (`OPS_DOOR_OWNER`),
+  class `ops`, the readable fingerprint, thread `ops-door:<id>`, and an acceptance line that
+  carries the severity and the runbook line (the alert's `runbook_url` annotation, else
+  "Alert remedies" below). The severity, runbook, summary, description and labels are also
+  kept in the item's label and payload; `jobq.py list --json` shows the envelope only, which
+  is why the acceptance carries them.
+- **A repeat** on the open item adds a count (`repeats`) and the latest occurrence, in the
+  store; the receiver keeps no state of its own, so a restart loses nothing.
+- **A resolve** closes the open item as `completed`. A resolve with no open item (a restart
+  of Grafana, a notice that arrived twice) is ignored.
+- **A firing after a close** reopens the item (`reopens`), the same fingerprint.
+- **A malformed payload** (no alerts list, an alert with no name or an unknown status) is
+  refused whole with 400, before any alert in it is applied; Grafana's retry cannot fix it,
+  so it shows as `ops_door_events_total{outcome="malformed"}`. A store failure is 502, which
+  Grafana retries.
 
-Because Grafana re-notifies a still-firing group every 4h, a fix that did not
-close an alert reaches the threshold after about 12h without anyone resending.
+The door runs the installed queue script (`skills/job-queue`, mounted read-only at
+`/opt/job-queue`) against the store directory (`/var/lib/lifekit/job-queue`, mounted
+read-write at `/jobq-store`); the container's `node` user is uid 1000, the gateway's user, so
+the 0700 directory is its own. `jobq.py` stays the only writer and takes its own lock. The
+door holds no credential.
 
-**Host steps (once, in this order).** The deploy goes red at "ops door:
-receiver live" until the first is done.
+**Host steps (once, in this order).** The queue's own install comes first
+(`scripts/ensure-job-queue.sh`, run by the deploy); the deploy goes red at "ops door:
+receiver live" until the store directory and the script are in place.
 
-1. Mint the token: GitHub, Settings, Developer settings, fine-grained token,
-   resource owner `lifekit-hq`, repository `lifekit-hq/lifekit-stack` only,
-   permission Issues read/write and nothing else, the longest expiry offered.
-   Store it without printing it or writing it to a file, as
-   `OPS_DOOR_GITHUB_TOKEN` in the master file ("The four moves" in
-   `docs/secrets-runbook.md`, the single-value `sops set` form), merge, render
-   `stack.env`, redeploy. Add its row to the master table in `docs/secrets.md` in the
-   same change that sets the value (`scripts/tests/test_secrets.py` fails when the
-   inventory and the file disagree, so the row and the value land together, not
-   before). The deploy recreates `ops-door` and its `/ready`
-   proves GitHub accepts the token. Create the `ops` label once (`gh label
-   create ops --repo lifekit-hq/lifekit-stack`); the receiver lists issues by it.
-2. As root on the host: `sudo bash /srv/lifekit-stack/scripts/ops-door/install-ops-door.sh`
-   creates the spool `/var/lib/lifekit/ops-door/escalations` (the container
-   writes, the operator account owns it) and installs the `ops-door-escalate`
-   timer. The deploy reports its state with `install-ops-door.sh --check`.
-3. Grafana reads provisioning at startup; the deploy's provisioning reload
-   picks up the new contact point and route on the next deploy.
+1. Merge; the deploy rebuilds and recreates `ops-door` (python3 is in the image now) and
+   reloads Grafana's provisioning. Nothing is minted or placed: delete
+   `OPS_DOOR_GITHUB_TOKEN` and `OPS_DOOR_*` threshold/spool lines from the master file if
+   they were ever set. The deploy's check is `scripts/ensure-ops-door.sh`: `/ready` is 200
+   (the script runs and the store directory takes writes) and `POST /alerts` accepts an empty
+   notice and refuses a malformed one.
+2. Check it by hand with one test alert through the same path Grafana uses (from the host,
+   as the admin account; `G` is the gateway, resolved with `openclaw_gateway_id`, and
+   the payload below is a notice for a made-up alert name):
 
-Check it: `docker exec compose-ops-door-1 node -e "fetch('http://127.0.0.1:8097/ready').then(r=>console.log(r.status))"`
-prints 200; `curl`-style test notices go to `POST /alerts` from inside the
-compose network with an Alertmanager payload; `systemctl list-timers
-ops-door-escalate.timer` and `journalctl -u ops-door-escalate` show the drain.
-A call that waits in the spool longer than `ops_spool.minutes` (15, `fleet-stalled.json`; the
-timer runs every minute) is one stalled row on the fleet page, owner `ops`: the fleet publisher
-reads the spool directory (`FLEET_OPS_SPOOL_DIR`, default the path above; it runs as the account
-that owns it) and `stalled_sources.ops_spool` says whether it could. The drainer keeps no attempt
-count, so the row names the call and its age, and `last_reason` only when the file is one the
-drainer refuses (`malformed request`); the drainer's own error is in `journalctl -u ops-door-escalate`.
-A token that expires or is revoked turns `/ready` red, which turns the next
-deploy red and shows as a failing `ops-door` target; rotate it with the secrets
-runbook. Logs are JSON with a trace id; `/metrics` carries
-`ops_door_events_total{outcome=...}`.
+   ```bash
+   docker exec compose-ops-door-1 node -e '
+   fetch("http://127.0.0.1:8097/alerts", {method: "POST", body: JSON.stringify({alerts: [{
+     status: "firing", labels: {alertname: "ops-door-install-check", severity: "warning"},
+     annotations: {summary: "install check"}}]})}).then(async r => console.log(r.status, await r.text()))'
+   docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py list --json | grep ops-door-install-check
+   ```
+
+   The item shows with type `alert`, owner `firstmate`, class `ops` and the acceptance line,
+   and on the fleet page (the dashboard's fleet view) among the open items. Close it the
+   way a resolve does: the same `fetch` with `status: "resolved"`, or
+   `jobq.py close alert-<id> completed "install check"`.
+3. Grafana reads provisioning at startup; the deploy's provisioning reload picks up the
+   contact point and route on the next deploy.
+
+`curl`-style notices go to `POST /alerts` from inside the compose network with an
+Alertmanager payload. `/ready` going red (the queue script or the directory missing or not
+writable) turns the next deploy red and shows as a failing `ops-door` target. Logs are JSON
+with a trace id; `/metrics` carries `ops_door_events_total{outcome=...}`
+(`firing`, `repeat`, `reopened`, `resolved`, `ignored`, `malformed`, `errors`).
+
+**Until the follow-up lands.** The `ops-door-escalate` timer and its spool
+(`scripts/ops-door/`) are left installed and idle: the door no longer spools anything, so the
+timer finds nothing. `install-ops-door.sh --check` still reports on it. The poller above still
+runs, with its rule notes off. The follow-up issue removes the poller, the escalator timer and
+spool, and the alert half of the fm-inbox.
+The fleet publisher still reads the spool directory (`FLEET_OPS_SPOOL_DIR`) for its
+`ops_spool` stalled row (a call waiting longer than `ops_spool.minutes` in
+`fleet-stalled.json`, owner `ops`); with nothing spooled it stays quiet, and it goes with the
+spool in the follow-up.
 
 ## Alert remedies
 
-What the agent that receives an `alert-inbox` note (above) may do about each
+What the agent that receives an `alert` item ("Ops door", above) may do about each
 provisioned rule without asking, and when it reports up. Every row may always
 run read-only diagnosis — the rule's own description commands, `docker
 logs/inspect/stats`, `journalctl`, `systemctl status` — at no cost.

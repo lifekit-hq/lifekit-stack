@@ -37,11 +37,16 @@ evaluation, quantized to how often this script runs (the documented install
 is every 5 minutes), but it reuses the rule's own `for:` duration rather than
 inventing a new one.
 
-Notifies only on state transitions (pending/normal -> alerting, and
-alerting -> normal) via `fm-inbox.sh note`, one line per transition. A
-Prometheus connection failure is its own transition ("prometheus-unreachable"
-starting/resolving; likewise "loki-unreachable") so an outage is reported
-once, not every poll.
+Retiring (lifekit-stack#827): a rule starting to fire or resolving now
+reaches an agent through the ops door (Grafana's webhook contact point, one
+`alert` item per fingerprint in the fleet store, docs/runbook.md "Ops door"),
+so this poller no longer notes them - the same alert would arrive twice. It
+still tracks state, and still notes a backend outage (a Prometheus connection
+failure is its own transition, "prometheus-unreachable" starting/resolving;
+likewise "loki-unreachable", reported once, not every poll), which Grafana
+cannot report about itself. `--rule-notes` turns the per-rule notes back on
+(`fm-inbox.sh note`, one line per transition). The poller, its timer and the
+alert half of the fm-inbox are removed in a follow-up issue.
 """
 
 from __future__ import annotations
@@ -306,7 +311,14 @@ def poll(
     dry_run: bool,
     now: float | None = None,
     loki_url: str = DEFAULT_LOKI_URL,
+    rule_notes: bool = False,
 ) -> int:
+    """One poll. `rule_notes` is off by default: a rule starting to fire or
+    resolving reaches an agent through the ops door (Grafana's webhook, one
+    `alert` item per fingerprint, docs/runbook.md "Ops door"), so a note from
+    here would be the same alert twice. The state machine still runs, so
+    turning it back on (`--rule-notes`) does not replay what already fired. A
+    backend outage is not a rule and stays a note."""
     import yaml
 
     now = time.time() if now is None else now
@@ -330,6 +342,14 @@ def poll(
         for uid in [u for u in rules_state if u not in known_uids]:
             print(f"alert-inbox: dropping state of retired rule {uid}", file=sys.stderr)
             del rules_state[uid]
+
+    def rule_firing(text: str) -> None:
+        if rule_notes:
+            notify(fm_inbox_bin, fm_home, text, dry_run)
+
+    def rule_resolved(rule: Rule, text: str) -> None:
+        if rule_notes:
+            notify_resolved(fm_inbox_bin, fm_home, rule, text, dry_run)
 
     urls = {"prometheus": prometheus_url, "loki": loki_url}
     queries = {"prometheus": query_instant, "loki": query_loki_instant}
@@ -401,21 +421,15 @@ def poll(
                 }
                 label_text = ", ".join(f"{k}={v}" for k, v in sorted(labels.items()))
                 if transition == "start":
-                    notify(
-                        fm_inbox_bin,
-                        fm_home,
+                    rule_firing(
                         f"alert firing: {rule.title} [{rule.severity}]"
-                        f" ({label_text}) since {format_started(new_entry['since'])}",
-                        dry_run,
+                        f" ({label_text}) since {format_started(new_entry['since'])}"
                     )
                 else:
-                    notify_resolved(
-                        fm_inbox_bin,
-                        fm_home,
+                    rule_resolved(
                         rule,
                         f"alert resolved: {rule.title} [{rule.severity}]"
                         f" ({label_text})",
-                        dry_run,
                     )
 
         if not results and rule.no_data_state == "Alerting":
@@ -425,12 +439,9 @@ def poll(
             )
             rule_state[fp] = new_entry
             if transition == "start":
-                notify(
-                    fm_inbox_bin,
-                    fm_home,
+                rule_firing(
                     f"alert firing: {rule.title} [{rule.severity}]"
-                    f" (no data) since {format_started(new_entry['since'])}",
-                    dry_run,
+                    f" (no data) since {format_started(new_entry['since'])}"
                 )
         else:
             for fp in list(rule_state.keys()):
@@ -440,12 +451,9 @@ def poll(
                     if new_entry is None:
                         rule_state.pop(fp, None)
                     if transition == "resolve":
-                        notify_resolved(
-                            fm_inbox_bin,
-                            fm_home,
+                        rule_resolved(
                             rule,
                             f"alert resolved: {rule.title} [{rule.severity}] (no data)",
-                            dry_run,
                         )
                 elif fp not in seen_fingerprints and fp != "__no_data__":
                     entry = rule_state[fp]
@@ -457,13 +465,10 @@ def poll(
                         label_text = ", ".join(
                             f"{k}={v}" for k, v in sorted(labels.items())
                         )
-                        notify_resolved(
-                            fm_inbox_bin,
-                            fm_home,
+                        rule_resolved(
                             rule,
                             f"alert resolved: {rule.title} [{rule.severity}]"
                             f" ({label_text})",
-                            dry_run,
                         )
 
         if not rule_state:
@@ -501,6 +506,12 @@ def main(argv: list[str] | None = None) -> int:
         "defaults to fm-inbox.sh's own home",
     )
     parser.add_argument(
+        "--rule-notes",
+        action="store_true",
+        help="also note a rule starting to fire or resolving; off by default, "
+        "the ops door carries those (docs/runbook.md 'Ops door')",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="print notifications instead of calling fm-inbox.sh",
@@ -518,6 +529,7 @@ def main(argv: list[str] | None = None) -> int:
         fm_inbox_bin=args.fm_inbox_bin,
         fm_home=args.fm_home,
         dry_run=args.dry_run,
+        rule_notes=args.rule_notes,
     )
 
 

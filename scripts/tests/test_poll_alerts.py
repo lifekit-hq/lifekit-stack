@@ -327,6 +327,7 @@ class PollEndToEndTests(unittest.TestCase):
                         fm_home=None,
                         dry_run=False,
                         now=t,
+                        rule_notes=True,
                     )
             finally:
                 poll_alerts.query_instant = original_query
@@ -363,6 +364,7 @@ class PollEndToEndTests(unittest.TestCase):
                         fm_home=None,
                         dry_run=False,
                         now=t,
+                        rule_notes=True,
                     )
             finally:
                 poll_alerts.query_instant = original_query
@@ -411,6 +413,62 @@ class PollEndToEndTests(unittest.TestCase):
             self.assertEqual(len(notified), 2)
             self.assertIn("cannot reach Prometheus", notified[0])
             self.assertIn("reachable again", notified[1])
+
+    def test_default_sends_no_rule_notes_but_keeps_state_and_outage_notes(self):
+        """The ops door carries rule firing/resolved; the poller's note would
+        be the same alert twice. State still advances, an outage still notes."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp_path = Path(d)
+            rules_file = self._write_rules(tmp_path, for_seconds="0s")
+            state_file = tmp_path / "state.json"
+            notified: list[str] = []
+            sequence = [
+                [{"metric": {"job": "x"}, "value": [0, "0"]}],  # fires
+                [{"metric": {"job": "x"}, "value": [0, "1"]}],  # resolves
+                poll_alerts.PrometheusError("connection refused"),  # outage
+            ]
+
+            def fake_query_instant(prometheus_url, expr, timeout=10.0):
+                item = sequence.pop(0)
+                if isinstance(item, Exception):
+                    raise item
+                return item
+
+            original_query = poll_alerts.query_instant
+            original_notify = poll_alerts.notify
+            poll_alerts.query_instant = fake_query_instant
+            poll_alerts.notify = lambda bin_, home, text, dry_run: notified.append(text)
+            try:
+                for t in (1000, 1001):
+                    poll_alerts.poll(
+                        rules_files=[rules_file],
+                        prometheus_url="http://unused",
+                        state_file=state_file,
+                        fm_inbox_bin="unused",
+                        fm_home=None,
+                        dry_run=False,
+                        now=t,
+                    )
+                self.assertEqual(notified, [])
+                firing_state = json.loads(state_file.read_text())
+                self.assertIsInstance(firing_state, dict)
+                poll_alerts.poll(
+                    rules_files=[rules_file],
+                    prometheus_url="http://unused",
+                    state_file=state_file,
+                    fm_inbox_bin="unused",
+                    fm_home=None,
+                    dry_run=False,
+                    now=1002,
+                )
+            finally:
+                poll_alerts.query_instant = original_query
+                poll_alerts.notify = original_notify
+
+            self.assertEqual(len(notified), 1)
+            self.assertIn("cannot reach Prometheus", notified[0])
 
 
 class ParseLokiRulesFileTests(unittest.TestCase):
@@ -493,6 +551,7 @@ class LokiPollTests(unittest.TestCase):
             fm_home=None,
             dry_run=False,
             now=now,
+            rule_notes=True,
         )
 
     def _state(self):
