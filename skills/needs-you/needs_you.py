@@ -18,7 +18,9 @@ other. `open.json` is replaced whole (temp file, fsync, rename), so a reader
 never sees half a file. `closed.jsonl` is only ever opened in append mode, one
 line per write, and `close` appends before it removes the entry from open.json:
 a crash between the two leaves the decision in both files, and running `close`
-again finishes the move without a second line. Each write prints a receipt, a
+again finishes the move without a second line. That recovery matches on `id`
+and `opened`, so `open` refuses an id already closed with the same `opened`
+date. Each write prints a receipt, a
 one-line JSON object, read back from the files after the write.
 """
 

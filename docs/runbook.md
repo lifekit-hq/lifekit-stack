@@ -1190,7 +1190,7 @@ decision comes up, and only through the `needs-you` skill's `needs_you.py` (`ope
 writers (the main session and a scheduled run) queue instead of overwriting each
 other, `open.json` is replaced whole (temp file and rename), `closed.jsonl` is only
 ever appended to, and each call prints a one-line JSON receipt (`"ok": true`; a
-refusal prints `"ok": false` and writes nothing). `ensure-needs-you.sh` installs it
+refusal prints `"ok": false` and writes nothing; `open` refuses an id that is open, or that was already opened and closed on the same date, so a close is never mistaken for an earlier one). `ensure-needs-you.sh` installs it
 into kit's workspace (the deploy runs it) and reads the ledger back
 (`needs_you.py list`, the file the fleet publisher reads); kit's skill allowlist is
 host state, so it only reports it. After the merge that carries this, the operator
