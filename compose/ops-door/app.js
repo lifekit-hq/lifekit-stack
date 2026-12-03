@@ -1,26 +1,23 @@
 /**
  * ops-door core: an Alertmanager-compatible webhook payload (Grafana's webhook
- * contact point sends the same shape) becomes one GitHub issue per alert
- * fingerprint, through the shared envelope and receipt. The envelope and the
- * receipt are the build-standards entry "Envelope and receipt at every door"
- * (vault, 2026-11-16); this file enforces it where the ops item is made and
- * never restates it - docs/runbook.md "Ops door" cites the entry.
+ * contact point sends the same shape) becomes one `alert` item in the fleet
+ * store per alert fingerprint (decision 0019, lifekit-stack#834), through the
+ * shared envelope and receipt. The envelope and the receipt are the
+ * build-standards entry "Envelope and receipt at every door" (vault,
+ * 2026-11-16); this file enforces it where the item is made and never restates
+ * it - docs/runbook.md "Ops door" cites the entry.
  *
- * Everything with a side effect is injected (`github`, `decide`, `now`, `log`),
- * so the whole lifecycle is tested against an in-memory GitHub and a stub
- * decide.
+ * The store is injected (`store`, see store.js), so the whole lifecycle is
+ * tested against an in-memory one.
  *
  * Lifecycle per alert, keyed by fingerprint (alert name + identifying labels):
- *   firing, no open issue   -> open one (a closed match is linked, not reopened)
- *   firing, open issue      -> count + latest occurrence (the notice time, as
- *                              startsAt stays fixed while an alert keeps
- *                              firing); above the threshold, exactly one
- *                              Tier 2 call instead of a comment
- *   resolved                -> comment only; closing is the merged fix's job
+ *   firing, no open item   -> open one (a finished one is reopened, and the
+ *                             store records which)
+ *   firing, open item      -> the store adds a count and the latest occurrence
+ *   resolved               -> close the open item as completed
  *
- * The count, the latest occurrence and the escalation mark live in a JSON
- * marker inside the issue body, so the receiver holds no state of its own and
- * a restart loses nothing.
+ * Count, latest occurrence and the reopen link live in the store, so the
+ * receiver holds no state of its own and a restart loses nothing.
  */
 
 import { createHash } from "node:crypto";
@@ -29,13 +26,24 @@ import { createHash } from "node:crypto";
 // broken: left out of the fingerprint so a severity change does not fork an
 // incident.
 export const IGNORED_LABELS = new Set(["severity", "grafana_folder"]);
-export const OPS_LABEL = "ops";
-const MARKER = /<!-- ops-door (\{.*?\}) -->/;
-const MAX_TEXT = 1500;
-const LIST_PAGES = 3;
+export const KIND = "alert";
+export const OWNER = "firstmate";
+// What every alert without a runbook annotation points at: the per-rule
+// remedies, and the door's own section.
+export const DEFAULT_RUNBOOK = 'docs/runbook.md "Alert remedies"';
+const MAX_TEXT = 300;
 
+/** A payload the door refuses: the sender is wrong, so retrying cannot help (400). */
+export class PayloadError extends Error {
+  status = 400;
+}
+
+// One line, no control characters: these strings end up in the store's text fields.
 const clip = (s, n = MAX_TEXT) => {
-  const t = String(s ?? "").trim();
+  const t = String(s ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 
@@ -58,141 +66,90 @@ export function fingerprintOf(labels = {}) {
   return { text, id };
 }
 
-const safeJson = (o) =>
-  JSON.stringify(o).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+/** The item id the store gives a fingerprint (`<kind>-<key>`, jobq.py). */
+export const itemId = (fp) => `${KIND}-${fp.id}`;
 
-export function parseState(body) {
-  const m = MARKER.exec(String(body ?? ""));
-  if (!m) return null;
-  try {
-    return JSON.parse(m[1]);
-  } catch {
-    return null;
+/** The one line saying where to read about this alert: its own annotation, else the default. */
+export function runbookLine(alert) {
+  const a = alert.annotations ?? {};
+  return clip(a.runbook_url || a.runbook, 200) || DEFAULT_RUNBOOK;
+}
+
+export const severityOf = (alert) => clip(alert.labels?.severity, 20) || "unknown";
+
+/**
+ * A payload is `{ alerts: [ { status, labels: {...}, ... } ] }`; anything else is
+ * refused whole, before the first alert is applied.
+ */
+export function validatePayload(payload) {
+  if (!payload || typeof payload !== "object" || !Array.isArray(payload.alerts)) {
+    throw new PayloadError("payload has no alerts list");
+  }
+  for (const [i, alert] of payload.alerts.entries()) {
+    if (!alert || typeof alert !== "object" || !alert.labels || typeof alert.labels !== "object" || Array.isArray(alert.labels)) {
+      throw new PayloadError(`alert ${i} has no labels`);
+    }
+    if (typeof alert.labels.alertname !== "string" || !alert.labels.alertname) {
+      throw new PayloadError(`alert ${i} has no alertname`);
+    }
+    if (alert.status !== "firing" && alert.status !== "resolved") {
+      throw new PayloadError(`alert ${i} has status ${JSON.stringify(alert.status)}`);
+    }
   }
 }
 
-export function renderBody(s) {
-  const lines = [
-    `<!-- ops-door ${safeJson(s)} -->`,
-    "```yaml",
-    "origin: alertmanager",
-    "owner: lifekit-stack",
-    "class: ops",
-    `fingerprint: ${JSON.stringify(s.text)}`,
-    `acceptance: ${JSON.stringify(`the alert stayed resolved for its \`for\` window (${s.alertname})`)}`,
-    `thread: ops-door:${s.fp}`,
-    "```",
-    "",
-    `**${s.summary || s.alertname}**`,
-  ];
-  if (s.description) lines.push("", s.description);
-  lines.push(
-    "",
-    `Count: **${s.count}** · first fired ${s.first} · latest occurrence ${s.latest}`,
-    `Labels: ${identifyingLabels(s.labels)
-      .map(([k, v]) => `\`${k}=${v}\``)
-      .join(" ")}`,
-  );
-  if (s.reopens) lines.push("", `Fires again after #${s.reopens} was closed.`);
-  if (s.escalated) lines.push("", `Repeated past the threshold: Tier 2 call \`${s.escalated}\` filed.`);
-  return lines.join("\n");
-}
-
-const snapshot = (alert, fp) => ({
-  fp: fp.id,
-  text: fp.text,
-  alertname: alert.labels?.alertname ?? "unknown",
-  labels: Object.fromEntries(identifyingLabels(alert.labels)),
-  summary: clip(alert.annotations?.summary, 300),
-  description: clip(alert.annotations?.description),
-});
-
 export function createApp({
-  github,
-  decide,
-  repoUrl = "",
-  threshold = 3,
+  store,
+  owner = OWNER,
   now = () => new Date().toISOString(),
   log = () => {},
 }) {
-  const counters = { firing: 0, repeat: 0, resolved: 0, escalated: 0, ignored: 0, errors: 0 };
+  const counters = { firing: 0, repeat: 0, reopened: 0, resolved: 0, ignored: 0, malformed: 0, errors: 0 };
   let tail = Promise.resolve();
 
-  async function findByFingerprint(id) {
-    const open = [];
-    const closed = [];
-    for (let page = 1; page <= LIST_PAGES; page++) {
-      const batch = await github.listIssues({ page });
-      for (const issue of batch) {
-        if (issue.pull_request) continue;
-        if (parseState(issue.body)?.fp !== id) continue;
-        (issue.state === "open" ? open : closed).push(issue);
-      }
-      if (batch.length < 100) break;
-    }
-    const byNewest = (a, b) => b.number - a.number;
-    return { open: open.sort(byNewest)[0] ?? null, closed: closed.sort(byNewest)[0] ?? null };
-  }
-
-  const receipt = (issue, state, extra = {}) => ({
-    id: issue.number,
-    url: issue.html_url,
-    state,
-    ...extra,
-  });
+  const isOpen = (r) => r && (r.state === "submitted" || r.state === "working");
 
   async function onFiring(alert, fp) {
-    const noticed = now();
-    const at = alert.startsAt || noticed;
-    const { open, closed } = await findByFingerprint(fp.id);
-    if (!open) {
-      const s = { ...snapshot(alert, fp), count: 1, first: at, latest: at, escalated: "", reopens: closed?.number ?? 0 };
-      const issue = await github.createIssue({
-        title: `Ops alert: ${s.summary || s.text}`.slice(0, 200),
-        body: renderBody(s),
-        labels: [OPS_LABEL],
-      });
-      counters.firing++;
-      log("info", "ops issue opened", { issue: issue.number, fingerprint: fp.id, reopens: s.reopens });
-      return receipt(issue, "submitted", { fingerprint: fp.id, count: 1 });
-    }
-    const prev = parseState(open.body);
-    const s = { ...prev, ...snapshot(alert, fp), count: prev.count + 1, latest: noticed };
-    counters.repeat++;
-    if (s.count > threshold && !s.escalated) {
-      const callId = `ops-repeat-${fp.id}-${open.number}`;
-      await decide({
-        id: callId,
-        title: `Alert still repeating after ${prev.count} notices: ${s.alertname}`,
-        question: `${s.text} fired ${s.count} times on ${open.html_url} and the fix did not close it. What next?`,
-        repo: repoUrl,
-        issue: open.html_url,
-      });
-      s.escalated = callId;
-      counters.escalated++;
-      await github.updateIssue(open.number, { body: renderBody(s) });
-      await github.comment(open.number, `Fired ${s.count} times (latest ${noticed}). Past the threshold of ${threshold}: Tier 2 call \`${callId}\` filed.`);
-      log("info", "ops repeat escalated", { issue: open.number, call: callId });
-    } else if (s.escalated) {
-      // Already escalated: keep the count honest, say nothing more.
-      await github.updateIssue(open.number, { body: renderBody(s) });
-    } else {
-      await github.updateIssue(open.number, { body: renderBody(s) });
-      await github.comment(open.number, `Fired again (count ${s.count}), latest occurrence ${noticed}.`);
-    }
-    return receipt(open, "submitted", { fingerprint: fp.id, count: s.count });
+    const id = itemId(fp);
+    const before = await store.status(id);
+    const severity = severityOf(alert);
+    const runbook = runbookLine(alert);
+    const summary = clip(alert.annotations?.summary) || fp.text;
+    const receipt = await store.enqueue(KIND, fp.id, {
+      origin: "grafana",
+      owner,
+      class: "ops",
+      fingerprint: clip(fp.text, 200),
+      thread: `ops-door:${fp.id}`,
+      acceptance: clip(`[${severity}] ${fp.text} stays resolved for its \`for\` window. Runbook: ${runbook}`, 400),
+      label: clip(`[${severity}] ${summary}`),
+      payload: JSON.stringify({
+        severity,
+        runbook,
+        summary,
+        description: clip(alert.annotations?.description, 600),
+        labels: Object.fromEntries(identifyingLabels(alert.labels)),
+        firing_since: alert.startsAt || now(),
+      }),
+    });
+    const outcome = isOpen(before) ? "repeat" : before ? "reopened" : "firing";
+    counters[outcome]++;
+    log("info", "alert item", { item: receipt.id, fingerprint: fp.id, outcome });
+    return { ...receipt, fingerprint: fp.id, outcome };
   }
 
   async function onResolved(alert, fp) {
-    const { open } = await findByFingerprint(fp.id);
-    if (!open) {
+    const id = itemId(fp);
+    const current = await store.status(id);
+    if (!isOpen(current)) {
       counters.ignored++;
-      return { fingerprint: fp.id, state: "ignored", reason: "no open issue" };
+      return { fingerprint: fp.id, state: "ignored", reason: current ? "item already closed" : "no open item" };
     }
     const at = alert.endsAt && !alert.endsAt.startsWith("0001") ? alert.endsAt : now();
-    await github.comment(open.number, `Resolved at ${at}. The issue stays open: the merged fix closes it once the alert has stayed resolved for its \`for\` window.`);
+    const receipt = await store.close(id, "completed", `resolved at ${at}`);
     counters.resolved++;
-    return receipt(open, "submitted", { fingerprint: fp.id });
+    log("info", "alert item closed", { item: id, fingerprint: fp.id });
+    return { ...(receipt ?? { id }), fingerprint: fp.id, outcome: "resolved" };
   }
 
   async function handleAlert(alert) {
@@ -200,11 +157,17 @@ export function createApp({
     return alert.status === "resolved" ? onResolved(alert, fp) : onFiring(alert, fp);
   }
 
-  /** Serialise whole payloads: one receiver, no two alerts racing a search. */
+  /** Serialise whole payloads: one receiver, no two alerts racing the same item. */
   function handlePayload(payload) {
+    try {
+      validatePayload(payload);
+    } catch (err) {
+      counters.malformed++;
+      return Promise.reject(err);
+    }
     const run = tail.then(async () => {
       const receipts = [];
-      for (const alert of payload?.alerts ?? []) receipts.push(await handleAlert(alert));
+      for (const alert of payload.alerts) receipts.push(await handleAlert(alert));
       return { receipts };
     });
     tail = run.catch(() => {});
