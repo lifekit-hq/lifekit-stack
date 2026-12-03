@@ -2251,7 +2251,7 @@ docker exec "$G" openclaw cron edit "$ID" \
     be taken again and is never given up. A repeat `enqueue` of an open item adds to its count;
     of a finished one it opens it again with `reopens`.
   - *Retention.* A finished item is kept `JOBQ_KEEP_DAYS_<TYPE>` days (`_IDEA`, `_ASK`, `_ALERT`,
-    `_SCOUT`, `_NEEDS_YOU`, `_DOC`), 14 when unset. Set them in `/srv/lifekit-secrets/stack.env`;
+    `_SCOUT`, `_NEEDS_YOU`, `_DOC`), else `JOBQ_KEEP_DAYS`, 14 when neither is set. Set them in `/srv/lifekit-secrets/stack.env`;
     `compose/openclaw/docker-compose.yml` passes them to the gateway, so a change recreates it on
     the next deploy. An open item is never pruned, whatever its type or age.
   - *Where it lives and how a producer reaches it.* The store is the one directory above,
