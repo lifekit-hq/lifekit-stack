@@ -1528,8 +1528,8 @@ def clip_channel_row(
     now: int,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """One channel's published row and its stalled rows (none when it is not
-    stalled; the slot and buffer rule gives at most one, the failed, running and
-    pending-age rules one each).
+    stalled; the slot and buffer rule gives at most one, the failed, running,
+    pending-age and clip-reported hand-off rules one each).
     A number the inputs do not hold is None and named in `unavailable`: never 0."""
     rec = check.get("channels", {}).get(name) if check else None
     rec = rec if isinstance(rec, dict) else None
@@ -1606,6 +1606,17 @@ def clip_channel_row(
             cut_s = int(ccfg["pending_hours"] * 3600)
             if oldest is not None and oldest > cut_s:
                 extra.append(("pending-aged", now - oldest, cut_s))
+        # Clip's own rule: a PC hand-off running past its `pc_handoff_hours` is
+        # listed per channel as `handoffs_stalled`. The threshold is clip's, not
+        # carried in the feed, so the row's is 0; the oldest hand-off is the row.
+        fallback = (feed_epoch(rec.get("checked_at")) if rec else None) or now
+        since_h = [
+            feed_epoch(h.get("running_at")) or fallback
+            for h in (rec.get("handoffs_stalled") if rec else None) or []
+            if isinstance(h, dict)
+        ]
+        if since_h:
+            extra.append(("handoff-stalled", min(since_h), 0))
         if extra:
             stalled = True
     if stalled is None:
