@@ -255,7 +255,7 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `ops_spool` | The ops door's spooled Tier 2 calls waiting for the host drainer, the same shape: `{pending, oldest_epoch}` (the oldest file's modification time), or `null` when `FLEET_OPS_SPOOL_DIR` is unset or its directory is missing or unreadable |
 | `how_it_works[]` | `{id, title, url}` for `intake`, `queue-to-merge`, `monday-loop`: the workflow's vault owner page (`system/workflows/<id>.md`), `url: null` when the vault lacks it |
 | `stalled[]` | The stalled items grouped by owner (see "Stalled items"): one group per configured owner, `{owner, count, items[]}`, or `null` when the thresholds could not be read |
-| `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool`): `{read, reason}` (`kit_held`, `unrouted`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`, `intake_spool` and `ops_spool` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none (`intake_spool` and `ops_spool` add it too, the oldest item's epoch); `scout_judge` adds `announced`, every announced candidates day; `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
+| `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `shape`, `doc_door`, `needs_you`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool`): `{read, reason}` (`kit_held`, `unrouted`, `shape`, `doc_door`, `needs_you`, `devclaw`, `inbox`, `cron`, `intake_spool` and `ops_spool` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none (`intake_spool` and `ops_spool` add it too, the oldest item's epoch); `scout_judge` adds `announced`, every announced candidates day; `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
 | `problems` | The brief's Problems line (below): `{count, shown[], more, line}`, or `null` when there are none |
 | `side_hustles` | Always `null` (retired, see "Side hustles"); the key stays so v1 consumers are unchanged |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
@@ -373,6 +373,7 @@ line), never a guess.
 | Shape stage (decision 0019, amended 2026-11-26) | in Shape for `shape.days` (3): a captain-held backlog record whose id starts with one of `shape.id_prefixes` (`shape-`, the intake shape step's accepted idea; `held-`, Kit's held item), or an open issue of a registered project that carries an owner ask (a label starting with one of `shape.ask_label_prefixes`, the intake door's `intake:<fingerprint>` receipt) and not `shape.ready_label` (`ready`) | `shape.days`, `shape.id_prefixes`, `shape.ask_label_prefixes`, `shape.ready_label` | an issue's `createdAt`; a record's creation date, else the first run that saw it in Shape | `shape.owner` (`firstmate`) for a record; an issue's owner as in the GitHub row |
 | Daily unrouted check | no run for `unrouted.hours` (26: a daily job that missed a day); the title names the first missed day to rerun with `--day` | `unrouted.hours` | the last run's `ran_at` in `FLEET_UNROUTED_STATE`; before a first run, the modification time of the file's directory (the installer's state dir) | `unrouted.owner` (`firstmate`) |
 | Open doc-door document | open (report, Drive filing, report copy or vault log line still to do) for `doc_door.open_hours` (24) | `doc_door.open_hours` | when the door took the document in | `doc_door.owner` (`life`) |
+| Open needs-you entry | open in Kit's ledger for `needs_you.hours` (24) | `needs_you.hours` | the entry's `opened` date | `needs_you.owner` (`life`) |
 | Open devclaw goal or task | its `since` older than `devclaw.idle_hours` (48) | `devclaw.idle_hours` | the envelope's `since` (a goal's latest session start or end, else its creation; a task's start or creation) | the envelope's `class` when it is an owner (`dev`), else `devclaw.owner` (`dev`) |
 | fm-inbox note (`<home>/state/inbox/*.note` of each home; acknowledging moves it to `handled/`) | pending for `inbox.hours` (48) | `inbox.hours` | the note's `at` | `inbox.owner` (`firstmate`) |
 | Intake-door spool (issue 744: a hand-off the door could not file stays in its spool, retried every ten minutes) | its oldest hand-off has waited `intake_spool.hours` (6): one row for the spool, the oldest hand-off's, carrying its `attempts` and `last_reason` (devclaw's refusal), `pending` (all waiting), `kind` `idea`, `stage` `capture`, `store` `intake-door`, `state` `spooled`; `id` is the hand-off's key, `title` `intake hand-off for <project>` | `intake_spool.hours` | when the oldest hand-off was spooled | `intake_spool.owner` (`ops`) |
@@ -477,6 +478,10 @@ line), never a guess.
   command (empty skips); unset, it is skipped when `FLEET_INTAKE_CMD` is set. One
   read feeds both the stalled rows and the queue items below. Their threshold is
   an optional `doc_door` block; without it the stalled source is `read: false`.
+- **Open needs-you entries** come from Kit's ledger (`FLEET_NEEDS_YOU_LEDGER`, see
+  "Queue items"), read once per run for both these rows and the queue items. Their
+  threshold is an optional `needs_you` block; without it the stalled source is
+  `read: false`. An entry with no readable `opened` date is never a row.
 - **Open devclaw goals and tasks** (lifekit-stack#754) come from
   `FLEET_DEVCLAW_CMD` (see "Queue items"), read once per run for both these
   rows and the queue items. Their threshold is an optional `devclaw` block;
@@ -613,7 +618,8 @@ so the dashboard can link through. Read-only; no store is written.
   `blocked` -> `input-required`, `done` -> `completed`, `cancelled` ->
   `canceled`); a state with no mapping publishes `state: null`, and whenever the
   native name differs from the A2A one it is kept in `native_state`. A needs-you
-  record carries `origin` `kit` (the door) and the `acceptance` line "The owner
+  record carries the ledger entry's own `origin` (`main`, `telegram`, `a2a:<agent>`
+  or `subagent`; `null` when the entry has none) and the `acceptance` line "The owner
   answers in Kit's chat", with its options when it has them.
   A jobq record adds its `stage` (the pipeline stage the item carries, `Capture` to
   `Learn`; else the queue's own, `queued` or `running`), its `type` when it has one

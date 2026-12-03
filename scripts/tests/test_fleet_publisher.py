@@ -6094,7 +6094,7 @@ def test_a_needs_you_decision_lands_as_a_kit_life_item_with_its_acceptance(homes
         "ref": "dentist-slot",
         "since": NOW - 5 * DAY - 8 * 3600,  # 2027-01-10
         "acceptance": "The owner answers in Kit's chat: Tuesday / Friday",
-        "origin": "kit",
+        "origin": "telegram",
         "state": None,
         "fingerprint": None,
         "thread": None,
@@ -6106,9 +6106,46 @@ def test_a_needs_you_decision_lands_as_a_kit_life_item_with_its_acceptance(homes
         assert (
             got[f"needs-you:{ref}"]["acceptance"] == "The owner answers in Kit's chat"
         )
-        assert got[f"needs-you:{ref}"]["origin"] == "kit"
+        assert got[f"needs-you:{ref}"]["origin"] is None  # the ledger names none
     assert got["needs-you:no-options"]["since"] is None
     assert ledger.read_bytes() == before  # read-only
+    assert page["errors"] == []
+
+
+def test_an_open_needs_you_entry_past_its_hours_is_stalled_with_the_ledgers_origin(
+    homes,
+):
+    ledger = homes.tmp / "kit/needs-you/open.json"
+    ledger.parent.mkdir(parents=True)
+    old, fresh = "2027-01-08", "2027-01-15"  # NOW is 2027-01-15 08:00 UTC
+    ledger.write_text(
+        json.dumps(
+            [
+                {"id": "old-ask", "ask": "Old?", "origin": "a2a:ledger", "opened": old},
+                {"id": "fresh-ask", "ask": "Fresh?", "origin": "main", "opened": fresh},
+                {"id": "undated", "ask": "When?"},
+            ]
+        )
+    )
+    env = {"FLEET_NOW": str(NOW), "FLEET_NEEDS_YOU_LEDGER": str(ledger)}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    rows = [
+        i for g in page["stalled"] for i in g["items"] if i["source"] == "needs-you"
+    ]
+    assert [(r["id"], r["reason"], r["threshold"]) for r in rows] == [
+        ("old-ask", "open", DAY)
+    ]
+    group = next(g for g in page["stalled"] if g["owner"] == "life")
+    assert [i["id"] for i in group["items"]] == ["old-ask"]
+    assert page["stalled_sources"]["needs_you"] == {
+        "read": True,
+        "reason": None,
+        "open": 3,
+    }
+    got = items_by_id(page)
+    assert got["needs-you:old-ask"]["origin"] == "a2a:ledger"
+    assert got["needs-you:fresh-ask"]["origin"] == "main"
     assert page["errors"] == []
 
 
