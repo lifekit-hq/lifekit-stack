@@ -17,8 +17,10 @@ sections"). Everything is read from structured sources, never from prose:
   queue         the open queued records, and the 7-day throughput from the
                 fleet-metrics daily rows
   intake        the shared job queue's depth (`jobq.py depth` in the gateway)
-  intake_spool  hand-offs the intake door holds for retry (`spool.mjs count`
-                in the gateway): pending, oldest_epoch
+  intake_spool  hand-offs the intake door holds for retry (its spool in the
+                gateway, read as `spool.mjs count` does): pending, oldest_epoch
+  ops_spool     Tier 2 calls the ops door has spooled for the host drainer
+                (FLEET_OPS_SPOOL_DIR): pending, oldest_epoch
   how_it_works  one owner page per workflow, linked only once it exists
   stalled       items whose state has not changed for their queue's threshold
                 (fleet-stalled.json beside this script): GitHub issues of the
@@ -58,7 +60,8 @@ project> ..." where the names differ), FLEET_INTAKE_CMD (overrides the gateway
 the stalled check and the items read, `jobq.py list --json`; empty skips them, unset skips them too when
 FLEET_INTAKE_CMD is set), FLEET_INTAKE_SPOOL_CMD (the same for the intake
 door's spool count; empty skips it, unset skips it too when FLEET_INTAKE_CMD is
-set),
+set), FLEET_OPS_SPOOL_DIR (the ops door's escalation spool on the host; unset or
+empty: not read),
 FLEET_A2A_CMD (prints the open A2A threads as JSON, a2a_threads.py; unset:
 intentionally unread),
 FLEET_FINANCE_CMD (prints finance's open items as JSON; unset: not read),
@@ -121,6 +124,8 @@ TITLE_CUT = 160
 STATUS_AT_RE = re.compile(r"\[at=(\d+)\]")
 STATUS_TAIL = 65536
 A2A_CLOSED = ("completed", "failed", "canceled", "rejected")
+# The id of an ops-door Tier 2 call (drain-escalations.py's own pattern).
+OPS_CALL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,120}$")
 STALLED_CONFIG = ("fleet-stalled.json", "lifekit-fleet-stalled.json")
 DECISIONS_CONFIG = ("fleet-decisions.json", "lifekit-fleet-decisions.json")
 DECISION_FILE_RE = re.compile(r"^(\d{4})-.+\.md$")
@@ -150,7 +155,6 @@ GATEWAY_LABELS = (
     + os.environ.get("OPENCLAW_GATEWAY_WORKDIR", "/srv/lifekit-stack/compose/openclaw"),
 )
 GATEWAY_JOBQ = "/home/node/.openclaw/skills/job-queue/jobq.py"
-GATEWAY_SPOOL = "/home/node/.openclaw/extensions/intake-door/spool.mjs"
 # doc-door runs as the reader agent (scripts/ensure-doc-door.sh); its state is the
 # gateway's ~/.life-state/doc-door, readable only inside the container.
 GATEWAY_DOOR = "/home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.py"
@@ -839,11 +843,49 @@ def spool_cmd() -> list[str] | None:
     return shlex.split(cmd) or None
 
 
+# Reads the intake door's spool the way `spool.mjs count` does (door.js: one
+# `*.json` per occurrence, its age from `spooled_at`, else the leading digits of
+# the name) and adds the oldest occurrence's own fields, which `count` does not
+# print. It runs in the gateway so the door's code stays as it is.
+SPOOL_READER = r"""
+import json, os, re
+state = os.environ.get("OPENCLAW_STATE_DIR") or "/home/node/.openclaw"
+d = os.environ.get("INTAKE_DOOR_SPOOL") or os.path.join(state, "intake-spool")
+try:
+    names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
+except OSError:
+    names = []
+oldest, at = None, None
+for n in names:
+    try:
+        with open(os.path.join(d, n)) as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        doc = None
+    if not isinstance(doc, dict):
+        doc = {}
+    lead = re.match(r"\d+", n)
+    ms = doc.get("spooled_at") or (int(lead.group()) if lead else 0)
+    ms = ms if isinstance(ms, (int, float)) and not isinstance(ms, bool) else 0
+    epoch = int(ms // 1000)
+    if epoch and (at is None or epoch < at):
+        at = epoch
+        item = doc.get("item") if isinstance(doc.get("item"), dict) else {}
+        key = doc.get("key") or (n.split("-")[1] if n.count("-") >= 2 else None)
+        oldest = {"key": key, "project": item.get("project"),
+                  "attempts": doc.get("attempts"), "last_reason": doc.get("last_reason")}
+print(json.dumps({"schema": "intake-spool-count.v1", "pending": len(names),
+                  "oldest_epoch": at, "oldest": oldest}))
+"""
+
+
 def intake_spool(argv: list[str]) -> dict[str, Any]:
     """The intake door's spool: hand-offs that failed and wait for the retry
-    (docs/runbook.md, "Intake door")."""
+    (docs/runbook.md, "Intake door"). `pending` and `oldest_epoch` are the page
+    field; `oldest` (the oldest occurrence's key, project, attempts and last
+    reason; absent or null when the reader gives none) feeds the stalled row."""
     if not argv:
-        argv = ["docker", "exec", gateway(), "node", GATEWAY_SPOOL, "count"]
+        argv = ["docker", "exec", gateway(), "python3", "-c", SPOOL_READER]
     doc = json.loads(run(argv, timeout=15))
     if not isinstance(doc, dict) or doc.get("schema") != "intake-spool-count.v1":
         raise ValueError("not an intake spool count")
@@ -852,7 +894,73 @@ def intake_spool(argv: list[str]) -> dict[str, Any]:
         raise ValueError("not an intake spool count")
     if oldest is not None and not (isinstance(oldest, int) and oldest > 0):
         raise ValueError("not an intake spool count")
-    return {"pending": pending, "oldest_epoch": oldest}
+    first = doc.get("oldest")
+    if isinstance(first, dict):
+        project = one_line(first.get("project"), 80)
+        first = {
+            **first,
+            "title": f"intake hand-off for {project}" if project else "intake hand-off",
+        }
+    return {
+        "pending": pending,
+        "oldest_epoch": oldest,
+        "oldest": first if isinstance(first, dict) else None,
+    }
+
+
+def spool_field(spool: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The page's field for a spool: how many wait and since when."""
+    if spool is None:
+        return None
+    return {"pending": spool["pending"], "oldest_epoch": spool["oldest_epoch"]}
+
+
+def ops_spool_dir() -> Path | None:
+    value = os.environ.get("FLEET_OPS_SPOOL_DIR", "")
+    return Path(value) if value else None
+
+
+def ops_spool(errors: list[str]) -> dict[str, Any] | None:
+    """The ops door's escalation spool, read from the host directory the
+    receiver writes (`ops-repeat-<fingerprint>-<issue>.json`, one per Tier 2
+    call; drain-escalations.py moves a filed one to `done/`). `oldest` is the
+    longest-waiting call, its age the file's modification time. The drainer
+    keeps no attempt count, so `attempts` is null; the one reason a file shows
+    for not being filed is that the drainer would refuse it, as `malformed
+    request`. None when unset or the directory is missing, or (with an `errors`
+    line) when unreadable."""
+    spool = ops_spool_dir()
+    if spool is None or not spool.is_dir():  # unset, or the installer has not run
+        return None
+    try:
+        found = sorted(p for p in spool.glob("*.json") if p.is_file())
+        stamped = [(int(p.stat().st_mtime), p) for p in found]
+    except OSError as exc:
+        errors.append(f"ops spool unreadable ({exc.__class__.__name__})")
+        return None
+    stamped.sort(key=lambda t: (t[0], t[1].name))
+    oldest = None
+    if stamped:
+        path = stamped[0][1]
+        title, reason = path.stem, None
+        try:
+            call = json.loads(path.read_text())
+            assert call["id"] == path.stem and OPS_CALL_ID_RE.match(call["id"])
+            assert call["title"]
+            title = call["title"]
+        except (OSError, ValueError, KeyError, TypeError, AssertionError):
+            reason = "malformed request"
+        oldest = {
+            "key": path.stem,
+            "title": title,
+            "attempts": None,
+            "last_reason": reason,
+        }
+    return {
+        "pending": len(stamped),
+        "oldest_epoch": stamped[0][0] if stamped else None,
+        "oldest": oldest,
+    }
 
 
 # --- stalled ---------------------------------------------------------------------
@@ -903,6 +1011,8 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             ("devclaw", ("idle_hours",)),
             ("inbox", ("hours",)),
             ("cron", ("failed_runs", "late_hours")),
+            ("intake_spool", ("hours",)),
+            ("ops_spool", ("minutes",)),
         ):
             if key in cfg:  # optional: absent leaves that source unread
                 block = cfg[key]
@@ -2627,6 +2737,98 @@ def cron_stalls(
     return rows, {"read": True, "reason": None, "open": len(jobs)}
 
 
+def spool_stall(
+    cfg: dict[str, Any] | None,
+    key: str,
+    store: str,
+    kind: str,
+    spool: dict[str, Any] | None,
+    unread: str,
+    window: int,
+    now: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """A spooled item that has waited past its threshold (decision 0019: a
+    hand-off held at the Capture stage). One row per spool at most, the oldest
+    item's, with that item's attempts and last reason (null where the store
+    keeps none); `open` counts every item waiting, stalled or not. The row is
+    `kind` at stage `capture`; the store is a detail field. A spool that was
+    not read (`spool` is None, `unread` says why) is never read as empty."""
+    if spool is None:
+        return [], {"read": False, "reason": unread}
+    source = {"read": True, "reason": None, "open": spool["pending"]}
+    since, first = spool["oldest_epoch"], spool.get("oldest") or {}
+    if not since or now - since < window:
+        return [], source
+    title = one_line(first.get("title"), TITLE_CUT) or store
+    return [
+        {
+            "source": f"{store}-spool",
+            "id": one_line(first.get("key"), TITLE_CUT) or f"oldest-{since}",
+            "home_id": None,
+            "title": title,
+            "url": None,
+            "reason": "spool-aged",
+            "since": since,
+            "threshold": window,
+            "owner": (cfg or {}).get(key, {}).get("owner", "firstmate"),
+            "kind": kind,
+            "stage": "capture",
+            "store": f"{store}-door",
+            "state": "spooled",
+            "attempts": first.get("attempts")
+            if isinstance(first.get("attempts"), int)
+            else None,
+            "last_reason": one_line(first.get("last_reason"), TITLE_CUT),
+            "pending": spool["pending"],
+        }
+    ], source
+
+
+def intake_spool_stalls(
+    cfg: dict[str, Any] | None, spool: dict[str, Any] | None, now: int
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The intake door's spool is stalled once its oldest hand-off has waited
+    `intake_spool.hours` (the door retries every ten minutes, so a hand-off
+    this old keeps failing: an unknown project, a devclaw that refuses it)."""
+    if cfg is None or "intake_spool" not in cfg:
+        return [], {
+            "read": False,
+            "reason": "no intake_spool thresholds in fleet-stalled.json",
+        }
+    return spool_stall(
+        cfg,
+        "intake_spool",
+        "intake",
+        "intake",
+        spool,
+        "intake spool unreadable or not read",
+        int(cfg["intake_spool"]["hours"] * 3600),
+        now,
+    )
+
+
+def ops_spool_stalls(
+    cfg: dict[str, Any] | None, spool: dict[str, Any] | None, now: int
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The ops door's escalation spool is stalled once its oldest Tier 2 call
+    has waited `ops_spool.minutes` (the host drainer runs every minute)."""
+    if cfg is None or "ops_spool" not in cfg:
+        return [], {
+            "read": False,
+            "reason": "no ops_spool thresholds in fleet-stalled.json",
+        }
+    return spool_stall(
+        cfg,
+        "ops_spool",
+        "ops",
+        "call",
+        spool,
+        "FLEET_OPS_SPOOL_DIR is not set or the spool is unreadable",
+        int(cfg["ops_spool"]["minutes"] * 60),
+        now,
+    )
+
+
 DEPLOY_STATES = ("ok", "needs-host-step", "failed")
 
 
@@ -2734,6 +2936,8 @@ PROBLEM_SOURCE_KEY = {
     "devclaw": "devclaw",
     "note": "inbox",
     "cron": "cron",
+    "intake-spool": "intake_spool",
+    "ops-spool": "ops_spool",
 }
 PROBLEM_PHRASE = {
     "no-status-line": "silent",
@@ -2760,6 +2964,7 @@ PROBLEM_PHRASE = {
     "unacknowledged": "not acknowledged",
     "run-failed": "cron failing",
     "run-late": "cron late",
+    "spool-aged": "held in spool",
 }
 
 
@@ -3544,6 +3749,14 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     door_entries, door_source = doc_door_read(errors)
     devclaw_entries, devclaw_source = devclaw_read(errors)
     unrouted_doc, unrouted_source = unrouted_read(errors)
+    spool: dict[str, Any] | None = None
+    spool_argv = spool_cmd()
+    if spool_argv is not None:
+        try:
+            spool = intake_spool(spool_argv)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            errors.append(f"intake spool unreadable ({exc.__class__.__name__})")
+    ops = ops_spool(errors)
     if cfg:
         found = backlog_stalls(records, homes, cfg, args.now)
         issues, github = issue_stalls(
@@ -3576,6 +3789,10 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         )
         inbox_rows, inbox_source = inbox_stalls(homes, cfg, args.now, errors)
         cron_rows, cron_source = cron_stalls(cfg, args.now, state)
+        intake_spool_rows, intake_spool_source = intake_spool_stalls(
+            cfg, spool, args.now
+        )
+        ops_spool_rows, ops_spool_source = ops_spool_stalls(cfg, ops, args.now)
         stalled_rows = (
             found
             + issues
@@ -3593,6 +3810,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             + devclaw_rows
             + inbox_rows
             + cron_rows
+            + intake_spool_rows
+            + ops_spool_rows
         )
         stalled = stalled_section(stalled_rows, cfg["owners"])
         sources = {
@@ -3617,6 +3836,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "devclaw": devclaw_stalled,
             "inbox": inbox_source,
             "cron": cron_source,
+            "intake_spool": intake_spool_source,
+            "ops_spool": ops_spool_source,
         }
     depth: dict[str, Any] | None = None
     if os.environ.get("FLEET_INTAKE_CMD") != "":
@@ -3624,13 +3845,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             depth = intake()
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(f"intake depth unreadable ({exc.__class__.__name__})")
-    spool: dict[str, Any] | None = None
-    spool_argv = spool_cmd()
-    if spool_argv is not None:
-        try:
-            spool = intake_spool(spool_argv)
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            errors.append(f"intake spool unreadable ({exc.__class__.__name__})")
     vault = Path(os.environ.get("FLEET_VAULT") or "/srv/memory")
     how = []
     for wid, title, page in WORKFLOWS:
@@ -3699,7 +3913,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "capacity": caps,
         "queue": queue(records, args.daily, args.now),
         "intake": depth,
-        "intake_spool": spool,
+        "intake_spool": spool_field(spool),
+        "ops_spool": spool_field(ops),
         "how_it_works": how,
         "stalled": stalled,
         "stalled_sources": sources,

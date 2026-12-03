@@ -2525,8 +2525,12 @@ refuses an unknown project, and a refusal came back to the owner as work to forw
   is fitted to `[a-z0-9._-]` (lowercased, other runs made `-`) before it is sent, and a spooled
   file's `last_reason` holds devclaw's refusal reason. A filed occurrence is deleted; one that fails again stays with its attempt count and is retried on
   every later run. Nothing is dropped.
-- **The fleet page:** the publisher's `intake_spool` field is `spool.mjs count` from the gateway
-  (`{pending, oldest_epoch}`, `scripts/fleet-publisher/README.md`).
+- **The fleet page:** the publisher's `intake_spool` field is the gateway spool's count
+  (`{pending, oldest_epoch}`, `scripts/fleet-publisher/README.md`), read by the publisher's own
+  reader (the same count as `spool.mjs count`, plus the oldest occurrence's attempts and last
+  reason). A hand-off still waiting after `intake_spool.hours` (6, `fleet-stalled.json`) is one
+  stalled row, owner `ops`, naming those attempts and that reason: a hand-off that keeps failing
+  no longer waits with only a count.
 - **Install:** `platform.patch.json` allows and enables the plugin. The deploy's configure phase
   runs `scripts/ensure-intake-door.sh` twice. First `--files`, before the platform patch beside
   the fleet gate, installs its files and reloads it when they changed, so the restart the patch
@@ -4219,6 +4223,10 @@ is a stalled row under `firstmate`, with its line count per lens. Kit's held ite
 ages ("Document door").
 Pending fm-inbox notes are one more (`inbox.hours`, 48, owner `firstmate`): each
 `FM_HOMES` home's `state/inbox/*.note`, needing no setting (README "Stalled items").
+The two door spools are one more each (issue 744): the intake door's gateway spool after
+`intake_spool.hours` (6) and the ops door's escalation spool after `ops_spool.minutes` (15), the oldest
+item of each as one row under `ops` with its attempts and last reason (`jq '.status_page | {intake_spool,
+ops_spool, stalled_sources}'` shows both; the unit's default `FLEET_OPS_SPOOL_DIR` needs no setting).
 Installed components are one more (`installed.behind_hours`, 24): the publisher reads
 the release gauge's `lifekit_installed.prom` from its textfile directory
 (`FLEET_INSTALLED_PROM` overrides), and a component
@@ -7983,6 +7991,12 @@ Check it: `docker exec compose-ops-door-1 node -e "fetch('http://127.0.0.1:8097/
 prints 200; `curl`-style test notices go to `POST /alerts` from inside the
 compose network with an Alertmanager payload; `systemctl list-timers
 ops-door-escalate.timer` and `journalctl -u ops-door-escalate` show the drain.
+A call that waits in the spool longer than `ops_spool.minutes` (15, `fleet-stalled.json`; the
+timer runs every minute) is one stalled row on the fleet page, owner `ops`: the fleet publisher
+reads the spool directory (`FLEET_OPS_SPOOL_DIR`, default the path above; it runs as the account
+that owns it) and `stalled_sources.ops_spool` says whether it could. The drainer keeps no attempt
+count, so the row names the call and its age, and `last_reason` only when the file is one the
+drainer refuses (`malformed request`); the drainer's own error is in `journalctl -u ops-door-escalate`.
 A token that expires or is revoked turns `/ready` red, which turns the next
 deploy red and shows as a failing `ops-door` target; rotate it with the secrets
 runbook. Logs are JSON with a trace id; `/metrics` carries

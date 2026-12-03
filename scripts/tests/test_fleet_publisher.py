@@ -26,6 +26,7 @@ NO_LIVE_SOURCES = {
     "FLEET_SCREEN_REPOS": "",
     "FLEET_INTAKE_CMD": "",
     "FLEET_INTAKE_SPOOL_CMD": "",
+    "FLEET_OPS_SPOOL_DIR": "",
     "FLEET_VAULT": "/nonexistent",
     "FLEET_POLICY_DIR": "/nonexistent",
     "FLEET_SYSTEMCTL": "",
@@ -5392,6 +5393,270 @@ def test_a_stale_or_missing_cron_cache_leaves_the_source_unread(homes):
     page = status(homes)
     assert not cron_rows(page)
     assert page["stalled_sources"]["cron"]["read"] is False
+
+
+# --- the intake-door and ops-door spools stall when their oldest item waits (issue 744)
+
+
+def spool_rows(page, source):
+    return [i for g in page["stalled"] for i in g["items"] if i["source"] == source]
+
+
+def intake_spool_cmd(homes, pending, oldest_epoch, oldest):
+    doc = {
+        "schema": "intake-spool-count.v1",
+        "pending": pending,
+        "oldest_epoch": oldest_epoch,
+        "oldest": oldest,
+    }
+    stub(homes.tmp / "spool", f"echo '{json.dumps(doc)}'\n")
+    return {"FLEET_INTAKE_SPOOL_CMD": str(homes.tmp / "spool")}
+
+
+def test_an_intake_hand_off_past_its_hours_is_a_stalled_row_with_its_failures(homes):
+    since = NOW - 7 * 3600
+    env = intake_spool_cmd(
+        homes,
+        3,
+        since,
+        {
+            "key": "0a1b2c3d4e5f6071",
+            "project": "lifekit-stack",
+            "attempts": 41,
+            "last_reason": "unknown project",
+        },
+    )
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    (row,) = spool_rows(page, "intake-spool")
+    assert row["id"] == "0a1b2c3d4e5f6071"
+    assert row["title"] == "intake hand-off for lifekit-stack"
+    assert row["reason"] == "spool-aged"
+    assert row["since"] == since and row["threshold"] == 6 * 3600
+    assert (row["attempts"], row["last_reason"]) == (41, "unknown project")
+    assert (row["kind"], row["stage"], row["store"], row["state"]) == (
+        "intake",
+        "capture",
+        "intake-door",
+        "spooled",
+    )
+    assert row["pending"] == 3
+    (group,) = [g for g in page["stalled"] if row in g["items"]]
+    assert group["owner"] == "ops"
+    assert page["intake_spool"] == {"pending": 3, "oldest_epoch": since}
+    assert page["stalled_sources"]["intake_spool"] == {
+        "read": True,
+        "reason": None,
+        "open": 3,
+    }
+    labels = [p["label"] for p in page["problems"]["shown"]]
+    assert "intake hand-off for lifekit-stack held in spool" in labels
+
+
+def test_an_intake_hand_off_inside_its_hours_or_an_empty_spool_has_no_row(homes):
+    fresh = intake_spool_cmd(
+        homes, 1, NOW - 5 * 3600, {"key": "k", "project": "x", "attempts": 0}
+    )
+    assert homes.run(side_home(homes), **fresh).returncode == 0
+    page = status(homes)
+    assert not spool_rows(page, "intake-spool")
+    assert page["stalled_sources"]["intake_spool"]["open"] == 1
+    empty = intake_spool_cmd(homes, 0, None, None)
+    assert homes.run(side_home(homes), **empty).returncode == 0
+    page = status(homes)
+    assert not spool_rows(page, "intake-spool")
+    assert page["intake_spool"] == {"pending": 0, "oldest_epoch": None}
+
+
+def test_a_count_without_the_oldest_items_fields_still_stalls_without_them(homes):
+    # An older reader (`spool.mjs count`) prints no `oldest`: the row stays, bare.
+    env = intake_spool_cmd(homes, 2, NOW - 9 * 3600, None)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    (row,) = spool_rows(status(homes), "intake-spool")
+    assert row["title"] == "intake" and row["attempts"] is None
+    assert row["last_reason"] is None and row["id"] == f"oldest-{NOW - 9 * 3600}"
+
+
+def test_an_unread_intake_spool_is_unread_not_empty(homes):
+    assert homes.run(side_home(homes)).returncode == 0
+    page = status(homes)
+    assert page["stalled_sources"]["intake_spool"]["read"] is False
+    assert not spool_rows(page, "intake-spool")
+    stub(homes.tmp / "junk", "echo '{\"pending\": 1}'\n")
+    env = {"FLEET_INTAKE_SPOOL_CMD": str(homes.tmp / "junk")}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert page["stalled_sources"]["intake_spool"]["read"] is False
+    assert page["errors"] == ["intake spool unreadable (ValueError)"]
+
+
+def door_spool_file(spool, name, epoch_ms, **fields):
+    """One spooled occurrence as door.js writes it."""
+    doc = {
+        "schema": "intake-spool.v1",
+        "key": name.split("-")[1],
+        "spooled_at": epoch_ms,
+        "attempts": 0,
+        "last_reason": "devclaw unreachable",
+        "item": {"project": "lifekit-stack", "title": "t"},
+        **fields,
+    }
+    (spool / name).write_text(json.dumps(doc) + "\n")
+
+
+def run_reader(spool, tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "fleet_status", DIR / "fleet_status.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    script = tmp_path / "reader.py"
+    script.write_text(mod.SPOOL_READER)
+    out = subprocess.run(
+        ["python3", str(script)],
+        env={**os.environ, "INTAKE_DOOR_SPOOL": str(spool)},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return json.loads(out)
+
+
+def test_the_gateway_reader_names_the_oldest_hand_off_and_matches_spool_count(tmp_path):
+    spool = tmp_path / "intake-spool"
+    spool.mkdir()
+    door_spool_file(spool, "01799990000000-bbbb-1.json", 1_799_990_000_000)
+    door_spool_file(
+        spool,
+        "01799900000000-aaaa-2.json",
+        1_799_900_000_000,
+        attempts=12,
+        last_reason="project not known",
+    )
+    (spool / "01799800000000-cccc-3.json").write_text("{not json")  # unreadable
+    (spool / ".retry.lock").mkdir()
+    (spool / ".01799700000000-dddd-4.json.tmp").write_text("{}")
+    got = run_reader(spool, tmp_path)
+    assert got["schema"] == "intake-spool-count.v1" and got["pending"] == 3
+    # the unreadable file is pending too, its age from its name: it is the oldest
+    assert got["oldest_epoch"] == 1_799_800_000
+    assert got["oldest"]["attempts"] is None and got["oldest"]["key"] == "cccc"
+    (spool / "01799800000000-cccc-3.json").unlink()
+    got = run_reader(spool, tmp_path)
+    assert got["oldest_epoch"] == 1_799_900_000
+    assert got["oldest"] == {
+        "key": "aaaa",
+        "project": "lifekit-stack",
+        "attempts": 12,
+        "last_reason": "project not known",
+    }
+    if shutil.which("node"):  # the door's own count agrees on pending and age
+        door = REPO / "compose/openclaw-gateway/plugins/intake-door/spool.mjs"
+        count = json.loads(
+            subprocess.run(
+                ["node", str(door), "count"],
+                env={**os.environ, "INTAKE_DOOR_SPOOL": str(spool)},
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+        )
+        assert (count["pending"], count["oldest_epoch"]) == (
+            got["pending"],
+            got["oldest_epoch"],
+        )
+    empty = tmp_path / "none"
+    got = run_reader(empty, tmp_path)
+    assert (got["pending"], got["oldest_epoch"], got["oldest"]) == (0, None, None)
+
+
+def ops_spool_dir(homes, files=()):
+    """An ops-door escalation spool: (name, age in seconds, body or None)."""
+    spool = homes.tmp / "escalations"
+    spool.mkdir(exist_ok=True)
+    for name, age, body in files:
+        path = spool / name
+        path.write_text(
+            body
+            if body is not None
+            else json.dumps({"id": path.stem, "title": f"Alert {path.stem}"})
+        )
+        os.utime(path, (NOW - age, NOW - age))
+    return {"FLEET_OPS_SPOOL_DIR": str(spool)}
+
+
+def test_an_ops_call_waiting_past_its_minutes_is_a_stalled_row(homes):
+    env = ops_spool_dir(
+        homes,
+        [
+            ("ops-repeat-disk-12.json", 30 * 60, None),
+            ("ops-repeat-cpu-9.json", 60, None),
+        ],
+    )
+    done = Path(env["FLEET_OPS_SPOOL_DIR"]) / "done"
+    done.mkdir()
+    (done / "ops-repeat-old-1.json").write_text("{}")  # filed: not waiting
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    (row,) = spool_rows(page, "ops-spool")
+    assert row["id"] == "ops-repeat-disk-12"
+    assert row["title"] == "Alert ops-repeat-disk-12"
+    assert row["since"] == NOW - 30 * 60 and row["threshold"] == 15 * 60
+    assert row["attempts"] is None and row["last_reason"] is None
+    assert (row["kind"], row["stage"], row["store"], row["state"]) == (
+        "call",
+        "capture",
+        "ops-door",
+        "spooled",
+    )
+    assert row["pending"] == 2
+    (group,) = [g for g in page["stalled"] if row in g["items"]]
+    assert group["owner"] == "ops"
+    assert page["ops_spool"] == {"pending": 2, "oldest_epoch": NOW - 30 * 60}
+    assert page["stalled_sources"]["ops_spool"] == {
+        "read": True,
+        "reason": None,
+        "open": 2,
+    }
+
+
+def test_an_ops_call_the_drainer_would_refuse_says_so(homes):
+    env = ops_spool_dir(homes, [("ops-repeat-bad-3.json", 3600, "{not json")])
+    assert homes.run(side_home(homes), **env).returncode == 0
+    (row,) = spool_rows(status(homes), "ops-spool")
+    assert row["last_reason"] == "malformed request"
+    env = ops_spool_dir(
+        homes, [("ops-repeat-bad-3.json", 3600, '{"id": "other", "title": "t"}')]
+    )
+    assert homes.run(side_home(homes), **env).returncode == 0
+    (row,) = spool_rows(status(homes), "ops-spool")
+    assert row["last_reason"] == "malformed request"
+
+
+def test_a_fresh_or_empty_ops_spool_has_no_row(homes):
+    env = ops_spool_dir(homes, [("ops-repeat-cpu-9.json", 60, None)])
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert not spool_rows(page, "ops-spool")
+    assert page["stalled_sources"]["ops_spool"]["open"] == 1
+    (Path(env["FLEET_OPS_SPOOL_DIR"]) / "ops-repeat-cpu-9.json").unlink()
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert page["ops_spool"] == {"pending": 0, "oldest_epoch": None}
+    assert page["stalled_sources"]["ops_spool"]["open"] == 0
+
+
+def test_an_unset_or_missing_ops_spool_is_unread_not_empty(homes):
+    assert homes.run(side_home(homes)).returncode == 0
+    page = status(homes)
+    assert page["ops_spool"] is None
+    assert page["stalled_sources"]["ops_spool"]["read"] is False
+    missing = {"FLEET_OPS_SPOOL_DIR": str(homes.tmp / "no-such-spool")}
+    assert homes.run(side_home(homes), **missing).returncode == 0
+    page = status(homes)
+    assert page["ops_spool"] is None
+    assert page["stalled_sources"]["ops_spool"]["read"] is False
+    assert not spool_rows(page, "ops-spool")
 
 
 # --- the daily unrouted check (issue 687) ---------------------------------------
