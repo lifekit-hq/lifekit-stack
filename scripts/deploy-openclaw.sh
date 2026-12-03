@@ -794,6 +794,13 @@ say "video-eval skill -> ${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/skills"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-eval.sh" \
   || fail_later "video-eval skill install failed (output above)"
 
+# The needs-you skill: kit's ledger writer (lock, append-only closed.jsonl, receipt;
+# docs/runbook.md "Kit's needs-you decisions and the daily digest"). Converges,
+# skips a box with no kit workspace, and its check only reads the ledger.
+say "needs-you skill -> ${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/skills"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-needs-you.sh" \
+  || fail_later "needs-you skill install failed (output above)"
+
 # ─── reader agent ────────────────────────────────────────────────────────────
 #
 # The agent that reads untrusted mail and documents (the doc-door job runs as it,

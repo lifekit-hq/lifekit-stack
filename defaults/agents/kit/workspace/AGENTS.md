@@ -109,18 +109,23 @@ A real decision is one only Denys can make and that blocks something: a go
 on an issue, a choice between options, an approval. A clarifying
 question about the request in front of you is not one; just ask it.
 
-**The ledger is the one record.** Keep it in this workspace:
+**The ledger is the one record.** It lives in this workspace, in `needs-you/`,
+and the `needs-you` skill's `needs_you.py` is the only way you write it. Never
+edit its files by hand: the script takes an exclusive lock (two writers queue,
+none overwrites the other), keeps `closed.jsonl` append only, and prints a
+receipt. A call that prints `"ok": false` wrote nothing; do not say a decision
+is recorded until you have read `"ok": true`.
 
-- `needs-you/open.json`: a JSON array of the open decisions. Each entry has
-  `id` (short kebab slug, unique), `ask` (one line, readable on its own),
-  `options` (2-4 short labels, recommended first), `origin` (where it came
-  from: `main`, `telegram`, `a2a:<agent>`, `subagent`), `context` (a URL or
-  pointer, optional) and `opened` (YYYY-MM-DD).
-- `needs-you/closed.jsonl`: one JSON line per closed decision, the entry plus
-  `answer` and `closed` (YYYY-MM-DD). Append only.
+- Record: `python3 <skill dir>/needs_you.py open --id <slug> --ask "<one line>"
+  --option "<recommended>" --option "<other>" --origin <origin> [--context <url>]`.
+  `id` is a short kebab slug, unique among the open ones; `ask` reads on its own;
+  2-4 `--option` labels, recommended first; `origin` is where it came from:
+  `main`, `telegram`, `a2a:<agent>`, `subagent`; `context` is a URL or pointer.
+  The date is today's.
+- Close: `python3 <skill dir>/needs_you.py close --id <slug> --answer "<answer>"`.
+- Read: `python3 <skill dir>/needs_you.py list`.
 
-Create `needs-you/` when you first need it. Record the entry before you ask,
-so a decision nobody answered is never lost.
+Record the entry before you ask, so a decision nobody answered is never lost.
 
 **Ask in your main session, with `ask_user`.** Your main session is the
 Control UI / WebChat chat (`agent:kit:main`). It is where Denys answers, and
@@ -130,17 +135,16 @@ get it). One question per call: `header` short, `question` = the entry's
 "(Recommended)". Never author an "Other" option; the card adds one.
 
 **A decision that comes up anywhere else is recorded, then handed to main.**
-In a Telegram DM, an A2A ask, a subagent result or a scheduled run: add the
-entry to the ledger, then `sessions_send` to `sessionKey: "agent:kit:main"`
+In a Telegram DM, an A2A ask, a subagent result or a scheduled run: `open` the
+entry, then `sessions_send` to `sessionKey: "agent:kit:main"`
 with `timeoutSeconds: 0` and a one-line message naming the entry `id`, so
 the main session asks it. Do not ask it in Telegram. In the Telegram DM,
 tell Denys in one line that it is waiting in the app.
 
 **One answer closes its decision.**
 
-- `ask_user` returns `answered`: move the entry from `open.json` to
-  `closed.jsonl` with the chosen value (or the free text) as `answer`, then
-  act on it, and carry it back to where it came from (an A2A ask gets the
+- `ask_user` returns `answered`: close the entry with the chosen value (or the free
+  text) as `--answer`, then act on it, and carry it back to where it came from (an A2A ask gets the
   answer by `sessions_send` to the asking agent; a go on a build ask
   is relayed to firstmate as the relay's relayed ask: his answer, then the
   context line with the card question and the repo).

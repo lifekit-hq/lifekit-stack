@@ -1,0 +1,330 @@
+"""kit's needs-you ledger writer (skills/needs-you/needs_you.py): the lock, the
+append-only closed.jsonl and the receipt."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "skills/needs-you/needs_you.py"
+
+
+def run(tmp_path, *args, check=True):
+    env = dict(os.environ, NEEDS_YOU_DIR=str(tmp_path / "needs-you"))
+    p = subprocess.run(
+        [sys.executable, str(SCRIPT), *args], env=env, capture_output=True, text=True
+    )
+    if check:
+        assert p.returncode == 0, p.stdout + p.stderr
+    return p.returncode, json.loads(p.stdout)
+
+
+def open_args(i, opts=("Go", "Wait")):
+    a = ["open", "--id", i, "--ask", f"Decide {i}?", "--origin", "main"]
+    for o in opts:
+        a += ["--option", o]
+    return a
+
+
+def test_open_returns_receipt_and_keeps_the_publisher_shape(tmp_path):
+    _, r = run(tmp_path, *open_args("one"), "--context", "https://x/1")
+    assert r["ok"] and r["op"] == "open" and r["id"] == "one" and r["open"] == 1
+    entries = json.loads((tmp_path / "needs-you/open.json").read_text())
+    assert entries == [
+        {
+            "id": "one",
+            "ask": "Decide one?",
+            "options": ["Go", "Wait"],
+            "origin": "main",
+            "context": "https://x/1",
+            "opened": entries[0]["opened"],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        [
+            "open",
+            "--id",
+            "Bad_ID",
+            "--ask",
+            "q",
+            "--option",
+            "a",
+            "--option",
+            "b",
+            "--origin",
+            "main",
+        ],
+        ["open", "--id", "x", "--ask", "q", "--option", "a", "--origin", "main"],
+        [
+            "open",
+            "--id",
+            "x",
+            "--ask",
+            "q",
+            "--option",
+            "a",
+            "--option",
+            "b",
+            "--origin",
+            "web",
+        ],
+        [
+            "open",
+            "--id",
+            "x",
+            "--ask",
+            "q",
+            "--option",
+            "a",
+            "--option",
+            "b",
+            "--origin",
+            "main",
+            "--opened",
+            "tomorrow",
+        ],
+    ],
+)
+def test_invalid_open_writes_nothing(tmp_path, args):
+    rc, r = run(tmp_path, *args, check=False)
+    assert rc == 1 and r["ok"] is False
+    assert not (tmp_path / "needs-you/open.json").exists()
+
+
+def test_duplicate_open_id_is_refused(tmp_path):
+    run(tmp_path, *open_args("dup"))
+    rc, r = run(tmp_path, *open_args("dup"), check=False)
+    assert rc == 1 and "already open" in r["error"]
+
+
+def test_close_moves_the_entry_and_appends(tmp_path):
+    run(tmp_path, *open_args("a"))
+    run(tmp_path, *open_args("b"))
+    _, r = run(tmp_path, "close", "--id", "a", "--answer", "Go")
+    assert r["ok"] and r["open"] == 1 and r["closed"] == 1
+    assert [
+        e["id"] for e in json.loads((tmp_path / "needs-you/open.json").read_text())
+    ] == ["b"]
+    line = json.loads((tmp_path / "needs-you/closed.jsonl").read_text())
+    assert line["id"] == "a" and line["answer"] == "Go" and line["closed"]
+    rc, r = run(tmp_path, "close", "--id", "a", "--answer", "again", check=False)
+    assert rc == 1 and "not open" in r["error"]
+
+
+def test_closed_jsonl_is_append_only(tmp_path):
+    d = tmp_path / "needs-you"
+    d.mkdir()
+    # Existing history, the last line without a newline: kept byte for byte.
+    history = b'{"id":"old","answer":"x"}\n{"id":"older","answer":"y"}'
+    (d / "closed.jsonl").write_bytes(history)
+    run(tmp_path, *open_args("new"))
+    run(tmp_path, "close", "--id", "new", "--answer", "Go")
+    data = (d / "closed.jsonl").read_bytes()
+    assert data.startswith(history)
+    lines = data.decode().splitlines()
+    assert [json.loads(x)["id"] for x in lines] == ["old", "older", "new"]
+    # An open leaves the history untouched too.
+    run(tmp_path, *open_args("newer"))
+    assert (d / "closed.jsonl").read_bytes() == data
+
+
+def test_a_reused_id_keeps_both_answers(tmp_path):
+    d = tmp_path / "needs-you"
+    run(tmp_path, *open_args("go"), "--opened", "2026-01-01")
+    run(tmp_path, "close", "--id", "go", "--answer", "Go")
+    # Same id, same open date: refused, so close can never mistake it for the first.
+    rc, r = run(tmp_path, *open_args("go"), "--opened", "2026-01-01", check=False)
+    assert rc == 1 and "pick another id" in r["error"]
+    # A later open of the same id is a new decision and keeps its own answer.
+    run(tmp_path, *open_args("go"), "--opened", "2026-02-01")
+    run(tmp_path, "close", "--id", "go", "--answer", "Stop")
+    lines = [json.loads(x) for x in (d / "closed.jsonl").read_text().splitlines()]
+    assert [(x["opened"], x["answer"]) for x in lines] == [
+        ("2026-01-01", "Go"),
+        ("2026-02-01", "Stop"),
+    ]
+
+
+def test_a_failure_between_append_and_removal_is_finished_by_a_second_close(
+    tmp_path, monkeypatch
+):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("needs_you_under_test", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setenv("NEEDS_YOU_DIR", str(tmp_path / "needs-you"))
+    assert mod.main(open_args("f")) == 0
+    real_write = mod.write_open
+
+    def fail(*_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mod, "write_open", fail)
+    with pytest.raises(OSError):
+        mod.main(["close", "--id", "f", "--answer", "Go"])
+    monkeypatch.setattr(mod, "write_open", real_write)
+    d = tmp_path / "needs-you"
+    assert len((d / "closed.jsonl").read_text().splitlines()) == 1
+    assert [e["id"] for e in json.loads((d / "open.json").read_text())] == ["f"]
+    assert mod.main(["close", "--id", "f", "--answer", "Go"]) == 0
+    assert len((d / "closed.jsonl").read_text().splitlines()) == 1
+    assert json.loads((d / "open.json").read_text()) == []
+
+
+def test_close_after_a_crash_between_append_and_removal_adds_no_second_line(tmp_path):
+    run(tmp_path, *open_args("c"))
+    d = tmp_path / "needs-you"
+    entry = json.loads((d / "open.json").read_text())[0]
+    (d / "closed.jsonl").write_text(
+        json.dumps(dict(entry, answer="Go", closed="2026-01-01")) + "\n"
+    )
+    run(tmp_path, "close", "--id", "c", "--answer", "Go")
+    assert len((d / "closed.jsonl").read_text().splitlines()) == 1
+    assert json.loads((d / "open.json").read_text()) == []
+
+
+def test_corrupt_open_json_is_never_overwritten(tmp_path):
+    d = tmp_path / "needs-you"
+    d.mkdir()
+    (d / "open.json").write_text("{not json")
+    rc, r = run(tmp_path, *open_args("x"), check=False)
+    assert rc == 1 and r["ok"] is False
+    assert (d / "open.json").read_text() == "{not json"
+
+
+def test_two_overlapping_writers_lose_nothing(tmp_path):
+    """Many writers started at once: every open lands, every close lands once."""
+    n = 12
+    env = dict(os.environ, NEEDS_YOU_DIR=str(tmp_path / "needs-you"))
+
+    def spawn(*args):
+        return subprocess.Popen(
+            [sys.executable, str(SCRIPT), *args],
+            env=env,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+
+    # Two writers, one opening a-*, one opening b-*, overlapping in time.
+    procs = []
+    for i in range(n):
+        procs.append(spawn(*open_args(f"a-{i}")))
+        procs.append(spawn(*open_args(f"b-{i}")))
+    for p in procs:
+        out, _ = p.communicate(timeout=60)
+        assert p.returncode == 0 and json.loads(out)["ok"]
+    ids = {e["id"] for e in json.loads((tmp_path / "needs-you/open.json").read_text())}
+    assert ids == {f"{k}-{i}" for k in "ab" for i in range(n)}
+
+    # Now closes from both writers while a third keeps opening.
+    procs = []
+    for i in range(n):
+        procs.append(spawn("close", "--id", f"a-{i}", "--answer", "A"))
+        procs.append(spawn("close", "--id", f"b-{i}", "--answer", "B"))
+        procs.append(spawn(*open_args(f"c-{i}")))
+    for p in procs:
+        out, _ = p.communicate(timeout=60)
+        assert p.returncode == 0 and json.loads(out)["ok"]
+    open_ids = [
+        e["id"] for e in json.loads((tmp_path / "needs-you/open.json").read_text())
+    ]
+    assert sorted(open_ids) == sorted(f"c-{i}" for i in range(n))
+    closed = [
+        json.loads(x)
+        for x in (tmp_path / "needs-you/closed.jsonl").read_text().splitlines()
+    ]
+    assert sorted(c["id"] for c in closed) == sorted(
+        f"{k}-{i}" for k in "ab" for i in range(n)
+    )
+
+
+def test_a_held_lock_makes_the_second_writer_wait(tmp_path):
+    import fcntl
+
+    d = tmp_path / "needs-you"
+    d.mkdir()
+    with open(d / ".lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        env = dict(os.environ, NEEDS_YOU_DIR=str(d))
+        p = subprocess.Popen(
+            [sys.executable, str(SCRIPT), *open_args("w")],
+            env=env,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        time.sleep(0.6)
+        assert p.poll() is None, "the writer must wait for the lock"
+        assert not (d / "open.json").exists()
+    out, _ = p.communicate(timeout=30)
+    assert json.loads(out)["ok"]
+
+
+def test_ensure_installs_the_skill_and_checks_the_ledger(tmp_path):
+    ws = tmp_path / "config/agents/kit/workspace"
+    (ws / "needs-you").mkdir(parents=True)
+    (ws / "needs-you/open.json").write_text("[]\n")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "docker").write_text("#!/bin/sh\nexit 1\n")
+    (bindir / "docker").chmod(0o755)
+    env = dict(
+        os.environ,
+        PATH=f"{bindir}:{os.environ['PATH']}",
+        OPENCLAW_CONFIG_DIR=str(tmp_path / "config"),
+        LIFEKIT_INSTALLED_DIR=str(tmp_path / "stamps"),
+    )
+    r = subprocess.run(
+        ["bash", str(REPO / "scripts/ensure-needs-you.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert "skill installed" in r.stdout, r.stdout + r.stderr
+    assert "ledger readable: 0 open" in r.stdout
+    dest = ws / "skills/needs-you"
+    assert (dest / "needs_you.py").stat().st_mode & 0o111
+    # The installed copy finds the workspace ledger on its own.
+    p = subprocess.run(
+        [
+            sys.executable,
+            str(dest / "needs_you.py"),
+            "open",
+            "--id",
+            "z",
+            "--ask",
+            "q?",
+            "--option",
+            "a",
+            "--option",
+            "b",
+            "--origin",
+            "main",
+        ],
+        capture_output=True,
+        text=True,
+        env={k: v for k, v in os.environ.items() if k != "NEEDS_YOU_DIR"},
+    )
+    assert json.loads(p.stdout)["ledger"] == str(ws / "needs-you")
+
+
+def test_ensure_skips_a_box_without_kit(tmp_path):
+    env = dict(os.environ, OPENCLAW_CONFIG_DIR=str(tmp_path / "config"))
+    r = subprocess.run(
+        ["bash", str(REPO / "scripts/ensure-needs-you.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0 and "not installed" in r.stdout
