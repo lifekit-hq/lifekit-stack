@@ -614,7 +614,8 @@ so the dashboard can link through. Read-only; no store is written.
   `blocked` -> `input-required`, `done` -> `completed`, `cancelled` ->
   `canceled`); a state with no mapping publishes `state: null`, and whenever the
   native name differs from the A2A one it is kept in `native_state`. A needs-you
-  record carries `origin` `kit` (the door) and the `acceptance` line "The owner
+  record carries the ledger entry's own `origin` (`main`, `telegram`, `a2a:<agent>`
+  or `subagent`; `null` when the entry has none) and the `acceptance` line "The owner
   answers in Kit's chat", with its options when it has them.
   A jobq record adds its `stage` (the pipeline stage the item carries, `Capture` to
   `Learn`; else the queue's own, `queued` or `running`), its `type` when it has one
