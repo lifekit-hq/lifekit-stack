@@ -1055,9 +1055,11 @@ def post_up_ytt(env, tmp_path, ensure=None, curl_fail=False):
     shutil.copy(GATEWAY_LIB, fake / "scripts/lib/openclaw-gateway.sh")
     # The doc-door script drives the gateway container; its own tests cover it.
     # So does the reader agent's (its own tests: test_reader_agent.py), and the
-    # intake door's (test_intake_door.py).
+    # intake door's (test_intake_door.py), and the needs-you skill's
+    # (test_needs_you.py).
     for name in (
         "ensure-doc-door.sh",
+        "ensure-needs-you.sh",
         "ensure-reader-agent.sh",
         "ensure-study-panel.sh",
         "ensure-intake-door.sh",

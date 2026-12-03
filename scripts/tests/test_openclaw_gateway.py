@@ -189,6 +189,7 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-leetcode-daily.sh"],
     ["scripts/ensure-memory-vault-cleanup.sh"],
     ["scripts/ensure-needs-you-digest.sh"],
+    ["scripts/ensure-needs-you.sh"],
     ["scripts/ensure-planning-reminder.sh"],
     ["scripts/ensure-reader-agent.sh"],
     ["scripts/ensure-secondmate-relay.sh"],

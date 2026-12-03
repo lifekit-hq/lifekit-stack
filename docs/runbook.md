@@ -1185,7 +1185,20 @@ history and install them as `lifekit`.
 Decisions waiting on the owner go to the OpenClaw app, not Telegram. Kit keeps one
 ledger in its workspace (`needs-you/open.json`, closed ones in
 `needs-you/closed.jsonl`). Kit is the ledger's only writer, and only when a real
-decision comes up; the mail reader below never writes it (its run has no file tool),
+decision comes up, and only through the `needs-you` skill's `needs_you.py` (`open`,
+`close`, `list`): each write takes an exclusive lock on `needs-you/.lock`, so two
+writers (the main session and a scheduled run) queue instead of overwriting each
+other, `open.json` is replaced whole (temp file and rename), `closed.jsonl` is only
+ever appended to, and each call prints a one-line JSON receipt (`"ok": true`; a
+refusal prints `"ok": false` and writes nothing). `ensure-needs-you.sh` installs it
+into kit's workspace (the deploy runs it) and reads the ledger back
+(`needs_you.py list`, the file the fleet publisher reads); kit's skill allowlist is
+host state, so it only reports it. After the merge that carries this, the operator
+step is to merge the "Needs you" section of `defaults/agents/kit/workspace/AGENTS.md`
+into the live kit `AGENTS.md` (the live file is host state; the repo copy is the
+default, and #728 edits the same section, so merge by hand), add `needs-you` to
+kit's `skills` allowlist, and check the fleet page's needs-you queue lists the
+open entries; the mail reader below never writes it (its run has no file tool),
 so an empty ledger with both crons green is a quiet ledger, not a broken one. The
 fleet publisher reads it into the dashboard's queue items (`store=needs-you`,
 scripts/fleet-publisher README "Queue items"). Kit asks each decision with `ask_user` in its main
