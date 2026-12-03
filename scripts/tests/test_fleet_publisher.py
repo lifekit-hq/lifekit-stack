@@ -5438,7 +5438,7 @@ def test_an_intake_hand_off_past_its_hours_is_a_stalled_row_with_its_failures(ho
         3,
         since,
         {
-            "key": "0a1b2c3d4e5f6071",
+            "key": "hand-off-a1",
             "project": "lifekit-stack",
             "attempts": 41,
             "last_reason": "unknown project",
@@ -5447,7 +5447,7 @@ def test_an_intake_hand_off_past_its_hours_is_a_stalled_row_with_its_failures(ho
     assert homes.run(side_home(homes), **env).returncode == 0
     page = status(homes)
     (row,) = spool_rows(page, "intake-spool")
-    assert row["id"] == "0a1b2c3d4e5f6071"
+    assert row["id"] == "hand-off-a1"
     assert row["title"] == "intake hand-off for lifekit-stack"
     assert row["reason"] == "spool-aged"
     assert row["since"] == since and row["threshold"] == 6 * 3600
