@@ -2734,15 +2734,19 @@ INSTALLED_LINE = re.compile(
 
 
 def installed_stalls(
-    cfg: dict[str, Any] | None, now: int
+    cfg: dict[str, Any] | None, now: int, state: Path | None = None
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """An installed component is stalled when origin/main has changed a path it
     owns for longer than `installed.behind_hours` without its installer running
     (issue 689). Read from the release gauge's textfile (FLEET_INSTALLED_PROM):
     `lifekit_component_behind` 1 with `_since_seconds`, the commit time of the
-    oldest change not installed. A component with no stamp (-1) is unknown, not
-    stalled and not current; a file that is unset, unreadable or not rewritten
-    within the hour is unread: an age is never guessed."""
+    oldest change not installed. A component with no stamp (-1) has no commit to
+    age, so the first run that saw it unstamped starts its clock
+    (`installed-unstamped.json` in the state dir; a mark is dropped once the
+    component is stamped) and it is a row (`unstamped`) after the same
+    `behind_hours`; without a state dir it stays unknown. A file that is unset,
+    unreadable or not rewritten within the hour is unread: an age is never
+    guessed."""
     path = os.environ.get("FLEET_INSTALLED_PROM", "")
     if cfg is None or "installed" not in cfg:
         return [], {
@@ -2768,6 +2772,17 @@ def installed_stalls(
     window = int(cfg["installed"]["behind_hours"] * 3600)
     owner = cfg["installed"].get("owner", "firstmate")
     lagging = [since[n] for n in behind if behind[n] == 1 and n in since]
+    unstamped: list[str] = []
+    marks: dict[str, int] = {}
+    if state is not None:
+        path_marks = state / "installed-unstamped.json"
+        seen = load_cache(path_marks)
+        unstamped = sorted(n for n in behind if behind[n] == -1)
+        for name in unstamped:
+            mark = seen.get(name)
+            marks[name] = mark if isinstance(mark, int) and mark <= now else now
+        if marks != seen:
+            save_cache(path_marks, marks)
     rows = [
         {
             "source": "installed",
@@ -2783,11 +2798,27 @@ def installed_stalls(
         for name in sorted(behind)
         if behind[name] == 1 and name in since and now - since[name] >= window
     ]
+    rows += [
+        {
+            "source": "installed",
+            "id": name,
+            "home_id": None,
+            "title": name,
+            "url": None,
+            "reason": "unstamped",
+            "since": marks[name],
+            "threshold": window,
+            "owner": owner,
+        }
+        for name in unstamped
+        if now - marks[name] >= window
+    ]
+    waiting = lagging + [marks[n] for n in unstamped]
     return rows, {
         "read": True,
         "reason": None,
-        "open": len(lagging),
-        "oldest": min(lagging, default=None),
+        "open": len(waiting),
+        "oldest": min(waiting, default=None),
     }
 
 
@@ -3078,6 +3109,7 @@ PROBLEM_PHRASE = {
     "not-filed": "held, not filed",
     "no-run": "check not run",
     "behind-main": "behind main",
+    "unstamped": "never installed",
     "needs-host-step": "needs host step",
     "deploy-failed": "failed",
     "not-ready": "stuck in Shape",
@@ -4548,7 +4580,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         unrouted_rows, unrouted_stalled = unrouted_stalls(
             unrouted_doc, unrouted_source, cfg, args.now
         )
-        installed_rows, installed_source = installed_stalls(cfg, args.now)
+        installed_rows, installed_source = installed_stalls(cfg, args.now, state)
         deploy_rows, deploy_source = deploy_stalls(cfg, args.now)
         shape_rows, shape_source = shape_stalls(
             records,

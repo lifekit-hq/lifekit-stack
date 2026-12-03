@@ -4809,7 +4809,8 @@ of those paths after the stamped commit (with `lifekit_component_behind_since_se
 time of the oldest such change), 0 when current, and -1 when unknown (no stamp, an unreadable
 stamp, or a commit the checkout does not have). A manifest it cannot read leaves the previous file and exits nonzero.
 The fleet page shows a component behind for more than 24 hours as an `installed` stalled source
-("Fleet publisher", above).
+("Fleet publisher", above). A component still at -1 is a row too (`unstamped`, "never installed")
+once the publisher has seen it unstamped for 24 hours; running its installer clears it.
 
 Both halves need the `lifekit` group: `/srv/lifekit-stack` and `/var/lib/lifekit` are
 `lifekit:lifekit 0750`, so the account the release gauge runs as (the admin account) must be in

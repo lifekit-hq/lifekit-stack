@@ -5050,11 +5050,48 @@ def test_a_component_behind_main_for_over_a_day_is_a_stalled_source(homes):
     assert page["stalled_sources"]["installed"] == {
         "read": True,
         "reason": None,
-        "open": 2,
+        "open": 3,
         "oldest": 1799827200,
     }
     labels = [p["label"] for p in page["problems"]["shown"]]
     assert "fleet-publisher behind main" in labels
+
+
+def test_an_unstamped_component_is_a_row_once_its_clock_passes_the_threshold(homes):
+    # A component no installer has stamped has no commit to age: the first run
+    # that sees it starts a clock, and it is a row after behind_hours.
+    marks = homes.tmp / "state/installed-unstamped.json"
+
+    def seen(now):
+        installed_prom(
+            homes,
+            'lifekit_component_behind{component="fleet-publisher"} 0',
+            'lifekit_component_behind{component="scout"} 1',
+            f'lifekit_component_behind_since_seconds{{component="scout"}} {now - 3600}',
+            'lifekit_component_behind{component="doc-door"} -1',
+            age=NOW - now,
+        )
+        assert homes.run(side_home(homes), FLEET_NOW=str(now)).returncode == 0
+        return status(homes)
+
+    page = seen(NOW)  # first sight: the clock starts, no row yet
+    assert not installed_rows(page)
+    assert json.loads(marks.read_text()) == {"doc-door": NOW}
+    assert page["stalled_sources"]["installed"]["open"] == 2
+    page = seen(NOW + 25 * 3600)  # past 24h: unstamped is a row, stamped is not
+    (row,) = installed_rows(page)
+    assert row["id"] == "doc-door" and row["reason"] == "unstamped"
+    assert row["since"] == NOW and row["threshold"] == 24 * 3600
+    labels = [p["label"] for p in page["problems"]["shown"]]
+    assert "doc-door never installed" in labels
+    installed_prom(
+        homes,
+        'lifekit_component_behind{component="doc-door"} 0',
+        age=-26 * 3600,
+    )
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW + 26 * 3600)).returncode == 0
+    assert not installed_rows(status(homes))
+    assert json.loads(marks.read_text()) == {}
 
 
 def test_a_stale_or_missing_installed_gauge_is_unread_not_current(homes):

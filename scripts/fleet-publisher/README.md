@@ -388,7 +388,7 @@ line), never a guess.
   threshold}]}]` in the config's `owners` order (a count of 0 is kept), oldest
   `since` first. `source` is `backlog`, `issue`, `job`, `thread`, `clip`, `scout`, `scout-judge`, `held`, `installed`, `shape`, `doc`, `devclaw`, `note`, `cron`, `intake-spool`, `ops-spool` or `unrouted`; `reason` is
   `no-status-line`, `no-update`, `attempts-exhausted`, `waiting`,
-  `past-deadline`, `no-turn`, `no-post`, `buffer-short`, `failed-old`, `running-stuck`, `pending-aged`, `no-output`, `not-judged`, `not-filed`, `behind-main`, `needs-host-step`, `deploy-failed`, `not-ready`, `open`, `idle`, `unacknowledged`, `run-failed`, `run-late`, `spool-aged` or `no-run` (a `cron` row's `id` is `<agent>:<job name>`; an `installed` row's `id` and `title` are the component name; a `doc` row's `id` is the doc id and its `title` the report's, `null` before one is filed; a `devclaw` row's `id` is the envelope's `id` and its `title` the `ref`; a `scout-judge` row's `id` is the candidates file's name and it adds `lenses`, the file's line count per lens, also in its `title`; a `note` row's `id` is the note's `id` and its `title` `fm-inbox note from <source>`, never the body). The schema stays `fleet-status-page.v1`; these
+  `past-deadline`, `no-turn`, `no-post`, `buffer-short`, `failed-old`, `running-stuck`, `pending-aged`, `no-output`, `not-judged`, `not-filed`, `behind-main`, `unstamped`, `needs-host-step`, `deploy-failed`, `not-ready`, `open`, `idle`, `unacknowledged`, `run-failed`, `run-late`, `spool-aged` or `no-run` (a `cron` row's `id` is `<agent>:<job name>`; an `installed` row's `id` and `title` are the component name; a `doc` row's `id` is the doc id and its `title` the report's, `null` before one is filed; a `devclaw` row's `id` is the envelope's `id` and its `title` the `ref`; a `scout-judge` row's `id` is the candidates file's name and it adds `lenses`, the file's line count per lens, also in its `title`; a `note` row's `id` is the note's `id` and its `title` `fm-inbox note from <source>`, never the body). The schema stays `fleet-status-page.v1`; these
   are new optional keys, and a consumer that ignores them is unchanged. The
   dashboard's rendering is its own issue.
 - **GitHub issues** come from `gh issue list -R <owner/name> --state open`
@@ -446,8 +446,9 @@ line), never a guess.
   source is the release gauge's `lifekit_installed.prom` (`FLEET_INSTALLED_PROM`,
   default `lifekit_installed.prom` in the publisher's textfile directory; `docs/runbook.md` "Installed components behind main"): a
   component reading 1 whose oldest uninstalled change is older than
-  `behind_hours` is a row. A component with no stamp yet (-1) is unknown and
-  never a row; a file unset, unreadable or not rewritten for an hour leaves the
+  `behind_hours` is a row. A component with no stamp yet (-1) has no commit to age: the
+  first run that sees it starts a clock (`installed-unstamped.json` in the state dir, dropped
+  once it is stamped) and it is a row (`reason` `unstamped`) after the same `behind_hours`; a file unset, unreadable or not rewritten for an hour leaves the
   source `read: false`.
 - **The two door spools** (issue 744) are optional `intake_spool` (`hours`) and
   `ops_spool` (`minutes`) blocks, each with the usual `owner`. Both hold items
