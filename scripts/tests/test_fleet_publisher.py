@@ -5439,6 +5439,36 @@ def test_a_cron_job_past_its_next_run_by_the_threshold_is_stalled(homes):
     assert "kit:late" in [i["id"] for i in group["items"]]
 
 
+def declared_cron(homes, *rows):
+    manifest = homes.tmp / "manifest.json"
+    manifest.write_text(json.dumps({"cron": list(rows)}))
+    return manifest
+
+
+def test_a_declared_cron_job_the_gateway_lacks_is_stalled_under_its_agent(homes):
+    home = side_home(homes)
+    manifest = declared_cron(
+        homes,
+        {"name": "present", "script": "scripts/a.sh", "agent": "ops"},
+        {"name": "gone", "script": "scripts/b.sh", "agent": "finance"},
+        {"name": "orphan", "script": "scripts/c.sh", "agent": None},
+    )
+    cron_cache(homes, [cron_job("present"), cron_job("undeclared")])
+    assert homes.run(home, FLEET_SCHEDULED_MANIFEST=str(manifest)).returncode == 0
+    page = status(homes)
+    rows = cron_rows(page)
+    assert sorted(rows) == ["finance:gone", "orphan"]
+    row = rows["finance:gone"]
+    assert row["reason"] == "run-missing"
+    assert row["since"] == int(manifest.stat().st_mtime)
+    group = next(g for g in page["stalled"] if g["owner"] == "finance")
+    assert row in group["items"]
+    # no agent: the cron block's owner
+    ops = next(g for g in page["stalled"] if g["owner"] == "ops")
+    assert rows["orphan"] in ops["items"]
+    assert page["stalled_sources"]["cron"]["read"] is True
+
+
 def test_a_stale_or_missing_cron_cache_leaves_the_source_unread(homes):
     home = side_home(homes)
     assert homes.run(home).returncode == 0

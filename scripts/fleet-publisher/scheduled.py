@@ -168,6 +168,18 @@ def timer_schedule(path: Path) -> tuple[str | None, str]:
     return ("; ".join(parts) or None), service
 
 
+def declared_agent(path: Path) -> str | None:
+    """The agent a declaring script puts its row on: its top-level `AGENT=`
+    line (a literal, or the default of `${VAR:-literal}`); None when it has none
+    (a policy script, or a row on a second agent)."""
+    try:
+        text = path.read_text()
+    except OSError:
+        return None
+    found = re.search(r'^AGENT="?(?:\$\{\w+:-)?([A-Za-z0-9_.-]+)', text, re.MULTILINE)
+    return found.group(1) if found else None
+
+
 def manifest(repo: Path) -> dict[str, Any]:
     timers = []
     for path in sorted((repo / "scripts").rglob("*.timer")):
@@ -185,10 +197,13 @@ def manifest(repo: Path) -> dict[str, Any]:
         timeout=30,
     )
     cron = []
+    agents: dict[str, str | None] = {}
     for line in listed.splitlines():
         name, _, script = line.partition("\t")
         if name and script:
-            cron.append({"name": name, "script": script})
+            if script not in agents:
+                agents[script] = declared_agent(repo / script)
+            cron.append({"name": name, "script": script, "agent": agents[script]})
     return {"schema": "fleet-scheduled-manifest.v1", "timers": timers, "cron": cron}
 
 
