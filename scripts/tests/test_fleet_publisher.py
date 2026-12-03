@@ -6955,7 +6955,9 @@ def test_a_row_owner_is_the_one_its_stalled_rules_are_configured_with(homes):
 
 
 def test_a_row_owner_follows_the_config_and_is_null_when_its_stores_disagree(homes):
-    env = stalled_config_with(homes, installed={"owner": "dev"}, devclaw={"owner": "ops"})
+    env = stalled_config_with(
+        homes, installed={"owner": "dev"}, devclaw={"owner": "ops"}
+    )
     assert homes.run(side_home(homes), FLEET_NOW=str(NOW), **env).returncode == 0
     got = pipeline_by_id(status(homes))
     assert got["build:deliver"]["owner"] == "dev"
@@ -7045,7 +7047,9 @@ def test_a_clip_channel_rule_is_an_alert_not_a_stalled_buffer_item(homes):
         for n in CLIP_LIVE
     }
     jobs = homes.tmp / "jobs.json"
-    jobs.write_text(json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []}))
+    jobs.write_text(
+        json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []})
+    )
     env = {
         **clip_world(homes, channels),
         "FLEET_UNROUTED_STATE": str(unrouted_state(homes, NOW - 600, [])),
@@ -7068,7 +7072,9 @@ def test_a_clip_channel_rule_is_an_alert_not_a_stalled_buffer_item(homes):
 
 def test_the_alert_row_is_unread_when_a_source_of_its_alerts_is_unread(homes):
     jobs = homes.tmp / "jobs.json"
-    jobs.write_text(json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []}))
+    jobs.write_text(
+        json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []})
+    )
     env = {"FLEET_NOW": str(NOW), "FLEET_JOBS_CMD": f"cat {jobs}"}
     assert homes.run(side_home(homes), **env).returncode == 0
     alerts = pipeline_by_id(status(homes))["alert:capture"]

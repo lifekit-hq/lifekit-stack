@@ -3633,7 +3633,9 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         block = (cfg or {}).get(OWNER_BLOCKS.get(qid, ""))
         if not block:
             return None
-        return block.get("default_owner" if qid == "github-issues" else "owner", "firstmate")
+        return block.get(
+            "default_owner" if qid == "github-issues" else "owner", "firstmate"
+        )
 
     def of(qid: str, title: str, stage: str, store: str, **kw: Any):
         return queue_row(qid, title, stage, store, owner_of(qid), now=now, **kw)
@@ -3781,9 +3783,7 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         )
     )
     out.append(
-        from_items(
-            "finance", "Finance items", "evaluate", "finance-db", "finance"
-        )
+        from_items("finance", "Finance items", "evaluate", "finance-db", "finance")
     )
     out.append(
         from_source(
@@ -3809,9 +3809,7 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             stalled_source="held",
         )
     )
-    out.append(
-        from_items("needs-you", "Needs you", "shape", "needs-you", "needs_you")
-    )
+    out.append(from_items("needs-you", "Needs you", "shape", "needs-you", "needs_you"))
     out.append(clip_pending_row(ctx, of))
     out.append(github_row(ctx, of, hit))
     out.append(backlog_row(ctx, of, hit))
