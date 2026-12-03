@@ -2794,6 +2794,32 @@ def installed_stalls(
 CRON_CACHE = "scheduled-gateway.json"
 CRON_CACHE_FRESH = 3600
 CRON_FAILED = ("error", "failed")
+CRON_MANIFEST = "lifekit-fleet-scheduled.json"
+
+
+def declared_crons(
+    live: set[str],
+) -> tuple[list[dict[str, Any]], int | None]:
+    """The cron rows the repo declares (the manifest `scheduled.py manifest`
+    wrote at install, FLEET_SCHEDULED_MANIFEST) that no live row carries, and
+    when that manifest was installed. Nothing when the manifest is unread."""
+    named = os.environ.get("FLEET_SCHEDULED_MANIFEST")
+    path = Path(named) if named else Path(__file__).resolve().parent / CRON_MANIFEST
+    doc = load_cache(path)
+    try:
+        installed = int(path.stat().st_mtime)
+    except OSError:
+        return [], None
+    declared = doc.get("cron")
+    if not isinstance(declared, list):
+        return [], None
+    return [
+        c
+        for c in declared
+        if isinstance(c, dict)
+        and isinstance(c.get("name"), str)
+        and c["name"] not in live
+    ], installed
 
 
 def cron_stalls(
@@ -2803,7 +2829,10 @@ def cron_stalls(
     `cron.failed_runs` times in a row (`consecutiveErrors`; a failed last run
     with no count is one), or its next run time passed more than
     `cron.late_hours` ago (a job that should have fired and did not). One row
-    per job, the failure first, owned by its agent when that is an owner. Read
+    per job, the failure first, owned by its agent when that is an owner. A cron
+    row the repo declares that the gateway does not list at all (`run-missing`,
+    issue 829) is stalled too, since the install that declared it, owned by its
+    declaring script's agent. Read
     from the gateway rows `scheduled.py gateway` caches in the state directory;
     a missing, unreadable or stale cache leaves the source unread, never read
     as healthy."""
@@ -2847,6 +2876,23 @@ def cron_stalls(
                 "reason": reason,
                 "since": since,
                 "threshold": threshold,
+                "owner": agent if agent in cfg["owners"] else fallback,
+            }
+        )
+    names = {j["name"] for j in jobs if isinstance(j, dict) and "name" in j}
+    absent, installed = declared_crons(names)
+    for c in absent:
+        agent = c.get("agent") if isinstance(c.get("agent"), str) else None
+        rows.append(
+            {
+                "source": "cron",
+                "id": f"{agent}:{c['name']}" if agent else c["name"],
+                "home_id": None,
+                "title": one_line(c["name"], TITLE_CUT),
+                "url": None,
+                "reason": "run-missing",
+                "since": installed or now,
+                "threshold": 0,
                 "owner": agent if agent in cfg["owners"] else fallback,
             }
         )
@@ -3086,6 +3132,7 @@ PROBLEM_PHRASE = {
     "unacknowledged": "not acknowledged",
     "run-failed": "cron failing",
     "run-late": "cron late",
+    "run-missing": "cron missing",
     "spool-aged": "held in spool",
 }
 
