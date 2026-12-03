@@ -131,8 +131,8 @@ finance-sentry, whose compose project name (`docker`) is too generic to match on
 
 Grafana rules in `compose/observability/grafana/provisioning/alerting/rules.yml`, group
 `memory-budget`, delivered through the existing contact point in the one message format
-([`message-format.md`](./message-format.md) "The Grafana exemption") and picked up by
-alert-inbox ([`runbook.md`](./runbook.md) "Pull-based alert-to-inbox polling").
+([`message-format.md`](./message-format.md) "The Grafana exemption") and also sent to
+the ops door, which writes an `alert` item ([`runbook.md`](./runbook.md) "Ops door").
 
 Per-group budget alerts were retired on 2026-10-01 (`project-memory-over-budget`,
 `host-group-over-budget`, `burst-pool-over-budget`): they fired three times in one

@@ -20,8 +20,8 @@
 #    mount, loopback-bound, scraped by prometheus alongside the other targets.
 #   people-serve         — (profile `people`, off by default) the people tool as a JSON API
 #                           for the dashboard's People page; docs/runbook.md "People serve".
-#   ops-door             — the ops queue's door: Grafana's webhook contact point files
-#    one lifekit-stack GitHub issue per alert fingerprint (docs/runbook.md "Ops door").
+#   ops-door             — the alert door of the fleet store: Grafana's webhook contact point writes
+#    one `alert` item per fingerprint in the fleet store (docs/runbook.md "Ops door").
 #    Internal-only on :8097.
 #   notify-relay         — the one renderer of owner notifications: a JSON envelope on
 #    /notify (docs/message-format.md), or devclaw's legacy /devclaw + /text POSTs,
@@ -483,13 +483,15 @@ services:
 
   ops-door:
     <<: *policy
-    # The ops queue's door (docs/runbook.md "Ops door"): Grafana's webhook
-    # contact point POSTs firing/resolved notices here and each alert
-    # fingerprint becomes one lifekit-stack GitHub issue. Internal-only on
-    # :8097, `default` network (Grafana is in this project; no cross-project
-    # caller). Tier 2 calls it files are written to the spool bind mount and
-    # run by the host unit ops-door-escalate (scripts/ops-door/), because
-    # `fleet-policy` lives on the host, not in a container.
+    # The alert door of the fleet store (docs/runbook.md "Ops door"): Grafana's
+    # webhook contact point POSTs firing/resolved notices here and each alert
+    # fingerprint becomes one `alert` item in the store (a repeat adds a count,
+    # a resolve closes it). Internal-only on :8097, `default` network (Grafana
+    # is in this project; no cross-project caller). The store is the gateway's
+    # job-queue directory and jobq.py, its one writer, is the installed skill:
+    # both are bind-mounted (the container runs as uid 1000, the gateway's
+    # user, so the 0700 directory is its own), and the script runs here under
+    # the queue's own lock. Nothing is held that needs a secret.
     #
     # BUILDX_NO_DEFAULT_ATTESTATIONS=1: see notify-relay.
     build:
@@ -512,16 +514,22 @@ services:
           pids: 128
     environment:
       OPS_DOOR_PORT: "8097"
-      OPS_DOOR_REPO: ${OPS_DOOR_REPO:-lifekit-hq/lifekit-stack}
-      # Repeats before one Tier 2 call is filed instead of another comment.
-      OPS_DOOR_REPEAT_THRESHOLD: ${OPS_DOOR_REPEAT_THRESHOLD:-3}
-      # Fine-grained token, Issues read/write on that one repo only. Placed
-      # through the secrets runbook; empty until then (/ready answers 503).
-      OPS_DOOR_GITHUB_TOKEN: ${OPS_DOOR_GITHUB_TOKEN:-}
-      OPS_DOOR_SPOOL_DIR: /spool
+      OPS_DOOR_JOBQ_SCRIPT: /opt/job-queue/jobq.py
+      OPS_DOOR_JOBQ_DIR: /jobq-store
+      OPS_DOOR_OWNER: ${OPS_DOOR_OWNER:-firstmate}
+      # The gateway's per-type retention (compose/openclaw/docker-compose.yml):
+      # every jobq.py call prunes the whole store, so the door must prune by the
+      # same days or it deletes finished items the gateway means to keep.
+      JOBQ_KEEP_DAYS_IDEA: ${JOBQ_KEEP_DAYS_IDEA:-}
+      JOBQ_KEEP_DAYS_ASK: ${JOBQ_KEEP_DAYS_ASK:-}
+      JOBQ_KEEP_DAYS_ALERT: ${JOBQ_KEEP_DAYS_ALERT:-}
+      JOBQ_KEEP_DAYS_SCOUT: ${JOBQ_KEEP_DAYS_SCOUT:-}
+      JOBQ_KEEP_DAYS_NEEDS_YOU: ${JOBQ_KEEP_DAYS_NEEDS_YOU:-}
+      JOBQ_KEEP_DAYS_DOC: ${JOBQ_KEEP_DAYS_DOC:-}
       TZ: ${OPENCLAW_TZ:-UTC}
     volumes:
-      - /var/lib/lifekit/ops-door/escalations:/spool
+      - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/job-queue:/jobq-store
+      - ${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/skills/job-queue:/opt/job-queue:ro
     expose:
       - "8097"
     healthcheck:

@@ -199,6 +199,12 @@ if [ ! -d "${STATE_DIR}" ]; then
     "${STATE_DIR}/tasks" \
     "${STATE_DIR}/.curator-proposed"
 fi
+if [ ! -d "${STATE_DIR}/job-queue" ]; then
+  install -d -m 0700 "${STATE_DIR}/job-queue"
+fi
+if [ ! -d "${OPENCLAW_CONFIG_DIR}/skills/job-queue" ]; then
+  install -d -m 0755 "${OPENCLAW_CONFIG_DIR}/skills/job-queue"
+fi
 
 # ─── Runtime state out of the vault ──────────────────────────────────────────
 #
@@ -611,14 +617,15 @@ openclaw_phase smoke
 
 # ─── Ops door: receiver live, host timer reported ───────────────────────────
 #
-# scripts/ensure-ops-door.sh asserts the alert-to-issue receiver is up, ready
-# (the GitHub token is placed and accepted) and can write its escalation spool;
-# a failure turns the deploy red like the contract below (the containers are
-# already up). The host timer that files its Tier 2 calls is root-installed,
-# so it is report-only, same shape as the host facts further down.
+# scripts/ensure-ops-door.sh asserts the alert door of the fleet store is up,
+# ready (the queue script runs and the store directory takes writes) and
+# answers as the webhook receiver; a failure turns the deploy red like the
+# contract below (the containers are already up). The host timer that files
+# the retired Tier 2 escalations stays report-only until the follow-up issue
+# removes it (root-installed, same shape as the host facts further down).
 say "ops door: receiver live"
 bash "${REPO_DIR}/scripts/ensure-ops-door.sh" \
-  || fail_later "ops door: the receiver is not live (output above); place the GitHub token and install the host timer per docs/runbook.md \"Ops door\""
+  || fail_later "ops door: the receiver is not live (output above); see docs/runbook.md \"Ops door\""
 OPS_DOOR_STATUS=0
 bash "${REPO_DIR}/scripts/ops-door/install-ops-door.sh" --check || OPS_DOOR_STATUS=$?
 if [[ "${OPS_DOOR_STATUS}" != 0 ]]; then

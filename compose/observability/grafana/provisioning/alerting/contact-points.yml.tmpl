@@ -51,11 +51,14 @@ contactPoints:
             {{ end }}
         disableResolveMessage: false
 
-  # The ops queue's door (docs/runbook.md "Ops door"): every alert, whatever its
-  # severity, also reaches ops-door, which files or updates one lifekit-stack
-  # issue per alert fingerprint. It is a second recipient beside Telegram
-  # (policies.yml.tmpl routes it with `continue`), never instead of it. The
-  # body is Grafana's Alertmanager-compatible webhook payload.
+  # The alert door of the fleet store (docs/runbook.md "Ops door"): every alert,
+  # whatever its severity, also reaches ops-door, which writes one `alert` item
+  # per alert fingerprint (a repeat adds a count, a resolve closes it). It is
+  # the one path from Grafana to an agent, and a second recipient beside
+  # Telegram (policies.yml.tmpl routes it with `continue`), never instead of
+  # it. Firing and resolved notices both go (`disableResolveMessage: false`),
+  # as the close of an item rides on the resolved one. The body is Grafana's
+  # Alertmanager-compatible webhook payload.
   - orgId: 1
     name: ops-door
     receivers:

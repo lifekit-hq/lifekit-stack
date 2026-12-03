@@ -295,7 +295,7 @@ class PollEndToEndTests(unittest.TestCase):
         )
         return rules_file
 
-    def test_start_and_resolve_transitions_notify_exactly_once(self):
+    def test_rule_transitions_advance_state_without_a_note(self):
         import tempfile
 
         with tempfile.TemporaryDirectory() as d:
@@ -318,6 +318,7 @@ class PollEndToEndTests(unittest.TestCase):
             poll_alerts.query_instant = fake_query_instant
             poll_alerts.notify = lambda bin_, home, text, dry_run: notified.append(text)
             try:
+                states = []
                 for t in (1000, 1001, 1002):
                     poll_alerts.poll(
                         rules_files=[rules_file],
@@ -328,49 +329,18 @@ class PollEndToEndTests(unittest.TestCase):
                         dry_run=False,
                         now=t,
                     )
+                    states.append(json.loads(state_file.read_text())["rules"])
             finally:
                 poll_alerts.query_instant = original_query
                 poll_alerts.notify = original_notify
 
-            self.assertEqual(len(notified), 2)
-            self.assertIn("firing", notified[0])
-            self.assertIn("resolved", notified[1])
-
-    def test_warning_resolution_sends_no_note(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as d:
-            tmp_path = Path(d)
-            rules_file = self._write_rules(tmp_path, severity="warning")
-            state_file = tmp_path / "state.json"
-            notified: list[str] = []
-
-            down = [{"metric": {"job": "x"}, "value": [0, "0"]}]
-            up = [{"metric": {"job": "x"}, "value": [0, "1"]}]
-            results_sequence = [down, up]
-
-            original_query = poll_alerts.query_instant
-            original_notify = poll_alerts.notify
-            poll_alerts.query_instant = lambda *a, **k: results_sequence.pop(0)
-            poll_alerts.notify = lambda bin_, home, text, dry_run: notified.append(text)
-            try:
-                for t in (1000, 1001):
-                    poll_alerts.poll(
-                        rules_files=[rules_file],
-                        prometheus_url="http://unused",
-                        state_file=state_file,
-                        fm_inbox_bin="unused",
-                        fm_home=None,
-                        dry_run=False,
-                        now=t,
-                    )
-            finally:
-                poll_alerts.query_instant = original_query
-                poll_alerts.notify = original_notify
-
-            self.assertEqual(len(notified), 1)
-            self.assertIn("firing", notified[0])
-            self.assertEqual(json.loads(state_file.read_text())["rules"], {})
+            self.assertEqual(notified, [])
+            self.assertEqual(
+                states[0]["target-down"]['{"job": "x"}']["state"],
+                poll_alerts.STATE_ALERTING,
+            )
+            self.assertEqual(states[1], states[0])
+            self.assertEqual(states[2], {})
 
     def test_prometheus_outage_notifies_once_then_recovery(self):
         import tempfile
@@ -411,6 +381,62 @@ class PollEndToEndTests(unittest.TestCase):
             self.assertEqual(len(notified), 2)
             self.assertIn("cannot reach Prometheus", notified[0])
             self.assertIn("reachable again", notified[1])
+
+    def test_default_sends_no_rule_notes_but_keeps_state_and_outage_notes(self):
+        """The ops door carries rule firing/resolved; the poller's note would
+        be the same alert twice. State still advances, an outage still notes."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp_path = Path(d)
+            rules_file = self._write_rules(tmp_path, for_seconds="0s")
+            state_file = tmp_path / "state.json"
+            notified: list[str] = []
+            sequence = [
+                [{"metric": {"job": "x"}, "value": [0, "0"]}],  # fires
+                [{"metric": {"job": "x"}, "value": [0, "1"]}],  # resolves
+                poll_alerts.PrometheusError("connection refused"),  # outage
+            ]
+
+            def fake_query_instant(prometheus_url, expr, timeout=10.0):
+                item = sequence.pop(0)
+                if isinstance(item, Exception):
+                    raise item
+                return item
+
+            original_query = poll_alerts.query_instant
+            original_notify = poll_alerts.notify
+            poll_alerts.query_instant = fake_query_instant
+            poll_alerts.notify = lambda bin_, home, text, dry_run: notified.append(text)
+            try:
+                for t in (1000, 1001):
+                    poll_alerts.poll(
+                        rules_files=[rules_file],
+                        prometheus_url="http://unused",
+                        state_file=state_file,
+                        fm_inbox_bin="unused",
+                        fm_home=None,
+                        dry_run=False,
+                        now=t,
+                    )
+                self.assertEqual(notified, [])
+                firing_state = json.loads(state_file.read_text())
+                self.assertIsInstance(firing_state, dict)
+                poll_alerts.poll(
+                    rules_files=[rules_file],
+                    prometheus_url="http://unused",
+                    state_file=state_file,
+                    fm_inbox_bin="unused",
+                    fm_home=None,
+                    dry_run=False,
+                    now=1002,
+                )
+            finally:
+                poll_alerts.query_instant = original_query
+                poll_alerts.notify = original_notify
+
+            self.assertEqual(len(notified), 1)
+            self.assertIn("cannot reach Prometheus", notified[0])
 
 
 class ParseLokiRulesFileTests(unittest.TestCase):
@@ -502,14 +528,14 @@ class LokiPollTests(unittest.TestCase):
         sent = [{"metric": {}, "value": [0, "1"]}]
         self.loki_result = sent
         self._poll(1000)
-        self._poll(1060)  # still firing: no repeat note
+        self.assertEqual(
+            self._state()["rules"]["agent-mail-sent"]["{}"]["state"],
+            poll_alerts.STATE_ALERTING,
+        )
+        self._poll(1060)
         self.loki_result = []
         self._poll(1120)
-        self.assertEqual(len(self.notified), 2)
-        self.assertIn("alert firing: agent sent an email [critical]", self.notified[0])
-        self.assertIn(
-            "alert resolved: agent sent an email [critical]", self.notified[1]
-        )
+        self.assertEqual(self.notified, [])
         self.assertNotIn("agent-mail-sent", self._state()["rules"])
 
     def test_loki_unreachable_keeps_state_and_notifies_once(self):
@@ -537,7 +563,7 @@ class LokiPollTests(unittest.TestCase):
     def _both_backends(self):
         # One Prometheus rule (target-down) beside the real Loki rule file.
         prom_rules = PollEndToEndTests(
-            "test_start_and_resolve_transitions_notify_exactly_once"
+            "test_rule_transitions_advance_state_without_a_note"
         )._write_rules(self.tmp)
         return [prom_rules, AGENT_MAIL_RULES_FILE]
 
@@ -545,15 +571,22 @@ class LokiPollTests(unittest.TestCase):
         self.loki_result = poll_alerts.PrometheusError("connection refused")
         self.prom_result = [{"metric": {"job": "x"}, "value": [0, "0"]}]
         self.assertEqual(self._poll(1000, self._both_backends()), 1)
-        self.assertTrue(any("scrape target is down" in n for n in self.notified))
+        self.assertEqual(
+            self._state()["rules"]["target-down"]['{"job": "x"}']["state"],
+            poll_alerts.STATE_ALERTING,
+        )
         self.assertEqual(self.loki_calls, 1)
 
     def test_prometheus_outage_does_not_stop_loki_rules(self):
         self.prom_result = poll_alerts.PrometheusError("connection refused")
         self.loki_result = [{"metric": {}, "value": [0, "2"]}]
         self.assertEqual(self._poll(1000, self._both_backends()), 1)
-        self.assertTrue(any("agent sent an email" in n for n in self.notified))
-        self.assertTrue(any("cannot reach Prometheus" in n for n in self.notified))
+        self.assertEqual(
+            self._state()["rules"]["agent-mail-sent"]["{}"]["state"],
+            poll_alerts.STATE_ALERTING,
+        )
+        self.assertEqual(len(self.notified), 1)
+        self.assertIn("cannot reach Prometheus", self.notified[0])
 
 
 class RetiredRuleCleanupTests(unittest.TestCase):
@@ -587,7 +620,7 @@ class RetiredRuleCleanupTests(unittest.TestCase):
                 poll_alerts.poll(
                     rules_files=[
                         PollEndToEndTests(
-                            "test_start_and_resolve_transitions_notify_exactly_once"
+                            "test_rule_transitions_advance_state_without_a_note"
                         )._write_rules(tmp)
                     ],
                     prometheus_url="http://unused",
