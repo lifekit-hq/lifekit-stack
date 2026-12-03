@@ -1026,6 +1026,7 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             ("deploy", ("hours",)),
             ("shape", ("days",)),
             ("doc_door", ("open_hours",)),
+            ("needs_you", ("hours",)),
             ("devclaw", ("idle_hours",)),
             ("inbox", ("hours",)),
             ("cron", ("failed_runs", "late_hours")),
@@ -1900,39 +1901,95 @@ def needs_you_acceptance(entry: dict[str, Any]) -> str:
     return "The owner answers in Kit's chat"
 
 
-def needs_you_items(errors: list[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Kit's open needs-you decisions, read-only from its ledger file
+def needs_you_read(
+    errors: list[str],
+) -> tuple[list[dict[str, Any]] | None, dict[str, Any]]:
+    """Kit's open needs-you entries, read-only from its ledger file
     (`needs-you/open.json`, named by FLEET_NEEDS_YOU_LEDGER, the installer's
-    read-only bind of it into the unit): one record per entry, origin `kit`,
-    its options in the acceptance line."""
+    read-only bind of it into the unit). Returns the entries with an id, or None
+    when the ledger was not read."""
     path = os.environ.get("FLEET_NEEDS_YOU_LEDGER", "")
     if not path:
-        return [], {"read": False, "reason": "FLEET_NEEDS_YOU_LEDGER is not set"}
+        return None, {"read": False, "reason": "FLEET_NEEDS_YOU_LEDGER is not set"}
     try:
         doc = json.loads(Path(path).read_text())
         assert isinstance(doc, list)
     except FileNotFoundError:
-        return [], {"read": False, "reason": "needs-you ledger missing"}
+        return None, {"read": False, "reason": "needs-you ledger missing"}
     except (OSError, ValueError, AssertionError) as exc:
         errors.append(f"needs-you ledger unreadable ({exc.__class__.__name__})")
-        return [], {"read": False, "reason": "needs-you ledger unreadable"}
-    items = []
-    for e in doc:
-        if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"]:
-            continue
-        items.append(
-            envelope_item(
-                NEEDS_YOU_ENVELOPE,
-                "needs-you",
-                "decision",
-                e["id"],
-                title=e.get("ask"),
-                since=e.get("opened"),
-                acceptance=needs_you_acceptance(e),
-                origin="kit",
-            )
+        return None, {"read": False, "reason": "needs-you ledger unreadable"}
+    entries = [
+        e
+        for e in doc
+        if isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"]
+    ]
+    return entries, {"read": True, "reason": None}
+
+
+def needs_you_entry_items(
+    entries: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """One record per entry, the ledger's own `origin` kept, its options in the
+    acceptance line."""
+    return [
+        envelope_item(
+            NEEDS_YOU_ENVELOPE,
+            "needs-you",
+            "decision",
+            e["id"],
+            title=e.get("ask"),
+            since=e.get("opened"),
+            acceptance=needs_you_acceptance(e),
+            origin=e.get("origin"),
         )
-    return items, {"read": True, "reason": None}
+        for e in entries or []
+    ]
+
+
+def needs_you_items(errors: list[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    entries, source = needs_you_read(errors)
+    return needs_you_entry_items(entries), source
+
+
+def needs_you_stalls(
+    entries: list[dict[str, Any]] | None,
+    source: dict[str, Any],
+    cfg: dict[str, Any] | None,
+    now: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """An open needs-you entry is stalled once it has been open
+    `needs_you.hours` since its `opened` date. An entry with no readable date is
+    never a row; an unread ledger or no `needs_you` block leaves the source
+    unread."""
+    if cfg is None or "needs_you" not in cfg:
+        return [], {
+            "read": False,
+            "reason": "no needs_you thresholds in fleet-stalled.json",
+        }
+    if entries is None:
+        return [], source
+    window = int(cfg["needs_you"]["hours"] * 3600)
+    owner = cfg["needs_you"].get("owner", "firstmate")
+    rows = []
+    for e in entries:
+        since = parse_time(e.get("opened"))
+        if since is None or now - since < window:
+            continue
+        rows.append(
+            {
+                "source": "needs-you",
+                "id": e["id"],
+                "home_id": None,
+                "title": one_line(e.get("ask"), TITLE_CUT),
+                "url": None,
+                "reason": "open",
+                "since": since,
+                "threshold": window,
+                "owner": owner,
+            }
+        )
+    return rows, {"read": True, "reason": None, "open": len(entries)}
 
 
 DOOR_REF_RE = re.compile(r"^[0-9a-f]{16}$")
@@ -2997,6 +3054,7 @@ PROBLEM_SOURCE_KEY = {
     "deploy": "deploy",
     "shape": "shape",
     "doc": "doc_door",
+    "needs-you": "needs_you",
     "devclaw": "devclaw",
     "note": "inbox",
     "cron": "cron",
@@ -4025,7 +4083,17 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             stalled_source="held",
         )
     )
-    out.append(from_items("needs-you", "Needs you", "shape", "needs-you", "needs_you"))
+    out.append(
+        from_items(
+            "needs-you",
+            "Needs you",
+            "shape",
+            "needs-you",
+            "needs_you",
+            threshold=hours("needs_you", "hours"),
+            stalled_source="needs-you",
+        )
+    )
     out.append(clip_pending_row(ctx, of))
     out.append(github_row(ctx, of, hit))
     out.append(backlog_row(ctx, of, hit))
@@ -4163,6 +4231,7 @@ OWNER_BLOCKS = {
     "clip-pending": "clip",
     "clip-buffer": "clip",
     "doc-door": "doc_door",
+    "needs-you": "needs_you",
     "installed": "installed",
 }
 # Dead-man signals, jobs past their attempts and the clip channels' own rules are
@@ -4455,6 +4524,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     job_doc, jobq = read_jobs(errors)
     clip_section, clip_rows, clip_source, clip_checked = clip_queue(cfg, args.now)
     door_entries, door_source = doc_door_read(errors)
+    needs_entries, needs_source = needs_you_read(errors)
     devclaw_entries, devclaw_source = devclaw_read(errors)
     unrouted_doc, unrouted_source = unrouted_read(errors)
     spool: dict[str, Any] | None = None
@@ -4492,6 +4562,9 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         door_rows, door_stalled = doc_door_stalls(
             door_entries, door_source, cfg, args.now
         )
+        needs_rows, needs_stalled = needs_you_stalls(
+            needs_entries, needs_source, cfg, args.now
+        )
         devclaw_rows, devclaw_stalled = devclaw_stalls(
             devclaw_entries, devclaw_source, cfg, args.now
         )
@@ -4515,6 +4588,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             + deploy_rows
             + shape_rows
             + door_rows
+            + needs_rows
             + devclaw_rows
             + inbox_rows
             + cron_rows
@@ -4541,6 +4615,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "deploy": deploy_source,
             "shape": shape_source,
             "doc_door": door_stalled,
+            "needs_you": needs_stalled,
             "devclaw": devclaw_stalled,
             "inbox": inbox_source,
             "cron": cron_source,
@@ -4571,7 +4646,10 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     finance_doc, finance_source = finance_feed(errors)
     for name, read in (
         ("finance", lambda _errors: finance_items_from(finance_doc, finance_source)),
-        ("needs_you", needs_you_items),
+        (
+            "needs_you",
+            lambda _errors: (needs_you_entry_items(needs_entries), needs_source),
+        ),
         ("doc_door", lambda _errors: door_read),
         ("devclaw", lambda _errors: devclaw_got),
         ("unrouted", lambda _errors: (unrouted_items(unrouted_doc), unrouted_source)),
