@@ -1609,11 +1609,11 @@ def clip_channel_row(
         # Clip's own rule: a PC hand-off running past its `pc_handoff_hours` is
         # listed per channel as `handoffs_stalled`. The threshold is clip's, not
         # carried in the feed, so the row's is 0; the oldest hand-off is the row.
+        fallback = (feed_epoch(rec.get("checked_at")) if rec else None) or now
         since_h = [
-            at
+            feed_epoch(h.get("running_at")) or fallback
             for h in (rec.get("handoffs_stalled") if rec else None) or []
             if isinstance(h, dict)
-            and (at := feed_epoch(h.get("running_at"))) is not None
         ]
         if since_h:
             extra.append(("handoff-stalled", min(since_h), 0))

@@ -6873,6 +6873,19 @@ def test_a_pc_handoff_clip_lists_as_stalled_is_a_stalled_row_and_one_within_is_n
     assert item["since"] == NOW - 13 * 3600
 
 
+def test_a_stalled_pc_handoff_with_no_readable_running_at_is_still_a_stalled_row(
+    homes,
+):
+    blind = {"key": "bbbbbbbbbbb", "via": "pc", "running_at": None, "age_hours": None}
+    env = clip_world(
+        homes, {"neural": clip_channel(handoffs=1, handoffs_stalled=[blind])}
+    )
+    page, rows = clip_rows(homes, env)
+    assert rows["neural"]["stalled"] is True
+    (item,) = (i for g in page["stalled"] for i in g["items"] if i["source"] == "clip")
+    assert item["id"] == "neural:handoff-stalled"
+
+
 def test_an_aged_pending_source_is_stalled_only_when_nothing_else_is_waited_on(homes):
     chans = {"yc": clip_channel()}
     env = clip_world(homes, chans)
