@@ -85,6 +85,9 @@
 #   fleet_summary_generated_timestamp_seconds     the oldest home's generated_epoch
 #   fleet_home_summary_valid{home}                the same per home; 0 for one not published
 #   fleet_home_summary_generated_timestamp_seconds{home}
+#   fleet_home_summary_invalid_reason{home,kind}  1 per invalid home, info-style: kind is the summary's
+#                                                 invalidity.kind (unpublished / unspecified when it has none);
+#                                                 the reason text is the homes[] row's, on the fleet page
 #   fleet_publisher_last_success_timestamp_seconds
 # Both files are replaced atomically. Every run owns a private working
 # directory under OUT_DIR (.work.*), never /tmp, so nothing else on a busy host
@@ -222,7 +225,7 @@ run_slow() {
 # left them. With no home readable nothing changes, so the stale-file rules fire.
 # shellcheck disable=SC2317,SC2329 # runs from the EXIT trap
 refresh_stamp() {
-  local prom="$TEXTFILE_DIR/fleet.prom" tmp i src id problem epoch min="" all_valid=1 lines=()
+  local prom="$TEXTFILE_DIR/fleet.prom" tmp i src id problem epoch kind min="" all_valid=1 lines=()
   [[ -r "$prom" ]] || return 0
   for i in "${!homes[@]}"; do
     src="${homes[$i]}/state/home-summary.json"
@@ -231,7 +234,7 @@ refresh_stamp() {
     problem="$(summary_problem "$src")"
     if [[ -n "$problem" ]]; then
       all_valid=0
-      lines+=("fleet_home_summary_valid{home=\"$id\"} 0")
+      lines+=("fleet_home_summary_valid{home=\"$id\"} 0" "fleet_home_summary_invalid_reason{home=\"$id\",kind=\"unpublished\"} 1")
       continue
     fi
     epoch="$(jq -r '.generated_epoch | floor' "$src")"
@@ -240,6 +243,8 @@ refresh_stamp() {
     else
       all_valid=0
       lines+=("fleet_home_summary_valid{home=\"$id\"} 0")
+      kind="$(jq -r '(.invalidity.kind? // "unspecified") | tostring | gsub("[^A-Za-z0-9_]"; "_")' "$src")"
+      lines+=("fleet_home_summary_invalid_reason{home=\"$id\",kind=\"$kind\"} 1")
     fi
     lines+=("fleet_home_summary_generated_timestamp_seconds{home=\"$id\"} $epoch")
     [[ -n "$min" ]] && ((min <= epoch)) || min="$epoch"
@@ -247,7 +252,7 @@ refresh_stamp() {
   [[ -n "$min" ]] || return 0
   tmp="$(mktemp "$TEXTFILE_DIR/.fleet.XXXXXX")" || return 0
   {
-    grep -Ev '^fleet_(summary_valid|summary_generated_timestamp_seconds|home_summary_valid\{|home_summary_generated_timestamp_seconds\{)' "$prom" || true
+    grep -Ev '^fleet_(summary_valid|summary_generated_timestamp_seconds|home_summary_valid\{|home_summary_invalid_reason\{|home_summary_generated_timestamp_seconds\{)' "$prom" || true
     printf 'fleet_summary_valid %s\n' "$all_valid"
     printf 'fleet_summary_generated_timestamp_seconds %s\n' "$min"
     printf '%s\n' "${lines[@]}"
@@ -914,6 +919,8 @@ jq -rn --slurpfile m "$work/metrics.jsonl" --slurpfile s "$summary_tmp" --argjso
     "fleet_summary_valid \(if $s.valid == true then 1 else 0 end)",
     "fleet_summary_generated_timestamp_seconds \($s.generated_epoch)",
     ($s.homes[] | select(.remote != true) | "fleet_home_summary_valid{home=\"\(.id)\"} \(if .valid == true then 1 else 0 end)"),
+    ($s.homes[] | select(.remote != true and .valid != true)
+      | "fleet_home_summary_invalid_reason{home=\"\(.id)\",kind=\"\(if .published then ((.invalidity.kind? // "unspecified") | tostring | gsub("[^A-Za-z0-9_]"; "_")) else "unpublished" end)\"} 1"),
     ($s.homes[] | select(.published and .remote != true) | "fleet_home_summary_generated_timestamp_seconds{home=\"\(.id)\"} \(.generated_epoch)"),
     "fleet_publisher_last_success_timestamp_seconds \($now)"' > "$prom_tmp"
 

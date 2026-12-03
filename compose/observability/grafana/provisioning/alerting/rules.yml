@@ -2147,6 +2147,53 @@ groups:
             check that home's watch loop, then
             `journalctl -u lifekit-fleet-publisher.service` and `systemctl list-timers` on the box.
 
+      - uid: fleet-summary-invalid
+        title: fleet summary is invalid
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # fleet_summary_valid is 0 when any home's own summary calls itself
+              # invalid (scripts/fleet-publisher/). The 30m minimum rides out a
+              # single bad minute and keeps the alert up for 30m after recovery.
+              expr: min_over_time(fleet_summary_valid[30m])
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+        # Only boxes that run the publisher have the series; a vanished
+        # series is the publisher's or node-exporter's rule to report.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "the fleet summary has called itself invalid for 30 minutes"
+          description: >-
+            fleet_summary_valid has been 0: a fleet home's own summary says it is invalid, so the fleet
+            page is showing a picture its source does not vouch for. Open the fleet page: each home's row
+            under homes carries the reason, and fleet_home_summary_invalid_reason{home,kind} names the
+            home and the kind (e.g. orphan_in_flight). The cause is that home's state, fixed in the home.
+
       - uid: grafana-notification-delivery-failing
         title: Grafana alert notification delivery is failing
         condition: C

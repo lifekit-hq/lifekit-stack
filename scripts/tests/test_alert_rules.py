@@ -121,6 +121,13 @@ def test_rules_only_reference_real_metrics():
             900,
         ),
         (
+            "fleet-summary-invalid",
+            "fleet_summary_valid",
+            "warning",
+            "lt",
+            1,
+        ),
+        (
             "finance-retention-stale",
             "finance_retention_last_run_age_seconds",
             "warning",
