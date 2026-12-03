@@ -16,8 +16,8 @@ Three subcommands, each printing JSON to stdout (contract in README.md,
       standing intents, plus those expired in the last EXPIRED_LISTED_DAYS, of
       the agents in FLEET_INTENT_AGENTS (default "kit finance": Kit and
       Ledger), read-only through `docker exec` in the running
-      openclaw-gateway container. Only names, owners, schedules, times and
-      results are kept: never a payload, prompt, delivery target or sender.
+      openclaw-gateway container. Only names, owners, schedules, times,
+      results and the failed-run count are kept: never a payload, prompt, delivery target or sender.
       FLEET_CRON_CMD and FLEET_INTENTS_CMD override the two reads (a command
       printing the CLI's JSON, or a JSON list of intent rows); empty skips one.
       A read that fails is listed in `errors` and its key is absent. An agent
@@ -248,6 +248,10 @@ def cron_rows(doc: dict[str, Any]) -> list[dict[str, Any]]:
                 "next": epoch(state.get("nextRunAtMs")),
                 "last": epoch(state.get("lastRunAtMs")),
                 "result": state.get("lastRunStatus") or state.get("lastStatus"),
+                "failures": state.get("consecutiveErrors")
+                if isinstance(state.get("consecutiveErrors"), int)
+                and not isinstance(state.get("consecutiveErrors"), bool)
+                else None,
             }
         )
     return rows
