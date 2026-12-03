@@ -200,6 +200,7 @@ if [ ! -d "${STATE_DIR}" ]; then
     "${STATE_DIR}/.curator-proposed"
 fi
 sudo install -d -o "$(whoami)" -g "$(whoami)" -m 0700 "${STATE_DIR}/job-queue"
+sudo install -d -o "$(whoami)" -g "$(whoami)" -m 0755 "${OPENCLAW_CONFIG_DIR}/skills/job-queue"
 
 # ─── Runtime state out of the vault ──────────────────────────────────────────
 #
