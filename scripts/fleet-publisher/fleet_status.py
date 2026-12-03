@@ -129,6 +129,9 @@ TRUNCATED = "\n... (truncated, "
 TOON_TABLE_RE = re.compile(r"^tasks\[\d+\]\{([^}]*)\}:$")
 TOON_FIELD_RE = re.compile(r"^  ([a-z_]+): (.*)$")
 PR_LINK_RE = re.compile(r"pr:(https://github\.com/[^\s,;\"]+)")
+ISSUE_LINK_RE = re.compile(
+    r"https://github\.com/([^/\s,;\"]+/[^/\s,;\"]+)/issues/([0-9]+)"
+)
 GITHUB_REMOTE_RE = re.compile(
     r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
     r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
@@ -256,6 +259,7 @@ def record(home_id: str, row: dict[str, str | None]) -> dict[str, Any]:
         "blocked": row.get("blocked") == "yes",
         "closed": row.get("closed"),
         "pr_url": pr.group(1) if pr else None,
+        "issues": [f"{repo}#{n}" for repo, n in ISSUE_LINK_RE.findall(links)],
         "hold": None,
         "created": row.get("created"),
         "stalled": None,
@@ -454,6 +458,20 @@ def open_prs(
             errors.append(
                 f"open issues of {slug} unreadable ({exc.__class__.__name__})"
             )
+
+
+def issues_unread(missing: list[str], capped: list[str]) -> str | None:
+    """Why the open issues of the registered projects are not all read: a
+    project whose list was not read, or whose list hit ISSUE_LIMIT (the oldest
+    are the ones dropped, so neither a count nor an oldest age is whole)."""
+    parts = []
+    if missing:
+        parts.append(f"issues not read for {', '.join(missing)}")
+    if capped:
+        parts.append(
+            f"open issues of {', '.join(capped)} hit the {ISSUE_LIMIT}-issue limit"
+        )
+    return "; ".join(parts) or None
 
 
 def slim_issue(raw: Any) -> dict[str, Any] | None:
@@ -2501,13 +2519,15 @@ def shape_stalls(
                 "owner": owner,
             }
         )
-    missing = []
+    missing, capped = [], []
     for slug in sorted(slugs):
         hit = pr_cache.get(slug)
         issues = hit.get("issues") if isinstance(hit, dict) else None
         if not isinstance(issues, list):
             missing.append(slug)
             continue
+        if len(issues) >= ISSUE_LIMIT:
+            capped.append(slug)
         for issue in issues:
             if not issue_in_shape(issue, cfg) or issue.get("created") is None:
                 continue
@@ -2532,8 +2552,8 @@ def shape_stalls(
         source = {"read": False, "reason": "a home's backlog is unreadable"}
     elif not os.environ.get("FLEET_GH", "gh"):
         source = {"read": False, "reason": "FLEET_GH is empty"}
-    elif missing:
-        source = {"read": False, "reason": f"issues not read for {', '.join(missing)}"}
+    elif missing or capped:
+        source = {"read": False, "reason": issues_unread(missing, capped)}
     else:
         source = {"read": True, "reason": None}
     return rows, {**source, "open": listed, "oldest": min(sinces, default=None)}
@@ -3588,13 +3608,23 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         value = (cfg or {}).get(key, {}).get(field)
         return None if value is None else value * 3600
 
-    def hit(threshold: float | None, source: str, *reasons: str) -> int | None:
-        """Stalled rows of a source (of the given reasons, when named); null when
-        no threshold governs the queue."""
+    known = known_issues(ctx)
+
+    def hit(
+        threshold: float | None,
+        source: str,
+        *reasons: str,
+        skip: Any = frozenset(),
+    ) -> int | None:
+        """Stalled rows of a source (of the given reasons, when named, without
+        the `(home_id, id)` pairs in `skip`); null when no threshold governs the
+        queue."""
         if threshold is None or rows is None:
             return None
         return sum(
-            r["source"] == source and (not reasons or r["reason"] in reasons)
+            r["source"] == source
+            and (not reasons or r["reason"] in reasons)
+            and (r["home_id"], r["id"]) not in skip
             for r in rows
         )
 
@@ -3611,13 +3641,12 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         *,
         threshold: float | None,
         stalled_source: str,
-        counted: bool = True,
     ) -> dict[str, Any]:
         """A queue counted by a stalled source's own `open` and `oldest`."""
         src = (sources or {}).get(key)
         if src is None:
             return of(qid, title, stage, store, owner, read=False, reason=NO_THRESHOLDS)
-        if not src.get("read") or (counted and not isinstance(src.get("open"), int)):
+        if not src.get("read") or not isinstance(src.get("open"), int):
             return of(
                 qid,
                 title,
@@ -3652,13 +3681,17 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         stalled_source: str | None = None,
     ) -> dict[str, Any]:
         """A queue counted by every item its source read (`item_sources[source]`),
-        withheld ones included: withholding hides details, never the count."""
+        withheld ones included: withholding hides details, never the count. An
+        item that refs an open GitHub issue is that issue's own item and is left
+        to the issues row."""
         src = item_sources.get(source) or {"read": False, "reason": "source not read"}
         if not src.get("read"):
             return of(
                 qid, title, stage, store, owner, read=False, reason=src.get("reason")
             )
-        mine = [i for i in items if i["store"] == store]
+        here = [i for i in items if i["store"] == store]
+        mine = [i for i in here if not known.intersection(i.get("refs") or ())]
+        linked = {(None, i["id"]) for i in here if i not in mine}
         since = [i["since"] for i in mine if i["since"] is not None]
         return of(
             qid,
@@ -3670,7 +3703,9 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             count=len(mine),
             oldest=min(since, default=None),
             threshold=threshold,
-            stalled=hit(threshold, stalled_source) if stalled_source else None,
+            stalled=hit(threshold, stalled_source, skip=linked)
+            if stalled_source
+            else None,
         )
 
     def unadapted(qid: str, title: str, stage: str, store: str, owner: str, why: str):
@@ -3881,9 +3916,8 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
 
 # The pipeline view (decision 0019, "Four stores, one pipeline"): one row per item
 # type x stage, never per store. Each legacy source maps to the type its items
-# are; the store is a detail of the row. `counted` is False for a store that
-# holds only a reference to an item another store owns (the backlog row and the
-# devclaw goal of a GitHub issue), so nothing is counted twice.
+# are; the store is a detail of the row. A backlog record or devclaw goal that
+# names an open GitHub issue is that issue's own item, counted once as the issue.
 PIPELINE_TYPES = (
     "build",
     "idea",
@@ -3896,29 +3930,29 @@ PIPELINE_TYPES = (
     "ops",
 )
 PIPELINE_SOURCES = {
-    # source id: (type, counted)
-    "inbox": ("ask", True),
-    "unrouted": ("ask", True),
-    "intake-spool": ("idea", True),
-    "ops-door-spool": ("ops", True),
-    "alerts": ("alert", True),
-    "scout": ("scout", True),
-    "intake-index": ("idea", True),
-    "finance": ("finance", True),
-    "kit-held": ("ask", True),
-    "needs-you": ("ask", True),
-    "shape-clock": ("build", True),
-    "github-issues": ("build", True),
-    "backlog": ("build", False),
-    "devclaw-goals": ("build", False),
-    "clip-pending": ("clip", True),
-    "jobq": ("ops", True),
-    "a2a": ("ask", True),
-    "clip-buffer": ("clip", True),
-    "doc-door": ("doc", True),
-    "installed": ("build", True),
-    "crons": ("ops", True),
-    "decision-measures": ("ask", True),
+    # source id: type
+    "inbox": "ask",
+    "unrouted": "ask",
+    "intake-spool": "idea",
+    "ops-door-spool": "ops",
+    "alerts": "alert",
+    "scout": "scout",
+    "intake-index": "idea",
+    "finance": "finance",
+    "kit-held": "ask",
+    "needs-you": "ask",
+    "shape-clock": "build",
+    "github-issues": "build",
+    "backlog": "build",
+    "devclaw-goals": "build",
+    "clip-pending": "clip",
+    "jobq": "ops",
+    "a2a": "ask",
+    "clip-buffer": "clip",
+    "doc-door": "doc",
+    "installed": "build",
+    "crons": "ops",
+    "decision-measures": "ask",
 }
 # Who owns the next move of a pipeline row.
 PIPELINE_OWNERS = {
@@ -3938,40 +3972,37 @@ def pipeline_rows(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Merge the per-source rows into one row per (type, stage), in stage order.
     A row is read only when every store that counts into it is read: a partial
     sum is never published as the whole. Its `count` and `stalled` add up its
-    counted stores, `oldest_age_s` is the oldest of them and `threshold_s` the
-    tightest rule; `stores` names the counted stores and `references` the stores
-    that hold only a ref to the same items."""
-    groups: dict[tuple[str, str], list[tuple[dict[str, Any], bool]]] = {}
+    stores, `oldest_age_s` is the oldest of them and `threshold_s` the tightest
+    rule."""
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for part in parts:
-        kind, counted = PIPELINE_SOURCES[part["id"]]
-        groups.setdefault((kind, part["stage"]), []).append((part, counted))
+        groups.setdefault((PIPELINE_SOURCES[part["id"]], part["stage"]), []).append(
+            part
+        )
     order = {s: n for n, s in enumerate(QUEUE_STAGES)}
     rows = []
     for (kind, stage), members in sorted(
         groups.items(), key=lambda g: (order[g[0][1]], PIPELINE_TYPES.index(g[0][0]))
     ):
-        counted = [p for p, c in members if c]
-        refs = [p["store"] for p, c in members if not c]
-        unread = [p for p in counted if not p["read"]]
+        unread = [p for p in members if not p["read"]]
         read = not unread
         if read:
             reason = None
-        elif len(counted) == 1:
+        elif len(members) == 1:
             reason = unread[0]["reason"]
         else:
             reason = "; ".join(f"{p['store']}: {p['reason']}" for p in unread)
-        ages = [p["oldest_age_s"] for p in counted if p["oldest_age_s"] is not None]
-        cuts = [p["threshold_s"] for p in counted if p["threshold_s"] is not None]
-        hits = [p["stalled"] for p in counted if p["stalled"] is not None]
+        ages = [p["oldest_age_s"] for p in members if p["oldest_age_s"] is not None]
+        cuts = [p["threshold_s"] for p in members if p["threshold_s"] is not None]
+        hits = [p["stalled"] for p in members if p["stalled"] is not None]
         rows.append(
             {
                 "id": f"{kind}:{stage}",
                 "type": kind,
                 "stage": stage,
                 "owner": PIPELINE_OWNERS[kind],
-                "stores": [p["store"] for p in counted],
-                "references": refs,
-                "count": sum(p["count"] for p in counted) if read else None,
+                "stores": [p["store"] for p in members],
+                "count": sum(p["count"] for p in members) if read else None,
                 "oldest_age_s": max(ages, default=None) if read else None,
                 "threshold_s": min(cuts, default=None),
                 "read": read,
@@ -4059,6 +4090,16 @@ def clip_buffer_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
     )
 
 
+def known_issues(ctx: dict[str, Any]) -> set[str]:
+    """`owner/repo#N` of every open issue read for the registered projects."""
+    found = set()
+    for slug in ctx["slugs"]:
+        hit = ctx["pr_cache"].get(slug)
+        issues = hit.get("issues") if isinstance(hit, dict) else None
+        found.update(f"{slug}#{i['number']}" for i in issues or [])
+    return found
+
+
 def github_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
     """Open issues of the registered projects, from the issues the open-PR
     refresh read."""
@@ -4068,18 +4109,20 @@ def github_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
         return of(*args, read=False, reason="FLEET_GH is empty")
     if not slugs:
         return of(*args, read=False, reason="no registered project has a GitHub repo")
-    count, created, missing = 0, [], []
+    count, created, missing, capped = 0, [], [], []
     for slug in sorted(slugs):
         hit_ = cache.get(slug)
         issues = hit_.get("issues") if isinstance(hit_, dict) else None
         if not isinstance(issues, list):
             missing.append(slug)
             continue
+        if len(issues) >= ISSUE_LIMIT:
+            capped.append(slug)
         mine = [i for i in issues if not (cfg and issue_in_shape(i, cfg))]
         count += len(mine)
         created += [i["created"] for i in mine if i.get("created") is not None]
-    if missing:
-        return of(*args, read=False, reason=f"issues not read for {', '.join(missing)}")
+    if missing or capped:
+        return of(*args, read=False, reason=issues_unread(missing, capped))
     cut = cfg["github"]["days"] * 86400 if cfg else None
     return of(
         *args,
@@ -4092,12 +4135,17 @@ def github_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
 
 
 def backlog_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
-    """Queued and in-flight backlog records, dated by their creation day."""
+    """Queued and in-flight backlog records, dated by their creation day. A
+    record linking an open issue is that issue's own item and is left to the
+    issues row."""
     cfg = ctx["cfg"]
     args = ("backlog", "Backlog", "build", "backlog-dispatch", "firstmate")
     if not ctx["backlog_read"]:
         return of(*args, read=False, reason="a home's backlog is unreadable")
-    open_ = [r for r in ctx["records"] if r["state"] in ("queued", "in_flight")]
+    known = known_issues(ctx)
+    live = [r for r in ctx["records"] if r["state"] in ("queued", "in_flight")]
+    open_ = [r for r in live if not known.intersection(r["issues"])]
+    linked = {(r["home_id"], r["id"]) for r in live if r not in open_}
     made = [
         t
         for r in open_
@@ -4110,7 +4158,7 @@ def backlog_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
         count=len(open_),
         oldest=min(made, default=None),
         threshold=cut,
-        stalled=hit(cut, "backlog"),
+        stalled=hit(cut, "backlog", skip=linked),
     )
 
 

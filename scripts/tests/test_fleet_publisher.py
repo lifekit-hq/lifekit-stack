@@ -6688,7 +6688,6 @@ PIPELINE_KEYS = {
     "stage",
     "owner",
     "stores",
-    "references",
     "count",
     "oldest_age_s",
     "threshold_s",
@@ -6717,18 +6716,108 @@ def test_pipeline_has_one_row_per_type_and_stage_in_stage_order(homes):
         assert q["owner"] and q["stores"]
 
 
-def test_every_legacy_store_is_in_exactly_one_row_and_a_reference_is_not_counted(
-    homes,
-):
+def test_each_legacy_store_feeds_the_rows_of_its_own_records(homes):
     assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
     page = status(homes)
     got = pipeline_by_id(page)
-    # The issue owns a build item: the backlog row and the devclaw goal hold refs.
-    assert got["build:build"]["stores"] == ["gh"]
-    assert got["build:build"]["references"] == ["backlog-dispatch", "devclaw"]
-    counted = {q["id"]: q["stores"] for q in page["pipeline"]}
-    assert not any("devclaw" in v for v in counted.values())
-    assert [k for k, v in counted.items() if "backlog-dispatch" in v] == ["build:shape"]
+    assert got["build:build"]["stores"] == ["gh", "backlog-dispatch", "devclaw"]
+    # Shape counts the captain-held records, Build the queued and in-flight ones
+    assert [q["id"] for q in page["pipeline"] if "backlog-dispatch" in q["stores"]] == [
+        "build:shape",
+        "build:build",
+    ]
+    assert [q["id"] for q in page["pipeline"] if "devclaw" in q["stores"]] == [
+        "build:build"
+    ]
+
+
+def build_world(homes, records, issues, envelopes):
+    """Records of o/alpha, its open issues, and a devclaw export: the three
+    stores that count into `build:build`."""
+    vps, env = shape_world(homes, records, issues)
+    feed = homes.tmp / "devclaw.json"
+    feed.write_text(json.dumps(envelopes))
+    return vps, {**env, "FLEET_NOW": str(NOW), "FLEET_DEVCLAW_CMD": f"cat {feed}"}
+
+
+def test_a_backlog_record_or_devclaw_goal_with_no_issue_is_its_own_build_item(homes):
+    vps, env = build_world(
+        homes,
+        [
+            task("linked", repo="o/alpha", links="https://github.com/o/alpha/issues/7"),
+            task("bare", repo="o/alpha", created="2027-01-10"),
+        ],
+        [gh_issue(7, 2 * DAY, ["bug"])],
+        [
+            devclaw_envelope("on-issue", "2027-01-15T07:00:00Z", refs=["o/alpha#7"]),
+            devclaw_envelope("bare", "2027-01-15T07:00:00Z", refs=[]),
+        ],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    row = pipeline_by_id(status(homes))["build:build"]
+    assert row["read"] is True and row["reason"] is None
+    # the issue, the unlinked record and the unlinked goal: three items, not five
+    assert row["count"] == 3
+    assert row["oldest_age_s"] == 5 * DAY + 8 * 3600  # the bare record, 2027-01-10
+
+
+def test_a_record_linking_an_issue_that_is_not_open_is_its_own_item(homes):
+    vps, env = build_world(
+        homes,
+        [task("gone", repo="o/alpha", links="https://github.com/o/alpha/issues/99")],
+        [gh_issue(7, 2 * DAY, ["bug"])],
+        [],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    assert pipeline_by_id(status(homes))["build:build"]["count"] == 2
+
+
+def test_stalled_counts_only_the_items_the_build_row_counts(homes):
+    vps, env = build_world(
+        homes,
+        [
+            task(
+                "linked",
+                repo="o/alpha",
+                created="2026-12-01",
+                links="https://github.com/o/alpha/issues/7",
+            ),
+            task("bare", repo="o/alpha", created="2026-12-01"),
+        ],
+        [gh_issue(7, 2 * DAY, ["bug"])],
+        [],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    page = status(homes)
+    assert pipeline_by_id(page)["build:build"]["stalled"] == 1
+
+
+def test_a_build_row_is_unread_when_devclaw_is_not_read(homes):
+    vps, env = shape_world(
+        homes, [task("t", repo="o/alpha")], [gh_issue(6, 2 * DAY, ["bug"])]
+    )
+    assert homes.run(vps, **env).returncode == 0
+    row = pipeline_by_id(status(homes))["build:build"]
+    assert row["read"] is False and row["count"] is None
+    assert row["reason"] == "devclaw: FLEET_DEVCLAW_CMD is not set"
+
+
+def test_a_project_whose_issue_list_hits_the_limit_is_unread_not_capped(homes):
+    vps, env = build_world(
+        homes,
+        [task("t", repo="o/alpha")],
+        [gh_issue(n, DAY + n, ["bug"]) for n in range(1, 201)],
+        [],
+    )
+    assert homes.run(vps, **env).returncode == 0
+    page = status(homes)
+    build_row = pipeline_by_id(page)["build:build"]
+    assert build_row["read"] is False and build_row["count"] is None
+    assert build_row["oldest_age_s"] is None
+    assert "o/alpha hit the 200-issue limit" in build_row["reason"]
+    shape = pipeline_by_id(page)["build:shape"]
+    assert shape["read"] is False and shape["count"] is None
+    assert "o/alpha hit the 200-issue limit" in shape["reason"]
 
 
 def test_an_unread_row_says_why_with_null_numbers_never_zero(homes):
@@ -6810,10 +6899,11 @@ def test_a_withheld_item_still_counts_in_its_read_row(homes):
 
 
 def test_an_issue_in_shape_is_counted_in_shape_not_again_in_build(homes):
-    vps, env = shape_world(
+    vps, env = build_world(
         homes,
-        [task("t", repo="o/alpha")],
+        [task("t", repo="o/alpha", links="https://github.com/o/alpha/issues/6")],
         [gh_issue(5, 5 * DAY, ["intake:ask"]), gh_issue(6, 2 * DAY, ["bug"])],
+        [],
     )
     assert homes.run(vps, **env).returncode == 0
     got = pipeline_by_id(status(homes))

@@ -244,7 +244,7 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | Field | Meaning |
 | --- | --- |
 | `schema`, `generated_epoch` | `fleet-status-page.v1`, the publish time |
-| `records[]` | Every open record each home's backlog lists, and each done record closed within the last 7 days (`list --limit 1000`; a list that fills the limit adds an `errors[]` line): `id`, `home_id`, `title`, `state` (`queued`, `held`, `in_flight`, `done`), `repo` (the record's own, `null` when it has none), `kind`, `priority` (number or `null`), `blocked`, `closed` (date or `null`), `pr_url` (its first `pr:` link), `hold` |
+| `records[]` | Every open record each home's backlog lists, and each done record closed within the last 7 days (`list --limit 1000`; a list that fills the limit adds an `errors[]` line): `id`, `home_id`, `title`, `state` (`queued`, `held`, `in_flight`, `done`), `repo` (the record's own, `null` when it has none), `kind`, `priority` (number or `null`), `blocked`, `closed` (date or `null`), `pr_url` (its first `pr:` link), `issues` (`owner/repo#N` of each GitHub issue link), `hold` |
 | `records[]` | `created`, `stalled` | `created` is the record's creation date (`null` when it has none). `stalled` is `null` or `{since, threshold, owner}` (below); only a queued or in-flight record can carry it |
 | `records[].hold` | `null` unless held: `{kind, owner, until, reason}`. `owner` is `captain` (a captain call), `external` (an outside wait), else `firstmate` (parked, or a kind it does not know); `until` and `reason` are the restart condition |
 | `projects[]` | One row per project (see "One row per project"), then `name: "no project"` (`repo: null`) for records without one: `github` (owner/name), `in_flight`, `queued`, `held`, `held_external` (the held ones whose `hold.owner` is `external`: blocked on an outside party, shown as a state and never sent as a message), `last_landed` (`{id, home_id, title, closed, pr_url}` of the latest done record closed in the last 7 days, else `null`), `open_prs` and `open_prs_as_of` (epoch), `plan_url`. Busiest first, "no project" last |
@@ -259,7 +259,7 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `side_hustles` | Always `null` (retired, see "Side hustles"); the key stays so v1 consumers are unchanged |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
 | `items[]`, `item_sources` | One record per open finance item, needs-you decision, doc-door document, devclaw goal or task and unrouted ask or promise, with the item envelope (see "Queue items"), and each source's `{read, reason}` |
-| `pipeline[]` | One row per item type x stage of decision 0019's six-stage model, in stage order (see "Pipeline view"): `{id, type, stage, owner, stores, references, count, oldest_age_s, threshold_s, read, reason, stalled}` |
+| `pipeline[]` | One row per item type x stage of decision 0019's six-stage model, in stage order (see "Pipeline view"): `{id, type, stage, owner, stores, count, oldest_age_s, threshold_s, read, reason, stalled}` |
 | `goal_outcomes[]`, `goal_sources` | Per ranked goal of the goals page, what landed in the last 7 days in the owner's terms (see "Goal outcomes"): `{goal, outcomes[], landed_count, since}`, and each outcome source's `{read, reason}`; both `null` when the goal map could not be read |
 | `delivered[]` | The 3-line outcomes of accepted decisions whose items are all closed (see "Delivered decisions"), or `null` when the mark file could not be read |
 | `follow_ups[]` | The owner pages still to be written |
@@ -665,16 +665,17 @@ publisher emits one row per item type x stage, never one per store; the store is
 a detail of the row. Rows come from what the same run already read: no store is
 read twice or written.
 
-`{id, type, stage, owner, stores, references, count, oldest_age_s, threshold_s,
+`{id, type, stage, owner, stores, count, oldest_age_s, threshold_s,
 read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 
 - `type` is `build`, `idea`, `scout`, `clip`, `finance`, `doc`, `ask`, `alert` or
   `ops`; `stage` is `capture`, `evaluate`, `shape`, `build`, `deliver` or `learn`.
 - `stores` are the native stores counted into the row (today the legacy store of
-  each type: fleet-store sources, `gh`, `clip-queue`, `finance-db`);
-  `references` are stores that hold only a ref to the same items and are not
-  counted, so an item is never counted twice: a GitHub issue owns a build item,
-  its backlog row (`backlog-dispatch`) and devclaw goal are references.
+  each type: fleet-store sources, `gh`, `clip-queue`, `finance-db`). An item is
+  never counted twice: a GitHub issue owns a build item, so a queued or in-flight
+  backlog record that links an open issue, or a devclaw goal that refs one, is
+  that issue and is left out of the count (and of its `oldest_age_s` and
+  `stalled`); one with no open issue behind it is its own build item.
 - `count` adds the counted stores, `oldest_age_s` is the oldest of them (null
   when nothing waits), `threshold_s` the tightest rule among them and `stalled`
   how many items are past their own rule; `threshold_s` and `stalled` are null
@@ -683,7 +684,8 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
   `count`, `oldest_age_s` and `stalled` when any counted store is unset,
   unreadable or has no adapter yet (a partial sum is never published as the
   whole; with several stores the reason names each). A source read as empty is
-  `read: true`, `count: 0`.
+  `read: true`, `count: 0`. A GitHub list that hit the 200-issue limit is
+  unread too: the oldest issues are the ones dropped.
 
 | `id` | Counted stores (source) |
 | --- | --- |
@@ -696,7 +698,7 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 | `finance:evaluate` | `finance-db` |
 | `ask:shape` | `kit-notes` (Kit-held), `needs-you` |
 | `build:shape` | `backlog-dispatch` (the Shape clock: records and issues with an owner ask, not `ready`) |
-| `build:build` | `gh` (open issues of registered projects); references `backlog-dispatch`, `devclaw` |
+| `build:build` | `gh` (open issues of registered projects), `backlog-dispatch` (queued and in-flight records linking no open issue), `devclaw` (goals and tasks with no ref to an open issue) |
 | `clip:build` | `clip-queue` sources in `pending/` (read only when every channel is) |
 | `ops:build` | `jobq` |
 | `ask:build` | `a2a` open threads |
