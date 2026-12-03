@@ -500,6 +500,9 @@ def test_the_manifest_lists_every_repo_timer_and_declared_row():
     assert agents["planning-reminder"] == "kit"
     assert agents["learnclaw-weekcount"] == "learnclaw"
     assert agents["doc-door"] == "reader"  # the default of ${DOC_DOOR_AGENT:-reader}
+    assert agents["needs-you-digest"] == "kit"
+    assert agents["needs-you-mail-reader"] is None  # a second row, on READER_AGENT
+    assert agents["ledger-pulse"] is None  # its script has no top-level AGENT=
 
 
 def test_the_sweep_lists_declared_rows_without_reaching_a_gateway(tmp_path):

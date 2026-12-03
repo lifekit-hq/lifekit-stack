@@ -169,13 +169,17 @@ def timer_schedule(path: Path) -> tuple[str | None, str]:
     return ("; ".join(parts) or None), service
 
 
-def declared_agent(path: Path) -> str | None:
-    """The agent a declaring script puts its row on: its top-level `AGENT=`
-    line (a literal, or the default of `${VAR:-literal}`); None when it has none
-    (a policy script, or a row on a second agent)."""
+def declared_agent(path: Path, name: str) -> str | None:
+    """The agent a declaring script puts its row `name` on: its top-level
+    `AGENT=` line (a literal, or the default of `${VAR:-literal}`), when its
+    top-level `JOB_NAME=` is that row; None when it has none, or the row is a
+    second one in the script, on an agent of its own."""
     try:
         text = path.read_text()
     except OSError:
+        return None
+    job = re.search(r'^JOB_NAME="?([A-Za-z0-9_.-]+)', text, re.MULTILINE)
+    if not job or job.group(1) != name:
         return None
     found = re.search(r'^AGENT="?(?:\$\{\w+:-)?([A-Za-z0-9_.-]+)', text, re.MULTILINE)
     return found.group(1) if found else None
@@ -198,13 +202,11 @@ def manifest(repo: Path) -> dict[str, Any]:
         timeout=30,
     )
     cron = []
-    agents: dict[str, str | None] = {}
     for line in listed.splitlines():
         name, _, script = line.partition("\t")
         if name and script:
-            if script not in agents:
-                agents[script] = declared_agent(repo / script)
-            cron.append({"name": name, "script": script, "agent": agents[script]})
+            agent = declared_agent(repo / script, name)
+            cron.append({"name": name, "script": script, "agent": agent})
     return {"schema": "fleet-scheduled-manifest.v1", "timers": timers, "cron": cron}
 
 
