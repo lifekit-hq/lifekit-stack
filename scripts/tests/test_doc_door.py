@@ -293,6 +293,41 @@ GOOD_ARGS = [
 ]
 
 
+def test_two_overlapping_reports_both_survive(env, monkeypatch):
+    import threading
+    import time
+
+    run(["scan"])
+    first = doc_id()
+    second = "b" * 16
+    state = door.load_state()
+    state["docs"][second] = {**state["docs"][first], "message_id": "M2"}
+    door.save_state(state)
+    (door.HOME / "documents" / f"{second}.md").write_text(TEXT)
+
+    real_load = door.load_state
+
+    def slow_load():
+        loaded = real_load()
+        time.sleep(0.3)  # long enough that an unlocked second run loads the same file
+        return loaded
+
+    monkeypatch.setattr(door, "load_state", slow_load)
+    codes: list[int] = []
+    threads = [
+        threading.Thread(target=lambda d=d: codes.append(door.report(d, GOOD_ARGS)))
+        for d in (first, second)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    docs = real_load()["docs"]
+    assert codes == [0, 0]
+    assert docs[first]["status"] == docs[second]["status"] == "reported"
+
+
 def test_a_report_as_arguments_is_the_same_report_as_stdin():
     assert door.body_from_flags(GOOD_ARGS) == GOOD.strip("\n")
 
