@@ -255,7 +255,7 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `ops_spool` | The ops door's spooled Tier 2 calls waiting for the host drainer, the same shape: `{pending, oldest_epoch}` (the oldest file's modification time), or `null` when `FLEET_OPS_SPOOL_DIR` is unset or its directory is missing or unreadable |
 | `how_it_works[]` | `{id, title, url}` for `intake`, `queue-to-merge`, `monday-loop`: the workflow's vault owner page (`system/workflows/<id>.md`), `url: null` when the vault lacks it |
 | `stalled[]` | The stalled items grouped by owner (see "Stalled items"): one group per configured owner, `{owner, count, items[]}`, or `null` when the thresholds could not be read |
-| `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool`): `{read, reason}` (`kit_held`, `unrouted`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`, `intake_spool` and `ops_spool` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none; `scout_judge` adds `announced`, every announced candidates day; `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
+| `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool`): `{read, reason}` (`kit_held`, `unrouted`, `shape`, `doc_door`, `devclaw`, `inbox`, `cron`, `intake_spool` and `ops_spool` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none (`intake_spool` and `ops_spool` add it too, the oldest item's epoch); `scout_judge` adds `announced`, every announced candidates day; `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
 | `problems` | The brief's Problems line (below): `{count, shown[], more, line}`, or `null` when there are none |
 | `side_hustles` | Always `null` (retired, see "Side hustles"); the key stays so v1 consumers are unchanged |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
@@ -721,8 +721,8 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 | `id` | Counted stores (source) |
 | --- | --- |
 | `ask:capture` | `fm-inbox` (inbox notes), `unrouted` |
-| `idea:capture` | `intake-spool` |
-| `ops:capture` | `ops-door-spool`: no adapter yet, unread |
+| `idea:capture` | `intake-spool` (held hand-offs; `stalled` counts the `intake_spool.hours` row) |
+| `ops:capture` | `ops-door-spool` (spooled Tier 2 calls; `stalled` counts the `ops_spool.minutes` row, unread when `FLEET_OPS_SPOOL_DIR` is unset) |
 | `alert:capture` | `stalled-rules` (the dead-man and spent-job stalled rows) |
 | `scout:evaluate` | `scout` (announced candidate days not yet judged) |
 | `idea:evaluate` | `intake-index`: no adapter yet, unread |

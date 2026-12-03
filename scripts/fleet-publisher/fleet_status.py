@@ -2814,7 +2814,12 @@ def spool_stall(
     not read (`spool` is None, `unread` says why) is never read as empty."""
     if spool is None:
         return [], {"read": False, "reason": unread}
-    source = {"read": True, "reason": None, "open": spool["pending"]}
+    source = {
+        "read": True,
+        "reason": None,
+        "open": spool["pending"],
+        "oldest": spool["oldest_epoch"],
+    }
     since, first = spool["oldest_epoch"], spool.get("oldest") or {}
     if not since or now - since < window:
         return [], source
@@ -3804,7 +3809,7 @@ def queue_row(
 def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     """The pipeline rows, in stage order. `ctx` holds what `build` already read:
     now, cfg, stalled rows, `stalled_sources`, items and `item_sources`, the clip
-    section and source, the intake spool, the backlog records and the issues of
+    section and source, the backlog records and the issues of
     the registered projects. A queue with no adapter merged is published unread
     with that reason, so the page still lists it."""
     now, cfg = ctx["now"], ctx["cfg"]
@@ -3814,6 +3819,10 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     def hours(key: str, field: str) -> float | None:
         value = (cfg or {}).get(key, {}).get(field)
         return None if value is None else value * 3600
+
+    def minutes(key: str, field: str) -> float | None:
+        value = (cfg or {}).get(key, {}).get(field)
+        return None if value is None else value * 60
 
     known = known_issues(ctx)
 
@@ -3938,26 +3947,26 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             stalled_source="note",
         )
     )
-    spool = ctx["spool"]
     out.append(
-        of(
+        from_source(
             "intake-spool",
             "Intake spool",
             "capture",
             "intake-spool",
-            read=spool is not None,
-            reason=ctx["spool_reason"],
-            count=None if spool is None else spool["pending"],
-            oldest=None if spool is None else spool["oldest_epoch"],
+            "intake_spool",
+            threshold=hours("intake_spool", "hours"),
+            stalled_source="intake-spool",
         )
     )
     out.append(
-        unadapted(
+        from_source(
             "ops-door-spool",
             "Ops-door spool",
             "capture",
             "ops-door-spool",
-            "no ops-door spool adapter merged",
+            "ops_spool",
+            threshold=minutes("ops_spool", "minutes"),
+            stalled_source="ops-spool",
         )
     )
     out.append(
@@ -4144,6 +4153,8 @@ PIPELINE_SOURCES = {
 OWNER_BLOCKS = {
     "inbox": "inbox",
     "unrouted": "unrouted",
+    "intake-spool": "intake_spool",
+    "ops-door-spool": "ops_spool",
     "scout": "scout",
     "shape-clock": "shape",
     "kit-held": "kit_held",
@@ -4447,14 +4458,12 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     devclaw_entries, devclaw_source = devclaw_read(errors)
     unrouted_doc, unrouted_source = unrouted_read(errors)
     spool: dict[str, Any] | None = None
-    spool_reason = "intake spool skipped"
     spool_argv = spool_cmd()
     if spool_argv is not None:
         try:
             spool = intake_spool(spool_argv)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(f"intake spool unreadable ({exc.__class__.__name__})")
-            spool_reason = "intake spool unreadable"
     ops = ops_spool(errors)
     if cfg:
         found = backlog_stalls(records, homes, cfg, args.now)
@@ -4617,8 +4626,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "item_sources": item_sources,
             "clip": clip_section,
             "clip_source": clip_source,
-            "spool": spool,
-            "spool_reason": spool_reason,
             "records": records,
             "backlog_read": all(v is not None for v in by_home.values()),
             "slugs": {r["github"] for r in rows if r["github"]},

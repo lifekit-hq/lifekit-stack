@@ -5466,7 +5466,12 @@ def test_an_intake_hand_off_past_its_hours_is_a_stalled_row_with_its_failures(ho
         "read": True,
         "reason": None,
         "open": 3,
+        "oldest": since,
     }
+    idea = pipeline_by_id(page)["idea:capture"]
+    assert idea["read"] is True and idea["count"] == 3
+    assert idea["threshold_s"] == 6 * 3600 and idea["stalled"] == 1
+    assert idea["owner"] == "ops" and idea["stores"] == ["intake-spool"]
     labels = [p["label"] for p in page["problems"]["shown"]]
     assert "intake hand-off for lifekit-stack held in spool" in labels
 
@@ -5635,7 +5640,12 @@ def test_an_ops_call_waiting_past_its_minutes_is_a_stalled_row(homes):
         "read": True,
         "reason": None,
         "open": 2,
+        "oldest": NOW - 30 * 60,
     }
+    ops = pipeline_by_id(page)["ops:capture"]
+    assert ops["read"] is True and ops["count"] == 2
+    assert ops["threshold_s"] == 15 * 60 and ops["stalled"] == 1
+    assert ops["owner"] == "ops" and ops["stores"] == ["ops-door-spool"]
 
 
 def test_an_ops_call_the_drainer_would_refuse_says_so(homes):
