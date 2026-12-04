@@ -72,6 +72,9 @@ UNIT_DIR="$INSTALL_ROOT/etc/systemd/system"
 install -d -m 755 "$UNIT_DIR"
 install -d -o lifekit -g lifekit -m 750 \\
   "$INSTALL_ROOT$STATE_DIR"
+# an env-supplied home: nothing in the repo says where it is
+HOME_DIR="${APP_HOME:-${OTHER_HOME:-}}"
+install -d -o lifekit "$HOME_DIR/data/app"
 """
 
 HEADER = """\

@@ -11,16 +11,23 @@
 # /etc/lifekit/scout.env, the unit's EnvironmentFile. The unit runs as
 # SCOUT_USER (default ADMIN_USER, then denys).
 #
-# Undo: apt-get remove feed2exec; remove the two units and the env file; delete
+# It also installs the judge job (scout-judge.sh, lifekit-scout-judge.service +
+# .timer, also NOT enabled): the units run as SCOUT_USER with Claude Code from
+# CLAUDE_BIN (default: looked up as that user) and write the judging home's
+# data/scout (SCOUT_JUDGE_HOME, else FM_INBOX_HOME). README "Judge" has the
+# enable step.
+#
+# Undo: apt-get remove feed2exec; remove the four units and the env file; delete
 # ~/.local/state/lifekit-scout.
 #
-# Tests set INSTALL_ROOT (a prefix for every installed path), SYSTEMCTL and
+# Tests set INSTALL_ROOT (a prefix for every installed path), SYSTEMCTL, SU and
 # APT_GET; an INSTALL_ROOT run needs no root.
 
 set -euo pipefail
 
 INSTALL_ROOT="${INSTALL_ROOT:-}"
 SYSTEMCTL="${SYSTEMCTL:-systemctl}"
+SU="${SU:-su}"
 APT_GET="${APT_GET:-apt-get}"
 ADMIN_USER="${ADMIN_USER:-denys}"
 SCOUT_USER="${SCOUT_USER:-$ADMIN_USER}"
@@ -53,8 +60,47 @@ install -d -m 755 "$UNIT_DIR"
 sed -e "s|__SCOUT_USER__|${SCOUT_USER}|g" -e "s|__REPO_DIR__|${REPO_DIR}|g" \
   "$HERE/lifekit-scout.service" > "$UNIT_DIR/lifekit-scout.service"
 install -m 644 "$HERE/lifekit-scout.timer" "$UNIT_DIR/lifekit-scout.timer"
+
+# The judge job. Paths that land in a unit are checked, not trusted.
+SCOUT_HOME="$(getent passwd "$SCOUT_USER" | cut -d: -f6 || true)"
+[[ -n "$INSTALL_ROOT" && -z "$SCOUT_HOME" ]] && SCOUT_HOME="/home/$SCOUT_USER"
+JUDGE_HOME="${SCOUT_JUDGE_HOME:-${FM_INBOX_HOME:-}}"
+CLAUDE_BIN="${CLAUDE_BIN:-}"
+if [[ -z "$CLAUDE_BIN" ]]; then
+  if [[ -n "$INSTALL_ROOT" && "$SU" == su ]]; then
+    CLAUDE_BIN="$(command -v claude || true)"
+  else
+    CLAUDE_BIN="$("$SU" - "$SCOUT_USER" -c 'command -v claude' 2> /dev/null || true)"
+    [[ "$CLAUDE_BIN" == /* ]] || CLAUDE_BIN="$("$SU" - "$SCOUT_USER" -c 'bash -ic "command -v claude"' 2> /dev/null | tail -n 1 || true)"
+  fi
+fi
+if [[ -z "$JUDGE_HOME" ]]; then
+  echo "scout: neither SCOUT_JUDGE_HOME nor FM_INBOX_HOME is set; the judge units are not installed." >&2
+elif [[ ! "$CLAUDE_BIN" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+  echo "scout: Claude Code not found for $SCOUT_USER; set CLAUDE_BIN to its absolute path. The judge units are not installed." >&2
+else
+  INBOX_HOME="${FM_INBOX_HOME:-$JUDGE_HOME}"
+  for v in "$SCOUT_HOME" "$JUDGE_HOME" "$INBOX_HOME" "$REPO_DIR"; do
+    [[ "$v" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "scout: $v must be an absolute path of [A-Za-z0-9._/-]" >&2; exit 1; }
+  done
+  UNIT_PATH="${CLAUDE_BIN%/*}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  sed -e "s|__SCOUT_USER__|${SCOUT_USER}|g" -e "s|__REPO_DIR__|${REPO_DIR}|g" \
+    -e "s|__SCOUT_HOME__|${SCOUT_HOME}|g" -e "s|__FM_HOME__|${JUDGE_HOME}|g" -e "s|__INBOX_HOME__|${INBOX_HOME}|g" \
+    -e "s|__CLAUDE_BIN__|${CLAUDE_BIN}|g" -e "s|__UNIT_PATH__|${UNIT_PATH}|g" \
+    "$HERE/lifekit-scout-judge.service" > "$UNIT_DIR/lifekit-scout-judge.service"
+  chmod 644 "$UNIT_DIR/lifekit-scout-judge.service"
+  if [[ -n "$INSTALL_ROOT" ]]; then
+    mkdir -p "$INSTALL_ROOT$JUDGE_HOME/data/scout"
+  else
+    install -d -o "$SCOUT_USER" "$JUDGE_HOME/data/scout"
+  fi
+  install -m 644 "$HERE/lifekit-scout-judge.timer" "$UNIT_DIR/lifekit-scout-judge.timer"
+  if [[ -n "${SCOUT_JUDGE_HOME:-}" ]] && ! grep -q '^SCOUT_JUDGE_HOME=' "$ENV_FILE" 2> /dev/null; then
+    echo "SCOUT_JUDGE_HOME=$SCOUT_JUDGE_HOME" >> "$ENV_FILE"
+  fi
+fi
 "$SYSTEMCTL" daemon-reload
-echo "scout: installed; timer NOT enabled (systemctl enable --now lifekit-scout.timer)"
+echo "scout: installed; timers NOT enabled (lifekit-scout.timer, lifekit-scout-judge.timer: README)"
 
 # Record the installed commit (issue 689; the release gauge reads it).
 bash "$(dirname "${BASH_SOURCE[0]}")/../lib/install-stamp.sh" scout

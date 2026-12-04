@@ -1,0 +1,13 @@
+[Unit]
+Description=Judge the announced scout days, hourly
+
+[Timer]
+# Ten minutes after the fetch (05:30), then every hour: a day whose judge failed
+# is tried once more at the first firing after its claim's 30-minute lease, and a
+# firing with nothing unjudged costs no model call.
+OnCalendar=*-*-* *:40:00 Europe/London
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
