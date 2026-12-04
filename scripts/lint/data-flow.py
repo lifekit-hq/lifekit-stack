@@ -638,6 +638,13 @@ def discover_installers(paths: list[Path], repo: Path) -> list[Store]:
                 p = subst(a, resolved)
                 if "$(" in p or "`" in p:
                     continue
+                # a path rooted in a variable that resolves to nothing (an
+                # env-supplied home) names no store the repo can know
+                lead = VAR.match(
+                    a.replace("$INSTALL_ROOT", "").replace("${INSTALL_ROOT}", "")
+                )
+                if lead and not subst(lead.group(0), resolved):
+                    continue
                 p = subst(
                     p.replace("$INSTALL_ROOT", "").replace("${INSTALL_ROOT}", ""),
                     resolved,
