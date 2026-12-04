@@ -128,7 +128,9 @@ class Box:
 
     def rows(self) -> list[list[str]]:
         f = self.record / "judged.tsv"
-        return [ln.split("\t") for ln in f.read_text().splitlines()] if f.exists() else []
+        return (
+            [ln.split("\t") for ln in f.read_text().splitlines()] if f.exists() else []
+        )
 
     def expire_lease(self, day: str) -> None:
         """Age the day's claim past the lease (jobq's shortest lease is a minute)."""
@@ -205,7 +207,9 @@ def test_a_held_claim_skips_the_day(box):
          "--class", "ops", "--acceptance", "a"],
         ["claim", "scout-judge-2026-12-03"],
     ):  # fmt: skip
-        subprocess.run(["python3", str(JOBQ), *cmd], env=env, check=True, capture_output=True)
+        subprocess.run(
+            ["python3", str(JOBQ), *cmd], env=env, check=True, capture_output=True
+        )
     r = box.run()
     assert r.returncode == 0 and "held" in r.stderr
     assert box.judge_calls() == [] and box.rows() == []
@@ -262,7 +266,7 @@ def test_one_failed_day_does_not_stop_the_others(box):
     judge = box.tmp / "judge"
     judge.write_text(
         FAKE_JUDGE.replace(
-            'mode=ok',
+            "mode=ok",
             'mode=ok; [[ "$day" == 2026-12-01 ]] && mode=fail',
         )
     )
@@ -457,7 +461,7 @@ def test_installer_lays_down_the_judge_units_without_enabling_them(tmp_path):
     assert "enable" not in calls.read_text()
     unit = (root / "etc/systemd/system/lifekit-scout-judge.service").read_text()
     assert "__" not in unit and "User=scoutuser" in unit
-    assert 'SCOUT_CLAUDE=/home/x/.local/bin/claude' in unit
+    assert "SCOUT_CLAUDE=/home/x/.local/bin/claude" in unit
     assert "/home/x/fm/data/scout" in unit and "ProtectSystem=strict" in unit
     assert "scripts/scout/scout-judge.sh" in unit
     assert "-/home/x/fm/state" in unit
@@ -475,7 +479,9 @@ def test_installer_lays_down_the_judge_units_without_enabling_them(tmp_path):
             text=True,
         )
         ours = [
-            ln for ln in (v.stdout + v.stderr).splitlines() if "lifekit-scout-judge" in ln
+            ln
+            for ln in (v.stdout + v.stderr).splitlines()
+            if "lifekit-scout-judge" in ln
         ]
         assert v.returncode == 0 and ours == [], v.stdout + v.stderr
 
