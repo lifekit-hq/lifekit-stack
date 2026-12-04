@@ -79,15 +79,21 @@ if [[ -z "$JUDGE_HOME" ]]; then
 elif [[ ! "$CLAUDE_BIN" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
   echo "scout: Claude Code not found for $SCOUT_USER; set CLAUDE_BIN to its absolute path. The judge units are not installed." >&2
 else
-  for v in "$SCOUT_HOME" "$JUDGE_HOME" "$REPO_DIR"; do
+  INBOX_HOME="${FM_INBOX_HOME:-$JUDGE_HOME}"
+  for v in "$SCOUT_HOME" "$JUDGE_HOME" "$INBOX_HOME" "$REPO_DIR"; do
     [[ "$v" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "scout: $v must be an absolute path of [A-Za-z0-9._/-]" >&2; exit 1; }
   done
   UNIT_PATH="${CLAUDE_BIN%/*}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   sed -e "s|__SCOUT_USER__|${SCOUT_USER}|g" -e "s|__REPO_DIR__|${REPO_DIR}|g" \
-    -e "s|__SCOUT_HOME__|${SCOUT_HOME}|g" -e "s|__FM_HOME__|${JUDGE_HOME}|g" \
+    -e "s|__SCOUT_HOME__|${SCOUT_HOME}|g" -e "s|__FM_HOME__|${JUDGE_HOME}|g" -e "s|__INBOX_HOME__|${INBOX_HOME}|g" \
     -e "s|__CLAUDE_BIN__|${CLAUDE_BIN}|g" -e "s|__UNIT_PATH__|${UNIT_PATH}|g" \
     "$HERE/lifekit-scout-judge.service" > "$UNIT_DIR/lifekit-scout-judge.service"
   chmod 644 "$UNIT_DIR/lifekit-scout-judge.service"
+  if [[ -n "$INSTALL_ROOT" ]]; then
+    mkdir -p "$INSTALL_ROOT$JUDGE_HOME/data/scout"
+  else
+    install -d -o "$SCOUT_USER" "$JUDGE_HOME/data/scout"
+  fi
   install -m 644 "$HERE/lifekit-scout-judge.timer" "$UNIT_DIR/lifekit-scout-judge.timer"
   if [[ -n "${SCOUT_JUDGE_HOME:-}" ]] && ! grep -q '^SCOUT_JUDGE_HOME=' "$ENV_FILE" 2> /dev/null; then
     echo "SCOUT_JUDGE_HOME=$SCOUT_JUDGE_HOME" >> "$ENV_FILE"

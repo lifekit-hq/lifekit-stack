@@ -460,6 +460,8 @@ def test_installer_lays_down_the_judge_units_without_enabling_them(tmp_path):
     assert 'SCOUT_CLAUDE=/home/x/.local/bin/claude' in unit
     assert "/home/x/fm/data/scout" in unit and "ProtectSystem=strict" in unit
     assert "scripts/scout/scout-judge.sh" in unit
+    assert "-/home/x/fm/state" in unit
+    assert (root / "home/x/fm/data/scout").is_dir()
     assert (root / "etc/systemd/system/lifekit-scout-judge.timer").is_file()
     if shutil.which("systemd-analyze"):
         v = subprocess.run(

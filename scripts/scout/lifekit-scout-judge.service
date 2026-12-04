@@ -21,5 +21,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 # The scout state (claim tries, logs), the judging home's data/scout (judged.tsv,
-# work dirs) and Claude Code's home (session and credential refresh).
-ReadWritePaths=__SCOUT_HOME__/.local/state/lifekit-scout __FM_HOME__/data/scout -__SCOUT_HOME__/.claude -__SCOUT_HOME__/.claude.json
+# work dirs; install-scout.sh creates it), the home fm-inbox files the picks into
+# (its state: inbox, requests, wake queue) and Claude Code's home (session and
+# credential refresh).
+ReadWritePaths=__SCOUT_HOME__/.local/state/lifekit-scout __FM_HOME__/data/scout -__INBOX_HOME__/state -__SCOUT_HOME__/.claude -__SCOUT_HOME__/.claude.json
