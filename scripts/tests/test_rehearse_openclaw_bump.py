@@ -144,6 +144,13 @@ LEGACY_RELAY = {
     "message": "Legacy Browser Relay Authentication is enabled "
     "(browser.extensionRelay.allowLegacyAuth=true).",
 }
+POINTER_PROVENANCE = {
+    "checkId": "core/doctor/memory-provenance",
+    "severity": "warning",
+    "message": 'Agent "kit": MEMORY.md is excluded from automatic context: its memory '
+    "provenance is untrusted.",
+    "path": "/home/node/.openclaw/agents/kit/workspace/MEMORY.md",
+}
 CLEAN_LINT = {
     "findings": [
         MCP_UNRESOLVED,
@@ -152,6 +159,7 @@ CLEAN_LINT = {
         MACHINE_AUTH,
         READER_EXEC,
         LEGACY_RELAY,
+        POINTER_PROVENANCE,
     ]
 }
 # `docker compose config --no-interpolate` for the gateway: raw ${...} refs.
@@ -457,7 +465,8 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
     assert out.returncode == 0, out.stderr
     assert (
         "mcp_resolution=1 claude_auth=1 gateway_bind=1 machine_client_auth=1 "
-        "reader_exec_policy=1 browser_legacy_relay_auth=1" in out.stdout
+        "reader_exec_policy=1 browser_legacy_relay_auth=1 pointer_provenance=1"
+        in out.stdout
     )
     assert "untolerated finding ids: -" in out.stdout
 
@@ -489,6 +498,21 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
         {**READER_EXEC, "requirement": "doctor.exec_approvals_require_cwd_renewal"},
         # Any other browser finding stays red.
         {**LEGACY_RELAY, "message": "Browser readiness: no Chrome found."},
+        # Provenance is tolerated for the four pointer agents' root files only.
+        {
+            **POINTER_PROVENANCE,
+            "path": "/home/node/.openclaw/agents/reader/workspace/MEMORY.md",
+        },
+        {**POINTER_PROVENANCE, "path": "/home/node/.openclaw/workspace/USER.md"},
+        {
+            **POINTER_PROVENANCE,
+            "path": "/home/node/.openclaw/agents/kit/workspace/users/a/USER.md",
+        },
+        {
+            **POINTER_PROVENANCE,
+            "path": "/home/node/.openclaw/agents/kit/workspace/SOUL.md",
+        },
+        {**POINTER_PROVENANCE, "path": ""},
     ],
 )
 def test_near_misses_of_tolerated_classes_stay_red(rig, finding):
