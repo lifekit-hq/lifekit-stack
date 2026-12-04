@@ -1175,11 +1175,11 @@ provenance is untrusted (`core/doctor/memory-provenance`). The record
 certifies one file hash, the installer's rewrite makes it stale, and an agent
 edit after that rewrite records the file untrusted for good; upstream
 openclaw#206005 ("a stale record is the same as no record") is in no stable
-release as of 2026.12.2. The bump rehearsal tolerates the finding for these
-four agents' root `MEMORY.md` and `USER.md` only (`pointer_provenance` in
-`scripts/rehearse-openclaw-bump.sh`): the files hold no facts and the deploy
-rewrites them from the repo, so the quarantine guards nothing. Any other file
-or agent stays red. Drop the entry once a stable release carries the fix.
+release as of 2026.12.2. The bump rehearsal tolerates the finding for the root
+`MEMORY.md` and `USER.md` of any `agents/<id>/workspace` (these four agents and
+the reader) only (`pointer_provenance` in `scripts/rehearse-openclaw-bump.sh`):
+the files hold no facts, so the quarantine guards nothing. Any other file or
+workspace stays red. Drop the entry once a stable release carries the fix.
 
 No backup is kept in the workspace: the openclaw-config mirror's git history
 holds every version mirrored before the switch, and the mirror no longer

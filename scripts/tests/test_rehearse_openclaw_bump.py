@@ -160,6 +160,10 @@ CLEAN_LINT = {
         READER_EXEC,
         LEGACY_RELAY,
         POINTER_PROVENANCE,
+        {
+            **POINTER_PROVENANCE,
+            "path": "/home/node/.openclaw/agents/reader/workspace/USER.md",
+        },
     ]
 }
 # `docker compose config --no-interpolate` for the gateway: raw ${...} refs.
@@ -465,7 +469,7 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
     assert out.returncode == 0, out.stderr
     assert (
         "mcp_resolution=1 claude_auth=1 gateway_bind=1 machine_client_auth=1 "
-        "reader_exec_policy=1 browser_legacy_relay_auth=1 pointer_provenance=1"
+        "reader_exec_policy=1 browser_legacy_relay_auth=1 pointer_provenance=2"
         in out.stdout
     )
     assert "untolerated finding ids: -" in out.stdout
@@ -498,10 +502,10 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
         {**READER_EXEC, "requirement": "doctor.exec_approvals_require_cwd_renewal"},
         # Any other browser finding stays red.
         {**LEGACY_RELAY, "message": "Browser readiness: no Chrome found."},
-        # Provenance is tolerated for the four pointer agents' root files only.
+        # Provenance is tolerated for an agent workspace's root files only.
         {
             **POINTER_PROVENANCE,
-            "path": "/home/node/.openclaw/agents/reader/workspace/MEMORY.md",
+            "path": "/home/node/.openclaw/agents/reader/workspace/memory/2026-12-01.md",
         },
         {**POINTER_PROVENANCE, "path": "/home/node/.openclaw/workspace/USER.md"},
         {
