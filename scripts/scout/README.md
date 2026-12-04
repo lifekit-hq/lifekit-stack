@@ -6,7 +6,8 @@ report, section 4; this is its unit 1). A daily host timer runs the Debian
 of each vault lens page, keeps only items not seen before, and when there are
 any sends **one** note to firstmate's inbox with the count and the path of the
 candidates file. No new items: the run ends silently, with no note and no model
-call. Judging, filing and the digest are other units and live elsewhere.
+call. Judging has its own timer job ("Judge" below); filing and the digest are other
+units and live elsewhere.
 
 ## Files
 
