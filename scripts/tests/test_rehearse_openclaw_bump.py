@@ -70,7 +70,11 @@ case "$args" in
   *" config validate "*) exit "${STUB_VALIDATE_RC:-0}" ;;
   *" exec "*) exit "${STUB_HEALTH_RC:-0}" ;;
   *" --session-sqlite "*) exit "${STUB_SQLITE_RC:-0}" ;;
-  *" doctor --json "*) cat "$STUB_LINT_JSON"; exit 0 ;;
+  *" doctor --json "*)
+    n=$(cat "$STUB_STATE/lint-calls" 2>/dev/null || echo 0); n=$((n + 1))
+    echo "$n" > "$STUB_STATE/lint-calls"
+    if [ "$n" -le "${STUB_LINT_BUSY_CALLS:-0}" ]; then cat "$STUB_STATE/lint-busy.json"; exit 0; fi
+    cat "$STUB_LINT_JSON"; exit 0 ;;
   *" doctor --fix "*)
     # 2026.11.7+: an unverifiable owner is never reclaimed by doctor.
     if [ "${STUB_LOCK_PRESENT:-1}" != 0 ] && [ ! -f "$STUB_STATE/lock-cleared" ]; then exit 1; fi
@@ -151,6 +155,17 @@ POINTER_PROVENANCE = {
     "provenance is untrusted.",
     "path": "/home/node/.openclaw/agents/kit/workspace/MEMORY.md",
 }
+# What the doctor reports when its lint races the gateway's offline sqlite
+# maintenance (seen on the 2026.12.2 rehearsal): a directory path, not a file.
+MAINTENANCE_RACE = {
+    "checkId": "core/doctor/memory-provenance",
+    "severity": "warning",
+    "message": "Memory provenance inspection failed for the kit workspace: Failed to "
+    "open the plugin state database. OpenClaw state (state/openclaw.sqlite) is "
+    "undergoing offline maintenance by sqlite-maintenance process 4242, started "
+    "2026-12-04T09:56:40Z; retry when it finishes.",
+    "path": "/home/node/.openclaw/agents/kit/workspace",
+}
 CLEAN_LINT = {
     "findings": [
         MCP_UNRESOLVED,
@@ -160,10 +175,6 @@ CLEAN_LINT = {
         READER_EXEC,
         LEGACY_RELAY,
         POINTER_PROVENANCE,
-        {
-            **POINTER_PROVENANCE,
-            "path": "/home/node/.openclaw/agents/reader/workspace/USER.md",
-        },
     ]
 }
 # `docker compose config --no-interpolate` for the gateway: raw ${...} refs.
@@ -469,7 +480,7 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
     assert out.returncode == 0, out.stderr
     assert (
         "mcp_resolution=1 claude_auth=1 gateway_bind=1 machine_client_auth=1 "
-        "reader_exec_policy=1 browser_legacy_relay_auth=1 pointer_provenance=2"
+        "reader_exec_policy=1 browser_legacy_relay_auth=1 pointer_provenance=1"
         in out.stdout
     )
     assert "untolerated finding ids: -" in out.stdout
@@ -502,10 +513,10 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
         {**READER_EXEC, "requirement": "doctor.exec_approvals_require_cwd_renewal"},
         # Any other browser finding stays red.
         {**LEGACY_RELAY, "message": "Browser readiness: no Chrome found."},
-        # Provenance is tolerated for an agent workspace's root files only.
+        # Provenance is tolerated for the four pointer agents' root files only.
         {
             **POINTER_PROVENANCE,
-            "path": "/home/node/.openclaw/agents/reader/workspace/memory/2026-12-01.md",
+            "path": "/home/node/.openclaw/agents/reader/workspace/MEMORY.md",
         },
         {**POINTER_PROVENANCE, "path": "/home/node/.openclaw/workspace/USER.md"},
         {
@@ -524,6 +535,55 @@ def test_near_misses_of_tolerated_classes_stay_red(rig, finding):
     out = run(rig)
     assert out.returncode != 0
     assert f"untolerated finding ids: {finding['checkId']}" in out.stdout
+
+
+def lint_calls(rig):
+    return [c for c in docker_calls(rig) if " doctor --json" in f" {c} "]
+
+
+def test_lint_waits_out_offline_state_maintenance(rig):
+    (rig["state"] / "lint-busy.json").write_text(
+        json.dumps({"findings": [MAINTENANCE_RACE]})
+    )
+    out = run(
+        rig,
+        extra_env={
+            "STUB_LINT_BUSY_CALLS": "2",
+            "LINT_WAIT": "60",
+            "LINT_POLL": "1",
+        },
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert len(lint_calls(rig)) == 3  # two raced runs, then the clean one
+    assert "retrying in 1s" in out.stderr
+    assert "untolerated finding ids: -" in out.stdout
+    assert "pointer_provenance=1" in out.stdout  # the verdict is the third run's
+
+
+def test_lint_that_never_leaves_maintenance_is_red_after_the_wait(rig):
+    (rig["state"] / "lint-busy.json").write_text(
+        json.dumps({"findings": [MAINTENANCE_RACE]})
+    )
+    out = run(
+        rig,
+        extra_env={
+            "STUB_LINT_BUSY_CALLS": "999",
+            "LINT_WAIT": "2",
+            "LINT_POLL": "1",
+        },
+    )
+    assert out.returncode == 1
+    assert "lint-state-maintenance-timeout" in out.stdout
+    assert "untolerated finding ids: core/doctor/memory-provenance" in out.stdout
+    assert 2 <= len(lint_calls(rig)) <= 4  # bounded: it gave up, it did not spin
+    assert rig["dest"].is_dir()  # the red copy is kept for inspection
+
+
+def test_lint_without_maintenance_runs_once(rig):
+    out = run(rig, extra_env={"LINT_WAIT": "60", "LINT_POLL": "1"})
+    assert out.returncode == 0, out.stderr
+    assert len(lint_calls(rig)) == 1
+    assert "retrying" not in out.stderr
 
 
 def test_plugin_off_core_after_update_is_red(rig):
