@@ -355,6 +355,19 @@ TOLERATED = {
     # anchored message prefix.
     "browser_legacy_relay_auth": ("core/doctor/browser",
                                   {"message": r"Legacy Browser Relay Authentication is enabled "}),
+    # Live state, not a bump effect: the doctor (2026.11.10+) lists a curated
+    # file whose recorded memory provenance is untrusted. install-workspace-
+    # pointers.sh rewrites MEMORY.md and USER.md on every deploy, which makes
+    # the stored record stale, and until upstream openclaw#206005 ("a stale
+    # record is the same as no record", in no stable release as of 2026.12.2)
+    # an agent edit after that rewrite records the file untrusted for good.
+    # Tolerated only for the pointer files of the four agents the installer
+    # owns: they hold no facts (the vault is the one store), and the deploy
+    # rewrites them from the repo, so the quarantine guards nothing. Any other
+    # file or agent stays red. Drop this entry once a stable release carries
+    # the upstream fix.
+    "pointer_provenance": ("core/doctor/memory-provenance",
+                           {"path": r"^/home/node/\.openclaw/agents/(kit|career|finance|learnclaw)/workspace/(MEMORY|USER)\.md$"}),
 }
 OK = {"info", "ok", "pass", "passed", "debug"}
 try:
@@ -469,10 +482,28 @@ write_summary() {
   fi
 }
 
+# While the state database is under the gateway's offline sqlite maintenance,
+# the doctor's memory-provenance check cannot open it and reports "undergoing
+# offline maintenance" instead of a result. That is a race with a background
+# process, not a finding about the bump: wait it out, bounded, and never
+# tolerate it - a lint that still shows it after LINT_WAIT seconds is red.
+LINT_WAIT="${LINT_WAIT:-600}"
+LINT_POLL="${LINT_POLL:-15}"
+
 run_lint() {
-  local sfx="$1" cfg="$2" ws="$3" sec="$4" out
-  LINT_RC=0
-  oc "${cfg}" "${ws}" "${sec}" "${sfx}" -- doctor --json >"${DEST}/lint.json" 2>"${DEST}/lint.err" || LINT_RC=$?
+  local sfx="$1" cfg="$2" ws="$3" sec="$4" out start
+  start="$(date +%s)"
+  while :; do
+    LINT_RC=0
+    oc "${cfg}" "${ws}" "${sec}" "${sfx}" -- doctor --json >"${DEST}/lint.json" 2>"${DEST}/lint.err" || LINT_RC=$?
+    grep -q 'undergoing offline maintenance' "${DEST}/lint.json" || break
+    if (($(date +%s) - start >= LINT_WAIT)); then
+      RED+=("lint-state-maintenance-timeout")
+      break
+    fi
+    say "doctor lint raced offline state maintenance; retrying in ${LINT_POLL}s (gives up after ${LINT_WAIT}s)"
+    sleep "${LINT_POLL}"
+  done
   out="$(classify "${DEST}/lint.json")"
   if [[ "${out}" == PARSE_ERROR ]]; then
     RED+=("lint-unparseable")

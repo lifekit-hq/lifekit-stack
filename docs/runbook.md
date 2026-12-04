@@ -121,6 +121,14 @@ file there fails the migration with ENOTDIR (the 2026-09-29 cleanup). On
 changed"), because a copy can't keep the archived registry's inode. The live
 record is intact, and 2026.9.6 reports this as an advisory warning.
 
+The doctor lint can race the gateway's offline sqlite maintenance on the copy:
+its memory-provenance check then cannot open the state database and reports
+"undergoing offline maintenance" (a `core/doctor/memory-provenance` finding at
+an agent workspace directory, not a file). That is a race, not a bump result, so
+the script re-runs the lint every `LINT_POLL` s (default 15) until the message is
+gone and goes red with `lint-state-maintenance-timeout` after `LINT_WAIT` s
+(default 600). The finding is never tolerated, by path or message.
+
 Skill/vault/compose changes without an OpenClaw bump deploy the same way:
 merge to `main`, CI deploys. Direct on the VPS only when CI is down:
 
@@ -1169,6 +1177,17 @@ whatever is there. A hand edit, or a fact an agent wrote into either file, is
 rewritten at the next deploy; a durable fact goes to its owning vault page.
 Dreaming, which would promote notes into `MEMORY.md`, is off (see
 [Dreaming off](#dreaming-off-pluginsentriesmemory-coreconfigdreamingenabled)).
+
+From 2026.11.10 `openclaw doctor` lists a curated file whose recorded memory
+provenance is untrusted (`core/doctor/memory-provenance`). The record
+certifies one file hash, the installer's rewrite makes it stale, and an agent
+edit after that rewrite records the file untrusted for good; upstream
+openclaw#206005 ("a stale record is the same as no record") is in no stable
+release as of 2026.12.2. The bump rehearsal tolerates the finding for these
+four agents' root `MEMORY.md` and `USER.md` only (`pointer_provenance` in
+`scripts/rehearse-openclaw-bump.sh`): the files hold no facts and the deploy
+rewrites them from the repo, so the quarantine guards nothing. Any other file
+or agent stays red. Drop the entry once a stable release carries the fix.
 
 No backup is kept in the workspace: the openclaw-config mirror's git history
 holds every version mirrored before the switch, and the mirror no longer
