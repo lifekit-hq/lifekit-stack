@@ -42,5 +42,5 @@ exec "${SCOUT_CLAUDE:-claude}" -p "$prompt" \
   --model "${SCOUT_JUDGE_MODEL:-claude-sonnet-5-5}" --effort "${SCOUT_JUDGE_EFFORT:-high}" \
   --strict-mcp-config --setting-sources "" --no-session-persistence \
   --permission-mode acceptEdits \
-  --allowed-tools "Read" "Write" "Edit" "Glob" "Grep" "WebFetch" "WebSearch" "Bash(mkdir:*)" "Bash(ls:*)" "Bash(wc:*)" "Bash(python3:*)" \
+  --allowed-tools "Read" "Write" "Edit" "Glob" "Grep" "WebFetch" "WebSearch" \
   --add-dir "$work" --add-dir "$vault" --add-dir "$(dirname "$cands")" --add-dir "$(dirname "$rubric")"

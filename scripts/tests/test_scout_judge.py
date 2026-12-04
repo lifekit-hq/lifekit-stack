@@ -370,6 +370,22 @@ def test_the_default_judge_hands_the_brief_and_the_days_paths_to_claude(tmp_path
     assert "--strict-mcp-config" in argv and "--no-session-persistence" in argv
     assert argv[argv.index("--setting-sources") + 1] == ""
     assert argv[argv.index("--model") + 1] == "claude-sonnet-5-5"
+    # Untrusted feed text in, so no shell or process execution for the run.
+    start = argv.index("--allowed-tools") + 1
+    tools = []
+    for arg in argv[start:]:
+        if arg.startswith("--"):
+            break
+        tools.append(arg)
+    assert set(tools) == {
+        "Read",
+        "Write",
+        "Edit",
+        "Glob",
+        "Grep",
+        "WebFetch",
+        "WebSearch",
+    }
     assert work.is_dir()
     # No brief, no run.
     brief.unlink()
