@@ -108,6 +108,13 @@
       ]
     }
   },
+  "session": {
+    "maintenance": {
+      "mode": "enforce",
+      "resetArchiveRetention": "14d",
+      "pruneAfter": "365d"
+    }
+  },
   "memory": {
     "search": {
       "enabled": true,

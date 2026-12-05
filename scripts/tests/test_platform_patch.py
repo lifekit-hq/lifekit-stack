@@ -77,6 +77,21 @@ def test_code_mode_is_authored_on_the_quickjs_executor():
     assert PATCH["tools"]["codeMode"] == {"enabled": "auto", "executor": "quickjs"}
 
 
+def test_session_maintenance_retires_trash_archives_only():
+    # The usage-cost cache refresh reads every `*.deleted` / `*.reset` archive and
+    # throws on an oversized one every ten minutes (lifekit-stack#780), so the
+    # trash archives are retired after 14 days. Only "enforce" mode applies
+    # resetArchiveRetention. It also applies pruneAfter, maxEntries and
+    # maxDiskBytes, so pruneAfter is long enough that age pruning never acts in
+    # practice, and the other two stay at defaults the live sessions are far under.
+    maintenance = PATCH["session"]["maintenance"]
+    assert maintenance == {
+        "mode": "enforce",
+        "resetArchiveRetention": "14d",
+        "pruneAfter": "365d",
+    }
+
+
 # What each hook mapping may do. The agents are the only ones hooks reach
 # (hooks.allowedAgentIds), the session mode is what the mapping was authorized
 # under, and the fields are the only payload values its template may splice in.

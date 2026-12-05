@@ -167,7 +167,7 @@ file); rotating that token means recreating `prometheus` too. Check it with
 `logging.consoleStyle`, `diagnostics.otel`, the `diagnostics-prometheus` and
 `diagnostics-otel` plugin enables, memory-core dreaming off, `gateway.auth.rateLimit`, `memory.search`
 (`enabled` + `extraPaths`), `tools.codeMode`, the inbound
-`hooks` block (with `defaultSessionKey`), the bootstrap limit, the 5.5 default models and the
+`hooks` block (with `defaultSessionKey`), `session.maintenance`, the bootstrap limit, the 5.5 default models and the
 reading Telegram door (learnclaw's own bot) - live in
 `compose/openclaw-gateway/platform.patch.json`. On every OpenClaw deploy (see
 [Path-gated OpenClaw deploys](#path-gated-openclaw-deploys)) `deploy.sh`
@@ -195,6 +195,33 @@ runtime default) and merge; the deploy applies it. Because objects merge, a
 deleted block does not remove the live key - also run
 `openclaw config unset tools.codeMode` in the gateway container, or use the
 `"node"` edit instead.
+
+`session.maintenance` is authored as
+`{ "mode": "enforce", "resetArchiveRetention": "14d", "pruneAfter": "365d" }`
+(lifekit-stack#780). The usage-cost cache refresh reads every file in each
+agent's `agents/<id>/sessions/`, `*.deleted.*` and `*.reset.*` trash archives
+included, and an archive that decompresses past its 1257497-byte cap throws
+`RangeError ERR_BUFFER_TOO_LARGE` on every refresh (about every 10 minutes);
+the trash also feeds the heap growth behind #775. The only retirement for it is
+`resetArchiveRetention`, which the gateway applies only in `enforce` mode.
+**What is deleted, and when:** a session transcript archive whose file name is
+`<id>.jsonl.deleted.<ISO timestamp>Z[.<hash>][.zst]` or the same with `.reset.`,
+once that timestamp is more than 14 days old, in each agent's `sessions/`
+directory; a pass runs about once a minute, so the backlog goes on the first
+pass after the patch applies. Nothing else goes: live transcripts, the session
+entries in each agent's SQLite store, trajectory files and the `.bak`/`.migrated`
+files stay, and so do archives whose name carries no `Z` timestamp (the
+`.deleted.2026-08-16T02-01-15` and `.trajectory.jsonl.deleted.<epoch ms>`
+shapes), which the installed parser does not recognize. Enforce mode also applies
+`pruneAfter` (default `30d`), `maxEntries` (default `5000`) and `maxDiskBytes`
+(default `10gb`), so `pruneAfter` is set to `365d` to keep age pruning from
+acting in practice; the live sessions are far under the other two (746 session
+entries across all agents against 5000, the largest `sessions/` directory 38 MB
+against 10 GB), so they stay at their defaults. If the sessions ever approach either cap, raise it
+here rather than let the gateway start archiving conversations. **Undo:** delete
+`resetArchiveRetention` with `openclaw config unset session.maintenance.resetArchiveRetention`
+in the gateway container (a deleted key in the patch file does not remove the live
+key, as for `tools.codeMode`); files already deleted are not restored.
 
 The deploy's CLI calls that touch live gateway state (this patch's dry run and
 apply, `secrets audit`, the `gateway.trustedProxies` write) go through
