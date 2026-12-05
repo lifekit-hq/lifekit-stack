@@ -18,6 +18,42 @@ below it is the manually maintained pre-release history (kept verbatim).
 
 ---
 
+## [0.1.16](https://github.com/lifekit-hq/lifekit-stack/compare/v0.1.15...v0.1.16) (2026-12-05)
+
+
+### Features
+
+* **deploy:** end in a needs-host-step state when only host installers are pending ([#847](https://github.com/lifekit-hq/lifekit-stack/issues/847)) ([72ed3c2](https://github.com/lifekit-hq/lifekit-stack/commit/72ed3c2ad1e6e88572939ba58659c68ba77d111e))
+* **fleet-publisher:** add pipeline view to fleet status JSON ([#853](https://github.com/lifekit-hq/lifekit-stack/issues/853)) ([5c9acb6](https://github.com/lifekit-hq/lifekit-stack/commit/5c9acb6bc5bdc50b91ef58a027eb9b3e9523c338))
+* **fleet-publisher:** alert on an invalid fleet summary and publish each invalid home's reason kind ([#784](https://github.com/lifekit-hq/lifekit-stack/issues/784)) ([#864](https://github.com/lifekit-hq/lifekit-stack/issues/864)) ([49edb7f](https://github.com/lifekit-hq/lifekit-stack/commit/49edb7f3be2cefa4c771fb3d5607db266630a830))
+* **fleet-publisher:** default FLEET_KIT_HELD_CMD to the installed kit_held.py check ([#831](https://github.com/lifekit-hq/lifekit-stack/issues/831)) ([a74d91d](https://github.com/lifekit-hq/lifekit-stack/commit/a74d91da4a7dcc061575cdbcd747bdf655f4852c))
+* **fleet-publisher:** publish goal_outcomes per ranked goal ([#814](https://github.com/lifekit-hq/lifekit-stack/issues/814)) ([7177bc4](https://github.com/lifekit-hq/lifekit-stack/commit/7177bc480a75a498152c9bfbcf986dbb6ccb0c0c))
+* **fleet-publisher:** publish the 0019 item record fields with A2A state names and profile on every item ([#833](https://github.com/lifekit-hq/lifekit-stack/issues/833)) ([baf83f6](https://github.com/lifekit-hq/lifekit-stack/commit/baf83f694790223669a66b0c147381e3fdf442de))
+* **fleet-publisher:** read open A2A threads through the openclaw CLI ([#846](https://github.com/lifekit-hq/lifekit-stack/issues/846)) ([4daaca8](https://github.com/lifekit-hq/lifekit-stack/commit/4daaca86d9a26339120fd1f40d5ff07c6330df3b))
+* **fleet-publisher:** stall a declared cron job the gateway does not list ([#861](https://github.com/lifekit-hq/lifekit-stack/issues/861)) ([383ccc4](https://github.com/lifekit-hq/lifekit-stack/commit/383ccc4eec96effbdde3082ff97b34247798274f))
+* **fleet-publisher:** stall a PC hand-off that clip reports as stalled ([#860](https://github.com/lifekit-hq/lifekit-stack/issues/860)) ([6565054](https://github.com/lifekit-hq/lifekit-stack/commit/65650542f7b7288562acd7307b5dfab911614721))
+* **fleet-publisher:** stall clip channels on failed, running and aged pending sources ([#832](https://github.com/lifekit-hq/lifekit-stack/issues/832)) ([061952e](https://github.com/lifekit-hq/lifekit-stack/commit/061952e4a501615160a55afb921fd3183c7ebfa1))
+* **fleet-publisher:** stall OpenClaw cron jobs that fail twice in a row or run late ([#850](https://github.com/lifekit-hq/lifekit-stack/issues/850)) ([d362181](https://github.com/lifekit-hq/lifekit-stack/commit/d3621819824381cbfa288fac1ebf2e39cb772cdf))
+* **fleet-publisher:** stall the intake-door and ops-door spools when their oldest item waits ([#852](https://github.com/lifekit-hq/lifekit-stack/issues/852)) ([5ab2149](https://github.com/lifekit-hq/lifekit-stack/commit/5ab2149efe74714956442b552b1504ca5f951df6))
+* **job-queue:** add item type, pipeline stage, record-only kinds and per-type retention ([#851](https://github.com/lifekit-hq/lifekit-stack/issues/851)) ([b6f7cad](https://github.com/lifekit-hq/lifekit-stack/commit/b6f7cad2b81e480446f8eac3a713369b89a5b6c4))
+* **openclaw:** bump gateway pin to 2026.12.2 and harden the bump rehearsal lint ([#867](https://github.com/lifekit-hq/lifekit-stack/issues/867)) ([34aa127](https://github.com/lifekit-hq/lifekit-stack/commit/34aa12767055eb8762716b35bfc562d0d3e94391))
+* **openclaw:** retire session trash archives after 14 days through session.maintenance ([#780](https://github.com/lifekit-hq/lifekit-stack/issues/780)) ([#869](https://github.com/lifekit-hq/lifekit-stack/issues/869)) ([6db0061](https://github.com/lifekit-hq/lifekit-stack/commit/6db00617bb1c877b4baebbb5fff7a98f9662cafe))
+* **ops-door:** write Grafana alerts to the fleet store as alert items ([#856](https://github.com/lifekit-hq/lifekit-stack/issues/856)) ([a7c666b](https://github.com/lifekit-hq/lifekit-stack/commit/a7c666b7ceb1dfd96b1fc4c96940cb3d50a7a120))
+* **scout:** judge each announced day on a timer with a per-day claim ([#866](https://github.com/lifekit-hq/lifekit-stack/issues/866)) ([ad1bd7c](https://github.com/lifekit-hq/lifekit-stack/commit/ad1bd7c471c89983066486de3ea77f7950bcaf40))
+* **skills:** one locked writer for Kit's needs-you ledger ([#854](https://github.com/lifekit-hq/lifekit-stack/issues/854)) ([95689b8](https://github.com/lifekit-hq/lifekit-stack/commit/95689b88293414645d04a7159de8c5f033d6ae27))
+
+
+### Bug Fixes
+
+* **doc-door:** lock state.json across scan and report so overlapping runs keep both writes ([#855](https://github.com/lifekit-hq/lifekit-stack/issues/855)) ([474004c](https://github.com/lifekit-hq/lifekit-stack/commit/474004c9f838bad097a71327d5b033cceb82205a))
+* **fleet-publisher:** keep aged captain calls in the decisions count and publish days waited ([#807](https://github.com/lifekit-hq/lifekit-stack/issues/807)) ([3da1505](https://github.com/lifekit-hq/lifekit-stack/commit/3da150542cd25c83369d4d2bd9e30669168d8531))
+* **fleet-publisher:** read the PC's summary on a schedule so its capacity row follows the PC ([#808](https://github.com/lifekit-hq/lifekit-stack/issues/808)) ([ac22711](https://github.com/lifekit-hq/lifekit-stack/commit/ac22711662ebcb97c46e6d655b915755165f0abd))
+* **fleet-publisher:** stall an installed component that has no stamp after behind_hours ([#859](https://github.com/lifekit-hq/lifekit-stack/issues/859)) ([566820e](https://github.com/lifekit-hq/lifekit-stack/commit/566820e440896468a70a445c4b25eb9310e65ecf))
+* **fleet-publisher:** stall an old needs-you entry and keep the ledger's own origin ([#858](https://github.com/lifekit-hq/lifekit-stack/issues/858)) ([efaaf42](https://github.com/lifekit-hq/lifekit-stack/commit/efaaf429536b08807ec25988f257c300bdb6bfea))
+* **openclaw:** keep the gateway restarting, raise its heap limit, and skip spend-guard flips while it is down ([#778](https://github.com/lifekit-hq/lifekit-stack/issues/778)) ([fb55ea1](https://github.com/lifekit-hq/lifekit-stack/commit/fb55ea19620dc76478c45200fffea840ec0d0713))
+* **openclaw:** run the gateway's Claude Code on the setup token and alert 7 days before credential expiry ([#809](https://github.com/lifekit-hq/lifekit-stack/issues/809)) ([aef020e](https://github.com/lifekit-hq/lifekit-stack/commit/aef020efb117e85aac58824a305e4ff9cb4fd88e))
+* **scripts:** converge the needs-you rows when the reader agent has no api-key profile ([#805](https://github.com/lifekit-hq/lifekit-stack/issues/805)) ([1ef1131](https://github.com/lifekit-hq/lifekit-stack/commit/1ef11317b9da9b386ff032abb958114a551226ff))
+
 ## [0.1.15](https://github.com/lifekit-hq/lifekit-stack/compare/v0.1.14...v0.1.15) (2026-11-30)
 
 
