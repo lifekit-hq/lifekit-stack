@@ -1031,6 +1031,7 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             ("shape", ("days",)),
             ("doc_door", ("open_hours",)),
             ("needs_you", ("hours",)),
+            ("finance", ("hours",)),
             ("devclaw", ("idle_hours",)),
             ("inbox", ("hours",)),
             ("cron", ("failed_runs", "late_hours")),
@@ -1909,6 +1910,51 @@ def finance_items_from(
             )
         )
     return items, source
+
+
+def finance_stalls(
+    items: list[dict[str, Any]],
+    source: dict[str, Any],
+    cfg: dict[str, Any] | None,
+    now: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """A pending finance item is stalled once it has waited `finance.hours`
+    since its `since`. The threshold belongs to the item type (`finance`) at its
+    stage (`evaluate`); the store (`finance-db`) is a detail field of the row.
+    An item with no readable `since` is never a row; an unread feed or no
+    `finance` block leaves the source unread."""
+    if cfg is None or "finance" not in cfg:
+        return [], {
+            "read": False,
+            "reason": "no finance thresholds in fleet-stalled.json",
+        }
+    if not source.get("read"):
+        return [], source
+    window = int(cfg["finance"]["hours"] * 3600)
+    owner = cfg["finance"].get("owner", "finance")
+    rows = []
+    for item in items:
+        since = item["since"]
+        if since is None or now - since < window:
+            continue
+        rows.append(
+            {
+                "source": "finance",
+                "id": item["id"].partition(":")[2],
+                "home_id": None,
+                "title": item["title"],
+                "url": item["ref"] if item["ref"].startswith("https://") else None,
+                "reason": "pending",
+                "since": since,
+                "threshold": window,
+                "owner": owner,
+                "kind": item["kind"],
+                "stage": "evaluate",
+                "store": item["store"],
+            }
+        )
+    oldest = min((i["since"] for i in items if i["since"] is not None), default=None)
+    return rows, {**source, "open": len(items), "oldest": oldest}
 
 
 def needs_you_acceptance(entry: dict[str, Any]) -> str:
@@ -3356,6 +3402,7 @@ PROBLEM_SOURCE_KEY = {
     "shape": "shape",
     "doc": "doc_door",
     "needs-you": "needs_you",
+    "finance": "finance",
     "devclaw": "devclaw",
     "note": "inbox",
     "cron": "cron",
@@ -3394,6 +3441,7 @@ PROBLEM_PHRASE = {
     "evaluate-pending": "waiting to be evaluated",
     "recheck-due": "recheck due",
     "not-shaped": "accepted, not shaped",
+    "pending": "pending",
 }
 
 
@@ -4356,7 +4404,15 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     )
     out.extend(intake_index_parts(ctx, of, hit))
     out.append(
-        from_items("finance", "Finance items", "evaluate", "finance-db", "finance")
+        from_items(
+            "finance",
+            "Finance items",
+            "evaluate",
+            "finance-db",
+            "finance",
+            threshold=hours("finance", "hours"),
+            stalled_source="finance",
+        )
     )
     out.append(
         from_source(
@@ -4532,6 +4588,7 @@ OWNER_BLOCKS = {
     "clip-buffer": "clip",
     "doc-door": "doc_door",
     "needs-you": "needs_you",
+    "finance": "finance",
     "installed": "installed",
 }
 # Dead-man signals, jobs past their attempts and the clip channels' own rules are
@@ -4866,6 +4923,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     devclaw_entries, devclaw_source = devclaw_read(errors)
     unrouted_doc, unrouted_source = unrouted_read(errors)
     intake_rows, intake_source = intake_index_read(errors)
+    finance_doc, finance_source = finance_feed(errors)
+    finance_open, finance_source = finance_items_from(finance_doc, finance_source)
     spool: dict[str, Any] | None = None
     spool_argv = spool_cmd()
     if spool_argv is not None:
@@ -4904,6 +4963,14 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         needs_rows, needs_stalled = needs_you_stalls(
             needs_entries, needs_source, cfg, args.now
         )
+        finance_rows, finance_stalled = finance_stalls(
+            finance_open, finance_source, cfg, args.now
+        )
+        # A withheld item (it looks like it holds a credential) keeps its row, so
+        # the stall still counts, but not its text; the items pass reports it.
+        for r in finance_rows:
+            if withheld(r, pattern):
+                r["title"], r["url"] = "withheld finance item", None
         devclaw_rows, devclaw_stalled = devclaw_stalls(
             devclaw_entries, devclaw_source, cfg, args.now
         )
@@ -4931,6 +4998,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             + shape_rows
             + door_rows
             + needs_rows
+            + finance_rows
             + devclaw_rows
             + inbox_rows
             + cron_rows
@@ -4959,6 +5027,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "shape": shape_source,
             "doc_door": door_stalled,
             "needs_you": needs_stalled,
+            "finance": finance_stalled,
             "devclaw": devclaw_stalled,
             "inbox": inbox_source,
             "cron": cron_source,
@@ -4987,9 +5056,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     item_sources: dict[str, dict[str, Any]] = {}
     door_read = (doc_door_items(door_entries), door_source)
     devclaw_got = (devclaw_items(devclaw_entries), devclaw_source)
-    finance_doc, finance_source = finance_feed(errors)
     for name, read in (
-        ("finance", lambda _errors: finance_items_from(finance_doc, finance_source)),
+        ("finance", lambda _errors: (finance_open, finance_source)),
         (
             "needs_you",
             lambda _errors: (needs_you_entry_items(needs_entries), needs_source),

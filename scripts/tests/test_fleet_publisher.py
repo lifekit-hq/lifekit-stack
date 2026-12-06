@@ -6777,6 +6777,63 @@ def test_an_open_needs_you_entry_past_its_hours_is_stalled_with_the_ledgers_orig
     assert page["errors"] == []
 
 
+def test_a_pending_finance_item_past_its_hours_is_a_stalled_row_owned_by_finance(
+    homes,
+):
+    feed = homes.tmp / "finance.json"
+    feed.write_text(
+        json.dumps(
+            [
+                {
+                    "kind": "thesis-revision",
+                    "id": 41,
+                    "title": "Revise the thesis for ACME",
+                    "since": NOW - 3 * DAY,  # past finance.hours (48)
+                },
+                {"kind": "recommendation", "id": "r-2", "since": NOW - 3600},
+                {"kind": "alert", "id": "a-7", "title": "no since"},
+                {"kind": "decision", "id": "d-1", "since": NOW - 9 * DAY},
+            ]
+        )
+    )
+    env = {"FLEET_NOW": str(NOW), "FLEET_FINANCE_CMD": f"cat {feed}"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    group = next(g for g in page["stalled"] if g["owner"] == "finance")
+    assert [i["id"] for i in group["items"]] == ["thesis-revision/41"]
+    row = group["items"][0]
+    assert row["source"] == "finance" and row["reason"] == "pending"
+    assert row["since"] == NOW - 3 * DAY and row["threshold"] == 2 * DAY
+    # The row is keyed by kind and stage; the store is a detail of it.
+    assert (row["kind"], row["stage"], row["store"]) == (
+        "thesis-revision",
+        "evaluate",
+        "finance-db",
+    )
+    assert page["stalled_sources"]["finance"] == {
+        "read": True,
+        "reason": None,
+        "open": 3,
+        "oldest": NOW - 3 * DAY,
+    }
+    queue = next(r for r in page["pipeline"] if r["id"] == "finance:evaluate")
+    assert queue["count"] == 3 and queue["stalled"] == 1
+    assert queue["threshold_s"] == 2 * DAY and queue["owner"] == "finance"
+    assert page["errors"] == []
+
+
+def test_an_unread_finance_feed_marks_nothing_stalled(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    page = status(homes)
+    assert page["stalled_sources"]["finance"] == {
+        "read": False,
+        "reason": "FLEET_FINANCE_CMD is not set",
+    }
+    assert not any(
+        i["source"] == "finance" for g in page["stalled"] for i in g["items"]
+    )
+
+
 def test_unset_item_sources_say_so_and_the_existing_page_is_unchanged(homes):
     assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
     page = status(homes)
@@ -7850,8 +7907,8 @@ def test_a_read_row_counts_and_ages_while_an_unread_one_stays_null(homes):
     got = pipeline_by_id(status(homes))
     fin = got["finance:evaluate"]
     assert fin["read"] is True and fin["reason"] is None
-    assert fin["stores"] == ["finance-db"] and fin["owner"] is None
-    assert fin["count"] == 2
+    assert fin["stores"] == ["finance-db"] and fin["owner"] == "finance"
+    assert fin["count"] == 2 and fin["stalled"] == 2  # both past finance.hours
     assert fin["oldest_age_s"] == 5 * DAY + 8 * 3600  # 2027-01-10
     bad = got["ops:capture"]
     assert bad["read"] is False and bad["count"] is None
@@ -7894,6 +7951,14 @@ def test_a_withheld_item_still_counts_in_its_read_row(homes):
     fin = pipeline_by_id(page)["finance:evaluate"]
     assert fin["read"] is True and fin["count"] == 2
     assert fin["oldest_age_s"] == 7 * DAY + 8 * 3600  # the withheld item, 2027-01-08
+    # Both are past finance.hours: the withheld one keeps its stalled row (and the
+    # count) but not its text.
+    group = next(g for g in page["stalled"] if g["owner"] == "finance")
+    assert {i["id"]: i["title"] for i in group["items"]} == {
+        "alert/a": "A",
+        "alert/b": "withheld finance item",
+    }
+    assert fin["stalled"] == 2
 
 
 def test_an_issue_in_shape_is_counted_in_shape_not_again_in_build(homes):
@@ -7923,13 +7988,13 @@ def test_a_row_owner_is_the_one_its_stalled_rules_are_configured_with(homes):
     assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
     got = pipeline_by_id(status(homes))
     # fleet-stalled.json: shape owner firstmate, installed ops, doc_door life,
-    # github default_owner dev; jobq and the finance feed have no owner there
+    # github default_owner dev, finance finance; jobq has no owner there
     assert got["build:shape"]["owner"] == "firstmate"
     assert got["build:deliver"]["owner"] == "ops"
     assert got["doc:deliver"]["owner"] == "life"
     assert got["build:build"]["owner"] == "dev"
     assert got["ops:build"]["owner"] is None
-    assert got["finance:evaluate"]["owner"] is None
+    assert got["finance:evaluate"]["owner"] == "finance"
 
 
 def test_a_row_owner_follows_the_config_and_is_null_when_its_stores_disagree(homes):
