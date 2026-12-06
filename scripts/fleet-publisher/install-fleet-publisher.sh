@@ -56,6 +56,10 @@
 #   FLEET_UNROUTED_STATE    the daily unrouted check's state file; on the VPS
 #                           /var/lib/lifekit-fleet/unrouted/unrouted.json
 #                           (scripts/unrouted/install-unrouted.sh).
+#   FLEET_LAVISH_AXI        the absolute path of lavish-axi (on the VPS the
+#                           admin account's shim that sets the tailnet link
+#                           host); unset, no call board is opened (README
+#                           "Call boards").
 #
 # Tests set INSTALL_ROOT (a prefix for every installed path), SYSTEMCTL and SU; an
 # INSTALL_ROOT run needs no root and does not chown.
@@ -129,7 +133,7 @@ if [[ -n "$FLEET_FINANCE_OWNER" ]]; then
   }
   sources_env+=" \"FLEET_FINANCE_OWNER=${FLEET_FINANCE_OWNER}\""
 fi
-for name in FLEET_SCOUT_STATE FLEET_SCOUT_JUDGE FLEET_UNROUTED_STATE; do
+for name in FLEET_SCOUT_STATE FLEET_SCOUT_JUDGE FLEET_UNROUTED_STATE FLEET_LAVISH_AXI; do
   value="${!name:-}"
   [[ -n "$value" ]] || continue
   [[ "$value" =~ ^/[A-Za-z0-9._/-]+$ ]] || {
@@ -186,6 +190,8 @@ install -m 755 "$HERE/scheduled.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-s
 install -m 755 "$HERE/finance_items.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-finance.py"
 # The devclaw items command (FLEET_DEVCLAW_CMD), devclaw's read-only export.
 install -m 755 "$HERE/devclaw_items.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-devclaw.py"
+# The call board helper (FLEET_LAVISH_AXI), found the same way.
+install -m 755 "$HERE/call_boards.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-boards.py"
 # The A2A threads command (FLEET_A2A_CMD), read-only through the openclaw CLI.
 install -m 755 "$HERE/a2a_threads.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-a2a.py"
 manifest_tmp="$(mktemp)"

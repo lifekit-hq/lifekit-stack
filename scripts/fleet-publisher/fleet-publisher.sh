@@ -18,7 +18,10 @@
 # home, where it finds that home's backlog. REPORT_URL_BASE (default
 # "reports") prefixes published report URLs. LAVISH_STATE defaults to
 # ~/.lavish-axi/state.json. FLEET_NOW pins the clock for tests. The fleet
-# homes are only ever read.
+# homes are only ever read, except for one opt-in write: with FLEET_LAVISH_AXI
+# set to the absolute path of lavish-axi, an open decision that has an ask with
+# options and no board gets one (data/<decision id>/.lavish/board.html, opened
+# as a Lavish session and bound to the decision; call_boards.py).
 #
 # Writes OUT_DIR/home-summary.json (contract in README.md): every home's
 # list fields concatenated, each item tagged with home_id; board_url on every
@@ -291,7 +294,12 @@ work="$(mktemp -d "$OUT_DIR/.work.XXXXXX")"
 summary_tmp="$(mktemp "$OUT_DIR/.home-summary.XXXXXX")"
 prom_tmp="$(mktemp "$TEXTFILE_DIR/.fleet.XXXXXX")"
 reports_tmp="$(mktemp -d "$OUT_DIR/.reports.XXXXXX")"
-{ [[ -r "$LAVISH_STATE" ]] && jq -c 'objects' "$LAVISH_STATE" 2> /dev/null; } > "$work/lavish.json" || true
+# read_lavish: snapshot the Lavish sessions for this run; a missing or broken
+# state file is an empty one.
+read_lavish() {
+  { [[ -r "$LAVISH_STATE" ]] && jq -c 'objects' "$LAVISH_STATE" 2> /dev/null; } > "$work/lavish.json" || true
+}
+read_lavish
 for f in homes.jsonl published.jsonl metrics.jsonl reports.tsv daily-source.jsonl quota-source.jsonl; do : > "$work/$f"; done
 
 # Everything below is read-only access to the fleet homes. A source that is
@@ -410,6 +418,42 @@ def published_counts($folded):
          else . end)
     end;
 JQ
+
+# ensure_call_boards <home dir> <data dir> <captain-hold> <published rows file>
+# Opens a Lavish board for each open decision in the rows that has an ask with
+# options and no board (call_boards.py, beside this script or installed as
+# lifekit-fleet-boards.py), and refreshes the Lavish snapshot. Returns 0 only
+# when a board was opened, so the caller rebuilds the rows. Off unless
+# FLEET_LAVISH_AXI names an executable lavish-axi: it is the one place this
+# script writes into a fleet home (data/<decision id>/.lavish/board.html) and
+# starts a Lavish session, so a box opts in. A failure is logged and never
+# fails the publish.
+ensure_call_boards() {
+  local home="$1" data_dir="$2" hold="$3" rows="$4" helper here created=""
+  [[ -n "${FLEET_LAVISH_AXI:-}" ]] || return 1
+  [[ -x "$FLEET_LAVISH_AXI" ]] || {
+    echo "fleet-publisher: FLEET_LAVISH_AXI $FLEET_LAVISH_AXI is not executable; no call boards" >&2
+    return 1
+  }
+  [[ -x "$hold" ]] || hold=""
+  here="$(dirname "$(realpath "$0")")"
+  for helper in "$here/call_boards.py" "$here/lifekit-fleet-boards.py" ""; do
+    [[ -z "$helper" || -r "$helper" ]] && break
+  done
+  [[ -n "$helper" ]] || {
+    echo "fleet-publisher: no call_boards.py; no call boards" >&2
+    return 1
+  }
+  jq -c '(.decisions_open // [])[]
+    | select(type == "object" and .board_url == null and (.ask | type) == "object" and ((.ask.options // []) | length) > 0)
+    | {id, ask}' "$rows" > "$hw/needs-board.jsonl" 2> /dev/null || return 1
+  [[ -s "$hw/needs-board.jsonl" ]] || return 1
+  created="$(timeout 150 python3 -I "$helper" --data-dir "$data_dir" --lavish-axi "$FLEET_LAVISH_AXI" \
+    ${hold:+--hold "$hold"} ${home:+--home "$home"} < "$hw/needs-board.jsonl")" \
+    || echo "fleet-publisher: $id: call boards: the helper failed" >&2
+  [[ -n "$created" ]] || return 1
+  read_lavish
+}
 
 # publish_home <home dir> <home id> <summary> <ledger> <data dir> <captain-hold> <report root>
 # Writes the home's published summary, metrics and homes[] entry under $work
@@ -614,58 +658,67 @@ publish_home() {
     fi
   fi
 
-  jq -c --slurpfile lavs "$work/lavish.json" --arg data "$data_dir" --arg hid "$id" \
-    --slurpfile folded "$hw/folded.json" --slurpfile bound "$hw/bound.json" --slurpfile origins "$hw/origins.json" \
-    --slurpfile reports "$hw/reports.json" --slurpfile times "$hw/times.json" --slurpfile prio "$hw/priority.json" \
-    --slurpfile asks "$hw/asks.json" "$PUBLISHED_COUNTS"'
-    ($lavs[0] // {}) as $lav
-    | $bound[0] as $bound | $origins[0] as $origins | $reports[0] as $reports
-    | $times[0] as $times | $prio[0] as $prio | $asks[0] as $asks
-    | def open_sessions:
-      [($lav.sessions // {}) | to_entries[] | .value
-       | select(.status != "ended" and (.file | type == "string") and (.url | type == "string"))];
-    def newest: sort_by(.updated_at // "") | last | .url // null;
-    def under($s; $dir): $s.file | startswith($data + "/" + $dir + "/");
-    def seg: .url | split("/") | last;
-    # A bound session feeds the hold it is bound to, or the hold whose origin
-    # task it is bound to or lives under; the directory lookup is the fallback.
-    def board($id):
-      ($origins[$id] // null) as $o
-      | ([open_sessions[] | select($bound[seg] != null)
-          | select(($bound[seg] == $id) or ($o != null and ($bound[seg] == $o or under(.; $o))))] | newest)
-        // ([open_sessions[] | select(under(.; $id))] | newest);
-    # An http(s) address the record itself carries: its question, reason,
-    # summary, status or ask question. A Lavish session address
-    # (/session/<id> on a host the Lavish sessions use, any host when none is
-    # known) wins over any other link; trailing punctuation is not part of the
-    # address.
-    def lavish_hosts:
-      [($lav.sessions // {}) | to_entries[] | .value.url | strings
-       | capture("^https?://(?<h>[^/]+)/") | .h];
-    def text_url:
-      lavish_hosts as $hosts |
-      [.question, .reason, .summary, .status, (.ask | objects | .question)]
-      | [.[] | strings | scan("https?://[^\\s<>\"\u0027)\\]]+") | sub("[.,;:!?]+$"; "") | select(length <= 500)]
-      | ([.[] | select(test("^https?://[^/]+/session/[A-Za-z0-9._-]+(?:[/?#]|$)"))
-          | select(($hosts | length) == 0 or (capture("^https?://(?<h>[^/]+)/") | .h | IN($hosts[])))] + .) | first // null;
-    def board_addr: ((.id | strings | board(.)) // null) // text_url;
-    (if (.counts | type) == "object" then .counts = published_counts($folded[0]) else . end)
-    | .decisions_open |= map(select(.id as $i | $folded[0] | index($i) | not) | . + {board_url: board_addr}
-        | if (.ask == null) and ($asks[.id] // null) != null then . + {ask: $asks[.id]} else . end
-        | if (.ask | type) == "object" and .ask.link == null and .board_url != null
-          then .ask.link = .board_url else . end)
-    | with_entries(if (.key | IN("active_children", "queued", "holds")) and (.value | type) == "array"
-        then .value |= map(if type == "object" and board_addr != null then . + {open_url: board_addr} else . end) else . end)
-    | if (.active_children | type) == "array" then .active_children |= map(
-        if type == "object" and ($times.started[.id // ""] // null) != null then . + {started_at: $times.started[.id]} else . end) else . end
-    | if (.queued | type) == "array" then .queued |= map(
-        if type == "object" and ($prio[.id // ""] // null) != null then . + {priority: $prio[.id]} else . end) else . end
-    | if (.landed | type) == "array" then .landed |= map(. + {report_url: ($reports[.id] // null)}
-        | if type == "object" and ($times.landed[.id // ""] // null) != null then . + {landed_at: $times.landed[.id]} else . end) else . end
-    # Every listed item names the home it came from, so an answer can go back there.
-    | with_entries(if (.value | type) == "array"
-        then .value |= map(if type == "object" then . + {home_id: $hid} else . end) else . end)' \
-    "$summary_file" >> "$work/published.jsonl"
+  # The decisions' rows, joined to their boards. Run again after a call board
+  # is opened, so the new board is in this run's summary.
+  published_rows() {
+    jq -c --slurpfile lavs "$work/lavish.json" --arg data "$data_dir" --arg hid "$id" \
+      --slurpfile folded "$hw/folded.json" --slurpfile bound "$hw/bound.json" --slurpfile origins "$hw/origins.json" \
+      --slurpfile reports "$hw/reports.json" --slurpfile times "$hw/times.json" --slurpfile prio "$hw/priority.json" \
+      --slurpfile asks "$hw/asks.json" "$PUBLISHED_COUNTS"'
+      ($lavs[0] // {}) as $lav
+      | $bound[0] as $bound | $origins[0] as $origins | $reports[0] as $reports
+      | $times[0] as $times | $prio[0] as $prio | $asks[0] as $asks
+      | def open_sessions:
+        [($lav.sessions // {}) | to_entries[] | .value
+         | select(.status != "ended" and (.file | type == "string") and (.url | type == "string"))];
+      def newest: sort_by(.updated_at // "") | last | .url // null;
+      def under($s; $dir): $s.file | startswith($data + "/" + $dir + "/");
+      def seg: .url | split("/") | last;
+      # A bound session feeds the hold it is bound to, or the hold whose origin
+      # task it is bound to or lives under; the directory lookup is the fallback.
+      def board($id):
+        ($origins[$id] // null) as $o
+        | ([open_sessions[] | select($bound[seg] != null)
+            | select(($bound[seg] == $id) or ($o != null and ($bound[seg] == $o or under(.; $o))))] | newest)
+          // ([open_sessions[] | select(under(.; $id))] | newest);
+      # An http(s) address the record itself carries: its question, reason,
+      # summary, status or ask question. A Lavish session address
+      # (/session/<id> on a host the Lavish sessions use, any host when none is
+      # known) wins over any other link; trailing punctuation is not part of the
+      # address.
+      def lavish_hosts:
+        [($lav.sessions // {}) | to_entries[] | .value.url | strings
+         | capture("^https?://(?<h>[^/]+)/") | .h];
+      def text_url:
+        lavish_hosts as $hosts |
+        [.question, .reason, .summary, .status, (.ask | objects | .question)]
+        | [.[] | strings | scan("https?://[^\\s<>\"\u0027)\\]]+") | sub("[.,;:!?]+$"; "") | select(length <= 500)]
+        | ([.[] | select(test("^https?://[^/]+/session/[A-Za-z0-9._-]+(?:[/?#]|$)"))
+            | select(($hosts | length) == 0 or (capture("^https?://(?<h>[^/]+)/") | .h | IN($hosts[])))] + .) | first // null;
+      def board_addr: ((.id | strings | board(.)) // null) // text_url;
+      (if (.counts | type) == "object" then .counts = published_counts($folded[0]) else . end)
+      | .decisions_open |= map(select(.id as $i | $folded[0] | index($i) | not) | . + {board_url: board_addr}
+          | if (.ask == null) and ($asks[.id] // null) != null then . + {ask: $asks[.id]} else . end
+          | if (.ask | type) == "object" and .ask.link == null and .board_url != null
+            then .ask.link = .board_url else . end)
+      | with_entries(if (.key | IN("active_children", "queued", "holds")) and (.value | type) == "array"
+          then .value |= map(if type == "object" and board_addr != null then . + {open_url: board_addr} else . end) else . end)
+      | if (.active_children | type) == "array" then .active_children |= map(
+          if type == "object" and ($times.started[.id // ""] // null) != null then . + {started_at: $times.started[.id]} else . end) else . end
+      | if (.queued | type) == "array" then .queued |= map(
+          if type == "object" and ($prio[.id // ""] // null) != null then . + {priority: $prio[.id]} else . end) else . end
+      | if (.landed | type) == "array" then .landed |= map(. + {report_url: ($reports[.id] // null)}
+          | if type == "object" and ($times.landed[.id // ""] // null) != null then . + {landed_at: $times.landed[.id]} else . end) else . end
+      # Every listed item names the home it came from, so an answer can go back there.
+      | with_entries(if (.value | type) == "array"
+          then .value |= map(if type == "object" then . + {home_id: $hid} else . end) else . end)' \
+      "$summary_file"
+  }
+  published_rows > "$hw/published.jsonl"
+  if ensure_call_boards "$home" "$data_dir" "$hold" "$hw/published.jsonl"; then
+    published_rows > "$hw/published.jsonl"
+  fi
+  cat "$hw/published.jsonl" >> "$work/published.jsonl"
 
   jq -c --slurpfile ledger "$hw/ledger.jsonl" --slurpfile folded "$hw/folded.json" --argjson now "$NOW" --arg hid "$id" --arg path "$home" "$PUBLISHED_COUNTS"'
     def opened($d):
