@@ -558,34 +558,42 @@ else
   if ! openclaw_gateway_running; then
     fail_later "openclaw platform config: openclaw-gateway is not running; ${PLATFORM_PATCH#"${REPO_DIR}/"} not applied"
   else
-    say "openclaw platform config: dry run against the installed schema (writes nothing)"
-    # --allow-exec: the patch's channels.telegram.accounts.*.botToken values are
-    # SOPS exec SecretRefs (docs/secrets.md); the CLI otherwise refuses to
-    # validate an exec-sourced reference. Dry-run only: `config patch --help`
-    # rejects --allow-exec on the actual apply ("--allow-exec requires
-    # --dry-run", OpenClaw 2026.9.5) - the apply below resolves the same refs
-    # without the flag.
-    if ! openclaw_compose \
-        exec -T openclaw-gateway openclaw \
-          config patch --stdin --dry-run --allow-exec < "${PLATFORM_PATCH}"; then
-      fail_later "openclaw platform config: dry run rejected ${PLATFORM_PATCH#"${REPO_DIR}/"}; not applied"
+    # The gateway may have just been recreated (a version bump, a changed
+    # compose file): `config patch` is refused until its listener is up, so
+    # wait here, before the dry run and the apply - not only before the reload.
+    say "openclaw platform config: waiting for the gateway to accept connections (up to 120s)"
+    if ! openclaw_wait_gateway_ready; then
+      fail_later "openclaw platform config: openclaw-gateway did not answer /healthz within 120s; ${PLATFORM_PATCH#"${REPO_DIR}/"} not applied"
     else
-      say "openclaw platform config: applying"
-      PATCH_LOG="$(mktemp)"
-      if openclaw_compose \
+      say "openclaw platform config: dry run against the installed schema (writes nothing)"
+      # --allow-exec: the patch's channels.telegram.accounts.*.botToken values are
+      # SOPS exec SecretRefs (docs/secrets.md); the CLI otherwise refuses to
+      # validate an exec-sourced reference. Dry-run only: `config patch --help`
+      # rejects --allow-exec on the actual apply ("--allow-exec requires
+      # --dry-run", OpenClaw 2026.9.5) - the apply below resolves the same refs
+      # without the flag.
+      if ! openclaw_compose \
           exec -T openclaw-gateway openclaw \
-            config patch --stdin < "${PLATFORM_PATCH}" 2>&1 | tee "${PATCH_LOG}"; then
-        if grep -q 'Restart the gateway to apply' "${PATCH_LOG}"; then
-          say "openclaw platform config: applied keys need a restart; recreating openclaw-gateway"
-          openclaw_compose \
-            up -d --no-deps --force-recreate openclaw-gateway
-        else
-          echo "  applied; the running gateway hot-reloads these keys, no recreate"
-        fi
+            config patch --stdin --dry-run --allow-exec < "${PLATFORM_PATCH}"; then
+        fail_later "openclaw platform config: dry run rejected ${PLATFORM_PATCH#"${REPO_DIR}/"}; not applied"
       else
-        fail_later "openclaw platform config: apply failed (output above); gateway left as deployed"
+        say "openclaw platform config: applying"
+        PATCH_LOG="$(mktemp)"
+        if openclaw_compose \
+            exec -T openclaw-gateway openclaw \
+              config patch --stdin < "${PLATFORM_PATCH}" 2>&1 | tee "${PATCH_LOG}"; then
+          if grep -q 'Restart the gateway to apply' "${PATCH_LOG}"; then
+            say "openclaw platform config: applied keys need a restart; recreating openclaw-gateway"
+            openclaw_compose \
+              up -d --no-deps --force-recreate openclaw-gateway
+          else
+            echo "  applied; the running gateway hot-reloads these keys, no recreate"
+          fi
+        else
+          fail_later "openclaw platform config: apply failed (output above); gateway left as deployed"
+        fi
+        rm -f "${PATCH_LOG}"
       fi
-      rm -f "${PATCH_LOG}"
     fi
   fi
 fi
@@ -615,21 +623,12 @@ fi
 # as part of its normal operation and does not take --allow-exec (OpenClaw
 # 2026.9.5: "does not recognize option --allow-exec"); `secrets audit` does,
 # for the same reason the config patch dry run above does.
-# A compose recreate returns before the gateway listens (the PR 231 deploy hit
-# ECONNREFUSED 4s after one), so probe the same /healthz its healthcheck uses,
-# from inside the container, for up to 120s before reloading.
+# A compose recreate returns before the gateway listens, so wait for /healthz
+# (openclaw_wait_gateway_ready, up to 120s) before reloading - the platform
+# apply above waits the same way before it writes.
 say "waiting for the gateway to accept connections (up to 120s)"
 GATEWAY_READY=0
-for _ in $(seq 1 60); do
-  if openclaw_compose \
-      exec -T openclaw-gateway node -e \
-      "fetch('http://127.0.0.1:18789/healthz',{signal:AbortSignal.timeout(3000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
-      >/dev/null 2>&1; then
-    GATEWAY_READY=1
-    break
-  fi
-  sleep 2
-done
+openclaw_wait_gateway_ready && GATEWAY_READY=1
 if [[ "${GATEWAY_READY}" -ne 1 ]]; then
   fail_later "openclaw-gateway did not answer /healthz within 120s; secrets reload skipped"
 else

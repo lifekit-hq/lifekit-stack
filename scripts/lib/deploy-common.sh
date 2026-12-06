@@ -97,6 +97,26 @@ wger_gateway_network_ensure() {
 openclaw_gateway_running() {
   [[ -n "$(openclaw_compose ps -q --status running openclaw-gateway 2>/dev/null)" ]]
 }
+# Polls the gateway's /healthz from inside the container (the probe its own
+# healthcheck uses) for up to 120s; returns 0 once it answers, 1 if it never
+# does. A compose recreate returns before the gateway listens, and every CLI
+# call that touches live state needs the listener: the platform config apply
+# right after the OpenClaw 2026.11.9 -> 2026.12.2 bump's restart was refused
+# ("Cannot admit config patch ... The state owner has no Gateway listener",
+# deploy of PR 867), and the PR 231 deploy hit ECONNREFUSED 4s after a recreate.
+openclaw_wait_gateway_ready() {
+  local _
+  for _ in $(seq 1 60); do
+    if openclaw_compose \
+        exec -T openclaw-gateway node -e \
+        "fetch('http://127.0.0.1:18789/healthz',{signal:AbortSignal.timeout(3000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+        >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
 
 # The org identity provider (Logto + its Postgres) is compose project
 # `identity` (compose/identity/), brought up by deploy.sh once its secret is

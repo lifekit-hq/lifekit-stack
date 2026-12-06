@@ -119,6 +119,14 @@ case " $* " in
   *" plugins list --json "*)
     if [ -e "$PLUGINS_FIXED" ]; then v="$BUILT_VER"; else v="2026.6.8"; fi
     echo '[{"id":"codex","enabled":true,"origin":"global","version":"'"$v"'"}]' ;;
+  *" exec -T openclaw-gateway node -e "*"/healthz"*)
+    # HEALTHZ_FAILS=N: the first N probes find no listener; "always" never answers.
+    [ -n "$HEALTHZ_FAILS" ] || exit 0
+    [ "$HEALTHZ_FAILS" != always ] || exit 1
+    n=$(cat "$HEALTHZ_COUNT" 2>/dev/null || echo 0)
+    echo $((n + 1)) > "$HEALTHZ_COUNT"
+    [ "$n" -ge "$HEALTHZ_FAILS" ] && exit 0
+    exit 1 ;;
   *" --dry-run "*) [ -z "$DRY_RUN_REJECT" ] || { echo rejected >&2; exit 1; } ;;
   *" secrets reload "*) [ -z "$RELOAD_ERR" ] || { echo "$RELOAD_ERR" >&2; exit 1; } ;;
   *" plugins update "*) [ -n "$PLUGINS_STUCK" ] || touch "$PLUGINS_FIXED" ;;
@@ -231,6 +239,8 @@ def env(tmp_path):
         "NO_GATEWAY": "",
         "NO_PROJECT_GATEWAY": "",
         "NO_RUNNING_GATEWAY": "",
+        "HEALTHZ_FAILS": "",
+        "HEALTHZ_COUNT": str(tmp_path / "healthz-count"),
         "RUN_UNADDRESSABLE": "",
         "PLUGINS_FIXED": str(tmp_path / "plugins-fixed"),
         "PLUGINS_STUCK": "",
@@ -1014,6 +1024,43 @@ def test_platform_apply_and_secrets_audit_fail_clearly_without_a_running_gateway
     assert "platform config: openclaw-gateway is not running" in r.stderr
     assert "secrets audit: openclaw-gateway is not running" in r.stderr
     assert not any("config patch" in c or "secrets audit" in c for c in calls)
+
+
+def probes_and_patches(calls):
+    """Index each healthz probe and each config patch call in the docker call log."""
+    probes = [i for i, c in enumerate(calls) if "/healthz" in c]
+    patches = [i for i, c in enumerate(calls) if "config patch" in c]
+    return probes, patches
+
+
+def test_platform_config_waits_for_the_gateway_listener_before_any_patch_call(env):
+    # Deploy of PR 867 (OpenClaw 2026.11.9 -> 2026.12.2): the apply ran right
+    # after the gateway restart and was refused ("The state owner has no
+    # Gateway listener"); the only /healthz wait sat after the apply.
+    r, calls = configure_calls(env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    probes, patches = probes_and_patches(calls)
+    assert patches and probes[0] < patches[0]
+    assert "dry run" in r.stdout.split("waiting for the gateway to accept")[1]
+
+
+def test_platform_config_applies_once_a_slow_gateway_starts_listening(env, tmp_path):
+    bin_dir = Path(env["PATH"].split(":")[0])
+    stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
+    r, calls = configure_calls(env, {"HEALTHZ_FAILS": "3"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    probes, patches = probes_and_patches(calls)
+    assert len(patches) == 2  # dry run + apply, both after the 4th probe answered
+    assert sum(1 for p in probes if p < patches[0]) == 4
+
+
+def test_platform_config_is_not_applied_while_the_gateway_never_listens(env):
+    bin_dir = Path(env["PATH"].split(":")[0])
+    stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
+    r, calls = configure_calls(env, {"HEALTHZ_FAILS": "always"})
+    assert "platform.patch.json not applied" in r.stderr
+    assert "did not answer /healthz within 120s" in r.stderr
+    assert not any("config patch" in c for c in calls)
 
 
 YT_PAYLOAD = b"#!/usr/bin/env python3\nprint('yt-dlp stub')\n"
