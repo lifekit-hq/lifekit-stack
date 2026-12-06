@@ -4627,7 +4627,7 @@ def side_home(homes):
     return home if home.exists() else status_home(homes.tmp, "fm-vps", [])
 
 
-def test_the_side_hustle_section_is_null_and_no_stats_feed_is_read(homes):
+def test_the_page_has_no_side_hustles_key_and_no_stats_feed_is_read(homes):
     # Issue 692: clip's stats.jsonl was never written; its reader is gone, so a
     # run never names it, even with the old variable still in the environment.
     res = homes.run(
@@ -4637,7 +4637,7 @@ def test_the_side_hustle_section_is_null_and_no_stats_feed_is_read(homes):
     )
     assert res.returncode == 0, res.stderr
     page = status(homes)
-    assert page["side_hustles"] is None
+    assert "side_hustles" not in page
     assert not any("stats feed" in e for e in page["errors"])
 
 
