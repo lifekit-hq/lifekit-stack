@@ -275,7 +275,6 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `stalled[]` | The stalled items grouped by owner (see "Stalled items"): one group per configured owner, `{owner, count, items[]}`, or `null` when the thresholds could not be read |
 | `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `shape`, `doc_door`, `needs_you`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool`): `{read, reason}` (`kit_held`, `unrouted`, `shape`, `doc_door`, `needs_you`, `devclaw`, `inbox`, `cron`, `intake_spool` and `ops_spool` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none (`intake_spool` and `ops_spool` add it too, the oldest item's epoch); `scout_judge` adds `announced`, every announced candidates day; `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
 | `problems` | The brief's Problems line (below): `{count, shown[], more, line}`, or `null` when there are none |
-| `side_hustles` | Always `null` (retired, see "Side hustles"); the key stays so v1 consumers are unchanged |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
 | `items[]`, `item_sources` | One record per open finance item, needs-you decision, doc-door document, devclaw goal or task and unrouted ask or promise, with the item envelope (see "Queue items"), and each source's `{read, reason}` |
 | `pipeline[]` | One row per item type x stage of decision 0019's six-stage model, in stage order (see "Pipeline view"): `{id, type, stage, owner, stores, count, oldest_age_s, threshold_s, read, reason, stalled}` |
@@ -549,16 +548,6 @@ publisher, so it is not a problem here until a source for it exists.
   `problems: null` and an `errors[]` line.
 - **The brief** (`scripts/ensure-today-brief-fleet.sh`) prints `line` exactly,
   as one line of its Fleet part, so the 12-line cap holds.
-
-## Side hustles (`status_page.side_hustles`)
-
-Retired (issue 692): always `null`. Its only source was clip's stats feed
-(`stats.jsonl`, written by `clip stats` alone), which no timer runs, so the
-feed never existed and every run logged it unreadable. The per-channel numbers
-the publisher can stand behind come from the clip queue's own outputs instead
-("Clip queue"); YouTube Analytics numbers (views, subscribers) have no source
-on the box today. The brief prints side-hustle lines only when the section is
-an object, so it prints none.
 
 ## Clip queue (`status_page.clip_queue`)
 

@@ -46,7 +46,6 @@ sections"). Everything is read from structured sources, never from prose:
                 issue's Done when, finished jobs' acceptance, published clips,
                 finance decisions; `landed_count: 0` when nothing did
   problems      the three oldest stalled items by first-seen age, one brief line
-  side_hustles  always null: retired, its stats feed was never written
 
 Usage: fleet_status.py --home <id>=<path> [--home ...] --now <epoch>
          --state-dir <dir> [--daily <jsonl> ...] [--remote <json> ...]
@@ -4815,9 +4814,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "stalled_sources": sources,
         "delivered": outcomes,
         "problems": problem_list,
-        # Retired (lifekit-stack#692): its only source, clip's stats.jsonl,
-        # was never written. The key stays null so v1 consumers are unchanged.
-        "side_hustles": None,
         "clip_queue": clip_section,
         "items": items,
         "item_sources": item_sources,

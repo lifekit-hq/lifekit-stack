@@ -372,20 +372,23 @@ def test_the_problems_sentence_prints_one_line_or_nothing_and_upgrades_the_previ
     assert json.loads(state2.read_text())["jobs"][1]["payload"]["message"] == message
 
 
-def test_the_side_hustle_sentence_prints_the_publisher_lines_and_upgrades_the_previous_step(
+def test_a_row_with_the_retired_side_hustle_sentence_is_upgraded_by_cutting_it(
     tmp_path,
 ):
     res, state = run(tmp_path)
     assert res.returncode == 0, res.stderr
     message = json.loads(state.read_text())["jobs"][1]["payload"]["message"]
-    assert "status_page.side_hustles" in message and "lines array" in message
-    assert "3 lines at most" in message and "within 12 lines" in message
-    assert "no placeholder" in message
-    # the live row of the previous version: the same text without the sentence
-    start = message.index(" Side hustles: from the same JSON")
+    # the step no longer names the retired page key
+    assert "side_hustles" not in message and "Side hustles" not in message
+    # the live row of the version that still had the sentence (issue 756)
+    retired = (
+        " Side hustles: from the same JSON, when status_page.side_hustles is an object, print each entry of its "
+        "lines array exactly as given, one line each, in order, after the Problems line (3 lines at most, never "
+        "reworded, never with numbers of your own; the brief stays within 12 lines); when it is null or absent, or "
+        "lines is empty, print nothing for it and no placeholder."
+    )
     end = message.index("\n\nMessage (Telegram")
-    old = message[:start] + message[end:]
-    assert " Problems: from the same JSON" in old
+    old = message[:end] + retired + message[end:]
     tmp2 = tmp_path / "second"
     tmp2.mkdir()
     res2, state2 = run(tmp2, message=old)

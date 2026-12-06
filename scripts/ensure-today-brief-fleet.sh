@@ -13,7 +13,7 @@
 # is missing, because a prompt that changed under it needs a human to place the
 # step. A prompt that already carries this version of the step is left alone,
 # so re-running converges; one that carries the exact text of the previous
-# version of the step (PREV_STEP .. PREV_STEP5, or OLD_STEP with OLD_FLEET, below) is
+# version of the step (PREV_STEP .. PREV_STEP4, RETIRED_SIDE, or OLD_STEP with OLD_FLEET, below) is
 # upgraded in place.
 #
 # The step's Google rule: the brief makes the real calendar and mail calls on
@@ -162,16 +162,15 @@ PROBLEMS = (
     "status_page.problems is null or absent, print no Problems line and no placeholder."
 )
 PREV_STEP5 = PREV_STEP4 + PROBLEMS
-# Side hustles: retired in the publisher (lifekit-stack#692), which now always
-# writes status_page.side_hustles as null, so this step prints nothing; it stays
-# so an object, should the section return, is printed as given.
-SIDE = (
+# Side hustles: retired (lifekit-stack#692, key removed in #756). A live row
+# that still carries this sentence is upgraded by cutting it out.
+RETIRED_SIDE = (
     " Side hustles: from the same JSON, when status_page.side_hustles is an object, print each entry of its "
     "lines array exactly as given, one line each, in order, after the Problems line (3 lines at most, never "
     "reworded, never with numbers of your own; the brief stays within 12 lines); when it is null or absent, or "
     "lines is empty, print nothing for it and no placeholder."
 )
-STEP = PREV_STEP5 + SIDE
+STEP = PREV_STEP5
 BEFORE = "\n\nMessage (Telegram"
 EMPTY = "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
 FLEET = (
@@ -203,9 +202,12 @@ for job in json.load(sys.stdin)["jobs"]:
     if job.get("name") == sys.argv[1]:
         msg = (job.get("payload") or {}).get("message") or ""
         break
+if RETIRED_SIDE in msg and FLEET in msg:
+    sys.stdout.write(msg.replace(RETIRED_SIDE, "", 1))
+    sys.exit(0)
 if STEP in msg and FLEET in msg:
     sys.exit(10)
-for prev in (PREV_STEP5, PREV_STEP4, PREV_STEP3, PREV_STEP2, PREV_STEP):
+for prev in (PREV_STEP4, PREV_STEP3, PREV_STEP2, PREV_STEP):
     if prev in msg and FLEET in msg:
         sys.stdout.write(msg.replace(prev, STEP, 1))
         sys.exit(0)
