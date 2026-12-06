@@ -4794,6 +4794,27 @@ and read `journalctl -u lifekit-intake-shape.service -n 20`.
 Only rows dated from the install day on open items; to include earlier ones, run
 `intake_shape.py open --since YYYY-MM-DD` once.
 
+**Intake rows on the fleet page (issue 740).** The fleet publisher reads the index
+(`FLEET_INTAKE_INDEX`, default `/var/lib/lifekit/intake/index.md`, through the admin
+account's ACL above) and publishes each open row as an `idea` item with store `intake-index`:
+Capture (no verdict yet), Evaluate (`park`, until its `recheck` date) or Shape (`accept` or
+`adopt` with no `status`; a `shaping` row is the shaping item's, a `handed-off` one the
+issue's). The `intake` block of `fleet-stalled.json`, keyed by kind and stage, holds three
+rules: `evaluate-pending` (`idea.capture.hours`), `recheck-due` (a parked row's recheck date
+passed `idea.evaluate.recheck_grace_hours` ago) and `not-shaped` (`idea.shape.hours` with no
+`status`, which also catches rows dated before `.shape-since`). A `not-shaped` row means the
+shaper never saw the row; clear it once as the admin account, with the unit's environment
+(`systemctl show -p Environment lifekit-intake-shape.service`):
+
+```bash
+python3 /usr/local/libexec/lifekit-intake-shape/intake_shape.py open --since <date of the oldest not-shaped row>
+```
+
+`--since` sets `.shape-since`, so later rows are not skipped either. A `recheck-due` row is the
+signal that the recheck is owed: nothing re-judges a parked item on its own, and the row
+leaves the page when the item is judged again under a newer rubric (the index only grows,
+and the newest row of a source is the one that counts).
+
 **Reading a failure.** Exit 1: an unreadable intake index, lock or `.shape-since` (a one-line
 `intake-shape: <intake dir>: <error>` in the journal - never a silent empty run); otherwise the journal names the item and why (the hold or `gh` refused,
 an issue failed the label check, an answer the step cannot read, a `shaping` row whose hub
