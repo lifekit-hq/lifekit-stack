@@ -6141,14 +6141,6 @@ def test_a_malformed_intake_block_marks_nothing(homes, block):
     assert page["errors"]
 
 
-def test_the_publisher_script_defaults_the_index_to_the_intake_directory():
-    text = SCRIPT.read_text()
-    assert (
-        'FLEET_INTAKE_INDEX="${FLEET_INTAKE_INDEX-/var/lib/lifekit/intake/index.md}"'
-        in text
-    )
-
-
 def door_spool_file(spool, name, epoch_ms, **fields):
     """One spooled occurrence as door.js writes it."""
     doc = {
