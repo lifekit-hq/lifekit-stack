@@ -4438,7 +4438,9 @@ Point it at the admin account's `lavish-axi` shim, not the bare node binary, so 
 board links carry the tailnet host. To attach a board that already exists to its call
 (a session opened by hand or by a scout, bound to nothing), bind it once as that home:
 `FM_HOME=<fleet home> fm-captain-hold.sh bind lavish-<session id> <decision id>`; the next
-publish carries the address in `board_url`. Arming the board's listener to carry a queued
+publish carries the address in `board_url`. Bind any still-open existing board to its call
+before installing the publisher with `FLEET_LAVISH_AXI`, so the publisher does not open a
+duplicate board for it. Arming the board's listener to carry a queued
 answer to the home's inbox stays the home's own step (`fm-procevent-lavish.sh arm`).
 
 **Clip stats feed (operator step).** The same run appends the daily activity
