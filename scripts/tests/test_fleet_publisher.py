@@ -552,6 +552,232 @@ def test_board_url_falls_back_to_the_directory_when_nothing_is_bound(fleet):
     assert fleet.published()["decisions_open"][0]["board_url"] == "http://board/dir"
 
 
+# A lavish-axi that opens a session for the file it is given the way the real
+# one does: it lists the session in the Lavish state and prints its address.
+# FAIL_FOR names a board it refuses; every call is logged to OPEN_LOG.
+LAVISH_OPENS_SESSION = (
+    'echo "$1" >> "$OPEN_LOG"\n'
+    'case "$1" in *"${FAIL_FOR:-%none%}"*) echo "boom" >&2; exit 1;; esac\n'
+    'key="board$(wc -l < "$OPEN_LOG" | tr -d " ")"\n'
+    '[[ -f "$LAVISH_STATE" ]] || echo \'{"sessions":{}}\' > "$LAVISH_STATE"\n'
+    'jq --arg f "$1" --arg k "$key" \'.sessions[$k] = {file: $f, status: "open",'
+    ' url: ("http://lavish.test:4387/session/" + $k), updated_at: "2026-12-06T00:00:00Z"}\''
+    ' "$LAVISH_STATE" > "$LAVISH_STATE.new" && mv "$LAVISH_STATE.new" "$LAVISH_STATE"\n'
+    'printf "session:\\n  file: %s\\n  url: \\"http://lavish.test:4387/session/%s\\"\\n  status: opened\\n" "$1" "$key"\n'
+)
+HOLD_LOGS_BINDS = (
+    '[[ "$1" == bind ]] || exit 1\n'
+    'echo "$FM_HOME $2 $3" >> "$BIND_LOG"\n'
+    'echo "bound: $2 -> $3"'
+)
+OPTIONS_ASK = {
+    "question": "Ship the <b>polish</b> list?",
+    "options": [
+        {"id": "accept", "label": "Accept all", "recommended": True},
+        {"id": "review", "label": "Review one by one", "recommended": False},
+    ],
+    "free_text_allowed": True,
+    "link": "https://example.test/ctx",
+}
+
+
+def call_boards_fleet(fleet, decisions, asks=None):
+    """A home whose open calls are `decisions`; `asks` maps a call id to the
+    data/<id>/ask.json the filing path wrote for it."""
+    data = fleet.tmp / "data"
+    for call_id, ask in (asks or {}).items():
+        (data / call_id).mkdir(parents=True, exist_ok=True)
+        (data / call_id / "ask.json").write_text(json.dumps(ask))
+    fleet.write(summary(decisions_open=decisions))
+    log = fleet.tmp / "opened.log"
+    binds = fleet.tmp / "binds.log"
+    env = {
+        "FLEET_LAVISH_AXI": stub(fleet.tmp / "lavish-axi", LAVISH_OPENS_SESSION),
+        "CAPTAIN_HOLD": stub(fleet.tmp / "hold.sh", HOLD_LOGS_BINDS),
+        "OPEN_LOG": str(log),
+        "BIND_LOG": str(binds),
+    }
+    return env, log, binds
+
+
+def test_call_filed_with_options_gets_a_board_and_its_row_carries_the_address(fleet):
+    env, log, binds = call_boards_fleet(
+        fleet, [decision("held-call")], {"held-call": OPTIONS_ASK}
+    )
+    result = fleet.run(**env)
+    assert result.returncode == 0, result.stderr
+    (row,) = fleet.published()["decisions_open"]
+    assert row["board_url"] == "http://lavish.test:4387/session/board1"
+    assert row["ask"]["link"] == row["board_url"] or row["ask"]["link"].startswith(
+        "https://example.test"
+    )
+    board = fleet.tmp / "data/held-call/.lavish/board.html"
+    assert log.read_text().split() == [str(board)]
+    # Bound to the decision through the home's captain-hold CLI, as that home.
+    assert binds.read_text().split() == [str(fleet.tmp), "lavish-board1", "held-call"]
+    page = board.read_text()
+    assert 'value="accept" data-label="Accept all" checked' in page
+    assert 'value="review" data-label="Review one by one">' in page
+    assert "Ship the &lt;b&gt;polish&lt;/b&gt; list?" in page
+    assert "<b>polish</b>" not in page
+    assert 'name="text"' in page
+    assert 'data-lavish-annotate="off"' in page
+    assert "'answer ' + f.dataset.decision" in page
+    # A second publish finds the board it opened and opens nothing more.
+    assert fleet.run(**env).returncode == 0
+    assert len(log.read_text().split()) == 1
+    assert fleet.published()["decisions_open"][0]["board_url"] == row["board_url"]
+
+
+def test_call_board_is_built_from_the_snapshots_own_ask(fleet):
+    env, log, _ = call_boards_fleet(
+        fleet, [decision("held-call", ask={**OPTIONS_ASK, "link": None})]
+    )
+    assert fleet.run(**env).returncode == 0
+    (row,) = fleet.published()["decisions_open"]
+    assert row["board_url"] == "http://lavish.test:4387/session/board1"
+    assert row["ask"]["link"] == row["board_url"]
+
+
+def test_no_call_board_without_lavish_axi_options_or_a_needing_call(fleet):
+    free_text = {**OPTIONS_ASK, "options": []}
+    env, log, _ = call_boards_fleet(
+        fleet,
+        [
+            decision("no-ask"),
+            decision("no-options"),
+            decision("has-board"),
+            decision("has-text-link", question="see http://elsewhere.test/page"),
+        ],
+        {
+            "no-options": free_text,
+            "has-board": OPTIONS_ASK,
+            "has-text-link": OPTIONS_ASK,
+        },
+    )
+    data = fleet.tmp / "data"
+    fleet.write(
+        summary(
+            decisions_open=[
+                decision("no-ask"),
+                decision("no-options"),
+                decision("has-board"),
+                decision("has-text-link", question="see http://elsewhere.test/page"),
+            ]
+        ),
+        lavish=[session(f"{data}/has-board/plan.html", "http://board/own")],
+    )
+    # Off unless the box names lavish-axi.
+    without = {k: v for k, v in env.items() if k != "FLEET_LAVISH_AXI"}
+    assert fleet.run(**without).returncode == 0
+    assert not log.exists()
+    assert fleet.run(**env).returncode == 0
+    assert not log.exists()
+    urls = {d["id"]: d["board_url"] for d in fleet.published()["decisions_open"]}
+    assert urls == {
+        "no-ask": None,
+        "no-options": None,
+        "has-board": "http://board/own",
+        "has-text-link": "http://elsewhere.test/page",
+    }
+
+
+def test_call_board_failures_are_logged_and_never_fail_the_publish(fleet):
+    env, log, binds = call_boards_fleet(
+        fleet,
+        [decision("bad-call"), decision("good-call")],
+        {"bad-call": OPTIONS_ASK, "good-call": OPTIONS_ASK},
+    )
+    result = fleet.run(FAIL_FOR="bad-call", **env)
+    assert result.returncode == 0, result.stderr
+    assert "call board for bad-call not opened" in result.stderr
+    urls = {d["id"]: d["board_url"] for d in fleet.published()["decisions_open"]}
+    assert urls["bad-call"] is None
+    assert urls["good-call"].startswith("http://lavish.test:4387/session/")
+    # A refused board is not retried every minute: its file stays.
+    assert fleet.run(FAIL_FOR="bad-call", **env).returncode == 0
+    assert log.read_text().count("bad-call") == 1
+    # A hold that cannot bind leaves the board linked through its directory.
+    fleet.write(
+        summary(decisions_open=[decision("unbound-call")]),
+    )
+    (fleet.tmp / "data/unbound-call").mkdir()
+    (fleet.tmp / "data/unbound-call/ask.json").write_text(json.dumps(OPTIONS_ASK))
+    broken = stub(fleet.tmp / "hold.sh", "echo no >&2; exit 1")
+    result = fleet.run(**{**env, "CAPTAIN_HOLD": broken})
+    assert result.returncode == 0
+    assert "call board for unbound-call not bound" in result.stderr
+    (row,) = fleet.published()["decisions_open"]
+    assert row["board_url"].startswith("http://lavish.test:4387/session/")
+
+
+def test_call_boards_are_capped_per_run(fleet):
+    ids = [f"call-{n}" for n in range(5)]
+    env, log, _ = call_boards_fleet(
+        fleet, [decision(i) for i in ids], {i: OPTIONS_ASK for i in ids}
+    )
+    assert fleet.run(**env).returncode == 0
+    assert len(log.read_text().split()) == 3
+    assert fleet.run(**env).returncode == 0
+    assert len(log.read_text().split()) == 5
+
+
+def test_an_ended_call_board_is_not_reopened(fleet):
+    env, log, _ = call_boards_fleet(
+        fleet, [decision("held-call")], {"held-call": OPTIONS_ASK}
+    )
+    assert fleet.run(**env).returncode == 0
+    state = json.loads((fleet.tmp / "lavish.json").read_text())
+    for s in state["sessions"].values():
+        s["status"] = "ended"
+    (fleet.tmp / "lavish.json").write_text(json.dumps(state))
+    assert fleet.run(**env).returncode == 0
+    assert len(log.read_text().split()) == 1
+    assert fleet.published()["decisions_open"][0]["board_url"] is None
+
+
+def test_a_board_bound_to_the_decision_links_wherever_its_file_lives(fleet):
+    # The boards the dashboard calls had no address for: opened by a scout in
+    # its own directory, bound to the call by id.
+    data = fleet.tmp / "data"
+    hold = stub(
+        fleet.tmp / "hold.sh",
+        'case "$1 $2" in "binding lavish-aa42") echo dash-polish-board;;'
+        ' "binding lavish-3770") echo devclaw-console-polish-board;;'
+        ' "binding lavish-12b5") echo glossary-board;; *) exit 1;; esac',
+    )
+    fleet.write(
+        summary(
+            decisions_open=[
+                decision("dash-polish-board"),
+                decision("devclaw-console-polish-board"),
+                decision("glossary-board"),
+            ]
+        ),
+        lavish=[
+            session(
+                f"{data}/dash-polish-scout/.lavish/b.html",
+                f"{LAVISH_HOST}/session/aa42",
+            ),
+            session(
+                f"{data}/devclaw-console-polish-scout/.lavish/b.html",
+                f"{LAVISH_HOST}/session/3770",
+            ),
+            session(
+                f"{data}/glossary-one-run/.lavish/board.html",
+                f"{LAVISH_HOST}/session/12b5",
+            ),
+        ],
+    )
+    assert fleet.run(CAPTAIN_HOLD=hold).returncode == 0
+    urls = {d["id"]: d["board_url"] for d in fleet.published()["decisions_open"]}
+    assert urls == {
+        "dash-polish-board": f"{LAVISH_HOST}/session/aa42",
+        "devclaw-console-polish-board": f"{LAVISH_HOST}/session/3770",
+        "glossary-board": f"{LAVISH_HOST}/session/12b5",
+    }
+
+
 def test_finished_reports_are_copied_and_served_by_url(fleet):
     data = fleet.tmp / "data"
     (data / "scout-a").mkdir()
@@ -1836,6 +2062,7 @@ ITEM_SOURCES = (
     "FLEET_SCOUT_JUDGE",
     "FLEET_KIT_HELD_CMD",
     "FLEET_UNROUTED_STATE",
+    "FLEET_LAVISH_AXI",
 )
 
 
@@ -1969,6 +2196,7 @@ def test_installer_carries_every_item_source_into_the_unit(tmp_path):
         FLEET_SCOUT_JUDGE="/srv/fleet-home",
         FLEET_KIT_HELD_CMD="python3 /srv/lifekit-stack/scripts/kit-held/kit_held.py check --notes /srv/memory/agents/kit/memory --home /srv/fleet-home --seen /var/lib/lifekit-fleet/kit-held-seen.json",
         FLEET_UNROUTED_STATE="/var/lib/lifekit-fleet/unrouted/unrouted.json",
+        FLEET_LAVISH_AXI="/home/admin/.local/bin/lavish-axi",
     )
     assert result.returncode == 0, result.stderr
     service = installed_service(tmp_path)
@@ -1986,6 +2214,7 @@ def test_installer_carries_every_item_source_into_the_unit(tmp_path):
         ' "FLEET_SCOUT_STATE=/home/denys/.local/state/lifekit-scout"'
         ' "FLEET_SCOUT_JUDGE=/srv/fleet-home"'
         ' "FLEET_UNROUTED_STATE=/var/lib/lifekit-fleet/unrouted/unrouted.json"'
+        ' "FLEET_LAVISH_AXI=/home/admin/.local/bin/lavish-axi"'
     )
     assert service["BindReadOnlyPaths"] == (
         "-/srv/kit/needs-you:/run/lifekit-fleet-needs-you"
@@ -1995,6 +2224,10 @@ def test_installer_carries_every_item_source_into_the_unit(tmp_path):
     devclaw = tmp_path / "root/usr/local/bin/lifekit-fleet-devclaw.py"
     assert os.access(devclaw, os.X_OK)
     assert devclaw.read_text() == (DIR / "devclaw_items.py").read_text()
+    # The call board helper is installed beside the publisher, found by name.
+    boards = tmp_path / "root/usr/local/bin/lifekit-fleet-boards.py"
+    assert os.access(boards, os.X_OK)
+    assert boards.read_text() == (DIR / "call_boards.py").read_text()
 
 
 def test_installer_defaults_the_a2a_command_to_the_installed_threads_reader(tmp_path):

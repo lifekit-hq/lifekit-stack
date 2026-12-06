@@ -15,7 +15,8 @@ Every source field passes through unchanged, except that `decisions_open` and
 folded decisions (both below); the fields below are
 added or, with more than one home, aggregated. The fleet homes are only ever read (files,
 `fm-captain-hold.sh binding`, `tasks-axi show`, and for the status page
-`fm-tasks-axi.sh list`/`show` and `fm-capacity.sh --json`).
+`fm-tasks-axi.sh list`/`show` and `fm-capacity.sh --json`), except for the opt-in
+call boards (below, "Call boards").
 
 | Where | Field | Meaning |
 | --- | --- | --- |
@@ -83,7 +84,8 @@ added or, with more than one home, aggregated. The fleet homes are only ever rea
   home, succeeds) whose file lives under the hold's origin task directory
   (`Captain hold origin:` in `tasks-axi show`, run only for decisions the home's own
   `tasks-axi list` returned, so one with no backlog record is silent), or whose binding names the
-  decision. Falls back to the newest open session under the home's
+  decision (`fm-captain-hold.sh bind lavish-<session id> <decision id>` attaches an
+  existing board to a call, wherever its file lives). Falls back to the newest open session under the home's
   `data/<decision id>/`, else the http(s) address in the item's own text (see the
   table), else `null`. `tasks-axi` finds the backlog from its
   working directory, so the publisher runs it from the home, at the absolute
@@ -91,6 +93,20 @@ added or, with more than one home, aggregated. The fleet homes are only ever rea
   unit carries it; the publisher puts its directory, and so node, on `PATH`). A
   failed lookup is logged to stderr and the decision falls back to the directory
   lookup.
+- **Call boards (opt-in).** With `FLEET_LAVISH_AXI` set to the absolute path of
+  `lavish-axi`, an open decision whose `ask` has options and that has no board yet
+  gets one: `call_boards.py` (installed as `/usr/local/bin/lifekit-fleet-boards.py`)
+  writes `data/<decision id>/.lavish/board.html` (question, options with the
+  recommended one preselected, a free-text box when the ask allows one, a button
+  that queues the `answer <decision id>: <label>` note the dashboard also sends),
+  opens it as a Lavish session, and binds the session to the decision through that
+  home's captain-hold CLI. The row carries the address in the same publish. At most
+  three boards open per run; a decision whose `board.html` exists is never
+  reopened (a board the captain ended stays ended, a refused open is not retried
+  every minute). A failure is logged to stderr and the decision keeps `board_url`
+  `null`. This is the only place the publisher writes into a fleet home. The board
+  needs a listener to deliver the queued answer to the home's inbox: arming it
+  (`fm-procevent-lavish.sh arm`) is the home's own step.
 - **`report_url`**: landed items whose `report_path` (relative to the home) is a
   regular `.md` file under the home's `data/`, free of credential patterns and
   at most 2 MiB, are copied to `OUT_DIR/reports/<id>/report.md`; the url is

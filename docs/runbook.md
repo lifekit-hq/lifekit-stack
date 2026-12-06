@@ -4208,7 +4208,8 @@ refuses to publish a home whose summary ever matches a credential pattern),
 joins each open decision to the URL of the open Lavish session that home's
 captain-hold binding feeds it (`board_url`; else the session whose file lives
 under the home's `data/<decision id>/`; else the http(s) address in the
-decision's own text; else `null`; running, queued and held tasks get `open_url` the same way), and copies finished
+decision's own text; else `null`; with `FLEET_LAVISH_AXI` set, an open call with options and no board first gets a Lavish
+board opened and bound for it, see README "Call boards"; running, queued and held tasks get `open_url` the same way), and copies finished
 reports to `/var/lib/lifekit-fleet/reports/` (`report_url` on each landed item).
 It merges the homes into one summary, tagging every task, hold and decision
 with its `home_id` and listing the homes in `homes[]` (output contract in
@@ -4411,6 +4412,7 @@ sudo FM_HOMES="<fleet home> [<fleet home> ...]" \
   FLEET_SCOUT_STATE=/home/denys/.local/state/lifekit-scout \
   FLEET_SCOUT_JUDGE=<the scout note's FM_INBOX_HOME> \
   FLEET_UNROUTED_STATE=/var/lib/lifekit-fleet/unrouted/unrouted.json \
+  FLEET_LAVISH_AXI=<absolute path of the admin account's lavish-axi shim> \
   bash /srv/lifekit-stack/scripts/fleet-publisher/install-fleet-publisher.sh
 jq '.status_page | {items: [.items[].id], item_sources, stalled_sources, intake_spool}' /var/lib/lifekit-fleet/home-summary.json
 ```
@@ -4427,11 +4429,22 @@ the one optional pin left out here: pass it only when a repo spelling needs fold
 
 `bootstrap-vps.sh` runs the same installer when `FM_HOMES` (or `FM_HOME`) is
 set and skips it otherwise (it passes no `FLEET_PLAN_MAP`,
-`FLEET_FINANCE_CMD`, `FLEET_FINANCE_OWNER`, `FLEET_DEVCLAW_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` or `FLEET_UNROUTED_STATE`, so re-run the installer by hand
+`FLEET_FINANCE_CMD`, `FLEET_FINANCE_OWNER`, `FLEET_DEVCLAW_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE`, `FLEET_UNROUTED_STATE` or `FLEET_LAVISH_AXI`, so re-run the installer by hand
 to restore one). Re-running the installer is how a home is
 added or removed: it reinstalls the script and rewrites the unit's `FM_HOMES`.
 The `lifekit-*.timer` glob in the unit gauge picks the timer up with no further
 change. Merge deploys the Grafana rule and dashboard.
+
+**Call boards (operator step).** `FLEET_LAVISH_AXI` turns on the publisher's one write into a
+fleet home: a Lavish board for each open call with options (README "Call boards").
+Point it at the admin account's `lavish-axi` shim, not the bare node binary, so the
+board links carry the tailnet host. To attach a board that already exists to its call
+(a session opened by hand or by a scout, bound to nothing), bind it once as that home:
+`FM_HOME=<fleet home> fm-captain-hold.sh bind lavish-<session id> <decision id>`; the next
+publish carries the address in `board_url`. Bind any still-open existing board to its call
+before installing the publisher with `FLEET_LAVISH_AXI`, so the publisher does not open a
+duplicate board for it. Arming the board's listener to carry a queued
+answer to the home's inbox stays the home's own step (`fm-procevent-lavish.sh arm`).
 
 **Clip stats feed (operator step).** The same run appends the daily activity
 journal under `/var/lib/lifekit-fleet/journal/`. Its `clip_stats` field reads
