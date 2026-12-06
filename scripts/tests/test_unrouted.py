@@ -6,7 +6,9 @@ no deploy smoke turn, no other sender); a receipt counts when it exists where it
 lives (a task note, a captain-held item, the intake spool, a receipt file) and
 a cited id that does not exist does not; each unrouted item is filed through
 the door once, with a thread that never carries the session key; the state
-keeps the last seven days; `--check` is the 26-hour dead-man; and the replay
+keeps the last seven days; a run checks every day after `last_day` (a missed
+day, several, a day that failed, a gap past the bound) and `--check` is the
+26-hour dead-man; and the replay
 test catches the three asks the issue names. Every chat here is synthetic; the
 real replay runs only on the host, against the private corpus at
 UNROUTED_REPLAY (docs/runbook.md "Daily unrouted check").
@@ -189,7 +191,9 @@ def test_unrouted_items_are_filed_once_without_the_session_key(env):
     assert doc["asks_and_promises"] == 5 and doc["routed"] == 1
     assert {i["filed"] for i in doc["items"]} == {f"spool:{n:016x}" for n in range(4)}
     assert all("routed" not in i for i in doc["items"])
-    assert env.run(DAY_25 + 3600) == 0  # a rerun of the same day files nothing new
+    assert (
+        env.run(DAY_25 + 3600, "--day", "2026-11-25") == 0
+    )  # a rerun files nothing new
     assert len(env.filed()) == 4
     assert len(env.doc()["items"]) == 4
 
@@ -257,7 +261,7 @@ def test_a_rerun_that_quotes_other_words_files_nothing_twice(env, monkeypatch):
     first = env.doc()["items"]
     assert len(env.filed()) == 4
     monkeypatch.setenv("FAKE_MODEL_QUOTE_WORDS", "2")
-    assert env.run(DAY_25 + 3600) == 0
+    assert env.run(DAY_25 + 3600, "--day", "2026-11-25") == 0
     again = env.doc()["items"]
     assert [i["quote"] for i in again] != [i["quote"] for i in first]
     assert [i["fingerprint"] for i in again] == [i["fingerprint"] for i in first]
@@ -271,7 +275,7 @@ def test_a_rerun_that_links_a_promise_differently_files_nothing_twice(env, monke
     # The rerun's promises carry no `about`: anchored on the agent's message,
     # not on the owner ask they answer.
     monkeypatch.setenv("FAKE_MODEL_UNLINK", "1")
-    assert env.run(DAY_25 + 3600) == 0
+    assert env.run(DAY_25 + 3600, "--day", "2026-11-25") == 0
     again = env.doc()["items"]
     # Same turns, so the same owner asks the fixture holds with no receipt.
     assert [minute(i["ask_at"]) for i in again] == [
@@ -304,7 +308,7 @@ class Scripted:
         answer = {"type": "result", "is_error": False, "total_cost_usd": 0.001,
                   "result": json.dumps({"items": items})}  # fmt: skip
         self.model.write_text(f"print({json.dumps(json.dumps(answer))})\n")
-        assert self.env.run(now, "--chats", str(self.chats)) == 0
+        assert self.env.run(now, "--chats", str(self.chats), "--day", "2026-11-25") == 0
         return self.env.doc()
 
 
@@ -501,6 +505,150 @@ def test_a_backfill_of_an_older_day_keeps_the_missed_day(env, capsys):
     assert unrouted.main(stale) == 1
     # The latest day checked is still 2026-11-26: the first missed one is the 27th.
     assert json.loads(capsys.readouterr().out)["missed_day"] == "2026-11-27"
+
+
+def last_day(env):
+    return env.doc()["last_day"]
+
+
+def test_a_missed_day_is_checked_by_the_next_run(env, capsys):
+    """The timer ran for 2026-11-24, then the host was off: the next run reads
+    2026-11-25 (missed) and 2026-11-26 (its own yesterday), and records the last."""
+    assert env.run(DAY_24) == 0
+    assert last_day(env) == "2026-11-24" and env.filed() == []
+    capsys.readouterr()
+    assert env.run(DAY_25 + 86400) == 0
+    out = capsys.readouterr().out
+    assert "2026-11-25:" in out and "2026-11-26:" in out
+    doc = env.doc()
+    assert doc["day"] == last_day(env) == "2026-11-26" and doc["gaps"] == []
+    assert len(env.filed()) == 4 and len(doc["items"]) == 4
+    assert {i["day"] for i in doc["items"]} == {"2026-11-25"}
+
+
+def test_several_missed_days_are_each_checked_once(env, capsys):
+    assert env.run(DAY_24) == 0
+    assert env.run(DAY_25 + 3 * 86400) == 0  # yesterday is 2026-11-28
+    assert last_day(env) == "2026-11-28" and env.doc()["gaps"] == []
+    assert len(env.filed()) == 4
+    capsys.readouterr()
+    assert env.run(DAY_25 + 3 * 86400 + 3600) == 0  # the same day again
+    assert "nothing to check after 2026-11-28" in capsys.readouterr().out
+    assert len(env.filed()) == 4 and len(env.doc()["items"]) == 4
+    assert env.doc()["ran_at"] == DAY_25 + 3 * 86400 + 3600
+    # A run that reads the same days again (a manual rerun) files nothing new.
+    assert env.run(DAY_25 + 4 * 86400, "--day", "2026-11-25") == 0
+    assert len(env.filed()) == 4
+
+
+def test_a_failed_day_is_read_again_and_later_days_wait_behind_it(env, monkeypatch):
+    assert env.run(DAY_24) == 0
+    monkeypatch.setenv("UNROUTED_DOOR_CMD", "false")
+    assert env.run(DAY_25 + 86400) == 1  # 2026-11-25 fails to file, 2026-11-26 is clean
+    doc = env.doc()
+    assert doc["day"] == "2026-11-26" and doc["last_day"] == "2026-11-24"
+    assert len(doc["errors"]) == 4 and env.filed() == []
+    monkeypatch.setenv("UNROUTED_DOOR_CMD", str(env.log.parent / "door.py"))
+    assert env.run(DAY_25 + 86400 + 60) == 0
+    assert last_day(env) == "2026-11-26" and env.doc()["errors"] == []
+    assert len(env.filed()) == 4
+    assert len({f["fingerprint"] for f in env.filed()}) == 4
+
+
+def test_a_first_run_that_fails_is_read_again_from_its_own_day(env, monkeypatch):
+    monkeypatch.setenv("UNROUTED_DOOR_CMD", "false")
+    assert env.run(DAY_25) == 1
+    assert last_day(env) == "2026-11-24"
+    monkeypatch.setenv("UNROUTED_DOOR_CMD", str(env.log.parent / "door.py"))
+    assert env.run(DAY_25 + 86400) == 0  # the day after: still reads 2026-11-25
+    assert last_day(env) == "2026-11-26" and len(env.filed()) == 4
+
+
+def test_a_failed_extraction_holds_the_day_back(env, monkeypatch):
+    monkeypatch.setenv("UNROUTED_MODEL_CMD", "false")
+    assert env.run(DAY_24) == 1
+    assert last_day(env) == "2026-11-23"
+    monkeypatch.setenv("UNROUTED_MODEL_CMD", f"{sys.executable} {FAKE_MODEL}")
+    assert env.run(DAY_24 + 3600) == 0
+    assert last_day(env) == "2026-11-24"
+
+
+def test_unreadable_chats_leave_the_missed_days_for_the_next_run(env, monkeypatch):
+    assert env.run(DAY_24) == 0
+    monkeypatch.setenv("UNROUTED_CHATS_CMD", "false")
+    assert unrouted.main(["--state", str(env.state), "--now", str(DAY_25 + 86400)]) == 1
+    assert last_day(env) == "2026-11-24" and env.doc()["ran_at"] == DAY_24
+    monkeypatch.delenv("UNROUTED_CHATS_CMD")
+    assert env.run(DAY_25 + 86400 + 3600) == 0
+    assert last_day(env) == "2026-11-26" and len(env.filed()) == 4
+
+
+def test_a_gap_within_the_bound_is_read_whole(env):
+    assert env.run(DAY_24) == 0
+    assert env.run(DAY_24 + 7 * 86400) == 0  # 2026-11-25 .. 2026-12-01: seven days
+    assert last_day(env) == "2026-12-01" and env.doc()["gaps"] == []
+    assert len(env.filed()) == 4
+
+
+def test_a_gap_beyond_the_bound_is_reported_not_skipped_silently(env, capsys):
+    assert env.run(DAY_24) == 0
+    capsys.readouterr()
+    now = DAY_24 + 20 * 86400  # yesterday is 2026-12-14: 20 days unchecked
+    assert env.run(now) == 0
+    doc = env.doc()
+    assert doc["gaps"] == [
+        {"from": "2026-11-25", "to": "2026-12-07", "days": 13, "noted_at": now}
+    ]
+    assert "13 day(s) 2026-11-25..2026-12-07" in capsys.readouterr().err
+    assert last_day(env) == "2026-12-14"  # the seven newest days were read
+    assert env.filed() == []  # 2026-11-25 was cut: its asks are not filed
+    # The note stays on the page for the state's seven days, then ages out.
+    assert env.run(now + 6 * 86400) == 0
+    assert len(env.doc()["gaps"]) == 1
+    assert env.run(now + 7 * 86400) == 0
+    assert env.doc()["gaps"] == []
+
+
+def test_a_dry_run_backfills_and_writes_nothing(env, capsys):
+    assert env.run(DAY_24) == 0
+    capsys.readouterr()
+    before = (env.state / "unrouted.json").read_text()
+    out = dry(env, DAY_25 + 86400, capsys)
+    assert out["days"] == ["2026-11-25", "2026-11-26"] and out["gap"] is None
+    assert len([i for i in out["items"] if not i["routed"]]) == 4
+    assert (env.state / "unrouted.json").read_text() == before
+    assert env.filed() == []
+    assert json.loads((env.state / "filed.json").read_text()) == {}
+
+
+def test_an_ask_and_a_promise_are_filed_one_way_with_a_receipt_each(env, tmp_path):
+    """One door call per item and one `filed.json`, whatever the kind: the
+    only state besides the unrouted list is that file and the `last_day` mark."""
+    chats = tmp_path / "kinds.jsonl"
+    chats.write_text(
+        "".join(
+            json.dumps(m) + "\n"
+            for m in (
+                chat("2026-11-25T09:00:00.000Z", "user", "do this", owner=True),
+                chat("2026-11-25T09:00:10.000Z", "assistant", "Noted."),
+                chat("2026-11-25T17:00:00.000Z", "user", "thanks", owner=True),
+                chat("2026-11-25T17:00:10.000Z", "assistant", "I will look at it."),
+            )
+        )
+    )
+    assert env.run(DAY_25, "--chats", str(chats)) == 0
+    doc = env.doc()
+    assert sorted(i["kind"] for i in doc["items"]) == ["ask", "promise"]
+    assert all(i["filed"].startswith("spool:") for i in doc["items"])
+    titles = " ".join(f["title"] for f in env.filed())
+    assert "Unrouted ask" in titles and "Unrouted promise" in titles
+    saved = json.loads((env.state / "filed.json").read_text())
+    assert set(saved) == {i["fingerprint"] for i in doc["items"]}
+    assert {v["receipt"] for v in saved.values()} == {i["filed"] for i in doc["items"]}
+    assert sorted(p.name for p in env.state.iterdir()) == [
+        "filed.json",
+        "unrouted.json",
+    ]
 
 
 def test_a_bad_day_is_usage(env):

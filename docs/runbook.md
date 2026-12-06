@@ -2833,8 +2833,8 @@ are unchanged.
 ### Daily unrouted check
 
 The mechanical safety net behind the receipts block (lifekit-stack#687): once a day,
-`scripts/unrouted/unrouted.py` reads every agent's chat of the previous UTC day and checks
-that each owner ask and each agent promise has a receipt. One with none is filed through
+`scripts/unrouted/unrouted.py` reads every agent's chat of each UTC day it has not yet
+processed, up to yesterday, and checks that each owner ask and each agent promise has a receipt. One with none is filed through
 the intake door and listed on the dashboard fleet page as `unrouted`. A false positive costs
 one line on that page: the job never sends a chat message, never writes an agent's memory
 and never messages the owner.
@@ -2872,22 +2872,35 @@ and never messages the owner.
   the same fingerprint; `filed.json` in the state dir keeps the door's receipt. A rerun
   refiles nothing the model returns the same way; a model that splits or merges an item
   (for example an ask plus its linked promise) may file it again.
-- **State.** `/var/lib/lifekit-fleet/unrouted/unrouted.json` keeps the last run's time and the
-  unrouted items of the last 7 days. The fleet publisher reads it through
+- **State.** `/var/lib/lifekit-fleet/unrouted/unrouted.json` keeps the last run's time, the
+  unrouted items of the last 7 days, the cut gaps (below) and `last_day`, the last day
+  processed: the one durable marker of the backfill, with `filed.json` (fingerprint ->
+  door receipt) the only other state the job keeps. The fleet publisher reads it through
   `FLEET_UNROUTED_STATE` and shows a stalled `unrouted-check` row after 26 hours with no run
   (`unrouted.hours` in `fleet-stalled.json`). A run that cannot read the chats records
   nothing, so that row shows it, titled with the first missed day: the day after
-  `last_day`, the latest day any run checked, which a `--day` rerun of an older day
-  leaves alone. Before any run has written the file, the 26 hours count from the
+  `last_day`. Before any run has written the file, the 26 hours count from the
   modification time of `/var/lib/lifekit-fleet/unrouted/` (the installer creates it), so a
   check that never ran once shows the row too.
 - **Dead-man by hand.** `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --check`
   prints the last run's age and exits 1 when there is none or it is older than 26 hours;
-  `missed_day` names the day to rerun.
-- **A missed day.** Each run checks only the day before it, so a day the timer missed is
-  not checked again on its own. When the `unrouted-check` row appears, rerun that day as
-  the admin account, and each later day the timer also missed:
-  `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --day <missed day> --home <main home> --home <second-mate home> --receipt-file /var/lib/lifekit/intake/index.md --receipt-file ~/.local/state/lifekit-kit-held/filed.json`.
+  `missed_day` names the first day not yet processed.
+- **A missed day.** Each run checks every day from the one after `last_day` up to yesterday
+  (the first run, with no `last_day`, checks yesterday only), oldest first, so a day the
+  timer missed (the gateway down at run time, the host off) is read by the next run that
+  gets through, with no step to take. `last_day` moves up one day at a time and only over
+  a day whose chats were read and whose extractions and filings all worked; a day that
+  failed stays before the marker and is read again by the next run, and the items it
+  filed before failing are not filed twice (stable fingerprints, `filed.json`). A receipt
+  lookup that could not answer counts as a receipt and does not hold a day back. A run
+  that cannot read the chats of a day stops there and records nothing for it.
+- **A gap past the bound.** A run reads at most 7 days (`MAX_BACKFILL_DAYS`). Past that,
+  it reads the newest 7, moves `last_day` over the older ones and records them in `gaps`
+  (`from`, `to`, `days`, `noted_at`); it logs the cut, and the fleet page shows a
+  `unrouted-gap-<from>` alert row ("did not read N day(s)") for 7 days. Those days are not
+  checked unless the operator reads them by hand, one at a time, as the admin account:
+  `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --day <day> --home <main home> --home <second-mate home> --receipt-file /var/lib/lifekit/intake/index.md --receipt-file ~/.local/state/lifekit-kit-held/filed.json`.
+  `--day` checks that one day only and moves `last_day` only when it is the day right after it.
 
 **Operator steps** (once, after the merge deploys):
 

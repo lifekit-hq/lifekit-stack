@@ -2553,8 +2553,10 @@ def unrouted_stalls(
     """The check's dead-man: one row once its last run is `unrouted.hours`
     old (26: a daily job that missed a day), its title naming the first missed
     day (the one after `last_day`, the latest day checked) to rerun with
-    `--day`. Never run, it counts from the state dir's `installed_at`. `open`
-    counts its listed items."""
+    `--day`. Never run, it counts from the state dir's `installed_at`. Each
+    gap the check cut for being past its backfill bound (`gaps` in the state,
+    noted by the check and kept for the state's window) is a `gap` row naming
+    the days nobody read. `open` counts its listed items."""
     if cfg is None or "unrouted" not in cfg:
         return [], {
             "read": False,
@@ -2588,6 +2590,29 @@ def unrouted_stalls(
                 "reason": "no-run",
                 "since": since,
                 "threshold": window,
+                "owner": cfg["unrouted"].get("owner", "firstmate"),
+            }
+        )
+    for gap in (doc or {}).get("gaps") or []:
+        try:
+            first, last = gap["from"], gap["to"]
+            since, days = gap["noted_at"], gap["days"]
+            dt.date.fromisoformat(first), dt.date.fromisoformat(last)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not isinstance(since, int) or isinstance(since, bool):
+            continue
+        rows.append(
+            {
+                "source": "unrouted",
+                "id": f"unrouted-gap-{first}",
+                "home_id": None,
+                "title": f"the daily unrouted check did not read {days} day(s):"
+                f" {first}..{last}",
+                "url": None,
+                "reason": "gap",
+                "since": since,
+                "threshold": 0,
                 "owner": cfg["unrouted"].get("owner", "firstmate"),
             }
         )
@@ -3164,6 +3189,7 @@ PROBLEM_PHRASE = {
     "not-judged": "not judged",
     "not-filed": "held, not filed",
     "no-run": "check not run",
+    "gap": "days not checked",
     "behind-main": "behind main",
     "unstamped": "never installed",
     "needs-host-step": "needs host step",
@@ -4328,6 +4354,7 @@ OWNER_BLOCKS = {
 # stalled row.
 ALERT_STALLS = {
     ("unrouted", "no-run"),
+    ("unrouted", "gap"),
     ("job", "attempts-exhausted"),
     ("clip", "no-post"),
     ("clip", "buffer-short"),

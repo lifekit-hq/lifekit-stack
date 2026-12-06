@@ -6,8 +6,9 @@ The receipts block (defaults/agents/shared/receipts.md) asks every agent to file
 an owner ask or its own promise in the turn it is said and show the receipt id.
 This job is the mechanical safety net behind it. Once a day it:
 
-  1. reads every agent's chat of one UTC day (the previous one by default)
-     read-only from the gateway session store (chats.mjs, run in the gateway
+  1. reads every agent's chat of each UTC day from the one after the last day
+     processed (`last_day` in the state file) up to yesterday, at most
+     MAX_BACKFILL_DAYS of them, read-only from the gateway session store (chats.mjs, run in the gateway
      through `docker exec`; the text stays in memory on the host);
   2. keeps the conversations the owner took part in (a message the gateway
      marked senderIsOwner), leaving out cron runs and deploy smoke turns;
@@ -37,10 +38,18 @@ positive costs one line on the fleet page. A receipt it cannot check (gh or the
 hub erroring, a receipt file unreadable) counts as a receipt and is reported in
 `errors`.
 
+A day is processed once its chats were read and every extraction and filing of
+it worked; `last_day` moves up only over such days, in order, so a day that
+failed (or that a down gateway or host never reached) is read again by the next
+run. A gap longer than MAX_BACKFILL_DAYS is not read: the run checks the newest
+MAX_BACKFILL_DAYS days, moves `last_day` over the rest and records the cut days
+in `gaps`, which the fleet page shows (docs/runbook.md "A missed day"). The
+first run, with no `last_day`, checks yesterday only.
+
 The state dir holds `unrouted.json` (schema lifekit-unrouted.v1: the last run's
-time, day, model, the unrouted items of the last WINDOW_DAYS days and the run's
-errors) and `filed.json` (fingerprint -> the door's receipt, so an item is
-filed once).
+time, day, `last_day`, model, the unrouted items of the last WINDOW_DAYS days,
+the cut gaps of those days and the run's errors) and `filed.json` (fingerprint
+-> the door's receipt, so an item is filed once).
 
 Usage:
   unrouted.py [--day YYYY-MM-DD] [--state DIR] [--home DIR ...] [--model M]
@@ -51,7 +60,7 @@ Usage:
 replay test). --no-file lists and writes nothing to the door or the state dir
 and prints the run's items as JSON (a dry run). --check is the dead-man: it
 prints the last run's age and exits 1 when no run is recorded or the last one
-is older than --hours (26), naming the missed day to rerun with --day.
+is older than --hours (26), naming the first day not yet processed.
 
 Environment: UNROUTED_MODEL_CMD (argv that takes the prompt on stdin and prints
 the model's answer; default `claude -p ...` with UNROUTED_CLAUDE, default
@@ -64,6 +73,8 @@ hub check, as intake_shape.py).
 Exit: 0 done; 1 a part failed (the chats unreadable, a model call or a filing
 failed: the state file still records what was found, with `errors`); 64 bad
 usage.
+--day checks that one day only (a manual rerun); `last_day` moves to it only
+when it is the day right after `last_day`.
 """
 
 from __future__ import annotations
@@ -95,6 +106,7 @@ DEFAULT_STATE = "/var/lib/lifekit-fleet/unrouted"
 DEFAULT_MODEL = "haiku"
 DEAD_HOURS = 26
 WINDOW_DAYS = 7
+MAX_BACKFILL_DAYS = 7
 MSG_CUT = 1500
 CHUNK_CHARS = 60_000
 QUOTE_CUT = 160
@@ -145,6 +157,18 @@ Answer with one JSON object and nothing else: {"items": [...]}. No items: {"item
 
 def log(msg: str) -> None:
     print(f"unrouted: {msg}", file=sys.stderr)
+
+
+class Errors(list):
+    """The run's error lines. `retry` counts those a rerun of the day would
+    fix (a failed extraction or filing); a receipt lookup that could not answer
+    counts as a receipt, so it is listed but never holds a day back."""
+
+    retry = 0
+
+    def failed(self, msg: str) -> None:
+        self.append(msg)
+        self.retry += 1
 
 
 def write_json(path: Path, value: object) -> None:
@@ -521,7 +545,7 @@ def fingerprint(agent: str, day: str, session_key: str, ask_at: str, nth: int) -
 
 
 def extract(
-    conv: Conversation, model: str, errors: list[str], costs: list[float]
+    conv: Conversation, model: str, errors: Errors, costs: list[float]
 ) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for lo, hi in chunks(conv):
@@ -529,7 +553,7 @@ def extract(
             answer, cost = ask_model(model, render(conv, lo, hi))
             got = parse_items(answer, lo, hi)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            errors.append(f"{conv.agent}: extraction failed ({exc})"[:240])
+            errors.failed(f"{conv.agent}: extraction failed ({exc})"[:240])
             continue
         if cost is not None:
             costs.append(cost)
@@ -640,7 +664,7 @@ def door_item(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def file_unrouted(
-    items: list[dict[str, Any]], filed: dict[str, Any], errors: list[str], now: int
+    items: list[dict[str, Any]], filed: dict[str, Any], errors: Errors, now: int
 ) -> None:
     argv: list[str] | None = None
     for item in items:
@@ -666,14 +690,14 @@ def file_unrouted(
                 else {}
             )
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            errors.append(
+            errors.failed(
                 f"filing {item['fingerprint']} failed ({exc.__class__.__name__})"
             )
             continue
         rid = got.get("id") if isinstance(got, dict) else None
         if res.returncode != 0 or not rid:
             why = (got.get("reason") if isinstance(got, dict) else None) or res.stderr
-            errors.append(
+            errors.failed(
                 f"filing {item['fingerprint']} failed: {one_line(str(why))[:160]}"
             )
             continue
@@ -685,91 +709,176 @@ def file_unrouted(
         }
 
 
-def run(args: argparse.Namespace) -> int:
-    now = int(args.now or time.time())
-    day = args.day or dt.datetime.fromtimestamp(now - 86400, dt.timezone.utc).strftime(
-        "%Y-%m-%d"
-    )
-    since, until = day_window(day)
-    errors: list[str] = []
-    state = Path(args.state)
+def utc_day(epoch: float) -> str:
+    return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).strftime("%Y-%m-%d")
+
+
+def add_days(day: str, n: int) -> str:
+    return (dt.date.fromisoformat(day) + dt.timedelta(days=n)).isoformat()
+
+
+def valid_day(value: Any) -> str | None:
     try:
-        if args.chats:
-            messages = chats_from_file(Path(args.chats), since, until)
-        else:
-            messages = chats_from_gateway(since, until)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        log(f"chats unreadable: {exc}")
-        return 1  # nothing recorded: the dead-man shows the missed run
+        return dt.date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        return None
+
+
+def plan_days(
+    last_day: str | None, yesterday: str
+) -> tuple[list[str], dict[str, Any] | None]:
+    """The days a run checks, oldest first: every day after `last_day` up to
+    yesterday; with no `last_day`, yesterday only. A gap of more than
+    MAX_BACKFILL_DAYS keeps the newest ones and returns the cut days as
+    {from, to, days}."""
+    if last_day is None:
+        return [yesterday], None
+    first = add_days(last_day, 1)
+    if first > yesterday:
+        return [], None
+    count = (dt.date.fromisoformat(yesterday) - dt.date.fromisoformat(first)).days + 1
+    cut = max(count - MAX_BACKFILL_DAYS, 0)
+    days = [add_days(first, n) for n in range(cut, count)]
+    gap = {"from": first, "to": add_days(first, cut - 1), "days": cut} if cut else None
+    return days, gap
+
+
+def check_day(
+    args: argparse.Namespace,
+    day: str,
+    receipts: Receipts,
+    errors: Errors,
+    costs: list[float],
+) -> tuple[int, list[dict[str, Any]]]:
+    """One day's conversation count and its asks and promises, each with its
+    receipt verdict. Raises when the chats cannot be read."""
+    since, until = day_window(day)
+    if args.chats:
+        messages = chats_from_file(Path(args.chats), since, until)
+    else:
+        messages = chats_from_gateway(since, until)
     convs = conversations(messages)
-    receipts = Receipts(args.home, args.receipt_file, errors)
-    costs: list[float] = []
     found: list[dict[str, Any]] = []
     for conv in convs:
         found.extend(
             assess(conv, extract(conv, args.model, errors, costs), receipts, day)
         )
-    unrouted = [i for i in found if not i["routed"]]
+    return len(convs), found
+
+
+def run(args: argparse.Namespace) -> int:
+    now = int(args.now or time.time())
+    state = Path(args.state)
+    prev = read_json(state / "unrouted.json", {})
+    marker = valid_day(prev.get("last_day"))
+    gap = None
+    if args.day:
+        days = [args.day]
+    else:
+        days, gap = plan_days(marker, utc_day(now - 86400))
+    if gap:
+        log(
+            f"{gap['days']} day(s) {gap['from']}..{gap['to']} are beyond the"
+            f" {MAX_BACKFILL_DAYS}-day bound and are not checked"
+        )
+    if not days:
+        if not args.no_file:
+            write_json(state / "unrouted.json", {**prev, "ran_at": now})
+        print(f"unrouted: nothing to check after {marker}")
+        return 0
+    # `last_day` moves over a day only when the day right after it was
+    # processed cleanly; the cut days of a gap count as passed, and a first run
+    # that fails starts from the day before its own.
+    last = gap["to"] if gap else (marker or add_days(days[0], -1))
+    errors = Errors()
+    receipts = Receipts(args.home, args.receipt_file, errors)
+    costs: list[float] = []
+    dry_items: list[dict[str, Any]] = []
+    total_convs = 0
+    filed = {} if args.no_file else read_json(state / "filed.json", {})
+    gaps = [  # a cut gap stays on the page for the state's window, from its note
+        g
+        for g in (prev.get("gaps") or [])
+        if isinstance(g, dict)
+        and isinstance(g.get("noted_at"), int)
+        and g["noted_at"] > now - WINDOW_DAYS * 86400
+    ]
+    if gap and not args.no_file:
+        gaps.append({**gap, "noted_at": now})
+    reached = True
+    for day in days:
+        before = errors.retry
+        try:
+            convs, found = check_day(args, day, receipts, errors, costs)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            log(f"chats of {day} unreadable: {exc}")
+            reached = False
+            break  # nothing recorded for it: the dead-man shows the missed run
+        unrouted = [i for i in found if not i["routed"]]
+        total_convs += convs
+        if args.no_file:
+            dry_items.extend(found)
+            continue
+        file_unrouted(unrouted, filed, errors, now)
+        write_json(state / "filed.json", filed)
+        if errors.retry == before and last == add_days(day, -1):
+            last = day
+        cutoff = add_days(day, -(WINDOW_DAYS - 1))
+        kept = [
+            i
+            for i in (prev.get("items") or [])
+            if isinstance(i, dict)
+            and cutoff <= str(i.get("day"))
+            and i.get("day") != day
+        ]
+        prev = {
+            "schema": SCHEMA,
+            "ran_at": now,
+            "day": day,
+            "last_day": last,
+            "model": args.model,
+            "conversations": convs,
+            "asks_and_promises": len(found),
+            "routed": len(found) - len(unrouted),
+            "items": sorted(
+                kept
+                + [{k: v for k, v in i.items() if k != "routed"} for i in unrouted],
+                key=lambda i: (str(i.get("day")), str(i.get("at"))),
+            ),
+            "gaps": gaps,
+            "errors": list(errors),
+        }
+        write_json(state / "unrouted.json", prev)
+        print(
+            f"unrouted: {day}: {convs} conversation(s), {len(found)} ask(s)/promise(s),"
+            f" {len(unrouted)} unrouted, {len(errors)} error(s) so far"
+        )
     if args.no_file:
         print(
             json.dumps(
                 {
-                    "day": day,
+                    "day": days[-1],
+                    "days": days,
+                    "gap": gap,
                     "model": args.model,
-                    "conversations": len(convs),
+                    "conversations": total_convs,
                     "cost_usd": round(sum(costs), 4),
-                    "items": found,
-                    "errors": errors,
+                    "items": dry_items,
+                    "errors": list(errors),
                 },
                 indent=1,
             )
         )
-        return 1 if errors else 0
-    filed = read_json(state / "filed.json", {})
-    file_unrouted(unrouted, filed, errors, now)
-    write_json(state / "filed.json", filed)
-    prev = read_json(state / "unrouted.json", {})
-    cutoff = (
-        dt.date.fromisoformat(day) - dt.timedelta(days=WINDOW_DAYS - 1)
-    ).isoformat()
-    kept = [
-        i
-        for i in (prev.get("items") or [])
-        if isinstance(i, dict) and cutoff <= str(i.get("day")) and i.get("day") != day
-    ]
-    doc = {
-        "schema": SCHEMA,
-        "ran_at": now,
-        "day": day,
-        "last_day": max(day, str(prev.get("last_day") or day)),
-        "model": args.model,
-        "conversations": len(convs),
-        "asks_and_promises": len(found),
-        "routed": len(found) - len(unrouted),
-        "items": sorted(
-            kept + [{k: v for k, v in i.items() if k != "routed"} for i in unrouted],
-            key=lambda i: (str(i.get("day")), str(i.get("at"))),
-        ),
-        "errors": errors,
-    }
-    write_json(state / "unrouted.json", doc)
-    print(
-        f"unrouted: {day}: {len(convs)} conversation(s), {len(found)} ask(s)/promise(s),"
-        f" {len(unrouted)} unrouted, {len(errors)} error(s)"
-    )
     for e in errors:
         log(e)
-    return 1 if errors else 0
+    return 1 if errors or not reached else 0
 
 
 def next_day(day: Any) -> str | None:
-    """The day after the latest day checked (`last_day`, which a --day rerun
-    of an older day leaves alone): the first day a stalled check missed, to
-    rerun with --day."""
-    try:
-        return (dt.date.fromisoformat(str(day)) + dt.timedelta(days=1)).isoformat()
-    except ValueError:
-        return None
+    """The day after `last_day`, the last day processed: the first day a
+    stalled check has not checked, where the next run starts."""
+    last = valid_day(day)
+    return add_days(last, 1) if last else None
 
 
 def check(args: argparse.Namespace) -> int:
