@@ -6318,7 +6318,7 @@ def test_an_unset_or_missing_ops_spool_is_unread_not_empty(homes):
 # --- the daily unrouted check (issue 687) ---------------------------------------
 
 
-def unrouted_state(homes, ran_at, items, day="2027-01-14"):
+def unrouted_state(homes, ran_at, items, day="2027-01-14", gaps=()):
     path = homes.tmp / "unrouted.json"
     path.write_text(
         json.dumps(
@@ -6328,6 +6328,7 @@ def unrouted_state(homes, ran_at, items, day="2027-01-14"):
                 "day": day,
                 "last_day": "2027-01-14",
                 "items": items,
+                "gaps": list(gaps),
                 "errors": [],
             }
         )
@@ -6391,6 +6392,32 @@ def test_the_unrouted_check_is_stalled_after_26_hours_without_a_run(homes):
     )
     group = next(g for g in page["stalled"] if g["owner"] == "firstmate")
     assert "unrouted-check" in [i["id"] for i in group["items"]]
+
+
+def test_days_the_unrouted_check_cut_are_a_gap_alert_on_the_page(homes):
+    """A run that found more missed days than its backfill bound records the
+    cut days in `gaps`; the page lists them as an alert row, not silently."""
+    gaps = [
+        {"from": "2027-01-01", "to": "2027-01-07", "days": 7, "noted_at": NOW - 3600},
+        {"from": "bad", "to": "2027-01-07", "days": 1, "noted_at": NOW},
+        {"from": "2027-01-02", "noted_at": NOW},
+    ]
+    path = unrouted_state(homes, NOW - 3600, [], gaps=gaps)
+    env = {"FLEET_NOW": str(NOW), "FLEET_UNROUTED_STATE": str(path)}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    rows = [i for g in page["stalled"] for i in g["items"] if i["source"] == "unrouted"]
+    assert [(r["id"], r["reason"]) for r in rows] == [
+        ("unrouted-gap-2027-01-01", "gap")
+    ]
+    assert rows[0]["title"] == (
+        "the daily unrouted check did not read 7 day(s): 2027-01-01..2027-01-07"
+    )
+    assert rows[0]["since"] == NOW - 3600 and rows[0]["threshold"] == 0
+    group = next(g for g in page["stalled"] if g["owner"] == "firstmate")
+    assert "unrouted-gap-2027-01-01" in [i["id"] for i in group["items"]]
+    assert page["errors"] == []
+    assert fleet_status.is_alert(rows[0])  # an alert, never an item of the ask queue
 
 
 def test_a_missing_or_unreadable_unrouted_state_is_said_not_guessed(homes):
