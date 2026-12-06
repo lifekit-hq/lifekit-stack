@@ -4325,6 +4325,8 @@ is a stalled row under `firstmate`, with its line count per lens. Kit's held ite
 (`doc_door.open_hours`, 24, owner `life`), read by `docker exec` into the gateway like the job
 ages ("Document door"). Open needs-you entries are one more (`needs_you.hours`, 24, owner `life`),
 read from Kit's ledger (`FLEET_NEEDS_YOU_LEDGER`) by the same read as the queue items.
+Pending finance items are one more (`finance.hours`, 48, owner `finance`), read from
+`FLEET_FINANCE_CMD` by the same read as the queue items (README "Stalled items").
 Pending fm-inbox notes are one more (`inbox.hours`, 48, owner `firstmate`): each
 `FM_HOMES` home's `state/inbox/*.note`, needing no setting (README "Stalled items").
 The two door spools are one more each (issue 744): the intake door's gateway spool after
