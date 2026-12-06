@@ -25,16 +25,19 @@ sections"). Everything is read from structured sources, never from prose:
   stalled       items whose state has not changed for their queue's threshold
                 (fleet-stalled.json beside this script): GitHub issues of the
                 registered projects, backlog items, jobq jobs, A2A threads,
-                devclaw goals and tasks, and items left in the Shape stage
+                devclaw goals and tasks, items left in the Shape stage
                 (shaping items, owner-ask issues without `ready`) past
-                `shape.days`
+                `shape.days`, and the intake index's open rows (waiting to be
+                evaluated, parked past their recheck date, accepted but never
+                shaped) past the `intake` rules
   clip_queue    one row per clip channel from the clip queue's own outputs
                 (daily-check.json, egress.json, queue-run.json, events.jsonl
                 and the channel state directories, read-only): waiting, oldest
                 age, buffer days, state counts, 7-day event counts, egress,
                 stalled
   items         one record per open finance item (FLEET_FINANCE_CMD), per
-                needs-you decision (Kit's ledger), per waiting or running job
+                needs-you decision (Kit's ledger), per open intake-index row
+                (FLEET_INTAKE_INDEX), per waiting or running job
                 (`jobq.py list --json` in the gateway), per open doc-door
                 document (`door.py list --json` in the gateway) and per open
                 devclaw goal or task (FLEET_DEVCLAW_CMD), each with the item
@@ -78,6 +81,8 @@ and agent promises with no receipt, and the check's last run for its dead-man;
 unset: not read),
 FLEET_DOC_DOOR_CMD (the same for doc-door's open documents, `door.py list
 --json`; empty skips them, unset skips them too when FLEET_INTAKE_CMD is set),
+FLEET_INTAKE_INDEX (the intake index.md, written by skills/video-eval; unset: not
+read),
 FLEET_INSTALLED_PROM (the release gauge's lifekit_installed.prom, which says
 per installed component whether it is behind main; unset: not read),
 FLEET_DEPLOY_STATE (the deploy's deploy-state.json, which says how the last
@@ -1056,6 +1061,8 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             for key in ("ask_label_prefixes", "id_prefixes"):
                 assert isinstance(shape.get(key, []), list)
                 assert all(isinstance(v, str) and v for v in shape.get(key, []))
+        if "intake" in cfg:
+            check_intake_block(cfg["intake"], owners)
         assert isinstance(github["held_labels"], list)
         assert isinstance(github["repo_owners"], dict)
         assert set(github["repo_owners"].values()) <= set(owners)
@@ -1750,6 +1757,11 @@ NATIVE_A2A = {
         "log-pending": "working",
     },
     "unrouted": {"not filed": "submitted"},
+    "intake-index": {
+        "captured": "submitted",
+        "parked": "submitted",
+        "accepted": "submitted",
+    },
     "devclaw": {
         "new": "submitted",
         "pending": "submitted",
@@ -3037,6 +3049,208 @@ def ops_spool_stalls(
     )
 
 
+# --- the intake index (issue 740) ---------------------------------------------------
+#
+# The intake index (`index.md`, FLEET_INTAKE_INDEX) holds one row per judged item,
+# written only by skills/video-eval/video.py; the shape step adds `status` and `ref`
+# to a row it took on. An index row is an item of kind `idea`; its stage is where
+# the row itself says it waits, and a row someone else owns, or one that is done,
+# is no item here:
+#
+#   Capture   no verdict yet: captured, waiting to be evaluated
+#   Evaluate  `park`: judged, held until its `recheck` date
+#   Shape     `accept` or `adopt` with no `status`: nothing has opened its shaping
+#             item (a `shaping` row is that item, counted by the Shape clock; a
+#             `handed-off` row is the issue's, a `dropped` one is done)
+#
+# `drop` is done. The store (`intake-index`) is a detail field of each item.
+
+INTAKE_INDEX_COLUMNS = (
+    "date",
+    "kind",
+    "origin",
+    "category",
+    "source",
+    "title",
+    "gist",
+    "verdict",
+    "reason",
+    "project",
+    "recheck",
+    "next step or why",
+    "rubric",
+    "report",
+)
+INTAKE_INDEX_MARKS = ("status", "ref")
+INTAKE_ENVELOPE = {"owner": "firstmate", "class": "unclear", "store": "intake-index"}
+INTAKE_KIND = "idea"
+INTAKE_STAGES = ("capture", "evaluate", "shape")
+# (stage, native state) of a row by its verdict.
+INTAKE_VERDICT_STAGE = {
+    "": ("capture", "captured"),
+    "park": ("evaluate", "parked"),
+    "accept": ("shape", "accepted"),
+    "adopt": ("shape", "accepted"),
+}
+# The threshold key and the stalled reason of each stage's rule.
+INTAKE_RULES = {
+    "capture": ("hours", "evaluate-pending"),
+    "evaluate": ("recheck_grace_hours", "recheck-due"),
+    "shape": ("hours", "not-shaped"),
+}
+
+
+def check_intake_block(block: Any, owners: list[str]) -> None:
+    """The `intake` block: `owner`, then `idea`, the item kind, keyed by stage
+    (`capture.hours`, `evaluate.recheck_grace_hours`, `shape.hours`); a stage
+    left out has no rule. Never keyed by store."""
+    assert isinstance(block, dict) and block.get("owner", "firstmate") in owners
+    assert set(block) <= {"owner", INTAKE_KIND}
+    kind = block.get(INTAKE_KIND, {})
+    assert isinstance(kind, dict) and set(kind) <= set(INTAKE_STAGES)
+    for stage, rule in kind.items():
+        key = INTAKE_RULES[stage][0]
+        assert isinstance(rule, dict) and set(rule) == {key}
+        value = rule[key]
+        assert isinstance(value, (int, float)) and not isinstance(value, bool)
+        assert value >= 0 if stage == "evaluate" else value > 0
+
+
+def intake_index_read(
+    errors: list[str],
+) -> tuple[list[dict[str, Any]] | None, dict[str, Any]]:
+    """The index's open rows (FLEET_INTAKE_INDEX), each `{stage, state, native,
+    title, since, recheck, ...}`. Unset, missing or unreadable, or holding a table
+    row of a width this does not know (the rubric's columns changed): unread,
+    never guessed as empty."""
+    path = os.environ.get("FLEET_INTAKE_INDEX", "")
+    if not path:
+        return None, {"read": False, "reason": "FLEET_INTAKE_INDEX is not set"}
+    try:
+        text = Path(path).read_text()
+    except OSError as exc:
+        errors.append(f"intake index unreadable ({exc.__class__.__name__})")
+        return None, {"read": False, "reason": "intake index unreadable"}
+    names = INTAKE_INDEX_COLUMNS + INTAKE_INDEX_MARKS
+    newest: dict[str, dict[str, str]] = {}
+    for line in text.splitlines():
+        if not line.startswith("| ") or line.startswith("| date |"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if set(cells) == {"---"}:
+            continue
+        if len(cells) not in (len(INTAKE_INDEX_COLUMNS), len(names)):
+            errors.append("intake index has a row of an unknown width: not read")
+            return None, {"read": False, "reason": "intake index row of unknown width"}
+        row = dict(zip(names, cells))
+        newest[row["source"]] = row  # the index only grows: the last judging counts
+    rows = []
+    for row in newest.values():
+        verdict = INTAKE_VERDICT_STAGE.get(row["verdict"])
+        if verdict is None or row.get("status"):
+            continue
+        stage, state = verdict
+        recheck = parse_time(f"{row['recheck']}T00:00:00Z") if row["recheck"] else None
+        rows.append(
+            {
+                "stage": stage,
+                "state": state,
+                "native": f"{row['source']}@{row['rubric']}",
+                "title": row["title"] or row["source"],
+                "url": row["source"] if row["source"].startswith("http") else None,
+                "origin": row["origin"],
+                "since": parse_time(f"{row['date']}T00:00:00Z"),
+                "recheck": recheck,
+            }
+        )
+    return rows, {"read": True, "reason": None}
+
+
+def intake_index_items(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """One `idea` item per open index row: its stage (`Capture`, `Evaluate` or
+    `Shape`), `since` the row's date, its A2A state `submitted` with the
+    index's own word (`captured`, `parked`, `accepted`) in `native_state`."""
+    return [
+        envelope_item(
+            INTAKE_ENVELOPE,
+            "intake-index",
+            INTAKE_KIND,
+            r["native"],
+            title=r["title"],
+            ref=r["url"],
+            since=r["since"],
+            origin=r["origin"],
+            state=r["state"],
+            stage=r["stage"].capitalize(),
+        )
+        for r in rows or []
+    ]
+
+
+def intake_index_stalls(
+    rows: list[dict[str, Any]] | None,
+    source: dict[str, Any],
+    cfg: dict[str, Any] | None,
+    now: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The three index rules, keyed by kind and stage in `intake.idea`: a row
+    with no verdict for `capture.hours` (`evaluate-pending`, from its date), a
+    parked row whose `recheck` date passed `evaluate.recheck_grace_hours` ago
+    (`recheck-due`, from the recheck date), and an `accept` or `adopt` row with
+    no `status` for `shape.hours` (`not-shaped`, from its date: it counts rows
+    from before the shaper's `.shape-since` too). The source's `open` and
+    `oldest` count every open row, stalled or not, with the same per stage."""
+    if cfg is None or "intake" not in cfg:
+        return [], {
+            "read": False,
+            "reason": "no intake thresholds in fleet-stalled.json",
+        }
+    if rows is None:
+        return [], source
+    rules = cfg["intake"].get(INTAKE_KIND, {})
+    owner = cfg["intake"].get("owner", "firstmate")
+    out = []
+    for r in rows:
+        stage = r["stage"]
+        if stage not in rules:
+            continue
+        key, reason = INTAKE_RULES[stage]
+        window = int(rules[stage][key] * 3600)
+        since = r["recheck"] if stage == "evaluate" else r["since"]
+        if since is None or now - since < window:
+            continue
+        out.append(
+            {
+                "source": "intake-index",
+                "id": r["native"],
+                "home_id": None,
+                "title": one_line(r["title"], TITLE_CUT),
+                "url": r["url"],
+                "reason": reason,
+                "since": since,
+                "threshold": window,
+                "owner": owner,
+                "kind": INTAKE_KIND,
+                "stage": stage,
+                "store": "intake-index",
+                "state": r["state"],
+            }
+        )
+
+    def tally(mine: list[dict[str, Any]]) -> dict[str, Any]:
+        sinces = [r["since"] for r in mine if r["since"] is not None]
+        return {"open": len(mine), "oldest": min(sinces, default=None)}
+
+    return out, {
+        "read": True,
+        "reason": None,
+        **tally(rows),
+        "stages": {
+            s: tally([r for r in rows if r["stage"] == s]) for s in INTAKE_STAGES
+        },
+    }
+
+
 DEPLOY_STATES = ("ok", "needs-host-step", "failed")
 
 
@@ -3147,6 +3361,7 @@ PROBLEM_SOURCE_KEY = {
     "cron": "cron",
     "intake-spool": "intake_spool",
     "ops-spool": "ops_spool",
+    "intake-index": "intake",
 }
 PROBLEM_PHRASE = {
     "no-status-line": "silent",
@@ -3176,6 +3391,9 @@ PROBLEM_PHRASE = {
     "run-late": "cron late",
     "run-missing": "cron missing",
     "spool-aged": "held in spool",
+    "evaluate-pending": "waiting to be evaluated",
+    "recheck-due": "recheck due",
+    "not-shaped": "accepted, not shaped",
 }
 
 
@@ -4136,15 +4354,7 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             stalled_source="scout-judge",
         )
     )
-    out.append(
-        unadapted(
-            "intake-index",
-            "Intake index",
-            "evaluate",
-            "intake-index",
-            "no intake-index adapter merged",
-        )
-    )
+    out.extend(intake_index_parts(ctx, of, hit))
     out.append(
         from_items("finance", "Finance items", "evaluate", "finance-db", "finance")
     )
@@ -4310,6 +4520,7 @@ PIPELINE_SOURCES = {
 OWNER_BLOCKS = {
     "inbox": "inbox",
     "unrouted": "unrouted",
+    "intake-index": "intake",
     "intake-spool": "intake_spool",
     "ops-door-spool": "ops_spool",
     "scout": "scout",
@@ -4493,6 +4704,44 @@ def known_issues(ctx: dict[str, Any]) -> set[str]:
     return found
 
 
+def intake_index_parts(ctx: dict[str, Any], of: Any, hit: Any) -> list[dict[str, Any]]:
+    """The intake index's three parts, one per stage it holds items at (`idea` at
+    Capture, Evaluate and Shape), counted by the source's own per-stage tally;
+    each stage's threshold is its rule's, none when the stage has no rule."""
+    cfg, sources = ctx["cfg"], ctx["sources"]
+    src = (sources or {}).get("intake")
+    rules = ((cfg or {}).get("intake") or {}).get(INTAKE_KIND, {})
+    titles = {
+        "capture": "Intake index: waiting to be evaluated",
+        "evaluate": "Intake index: parked",
+        "shape": "Intake index: accepted, not shaped",
+    }
+    parts = []
+    for stage in INTAKE_STAGES:
+        args = ("intake-index", titles[stage], stage, "intake-index")
+        if src is None:
+            parts.append(of(*args, read=False, reason=NO_THRESHOLDS))
+        elif not src.get("read") or "stages" not in src:
+            parts.append(
+                of(*args, read=False, reason=src.get("reason") or "source not read")
+            )
+        else:
+            key, reason = INTAKE_RULES[stage]
+            cut = rules[stage][key] * 3600 if stage in rules else None
+            tally = src["stages"][stage]
+            parts.append(
+                of(
+                    *args,
+                    read=True,
+                    count=tally["open"],
+                    oldest=tally["oldest"],
+                    threshold=cut,
+                    stalled=hit(cut, "intake-index", reason),
+                )
+            )
+    return parts
+
+
 def github_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
     """Open issues of the registered projects, from the issues the open-PR
     refresh read."""
@@ -4616,6 +4865,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     needs_entries, needs_source = needs_you_read(errors)
     devclaw_entries, devclaw_source = devclaw_read(errors)
     unrouted_doc, unrouted_source = unrouted_read(errors)
+    intake_rows, intake_source = intake_index_read(errors)
     spool: dict[str, Any] | None = None
     spool_argv = spool_cmd()
     if spool_argv is not None:
@@ -4663,6 +4913,9 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             cfg, spool, args.now
         )
         ops_spool_rows, ops_spool_source = ops_spool_stalls(cfg, ops, args.now)
+        intake_stall_rows, intake_stalled = intake_index_stalls(
+            intake_rows, intake_source, cfg, args.now
+        )
         stalled_rows = (
             found
             + issues
@@ -4683,6 +4936,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             + cron_rows
             + intake_spool_rows
             + ops_spool_rows
+            + intake_stall_rows
         )
         stalled = stalled_section(stalled_rows, cfg["owners"])
         sources = {
@@ -4710,6 +4964,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "cron": cron_source,
             "intake_spool": intake_spool_source,
             "ops_spool": ops_spool_source,
+            "intake": intake_stalled,
         }
     depth: dict[str, Any] | None = None
     if os.environ.get("FLEET_INTAKE_CMD") != "":
@@ -4742,6 +4997,10 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         ("doc_door", lambda _errors: door_read),
         ("devclaw", lambda _errors: devclaw_got),
         ("unrouted", lambda _errors: (unrouted_items(unrouted_doc), unrouted_source)),
+        (
+            "intake_index",
+            lambda _errors: (intake_index_items(intake_rows), intake_source),
+        ),
     ):
         got, item_sources[name] = read(errors)
         counted.extend(got)

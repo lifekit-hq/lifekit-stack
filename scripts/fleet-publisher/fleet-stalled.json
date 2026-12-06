@@ -27,6 +27,14 @@
   "devclaw": {"idle_hours": 48, "owner": "dev"},
   "inbox": {"hours": 48, "owner": "firstmate"},
   "cron": {"failed_runs": 2, "late_hours": 6, "owner": "ops"},
+  "intake": {
+    "owner": "firstmate",
+    "idea": {
+      "capture": {"hours": 48},
+      "evaluate": {"recheck_grace_hours": 0},
+      "shape": {"hours": 48}
+    }
+  },
   "intake_spool": {"hours": 6, "owner": "ops"},
   "ops_spool": {"minutes": 15, "owner": "ops"}
 }

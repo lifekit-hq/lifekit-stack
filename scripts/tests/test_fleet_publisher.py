@@ -34,6 +34,7 @@ NO_LIVE_SOURCES = {
     "FLEET_INTENTS_CMD": "",
     "FLEET_SCHEDULED_MANIFEST": "/nonexistent",
     "FLEET_DEPLOY_STATE": "",
+    "FLEET_INTAKE_INDEX": "",
 }
 
 
@@ -5772,6 +5773,7 @@ def test_an_intake_hand_off_past_its_hours_is_a_stalled_row_with_its_failures(ho
             "last_reason": "unknown project",
         },
     )
+    env.update(intake_index_env(homes))  # idea:capture is read only with both stores
     assert homes.run(side_home(homes), **env).returncode == 0
     page = status(homes)
     (row,) = spool_rows(page, "intake-spool")
@@ -5799,7 +5801,9 @@ def test_an_intake_hand_off_past_its_hours_is_a_stalled_row_with_its_failures(ho
     idea = pipeline_by_id(page)["idea:capture"]
     assert idea["read"] is True and idea["count"] == 3
     assert idea["threshold_s"] == 6 * 3600 and idea["stalled"] == 1
-    assert idea["owner"] == "ops" and idea["stores"] == ["intake-spool"]
+    # the spool is ops's, the index firstmate's: no single owner for the row
+    assert idea["owner"] is None
+    assert sorted(idea["stores"]) == ["intake-index", "intake-spool"]
     labels = [p["label"] for p in page["problems"]["shown"]]
     assert "intake hand-off for lifekit-stack held in spool" in labels
 
@@ -5839,6 +5843,302 @@ def test_an_unread_intake_spool_is_unread_not_empty(homes):
     page = status(homes)
     assert page["stalled_sources"]["intake_spool"]["read"] is False
     assert page["errors"] == ["intake spool unreadable (ValueError)"]
+
+
+# --- The intake index is a queue: capture, evaluate and shape rows (issue 740) ---
+
+INTAKE_HEADER = (
+    "| date | kind | origin | category | source | title | gist | verdict | reason "
+    "| project | recheck | next step or why | rubric | report |\n"
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+)
+
+
+def day(offset_days):
+    """The UTC date `offset_days` before the tests' NOW, as the index writes it."""
+    return time.strftime("%Y-%m-%d", time.gmtime(NOW - offset_days * DAY))
+
+
+def index_row(date, source, verdict, recheck="", status=None, ref="", **cells):
+    fields = [
+        date,
+        "video",
+        "feed",
+        "tooling",
+        source,
+        cells.get("title", f"Title of {source}"),
+        "gist",
+        verdict,
+        "reason",
+        "-",
+        recheck,
+        "next step",
+        cells.get("rubric", "r1"),
+        "-",
+    ]
+    if status is not None:
+        fields += [status, ref]
+    return "| " + " | ".join(fields) + " |\n"
+
+
+def intake_index_env(homes, *rows):
+    path = homes.tmp / "index.md"
+    path.write_text("# Intake index\n\n" + INTAKE_HEADER + "".join(rows))
+    return {"FLEET_NOW": str(NOW), "FLEET_INTAKE_INDEX": str(path)}
+
+
+def index_rows(page):
+    return {r["id"]: r for r in spool_rows(page, "intake-index")}
+
+
+def test_the_index_rows_are_items_of_kind_idea_at_capture_evaluate_and_shape(homes):
+    env = intake_index_env(
+        homes,
+        index_row(day(1), "https://v/new", "", title="Just captured"),
+        index_row(day(30), "https://v/park", "park", recheck=day(-10)),
+        index_row(day(3), "https://v/accept", "accept"),
+        index_row(day(3), "https://v/adopt", "adopt"),
+    )
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert page["item_sources"]["intake_index"] == {"read": True, "reason": None}
+    items = {i["id"]: i for i in page["items"] if i["source"] == "intake-index"}
+    assert set(items) == {
+        "intake-index:https://v/new@r1",
+        "intake-index:https://v/park@r1",
+        "intake-index:https://v/accept@r1",
+        "intake-index:https://v/adopt@r1",
+    }
+    new = items["intake-index:https://v/new@r1"]
+    assert (new["kind"], new["stage"], new["store"], new["state"]) == (
+        "idea",
+        "Capture",
+        "intake-index",
+        "submitted",
+    )
+    assert new["title"] == "Just captured" and new["owner"] == "firstmate"
+    assert new["since"] == NOW - DAY - 8 * 3600  # the row's date, midnight UTC
+    stages = {i["id"].split("/")[-1]: i["stage"] for i in items.values()}
+    assert stages == {
+        "new@r1": "Capture",
+        "park@r1": "Evaluate",
+        "accept@r1": "Shape",
+        "adopt@r1": "Shape",
+    }
+    assert {i["native_state"] for i in items.values()} == {
+        "captured",
+        "parked",
+        "accepted",
+    }
+    assert page["errors"] == []
+
+
+def test_a_row_with_a_status_a_drop_or_an_older_judging_is_not_an_open_item(homes):
+    env = intake_index_env(
+        homes,
+        index_row(day(20), "https://v/shaping", "accept", status="shaping", ref="x"),
+        index_row(day(20), "https://v/handed", "adopt", status="handed-off", ref="u"),
+        index_row(day(20), "https://v/dropped", "accept", status="dropped"),
+        index_row(day(20), "https://v/drop", "drop"),
+        index_row(day(20), "https://v/again", "park", recheck=day(5)),
+        index_row(day(2), "https://v/again", "accept"),
+    )
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    ids = [i["id"] for i in page["items"] if i["source"] == "intake-index"]
+    assert ids == ["intake-index:https://v/again@r1"]
+    (item,) = [i for i in page["items"] if i["source"] == "intake-index"]
+    assert item["stage"] == "Shape"  # the newest row of a source is the one that counts
+    assert not spool_rows(page, "intake-index") or all(
+        r["id"] == "https://v/again@r1" for r in spool_rows(page, "intake-index")
+    )
+
+
+def test_the_three_rules_mark_a_pending_a_due_recheck_and_an_unshaped_row(homes):
+    env = intake_index_env(
+        homes,
+        index_row(day(5), "https://v/pending", "", title="Never judged"),
+        index_row(day(1), "https://v/fresh", ""),  # under 48h: not stalled
+        index_row(day(40), "https://v/due", "park", recheck=day(2)),
+        index_row(day(40), "https://v/later", "park", recheck=day(-9)),
+        index_row(day(60), "https://v/orphan", "accept"),
+        index_row(day(1), "https://v/soon", "adopt"),
+    )
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    rows = index_rows(page)
+    assert set(rows) == {
+        "https://v/pending@r1",
+        "https://v/due@r1",
+        "https://v/orphan@r1",
+    }
+    pending, due, orphan = (
+        rows["https://v/pending@r1"],
+        rows["https://v/due@r1"],
+        rows["https://v/orphan@r1"],
+    )
+    assert pending["reason"] == "evaluate-pending" and pending["stage"] == "capture"
+    assert pending["since"] == NOW - 5 * DAY - 8 * 3600
+    assert pending["threshold"] == 48 * 3600
+    assert due["reason"] == "recheck-due" and due["stage"] == "evaluate"
+    assert due["since"] == NOW - 2 * DAY - 8 * 3600  # from the recheck date
+    assert due["threshold"] == 0
+    assert orphan["reason"] == "not-shaped" and orphan["stage"] == "shape"
+    assert orphan["since"] == NOW - 60 * DAY - 8 * 3600
+    for row in rows.values():
+        assert (row["kind"], row["store"], row["source"]) == (
+            "idea",
+            "intake-index",
+            "intake-index",
+        )
+    assert due["state"] == "parked" and orphan["state"] == "accepted"
+    (group,) = [g for g in page["stalled"] if pending in g["items"]]
+    assert group["owner"] == "firstmate"
+    src = page["stalled_sources"]["intake"]
+    assert src["read"] is True and src["open"] == 6
+    assert src["stages"]["capture"]["open"] == 2
+    assert src["stages"]["evaluate"]["open"] == 2
+    assert src["stages"]["shape"]["open"] == 2
+    labels = [p["label"] for p in page["problems"]["shown"]]
+    assert "Never judged waiting to be evaluated" in labels
+
+
+def test_an_accepted_row_older_than_the_shaper_cutoff_still_stalls_without_a_status(
+    homes,
+):
+    # The shaper opens only rows dated on or after `.shape-since`; the earlier
+    # accept/adopt rows never get a status, and this rule is how they show.
+    env = intake_index_env(homes, index_row(day(45), "https://v/early", "adopt"))
+    assert homes.run(side_home(homes), **env).returncode == 0
+    (row,) = spool_rows(status(homes), "intake-index")
+    assert row["reason"] == "not-shaped"
+
+
+def test_the_index_rows_are_pipeline_rows_by_kind_and_stage_with_their_threshold(
+    homes,
+):
+    env = intake_index_env(
+        homes,
+        index_row(day(5), "https://v/pending", ""),
+        index_row(day(40), "https://v/due", "park", recheck=day(2)),
+        index_row(day(60), "https://v/orphan", "accept"),
+        index_row(day(1), "https://v/soon", "accept"),
+    )
+    assert homes.run(side_home(homes), **env).returncode == 0
+    got = pipeline_by_id(status(homes))
+    shape = got["idea:shape"]
+    assert shape["read"] is True and shape["count"] == 2 and shape["stalled"] == 1
+    assert shape["threshold_s"] == 48 * 3600 and shape["owner"] == "firstmate"
+    assert shape["stores"] == ["intake-index"]
+    evaluate = got["idea:evaluate"]
+    assert evaluate["read"] is True and evaluate["count"] == 1
+    assert evaluate["stalled"] == 1 and evaluate["threshold_s"] == 0
+    assert "intake-index" in evaluate["stores"]
+    capture = got["idea:capture"]
+    assert "intake-index" in capture["stores"]
+
+
+def test_an_unset_or_unreadable_index_is_unread_never_empty(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    page = status(homes)
+    assert page["stalled_sources"]["intake"]["read"] is False
+    assert page["item_sources"]["intake_index"]["read"] is False
+    assert pipeline_by_id(page)["idea:shape"]["read"] is False
+    assert not spool_rows(page, "intake-index")
+    env = {"FLEET_NOW": str(NOW), "FLEET_INTAKE_INDEX": str(homes.tmp / "gone.md")}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert page["stalled_sources"]["intake"]["read"] is False
+    assert page["errors"] == ["intake index unreadable (FileNotFoundError)"]
+    assert pipeline_by_id(page)["idea:evaluate"]["read"] is False
+
+
+def test_an_index_row_of_an_unknown_width_leaves_the_index_unread(homes):
+    env = intake_index_env(homes, index_row(day(60), "https://v/a", "accept"))
+    path = Path(env["FLEET_INTAKE_INDEX"])
+    path.write_text(path.read_text() + "| a | b | c |\n")
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert page["stalled_sources"]["intake"]["read"] is False
+    assert not spool_rows(page, "intake-index")
+    assert page["errors"] == ["intake index has a row of an unknown width: not read"]
+
+
+def test_an_empty_index_is_read_with_nothing_open(homes):
+    env = intake_index_env(homes)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    src = page["stalled_sources"]["intake"]
+    assert src["read"] is True and src["open"] == 0 and src["oldest"] is None
+    assert not spool_rows(page, "intake-index")
+    assert pipeline_by_id(page)["idea:shape"]["count"] == 0
+
+
+def test_the_intake_thresholds_are_keyed_by_kind_and_stage_and_follow_the_config(
+    homes,
+):
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    assert cfg["intake"]["idea"] == {
+        "capture": {"hours": 48},
+        "evaluate": {"recheck_grace_hours": 0},
+        "shape": {"hours": 48},
+    }
+    env = intake_index_env(
+        homes,
+        index_row(day(5), "https://v/pending", ""),
+        index_row(day(40), "https://v/due", "park", recheck=day(2)),
+        index_row(day(3), "https://v/orphan", "accept"),
+    )
+    cfg["intake"]["idea"]["capture"]["hours"] = 24 * 30
+    cfg["intake"]["idea"]["evaluate"]["recheck_grace_hours"] = 24 * 10
+    del cfg["intake"]["idea"]["shape"]
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    env["FLEET_STALLED_CONFIG"] = str(path)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert not spool_rows(page, "intake-index")  # none of the three is over its rule
+    got = pipeline_by_id(page)
+    assert got["idea:shape"]["count"] == 1 and got["idea:shape"]["threshold_s"] is None
+    assert got["idea:shape"]["stalled"] is None  # no rule, so nothing is counted
+
+
+def test_no_intake_block_leaves_the_index_unread(homes):
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    del cfg["intake"]
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    env = intake_index_env(homes, index_row(day(60), "https://v/a", "accept"))
+    env["FLEET_STALLED_CONFIG"] = str(path)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert page["stalled_sources"]["intake"]["read"] is False
+    assert not spool_rows(page, "intake-index")
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"owner": "nobody"},
+        {"idea": {"capture": {"hours": 0}}},
+        {"idea": {"capture": {"hours": "48"}}},
+        {"idea": {"evaluate": {"recheck_grace_hours": -1}}},
+        {"idea": {"shape": {"days": 2}}},
+        {"idea": {"build": {"hours": 2}}},
+        {"intake-index": {"capture": {"hours": 2}}},  # keyed by store: refused
+    ],
+)
+def test_a_malformed_intake_block_marks_nothing(homes, block):
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    cfg["intake"] = {"owner": "firstmate", **block}
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    env = intake_index_env(homes, index_row(day(60), "https://v/a", "accept"))
+    env["FLEET_STALLED_CONFIG"] = str(path)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert page["stalled"] is None and page["stalled_sources"] is None
+    assert page["errors"]
 
 
 def door_spool_file(spool, name, epoch_ms, **fields):
@@ -6489,6 +6789,7 @@ def test_unset_item_sources_say_so_and_the_existing_page_is_unchanged(homes):
         "doc_door": {"read": False, "reason": "doc-door skipped"},
         "devclaw": {"read": False, "reason": "FLEET_DEVCLAW_CMD is not set"},
         "unrouted": {"read": False, "reason": "FLEET_UNROUTED_STATE is not set"},
+        "intake_index": {"read": False, "reason": "FLEET_INTAKE_INDEX is not set"},
     }
     assert page["errors"] == []
 
@@ -7352,6 +7653,7 @@ PIPELINE_IDS = (
     "idea:evaluate",
     "finance:evaluate",
     "ask:shape",
+    "idea:shape",
     "build:shape",
     "build:build",
     "clip:build",
