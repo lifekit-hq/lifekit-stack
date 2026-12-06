@@ -2551,9 +2551,9 @@ def unrouted_stalls(
     now: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The check's dead-man: one row once its last run is `unrouted.hours`
-    old (26: a daily job that missed a day), its title naming the first missed
-    day (the one after `last_day`, the latest day checked) to rerun with
-    `--day`. Never run, it counts from the state dir's `installed_at`. Each
+    old (26: a daily job that missed a day), its title naming the first day not
+    yet processed (the one after `last_day`, the last day the check processed;
+    the next run backfills it on its own). Never run, it counts from the state dir's `installed_at`. Each
     gap the check cut for being past its backfill bound (`gaps` in the state,
     noted by the check and kept for the state's window) is a `gap` row naming
     the days nobody read. `open` counts its listed items."""
