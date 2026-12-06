@@ -404,7 +404,7 @@ line), never a guess.
   duration, an exhausted job or a passed deadline). `stalled[]` is
   `[{owner, count, items: [{source, id, home_id, title, url, reason, since,
   threshold}]}]` in the config's `owners` order (a count of 0 is kept), oldest
-  `since` first. `source` is `backlog`, `issue`, `job`, `thread`, `clip`, `scout`, `scout-judge`, `held`, `installed`, `shape`, `doc`, `devclaw`, `note`, `cron`, `intake-spool`, `ops-spool` or `unrouted`; `reason` is
+  `since` first. `source` is `backlog`, `issue`, `job`, `thread`, `clip`, `scout`, `scout-judge`, `held`, `installed`, `shape`, `doc`, `devclaw`, `note`, `cron`, `intake-spool`, `ops-spool`, `intake-index` or `unrouted`; `reason` is
   `no-status-line`, `no-update`, `attempts-exhausted`, `waiting`,
   `past-deadline`, `no-turn`, `no-post`, `buffer-short`, `failed-old`, `running-stuck`, `pending-aged`, `no-output`, `not-judged`, `not-filed`, `behind-main`, `unstamped`, `needs-host-step`, `deploy-failed`, `not-ready`, `open`, `idle`, `unacknowledged`, `run-failed`, `run-late`, `run-missing`, `spool-aged` or `no-run` (a `cron` row's `id` is `<agent>:<job name>`; an `installed` row's `id` and `title` are the component name; a `doc` row's `id` is the doc id and its `title` the report's, `null` before one is filed; a `devclaw` row's `id` is the envelope's `id` and its `title` the `ref`; a `scout-judge` row's `id` is the candidates file's name and it adds `lenses`, the file's line count per lens, also in its `title`; a `note` row's `id` is the note's `id` and its `title` `fm-inbox note from <source>`, never the body). The schema stays `fleet-status-page.v1`; these
   are new optional keys, and a consumer that ignores them is unchanged. The
