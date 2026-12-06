@@ -15,7 +15,8 @@ Every source field passes through unchanged, except that `decisions_open` and
 folded decisions (both below); the fields below are
 added or, with more than one home, aggregated. The fleet homes are only ever read (files,
 `fm-captain-hold.sh binding`, `tasks-axi show`, and for the status page
-`fm-tasks-axi.sh list`/`show` and `fm-capacity.sh --json`).
+`fm-tasks-axi.sh list`/`show` and `fm-capacity.sh --json`), except for the opt-in
+call boards (below, "Call boards").
 
 | Where | Field | Meaning |
 | --- | --- | --- |
