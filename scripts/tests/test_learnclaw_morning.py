@@ -371,10 +371,10 @@ def test_a_stale_copy_is_never_reported_unreadable(tmp_path):
     assert "its .synced-at file named in line 3" in msg.splitlines()[0]
 
 
-def pull_command(unit, data, rsync):
+def pull_command(unit, data, rsync, source=None):
     """ExecStart of the rendered unit as systemd would run it: continuation
     lines joined, %% and $$ unescaped, then the real paths swapped for the
-    test's own."""
+    test's own; a local source replaces the PC (rsync then ignores -e)."""
     lines = unit.splitlines()
     i = next(n for n, ln in enumerate(lines) if ln.startswith("ExecStart="))
     text = lines[i]
@@ -384,6 +384,8 @@ def pull_command(unit, data, rsync):
     text = text.removeprefix("ExecStart=").replace("%%", "%").replace("$$", "$")
     text = text.replace("/var/lib/lifekit/learnharness/data/", f"{data}/")
     text = text.replace("/usr/bin/rsync", str(rsync))
+    if source is not None:
+        text = text.replace("u@pc:./", f"{source}/")
     return shlex.split(text)
 
 
@@ -398,8 +400,6 @@ def test_a_pull_that_succeeds_stamps_the_data_before_the_mirror_copy(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     unit = render_sync(tmp_path / "ws/learnharness-mirror")
-    # The stamp is part of ExecStart, so it is written before ExecStartPost copies.
-    assert unit.index(".synced-at") < unit.index("ExecStartPost=")
     r = subprocess.run(pull_command(unit, data, fake_rsync(tmp_path, 0)), check=False)
     assert r.returncode == 0
     stamp = (data / ".synced-at").read_text().strip()
@@ -421,13 +421,57 @@ def test_a_failed_pull_never_updates_the_stamp(tmp_path, code):
     )
     assert r.returncode == code
     assert (data / ".synced-at").read_text() == "2026-12-01T07:10:03Z\n"
-    assert "SuccessExitStatus=255" in unit
 
 
-def test_the_pull_keeps_the_stamp_and_the_mirror_copy_carries_it(tmp_path):
+def seed_pull(tmp_path):
+    src = tmp_path / "pc"
+    (src / "chats").mkdir(parents=True)
+    (src / "chats/a.json").write_text("{}")
+    (src / "settings.json").write_text("{}")
+    data = tmp_path / "data"
+    (data / "chats").mkdir(parents=True)
+    (data / "chats/gone.json").write_text("{}")
+    (data / ".synced-at").write_text("2026-12-01T07:10:03Z\n")
+    return src, data
+
+
+def test_a_real_pull_refreshes_the_record_and_restamps_it(tmp_path):
+    src, data = seed_pull(tmp_path)
     unit = render_sync(tmp_path / "ws/learnharness-mirror")
-    # The pull's filter excludes the stamp, so its --delete leaves it alone.
-    assert '"--exclude=*"' in unit and "--delete-excluded" not in unit
+    cmd = pull_command(unit, data, "/usr/bin/rsync", source=src)
+    r = subprocess.run(cmd, check=False, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert (data / "chats/a.json").exists()
+    assert not (data / "chats/gone.json").exists()
+    assert not (data / "settings.json").exists()
+    stamp = (data / ".synced-at").read_text().strip()
+    at = dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
+    assert abs(dt.datetime.now(dt.UTC) - at) < dt.timedelta(minutes=5)
+
+
+def test_a_real_pulls_delete_keeps_the_stamp_when_the_pull_then_fails(tmp_path):
+    # The real rsync runs (its --delete removes chats/gone.json) and then the pull
+    # reports a partial transfer (23), so the stamp step is skipped: the old stamp
+    # survives only because the filter shields it from --delete.
+    src, data = seed_pull(tmp_path)
+    partial = tmp_path / "rsync-partial"
+    partial.write_text('#!/bin/sh\n/usr/bin/rsync "$@" || exit $?\nexit 23\n')
+    partial.chmod(0o755)
+    unit = render_sync(tmp_path / "ws/learnharness-mirror")
+    r = subprocess.run(
+        pull_command(unit, data, partial, source=src),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 23, r.stderr
+    assert (data / "chats/a.json").exists()
+    assert not (data / "chats/gone.json").exists()
+    assert (data / ".synced-at").read_text() == "2026-12-01T07:10:03Z\n"
+
+
+def test_the_mirror_copy_carries_the_stamp(tmp_path):
+    unit = render_sync(tmp_path / "ws/learnharness-mirror")
     data = tmp_path / "data"
     (data / "chats").mkdir(parents=True)
     (data / "chats/a.json").write_text("{}")
