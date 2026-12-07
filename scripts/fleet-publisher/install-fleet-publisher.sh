@@ -194,6 +194,8 @@ install -m 755 "$HERE/devclaw_items.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fle
 install -m 755 "$HERE/call_boards.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-boards.py"
 # The A2A threads command (FLEET_A2A_CMD), read-only through the openclaw CLI.
 install -m 755 "$HERE/a2a_threads.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-a2a.py"
+# The monthly ledger rotation (FLEET_LEDGER_ROTATE in the unit, README "Ledger rotation").
+install -m 755 "$HERE/ledger-rotate.sh" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-ledger-rotate.sh"
 manifest_tmp="$(mktemp)"
 python3 -I "$HERE/scheduled.py" manifest --repo "$(cd "$HERE/../.." && pwd)" > "$manifest_tmp"
 install -m 644 "$manifest_tmp" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-scheduled.json"

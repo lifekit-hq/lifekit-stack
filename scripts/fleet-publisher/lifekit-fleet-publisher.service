@@ -8,7 +8,9 @@ Type=oneshot
 # the FLEET_PLAN_MAP and item source placeholders are empty unless the
 # installer was given one (FLEET_NEEDS_YOU_LEDGER and its read-only bind
 # default to Kit's ledger). The clip queue is read from the account's
-# ~/clip-data/queue (clip's default).
+# ~/clip-data/queue (clip's default). FLEET_LEDGER_ROTATE moves each home's
+# ledger records older than 35 days to state/fleet-ledger-archive/ once a UTC
+# month (README "Ledger rotation").
 User=__ADMIN_USER__
-Environment="FM_HOMES=__FM_HOMES__" "TASKS_AXI=__TASKS_AXI__"__FLEET_PLAN_MAP_ENV____FLEET_SOURCES_ENV____NEEDS_YOU_BIND__
+Environment="FM_HOMES=__FM_HOMES__" "TASKS_AXI=__TASKS_AXI__" "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"__FLEET_PLAN_MAP_ENV____FLEET_SOURCES_ENV____NEEDS_YOU_BIND__
 ExecStart=/usr/local/bin/lifekit-fleet-publisher.sh /var/lib/lifekit-fleet /var/lib/node_exporter/textfile

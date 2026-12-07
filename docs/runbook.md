@@ -4586,8 +4586,8 @@ added or removed: it reinstalls the script and rewrites the unit's `FM_HOMES`.
 The `lifekit-*.timer` glob in the unit gauge picks the timer up with no further
 change. Merge deploys the Grafana rule and dashboard.
 
-**Call boards (operator step).** `FLEET_LAVISH_AXI` turns on the publisher's one write into a
-fleet home: a Lavish board for each open call with options (README "Call boards").
+**Call boards (operator step).** `FLEET_LAVISH_AXI` turns on one of the publisher's two writes into a
+fleet home (the other is the ledger rotation below): a Lavish board for each open call with options (README "Call boards").
 Point it at the admin account's `lavish-axi` shim, not the bare node binary, so the
 board links carry the tailnet host. To attach a board that already exists to its call
 (a session opened by hand or by a scout, bound to nothing), bind it once as that home:
@@ -4596,6 +4596,20 @@ publish carries the address in `board_url`. Bind any still-open existing board t
 before installing the publisher with `FLEET_LAVISH_AXI`, so the publisher does not open a
 duplicate board for it. Arming the board's listener to carry a queued
 answer to the home's inbox stays the home's own step (`fm-procevent-lavish.sh arm`).
+
+**Ledger rotation.** The installer sets `FLEET_LEDGER_ROTATE` in the unit, so the first
+publisher run of each UTC month moves every fleet home's ledger records older than 35
+days from `<home>/state/fleet-ledger.jsonl` to
+`<home>/state/fleet-ledger-archive/fleet-ledger.<YYYY-MM-DD>.jsonl.gz`, under the home's
+ledger lock and before that run reads any ledger (README "Ledger rotation"). Firstmate's
+per-task offsets (`state/.<task>.fleet-ledger-offset`) point into status logs, not the
+ledger, and are left as they are. After a re-install, check a rotation without waiting
+for the month: `journalctl -u lifekit-fleet-publisher.service -n 20 | grep -E 'ledger-rotate|not rotated'`
+after the first run of a month names each rotated home, and
+`ls -l <fleet home>/state/fleet-ledger-archive/` shows this month's archive. A
+`not rotated` line fails the run (the unit alert fires) and the next run retries;
+the usual cause is the home's ledger lock held for over 30 s. Read an archive with
+`zcat`; nothing removes archives.
 
 **Clip stats feed (operator step).** The same run appends the daily activity
 journal under `/var/lib/lifekit-fleet/journal/`. Its `clip_stats` field reads
