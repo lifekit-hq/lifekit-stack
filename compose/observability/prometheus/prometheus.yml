@@ -20,6 +20,12 @@ rule_files:
 # gather only what we need). Each job's metric_relabel_configs keeps those names
 # and drops the rest at scrape; scripts/lint/metrics-census.py fails the lint job
 # when a reader names a metric its job drops, or a new job has no census row.
+# Every trim keeps a series that carries exported_job or exported_instance,
+# whatever its name: those are the platform contract's `labels` evidence, read
+# from stored series, so a keep-list matches `<exported_job>;<exported_instance>;
+# <name>` (`[^;].*|;[^;].*` is the clash, `;;(?:...)` the read names) and
+# `*unread` drops only series with neither label. The census lint fails a job
+# whose relabelling drops them.
 scrape_configs:
   - job_name: finance-sentry-api
     metrics_path: /metrics
@@ -27,12 +33,12 @@ scrape_configs:
       - targets: ['finance-sentry-api:5000']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
+        regex: "[^;].*|;[^;].*|;;(?:\
           finance_backup_last_verified_age_seconds|\
           finance_job_consecutive_failures|\
-          finance_retention_last_run_age_seconds"
+          finance_retention_last_run_age_seconds)"
 
   # devclaw's dead-man signal: devclaw_tick_age_seconds / devclaw_dispatch_open
   # (devclaw tinyspec deadman-metrics). `up{job="devclaw"}` is the liveness.
@@ -42,14 +48,14 @@ scrape_configs:
       - targets: ['devclaw-mcp:8000']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
+        regex: "[^;].*|;[^;].*|;;(?:\
           devclaw_dispatch_open|\
           devclaw_sessions_total|\
           devclaw_tick_age_seconds|\
           devclaw_tick_seconds|\
-          devclaw_tokens_total"
+          devclaw_tokens_total)"
 
   # finance-sentry's YARP gateway already serves /metrics; it is on
   # compose_default like the api. The platform contract counts metrics only
@@ -59,11 +65,12 @@ scrape_configs:
     static_configs:
       - targets: ['finance-sentry-gateway:8080']
     # No reader uses a series of this job (docs/metrics-census.md): all go at
-    # scrape. `up` and scrape_samples_scraped are not relabelled, so the
+    # scrape but those carrying exported_job/exported_instance (see the top of
+    # this file). `up` and scrape_samples_scraped are not relabelled, so the
     # target-down alert and the platform contract's `scraped` item still see it.
     metric_relabel_configs: &unread
-      - source_labels: [__name__]
-        regex: .+
+      - source_labels: [exported_job, exported_instance]
+        regex: ";"
         action: drop
 
   # finance-sentry's MCP server and frontend serve /metrics too (finance-sentry
@@ -88,10 +95,10 @@ scrape_configs:
       - targets: ['notify-relay:8090']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
-          notify_relay_telegram_sends_total"
+        regex: "[^;].*|;[^;].*|;;(?:\
+          notify_relay_telegram_sends_total)"
 
   # ops-door's notice counters (platform contract). `default` network.
   - job_name: ops-door
@@ -157,9 +164,9 @@ scrape_configs:
       - targets: ['container-exporter:9417']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
+        regex: "[^;].*|;[^;].*|;;(?:\
           docker_container_exit_code|\
           docker_container_healthy|\
           docker_container_memory_limit_bytes|\
@@ -169,7 +176,7 @@ scrape_configs:
           docker_container_restarting|\
           docker_container_running|\
           docker_container_started_at_seconds|\
-          docker_exporter_scrape_errors"
+          docker_exporter_scrape_errors)"
 
   # Host-level metrics (root fs free space today). The `box` rule group's
   # target-down alert already covers this target vanishing.
@@ -179,9 +186,9 @@ scrape_configs:
       - targets: ['node-exporter:9100']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
+        regex: "[^;].*|;[^;].*|;;(?:\
           claude_quota_limiting_window|\
           claude_quota_share_percent|\
           claude_quota_percent_remaining|\
@@ -206,7 +213,6 @@ scrape_configs:
           lifekit_claude_auth_source_up|\
           lifekit_claude_code_auth_method|\
           lifekit_claude_credential_expiry_timestamp_seconds|\
-          lifekit_component_behind|\
           lifekit_ready|\
           node_filesystem_avail_bytes|\
           node_filesystem_size_bytes|\
@@ -220,7 +226,7 @@ scrape_configs:
           openclaw_api_fallback_active|\
           tmp_filesystem_avail_bytes|\
           tmp_filesystem_size_bytes|\
-          weekly_release_blocked"
+          weekly_release_blocked)"
 
   # OpenClaw's own runtime metrics (the diagnostics-prometheus plugin, a
   # trusted `openclaw plugins install` in the state dir, docs/runbook.md; a
@@ -248,10 +254,10 @@ scrape_configs:
       - targets: ['openclaw-gateway:18789']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
-          openclaw_run_completed_total"
+        regex: "[^;].*|;[^;].*|;;(?:\
+          openclaw_run_completed_total)"
 
   # The tailnet sign-in gate's edge (compose/edge/): Traefik's metrics
   # entrypoint and oauth2-proxy's metrics listener, both unpublished and
@@ -282,14 +288,13 @@ scrape_configs:
       - targets: ['grafana:3000']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
-          grafana_alerting_alerts|\
+        regex: "[^;].*|;[^;].*|;;(?:\
           grafana_alerting_notification_requests_failed_total|\
           grafana_alerting_notifications_failed_total|\
           grafana_alerting_rule_evaluation_failures_total|\
-          grafana_http_request_duration_seconds_count"
+          grafana_http_request_duration_seconds_count)"
 
   - job_name: prometheus
     metrics_path: /metrics
@@ -297,12 +302,12 @@ scrape_configs:
       - targets: ['prometheus:9090']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
+        regex: "[^;].*|;[^;].*|;;(?:\
           prometheus_config_last_reload_successful|\
           prometheus_notifications_dropped_total|\
-          prometheus_tsdb_compactions_failed_total"
+          prometheus_tsdb_compactions_failed_total)"
 
   - job_name: loki
     metrics_path: /metrics
@@ -330,8 +335,8 @@ scrape_configs:
     static_configs:
       - targets: ['otel-collector:8889']
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "\
+        regex: "[^;].*|;[^;].*|;;(?:\
           claude_code_cost_usage_USD_total|\
-          claude_code_token_usage_tokens_total"
+          claude_code_token_usage_tokens_total)"

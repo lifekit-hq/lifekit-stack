@@ -50,16 +50,45 @@ def test_promql_names(expr, names):
     assert mc.promql_names(expr) == names
 
 
+CLASH_KEEP = {
+    "source_labels": ["exported_job", "exported_instance", "__name__"],
+    "action": "keep",
+    "regex": "[^;].*|;[^;].*|;;(?:a|b_total)",
+}
+UNREAD = {
+    "source_labels": ["exported_job", "exported_instance"],
+    "action": "drop",
+    "regex": ";",
+}
+
+
 def test_relabelling_on_name():
+    # Prometheus joins the source labels' values with `;` (empty when unset) and
+    # fullmatches the regex against that string.
     keep = [{"source_labels": ["__name__"], "action": "keep", "regex": "a|b_total"}]
-    drop = [{"source_labels": ["__name__"], "action": "drop", "regex": ".+"}]
     other = [{"source_labels": ["job"], "action": "drop", "regex": "x"}]
     assert mc.survives(keep, "a") and mc.survives(keep, "b_total")
     assert not mc.survives(keep, "a_bucket")  # fullmatch, like Prometheus
-    assert not mc.survives(drop, "a")
     assert mc.survives(other, "a") and mc.survives([], "a")
     assert mc.kept_names(keep) == {"a", "b_total"}
-    assert mc.drops_all(drop) and not mc.drops_all(keep)
+    assert mc.kept_names([CLASH_KEEP]) == {"a", "b_total"}
+    assert mc.survives([CLASH_KEEP], "a") and not mc.survives([CLASH_KEEP], "c")
+    assert not mc.survives([UNREAD], "a")
+    assert mc.drops_all([UNREAD]) and not mc.drops_all([CLASH_KEEP])
+
+
+def test_trims_keep_series_carrying_exported_job_or_instance():
+    # the platform contract's `labels` item counts stored series with exported_job
+    # or exported_instance; a trim must not hide them
+    for configs in ([CLASH_KEEP], [UNREAD]):
+        assert mc.survives(configs, "c", exported_job="basket")
+        assert mc.survives(configs, "c", exported_instance="x:1")
+        assert mc.keeps_clashes(configs)
+    name_only = [{"source_labels": ["__name__"], "action": "keep", "regex": "a"}]
+    drop_all_names = [{"source_labels": ["__name__"], "action": "drop", "regex": ".+"}]
+    assert not mc.survives(name_only, "c", exported_job="basket")
+    assert not mc.keeps_clashes(name_only)
+    assert not mc.keeps_clashes(drop_all_names)
 
 
 def test_owner_textfile_prefers_the_longest_shared_prefix():
@@ -80,27 +109,27 @@ scrape_configs:
   - job_name: app
     static_configs: [{targets: ['app:1']}]
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "a_read"
+        regex: "[^;].*|;[^;].*|;;(?:a_read)"
   - job_name: quiet
     static_configs: [{targets: ['quiet:1']}]
     metric_relabel_configs:
-      - source_labels: [__name__]
-        regex: .+
+      - source_labels: [exported_job, exported_instance]
+        regex: ";"
         action: drop
   - job_name: node-exporter
     static_configs: [{targets: ['node:1']}]
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "g_read|g_cond"
+        regex: "[^;].*|;[^;].*|;;(?:g_read|g_cond)"
   - job_name: grafana
     static_configs: [{targets: ['grafana:1']}]
     metric_relabel_configs:
-      - source_labels: [__name__]
+      - source_labels: [exported_job, exported_instance, __name__]
         action: keep
-        regex: "grafana_http_request_duration_seconds_count"
+        regex: "[^;].*|;[^;].*|;;(?:grafana_http_request_duration_seconds_count)"
 """
 
 ALERTS = """\
@@ -151,6 +180,19 @@ def fake(tmp_path, monkeypatch):
     (tmp_path / "scripts/lint/metrics-census.py").write_text("")
     (tmp_path / "scripts/gauge.sh").write_text(
         'out=/textfile/g.prom\necho "g_read 1" >"$out"\n[ -e x ] && echo "g_cond 1"\n'
+    )
+    # a script that sends PromQL for a_read, and one that names g_read only in
+    # its docstring and a comment
+    (tmp_path / "scripts/reader.py").write_text(
+        '"""Report."""\n'
+        "URL = 'http://prom/api/v1/query'\n"
+        "QUERY = 'sum(rate(a_read[5m]))'\n"
+    )
+    (tmp_path / "scripts/poller.py").write_text(
+        '"""Polls /api/v1/query; g_read is no use here (no rule name)."""\n'
+        "def poll():\n"
+        '    """g_read again."""\n'
+        "    return 'up'  # not g_read\n"
     )
     textfile = tmp_path / "textfile"
     textfile.mkdir()
@@ -243,6 +285,9 @@ def test_live_regeneration_then_verdicts_lint_clean(fake):
     assert rows["g.prom"].exposed == "2"  # sample lines in the file
     assert rows["node-exporter"].exposed == "11"  # textfile lines not counted twice
     assert "`alert:target-down`" in rows["quiet"].readers
+    # a script is credited with the PromQL it sends, not a name in its docstring
+    assert "`script:scripts/reader.py`" in names["a_read"].readers
+    assert "script:scripts/poller.py" not in text
     # a second run keeps the verdicts and the runbook pointer
     again = mc.live("http://prom", fake["textfile"], text)
     assert mc.lint(again) == []
@@ -269,13 +314,13 @@ def test_new_textfile_gauge_without_a_row_fails(fake):
 
 def test_keeping_a_name_no_reader_uses_fails(fake):
     text = _census(fake)
-    _rewrite(mc.PROM_YML, 'regex: "a_read"', 'regex: "a_read|a_unread"')
+    _rewrite(mc.PROM_YML, ";;(?:a_read)", ";;(?:a_read|a_unread)")
     assert any("keeps `a_unread`" in e for e in mc.lint(text))
 
 
 def test_reading_a_dropped_name_fails(fake):
     text = _census(fake)
-    _rewrite(mc.PROM_YML, 'regex: "a_read"', 'regex: "a_other"')
+    _rewrite(mc.PROM_YML, ";;(?:a_read)", ";;(?:a_other)")
     errors = mc.lint(text)
     assert any("names row `a_read` is read" in e for e in errors)
 
@@ -297,10 +342,24 @@ def test_verdict_must_match_the_relabelling(fake):
     )
     _rewrite(
         mc.PROM_YML,
-        "regex: .+\n        action: drop",
-        'regex: "x"\n        action: drop',
+        'regex: ";"\n        action: drop',
+        'regex: "x;"\n        action: drop',
     )
     assert any("drop, but prometheus.yml still stores" in e for e in mc.lint(text))
+
+
+def test_trim_that_hides_exported_job_fails(fake):
+    text = _census(fake)
+    _rewrite(
+        mc.PROM_YML,
+        "[exported_job, exported_instance, __name__]\n"
+        '        action: keep\n        regex: "[^;].*|;[^;].*|;;(?:a_read)"',
+        '[__name__]\n        action: keep\n        regex: "a_read"',
+    )
+    assert any(
+        "job `app`'s relabelling drops series carrying exported_job" in e
+        for e in mc.lint(text)
+    )
 
 
 def test_unset_verdict_fails(fake):

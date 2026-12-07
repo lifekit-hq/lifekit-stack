@@ -276,7 +276,7 @@
     {
       "id": 34,
       "title": "Series in Prometheus",
-      "description": "Series stored now, the samples the scrape targets expose before metric relabelling, and the count before the metrics census trim (26,037 on 2026-12-07; about 27,000 on 2026-11-30). Every series kept has a named reader: docs/metrics-census.md, docs/runbook.md \"Metrics census\".",
+      "description": "Series stored now, the samples the scrape targets expose before metric relabelling, and the series stored before the metrics census trim (26,594 on 2026-12-07, the census stamp; about 27,000 on 2026-11-30). Every series kept has a named reader: docs/metrics-census.md, docs/runbook.md \"Metrics census\".",
       "type": "timeseries",
       "gridPos": {
         "x": 6,
@@ -318,7 +318,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "vector(26037)",
+          "expr": "vector(26594)",
           "legendFormat": "before the census trim (2026-12-07)",
           "refId": "C"
         }

@@ -79,7 +79,7 @@ def test_box_dashboard_has_runway_and_series_panels():
     # the metrics census's after-trim count beside its before number (issue #802)
     assert exprs['count({__name__=~".+"})'] == "Series in Prometheus"
     assert exprs["sum(scrape_samples_scraped)"] == "Series in Prometheus"
-    assert exprs["vector(26037)"] == "Series in Prometheus"
+    assert exprs["vector(26594)"] == "Series in Prometheus"
     # no panel reads the quota-share gauge any more (dropped at scrape)
     assert not any("claude_quota_share_percent" in e for e in exprs)
     # no panel overlaps another on the grid

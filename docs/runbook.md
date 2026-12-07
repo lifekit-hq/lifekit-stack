@@ -6708,7 +6708,18 @@ one per dashboard panel with what points at it.
   `metric_relabel_configs` that keep the read names (keep-list on `__name__`) or, when
   nothing reads the job, drop every name (`*unread`). `up` and the `scrape_*` series
   are not relabelled, so the target-down alert and the platform contract's `scraped`
-  item still see every target.
+  item still see every target. They are not all the contract reads: its `labels` item
+  looks for stored series carrying `exported_job` or `exported_instance` (a target's
+  own `job`/`instance` label, renamed), so every trim keeps those whatever their name
+  (keep-list `[^;].*|;[^;].*|;;(?:<names>)` on `exported_job`, `exported_instance`,
+  `__name__`; `*unread` drops only series with neither). The lint fails a job whose
+  relabelling would drop them.
+- **Loki retention after the merge.** `loki-config.yml` is a single-file bind mount
+  and the deploy does not restart Loki, so the merge deploy leaves it on the old
+  retention. Once the deploy is green, recreate it on the VPS:
+  `docker compose -p compose --env-file /srv/lifekit-secrets/stack.env -f /srv/lifekit-stack/compose/docker-compose.yml up -d --force-recreate loki`,
+  then check `curl -s http://127.0.0.1:3100/config | grep retention_period` shows 7
+  days (`1w`), not 14.
 - **The lint.** `python3 scripts/lint/metrics-census.py` (pre-commit, and CI's
   `data-flow` job) fails when a job or a repo textfile gauge has no row, a verdict
   disagrees with the job's relabelling, an alert, recording rule, panel or the census
@@ -6724,8 +6735,8 @@ one per dashboard panel with what points at it.
   dashboard opens in the last 30 days (the census script reads Grafana's request
   counter for that); a dashboard with none is removed from provisioning in that PR.
 - **The Box dashboard.** Its "Series in Prometheus" panel shows the series stored, the
-  samples the targets expose before relabelling, and the count before the census trim
-  (26,037 on 2026-12-07), so a creeping count is seen. Its Alerts row lists every
+  samples the targets expose before relabelling, and the series stored before the
+  census trim (26,594 on 2026-12-07, the census stamp), so a creeping count is seen. Its Alerts row lists every
   provisioned rule's state: the one place `severity: warning` rules, muted on the
   phone, are visible with their state.
 

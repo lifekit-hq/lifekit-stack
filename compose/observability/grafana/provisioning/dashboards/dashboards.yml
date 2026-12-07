@@ -4,8 +4,13 @@
 #
 # Only dashboards someone opens are provisioned (docs/metrics-census.md): the
 # finance-sentry provider and the devclaw dashboard had no open in the 30 days
-# before 2026-12-07 and were removed (issue #802); the claude-code dashboard,
-# reworked the same day (#901), is on trial until the next monthly census.
+# before 2026-12-07 and were removed (issue #802). The claude-code dashboard is
+# a dated departure from that rule, the owner's call: its zero opens predate
+# #901, which reworked it and its feeds on 2026-12-07 under the 2026-11-12
+# ruling (the native export replaces the transcript parser only after the two
+# agree for a week). Its trial runs from 2026-12-07 to the next monthly census,
+# 2027-01-01, where the zero-opens rule applies again: unless it has been opened
+# by then, it is removed with its feeds (docs/metrics-census.md).
 # Grafana deletes a provisioned dashboard whose file or provider is gone at its
 # next start.
 apiVersion: 1

@@ -15,8 +15,10 @@ Readers come from the provisioning files and the repo, never typed by hand:
   rule:<name>        a Prometheus recording rule (compose/observability/prometheus/rules.yml)
   alert:<uid>        a Grafana alert rule (grafana/provisioning/alerting/*.yml, *.yml.tmpl)
   panel:<uid>#<id>   a dashboard panel (grafana/provisioning/dashboards/lifekit/*.json)
-  script:<path>      a repo script that queries Prometheus (`/api/v1/query`, tests excluded;
-                     this script reads Grafana's request counter for dashboard opens)
+  script:<path>      a repo script that queries Prometheus (`/api/v1/query`, tests excluded):
+                     the names in its code's string literals, read as PromQL (comments
+                     and docstrings do not count; this script reads Grafana's request
+                     counter for dashboard opens)
   runbook:<heading>  a docs/runbook.md section (panels' `Pointed at by` only)
 
 A metric name counts as read when one of those names it (a histogram's `_bucket`, `_sum`
@@ -29,7 +31,9 @@ Verdicts: keep (everything the source exposes is stored), trim (the job's
 metric_relabel_configs keep or drop names on `__name__`; the unread ones go at scrape),
 drop (nothing of it is stored: the source is gone, and the row stays as the record of
 what was removed, or its job's relabelling drops every name, leaving only `up` and the
-scrape_* series for the target-down alert and the platform contract).
+scrape_* series for the target-down alert and the platform contract). Every trim keeps
+a series carrying exported_job or exported_instance: the platform contract's `labels`
+item reads those from stored series.
 
 Modes:
   default (CI lint, pre-commit)  static checks, no network. Exit 1 when
@@ -40,6 +44,7 @@ Modes:
         an exporter's verdict disagrees with its relabelling (keep: none, trim: some
         names, drop: every name, or the job is gone), or a textfile row's disagrees with
         its own columns (keep: Read equals Exposed, trim: Read below it),
+      - a job's relabelling drops a series carrying exported_job or exported_instance,
       - a rule, alert or panel reads a metric with no names row, a names row's metric
         does not survive its job's metric_relabel_configs, or a job's keep-list keeps a
         name no names row lists,
@@ -56,6 +61,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import json
 import re
@@ -249,14 +255,47 @@ def _repo_scripts(suffixes: tuple[str, ...]):
             continue
 
 
-def script_readers(known: set[str]) -> list[Reader]:
-    """A repo script that queries Prometheus reads every identifier in it that is a
-    known metric name."""
+def _code_strings(path: Path, text: str) -> list[str]:
+    """The string literals a script's code holds: Python's outside docstrings, the
+    shell's quoted words outside comments."""
+    if path.suffix == ".sh":
+        code = re.sub(r"(?m)(^|\s)#.*$", r"\1", text)
+        quoted = re.findall(r"'([^']*)'|\"((?:[^\"\\]|\\.)*)\"", code)
+        return [single or double for single, double in quoted]
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    docs = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        )
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
     return [
-        Reader(f"script:{path.relative_to(REPO)}", set(NAME.findall(text)) & known)
-        for path, text in _repo_scripts((".py", ".sh"))
-        if "/api/v1/query" in text
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docs
     ]
+
+
+def script_readers(known: set[str]) -> list[Reader]:
+    """A repo script that queries Prometheus reads the known metric names its code's
+    string literals select as PromQL."""
+    out = []
+    for path, text in _repo_scripts((".py", ".sh")):
+        if "/api/v1/query" not in text:
+            continue
+        strings = _code_strings(path, text)
+        names = set().union(*map(promql_names, strings)) if strings else set()
+        out.append(Reader(f"script:{path.relative_to(REPO)}", names & known))
+    return out
 
 
 def census_reader() -> Reader:
@@ -293,44 +332,72 @@ def scrape_jobs() -> dict[str, list[dict]]:
     }
 
 
-def _name_relabels(configs: list[dict]) -> list[tuple[str, re.Pattern]]:
+# Labels a trim may match on: the name, and the renamed `job`/`instance` the platform
+# contract's `labels` item looks for in stored series.
+TRIM_LABELS = ("exported_job", "exported_instance", "__name__")
+CLASHES = ({"exported_job": "x"}, {"exported_instance": "x"})
+
+
+@dataclass
+class Relabel:
+    action: str
+    labels: list[str]
+    separator: str
+    regex: re.Pattern
+
+    def passes(self, series: dict[str, str]) -> bool:
+        value = self.separator.join(series.get(n, "") for n in self.labels)
+        return (self.regex.fullmatch(value) is not None) == (self.action == "keep")
+
+
+def _name_relabels(configs: list[dict]) -> list[Relabel]:
     return [
-        (c["action"], re.compile(f"(?:{c.get('regex', '(.*)')})"))
+        Relabel(
+            c["action"],
+            c["source_labels"],
+            c.get("separator", ";"),
+            re.compile(f"(?:{c.get('regex', '(.*)')})"),
+        )
         for c in configs
         if c.get("action") in ("keep", "drop")
-        and c.get("source_labels") == ["__name__"]
+        and c.get("source_labels")
+        and set(c["source_labels"]) <= set(TRIM_LABELS)
     ]
 
 
+def survives(configs: list[dict], name: str, **labels: str) -> bool:
+    """Whether a series survives a job's keep/drop relabelling on its name and its
+    exported_job/exported_instance."""
+    series = {"__name__": name, **labels}
+    return all(r.passes(series) for r in _name_relabels(configs))
+
+
 def drops_all(configs: list[dict]) -> bool:
-    """Whether a job's relabelling drops every metric name (a `drop` of `.+`)."""
+    """Whether a job's relabelling drops every name: a rule that does not look at the
+    name rejects a series without exported_job/exported_instance."""
     return any(
-        action == "drop" and regex.pattern in ("(?:.+)", "(?:.*)", "(?:(.*))")
-        for action, regex in _name_relabels(configs)
+        "__name__" not in r.labels and not r.passes({}) for r in _name_relabels(configs)
     )
 
 
+def keeps_clashes(configs: list[dict]) -> bool:
+    """Whether a series carrying exported_job or exported_instance survives the trim
+    whatever its name (the platform contract's `labels` evidence)."""
+    return all(survives(configs, "any_metric", **c) for c in CLASHES)
+
+
 def kept_names(configs: list[dict]) -> set[str]:
-    """The literal names a job's keep-list on __name__ spells out (`a|b|c`)."""
+    """The literal names a job's keep-list spells out (`a|b|c`, or `...;;(?:a|b|c)`
+    after the exported_job/exported_instance alternatives)."""
     out: set[str] = set()
     for c in configs:
-        regex = str(c.get("regex", ""))
-        if (
-            c.get("action") == "keep"
-            and c.get("source_labels") == ["__name__"]
-            and re.fullmatch(r"[a-zA-Z0-9_:]+(\|[a-zA-Z0-9_:]+)*", regex)
-        ):
-            out |= set(regex.split("|"))
+        m = re.fullmatch(
+            r"(?:.*\(\?:)?([a-zA-Z0-9_:]+(?:\|[a-zA-Z0-9_:]+)*)\)?",
+            str(c.get("regex", "")),
+        )
+        if c.get("action") == "keep" and "__name__" in c.get("source_labels", []) and m:
+            out |= {n for n in m.group(1).split("|") if survives(configs, n)}
     return out
-
-
-def survives(configs: list[dict], name: str) -> bool:
-    """Whether a metric name survives a job's keep/drop relabelling on __name__."""
-    for action, regex in _name_relabels(configs):
-        hit = regex.fullmatch(name) is not None
-        if (action == "keep") != hit:
-            return False
-    return True
 
 
 def repo_textfile_writers() -> dict[str, set[str]]:
@@ -462,9 +529,15 @@ def lint(text: str) -> list[str]:
     rows = read_sources(text)
     jobs = scrape_jobs()
     files = set(repo_textfile_writers())
-    for job in jobs:
+    for job, configs in jobs.items():
         if job not in rows:
             errors.append(f"scrape job `{job}` has no sources row")
+        if not keeps_clashes(configs):
+            errors.append(
+                f"job `{job}`'s relabelling drops series carrying exported_job or "
+                "exported_instance, which the platform contract's `labels` item reads "
+                "(see prometheus.yml's header)"
+            )
     for f in sorted(files):
         if f not in rows:
             errors.append(f"textfile gauge `{f}` has no sources row")
