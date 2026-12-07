@@ -3410,6 +3410,18 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
     application, post and grilling)
     exits 2 and writes nothing. It never commits: memory-sync does.
   - Rows are append-only; a correction is a new row, and a topic's latest row is its state.
+  - Progress is learnclaw's, scope is the owner's (lifekit-stack#730; decision 0018 C17).
+    `record.py progress --topic T --to in-progress|solid|none --why W` puts the topic's one line
+    on the page's In-progress or Solid list (off the other), with the same lock, `updatedAt` bump
+    and lint rollback as `append`, then files a self decision (`kind self`, rows `M20,M2`)
+    through the relay's `decide` verb ("Decisions through fleet-policy") with the gateway's
+    relay key, so it files as `kit` with a `kit-learn-` id. The rows are M20 and M2 because
+    fleet-policy retired M19 on 2026-12-01 and refuses it, naming M20. The owner vetoes by
+    saying so; the undo is the next `progress`. Exit 3 is "applied, not recorded": the same
+    command again writes nothing and files the same envelope (a same-day replay).
+  - `record.py ask --part focus|backlog|track --change C --why W --checked F` files the focus
+    list, Backlog or track change as a call (`class any.direction`, row M17) on the Calls page
+    and writes nothing. `LEARNING_RELAY` overrides the relay command (tests).
 - **Install:** the deploy. The post-up phase runs `scripts/ensure-learnclaw.sh`. It copies the
   contract and the skill into the learnclaw workspace and reports, read-only, whether
   `learning-record` is on the agent's skill allowlist. A box without the workspace skips with a

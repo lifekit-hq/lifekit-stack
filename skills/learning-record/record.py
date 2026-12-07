@@ -9,6 +9,15 @@ projections are computed at read).
     record.py append --topic T --artefact A [--reading R] [--applied X]
                      [--post P] [--grilled G] [--status S] [--date D]
                                 one new row at the end of the table
+    record.py progress --topic T --to in-progress|solid|none --why W
+                                a progress-state update that follows the plan:
+                                the topic's line on the page's In-progress or
+                                Solid list, applied, then recorded as a self
+                                decision (rows M20,M2) through the relay
+    record.py ask --part focus|backlog|track --change C --why W
+                  --checked F [--checked F ...] [--rec apply|keep]
+                                a scope change: filed as a call for the owner
+                                (class any.direction, row M17); writes nothing
 
 The table is append-only: a row is never rewritten, a correction is a new row.
 `append` refuses a cell with a pipe or a line break, a status other than
@@ -19,15 +28,26 @@ the page's updatedAt, then lints the page with the vault's own
 page back exactly as it was and exits 1. It never commits: the vault's sync
 timer does (vault README, "never commit manually").
 
-Writers are serialised: `append` holds an exclusive flock on the page's
-directory from the read to the lint, so two writers (learnclaw's daily.py in
+`progress` and `ask` file through the kit-relay `decide` verb (docs/runbook.md,
+"Decisions through fleet-policy") over the gateway's relay key: one JSON
+envelope on stdin, request id `kit-learn-<day>-<sha256(envelope)[:16]>`, so the
+same envelope the same day is a replay. `progress` writes the page first (with
+the same lock and lint as `append`); when the relay then fails the page stays
+applied and it exits 3: the same command again writes nothing and files the
+same envelope. The rows: M19 (the fleet runs the agreed learning plan and never
+decides its scope, decision 0018 C17) was retired on 2026-12-01 and
+fleet-policy refuses it, naming M20 as its successor.
+
+Writers are serialised: `append` and `progress` hold an exclusive flock on
+the page's directory from the read to the lint, so two writers (learnclaw's daily.py in
 the gateway, learn-mcp in its own container, both on the same vault mount)
 cannot interleave and lose a row. The lock is on the directory itself, so it
 leaves no lock file in the vault for the vault lint to flag.
 
 Env: LEARNING_VAULT (default ~/memory), LEARNING_PAGE (default
 domains/learning.md, relative to the vault), LEARNING_TODAY (YYYY-MM-DD,
-tests only; default the local date).
+tests only; default the local date), LEARNING_RELAY (the command `decide
+<id>` is appended to; default the gateway's relay ssh).
 """
 
 from __future__ import annotations
@@ -36,8 +56,11 @@ import argparse
 import contextlib
 import datetime as dt
 import fcntl
+import hashlib
+import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -61,6 +84,22 @@ PROOF = ("applied", "post", "grilled")
 # leaves these rows out of the artefact projections.
 PROBLEM_PREFIX = "leetcode: "
 DATE = re.compile(r"^(due )?(\d{4}-\d{2}-\d{2})$")
+# The two progress lists `progress` writes: --to value -> (heading prefix, name).
+LISTS = {
+    "in-progress": ("## In-progress", "In-progress"),
+    "solid": ("## Solid", "Solid"),
+}
+# The scope parts `ask` files a call about; the page is never written for them.
+SCOPE = {
+    "focus": "focus list",
+    "backlog": "backlog",
+    "track": "track",
+}
+RELAY = "ssh -F /run/lifekit/kit-relay/ssh_config relay"
+# M20 is fleet-policy's successor for the retired M19 (0018 C17: the fleet runs
+# the agreed learning plan); M2 is decide, record, the owner vetoes later.
+PROGRESS_ROWS = "M20,M2"
+SCOPE_ROWS = "M17"
 
 
 def fail(msg: str, code: int = 2) -> None:
@@ -277,12 +316,13 @@ def _append_locked(args: argparse.Namespace, vault: Path, page: Path) -> None:
     row = new_row(args, now)
     _, end = table_span(lines)
     lines.insert(end, row)
-    text = "\n".join(lines) + "\n"
-    text, bumped = re.subn(
-        r"^updatedAt: .*$", f"updatedAt: {now.isoformat()}", text, count=1, flags=re.M
-    )
-    if not bumped:
-        fail("the page has no updatedAt to bump; nothing written")
+    text = bump("\n".join(lines) + "\n", now)
+    write_linted(vault, page, original, text, "row")
+    print(f"recorded: {row}")
+
+
+def write_linted(vault: Path, page: Path, original: str, text: str, what: str) -> None:
+    """Write the page, lint it, and put it back byte for byte on a finding (exit 1)."""
     tmp = page.with_name(f".{page.name}.record.tmp")
     tmp.write_text(text)
     tmp.replace(page)
@@ -290,12 +330,157 @@ def _append_locked(args: argparse.Namespace, vault: Path, page: Path) -> None:
     if findings:
         page.write_text(original)
         print(
-            "record: the vault lint refused the row; the page is back as it was",
+            f"record: the vault lint refused the {what}; the page is back as it was",
             file=sys.stderr,
         )
         print("\n".join(findings), file=sys.stderr)
         sys.exit(1)
-    print(f"recorded: {row}")
+
+
+def bump(text: str, now: dt.date) -> str:
+    text, bumped = re.subn(
+        r"^updatedAt: .*$", f"updatedAt: {now.isoformat()}", text, count=1, flags=re.M
+    )
+    if not bumped:
+        fail("the page has no updatedAt to bump; nothing written")
+    return text
+
+
+def one_line(key: str, value: str) -> str:
+    value = value.strip()
+    if not value:
+        fail(f"{key} is required")
+    if "\n" in value or "\r" in value:
+        fail(f"{key}: one line, no line break")
+    return value
+
+
+def section_span(lines: list[str], heading: str) -> tuple[int, int]:
+    """[start, end) of a section: its heading line up to the next '## ' heading."""
+    head = next((i for i, ln in enumerate(lines) if ln.startswith(heading)), None)
+    if head is None:
+        fail(f"no '{heading}' section on the page; nothing written")
+    end = next(
+        (i for i in range(head + 1, len(lines)) if lines[i].startswith("## ")),
+        len(lines),
+    )
+    return head, end
+
+
+def place(lines: list[str], to: str, topic: str, line: str) -> list[str]:
+    """The page's lines with the topic's line on the `to` list only (none: on neither)."""
+    mark = f"- {topic}: "
+    spans = {k: section_span(lines, h) for k, (h, _) in LISTS.items()}
+    a, b = spans.get(to, (0, 0))
+    keep = {i for i in range(a + 1, b) if lines[i].startswith(mark)}
+    drop = {
+        i
+        for start, end in spans.values()
+        for i in range(start + 1, end)
+        if lines[i].startswith(mark) and i not in keep
+    }
+    out = [ln for i, ln in enumerate(lines) if i not in drop]
+    if to == "none" or keep:
+        return out
+    a, b = section_span(out, LISTS[to][0])
+    while b > a + 1 and not out[b - 1].strip():
+        b -= 1
+    return out[:b] + [line] + out[b:]
+
+
+def relay(envelope: dict, now: dt.date) -> int:
+    """File one envelope through the relay's decide verb; print its verdict line."""
+    body = json.dumps(envelope, sort_keys=True, separators=(",", ":"))
+    rid = f"kit-learn-{now.strftime('%Y%m%d')}-{hashlib.sha256(body.encode()).hexdigest()[:16]}"
+    cmd = shlex.split(os.environ.get("LEARNING_RELAY") or RELAY) + ["decide", rid]
+    try:
+        r = subprocess.run(
+            cmd, input=body, capture_output=True, text=True, timeout=60, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"record: the relay did not run: {e}", file=sys.stderr)
+        return 255
+    if r.stdout.strip():
+        print(r.stdout.strip())
+    if r.stderr.strip():
+        print(r.stderr.strip(), file=sys.stderr)
+    return r.returncode
+
+
+def progress(args: argparse.Namespace) -> None:
+    topic = one_line("topic", args.topic)
+    why = one_line("why", args.why)
+    if ":" in topic or "|" in topic:
+        fail(
+            "topic: no ':' or '|' (a LeetCode problem is a record row, not a progress topic)"
+        )
+    vault, page = page_path()
+    if not (vault / "bin/lint.sh").is_file():
+        fail(f"no vault lint at {vault / 'bin/lint.sh'}; nothing written")
+    now = today()
+    line = f"- {topic}: {why} ({now.isoformat()})"
+    with page_lock(page):
+        original = page.read_text()
+        lines = original.splitlines()
+        placed = place(lines, args.to, topic, line)
+        if placed == lines:
+            print(f"unchanged: '{topic}' is already where --to {args.to} puts it")
+        else:
+            write_linted(
+                vault, page, original, bump("\n".join(placed) + "\n", now), "edit"
+            )
+            print(
+                f"applied: {line}"
+                if args.to != "none"
+                else f"applied: '{topic}' off both lists"
+            )
+    where = LISTS[args.to][1] if args.to != "none" else "neither In-progress nor Solid"
+    rc = relay(
+        {
+            "kind": "self",
+            "rows": PROGRESS_ROWS,
+            "subject": f"learning progress: {topic}",
+            "question": f"Put '{topic}' on {where}?",
+            "answer": f"Yes, applied without asking: it follows the agreed plan ({why}). "
+            "The owner vetoes by saying so; the undo is the next progress update.",
+            "record": f"domains/learning.md, {where} (record.py progress)",
+        },
+        now,
+    )
+    if rc != 0:
+        print(
+            "record: applied, but the self decision is not recorded; run the same command again",
+            file=sys.stderr,
+        )
+        sys.exit(3)
+
+
+def ask(args: argparse.Namespace) -> None:
+    part = SCOPE[args.part]
+    change = one_line("change", args.change)
+    why = one_line("why", args.why)
+    checked = [one_line("checked", c) for c in args.checked]
+    sys.exit(
+        relay(
+            {
+                "kind": "call",
+                "class": "any.direction",
+                "rows": SCOPE_ROWS,
+                "subject": f"learning {part}",
+                "no_row": f"an ask row: the learning {part} is scope, the owner's under M17 "
+                "(0018 C17); M2 and M20 looked at, neither lets the fleet decide scope",
+                "checked": checked,
+                "options": {
+                    "apply": f"Apply: {change}",
+                    "keep": f"Keep the {part} as it is",
+                },
+                "rec": args.rec,
+                "title": f"Learning {part}: {change}",
+                "reason": why,
+            },
+            today(),
+        )
+    )
 
 
 def main() -> None:
@@ -311,10 +496,24 @@ def main() -> None:
     a.add_argument("--post", default="-")
     a.add_argument("--grilled", default="-")
     a.add_argument("--status", default="in progress")
+    g = sub.add_parser("progress")
+    g.add_argument("--topic", required=True)
+    g.add_argument("--to", required=True, choices=[*LISTS, "none"])
+    g.add_argument("--why", required=True)
+    k = sub.add_parser("ask")
+    k.add_argument("--part", required=True, choices=list(SCOPE))
+    k.add_argument("--change", required=True)
+    k.add_argument("--why", required=True)
+    k.add_argument("--checked", required=True, action="append")
+    k.add_argument("--rec", default="apply", choices=["apply", "keep"])
     args = p.parse_args()
     if args.cmd == "status":
         _, page = page_path()
         print(status(page.read_text().splitlines(), today()))
+    elif args.cmd == "progress":
+        progress(args)
+    elif args.cmd == "ask":
+        ask(args)
     else:
         append(args)
 
