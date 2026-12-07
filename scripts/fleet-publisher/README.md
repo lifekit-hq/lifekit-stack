@@ -502,6 +502,10 @@ line), never a guess.
   "Queue items"), read once per run for both these rows and the queue items. Their
   threshold is an optional `needs_you` block; without it the stalled source is
   `read: false`. An entry with no readable `opened` date is never a row.
+- **Pending finance items** come from `FLEET_FINANCE_CMD` (see "Queue items"), read
+  once per run for both these rows and the queue items. Their threshold is an
+  optional `finance` block; without it the stalled source is `read: false`. An item
+  with no `since` is never a row.
 - **Open devclaw goals and tasks** (lifekit-stack#754) come from
   `FLEET_DEVCLAW_CMD` (see "Queue items"), read once per run for both these
   rows and the queue items. Their threshold is an optional `devclaw` block;
