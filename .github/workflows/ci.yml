@@ -178,6 +178,14 @@ jobs:
           "$RUNNER_TEMP/data-flow-venv/bin/pip" install --quiet pyyaml
           "$RUNNER_TEMP/data-flow-venv/bin/python" scripts/lint/data-flow.py
 
+      # The metrics census's lint (docs/runbook.md "Metrics census"): a new exporter or
+      # textfile gauge with no reader row fails here as well as in pre-commit.
+      - name: Metrics census gate
+        run: |
+          python3 -m venv "$RUNNER_TEMP/census-venv"
+          "$RUNNER_TEMP/census-venv/bin/pip" install --quiet pyyaml
+          "$RUNNER_TEMP/census-venv/bin/python" scripts/lint/metrics-census.py
+
   deploy:
     name: Deploy to VPS
     needs: [lint, pytest, notify-relay-tests, gitleaks-full, secrets-gateway-decrypt]

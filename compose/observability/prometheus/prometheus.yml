@@ -14,11 +14,25 @@ rule_files:
 # honor_labels stays unset on purpose: an app's own `job`/`instance` label is
 # renamed exported_* here, and the platform contract's `labels` rule
 # (docs/platform-contract.md) fails such services. Do not set honor_labels: true.
+#
+# Every series kept here has a named reader - an alert rule, a recording rule, a
+# Box dashboard panel or a repo script - in docs/metrics-census.md (issue #802:
+# gather only what we need). Each job's metric_relabel_configs keeps those names
+# and drops the rest at scrape; scripts/lint/metrics-census.py fails the lint job
+# when a reader names a metric its job drops, or a new job has no census row.
 scrape_configs:
   - job_name: finance-sentry-api
     metrics_path: /metrics
     static_configs:
       - targets: ['finance-sentry-api:5000']
+    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          finance_backup_last_verified_age_seconds|\
+          finance_job_consecutive_failures|\
+          finance_retention_last_run_age_seconds"
 
   # devclaw's dead-man signal: devclaw_tick_age_seconds / devclaw_dispatch_open
   # (devclaw tinyspec deadman-metrics). `up{job="devclaw"}` is the liveness.
@@ -26,6 +40,16 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['devclaw-mcp:8000']
+    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          devclaw_dispatch_open|\
+          devclaw_sessions_total|\
+          devclaw_tick_age_seconds|\
+          devclaw_tick_seconds|\
+          devclaw_tokens_total"
 
   # finance-sentry's YARP gateway already serves /metrics; it is on
   # compose_default like the api. The platform contract counts metrics only
@@ -34,6 +58,13 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['finance-sentry-gateway:8080']
+    # No reader uses a series of this job (docs/metrics-census.md): all go at
+    # scrape. `up` and scrape_samples_scraped are not relabelled, so the
+    # target-down alert and the platform contract's `scraped` item still see it.
+    metric_relabel_configs: &unread
+      - source_labels: [__name__]
+        regex: .+
+        action: drop
 
   # finance-sentry's MCP server and frontend serve /metrics too (finance-sentry
   # spec 048, platform contract `scraped`); both on compose_default like the api.
@@ -41,11 +72,13 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['finance-sentry-mcp:5100']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   - job_name: finance-sentry-frontend
     metrics_path: /metrics
     static_configs:
       - targets: ['finance-sentry-frontend:4200']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # notify-relay's request/send counters and readiness gauge (platform
   # contract). Its own project, `default` network.
@@ -53,12 +86,19 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['notify-relay:8090']
+    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          notify_relay_telegram_sends_total"
 
   # ops-door's notice counters (platform contract). `default` network.
   - job_name: ops-door
     metrics_path: /metrics
     static_configs:
       - targets: ['ops-door:8097']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # study-door's request and gateway-latency counters (platform contract). Its
   # own project, reached over lifekit-shared. file_sd, not static: the door is
@@ -70,6 +110,7 @@ scrape_configs:
     file_sd_configs:
       - files: ['/etc/prometheus/lifekit/study-door-targets.json']
         refresh_interval: 30s
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # learn-mcp's request and tool-call counters (platform contract). Its own
   # project, reached over lifekit-shared; file_sd for the study door's reason
@@ -79,6 +120,7 @@ scrape_configs:
     file_sd_configs:
       - files: ['/etc/prometheus/lifekit/learn-mcp-targets.json']
         refresh_interval: 30s
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # lifekit-dashboard's /metrics (platform contract `scraped`). Its own
   # compose project, reachable here over the external `lifekit-shared` network.
@@ -86,6 +128,7 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['lifekit-dashboard:8080']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # Backstage's /metrics (platform contract `scraped`). Its own compose
   # project, reachable here over the external `lifekit-shared` network.
@@ -93,6 +136,7 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['backstage:8080']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # basket's /metrics (platform contract `scraped`). Its app container is
   # `basket-app`, in its own compose project, reachable here over the external
@@ -101,6 +145,7 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['basket-app:3310']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # Every container on the box, from the daemon itself (compose/container-
   # exporter): running, restart count, health, exit code, memory. The `box`
@@ -110,6 +155,21 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['container-exporter:9417']
+    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          docker_container_exit_code|\
+          docker_container_healthy|\
+          docker_container_memory_limit_bytes|\
+          docker_container_memory_usage_bytes|\
+          docker_container_oom_killed|\
+          docker_container_restart_count|\
+          docker_container_restarting|\
+          docker_container_running|\
+          docker_container_started_at_seconds|\
+          docker_exporter_scrape_errors"
 
   # Host-level metrics (root fs free space today). The `box` rule group's
   # target-down alert already covers this target vanishing.
@@ -117,6 +177,50 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['node-exporter:9100']
+    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          claude_quota_limiting_window|\
+          claude_quota_share_percent|\
+          claude_quota_percent_remaining|\
+          claude_quota_projected_exhausted_at_seconds|\
+          claude_quota_reserve_percent_points|\
+          claude_quota_resets_at_seconds|\
+          claude_quota_runway_seconds|\
+          claude_quota_runway_status|\
+          fleet_decisions_open|\
+          fleet_oldest_decision_age_seconds|\
+          fleet_scout_judge_lag_days|\
+          fleet_stalled_oldest_age_seconds|\
+          fleet_summary_generated_timestamp_seconds|\
+          fleet_summary_valid|\
+          fleet_usage_limit_events_1h|\
+          fleet_workers|\
+          host_group_memory_bytes|\
+          host_unit_active|\
+          host_unit_failed|\
+          host_vmstat_pswpin_pages_total|\
+          ledger_finance_drift_file|\
+          lifekit_claude_auth_source_up|\
+          lifekit_claude_code_auth_method|\
+          lifekit_claude_credential_expiry_timestamp_seconds|\
+          lifekit_component_behind|\
+          lifekit_ready|\
+          node_filesystem_avail_bytes|\
+          node_filesystem_size_bytes|\
+          node_memory_MemAvailable_bytes|\
+          node_memory_MemTotal_bytes|\
+          node_memory_SwapFree_bytes|\
+          node_memory_SwapTotal_bytes|\
+          node_textfile_mtime_seconds|\
+          node_textfile_scrape_error|\
+          openclaw_api_credit_used_percent|\
+          openclaw_api_fallback_active|\
+          tmp_filesystem_avail_bytes|\
+          tmp_filesystem_size_bytes|\
+          weekly_release_blocked"
 
   # OpenClaw's own runtime metrics (the diagnostics-prometheus plugin, a
   # trusted `openclaw plugins install` in the state dir, docs/runbook.md; a
@@ -142,6 +246,12 @@ scrape_configs:
       credentials_file: /run/secrets/openclaw_gateway_token
     static_configs:
       - targets: ['openclaw-gateway:18789']
+    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          openclaw_run_completed_total"
 
   # The tailnet sign-in gate's edge (compose/edge/): Traefik's metrics
   # entrypoint and oauth2-proxy's metrics listener, both unpublished and
@@ -151,11 +261,13 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['edge-traefik-1:8083']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   - job_name: oauth2-proxy
     metrics_path: /metrics
     static_configs:
       - targets: ['edge-oauth2-proxy-1:44180']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # The observability stack scraping itself (ls-177 S1): Grafana, Prometheus,
   # Loki, Tempo and the OTel collector all already serve /metrics on their own
@@ -168,30 +280,58 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['grafana:3000']
+    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          grafana_alerting_alerts|\
+          grafana_alerting_notification_requests_failed_total|\
+          grafana_alerting_notifications_failed_total|\
+          grafana_alerting_rule_evaluation_failures_total|\
+          grafana_http_request_duration_seconds_count"
 
   - job_name: prometheus
     metrics_path: /metrics
     static_configs:
       - targets: ['prometheus:9090']
+    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          prometheus_config_last_reload_successful|\
+          prometheus_notifications_dropped_total|\
+          prometheus_tsdb_compactions_failed_total"
 
   - job_name: loki
     metrics_path: /metrics
     static_configs:
       - targets: ['loki:3100']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   - job_name: tempo
     metrics_path: /metrics
     static_configs:
       - targets: ['tempo:3200']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   - job_name: otel-collector
     metrics_path: /metrics
     static_configs:
       - targets: ['otel-collector:8888']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
   # OTLP metrics the collector re-exposes (Claude Code's built-in telemetry,
-  # claude_code_* series; docs/runbook.md "Claude Code OpenTelemetry").
+  # claude_code_* series; docs/runbook.md "Claude Code OpenTelemetry"). On
+  # trial in the census: kept for the Claude Code dashboard reworked in #901.
   - job_name: otel-collector-metrics
     metrics_path: /metrics
     static_configs:
       - targets: ['otel-collector:8889']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "\
+          claude_code_cost_usage_USD_total|\
+          claude_code_token_usage_tokens_total"

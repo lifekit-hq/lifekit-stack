@@ -96,15 +96,13 @@ services:
   # ── Observability (box-level, moved here from finance-sentry 2026-09-06) ────
   # Grafana + Prometheus + Loki are box infrastructure, not one product's:
   # Prometheus scrapes finance-sentry's API AND devclaw-mcp (/metrics — the dead-man
-  # signal), Loki takes finance-sentry's logs, Grafana holds the dashboards and
+  # signal), Loki takes finance-sentry's logs, Grafana holds the Box and Claude Code dashboards and
   # the alert rules that ping Telegram directly (no notify-relay in the path,
   # so a dead relay cannot swallow the alarm). Loopback-bound; Grafana is
   # fronted by Tailscale Serve on :3000. Data volumes are EXTERNAL so the
   # history finance-sentry's project accumulated survives the move (names
   # below default to that project's volume names; override in .env).
-  # Dashboards stay in each product repo: finance-sentry's deploy copies its
-  # JSON into ${LIFEKIT_FINANCE_SENTRY_DASHBOARDS} and Grafana loads that dir
-  # as a second provider — one home per dashboard, no cross-repo copy.
+  # Only what a reader uses is kept: docs/metrics-census.md (issue #802).
   loki:
     <<: *policy
     image: grafana/loki:3.1.1
@@ -167,10 +165,10 @@ services:
     # Host metrics - the box has none today (2026-09-15: root fs hit 85% used
     # unnoticed, no node_filesystem_* series existed to alert on it). Root fs
     # mounted read-only for filesystem stats only; --collector.disable-defaults
-    # + enabling just `filesystem`, `meminfo`, `loadavg` and `pressure` keeps
-    # this narrow, matching container-exporter's narrow-scope shape. `pressure`
-    # is PSI: CPU, memory and IO stall recorded separately, since load average
-    # conflates CPU and IO wait (record only, no alert yet). Loopback-bound, no
+    # + enabling just `filesystem` and `meminfo` keeps this narrow, matching
+    # container-exporter's narrow-scope shape. `loadavg` and `pressure` (PSI)
+    # went with the metrics census (docs/metrics-census.md): nothing read
+    # them. Loopback-bound, no
     # --net=host: the filesystem collector reads its own /proc/self/mountinfo,
     # which does not require host PID/network namespaces.
     image: prom/node-exporter:v1.8.2
@@ -181,8 +179,6 @@ services:
       - --collector.disable-defaults
       - --collector.filesystem
       - --collector.meminfo
-      - --collector.loadavg
-      - --collector.pressure
       - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/lib/containers/storage/.+|host/(dev|proc|sys|run))($|/)
       - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$
       # Textfile collector: host timers drop *.prom files here (the gauges
@@ -351,9 +347,6 @@ services:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
-      # Outside the read-only provisioning mount on purpose: docker cannot
-      # create a mountpoint inside a :ro bind mount (verified 2026-09-06).
-      - ${LIFEKIT_FINANCE_SENTRY_DASHBOARDS:-/srv/finance-sentry/grafana-dashboards}:/var/lib/grafana-dashboards/finance-sentry:ro
       - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus

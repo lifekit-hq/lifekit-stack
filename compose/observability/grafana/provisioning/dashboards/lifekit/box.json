@@ -274,6 +274,57 @@
       ]
     },
     {
+      "id": 34,
+      "title": "Series in Prometheus",
+      "description": "Series stored now, the samples the scrape targets expose before metric relabelling, and the count before the metrics census trim (26,037 on 2026-12-07; about 27,000 on 2026-11-30). Every series kept has a named reader: docs/metrics-census.md, docs/runbook.md \"Metrics census\".",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 6,
+        "y": 7,
+        "w": 18,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count({__name__=~\".+\"})",
+          "legendFormat": "stored",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(scrape_samples_scraped)",
+          "legendFormat": "exposed before relabelling",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "vector(26037)",
+          "legendFormat": "before the census trim (2026-12-07)",
+          "refId": "C"
+        }
+      ]
+    },
+    {
       "id": 7,
       "type": "row",
       "title": "Resources",
@@ -376,7 +427,7 @@
       "gridPos": {
         "x": 16,
         "y": 12,
-        "w": 4,
+        "w": 8,
         "h": 7
       },
       "datasource": {
@@ -421,56 +472,6 @@
       ]
     },
     {
-      "id": 11,
-      "title": "Load average",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 20,
-        "y": 12,
-        "w": 4,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "node_load1",
-          "legendFormat": "1m",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "node_load5",
-          "legendFormat": "5m",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "node_load15",
-          "legendFormat": "15m",
-          "refId": "C"
-        }
-      ]
-    },
-    {
       "id": 12,
       "type": "row",
       "title": "Shared Claude account",
@@ -490,7 +491,7 @@
       "gridPos": {
         "x": 0,
         "y": 20,
-        "w": 10,
+        "w": 20,
         "h": 7
       },
       "datasource": {
@@ -512,38 +513,6 @@
             "uid": "prometheus"
           },
           "expr": "claude_quota_percent_remaining",
-          "legendFormat": "{{window}}",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 14,
-      "title": "Quota burn multiple",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 10,
-        "y": 20,
-        "w": 10,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "claude_quota_burn_multiple",
           "legendFormat": "{{window}}",
           "refId": "A"
         }
@@ -601,7 +570,7 @@
       "gridPos": {
         "x": 0,
         "y": 27,
-        "w": 8,
+        "w": 24,
         "h": 7
       },
       "datasource": {
@@ -769,51 +738,6 @@
       ]
     },
     {
-      "id": 33,
-      "title": "Quota share by consumer",
-      "type": "bargauge",
-      "gridPos": {
-        "x": 8,
-        "y": 27,
-        "w": 16,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "description": "Each consumer's imputed share of the account's weekly usage (scripts/quota-share, refreshed hourly). Residual consumers are not measured.",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 100
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "claude_quota_share_percent",
-          "legendFormat": "{{consumer}}",
-          "refId": "A",
-          "instant": true,
-          "range": false
-        }
-      ]
-    },
-    {
       "id": 16,
       "type": "row",
       "title": "Agents",
@@ -833,7 +757,7 @@
       "gridPos": {
         "x": 0,
         "y": 35,
-        "w": 8,
+        "w": 12,
         "h": 7
       },
       "datasource": {
@@ -864,63 +788,6 @@
           "expr": "devclaw_tick_seconds",
           "legendFormat": "tick length",
           "refId": "B"
-        }
-      ]
-    },
-    {
-      "id": 18,
-      "title": "Dispatch paused",
-      "type": "stat",
-      "gridPos": {
-        "x": 8,
-        "y": 35,
-        "w": 4,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 1
-              }
-            ]
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "NO"
-                },
-                "1": {
-                  "text": "YES"
-                }
-              }
-            }
-          ]
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "devclaw_pause_active",
-          "legendFormat": "paused",
-          "refId": "A"
         }
       ]
     },
@@ -1221,70 +1088,13 @@
       "panels": []
     },
     {
-      "id": 22,
-      "title": "Notify relay ready",
-      "type": "stat",
-      "gridPos": {
-        "x": 0,
-        "y": 51,
-        "w": 6,
-        "h": 6
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "NO"
-                },
-                "1": {
-                  "text": "YES"
-                }
-              }
-            }
-          ]
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "notify_relay_ready",
-          "legendFormat": "ready",
-          "refId": "A"
-        }
-      ]
-    },
-    {
       "id": 23,
       "title": "Telegram sends per second",
       "type": "timeseries",
       "gridPos": {
-        "x": 6,
+        "x": 0,
         "y": 51,
-        "w": 18,
+        "w": 24,
         "h": 6
       },
       "datasource": {

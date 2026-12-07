@@ -1,26 +1,16 @@
-# Dashboards-as-code providers. Each product repo keeps its own dashboards
-# (one home); the box hands them to Grafana through a directory the product's
-# deploy fills (finance-sentry: docker/observability/grafana/provisioning/
-# dashboards/*.json → ${LIFEKIT_FINANCE_SENTRY_DASHBOARDS}). A provider whose
-# directory is empty simply provisions nothing. The `lifekit` provider is this
-# repo's own dashboards-as-code home: its directory is tracked in-repo (under
-# the provisioning tree the grafana service already mounts read-only) rather
-# than filled by an external deploy, since lifekit-stack owns these panels
-# directly.
+# Dashboards-as-code provider. The `lifekit` provider is this repo's own
+# dashboards-as-code home: its directory is tracked in-repo (under the
+# provisioning tree the grafana service already mounts read-only).
+#
+# Only dashboards someone opens are provisioned (docs/metrics-census.md): the
+# finance-sentry provider and the devclaw dashboard had no open in the 30 days
+# before 2026-12-07 and were removed (issue #802); the claude-code dashboard,
+# reworked the same day (#901), is on trial until the next monthly census.
+# Grafana deletes a provisioned dashboard whose file or provider is gone at its
+# next start.
 apiVersion: 1
 
 providers:
-  - name: finance-sentry
-    orgId: 1
-    folder: Finance Sentry
-    type: file
-    disableDeletion: false
-    editable: true
-    allowUiUpdates: true
-    options:
-      path: /var/lib/grafana-dashboards/finance-sentry
-      foldersFromFilesStructure: false
-
   - name: lifekit
     orgId: 1
     folder: lifekit

@@ -1,0 +1,82 @@
+name: Metrics census
+
+# Regenerates docs/metrics-census.md from the live Prometheus and the node-exporter
+# textfile directory once a month and opens a PR with the result (docs/runbook.md
+# "Metrics census"). The PR's lint fails while a new source has verdict `?`: set the
+# verdict and reason in the PR, or drop the source. Self-hosted: Prometheus listens on
+# the VPS loopback only.
+#
+# The steps act as the release bot app, not GITHUB_TOKEN, so the PR gets its CI like
+# any other contributor's (#176).
+
+on:
+  schedule:
+    - cron: "23 6 1 * *" # the 1st of each month, 06:23 UTC, off the top of the hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metrics-census
+  cancel-in-progress: false
+
+jobs:
+  census:
+    runs-on: self-hosted
+    timeout-minutes: 15
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Regenerate the census
+        run: |
+          python3 -m venv "$RUNNER_TEMP/census-venv"
+          "$RUNNER_TEMP/census-venv/bin/pip" install --quiet pyyaml
+          "$RUNNER_TEMP/census-venv/bin/python" scripts/lint/metrics-census.py --live --write
+          if "$RUNNER_TEMP/census-venv/bin/python" scripts/lint/metrics-census.py > "$RUNNER_TEMP/census-lint.txt" 2>&1; then
+            echo "Lint: clean." > "$RUNNER_TEMP/census-lint.txt"
+          fi
+
+      - name: Open the census PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- docs/metrics-census.md; then
+            echo "The census is unchanged - no PR."
+            exit 0
+          fi
+          month=$(date -u +%Y-%m)
+          branch="chore/metrics-census-$month"
+          git config user.name "lifekit-release-bot[bot]"
+          git config user.email "lifekit-release-bot[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add docs/metrics-census.md
+          git commit -m "docs(observability): regenerate the metrics census ($month)"
+          git push --force origin "$branch"
+          if [[ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')" ]]; then
+            {
+              echo "Monthly regeneration of docs/metrics-census.md (docs/runbook.md \"Metrics census\")."
+              echo
+              echo "A source or panel with no reader is trimmed or dropped in this PR before merge;"
+              echo "a new source has verdict \`?\` until someone sets it."
+              echo
+              echo "## Validation"
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/census-lint.txt"
+              echo '```'
+            } > "$RUNNER_TEMP/census-body.md"
+            gh pr create --base main --head "$branch" \
+              --title "docs(observability): regenerate the metrics census ($month)" \
+              --body-file "$RUNNER_TEMP/census-body.md"
+          fi

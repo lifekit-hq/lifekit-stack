@@ -6696,11 +6696,45 @@ recreates the gateway). The gateway token: also restart the edge's Traefik
 (`docker restart edge-traefik-1`), because it reads the token
 once at start (`docs/secrets.md`).
 
+## Metrics census
+
+Every series Prometheus keeps and every panel on the Box dashboard has a named
+reader, or it goes (issue #802). The record is [`docs/metrics-census.md`](metrics-census.md):
+one row per scrape job and per node-exporter textfile gauge (series exposed, kept and
+read, its readers, a keep/trim/drop verdict), one per metric name a reader uses, and
+one per dashboard panel with what points at it.
+
+- **The trim.** Each job in `compose/observability/prometheus/prometheus.yml` has
+  `metric_relabel_configs` that keep the read names (keep-list on `__name__`) or, when
+  nothing reads the job, drop every name (`*unread`). `up` and the `scrape_*` series
+  are not relabelled, so the target-down alert and the platform contract's `scraped`
+  item still see every target.
+- **The lint.** `python3 scripts/lint/metrics-census.py` (pre-commit, and CI's
+  `data-flow` job) fails when a job or a repo textfile gauge has no row, a verdict
+  disagrees with the job's relabelling, an alert, recording rule, panel or the census
+  script itself reads a name with no names row, or one its job drops at scrape, or a
+  panel has nothing pointing at it.
+- **A new reader.** To alert or chart on a name that is dropped today, add it to its
+  job's keep-list (or turn the job's `*unread` into a keep-list), then run
+  `python3 scripts/lint/metrics-census.py --live --write` on the box and set the row's
+  verdict. A new exporter lands with its keep-list and its row in the same PR.
+- **Monthly.** `.github/workflows/metrics-census.yml` (self-hosted, the 1st of each
+  month, or `gh workflow run metrics-census.yml`) runs `--live --write` and opens a PR
+  as the release bot. The stamp line records the series count and the Grafana
+  dashboard opens in the last 30 days (the census script reads Grafana's request
+  counter for that); a dashboard with none is removed from provisioning in that PR.
+- **The Box dashboard.** Its "Series in Prometheus" panel shows the series stored, the
+  samples the targets expose before relabelling, and the count before the census trim
+  (26,037 on 2026-12-07), so a creeping count is seen. Its Alerts row lists every
+  provisioned rule's state: the one place `severity: warning` rules, muted on the
+  phone, are visible with their state.
+
 ## Container console logs in Loki
 
 The OTel collector tails every container's Docker json-file log (read-only) and
 ships it to Loki's OTLP endpoint, so a container's last stdout/stderr lines
-survive the container being recreated. Retention is Loki's 14 days; only lines
+survive the container being recreated. Retention is Loki's 7 days (the metrics
+census, `docs/metrics-census.md`); only lines
 written after the collector started are captured (`start_at: end`).
 
 Each line's `service_name` label is its container's name, so a service's logs
@@ -8857,7 +8891,12 @@ follow-up).
 Notes: `devclaw` also has its own `devclaw_tokens_total` input in the script,
 which this export does not replace until devclaw's sessions carry the tag.
 `metric_expiration` is 8d, so a consumer that stops reporting disappears from
-the dashboard after a week. Events keep Loki's 14-day retention.
+the dashboard after a week. Events keep Loki's 7-day retention.
+
+The metrics census (`docs/metrics-census.md`, issue #802) found no
+`claude_code_*` series in the 30 days to 2026-12-07 and kept this path on
+trial: the next monthly census drops it unless the dashboard has been opened
+or another reader names its series.
 
 OpenClaw vault search (`memory.search.extraPaths` over the vault mount) is
 already in `compose/openclaw-gateway/platform.patch.json` (#192, see "Vault

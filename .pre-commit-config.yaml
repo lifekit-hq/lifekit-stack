@@ -53,3 +53,10 @@ repos:
         language: script
         pass_filenames: false
         files: ^(README\.md|compose/docker-compose\.yml)$
+      - id: metrics-census
+        name: every exporter, gauge and panel has a reader (docs/metrics-census.md)
+        entry: python3 scripts/lint/metrics-census.py
+        language: python
+        additional_dependencies: [pyyaml]
+        pass_filenames: false
+        files: ^(docs/(metrics-census|runbook)\.md|compose/observability/.*|scripts/.*)$
