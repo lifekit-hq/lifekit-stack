@@ -49,6 +49,9 @@ sections"). Everything is read from structured sources, never from prose:
                 issue's Done when, finished jobs' acceptance, published clips,
                 finance decisions; `landed_count: 0` when nothing did
   problems      the three oldest stalled items by first-seen age, one brief line
+  self_check    the four fleet decay alerts (issue 793) evaluated now in
+                Prometheus (FLEET_PROM_URL) with each rule's own query and
+                threshold: ok, alert, no-data or unknown, and one line
 
 Usage: fleet_status.py --home <id>=<path> [--home ...] --now <epoch>
          --state-dir <dir> [--daily <jsonl> ...] [--remote <json> ...]
@@ -89,7 +92,8 @@ FLEET_DEPLOY_STATE (the deploy's deploy-state.json, which says how the last
 deploy ended - ok, needs-host-step or failed; unset: not read),
 FLEET_STALLED_CONFIG (the thresholds file, else fleet-stalled.json beside this
 script), FLEET_GOALS_CONFIG (the goal map, else fleet-goals.json beside this
-script), OPENCLAW_GATEWAY_WORKDIR (the deploy checkout's compose dir that picks
+script), FLEET_PROM_URL (the box Prometheus for the self-check, default
+http://127.0.0.1:9090; empty: self_check is null), OPENCLAW_GATEWAY_WORKDIR (the deploy checkout's compose dir that picks
 the production gateway for the `docker exec` reads, default
 /srv/lifekit-stack/compose/openclaw). The clip queue is read from clip's default ~/clip-data/queue; a
 missing directory or input file is named in the clip source's reason, not in
@@ -108,6 +112,8 @@ import shlex
 import subprocess
 import sys
 import time
+import urllib.parse
+import urllib.request
 import zoneinfo
 from pathlib import Path
 from typing import Any
@@ -2363,6 +2369,11 @@ def inbox_stalls(
         "reason": f"fm-inbox unreadable in {', '.join(unread)}" if unread else None,
         "open": listed,
         "oldest": oldest,
+        # The stalled notes alone (past inbox.hours) and the oldest one's
+        # epoch: fleet_stalled_items / fleet_stalled_oldest_age_seconds
+        # {source="note"} for the inbox-notes-stalled alert.
+        "stalled": len(rows),
+        "oldest_stalled": min((r["since"] for r in rows), default=None),
     }
     return rows, source
 
@@ -2484,12 +2495,19 @@ def scout_judge_stalls(
                 "lenses": lenses,
             }
         )
+    newest = max(judged, default="")
+    behind = min((since for _, day, since in announced if day > newest), default=None)
     return rows, {
         "read": True,
         "reason": None,
         "announced": len(announced),
         "open": len(unjudged),
         "oldest": min(unjudged, default=None),
+        # The judge's lag: days since the oldest announced day newer than the
+        # newest judged day was announced, 0 when the judge is current. Older
+        # holes stay stalled rows but do not hold the lag up. Published as
+        # fleet_scout_judge_lag_days for the scout-judge-behind alert.
+        "lag_days": 0 if behind is None else round(max(0, now - behind) / 86400, 2),
     }
 
 
@@ -3406,6 +3424,127 @@ def stalled_section(
             }
         )
     return groups
+
+
+# --- self-check ------------------------------------------------------------------
+
+# The fleet decay alerts (issue 793) as their rules in
+# compose/observability/grafana/provisioning/alerting/rules.yml state them: the
+# rule's Prometheus query and the threshold its condition applies. The
+# self-check runs the same query now, so the page shows each rule's state and
+# an alert that is not firing reads as "ok" (or "no data"), never as nothing.
+# `days` is the value's size of one day, for the line (None: no age shown).
+# scripts/tests/test_fleet_publisher.py keeps this table equal to the rules.
+SELF_CHECKS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "service-not-ready",
+        "title": "readiness",
+        "query": "max_over_time(lifekit_ready[30m]) and lifekit_ready offset 30m",
+        "op": "lt",
+        "threshold": 1,
+        "days": None,
+    },
+    {
+        "id": "scout-judge-behind",
+        "title": "scout judge",
+        "query": "last_over_time(fleet_scout_judge_lag_days[15m])",
+        "op": "gt",
+        "threshold": 2,
+        "days": 1,
+    },
+    {
+        "id": "inbox-notes-stalled",
+        "title": "inbox notes",
+        "query": 'last_over_time(fleet_stalled_oldest_age_seconds{source="note"}[15m])',
+        "op": "gt",
+        "threshold": 604800,
+        "days": 86400,
+    },
+    {
+        "id": "fleet-summary-invalid-24h",
+        "title": "fleet summary",
+        "query": "max_over_time(fleet_summary_valid[24h]) and fleet_summary_valid offset 24h",
+        "op": "lt",
+        "threshold": 1,
+        "days": None,
+    },
+)
+SELF_CHECK_WORD = {
+    "ok": "ok",
+    "alert": "ALERT",
+    "no-data": "no data",
+    "unknown": "unknown",
+}
+
+
+def prom_vector(base: str, query: str, at: int) -> list[tuple[dict[str, str], float]]:
+    """One instant query's samples as (labels, value); NaN samples dropped."""
+    url = f"{base.rstrip('/')}/api/v1/query?" + urllib.parse.urlencode(
+        {"query": query, "time": at}
+    )
+    with urllib.request.urlopen(url, timeout=5) as resp:  # noqa: S310 - operator-set URL
+        doc = json.load(resp)
+    result = doc["data"]["result"]
+    if doc["status"] != "success" or not isinstance(result, list):
+        raise ValueError("not an instant vector")
+    samples = [(r.get("metric") or {}, float(r["value"][1])) for r in result]
+    return [(m, v) for m, v in samples if v == v]
+
+
+def self_check(now: int, errors: list[str]) -> dict[str, Any] | None:
+    """Each decay alert's condition evaluated now: `alert` when a series breaches
+    the threshold (the rule then fires once its `for` has passed), `ok` when
+    none does, `no-data` when the query has no series (the rule cannot fire:
+    its source is not publishing) and `unknown` when Prometheus did not answer
+    (the first failure skips the rest, so a down Prometheus costs one timeout).
+    `subjects` names the breaching series (their `service` or `home` label).
+    FLEET_PROM_URL empty: null."""
+    base = os.environ.get("FLEET_PROM_URL", "http://127.0.0.1:9090")
+    if not base:
+        return None
+    checks, parts = [], []
+    reachable = True
+    for spec in SELF_CHECKS:
+        entry: dict[str, Any] = {
+            "id": spec["id"],
+            "title": spec["title"],
+            "state": "unknown",
+            "value": None,
+            "threshold": spec["threshold"],
+            "subjects": [],
+        }
+        samples = None
+        if reachable:
+            try:
+                samples = prom_vector(base, spec["query"], now)
+            except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+                errors.append(
+                    f"self-check: Prometheus unreadable ({exc.__class__.__name__})"
+                )
+                reachable = False
+        if samples == []:
+            entry["state"] = "no-data"
+        elif samples:
+            gt = spec["op"] == "gt"
+            limit = spec["threshold"]
+            breach = [m for m, v in samples if (v > limit if gt else v < limit)]
+            entry["value"] = (max if gt else min)(v for _, v in samples)
+            entry["state"] = "alert" if breach else "ok"
+            entry["subjects"] = sorted(
+                {m.get("service") or m.get("home") or "" for m in breach} - {""}
+            )
+        checks.append(entry)
+        detail = ""
+        if entry["state"] == "alert" and entry["subjects"]:
+            detail = f" ({', '.join(entry['subjects'])})"
+        elif entry["value"] is not None and spec["days"]:
+            detail = f" ({entry['value'] / spec['days']:.1f} d)"
+        parts.append(f"{spec['title']} {SELF_CHECK_WORD[entry['state']]}{detail}")
+    return {
+        "checked_epoch": now,
+        "checks": checks,
+        "line": "Self-check: " + "; ".join(parts),
+    }
 
 
 # --- problems --------------------------------------------------------------------
@@ -5076,6 +5215,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     decided_cache = load_cache(state / "status-decisions.json")
     outcomes = delivered(state, args.now, errors, vault, decided_cache)
     save_cache(state / "status-decisions.json", decided_cache)
+    checked = self_check(args.now, errors)
     problem_sources = sources and {**sources, "clip": {"read": clip_checked}}
     problem_list = problems(stalled_rows, problem_sources, state, args.now, errors)
     items: list[dict[str, Any]] = []
@@ -5177,6 +5317,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "follow_ups": [
             f"owner page for {h['title'].lower()}" for h in how if not h["url"]
         ],
+        "self_check": checked,
         "errors": errors,
     }
 

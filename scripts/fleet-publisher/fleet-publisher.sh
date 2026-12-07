@@ -91,6 +91,11 @@
 #   fleet_home_summary_invalid_reason{home,kind}  1 per invalid home, info-style: kind is the summary's
 #                                                 invalidity.kind (unpublished / unspecified when it has none);
 #                                                 the reason text is the homes[] row's, on the fleet page
+#   fleet_scout_judge_lag_days                    days since the oldest announced scout day newer than the newest
+#                                                 judged day was announced, 0 when the judge is current; absent
+#                                                 when the judge is not read
+#   fleet_stalled_items{source="note"}            fm-inbox notes past inbox.hours, all homes; absent when unread
+#   fleet_stalled_oldest_age_seconds{source="note"}  the oldest of them, 0 when none
 #   fleet_publisher_last_success_timestamp_seconds
 # Both files are replaced atomically. Every run owns a private working
 # directory under OUT_DIR (.work.*), never /tmp, so nothing else on a busy host
@@ -976,6 +981,11 @@ jq -rn --slurpfile m "$work/metrics.jsonl" --slurpfile s "$summary_tmp" --argjso
     ($s.homes[] | select(.remote != true and .valid != true)
       | "fleet_home_summary_invalid_reason{home=\"\(.id)\",kind=\"\(if .published then ((.invalidity.kind? // "unspecified") | tostring | gsub("[^A-Za-z0-9_]"; "_")) else "unpublished" end)\"} 1"),
     ($s.homes[] | select(.published and .remote != true) | "fleet_home_summary_generated_timestamp_seconds{home=\"\(.id)\"} \(.generated_epoch)"),
+    ($s.status_page.stalled_sources.scout_judge? // {} | select(.read == true and (.lag_days | type) == "number")
+      | "fleet_scout_judge_lag_days \(.lag_days)"),
+    ($s.status_page.stalled_sources.inbox? // {} | select(.read == true and (.stalled | type) == "number")
+      | "fleet_stalled_items{source=\"note\"} \(.stalled)",
+        "fleet_stalled_oldest_age_seconds{source=\"note\"} \(if .oldest_stalled == null then 0 else ([$now - .oldest_stalled, 0] | max) end)"),
     "fleet_publisher_last_success_timestamp_seconds \($now)"' > "$prom_tmp"
 
 chmod 644 "$summary_tmp" "$prom_tmp"

@@ -4265,6 +4265,9 @@ directory, totals over every home: `fleet_workers{state}`,
 (the oldest home's), and per home `fleet_home_summary_valid{home}` and
 `fleet_home_summary_generated_timestamp_seconds{home}`, plus
 `fleet_home_summary_invalid_reason{home,kind}` (1 for each invalid home; the reason text is the home's row under `homes` on the fleet page), plus
+`fleet_scout_judge_lag_days`, `fleet_stalled_items{source="note"}` and
+`fleet_stalled_oldest_age_seconds{source="note"}` (each only when its source is
+read; "Fleet decay alerts"), plus
 `fleet_publisher_last_success_timestamp_seconds`. Grafana's `box` dashboard has
 a Fleet row for them. It also copies each home's validated
 `data/fleet-metrics/daily.jsonl` rows into
@@ -4915,6 +4918,69 @@ cat /var/lib/node_exporter/textfile/host_unit.prom
 
 The merge's deploy reloads Grafana provisioning, which loads the alert rule;
 until the timer is installed the rule sees no data and stays quiet.
+
+## Fleet decay alerts
+
+The owner's rule is zero notifications except incidents, and decay that goes
+on for days is an incident: four `critical` rules in `rules.yml` (group
+`observability`) page through the Telegram policy, once per alert and at most
+every 4 h (`repeat_interval`), and resolve on their own when the condition
+clears. Each description names its line below.
+
+| Rule | Fires when | Source | First look |
+| --- | --- | --- | --- |
+| `service-not-ready` | `lifekit_ready{project,service}` was 0 in every probe for 30 min (a stopped container reads 0) | the readiness probe below | `docker ps -a`, the service's logs, then `curl` its ready path on the container address |
+| `scout-judge-behind` | `fleet_scout_judge_lag_days` > 2 (counted from the oldest announced day newer than the newest judged day) | fleet publisher, `stalled_sources.scout_judge.lag_days` | the judging home's watch loop and scout-judge task; `data/scout/judged.tsv` |
+| `inbox-notes-stalled` | `fleet_stalled_oldest_age_seconds{source="note"}` > 7 days | fleet publisher, `stalled_sources.inbox` | the fleet page's stalled list (`source` note) names each note and home |
+| `fleet-summary-invalid-24h` | `fleet_summary_valid` not 1 once in 24 h | fleet publisher | as `fleet-summary-invalid` (alert triage below) |
+
+The windows sit inside the queries (`max_over_time`, plus an `offset` clause
+that needs the series as old as the window), so a deploy's Grafana reload never
+restarts the clock and a series that is new cannot page. The two publisher
+gauges are read through `last_over_time(...[15m])`, so one failed publish run
+that drops the series neither resolves a firing alert nor pages it again.
+
+**Self-check line.** The fleet page's status page carries `self_check`
+(`scripts/fleet-publisher/README.md` "Status page sections"): each of the four
+rules evaluated in Prometheus at publish time with the rule's own query and
+threshold, and one `line` such as `Self-check: readiness ok; scout judge ok
+(0.4 d); inbox notes ALERT; fleet summary ok`. `no data` means the rule cannot
+fire because its source is not publishing; `unknown` means Prometheus did not
+answer. A test keeps `SELF_CHECKS` in `fleet_status.py` equal to the rules.
+The fleet page shows the line once lifekit-dashboard#306 lands; until then read
+it from the published JSON (the `jq` line below).
+
+**Readiness probe.** `scripts/ready-gauge/lifekit-ready-gauge.sh` runs every 5
+minutes from `lifekit-ready-gauge.timer` as the admin account and writes
+`lifekit_ready.prom`: for every compose container labelled
+`lifekit.contract.ready` (running or not; `compose run` one-offs and
+`lifekit.contract.ready.via: edge` paths skipped, as in
+`scripts/platform-contract.py`) it GETs the path on the container's address and
+port and reads 1 for a 2xx that is not HTML. The Docker healthcheck may probe a
+different path (ops-door's is `/health`), which is why the container rules
+alone missed a 503 `/ready`. A stopped container also fires
+`container-stopped-or-vanished`; the two resolve together. If `docker` errors
+the script exits nonzero without rewriting the file and *textfile metrics are
+stale* fires instead.
+
+**Operator step (live install):** the installer writes `/etc/systemd/system`
+and the publisher is installed from the checkout, so a merge installs neither.
+Run on the box, as the admin account: the host-gauge installer, then the
+publisher's installer with the same `FM_HOMES` and `FLEET_*` environment as its
+last install ("Fleet publisher" above), then the checks:
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
+sudo FM_HOMES="<fleet home> [<fleet home> ...]" <the FLEET_* lines of "Fleet publisher"> \
+  bash /srv/lifekit-stack/scripts/fleet-publisher/install-fleet-publisher.sh
+systemctl list-timers 'lifekit-ready-gauge*'
+cat /var/lib/node_exporter/textfile/lifekit_ready.prom
+grep -E 'fleet_scout_judge_lag_days|source="note"' /var/lib/node_exporter/textfile/fleet.prom
+jq '.status_page.self_check.line' /var/lib/lifekit-fleet/home-summary.json
+```
+
+The merge's deploy reloads Grafana provisioning, which loads the rules; until
+the timer and the publisher are installed the rules see no data and stay quiet.
 
 ## Weekly release gauge
 
@@ -8314,6 +8380,10 @@ the rule, labels, what was done and the verification result:
 | `finance-job-consecutive-failures` (warning) | Grep the job in the API logs; a provider outage or rate limit is log-only; a code cause: ISSUE | An expired bank consent or API key | A credential cause: report. Failing over 24 h |
 | `fleet-summary-stale` (warning) | Read `fleet_home_summary_generated_timestamp_seconds{home}` in `/var/lib/node_exporter/textfile/fleet.prom`. For the agent's own home, run its session-start recovery; for any other home, log-only (its keeper restarts it; never touch another home) | | Another home stale over 60 min |
 | `fleet-summary-invalid` (warning) | Open the fleet page: the `homes` row of each invalid home carries `reason` and `invalidity`; `fleet_home_summary_invalid_reason{home,kind}` names the home and kind. The cause is that home's state (e.g. `orphan_in_flight`): report it to the owning home, never edit it from here | | Invalid over 24 h |
+| `fleet-summary-invalid-24h` (critical) | As `fleet-summary-invalid` ("Fleet decay alerts") | | First firing: report |
+| `service-not-ready` (critical) | "Fleet decay alerts": `docker ps -a`, `docker logs --tail 100 <c>`, then `curl` the `lifekit.contract.ready` path on the container address; a service retired by a merge clears itself in 30 min | Production restart | First firing: R3 |
+| `scout-judge-behind` (critical) | "Fleet decay alerts": the judging home's watch loop and its scout-judge task | Work in another home | First firing: report to the judging home |
+| `inbox-notes-stalled` (critical) | "Fleet decay alerts": the fleet page's stalled list names each note and home | Acknowledging another home's notes | First firing: report to the owning home |
 | `grafana-notification-delivery-failing` (critical) | `docker logs compose-grafana-1 --since 30m \| grep -i notif` | Repairing the Telegram bot setup | R1: R4 (the phone path is blind) |
 | `grafana-rule-evaluation-failing` (critical) | Grafana's log names the rule uid; ISSUE: a fix PR to the rule file (the deploy reloads Grafana) | | R2, or over 2 h |
 | `prometheus-config-reload-failing` (critical) | `docker logs compose-prometheus-1 --tail 50`; ISSUE | | R1 |
