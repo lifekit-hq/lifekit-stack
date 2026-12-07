@@ -44,13 +44,19 @@
 # and memory-sync skips its ticks while that file is under an hour old, so a
 # half-done edit never lands in an `auto:` commit.
 #
-# Owner calls (M6) go through notify-relay, not `fleet-policy decide`
-# (docs/runbook.md says why and names the kit-relay decide verb). Every owner-facing
-# notification in this stack speaks one grammar through one renderer
-# (docs/message-format.md); notify-relay is reachable from the gateway at
-# http://notify-relay:8090/notify with no chat id needed. Delivery is
-# transition-only: the prompt keeps the previous list in
-# audits/needs-denys-state.json and posts only when the set changes.
+# Owner calls (M6) go through the kit-relay `decide` verb (fleet-policy's
+# decision matrix, actor kit; docs/runbook.md "Decisions through fleet-policy"),
+# never notify-relay. A call a matrix row answers is a self call: recorded in
+# p16.jsonl and never posted. Only a `filed` verdict reaches the owner, the way
+# Kit's AGENTS.md ("Needs you", "Decide first") hands a scheduled run's call to
+# its main session: a needs-you ledger entry quoting the call id and rows. Each
+# call is decided once: audits/m6-decided.json keeps one {key, verdict, id} per
+# decided call, keyed on the finding (docs/runbook.md gives the key) rather
+# than the call's wording, so a call reworded the next week is not decided (or
+# filed) again.
+# The file is new with the decide path: the notify-relay list the job used to
+# keep in audits/needs-denys-state.json is never read, so the first run decides
+# every current call.
 #
 # --no-deliver is required, not optional: without it, OpenClaw's own default
 # delivery still applies to the job (channel "last", which resolves to
@@ -95,7 +101,7 @@ AGENT=kit
 CRON_EXPR="${MEMORY_VAULT_CLEANUP_CRON:-50 3 * * 0}"
 CRON_TZ="${MEMORY_VAULT_CLEANUP_TZ:-Europe/Dublin}"
 
-DESCRIPTION="Weekly model pass over the vault: model jobs M1-M4 and M6 on the findings memory_vault_audit just wrote, committed as memory-model with model: subjects; owner calls go through notify-relay, only on change. Declared by scripts/ensure-memory-vault-cleanup.sh (source: lifekit-stack)."
+DESCRIPTION="Weekly model pass over the vault: model jobs M1-M4 and M6 on the findings memory_vault_audit just wrote, committed as memory-model with model: subjects; owner calls go through the relay decide, each once. Declared by scripts/ensure-memory-vault-cleanup.sh (source: lifekit-stack)."
 
 MESSAGE="$(cat <<'MSG'
 Weekly memory-vault model pass: the model jobs M1-M4 and M6. The vault is mounted at ~/memory; run every command from there.
@@ -115,11 +121,11 @@ Jobs, in this order:
 
 Hard rules: never edit sources/, PLAN.md, audits/ (except the state file below), the index or any generated block between openclaw markers; such a finding becomes an M6 call. Bump a page's updatedAt only when you changed its content. Do not run any vault skill. Leave findings of other rules alone.
 
-Finish: run 'sh bin/lint.sh' and confirm none of the pages you edited carries a high or medium finding. Then append exactly one line with bin/log.sh -k audit, every run: 'model pass: M1 <n>, M2 <n>, M3 <n>, M4 <n>, <n> owner call(s)', or 'model pass: nothing to apply'; when you skipped findings, add '; skipped: <rule> <path>, ...' (shortened to fit the log line cap).
+Finish: run 'sh bin/lint.sh' and confirm none of the pages you edited carries a high or medium finding. Then append exactly one line with bin/log.sh -k audit, every run: 'model pass: M1 <n>, M2 <n>, M3 <n>, M4 <n>, <n> owner call(s), <n> filed', or 'model pass: nothing to apply'; when you skipped findings, add '; skipped: <rule> <path>, ...' (shortened to fit the log line cap).
 
-Delivery of the M6 list: build it as a JSON array of those lines (empty when there are none). Read the previous list from audits/needs-denys-state.json (a missing file is an empty array). Compare the two as sets. If they are the same, do not call notify-relay. If they differ and the new list is not empty, POST one envelope to http://notify-relay:8090/notify (content-type application/json, built with jq) with level "wait", source "kit", subject "memory-vault", a headline naming the count (e.g. "3 owner call(s) from the vault model pass"), body the lines joined by newlines (shortened if very long), and action "review ~/memory/audits/needs-denys-state.json". If the new list is empty and the previous one was not, POST level "good" with a headline like "vault owner calls cleared", no body, no action. A failed curl or a non-200 reply is not fatal: retry once at most, note it in your reply, go on. Then write the new list to audits/needs-denys-state.json (pretty JSON array, trailing newline) and commit it as 'model: M6 owner calls'.
+Delivery of the M6 calls, through the relay's decide, never notify-relay. Make one call per finding and one per M3 subject, never one call for several, and give each a key. A finding's key is '<rule> <path>' (its rule and path in findings.json), plus ' <name>' when its detail names one thing among several the rule can flag on that path: the adapter or id before the detail's first ':', or the quoted label or [[link]] it names, as in 'adapter-unverified system/adapters.md ChatGPT, outbox write'. An M3 case's key is 'contradiction <subject>', the subject of the latest.md heading its candidate lines sit under, without the mention count, as in 'contradiction career-target'. A key never holds a count or the detail's other wording, and appears at most once in this run's calls. The key, not the wording, says which call it is, in the state file and as the envelope subject 'memory-vault: <key>', so fleet-policy matches a repeat or a ruling to this call alone. Read audits/m6-decided.json, a JSON array of {"key", "verdict", "id"} objects (a missing file is an empty array). A call whose key is in that array was decided on an earlier run: never decide it again, however you word it this week. For each call whose key is not there, read ~/memory/system/decision-matrix.md (rows M1-M20 and H1-H4), build one envelope with jq into a file under /tmp/vault-m6/, run 'sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh decide <file>' and read the one kit-relay-decide.v1 line it prints. When a matrix row answers the call, the envelope is a self call: {"kind":"self","rows":"<the row(s)>","subject":"memory-vault: <key>","question":"<the call>","answer":"<what you take>","record":"<the page or row it rests on>"}. Otherwise it is a call: {"kind":"call","subject":"memory-vault: <key>","title":"<the call, one line>","checked":["<each quote and date it rests on>"],"options":{"a":"<your recommendation>","b":"<the other way>"},"rec":"a"} plus exactly one reason: "conflict":"Mx,My" with "rows":"Mx,My" when two rows disagree, "boundary":"H<n>" with "step" and "rows":"H<n>" when it crosses a hard boundary, or "no_row":"<what it is, which rows you read>" when no row covers it. Act on the verdict. recorded, refused-ruled or refused-repeat: the matrix or his earlier answer settles it, so it never reaches him; when that answer is an edit this job's rules allow, make it under the same per-finding gate and commit, otherwise leave it. filed: the only verdict that reaches him. Record it with 'python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py open --id <the verdict id> --ask "<the envelope title>" --option "<option a>" --option "<option b>" --origin main --context "call <the verdict id>, rows <the verdict rows>"' (read "ok": true), then sessions_send to sessionKey "agent:kit:main" with timeoutSeconds 0 and one line naming the call id and its rows, so the main session asks it; with "replay":true follow your AGENTS.md "Decide first". refused: fix the envelope from its message and run decide once more. A refused that stays refused, an error or an unreachable relay is not fatal: leave that call out of the file you write so the next week's run decides it again, note it in your reply, and go on. Then write audits/m6-decided.json: one {"key", "verdict", "id"} object per call of this run, the earlier object unchanged for a key the file held and the verdict and its id for each call decided now, leaving out a refused or error one; a key that is not among this run's calls drops out. Pretty JSON array sorted by key, trailing newline; commit it as 'model: M6 owner calls'.
 
-End with 'rm -f .model-pass' and a short plain-text summary: the commits you made, the log line, and whether you notified and at which level. The reply is not delivered anywhere.
+End with 'rm -f .model-pass' and a short plain-text summary: the commits you made, the log line, and each owner call's verdict, with the id of every filed one. The reply is not delivered anywhere.
 MSG
 )"
 
@@ -209,7 +215,7 @@ add_out="$(docker exec "$GATEWAY" openclaw cron add \
 echo "$add_out"
 job_id="$(printf '%s' "$add_out" | jq -r 'first(.. | objects | .id? // empty)' 2>/dev/null || true)"
 
-echo "created cron '$JOB_NAME' ($CRON_EXPR @ $CRON_TZ, agent:$AGENT) — delivery mode none; the agent posts to notify-relay itself, only when its owner-call list changes"
+echo "created cron '$JOB_NAME' ($CRON_EXPR @ $CRON_TZ, agent:$AGENT) — delivery mode none; each owner call goes through the relay decide, and only a filed one reaches the owner"
 if [ -n "$job_id" ]; then
   echo "verify: docker exec $GATEWAY openclaw cron show $job_id   # delivery.mode should read \"none\""
   echo "        docker exec $GATEWAY openclaw cron run $job_id --expect-final --json"

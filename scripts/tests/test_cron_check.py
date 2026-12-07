@@ -431,6 +431,84 @@ def test_memory_vault_cleanup_check(tmp_path, mvc_env):
     assert_agrees(run(MVC, env, "--check"), "memory-vault-cleanup")
 
 
+def installed_mvc_message(state: Path, env) -> str:
+    assert run(MVC, env).returncode == 0
+    (job,) = json.loads(state.read_text())["jobs"]
+    return job["payload"]["message"]
+
+
+def test_memory_vault_cleanup_first_run_decides_every_call(mvc_env):
+    # The live vault's audits/needs-denys-state.json holds the calls the job used to
+    # post through notify-relay; none of them went through decide. A prompt that
+    # reads that list as "decided" would decide nothing on its first run (#731).
+    state, env = mvc_env
+    message = installed_mvc_message(state, env)
+    assert "needs-denys-state" not in message
+    assert "Read audits/m6-decided.json" in message
+    assert "(a missing file is an empty array)" in message
+
+
+def test_memory_vault_cleanup_keys_calls_not_wording(mvc_env):
+    # The model rewords and recounts a call week to week; matching on the line text
+    # decided and filed the same call a second time. The installed prompt keys the
+    # state on the finding, never on counts or wording, and drops keys no longer
+    # among the run's calls.
+    state, env = mvc_env
+    message = installed_mvc_message(state, env)
+    assert "A finding's key is '<rule> <path>'" in message
+    assert "A key never holds a count or the detail's other wording" in message
+    assert "never decide it again, however you word it this week" in message
+    assert '{"key", "verdict", "id"}' in message
+    assert "a key that is not among this run's calls drops out" in message
+
+
+def test_memory_vault_cleanup_keys_each_adapter_apart(mvc_env):
+    # The audit flags adapter-unverified once per adapter on system/adapters.md. With
+    # one '<rule> <path>' key for all of them, a newly unverified adapter matched the
+    # key an older one had left in m6-decided.json and was never decided.
+    state, env = mvc_env
+    message = installed_mvc_message(state, env)
+    assert "Make one call per finding and one per M3 subject" in message
+    assert "'adapter-unverified system/adapters.md ChatGPT, outbox write'" in message
+    assert "appears at most once in this run's calls" in message
+
+
+def test_memory_vault_cleanup_keys_contradictions_on_subject(mvc_env):
+    # latest.md lists contradiction candidates newest first under a subject heading;
+    # keying on the first page named merged two subjects sharing that page and
+    # re-filed a subject whose newest page changed.
+    state, env = mvc_env
+    message = installed_mvc_message(state, env)
+    assert "An M3 case's key is 'contradiction <subject>'" in message
+    assert "'contradiction career-target'" in message
+    assert "first page its candidate line names" not in message
+
+
+def mvc_envelope_templates(message: str) -> dict:
+    dec, found, i = json.JSONDecoder(), {}, 0
+    while (i := message.find('{"kind":', i)) != -1:
+        obj, i = dec.raw_decode(message, i)
+        found[obj["kind"]] = obj
+    return found
+
+
+def test_memory_vault_cleanup_envelope_subject_is_the_call_key(mvc_env):
+    # fleet-policy treats a call with the class and subject of an open or answered one
+    # as a repeat. With 'memory-vault: <page>' as the subject, the five
+    # adapter-unverified calls on system/adapters.md collided: one was filed, the rest
+    # came back refused-repeat and were recorded as decided without reaching the owner.
+    state, env = mvc_env
+    templates = mvc_envelope_templates(installed_mvc_message(state, env))
+    assert set(templates) == {"self", "call"}
+    keys = [
+        "adapter-unverified system/adapters.md ChatGPT, outbox write",
+        "adapter-unverified system/adapters.md Gemini, inbox read",
+    ]
+    for kind, template in templates.items():
+        subjects = {template["subject"].replace("<key>", k) for k in keys}
+        assert subjects == {f"memory-vault: {k}" for k in keys}, kind
+
+
 # --- the sweep deploy.sh runs --------------------------------------------------------
 
 

@@ -503,7 +503,7 @@ what an earlier run sent ("no message in the last 7 days", "not yet delivered",
 the rebalance notice (about three a day for two weeks). A payload may decide only
 from its own inputs: acknowledged events, live tool data, the run's own date and
 time, or a state file the job itself writes and reads (the memory-vault cleanup's
-`audits/needs-denys-state.json`). So a notice that must reach the operator once
+`audits/m6-decided.json`). So a notice that must reach the operator once
 rides on the event finance-sentry emits once per episode (the `RebalanceProposal`
 and `ThesisBreak` companion events, relayed and acknowledged in step 1;
 finance-sentry classifies a `ThesisBroken` alert as a `ThesisBreak` event, and the
@@ -948,7 +948,7 @@ candidates and the Rotation section of `audits/latest.md`):
 | M2 | `restated-subject` | replaces the copy with a link to the owning page, updating the owner first when the copy is newer |
 | M3 | SUSPECT contradiction candidates | the newest dated evidence wins; two owner rulings with nothing newer become an M6 call |
 | M4 | log items in the Rotation section | lifts any lasting fact from the moved entries into a page |
-| M6 | what M3 cannot settle, findings on files it may not edit | one owner-call line each, with a recommendation |
+| M6 | what M3 cannot settle, findings on files it may not edit | one owner call each through the relay `decide`, with a recommendation |
 
 Deterministic work (lint, index, rotation, archive moves) stays in the vault's
 scripts. Every edit is a git commit by `memory-model` with a `model:` subject, so
@@ -982,28 +982,34 @@ loses nothing once the vault's rotation moves logs verbatim; running M4 before t
 move needs the audit to report due rotations without applying them, a vault
 change.
 
-**Owner calls go through notify-relay, not `fleet-policy decide`.** fleet-policy
-lives in the maintainer's home on the host, which neither the gateway container
-nor the `lifekit` account can run directly; the only way in from the gateway is the
-kit-relay `decide` verb ("Decisions through fleet-policy"), and this job does not
-use it.
+**Owner calls go through the relay `decide`, never notify-relay** (lifekit-stack#731).
+Each M6 call is one envelope through the kit-relay `decide` verb ("Decisions through
+fleet-policy"), so it lands in fleet-policy's `p16.jsonl` with actor `kit`. A call a
+matrix row answers is a self call: `recorded` (or `refused-ruled` / `refused-repeat`
+when a ruling or his earlier answer settles it), never posted. Only a `filed` verdict
+reaches the owner, the way Kit's AGENTS.md ("Needs you", "Decide first") hands a
+scheduled run's call to its main session: a needs-you ledger entry whose id is the call
+id and whose context quotes its rows, then a `sessions_send` to `agent:kit:main`. Each
+call is decided once: `audits/m6-decided.json` (vault-side state, not a knowledge page)
+holds one `{key, verdict, id}` per decided call. There is one call per finding, keyed
+on its rule and path plus the one thing its detail names when the rule can flag several
+on that path (the adapter of an `adapter-unverified` finding), and one per M3 subject,
+keyed `contradiction <subject>` on its `audits/latest.md` heading; never on counts or
+the call's wording, so a call reworded or recounted the next week is not decided or
+filed again, and a new adapter on an already-flagged page still is. The key is also the
+envelope subject (`memory-vault: <key>`), so fleet-policy's repeat and ruling checks
+match one call, never every call on the same page. A key whose
+decide was refused or failed is left out so the next week's run retries it, and a key
+no longer among the run's calls drops out. The file started empty with the decide path: the old
+notify-relay list in `audits/needs-denys-state.json` is never read, so the first run
+after the change decides every current call.
 
-**Delivery is transition-only, through notify-relay, not an OpenClaw `--announce`.**
-The job is created (and, on every re-run of the ensure script, converged) with
-`--no-deliver`, so OpenClaw's own runner fallback delivery is off - without it,
-the job's own default (`mode: "announce", channel: "last"`) fail-closes every run,
-since an isolated-session job has no prior chat for "last" to resolve against
-(confirmed live 2026-09-29: `cron show` reported exactly that fail-closed
-`deliveryPreview`). Instead, the agent's own prompt builds the M6 owner-call
-list, diffs it (as a set) against the previous run's list kept in
-`audits/needs-denys-state.json` (vault-side state, not a knowledge page), and only
-when that set changed does it `POST` one envelope itself to
-`http://notify-relay:8090/notify` (reachable from the gateway container on the
-compose network, confirmed live) in the shape `docs/message-format.md` defines -
-`level: wait` while the list is non-empty, `level: good` the run it clears. An
-unchanged list, including an unchanged empty one, sends nothing. This keeps every
-owner-facing message on the stack's one grammar/one renderer instead of adding a
-second, unformatted, every-run Telegram path.
+**No OpenClaw delivery.** The job is created (and, on every re-run of the ensure script,
+converged) with `--no-deliver`, so OpenClaw's own runner fallback delivery is off -
+without it, the job's own default (`mode: "announce", channel: "last"`) fail-closes
+every run, since an isolated-session job has no prior chat for "last" to resolve
+against (confirmed live 2026-09-29: `cron show` reported exactly that fail-closed
+`deliveryPreview`).
 
 **Verify** after creating: `docker exec openclaw-openclaw-gateway-1 openclaw cron show
 <id>` reports `delivery.mode: "none"` (id from the create output or `cron list --all
@@ -1015,8 +1021,13 @@ line to the vault's `log.md` every time (`model pass: nothing to apply` when no
 finding needed it), with its edits as `model:` commits by `memory-model` and no
 `.model-pass` left behind; a run against a stale report appends a `skipped:
 audits/findings.json is stale (<date>)` line instead and touches nothing else.
-Either way, check `audits/needs-denys-state.json` holds the run's owner calls, and
-that a notify-relay call only happened when that list changed.
+Either way, check `audits/m6-decided.json` holds one entry per decided owner call.
+Once the decide verb is installed, the first weekly run decides every current owner
+call, and they show as the newest lines of the admin account's
+`~/.local/state/fleet-policy/p16.jsonl`:
+`grep '"actor": *"kit"' ~/.local/state/fleet-policy/p16.jsonl | tail -n 5` lists them
+with their rows, and each filed one is open in Kit's `needs_you.py list` under its call
+id.
 
 **Rollback:** `openclaw cron rm <id>` (or `cron edit <id> --disable`). Nothing else
 depends on this row - the weekly audit keeps running unchanged either way.

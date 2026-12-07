@@ -42,6 +42,5 @@ This job only does the mechanical half. `memory-vault-cleanup`
 on the `kit` agent: it runs the vault's model jobs M1-M4 and M6 on the findings
 this cron just wrote (`audits/findings.json` and two sections of
 `audits/latest.md`), commits each job as `memory-model` with a `model:` subject,
-and delivers its owner calls through notify-relay's envelope
-(`docs/message-format.md`) only when they change. See `docs/runbook.md` "The
-memory-vault-cleanup cron".
+and decides each owner call once through the kit-relay `decide` verb. See
+`docs/runbook.md` "The memory-vault-cleanup cron".
