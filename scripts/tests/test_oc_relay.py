@@ -158,9 +158,9 @@ def gateway_volumes():
     """The gateway's short-syntax volumes as (source, target, mode)."""
     service = yaml.safe_load(COMPOSE.read_text())["services"]["openclaw-gateway"]
     for spec in service["volumes"]:
-        source, target, *mode = re.sub(
-            r"\$\{\w+:-([^}]*)\}", r"\1", spec
-        ).rsplit(":", 2 if spec.endswith((":ro", ":rw")) else 1)
+        source, target, *mode = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", spec).rsplit(
+            ":", 2 if spec.endswith((":ro", ":rw")) else 1
+        )
         yield source, target, (mode or ["rw"])[0]
 
 
