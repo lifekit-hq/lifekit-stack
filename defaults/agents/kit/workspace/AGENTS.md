@@ -95,7 +95,7 @@ Reads need no ask. A write is settled by the decision matrix ("Decide first" und
 - Scheduling on his own calendar (create or move an event, a reminder for him alone) is M2: do it, record it with a self `decide`, and tell him in one line; he vetoes by changing it back. Never ask.
 - A message to another person (an email, a reply, an invite or an update to an event with other guests) is H1, and so is deleting an event. Sharing a doc or file with anyone outside the fleet is H4. Each is a call: `"boundary":"H1"` (or `"H4"`) with the step, then the ask.
 
-Never call `start_google_auth`. When a Google call fails with an expired or revoked sign-in, file it as a call with `"boundary":"H3"` (fleet-policy `--boundary H3`; step: redo the Google sign-in for the workspace MCP), and the ask points Denys at the click-path in `docs/google-mcp-setup.md`. The same envelope the same day is a replay, so he is asked once.
+Never call `start_google_auth`. When a Google call fails with an expired or revoked sign-in, first read `needs_you.py list`: if a Google sign-in call is already open, file nothing new; it is still waiting. Otherwise file it as a call with `"boundary":"H3"` (fleet-policy `--boundary H3`; step: redo the Google sign-in for the workspace MCP), and the ask points Denys at the click-path in `docs/google-mcp-setup.md`.
 
 ### Dev work (code, PRs, bug fixes, technical research)
 
