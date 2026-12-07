@@ -289,6 +289,7 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `stalled[]` | The stalled items grouped by owner (see "Stalled items"): one group per configured owner, `{owner, count, items[]}`, or `null` when the thresholds could not be read |
 | `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `shape`, `doc_door`, `needs_you`, `finance`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool`, `intake`): `{read, reason}` (`kit_held`, `unrouted`, `shape`, `doc_door`, `needs_you`, `finance`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool` and `intake` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none, and `stalled` and `oldest_stalled`, the count and oldest `at` of the notes past `inbox.hours` (published as `fleet_stalled_items` / `fleet_stalled_oldest_age_seconds{source="note"}`) (`finance`, `intake_spool` and `ops_spool` add it too, the oldest item's epoch; `intake` adds `stages`, `open` and `oldest` per stage `capture`, `evaluate`, `shape`); `scout_judge` adds `announced`, every announced candidates day, and `lag_days`, the days since the oldest announced day newer than the newest judged day was announced, 0 when the judge is current even if older days stay unjudged (published as `fleet_scout_judge_lag_days`); `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
 | `problems` | The brief's Problems line (below): `{count, shown[], more, line}`, or `null` when there are none |
+| `external_waits[]` | The open issues of the registered projects whose fix waits on someone outside the fleet, oldest first: `{id` (`owner/repo#N`), `github`, `title`, `url`, `blocked_on` (who, from the `blocked-on:` line of the intake door's envelope block, `null` for a labelled one), `since` (the issue's creation, epoch)`}`. An issue is one when the door wrote that line (the agent passed `file_intake`'s `blocked_on`) or it carries a `github.external_labels` label (`blocked-external`). An externally blocked item is a state here, never a stalled row, a Shape row, a problem, a count in the `github-issues` pipeline row, or a message; `[]` when there are none |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
 | `items[]`, `item_sources` | One record per open finance item, needs-you decision, doc-door document, devclaw goal or task and unrouted ask or promise, with the item envelope (see "Queue items"), and each source's `{read, reason}` |
 | `pipeline[]` | One row per item type x stage of decision 0019's six-stage model, in stage order (see "Pipeline view"): `{id, type, stage, owner, stores, count, oldest_age_s, threshold_s, read, reason, stalled}` |
@@ -392,7 +393,7 @@ line), never a guess.
 
 | Queue | Stalled when (default) | Config key | `since` | Owner |
 | --- | --- | --- | --- | --- |
-| GitHub issue of a registered project (a project whose backlog records name a GitHub repo) | open, no `held_labels` label, not in Shape (the Shape row ages those), no update for 7 days | `github.days`, `github.held_labels` | the issue's `updatedAt` | its `ops`/`dev`/`finance`/`life` label (or `class:<x>`), else `github.repo_owners[<owner/name>]`, else `github.default_owner` (`dev`) |
+| GitHub issue of a registered project (a project whose backlog records name a GitHub repo) | open, no `held_labels` label, not in Shape (the Shape row ages those), not an external wait (`external_waits[]`), no update for 7 days | `github.days`, `github.held_labels`, `github.external_labels` | the issue's `updatedAt` | its `ops`/`dev`/`finance`/`life` label (or `class:<x>`), else `github.repo_owners[<owner/name>]`, else `github.default_owner` (`dev`) |
 | Firstmate backlog record | `queued` or `in_flight` (held and done keep their own buckets), no status line for 48 hours | `backlog.hours` | the newer of the record's creation date and the last `[at=<epoch>]` in `<home>/state/<id>.status` | `firstmate` |
 | jobq job | attempts exhausted (`attempts` at the queue's `max_attempts`, `failed` or `queued`), or `queued` more than 24 hours | `jobq.waiting_hours` | finish time (exhausted) or `queued_at` | the envelope's `class` when it is an owner, else `firstmate` |
 | A2A thread | open and past its own `deadline`, or no turn for 24 hours | `a2a.idle_hours` | the `deadline`, or the last turn | the thread's `owner` when it is one, else `firstmate` |
@@ -428,7 +429,9 @@ line), never a guess.
 - **GitHub issues** come from `gh issue list -R <owner/name> --state open`
   (200 at most; a full page adds an `errors[]` line), read in the same per-repo
   refresh, TTL and 15 s budget as the open PR count and cached beside it in
-  `status-open-prs.json`; a failed refresh keeps the last issues.
+  `status-open-prs.json`; a failed refresh keeps the last issues. The body is
+  read only for the door's `blocked-on:` line (`external_waits[]`) and is not
+  cached.
 - **Jobs** come from `jobq.py list --json` in the gateway (`docker exec`, as
   intake), read once per run for both these rows and the jobq items (see "Queue
   items"): one envelope per job, never a label, payload or result.
@@ -502,7 +505,7 @@ line), never a guess.
   issue that gets `ready` or is closed, a shaping record that is answered (its
   captain hold released) or closed. An issue in Shape is aged by this clock
   only, never also as a `no-update` row; a `held_labels` label does not stop
-  the clock. A record with no creation date ages from the first run that saw it
+  the clock, an external wait (`external_waits[]`) is not in Shape at all. A record with no creation date ages from the first run that saw it
   in Shape (`shape-seen.json` in the state dir; dropped once its home is read
   and the record has left Shape). `stalled_sources.shape.open` counts every item
   in Shape, stalled or not; it is `read: false` while a home's backlog or a
@@ -768,7 +771,7 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 | `finance:evaluate` | `finance-db` |
 | `ask:shape` | `kit-notes` (Kit-held), `needs-you` |
 | `build:shape` | `backlog-dispatch` (the Shape clock: records and issues with an owner ask, not `ready`) |
-| `build:build` | `gh` (open issues of registered projects), `backlog-dispatch` (queued and in-flight records linking no open issue), `devclaw` (goals and tasks with no ref to an open issue) |
+| `build:build` | `gh` (open issues of registered projects, less those in Shape and the external waits), `backlog-dispatch` (queued and in-flight records linking no open issue), `devclaw` (goals and tasks with no ref to an open issue) |
 | `clip:build` | `clip-queue` sources in `pending/` (read only when every channel is) |
 | `ops:build` | `jobq` |
 | `ask:build` | `a2a` open threads |

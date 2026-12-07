@@ -3,6 +3,7 @@
   "github": {
     "days": 7,
     "held_labels": ["hold", "on-hold", "held", "blocked"],
+    "external_labels": ["blocked-external"],
     "default_owner": "dev",
     "repo_owners": {}
   },

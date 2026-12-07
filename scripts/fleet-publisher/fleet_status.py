@@ -49,6 +49,10 @@ sections"). Everything is read from structured sources, never from prose:
                 issue's Done when, finished jobs' acceptance, published clips,
                 finance decisions; `landed_count: 0` when nothing did
   problems      the three oldest stalled items by first-seen age, one brief line
+  external_waits the open issues of the registered projects whose fix waits on
+                someone outside the fleet (the intake door's `blocked-on:`
+                envelope line, or a `github.external_labels` label): a state on
+                the page, never a stalled row, a problem or a message
   self_check    the four fleet decay alerts (issue 793) evaluated now in
                 Prometheus (FLEET_PROM_URL) with each rule's own query and
                 threshold: ok, alert, no-data or unknown, and one line
@@ -130,6 +134,11 @@ LIST_FIELDS = (
     "held,hold_kind,hold_until,hold_reason,priority,closed,links,blocked,created"
 )
 ISSUE_LIMIT = 200
+# The intake door's envelope block at the top of an issue it filed
+# (compose/openclaw-gateway/plugins/intake-door/door.js), and its line naming
+# who outside the fleet the fix waits on.
+ENVELOPE_BLOCK_RE = re.compile(r"```intake-envelope\r?\n(.*?)```", re.S)
+BLOCKED_ON_RE = re.compile(r"^blocked-on:[ \t]*(\S.*)$", re.M)
 TITLE_CUT = 160
 STATUS_AT_RE = re.compile(r"\[at=(\d+)\]")
 STATUS_TAIL = 65536
@@ -411,7 +420,7 @@ def open_prs(
         if (
             isinstance(hit, dict)
             and "issues" in hit
-            and all("created" in i for i in hit["issues"])
+            and all("created" in i and "blocked_on" in i for i in hit["issues"])
             and now - int(hit.get("as_of") or 0) < ttl
         ):
             continue
@@ -458,7 +467,7 @@ def open_prs(
                     "--limit",
                     str(ISSUE_LIMIT),
                     "--json",
-                    "number,title,url,createdAt,updatedAt,labels",
+                    "number,title,url,createdAt,updatedAt,labels,body",
                 ],
                 timeout=min(20, int(left)),
             )
@@ -490,7 +499,8 @@ def issues_unread(missing: list[str], capped: list[str]) -> str | None:
 
 def slim_issue(raw: Any) -> dict[str, Any] | None:
     """The fields of one `gh issue list` row the stalled check needs; None for a
-    row without a number and an update time."""
+    row without a number and an update time. The body is read only for its
+    `blocked-on:` envelope line and is not kept."""
     if not isinstance(raw, dict):
         return None
     when = parse_time(raw.get("updatedAt"))
@@ -503,12 +513,55 @@ def slim_issue(raw: Any) -> dict[str, Any] | None:
         "url": raw.get("url") if isinstance(raw.get("url"), str) else None,
         "updated": when,
         "created": parse_time(raw.get("createdAt")),
+        "blocked_on": blocked_on(raw.get("body")),
         "labels": [
             str(label["name"]).lower()
             for label in labels
             if isinstance(label, dict) and label.get("name")
         ],
     }
+
+
+def blocked_on(body: Any) -> str | None:
+    """Who outside the fleet the issue's fix waits on, from the `blocked-on:`
+    line of the intake door's envelope block; None when it names nobody."""
+    block = ENVELOPE_BLOCK_RE.search(body) if isinstance(body, str) else None
+    found = BLOCKED_ON_RE.search(block.group(1)) if block else None
+    return one_line(found.group(1), TITLE_CUT) if found else None
+
+
+def waits_outside(issue: dict[str, Any], cfg: dict[str, Any] | None) -> bool:
+    """An open issue whose fix waits on someone outside the fleet: the intake
+    door recorded on whom, or it carries one of `github.external_labels`."""
+    if issue.get("blocked_on"):
+        return True
+    marks = (cfg or {}).get("github", {}).get("external_labels", [])
+    return any(m.lower() in issue["labels"] for m in marks)
+
+
+def external_waits(
+    slugs: set[str], pr_cache: dict[str, Any], cfg: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """The open issues waiting outside the fleet, oldest first: an externally
+    blocked item is a state on the page, never a stalled row or a message."""
+    waits = []
+    for slug in sorted(slugs):
+        hit = pr_cache.get(slug)
+        issues = hit.get("issues") if isinstance(hit, dict) else None
+        for issue in issues if isinstance(issues, list) else []:
+            if not waits_outside(issue, cfg):
+                continue
+            waits.append(
+                {
+                    "id": f"{slug}#{issue['number']}",
+                    "github": slug,
+                    "title": issue["title"],
+                    "url": issue["url"],
+                    "blocked_on": issue.get("blocked_on"),
+                    "since": issue.get("created"),
+                }
+            )
+    return sorted(waits, key=lambda w: (w["since"] is None, w["since"] or 0, w["id"]))
 
 
 def parse_time(value: Any) -> int | None:
@@ -1071,6 +1124,7 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
         if "intake" in cfg:
             check_intake_block(cfg["intake"], owners)
         assert isinstance(github["held_labels"], list)
+        assert all(isinstance(v, str) and v for v in github.get("external_labels", []))
         assert isinstance(github["repo_owners"], dict)
         assert set(github["repo_owners"].values()) <= set(owners)
     except (OSError, ValueError, KeyError, TypeError, AssertionError):
@@ -1153,7 +1207,8 @@ def issue_stalls(
     slugs: set[str], pr_cache: dict[str, Any], cfg: dict[str, Any], now: int
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Open, unheld issues of each registered project with no update inside the
-    threshold, from the issues the open-PR refresh read (so within its budget)."""
+    threshold, from the issues the open-PR refresh read (so within its budget).
+    An issue waiting outside the fleet is an external wait, never a row."""
     gh = cfg["github"]
     threshold = gh["days"] * 86400
     held = {label.lower() for label in gh["held_labels"]}
@@ -1166,6 +1221,8 @@ def issue_stalls(
             continue
         for issue in issues:
             if held & set(issue["labels"]) or now - issue["updated"] < threshold:
+                continue
+            if waits_outside(issue, cfg):
                 continue
             if issue_in_shape(issue, cfg):  # the Shape clock ages it instead
                 continue
@@ -2808,6 +2865,8 @@ def shape_stalls(
             capped.append(slug)
         for issue in issues:
             if not issue_in_shape(issue, cfg) or issue.get("created") is None:
+                continue
+            if waits_outside(issue, cfg):  # an external wait, not shaping work
                 continue
             listed += 1
             sinces.append(issue["created"])
@@ -4987,7 +5046,11 @@ def github_row(ctx: dict[str, Any], of: Any, hit: Any) -> dict[str, Any]:
             continue
         if len(issues) >= ISSUE_LIMIT:
             capped.append(slug)
-        mine = [i for i in issues if not (cfg and issue_in_shape(i, cfg))]
+        mine = [
+            i
+            for i in issues
+            if not (cfg and issue_in_shape(i, cfg)) and not waits_outside(i, cfg)
+        ]
         count += len(mine)
         created += [i["created"] for i in mine if i.get("created") is not None]
     if missing or capped:
@@ -5312,6 +5375,9 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "stalled_sources": sources,
         "delivered": outcomes,
         "problems": problem_list,
+        "external_waits": external_waits(
+            {r["github"] for r in rows if r["github"]}, pr_cache, cfg
+        ),
         "clip_queue": clip_section,
         "items": items,
         "item_sources": item_sources,

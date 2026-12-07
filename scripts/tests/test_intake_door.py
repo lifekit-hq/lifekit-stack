@@ -432,7 +432,14 @@ def test_the_plugin_registers_the_tool_and_the_retry_service(tmp_path, devclaw):
     got = step(tmp_path, devclaw.url, "plugin", params=item("vault"), agent="career")
     assert got["name"] == "file_intake" and got["opts"] == {"name": "file_intake"}
     assert got["required"] == ["project", "title"]
-    assert got["props"] == ["project", "title", "body", "fingerprint", "envelope"]
+    assert got["props"] == [
+        "project",
+        "title",
+        "body",
+        "fingerprint",
+        "blocked_on",
+        "envelope",
+    ]
     receipt = json.loads(got["result"]["content"][0]["text"])
     assert (
         receipt["id"] == "example/memory#1"
@@ -441,6 +448,56 @@ def test_the_plugin_registers_the_tool_and_the_retry_service(tmp_path, devclaw):
     assert devclaw.calls[0]["origin"] == "career"
     assert got["service"] == "intake-spool-retry"
     assert got["scheduled"] == [{"id": "retry", "everyMs": 600000}]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("agent", "project", "repo"),
+    [
+        ("ledger", "finance-sentry", "lifekit-hq/finance-sentry"),
+        ("kit", "lifekit-stack", "lifekit-hq/lifekit-stack"),
+    ],
+)
+def test_one_tool_call_files_an_out_of_domain_problem_in_the_owning_repo(
+    tmp_path, devclaw, agent, project, repo
+):
+    """Decision D5 (issue 820): an OpenClaw agent hands a dev-class problem to
+    the owning repo's queue with one `file_intake` call. The receipt is the
+    issue itself, nothing goes to the owner, and a fix that waits outside the
+    fleet is recorded in the envelope block the fleet page reads."""
+    params = {
+        "project": project,
+        "title": "EDGAR full-text search answers 403 for the filings pull",
+        "body": "403 Forbidden from efts.sec.gov at 07:00 UTC",
+        "fingerprint": "edgar-403",
+        "blocked_on": "SEC EDGAR",
+        "envelope": {"class": "dev", "acceptance": "the filings pull reads EDGAR"},
+    }
+    got = step(tmp_path, devclaw.url, "plugin", params=params, agent=agent)
+    receipt = json.loads(got["result"]["content"][0]["text"])
+    assert receipt["id"] == f"{repo}#1" and receipt["state"] == "submitted"
+    assert receipt["spooled"] is False
+    (call,) = devclaw.calls
+    assert call["project_id"] == project and call["origin"] == agent
+    block = call["body"].split("```intake-envelope\n", 1)[1].split("```", 1)[0]
+    assert "blocked-on: SEC EDGAR\n" in block
+    assert spooled(tmp_path) == []
+
+
+@needs_node
+def test_an_item_the_fleet_can_fix_carries_no_external_wait(tmp_path, devclaw):
+    step(tmp_path, devclaw.url, "file", params=item("lifekit-stack"), agent="kit")
+    assert "blocked-on:" not in devclaw.calls[0]["body"]
+
+
+@needs_node
+def test_a_spooled_external_wait_keeps_its_blocker_when_filed(tmp_path, devclaw):
+    devclaw.down = True
+    params = {**item("finance-sentry"), "blocked_on": "SEC EDGAR"}
+    assert step(tmp_path, devclaw.url, "file", params=params, agent="ledger")["spooled"]
+    devclaw.down = False
+    assert step(tmp_path, devclaw.url, "retry")["filed"] == 1
+    assert "blocked-on: SEC EDGAR" in devclaw.calls[-1]["body"]
 
 
 @needs_node

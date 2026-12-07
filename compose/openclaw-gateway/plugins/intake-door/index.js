@@ -2,7 +2,7 @@
 // refuse (docs/runbook.md, "Intake door"; vault decision 0019).
 //
 // Registers the agent tool `file_intake` (project, title, body, fingerprint,
-// envelope). The call goes to devclaw's `file_intake` (one GitHub issue per
+// blocked_on, envelope). The call goes to devclaw's `file_intake` (one GitHub issue per
 // repo + fingerprint, a repeat adds a count, decision 0016). When that fails
 // for any reason the item is written to the local intake spool and the agent
 // still gets a receipt (`spool:<key>`), so a failed hand-off is never the
@@ -30,6 +30,11 @@ const PARAMETERS = {
     fingerprint: {
       type: "string",
       description: "One stable id for the item ([a-z0-9._-], e.g. repo plus failure kind). A repeat with the same fingerprint adds a count to the open item instead of a second one.",
+    },
+    blocked_on: {
+      type: "string",
+      description:
+        "Only when the fix waits on someone outside the fleet: who (a vendor, an upstream project, a data provider). The item then shows on the fleet page as an external wait, not as a stalled item, and nobody is messaged about it. Leave it out when the fleet can fix it.",
     },
     envelope: {
       type: "object",

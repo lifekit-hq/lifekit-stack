@@ -3451,9 +3451,9 @@ def test_spellings_of_one_repo_are_one_row_with_summed_counts(homes):
 
 
 def test_an_externally_blocked_item_is_a_counted_state_not_a_message(homes):
-    """A dev problem an agent filed with `blocked-on: external` is held by
-    firstmate as an external wait; the page counts it apart from the captain's
-    and firstmate's own holds (docs/runbook.md, "Dev problems go to firstmate")."""
+    """A backlog record firstmate holds as an external wait; the page counts it
+    apart from the captain's and firstmate's own holds (docs/runbook.md,
+    "Development-class problems: file and carry on")."""
     vps = status_home(
         homes.tmp,
         "fm-vps",
@@ -6732,6 +6732,111 @@ def test_an_item_in_shape_under_the_threshold_is_counted_not_stalled(homes):
     assert shape_rows(page) == {}
     assert {r["id"]: r for r in page["records"]}["shape-link-new"]["stalled"] is None
     assert page["stalled_sources"]["shape"]["open"] == 2
+
+
+def door_body(blocked_on=None):
+    """An issue body as the intake door writes it (intake-door/door.js)."""
+    rows = [
+        "Filed through the lifekit intake door.",
+        "",
+        "```intake-envelope",
+        "origin: ledger",
+        "owner: finance-sentry",
+        "class: dev",
+        "acceptance: the filings pull reads EDGAR",
+        "thread: ",
+    ]
+    if blocked_on:
+        rows.append(f"blocked-on: {blocked_on}")
+    return "\n".join([*rows, "```", "", "403 Forbidden from efts.sec.gov"])
+
+
+def test_an_externally_blocked_issue_is_a_state_on_the_page_not_a_ping(homes):
+    """Decision D5 (issue 820): an issue an agent filed through the intake door
+    with `blocked_on`, or one labelled `blocked-external`, is listed as an
+    external wait, and never ages into a stalled row, a Shape row or the
+    brief's Problems line, the owner's ping. The same issues without the mark
+    still stall, as do envelope-like lines outside the door's block."""
+    old = 10 * DAY
+    issues = [
+        {
+            **gh_issue(11, old, ["intake:edgar-403"], updated_age=old),
+            "body": door_body("SEC EDGAR"),
+        },
+        {**gh_issue(12, old, ["blocked-external"], updated_age=old), "body": "x"},
+        {
+            **gh_issue(13, old, ["intake:own-bug"], updated_age=old),
+            "body": door_body(),
+        },
+        {
+            **gh_issue(14, old, [], updated_age=old),
+            "body": "blocked-on: SEC EDGAR, said outside the envelope",
+        },
+    ]
+    vps, env = build_world(homes, [task("q", repo="o/alpha")], issues, [])
+    assert homes.run(vps, **env).returncode == 0
+    page = status(homes)
+    assert page["external_waits"] == [
+        {
+            "id": "o/alpha#11",
+            "github": "o/alpha",
+            "title": "Issue 11",
+            "url": "https://github.com/o/alpha/issues/11",
+            "blocked_on": "SEC EDGAR",
+            "since": NOW - old,
+        },
+        {
+            "id": "o/alpha#12",
+            "github": "o/alpha",
+            "title": "Issue 12",
+            "url": "https://github.com/o/alpha/issues/12",
+            "blocked_on": None,
+            "since": NOW - old,
+        },
+    ]
+    rows = {i["id"]: i["source"] for g in page["stalled"] for i in g["items"]}
+    assert rows == {"o/alpha#13": "shape", "o/alpha#14": "issue"}
+    assert page["problems"]["count"] == 2
+    assert "11" not in page["problems"]["line"] and "12" not in page["problems"]["line"]
+    assert page["stalled_sources"]["shape"]["open"] == 1
+    # The build row counts the open issue #14 and the record, not the waits.
+    assert pipeline_by_id(page)["build:build"]["count"] == 2
+
+
+def test_a_door_body_edited_in_the_browser_keeps_its_external_wait(homes):
+    """GitHub's web editor saves an issue body with CRLF line endings; the
+    door's `blocked-on:` mark must still read, or the issue would come back
+    as a stalled row and a Problems ping after the owner adds a note."""
+    old = 10 * DAY
+    body = door_body("SEC EDGAR").replace("\n", "\r\n")
+    issues = [
+        {**gh_issue(11, old, ["intake:edgar-403"], updated_age=old), "body": body}
+    ]
+    vps, env = build_world(homes, [task("q", repo="o/alpha")], issues, [])
+    assert homes.run(vps, **env).returncode == 0
+    page = status(homes)
+    assert [(w["id"], w["blocked_on"]) for w in page["external_waits"]] == [
+        ("o/alpha#11", "SEC EDGAR")
+    ]
+    assert [i["id"] for g in page["stalled"] for i in g["items"]] == []
+
+
+def test_a_config_without_external_labels_reads_only_the_door_mark(homes):
+    cfg = json.loads((DIR / "fleet-stalled.json").read_text())
+    del cfg["github"]["external_labels"]
+    path = homes.tmp / "stalled.json"
+    path.write_text(json.dumps(cfg))
+    old = 10 * DAY
+    issues = [
+        {**gh_issue(1, old, [], updated_age=old), "body": door_body("SEC EDGAR")},
+        {**gh_issue(2, old, ["blocked-external"], updated_age=old), "body": None},
+    ]
+    vps, env = shape_world(homes, [task("q", repo="o/alpha")], issues)
+    assert homes.run(vps, FLEET_STALLED_CONFIG=str(path), **env).returncode == 0
+    page = status(homes)
+    assert [w["id"] for w in page["external_waits"]] == ["o/alpha#1"]
+    rows = [i["id"] for g in page["stalled"] for i in g["items"]]
+    assert rows == ["o/alpha#2"]
 
 
 def test_an_item_that_became_ready_or_was_answered_leaves_the_panel(homes):
