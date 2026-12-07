@@ -6667,6 +6667,24 @@ def test_an_externally_blocked_issue_is_a_state_on_the_page_not_a_ping(homes):
     assert pipeline_by_id(page)["build:build"]["count"] == 2
 
 
+def test_a_door_body_edited_in_the_browser_keeps_its_external_wait(homes):
+    """GitHub's web editor saves an issue body with CRLF line endings; the
+    door's `blocked-on:` mark must still read, or the issue would come back
+    as a stalled row and a Problems ping after the owner adds a note."""
+    old = 10 * DAY
+    body = door_body("SEC EDGAR").replace("\n", "\r\n")
+    issues = [
+        {**gh_issue(11, old, ["intake:edgar-403"], updated_age=old), "body": body}
+    ]
+    vps, env = build_world(homes, [task("q", repo="o/alpha")], issues, [])
+    assert homes.run(vps, **env).returncode == 0
+    page = status(homes)
+    assert [(w["id"], w["blocked_on"]) for w in page["external_waits"]] == [
+        ("o/alpha#11", "SEC EDGAR")
+    ]
+    assert [i["id"] for g in page["stalled"] for i in g["items"]] == []
+
+
 def test_a_config_without_external_labels_reads_only_the_door_mark(homes):
     cfg = json.loads((DIR / "fleet-stalled.json").read_text())
     del cfg["github"]["external_labels"]

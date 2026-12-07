@@ -137,7 +137,7 @@ ISSUE_LIMIT = 200
 # The intake door's envelope block at the top of an issue it filed
 # (compose/openclaw-gateway/plugins/intake-door/door.js), and its line naming
 # who outside the fleet the fix waits on.
-ENVELOPE_BLOCK_RE = re.compile(r"```intake-envelope\n(.*?)```", re.S)
+ENVELOPE_BLOCK_RE = re.compile(r"```intake-envelope\r?\n(.*?)```", re.S)
 BLOCKED_ON_RE = re.compile(r"^blocked-on:[ \t]*(\S.*)$", re.M)
 TITLE_CUT = 160
 STATUS_AT_RE = re.compile(r"\[at=(\d+)\]")
