@@ -225,15 +225,18 @@ rewritten. Once per UTC month per home, the first run of the month:
 - moves every record older than 35 days, and any line with no numeric `ts`, to
   `state/fleet-ledger-archive/fleet-ledger.<YYYY-MM-DD>.jsonl.gz` (directory mode
   700, file mode the ledger's), and only then renames the newer records over the
-  ledger. Each line lands on exactly one side, in file order: the archives
+  ledger. The earliest `needs-decision` record of each (task, key) stays in the
+  live file whatever its age. Each line lands on exactly one side, in file order: the archives
   (oldest first) followed by the live file are the whole history, with no
   overlap. A crash between the two steps leaves duplicates, which the ledger
   contract already tells readers to tolerate, never a loss.
 
-The 35 days kept cover every reader's lookback: the dashboard's 7-day windows,
-the activity journal's 14 catch-up days with their 14-day repo lookback, and the
-weekly fleet numbers, so the first week after a rotation computes as before. A
-task's `started_at` falls back to nothing once its `task.dispatched` record is
+The 35 days kept cover every windowed reader's lookback: the dashboard's 7-day
+windows, the activity journal's 14 catch-up days with their 14-day repo
+lookback, and the weekly fleet numbers, so the first week after a rotation
+computes as before. A call's `days_waited` and the
+`fleet_oldest_decision_age_seconds` gauge count from its first `needs-decision`
+record however old, which is why that one record is kept. A task's `started_at` falls back to nothing once its `task.dispatched` record is
 archived, which takes 35 days of the task being open.
 
 Firstmate's per-task offsets, `state/.<task>.fleet-ledger-offset` (in the main

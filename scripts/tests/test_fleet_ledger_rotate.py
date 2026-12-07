@@ -78,7 +78,9 @@ def history(home):
 MIXED = [
     record(NOW - 90 * DAY, "task.dispatched", "old"),
     record(NOW - 40 * DAY, text="x" * 2000),
-    record(NOW - 35 * DAY - 1, "task.merged", "old", pr="https://github.com/o/r/pull/1"),
+    record(
+        NOW - 35 * DAY - 1, "task.merged", "old", pr="https://github.com/o/r/pull/1"
+    ),
     record(NOW - 35 * DAY, "task.dispatched", "new"),
     record(NOW - 3 * DAY, "task.merged", "new", pr="https://github.com/o/r/pull/2"),
     record(NOW - 60, state="needs-decision", key="k1"),
@@ -127,7 +129,10 @@ def test_one_rotation_per_month_and_the_next_month_rotates_again(tmp_path):
         "fleet-ledger.2027-02-03.jsonl.gz",
     ]
     assert history(home) == [json.dumps(e) for e in MIXED]
-    kept = [json.loads(x) for x in (home / "state/fleet-ledger.jsonl").read_text().splitlines()]
+    kept = [
+        json.loads(x)
+        for x in (home / "state/fleet-ledger.jsonl").read_text().splitlines()
+    ]
     assert all(e["ts"] >= NOW + 33 * DAY - 35 * DAY for e in kept)
 
 
@@ -153,7 +158,9 @@ def test_missing_or_empty_ledger_is_skipped(tmp_path):
 
 def test_garbage_and_a_torn_last_line_go_to_the_archive_whole(tmp_path):
     recent = json.dumps(record(NOW - 60))
-    home = make_home(tmp_path, "h", raw=f'not json\n{{"ts": true}}\n{recent}\n{{"v": 1, "ts')
+    home = make_home(
+        tmp_path, "h", raw=f'not json\n{{"ts": true}}\n{recent}\n{{"v": 1, "ts'
+    )
 
     assert rotate(home).returncode == 0
 
@@ -202,7 +209,9 @@ def test_usage_errors(args):
 
 
 def load_journal():
-    spec = importlib.util.spec_from_file_location("journal", DIR / "activity_journal.py")
+    spec = importlib.util.spec_from_file_location(
+        "journal", DIR / "activity_journal.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -216,7 +225,9 @@ def test_the_journal_and_weekly_windows_compute_the_same_after_a_rotation(tmp_pa
     for d in range(1, 80):
         ts = NOW - d * DAY
         events += [
-            record(ts, "task.merged", f"t{d}", pr=f"https://github.com/o/r{d % 3}/pull/{d}"),
+            record(
+                ts, "task.merged", f"t{d}", pr=f"https://github.com/o/r{d % 3}/pull/{d}"
+            ),
             record(ts + 5, state="failed", text="gave up"),
             record(ts + 9, task=f"t{d}", state="needs-decision", key=f"k{d}"),
         ]
@@ -230,7 +241,11 @@ def test_the_journal_and_weekly_windows_compute_the_same_after_a_rotation(tmp_pa
     after = journal.Ledgers([str(home / "state/fleet-ledger.jsonl")])
     for d in range(1, 29):
         start, end = NOW - d * DAY, NOW - (d - 1) * DAY
-        for fn in (journal.merged_by_repo, journal.failed_tasks, journal.decisions_owner):
+        for fn in (
+            journal.merged_by_repo,
+            journal.failed_tasks,
+            journal.decisions_owner,
+        ):
             assert fn(after, start, end) == fn(before, start, end)
     # The 7-day windows of the dashboard and the weekly numbers too.
     week = NOW - 7 * DAY
@@ -239,27 +254,72 @@ def test_the_journal_and_weekly_windows_compute_the_same_after_a_rotation(tmp_pa
     ]
 
 
-def test_the_publisher_rotates_first_and_its_next_run_reads_cleanly(tmp_path):
-    summary = {
-        "schema": "fm-secondmate-home-summary.v1",
-        "generated_epoch": NOW - 30,
-        "valid": True,
-        "active_children": [{"id": "new", "state": "working"}],
-        "decisions_open": [],
-    }
-    home = make_home(tmp_path, "fm-vps", MIXED)
-    (home / "state/home-summary.json").write_text(json.dumps(summary))
+def test_each_calls_first_needs_decision_record_stays_whatever_its_age(tmp_path):
+    def ask(days, task, key, note):
+        return record(
+            NOW - days * DAY, task=task, state="needs-decision", key=key, note=note
+        )
+
+    ledger = [
+        record(NOW - 70 * DAY, task="c", state="working", key="k", note="not an ask"),
+        ask(50, "c", "k", "first ask of c/k"),
+        ask(45, "c", "k", "c/k asked again"),
+        ask(40, "c", "k2", "first ask of c/k2"),
+        ask(40, "c", "k2", "c/k2 again, same second"),
+        ask(60, "c", None, "an ask with no key"),
+        ask(55, "e", "k", "first ask of e/k"),
+        ask(38, "z", "k", "z/k, not its first"),
+        ask(80, "z", "k", "first ask of z/k, later in the file"),
+        ask(0, "c", "k", "c/k asked today"),
+    ]
+    home = make_home(tmp_path, "fm-vps", ledger)
+    before = (home / "state/fleet-ledger.jsonl").read_text().splitlines()
+
+    assert rotate(home).returncode == 0
+
+    kept = [
+        json.loads(x)["note"]
+        for x in (home / "state/fleet-ledger.jsonl").read_text().splitlines()
+    ]
+    assert kept == [
+        "first ask of c/k",
+        "first ask of c/k2",
+        "first ask of e/k",
+        "first ask of z/k, later in the file",
+        "c/k asked today",
+    ]
+    assert sorted(history(home)) == sorted(before)
+    assert len(history(home)) == len(before)
+
+    # The next month's rotation keeps them too.
+    assert rotate(home, now=NOW + 33 * DAY).returncode == 0
+    kept = [
+        json.loads(x)["note"]
+        for x in (home / "state/fleet-ledger.jsonl").read_text().splitlines()
+    ]
+    assert kept[:4] == [
+        "first ask of c/k",
+        "first ask of c/k2",
+        "first ask of e/k",
+        "first ask of z/k, later in the file",
+    ]
+    assert sorted(history(home)) == sorted(before)
+
+
+def publisher(tmp_path, home, rotate_with=SCRIPT):
     out, prom = tmp_path / "out", tmp_path / "prom"
-    out.mkdir()
-    prom.mkdir()
+    out.mkdir(exist_ok=True)
+    prom.mkdir(exist_ok=True)
     env = {
-        **{k: v for k, v in os.environ.items() if k not in ("FM_HOME", "SUMMARY_FILE", "LEDGER_FILE", "DATA_DIR")},
+        **{
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("FM_HOME", "SUMMARY_FILE", "LEDGER_FILE", "DATA_DIR")
+        },
         "HOME": str(tmp_path / "account"),
         "FM_HOMES": str(home),
-        "FLEET_NOW": str(NOW),
         "FLEET_STATE_DIR": str(tmp_path / "pstate"),
         "LAVISH_STATE": str(tmp_path / "lavish.json"),
-        "FLEET_LEDGER_ROTATE": str(SCRIPT),
         "FLEET_STATUS": "/nonexistent",
         "FLEET_SCHEDULED_MANIFEST": "/nonexistent",
         "FLEET_SCREEN_REPOS": "",
@@ -267,24 +327,82 @@ def test_the_publisher_rotates_first_and_its_next_run_reads_cleanly(tmp_path):
         "LOCK_WAIT": "1",
     }
 
-    def run(now):
-        return subprocess.run(
+    def run(now, rotate=True):
+        result = subprocess.run(
             ["bash", str(PUBLISHER), str(out), str(prom)],
-            env={**env, "FLEET_NOW": str(now)},
+            env={
+                **env,
+                "FLEET_NOW": str(now),
+                **({"FLEET_LEDGER_ROTATE": str(rotate_with)} if rotate else {}),
+            },
             capture_output=True,
             text=True,
             check=False,
         )
+        assert result.returncode == 0, result.stderr
+        metrics = {}
+        for line in (prom / "fleet.prom").read_text().splitlines():
+            if line and not line.startswith("#"):
+                name, value = line.rsplit(" ", 1)
+                metrics[name] = int(value)
+        return result, json.loads((out / "home-summary.json").read_text()), metrics
 
-    first = run(NOW)
-    assert first.returncode == 0, first.stderr
+    return run
+
+
+def summary(**extra):
+    return {
+        "schema": "fm-secondmate-home-summary.v1",
+        "generated_epoch": NOW - 30,
+        "valid": True,
+        "active_children": [],
+        "decisions_open": [],
+        **extra,
+    }
+
+
+def test_the_publisher_rotates_first_and_its_next_run_reads_cleanly(tmp_path):
+    home = make_home(tmp_path, "fm-vps", MIXED)
+    (home / "state/home-summary.json").write_text(
+        json.dumps(summary(active_children=[{"id": "new", "state": "working"}]))
+    )
+    run = publisher(tmp_path, home)
+
+    first, published, _ = run(NOW)
     assert "fm-vps: archived 3 lines" in first.stderr
-    published = json.loads((out / "home-summary.json").read_text())
     [child] = published["active_children"]
     assert child["started_at"] == NOW - 35 * DAY
 
-    second = run(NOW + 60)
-    assert second.returncode == 0, second.stderr
+    second, _, _ = run(NOW + 60)
     assert "ledger-rotate" not in second.stderr
     assert "not rotated" not in second.stderr
     assert len(archives(home)) == 1
+
+
+def test_a_call_asked_40_days_ago_keeps_its_wait_after_a_rotation(tmp_path):
+    ledger = [
+        record(NOW - 40 * DAY, task="call", state="needs-decision", key="k"),
+        record(NOW - 39 * DAY, task="call", state="working", key="k", text="x" * 2000),
+        record(NOW - 10 * DAY, task="call", state="needs-decision", key="k"),
+    ]
+    home = make_home(tmp_path, "fm-vps", ledger)
+    (home / "state/home-summary.json").write_text(
+        json.dumps(
+            summary(decisions_open=[{"id": "call", "key": "k", "hold_age_days": 3}])
+        )
+    )
+    run = publisher(tmp_path, home)
+
+    _, unrotated, unrotated_metrics = run(NOW, rotate=False)
+    assert not archives(home)
+    rotation, rotated, rotated_metrics = run(NOW)
+    assert "fm-vps: archived 1 lines" in rotation.stderr
+
+    for published, metrics in (
+        (unrotated, unrotated_metrics),
+        (rotated, rotated_metrics),
+    ):
+        assert [(d["id"], d["days_waited"]) for d in published["decisions_open"]] == [
+            ("call", 40)
+        ]
+        assert metrics["fleet_oldest_decision_age_seconds"] == 40 * DAY

@@ -14,16 +14,20 @@
 #      holds that lock), so no record is appended mid-rotation;
 #   2. split the ledger by each record's ts: records older than --keep-days days
 #      (default 35) and lines with no numeric ts go to the archive, the rest
-#      stay. Every line lands on exactly one side, in file order, so the archives
-#      and the live file together are the whole history with no overlap;
+#      stay, except that the earliest needs-decision record of each (task, key)
+#      stays whatever its age (the publisher's days_waited and oldest-decision
+#      age read it). Every line lands on exactly one side, in file order, so the
+#      archives and the live file together are the whole history with no overlap;
 #   3. write the archive, gzipped, as
 #      state/fleet-ledger-archive/fleet-ledger.<YYYY-MM-DD>.jsonl.gz (the
 #      rotation's UTC date; an empty archive still marks the month done);
 #   4. only then rename the kept records over the ledger (same mode), so a crash
 #      between 3 and 4 leaves duplicates, never a loss.
-# The kept window covers every reader's lookback: the dashboard's 7-day windows,
-# the activity journal's 14-day catch-up plus its 14-day repo lookback, and the
-# weekly fleet numbers, so the first week after a rotation computes as before.
+# The kept window covers every windowed reader's lookback: the dashboard's 7-day
+# windows, the activity journal's 14-day catch-up plus its 14-day repo lookback,
+# and the weekly fleet numbers, so the first week after a rotation computes as
+# before. The publisher's decision age looks back without limit, to a call's
+# first needs-decision record, which is why that record is kept.
 # Firstmate's per-task offsets (state/.<task>.fleet-ledger-offset) are byte
 # offsets into each task's status log, not into the ledger, so they stay valid
 # and are left alone; resetting one would record that whole log again.
@@ -66,16 +70,40 @@ split_ledger() {
 import json, sys
 
 cutoff = int(sys.argv[1])
+
+
+def parse(raw):
+    try:
+        entry = json.loads(raw)
+    except ValueError:
+        return None, None
+    if not isinstance(entry, dict):
+        return None, None
+    ts = entry.get("ts")
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool):
+        return None, None
+    if entry.get("state") != "needs-decision" or entry.get("key") is None:
+        return ts, None
+    return ts, json.dumps([entry.get("task"), entry["key"]], sort_keys=True)
+
+
+stamps = []
+first_open = {}
+with open(sys.argv[2], "rb") as src:
+    for n, raw in enumerate(src):
+        ts, decision = parse(raw)
+        stamps.append(ts)
+        if decision is not None and (decision not in first_open or ts < first_open[decision][0]):
+            first_open[decision] = (ts, n)
+pinned = {n for _, n in first_open.values()}
+
 kept = archived = 0
 with open(sys.argv[2], "rb") as src, open(sys.argv[3], "wb") as keep, open(sys.argv[4], "wb") as arch:
-    for raw in src:
+    for n, raw in enumerate(src):
         if not raw.endswith(b"\n"):
             raw += b"\n"
-        try:
-            ts = json.loads(raw).get("ts")
-        except (ValueError, AttributeError):
-            ts = None
-        if isinstance(ts, (int, float)) and not isinstance(ts, bool) and ts >= cutoff:
+        ts = stamps[n] if n < len(stamps) else None
+        if ts is not None and (ts >= cutoff or n in pinned):
             keep.write(raw)
             kept += 1
         else:

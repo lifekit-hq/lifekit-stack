@@ -24,7 +24,8 @@
 # as a Lavish session and bound to the decision; call_boards.py). With
 # FLEET_LEDGER_ROTATE set to the absolute path of ledger-rotate.sh (installed
 # as lifekit-fleet-ledger-rotate.sh), each run first hands it every home, and
-# once per UTC month it moves a home's ledger records older than 35 days into
+# once per UTC month it moves a home's ledger records older than 35 days
+# (except each call's first needs-decision record) into
 # state/fleet-ledger-archive/ under the home's ledger lock, before any ledger
 # is read this run (README "Ledger rotation").
 #

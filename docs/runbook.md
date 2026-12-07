@@ -4599,7 +4599,8 @@ answer to the home's inbox stays the home's own step (`fm-procevent-lavish.sh ar
 
 **Ledger rotation.** The installer sets `FLEET_LEDGER_ROTATE` in the unit, so the first
 publisher run of each UTC month moves every fleet home's ledger records older than 35
-days from `<home>/state/fleet-ledger.jsonl` to
+days (except each call's first `needs-decision` record, which decision ages count from)
+from `<home>/state/fleet-ledger.jsonl` to
 `<home>/state/fleet-ledger-archive/fleet-ledger.<YYYY-MM-DD>.jsonl.gz`, under the home's
 ledger lock and before that run reads any ledger (README "Ledger rotation"). Firstmate's
 per-task offsets (`state/.<task>.fleet-ledger-offset`) point into status logs, not the
