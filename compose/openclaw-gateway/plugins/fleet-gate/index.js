@@ -246,7 +246,7 @@ function redact(value) {
 function requestId(agent, tool, row, params) {
   const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
   const hash = createHash("sha256")
-    .update(`${agent}|${tool}|${row.id}|${row.rows.join(",")}|${params}`)
+    .update(`${agent}|${tool}|${row.id}|${row.ruling}|${row.when}|${row.rows.join(",")}|${params}`)
     .digest("hex")
     .slice(0, 16);
   return { rid: `oc-${day}-${hash}`, hash };

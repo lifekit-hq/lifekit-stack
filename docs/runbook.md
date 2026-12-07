@@ -3029,7 +3029,7 @@ Verified 2026-11-15 on the running gateway, OpenClaw 2026.10.9 (build 8b18b55):
   `reason` only (keys that look like tokens, passwords or cookies replaced with
   `[redacted]`, long strings and the whole cut). fleet-policy holds it in the second mate's
   inbox and writes a `p16.jsonl` line with actor `openclaw` and the rows. The id is `oc-`,
-  the UTC day and a hash of agent, tool, class, rows and params; the envelope holds nothing
+  the UTC day and a hash of agent, tool, class, ruling, `when`, rows and params; the envelope holds nothing
   else (no session, run or time, which stay in the log), so the same ask the same day is a
   replay of one call. The `subject` is agent, tool and a number from that hash: a different
   ask is a different subject, the same ask on a later day a repeat fleet-policy answers from

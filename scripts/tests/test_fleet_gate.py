@@ -333,6 +333,28 @@ def test_the_same_stop_is_one_request_and_a_different_one_is_another(box):
 
 
 @needs_node
+@pytest.mark.parametrize(
+    "changed",
+    [{"ruling": "agent-behavior.md#P16.3"}, {"when": "non-owner"}],
+)
+def test_a_row_rerendered_between_two_asks_files_the_second_under_a_new_id(
+    box, changed
+):
+    """The relay refuses one request id with two envelopes (exit 65): a table
+    re-rendered the same day with a new ruling or condition changes the
+    envelope, so it must change the id too."""
+    ask = before("ask_user", {"question": "a"})
+    rerendered = json.dumps(table(ask_user={**ASK, **changed}))
+    out = play(box, ask, ask, {"table": rerendered}, ask)
+    first, same, _, after_change = (r and rid_of(r) for r in out["results"])
+    assert first == same != after_change
+    bodies = {}
+    for argv, body in filed(box):
+        bodies.setdefault(argv[-1], set()).add(body)
+    assert all(len(b) == 1 for b in bodies.values())
+
+
+@needs_node
 def test_nothing_the_agent_sent_reaches_a_shell_and_secrets_are_not_filed(box):
     evil = "x`touch pwned`$(touch pwned);touch pwned"
     play(
