@@ -1312,11 +1312,18 @@ def test_shared_persona_block_drift_after_the_install_fails_the_deploy(env, tmp_
     assert log.read_text().splitlines() == ["blocks ", "blocks --check"]
 
 
+def after_up_lookup(line):
+    # The one-time log-opts recreate's lookup of running containers, which
+    # follows the up (recreate_predating_log_opts, test_docker_builder_gc.py).
+    return line.startswith("ps -q ") and "com.docker.compose.oneoff=False" in line
+
+
 def cutover_calls(env):
     return [
         line
         for line in Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
-        if line.split()[0] in {"stop", "rm", "ps"}
+        if not after_up_lookup(line)
+        and line.split()[0] in {"stop", "rm", "ps"}
         or line.startswith("compose -p openclaw ")
         and " up " in f" {line} "
     ]
@@ -1392,7 +1399,7 @@ def creds_up(env, tmp_path, fleet_exists, run_rc=0):
         },
     )
     calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
-    return r, calls, fleet
+    return r, [c for c in calls if not after_up_lookup(c)], fleet
 
 
 def test_up_creates_a_missing_connector_credentials_folder_before_compose_up(

@@ -941,7 +941,7 @@ READ_LINES = [
     "[GMAIL] \x1b[32m[search_gmail_messages] Invoked. Email: 'someone@example.invalid'\x1b[0m",
     "[GMAIL] [get_gmail_message_content] Invoked. Email: 'someone@example.invalid'",
     "[REGISTRY] Block list: disabling tool 'draft_gmail_message'",
-    'level=info msg="executing query" query="{service_name=\\"docker\\"} |~ \\"\\\\[send_gmail_message\\\\] (Invoked\\\\. Email: |Forwarding message .)\\""',
+    'level=info msg="executing query" query="{service_name=~\\".+\\"} |~ \\"\\\\[send_gmail_message\\\\] (Invoked\\\\. Email: |Forwarding message .)\\""',
 ]
 
 
@@ -1027,7 +1027,7 @@ def test_agent_drive_pattern_matches_creates_only():
         "[DRIVE] [search_drive_files] Invoked. Email: 'x'",
         "[DRIVE] [list_drive_items] Invoked. Email: 'x'",
         "[GMAIL] [send_gmail_message] Invoked. Email: 'x'",
-        'level=info msg="executing query" query="{service_name=\\"docker\\"} |~ \\"\\\\[create_drive_(file|folder)\\\\] Invoked\\\\.\\""',
+        'level=info msg="executing query" query="{service_name=~\\".+\\"} |~ \\"\\\\[create_drive_(file|folder)\\\\] Invoked\\\\.\\""',
     ):
         assert not pat.search(line), line
 

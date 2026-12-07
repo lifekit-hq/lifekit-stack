@@ -363,6 +363,12 @@ if ! docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --build 
   fi
 fi
 rm -f "${UP_LOG}"
+# Each project's `up` below is followed by the same one-time recreate of the
+# containers created before the daemon's log opts (lib/deploy-common.sh).
+stack_compose() { docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" "$@"; }
+STACK_PROJECT="$(stack_compose config --format json \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
+recreate_predating_log_opts "${STACK_PROJECT}" stack_compose
 
 # ─── Identity provider: compose project `identity`, up -d ───────────────────
 #
@@ -388,6 +394,7 @@ else
     echo "identity: issuer ${IDENTITY_ENDPOINT}/oidc, admin console ${IDENTITY_ADMIN_ENDPOINT}"
     if identity_compose up -d --wait --wait-timeout 300; then
       IDENTITY_UP=1
+      recreate_predating_log_opts "${IDENTITY_PROJECT}" identity_compose
     else
       fail_later "identity: project ${IDENTITY_PROJECT} did not come up healthy (identity_compose ps / logs logto)"
     fi
@@ -417,8 +424,11 @@ done
 # calls), which need no sign-in (compose/edge/traefik/openclaw.yml).
 edge_traefik_only() {
   warn "edge: $1; project ${EDGE_PROJECT} brought up as traefik only, for OpenClaw's service route (docs/runbook.md \"Tailnet sign-in gate\")"
-  edge_compose up -d --no-deps --wait --wait-timeout 120 traefik \
-    || fail_later "edge: traefik did not come up healthy; the openclaw scrape target is down (edge_compose ps / logs traefik)"
+  if edge_compose up -d --no-deps --wait --wait-timeout 120 traefik; then
+    recreate_predating_log_opts "${EDGE_PROJECT}" edge_compose traefik
+  else
+    fail_later "edge: traefik did not come up healthy; the openclaw scrape target is down (edge_compose ps / logs traefik)"
+  fi
 }
 if [[ "${EDGE_SECRETS_SET}" != 3 ]]; then
   edge_traefik_only "EDGE_OIDC_CLIENT_ID, EDGE_OIDC_CLIENT_SECRET and EDGE_COOKIE_SECRET are not all in ${ENV_FILE} (${EDGE_SECRETS_SET}/3)"
@@ -435,6 +445,7 @@ else
     echo "edge: OIDC client of ${IDENTITY_ENDPOINT}/oidc, redirects limited to ${EDGE_REDIRECT_DOMAINS}"
     if edge_compose up -d --wait --wait-timeout 120; then
       EDGE_UP=1
+      recreate_predating_log_opts "${EDGE_PROJECT}" edge_compose
     else
       fail_later "edge: project ${EDGE_PROJECT} did not come up healthy (edge_compose ps / logs)"
     fi
@@ -457,6 +468,8 @@ elif ! bash "${REMINDER_BOT_BUILD}" --check; then
   fail_later "reminder-bot: image reminder-bot:$(bash "${REMINDER_BOT_BUILD}" --tag) is not built; project ${REMINDER_BOT_PROJECT} not brought up. As the operator account: bash scripts/reminder-bot/build-image.sh, then redeploy"
 elif ! reminder_bot_compose up -d --wait --wait-timeout 120; then
   fail_later "reminder-bot: project ${REMINDER_BOT_PROJECT} did not come up (reminder_bot_compose ps / logs reminder-bot)"
+else
+  recreate_predating_log_opts "${REMINDER_BOT_PROJECT}" reminder_bot_compose
 fi
 
 # ─── Workout manager: compose project `wger`, up -d ─────────────────────────
@@ -477,8 +490,11 @@ else
   else
     export WGER_SITE_URL
     echo "wger: site ${WGER_SITE_URL}"
-    wger_compose up -d --wait --wait-timeout 420 \
-      || fail_later "wger: project ${WGER_PROJECT} did not come up healthy (wger_compose ps / logs web)"
+    if wger_compose up -d --wait --wait-timeout 420; then
+      recreate_predating_log_opts "${WGER_PROJECT}" wger_compose
+    else
+      fail_later "wger: project ${WGER_PROJECT} did not come up healthy (wger_compose ps / logs web)"
+    fi
     # The phone app's sync service, through nginx's /ps/ proxy: live, ready
     # (replicating from Postgres), and wger serving the key it verifies tokens
     # with. Readiness lags `up` on a first start, hence the wait.
@@ -504,6 +520,7 @@ if ! grep -qE '^[[:space:]]*STUDY_DOOR_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV
   warn "study-door: STUDY_DOOR_TOKEN / STUDY_DOOR_EDGE_SECRET are not both in ${ENV_FILE}; project ${STUDY_DOOR_PROJECT} not brought up (docs/runbook.md \"Study panel and study door\")"
   rm -f "${STUDY_DOOR_TARGETS_FILE}"
 elif study_door_compose up -d --build --wait --wait-timeout 120; then
+  recreate_predating_log_opts "${STUDY_DOOR_PROJECT}" study_door_compose
   printf '[{"targets": ["study-door:8098"]}]\n' >"${STUDY_DOOR_TARGETS_FILE}"
   chmod 644 "${STUDY_DOOR_TARGETS_FILE}"
 else
@@ -524,6 +541,7 @@ if ! grep -qE '^[[:space:]]*LEARN_MCP_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_
   warn "learn-mcp: LEARN_MCP_TOKEN is not in ${ENV_FILE}; project ${LEARN_MCP_PROJECT} not brought up (docs/runbook.md \"learn-mcp (the study coach's connector)\")"
   rm -f "${LEARN_MCP_TARGETS_FILE}"
 elif learn_mcp_compose up -d --build --wait --wait-timeout 120; then
+  recreate_predating_log_opts "${LEARN_MCP_PROJECT}" learn_mcp_compose
   printf '[{"targets": ["learn-mcp:8099"]}]\n' >"${LEARN_MCP_TARGETS_FILE}"
   chmod 644 "${LEARN_MCP_TARGETS_FILE}"
 else
@@ -641,8 +659,6 @@ fi
 # prints as a report-only census: finance-sentry, devclaw and the dashboard
 # deploy from their own repos and run this same script on their own project.
 say "platform contract: running containers"
-STACK_PROJECT="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" config --format json \
-  | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
 python3 "${REPO_DIR}/scripts/platform-contract.py" --enforce "${STACK_PROJECT}" --enforce "${OPENCLAW_PROJECT}" \
   --enforce "${IDENTITY_PROJECT}" --enforce "${EDGE_PROJECT}" --enforce "${STUDY_DOOR_PROJECT}" \
   --enforce "${LEARN_MCP_PROJECT}" \
@@ -689,22 +705,24 @@ ENV_FILE="${ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
   bash "${REPO_DIR}/scripts/check-cron-declarations.sh" \
   || fail_later "cron declarations: a declared cron job does not match live (table above); run the named ensure script or fix its declaration per docs/runbook.md \"Cron declarations check\""
 
-# ─── Docker builder cache cap: host fact the repo owns, report-only ──────────
+# ─── Docker builder cache cap + log opts: host fact the repo owns, report-only
 #
-# scripts/docker-builder-gc.sh carries the cap (builder.gc in daemon.json),
-# but this account cannot apply it: dockerd reads builder.* at startup only
-# and the deploy has no sudo, so writing the file and restarting the daemon is
-# a scheduled operator step (the script's own notice). What the deploy can do
-# is stop the record from lying: read the policy the running daemon enforces
-# and print, in red, when it is not the repository's value. Report-only, like
-# the census above - a host fact never turns the deploy red.
-say "docker builder cache cap (host fact, report-only)"
+# scripts/docker-builder-gc.sh carries the cap (builder.gc in daemon.json) and
+# the containers' log opts (log-opts), but this account cannot apply them:
+# dockerd reads both at startup only and the deploy has no sudo, so writing
+# the file and restarting the daemon is a scheduled operator step (the
+# script's own notice). What the deploy can do is stop the record from lying:
+# read the policy the running daemon enforces, and every running container's
+# log opts, and print, in red, when they are not the repository's values (a
+# container of another project still needs its own recreate). Report-only,
+# like the census above - a host fact never turns the deploy red.
+say "docker builder cache cap + log opts (host fact, report-only)"
 CAP_STATUS=0
 bash "${REPO_DIR}/scripts/docker-builder-gc.sh" --check || CAP_STATUS=$?
 case "${CAP_STATUS}" in
   0) ;;
-  2) warn "docker builder cache cap: could not read the live GC policy, cap undetermined (output above)" ;;
-  *) printf '\033[1;31m✗ docker builder cache cap: the running daemon does not enforce the repository daemon.json (cap + live-restore); apply it with the operator sequence in docs/runbook.md "Applying the Docker builder cache cap"\033[0m\n' >&2 ;;
+  2) warn "docker builder cache cap: could not read the live GC policy or the containers' log opts, undetermined (output above)" ;;
+  *) printf '\033[1;31m✗ docker builder cache cap: the running daemon or containers do not match the repository daemon.json (cap + live-restore + log opts); apply it with the operator sequence in docs/runbook.md "Applying the Docker builder cache cap"\033[0m\n' >&2 ;;
 esac
 
 # ─── /tmp scratch policy: host fact the repo owns, report-only ──────────────

@@ -8,6 +8,10 @@
 # so a container's last stdout/stderr lines outlive the container (crash
 # forensics, docs/runbook.md "Container console logs in Loki"). start_at: end
 # means no backfill; offsets persist in the file_storage volume.
+# service.name is the container's name: the daemon's log-opts tag={{.Name}}
+# (scripts/docker-builder-gc.sh) makes json-file write it as attrs.tag on every
+# line. A line without it (written before its container was recreated with the
+# opts) keeps the old fixed service.name "docker".
 extensions:
   file_storage:
     directory: /var/lib/otelcol/file_storage
@@ -25,11 +29,15 @@ receivers:
     include_file_path: true
     storage: file_storage
     operators:
-      - type: json_parser  # {"log":..,"stream":..,"time":..}
+      - type: json_parser  # {"log":..,"stream":..,"attrs":{"tag":..},"time":..}
         timestamp:
           parse_from: attributes.time
           layout_type: gotime
           layout: '2006-01-02T15:04:05.999999999Z07:00'
+      - type: move
+        if: 'attributes.attrs != nil and attributes.attrs.tag != nil'
+        from: attributes.attrs.tag
+        to: resource["service.name"]
       - type: regex_parser
         parse_from: attributes["log.file.path"]
         regex: '^/var/lib/docker/containers/(?P<container_id>[0-9a-f]{64})/'
@@ -46,7 +54,11 @@ receivers:
         to: attributes["log.iostream"]
       - type: remove
         field: attributes.time
+      - type: remove
+        if: 'attributes.attrs != nil'
+        field: attributes.attrs
       - type: add
+        if: 'resource["service.name"] == nil'
         field: resource["service.name"]
         value: docker
 

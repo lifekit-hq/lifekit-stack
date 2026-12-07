@@ -2,23 +2,46 @@
 # docker-builder-gc.sh — the repository's half of /etc/docker/daemon.json:
 # cap BuildKit's on-box build cache via dockerd's own builder.gc policy (a size
 # ceiling; the age-based nightly prune in scripts/docker-prune-policy.sh is the
-# complement, not a substitute), and keep containers running across the daemon
-# restart that applies it (live-restore). Evidence: 179 GB of
+# complement, not a substitute), keep containers running across the daemon
+# restart that applies it (live-restore), and give every container the same
+# json-file log opts (log-opts, below). Evidence: 179 GB of
 # BuildKit cache accumulated on lifekit-vps from on-box builds by five GitHub
 # Actions runners; /etc/docker/daemon.json didn't exist.
 #
-# Two modes:
-#   (default)  merge builder.gc + live-restore into daemon.json (root;
-#              bootstrap-vps.sh runs it)
+# Three modes:
+#   (default)  merge builder.gc + live-restore + log-opts into daemon.json
+#              (root; bootstrap-vps.sh runs it)
 #   --check    read-only: compare what the running daemon enforces with the
 #              values below — the ceiling from `docker buildx inspect default`,
-#              live-restore from `docker info` — and require the file itself
-#              to be present (a missing daemon.json is the most broken state,
-#              not a pass, and decides the verdict even when the live policy
-#              cannot be read). Exit 0 match, 1 mismatch, 2 undetermined
+#              live-restore from `docker info`, the log opts from every running
+#              json-file container (`docker inspect`) — and require the file
+#              itself to be present (a missing daemon.json is the most broken
+#              state, not a pass, and decides the verdict even when the live
+#              policy cannot be read). Exit 0 match, 1 mismatch, 2 undetermined
 #              (nothing definite known). deploy.sh runs it after `up`, as
 #              the deploy account, and prints the result as a report-only line —
 #              the deploy cannot apply this cap, see below.
+#   --log-opts-live
+#              read-only: exit 0 when a container created now gets the log
+#              opts below, 1 when it does not (the running daemon predates
+#              them), 2 undetermined. It creates one throwaway container from
+#              an image a running container already uses (never started, no
+#              network) and removes it. deploy.sh asks it before recreating
+#              containers that predate the opts, so a daemon not yet restarted
+#              does not make every deploy recreate them for nothing.
+#
+# Log opts (issue #786): with no log-opts every container's json-file log grew
+# unbounded, and the collector's filelog/docker receiver could only label a
+# line with the container id. tag={{.Name}} makes json-file write
+# "attrs":{"tag":"<container name>"} on every line, which the receiver turns
+# into service.name (compose/observability/otel-collector/
+# otel-collector-config.yml); max-size 50m x max-file 3 caps each container at
+# ~150 MB, the same policy this repository's compose files already set per
+# service, now for every container on the box. A container's compose logging
+# options win over these defaults key by key (same json-file driver), so
+# compose services get the tag too. Log opts apply at container creation only:
+# after the restart below, deploy.sh recreates its own projects' containers
+# that predate them; other projects on the box need their own recreate.
 #
 # Why 50GB (retuned from 20GB on 2026-09-20): with no daemon.json the ceiling is
 # BuildKit's disk-scaled default Max Used Space — 375.3 GiB on this 503 GB box —
@@ -48,13 +71,13 @@
 # back to 50 GiB. `docker buildx inspect default` prints the ceiling as the
 # "Max Used Space" of the last (All: true) rule — the field --check compares.
 #
-# Idempotent: merges builder.gc + live-restore into any existing daemon.json
-# without touching unrelated keys (via `jq`), and no-ops (no write) if it's
-# already at the desired value.
+# Idempotent: merges builder.gc + live-restore + log-opts into any existing
+# daemon.json without touching unrelated keys (via `jq`; other log-opts keys
+# stay too), and no-ops (no write) if it's already at the desired value.
 #
 # IMPORTANT: writing this file does not apply it. dockerd only reads
-# builder.* at startup (not on its SIGHUP reload list), so applying the cap
-# requires `systemctl restart docker`. Without live-restore that restart stops
+# builder.* and log-opts at startup (neither is on its SIGHUP reload list), so
+# applying them requires `systemctl restart docker`. Without live-restore that restart stops
 # EVERY container on the host — this stack's services run with
 # restart: on-failure and do not come back on their own, and the other
 # projects on the box (finance-sentry, devclaw, dashboard, xui) go
@@ -76,6 +99,8 @@
 set -euo pipefail
 
 DEFAULT_CACHE_CAP=50GB
+# The json-file defaults every container gets at creation (see Log opts above).
+LOG_OPTS='{"tag":"{{.Name}}","max-size":"50m","max-file":"3"}'
 
 DAEMON_JSON="${DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}"
 CACHE_CAP="${DOCKER_BUILDER_CACHE_CAP:-${DEFAULT_CACHE_CAP}}"
@@ -98,14 +123,63 @@ to_bytes() {
 
 UNDETERMINED=2
 
+# Running json-file containers missing any of the log opts' keys, one name per
+# line. Key presence, not value: a compose service may set its own max-size and
+# still carries the opts; a container on another log driver never gets them.
+predating_log_opts() {
+  local ids
+  ids="$(docker ps -q)" || return 1
+  [[ -n "${ids}" ]] || return 0
+  # shellcheck disable=SC2086 # one id per word
+  docker inspect ${ids} | jq -r --argjson opts "${LOG_OPTS}" '
+    .[] | select(.HostConfig.LogConfig.Type == "json-file")
+    | select((.HostConfig.LogConfig.Config // {}) as $c | [$opts | keys[] | in($c) | not] | any)
+    | .Name | ltrimstr("/")'
+}
+
+# Exit 0 when a container created now gets the log opts, 1 when it does not,
+# 2 when no probe could be made.
+log_opts_live() {
+  local id image probe config
+  id="$(docker ps -q 2>/dev/null)" || return "${UNDETERMINED}"
+  id="${id%%$'\n'*}"
+  [[ -n "${id}" ]] || return "${UNDETERMINED}"
+  image="$(docker inspect --format '{{.Image}}' "${id}" 2>/dev/null)" || return "${UNDETERMINED}"
+  probe="$(docker create --network none --entrypoint true "${image}" 2>/dev/null)" || return "${UNDETERMINED}"
+  config="$(docker inspect --format '{{json .HostConfig.LogConfig}}' "${probe}" 2>/dev/null || true)"
+  docker rm -f -v "${probe}" >/dev/null 2>&1 || true
+  [[ -n "${config}" ]] || return "${UNDETERMINED}"
+  jq -e --argjson opts "${LOG_OPTS}" \
+    '.Type == "json-file" and ((.Config // {}) as $c | $opts | to_entries | all($c[.key] == .value))' \
+    <<<"${config}" >/dev/null || return 1
+}
+
 check() {
-  local inspect want live want_b live_b file_ok=1 lr undetermined="${UNDETERMINED}"
+  local inspect want live want_b live_b file_ok=1 lr undetermined="${UNDETERMINED}" stale log_ok=1
   if [[ -f "${DAEMON_JSON}" ]]; then
-    echo "  ${DAEMON_JSON}: builder.gc = $(jq -c '.builder.gc // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable), live-restore = $(jq -c '."live-restore" // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable)"
+    echo "  ${DAEMON_JSON}: builder.gc = $(jq -c '.builder.gc // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable), live-restore = $(jq -c '."live-restore" // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable), log-opts = $(jq -c '."log-opts" // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable)"
+    if ! jq -e --argjson opts "${LOG_OPTS}" '(."log-opts" // {}) as $c | $opts | to_entries | all($c[.key] == .value)' \
+      "${DAEMON_JSON}" >/dev/null 2>&1; then
+      echo "  ${DAEMON_JSON}: log-opts is not the repository value ${LOG_OPTS}"
+      file_ok=0
+      undetermined=1
+    fi
   else
     echo "  ${DAEMON_JSON}: absent (mismatch: the running daemon's policy is not repository-owned until this file exists)"
     file_ok=0
     undetermined=1
+  fi
+  if stale="$(predating_log_opts 2>/dev/null)"; then
+    if [[ -n "${stale}" ]]; then
+      echo "  live containers: $(wc -l <<<"${stale}") running json-file container(s) without the log opts (created before them): $(paste -sd ' ' <<<"${stale}")"
+      log_ok=0
+      undetermined=1
+    else
+      echo "  live containers: every running json-file container carries the log opts"
+    fi
+  else
+    echo "  live containers: could not read their log opts"
+    log_ok=0
   fi
   lr="$(docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null || echo unknown)"
   echo "  live daemon: live-restore = ${lr}; repository value = true"
@@ -132,12 +206,19 @@ check() {
   fi
   # buildx prints 2 decimals (46.57GiB, 47.5GiB), so allow 1% rounding.
   awk -v w="${want_b}" -v l="${live_b}" 'BEGIN { d = w - l; if (d < 0) d = -d; exit !(d <= w / 100) }' || return 1
-  [[ "${lr}" == "true" && "${file_ok}" == 1 ]]
+  [[ "${lr}" == "true" && "${file_ok}" == 1 ]] || return 1
+  [[ "${log_ok}" == 1 ]] || return "${undetermined}"
 }
 
 if [[ "${1:-}" == "--check" ]]; then
   status=0
   check || status=$?
+  exit "${status}"
+fi
+
+if [[ "${1:-}" == "--log-opts-live" ]]; then
+  status=0
+  log_opts_live || status=$?
   exit "${status}"
 fi
 
@@ -147,8 +228,9 @@ else
   existing="{}"
 fi
 
-merged="$(jq --arg cap "$CACHE_CAP" \
+merged="$(jq --arg cap "$CACHE_CAP" --argjson logopts "$LOG_OPTS" \
   '."live-restore" = true
+   | ."log-opts" = ((."log-opts" // {}) + $logopts)
    | .builder //= {} | .builder.gc //= {}
    | .builder.gc.enabled = true
    | .builder.gc.defaultReservedSpace = $cap
@@ -157,7 +239,7 @@ merged="$(jq --arg cap "$CACHE_CAP" \
   <<<"$existing")"
 
 if [[ "$(jq -Sc . <<<"$existing")" == "$(jq -Sc . <<<"$merged")" ]]; then
-  say "Docker builder GC cap + live-restore already configured in $DAEMON_JSON (cap=$CACHE_CAP), skipping"
+  say "Docker builder GC cap + live-restore + log-opts already configured in $DAEMON_JSON (cap=$CACHE_CAP), skipping"
   exit 0
 fi
 
@@ -169,16 +251,20 @@ chmod 644 "$tmp"
 mv "$tmp" "$DAEMON_JSON"
 trap - EXIT
 
-say "Wrote Docker builder GC cap (cap=$CACHE_CAP) + live-restore to $DAEMON_JSON"
+say "Wrote Docker builder GC cap (cap=$CACHE_CAP) + live-restore + log-opts to $DAEMON_JSON"
 cat <<EOF
 
 NOTE: this only takes effect after dockerd re-reads its config, and the cap
-needs a restart. Do not run these here — schedule them deliberately and run
+and the log opts need a restart. Do not run these here — schedule them deliberately and run
 them by hand, in this order (docs/runbook.md):
 
     systemctl reload docker                              # SIGHUP: live-restore only
     docker info --format '{{.LiveRestoreEnabled}}'       # must print true before going on
-    systemctl restart docker                             # applies the cap; containers stay up
+    systemctl restart docker                             # applies the cap + log opts; containers stay up
+
+Then a full deploy recreates this repository's containers with the log opts;
+other projects on the box recreate from their own repos. After that:
+
     bash scripts/docker-builder-gc.sh --check            # exit 0; Max Used Space at the cap, not 375.3GiB
 
 Restarting BEFORE live-restore reads true stops every container on the host.

@@ -4099,21 +4099,40 @@ when it recreates, so the deploy that first adds it stops the old gateway with
 
 `scripts/docker-builder-gc.sh` owns the repository's half of
 `/etc/docker/daemon.json`: `builder.gc` (reserved and max used space at 50GB,
-which dockerd reads as 50 GiB) and `live-restore: true`. `deploy.sh` runs it
+which dockerd reads as 50 GiB), `live-restore: true`, and `log-opts`
+(`tag: {{.Name}}`, `max-size: 50m`, `max-file: 3`: every container's json-file
+log capped at ~150 MB and named in Loki, see
+[Container console logs in Loki](#container-console-logs-in-loki)). `deploy.sh` runs it
 with `--check` after every `up` and prints a red, report-only line while the
-running daemon's ceiling is not that cap, live-restore is off, or the file is
-missing (a yellow "undetermined" line when it cannot read the live policy at
-all) - the deploy account has no sudo and dockerd reads `builder.*` at startup
-only, so the deploy can see the drift but never close it. Closing it is one
-operator sequence as `denys`, in this order:
+running daemon's ceiling is not that cap, live-restore is off, the file is
+missing or lacks the log opts, or a running json-file container lacks them
+(named in the output; a yellow "undetermined" line when it cannot read the
+live policy at all) - the deploy account has no sudo and dockerd reads
+`builder.*` and `log-opts` at startup only, so the deploy can see the drift but
+never close it. Closing it is one operator sequence as `denys`, in this order:
 
 ```bash
 sudo bash /srv/lifekit-stack/scripts/docker-builder-gc.sh    # writes the file only
 sudo systemctl reload docker                                  # SIGHUP: picks up live-restore, nothing else
 docker info --format '{{.LiveRestoreEnabled}}'                # must print true - do not go on until it does
-sudo systemctl restart docker                                 # applies the cap; running containers stay up
-bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check  # exit 0: Max Used Space 50GiB, live-restore true
+sudo systemctl restart docker                                 # applies the cap + log opts; running containers stay up
+bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --log-opts-live  # exit 0: a new container gets the log opts
+gh workflow run ci.yml --ref main -R lifekit-hq/lifekit-stack # full deploy, recreates this repo's containers; wait for it
+bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check  # exit 0: Max Used Space 50GiB, live-restore true, log opts everywhere
 ```
+
+Log opts apply at container creation only. After the restart, the next full
+deploy (`workflow_dispatch`, or `scripts/deploy.sh` on the box; a push that
+skips the OpenClaw phases leaves the `openclaw` project for a later full one)
+recreates every running container of this repository's projects that lacks the
+log tag, project by project right after that project's `up`, with
+`up -d --no-deps --force-recreate <services>`. Before the restart it only
+prints which services are waiting (`--log-opts-live` exits 1), so no deploy
+recreates for nothing; once every container carries the tag it is a no-op.
+Containers of projects deployed from other repositories (finance-sentry,
+devclaw, the dashboard) and plain `docker run` containers are named by
+`--check` until they are recreated from their own repo or by hand
+(`docker compose -p <project> -f <its compose file> up -d --force-recreate`).
 
 `bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check` is read-only and
 can be run at any later time to confirm the cap still holds.
@@ -6669,15 +6688,31 @@ ships it to Loki's OTLP endpoint, so a container's last stdout/stderr lines
 survive the container being recreated. Retention is Loki's 14 days; only lines
 written after the collector started are captured (`start_at: end`).
 
+Each line's `service_name` label is its container's name, so a service's logs
+are one selector in Grafana Explore (Loki):
+
+```
+{service_name="devclaw-devclaw-mcp-1"}
+```
+
+The name comes from the daemon's `log-opts` tag (`{{.Name}}`, see
+[Applying the Docker builder cache cap](#applying-the-docker-builder-cache-cap-daemonjson)),
+which json-file writes as `attrs.tag` on every line; the collector's
+`filelog/docker` receiver moves it to `service.name`. A container created before
+the daemon had the opts writes no tag, and its lines keep the old fixed
+`service_name="docker"`, as do all lines shipped before the change (until
+Loki's retention drops them). `curl -s localhost:3100/loki/api/v1/label/service_name/values`
+from inside the network (or Grafana's label browser) lists the names.
+
 Crash forensics: dockerd's exit line (`journalctl -u docker`) gives the container
-id; query it in Grafana Explore (Loki):
+id; query it by name, or by id for a pre-tag line:
 
 ```
 {service_name="docker"} | container_id=~"<id prefix>.*"
 ```
 
 `container_id` and `log_iostream` (`stdout`/`stderr`) are structured metadata,
-not labels. The log line does not carry a name; map id to name with
+not labels. For a pre-tag line, map id to name with
 `docker ps -a --no-trunc --format '{{.ID}} {{.Names}}'` (live containers) or the
 dockerd journal for containers already gone.
 

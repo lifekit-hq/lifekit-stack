@@ -18,6 +18,9 @@
 #   [send_gmail_message] Forwarding message '<id>' for '<account>'
 # The match is anchored on `] Invoked. Email: ` / `] Forwarding message ` so
 # Loki's own query log (which holds the escaped query text) cannot match it.
+# The stream selector takes every container (`service_name=~".+"`):
+# service_name is each container's name (docs/runbook.md "Container console
+# logs in Loki"), and the pattern alone picks the lines, as before.
 # Nothing from the log line is forwarded: the alert says THAT a send happened,
 # the message itself is in the mailbox's Sent folder.
 #
@@ -47,7 +50,7 @@ groups:
             model:
               refId: A
               expr: >-
-                sum(count_over_time({service_name="docker"}
+                sum(count_over_time({service_name=~".+"}
                 |~ "\\[send_gmail_message\\] (Invoked\\. Email: |Forwarding message .)"
                 [2m]))
               queryType: instant
