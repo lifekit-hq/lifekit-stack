@@ -1250,7 +1250,8 @@ kit's `skills` allowlist, and check the fleet page's needs-you queue lists the
 open entries; the mail reader below never writes it (its run has no file tool),
 so an empty ledger with both crons green is a quiet ledger, not a broken one. The
 fleet publisher reads it into the dashboard's queue items (`store=needs-you`,
-scripts/fleet-publisher README "Queue items"). Kit asks each decision with `ask_user` in its main
+scripts/fleet-publisher README "Queue items"). Kit asks each recorded decision (a filed call; a ruled
+or self verdict is acted on, not asked: "Kit decides before it asks") with `ask_user` in its main
 Control UI / WebChat session (`agent:kit:main`), which shows as a card with buttons.
 An answer closes the entry. The contract is kit's `AGENTS.md`, section "Needs you"
 (`defaults/agents/kit/workspace/`). `ask_user` exists only in primary sessions, never
@@ -1813,7 +1814,8 @@ and the status read is an HTTP GET Kit could always make.
   line says it posts "Nothing needs you today." when nothing is open and no mail
   needs you, not `NO_REPLY`; and the Google Workspace section's line that Kit never calls
   `start_google_auth` and, on a sign-in failure, says so once and points at
-  `docs/google-mcp-setup.md`. The relay-only door (no `gh issue create` for build asks)
+  `docs/google-mcp-setup.md` (since #728 that failure is an H3 call instead, "Kit decides
+  before it asks"). The relay-only door (no `gh issue create` for build asks)
   is three more lines in the live file: the "Autonomous dev work" bullet, the `ask_user`
   `answered` bullet and the "Never edit another agent's instructions" rule.
 - **Handoff to the PC:** Kit's "Anything else" section hands a request that needs a
