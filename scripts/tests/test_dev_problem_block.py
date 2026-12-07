@@ -233,6 +233,15 @@ def test_the_receipts_block_states_the_rule_and_its_doors(tmp_path):
         assert "shows the owner the receipt id" in text
         assert 'Never "save it for later"' in text
         assert "Reversible work needs no second go from the owner" in text
+        # Point 4 cites the decision matrix rows it carries: M2 for doing
+        # reversible work now, H1 for the one go it still asks for.
+        point4 = next(
+            ln for ln in text.splitlines() if ln.startswith("4. Reversible work")
+        )
+        assert "decision 0017 row M2" in point4
+        assert "decision 0017 row H1" in point4
+        assert point4.index("row M2") < point4.index("cannot be undone")
+        assert point4.index("cannot be undone") < point4.index("row H1")
         # The doors and what to do when one fails.
         assert "`file_intake`" in text and "intake projects" in text
         assert "agent-to-agent envelope to Kit" in text
