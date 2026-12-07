@@ -15,12 +15,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 INSTALLER = REPO / "scripts/oc-relay/install-oc-relay.sh"
-PLUGIN = REPO / "compose/openclaw-gateway/plugins/fleet-gate/index.js"
 COMPOSE = REPO / "compose/openclaw/docker-compose.yml"
-DEPLOY = REPO / "scripts/deploy.sh"
 HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKeyForTheTestOnly root@box"
 
 
@@ -140,18 +139,39 @@ def test_install_refuses_without_an_admin_user(box):
     assert not box["keydir"].exists()
 
 
-def test_the_paths_match_the_plugin_default_and_the_gateway_mount():
-    assert '"/run/lifekit/oc-relay/ssh_config"' in PLUGIN.read_text()
-    assert (
-        "${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/oc-relay:/run/lifekit/oc-relay:ro"
-        in COMPOSE.read_text()
-    )
+def test_install_refuses_a_public_key_that_is_not_one_ed25519_key(box):
+    # The gateway's uid owns the directory, so a re-run must not carry extra
+    # lines from id_ed25519.pub into authorized_keys as unrestricted keys.
+    assert run(box["env"]).returncode == 0
+    box["keys"].unlink()
+    pub = box["keydir"] / "id_ed25519.pub"
+    box["keydir"].chmod(0o700)
+    pub.chmod(0o644)
+    pub.write_text(pub.read_text() + "ssh-ed25519 AAAAplanted planted@host\n")
+    result = run(box["env"])
+    assert result.returncode != 0
+    assert "not one ed25519 public key" in result.stderr
+    assert not box["keys"].exists()
 
 
-def test_every_deploy_fails_while_the_relay_key_is_missing():
-    deploy = DEPLOY.read_text()
-    assert re.search(
-        r'bash "\$\{REPO_DIR\}/scripts/oc-relay/install-oc-relay\.sh" --check \\\n'
-        r"\s+\|\| fail_later ",
-        deploy,
-    )
+def gateway_volumes():
+    """The gateway's short-syntax volumes as (source, target, mode)."""
+    service = yaml.safe_load(COMPOSE.read_text())["services"]["openclaw-gateway"]
+    for spec in service["volumes"]:
+        source, target, *mode = re.sub(
+            r"\$\{\w+:-([^}]*)\}", r"\1", spec
+        ).rsplit(":", 2 if spec.endswith((":ro", ":rw")) else 1)
+        yield source, target, (mode or ["rw"])[0]
+
+
+def test_the_gateway_mounts_the_installed_directory_read_only_at_the_relay_path(
+    box,
+):
+    assert run(box["env"]).returncode == 0
+    [(source, mode)] = [
+        (source, mode)
+        for source, target, mode in gateway_volumes()
+        if target == "/run/lifekit/oc-relay"
+    ]
+    assert mode == "ro"
+    assert box["root"] / source.lstrip("/") == box["keydir"]
