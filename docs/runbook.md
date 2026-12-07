@@ -3985,7 +3985,7 @@ gateway (about 0.2 of a core), the observability stack, and CPU steal.
 out=/var/tmp/openclaw-cli-$(date -u +%Y%m%dT%H%MZ)
 ( end=$((SECONDS + 3600)); while ((SECONDS < end)); do
     ps -eo pid=,lstart=,times=,comm=,args= |
-      awk -v t="$(date +%s)" '$8 == "openclaw" || /cliRespawnParent/ {print t, $1, $2"-"$3"-"$4"-"$5"-"$6, $7}'
+      awk -v t="$(date +%s)" '$8 == "openclaw" || /[c]liRespawnParent/ {print t, $1, $2"-"$3"-"$4"-"$5"-"$6, $7}'
     sleep 2
   done > "$out.ps" ) &
 ( for _ in $(seq 60); do cut -d' ' -f1 /proc/loadavg; sleep 60; done > "$out.load" ) &
