@@ -398,6 +398,38 @@ def test_progress_to_solid_moves_the_topic_off_in_progress(vault, relay):
     assert [e["rows"] for _, e in filed(relay)] == ["M20,M2"] * 3
 
 
+def test_progress_moves_and_removes_a_hand_written_line(vault, relay):
+    # The live Solid list holds lines written before `progress` existed, with no
+    # colon after the topic; one topic must still end on exactly one list.
+    why = "the grilling found a gap"
+    args = ("progress", "--topic", "an older topic", "--why", why)
+    r = run(vault, relay, *args, "--to", "in-progress")
+    assert r.returncode == 0, r.stderr
+    assert section(vault, "## Solid") == []
+    assert section(vault, "## In-progress") == [
+        "- an older topic: the grilling found a gap (2026-10-28)"
+    ]
+    page = vault / "domains/learning.md"
+    page.write_text(
+        page.read_text().replace(
+            "- an older topic: the grilling found a gap (2026-10-28)",
+            "- an older topic",
+        )
+    )
+    r = run(vault, relay, *args, "--to", "none")
+    assert r.returncode == 0, r.stderr
+    assert section(vault, "## In-progress") == []
+    assert section(vault, "## Solid") == []
+
+
+def test_a_longer_topic_sharing_a_prefix_is_not_the_topics_line(vault, relay):
+    r = run(
+        vault, relay, "progress", "--topic", "an older", "--to", "none", "--why", "x"
+    )
+    assert r.returncode == 0 and r.stdout.startswith("unchanged:")
+    assert section(vault, "## Solid") == ["- an older topic (2026-05-18)"]
+
+
 def test_every_progress_self_call_carries_the_same_answer(vault, relay):
     # fleet-policy's decide_self matches any earlier progress call as a precedent
     # (same rows, similar question and record) and refuses an answer that does not

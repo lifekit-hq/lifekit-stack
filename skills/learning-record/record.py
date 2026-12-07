@@ -369,15 +369,22 @@ def section_span(lines: list[str], heading: str) -> tuple[int, int]:
 
 def place(lines: list[str], to: str, topic: str, line: str) -> list[str]:
     """The page's lines with the topic's line on the `to` list only (none: on neither)."""
-    mark = f"- {topic}: "
+    mark = f"- {topic}"
+
+    def ours(ln: str) -> bool:
+        rest = ln.rstrip()[len(mark) :]
+        return ln.startswith(mark) and (
+            rest == "" or rest[0] == ":" or rest[:2] == " ("
+        )
+
     spans = {k: section_span(lines, h) for k, (h, _) in LISTS.items()}
     a, b = spans.get(to, (0, 0))
-    keep = {i for i in range(a + 1, b) if lines[i].startswith(mark)}
+    keep = {i for i in range(a + 1, b) if ours(lines[i])}
     drop = {
         i
         for start, end in spans.values()
         for i in range(start + 1, end)
-        if lines[i].startswith(mark) and i not in keep
+        if ours(lines[i]) and i not in keep
     }
     out = [ln for i, ln in enumerate(lines) if i not in drop]
     if to == "none" or keep:
