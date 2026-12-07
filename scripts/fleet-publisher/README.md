@@ -802,7 +802,10 @@ what landed in the last 7 days in the owner's terms, not PR titles.
   - `item`: a job the queue finished in the window that carries an `acceptance`
     line (the text), mapped by the `jobq` store, else its class.
   - `clip`: a clip the queue published in the window (`events.jsonl`), mapped by
-    the `clip-queue` store; `ref` is its URL.
+    the `clip-queue` store; `ref` is its URL. The text is `<channel> clip
+    published`, plus `, public <day>` when the upload is scheduled to go public
+    or `, private` when it went up private with no schedule (clip's default); a
+    private upload still counts, and a later `made_public` event is not read.
   - `finance`: a finance decision (the finance command's `decision` rows), mapped
     by the `finance-db` store; `ref` is `<kind>/<id>`.
 - **Withheld.** An outcome that matches `CREDENTIAL_RE` is left out and not
