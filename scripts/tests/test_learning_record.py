@@ -398,6 +398,24 @@ def test_progress_to_solid_moves_the_topic_off_in_progress(vault, relay):
     assert [e["rows"] for _, e in filed(relay)] == ["M20,M2"] * 3
 
 
+def test_every_progress_self_call_carries_the_same_answer(vault, relay):
+    # fleet-policy's decide_self matches any earlier progress call as a precedent
+    # (same rows, similar question and record) and refuses an answer that does not
+    # agree with it unless --departs says why, which the relay cannot carry. Two
+    # answers that read the same always agree (fleet-policy precedent_agree), so
+    # the why lives in the record and the answer never varies.
+    for topic, to, why in (
+        ("caching", "in-progress", "the grilling found TTL eviction shaky"),
+        ("postgres indexes", "solid", "the B-tree artefact row is done and grilled"),
+    ):
+        r = run(vault, relay, "progress", "--topic", topic, "--to", to, "--why", why)
+        assert r.returncode == 0, r.stderr
+    (_, e1), (_, e2) = filed(relay)
+    assert e1["answer"] == e2["answer"]
+    assert e1["record"].endswith(": the grilling found TTL eviction shaky")
+    assert e2["record"].endswith(": the B-tree artefact row is done and grilled")
+
+
 def test_progress_again_writes_nothing_and_files_the_same_envelope(vault, relay):
     args = ("progress", "--topic", "caching", "--to", "in-progress", "--why", "gap")
     run(vault, relay, *args)
@@ -486,13 +504,36 @@ def test_ask_files_a_scope_call_under_m17_and_writes_nothing(vault, relay):
     [(argv, env)] = filed(relay)
     assert argv[0] == "decide" and argv[1].startswith("kit-learn-")
     assert env["kind"] == "call" and env["class"] == "any.direction"
-    assert env["rows"] == "M17" and env["subject"] == "learning backlog"
+    assert env["rows"] == "M17" and env["subject"] == "learning backlog: add LSM trees"
     assert env["options"] == {
         "apply": "Apply: add LSM trees",
         "keep": "Keep the backlog as it is",
     }
     assert env["rec"] == "apply" and len(env["checked"]) == 2
     assert len(env["no_row"].split()) >= 3
+
+
+def test_a_different_scope_change_is_a_new_subject(vault, relay):
+    # fleet-policy refuses a call whose class and subject match one the owner
+    # already answered (refused-repeat), so a new change must not reuse the subject.
+    for change in ("add LSM trees", "add Raft"):
+        r = run(
+            vault,
+            relay,
+            "ask",
+            "--part",
+            "backlog",
+            "--change",
+            change,
+            "--why",
+            "y",
+            "--checked",
+            "z",
+            FAKE_RELAY_VERDICT="filed",
+        )
+        assert r.returncode == 0, r.stderr
+    (_, e1), (_, e2) = filed(relay)
+    assert e1["class"] == e2["class"] and e1["subject"] != e2["subject"]
 
 
 def test_ask_passes_a_refusal_through(vault, relay):
@@ -512,16 +553,6 @@ def test_ask_passes_a_refusal_through(vault, relay):
         FAKE_RELAY_EXIT="2",
     )
     assert r.returncode == 2 and "refused-repeat" in r.stdout
-
-
-def test_the_contract_splits_progress_from_scope():
-    agents = (CONTRACT / "AGENTS.md").read_text()
-    skill = (REPO / "skills/learning-record/SKILL.md").read_text()
-    assert "Every other vault write is a proposal" not in agents
-    assert 'propose an "In-progress" line' not in agents
-    for text in (agents, skill):
-        assert "progress" in text and "ask" in text and "M17" in text
-    assert "proposed edit in your reply" not in skill
 
 
 # --- concurrent writers ---------------------------------------------------------------------

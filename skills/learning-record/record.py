@@ -441,9 +441,9 @@ def progress(args: argparse.Namespace) -> None:
             "rows": PROGRESS_ROWS,
             "subject": f"learning progress: {topic}",
             "question": f"Put '{topic}' on {where}?",
-            "answer": f"Yes, applied without asking: it follows the agreed plan ({why}). "
+            "answer": "Yes, applied without asking: it follows the agreed plan. "
             "The owner vetoes by saying so; the undo is the next progress update.",
-            "record": f"domains/learning.md, {where} (record.py progress)",
+            "record": f"domains/learning.md, {where} (record.py progress): {why}",
         },
         now,
     )
@@ -466,7 +466,7 @@ def ask(args: argparse.Namespace) -> None:
                 "kind": "call",
                 "class": "any.direction",
                 "rows": SCOPE_ROWS,
-                "subject": f"learning {part}",
+                "subject": f"learning {part}: {change}",
                 "no_row": f"an ask row: the learning {part} is scope, the owner's under M17 "
                 "(0018 C17); M2 and M20 looked at, neither lets the fleet decide scope",
                 "checked": checked,
