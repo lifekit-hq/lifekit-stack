@@ -18,10 +18,16 @@
 # home, where it finds that home's backlog. REPORT_URL_BASE (default
 # "reports") prefixes published report URLs. LAVISH_STATE defaults to
 # ~/.lavish-axi/state.json. FLEET_NOW pins the clock for tests. The fleet
-# homes are only ever read, except for one opt-in write: with FLEET_LAVISH_AXI
+# homes are only ever read, except for two opt-in writes: with FLEET_LAVISH_AXI
 # set to the absolute path of lavish-axi, an open decision that has an ask with
 # options and no board gets one (data/<decision id>/.lavish/board.html, opened
-# as a Lavish session and bound to the decision; call_boards.py).
+# as a Lavish session and bound to the decision; call_boards.py). With
+# FLEET_LEDGER_ROTATE set to the absolute path of ledger-rotate.sh (installed
+# as lifekit-fleet-ledger-rotate.sh), each run first hands it every home, and
+# once per UTC month it moves a home's ledger records older than 35 days
+# (except each call's first needs-decision record) into
+# state/fleet-ledger-archive/ under the home's ledger lock, before any ledger
+# is read this run (README "Ledger rotation").
 #
 # Writes OUT_DIR/home-summary.json (contract in README.md): every home's
 # list fields concatenated, each item tagged with home_id; board_url on every
@@ -809,6 +815,19 @@ publish_home() {
 
 rc=0
 ledger_files=()
+# Ledger rotation (README "Ledger rotation"): before any ledger is read, so
+# this run and the next read either the whole ledger or the rotated one. A
+# home not due costs the helper one glob; a failure is logged, fails the run
+# (the unit shows it) and is tried again next run.
+if [[ -n "${FLEET_LEDGER_ROTATE:-}" ]]; then
+  rotate_homes=()
+  for home in "${homes[@]}"; do [[ -z "$home" ]] || rotate_homes+=("$home"); done
+  if ((${#rotate_homes[@]})) && ! timeout 300 "$FLEET_LEDGER_ROTATE" --now "$NOW" "${rotate_homes[@]}"; then
+    echo "fleet-publisher: a ledger was not rotated; it is tried again next run" >&2
+    rc=1
+  fi
+  tick ledgers
+fi
 unpublished() { # <home id> <home dir> <exit code> <reason>
   jq -cn --arg id "$1" --arg path "$2" --arg reason "$4" \
     '{id: $id, path: (if $path == "" then null else $path end), published: false, valid: false, reason: $reason}' \

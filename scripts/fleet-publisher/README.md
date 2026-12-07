@@ -16,7 +16,7 @@ folded decisions (both below); the fields below are
 added or, with more than one home, aggregated. The fleet homes are only ever read (files,
 `fm-captain-hold.sh binding`, `tasks-axi show`, `fm-fleet-snapshot.sh --contribution-input`, and for the status page
 `fm-tasks-axi.sh list`/`show` and `fm-capacity.sh --json`), except for the opt-in
-call boards (below, "Call boards").
+call boards (below, "Call boards") and the monthly ledger rotation (below, "Ledger rotation").
 
 | Where | Field | Meaning |
 | --- | --- | --- |
@@ -175,6 +175,7 @@ the stamp's critical path. Order and cadence of a run:
 
 | Section | Cadence | Writes | Unloaded cost (live host) |
 | --- | --- | --- | --- |
+| ledger rotation (`FLEET_LEDGER_ROTATE`, see "Ledger rotation") | every run; a home rotates once a UTC month | `state/fleet-ledger-archive/` and `state/fleet-ledger.jsonl` in each fleet home | under 1 s (a home not due costs one glob; a 43 MB ledger rotates in about 1 s) |
 | homes (read each home, join boards, reports, hold origins) | every run | the merged summary | 8 s |
 | `status_page` (`fleet_status.py`) | every run | `status_page` in the summary | 3 s |
 | publish (the summary, `fleet.prom`) | every run | `home-summary.json`, `fleet.prom` | under 1 s |
@@ -207,6 +208,54 @@ the stamp's critical path. Order and cadence of a run:
   A directory a killed run left is removed once it is a day old.
 - **Timings.** Every run ends with one stderr line in the unit's journal, e.g.
   `fleet-publisher: timings_ms total=19950 homes=14560 status_page=3907 publish=189 ... skipped=screens:cadence,journal:cadence`.
+
+## Ledger rotation (`<home>/state/fleet-ledger-archive/`)
+
+Firstmate's ledger, `<home>/state/fleet-ledger.jsonl`, is never rotated by
+firstmate and grows until it is truncated; on the main home most of it is the
+relayed `task.status` text of the second mates. With `FLEET_LEDGER_ROTATE` set to
+the installed `lifekit-fleet-ledger-rotate.sh` (the installer sets it), every
+publisher run first hands every fleet home to `ledger-rotate.sh`, before any
+ledger is read that run, so the publisher is never reading a ledger while it is
+rewritten. Once per UTC month per home, the first run of the month:
+
+- takes the home's ledger writer lock, `state/.fleet-ledger.lock`, through the
+  home's own `bin/fm-wake-lib.sh`, so firstmate appends no record mid-rotation
+  (its writer waits for the lock, then appends to the new file);
+- moves every record older than 35 days, and any line with no numeric `ts`, to
+  `state/fleet-ledger-archive/fleet-ledger.<YYYY-MM-DD>.jsonl.gz` (directory mode
+  700, file mode the ledger's), and only then renames the newer records over the
+  ledger. The earliest `needs-decision` record of each (task, key) stays in the
+  live file whatever its age. Each line lands on exactly one side and each side
+  keeps file order: the archives and the live file together are the whole
+  history, with no overlap, but a kept `needs-decision` record sits in the live
+  file after archived records written later than it, so reading the archives
+  and then the live file is not chronological. A crash between the two steps
+  leaves duplicates, which the ledger contract already tells readers to
+  tolerate, never a loss.
+
+The 35 days kept cover every windowed reader's lookback: the dashboard's 7-day
+windows, the activity journal's 14 catch-up days with their 14-day repo
+lookback, and the weekly fleet numbers, so the first week after a rotation
+computes as before. A call's `days_waited` and the
+`fleet_oldest_decision_age_seconds` gauge count from its first `needs-decision`
+record however old, which is why that one record is kept. A task's `started_at` falls back to nothing once its `task.dispatched` record is
+archived, which takes 35 days of the task being open.
+
+Firstmate's per-task offsets, `state/.<task>.fleet-ledger-offset` (in the main
+home `.pc.fleet-ledger-offset` and `.vps.fleet-ledger-offset`, the second mates'
+relayed status logs), are byte offsets into each task's status log, not into the
+ledger. The publisher keeps no offset into the ledger (it reads the whole file
+every run), so a rotation leaves every offset valid, and they are left alone:
+resetting one would record that whole status log again.
+
+A home already rotated this month is skipped with one glob. A home with no or an
+empty ledger is skipped silently. A home whose ledger is not the publisher
+account's, that has no `bin/fm-wake-lib.sh`, or whose lock is not free within
+`LOCK_WAIT` seconds (default 30) is not rotated: the helper says so on stderr,
+the run exits 1 (`fleet-publisher: a ledger was not rotated; it is tried again
+next run`), and the next run tries again. Archives are never removed by the
+stack; read one with `zcat`.
 
 ## Scheduled work (`scheduled`)
 

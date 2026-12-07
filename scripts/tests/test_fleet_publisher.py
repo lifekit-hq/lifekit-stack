@@ -2102,6 +2102,7 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     assert (
         service["Service"]["Environment"]
         == '"FM_HOMES=/srv/fleet-home /srv/main-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"'
         ' "FLEET_NEEDS_YOU_LEDGER=/run/lifekit-fleet-needs-you/open.json"'
         ' "FLEET_A2A_CMD=python3 /usr/local/bin/lifekit-fleet-a2a.py'
         ' --cache /var/lib/lifekit-fleet/a2a-threads.json"'
@@ -2133,6 +2134,7 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
 
     script = root / "usr/local/bin/lifekit-fleet-publisher.sh"
     assert os.access(script, os.X_OK)
+    assert os.access(root / "usr/local/bin/lifekit-fleet-ledger-rotate.sh", os.X_OK)
     assert script.read_text() == SCRIPT.read_text()
     helper = root / "usr/local/bin/lifekit-fleet-status.py"
     assert os.access(helper, os.X_OK)
@@ -2254,6 +2256,7 @@ def test_installer_carries_the_plan_map_into_the_unit(tmp_path):
     assert result.returncode == 0, result.stderr
     assert installed_environment(tmp_path) == (
         '"FM_HOMES=/srv/fleet-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"'
         ' "FLEET_PLAN_MAP=alias=project other=thing"'
     )
 
@@ -2265,6 +2268,7 @@ def test_installer_leaves_the_plan_map_out_of_the_unit_when_unset(tmp_path, plan
     assert result.returncode == 0, result.stderr
     assert installed_environment(tmp_path) == (
         '"FM_HOMES=/srv/fleet-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"'
     )
 
 
@@ -2288,6 +2292,7 @@ def test_installer_carries_no_clip_stats_feed_into_the_unit(tmp_path):
     assert result.returncode == 0, result.stderr
     assert installed_environment(tmp_path) == (
         '"FM_HOMES=/srv/fleet-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"'
     )
 
 
@@ -2310,6 +2315,7 @@ def test_installer_defaults_the_needs_you_ledger_to_kits_bound_read_only(tmp_pat
     service = installed_service(tmp_path)
     assert service["Environment"] == (
         '"FM_HOMES=/srv/fleet-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"'
         ' "FLEET_NEEDS_YOU_LEDGER=/run/lifekit-fleet-needs-you/open.json"'
     )
     # Kit's workspace is the gateway account's alone: the unit reads the ledger's
@@ -2339,6 +2345,7 @@ def test_installer_carries_every_item_source_into_the_unit(tmp_path):
     service = installed_service(tmp_path)
     assert service["Environment"] == (
         '"FM_HOMES=/srv/fleet-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"'
         ' "FLEET_NEEDS_YOU_LEDGER=/run/lifekit-fleet-needs-you/ledger.json"'
         ' "FLEET_FINANCE_CMD=python3 /usr/local/bin/lifekit-fleet-finance.py'
         ' --base-url https://finance.example"'
@@ -2386,6 +2393,7 @@ def test_installer_leaves_empty_item_sources_out_of_the_unit(tmp_path):
     service = installed_service(tmp_path)
     assert service["Environment"] == (
         '"FM_HOMES=/srv/fleet-home" "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"'
     )
     assert "BindReadOnlyPaths" not in service
 
@@ -2400,6 +2408,7 @@ def test_installer_defaults_the_kit_held_command_from_the_homes(tmp_path):
     assert installed_service(tmp_path)["Environment"] == (
         '"FM_HOMES=/srv/fleet-home /srv/second-home"'
         ' "TASKS_AXI=/opt/tools/bin/tasks-axi"'
+        ' "FLEET_LEDGER_ROTATE=/usr/local/bin/lifekit-fleet-ledger-rotate.sh"'
         ' "FLEET_KIT_HELD_CMD=/usr/local/libexec/kit-held/kit_held.py check'
         " --notes /srv/memory/agents/kit/memory --home /srv/fleet-home"
         " --home /srv/second-home"
