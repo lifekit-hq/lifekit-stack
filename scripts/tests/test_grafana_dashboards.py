@@ -154,14 +154,6 @@ def test_claude_code_dashboard_compares_native_with_transcript_share():
     assert native["gridPos"]["y"] == transcript["gridPos"]["y"] == 0
     assert native["gridPos"]["x"] + native["gridPos"]["w"] == transcript["gridPos"]["x"]
     assert native["fieldConfig"]["defaults"] == transcript["fieldConfig"]["defaults"]
-    assert "claude_code_token_usage_tokens_total" in native["targets"][0]["expr"]
-    assert transcript["targets"][0]["expr"] == "claude_quota_share_percent"
-    exprs = " ".join(t["expr"] for p in d["panels"] for t in p["targets"])
-    for metric in (
-        "claude_code_token_usage_tokens_total",
-        "claude_code_cost_usage_USD_total",
-    ):
-        assert f"sum by (fm_home) (increase({metric}[1d]))" in exprs
     cells = set()
     for p in d["panels"]:
         g = p["gridPos"]

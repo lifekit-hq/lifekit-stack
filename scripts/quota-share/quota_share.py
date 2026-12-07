@@ -77,6 +77,7 @@ class ConsumerResult:
     configured_share: float | None
     measured_share_pct: float | None
     imputed_used_pct: float | None
+    weighted_units: float | None = None
     residual: bool = False
     sources: list[str] = field(default_factory=list)
 
@@ -353,6 +354,7 @@ def compute_results(
                 configured_share=share,
                 measured_share_pct=measured_share_pct,
                 imputed_used_pct=imputed_used_pct,
+                weighted_units=consumer_weight,
             )
         )
     return results
@@ -493,6 +495,7 @@ def main(argv: list[str] | None = None) -> int:
                     "configuredSharePct": r.configured_share,
                     "measuredSharePct": r.measured_share_pct,
                     "imputedUsedPct": r.imputed_used_pct,
+                    "weightedUnits": r.weighted_units,
                     "residual": r.residual,
                 }
                 for r in results

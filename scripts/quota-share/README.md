@@ -26,7 +26,9 @@ config-mismatch `notes` separate, the table prints both as `note:` lines on stde
 and the hourly share gauge keeps its previous file while `warnings` is non-empty) —
 it never crashes the whole report.
 
-It prints only percentages: no raw token counts, no credentials.
+It prints percentages and, with `--json`, each measured consumer's weighted
+7-day units (`weightedUnits`, the sum the shares divide): no raw token counts,
+no credentials.
 
 Exit code: 1 when any non-residual consumer's imputed used % is over its
 configured `share` while the account's 7-day pace is `ahead`; 0 otherwise;

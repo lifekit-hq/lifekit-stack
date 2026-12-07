@@ -8696,11 +8696,16 @@ Other providers are accepted, but no official SLA in v0.x.
 Claude Code's built-in OTLP export replaces, once the numbers agree, the
 hand-made `claude_quota_share_percent` path (`scripts/quota-share`, which
 parses session transcripts, + `scripts/quota-gauge/claude-quota-share-gauge.sh`).
-**That script is not retired yet**: keep it running until the "Claude Code
-usage" dashboard
+**That script is not retired yet**: keep it running until firstmate's
+absolute weighted 7-day usage agrees between the two for a full week (step 5).
+The "Claude Code usage" dashboard
 (`compose/observability/grafana/provisioning/dashboards/lifekit/claude-code.json`)
-shows the same numbers in its two top panels, native on the left and
-transcript-derived (`claude_quota_share_percent`) on the right, for a full week.
+puts native (left) and transcript-derived (`claude_quota_share_percent`, right)
+side by side on its top row, but the two bars divide by different consumer
+sets: the native share divides by the consumers that export OTel only (today
+firstmate alone, the two VPS homes, so its bar reads the account's whole used
+percent), the transcript share by firstmate + devclaw + openclaw. Their bars do
+not match and are not compared; only firstmate is, as weighted units.
 
 Path: Claude Code (host) -> `127.0.0.1:4318` (otel-collector, loopback bind).
 Metrics -> `metrics` pipeline (`deltatocumulative`) -> `prometheus` exporter
@@ -8716,8 +8721,17 @@ follow-up).
 
 ### Operator steps
 
-1. Merge the PR; the `deploy` job recreates the collector (config is a
-   directory mount, no hot reload) and reloads Grafana provisioning. Check:
+1. Merge the PR; the `deploy` job reloads Grafana provisioning but leaves the
+   running collector alone (only its mounted config changed, and it has no hot
+   reload). Recreate it on the VPS:
+
+   ```bash
+   cd /srv/lifekit-stack
+   docker compose --env-file /srv/lifekit-secrets/stack.env -f compose/docker-compose.yml \
+     up -d --no-build --force-recreate otel-collector
+   ```
+
+   Check:
    `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:4318/v1/logs`
    prints `200` (it printed `404` before the logs pipeline took `otlp`), and
    Prometheus target `otel-collector-metrics` is up.
@@ -8725,7 +8739,7 @@ follow-up).
    `~/.claude/settings.json` `env` block (it covers every Claude Code session
    that account starts: the fleet homes, their workers and no-mistakes runs).
    `consumer=firstmate` matches the quota-share consumer those sessions belong
-   to, so the native and transcript-derived panels compare like for like:
+   to:
 
    ```bash
    jq '.env += {
@@ -8756,9 +8770,9 @@ follow-up).
    Sessions started before the change keep running without telemetry; each
    picks the env up on its next start (the main's keeper restarts it, second
    mates on their normal relaunch). Sessions started outside a home (workers in
-   their own worktrees) carry `consumer` without `fm_home`. Containers
-   (OpenClaw's Claude sessions, devclaw) reach the collector as
-   `http://otel-collector:4318` instead.
+   their own worktrees) carry `consumer` without `fm_home`. Container
+   sessions (OpenClaw, devclaw) do not export; the transcript parser stays
+   their only measure.
 4. After the sessions restart and do some work, confirm:
 
    ```bash
@@ -8771,8 +8785,24 @@ follow-up).
    Grafana Explore (Loki), `{service_name="claude-code"} | fm_home="<home>"`
    shows one home's events; `event_name` (e.g. `api_request`, `tool_result`)
    is structured metadata.
-5. Compare the dashboard's top two panels over a full week. Only when they
-   agree: retire the gauge timer and `scripts/quota-share` in a separate change.
+5. Once the export has run for a full week (`increase(...[7d])` only counts
+   from its start), compare firstmate's absolute weighted 7-day units, native
+   against transcript-derived, as the admin account on the VPS:
+
+   ```bash
+   cd /srv/lifekit-stack
+   q="$(jq -r '.panels[] | select(.title == "Share of weighted 7-day usage by consumer") | .targets[0].expr | split(" / scalar(")[0]' compose/observability/grafana/provisioning/dashboards/lifekit/claude-code.json)"
+   curl -s http://127.0.0.1:9090/api/v1/query --data-urlencode "query=$q" | jq -r '.data.result[] | select(.metric.consumer == "firstmate") | .value[1]'
+   python3 scripts/quota-share/quota_share.py --json | jq '.consumers[] | select(.name == "firstmate") | .weightedUnits'
+   ```
+
+   The first is the native figure (the numerator of "Share of weighted 7-day
+   usage by consumer"), the second the transcript parser's. Native also counts
+   admin-account sessions outside quota-share's `firstmate` globs (the parser
+   lists those as unmatched in its `notes`), so it may run slightly higher.
+   Only when the two agree each day for a week: retire the firstmate part of
+   the gauge and `scripts/quota-share` in a separate change (devclaw and
+   OpenClaw keep the parser until their sessions export).
 
 Notes: `devclaw` also has its own `devclaw_tokens_total` input in the script,
 which this export does not replace until devclaw's sessions carry the tag.

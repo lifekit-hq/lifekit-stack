@@ -206,6 +206,7 @@ class ComputeResultsTests(unittest.TestCase):
         self.assertTrue(captain.residual)
         self.assertIsNone(captain.measured_share_pct)
         self.assertIsNone(captain.imputed_used_pct)
+        self.assertIsNone(captain.weighted_units)
 
     def test_measured_share_and_imputed_used_pct(self):
         consumers = {
@@ -221,6 +222,8 @@ class ComputeResultsTests(unittest.TestCase):
         self.assertAlmostEqual(firstmate.imputed_used_pct, 52 * 0.75)
         self.assertAlmostEqual(devclaw.measured_share_pct, 25.0)
         self.assertAlmostEqual(devclaw.imputed_used_pct, 52 * 0.25)
+        self.assertAlmostEqual(firstmate.weighted_units, 75.0)
+        self.assertAlmostEqual(devclaw.weighted_units, 25.0)
 
     def test_zero_total_weight_does_not_raise(self):
         consumers = {"firstmate": {"share": 30, "match": ["~/firstmate"]}}

@@ -13,13 +13,13 @@
     "from": "now-7d",
     "to": "now"
   },
-  "description": "Claude Code's built-in OpenTelemetry export next to the transcript-derived share (scripts/quota-share), weighted the same way. The top row compares them directly; the transcript parser is retired only once they agree for a week (docs/runbook.md \"Claude Code OpenTelemetry\").",
+  "description": "Claude Code's built-in OpenTelemetry export next to the transcript-derived share (scripts/quota-share), weighted the same way. The two top panels divide by different consumer sets, so only firstmate's absolute weighted 7-day usage is comparable; the transcript parser is retired only once that figure agrees for a week (docs/runbook.md \"Claude Code OpenTelemetry\").",
   "panels": [
     {
       "id": 2,
       "title": "Imputed share of the account's used quota (native)",
       "type": "bargauge",
-      "description": "Measured share x the account's used percent (100 - claude_quota_percent_remaining); the OTel counterpart of claude_quota_share_percent.",
+      "description": "Measured share x the account's used percent (100 - claude_quota_percent_remaining). The share divides by the consumers that export OTel only - today firstmate alone (the two VPS homes), so its bar reads the whole used percent - while claude_quota_share_percent on the right divides by firstmate + devclaw + openclaw. The bars are not comparable; compare firstmate's absolute weighted 7-day units instead (docs/runbook.md \"Claude Code OpenTelemetry\", step 5).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -64,7 +64,7 @@
       "id": 6,
       "title": "Imputed share of the account's used quota (transcript-derived)",
       "type": "bargauge",
-      "description": "claude_quota_share_percent from scripts/quota-share (session transcripts, refreshed hourly), the same series as the Box dashboard's quota share panel. Compare with the native panel on the left.",
+      "description": "claude_quota_share_percent from scripts/quota-share (session transcripts, refreshed hourly), the same series as the Box dashboard's quota share panel. It divides by firstmate + devclaw + openclaw, the native panel on the left by the exporting consumers only (firstmate), so the bars do not match; compare firstmate's absolute weighted 7-day units instead (docs/runbook.md \"Claude Code OpenTelemetry\", step 5).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -109,7 +109,7 @@
       "id": 1,
       "title": "Share of weighted 7-day usage by consumer",
       "type": "bargauge",
-      "description": "Same weights as scripts/quota-share: input + 5*output + 1.25*cacheCreation + 0.1*cacheRead, x5/3 Opus/Fable, x1/3 Haiku. Share of the measured consumers (the captain's PC is not measured).",
+      "description": "Same weights as scripts/quota-share: input + 5*output + 1.25*cacheCreation + 0.1*cacheRead, x5/3 Opus/Fable, x1/3 Haiku. Share of the consumers that export OTel only - today firstmate alone, so it reads 100% - not of firstmate + devclaw + openclaw as in the transcript-derived panel (the captain's PC is measured by neither). The numerator, before the division, is each consumer's absolute weighted 7-day units.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
