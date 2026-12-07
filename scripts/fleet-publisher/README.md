@@ -226,10 +226,13 @@ rewritten. Once per UTC month per home, the first run of the month:
   `state/fleet-ledger-archive/fleet-ledger.<YYYY-MM-DD>.jsonl.gz` (directory mode
   700, file mode the ledger's), and only then renames the newer records over the
   ledger. The earliest `needs-decision` record of each (task, key) stays in the
-  live file whatever its age. Each line lands on exactly one side, in file order: the archives
-  (oldest first) followed by the live file are the whole history, with no
-  overlap. A crash between the two steps leaves duplicates, which the ledger
-  contract already tells readers to tolerate, never a loss.
+  live file whatever its age. Each line lands on exactly one side and each side
+  keeps file order: the archives and the live file together are the whole
+  history, with no overlap, but a kept `needs-decision` record sits in the live
+  file after archived records written later than it, so reading the archives
+  and then the live file is not chronological. A crash between the two steps
+  leaves duplicates, which the ledger contract already tells readers to
+  tolerate, never a loss.
 
 The 35 days kept cover every windowed reader's lookback: the dashboard's 7-day
 windows, the activity journal's 14 catch-up days with their 14-day repo
