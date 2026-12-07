@@ -1,6 +1,7 @@
 """Provisioned Grafana dashboards: valid JSON, unique stable uids, the
 provisioned Prometheus datasource by uid, and node-exporter collectors the
-Box dashboard's host panels depend on (no Docker, no network)."""
+Box dashboard's host panels depend on, and the collector pipelines the
+Claude Code dashboard reads (no Docker, no network)."""
 
 from __future__ import annotations
 
@@ -139,3 +140,46 @@ def test_runway_status_and_window_value_mappings_are_not_empty_text():
         for mapping in overrides[ref]["mappings"]:
             for result in mapping["options"].values():
                 assert result["text"] != ""
+
+
+def test_claude_code_dashboard_compares_native_with_transcript_share():
+    d = json.loads((PROV / "dashboards/lifekit/claude-code.json").read_text())
+    assert d["uid"] == "lifekit-claude-code"
+    by_title = {p["title"]: p for p in d["panels"]}
+    native = by_title["Imputed share of the account's used quota (native)"]
+    transcript = by_title[
+        "Imputed share of the account's used quota (transcript-derived)"
+    ]
+    # side by side on the top row, same unit and scale
+    assert native["gridPos"]["y"] == transcript["gridPos"]["y"] == 0
+    assert native["gridPos"]["x"] + native["gridPos"]["w"] == transcript["gridPos"]["x"]
+    assert native["fieldConfig"]["defaults"] == transcript["fieldConfig"]["defaults"]
+    assert "claude_code_token_usage_tokens_total" in native["targets"][0]["expr"]
+    assert transcript["targets"][0]["expr"] == "claude_quota_share_percent"
+    exprs = " ".join(t["expr"] for p in d["panels"] for t in p["targets"])
+    for metric in (
+        "claude_code_token_usage_tokens_total",
+        "claude_code_cost_usage_USD_total",
+    ):
+        assert f"sum by (fm_home) (increase({metric}[1d]))" in exprs
+    cells = set()
+    for p in d["panels"]:
+        g = p["gridPos"]
+        for x in range(g["x"], g["x"] + g["w"]):
+            for y in range(g["y"], g["y"] + g["h"]):
+                assert (x, y) not in cells, p["title"]
+                cells.add((x, y))
+
+
+def test_otel_collector_ships_otlp_logs_to_loki():
+    yaml = pytest.importorskip("yaml")
+    cfg = yaml.safe_load(
+        (
+            REPO / "compose/observability/otel-collector/otel-collector-config.yml"
+        ).read_text()
+    )
+    pipelines = cfg["service"]["pipelines"]
+    assert "otlp" in pipelines["logs"]["receivers"]
+    assert "filelog/docker" in pipelines["logs"]["receivers"]
+    assert pipelines["logs"]["exporters"] == ["otlphttp/loki"]
+    assert "deltatocumulative" in pipelines["metrics"]["processors"]

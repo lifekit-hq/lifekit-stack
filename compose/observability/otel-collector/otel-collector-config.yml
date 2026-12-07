@@ -92,6 +92,8 @@ service:
       processors: [memory_limiter, deltatocumulative, batch]
       exporters: [prometheus]
     logs:
-      receivers: [filelog/docker]
+      # otlp: Claude Code's events (OTEL_LOGS_EXPORTER=otlp, docs/runbook.md
+      # "Claude Code OpenTelemetry") land in Loki next to the container logs.
+      receivers: [otlp, filelog/docker]
       processors: [memory_limiter, batch]
       exporters: [otlphttp/loki]
