@@ -25,11 +25,11 @@ This job is the mechanical safety net behind it. Once a day it:
      or a line of a receipt file (the intake index, Kit's held-item record);
   5. files each ask or promise with no receipt through the intake door
      (`file_intake` in the gateway, project `fleet`, redacted to the agent, the
-     day and the thread - no chat words; one fingerprint per item, from the
-     conversation, the time of the owner message that opened its turn and its
-     place among that turn's unrouted items; a rerun refiles nothing the
-     model returns the same way, but a model that splits or merges an item,
-     for example an ask plus its linked promise, may file it again)
+     day and the thread - no chat words; one fingerprint and one filing per
+     turn, from the conversation and the time of the owner message that
+     opened the turn, so a rerun files nothing twice however the model splits
+     or merges the turn's items, for example an ask and its promise as one
+     item or two)
      and writes the state file the fleet publisher lists on the fleet page as
      `unrouted` (FLEET_UNROUTED_STATE), the one place the quote is kept.
 
@@ -511,12 +511,13 @@ class Receipts:
 def turn_anchor(conv: Conversation, it: dict[str, Any]) -> int:
     """The owner message that opened the item's turn: the last one at or
     before the item's message or the message it is about, so the anchor does
-    not depend on how the model linked the item."""
+    not depend on how the model linked the item. Messages before the
+    conversation's first owner message are one turn, anchored on its first."""
     start = it["msg"] if it["about"] is None else min(it["msg"], it["about"])
     for i in range(start, -1, -1):
         if conv.who(i) == "owner":
             return i
-    return start
+    return 0
 
 
 def turn_replies(conv: Conversation, start: int) -> str:
@@ -534,12 +535,12 @@ def turn_replies(conv: Conversation, start: int) -> str:
 # --- one run -------------------------------------------------------------------
 
 
-def fingerprint(agent: str, day: str, session_key: str, ask_at: str, nth: int) -> str:
-    """Stable across reruns: built from the conversation, the time of the owner
-    message that opened the item's turn and the item's place among that turn's
-    unrouted items, never from the model's quote, how it linked the item or
-    whether it listed a routed one."""
-    key = f"{agent}|{day}|{session_key}|{ask_at}|{nth}"
+def fingerprint(agent: str, day: str, session_key: str, ask_at: str) -> str:
+    """Stable across reruns: built from the conversation and the time of the
+    owner message that opened the item's turn, never from the model's quote,
+    how it linked or split the item, how many items it listed for the turn or
+    whether it listed a routed one: a turn's unrouted work is filed once."""
+    key = f"{agent}|{day}|{session_key}|{ask_at}"
     h = hashlib.sha256(key.encode()).hexdigest()
     return f"unrouted-{agent}-{day}-{h[:10]}"
 
@@ -570,7 +571,6 @@ def assess(
     fingerprint. A reply's receipt the model cited for another item of the
     conversation never routes this one."""
     cited = [set(receipts.ids(it["receipt"] or "")) for it in items]
-    nth: dict[int, int] = {}
     out = []
     for n, it in enumerate(items):
         anchor = it["anchor"]
@@ -599,17 +599,28 @@ def assess(
                 "fingerprint": None
                 if routed
                 else fingerprint(
-                    conv.agent,
-                    day,
-                    conv.session_key,
-                    conv.messages[anchor]["ts"],
-                    nth.get(anchor, 0),
+                    conv.agent, day, conv.session_key, conv.messages[anchor]["ts"]
                 ),
             }
         )
-        if not routed:
-            nth[anchor] = nth.get(anchor, 0) + 1
     return out
+
+
+def one_per_turn(unrouted: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The unrouted items with one record per fingerprint, that is per turn:
+    the turn's first item, its quote joined with the others'. The words
+    differ between runs; the record that is filed and listed does not."""
+    out: dict[str, dict[str, Any]] = {}
+    for it in unrouted:
+        first = out.get(it["fingerprint"])
+        if first is None:
+            out[it["fingerprint"]] = dict(it)
+        elif it["quote"] not in first["quote"]:
+            quote = f"{first['quote']} | {it['quote']}"
+            first["quote"] = (
+                quote if len(quote) <= QUOTE_CUT else quote[: QUOTE_CUT - 3] + "..."
+            )
+    return list(out.values())
 
 
 def door_argv() -> tuple[list[str], bool]:
@@ -814,7 +825,7 @@ def run(args: argparse.Namespace) -> int:
             log(f"chats of {day} unreadable: {exc}")
             reached = False
             break  # nothing recorded for it: the dead-man shows the missed run
-        unrouted = [i for i in found if not i["routed"]]
+        unrouted = one_per_turn([i for i in found if not i["routed"]])
         total_convs += convs
         if args.no_file:
             dry_items.extend(found)
@@ -839,7 +850,7 @@ def run(args: argparse.Namespace) -> int:
             "model": args.model,
             "conversations": convs,
             "asks_and_promises": len(found),
-            "routed": len(found) - len(unrouted),
+            "routed": sum(1 for i in found if i["routed"]),
             "items": sorted(
                 kept
                 + [{k: v for k, v in i.items() if k != "routed"} for i in unrouted],
