@@ -19,6 +19,7 @@ real feed2exec (with scout_echo) over a local feed file.
 from __future__ import annotations
 
 import configparser
+import fcntl
 import os
 import re
 import shutil
@@ -159,9 +160,19 @@ class Env:
             "SCOUT_DATE": date,
             **extra,
         }
-        return subprocess.run(
+        r = subprocess.run(
             ["bash", str(FETCH), *args], env=env, capture_output=True, text=True
         )
+        # A run killed mid-way (KILLME) returns here while its feed2exec is
+        # still exiting, holding the run's lock through the fd it inherited;
+        # the next run would find it held and quietly skip. Wait for the lock,
+        # as systemd waits for the unit's whole cgroup, so no run overlaps one
+        # before it.
+        lock = self.state / "lock"
+        if lock.exists():
+            with lock.open() as fh:
+                fcntl.flock(fh, fcntl.LOCK_EX)
+        return r
 
     def notes(self) -> list[str]:
         f = self.stub_state / "notes"
@@ -447,7 +458,7 @@ def test_items_of_earlier_lenses_survive_a_killed_run(tmp_path):
     e = Env(tmp_path)
     e.lens("a-first")
     e.lens("z-last", LENS.replace("args = web:b", "fake = KILLME\nargs = web:b"))
-    e.run()  # the catch-up of both lenses
+    e.run()  # the catch-up of both lenses (z-last's fetch already kills it)
     r = e.run(F2E_GROW="1")
     assert r.returncode != 0  # the run was killed mid-way: no note went out
     assert e.notes() == []
