@@ -418,9 +418,23 @@ def test_clips_finance_decisions_and_finished_jobs_are_outcomes(world):
             "kind": "published",
             "clip": "c1",
             "url": "https://youtu.be/x",
+            "privacy": "private",
             "publish_at": iso(NOW + DAY),
         },
-        {"at": iso(NOW - 7200), "channel": "mind", "kind": "published", "clip": "c2"},
+        {
+            "at": iso(NOW - 5400),
+            "channel": "mind",
+            "kind": "published",
+            "clip": "c5",
+            "privacy": "private",
+        },
+        {
+            "at": iso(NOW - 7200),
+            "channel": "mind",
+            "kind": "published",
+            "clip": "c2",
+            "privacy": "public",
+        },
         {"at": iso(NOW - 60), "channel": "cosmos", "kind": "judged", "clip": "c3"},
         {"at": iso(SINCE - 60), "channel": "cosmos", "kind": "published", "clip": "c4"},
     ]
@@ -475,13 +489,19 @@ def test_clips_finance_decisions_and_finished_jobs_are_outcomes(world):
     out, sources, errors = world.run({"clip": clip, "finance": finance, "jobq": jobs})
     goals = by_goal(out)
     side = goals["Side projects"]
-    assert side["landed_count"] == 2
+    assert side["landed_count"] == 3
     assert side["outcomes"] == [
         {
             "text": f"cosmos clip published, public {iso(NOW + DAY)[:10]}",
             "kind": "clip",
             "ref": "https://youtu.be/x",
             "at": NOW - 3600,
+        },
+        {
+            "text": "mind clip published, private",
+            "kind": "clip",
+            "ref": "c5",
+            "at": NOW - 5400,
         },
         {"text": "mind clip published", "kind": "clip", "ref": "c2", "at": NOW - 7200},
     ]
