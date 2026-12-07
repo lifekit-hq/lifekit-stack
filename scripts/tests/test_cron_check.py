@@ -484,6 +484,31 @@ def test_memory_vault_cleanup_keys_contradictions_on_subject(mvc_env):
     assert "first page its candidate line names" not in message
 
 
+def mvc_envelope_templates(message: str) -> dict:
+    dec, found, i = json.JSONDecoder(), {}, 0
+    while (i := message.find('{"kind":', i)) != -1:
+        obj, i = dec.raw_decode(message, i)
+        found[obj["kind"]] = obj
+    return found
+
+
+def test_memory_vault_cleanup_envelope_subject_is_the_call_key(mvc_env):
+    # fleet-policy treats a call with the class and subject of an open or answered one
+    # as a repeat. With 'memory-vault: <page>' as the subject, the five
+    # adapter-unverified calls on system/adapters.md collided: one was filed, the rest
+    # came back refused-repeat and were recorded as decided without reaching the owner.
+    state, env = mvc_env
+    templates = mvc_envelope_templates(installed_mvc_message(state, env))
+    assert set(templates) == {"self", "call"}
+    keys = [
+        "adapter-unverified system/adapters.md ChatGPT, outbox write",
+        "adapter-unverified system/adapters.md Gemini, inbox read",
+    ]
+    for kind, template in templates.items():
+        subjects = {template["subject"].replace("<key>", k) for k in keys}
+        assert subjects == {f"memory-vault: {k}" for k in keys}, kind
+
+
 # --- the sweep deploy.sh runs --------------------------------------------------------
 
 

@@ -996,7 +996,9 @@ on its rule and path plus the one thing its detail names when the rule can flag 
 on that path (the adapter of an `adapter-unverified` finding), and one per M3 subject,
 keyed `contradiction <subject>` on its `audits/latest.md` heading; never on counts or
 the call's wording, so a call reworded or recounted the next week is not decided or
-filed again, and a new adapter on an already-flagged page still is. A key whose
+filed again, and a new adapter on an already-flagged page still is. The key is also the
+envelope subject (`memory-vault: <key>`), so fleet-policy's repeat and ruling checks
+match one call, never every call on the same page. A key whose
 decide was refused or failed is left out so the next week's run retries it, and a key
 no longer among the run's calls drops out. The file started empty with the decide path: the old
 notify-relay list in `audits/needs-denys-state.json` is never read, so the first run
