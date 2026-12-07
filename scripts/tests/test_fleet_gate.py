@@ -5,8 +5,10 @@ The plugin is loaded in node with a fake plugin API, a P16 table written by
 the test and a fake ssh that records what it is asked to file, so these tests
 pin the table lookup (A, L, S, an unlisted tool), that registration throws and
 registers no hook on a missing or malformed table, that a stop is blocked and
-filed through the relay with the body on stdin and nothing through a shell, and
-that a table that turns bad after start blocks nothing it should not and says so.
+filed through the relay's `decide` verb with the table's matrix rows (one JSON
+envelope on stdin, nothing through a shell), that a refusal or a failed filing
+still blocks and says why, and that a table that turns bad after start blocks
+nothing it should not and says so.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ ASK = {
     "class": "S",
     "id": "openclaw.ask-user",
     "ruling": "agent-behavior.md#P16.2",
+    "rows": ["M2", "H4"],
 }
 
 
@@ -83,16 +86,18 @@ for (const step of JSON.parse(steps)) {
 process.stdout.write(JSON.stringify({ results, opts, hooks: Object.keys(hooks) }));
 """
 
+# Answers as the relay's decide verb: a filed verdict for the request id, or
+# the verdict line in `verdict` and/or the stderr line in `said` with `exit`.
 FAKE_SSH = r"""#!/bin/sh
 dir="$SSH_TEST_DIR"
 n=$(ls "$dir" | grep -c '^argv' || true)
 printf '%s\n' "$@" > "$dir/argv.$n"
 cat > "$dir/stdin.$n"
-if [ -f "$dir/exit" ]; then
-  echo "$(cat "$dir/said")" >&2
-  exit "$(cat "$dir/exit")"
-fi
-printf '{"schema":"kit-relay-received.v1"}\n'
+for rid; do :; done
+if [ -f "$dir/verdict" ]; then cat "$dir/verdict"; fi
+if [ -f "$dir/said" ]; then cat "$dir/said" >&2; fi
+if [ -f "$dir/exit" ]; then exit "$(cat "$dir/exit")"; fi
+[ -f "$dir/verdict" ] || printf '{"schema":"kit-relay-decide.v1","request_id":"%s","actor":"openclaw","verdict":"filed","id":"%s","rows":"M2,H4"}\n' "$rid" "$rid"
 """
 
 
@@ -239,37 +244,80 @@ def test_an_outcome_is_only_logged_for_a_call_the_gate_logged(box):
     assert log_lines(box) == []
 
 
+def rid_of(res):
+    return res["blockReason"].split("filed for the owner as ")[1].split(". ")[0]
+
+
 @needs_node
-def test_a_class_s_call_is_blocked_and_filed_through_the_relay(box):
+def test_a_class_s_call_is_blocked_and_filed_through_decide_with_its_rows(box):
     out = play(box, before("ask_user", {"question": "Shall I move 5 EUR to savings?"}))
     [res] = out["results"]
     assert res["block"] is True
-    rid = res["blockReason"].split("filed for the owner as ")[1].split(". ")[0]
+    rid = rid_of(res)
     assert rid.startswith("oc-") and len(rid) > 20
     assert res["blockReason"] == (
-        f"Stopped under P16 (openclaw.ask-user): filed for the owner as {rid}. "
+        f"Stopped under P16 (openclaw.ask-user, rows M2,H4): filed for the owner as {rid}. "
         "Carry on with other work; do not ask him in chat."
     )
     [(argv, body)] = filed(box)
     assert argv == [
         "-F", "/relay/ssh_config", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
-        "relay", "note", rid,
+        "relay", "decide", rid,
     ]  # fmt: skip
-    for want in (
-        f"P16 stop {rid}",
-        "class: openclaw.ask-user",
-        "ruling: agent-behavior.md#P16.2",
-        "agent: finance",
-        "tool: ask_user",
-        "session: agent:finance:cron:1",
-        "run: run-1",
-        "Shall I move 5 EUR to savings?",
-    ):
-        assert want in body, want
+    env = json.loads(body)
+    # Only keys kit_decide.py takes; actor, home and id are the relay's to set.
+    assert set(env) == {
+        "kind", "class", "rows", "boundary", "step", "subject", "title",
+        "checked", "options", "rec", "reason",
+    }  # fmt: skip
+    assert env["kind"] == "call" and env["class"] == "openclaw.ask-user"
+    assert env["rows"] == ["M2", "H4"] and env["boundary"] == "H4"
+    assert env["rec"] in env["options"] and 2 <= len(env["options"]) <= 6
+    assert all(len(f.split()) >= 3 for f in env["checked"])
+    assert "agent-behavior.md#P16.2" in env["checked"][0]
+    assert len(env["step"].split()) >= 3
+    assert "finance" in env["step"] and "ask_user" in env["subject"]
+    assert "Shall I move 5 EUR to savings?" in env["reason"]
+    for key in ("step", "subject", "title"):
+        assert "savings" not in env[key]  # agent text never reaches what is matched
     [line] = log_lines(box)
     assert line["event"] == "stopped" and line["class"] == "S"
     assert line["filed"] is True and line["request"] == rid
-    assert line["id"] == "openclaw.ask-user"
+    assert line["id"] == "openclaw.ask-user" and line["rows"] == "M2,H4"
+    assert line["verdict"] == "filed" and line["sessionKey"] == "agent:finance:cron:1"
+
+
+@needs_node
+def test_a_retry_from_another_session_sends_the_same_envelope(box):
+    """The relay refuses one request id with two envelopes (exit 65): the
+    envelope holds only what the id hashes, never the session, run or time."""
+    first = before("ask_user", {"question": "a"})
+    again = before("ask_user", {"question": "a"}, runId="run-2", toolCallId="t9")
+    again[2] = {**again[2], "sessionKey": "agent:finance:main", "runId": "run-2"}
+    play(box, first, again)
+    [(a1, b1), (a2, b2)] = filed(box)
+    assert a1 == a2 and b1 == b2
+
+
+@needs_node
+def test_two_asks_get_two_subjects_and_the_same_ask_keeps_its_subject(box):
+    play(
+        box,
+        before("ask_user", {"question": "a"}, toolCallId="t1"),
+        before("ask_user", {"question": "b"}, toolCallId="t2"),
+    )
+    s1, s2 = (json.loads(b)["subject"] for _, b in filed(box))
+    assert s1 != s2
+    # fleet-policy keys repeats on numbers: two asks must carry two numbers.
+    n1, n2 = s1.split()[-1], s2.split()[-1]
+    assert n1.isdigit() and n2.isdigit() and n1 != n2
+
+
+@needs_node
+def test_a_sessions_send_stop_states_the_condition_it_was_stopped_under(box):
+    play(box, before("sessions_send", {"sessionKey": "agent:kit:main", "message": "x"}))
+    [(_, body)] = filed(box)
+    assert any("non-owner-to-main" in f for f in json.loads(body)["checked"])
 
 
 @needs_node
@@ -280,7 +328,7 @@ def test_the_same_stop_is_one_request_and_a_different_one_is_another(box):
         before("ask_user", {"question": "a"}, toolCallId="t2"),
         before("ask_user", {"question": "b"}, toolCallId="t3"),
     )
-    rids = [r["blockReason"].split(" as ")[1].split(".")[0] for r in out["results"]]
+    rids = [rid_of(r) for r in out["results"]]
     assert rids[0] == rids[1] != rids[2]
 
 
@@ -296,7 +344,7 @@ def test_nothing_the_agent_sent_reaches_a_shell_and_secrets_are_not_filed(box):
     )
     [(argv, body)] = filed(box)
     assert evil not in " ".join(argv)
-    assert evil in body.replace("\\", "") or "touch pwned" in body
+    assert evil in json.loads(body)["reason"].replace("\\", "")
     assert "sk-secret" not in body and "Bearer t" not in body
     assert "[redacted]" in body
     assert not (box / "pwned").exists()
@@ -472,17 +520,22 @@ def test_a_table_swapped_on_disk_is_picked_up_without_a_reload(box):
     ("exit_code", "said"),
     [
         (255, "Can't open user config file /relay/ssh_config"),
-        (75, "kit-relay: refused: rate limit"),
+        (75, "kit-relay: refused: rate limit: 30 decisions in the last hour"),
+        (78, "kit-relay: refused: decide is not installed; reinstall kit-relay"),
+        (65, "kit-relay: refused: request id oc-x was used for a different envelope"),
+        (0, ""),  # exit 0 with no verdict line is not a filing
     ],
 )
 def test_a_stop_is_still_blocked_when_filing_it_fails_and_says_so(box, exit_code, said):
     (box / "ssh/exit").write_text(str(exit_code))
+    (box / "ssh/verdict").write_text("")
     (box / "ssh/said").write_text(said)
+    said = said or "the relay printed no verdict"
     out = play(box, before("ask_user", {"question": "q"}))
     [res] = out["results"]
     assert res["block"] is True
     assert res["blockReason"].startswith(
-        "Stopped under P16 (openclaw.ask-user): filing it for the owner failed ("
+        "Stopped under P16 (openclaw.ask-user, rows M2,H4): filing it for the owner failed ("
     )
     assert said[:40] in res["blockReason"]
     assert res["blockReason"].endswith(
@@ -491,6 +544,79 @@ def test_a_stop_is_still_blocked_when_filing_it_fails_and_says_so(box, exit_code
     assert "filed for the owner as" not in res["blockReason"]
     [line] = log_lines(box)
     assert line["filed"] is False and said[:40] in line["error"]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("verdict", "want"),
+    [
+        (
+            {"verdict": "refused-repeat", "class": "openclaw.ask-user",
+             "message": "he already answered openclaw.ask-user for 'finance ask_user stop 1'"},
+            "refused-repeat: openclaw.ask-user: he already answered",
+        ),
+        (
+            {"verdict": "refused", "message": "--rows takes matrix row ids"},
+            "refused: --rows takes matrix row ids",
+        ),
+        ({"verdict": "error", "exit": 1, "message": "fleet-policy crashed"}, "error: fleet-policy crashed"),
+    ],
+)  # fmt: skip
+def test_a_verdict_other_than_filed_still_blocks_and_says_what_fleet_policy_said(
+    box, verdict, want
+):
+    line = {"schema": "kit-relay-decide.v1", "actor": "openclaw", **verdict}
+    (box / "ssh/verdict").write_text(json.dumps(line) + "\n")
+    (box / "ssh/exit").write_text("2")
+    out = play(box, before("ask_user", {"question": "q"}))
+    [res] = out["results"]
+    assert res["block"] is True
+    assert "filed for the owner as" not in res["blockReason"]
+    assert f"not filed, fleet-policy answered it ({want}" in res["blockReason"]
+    [logged] = log_lines(box)
+    assert logged["filed"] is False and logged["verdict"] == verdict["verdict"]
+
+
+@needs_node
+def test_a_replayed_filed_verdict_is_still_filed(box):
+    line = {
+        "schema": "kit-relay-decide.v1",
+        "verdict": "filed",
+        "id": "oc-x",
+        "replay": True,
+    }
+    (box / "ssh/verdict").write_text(json.dumps(line) + "\n")
+    out = play(box, before("ask_user", {"question": "q"}))
+    assert "filed for the owner as oc-x." in out["results"][0]["blockReason"]
+    [logged] = log_lines(box)
+    assert logged["filed"] is True and logged["replay"] is True
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("rows", "why"),
+    [
+        (None, "cites no decision-matrix rows"),
+        (["M2", "bogus"], "cites no decision-matrix rows"),  # a bad list is no rows
+        ("M2,H4", "cites no decision-matrix rows"),
+        (["M2"], "hold no hard-boundary row"),
+    ],
+)
+def test_a_row_without_usable_rows_still_stops_and_files_nothing(box, rows, why):
+    row = {k: v for k, v in ASK.items() if k != "rows"}
+    if rows is not None:
+        row["rows"] = rows
+    out = play(
+        box, before("ask_user", {"question": "q"}), table_doc=table(ask_user=row)
+    )
+    [res] = out["results"]
+    assert (
+        res["block"] is True and "filing it for the owner failed" in res["blockReason"]
+    )
+    assert why in res["blockReason"]
+    assert filed(box) == []
+    [logged] = log_lines(box)
+    assert logged["filed"] is False and why in logged["error"]
 
 
 @needs_node
@@ -698,6 +824,27 @@ def test_ensure_refuses_an_invalid_table_and_leaves_the_installed_one(tmp_path, 
     assert json.loads((dest / "p16-openclaw.json").read_text()) == STANDARD
 
 
+def test_ensure_accepts_a_table_whose_rows_carry_matrix_rows(tmp_path):
+    doc = table(
+        ask_user=ASK,
+        sessions_send={**ASK, "rows": ["M2", "H4"], "when": "non-owner-to-main"},
+        read={"class": "A", "id": "openclaw.own-workspace"},  # rows stay optional
+    )
+    r, dest, _ = _ensure(tmp_path, live_config={}, table_doc=doc)
+    assert r.returncode == 0, r.stderr
+    assert json.loads((dest / "p16-openclaw.json").read_text()) == doc
+
+
+@pytest.mark.parametrize("rows", ["M2,H4", [], ["M2", 4], ["M2", "row-h4"], {"M2": 1}])
+def test_ensure_refuses_a_table_whose_rows_are_not_row_ids(tmp_path, rows):
+    _ensure(tmp_path, live_config={}, table_doc=STANDARD)
+    r, dest, _ = _ensure(
+        tmp_path, live_config={}, table_doc=table(ask_user={**ASK, "rows": rows})
+    )
+    assert r.returncode == 1 and "not a valid p16-openclaw.v1 table" in r.stderr
+    assert json.loads((dest / "p16-openclaw.json").read_text()) == STANDARD
+
+
 def test_ensure_installs_no_plugin_code_when_the_table_is_invalid(tmp_path):
     r, dest, docker = _ensure(tmp_path, live_config=ENABLED, table_doc="{nope")
     assert r.returncode == 1 and "not a valid p16-openclaw.v1 table" in r.stderr
@@ -722,7 +869,8 @@ def test_the_rehearsal_shows_an_a_call_untouched_and_an_s_call_blocked_and_filed
         )
         assert r.returncode == 0, r.stdout + r.stderr
         assert "untouched" in r.stdout and "BLOCKED" in r.stdout
-        assert "filed: relay note oc-" in r.stdout and "rehearsal: ok" in r.stdout
+        assert "filed: relay decide oc-" in r.stdout and "rehearsal: ok" in r.stdout
+        assert '"rows":["M2","H4"]' in r.stdout
 
 
 @needs_node
