@@ -986,6 +986,142 @@ def test_an_aged_call_already_listed_or_folded_is_not_added_twice(homes):
     assert got["counts"]["decisions_open"] == 2
 
 
+def backlog_record(id_, state="queued", **extra):
+    """A record as the home's `fm-fleet-snapshot.sh --contribution-input` gives it."""
+    return {
+        "id": id_,
+        "title": f"Task {id_}",
+        "state": state,
+        "structured": True,
+        "current_role": "queued" if state == "queued" else "worker",
+        "blocked_by": None,
+        "blocked_by_ids": [],
+        "unresolved_blocker_ids": [],
+        "blocked_reason": None,
+        "hold_reason": None,
+        "hold_kind": None,
+        "hold_until": None,
+        "hold_bucket": None,
+        "hold_age_days": None,
+        "captain_actionable": False,
+        "repo": "lifekit-stack",
+        "kind": "ship",
+        "since": "2026-11-01",
+        "body_lines": ["long body text the summary never carries"],
+        **extra,
+    }
+
+
+def hundred_queued_home(fleet, aged_at=89):
+    """100 queued records, the one at position 90 an aged captain call, and a
+    summary that lists the first 20 and counts the other 80 as omitted. The
+    home's snapshot CLI answers the backlog read and logs each call."""
+    records = [backlog_record(f"q{n:03}") for n in range(100)]
+    records[aged_at] = backlog_record(
+        f"q{aged_at:03}",
+        title="Pick the vendor",
+        hold_kind="captain",
+        hold_reason="which vendor",
+        hold_bucket="aged",
+        hold_age_days=30,
+        since="2026-10-01",
+    )
+    records += [
+        backlog_record("done1", state="done"),
+        backlog_record("busy", state="in_flight", current_role="held"),
+        backlog_record("old-row", state="queued", structured=False),
+    ]
+    (fleet.tmp / "bin").mkdir(exist_ok=True)
+    (fleet.tmp / "backlog.json").write_text(
+        json.dumps({"backlog": {"present": True, "records": records}, "tasks": []})
+    )
+    stub(
+        fleet.tmp / "bin/fm-fleet-snapshot.sh",
+        'echo "$* FM_HOME=$FM_HOME" >> "$(dirname "$0")/../snapshot-calls.log"\n'
+        '[ "$1" = --contribution-input ] && cat "$(dirname "$0")/../backlog.json"\n',
+    )
+    listed = [{"id": r["id"], "title": r["title"]} for r in records[:20]]
+    fleet.write(
+        summary(
+            generated_epoch=NOW,
+            active_children=[{"id": "busy", "state": "working"}],
+            queued=listed,
+            counts={"decisions_open": 0, "queued": 100},
+            omitted=[
+                {"surface": "queued", "count": 80},
+                {"surface": "landed", "count": 3},
+            ],
+        )
+    )
+    return records
+
+
+def test_queued_rows_past_the_summary_cap_come_from_the_home_backlog(fleet):
+    hundred_queued_home(fleet)
+    result = fleet.run()
+    assert result.returncode == 0, result.stderr
+    got = fleet.published()
+    # Every queued row is listed: the 20 the summary gave first, then the rest.
+    ids = [q["id"] for q in got["queued"]]
+    assert len(ids) == 100 == got["counts"]["queued"]
+    assert ids[:20] == [f"q{n:03}" for n in range(20)]
+    assert sorted(ids) == [f"q{n:03}" for n in range(100)]
+    assert got["omitted"] == [
+        {"surface": "landed", "count": 3, "home_id": fleet.tmp.name}
+    ]
+    # The aged call at position 90 is on the page, in the decisions and their count.
+    call = next(q for q in got["queued"] if q["id"] == "q089")
+    assert call["hold_bucket"] == "aged"
+    assert call["question"] == "Pick the vendor: which vendor"
+    assert "body_lines" not in call and call["home_id"] == fleet.tmp.name
+    assert [(d["id"], d["days_waited"]) for d in got["decisions_open"]] == [
+        ("q089", 30)
+    ]
+    assert got["counts"]["decisions_open"] == 1
+    assert got["counts"]["queued_open"] == 99
+    assert fleet.metrics()["fleet_decisions_open"] == 1
+    assert fleet.metrics()["fleet_oldest_decision_age_seconds"] == 30 * 86400
+    # One read, from the home.
+    calls = (fleet.tmp / "snapshot-calls.log").read_text().splitlines()
+    assert calls == [f"--contribution-input FM_HOME={fleet.tmp}"]
+
+
+def test_the_backlog_is_read_only_when_the_summary_cut_its_queued_list(fleet):
+    hundred_queued_home(fleet)
+    full = json.loads((fleet.tmp / "home-summary.json").read_text())
+    fleet.write({**full, "omitted": [{"surface": "landed", "count": 3}]})
+    assert fleet.run().returncode == 0
+    assert len(fleet.published()["queued"]) == 20
+    assert not (fleet.tmp / "snapshot-calls.log").exists()
+
+
+def test_a_failed_backlog_read_leaves_the_queued_list_as_the_summary_gave_it(fleet):
+    hundred_queued_home(fleet)
+    stub(fleet.tmp / "bin/fm-fleet-snapshot.sh", "echo 'backlog locked' >&2; exit 1\n")
+    result = fleet.run()
+    assert result.returncode == 0, result.stderr
+    assert "backlog read failed: backlog locked" in result.stderr
+    got = fleet.published()
+    assert len(got["queued"]) == 20
+    assert {"surface": "queued", "count": 80, "home_id": fleet.tmp.name} in got[
+        "omitted"
+    ]
+    assert got["counts"]["decisions_open"] == 0
+
+
+def test_a_cut_row_that_looks_like_a_credential_keeps_the_cut(fleet):
+    records = hundred_queued_home(fleet)
+    records[50]["title"] = "token sk-ant-abc123 pasted"
+    (fleet.tmp / "backlog.json").write_text(
+        json.dumps({"backlog": {"present": True, "records": records}, "tasks": []})
+    )
+    result = fleet.run()
+    assert result.returncode == 0, result.stderr
+    assert "looks like it holds a credential" in result.stderr
+    assert len(fleet.published()["queued"]) == 20
+    assert "sk-ant-" not in (fleet.out / "home-summary.json").read_text()
+
+
 def test_oldest_decision_age_from_ledger_alone(fleet):
     fleet.write(
         summary(decisions_open=[decision("a", "k1"), decision("b", "k2")]),

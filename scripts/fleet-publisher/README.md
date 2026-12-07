@@ -14,7 +14,7 @@ Every source field passes through unchanged, except that `decisions_open` and
 `counts.decisions_open` gain the home's aged captain calls and lose a child home's
 folded decisions (both below); the fields below are
 added or, with more than one home, aggregated. The fleet homes are only ever read (files,
-`fm-captain-hold.sh binding`, `tasks-axi show`, and for the status page
+`fm-captain-hold.sh binding`, `tasks-axi show`, `fm-fleet-snapshot.sh --contribution-input`, and for the status page
 `fm-tasks-axi.sh list`/`show` and `fm-capacity.sh --json`), except for the opt-in
 call boards (below, "Call boards").
 
@@ -65,12 +65,26 @@ call boards (below, "Call boards").
   `title`, `reason` = its `hold_reason`, `question`, `hold_until`, `hold_bucket`,
   `hold_age_days`, `source: "backlog"`), raises `counts.decisions_open` by the
   number added, and counts them in `fleet_decisions_open` and the oldest-decision
-  age. The `queued` row itself stays. Only the rows the summary lists are seen: a
-  `queued` list cut by the snapshot's cap (counted in `omitted`) can hide an aged
-  call.
-- **`queued_open`** is read from each home's `queued` list, so it is exact while that
-  list holds every queued item; if the cap cuts the list it counts the listed unheld
-  items (the live-held ones sort last, so they are cut first). A home with no `counts` object, or
+  age. The `queued` row itself stays, and the rows the summary's cap cut are
+  seen too (next point).
+- **Every queued item is listed.** The home summary lists at most its cap of
+  `queued` rows (`FM_SNAPSHOT_SECONDMATE_QUEUED`, 20) and counts the rest in an
+  `omitted` entry `{surface: "queued"}`; the rows it cuts are the oldest, so an
+  aged captain call or a priority-0 row is the first to go. When a summary
+  carries that entry, the publisher reads the home's backlog with the home's own
+  `bin/fm-fleet-snapshot.sh --contribution-input` (the summary's parser and hold
+  classifier; it observes no worker and writes only temp files, under the run's
+  working directory) and appends every queued row the list lacks, in the
+  summary's row shape and order (unless live-held, newest filed first; then the
+  live-held), and drops the `omitted` entry. A row is queued as the summary
+  counts it: a structured record that is `queued`, carries a `hold_bucket`, or is
+  an in-flight held one not among `active_children`. The read runs only for a cut
+  list; when it fails, times out (20 s), or a row it adds matches a credential
+  pattern, the list and its `omitted` entry stay as the summary gave them and
+  stderr says why. `holds` keeps the summary's cap.
+- **`queued_open`** is read from each home's `queued` list, so it is exact once that
+  list holds every queued item; if the cut list could not be completed it counts the
+  listed unheld items (the live-held ones sort last, so they are cut first). A home with no `counts` object, or
   no `queued` array, gets no `queued_open`.
 - **Unreadable home**: a home whose summary is missing, malformed, or matches a
   credential pattern is left out of the lists and listed in `homes[]` with

@@ -36,7 +36,11 @@
 # data/secondmates.md whose "home:" path is a published home) is left out: the
 # child's own summary is authoritative, so the owner's wait is counted once:
 # the home's counts.decisions_open drops those items too, so it matches what is
-# listed. counts also gains queued_open, the queued items with no hold.
+# listed. counts also gains queued_open, the queued items with no hold. A
+# queued list the home summary cut at its cap (an omitted "queued" entry) is
+# completed from the home's backlog, read with its bin/fm-fleet-snapshot.sh
+# --contribution-input, so every queued item, aged captain calls included, is
+# listed.
 # With one home every other field is its summary
 # unchanged; with more, generated_epoch, valid, reason and counts are
 # aggregated and the rest are the first home's.
@@ -477,6 +481,62 @@ publish_home() {
   # The ledger is megabytes: hand it to jq as files, never as arguments.
   : > "$hw/ledger.jsonl"
   [[ -r "$ledger_file" ]] && jq -cR 'fromjson? | objects' "$ledger_file" > "$hw/ledger.jsonl"
+
+  # The summary lists at most its cap of queued rows (an omitted "queued"
+  # entry counts the rest), and the cut ones are the oldest: an aged captain
+  # call or a priority-0 row past the cap would not be on the page. Then the
+  # home's own backlog read (bin/fm-fleet-snapshot.sh --contribution-input:
+  # the summary's parser and hold classifier, no workers observed, nothing
+  # written but its temp files, which go under $hw) supplies every queued row
+  # the list lacks, in the summary's row shape and order, and the omitted
+  # entry goes. A read that fails leaves the list as the summary gave it.
+  if [[ -n "$home" ]] && jq -e 'any((.omitted | arrays | .[]); .surface? == "queued")' "$summary_file" > /dev/null 2>&1; then
+    if [[ ! -x "$home/bin/fm-fleet-snapshot.sh" ]]; then
+      echo "fleet-publisher: $id: no bin/fm-fleet-snapshot.sh; queued rows past the summary's cap are not listed" >&2
+    elif ! FM_HOME="$home" TMPDIR="$hw" timeout 20 "$home/bin/fm-fleet-snapshot.sh" --contribution-input \
+      > "$hw/backlog.json" 2> "$hw/backlog.err"; then
+      echo "fleet-publisher: $id: backlog read failed: $(head -c 200 "$hw/backlog.err")" >&2
+    elif jq --slurpfile b "$hw/backlog.json" '
+        def trunc($n): tostring | gsub("\\s+"; " ") | if length > $n then .[:$n] + "…" else . end;
+        def opt($n): if . == null then null else trunc($n) end;
+        def filed_epoch:
+          (.since // null) as $f
+          | if ($f | type) != "string" then null
+            elif ($f | test("T")) then try ($f | fromdateiso8601) catch null
+            else try (($f + "T00:00:00Z") | fromdateiso8601) catch null end;
+        def newest_filed_first:
+          to_entries
+          | sort_by((.value | filed_epoch) as $e | if $e == null then [1, 0, .key] else [0, -$e, .key] end)
+          | map(.value);
+        ([(.queued | arrays | .[]) | objects | .id | strings]) as $listed
+        | ([(.active_children | arrays | .[]) | objects | .id | strings]) as $working
+        | ([$b[0].backlog.records | arrays | .[] | objects
+            | select(.structured == true and (.id | type) == "string" and (.id as $i | $listed | index($i) | not)
+                and (.hold_bucket != null or .state == "queued"
+                     or (.state == "in_flight" and .current_role == "held" and (.id as $i | $working | index($i) | not))))
+            | {id: (.id | trunc(120)), title: (.title | trunc(120)),
+               question: (if .hold_kind == "captain" then (.title + ": " + .hold_reason) else null end),
+               blocked_by: (.blocked_by | opt(120)),
+               blocked_by_ids: ((.blocked_by_ids // []) | map(trunc(120))),
+               unresolved_blocker_ids: ((.unresolved_blocker_ids // []) | map(trunc(120))),
+               blocked_reason: (.blocked_reason | opt(160)), hold_reason: (.hold_reason | opt(160)),
+               hold_kind: (.hold_kind | opt(40)), hold_until: (.hold_until | opt(40)),
+               hold_bucket: (.hold_bucket // null), hold_age_days: (.hold_age_days // null),
+               captain_actionable: (.captain_actionable // false),
+               repo: (.repo | opt(120)), kind: (.kind | opt(40)), since: (.since | opt(40))}]) as $missing
+        | .queued = ((.queued | arrays) // []) + ($missing | map(select(.captain_actionable != true)) | newest_filed_first)
+            + ($missing | map(select(.captain_actionable == true)) | newest_filed_first)
+        | .omitted |= map(select(.surface? != "queued"))' "$summary_file" > "$hw/full.json" 2> "$hw/full.err"; then
+      # The summary passed the credential check, so a match is in a row read here.
+      if grep -Eq "$CREDENTIAL_RE" "$hw/full.json"; then
+        echo "fleet-publisher: $id: a queued row past the cap looks like it holds a credential; those rows are not listed" >&2
+      else
+        summary_file="$hw/full.json"
+      fi
+    else
+      echo "fleet-publisher: $id: queued rows past the cap not added: $(head -c 200 "$hw/full.err")" >&2
+    fi
+  fi
 
   # Captain calls older than the snapshot's aging threshold: the summary
   # buckets an undated captain hold that old as "aged" and leaves it out of
