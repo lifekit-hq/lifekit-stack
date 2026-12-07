@@ -3957,7 +3957,9 @@ def goal_clip_outcomes(
     rows: list[dict[str, Any]] | None, since: int, now: int
 ) -> list[dict[str, Any]]:
     """One outcome per clip published in the window (events.jsonl `published`):
-    the channel, and the day it goes public when the upload is scheduled."""
+    the channel, and the day it goes public when the upload is scheduled, or
+    `private` when it is uploaded private with no schedule (clip's default) - it
+    still counts. A later `made_public` event is not read here."""
     out = []
     for ev in rows or []:
         at = feed_epoch(ev.get("at"))
@@ -3971,6 +3973,8 @@ def goal_clip_outcomes(
         if public is not None and public > at:
             day = dt.datetime.fromtimestamp(public, dt.timezone.utc).date()
             text += f", public {day.isoformat()}"
+        elif ev.get("privacy") == "private":
+            text += ", private"
         url = ev.get("url")
         ref = url if isinstance(url, str) and url.startswith("https://") else None
         ref = ref or one_line(ev.get("clip"), TITLE_CUT) or channel
