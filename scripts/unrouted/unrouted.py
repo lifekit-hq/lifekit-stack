@@ -21,8 +21,9 @@ This job is the mechanical safety net behind it. Once a day it:
      later turn shows it and no item of a turn after the item's, up to that
      later one, cites it, else an id an
      agent reply of the item's turn shows from there that the model did not
-     cite for another item of the conversation; within a turn one id routes one
-     piece of work, the first item to claim it; checked where it lives - a firstmate
+     cite for another item of the conversation; an id the agent showed in one
+     turn's replies routes one piece of work, the item said first that claims
+     it; checked where it lives - a firstmate
      task note (`<home>/state/inbox[/handled]/<id>.note`), a captain-held or
      shaping item (`held-*`, `shape-*`, fm-captain-hold.sh in each home), an
      intake spool receipt (`spool:<key>`), a GitHub issue or pull request (gh),
@@ -518,8 +519,15 @@ def turn_anchor(conv: Conversation, it: dict[str, Any]) -> int:
     before the item's message or the message it is about, so the anchor does
     not depend on how the model linked the item. Messages before the
     conversation's first owner message are one turn, anchored on its first."""
-    start = it["msg"] if it["about"] is None else min(it["msg"], it["about"])
-    for i in range(start, -1, -1):
+    return turn_of(
+        conv, it["msg"] if it["about"] is None else min(it["msg"], it["about"])
+    )
+
+
+def turn_of(conv: Conversation, msg: int) -> int:
+    """The owner message that opened the turn message `msg` is in: the last
+    one at or before it, else the first message."""
+    for i in range(msg, -1, -1):
         if conv.who(i) == "owner":
             return i
     return 0
@@ -577,39 +585,52 @@ def assess(
     it from the item's own message on, or a reply of a later turn shows it and
     no item of a turn after the item's, up to that later one, cites it; a
     reply's receipt the model cited for another item of the conversation never
-    routes this one; and within a turn one id routes one piece of work, the
-    first item to claim it."""
+    routes this one; and an id the agent showed in one turn's replies routes
+    one piece of work, the item said first that claims it, whatever turn the
+    model linked each item to."""
     cited = [set(receipts.ids(it["receipt"] or "")) for it in items]
     ok = ("found", "unchecked")
-    claimed: dict[int, set[str]] = {}  # turn anchor -> the ids routing its items
-    verdicts: list[tuple[str | None, str | None]] = []
-    for it in items:
-        shown = set(receipts.ids(turn_replies(conv, it["msg"])))
+    claimed: dict[int, set[str]] = {}  # turn whose replies showed an id -> claimed
+    order = sorted(range(len(items)), key=lambda n: items[n]["msg"])
+    verdicts: dict[int, tuple[str | None, str | None]] = {}
+    for n in order:
+        it = items[n]
+        shown = dict.fromkeys(
+            receipts.ids(turn_replies(conv, it["msg"])), turn_of(conv, it["msg"])
+        )
         for j in range(it["msg"] + 1, len(conv.messages)):
             if conv.who(j) == "owner":
-                there = [
-                    c for o, c in zip(items, cited) if it["anchor"] < o["anchor"] <= j
-                ]
-                shown |= set(receipts.ids(turn_replies(conv, j))) - set().union(*there)
+                there = set().union(
+                    *(
+                        c
+                        for o, c in zip(items, cited)
+                        if it["anchor"] < o["anchor"] <= j
+                    )
+                )
+                for r in receipts.ids(turn_replies(conv, j)):
+                    if r not in there:
+                        shown.setdefault(r, j)
         own = [r for r in receipts.ids(it["receipt"] or "") if r in shown]
-        taken = claimed.setdefault(it["anchor"], set())
+        taken = {r for r in own if r in claimed.get(shown[r], set())}
         verdict, rid = receipts.check(" ".join(own), taken)
         if verdict in ok and rid:
-            taken.add(rid)
-        verdicts.append((verdict, rid))
+            claimed.setdefault(shown[rid], set()).add(rid)
+        verdicts[n] = (verdict, rid)
+    for n in order:
+        it = items[n]
+        verdict, rid = verdicts[n]
+        if verdict not in ok:
+            others = set().union(*(c for m, c in enumerate(cited) if m != n))
+            turn = claimed.setdefault(turn_of(conv, it["msg"]), set())
+            v2, r2 = receipts.check(turn_replies(conv, it["msg"]), others | turn)
+            if v2 in ok and r2:
+                turn.add(r2)
+            if v2 in ok or verdict is None:
+                verdicts[n] = (v2, r2)
     out = []
     for n, it in enumerate(items):
         anchor = it["anchor"]
         verdict, rid = verdicts[n]
-        if verdict not in ok:
-            others = set().union(*(c for m, c in enumerate(cited) if m != n))
-            v2, r2 = receipts.check(
-                turn_replies(conv, it["msg"]), others | claimed[anchor]
-            )
-            if v2 in ok and r2:
-                claimed[anchor].add(r2)
-            if v2 in ok or verdict is None:
-                verdict, rid = v2, r2
         routed = verdict in ok
         quote = it["quote"] or one_line(str(conv.messages[it["msg"]].get("text") or ""))
         if len(quote) > QUOTE_CUT:

@@ -866,6 +866,87 @@ def test_a_receipt_shown_after_go_never_routes_an_earlier_item(
     assert filed["fingerprint"] == it["fingerprint"]
 
 
+def test_one_reply_receipt_never_routes_a_promise_linked_to_an_earlier_ask(
+    env, tmp_path, monkeypatch
+):
+    """One reply files the later ask and promises the earlier timer fix: the
+    model gives both the reply's id, linking the promise to the timer ask. The
+    id routes the ask said first; the timer promise is listed and filed."""
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat(
+                "2026-11-25T10:00:00.000Z", "user", "Can you fix the timer?", owner=True
+            ),
+            chat("2026-11-25T10:00:20.000Z", "assistant", "Sure, after lunch."),
+            chat(
+                "2026-11-25T10:01:00.000Z",
+                "user",
+                "Also file the export bug.",
+                owner=True,
+            ),
+            chat(
+                "2026-11-25T10:01:20.000Z",
+                "assistant",
+                "Filed acme/x#12. Timer fix tonight.",
+            ),
+        ),
+    )
+    doc = talk.run(
+        DAY_25,
+        [
+            item("ask", 2, "file the export bug", receipt="acme/x#12"),
+            item("promise", 3, "Timer fix tonight", about=0, receipt="acme/x#12"),
+        ],
+    )
+    assert doc["routed"] == 1
+    (it,) = doc["items"]
+    assert it["kind"] == "promise" and it["quote"] == "Timer fix tonight"
+    (filed,) = env.filed()
+    assert filed["fingerprint"] == it["fingerprint"]
+
+
+def test_a_reply_after_go_never_routes_a_promise_linked_to_an_earlier_ask(
+    env, tmp_path, monkeypatch
+):
+    """The reply after the owner's yes files the ask and promises the earlier
+    timer fix; the model gives both its id. The ask, said first, is routed by
+    it; the timer promise is listed and filed."""
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat(
+                "2026-11-25T10:00:00.000Z", "user", "Can you fix the timer?", owner=True
+            ),
+            chat("2026-11-25T10:00:20.000Z", "assistant", "Sure."),
+            chat("2026-11-25T10:01:00.000Z", "user", "File Y.", owner=True),
+            chat("2026-11-25T10:01:20.000Z", "assistant", "Want me to?"),
+            chat("2026-11-25T10:02:00.000Z", "user", "yes", owner=True),
+            chat(
+                "2026-11-25T10:02:20.000Z",
+                "assistant",
+                "Filed acme/x#12; timer fix tonight.",
+            ),
+        ),
+    )
+    doc = talk.run(
+        DAY_25,
+        [
+            item("ask", 2, "File Y", receipt="acme/x#12"),
+            item("promise", 5, "timer fix tonight", about=0, receipt="acme/x#12"),
+        ],
+    )
+    assert doc["routed"] == 1
+    (it,) = doc["items"]
+    assert it["kind"] == "promise" and it["quote"] == "timer fix tonight"
+    (filed,) = env.filed()
+    assert filed["fingerprint"] == it["fingerprint"]
+
+
 def test_routed_items_are_not_listed(env):
     assert env.run(DAY_24) == 0
     assert env.filed() == []

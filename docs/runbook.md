@@ -2867,8 +2867,10 @@ and never messages the owner.
   cites it), else an id
   the agent's replies in the item's turn show from there that the model did not cite for
   another item of the conversation, so one item's receipt never routes a later promise or a
-  second ask in the same message. Within a turn one id routes one piece of work, the first
-  item that claims it; a later turn's item that re-shows the id is routed by it too. The model
+  second ask in the same message. An id the agent's replies of one turn show routes one piece
+  of work, the item said first that claims it, whatever turn the model linked each item to (a
+  promise the model links to an earlier ask never shares the receipt a reply shows for a
+  later ask); a later turn's item whose reply re-shows the id is routed by it too. The model
   prompt asks for a filed ask with its receipt and never lists a "Filed it" reply as a
   promise; when the model lists one anyway, it and its ask cannot share the id, so the turn
   is listed and filed rather than routed by a receipt the check cannot tell apart from
