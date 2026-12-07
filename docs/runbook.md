@@ -2865,13 +2865,17 @@ and never messages the owner.
   redacted: its title and body carry only the agent, the day and the thread
   (`<agent>/<channel>/<day>`, never the session key, which holds the owner's chat id). The
   quote never leaves the host: read it in `unrouted.json` under the item's fingerprint, or
-  in the thread. The hash is built from the conversation, the time of the owner message
-  that opened the item's turn and the item's place among that turn's unrouted items, not
-  from the model's quote, from how it linked a promise to an ask or from whether it listed
-  an item that has a receipt, so a rerun that quotes, links or lists differently maps to
-  the same fingerprint; `filed.json` in the state dir keeps the door's receipt. A rerun
-  refiles nothing the model returns the same way; a model that splits or merges an item
-  (for example an ask plus its linked promise) may file it again.
+  in the thread. The hash is built from the conversation and the time of the owner message
+  that opened the turn (messages before the first owner message are one turn), not from the
+  model's quote, from how it linked a promise to an ask, from how many items it listed for
+  the turn or from whether it listed an item that has a receipt; `filed.json` in the state
+  dir keeps the door's receipt. So a turn's unrouted work is one filing and one row on the
+  fleet page (the turn's quotes joined), and a rerun files nothing twice however the model
+  splits or merges the turn's items (an ask and its promise as one item or two, one
+  promise as two). The price: two separate unrouted asks said in one owner message share
+  one issue, which names the thread to read. A later rerun that finds more unrouted work
+  in a turn already filed files nothing more and leaves that issue unchanged; the extra quote
+  text appears only in `unrouted.json`.
 - **State.** `/var/lib/lifekit-fleet/unrouted/unrouted.json` keeps the last run's time, the
   unrouted items of the last 7 days, the cut gaps (below) and `last_day`, the last day
   processed: the one durable marker of the backfill, with `filed.json` (fingerprint ->

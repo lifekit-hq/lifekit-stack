@@ -387,7 +387,9 @@ def test_two_asks_in_one_message_each_need_a_receipt(env, tmp_path, monkeypatch)
     assert filed["fingerprint"] == it["fingerprint"]
 
 
-def test_two_promises_in_one_message_are_both_filed(env, tmp_path, monkeypatch):
+def test_two_promises_in_one_message_are_one_filing(env, tmp_path, monkeypatch):
+    """One turn, one filing: the turn's two unrouted promises are one record
+    that carries both quotes, and a rerun files nothing again."""
     talk = Scripted(
         env,
         tmp_path,
@@ -403,12 +405,75 @@ def test_two_promises_in_one_message_are_both_filed(env, tmp_path, monkeypatch):
     )
     two = [item("promise", 1, "file the export bug"), item("promise", 1, "timer")]
     doc = talk.run(DAY_25, two)
-    assert [i["quote"] for i in doc["items"]] == ["file the export bug", "timer"]
-    fps = [i["fingerprint"] for i in doc["items"]]
-    assert len(set(fps)) == 2
-    assert sorted(f["fingerprint"] for f in env.filed()) == sorted(fps)
-    talk.run(DAY_25 + 3600, two)  # a rerun files neither again
+    assert doc["asks_and_promises"] == 2 and doc["routed"] == 0
+    (it,) = doc["items"]
+    assert it["quote"] == "file the export bug | timer"
+    (filed,) = env.filed()
+    assert filed["fingerprint"] == it["fingerprint"]
+    talk.run(DAY_25 + 3600, two)  # a rerun files nothing again
+    assert len(env.filed()) == 1
+
+
+def test_a_rerun_that_splits_or_merges_an_item_files_nothing_twice(
+    env, tmp_path, monkeypatch
+):
+    """The real model's way of failing (lifekit-stack#758): one piece of work
+    came back as a promise, the rerun as an ask plus a promise with the same
+    turn anchor. Every shape the model can give one turn's unrouted work maps
+    to the one fingerprint: a promise, an ask plus a promise (linked or not),
+    an ask alone, two promises."""
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat(
+                "2026-11-25T10:00:00.000Z", "user", "Please file the bug.", owner=True
+            ),
+            chat("2026-11-25T10:00:20.000Z", "assistant", "I'll file it tomorrow."),
+            chat("2026-11-25T12:00:00.000Z", "user", "thanks", owner=True),
+            chat("2026-11-25T12:00:10.000Z", "assistant", "You're welcome."),
+        ),
+    )
+    shapes = (
+        [item("promise", 1, "file it tomorrow")],
+        [item("ask", 0, "file the bug"), item("promise", 1, "file it tomorrow")],
+        [item("ask", 0, "file the bug"), item("promise", 1, "file", about=0)],
+        [item("ask", 0, "file the bug")],
+        [item("promise", 1, "file"), item("promise", 1, "tomorrow")],
+        [item("promise", 1, "file it tomorrow")],
+    )
+    fps = set()
+    for n, items in enumerate(shapes):
+        (it,) = talk.run(DAY_25 + n * 3600, items)["items"]
+        fps.add(it["fingerprint"])
+    assert len(fps) == 1
+    (filed,) = env.filed()
+    assert filed["fingerprint"] in fps
+    # A different turn the same day is still its own filing.
+    talk.run(DAY_25 + 9 * 3600, [shapes[0][0], item("promise", 3, "welcome")])
     assert len(env.filed()) == 2
+
+
+def test_work_said_before_the_first_owner_message_is_one_turn(
+    env, tmp_path, monkeypatch
+):
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat("2026-11-25T09:00:00.000Z", "assistant", "I'll send the digest."),
+            chat("2026-11-25T09:00:30.000Z", "assistant", "I'll also fix the page."),
+            chat("2026-11-25T09:05:00.000Z", "user", "ok", owner=True),
+        ),
+    )
+    (one,) = talk.run(DAY_25, [item("promise", 0, "digest")])["items"]
+    (both,) = talk.run(
+        DAY_25 + 3600, [item("promise", 0, "digest"), item("promise", 1, "page")]
+    )["items"]
+    assert both["fingerprint"] == one["fingerprint"]
+    assert len(env.filed()) == 1
 
 
 def test_a_receipt_for_a_later_ask_does_not_route_an_earlier_promise(
