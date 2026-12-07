@@ -147,17 +147,19 @@ rotate_home() (
     exit 1
   }
   read -r archived kept <<< "$counts"
-  install -d -m 700 "$archive_dir" &&
-    gzip -9 -c "$arch" > "$archive.tmp" &&
-    chmod --reference="$ledger" "$archive.tmp" &&
-    mv -f "$archive.tmp" "$archive" || {
+  if ! {
+    install -d -m 700 "$archive_dir" &&
+      gzip -9 -c "$arch" > "$archive.tmp" &&
+      chmod --reference="$ledger" "$archive.tmp" &&
+      mv -f "$archive.tmp" "$archive"
+  }; then
     echo "ledger-rotate: $id: the archive could not be written; not rotated" >&2
     exit 1
-  }
-  chmod --reference="$ledger" "$keep" && mv -f "$keep" "$ledger" || {
+  fi
+  if ! { chmod --reference="$ledger" "$keep" && mv -f "$keep" "$ledger"; }; then
     echo "ledger-rotate: $id: the archive is written but the ledger was not replaced; it rotates again next month" >&2
     exit 1
-  }
+  fi
   echo "ledger-rotate: $id: archived $archived lines to $archive, kept $kept lines from the last $keep_days days" >&2
 )
 
