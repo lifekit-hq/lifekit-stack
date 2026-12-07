@@ -80,7 +80,7 @@ def test_box_dashboard_has_runway_and_series_panels():
     assert exprs['count({__name__=~".+"})'] == "Series in Prometheus"
     assert exprs["sum(scrape_samples_scraped)"] == "Series in Prometheus"
     assert exprs["vector(26594)"] == "Series in Prometheus"
-    # no panel reads the quota-share gauge any more (dropped at scrape)
+    # the quota-share gauge was removed from Box only
     assert not any("claude_quota_share_percent" in e for e in exprs)
     # no panel overlaps another on the grid
     cells = set()

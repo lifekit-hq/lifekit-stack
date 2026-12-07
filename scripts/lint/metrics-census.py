@@ -570,7 +570,7 @@ def lint(text: str) -> list[str]:
             if row.verdict == "drop" and not every:
                 errors.append(
                     f"{where}: drop, but prometheus.yml still stores some of its "
-                    "series (a `drop` of `.+` on __name__ is the drop)"
+                    "series (`metric_relabel_configs: *unread` is the drop)"
                 )
         if row.kind.startswith("textfile") and row.exposed.isdigit():
             # a gauge's names share node-exporter's keep-list, so its own columns

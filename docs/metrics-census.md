@@ -73,6 +73,8 @@ Follow-ups outside this repo's deploy:
 
 - finance-sentry's deploy still copies its dashboard JSON to a host directory no
   provider loads; that copy step can go.
+- lifekit-dashboard's links page still links Grafana "Finance Sentry - health"
+  (`/d/fs-api-overview`), a dashboard no provider loads any more; remove that link.
 - The fleet-policy cron writes `fleet_lane_share.prom`, dropped at scrape with no
   reader; it can stop writing it.
 - The nine weekly numbers ruled on 2026-10-06 are produced outside this repo (the week
