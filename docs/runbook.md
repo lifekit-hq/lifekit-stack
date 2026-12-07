@@ -3947,6 +3947,58 @@ always on `workflow_dispatch` or a manual `bash scripts/deploy.sh`
   keep running as they are. A gateway that is down stays down until an OpenClaw
   deploy (dispatch CI or run `scripts/deploy.sh`).
 
+## Recurring openclaw CLI calls (idle CPU)
+
+Every `openclaw` CLI call on the box is a `docker exec <gateway> openclaw ...`.
+The CLI starts a launcher (`comm` `openclaw`) and respawns a node child
+(`cliRespawnParent` in its arguments), and one call costs about 6-28 CPU
+seconds at roughly one core while it runs. These calls are not the gateway
+itself (`node dist/index.js gateway`, `comm` `MainThread`). The compose
+healthcheck is not one either: it is a `node -e fetch(.../healthz)` every 30 s.
+The recurring callers, measured over one idle hour on 2026-12-07 (issue 890):
+
+| Source | Trigger and interval | CLI calls per run | CPU-s per run | CPU-s/h before | after (projected) |
+| --- | --- | --- | --- | --- | --- |
+| `lifekit-claude-auth-expiry.timer` (`claude_auth_expiry.py`) | host timer, 10 min, now 1 h | `models status --json` | 28 | 163 | 28 |
+| `lifekit-fleet-publisher.timer`, `scheduled` section (`scheduled.py gateway`) | publisher run, `FLEET_SCHEDULED_EVERY` 300 s, now 900 s | `cron list --all --json` | 9 | 102 | 35 |
+| `lifekit-fleet-a2a.timer` (`a2a_threads.py --refresh`) | host timer, 10 min, now 20 min | `sessions list`, then `gateway call sessions.get` per changed session | about 21 | 124 | 62 |
+| `lifekit-openclaw-spend-guard.timer` (`auth-mode.sh mode`) | host timer, 10 min | `config get agents` (`config get auth` too until issue 890) | 10 | 129 | 71 |
+| Firstmate's custom check (outside this repo) | its own loop, about 6 min | `cron list --json`, `cron runs` | 9 | 98 | 98 |
+
+Total before: 616 CPU-s/h, about 0.17 of a core. In API mode the spend guard
+also runs `auth-mode.sh status --quick` and `probe`. Two more sources run only
+at deploy: `check-cron-declarations.sh`, which runs one `cron list` per
+`ensure-*.sh --check`, plus their `models status`, `agents list`,
+`approvals get` and `config get` calls (about 170 CPU-s per deploy). The second
+is the upgrade smoke (`scripts/upgrade-smoke/openclaw.sh`), which runs only
+when the OpenClaw pin changed. `kit-notify.sh` runs on demand.
+
+In that hour the 1-minute load averaged 12, and about 7 before other work
+started. The CLI calls were a small part of that. The rest came from worker
+sessions, another lane's CPU-load repro, `dockerd` and `containerd`, the
+gateway (about 0.2 of a core), the observability stack, and CPU steal.
+
+**Measure it again** (operator, read-only: `ps` and `/proc/loadavg`, no
+`docker exec`). Pick an hour with no deploy and no worker lane running:
+
+```bash
+out=/var/tmp/openclaw-cli-$(date -u +%Y%m%dT%H%MZ)
+( end=$((SECONDS + 3600)); while ((SECONDS < end)); do
+    ps -eo pid=,lstart=,times=,comm=,args= |
+      awk -v t="$(date +%s)" '$8 == "openclaw" || /[c]liRespawnParent/ {print t, $1, $2"-"$3"-"$4"-"$5"-"$6, $7}'
+    sleep 2
+  done > "$out.ps" ) &
+( for _ in $(seq 60); do cut -d' ' -f1 /proc/loadavg; sleep 60; done > "$out.load" ) &
+wait
+awk '{k = $2 " " $3; if ($4 > c[k]) c[k] = $4} END {for (k in c) {s += c[k]; n++}; printf "%d CLI processes, %d CPU-s in the hour\n", n, s}' "$out.ps"
+awk '{s += $1; n++} END {printf "1-minute load: mean %.2f over %d minutes\n", s / n, n}' "$out.load"
+```
+
+The 2 s sample misses at most the last 2 s of each process, so it reads a
+little low. A call's launcher and its child count as two processes. To see
+which caller made a call, use `ps -o ppid=` on the `docker exec` process,
+which is on the host.
+
 ## Rolling back the stack
 
 If a deploy of anything else breaks something, revert on `main` and let CI
@@ -4358,11 +4410,11 @@ The A2A source is `FLEET_A2A_CMD`, which the installer defaults to
 `a2a_threads.py` reading `/var/lib/lifekit-fleet/a2a-threads.json` (README "Stalled
 items"); `FLEET_A2A_CMD=` empty turns it off and the page says so
 (`stalled_sources.a2a.reason`). The cache is filled by `lifekit-fleet-a2a.timer`
-(every 10 minutes, the installer enables it): the openclaw CLI takes about 12 s per
+(every 20 minutes, the installer enables it): the openclaw CLI takes about 12 s per
 session read and 17-19 s to list the sessions, far over the publisher's 50 s build,
 so the timer's pass re-reads sessions inside a 420 s budget and the publisher only
 reads the cache. The first fill of a 30-day window of ~460 sessions takes about 14 passes,
-roughly two and a half hours; until a pass has attempted every session the source is unreadable
+roughly five hours; until a pass has attempted every session the source is unreadable
 (`stalled_sources.a2a.read: false`, "A2A threads unreadable"), never empty. A session whose
 read keeps failing is recorded as skipped (reason and time in the cache) and retried hourly
 behind the rest, so it never blocks the fill; when more than a quarter of the cached sessions
@@ -4462,7 +4514,8 @@ metrics, quota and taken feed follow. The three slow helpers run after that, on 
 slower cadence: the screen changes feed (`gh`) every 5 minutes
 (`FLEET_SCREENS_EVERY`, default 300 s), the activity journal every 15 minutes
 (`FLEET_JOURNAL_EVERY`, default 900 s) and the gateway read behind `scheduled`
-every 5 minutes (`FLEET_SCHEDULED_EVERY`, default 300 s), and none starts once the run is two
+every 15 minutes (`FLEET_SCHEDULED_EVERY`, default 900 s; each read is an `openclaw cron list`
+of about 9 CPU seconds), and none starts once the run is two
 minutes old (`FLEET_SLOW_BUDGET`, default 120 s; it stays due for the next run). A
 section that is not due leaves its previous file in place; the cadence stamps are
 `cadence-<section>` in the publisher's state directory. Each run puts its
@@ -7662,9 +7715,10 @@ old sessions.
   `openclaw_api_spend_unpriced_tokens`.
 - **What fails the unit, and what does not.** An `auth` path OpenClaw answers as
   "valid but unset ... the runtime default applies" is a valid read: `auth-mode.sh`
-  reads it as `{}`, resolves the mode from the agents' runtimes, says so in one stderr
-  line (`status --json` carries `authSource: "default"`) and the guard logs "auth config
-  unset, the runtime default applies; mode <m>" - exit 0. A gateway that is restarting
+  reads it as `{}` and says so in one stderr line (`status --json` carries
+  `authSource: "default"`) - exit 0. The mode never depends on it: `auth-mode.sh mode`,
+  which the guard runs every pass, reads only the agents half (one openclaw CLI call,
+  issue 890), so the guard's journal no longer notes an unset auth path. A gateway that is restarting
   (container missing, or `docker exec` refused with "Error response from daemon") makes
   `auth-mode.sh` exit 3; the guard then leaves `openclaw_api_spend.prom` untouched (its
   mtime stays honest for `textfile-collector-stale`), prints one journal line and exits

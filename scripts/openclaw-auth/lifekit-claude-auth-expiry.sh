@@ -2,7 +2,7 @@
 # Export the gateway's Claude credential expiries to claude_auth_expiry.prom in
 # node-exporter's textfile directory, for the claude-credential-expiring alert
 # (7 days; issue 781). Installed to /usr/local/bin by
-# scripts/host-gauge/install-host-gauges.sh and run every 10 minutes by
+# scripts/host-gauge/install-host-gauges.sh and run hourly by
 # lifekit-claude-auth-expiry.timer as the admin account (docker group, owns
 # the textfile directory). The logic lives in the deployed checkout so a merge
 # updates it without reinstalling: scripts/openclaw-auth/claude_auth_expiry.py.

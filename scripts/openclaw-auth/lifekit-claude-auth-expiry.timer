@@ -1,9 +1,12 @@
 [Unit]
-Description=Run lifekit-claude-auth-expiry every 10 minutes
+Description=Run lifekit-claude-auth-expiry hourly
 
+# Hourly, not every 10 minutes (issue 890): `openclaw models status` costs about
+# 28 CPU seconds a pass and the readers alert 7 days ahead; textfile-collector-stale
+# judges this file on the hourly cadence.
 [Timer]
 OnBootSec=6min
-OnUnitActiveSec=10min
+OnUnitActiveSec=1h
 AccuracySec=30s
 
 [Install]

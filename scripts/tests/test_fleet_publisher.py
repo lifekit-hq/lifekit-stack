@@ -2129,7 +2129,7 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     assert "__" not in (units / "lifekit-fleet-a2a.service").read_text()
     a2a_timer = configparser.ConfigParser(interpolation=None)
     a2a_timer.read_string((units / "lifekit-fleet-a2a.timer").read_text())
-    assert a2a_timer["Timer"]["OnUnitActiveSec"] == "10min"
+    assert a2a_timer["Timer"]["OnUnitActiveSec"] == "20min"
 
     script = root / "usr/local/bin/lifekit-fleet-publisher.sh"
     assert os.access(script, os.X_OK)

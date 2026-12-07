@@ -671,12 +671,13 @@ groups:
               # Age of each textfile-collector file; every gauge that writes one (the quota
               # gauge, the /tmp usage gauge, the host-group gauge, the release gauge, the
               # Ledger drift check) rewrites it every 5 minutes, so 15 minutes is
-              # three missed runs. The hourly quota-share file is the exception: its age
-              # has 6600s taken off, so the same 900 threshold means three missed hourly runs.
+              # three missed runs. The hourly files (quota share, Claude auth expiry) are the
+              # exception: their age has 6600s taken off, so the same 900 threshold means
+              # three missed hourly runs.
               expr: >-
-                (time() - node_textfile_mtime_seconds{file!~".*claude_quota_share\\.prom"})
+                (time() - node_textfile_mtime_seconds{file!~".*(claude_quota_share|claude_auth_expiry)\\.prom"})
                 or
-                (time() - node_textfile_mtime_seconds{file=~".*claude_quota_share\\.prom"} - 6600)
+                (time() - node_textfile_mtime_seconds{file=~".*(claude_quota_share|claude_auth_expiry)\\.prom"} - 6600)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -707,7 +708,7 @@ groups:
           description: >-
             node_textfile_mtime_seconds shows {{ $labels.file }} last written more than 15 minutes ago. Every gauge
             that writes into the textfile directory (the quota, /tmp usage, host-group, unit and release gauges and the Ledger
-            drift check, all systemd timers) refreshes its file every 5 minutes (the quota-share gauge
+            drift check, all systemd timers) refreshes its file every 5 minutes (the quota-share and Claude auth expiry gauges
             hourly, judged against 2 hours), so its timer or script has stopped and rules
             reading that file are seeing stale values. `systemctl --failed`, the gauge unit's journal, and
             `systemctl list-timers` on the box.
@@ -1535,7 +1536,7 @@ groups:
               # an expiry for (issue 781): the stored Claude Code login, which
               # `claude auth status` shows only when Claude Code is not on the
               # setup token, and every Anthropic OpenClaw auth profile with an
-              # expiresAt. Exported every 10 minutes by
+              # expiresAt. Exported hourly by
               # lifekit-claude-auth-expiry.timer
               # (scripts/openclaw-auth/claude_auth_expiry.py).
               expr: >-
@@ -1599,8 +1600,8 @@ groups:
               # 1 when `claude auth status` in the gateway answered but did not
               # report authMethod oauth_token (issue 781): claude-token-wrapper.py
               # could not resolve the setup token and Claude Code fell back to
-              # the stored login, or has no credential at all. Exported every
-              # 10 minutes by lifekit-claude-auth-expiry.timer
+              # the stored login, or has no credential at all. Exported hourly
+              # by lifekit-claude-auth-expiry.timer
               # (scripts/openclaw-auth/claude_auth_expiry.py).
               expr: >-
                 absent(lifekit_claude_code_auth_method{method="oauth_token"})

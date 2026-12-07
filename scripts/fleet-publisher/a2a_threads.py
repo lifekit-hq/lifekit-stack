@@ -14,7 +14,7 @@ nothing but its own cache.
 Each CLI call takes seconds (the installed CLI measured 7 s to start, about
 12 s per `sessions.get`, 17-19 s for `sessions list`), far beyond what the
 publisher's 50 s status build can spend, so the work is split in two. `--refresh`
-(run by lifekit-fleet-a2a.timer every 10 minutes) does the CLI reads: it lists the
+(run by lifekit-fleet-a2a.timer every 20 minutes) does the CLI reads: it lists the
 sessions, then re-reads the ones that are new or changed, newest first, until
 --budget seconds are spent, keeping each session's envelopes beside its
 `updatedAt` in the cache (--cache, saved after every session so a killed run

@@ -10,7 +10,7 @@ Type=oneshot
 # substitutes the placeholder at install time.
 User=__ADMIN_USER__
 # Two gateway calls (claude auth status, openclaw models status), each up to
-# 3 attempts of 1 minute; a hung gateway must not run into the next 10-minute
+# 3 attempts of 1 minute; a hung gateway must not run into the next hourly
 # pass.
 TimeoutStartSec=9min
 ExecStart=/usr/local/bin/lifekit-claude-auth-expiry.sh /var/lib/node_exporter/textfile

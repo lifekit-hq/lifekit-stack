@@ -51,7 +51,9 @@
 # A config path OpenClaw reports as "valid but unset" (auth, when never written) is a
 # valid read: the runtime default applies. It reads as {}, the mode is resolved from the
 # agents as usual, and the one line "auth config unset ... runtime default applies" says
-# so on stderr (status --json: authSource "default").
+# so on stderr (status --json: authSource "default"). `mode` reads only the agents half:
+# the mode never depends on auth, and the spend guard asks for it every 10 minutes, so
+# the auth read (a ~9 CPU-second openclaw CLI call) is not made there (issue 890).
 set -euo pipefail
 
 DOCKER="${DOCKER:-docker}"
@@ -164,6 +166,13 @@ live_config() {
   jq -n -c --arg source "$source" --slurpfile agents "$work/agents.json" --slurpfile auth "$work/auth.json" \
     'if ($agents[0] | type) == "object" and ($auth[0] | type) == "object"
      then {agents: $agents[0], auth: $auth[0], authSource: $source} else error("not objects") end' ||
+    die "the live config read through the gateway is not valid"
+}
+
+# live_agents -> {agents: ...}, the agents half alone: all mode_of needs
+live_agents() {
+  read_config agents || read_failed agents
+  jq -c 'if type == "object" then {agents: .} else error("not an object") end' "$work/agents.json" ||
     die "the live config read through the gateway is not valid"
 }
 
@@ -573,7 +582,7 @@ cmd_api() {
 case "$cmd" in
   status) cmd_status ;;
   mode)
-    live="$(live_config)" || exit $?
+    live="$(live_agents)" || exit $?
     mode_of "$live"
     ;;
   probe) probe_key ;;

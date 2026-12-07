@@ -1,9 +1,12 @@
 [Unit]
-Description=Run lifekit-fleet-a2a every 10 minutes
+Description=Run lifekit-fleet-a2a every 20 minutes
 
+# Every 20 minutes, not 10 (issue 890): a pass costs about 20 CPU seconds of
+# openclaw CLI, more while it re-reads sessions. The cache goes stale after an
+# hour (a2a_threads.STALE_AFTER), three passes.
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=10min
+OnUnitActiveSec=20min
 AccuracySec=30s
 
 [Install]

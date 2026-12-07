@@ -182,7 +182,7 @@ the stamp's critical path. Order and cadence of a run:
 | taken-for-you feed | every run | `taken-for-you.json` | under 1 s |
 | screen changes feed (`screen_changes.py`, gh) | every `FLEET_SCREENS_EVERY` s (default 300) | `screen-changes.json`, `screen-changes/` | 18 s |
 | activity journal (`activity_journal.py`) | every `FLEET_JOURNAL_EVERY` s (default 900) | `journal/` | 19 s |
-| scheduled work, gateway side (`scheduled.py gateway`) | every `FLEET_SCHEDULED_EVERY` s (default 300) | `scheduled-gateway.json` in the state directory, joined into `scheduled` from the next run | 11 s |
+| scheduled work, gateway side (`scheduled.py gateway`) | every `FLEET_SCHEDULED_EVERY` s (default 900) | `scheduled-gateway.json` in the state directory, joined into `scheduled` from the next run | 11 s |
 | the PC's own summary (`fm-on.sh` over ssh, see "The PC (remote home)") | every `PC_FETCH_EVERY` s (default 300) | `pc-summary.json` in the state directory, read into the PC entry from the next run | bounded by `PC_FETCH_TIMEOUT` (default 45 s) |
 
 - **The stamp comes first.** `fleet.prom` (`fleet_summary_generated_timestamp_seconds`,
@@ -439,7 +439,7 @@ line), never a guess.
   a thread whose `state` is completed, failed, canceled or rejected is closed).
   The installer pins `a2a_threads.py` (installed as `lifekit-fleet-a2a.py`), which
   prints the open threads from a cache (`/var/lib/lifekit-fleet/a2a-threads.json`)
-  and never calls the gateway. `lifekit-fleet-a2a.timer` (every 10 minutes) fills the
+  and never calls the gateway. `lifekit-fleet-a2a.timer` (every 20 minutes) fills the
   cache with `--refresh`: it reads the shared A2A envelopes (#542) out of the gateway's
   session records through the openclaw CLI inside the production gateway
   (`openclaw sessions list`, then `openclaw gateway call sessions.get` per session;
@@ -447,7 +447,7 @@ line), never a guess.
   list), so a pass re-reads only new or changed sessions, newest first, inside a 420 s
   budget counted after the list, saving the cache after each session; a re-read keeps the
   session's earlier cached turns, so envelopes that scrolled out of the 200-message window
-  still count. The first fill of ~460 sessions takes about 14 passes (roughly two and a half
+  still count. The first fill of ~460 sessions takes about 14 passes (roughly five
   hours); until a pass has attempted every session the source reads as unreadable, not empty. A
   session whose read fails counts as attempted: the cache records it as skipped with its
   reason, keeps its earlier turns, and retries it after an hour, behind the other sessions.

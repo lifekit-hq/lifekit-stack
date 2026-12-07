@@ -123,9 +123,9 @@ elif args[0] == "exec":
     elif rest[0] == "openclaw":
         cmd = rest[1:]
         config = load("config.json")
-        auth_gets = sum(1 for ln in open(f"{state}/_calls") if "config get auth" in ln)
+        agents_gets = sum(1 for ln in open(f"{state}/_calls") if "config get agents" in ln)
         if cmd[:2] == ["config", "get"] and (
-            flag("_config_refused") or (flag("_config_refused_after_mode") and auth_gets > 1)
+            flag("_config_refused") or (flag("_config_refused_after_mode") and agents_gets > 1)
         ):
             print("Error response from daemon: container cid123 is restarting, wait until the container is running", file=sys.stderr)
             sys.exit(1)
@@ -758,7 +758,7 @@ def test_a_transient_config_read_failure_is_retried(box):
     proc = box.auth("mode")
     assert proc.stdout.strip() == "subscription"
     gets = [c for c in box.calls() if "config get" in c]
-    assert len(gets) == 4  # agents and auth, two attempts each
+    assert len(gets) == 2  # agents alone (mode never reads auth), two attempts
 
 
 def test_a_hung_config_read_times_out_and_names_it(box, tmp_path):
@@ -1017,6 +1017,7 @@ def test_an_unset_auth_path_is_the_runtime_default_not_a_failure(box):
     box.flag("_auth_unset")
     proc = box.auth("mode")
     assert proc.stdout.strip() == "subscription"
+    proc = box.auth("status", "--quick")
     assert "runtime default applies" in proc.stderr
     assert len([c for c in box.calls() if "config get auth" in c]) == 1  # not retried
     status = json.loads(box.auth("status", "--json", "--quick").stdout)
@@ -1027,15 +1028,12 @@ def test_an_unset_auth_path_is_the_runtime_default_not_a_failure(box):
     assert 'openclaw_api_auth_mode{mode="subscription"} 1' in box.prom()
 
 
-def test_guard_says_once_that_the_mode_came_from_the_default(box):
-    box.flag("_auth_unset")
-    proc = box.run_guard()
-    assert (
-        proc.stderr.count(
-            "auth config unset, the runtime default applies; mode subscription"
-        )
-        == 1
-    )
+def test_mode_reads_only_the_agents_config(box):
+    # The spend guard asks for the mode every pass: one openclaw CLI call, not two
+    # (issue 890). The mode never depends on the auth half.
+    assert box.auth("mode").stdout.strip() == "subscription"
+    gets = [c for c in box.calls() if "config get" in c]
+    assert len(gets) == 1 and "config get agents" in gets[0]
 
 
 def test_a_restarting_gateway_exits_3_for_a_missing_container_or_refused_exec(box):
