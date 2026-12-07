@@ -429,9 +429,7 @@ def test_ledger_persona_is_installed_then_checked_on_every_deploy(
         assert "ledger persona:" not in r.stderr
 
 
-@pytest.mark.parametrize(
-    ("sweep_exit", "ok"), [(0, True), (1, False), (3, False)]
-)
+@pytest.mark.parametrize(("sweep_exit", "ok"), [(0, True), (1, False), (3, False)])
 def test_cron_declaration_drift_fails_the_deploy_after_the_rest_ran(
     env, tmp_path, sweep_exit, ok
 ):
