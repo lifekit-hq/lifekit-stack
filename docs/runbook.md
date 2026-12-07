@@ -948,7 +948,7 @@ candidates and the Rotation section of `audits/latest.md`):
 | M2 | `restated-subject` | replaces the copy with a link to the owning page, updating the owner first when the copy is newer |
 | M3 | SUSPECT contradiction candidates | the newest dated evidence wins; two owner rulings with nothing newer become an M6 call |
 | M4 | log items in the Rotation section | lifts any lasting fact from the moved entries into a page |
-| M6 | what M3 cannot settle, findings on files it may not edit | one owner-call line each, with a recommendation |
+| M6 | what M3 cannot settle, findings on files it may not edit | one owner call each through the relay `decide`, with a recommendation |
 
 Deterministic work (lint, index, rotation, archive moves) stays in the vault's
 scripts. Every edit is a git commit by `memory-model` with a `model:` subject, so
@@ -987,7 +987,7 @@ Each M6 call is one envelope through the kit-relay `decide` verb ("Decisions thr
 fleet-policy"), so it lands in fleet-policy's `p16.jsonl` with actor `kit`. A call a
 matrix row answers is a self call: `recorded` (or `refused-ruled` / `refused-repeat`
 when a ruling or his earlier answer settles it), never posted. Only a `filed` verdict
-reaches the owner, the way Kit's AGENTS.md ("Kit decides before it asks") hands a
+reaches the owner, the way Kit's AGENTS.md ("Needs you", "Decide first") hands a
 scheduled run's call to its main session: a needs-you ledger entry whose id is the call
 id and whose context quotes its rows, then a `sessions_send` to `agent:kit:main`. Each
 call is decided once: `audits/m6-decided.json` (vault-side state, not a knowledge page)

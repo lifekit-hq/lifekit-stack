@@ -51,8 +51,9 @@
 # Kit's AGENTS.md ("Needs you", "Decide first") hands a scheduled run's call to
 # its main session: a needs-you ledger entry quoting the call id and rows. Each
 # call is decided once: audits/m6-decided.json keeps one {key, verdict, id} per
-# decided call, keyed on the finding's rule and path rather than the call's
-# wording, so a call reworded the next week is not decided (or filed) again.
+# decided call, keyed on the finding (docs/runbook.md gives the key) rather
+# than the call's wording, so a call reworded the next week is not decided (or
+# filed) again.
 # The file is new with the decide path: the notify-relay list the job used to
 # keep in audits/needs-denys-state.json is never read, so the first run decides
 # every current call.
