@@ -4,7 +4,8 @@ owner ask and agent promise in the agents' chats has a receipt.
 What this file pins: only the owner's own conversations are read (no cron run,
 no deploy smoke turn, no other sender); a receipt counts when it exists where it
 lives (a task note, a captain-held item, the intake spool, a receipt file) and
-a cited id that does not exist does not; each unrouted item is filed through
+a cited id that does not exist does not; a receipt attaches to its own item
+(lifekit-stack#759); each unrouted item is filed through
 the door once, with a thread that never carries the session key; the state
 keeps the last seven days; a run checks every day after `last_day` (a missed
 day, several, a day that failed, a gap past the bound) and `--check` is the
@@ -289,7 +290,7 @@ def test_a_rerun_that_links_a_promise_differently_files_nothing_twice(env, monke
 
 
 class Scripted:
-    """One synthetic chat, a gh that knows only acme/x#12, and a model whose
+    """One synthetic chat, a gh that knows only acme/x#12 and #13, and a model whose
     answer each test scripts."""
 
     def __init__(self, env, tmp_path, monkeypatch, messages):
@@ -298,7 +299,9 @@ class Scripted:
         self.chats.write_text("".join(json.dumps(m) + "\n" for m in messages))
         gh = tmp_path / "bin/gh"
         gh.parent.mkdir()
-        gh.write_text('#!/bin/sh\n[ "$2" = repos/acme/x/issues/12 ] && echo 12\n')
+        gh.write_text(
+            '#!/bin/sh\ncase "$2" in repos/acme/x/issues/1[23]) echo ok;; *) exit 1;; esac\n'
+        )
         gh.chmod(0o755)
         monkeypatch.setenv("PATH", f"{gh.parent}{os.pathsep}{os.environ['PATH']}")
         self.model = tmp_path / "model.py"
@@ -511,6 +514,166 @@ def test_a_receipt_for_a_later_ask_does_not_route_an_earlier_promise(
     (filed,) = env.filed()
     assert filed["fingerprint"] == it["fingerprint"]
     assert "fix X" not in json.dumps(filed)
+
+
+def test_a_cited_receipt_must_be_shown_for_its_own_item(env, tmp_path, monkeypatch):
+    """lifekit-stack#759, first case: the real model gave the promise the
+    receipt of the bug the agent filed before it (and left the filed bug out).
+    A cited id counts only when an agent reply of the item's turn shows it from
+    the item's own message on, so the promise is listed and filed."""
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat("2026-11-25T10:00:00.000Z", "user", "File the bug.", owner=True),
+            chat("2026-11-25T10:00:20.000Z", "assistant", "Filed acme/x#12."),
+            chat("2026-11-25T10:00:40.000Z", "assistant", "I'll fix the timer."),
+        ),
+    )
+    doc = talk.run(DAY_25, [item("promise", 2, "fix the timer", receipt="acme/x#12")])
+    assert doc["asks_and_promises"] == 1 and doc["routed"] == 0
+    (it,) = doc["items"]
+    assert it["kind"] == "promise" and it["receipt"] is None
+    (filed,) = env.filed()
+    assert filed["fingerprint"] == it["fingerprint"]
+    # Shown for it, the same cite routes it.
+    talk.run(DAY_25 + 3600, [item("ask", 0, "File the bug", receipt="acme/x#12")])
+    assert env.doc()["items"] == [] and len(env.filed()) == 1
+
+
+def test_a_filed_it_reply_listed_as_a_promise_gives_its_ask_the_receipt(
+    env, tmp_path, monkeypatch
+):
+    """lifekit-stack#759, second case: the real model listed the agent's own
+    "Filed" reply as a promise about the ask, citing the ask's receipt. That
+    promise (its quote shows the id it cites) is the ask's receipt: the ask
+    takes it and the promise is dropped, so nothing is filed - with one ask or
+    two, each with its own receipt."""
+    one = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat(
+                "2026-11-25T10:00:00.000Z", "user", "File the export bug.", owner=True
+            ),
+            chat("2026-11-25T10:00:20.000Z", "assistant", "Filed it: acme/x#12."),
+        ),
+    )
+    doc = one.run(
+        DAY_25,
+        [
+            item("ask", 0, "File the export bug."),
+            item("promise", 1, "Filed it: acme/x#12.", about=0, receipt="acme/x#12"),
+        ],
+    )
+    assert doc["asks_and_promises"] == 1 and doc["routed"] == 1
+    assert doc["items"] == [] and env.filed() == []
+    one.chats.write_text(
+        "".join(
+            json.dumps(m) + "\n"
+            for m in (
+                chat(
+                    "2026-11-25T10:00:00.000Z",
+                    "user",
+                    "File the export bug and the timer bug.",
+                    owner=True,
+                ),
+                chat(
+                    "2026-11-25T10:00:20.000Z",
+                    "assistant",
+                    "Filed acme/x#12 for the export and acme/x#13 for the timer.",
+                ),
+            )
+        )
+    )
+    doc = one.run(
+        DAY_25 + 3600,
+        [
+            item("ask", 0, "File the export bug"),
+            item("ask", 0, "the timer bug"),
+            item("promise", 1, "Filed acme/x#12 for the export", 0, "acme/x#12"),
+            item("promise", 1, "acme/x#13 for the timer", 0, "acme/x#13"),
+        ],
+    )
+    assert doc["asks_and_promises"] == 2 and doc["routed"] == 2
+    assert doc["items"] == [] and env.filed() == []
+
+
+def test_a_filed_it_promise_with_no_ask_keeps_its_receipt_from_others(
+    env, tmp_path, monkeypatch
+):
+    """A Filed-it promise with no ask of its turn to take its receipt stays and
+    keeps it: the promise said in the same reply is still listed."""
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat("2026-11-25T10:00:00.000Z", "user", "Fix the timer.", owner=True),
+            chat("2026-11-25T10:00:10.000Z", "assistant", "ok"),
+            chat("2026-11-25T10:01:00.000Z", "user", "Also file Y.", owner=True),
+            chat(
+                "2026-11-25T10:01:20.000Z",
+                "assistant",
+                "Filed acme/x#12; I'll fix the timer tomorrow.",
+            ),
+        ),
+    )
+    doc = talk.run(
+        DAY_25,
+        [
+            item("promise", 3, "Filed acme/x#12", receipt="acme/x#12"),
+            item("promise", 3, "fix the timer tomorrow", about=0),
+        ],
+    )
+    assert doc["routed"] == 1
+    (it,) = doc["items"]
+    assert it["quote"] == "fix the timer tomorrow"
+
+
+def test_one_receipt_routes_one_piece_of_work(env, tmp_path, monkeypatch):
+    """An id no item cites routes the first item of the turn that finds it,
+    not a second piece of work said with it; a promise linked to the ask that
+    cites the same id is that ask's own work and is routed with it."""
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat(
+                "2026-11-25T10:00:00.000Z",
+                "user",
+                "File the export bug and fix the timer.",
+                owner=True,
+            ),
+            chat(
+                "2026-11-25T10:00:20.000Z",
+                "assistant",
+                "I'll fix the timer tomorrow. Filed the export bug as acme/x#12.",
+            ),
+        ),
+    )
+    doc = talk.run(
+        DAY_25,
+        [
+            item("ask", 0, "File the export bug and fix the timer."),
+            item("promise", 1, "I'll fix the timer tomorrow", about=0),
+        ],
+    )
+    assert doc["routed"] == 1
+    (it,) = doc["items"]
+    assert it["kind"] == "promise" and it["receipt"] is None
+    assert len(env.filed()) == 1
+    doc = talk.run(
+        DAY_25 + 3600,
+        [
+            item("ask", 0, "File the export bug", receipt="acme/x#12"),
+            item("promise", 1, "Filed the export bug", about=0, receipt="acme/x#12"),
+        ],
+    )
+    assert doc["routed"] == 2 and doc["items"] == []
 
 
 def test_routed_items_are_not_listed(env):
