@@ -8728,55 +8728,121 @@ Other providers are accepted, but no official SLA in v0.x.
 
 ## Claude Code OpenTelemetry
 
-Claude Code's built-in OTLP metrics export replaces, once the numbers agree,
-the hand-made `claude_quota_share_percent` path (`scripts/quota-share` +
-`scripts/quota-gauge/claude-quota-share-gauge.sh`). **That script is not
-retired yet**: keep it running until the "Claude Code usage" dashboard
+Claude Code's built-in OTLP export replaces, once the numbers agree, the
+hand-made `claude_quota_share_percent` path (`scripts/quota-share`, which
+parses session transcripts, + `scripts/quota-gauge/claude-quota-share-gauge.sh`).
+**That script is not retired yet**: keep it running until firstmate's
+absolute weighted 7-day usage agrees between the two for a full week (step 5).
+The "Claude Code usage" dashboard
 (`compose/observability/grafana/provisioning/dashboards/lifekit/claude-code.json`)
-shows the same weekly numbers as the quota-share panel on the Box dashboard.
+puts native (left) and transcript-derived (`claude_quota_share_percent`, right)
+side by side on its top row, but the two bars divide by different consumer
+sets: the native share divides by the consumers that export OTel only (today
+firstmate alone, the two VPS homes, so its bar reads the account's whole used
+percent), the transcript share by firstmate + devclaw + openclaw. Their bars do
+not match and are not compared; only firstmate is, as weighted units.
 
-Path: Claude Code (host) -> `127.0.0.1:4318` (otel-collector, loopback bind)
--> `metrics` pipeline (`deltatocumulative`) -> `prometheus` exporter `:8889`
--> Prometheus job `otel-collector-metrics` -> Grafana. The dashboard applies
+Path: Claude Code (host) -> `127.0.0.1:4318` (otel-collector, loopback bind).
+Metrics -> `metrics` pipeline (`deltatocumulative`) -> `prometheus` exporter
+`:8889` -> Prometheus job `otel-collector-metrics` -> Grafana. Events
+(`OTEL_LOGS_EXPORTER=otlp`) -> `logs` pipeline (`otlp` receiver, next to
+`filelog/docker`) -> Loki. Resource attributes become metric labels (`consumer`,
+`fm.home` -> `fm_home`) and Loki structured metadata. The dashboard applies
 quota-share's weights in PromQL (input + 5*output + 1.25*cacheCreation +
-0.1*cacheRead, x5/3 Opus/Fable, x1/3 Haiku), so the first panel is the
-measured share and the second is that share times the account's used percent.
-The captain's PC is not measured, as in the script.
+0.1*cacheRead, x5/3 Opus/Fable, x1/3 Haiku); its bottom row splits tokens and
+cost by `fm_home`. The captain's PC is not measured, as in the script: the
+collector is loopback-only, so the PC needs its own path to 4318 first (a
+follow-up).
 
 ### Operator steps
 
-1. Merge the PR; the `deploy` job recreates the collector (config is a
-   directory mount, no hot reload), publishes `127.0.0.1:4318` and reloads
-   Prometheus and Grafana provisioning. Check: `curl -s http://127.0.0.1:4318/`
-   answers (404 is fine), and Prometheus target `otel-collector-metrics` is up.
-2. Set the environment for each Claude Code consumer, in that consumer's own
-   settings `env` block or launcher (not in the harness env files from git).
-   Give each consumer its own `consumer` value, matching the quota-share names:
+1. Merge the PR; the `deploy` job reloads Grafana provisioning but leaves the
+   running collector alone (only its mounted config changed, and it has no hot
+   reload). Recreate it on the VPS:
 
    ```bash
-   CLAUDE_CODE_ENABLE_TELEMETRY=1
-   OTEL_METRICS_EXPORTER=otlp
-   OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-   OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-   OTEL_METRICS_INCLUDE_SESSION_ID=false
-   OTEL_RESOURCE_ATTRIBUTES=consumer=firstmate   # firstmate | devclaw | openclaw
+   cd /srv/lifekit-stack
+   docker compose --env-file /srv/lifekit-secrets/stack.env -f compose/docker-compose.yml \
+     up -d --no-build --force-recreate otel-collector
    ```
 
-   Containers (OpenClaw's Claude sessions, devclaw) reach the collector as
-   `http://otel-collector:4318` instead. Sessions started before the change
-   keep running without telemetry.
-3. After a day, confirm series exist (the exporter name derives from
-   `claude_code.token.usage`, unit `tokens`; if the name differs, fix the
-   expressions in `claude-code.json`):
-   `curl -s 'http://127.0.0.1:9090/api/v1/label/__name__/values' | grep claude_code`.
-4. Compare the dashboard with the Box dashboard's quota share panel over a
-   full week. Only when they agree: retire the gauge timer and
-   `scripts/quota-share` in a separate change.
+   Check:
+   `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:4318/v1/logs`
+   prints `200` (it printed `404` before the logs pipeline took `otlp`), and
+   Prometheus target `otel-collector-metrics` is up.
+2. Set the environment at user scope on the host, in the admin account's
+   `~/.claude/settings.json` `env` block (it covers every Claude Code session
+   that account starts: the fleet homes, their workers and no-mistakes runs).
+   `consumer=firstmate` matches the quota-share consumer those sessions belong
+   to:
+
+   ```bash
+   jq '.env += {
+     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+     "OTEL_METRICS_EXPORTER": "otlp",
+     "OTEL_LOGS_EXPORTER": "otlp",
+     "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+     "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318",
+     "OTEL_METRICS_INCLUDE_SESSION_ID": "false",
+     "OTEL_RESOURCE_ATTRIBUTES": "consumer=firstmate"
+   }' ~/.claude/settings.json > ~/.claude/settings.json.new \
+     && mv ~/.claude/settings.json.new ~/.claude/settings.json
+   ```
+
+   Leave `OTEL_LOG_USER_PROMPTS` and `OTEL_LOG_TOOL_DETAILS` unset: prompt text
+   and tool arguments are then never exported (events keep a prompt's length
+   and a tool's name).
+3. Tag each fleet home, in that home's untracked `.claude/settings.local.json`
+   (it overrides the user-scope value for sessions started in the home, so it
+   repeats `consumer`). `<home>` is the home directory's name (`firstmate`,
+   `fm-vps`); run once per home:
+
+   ```bash
+   f=~/<home>/.claude/settings.local.json; [ -f "$f" ] || echo '{}' > "$f"
+   jq '.env += {"OTEL_RESOURCE_ATTRIBUTES": "consumer=firstmate,fm.home=<home>"}' "$f" > "$f.new" && mv "$f.new" "$f"
+   ```
+
+   Sessions started before the change keep running without telemetry; each
+   picks the env up on its next start (the main's keeper restarts it, second
+   mates on their normal relaunch). Sessions started outside a home (workers in
+   their own worktrees) carry `consumer` without `fm_home`. Container
+   sessions (OpenClaw, devclaw) do not export; the transcript parser stays
+   their only measure.
+4. After the sessions restart and do some work, confirm:
+
+   ```bash
+   curl -s 'http://127.0.0.1:9090/api/v1/query' --data-urlencode 'query=count by (__name__, fm_home) ({__name__=~"claude_code_(token_usage_tokens|cost_usage_USD)_total"})' | jq -c '.data.result[].metric'
+   curl -s -G 'http://127.0.0.1:3100/loki/api/v1/query_range' --data-urlencode 'query={service_name="claude-code"}' --data-urlencode 'limit=5' | jq '.data.result | length'
+   ```
+
+   The first lists both metric names for each home; the second is non-zero.
+   If a metric name differs, fix the expressions in `claude-code.json`. In
+   Grafana Explore (Loki), `{service_name="claude-code"} | fm_home="<home>"`
+   shows one home's events; `event_name` (e.g. `api_request`, `tool_result`)
+   is structured metadata.
+5. Once the export has run for a full week (`increase(...[7d])` only counts
+   from its start), compare firstmate's absolute weighted 7-day units, native
+   against transcript-derived, as the admin account on the VPS:
+
+   ```bash
+   cd /srv/lifekit-stack
+   q="$(jq -r '.panels[] | select(.title == "Share of weighted 7-day usage by consumer") | .targets[0].expr | split(" / scalar(")[0]' compose/observability/grafana/provisioning/dashboards/lifekit/claude-code.json)"
+   curl -s http://127.0.0.1:9090/api/v1/query --data-urlencode "query=$q" | jq -r '.data.result[] | select(.metric.consumer == "firstmate") | .value[1]'
+   python3 scripts/quota-share/quota_share.py --json | jq '.consumers[] | select(.name == "firstmate") | .weightedUnits'
+   ```
+
+   The first is the native figure (the numerator of "Share of weighted 7-day
+   usage by consumer"), the second the transcript parser's. Native also counts
+   admin-account sessions outside quota-share's `firstmate` globs (the parser
+   lists those as unmatched in its `notes`), so it may run slightly higher.
+   Only when the two agree each day for a week: retire the firstmate part of
+   the gauge and `scripts/quota-share` in a separate change (devclaw and
+   OpenClaw keep the parser until their sessions export).
 
 Notes: `devclaw` also has its own `devclaw_tokens_total` input in the script,
 which this export does not replace until devclaw's sessions carry the tag.
 `metric_expiration` is 8d, so a consumer that stops reporting disappears from
-the dashboard after a week.
+the dashboard after a week. Events keep Loki's 14-day retention.
 
 OpenClaw vault search (`memory.search.extraPaths` over the vault mount) is
 already in `compose/openclaw-gateway/platform.patch.json` (#192, see "Vault
