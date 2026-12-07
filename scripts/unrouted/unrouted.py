@@ -16,11 +16,12 @@ This job is the mechanical safety net behind it. Once a day it:
      conversation (`claude -p`, no tools, no MCP, no settings; the cheapest
      model that passes the replay test, docs/runbook.md);
   4. looks for each one's receipt: the id the model saw cited, when an agent
-     reply shows it from the item's own message on (an ask from the owner's
-     message, a promise from the agent's), else an id an agent reply of the
-     item's turn shows from there that the model did not cite for another item
-     of the conversation; one id routes one piece of work (an ask, and a
-     promise linked to it that cites the same id); checked where it lives - a firstmate
+     reply of the item's turn shows it from the item's own message on (an ask
+     from the owner's message, a promise from the agent's) or a reply of a
+     later turn shows it and no item of that later turn cites it, else an id an
+     agent reply of the item's turn shows from there that the model did not
+     cite for another item of the conversation; within a turn one id routes one
+     piece of work, the first item to claim it; checked where it lives - a firstmate
      task note (`<home>/state/inbox[/handled]/<id>.note`), a captain-held or
      shaping item (`held-*`, `shape-*`, fm-captain-hold.sh in each home), an
      intake spool receipt (`spool:<key>`), a GitHub issue or pull request (gh),
@@ -523,13 +524,12 @@ def turn_anchor(conv: Conversation, it: dict[str, Any]) -> int:
     return 0
 
 
-def turn_replies(conv: Conversation, start: int, rest: bool = False) -> str:
+def turn_replies(conv: Conversation, start: int) -> str:
     """The agent replies of the turn an item was said in: from the item's own
-    message to the next owner message after it, or with `rest` to the end of
-    the conversation."""
+    message to the next owner message after it."""
     out = []
     for i in range(start, len(conv.messages)):
-        if i > start and not rest and conv.who(i) == "owner":
+        if i > start and conv.who(i) == "owner":
             break
         if conv.who(i) == "agent":
             out.append(str(conv.messages[i].get("text") or ""))
@@ -568,38 +568,30 @@ def extract(
     return sorted(items, key=lambda it: (it["anchor"], it["msg"], it["kind"]))
 
 
-def same_work(ask: dict[str, Any], it: dict[str, Any]) -> bool:
-    """`it` is a promise the model linked to the ask `ask`."""
-    return (
-        ask["kind"] == "ask"
-        and it["kind"] == "promise"
-        and it["about"] == ask["msg"]
-        and it["anchor"] == ask["anchor"]
-    )
-
-
 def assess(
     conv: Conversation, items: list[dict[str, Any]], receipts: Receipts, day: str
 ) -> list[dict[str, Any]]:
     """Each item with its receipt verdict, its time and, when unrouted, its
-    fingerprint. A cited id counts only when an agent reply shows it from the
-    item's own message on, in its turn or a later one; a reply's receipt the model
-    cited for another item of the conversation never routes this one; and
-    one id routes one piece of work: the first item to claim it, and a
-    promise the model linked to that ask when it cites the id too."""
+    fingerprint. A cited id counts when an agent reply of the item's turn shows
+    it from the item's own message on, or a reply of a later turn shows it and
+    no item of that later turn cites it; a reply's receipt the model cited for
+    another item of the conversation never routes this one; and within a turn
+    one id routes one piece of work, the first item to claim it."""
     cited = [set(receipts.ids(it["receipt"] or "")) for it in items]
     ok = ("found", "unchecked")
-    claimed: dict[str, dict[str, Any]] = {}  # id -> the item it routes
+    claimed: dict[int, set[str]] = {}  # turn anchor -> the ids routing its items
     verdicts: list[tuple[str | None, str | None]] = []
     for it in items:
-        shown = set(receipts.ids(turn_replies(conv, it["msg"], rest=True)))
+        shown = set(receipts.ids(turn_replies(conv, it["msg"])))
+        for j in range(it["msg"] + 1, len(conv.messages)):
+            if conv.who(j) == "owner":
+                there = [c for o, c in zip(items, cited) if o["anchor"] == j]
+                shown |= set(receipts.ids(turn_replies(conv, j))) - set().union(*there)
         own = [r for r in receipts.ids(it["receipt"] or "") if r in shown]
-        # A promise that cites the id of the ask it is about is that ask's
-        # own work, split in two: the one id routes both.
-        taken = {r for r, by in claimed.items() if not same_work(by, it)}
+        taken = claimed.setdefault(it["anchor"], set())
         verdict, rid = receipts.check(" ".join(own), taken)
         if verdict in ok and rid:
-            claimed.setdefault(rid, it)
+            taken.add(rid)
         verdicts.append((verdict, rid))
     out = []
     for n, it in enumerate(items):
@@ -608,10 +600,10 @@ def assess(
         if verdict not in ok:
             others = set().union(*(c for m, c in enumerate(cited) if m != n))
             v2, r2 = receipts.check(
-                turn_replies(conv, it["msg"]), others | set(claimed)
+                turn_replies(conv, it["msg"]), others | claimed[anchor]
             )
             if v2 in ok and r2:
-                claimed[r2] = it
+                claimed[anchor].add(r2)
             if v2 in ok or verdict is None:
                 verdict, rid = v2, r2
         routed = verdict in ok
