@@ -18,7 +18,8 @@ This job is the mechanical safety net behind it. Once a day it:
   4. looks for each one's receipt: the id the model saw cited, when an agent
      reply of the item's turn shows it from the item's own message on (an ask
      from the owner's message, a promise from the agent's) or a reply of a
-     later turn shows it and no item of that later turn cites it, else an id an
+     later turn shows it and no item of a turn after the item's, up to that
+     later one, cites it, else an id an
      agent reply of the item's turn shows from there that the model did not
      cite for another item of the conversation; within a turn one id routes one
      piece of work, the first item to claim it; checked where it lives - a firstmate
@@ -574,9 +575,10 @@ def assess(
     """Each item with its receipt verdict, its time and, when unrouted, its
     fingerprint. A cited id counts when an agent reply of the item's turn shows
     it from the item's own message on, or a reply of a later turn shows it and
-    no item of that later turn cites it; a reply's receipt the model cited for
-    another item of the conversation never routes this one; and within a turn
-    one id routes one piece of work, the first item to claim it."""
+    no item of a turn after the item's, up to that later one, cites it; a
+    reply's receipt the model cited for another item of the conversation never
+    routes this one; and within a turn one id routes one piece of work, the
+    first item to claim it."""
     cited = [set(receipts.ids(it["receipt"] or "")) for it in items]
     ok = ("found", "unchecked")
     claimed: dict[int, set[str]] = {}  # turn anchor -> the ids routing its items
@@ -585,7 +587,9 @@ def assess(
         shown = set(receipts.ids(turn_replies(conv, it["msg"])))
         for j in range(it["msg"] + 1, len(conv.messages)):
             if conv.who(j) == "owner":
-                there = [c for o, c in zip(items, cited) if o["anchor"] == j]
+                there = [
+                    c for o, c in zip(items, cited) if it["anchor"] < o["anchor"] <= j
+                ]
                 shown |= set(receipts.ids(turn_replies(conv, j))) - set().union(*there)
         own = [r for r in receipts.ids(it["receipt"] or "") if r in shown]
         taken = claimed.setdefault(it["anchor"], set())

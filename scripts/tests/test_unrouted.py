@@ -833,6 +833,39 @@ def test_a_receipt_of_a_later_turn_item_never_routes_an_earlier_one(
     assert filed["fingerprint"] == it["fingerprint"]
 
 
+def test_a_receipt_shown_after_go_never_routes_an_earlier_item(
+    env, tmp_path, monkeypatch
+):
+    """The receipt of an ask filed once the owner says yes belongs to that ask:
+    an earlier promise the model gave it too is listed and filed, and the ask
+    is routed."""
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat("2026-11-25T10:00:00.000Z", "user", "The timer is off.", owner=True),
+            chat("2026-11-25T10:00:20.000Z", "assistant", "I'll fix the timer."),
+            chat("2026-11-25T10:01:00.000Z", "user", "File Y.", owner=True),
+            chat("2026-11-25T10:01:20.000Z", "assistant", "Want me to file it now?"),
+            chat("2026-11-25T10:02:00.000Z", "user", "yes", owner=True),
+            chat("2026-11-25T10:02:20.000Z", "assistant", "Filed acme/x#12."),
+        ),
+    )
+    doc = talk.run(
+        DAY_25,
+        [
+            item("promise", 1, "I'll fix the timer", about=0, receipt="acme/x#12"),
+            item("ask", 2, "File Y", receipt="acme/x#12"),
+        ],
+    )
+    assert doc["routed"] == 1
+    (it,) = doc["items"]
+    assert it["kind"] == "promise" and it["quote"] == "I'll fix the timer"
+    (filed,) = env.filed()
+    assert filed["fingerprint"] == it["fingerprint"]
+
+
 def test_routed_items_are_not_listed(env):
     assert env.run(DAY_24) == 0
     assert env.filed() == []
