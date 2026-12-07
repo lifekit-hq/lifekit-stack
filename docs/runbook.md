@@ -8522,7 +8522,7 @@ the rule, labels, what was done and the verification result:
 | `devclaw-heartbeat-hung` (critical) | Read `/health` of the devclaw container | The restart the description prescribes (a production container) | At once: R3 |
 | `devclaw-token-burn-high` (warning) | `docker logs devclaw-devclaw-mcp-1 --tail 100` and its `/metrics` | | 2 consecutive hours |
 | `notify-relay-cannot-deliver` (critical) | `docker logs compose-notify-relay-1 --tail 100` | Repairing the Telegram bot setup | At once: R4 (the owner's incident path is down) |
-| `openclaw-run-failed` (critical) | `docker exec openclaw-openclaw-gateway-1 openclaw cron list --all`, `cron runs <id> --limit 5`, `tasks list --status failed`. Timeouts and "receipt authority unavailable" are transient: log-only (the next scheduled run is the retry). A config or code cause: ISSUE | A gateway restart; a manual re-run of a job that announces to the owner | The same job fails 3 in a row, or one error class 3 or more times in 7 days: ISSUE and report. An auth-class error: report |
+| `openclaw-run-failed` (critical) | `docker exec openclaw-openclaw-gateway-1 openclaw cron list --all`, `cron runs <id> --limit 5`, `tasks list --status failed`. Timeouts and "receipt authority unavailable" are transient: log-only (the next scheduled run is the retry). An MCP-start failure (error `Claude Code started without the OpenClaw MCP server`): re-run that job once, `cron run <id> --wait --wait-timeout 10m`, only when the failed run is the job's latest and no re-run of it was made yet; verify the re-run ended ok in `cron runs <id> --limit 2` ("MCP-start failures" below). A config or code cause: ISSUE | A gateway restart; any other manual re-run of a job that announces to the owner | The same job fails 3 in a row, or one error class 3 or more times in 7 days: ISSUE and report. An auth-class error: report |
 | `claude-oauth-token-expiring` (warning) | Prepare the branch with the date edits (`docs/secrets-runbook.md`, token rotation) | Renewing the token | First firing |
 | `claude-credential-expiring` (warning) | `docker exec openclaw-openclaw-gateway-1 claude auth status --json` (authMethod, no token value) and the wrapper's "setup token unavailable" line in the gateway log (`docs/secrets-runbook.md`, "Claude service token") | Fixing the SOPS mount or `CLAUDE_OAUTH_TOKEN`; `openclaw models auth` for an `openclaw-profile` | First firing; an already expired credential: R4 |
 | `claude-code-off-setup-token` (warning) | As `claude-credential-expiring`: find the wrapper's "setup token unavailable" line and its cause | Fixing the SOPS mount, the gateway age key or the value, then a gateway restart | First firing |
@@ -8550,6 +8550,22 @@ the rule, labels, what was done and the verification result:
 | `external-heartbeat-watchdog` | None: it fires by design (`heartbeat.yml.tmpl`) and carries no signal | | Never |
 
 A remedy that is not in the table is not unattended: report up with the diagnosis.
+
+**MCP-start failures (`openclaw-run-failed`, lifekit-stack#897).** A cron agent turn on the
+`claude-cli` runtime can fail at start-up with `Claude Code started without the
+OpenClaw MCP server (status failed). The CLI process was retired; retry the request to start a
+fresh process.`: the anthropic plugin reads Claude Code's start-up message, finds the OpenClaw
+MCP server not connected, and retires the process at that message. The run's tools, the
+message tool among them, are behind that very server and the run ends in an error, so it sent
+nothing and a re-run cannot duplicate a message. The scheduler does not re-run it: a recurring
+job re-runs early only for errors its transient classifier matches (rate limit, overload,
+network, timeout, server error), that classifier has no config key or `cron` flag, and this
+message matches none of them (checked against OpenClaw 2026.12.2, the pinned image, and the
+same code in 2026.12.4 and 2026.12.6-beta.2). Left alone, the occurrence is lost until the
+next scheduled run (leetcode-daily on 2026-12-07). So the agent that receives the alert item
+re-runs the job once, as the row says; a second MCP-start failure for the same occurrence is
+not re-run again but reported, since a repeat means the server is failing to start, not a
+one-off. Command payloads start no Claude Code process and cannot fail this way.
 
 ## External heartbeat (dead-man)
 
