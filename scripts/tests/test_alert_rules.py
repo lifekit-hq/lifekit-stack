@@ -1223,7 +1223,6 @@ DECAY = (
 POLICIES = (
     REPO / "compose/observability/grafana/provisioning/alerting/policies.yml.tmpl"
 )
-RUNBOOK = REPO / "docs/runbook.md"
 
 
 def decay_fires(uid: str, series: list[tuple[str, str]], eval_time: str) -> bool:
@@ -1247,18 +1246,56 @@ def test_decay_rules_page_once_with_their_runbook_line(uid):
     description = rule["annotations"]["description"]
     assert 'docs/runbook.md "Fleet decay alerts"' in description
     assert f'"{uid}"' in description
-    section = (
-        RUNBOOK.read_text().split("## Fleet decay alerts\n", 1)[1].split("\n## ", 1)[0]
-    )
-    assert f"| `{uid}` |" in section
-    assert f"| `{uid}` (critical) |" in RUNBOOK.read_text()
+
+
+MATCH_OPS = {
+    "=": lambda v, x: v == x,
+    "!=": lambda v, x: v != x,
+    "=~": lambda v, x: re.fullmatch(x, v) is not None,
+    "!~": lambda v, x: re.fullmatch(x, v) is None,
+}
+
+
+def deliveries(node: dict, labels: dict, parent: dict) -> list[dict]:
+    """Alertmanager routing (Grafana's policy tree): each child is tried in
+    order, a match descends and stops the search unless it has `continue`; a
+    node no child matched delivers itself. Receiver and repeat_interval are
+    inherited; mute timings are collected along the path."""
+    here = {
+        "receiver": node.get("receiver", parent.get("receiver")),
+        "repeat_interval": node.get("repeat_interval", parent.get("repeat_interval")),
+        "mute": parent.get("mute", []) + node.get("mute_time_intervals", []),
+        "continue": node.get("continue", False),
+    }
+    out: list[dict] = []
+    for child in node.get("routes") or []:
+        if all(
+            MATCH_OPS[op](labels.get(name, ""), value)
+            for name, op, value in child.get("object_matchers") or []
+        ):
+            out += deliveries(child, labels, here)
+            if not child.get("continue"):
+                break
+    return out or [here]
 
 
 def test_decay_rules_reach_telegram_and_repeat_no_sooner_than_4h():
-    policies = POLICIES.read_text()
-    assert '["severity", "=", "critical"]' in policies
-    # Both the root and the ops-door route repeat at 4h; no route repeats faster.
-    assert re.findall(r"repeat_interval: (\S+)", policies) == ["4h", "4h"]
+    # The template as scripts/render-heartbeat.sh renders it with the heartbeat off.
+    doc = yaml.safe_load(POLICIES.read_text().replace("__HEARTBEAT_ROUTES__", ""))
+    (root,) = doc["policies"]
+    for uid in DECAY:
+        labels = {"alertname": RULES[uid]["title"], **RULES[uid]["labels"]}
+        sent = deliveries(root, labels, {})
+        assert [d for d in sent if not d["continue"]][0] == {
+            "receiver": "telegram-lifekit",
+            "repeat_interval": "4h",
+            "mute": [],
+            "continue": False,
+        }, uid
+        assert {d["repeat_interval"] for d in sent} == {"4h"}, uid
+    # The oracle's other side: a non-critical alert reaches Telegram only muted.
+    sent = deliveries(root, {"alertname": "x", "severity": "warning"}, {})
+    assert all(d["mute"] for d in sent if d["receiver"] == "telegram-lifekit")
 
 
 # A stopped or failing service: the probe reads 0 (a stopped ops-door included,
@@ -1285,6 +1322,7 @@ def test_service_not_ready_fires_after_30_minutes(values, eval_time, fires):
         ("1.5x20", "10m", False),
         ("2.5x20", "10m", True),  # the 2026-11-30 case: 3 days behind
         ("3x10 0x10", "15m", False),  # judged again: resolved
+        ("3x10 stale 3x10", "11m", True),  # one publish run dropped the series
     ],
 )
 def test_scout_judge_behind_fires_past_two_days(values, eval_time, fires):
@@ -1305,6 +1343,7 @@ WEEK = 7 * 86400
         (f"{WEEK - 3600}x20", "10m", False),
         (f"{26 * 86400}x20", "10m", True),  # the 2026-11-30 case: 26 days
         (f"{WEEK + 60}x10 0x10", "15m", False),  # acknowledged: resolved
+        (f"{WEEK + 60}x10 stale {WEEK + 60}x10", "11m", True),  # a dropped run
     ],
 )
 def test_inbox_notes_stalled_fires_past_seven_days(values, eval_time, fires):

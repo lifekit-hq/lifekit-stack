@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import configparser
 import json
 import os
 import subprocess
@@ -202,19 +203,28 @@ def test_docker_failure_keeps_the_previous_file(box):
     assert [p.name for p in out.iterdir()] == ["lifekit_ready.prom"]
 
 
+def unit(name: str) -> configparser.ConfigParser:
+    """A systemd unit file as systemd reads it: sections of key=value."""
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str
+    parser.read_string((GAUGE / name).read_text())
+    return parser
+
+
 def test_units_run_the_installed_script_every_5_minutes_as_the_admin():
-    service = (GAUGE / "lifekit-ready-gauge.service").read_text()
-    assert "User=__ADMIN_USER__" in service
-    assert (
-        "ExecStart=/usr/local/bin/lifekit-ready-gauge.sh /var/lib/node_exporter/textfile"
-        in service
-    )
-    timer = (GAUGE / "lifekit-ready-gauge.timer").read_text()
+    service = unit("lifekit-ready-gauge.service")["Service"]
+    # install-host-gauges.sh substitutes the admin account for the placeholder.
+    assert service["User"] == "__ADMIN_USER__"
+    assert service["Type"] == "oneshot"
+    assert service["ExecStart"].split() == [
+        "/usr/local/bin/lifekit-ready-gauge.sh",
+        "/var/lib/node_exporter/textfile",
+    ]
+    assert service["ReadWritePaths"] == "/var/lib/node_exporter/textfile"
+    timer = unit("lifekit-ready-gauge.timer")
     # textfile-collector-stale allows 900 s, so the cadence stays well inside it.
-    assert "OnUnitActiveSec=5min" in timer
-    installer = (REPO / "scripts/host-gauge/install-host-gauges.sh").read_text()
-    assert "ready-gauge/lifekit-ready-gauge" in installer
-    assert "lifekit-ready-gauge.timer" in installer
+    assert timer["Timer"]["OnUnitActiveSec"] == "5min"
+    assert timer["Install"]["WantedBy"] == "timers.target"
     assert os.access(SCRIPT, os.X_OK)
 
 

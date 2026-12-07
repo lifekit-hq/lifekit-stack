@@ -5244,13 +5244,21 @@ def test_an_announced_scout_day_without_a_judge_record_is_stalled(homes):
         "announced": 10,
         "open": 8,
         "oldest": 1799827200,
-        "lag_days": 2,
+        # The 11-18..24 hole is older than the newest judged day (11-25): only
+        # 11-26, announced an hour ago, counts.
+        "lag_days": 0.04,
     }
     # The judge's row for a day clears it.
     with (judge / "data/scout/judged.tsv").open("a") as fh:
         fh.write("2026-11-18\tgh:a\tdrop\n")
     assert homes.run(side_home(homes), **env).returncode == 0
     assert [r["id"] for r in judge_rows(status(homes))] == week[1:]
+    # The judge current again: no lag, while the old hole stays stalled.
+    (judge / "data/scout/digest/2026-11-26.md").write_text("# digest\n")
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert [r["id"] for r in judge_rows(page)] == week[1:]
+    assert page["stalled_sources"]["scout_judge"]["lag_days"] == 0
 
 
 def test_a_missing_judge_record_leaves_scout_judging_unread(homes):
@@ -8251,6 +8259,31 @@ def test_a_backdated_announced_day_publishes_the_judge_lag_and_clears(homes):
     assert prom_values(homes)["fleet_scout_judge_lag_days"] == 0
 
 
+def test_the_judge_lag_counts_from_the_newest_judged_day(homes):
+    scout_days(homes, {"2026-11-20": ["harness\tgh:a x y"]}, sent_age=10 * DAY)
+    scout_days(homes, {"2026-11-25": ["harness\tgh:a x y"]}, sent_age=6 * DAY)
+    scout_days(homes, {"2026-11-26": ["harness\tgh:a x y"]}, sent_age=3 * DAY)
+    state = scout_days(homes, {"2026-11-27": ["harness\tgh:a x y"]}, sent_age=DAY)
+    judge = homes.tmp / "fm"
+    (judge / "data/scout").mkdir(parents=True)
+    (judge / "data/scout/judged.tsv").write_text("2026-11-25\tgh:a\taccept\n")
+    env = {"FLEET_SCOUT_STATE": str(state), "FLEET_SCOUT_JUDGE": str(judge)}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    source = status(homes)["stalled_sources"]["scout_judge"]
+    # 11-26 and 11-27 wait behind the newest judged day: 3 days, from 11-26.
+    # The 10-day-old hole at 11-20 is a stalled row, not lag.
+    assert (source["open"], source["oldest"]) == (3, NOW - 10 * DAY)
+    assert source["lag_days"] == 3
+    assert prom_values(homes)["fleet_scout_judge_lag_days"] == 3
+    # Judging the newest day alone makes the judge current; 11-20 and 11-26
+    # stay stalled.
+    with (judge / "data/scout/judged.tsv").open("a") as fh:
+        fh.write("2026-11-27\tgh:a\tdrop\n")
+    assert homes.run(side_home(homes), **env).returncode == 0
+    assert prom_values(homes)["fleet_scout_judge_lag_days"] == 0
+    assert [r["id"] for r in judge_rows(status(homes))] == ["2026-11-20", "2026-11-26"]
+
+
 def test_an_unread_judge_publishes_no_lag_gauge(homes):
     assert homes.run(side_home(homes)).returncode == 0
     assert "fleet_scout_judge_lag_days" not in prom_values(homes)
@@ -8362,8 +8395,9 @@ def test_self_check_line_states_each_rule(homes, fake_prom):
 
 def test_self_check_names_an_old_note_in_days(homes, fake_prom):
     url, answers, _ = fake_prom
-    query = 'fleet_stalled_oldest_age_seconds{source="note"}'
-    answers[query] = [sample(26 * DAY)]
+    answers['last_over_time(fleet_stalled_oldest_age_seconds{source="note"}[15m])'] = [
+        sample(26 * DAY)
+    ]
     assert homes.run(side_home(homes), FLEET_PROM_URL=url).returncode == 0
     check = status(homes)["self_check"]
     assert checks_by_id(status(homes))["inbox-notes-stalled"]["state"] == "alert"

@@ -2495,17 +2495,19 @@ def scout_judge_stalls(
                 "lenses": lenses,
             }
         )
-    oldest = min(unjudged, default=None)
+    newest = max(judged, default="")
+    behind = min((since for _, day, since in announced if day > newest), default=None)
     return rows, {
         "read": True,
         "reason": None,
         "announced": len(announced),
         "open": len(unjudged),
-        "oldest": oldest,
-        # The judge's lag: days since the oldest announced day not yet judged
-        # was announced, 0 when every announced day is judged. Published as
+        "oldest": min(unjudged, default=None),
+        # The judge's lag: days since the oldest announced day newer than the
+        # newest judged day was announced, 0 when the judge is current. Older
+        # holes stay stalled rows but do not hold the lag up. Published as
         # fleet_scout_judge_lag_days for the scout-judge-behind alert.
-        "lag_days": 0 if oldest is None else round(max(0, now - oldest) / 86400, 2),
+        "lag_days": 0 if behind is None else round(max(0, now - behind) / 86400, 2),
     }
 
 
@@ -3445,7 +3447,7 @@ SELF_CHECKS: tuple[dict[str, Any], ...] = (
     {
         "id": "scout-judge-behind",
         "title": "scout judge",
-        "query": "fleet_scout_judge_lag_days",
+        "query": "last_over_time(fleet_scout_judge_lag_days[15m])",
         "op": "gt",
         "threshold": 2,
         "days": 1,
@@ -3453,7 +3455,7 @@ SELF_CHECKS: tuple[dict[str, Any], ...] = (
     {
         "id": "inbox-notes-stalled",
         "title": "inbox notes",
-        "query": 'fleet_stalled_oldest_age_seconds{source="note"}',
+        "query": 'last_over_time(fleet_stalled_oldest_age_seconds{source="note"}[15m])',
         "op": "gt",
         "threshold": 604800,
         "days": 86400,

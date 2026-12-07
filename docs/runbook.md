@@ -4906,13 +4906,15 @@ clears. Each description names its line below.
 | Rule | Fires when | Source | First look |
 | --- | --- | --- | --- |
 | `service-not-ready` | `lifekit_ready{project,service}` was 0 in every probe for 30 min (a stopped container reads 0) | the readiness probe below | `docker ps -a`, the service's logs, then `curl` its ready path on the container address |
-| `scout-judge-behind` | `fleet_scout_judge_lag_days` > 2 | fleet publisher, `stalled_sources.scout_judge.lag_days` | the judging home's watch loop and scout-judge task; `data/scout/judged.tsv` |
+| `scout-judge-behind` | `fleet_scout_judge_lag_days` > 2 (counted from the oldest announced day newer than the newest judged day) | fleet publisher, `stalled_sources.scout_judge.lag_days` | the judging home's watch loop and scout-judge task; `data/scout/judged.tsv` |
 | `inbox-notes-stalled` | `fleet_stalled_oldest_age_seconds{source="note"}` > 7 days | fleet publisher, `stalled_sources.inbox` | the fleet page's stalled list (`source` note) names each note and home |
 | `fleet-summary-invalid-24h` | `fleet_summary_valid` not 1 once in 24 h | fleet publisher | as `fleet-summary-invalid` (alert triage below) |
 
 The windows sit inside the queries (`max_over_time`, plus an `offset` clause
 that needs the series as old as the window), so a deploy's Grafana reload never
-restarts the clock and a series that is new cannot page.
+restarts the clock and a series that is new cannot page. The two publisher
+gauges are read through `last_over_time(...[15m])`, so one failed publish run
+that drops the series neither resolves a firing alert nor pages it again.
 
 **Self-check line.** The fleet page's status page carries `self_check`
 (`scripts/fleet-publisher/README.md` "Status page sections"): each of the four
@@ -4921,6 +4923,8 @@ threshold, and one `line` such as `Self-check: readiness ok; scout judge ok
 (0.4 d); inbox notes ALERT; fleet summary ok`. `no data` means the rule cannot
 fire because its source is not publishing; `unknown` means Prometheus did not
 answer. A test keeps `SELF_CHECKS` in `fleet_status.py` equal to the rules.
+The fleet page shows the line once lifekit-dashboard#306 lands; until then read
+it from the published JSON (the `jq` line below).
 
 **Readiness probe.** `scripts/ready-gauge/lifekit-ready-gauge.sh` runs every 5
 minutes from `lifekit-ready-gauge.timer` as the admin account and writes

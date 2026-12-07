@@ -2306,10 +2306,11 @@ groups:
             model:
               refId: A
               # Part 3 of 4. fleet_scout_judge_lag_days (scripts/fleet-publisher/): days
-              # since the oldest announced scout day not yet judged was announced, 0 when
-              # every announced day is judged; absent when the judge is not read. Same
-              # query in SELF_CHECKS.
-              expr: fleet_scout_judge_lag_days
+              # since the oldest announced scout day newer than the newest judged day
+              # was announced, 0 when the judge is current; absent when the judge is
+              # not read. The 15m window rides out a publish run that drops the series,
+              # so a failed run neither resolves nor re-pages. Same query in SELF_CHECKS.
+              expr: last_over_time(fleet_scout_judge_lag_days[15m])
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -2356,8 +2357,9 @@ groups:
               # Part 4 of 4. fleet_stalled_oldest_age_seconds{source="note"}
               # (scripts/fleet-publisher/): the age of the oldest fm-inbox note past
               # inbox.hours (fleet-stalled.json), 0 when none is; fleet_stalled_items
-              # {source="note"} counts them. Same query in SELF_CHECKS.
-              expr: fleet_stalled_oldest_age_seconds{source="note"}
+              # {source="note"} counts them. The 15m window rides out a publish run
+              # that drops the series. Same query in SELF_CHECKS.
+              expr: last_over_time(fleet_stalled_oldest_age_seconds{source="note"}[15m])
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200

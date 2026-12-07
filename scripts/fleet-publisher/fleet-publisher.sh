@@ -91,8 +91,9 @@
 #   fleet_home_summary_invalid_reason{home,kind}  1 per invalid home, info-style: kind is the summary's
 #                                                 invalidity.kind (unpublished / unspecified when it has none);
 #                                                 the reason text is the homes[] row's, on the fleet page
-#   fleet_scout_judge_lag_days                    days since the oldest announced scout day not yet judged
-#                                                 was announced, 0 when all are; absent when the judge is not read
+#   fleet_scout_judge_lag_days                    days since the oldest announced scout day newer than the newest
+#                                                 judged day was announced, 0 when the judge is current; absent
+#                                                 when the judge is not read
 #   fleet_stalled_items{source="note"}            fm-inbox notes past inbox.hours, all homes; absent when unread
 #   fleet_stalled_oldest_age_seconds{source="note"}  the oldest of them, 0 when none
 #   fleet_publisher_last_success_timestamp_seconds
