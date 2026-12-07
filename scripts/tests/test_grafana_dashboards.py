@@ -65,16 +65,23 @@ def test_node_exporter_collectors():
         "--collector.disable-defaults",
         "--collector.filesystem",
         "--collector.meminfo",
-        "--collector.loadavg",
     ):
         assert flag in command
+    # dropped by the metrics census (docs/metrics-census.md): nothing read them
+    for flag in ("--collector.loadavg", "--collector.pressure"):
+        assert flag not in command
 
 
-def test_box_dashboard_has_runway_and_share_panels():
+def test_box_dashboard_has_runway_and_series_panels():
     d = json.loads((PROV / "dashboards/lifekit/box.json").read_text())
     exprs = {t["expr"]: p["title"] for p in d["panels"] for t in p.get("targets", [])}
     assert exprs["claude_quota_runway_seconds"] == "Quota runway"
-    assert exprs["claude_quota_share_percent"] == "Quota share by consumer"
+    # the metrics census's after-trim count beside its before number (issue #802)
+    assert exprs['count({__name__=~".+"})'] == "Series in Prometheus"
+    assert exprs["sum(scrape_samples_scraped)"] == "Series in Prometheus"
+    assert exprs["vector(26594)"] == "Series in Prometheus"
+    # the quota-share gauge was removed from Box only
+    assert not any("claude_quota_share_percent" in e for e in exprs)
     # no panel overlaps another on the grid
     cells = set()
     for p in d["panels"]:
@@ -101,9 +108,8 @@ def test_runway_status_and_window_are_unitless_and_unthresholded():
 
 def test_quota_panels_show_only_current_values():
     d = json.loads((PROV / "dashboards/lifekit/box.json").read_text())
-    for title in ("Quota runway", "Quota share by consumer"):
-        (panel,) = [p for p in d["panels"] if p["title"] == title]
-        assert all(t["instant"] and not t["range"] for t in panel["targets"]), title
+    (panel,) = [p for p in d["panels"] if p["title"] == "Quota runway"]
+    assert all(t["instant"] and not t["range"] for t in panel["targets"])
 
 
 def test_runway_panel_shows_projected_exhaustion_as_instant_datetime():

@@ -1,4 +1,4 @@
-# Loki single-binary, filesystem storage (FR-005). ~14d retention enforced by the compactor plus a
+# Loki single-binary, filesystem storage (FR-005). ~7d retention enforced by the compactor plus a
 # per-stream ingestion cap so log volume can't take down the VPS (SC-004).
 auth_enabled: false
 
@@ -29,7 +29,9 @@ schema_config:
         period: 24h
 
 limits_config:
-  retention_period: 336h        # 14 days
+  # 7 days: the readers are two 2-minute alert queries and the runbook's
+  # crash forensics, all inside a week (docs/metrics-census.md, issue #802).
+  retention_period: 168h        # 7 days
   reject_old_samples: true
   reject_old_samples_max_age: 168h
   ingestion_rate_mb: 8

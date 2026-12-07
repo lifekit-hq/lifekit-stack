@@ -1,0 +1,430 @@
+"""The metrics census (scripts/lint/metrics-census.py, docs/metrics-census.md).
+
+What this file pins: the committed census passes its own lint; PromQL name
+extraction skips functions, keywords, labels, numbers and durations; keep/drop
+relabelling on __name__ is read the way Prometheus applies it; a conditional
+textfile series is credited to the gauge whose writer names it; and on a
+synthetic repo, `--live` regeneration plus hand-set verdicts lints clean, while a
+new job with no row, a keep-list name no reader uses, a reader of a dropped name,
+a verdict that disagrees with the relabelling, a panel nothing points at and a
+cited reader that does not exist each fail. Prometheus is a fake; no network.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("yaml")
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts/lint/metrics-census.py"
+
+spec = importlib.util.spec_from_file_location("metrics_census", SCRIPT)
+mc = importlib.util.module_from_spec(spec)
+sys.modules["metrics_census"] = mc
+spec.loader.exec_module(mc)
+
+
+def test_committed_census_lints_clean():
+    assert mc.lint(mc.CENSUS.read_text()) == []
+
+
+@pytest.mark.parametrize(
+    "expr, names",
+    [
+        ('sum by (job) (rate(a_total{job="x"}[5m])) > 1e12', {"a_total"}),
+        ("time() - b_seconds offset 1h > 3 * 3600", {"b_seconds"}),
+        ("c and on (instance) d unless ignoring(x) e", {"c", "d", "e"}),
+        ("max_over_time(f[30m:1m]) # comment g\n> bool 0.5", {"f"}),
+        ('count({__name__=~".+"})', set()),
+        ('label_replace(h, "dst", "$1", "src", "(.*)")', {"h"}),
+    ],
+)
+def test_promql_names(expr, names):
+    assert mc.promql_names(expr) == names
+
+
+CLASH_KEEP = {
+    "source_labels": ["exported_job", "exported_instance", "__name__"],
+    "action": "keep",
+    "regex": "[^;].*|;[^;].*|;;(?:a|b_total)",
+}
+UNREAD = {
+    "source_labels": ["exported_job", "exported_instance"],
+    "action": "drop",
+    "regex": ";",
+}
+
+
+def test_relabelling_on_name():
+    # Prometheus joins the source labels' values with `;` (empty when unset) and
+    # fullmatches the regex against that string.
+    keep = [{"source_labels": ["__name__"], "action": "keep", "regex": "a|b_total"}]
+    other = [{"source_labels": ["job"], "action": "drop", "regex": "x"}]
+    assert mc.survives(keep, "a") and mc.survives(keep, "b_total")
+    assert not mc.survives(keep, "a_bucket")  # fullmatch, like Prometheus
+    assert mc.survives(other, "a") and mc.survives([], "a")
+    assert mc.kept_names(keep) == {"a", "b_total"}
+    assert mc.kept_names([CLASH_KEEP]) == {"a", "b_total"}
+    assert mc.survives([CLASH_KEEP], "a") and not mc.survives([CLASH_KEEP], "c")
+    assert not mc.survives([UNREAD], "a")
+    assert mc.drops_all([UNREAD]) and not mc.drops_all([CLASH_KEEP])
+
+
+def test_trims_keep_series_carrying_exported_job_or_instance():
+    # the platform contract's `labels` item counts stored series with exported_job
+    # or exported_instance; a trim must not hide them
+    for configs in ([CLASH_KEEP], [UNREAD]):
+        assert mc.survives(configs, "c", exported_job="basket")
+        assert mc.survives(configs, "c", exported_instance="x:1")
+        assert mc.keeps_clashes(configs)
+    name_only = [{"source_labels": ["__name__"], "action": "keep", "regex": "a"}]
+    drop_all_names = [{"source_labels": ["__name__"], "action": "drop", "regex": ".+"}]
+    assert not mc.survives(name_only, "c", exported_job="basket")
+    assert not mc.keeps_clashes(name_only)
+    assert not mc.keeps_clashes(drop_all_names)
+
+
+def test_owner_textfile_prefers_the_longest_shared_prefix():
+    writers = {
+        "fleet.prom": {"fleet_stalled_age", "x"},
+        "fleet_lane.prom": {"other"},
+        "host.prom": {"fleet_stalled_age"},
+    }
+    assert mc.owner_textfile("fleet_stalled_age", writers) == "fleet.prom"
+    assert mc.owner_textfile("nobody_writes_this", writers) is None
+
+
+# --------------------------------------------------------------------------
+# a synthetic repo
+
+PROM_YML = """\
+scrape_configs:
+  - job_name: app
+    static_configs: [{targets: ['app:1']}]
+    metric_relabel_configs:
+      - source_labels: [exported_job, exported_instance, __name__]
+        action: keep
+        regex: "[^;].*|;[^;].*|;;(?:a_read)"
+  - job_name: quiet
+    static_configs: [{targets: ['quiet:1']}]
+    metric_relabel_configs:
+      - source_labels: [exported_job, exported_instance]
+        regex: ";"
+        action: drop
+  - job_name: node-exporter
+    static_configs: [{targets: ['node:1']}]
+    metric_relabel_configs:
+      - source_labels: [exported_job, exported_instance, __name__]
+        action: keep
+        regex: "[^;].*|;[^;].*|;;(?:g_read|g_cond)"
+  - job_name: grafana
+    static_configs: [{targets: ['grafana:1']}]
+    metric_relabel_configs:
+      - source_labels: [exported_job, exported_instance, __name__]
+        action: keep
+        regex: "[^;].*|;[^;].*|;;(?:grafana_http_request_duration_seconds_count)"
+"""
+
+ALERTS = """\
+groups:
+  - name: g
+    rules:
+      - uid: target-down
+        data: [{datasourceUid: prometheus, model: {expr: "up == 0"}}]
+      - uid: a-high
+        data: [{datasourceUid: prometheus, model: {expr: "a_read > 1"}}]
+      - uid: g-cond
+        data: [{datasourceUid: prometheus, model: {expr: "g_cond > 0 or g_read < 1"}}]
+"""
+
+BOX = {
+    "uid": "box",
+    "title": "Box",
+    "panels": [
+        {"id": 1, "type": "stat", "title": "A", "targets": [{"expr": "a_read"}]},
+        {"id": 2, "type": "alertlist", "title": "Alerts"},
+    ],
+}
+
+CENSUS = """\
+# Census
+
+Generated 2026-01-01: 0 series in Prometheus, 0 Grafana dashboard opens in the last 30 days.
+
+{blocks}
+"""
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
+    obs = tmp_path / "compose/observability"
+    (obs / "prometheus").mkdir(parents=True)
+    (obs / "prometheus/prometheus.yml").write_text(PROM_YML)
+    (obs / "prometheus/rules.yml").write_text("groups: []\n")
+    (obs / "grafana/provisioning/alerting").mkdir(parents=True)
+    (obs / "grafana/provisioning/alerting/rules.yml").write_text(ALERTS)
+    (obs / "grafana/provisioning/dashboards/lifekit").mkdir(parents=True)
+    (obs / "grafana/provisioning/dashboards/lifekit/box.json").write_text(
+        json.dumps(BOX)
+    )
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/runbook.md").write_text("# Runbook\n\n## Census\n")
+    (tmp_path / "scripts/lint").mkdir(parents=True)
+    (tmp_path / "scripts/lint/metrics-census.py").write_text("")
+    (tmp_path / "scripts/gauge.sh").write_text(
+        'out=/textfile/g.prom\necho "g_read 1" >"$out"\n[ -e x ] && echo "g_cond 1"\n'
+    )
+    # a script that sends PromQL for a_read, and one that names g_read only in
+    # its docstring and a comment
+    (tmp_path / "scripts/reader.py").write_text(
+        '"""Report."""\n'
+        "URL = 'http://prom/api/v1/query'\n"
+        "QUERY = 'sum(rate(a_read[5m]))'\n"
+    )
+    (tmp_path / "scripts/poller.py").write_text(
+        '"""Polls /api/v1/query; g_read is no use here (no rule name)."""\n'
+        "def poll():\n"
+        '    """g_read again."""\n'
+        "    return 'up'  # not g_read\n"
+    )
+    textfile = tmp_path / "textfile"
+    textfile.mkdir()
+    (textfile / "g.prom").write_text("# HELP g_read x\ng_read 1\ng_unread 2\n")
+
+    for name, path in {
+        "REPO": tmp_path,
+        "CENSUS": tmp_path / "docs/metrics-census.md",
+        "RUNBOOK": tmp_path / "docs/runbook.md",
+        "PROM_YML": obs / "prometheus/prometheus.yml",
+        "PROM_RULES": obs / "prometheus/rules.yml",
+        "ALERTING": obs / "grafana/provisioning/alerting",
+        "DASHBOARDS": obs / "grafana/provisioning/dashboards/lifekit",
+        "SCRIPTS": tmp_path / "scripts",
+    }.items():
+        monkeypatch.setattr(mc, name, path)
+
+    # what Prometheus stores after the trim (g.prom's unread name is dropped)
+    stored = {
+        ("a_read", "app"): 2,
+        ("g_read", "node-exporter"): 1,
+        ("grafana_http_request_duration_seconds_count", "grafana"): 4,
+    }
+    for job in ("app", "quiet", "node-exporter", "grafana"):
+        stored[("up", job)] = 1
+    exposed = {"app": 40, "quiet": 9, "node-exporter": 12, "grafana": 30}
+
+    def prom_query(base, query):
+        if query.startswith("count by (__name__, job)"):
+            return [
+                {"metric": {"__name__": n, "job": j}, "value": [0, str(c)]}
+                for (n, j), c in stored.items()
+            ]
+        if query.startswith("sum by (job) (scrape_samples_scraped)"):
+            return [
+                {"metric": {"job": j}, "value": [0, str(c)]} for j, c in exposed.items()
+            ]
+        if query == mc.OPENS:
+            return [{"metric": {}, "value": [0, "3"]}]
+        raise AssertionError(query)
+
+    monkeypatch.setattr(mc, "prom_query", prom_query)
+    blocks = "\n\n".join(
+        f"{mc.BEGIN.format(n)}\n{mc.END.format(n)}"
+        for n in ("sources", "names", "panels")
+    )
+    return {
+        "root": tmp_path,
+        "textfile": textfile,
+        "skeleton": CENSUS.format(blocks=blocks),
+        "stored": stored,
+    }
+
+
+VERDICTS = {
+    "app": "trim",
+    "quiet": "drop",
+    "node-exporter": "trim",
+    "grafana": "trim",
+    "g.prom": "trim",
+}
+
+
+def _filled(text: str) -> str:
+    """Set every row's verdict and reason, and point the alert list at the runbook."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"\| `([^`]+)` \|", line)
+        if m and m.group(1) in VERDICTS and line.endswith("| ? |  |"):
+            line = line[: -len("| ? |  |")] + f"| {VERDICTS[m.group(1)]} | because |"
+        if line.startswith("| `box#2` |"):
+            line = line[: -len(" |")] + "`runbook:Census` |"
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def _census(fake) -> str:
+    return _filled(mc.live("http://prom", fake["textfile"], fake["skeleton"]))
+
+
+def test_live_regeneration_then_verdicts_lint_clean(fake):
+    text = _census(fake)
+    assert mc.lint(text) == []
+    assert "Generated " in text and ": 11 series in Prometheus, 3 Grafana" in text
+    names = {n.name: n for n in mc.read_names(text)}
+    # a conditional series absent from Prometheus is credited to its writer's gauge
+    assert names["g_cond"].source == "g.prom" and names["g_cond"].series == "0"
+    assert names["a_read"].source == "app"
+    rows = mc.read_sources(text)
+    assert rows["app"].exposed == "41"  # before relabelling, plus `up`
+    assert rows["g.prom"].exposed == "2"  # sample lines in the file
+    assert rows["node-exporter"].exposed == "11"  # textfile lines not counted twice
+    assert "`alert:target-down`" in rows["quiet"].readers
+    # a script is credited with the PromQL it sends, not a name in its docstring
+    assert "`script:scripts/reader.py`" in names["a_read"].readers
+    assert "script:scripts/poller.py" not in text
+    # a second run keeps the verdicts and the runbook pointer
+    again = mc.live("http://prom", fake["textfile"], text)
+    assert mc.lint(again) == []
+
+
+def _rewrite(path: Path, old: str, new: str) -> None:
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+
+
+def test_new_job_without_a_row_fails(fake):
+    text = _census(fake)
+    with mc.PROM_YML.open("a") as f:
+        f.write("  - job_name: newcomer\n    static_configs: [{targets: ['n:1']}]\n")
+    assert "scrape job `newcomer` has no sources row" in mc.lint(text)
+
+
+def test_new_textfile_gauge_without_a_row_fails(fake):
+    text = _census(fake)
+    (fake["root"] / "scripts/other.sh").write_text("echo x > /textfile/other.prom\n")
+    assert "textfile gauge `other.prom` has no sources row" in mc.lint(text)
+
+
+def test_keeping_a_name_no_reader_uses_fails(fake):
+    text = _census(fake)
+    _rewrite(mc.PROM_YML, ";;(?:a_read)", ";;(?:a_read|a_unread)")
+    assert any("keeps `a_unread`" in e for e in mc.lint(text))
+
+
+def test_reading_a_dropped_name_fails(fake):
+    text = _census(fake)
+    _rewrite(mc.PROM_YML, ";;(?:a_read)", ";;(?:a_other)")
+    errors = mc.lint(text)
+    assert any("names row `a_read` is read" in e for e in errors)
+
+
+def test_new_reader_without_a_names_row_fails(fake):
+    text = _census(fake)
+    _rewrite(
+        mc.ALERTING / "rules.yml", 'expr: "a_read > 1"', 'expr: "a_read > new_thing"'
+    )
+    assert any("reads `new_thing`, which has no names row" in e for e in mc.lint(text))
+
+
+def test_verdict_must_match_the_relabelling(fake):
+    text = _census(fake)
+    trimmed_quiet = text.replace("| drop | because |", "| trim | because |")
+    assert any(
+        "sources row `quiet`: trim, but the job's relabelling keeps nothing" in e
+        for e in mc.lint(trimmed_quiet)
+    )
+    _rewrite(
+        mc.PROM_YML,
+        'regex: ";"\n        action: drop',
+        'regex: "x;"\n        action: drop',
+    )
+    assert any("drop, but prometheus.yml still stores" in e for e in mc.lint(text))
+
+
+def test_trim_that_hides_exported_job_fails(fake):
+    text = _census(fake)
+    _rewrite(
+        mc.PROM_YML,
+        "[exported_job, exported_instance, __name__]\n"
+        '        action: keep\n        regex: "[^;].*|;[^;].*|;;(?:a_read)"',
+        '[__name__]\n        action: keep\n        regex: "a_read"',
+    )
+    assert any(
+        "job `app`'s relabelling drops series carrying exported_job" in e
+        for e in mc.lint(text)
+    )
+
+
+def test_unset_verdict_fails(fake):
+    text = mc.live("http://prom", fake["textfile"], fake["skeleton"])
+    assert any("verdict `?` is not keep/trim/drop" in e for e in mc.lint(text))
+
+
+def test_panel_nothing_points_at_fails(fake):
+    text = _census(fake).replace("`runbook:Census` |", " |")
+    assert "panel `box#2`: nothing points at it" in mc.lint(text)
+
+
+def test_cited_reader_must_exist(fake):
+    text = _census(fake).replace("`runbook:Census`", "`runbook:No such section`")
+    assert any(
+        "reader `runbook:No such section` does not exist" in e for e in mc.lint(text)
+    )
+
+
+def test_dropped_source_keeps_its_row_after_the_job_goes(fake):
+    text = _census(fake)
+    # the job is removed from prometheus.yml; its drop row stays as the record
+    yml = mc.PROM_YML.read_text()
+    start = yml.index("  - job_name: quiet")
+    end = yml.index("  - job_name: node-exporter")
+    mc.PROM_YML.write_text(yml[:start] + yml[end:])
+    again = mc.live("http://prom", fake["textfile"], text)
+    assert "quiet" in mc.read_sources(again)
+    assert mc.lint(again) == []
+
+
+def test_textfile_verdict_matches_its_read_columns(fake):
+    text = _census(fake)  # g.prom: 2 sample lines, 1 read -> trim
+    kept = text.replace(
+        "| `g.prom` | textfile | 2 | 1 | 1 |", "| `g.prom` | textfile | 2 | 2 | 1 |"
+    )
+    kept = re.sub(r"(\| `g\.prom` \|.*)\| trim \|", r"\1| keep |", kept)
+    assert any(
+        "`g.prom`: keep, but only 1 of its 2 series are read" in e
+        for e in mc.lint(kept)
+    )
+    all_read = text.replace(
+        "| `g.prom` | textfile | 2 | 1 | 1 |", "| `g.prom` | textfile | 2 | 2 | 2 |"
+    )
+    assert any(
+        "`g.prom`: trim, but 2 of its 2 series are read" in e for e in mc.lint(all_read)
+    )
+
+
+def test_script_only_name_keeps_its_row_while_its_target_is_down(fake):
+    # a name only a script queries, kept at scrape for it
+    _rewrite(mc.PROM_YML, ";;(?:a_read)", ";;(?:a_read|a_journal)")
+    (fake["root"] / "scripts/journal.py").write_text(
+        "URL = 'http://prom/api/v1/query'\nQUERY = 'sum(a_journal)'\n"
+    )
+    fake["stored"][("a_journal", "app")] = 3
+    text = _census(fake)
+    assert mc.lint(text) == []
+    # the monthly run fires while the app target is restarting: Prometheus has no
+    # a_journal right now, but the script still sends that PromQL
+    del fake["stored"][("a_journal", "app")]
+    again = mc.live("http://prom", fake["textfile"], text)
+    row = {n.name: n for n in mc.read_names(again)}["a_journal"]
+    assert (row.source, row.series) == ("app", "0")
+    assert "`script:scripts/journal.py`" in row.readers
+    assert "`script:scripts/journal.py`" in mc.read_sources(again)["app"].readers
+    assert mc.lint(again) == []
