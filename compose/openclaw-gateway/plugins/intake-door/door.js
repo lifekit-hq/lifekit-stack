@@ -50,6 +50,7 @@ export function normalize(params, agentId) {
     title,
     body: text(p.body),
     fingerprint: text(p.fingerprint).toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, ""),
+    blocked_on: line(p.blocked_on),
     envelope: {
       origin: line(env.origin) || line(agentId) || "unknown",
       owner: line(env.owner),
@@ -78,8 +79,11 @@ function bodyFor(item) {
     `class: ${e.class}`,
     `acceptance: ${e.acceptance}`,
     `thread: ${e.thread}`,
-    "```",
   ];
+  // An item whose fix waits outside the fleet says on whom; the fleet page
+  // lists it as an external wait instead of ageing it into a stalled row.
+  if (item.blocked_on) rows.push(`blocked-on: ${item.blocked_on}`);
+  rows.push("```");
   if (item.body) rows.push("", item.body);
   return rows.join("\n");
 }

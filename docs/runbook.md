@@ -1881,10 +1881,14 @@ not a notification channel and adds no rule.
 - **Learnclaw:** the deploy rewrites its `SOUL.md` from git (`ensure-learnclaw.sh`), which
   then re-applies the block, before the deploy's own run above. The other agents' templates
   in `defaults/agents/<id>/workspace/` stay hand-copied, as with the answer-shape section.
-- **Externally blocked:** an item that waits on someone outside the fleet is a held record
-  with owner `external` (firstmate sets the hold), which the fleet page shows as a held item
-  (`records[].hold.owner: "external"`, counted in `projects[].held_external` and
-  `queue.held_external`, see `scripts/fleet-publisher/README.md`), not a message.
+- **Externally blocked:** an item that waits on someone outside the fleet is a state on the
+  fleet page, never a message and never a stalled row (`scripts/fleet-publisher/README.md`).
+  An issue the agent files names the outside party in `file_intake`'s `blocked_on`, which the
+  door writes as a `blocked-on:` line in the issue's envelope block; that issue, like any
+  open issue labelled `blocked-external` (`github.external_labels` in `fleet-stalled.json`),
+  is listed in `status_page.external_waits` and left out of the stalled rows and Problems. A
+  backlog record firstmate holds with owner `external` is counted in
+  `projects[].held_external` and `queue.held_external`.
 - **The door:** `file_intake` is the intake door ("Intake door" below), which installs its
   tool in the allow lists and spools a hand-off devclaw refuses or cannot take; devclaw's own
   `file_intake` behind it is idempotent by repo plus fingerprint (a repeat adds a count to the
@@ -2611,8 +2615,10 @@ registered by the `intake-door` gateway plugin (`compose/openclaw-gateway/plugin
 vault decisions 0016 and 0019). Before it, an agent filed through devclaw's own MCP tool, which
 refuses an unknown project, and a refusal came back to the owner as work to forward.
 
-- **The call:** `file_intake` with `project`, `title`, `body`, `fingerprint` and `envelope`
-  (`origin`, `owner`, `class`, `acceptance`, `thread`). `project` is a devclaw intake project:
+- **The call:** `file_intake` with `project`, `title`, `body`, `fingerprint`, `envelope`
+  (`origin`, `owner`, `class`, `acceptance`, `thread`) and, only when the fix waits on someone
+  outside the fleet, `blocked_on` (who), written as a `blocked-on:` line of the body's envelope
+  block so the fleet page lists the issue as an external wait (`external_waits`). `project` is a devclaw intake project:
   each repository owner (`lifekit-stack`, `finance-sentry`, `lifekit-dashboard`,
   `lifekit-common`, `devclaw`, ...), `vault` for the memory vault, `fleet` for the fleet's ops
   queue. Nothing missing is refused: an absent origin is the calling agent, an absent class
@@ -2677,7 +2683,7 @@ restated here. This section is only where this repo enforces it.
 | Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job file (required for a record-only kind), plus `--type` and `--stage`; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`, with `type` and `stage` when the item has them; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
 | Video intake, jobs | `scripts/video-eval.sh enqueue` (also `backfill`'s `ingest` and `voice` through `video.py`) | the same flags after the link; origin is `VIDEO_EVAL_ORIGIN` | the usual line, then the receipt line; `url` is `video-eval.sh status <id>`, or the report when the item was judged before | the item's normalized link |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
-| Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |
+| Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |
 | Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file and optional home: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh replies <home>` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |
 | Kit's held item | `skills/secondmate-relay/relay.sh hold` | all six flags required: `--origin --owner --class --fingerprint --acceptance --thread`; sent as a `---` block ahead of the item | one JSON line `{"id","url","state","count"}`; `url` is `calls:<home>/<item>` (the Calls page) | the `fingerprint`; a repeat counts on the open shaping item, one of an answered item opens `<id>-<n>` naming it ("Held items become shaping items") |
 
