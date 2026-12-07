@@ -415,7 +415,9 @@ line), never a guess.
 - **GitHub issues** come from `gh issue list -R <owner/name> --state open`
   (200 at most; a full page adds an `errors[]` line), read in the same per-repo
   refresh, TTL and 15 s budget as the open PR count and cached beside it in
-  `status-open-prs.json`; a failed refresh keeps the last issues.
+  `status-open-prs.json`; a failed refresh keeps the last issues. The body is
+  read only for the door's `blocked-on:` line (`external_waits[]`) and is not
+  cached.
 - **Jobs** come from `jobq.py list --json` in the gateway (`docker exec`, as
   intake), read once per run for both these rows and the jobq items (see "Queue
   items"): one envelope per job, never a label, payload or result.
@@ -755,7 +757,7 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 | `finance:evaluate` | `finance-db` |
 | `ask:shape` | `kit-notes` (Kit-held), `needs-you` |
 | `build:shape` | `backlog-dispatch` (the Shape clock: records and issues with an owner ask, not `ready`) |
-| `build:build` | `gh` (open issues of registered projects), `backlog-dispatch` (queued and in-flight records linking no open issue), `devclaw` (goals and tasks with no ref to an open issue) |
+| `build:build` | `gh` (open issues of registered projects, less those in Shape and the external waits), `backlog-dispatch` (queued and in-flight records linking no open issue), `devclaw` (goals and tasks with no ref to an open issue) |
 | `clip:build` | `clip-queue` sources in `pending/` (read only when every channel is) |
 | `ops:build` | `jobq` |
 | `ask:build` | `a2a` open threads |
