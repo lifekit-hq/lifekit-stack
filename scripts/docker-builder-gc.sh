@@ -147,7 +147,7 @@ log_opts_live() {
   image="$(docker inspect --format '{{.Image}}' "${id}" 2>/dev/null)" || return "${UNDETERMINED}"
   probe="$(docker create --network none --entrypoint true "${image}" 2>/dev/null)" || return "${UNDETERMINED}"
   config="$(docker inspect --format '{{json .HostConfig.LogConfig}}' "${probe}" 2>/dev/null || true)"
-  docker rm -f "${probe}" >/dev/null 2>&1 || true
+  docker rm -f -v "${probe}" >/dev/null 2>&1 || true
   [[ -n "${config}" ]] || return "${UNDETERMINED}"
   jq -e --argjson opts "${LOG_OPTS}" \
     '.Type == "json-file" and ((.Config // {}) as $c | $opts | to_entries | all($c[.key] == .value))' \

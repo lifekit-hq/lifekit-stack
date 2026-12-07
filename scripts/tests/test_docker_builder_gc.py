@@ -196,7 +196,7 @@ def test_log_opts_live_asks_a_throwaway_container_and_removes_it(box, probe_opts
     assert box.run("--log-opts-live").returncode == code
     calls = box.calls()
     assert "docker create --network none --entrypoint true sha256:img" in calls
-    assert "docker rm -f probe1" in calls
+    assert "docker rm -f -v probe1" in calls
     assert not any(c.startswith("docker start") for c in calls)
 
 
