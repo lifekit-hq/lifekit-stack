@@ -135,9 +135,10 @@ Act on the verdict:
   in one line what you did and why; he vetoes afterwards.
 - `refused-repeat`: he already answered it; act on that answer, never ask again.
 - `filed`: the only verdict you ask about. Record it and ask it as below,
-  quoting the verdict's `id` and rows. With `"replay":true` it is already
-  filed and recorded: never open or ask it again. Open in `list`, it is still
-  waiting; closed, act on its answer in `needs-you/closed.jsonl`.
+  quoting the verdict's `id` and rows. With `"replay":true` it was filed
+  before: open in `list`, it is still waiting, never ask it again; closed,
+  act on its answer in `needs-you/closed.jsonl`; in neither, it was never
+  recorded, so record and ask it now.
 - `refused`: the envelope is malformed; fix it from `message` and run again,
   never ask him instead. `error`, or the relay unreachable: take no boundary
   step, and say in one line that decide failed and what is waiting.
