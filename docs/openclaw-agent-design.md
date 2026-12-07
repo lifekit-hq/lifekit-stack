@@ -43,7 +43,7 @@ A domain that fails the test is a skill in kit, not an agent.
 | Agent entries (identity, model, skills allowlist, tools, subagents) | `agents.entries.<id>` in the live `openclaw.json` (host state), except each agent's `tools.agentToAgent.send`, shipped in `defaults/agents/<id>/agent.json` and converged with the global allow list by `scripts/ensure-reader-agent.sh` (`docs/runbook.md`, "Reader agent") |
 | Routing | top-level `bindings` in the live `openclaw.json`; change with `openclaw agents bind` / `unbind` |
 | Telegram bots | `channels.telegram.accounts.<id>` in the live `openclaw.json` |
-| Cron jobs | the gateway's store, not `openclaw.json`; `openclaw cron add` / `edit` / `rm`. Git-side declarations where they exist: `scripts/ensure-*.sh` and `docs/runbook.md` |
+| Cron jobs | the gateway's store, not `openclaw.json`; `openclaw cron add` / `edit` / `rm`. Git-side declarations: `scripts/cron/manifest.yaml`, reconciled by `scripts/cron/reconcile.py` (`docs/runbook.md`, "Cron declarations check"); rows it does not name are operator steps in `docs/runbook.md` |
 | Platform keys (logging, diagnostics, plugins, memory search, hooks) | `compose/openclaw-gateway/platform.patch.json`, applied by `deploy.sh` |
 | Workspace `MEMORY.md` / `USER.md` | the vault pointers in `defaults/workspace-pointers/`, written by `deploy.sh` |
 | Workspace templates | `defaults/agents/<id>/workspace/`, copied into the agent's workspace by hand, except learnclaw's, which the deploy installs (`scripts/ensure-learnclaw.sh`) (resolve the path with `openclaw agents list --json`; container paths under `/home/node/.openclaw/` map to `/srv/openclaw/config/` on the host) |

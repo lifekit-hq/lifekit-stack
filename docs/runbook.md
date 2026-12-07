@@ -970,9 +970,9 @@ window can still do that, and is a known residual risk. The pass never pushes:
 [memory-sync](#memory-vault-sync) pushes its commits on the next tick, and skips
 its ticks while the pass holds `~/memory/.model-pass` (an hour at most). It never
 edits `sources/`, `PLAN.md`, `audits/` or generated blocks; such a finding becomes
-an M6 call. Declared by `scripts/ensure-memory-vault-cleanup.sh`: re-run it as
-`lifekit` after a change to it or on a rebuilt host. On an existing row it
-converges the message, description and delivery and leaves the schedule alone.
+an M6 call. Declared in `scripts/cron/manifest.yaml` (prompt:
+`scripts/cron/messages/memory-vault-cleanup.md`): after a change to it or on a rebuilt
+host, run `python3 scripts/cron/reconcile.py apply` as `lifekit` ("Cron declarations check").
 
 The audit rotates (`bin/audit.sh --rotate`) before this pass runs, so M4 reads
 entries rotation has already moved rather than distilling before the move. That
@@ -1799,8 +1799,8 @@ and the status read is an HTTP GET Kit could always make.
   runs `relay.sh status` and posts the fleet part in that same format, under the date
   line, then the mail section `needs-you-mail-reader` wrote 15 minutes earlier, when
   mail arrived; it posts "Nothing needs you today." when
-  nothing is open and no mail needs you, and is never silent. Re-run the script as
-  `lifekit` to converge the live row; a cron turn sends no note.
+  nothing is open and no mail needs you, and is never silent. Run
+  `python3 scripts/cron/reconcile.py apply` as `lifekit` to converge the live row; a cron turn sends no note.
 - **Morning brief:** the 08:30 `today-brief` row is host state made by hand with kit,
   not declared in git. `scripts/ensure-today-brief-fleet.sh` (as `lifekit`) inserts the
   fleet step into its prompt at two fixed anchors and refuses, row untouched, when the
@@ -2101,15 +2101,15 @@ docker exec "$G" openclaw cron edit "$ID" \
 - **Rollback:** `docker exec "$G" openclaw cron rm "$ID"`, re-apply kit's old skills list, and remove the
   skill folder from kit's workspace. The CLI pin rolls back with the image ("Rolling back
   OpenClaw").
-- **Not declared in git.** No `ensure-*.sh` owns `workout-nudge`, so the deploy's cron
-  declarations check does not cover it: the row above is an operator step and its live state
-  is the operator's. Running step 3 twice leaves two rows of the same name; keep one with
+- **Not declared in git.** `scripts/cron/manifest.yaml` does not name `workout-nudge`, so the
+  deploy's cron declarations check applies only its store-wide rules to it ("Cron declarations
+  check"): the row above is an operator step and its live state is the operator's. Running step 3 twice leaves two rows of the same name; keep one with
   `cron rm <id>` (the 2026-11-26 check found one enabled and one disabled copy).
 
 ### Kit's evening day plan (command cron)
 
-This row is an operator step, not declared by an `ensure-*.sh`, and the deploy's cron
-declarations check does not cover it. It may be paused live (the 2026-11-26 check found it
+This row is an operator step, not declared in `scripts/cron/manifest.yaml`, so the deploy's cron
+declarations check applies only its store-wide rules to it. It may be paused live (the 2026-11-26 check found it
 disabled): `docker exec "$G" openclaw cron enable <id>` turns it back on, and nothing in git
 expects either state.
 
@@ -3658,8 +3658,8 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   at 07:10 (below), runs `daily.py weekfile`, the tested counter behind `daily.py week` (latest row per
   `leetcode: <slug>` topic, status `done`, dated Monday to Sunday, so it resets on Monday). The turn writes the
   file's `line` only when its `for_date` is today; otherwise, or if the file is unreadable, the line says
-  `<weekday> count unreadable`, never 0. The target is `LEARNCLAW_WEEKLY_TARGET` (default 20, week of 2026-11-23),
-  read by `scripts/ensure-learnclaw-weekcount.sh`; re-run that script after changing it. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
+  `<weekday> count unreadable`, never 0. The target is the row's `--target` argument in `scripts/cron/manifest.yaml`
+  (20, week of 2026-11-23); change it there and run `python3 scripts/cron/reconcile.py apply`. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
 - **Read-only.** The turn reads the LearnHarness mirror, the vault page `domains/learning.md` and `weekly-count.json`, and nothing
   else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
@@ -3986,7 +3986,7 @@ The recurring callers, measured over one idle hour on 2026-12-07 (issue 890):
 Total before: 616 CPU-s/h, about 0.17 of a core. In API mode the spend guard
 also runs `auth-mode.sh status --quick` and `probe`. Two more sources run only
 at deploy: `check-cron-declarations.sh`, which since issue 842 runs one
-`cron list` for every declared row (about 170 CPU-s per deploy before, when
+`cron list` for all the declared rows (about 170 CPU-s per deploy before, when
 each `ensure-*.sh --check` listed the crons itself and ran its own
 `models status`, `agents list`, `approvals get` and `config get` calls). The second
 is the upgrade smoke (`scripts/upgrade-smoke/openclaw.sh`), which runs only
