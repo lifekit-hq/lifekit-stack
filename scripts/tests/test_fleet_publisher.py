@@ -34,6 +34,7 @@ NO_LIVE_SOURCES = {
     "FLEET_INTENTS_CMD": "",
     "FLEET_SCHEDULED_MANIFEST": "/nonexistent",
     "FLEET_DEPLOY_STATE": "",
+    "FLEET_LEARNHARNESS_SYNCED": "",
     "FLEET_INTAKE_INDEX": "",
 }
 
@@ -5617,6 +5618,80 @@ def test_an_unset_or_unreadable_deploy_state_is_unread_not_ok(homes):
     assert page["stalled_sources"]["deploy"] == {
         "read": False,
         "reason": "deploy state unreadable",
+    }
+
+
+def synced_at(homes, at=None, text=None):
+    """learnharness-sync's stamp (issue 691), `date -u +%Y-%m-%dT%H:%M:%SZ`."""
+    path = homes.tmp / ".synced-at"
+    if text is None and at is not None:
+        text = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)) + "\n"
+    if isinstance(text, bytes):
+        path.write_bytes(text)
+    elif text is not None:
+        path.write_text(text)
+    return {"FLEET_LEARNHARNESS_SYNCED": str(path)}
+
+
+def learnharness_rows(page):
+    return [
+        i for g in page["stalled"] for i in g["items"] if i["source"] == "learnharness"
+    ]
+
+
+def test_a_learnharness_copy_not_synced_past_its_threshold_is_one_stalled_row(homes):
+    # Issue 691: the PC off keeps the copy as it was; .synced-at says since when.
+    at = NOW - 49 * 3600
+    env = synced_at(homes, at)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    (row,) = learnharness_rows(page)
+    assert row["id"] == "learnharness" and row["reason"] == "not-synced"
+    assert row["title"] == "LearnHarness record"
+    assert row["since"] == at and row["threshold"] == 48 * 3600
+    (group,) = [g for g in page["stalled"] if row in g["items"]]
+    assert group["owner"] == "ops"
+    # A record, not an item store: no envelope fields on the row.
+    assert not {"kind", "stage", "store", "state"} & row.keys()
+    assert page["stalled_sources"]["learnharness"] == {
+        "read": True,
+        "reason": None,
+        "synced_at": at,
+    }
+    labels = [p["label"] for p in page["problems"]["shown"]]
+    assert "LearnHarness record not synced" in labels
+
+
+def test_a_fresh_learnharness_stamp_has_no_row(homes):
+    env = synced_at(homes, NOW - 600)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert not learnharness_rows(page)
+    assert page["stalled_sources"]["learnharness"]["read"] is True
+
+
+@pytest.mark.parametrize(
+    "text, reason",
+    [
+        (None, "learnharness never synced (no .synced-at)"),
+        ("yesterday\n", "learnharness .synced-at unreadable"),
+        ("2026-12-07T07:10:03+01:00\n", "learnharness .synced-at unreadable"),
+        (b"\xff\xfe", "learnharness .synced-at unreadable"),
+    ],
+)
+def test_an_absent_or_odd_learnharness_stamp_is_unread_not_fresh(homes, text, reason):
+    env = synced_at(homes, text=text)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert not learnharness_rows(page)
+    assert page["stalled_sources"]["learnharness"] == {"read": False, "reason": reason}
+
+
+def test_an_unset_learnharness_stamp_is_unread(homes):
+    assert homes.run(side_home(homes)).returncode == 0
+    assert status(homes)["stalled_sources"]["learnharness"] == {
+        "read": False,
+        "reason": "FLEET_LEARNHARNESS_SYNCED is not set",
     }
 
 

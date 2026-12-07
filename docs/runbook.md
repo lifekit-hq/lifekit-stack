@@ -3454,11 +3454,20 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
     `settings.json` or keys) every 10 minutes into `/var/lib/lifekit/learnharness/data`, the
     gateway's `~/.life-state/learnharness/data`. The PC side is one `authorized_keys` line,
     `rrsync -ro` on the LearnHarness data folder, tailnet only, which the installer prints. The PC
-    off is ssh exit 255, which the unit treats as success. After each pull it also refreshes a copy in
-    learnclaw's workspace for the morning job (see "Learnclaw morning learning message"). Install once per host, as the admin
+    off is ssh exit 255, which the unit treats as success: the copy is kept as it was. Only a pull that
+    succeeded then writes `.synced-at` beside the data, the pull's UTC time (`2026-12-07T07:10:03Z`), so a
+    stale copy says since when (#691); the fleet page's `learnharness` stalled source reads it. After each
+    pull it also refreshes a copy in learnclaw's workspace for the morning job, `.synced-at` included (see
+    "Learnclaw morning learning message"). Install once per host, as the admin
     account: `LH_SYNC_HOST=<PC tailnet name> LH_SYNC_USER=<PC account>
     scripts/learnharness-sync/install-learnharness-sync.sh`; check with
     `systemctl status learnharness-sync.service`.
+  - **Re-run the installer after any change to `learnharness-sync.service` or `.timer`.** The unit is
+    rendered into `/etc/systemd/system` at install time; neither the deploy nor a merge touches it. A
+    merged unit change that was never installed is drift, not an outage: the morning job said `mirror
+    unreadable` for days because the installed unit predated the mirror copy (#614, #691). The fleet page
+    shows a stale install as `installed` behind main (`learnharness-sync`); compare with
+    `systemctl cat learnharness-sync.service`.
   - learnclaw's Telegram door is the `reading` account, its own bot (token `LEARNING_BOT_TOKEN`).
     It was disabled by [OpenClaw audit bundle A](#openclaw-audit-bundle-a-2026-11-lifekit-stack530)
     and is enabled again for the daily problem (see "Daily LeetCode problem"); until an operator
@@ -3650,15 +3659,18 @@ Learning reaches the owner only from learnclaw (decision 2026-11-09). Kit's `tod
 Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `reading`, never Kit's `default`).
 
 - **What is sent.** At most four lines: (1) today's one LearnHarness session to open, or the one goal on the
-  learning page, and the gap it closes; (2) one practical output; (3) `mirror newest session <date>`, so a
-  stale mirror shows; (4) the weekly count of problems solved by hand, `<weekday> <n>/<target>` (`Mon 0/20`),
+  learning page, and the gap it closes; (2) one practical output; (3) the mirror's state, read from the mirror
+  and its `.synced-at` (#691): `mirror newest session <date>, synced <date>` when the last pull that succeeded
+  is at most 30 minutes old, `mirror newest session <date>, PC off since <date>` when it is older (a stale copy,
+  never `mirror unreadable`), `mirror newest session <date>, never synced` only when the file is absent;
+  `mirror unreadable` stands in for the first part only when the mirror holds no session file; (4) the weekly count of problems solved by hand, `<weekday> <n>/<target>` (`Mon 0/20`),
   quoted by the model from `weekly-count.json` and never counted by it (#620): `learnclaw-weekcount`, a command job
   at 07:10 (below), runs `daily.py weekfile`, the tested counter behind `daily.py week` (latest row per
   `leetcode: <slug>` topic, status `done`, dated Monday to Sunday, so it resets on Monday). The turn writes the
   file's `line` only when its `for_date` is today; otherwise, or if the file is unreadable, the line says
   `<weekday> count unreadable`, never 0. The target is `LEARNCLAW_WEEKLY_TARGET` (default 20, week of 2026-11-23),
   read by `scripts/ensure-learnclaw-weekcount.sh`; re-run that script after changing it. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
-- **Read-only.** The turn reads the LearnHarness mirror, the vault page `domains/learning.md` and `weekly-count.json`, and nothing
+- **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`), the vault page `domains/learning.md` and `weekly-count.json`, and nothing
   else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
   `/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror`. `learnharness-sync.service` refreshes
@@ -3683,8 +3695,8 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
 - **Cost.** One short model turn a day; the turn reads a page and a few session files.
 
 **Apply** (once, after the PR merges and the deploy has run; the `reading` account must already be enabled and
-bound to learnclaw, see "Daily LeetCode problem"). The sync unit is host state, so re-render it once (#611),
-then pull and apply:
+bound to learnclaw, see "Daily LeetCode problem"). The sync unit is host state, so re-render it (#611, and
+again after every change to the unit, such as #691's `.synced-at`), then pull and apply:
 
 ```bash
 LH_SYNC_HOST=<PC tailnet name> LH_SYNC_USER=<PC account> \
@@ -3695,9 +3707,10 @@ sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
 ```
 
 **Blocked / allowed check.** Allowed: with the copy filled (`ls /srv/openclaw/config/agents/learnclaw/workspace/learnharness-mirror/chats`
-lists files), the test run below delivers a line 3 `mirror newest session <date>`. Blocked: empty or remove that
-directory's contents and run it again; line 3 is `mirror unreadable` and line 1 says so. Restart the sync unit
-afterwards.
+lists files and `cat .../learnharness-mirror/.synced-at` prints a time minutes old), the test run below delivers a
+line 3 `mirror newest session <date>, synced <date>`; with the PC off for more than 30 minutes it is `..., PC off since
+<date>`. Blocked: empty or remove that directory's contents and run it again; line 3 is `mirror unreadable, never
+synced` and line 1 says so. Restart the sync unit afterwards.
 
 **Test run** (one real delivery, in learnclaw's chat; a manual run ignores the schedule, so it delivers on any day):
 
@@ -4501,6 +4514,10 @@ The two door spools are one more each (issue 744): the intake door's gateway spo
 `intake_spool.hours` (6) and the ops door's escalation spool after `ops_spool.minutes` (15), the oldest
 item of each as one row under `ops` with its attempts and last reason (`jq '.status_page | {intake_spool,
 ops_spool, stalled_sources}'` shows both; the unit's default `FLEET_OPS_SPOOL_DIR` needs no setting).
+The LearnHarness record is one more (issue 691, `learnharness.hours`, 48, owner `ops`): learnharness-sync's
+`.synced-at` (`FLEET_LEARNHARNESS_SYNCED`, default `/var/lib/lifekit/learnharness/data/.synced-at`, needing no
+setting) older than that is one row, so a PC off for days or a pull that keeps failing shows on the page; the file
+absent is `read: false` ("never synced"), never fresh ("learnclaw").
 Installed components are one more (`installed.behind_hours`, 24): the publisher reads
 the release gauge's `lifekit_installed.prom` from its textfile directory
 (`FLEET_INSTALLED_PROM` overrides), and a component
