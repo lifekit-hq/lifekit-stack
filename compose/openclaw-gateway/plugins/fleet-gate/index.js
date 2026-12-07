@@ -8,10 +8,11 @@
 //   A  allowed       nothing returned, nothing written.
 //   L  allow-and-log nothing returned; one JSON line to the host-readable log
 //                    now, and one for the outcome from `after_tool_call`.
-//   S  stop-and-file the call is blocked and filed for the owner through the
-//                    kit-relay forced command (request id oc-<day>-<hash>), so
-//                    the agent carries on with other work and does not ask him
-//                    in chat.
+//   S  stop-and-file the call is blocked and filed for the owner as a Tier 2
+//                    call through the kit-relay forced command's `decide` verb
+//                    (request id oc-<day>-<hash>; fleet-policy files it with the
+//                    row's matrix rows and the actor `openclaw`), so the agent
+//                    carries on with other work and does not ask him in chat.
 //
 // A tool the table does not list is allowed and logged (P16: reversible and
 // inside the fleet's space is taken, not asked). The plugin refuses to start
@@ -23,7 +24,7 @@
 // the timeout is left at the host default (docs/runbook.md, "Fleet gate").
 //
 // No network call and no model: the table is a local file, the filing one
-// execFile of ssh with no shell and the body on stdin.
+// execFile of ssh with no shell and the JSON envelope on stdin.
 //
 // Table (schema p16-openclaw.v1):
 //   { "schema": "p16-openclaw.v1",
@@ -31,8 +32,12 @@
 //         "class": "A" | "L" | "S",
 //         "id": "<resource.action>",     // shown in the stop and the log
 //         "ruling": "<ruling pointer>",   // optional
+//         "rows": ["M2", "H4"],           // decision-matrix rows the class rests on
 //         "when": "non-owner" | "non-owner-to-main"   // optional
 //     } } }
+// `rows` is what a stop is filed with; its hard-boundary row (H1-H4) is the
+// reason the call reaches the owner. A row whose `rows` is missing or not a
+// list of row ids still stops the call; only its filing fails, and says why.
 // An exact name beats a prefix, the longest prefix beats a shorter one, and a
 // row whose `when` does not hold for this call is skipped. `when` is judged on
 // the host-derived requester: a run whose requester.senderIsOwner is not true
@@ -55,6 +60,10 @@ const PENDING_MS = 600_000; // how long an L call waits for its outcome line
 const NOISE_MS = 60_000; // one line per table problem per minute
 const PARAM_CHARS = 1500;
 const SECRET_KEY = /token|secret|passw|authorization|api[_-]?key|cookie|credential/i;
+const ROW_ID = /^[MH][0-9]{1,2}$/;
+const BOUNDARY = /^H[1-4]$/;
+const VERDICT_SCHEMA = "kit-relay-decide.v1";
+const REASON_CHARS = 300;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -108,6 +117,11 @@ function parseTable(text) {
       cls: row.class,
       id: row.id || key.replace(/\*$/, ""),
       ruling: row.ruling || "",
+      // All or nothing: a malformed list is no rows, so the stop holds and its filing says why.
+      rows:
+        Array.isArray(row.rows) && row.rows.every((r) => typeof r === "string" && ROW_ID.test(r))
+          ? row.rows
+          : [],
       when: row.when || "",
     };
     if (key.endsWith("*")) prefixes.push({ prefix: key.slice(0, -1), entry });
@@ -229,27 +243,64 @@ function redact(value) {
   return text.length > PARAM_CHARS ? `${text.slice(0, PARAM_CHARS)}...` : text;
 }
 
-function requestId(agent, tool, id, params) {
+function requestId(agent, tool, row, params) {
   const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
-  const hash = createHash("sha256").update(`${agent}|${tool}|${id}|${params}`).digest("hex").slice(0, 16);
-  return `oc-${day}-${hash}`;
+  const hash = createHash("sha256")
+    .update(`${agent}|${tool}|${row.id}|${row.ruling}|${row.when}|${row.rows.join(",")}|${params}`)
+    .digest("hex")
+    .slice(0, 16);
+  return { rid: `oc-${day}-${hash}`, hash };
 }
 
-function noteBody(rid, row, call) {
-  return [
-    `P16 stop ${rid}: an OpenClaw agent's tool call needs the owner and was blocked.`,
-    `class: ${row.id}`,
-    row.ruling ? `ruling: ${row.ruling}` : null,
-    `agent: ${call.agent}`,
-    `tool: ${call.tool}`,
-    `session: ${call.session}`,
-    `run: ${call.run}`,
-    `at: ${new Date().toISOString()}`,
-    `call: ${call.params}`,
-    "",
-  ]
-    .filter((l) => l !== null)
-    .join("\n");
+// The one `decide` envelope of a stop (docs/runbook.md, "Decisions through
+// fleet-policy"). It is built only from what the request id hashes, so a retry
+// of the same stop the same day is a replay of one call, never a refused
+// second envelope under the same id. Nothing the agent wrote goes into the
+// step or the subject, which fleet-policy reads for its named exceptions: the
+// call's params ride in `reason` only. The subject's number is the hash, so a
+// different ask is a different subject and the same ask on a later day is a
+// repeat fleet-policy answers from his earlier answer.
+function envelope(row, call, hash) {
+  const ruled = row.ruling ? ` under ${row.ruling}` : "";
+  const checked = [
+    `the fleet-gate table classes ${call.tool} as ${row.id}, stop-and-file${ruled}`,
+    `agent ${call.agent} called ${call.tool} and the gate blocked the call before it ran`,
+  ];
+  if (row.when) checked.push(`the table row applies only when ${row.when}, and that held for this call`);
+  return {
+    kind: "call",
+    class: row.id,
+    rows: row.rows,
+    boundary: row.rows.find((r) => BOUNDARY.test(r)),
+    step: `${call.agent} reaches the owner through ${call.tool}, which the P16 table stops and files`,
+    subject: `${call.agent} ${call.tool} stop ${Number.parseInt(hash.slice(0, 12), 16)}`,
+    title: `${call.agent} wanted to ask you through ${call.tool}; the fleet gate stopped it and filed it here`,
+    checked,
+    options: {
+      answer: "Answer it: reply to the agent with what it asked",
+      drop: "Drop it: the agent carries on without an answer",
+    },
+    rec: "answer",
+    reason: `the blocked call: ${call.params}`,
+  };
+}
+
+// The relay's verdict line, or null when it printed none.
+function verdictOf(stdout) {
+  for (const line of String(stdout || "").split("\n").reverse()) {
+    try {
+      const v = JSON.parse(line);
+      if (v && v.schema === VERDICT_SCHEMA && typeof v.verdict === "string") return v;
+    } catch {
+      // not the verdict line
+    }
+  }
+  return null;
+}
+
+function clip(text) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  return t.length > REASON_CHARS ? `${t.slice(0, REASON_CHARS)}...` : t;
 }
 
 function file(rid, body) {
@@ -269,18 +320,26 @@ function file(rid, body) {
           "-F", cfg.relayConf,
           "-o", "BatchMode=yes",
           "-o", "ConnectTimeout=6",
-          "relay", "note", rid,
+          "relay", "decide", rid,
         ],
         { timeout: cfg.fileMs, maxBuffer: 64 * 1024, encoding: "utf8" },
-        (err, _stdout, stderr) => {
-          if (!err) return finish({ ok: true });
+        (err, stdout, stderr) => {
+          const v = verdictOf(stdout);
+          if (v?.verdict === "filed") {
+            return finish({ ok: true, verdict: "filed", id: v.id || rid, replay: v.replay === true });
+          }
+          if (v) {
+            // A refusal is fleet-policy's answer, not a transport failure: say it as given.
+            const said = [v.verdict, v.class, v.message].filter((x) => typeof x === "string" && x).join(": ");
+            return finish({ ok: false, verdict: v.verdict, error: clip(said) });
+          }
           const said = String(stderr || "").split("\n").find((l) => l.trim()) || "";
-          const why = said || (err.killed ? "timed out" : `exit ${err.code ?? "?"}`);
+          const why = said || (err ? (err.killed ? "timed out" : `exit ${err.code ?? "?"}`) : "the relay printed no verdict");
           finish({ ok: false, error: why.trim().slice(0, 160) });
         },
       );
       child.stdin?.on("error", () => {});
-      child.stdin?.end(body);
+      child.stdin?.end(`${JSON.stringify(body)}\n`);
     } catch (err) {
       finish({ ok: false, error: String(err?.code || err).slice(0, 160) });
     }
@@ -296,8 +355,16 @@ async function stop(api, row, toolName, event, ctx) {
     run: event.runId || ctx?.runId || "unknown",
     params,
   };
-  const rid = requestId(call.agent, toolName, row.id, params);
-  const filed = await file(rid, noteBody(rid, row, call));
+  const { rid, hash } = requestId(call.agent, toolName, row, params);
+  let filed;
+  if (row.rows.length === 0) {
+    filed = { ok: false, error: "the table row cites no decision-matrix rows" };
+  } else if (!row.rows.some((r) => BOUNDARY.test(r))) {
+    filed = { ok: false, error: `the table row's rows ${row.rows.join(",")} hold no hard-boundary row (H1-H4)` };
+  } else {
+    filed = await file(rid, envelope(row, call, hash));
+  }
+  const rows = row.rows.join(",");
   writeLog(api, {
     event: "stopped",
     agent: call.agent,
@@ -305,20 +372,27 @@ async function stop(api, row, toolName, event, ctx) {
     class: "S",
     id: row.id,
     ruling: row.ruling,
+    rows,
     runId: call.run,
     toolCallId: event.toolCallId,
     sessionKey: call.session,
     request: rid,
     filed: filed.ok,
+    ...(filed.verdict ? { verdict: filed.verdict } : {}),
+    ...(filed.replay ? { replay: true } : {}),
     ...(filed.ok ? {} : { error: filed.error }),
   });
   const tail = "Carry on with other work; do not ask him in chat.";
-  return {
-    block: true,
-    blockReason: filed.ok
-      ? `Stopped under P16 (${row.id}): filed for the owner as ${rid}. ${tail}`
-      : `Stopped under P16 (${row.id}): filing it for the owner failed (${filed.error}). ${tail}`,
-  };
+  const what = rows ? `${row.id}, rows ${rows}` : row.id;
+  let blockReason;
+  if (filed.ok) {
+    blockReason = `Stopped under P16 (${what}): filed for the owner as ${filed.id}. ${tail}`;
+  } else if (filed.verdict) {
+    blockReason = `Stopped under P16 (${what}): not filed, fleet-policy answered it (${filed.error}). ${tail}`;
+  } else {
+    blockReason = `Stopped under P16 (${what}): filing it for the owner failed (${filed.error}). ${tail}`;
+  }
+  return { block: true, blockReason };
 }
 
 // ── the hooks ───────────────────────────────────────────────────────────────

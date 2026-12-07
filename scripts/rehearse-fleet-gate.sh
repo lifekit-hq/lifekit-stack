@@ -31,16 +31,19 @@ else
 {"schema": "p16-openclaw.v1", "tools": {
   "read": {"class": "A", "id": "openclaw.own-workspace"},
   "write": {"class": "L", "id": "openclaw.own-workspace", "ruling": "agent-behavior.md#P16.1"},
-  "ask_user": {"class": "S", "id": "openclaw.ask-user", "ruling": "agent-behavior.md#P16.2"}
+  "ask_user": {"class": "S", "id": "openclaw.ask-user", "ruling": "agent-behavior.md#P16.2", "rows": ["M2", "H4"]}
 }}
 JSON
 fi
 
 # The recording ssh: what the plugin would send the relay, nothing leaves the box.
+# It answers as the relay's decide verb does when fleet-policy files the call.
 cat >"$work/ssh" <<'SH'
 #!/bin/sh
 printf '%s\n' "$@" >"$SSH_TEST_DIR/argv"
 cat >"$SSH_TEST_DIR/stdin"
+for rid; do :; done
+printf '{"schema":"kit-relay-decide.v1","request_id":"%s","actor":"openclaw","verdict":"filed","id":"%s"}\n' "$rid" "$rid"
 SH
 chmod +x "$work/ssh"
 
@@ -60,7 +63,7 @@ const table = doc.tools;
 const defaults = {
   A: ["rehearsal_read", { class: "A", id: "openclaw.own-workspace" }],
   L: ["rehearsal_write", { class: "L", id: "openclaw.own-workspace", ruling: "agent-behavior.md#P16.1" }],
-  S: ["rehearsal_ask_user", { class: "S", id: "openclaw.ask-user", ruling: "agent-behavior.md#P16.2" }],
+  S: ["rehearsal_ask_user", { class: "S", id: "openclaw.ask-user", ruling: "agent-behavior.md#P16.2", rows: ["M2", "H4"] }],
 };
 let filled = false;
 for (const cls of ["A", "L", "S"]) {
@@ -84,6 +87,7 @@ console.log(`A ${pick("A")}: ${a === undefined ? "untouched" : "UNEXPECTED " + J
 console.log(`L ${pick("L")}: ${l === undefined ? "allowed" : "UNEXPECTED " + JSON.stringify(l)}; log: ${log.filter((x) => x.class === "L").map((x) => x.event + (x.outcome ? `=${x.outcome}` : "")).join(", ")}`);
 console.log(`S ${pick("S")}: ${s?.block ? "BLOCKED" : "UNEXPECTED allowed"}; ${s?.blockReason ?? ""}`);
 console.log(`filed: ${filed ? fs.readFileSync(`${process.env.SSH_TEST_DIR}/argv`, "utf8").trim().split("\n").slice(-3).join(" ") : "nothing"}`);
+if (filed) console.log(`envelope: ${fs.readFileSync(`${process.env.SSH_TEST_DIR}/stdin`, "utf8").trim()}`);
 const ok = a === undefined && l === undefined && s?.block === true && filed &&
   log.some((x) => x.event === "taken") && log.some((x) => x.event === "outcome") && log.some((x) => x.event === "stopped" && x.filed);
 console.log(ok ? "rehearsal: ok" : "rehearsal: FAILED");

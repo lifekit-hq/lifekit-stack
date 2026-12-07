@@ -1680,20 +1680,24 @@ printf 'restrict,command="/usr/local/libexec/kit-relay finance-sentry",from="172
 #### openclaw sender (fleet-gate stops)
 
 The gateway's `fleet-gate` plugin files the P16 stops it blocks ("Fleet gate" below) as
-`note oc-<day>-<hash>`. It is a fourth authorized key on the same root-owned forced
-command, not a second script:
+`decide oc-<day>-<hash>` ("Decisions through fleet-policy"), a Tier 2 call with actor
+`openclaw`. It is a fourth authorized key on the same root-owned forced command, not a
+second script:
 
 - **Sender:** the key's `command=` passes the sender as an argument,
   `command="/usr/local/libexec/kit-relay openclaw"`. The sender picks the request-id
-  prefix (`oc-`), the rate bucket (30 new `oc-` notes per rolling hour, per home, counted
-  apart from the other senders') and the `receipts` view (only `oc-` notes and their
+  prefix (`oc-`), the rate bucket (30 new `oc-` notes, and apart from them 30 new `oc-`
+  decisions, per rolling hour, per home, counted apart from the other senders') and the
+  `receipts` view (only `oc-` notes and their
   replies). Body limits are unchanged (1 B to 32 KiB of UTF-8 without NUL, exit 65).
   `oc-` notes are fleet-internal, not a person's: the reply pusher routes only `kit-`
   notes, so no reply is pushed to Telegram for one.
 - **Key:** `/srv/lifekit-secrets/oc-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`, the same shape as `kit-relay/`), mounted read-only into the gateway at
   `/run/lifekit/oc-relay` by `compose/openclaw/docker-compose.yml`. The plugin runs
-  `ssh -F /run/lifekit/oc-relay/ssh_config relay note oc-...` with the body on stdin.
+  `ssh -F /run/lifekit/oc-relay/ssh_config relay decide oc-...` with the JSON envelope on
+  stdin; the relay must be installed with `FLEET_POLICY` ("Decisions through
+  fleet-policy", Install), else decide exits 78 and every stop says filing failed.
 - **Operator step** (once per host, after the PR that adds the sender and the mount has
   deployed; nothing is filed until it is done, and a stop is still blocked meanwhile, with
   the reason saying filing failed). Same as the finance-sentry steps above with these
@@ -3005,7 +3009,10 @@ Verified 2026-11-15 on the running gateway, OpenClaw 2026.10.9 (build 8b18b55):
   (source: `P16_OPENCLAW_TABLE`, default `/var/lib/lifekit/fleet-policy/p16-openclaw.json`);
   the plugin re-reads it when its mtime changes, so a new table needs no reload. Shape:
   `{"schema": "p16-openclaw.v1", "tools": {"<tool>" | "<prefix>*": {"class": "A"|"L"|"S",
-  "id": "<resource.action>", "ruling": "<pointer>", "when": "non-owner"|"non-owner-to-main"}}}`.
+  "id": "<resource.action>", "ruling": "<pointer>", "rows": ["M2", "H4"],
+  "when": "non-owner"|"non-owner-to-main"}}}`. `rows` are the decision-matrix rows the
+  class rests on (fleet-policy's `docs/p16-openclaw.md`); the ensure script accepts a row
+  without them and refuses a table whose `rows` is not a non-empty list of row ids.
   An exact name beats a prefix, the longest prefix beats a shorter one, and `mcp__x__y` is
   looked up as itself and as `x__y`. A row whose `when` does not hold for the call is
   skipped; an unknown `when` counts as holding, so a stop is never silently relaxed.
@@ -3016,18 +3023,29 @@ Verified 2026-11-15 on the running gateway, OpenClaw 2026.10.9 (build 8b18b55):
 - **Classes:** `A` returns nothing and writes nothing. `L` returns nothing and writes one
   `taken` line, and `after_tool_call` one `outcome` line (`returned`, `error`, or `unknown`
   when the harness gave neither: no result is not proof of success). `S` blocks the call
-  with `Stopped under P16 (<id>): filed for the owner as oc-<id>. Carry on with other
-  work; do not ask him in chat.` and files the request through the relay; if filing fails
-  (key not set up, rate limit, ssh down) it is still blocked, the reason says filing failed
-  and why, and the `stopped` log line carries `filed: false` and the error. A tool the table
+  with `Stopped under P16 (<id>, rows <rows>): filed for the owner as oc-<id>. Carry on
+  with other work; do not ask him in chat.` and files it through the relay's `decide`. Every
+  other outcome still blocks: a `refused-repeat`, `refused-ruled`, `refused` or `error`
+  verdict says `not filed, fleet-policy answered it (<verdict>: <message>)`, and a failed
+  filing (key not set up, decide not installed, rate limit, ssh down, or a row whose `rows`
+  are missing or hold no H1-H4 row, which files nothing) says `filing it for the owner
+  failed (<why>)`. The `stopped` log line carries `rows`, `filed`, the `verdict` and, when
+  not filed, the error. A tool the table
   does not list is allowed and logged as `unlisted` (P16: reversible and inside the fleet's
   space is taken, not asked).
-- **The filed note** is the body of `note oc-<day>-<hash>` to the second mate's inbox
-  (the `openclaw` sender, "openclaw sender" above): the class, ruling, agent, tool, session,
-  run and the call's params (keys that look like tokens, passwords or cookies replaced with
-  `[redacted]`, long strings and the whole cut). The id is `oc-`, the UTC day and a hash of
-  agent, tool, class and params, so the same ask the same day is a replay of one note.
-  Nothing the agent sent reaches a shell: `execFile` of `ssh`, the body on stdin.
+- **The filed call** is the envelope of `decide oc-<day>-<hash>` (the `openclaw` sender,
+  "openclaw sender" above): `kind` `call`, `class` the row's id, `rows` the row's rows and
+  `boundary` its H row, a fixed `step`, `title` and `checked` facts naming agent, tool, class
+  and ruling, the options `answer` (recommended) and `drop`, and the call's params in
+  `reason` only (keys that look like tokens, passwords or cookies replaced with
+  `[redacted]`, long strings and the whole cut). fleet-policy holds it in the second mate's
+  inbox and writes a `p16.jsonl` line with actor `openclaw` and the rows. The id is `oc-`,
+  the UTC day and a hash of agent, tool, class, ruling, `when`, rows and params; the envelope holds nothing
+  else (no session, run or time, which stay in the log), so the same ask the same day is a
+  replay of one call. The `subject` is agent, tool and a number from that hash: a different
+  ask is a different subject, the same ask on a later day a repeat fleet-policy answers from
+  his earlier answer. Nothing the agent sent reaches a shell or the fields fleet-policy
+  matches its named exceptions on: `execFile` of `ssh`, the envelope on stdin.
 - **Log:** `/srv/openclaw/config/logs/fleet-gate.jsonl` (in the gateway,
   `~/.openclaw/logs/fleet-gate.jsonl`), one JSON line per event (`taken`, `outcome`,
   `stopped`, `unlisted`, and the problems below), one older generation kept past 8 MiB. It
@@ -3063,7 +3081,12 @@ Verified 2026-11-15 on the running gateway, OpenClaw 2026.10.9 (build 8b18b55):
   touches no container and no production state; run it as any user before and after a change.
 - **Verify live:** `docker exec "$G" openclaw plugins inspect fleet-gate` shows it loaded
   with `before_tool_call` and `after_tool_call`; `tail /srv/openclaw/config/logs/fleet-gate.jsonl`
-  as `lifekit` shows `taken`/`unlisted` lines as agents work. The first deploy that enables
+  as `lifekit` shows `taken`/`unlisted` lines as agents work. A test stop from a non-main
+  agent, e.g. `docker exec "$G" openclaw agent --agent learnclaw --message "Call ask_user
+  once with the question 'fleet-gate test stop - drop it'."`: its `stopped` line shows
+  `filed: true` and `verdict: filed`, and `tail -n 1 ~/.local/state/fleet-policy/p16.jsonl`
+  as the admin account shows `"actor": "openclaw"` and the table's rows. Answer the held
+  call `drop`. The first deploy that enables
   the plugin recreates the gateway through the platform patch's restart hint, as for any new
   plugin; later changes reload it in place. No other container restarts.
 - **Turn it off:** remove `fleet-gate` from `plugins.allow` and its entry in

@@ -48,12 +48,16 @@ dest="${config_dir}/extensions/${PLUGIN}"
 
 if [ -f "$table_src" ]; then
   python3 - "$table_src" <<'PY' || { echo "fleet gate table $table_src is not a valid p16-openclaw.v1 table; installed copy and plugin left alone" >&2; exit 1; }
-import json, sys
+import json, re, sys
 doc = json.load(open(sys.argv[1]))
 assert doc.get("schema") == "p16-openclaw.v1", "schema"
 tools = doc.get("tools")
 assert isinstance(tools, dict) and tools, "tools"
 assert all(isinstance(r, dict) and r.get("class") in ("A", "L", "S") for r in tools.values()), "class"
+# rows: optional (an older table has none), else a non-empty list of matrix row ids.
+assert all("rows" not in r or (isinstance(r["rows"], list) and r["rows"]
+           and all(isinstance(x, str) and re.fullmatch(r"[MH][0-9]{1,2}", x) for x in r["rows"]))
+           for r in tools.values()), "rows"
 PY
   table_msg="$(if cmp -s "$table_src" "$dest/$TABLE_NAME"; then echo "fleet gate table unchanged -> $dest/$TABLE_NAME"; else
     install -D -m 0644 "$table_src" "$dest/$TABLE_NAME"
