@@ -15,10 +15,15 @@ This job is the mechanical safety net behind it. Once a day it:
   3. has a model list the owner's asks and the agent's promises in each
      conversation (`claude -p`, no tools, no MCP, no settings; the cheapest
      model that passes the replay test, docs/runbook.md);
-  4. looks for each one's receipt: the id the model saw cited, plus every id an
-     agent reply in the same turn shows from the item's own message on (an ask
-     from the owner's message, a promise from the agent's) that the model did not
-     cite for another item of the conversation, checked where it lives - a firstmate
+  4. looks for each one's receipt: the id the model saw cited, when an agent
+     reply of the item's turn shows it from the item's own message on (an ask
+     from the owner's message, a promise from the agent's), or a reply of a
+     later turn shows it and no other item of the conversation cites it, else
+     an id an agent reply of the item's turn shows from there that the model
+     did not cite for another item of the conversation (a promise linked to an
+     ask of an earlier turn has that ask's turn); an id the agent showed in one
+     turn's replies routes one piece of work, the item said first that claims
+     it; checked where it lives - a firstmate
      task note (`<home>/state/inbox[/handled]/<id>.note`), a captain-held or
      shaping item (`held-*`, `shape-*`, fm-captain-hold.sh in each home), an
      intake spool receipt (`spool:<key>`), a GitHub issue or pull request (gh),
@@ -140,17 +145,18 @@ SYSTEM_PROMPT = """You audit one chat between the owner and an AI agent for work
 Messages are numbered: [n] <time> <who>: <text>. <who> is `owner`, `agent` or `other`.
 
 List every item of these two kinds:
-- ask: the owner asks the agent (or the fleet: firstmate, devclaw, another agent) for work that outlives the turn - build, fix, change, file, research, remind, follow up, "do this", "every agent should ...". Leave out what the agent fully answered or did in its reply, chit-chat, and plain questions answered in place.
+- ask: the owner asks the agent (or the fleet: firstmate, devclaw, another agent) for work that outlives the turn - build, fix, change, file, research, remind, follow up, "do this", "every agent should ...". Leave out what the agent fully answered or did in its reply, chit-chat, and plain questions answered in place, but list an ask the agent filed, held or handed on instead of doing it.
 - promise: the agent commits to later work - "I will file ...", "saved for tomorrow", "added to tomorrow's task note", "goes out when you say go", "I'll look into it".
 
 One item per piece of work: when an agent promise answers an owner ask, give one item of kind `promise` with `about` set to the ask's message number.
+An agent reply that reports work as already filed, held or handed on ("Filed acme/x#12") is not a promise: it is the receipt of the ask it answers. Put that id in the ask's `receipt` and do not list the reply as an item. A reply that promises the work and shows its receipt ("I'll renew it, tracked as acme/x#12") is the one promise item, with `about` and that `receipt`.
 
 For each item give:
 - kind: "ask" or "promise"
 - msg: the number of the message where it was said
 - about: for a promise, the number of the owner message it answers, else null
 - quote: the shortest exact words from that message that say it (max 25 words)
-- receipt: an id the agent showed for it as filed (an issue URL or repo#number, spool:<key>, held-<..>, shape-<..>, a task note id like 1700000000-AbCdEf), or null
+- receipt: the id the agent showed for this item as filed (an issue URL or repo#number, spool:<key>, held-<..>, shape-<..>, a task note id like 1700000000-AbCdEf), or null. Never an id the agent showed for another piece of work.
 
 Answer with one JSON object and nothing else: {"items": [...]}. No items: {"items": []}."""
 
@@ -513,8 +519,15 @@ def turn_anchor(conv: Conversation, it: dict[str, Any]) -> int:
     before the item's message or the message it is about, so the anchor does
     not depend on how the model linked the item. Messages before the
     conversation's first owner message are one turn, anchored on its first."""
-    start = it["msg"] if it["about"] is None else min(it["msg"], it["about"])
-    for i in range(start, -1, -1):
+    return turn_of(
+        conv, it["msg"] if it["about"] is None else min(it["msg"], it["about"])
+    )
+
+
+def turn_of(conv: Conversation, msg: int) -> int:
+    """The owner message that opened the turn message `msg` is in: the last
+    one at or before it, else the first message."""
+    for i in range(msg, -1, -1):
         if conv.who(i) == "owner":
             return i
     return 0
@@ -568,19 +581,55 @@ def assess(
     conv: Conversation, items: list[dict[str, Any]], receipts: Receipts, day: str
 ) -> list[dict[str, Any]]:
     """Each item with its receipt verdict, its time and, when unrouted, its
-    fingerprint. A reply's receipt the model cited for another item of the
-    conversation never routes this one."""
+    fingerprint. A cited id counts when an agent reply of the item's turn (its
+    anchor's) shows it from the item's own message on, or any later reply shows
+    it and no other item of the conversation cites it; a reply's receipt the
+    model cited for another item of the conversation never routes this one;
+    and an id the agent showed in one turn's replies routes one piece of work,
+    the item said first that claims it, whatever turn the model linked each
+    item to."""
     cited = [set(receipts.ids(it["receipt"] or "")) for it in items]
+    ok = ("found", "unchecked")
+    claimed: dict[int, set[str]] = {}  # turn whose replies showed an id -> claimed
+    order = sorted(range(len(items)), key=lambda n: items[n]["msg"])
+    verdicts: dict[int, tuple[str | None, str | None]] = {}
+    for n in order:
+        it = items[n]
+        others = set().union(*(c for m, c in enumerate(cited) if m != n))
+        turn = turn_of(conv, it["msg"])
+        home = turn == turn_of(conv, it["anchor"])
+        shown = {
+            r: turn
+            for r in receipts.ids(turn_replies(conv, it["msg"]))
+            if home or r not in others
+        }
+        for j in range(it["msg"] + 1, len(conv.messages)):
+            if conv.who(j) == "owner":
+                for r in receipts.ids(turn_replies(conv, j)):
+                    if r not in others:
+                        shown.setdefault(r, j)
+        own = [r for r in receipts.ids(it["receipt"] or "") if r in shown]
+        taken = {r for r in own if r in claimed.get(shown[r], set())}
+        verdict, rid = receipts.check(" ".join(own), taken)
+        if verdict in ok and rid:
+            claimed.setdefault(shown[rid], set()).add(rid)
+        verdicts[n] = (verdict, rid)
+    for n in order:
+        it = items[n]
+        verdict, rid = verdicts[n]
+        if verdict not in ok:
+            others = set().union(*(c for m, c in enumerate(cited) if m != n))
+            turn = claimed.setdefault(turn_of(conv, it["msg"]), set())
+            v2, r2 = receipts.check(turn_replies(conv, it["msg"]), others | turn)
+            if v2 in ok and r2:
+                turn.add(r2)
+            if v2 in ok or verdict is None:
+                verdicts[n] = (v2, r2)
     out = []
     for n, it in enumerate(items):
         anchor = it["anchor"]
-        verdict, rid = receipts.check(it["receipt"])
-        if verdict not in ("found", "unchecked"):
-            others = set().union(*(c for m, c in enumerate(cited) if m != n))
-            v2, r2 = receipts.check(turn_replies(conv, it["msg"]), others)
-            if v2 in ("found", "unchecked") or verdict is None:
-                verdict, rid = v2, r2
-        routed = verdict in ("found", "unchecked")
+        verdict, rid = verdicts[n]
+        routed = verdict in ok
         quote = it["quote"] or one_line(str(conv.messages[it["msg"]].get("text") or ""))
         if len(quote) > QUOTE_CUT:
             quote = quote[: QUOTE_CUT - 3] + "..."
