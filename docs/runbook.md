@@ -1876,19 +1876,14 @@ not a notification channel and adds no rule.
 - **Week sheet:** the line counting items routed and resolved without the owner against items
   that reached the owner is drafted by firstmate in the vault, not produced by this repo.
 
-Operator steps, once per host after the PR deploys (as `lifekit`; the live workspaces and the
-live `AGENTS.md` are host state):
-
-```bash
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-dev-problem-block.sh   # three lines per agent with a door (this block, the a2a envelope, receipts; kit and finance add standing-intents)
-```
-
-Then paste the revised devclaw line of `defaults/agents/kit/workspace/AGENTS.md` into the live
-kit `AGENTS.md`. Ledger's own persona still tells it to hand build work to Kit with
-`sessions_send`; that line moves to this route by a finance-sentry `agent/ledger` change and a
+The deploy installs the block ("The deploy installs it" above). The one operator step, once per
+host as `lifekit` (the live `AGENTS.md` is host state): paste the revised devclaw line of
+`defaults/agents/kit/workspace/AGENTS.md` into the live kit `AGENTS.md`. Ledger's own persona
+still tells it to hand build work to Kit with `sessions_send`; that line moves to this route by a finance-sentry `agent/ledger` change and a
 `PIN` bump. **Verify:** `grep -c 'lifekit:dev-problems:begin' /srv/openclaw/config/agents/*/workspace/SOUL.md`
 prints 1 for each agent with a door and 0 for the reader and the study panel. **Rollback:**
-delete the text between and including the two marker lines in each `SOUL.md`.
+revert the block in git (the deploy puts back whatever the repo ships), then delete the text
+between and including the two marker lines in each `SOUL.md`.
 
 #### Agent-to-agent envelope and ack
 
@@ -1905,19 +1900,16 @@ decision 0016); this repo carries it into the persona of every agent with a door
   carries a pointer to this block, not a second envelope text; the pin is at the commit that
   made that change.
 
-Operator steps after the PR deploys (as `lifekit`; live workspaces are host state):
-
-```bash
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-dev-problem-block.sh   # three lines per agent with a door, four for kit and finance
-```
+No operator step: the deploy installs and checks the block ("Development-class problems: file
+and carry on", "The deploy installs it").
 
 **Verify:** `grep -c 'lifekit:a2a-envelope:begin' /srv/openclaw/config/agents/*/workspace/SOUL.md`
 prints 1 for each agent with a door and 0 for the reader and the study panel. Then the exchange
 check, from the main agent: have Kit `sessions_send` Ledger one envelope with `type: request`, a fresh `thread` and `reply_expected: true`; read Ledger's
 session transcript and confirm its first message back is `type: ack` with that `thread`, a `state`
 of `submitted` or `rejected` and where the item lives, before any reply. Send the same `thread`
-again and confirm the ack's `state` is `working` and no second item exists. **Rollback:** delete
-the text between and including the two marker lines in each `SOUL.md`.
+again and confirm the ack's `state` is `working` and no second item exists. **Rollback:** revert
+the block in git, then delete the text between and including the two marker lines in each `SOUL.md`.
 
 #### Owner asks get a receipt in the same turn
 
@@ -1952,19 +1944,15 @@ decision 0019, at the persona level.
   door ("Intake door", #686), which cannot refuse: a hand-off that fails is spooled and filed
   later, so the failure is never the owner's to carry.
 
-Operator steps after the PR deploys (as `lifekit`; live workspaces are host state):
-
-```bash
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-dev-problem-block.sh           # three lines per agent with a door, four for kit and finance
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-dev-problem-block.sh --check   # exit 0, every block "unchanged"
-```
+No operator step: the deploy installs the block and runs `--check` ("The deploy installs it"
+above).
 
 **Verify:** `--check` exits 0, and `grep -c 'lifekit:receipts:begin'
 /srv/openclaw/config/agents/*/workspace/SOUL.md` prints 1 for each agent with a door and 0 for
 the reader and the study panel. Then ask Kit for something
 reversible and confirm the same reply carries a receipt id and no "saved for later".
-**Rollback:** delete the text between and including the two `lifekit:receipts` marker lines in
-each `SOUL.md`.
+**Rollback:** revert the block in git, then delete the text between and including the two
+`lifekit:receipts` marker lines in each `SOUL.md`.
 
 #### Standing intents carry an end date
 
@@ -1992,19 +1980,15 @@ old one if it is still active.
   `expires_at` is `NOT NULL` and the tool defaults it to 90 days, so any intent made before this
   block also has a date.
 
-Operator steps after the PR deploys (as `lifekit`; live workspaces are host state):
-
-```bash
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-dev-problem-block.sh           # kit and finance also print a standing-intents line
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-dev-problem-block.sh --check   # exit 0, every block "unchanged"
-```
+No operator step: the deploy installs the block and runs `--check` ("Development-class problems:
+file and carry on", "The deploy installs it").
 
 **Verify:** `grep -c 'lifekit:standing-intents:begin' /srv/openclaw/config/agents/{kit,finance}/workspace/SOUL.md`
 prints 1 for each, and `grep -c 'remind me" ask is a standing intent'` on the same files prints 1
 (the old line, now only inside the block). Then ask Kit "when rent comes up, remind me to check the
-transfer" and confirm the reply names a date about 90 days out. **Rollback:** replace the text
-between and including the two `lifekit:standing-intents` marker lines with the one-line rule the
-block opens with.
+transfer" and confirm the reply names a date about 90 days out. **Rollback:** revert the block in
+git, then replace the text between and including the two `lifekit:standing-intents` marker
+lines with the one-line rule the block opens with.
 
 ### Kit's workout log and gym-day nudge
 
