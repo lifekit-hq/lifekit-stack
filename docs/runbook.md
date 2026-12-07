@@ -991,11 +991,14 @@ reaches the owner, the way Kit's AGENTS.md ("Kit decides before it asks") hands 
 scheduled run's call to its main session: a needs-you ledger entry whose id is the call
 id and whose context quotes its rows, then a `sessions_send` to `agent:kit:main`. Each
 call is decided once: `audits/m6-decided.json` (vault-side state, not a knowledge page)
-holds one `{key, verdict, id}` per decided call, keyed on the finding's rule and path
-(`contradiction <path>` for an M3 case) rather than the call's wording, so a call
-reworded the next week is not decided or filed again. A key whose decide was refused or
-failed is left out so the next week's run retries it, and a key no longer among the
-run's calls drops out. The file started empty with the decide path: the old
+holds one `{key, verdict, id}` per decided call. There is one call per finding, keyed
+on its rule and path plus the one thing its detail names when the rule can flag several
+on that path (the adapter of an `adapter-unverified` finding), and one per M3 subject,
+keyed `contradiction <subject>` on its `audits/latest.md` heading; never on counts or
+the call's wording, so a call reworded or recounted the next week is not decided or
+filed again, and a new adapter on an already-flagged page still is. A key whose
+decide was refused or failed is left out so the next week's run retries it, and a key
+no longer among the run's calls drops out. The file started empty with the decide path: the old
 notify-relay list in `audits/needs-denys-state.json` is never read, so the first run
 after the change decides every current call.
 
