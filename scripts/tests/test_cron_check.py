@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -513,22 +512,26 @@ def test_memory_vault_cleanup_envelope_subject_is_the_call_key(mvc_env):
 #
 # deploy.sh runs scripts/check-cron-declarations.sh, which since issue 842 is
 # scripts/cron/reconcile.py --check over scripts/cron/manifest.yaml; its own
-# tests are test_cron_reconcile.py. What stays here: every row an ensure-*.sh
-# still declares is in the manifest, so retiring the scripts loses no row.
+# tests are test_cron_reconcile.py, and test_deploy_openclaw.py runs the deploy
+# with that check failing. What stays here: every row an ensure-*.sh still
+# declares is in the manifest, so retiring the scripts loses no row.
 
-
-def script_job_names() -> dict[str, str]:
-    """Row name -> the ensure-*.sh whose top-level JOB_NAME= declares it."""
-    out = {}
-    for p in SCRIPTS.glob("ensure-*.sh"):
-        text = p.read_text()
-        if not re.search(r"openclaw cron (add|edit)\b|cron edit \"\$", text):
-            continue
-        for m in re.finditer(
-            r'^(?:JOB_NAME|CRON_NAME)="?\$?\{?(?:\w+:-)?([a-z0-9-]+)', text, re.M
-        ):
-            out[m.group(1)] = p.name
-    return out
+# The rows the cron-installing ensure-*.sh scripts create or edit, read off
+# each script's `cron add --name` and declared job names when the manifest was
+# written (issue 842): the migration must keep every one of them.
+SCRIPT_ROWS = {
+    "doc-door": "ensure-doc-door.sh",
+    "ledger-pulse": "ensure-finance-pulse.sh",
+    "goal-weekly-checkin": "ensure-goal-checkin-solved.sh",
+    "learnclaw-morning": "ensure-learnclaw-morning.sh",
+    "learnclaw-weekcount": "ensure-learnclaw-weekcount.sh",
+    "leetcode-daily": "ensure-leetcode-daily.sh",
+    "memory-vault-cleanup": "ensure-memory-vault-cleanup.sh",
+    "needs-you-digest": "ensure-needs-you-digest.sh",
+    "needs-you-mail-reader": "ensure-needs-you-digest.sh",
+    "planning-reminder": "ensure-planning-reminder.sh",
+    "today-brief": "ensure-today-brief-fleet.sh",
+}
 
 
 def test_every_row_a_script_declares_is_in_the_manifest():
@@ -536,13 +539,5 @@ def test_every_row_a_script_declares_is_in_the_manifest():
         ["bash", str(SWEEP), "--list"], capture_output=True, text=True, check=True
     ).stdout
     names = {line.split("\t")[0] for line in listed.splitlines()}
-    scripts = script_job_names()
-    assert scripts, "no cron-installing script found; fix the pattern"
-    missing = {n: s for n, s in scripts.items() if n not in names}
+    missing = {n: s for n, s in SCRIPT_ROWS.items() if n not in names}
     assert missing == {}, missing
-
-
-def test_the_deploy_fails_on_a_non_zero_check():
-    deploy = (SCRIPTS / "deploy.sh").read_text()
-    call = re.search(r"check-cron-declarations\.sh\"? *\\?\n? *\|\| fail_later", deploy)
-    assert call, "deploy.sh must fail_later on the cron declarations check"

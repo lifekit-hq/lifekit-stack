@@ -60,7 +60,7 @@ fi
 say "Installing base packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl gnupg nftables git rsync sshfs python3 python3-venv gh
+apt-get install -y -qq ca-certificates curl gnupg nftables git rsync sshfs python3 python3-venv python3-yaml gh
 
 # ─── Swap (4G) ────────────────────────────────────────────────────────────────
 # The 2026-05-20 cax11 freeze postmortem flagged "zero swap" as one of three

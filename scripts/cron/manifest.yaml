@@ -210,8 +210,12 @@ jobs:
     delivery: none
     trigger: none
 
-  # Issue 896: the digest posts into kit's main session as a turn of it and
-  # delivers nothing (the #769 design). A Telegram or "last" route is drift.
+  # Issue 896: the digest runs as a turn of kit's main session and announces
+  # its reply to the owner's Telegram chat on an explicit route (channel,
+  # account and to all set), so no run resolves the route "last" (issue 751),
+  # which the gateway answers with "Unsupported channel: last". A missing route,
+  # "last" or another channel is drift, and the delivery_channels rule fails any
+  # enabled row that announces on "last".
   - name: needs-you-digest
     agent: kit
     enabled: true
@@ -219,9 +223,9 @@ jobs:
     description: >-
       Twice-daily digest (09:00 and 17:00) of the decisions still open in
       kit's needs-you ledger, the fleet's open decisions and the summary of the
-      new mail written by needs-you-mail-reader, posted into kit's main Control
-      UI chat as a turn of that session (no delivery); says "Nothing needs you
-      today." when none are. Declared by scripts/ensure-needs-you-digest.sh
+      new mail written by needs-you-mail-reader, run as a turn of kit's main
+      Control UI chat and announced to the owner's Telegram chat; says "Nothing
+      needs you today." when none are. Declared by scripts/cron/manifest.yaml
       (source: lifekit-stack).
     schedule: {cron: "0 9,17 * * *", tz: Europe/Dublin}
     session: session:agent:kit:main
@@ -230,16 +234,23 @@ jobs:
       model: "{{cron_model}}@anthropic:api-key"
       tools: [read, exec, process]
       timeout_seconds: 300
-    delivery: none
+    delivery: {channel: telegram, account: default, to: owner}
     trigger: none
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
-  # Issue 889: the drain's trigger script runs inside the gateway's fixed 30 s
-  # trigger budget. On an idle queue it takes 0.25 s (p50) to 5.65 s (p99) over
-  # 30 days; the failures were evaluations that timed out at about 33 s while
-  # the gateway restarted or stalled (2026-12-07 19:01 UTC, 5 minutes after a
-  # restart), not a job. The budget is not configurable, and the next tick runs
-  # 2 minutes later, so one timeout is noise: the alert fires on 3 in a row.
+  # Issue 889: the drain's trigger script runs inside the gateway's 30 s
+  # trigger wall clock. On an idle queue it takes 0.25 s (p50) to 5.65 s (p99)
+  # over 30 days; the failing run timed out at 32.97 s (2026-12-07 19:01:07
+  # UTC, 5 minutes after a gateway restart at 18:55:58), a gateway stall, not
+  # a job. That 30 s cannot be raised from here: it is a constant in the
+  # gateway (HEADLESS_TRIGGER_WALL_CLOCK_MS, OpenClaw 2026.11.9), not a cron
+  # flag or a config key (--script-timeout-seconds is the script payload's,
+  # not the trigger's). The nearest configurable timeout, the turn's
+  # timeout_seconds, is 900 s, already above the stall, so it stays. The alert
+  # stays at 1 so a real fault still alerts at once. The alert's own text is
+  # the gateway's, not this repo's; the run's error (`cron runs`) tells the two
+  # apart: a fault reads "job-queue gate failed: ..." (the repo's
+  # drain-gate.js), a timeout "code mode timeout exceeded" (the gateway).
   - name: job-queue-drain
     agent: kit
     enabled: true
@@ -258,7 +269,7 @@ jobs:
       script: /home/node/.openclaw/skills/job-queue/drain-gate.js
       source: skills/job-queue/drain-gate.js
     delivery: {channel: telegram, account: default, to: owner}
-    failure_alert: {after: 3, channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.

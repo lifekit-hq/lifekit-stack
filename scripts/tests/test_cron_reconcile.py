@@ -436,41 +436,45 @@ def test_the_repo_manifest_applies_to_an_empty_store(tmp_path):
     assert (box.state / "gates/ledger-pulse/gate.js").is_file()
 
 
-def test_the_digest_posts_into_kits_session_with_no_delivery(tmp_path):
-    # Issue 896: the digest's announce went to an unsupported route; it declares
-    # its #769 design, a turn of kit's main session that delivers nothing.
+def test_the_digest_announces_to_the_owner_on_telegram(tmp_path):
+    # Issue 896: the digest's announce resolved the unsupported route "last";
+    # it declares an explicit telegram route to the owner chat, so a run can
+    # read "delivered", and a row on "last" is drift the deploy check fails on.
     box = Box(tmp_path, manifest=None)
-    box.run("apply")
-    box.edit(
-        "needs-you-digest",
-        sessionTarget="current",
-        delivery={
-            "mode": "announce",
-            "channel": "telegram",
-            "to": OWNER,
-            "accountId": "default",
-        },
-    )
-    r = box.run("--check")
-    state, detail = table(r)["needs-you-digest"]
-    assert state == "drift" and "session" in detail and "delivery" in detail
     box.run("apply")
     digest = box.jobs()["needs-you-digest"]
     assert digest["sessionTarget"] == "session:agent:kit:main"
-    assert digest["delivery"] == {"mode": "none"}
+    assert digest["delivery"] == {
+        "mode": "announce",
+        "channel": "telegram",
+        "accountId": "default",
+        "to": OWNER,
+        "bestEffort": False,
+    }
+    box.edit("needs-you-digest", delivery={"mode": "announce", "channel": "last"})
+    r = box.run(script=CHECK)
+    assert r.returncode == 1
+    rows = [line for line in r.stdout.splitlines() if "needs-you-digest" in line]
+    assert any("'last' is not supported" in line for line in rows), r.stdout
+    assert any("want announce via telegram:default" in line for line in rows)
+    box.run("apply")
+    assert box.jobs()["needs-you-digest"]["delivery"] == digest["delivery"]
+    assert table(box.run("--check"))["needs-you-digest"][0] == "ok"
 
 
-def test_the_drain_alerts_after_3_failed_runs(tmp_path):
-    # Issue 889: one trigger timeout while the gateway restarts is noise.
+def test_the_drain_alerts_on_the_first_failed_run(tmp_path):
+    # Issue 889: the 30 s trigger clock cannot be raised, so the alert stays at
+    # 1 failed run: a real fault in the queue must still alert at once.
     box = Box(tmp_path, manifest=None)
     box.run("apply")
     drain = box.jobs()["job-queue-drain"]
-    assert drain["failureAlert"]["after"] == 3
+    assert drain["failureAlert"]["after"] == 1
+    assert drain["payload"]["timeoutSeconds"] == 900
     assert drain["schedule"]["everyMs"] == 120000
     assert (
         drain["trigger"]["script"]
         == (REPO / "skills/job-queue/drain-gate.js").read_text()
     )
-    box.edit("job-queue-drain", failureAlert={**drain["failureAlert"], "after": 1})
+    box.edit("job-queue-drain", failureAlert={**drain["failureAlert"], "after": 3})
     state, detail = table(box.run("--check"))["job-queue-drain"]
     assert state == "drift" and "failure" in detail

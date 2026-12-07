@@ -1333,12 +1333,18 @@ agent does not carry it (`refusing: <job> runs on inference account <profile>, w
 exits non-zero, before touching the digest, when the reader's live row allows any tool
 beyond those two, is bound to a session or has a delivery, and after converging when
 the digest's allow-list is not exactly `read,exec,process`. The digest is an agent
-turn pinned to kit's main session (`--session session:agent:kit:main`) with no
-delivery: the turn runs in that conversation, its reply is a message there, and no
-route is resolved, so nothing goes to Telegram. (Until issue 751 it was a `current`
-job with announce delivery, whose default channel `last` resolved through the main
-session's remembered route; a stored literal `last` route failed every run with
-`Unsupported channel: last`. The one setup timeout in the same window, the 09:00
+turn pinned to kit's main session (`--session session:agent:kit:main`): the turn runs
+in that conversation and its reply is a message there. Since issue 896,
+`scripts/cron/manifest.yaml` also declares an explicit announce route for it, channel
+`telegram`, account `default`, to the owner chat (`LIFEKIT_TELEGRAM_CHAT`), so the
+reply reaches Telegram and a run's delivery status can read `delivered`; that route
+supersedes the script's no-delivery converge and fail-closed check, so converge the
+digest with `python3 scripts/cron/reconcile.py apply`, not the script. (Until issue
+751 it was a `current` job with announce delivery and no channel, whose default
+channel `last` resolved through the main session's remembered route; a stored literal
+`last` route failed every run with `Unsupported channel: last`. The explicit channel
+and `to` leave nothing to resolve, and the cron declarations check fails any enabled
+row announcing on `last`. The one setup timeout in the same window, the 09:00
 Europe/Dublin run on 2026-11-27 (09:00 UTC), was deploy-build load: the #720 deploy
 was building the gateway image then (image created 09:06 UTC, gateway recreated
 09:08 UTC), and the 09:01 retry delivered; no code change for it.) The 300 s
@@ -2260,12 +2266,16 @@ nothing runs ("The fleet store" below).
   `docker exec compose-tempo-1 wget -qO- "http://localhost:3200/api/search?q=%7Bname%3D%22openclaw.exec%22%20%26%26%20span.openclaw.exec.command_length%3D58%7D&start=$(( $(date +%s) - 21600 ))&end=$(date +%s)&limit=1000&spss=1"`.
   That query covers the last 6 hours; step `start` and `end` back for older ones.
 
-- **The row's failure alert fires on 3 failed runs in a row, not 1** (lifekit-stack#889). Over
-  2026-11-07 to 2026-12-07 the gate took 0.25 s (p50) to 5.65 s (p99) on an idle queue; the
-  alerts came from evaluations that timed out at about 33 s while the gateway restarted or
-  stalled (2026-12-07 19:01 UTC, five minutes after a restart), with nothing failing in the
-  queue. The 30 s cannot be raised and the row retries 2 minutes later, and a skipped tick
-  resets the count, so 3 in a row means about 6 minutes in which every evaluation failed.
+- **The row's timeout and failure alert** (lifekit-stack#889). Over 2026-11-07 to 2026-12-07
+  the gate took 0.25 s (p50) to 5.65 s (p99) on an idle queue; the alert came from an
+  evaluation that timed out at 32.97 s (2026-12-07 19:01:07 UTC, about 5 minutes after a
+  gateway restart at 18:55:58), with nothing failing in the queue. The 30 s trigger wall clock
+  cannot be raised from the manifest or the installed schema: it is the gateway constant above
+  (`--script-timeout-seconds` is the script payload's, not the trigger's). The nearest
+  configurable timeout, the turn's `timeout_seconds`, is 900 s, already above the stall. The
+  failure alert stays at 1 failed run so a real fault alerts at once. The alert's text is the
+  gateway's, not this repo's; the run's error tells the two apart as above
+  (`job-queue gate failed:` is a fault, `code mode timeout exceeded` is a slow gateway).
 
 The row is declared in `scripts/cron/manifest.yaml` (`job-queue-drain`), with its message,
 timeout, delivery to the owner's chat and failure alert. Set it up, or converge it after a
