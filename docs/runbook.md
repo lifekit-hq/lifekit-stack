@@ -469,7 +469,7 @@ gated run: `openclaw cron run <id> --expect-final --json` (afternoon runs with n
 in `compose/openclaw-gateway/platform.patch.json`, the same file as `modelPolicy.allow`. `scripts/lib/cron-model.sh`
 (`cron_model`) reads it and refuses a model that is not on the allow list. The deploy smoke turn
 (`openclaw agent --model`), `ensure-kit-cron-models.sh` (every Kit cron row, strictly: a row on another model,
-an older Opus included, is repinned), `ensure-needs-you-digest.sh` (digest and mail reader), `ensure-doc-door.sh` and
+an older Opus included, is repinned), `scripts/cron/reconcile.py` (every manifest row, the needs-you digest and mail reader included), `ensure-doc-door.sh` and
 `ensure-finance-pulse.sh` all take it from there, so no script names a model. `scripts/tests/test_cron_model_policy.py`
 fails when a script spells a model out or the policy model leaves the allow list; a dropped `--model` is caught by the
 per-script behavioral tests (`test_deploy_openclaw.py`, `test_kit_cron_models.py`, `test_reader_agent.py`,
@@ -489,9 +489,8 @@ the scan has not seen; `mail-check` wakes the reader when the reader's own searc
 fails or an answer they cannot read, so a fault never silences the job. A skipped reader tick would make the digest read "the mail
 read has not run": `mail-check` stamps its last empty check, and the digest prompt (when the reader is gated) runs
 `door.py mail-idle` before it adds a "mail unavailable" line, treating a stamp under 60 minutes old as "No new mail." The deploy installs
-`scan.js` (`ensure-doc-door.sh`); `ensure-needs-you-digest.sh` installs `mail.js` and sets the reader row's `--trigger-script`
-only when the row runs as the reader agent ("Inference accounts" under the needs-you digest) and its doc-door skill is in place (otherwise the row runs every tick, as before, and a stale trigger is
-cleared). Check one idle and one busy tick: `openclaw cron run <id> --expect-final --json`. **Undo:**
+`scan.js` (`ensure-doc-door.sh`); `mail.js` becomes the reader row's trigger only when `scripts/cron/manifest.yaml` moves that row to the
+reader agent ("Inference accounts" under the needs-you digest), with its install entry; until then the row runs every tick, ungated. Check one idle and one busy tick: `openclaw cron run <id> --expect-final --json`. **Undo:**
 `openclaw cron edit <id> --clear-trigger`, and revert the script change.
 
 **Lanes for market signals.** finance-sentry delivers a severe intraday move (a held name moving 2x its alert bar) immediately by wake; routine `MarketStructure` and `NewsCluster` signals are held and batched into the three-times-a-day `ledger-pulse`, step 1 of `scripts/finance-pulse.md`.
@@ -541,7 +540,7 @@ on the host as `lifekit`; it rewrites the row's `payload.message` (hot-reload),
 and `docker exec <gateway> openclaw cron show <id>` confirms it. The rebalance
 episode already notified stays quiet until finance-sentry opens a new one. The
 mail-reader payload of the needs-you digest changed in the same release:
-re-run `/srv/lifekit-stack/scripts/ensure-needs-you-digest.sh` too.
+run `python3 scripts/cron/reconcile.py apply` from `/srv/lifekit-stack` too.
 
 A pulse whose message carries no checklist still runs the model (scratch does
 not gate an agentTurn run), but only calls the companion pull by chance - the
@@ -853,7 +852,7 @@ image tag and compose env changed, recreates the gateway once.
 - `hooks.defaultSessionKey: "hook:lifekit"` (security audit warn; mappings are all `isolated`).
 - `agents.defaults.model`, `subagents.model` and `modelPolicy.allow` on
   `anthropic/claude-sonnet-5-5` (plus `anthropic/claude-opus-5-5` allowed for Kit's own chat).
-  `ensure-needs-you-digest.sh` defaults to the same Sonnet.
+  The needs-you digest takes the same model (`scripts/cron/manifest.yaml`).
 - `channels.telegram.accounts.reading.enabled: false`; learnclaw answers through Kit only. (Re-enabled on its own token by the daily LeetCode problem, #594; see "Daily LeetCode problem".)
 - Gateway env `NODE_COMPILE_CACHE=/var/tmp/openclaw-compile-cache` (dir made in the image) and
   `OPENCLAW_NO_RESPAWN=1`.
@@ -863,9 +862,7 @@ image tag and compose env changed, recreates the gateway once.
 
 **Host steps (operator, gateway container `openclaw-openclaw-gateway-1`).** Steps 1 and 2 (per-agent
 models, then the cron model scripts) run BEFORE the merge, from a checkout of the PR branch:
-`/srv/lifekit-stack` only gets the new `scripts/ensure-kit-cron-models.sh` (and the 5.5 default in
-`scripts/ensure-needs-you-digest.sh`) when the merge deploys. Alternatively, run the digest script
-from `/srv/lifekit-stack` with `NEEDS_YOU_DIGEST_MODEL=anthropic/claude-sonnet-5-5` set. The single
+`/srv/lifekit-stack` only gets the new `scripts/ensure-kit-cron-models.sh` when the merge deploys. The single
 gateway recreate comes last, after the merge deploy; it must not run before steps 1 and 2, because
 the new `modelPolicy.allow` lists only the 5.5 models. Steps 3 onward run after the deploy.
 
@@ -877,8 +874,8 @@ the new `modelPolicy.allow` lists only the 5.5 models. Steps 3 onward run after 
    `compose/openclaw-gateway/platform.patch.json`, read by `scripts/lib/cron-model.sh`) is pinned to it,
    so a row left on an older Opus (`claude-opus-4-7`) converges too (`openclaw cron list` must then show
    the cron model on each model-running job; `command` jobs run no model and are skipped). Also run
-   `scripts/ensure-needs-you-digest.sh`, `ensure-doc-door.sh` and `ensure-finance-pulse.sh`: each
-   declares its own row's model from the same place.
+   `python3 scripts/cron/reconcile.py apply`, which declares each manifest row's model from the same
+   place.
 3. Pin the plugin installs: `openclaw plugins install "@openclaw/diagnostics-prometheus@<core>" --force`
    and the same for `@openclaw/duckduckgo-plugin` (the core version is `openclaw --version`); then
    `openclaw plugins inspect <id>` shows the exact version and `openclaw security audit` drops
@@ -1291,7 +1288,7 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 `summary` is all of the run's text, kept from the head and cut at 2000 characters. The
 reader writes no text but its final reply, a mail section of under 1500 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
-The digest runs on `anthropic/claude-sonnet-5-5` (`NEEDS_YOU_DIGEST_MODEL` overrides; `ensure-needs-you-digest.sh` exits non-zero when the live row's `payload.model` differs) and does not read the ledger or the relay itself: its first step runs `skills/secondmate-relay/needs-you-digest.mjs`
+The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: its first step runs `skills/secondmate-relay/needs-you-digest.mjs`
 (installed by `ensure-secondmate-relay.sh`), which prints the open ledger entries oldest first with lettered options, the live fleet decisions, and the already-counted Later, Fleet, partial-view and not-shown figures, or a `needs-you digest failed:` / `fleet status unavailable:` line. The model keeps the call-versus-to-do judgment, the mail section and the final message.
 The digest, allowed only `read`, `exec` and `process` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
@@ -1319,27 +1316,24 @@ Explicitly select an authorized account again.`) and that agent carries it (`inv
 params: Automation inference account anthropic:api-key ... was removed or signed out |
 MCP_AUTHORIZATION_RETIRED`, issue 770). So the mail reader runs on Kit's `anthropic:api-key`
 account until the reader agent carries an `anthropic:api-key` profile (`openclaw models status
---agent reader --json`), and then on the reader's. Until then `scripts/ensure-needs-you-digest.sh`
-leaves the row on Kit (same id, no add or remove, ungated), says `reader agent carries no
-anthropic:api-key profile: the mail reader job stays on kit until it does`, and exits 0; its
-`--check` applies the same rule. Giving the reader the profile is the offline profile step in
-"OpenClaw auth mode (API key or subscription)", a separate follow-up; the script itself needs no
-offline step and no gateway stop. Both the converge and `--check` fail closed on a row not pinned
-to that account (`payload.model='<model>', want '<model>@anthropic:api-key'`) and on one whose
-agent does not carry it (`refusing: <job> runs on inference account <profile>, which agent
-'<agent>' does not carry`).
+--agent reader --json`), and then on the reader's. Until then `scripts/cron/manifest.yaml`
+declares the row on Kit, ungated; moving it is a manifest change (agent `reader`, the `mail.js`
+gate as trigger). Giving the reader the profile is the offline profile step in
+"OpenClaw auth mode (API key or subscription)", a separate follow-up. The reconciler's `--check`
+reports a row not pinned to that account as drift on its model.
 
-`scripts/ensure-needs-you-digest.sh` declares both rows and converges on re-run. It
-exits non-zero, before touching the digest, when the reader's live row allows any tool
-beyond those two, is bound to a session or has a delivery, and after converging when
-the digest's allow-list is not exactly `read,exec,process`. The digest is an agent
+`scripts/cron/manifest.yaml` declares both rows, and `python3 scripts/cron/reconcile.py apply`
+(as `lifekit`, from `/srv/lifekit-stack`) converges them; its `--check`, run by every
+deploy, reports a reader row that allows any tool beyond those two, is bound to a session
+or has a delivery, and a digest whose allow-list is not exactly `read,exec,process`.
+Do not run `scripts/ensure-needs-you-digest.sh` for either row: it predates the
+manifest and resets the digest to no delivery, undoing issue 896. The digest is an agent
 turn pinned to kit's main session (`--session session:agent:kit:main`): the turn runs
 in that conversation and its reply is a message there. Since issue 896,
 `scripts/cron/manifest.yaml` also declares an explicit announce route for it, channel
 `telegram`, account `default`, to the owner chat (`LIFEKIT_TELEGRAM_CHAT`), so the
 reply reaches Telegram and a run's delivery status can read `delivered`; that route
-supersedes the script's no-delivery converge and fail-closed check, so converge the
-digest with `python3 scripts/cron/reconcile.py apply`, not the script. (Until issue
+supersedes the script's no-delivery converge and fail-closed check. (Until issue
 751 it was a `current` job with announce delivery and no channel, whose default
 channel `last` resolved through the main session's remembered route; a stored literal
 `last` route failed every run with `Unsupported channel: last`. The explicit channel
@@ -1350,9 +1344,9 @@ was building the gateway image then (image created 09:06 UTC, gateway recreated
 09:08 UTC), and the 09:01 retry delivered; no code change for it.) The 300 s
 `--timeout-seconds` bounds only the digest's own turn: the wait in kit's main
 session queue behind an active turn is a lane wait, during which the cron watchdog
-pauses the job and setup timers. After converging, the script re-reads the live row and
-exits non-zero unless its delivery is `none` with no channel, target or account and
-its session target is `session:agent:kit:main` (cadence policy: vault
+pauses the job and setup timers. The check fails a digest row whose delivery is not
+that announce route (channel `telegram`, account `default`, to the owner chat) or whose
+session target is not `session:agent:kit:main` (cadence policy: vault
 `domains/agent-behavior.md`, "Adopted workflow policies P1-P6").
 It always posts: the date line, then the needs-you
 part in the relay skill's Status format, which is the single line "Nothing needs you
@@ -1360,8 +1354,7 @@ today." when the ledger and the fleet show no call and no to-do and no mail need
 the ledger or the mail says so in the chat. A run that
 fails outright raises a failure alert after one failure. The alert goes through kit's
 `default` Telegram account to `LIFEKIT_TELEGRAM_CHAT` from the host env file, the same
-route as the career weekly alert, because a failure alert needs an outbound
-channel and the digest has none.
+route as the career weekly alert and the digest's own announce.
 
 Operator steps, once per host. None of them restarts the gateway:
 
@@ -1384,17 +1377,18 @@ Operator steps, once per host. None of them restarts the gateway:
    the template, so paste the section in rather than copying the whole file over it.
 
 3. **Declare the digest and its mail reader:**
-   `/srv/lifekit-stack/scripts/ensure-needs-you-digest.sh` (as lifekit;
-   `NEEDS_YOU_DIGEST_CRON` / `NEEDS_YOU_DIGEST_TZ` override the default
-   `0 9,17 * * *` Europe/Dublin, and `NEEDS_YOU_MAIL_CRON` the reader's
-   `45 8,16 * * *`; keep each reader run within the hour before its digest). The
+   `cd /srv/lifekit-stack && python3 scripts/cron/reconcile.py apply` (as lifekit). The
+   schedules live in `scripts/cron/manifest.yaml`: `0 9,17 * * *` Europe/Dublin for the
+   digest and `45 8,16 * * *` for the reader; a change to either is a manifest PR, and
+   each reader run stays within the hour before its digest. The
    same run moves a digest row declared before the reader split onto the new prompt
    and the `read,exec,process` allow-list. The mail section needs a live Google sign-in: if the
    refresh token is revoked (`invalid_grant` in `docker logs openclaw-google-workspace-mcp-1`),
    redo the consent in `docs/google-mcp-setup.md` first.
 
 **Verify:** `cron show <id>` shows the digest's session target as
-`session:agent:kit:main` and both rows' delivery as none; `cron list --json` shows each row's
+`session:agent:kit:main` and its delivery as an announce on channel `telegram`, account
+`default`, to the owner chat, and the reader's delivery as none; `cron list --json` shows each row's
 `payload.toolsAllow`. That is the stored field only; to see that a run is held to it,
 run the reader once, `cron run <reader id> --expect-final --json`, and confirm from
 `cron runs <reader id> --limit 1 --json` (or the `cron:<reader id>` session
@@ -1409,15 +1403,16 @@ time, or has not run yet.
 
 **Mail section rollback:** `openclaw cron rm <reader id>` stops the mail read; the
 digest then shows `mail unavailable: the mail read has not run yet` and the rest
-posts. To drop the line too, re-run the script from the commit before the mail
-section (or `NEEDS_YOU_DIGEST_CRON='0 9 * * *'` for one run a day only). Never move
+posts, and the deploy check reports the missing reader row until it is back or the
+manifest drops it. To drop the line too, change the digest's prompt in a manifest PR. Never move
 the mail read back into the digest row: its main-session turn holds the relay and
 `sessions_send`. To change what the Workspace MCP may write (not part of the digest),
 change the `WORKSPACE_MCP_PERMISSIONS` / `WORKSPACE_MCP_DISABLED_TOOLS` literals in a
-reviewed PR. After the prompt wording changes, re-run
-`scripts/ensure-needs-you-digest.sh` as `lifekit` (deploy does not converge it; it only runs its
-`--check`, so a live row that differs turns the deploy red until the script is re-run, see
-"Cron declarations check").
+reviewed PR. The prompts live in `scripts/cron/messages/needs-you-digest.md` and
+`scripts/cron/messages/needs-you-mail-reader.md`; after either changes, run
+`python3 scripts/cron/reconcile.py apply` as `lifekit` (deploy does not converge it; it only
+runs `reconcile.py --check`, so a live row that differs turns the deploy red until apply
+is re-run, see "Cron declarations check").
 
 **Rollback:** `openclaw cron rm <id>` and `openclaw cron rm <reader id>`. The ledger files are kit workspace state and
 can stay. Push delivery of these cards to a phone comes with the Control UI's
@@ -1800,7 +1795,7 @@ and the status read is an HTTP GET Kit could always make.
   does not spell out); a refused call is reported verbatim and not
   retried, and an exit 3 ("saved, not yet announced") is
   reported as such and re-sent only when he asks.
-- **Digest:** the 09:00 and 17:00 `needs-you-digest` (`scripts/ensure-needs-you-digest.sh`) also
+- **Digest:** the 09:00 and 17:00 `needs-you-digest` (`scripts/cron/manifest.yaml`) also
   runs `relay.sh status` and posts the fleet part in that same format, under the date
   line, then the mail section `needs-you-mail-reader` wrote 15 minutes earlier, when
   mail arrived; it posts "Nothing needs you today." when
@@ -3199,14 +3194,12 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
    re-run changes nothing) and the
    reader's allowlist is exactly the door script.
 4. `scripts/ensure-doc-door.sh`: installs the skill into the reader's workspace and moves the
-   `doc-door` job to the reader. Then `scripts/ensure-needs-you-digest.sh`: moves
-   `needs-you-mail-reader` to the reader (the digest stays on Kit; the deploy runs only its `--check`).
-   Each exits 1 if the live row's `agentId`, `toolsAllow` or delivery differs. Both jobs run on the
-   `anthropic:api-key` account, and the gateway refuses to move a row to an agent that does not
-   carry it. `ensure-needs-you-digest.sh` needs no offline step: while
-   `auth-mode.sh status` reports the reader without that profile, it leaves `needs-you-mail-reader`
-   on Kit, on Kit's account, and exits 0 (see "Inference accounts" under the needs-you digest); once
-   the reader carries it, a re-run moves the row to the reader. `ensure-doc-door.sh` refuses its
+   `doc-door` job to the reader. `needs-you-mail-reader` stays on Kit as `scripts/cron/manifest.yaml`
+   declares it (the digest stays on Kit too); moving it to the reader is a manifest change, applied
+   with `python3 scripts/cron/reconcile.py apply`, once the reader carries the `anthropic:api-key`
+   account (see "Inference accounts" under the needs-you digest): both jobs run on that account,
+   and the gateway refuses to move a row to an agent that does not carry it. `ensure-doc-door.sh`
+   exits 1 if the live row's `agentId`, `toolsAllow` or delivery differs, and refuses its
    move the same way until the operator step in "OpenClaw auth mode (API key or subscription)"
    (`auth-mode.sh offline-profiles`, which stops the gateway) has run; that step is a separate
    follow-up.
@@ -3228,11 +3221,11 @@ keep the jobs on Kit, retire the reader first:
 1. `openclaw agents delete reader`, then remove its allowlist rows with
    `openclaw approvals allowlist remove --agent reader <path>`. With no entry the deploy leaves both
    jobs wherever they are.
-2. Move the jobs back: `DOC_DOOR_AGENT=kit scripts/ensure-doc-door.sh` and
-   `NEEDS_YOU_READER_AGENT=kit scripts/ensure-needs-you-digest.sh` (Kit's copy of the door skill is
-   installed by `ensure-doc-door.sh` on that run; both scripts also clear the reader-era `--trigger-script` from a
-   row that now runs as Kit, since the gate reads the reader's state). `ensure-needs-you-digest.sh` is not converged by the deploy,
-   so its move stays; the `doc-door` move stays only while the reader entry is absent.
+2. Move the jobs back: `DOC_DOOR_AGENT=kit scripts/ensure-doc-door.sh` (Kit's copy of the door skill is
+   installed on that run, and the reader-era `--trigger-script` is cleared from a row that now runs as
+   Kit, since the gate reads the reader's state), and for `needs-you-mail-reader`, a manifest change back
+   to agent `kit` with no trigger, applied with `python3 scripts/cron/reconcile.py apply`. The `doc-door`
+   move stays only while the reader entry is absent.
 
 The env overrides alone are a one-off for testing: the next deploy puts `doc-door` back on the reader, and its
 cron declarations check reports the row as drift against `scripts/cron/manifest.yaml` ("Cron declarations check").
