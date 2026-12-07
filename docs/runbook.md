@@ -2874,7 +2874,8 @@ and never messages the owner.
   splits or merges the turn's items (an ask and its promise as one item or two, one
   promise as two). The price: two separate unrouted asks said in one owner message share
   one issue, which names the thread to read. A later rerun that finds more unrouted work
-  in a turn already filed adds a count to that issue, never a second one.
+  in a turn already filed files nothing more and leaves that issue unchanged; the extra quote
+  text appears only in `unrouted.json`.
 - **State.** `/var/lib/lifekit-fleet/unrouted/unrouted.json` keeps the last run's time, the
   unrouted items of the last 7 days, the cut gaps (below) and `last_day`, the last day
   processed: the one durable marker of the backfill, with `filed.json` (fingerprint ->
