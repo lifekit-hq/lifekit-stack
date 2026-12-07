@@ -16,12 +16,10 @@ This job is the mechanical safety net behind it. Once a day it:
      conversation (`claude -p`, no tools, no MCP, no settings; the cheapest
      model that passes the replay test, docs/runbook.md);
   4. looks for each one's receipt: the id the model saw cited, when an agent
-     reply of the item's turn shows it from the item's own message on (an ask
-     from the owner's message, a promise from the agent's), else an id such a
-     reply shows that the model did not cite for another item of the
-     conversation; a promise the model listed for the agent's own "Filed it"
-     report (its quote shows the id it cites) gives that id to the ask it
-     answers and is dropped; one id routes one piece of work (an ask, and a
+     reply shows it from the item's own message on (an ask from the owner's
+     message, a promise from the agent's), else an id an agent reply of the
+     item's turn shows from there that the model did not cite for another item
+     of the conversation; one id routes one piece of work (an ask, and a
      promise linked to it that cites the same id); checked where it lives - a firstmate
      task note (`<home>/state/inbox[/handled]/<id>.note`), a captain-held or
      shaping item (`held-*`, `shape-*`, fm-captain-hold.sh in each home), an
@@ -525,12 +523,13 @@ def turn_anchor(conv: Conversation, it: dict[str, Any]) -> int:
     return 0
 
 
-def turn_replies(conv: Conversation, start: int) -> str:
+def turn_replies(conv: Conversation, start: int, rest: bool = False) -> str:
     """The agent replies of the turn an item was said in: from the item's own
-    message to the next owner message after it."""
+    message to the next owner message after it, or with `rest` to the end of
+    the conversation."""
     out = []
     for i in range(start, len(conv.messages)):
-        if i > start and conv.who(i) == "owner":
+        if i > start and not rest and conv.who(i) == "owner":
             break
         if conv.who(i) == "agent":
             out.append(str(conv.messages[i].get("text") or ""))
@@ -569,44 +568,6 @@ def extract(
     return sorted(items, key=lambda it: (it["anchor"], it["msg"], it["kind"]))
 
 
-def drop_filed_it(
-    items: list[dict[str, Any]], receipts: Receipts
-) -> list[dict[str, Any]]:
-    """The items without the promises the model listed for the agent's own
-    report that work is filed ("Filed acme/x#12"): a promise whose quoted words
-    show the id it cites is that report, the receipt of an ask, not later
-    work. The first ask of its turn (the one it is about, when linked) that
-    cites that id or none takes it and the promise is dropped, so the sibling
-    rule never keeps the receipt from its own ask. With no such ask the
-    promise stays and keeps its receipt."""
-    out = [dict(it) for it in items]
-    dropped: set[int] = set()
-    for n, it in enumerate(out):
-        if it["kind"] != "promise":
-            continue
-        said = receipts.ids(it["quote"])
-        rid = next((r for r in receipts.ids(it["receipt"] or "") if r in said), None)
-        if rid is None:
-            continue
-        asks = [
-            a
-            for m, a in enumerate(out)
-            if m not in dropped
-            and a["kind"] == "ask"
-            and a["anchor"] == it["anchor"]
-            and a["msg"] <= it["msg"]
-            and (it["about"] is None or a["msg"] == it["about"])
-        ]
-        ask = next((a for a in asks if rid in receipts.ids(a["receipt"] or "")), None)
-        ask = ask or next(
-            (a for a in asks if not receipts.ids(a["receipt"] or "")), None
-        )
-        if ask is not None:
-            ask["receipt"] = rid
-            dropped.add(n)
-    return [it for n, it in enumerate(out) if n not in dropped]
-
-
 def same_work(ask: dict[str, Any], it: dict[str, Any]) -> bool:
     """`it` is a promise the model linked to the ask `ask`."""
     return (
@@ -621,18 +582,17 @@ def assess(
     conv: Conversation, items: list[dict[str, Any]], receipts: Receipts, day: str
 ) -> list[dict[str, Any]]:
     """Each item with its receipt verdict, its time and, when unrouted, its
-    fingerprint. A cited id counts only when an agent reply of the item's turn
-    shows it from the item's own message on; a reply's receipt the model
+    fingerprint. A cited id counts only when an agent reply shows it from the
+    item's own message on, in its turn or a later one; a reply's receipt the model
     cited for another item of the conversation never routes this one; and
     one id routes one piece of work: the first item to claim it, and a
     promise the model linked to that ask when it cites the id too."""
-    items = drop_filed_it(items, receipts)
     cited = [set(receipts.ids(it["receipt"] or "")) for it in items]
     ok = ("found", "unchecked")
     claimed: dict[str, dict[str, Any]] = {}  # id -> the item it routes
     verdicts: list[tuple[str | None, str | None]] = []
     for it in items:
-        shown = set(receipts.ids(turn_replies(conv, it["msg"])))
+        shown = set(receipts.ids(turn_replies(conv, it["msg"], rest=True)))
         own = [r for r in receipts.ids(it["receipt"] or "") if r in shown]
         # A promise that cites the id of the ask it is about is that ask's
         # own work, split in two: the one id routes both.

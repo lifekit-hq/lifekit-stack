@@ -2860,15 +2860,15 @@ and never messages the owner.
 - **Extracting.** `claude -p` with no tools, no MCP and no settings lists the asks and
   promises of each conversation (`--model`, default `haiku`; see "Model choice" below).
 - **Receipts.** Each item of a turn needs its own: the id the model cited for it, counted
-  only when the agent's replies in that turn show it from the item's own message on (an ask
-  from the owner's message, a promise from the agent's), else an id those replies show that
-  the model did not cite for another item of the conversation, so one item's receipt never
-  routes a later promise or a second ask in the same message. A promise the model listed for
-  the agent's own "Filed it" reply (its quote shows the id it cites) is that reply, not later
-  work: the ask it answers takes the id and the promise is dropped. One id routes one piece
-  of work: the first item that claims it, plus a promise linked to that ask that cites the
-  same id. The model prompt asks for a filed ask with its receipt and never lists a "Filed
-  it" reply as a promise (lifekit-stack#759). Each id is checked where it lives: a firstmate task note (`<home>/state/inbox[/handled]/<id>.note`),
+  only when an agent reply shows it from the item's own message on (an ask from the owner's
+  message, a promise from the agent's; a reply after the owner's "go" counts), else an id the
+  agent's replies in the item's turn show from there that the model did not cite for another
+  item of the conversation, so one item's receipt never routes a later promise or a second
+  ask in the same message. One id routes one piece of work: the first item that claims it,
+  plus a promise linked to that ask that cites the same id. The model prompt asks for a filed
+  ask with its receipt and never lists a "Filed it" reply as a promise; when the model lists
+  one anyway, the ask it answers is listed and filed rather than routed by a receipt the
+  check cannot tell apart from another item's (lifekit-stack#759). Each id is checked where it lives: a firstmate task note (`<home>/state/inbox[/handled]/<id>.note`),
   a `held-`/`shape-` item (`fm-captain-hold.sh` in each home), a `spool:` door receipt, a
   GitHub issue or pull request (`gh`), or a line of the intake index or Kit's held-item record.
   A lookup that errors, or a receipt file that cannot be read (a missing one is fine), counts
