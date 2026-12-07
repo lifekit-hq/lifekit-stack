@@ -126,6 +126,7 @@ Follow-ups outside this repo's deploy:
 | `host_group.prom` | textfile | 7 | 7 | 4 | `alert:host-memory-pressure`, `rule:lifekit:group_memory_bytes`, `script:scripts/ops-report/weekly.py` | trim | Group memory feeds the memory-pressure alert, the recording rule and the weekly ops report; unread names go at scrape. |
 | `host_unit.prom` | textfile | 72 | 72 | 72 | `alert:host-unit-down-or-failed` | keep | Every series feeds the host-unit alert. |
 | `ledger_finance_drift.prom` | textfile | 1 | 1 | 0 | `alert:ledger-finance-drift` | trim | `ledger_finance_drift_file`, written only while drift exists, feeds the ledger drift alert; the `ledger_finance_drift_files` count has no reader and node-exporter's keep-list drops it. |
+| `lifekit_capability.prom` | textfile | 0 | 0 | 0 | `panel:lifekit-box#35` | keep | The capability register (issue 796): the box dashboard's Capabilities table reads both names. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
 | `lifekit_installed.prom` | textfile | 55 | 55 | 0 |  | drop | No reader queries it through Prometheus: the fleet page's component status (fleet_status.py `installed_stalls`) reads `lifekit_component_behind` from the textfile itself. node-exporter's keep-list drops every name at scrape. |
 | `lifekit_ready.prom` | textfile | 0 | 0 | 0 | `alert:service-not-ready` | keep | Written while a service reports not-ready; feeds the service-not-ready alert and the fleet page. |
 | `openclaw_api_spend.prom` | textfile | 10 | 10 | 1 | `alert:openclaw-api-credit-50`, `alert:openclaw-api-credit-75`, `alert:openclaw-api-credit-90`, `alert:openclaw-api-fallback-engaged` | trim | Credit-used percent and the fallback flag feed the API credit alerts; the raw spend and limit names are unread. |
@@ -208,6 +209,8 @@ item).
 | `fleet_stalled_oldest_age_seconds` | `fleet.prom` | 0 | `alert:inbox-notes-stalled` |
 | `ledger_finance_drift_file` | `ledger_finance_drift.prom` | 0 | `alert:ledger-finance-drift` |
 | `lifekit_ready` | `lifekit_ready.prom` | 0 | `alert:service-not-ready` |
+| `lifekit_capability_declared` | `lifekit_capability.prom` | 0 | `panel:lifekit-box#35` |
+| `lifekit_capability_ok` | `lifekit_capability.prom` | 0 | `panel:lifekit-box#35` |
 | `openclaw_api_fallback_active` | `openclaw_api_spend.prom` | 0 | `alert:openclaw-api-fallback-engaged` |
 <!-- census:names end -->
 
@@ -237,6 +240,7 @@ item).
 | `lifekit-box#30` | Box at a glance | Usage-limit events (1h) | `fleet_usage_limit_events_1h` | `runbook:Fleet publisher` |
 | `lifekit-box#31` | Box at a glance | Fleet summary age | `fleet_summary_generated_timestamp_seconds` | `alert:fleet-summary-stale` |
 | `lifekit-box#23` | Box at a glance | Telegram sends per second | `notify_relay_telegram_sends_total` | `alert:notify-relay-cannot-deliver` |
+| `lifekit-box#35` | Box at a glance | Capability register | `lifekit_capability_declared`, `lifekit_capability_ok` | `runbook:Capability gauge` |
 | `lifekit-box#25` | Box at a glance | Alert rules | (alert list) | `runbook:Metrics census` |
 | `lifekit-claude-code#2` | Claude Code usage | Imputed share of the account's used quota (native) | `claude_code_token_usage_tokens_total`, `claude_quota_percent_remaining` | `alert:claude-quota-nearly-exhausted`, `runbook:Claude Code OpenTelemetry` |
 | `lifekit-claude-code#6` | Claude Code usage | Imputed share of the account's used quota (transcript-derived) | `claude_quota_share_percent` | `runbook:Claude Code OpenTelemetry` |

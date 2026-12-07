@@ -1,0 +1,26 @@
+[Unit]
+Description=Smoke every capability in the register into node-exporter's textfile collector
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+# The admin account (README "VPS users"): in the docker group for the gateway
+# and learn-mcp exec calls, owner of the textfile directory, and owner of the
+# fleet publisher's state directory, where the PC home's summary copy lives.
+# install-host-gauges.sh substitutes the placeholder at install time.
+User=__ADMIN_USER__
+# A pass is about eight gateway CLI calls (browser, MCP status and tool lists per
+# agent, agent list, config) plus whisper, each capped at CAPABILITY_TIMEOUT
+# (90 s); a hung gateway must not hold the unit for the hour. A killed pass
+# writes nothing, so textfile-collector-stale fires after three missed hours.
+TimeoutStartSec=15min
+ExecStart=/usr/local/bin/lifekit-capability-gauge.sh /var/lib/node_exporter/textfile
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# Only the textfile it writes; the containers are reached through the docker socket.
+ReadWritePaths=/var/lib/node_exporter/textfile
+
+[Install]
+WantedBy=multi-user.target

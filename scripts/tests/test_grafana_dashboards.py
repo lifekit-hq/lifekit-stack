@@ -44,7 +44,7 @@ def test_dashboard_shape(path):
 def test_box_dashboard_covers_rows():
     d = json.loads((PROV / "dashboards/lifekit/box.json").read_text())
     assert d["uid"] == "lifekit-box"
-    assert sum(p["type"] == "row" for p in d["panels"]) == 7
+    assert sum(p["type"] == "row" for p in d["panels"]) == 8
     assert any(p["type"] == "alertlist" for p in d["panels"])
     exprs = " ".join(t["expr"] for p in d["panels"] for t in p.get("targets", []))
     for metric in (
@@ -53,8 +53,33 @@ def test_box_dashboard_covers_rows():
         "fleet_oldest_decision_age_seconds",
         "fleet_usage_limit_events_1h",
         "fleet_summary_generated_timestamp_seconds",
+        "lifekit_capability_ok",
+        "lifekit_capability_declared",
     ):
         assert metric in exprs
+
+
+def test_capability_table_shows_defects_and_gaps():
+    # Issue 796: one row per register row; a declared row with no ok series
+    # (a gap) still shows, as -1, beside the 1s (ok) and 0s (defect).
+    d = json.loads((PROV / "dashboards/lifekit/box.json").read_text())
+    (panel,) = [p for p in d["panels"] if p["title"] == "Capability register"]
+    assert panel["type"] == "table"
+    (target,) = panel["targets"]
+    assert target["format"] == "table" and target["instant"] and not target["range"]
+    left, right = target["expr"].split(" or ")
+    assert "lifekit_capability_ok" in left
+    assert "lifekit_capability_declared" in right and right.endswith("* -1)")
+    for side in (left, right):
+        assert "max by (capability, agent, mechanism)" in side
+    (override,) = panel["fieldConfig"]["overrides"]
+    (mapping,) = [p for p in override["properties"] if p["id"] == "mappings"]
+    options = mapping["value"][0]["options"]
+    assert {k: v["text"] for k, v in options.items()} == {
+        "1": "ok",
+        "0": "defect",
+        "-1": "gap",
+    }
 
 
 def test_node_exporter_collectors():

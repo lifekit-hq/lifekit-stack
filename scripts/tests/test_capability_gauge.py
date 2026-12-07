@@ -1,0 +1,339 @@
+"""Behaviour of scripts/capability-gauge against a fake docker (issue 796)."""
+
+from __future__ import annotations
+
+import configparser
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+GAUGE = REPO / "scripts/capability-gauge"
+SCRIPT = GAUGE / "lifekit-capability-gauge.sh"
+PY = GAUGE / "capability_gauge.py"
+
+# Fake docker, driven by STATE_DIR/box.json:
+#   gateway     the production gateway's id, or null (none running)
+#   learn       "running" | "exited" | null (learn-mcp not deployed)
+#   learn_tools the tool count learn-mcp's tools/list answers with
+#   openclaw    {"<space-joined args prefix>": [exit code, stdout]}
+#   voice       the whisper smoke's exit code
+# STATE_DIR/_broken fails every call like a dead daemon. Every call is logged
+# to STATE_DIR/_calls.
+FAKE_DOCKER = r"""#!/usr/bin/env python3
+import json, os, sys
+state = os.environ["STATE_DIR"]
+args = sys.argv[1:]
+with open(os.path.join(state, "_calls"), "a") as f:
+    f.write(json.dumps(args) + "\n")
+if os.path.exists(os.path.join(state, "_broken")):
+    sys.exit("Cannot connect to the Docker daemon")
+box = json.load(open(os.path.join(state, "box.json")))
+if args[:2] == ["ps", "-q"]:
+    if box["gateway"]:
+        print(box["gateway"])
+elif args[:2] == ["ps", "-a"]:
+    assert "label=com.docker.compose.project=learn-mcp" in args, args
+    if box["learn"]:
+        print("lm1", box["learn"])
+elif args[0] == "exec":
+    rest = [a for a in args[1:] if a != "-i"]
+    cid, cmd = rest[0], rest[1:]
+    if cid == "lm1":
+        assert cmd == ["python", "-"], cmd
+        body = sys.stdin.read()
+        assert "tools/list" in body and "LEARN_MCP_TOKEN" in body
+        print(box["learn_tools"])
+    elif cmd[:2] == ["sh", "-c"]:
+        assert "whisper" in cmd[2]
+        sys.exit(box["voice"])
+    else:
+        assert cid == box["gateway"] and cmd[0] == "openclaw", args
+        line = " ".join(cmd[1:])
+        for prefix, (code, out) in box["openclaw"].items():
+            if line.startswith(prefix):
+                sys.stdout.write(out)
+                sys.exit(code)
+        sys.exit(f"unexpected openclaw {line}")
+else:
+    sys.exit(f"unexpected docker {args}")
+"""
+
+
+def tools(*servers, denied=()):
+    """A tools.effective reply with one tool per MCP server, plus a core tool."""
+    mcp = [
+        {
+            "id": f"{s}__t",
+            "source": "mcp",
+            "mcpServer": s,
+            "mcpToolName": "t",
+            **({"deniedBySession": True} if s in denied else {}),
+        }
+        for s in servers
+    ]
+    core = {"id": "read", "source": "core"}
+    return json.dumps({"groups": [{"tools": [core]}, {"tools": mcp}]})
+
+
+def healthy_openclaw():
+    servers = [
+        {"name": n, "enabled": True, "ok": True}
+        for n in ("finance-sentry", "devclaw", "google-workspace")
+    ]
+    return {
+        "browser --json open": [0, '{"ok": true, "targetId": "T1"}'],
+        "browser --json snapshot --target-id T1": [0, '- heading "Example Domain"'],
+        "browser close T1": [0, ""],
+        "mcp status --json": [0, "log line\n" + json.dumps({"servers": servers})],
+        "gateway call tools.effective --timeout 85000 --params "
+        '{"sessionKey": "agent:finance:main"}': [0, tools("finance-sentry")],
+        "gateway call tools.effective --timeout 85000 --params "
+        '{"sessionKey": "agent:kit:main"}': [0, tools("devclaw", "google-workspace")],
+        "agents list --json": [0, json.dumps([{"id": "kit"}, {"id": "finance"}])],
+        "config get tools.agentToAgent --json": [
+            0,
+            json.dumps({"enabled": True, "allow": ["kit", "finance"]}),
+        ],
+    }
+
+
+def healthy_box():
+    return {
+        "gateway": "gw1",
+        "learn": "running",
+        "learn_tools": 2,
+        "openclaw": healthy_openclaw(),
+        "voice": 0,
+    }
+
+
+@pytest.fixture
+def box(tmp_path):
+    state, out = tmp_path / "state", tmp_path / "out"
+    state.mkdir()
+    out.mkdir()
+    fake = tmp_path / "docker"
+    fake.write_text(FAKE_DOCKER)
+    fake.chmod(0o755)
+    pc = tmp_path / "pc-summary.json"
+
+    def run(spec, expect=0):
+        (state / "box.json").write_text(json.dumps(spec))
+        proc = subprocess.run(
+            ["bash", str(SCRIPT), str(out)],
+            env={
+                **os.environ,
+                "STATE_DIR": str(state),
+                "DOCKER": str(fake),
+                "CAPABILITY_GAUGE": str(PY),
+                "CAPABILITY_PC_SUMMARY": str(pc),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == expect, proc.stderr
+        return proc
+
+    def gauges(metric="lifekit_capability_ok"):
+        rows = {}
+        for line in (out / "lifekit_capability.prom").read_text().splitlines():
+            if line.startswith(metric + "{"):
+                series, value = line.rsplit(" ", 1)
+                labels = dict(
+                    kv.split("=", 1) for kv in series[len(metric) + 1 : -1].split(",")
+                )
+                rows[labels["capability"].strip('"')] = value
+        return rows
+
+    return run, gauges, pc, state, out
+
+
+LIVE = {
+    "browser-vps": "1",
+    "mcp-finance-sentry": "1",
+    "mcp-devclaw": "1",
+    "mcp-google-workspace": "1",
+    "mcp-learn-mcp": "1",
+    "agent-to-agent": "1",
+    "voice-relay": "1",
+}
+
+
+def test_every_live_capability_reads_1_and_gaps_are_declared_only(box):
+    run, gauges, *_ = box
+    run(healthy_box())
+    assert gauges() == LIVE
+    declared = gauges("lifekit_capability_declared")
+    assert set(declared) == set(LIVE) | {
+        "browser-pc",
+        "browser-node",
+        "computer-use",
+        "image-generation",
+    }
+    assert set(declared.values()) == {"1"}
+
+
+def test_the_browser_tab_is_closed_and_a_wrong_page_is_a_defect(box):
+    run, gauges, _, state, _ = box
+    spec = healthy_box()
+    spec["openclaw"]["browser --json snapshot --target-id T1"] = [0, "captcha"]
+    run(spec)
+    assert gauges()["browser-vps"] == "0"
+    calls = (state / "_calls").read_text()
+    assert '"browser", "close", "T1"' in calls
+
+
+@pytest.mark.parametrize(
+    "broken, capability",
+    [
+        ("mcp", "mcp-devclaw"),
+        ("denied", "mcp-google-workspace"),
+        ("a2a-allow", "agent-to-agent"),
+        ("a2a-off", "agent-to-agent"),
+        ("voice", "voice-relay"),
+        ("learn-stopped", "mcp-learn-mcp"),
+        ("learn-empty", "mcp-learn-mcp"),
+    ],
+)
+def test_a_broken_capability_reads_0_and_the_rest_stay_1(box, broken, capability):
+    run, gauges, *_ = box
+    spec = healthy_box()
+    kit_tools = (
+        "gateway call tools.effective --timeout 85000 --params "
+        '{"sessionKey": "agent:kit:main"}'
+    )
+    a2a = "config get tools.agentToAgent --json"
+    if broken == "mcp":
+        spec["openclaw"][kit_tools] = [0, tools("google-workspace")]
+    elif broken == "denied":
+        spec["openclaw"][kit_tools] = [
+            0,
+            tools("devclaw", "google-workspace", denied=("google-workspace",)),
+        ]
+    elif broken == "a2a-allow":
+        spec["openclaw"][a2a] = [0, json.dumps({"enabled": True, "allow": ["x"]})]
+    elif broken == "a2a-off":
+        spec["openclaw"][a2a] = [0, json.dumps({"enabled": False, "allow": ["*"]})]
+    elif broken == "voice":
+        spec["voice"] = 1
+    elif broken == "learn-stopped":
+        spec["learn"] = "exited"
+    elif broken == "learn-empty":
+        spec["learn_tools"] = 0
+    run(spec)
+    assert gauges() == {**LIVE, capability: "0"}
+
+
+def test_an_unconfigured_mcp_server_and_absent_learn_mcp_are_gaps(box):
+    run, gauges, *_ = box
+    spec = healthy_box()
+    spec["openclaw"]["mcp status --json"] = [
+        0,
+        json.dumps({"servers": [{"name": "devclaw"}, {"name": "google-workspace"}]}),
+    ]
+    spec["learn"] = None
+    run(spec)
+    expected = dict(LIVE)
+    del expected["mcp-finance-sentry"], expected["mcp-learn-mcp"]
+    assert gauges() == expected
+
+
+def test_no_gateway_reads_every_gateway_row_0(box):
+    run, gauges, *_ = box
+    spec = healthy_box()
+    spec["gateway"] = None
+    run(spec)
+    assert gauges() == {
+        **{c: "0" for c in LIVE},
+        "mcp-learn-mcp": "1",
+    }
+
+
+def test_a_failing_gateway_cli_is_a_defect_not_a_gap(box):
+    run, gauges, *_ = box
+    spec = healthy_box()
+    spec["openclaw"] = {}
+    run(spec)
+    # Whisper runs beside the CLI, not through it.
+    assert gauges() == {
+        **{c: "0" for c in LIVE},
+        "mcp-learn-mcp": "1",
+        "voice-relay": "1",
+    }
+
+
+def test_pc_browser_reads_the_pc_home_report(box):
+    run, gauges, pc, *_ = box
+    now = time.time()
+    row = {"capability": "browser-pc", "mechanism": "chrome-devtools"}
+    pc.write_text(
+        json.dumps({"capabilities": [{**row, "ok": True, "checked_epoch": now}]})
+    )
+    run(healthy_box())
+    assert gauges()["browser-pc"] == "1"
+    pc.write_text(
+        json.dumps({"capabilities": [{**row, "ok": False, "checked_epoch": now}]})
+    )
+    run(healthy_box())
+    assert gauges()["browser-pc"] == "0"
+    stale = now - 2 * 86400
+    pc.write_text(
+        json.dumps({"capabilities": [{**row, "ok": True, "checked_epoch": stale}]})
+    )
+    run(healthy_box())
+    assert gauges()["browser-pc"] == "0"
+    pc.write_text(json.dumps({"workers": []}))
+    run(healthy_box())
+    assert "browser-pc" not in gauges()
+
+
+def test_docker_failure_keeps_the_previous_file(box):
+    run, gauges, _, state, out = box
+    run(healthy_box())
+    (state / "_broken").write_text("")
+    run(healthy_box(), expect=1)
+    assert gauges() == LIVE
+    assert [p.name for p in out.iterdir()] == ["lifekit_capability.prom"]
+
+
+def test_no_secret_reaches_the_command_line(box):
+    run, _, _, state, _ = box
+    run(healthy_box())
+    calls = (state / "_calls").read_text()
+    assert "Bearer" not in calls and "TOKEN" not in calls
+
+
+def unit(name: str) -> configparser.ConfigParser:
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str
+    parser.read_string((GAUGE / name).read_text())
+    return parser
+
+
+def test_units_run_the_installed_script_hourly_as_the_admin():
+    service = unit("lifekit-capability-gauge.service")["Service"]
+    assert service["User"] == "__ADMIN_USER__"
+    assert service["Type"] == "oneshot"
+    assert service["ExecStart"].split() == [
+        "/usr/local/bin/lifekit-capability-gauge.sh",
+        "/var/lib/node_exporter/textfile",
+    ]
+    assert service["ReadWritePaths"] == "/var/lib/node_exporter/textfile"
+    timer = unit("lifekit-capability-gauge.timer")
+    # Hourly for the gateway CLI budget (issue 890); textfile-collector-stale
+    # judges lifekit_capability.prom on the hourly cadence (test_alert_rules).
+    assert timer["Timer"]["OnUnitActiveSec"] == "1h"
+    assert service["TimeoutStartSec"] == "15min"
+    assert os.access(SCRIPT, os.X_OK)
+
+
+def test_the_installer_installs_and_enables_the_gauge():
+    installer = (REPO / "scripts/host-gauge/install-host-gauges.sh").read_text()
+    assert "capability-gauge/lifekit-capability-gauge" in installer
+    assert "lifekit-capability-gauge.timer" in installer

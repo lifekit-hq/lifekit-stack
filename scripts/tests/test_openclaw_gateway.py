@@ -174,6 +174,7 @@ def test_lenient_mode_reads_docker_down_as_no_gateway_but_still_refuses_two(dock
 # gateway lookup. Each must stop on two matches before touching either container.
 GATEWAY_SCRIPTS = [
     ["scripts/ledger-drift/lifekit-ledger-drift.sh"],
+    ["scripts/capability-gauge/lifekit-capability-gauge.sh"],
     ["scripts/video-eval.sh", "status", "video-x"],
     ["scripts/openclaw-auth/auth-mode.sh", "status"],
     ["scripts/ensure-doc-door.sh"],

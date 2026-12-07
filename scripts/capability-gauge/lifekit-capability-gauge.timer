@@ -1,0 +1,14 @@
+[Unit]
+Description=Run lifekit-capability-gauge hourly
+
+# Hourly (issue 890's budget): a pass is about eight gateway CLI calls at 6-28
+# CPU seconds each, plus a whisper run; textfile-collector-stale judges this file
+# on the hourly cadence. docs/runbook.md "Recurring openclaw CLI calls".
+
+[Timer]
+OnBootSec=7min
+OnUnitActiveSec=1h
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

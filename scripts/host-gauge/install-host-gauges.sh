@@ -5,9 +5,10 @@
 # (scripts/ledger-drift), the OpenClaw API spend guard
 # (scripts/openclaw-auth, every 10 minutes, with its state directory) and the
 # gateway's Claude credential expiry gauge (scripts/openclaw-auth, every 10
-# minutes; issue 781) and the readiness probe (scripts/ready-gauge; issue 793) as
-# systemd timers (root). Same shape as the quota gauge: every 5 minutes into
-# node-exporter's textfile directory, run as ADMIN_USER.
+# minutes; issue 781), the readiness probe (scripts/ready-gauge; issue 793) and
+# the capability register's smokes (scripts/capability-gauge;
+# issue 796) as systemd timers (root). Same shape as the quota gauge: every 5
+# minutes into node-exporter's textfile directory, run as ADMIN_USER.
 # bootstrap-vps.sh calls it; on a live box run it alone to install or update
 # just these timers without the rest of the bootstrap:
 #
@@ -29,20 +30,20 @@ install -d -o "$ADMIN_USER" -g "$ADMIN_USER" -m 755 /var/lib/lifekit-openclaw-sp
 for gauge in host-gauge/host-group-gauge tmp-gauge/tmp-usage-gauge unit-gauge/unit-gauge \
   release-gauge/lifekit-release-gauge ledger-drift/lifekit-ledger-drift \
   openclaw-auth/lifekit-openclaw-spend-guard openclaw-auth/lifekit-claude-auth-expiry \
-  ready-gauge/lifekit-ready-gauge; do
+  ready-gauge/lifekit-ready-gauge capability-gauge/lifekit-capability-gauge; do
   name="$(basename "$gauge")"
   install -m 755 "$SCRIPTS_DIR/$gauge.sh" "/usr/local/bin/$name.sh"
   sed "s/__ADMIN_USER__/${ADMIN_USER}/" "$SCRIPTS_DIR/$gauge.service" \
     > "/etc/systemd/system/$name.service"
   install -m 644 "$SCRIPTS_DIR/$gauge.timer" "/etc/systemd/system/$name.timer"
 done
-# lifekit-ledger-drift.sh and lifekit-claude-auth-expiry.sh source the shared
-# gateway resolver (issue 716).
+# lifekit-ledger-drift.sh, lifekit-claude-auth-expiry.sh and
+# lifekit-capability-gauge.sh source the shared gateway resolver (issue 716).
 install -D -m 644 "$SCRIPTS_DIR/lib/openclaw-gateway.sh" /usr/local/lib/lifekit/openclaw-gateway.sh
 systemctl daemon-reload
 systemctl enable --now host-group-gauge.timer tmp-usage-gauge.timer unit-gauge.timer \
   lifekit-release-gauge.timer lifekit-ledger-drift.timer lifekit-openclaw-spend-guard.timer \
-  lifekit-claude-auth-expiry.timer lifekit-ready-gauge.timer
+  lifekit-claude-auth-expiry.timer lifekit-ready-gauge.timer lifekit-capability-gauge.timer
 
 # Record the installed commit (issue 689; the release gauge reads it).
 bash "$(dirname "${BASH_SOURCE[0]}")/../lib/install-stamp.sh" host-gauges

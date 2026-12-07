@@ -671,13 +671,14 @@ groups:
               # Age of each textfile-collector file; every gauge that writes one (the quota
               # gauge, the /tmp usage gauge, the host-group gauge, the release gauge, the
               # Ledger drift check) rewrites it every 5 minutes, so 15 minutes is
-              # three missed runs. The hourly files (quota share, Claude auth expiry) are the
+              # three missed runs. The hourly files (quota share, Claude auth expiry, the
+              # capability gauge) are the
               # exception: their age has 6600s taken off, so the same 900 threshold means
               # three missed hourly runs.
               expr: >-
-                (time() - node_textfile_mtime_seconds{file!~".*(claude_quota_share|claude_auth_expiry)\\.prom"})
+                (time() - node_textfile_mtime_seconds{file!~".*(claude_quota_share|claude_auth_expiry|lifekit_capability)\\.prom"})
                 or
-                (time() - node_textfile_mtime_seconds{file=~".*(claude_quota_share|claude_auth_expiry)\\.prom"} - 6600)
+                (time() - node_textfile_mtime_seconds{file=~".*(claude_quota_share|claude_auth_expiry|lifekit_capability)\\.prom"} - 6600)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -708,8 +709,8 @@ groups:
           description: >-
             node_textfile_mtime_seconds shows {{ $labels.file }} last written more than 15 minutes ago. Every gauge
             that writes into the textfile directory (the quota, /tmp usage, host-group, unit and release gauges and the Ledger
-            drift check, all systemd timers) refreshes its file every 5 minutes (the quota-share and Claude auth expiry gauges
-            hourly, judged against 2 hours), so its timer or script has stopped and rules
+            drift check, all systemd timers) refreshes its file every 5 minutes (the quota-share, Claude auth expiry and capability
+            gauges hourly, judged against 2 hours), so its timer or script has stopped and rules
             reading that file are seeing stale values. `systemctl --failed`, the gauge unit's journal, and
             `systemctl list-timers` on the box.
 
