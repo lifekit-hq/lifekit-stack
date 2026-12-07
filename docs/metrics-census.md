@@ -40,12 +40,20 @@ name: those are the platform contract's `labels` evidence, read from stored seri
 
 - 2026-11-30: about 27,000 series, half from the OpenClaw gateway's RPC histograms;
   zero Grafana dashboard opens in 30 days.
-- 2026-12-07 (this census, before the trim): 26,594 series stored (the stamp above,
-  `count({__name__=~".+"})`); zero dashboard opens in 30 days (Grafana's request counter has no `/d/` or dashboard API hit); no
-  `claude_code_*` series in 30 days.
+- 2026-12-07 (this census, before the trim): 26,594 series stored (the 2026-12-07
+  measurement, `count({__name__=~".+"})`); zero dashboard opens in 30 days (Grafana's
+  request counter has no `/d/` or dashboard API hit); no `claude_code_*` series in 30
+  days.
 - After the trim: the Box dashboard's "Series in Prometheus" panel shows the stored
-  count beside the samples exposed and the 26,594 before line, and the next `--live`
-  run writes it into the stamp above.
+  count beside the samples exposed and the 26,594 before line, and each `--live` run
+  writes the count of its day into the stamp at the top (which then no longer shows
+  the 2026-12-07 number).
+
+The opens count in the stamp covers all of Grafana: Grafana's `handler` label is the
+route pattern and carries no dashboard uid. When it is above zero, the monthly census
+PR checks each dashboard by hand (Grafana's per-dashboard view or the router log)
+before the zero-opens rule removes any dashboard. A per-dashboard evidence source is a
+follow-up, filed separately.
 
 What the census changed (issue #802):
 
@@ -62,7 +70,8 @@ What the census changed (issue #802):
   dashboard and its feeds on 2026-12-07 under the 2026-11-12 ruling (the native export
   replaces the transcript parser only after the two agree for a week); the host install
   (#787) is what makes the series arrive. At the 2027-01-01 census the zero-opens rule
-  applies again: unless the dashboard has been opened, all of it is dropped.
+  applies again: unless the dashboard has been opened (with opens above zero, checked
+  by hand per dashboard, see above), all of it is dropped.
 - node-exporter no longer runs its `loadavg` and `pressure` collectors: their only
   reader was the load panel. Firstmate reads `/proc/pressure` itself.
 - Loki keeps 7 days (was 14): its readers are two 2-minute alert queries and the

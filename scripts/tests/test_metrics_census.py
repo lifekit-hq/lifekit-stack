@@ -243,6 +243,7 @@ def fake(tmp_path, monkeypatch):
         "root": tmp_path,
         "textfile": textfile,
         "skeleton": CENSUS.format(blocks=blocks),
+        "stored": stored,
     }
 
 
@@ -407,3 +408,23 @@ def test_textfile_verdict_matches_its_read_columns(fake):
     assert any(
         "`g.prom`: trim, but 2 of its 2 series are read" in e for e in mc.lint(all_read)
     )
+
+
+def test_script_only_name_keeps_its_row_while_its_target_is_down(fake):
+    # a name only a script queries, kept at scrape for it
+    _rewrite(mc.PROM_YML, ";;(?:a_read)", ";;(?:a_read|a_journal)")
+    (fake["root"] / "scripts/journal.py").write_text(
+        "URL = 'http://prom/api/v1/query'\nQUERY = 'sum(a_journal)'\n"
+    )
+    fake["stored"][("a_journal", "app")] = 3
+    text = _census(fake)
+    assert mc.lint(text) == []
+    # the monthly run fires while the app target is restarting: Prometheus has no
+    # a_journal right now, but the script still sends that PromQL
+    del fake["stored"][("a_journal", "app")]
+    again = mc.live("http://prom", fake["textfile"], text)
+    row = {n.name: n for n in mc.read_names(again)}["a_journal"]
+    assert (row.source, row.series) == ("app", "0")
+    assert "`script:scripts/journal.py`" in row.readers
+    assert "`script:scripts/journal.py`" in mc.read_sources(again)["app"].readers
+    assert mc.lint(again) == []

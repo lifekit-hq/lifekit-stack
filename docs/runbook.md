@@ -6733,10 +6733,15 @@ one per dashboard panel with what points at it.
   month, or `gh workflow run metrics-census.yml`) runs `--live --write` and opens a PR
   as the release bot. The stamp line records the series count and the Grafana
   dashboard opens in the last 30 days (the census script reads Grafana's request
-  counter for that); a dashboard with none is removed from provisioning in that PR.
+  counter for that). The opens count covers all of Grafana: Grafana's `handler` label
+  carries no dashboard uid. At zero, every dashboard is removed from provisioning in
+  that PR; above zero, the PR checks each dashboard by hand (Grafana's per-dashboard
+  view or the router log) and removes the ones with no open. That includes the Claude
+  Code dashboard's trial end at the 2027-01-01 census. A per-dashboard evidence source
+  is a follow-up, filed separately.
 - **The Box dashboard.** Its "Series in Prometheus" panel shows the series stored, the
   samples the targets expose before relabelling, and the series stored before the
-  census trim (26,594 on 2026-12-07, the census stamp), so a creeping count is seen. Its Alerts row lists every
+  census trim (26,594 on 2026-12-07, `count({__name__=~".+"})` that day), so a creeping count is seen. Its Alerts row lists every
   provisioned rule's state: the one place `severity: warning` rules, muted on the
   phone, are visible with their state.
 

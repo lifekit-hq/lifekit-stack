@@ -18,7 +18,8 @@ Readers come from the provisioning files and the repo, never typed by hand:
   script:<path>      a repo script that queries Prometheus (`/api/v1/query`, tests excluded):
                      the names in its code's string literals, read as PromQL (comments
                      and docstrings do not count; this script reads Grafana's request
-                     counter for dashboard opens)
+                     counter for dashboard opens: one 30-day count for all of Grafana,
+                     since Grafana's `handler` label carries no dashboard uid)
   runbook:<heading>  a docs/runbook.md section (panels' `Pointed at by` only)
 
 A metric name counts as read when one of those names it (a histogram's `_bucket`, `_sum`
@@ -114,6 +115,10 @@ STAMP = re.compile(
 )
 # The census's own evidence for the 30-day rule: Grafana dashboard page loads and
 # dashboard API fetches. The census script is that series' reader, so the trim keeps it.
+# The count covers all of Grafana: the `handler` label is the route pattern and carries
+# no dashboard uid. Above zero, the monthly census PR checks each dashboard by hand
+# (Grafana's per-dashboard view or the router log) before the zero-opens rule removes
+# any; a per-dashboard evidence source is a follow-up, filed separately.
 OPENS = (
     "sum(increase(grafana_http_request_duration_seconds_count"
     '{handler=~"/d/.*|/api/dashboards/uid/:uid"}[30d]))'
@@ -287,7 +292,8 @@ def _code_strings(path: Path, text: str) -> list[str]:
 
 def script_readers(known: set[str]) -> list[Reader]:
     """A repo script that queries Prometheus reads the known metric names its code's
-    string literals select as PromQL."""
+    string literals select as PromQL (known: in Prometheus, a job's keep-list or the
+    last census's names rows, so a target down at census time keeps its readers)."""
     out = []
     for path, text in _repo_scripts((".py", ".sh")):
         if "/api/v1/query" not in text:
@@ -701,7 +707,10 @@ def live(base: str, textfile_dir: Path, old_text: str) -> str:
     writers = repo_textfile_writers()
 
     read_by: dict[str, set[str]] = {}
-    for rd in static_readers() + script_readers(known):
+    candidates = known | {n.name for n in read_names(old_text)}
+    for configs in scrape_jobs().values():
+        candidates |= kept_names(configs)
+    for rd in static_readers() + script_readers(candidates):
         for n in rd.names - SYNTHETIC - recorded_names():
             read_by.setdefault(n, set()).add(rd.id)
 

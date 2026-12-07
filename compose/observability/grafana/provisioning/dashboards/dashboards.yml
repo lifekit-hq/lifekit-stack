@@ -10,7 +10,10 @@
 # ruling (the native export replaces the transcript parser only after the two
 # agree for a week). Its trial runs from 2026-12-07 to the next monthly census,
 # 2027-01-01, where the zero-opens rule applies again: unless it has been opened
-# by then, it is removed with its feeds (docs/metrics-census.md).
+# by then, it is removed with its feeds (docs/metrics-census.md). The census's
+# opens count covers all of Grafana (Grafana's handler label carries no dashboard
+# uid): when it is above zero, the census PR checks this dashboard by hand
+# (Grafana's per-dashboard view or the router log) before removing it.
 # Grafana deletes a provisioned dashboard whose file or provider is gone at its
 # next start.
 apiVersion: 1
