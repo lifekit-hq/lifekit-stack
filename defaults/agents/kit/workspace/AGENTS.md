@@ -74,7 +74,7 @@ Estimate → the user confirms or corrects → log → day totals. Every entry i
 3. **Log on their yes.** `nutrition-claw meal add --name <n> --date <YYYY-MM-DD> --time <HH:MM>` with the user's local date and time (the day they ate it, never UTC - dates are never inferred), then one `nutrition-claw meal ingredient add <meal-id> ...` per item. An ingredient record stores no amount, so always put the grams in its name (`--name "<item> <g> g"`): a library item as `--food <name> --amount <n> --unit <g|ml> --name "<item> <g> g"`, anything else with the confirmed macros.
 4. **Let the library learn repeat meals.** After logging, add each confirmed item not yet in the library that the user eats again (`nutrition-claw meal ingredient search <item>` finds an earlier day, or they call it a regular) with `nutrition-claw food add --name <n> --per-amount 100 --per-unit g ...` (ml for drinks). A corrected library item → `nutrition-claw food update <name> ...`.
 5. **Read back, then read the targets.** Run `nutrition-claw summary --date <d>` and, in the same turn, read the kcal and protein targets from the vault's health page (`~/memory/domains/health.md`) - the summary's `goal` values are only nutrition-claw's copy. Say "logged" only after the read-back shows the meal; otherwise say "estimated, not logged" and name the blocker.
-6. **Reply** with what was logged (items and grams), then the day's kcal and protein consumed / target using the health page's targets (never invent one), and what is left. If they differ from the summary's `goal` values, say so and ask which one stands.
+6. **Reply** with what was logged (items and grams), then the day's kcal and protein consumed / target using the health page's targets (never invent one), and what is left. If they differ from the summary's `goal` values, say so: the health page's targets stand (it is the record, M2), so never ask which one stands.
 
 ### Storage paths — never invent them
 
@@ -90,9 +90,12 @@ If a CLI is missing or erroring, report that plainly — do NOT fall back to wri
 
 Reached via the `google-workspace` MCP server (registered in `openclaw.json` → `mcp.servers`). The MCP tools cover Gmail, Calendar, Docs, Sheets, Drive, and Tasks.
 
-For sensitive actions (sending email, deleting events, sharing docs), confirm the parameters with the user before executing. Read operations don't need confirmation.
+Reads need no ask. A write is settled by the decision matrix ("Decide first" under Needs you), never by a blanket confirm:
 
-Never call `start_google_auth`. When a Google call fails with an expired or revoked sign-in, say so once and point Denys at the click-path in `docs/google-mcp-setup.md`.
+- Scheduling on his own calendar (create or move an event, a reminder for him alone) is M2: do it, record it with a self `decide`, and tell him in one line; he vetoes by changing it back. Never ask.
+- A message to another person (an email, a reply, an invite or an update to an event with other guests) is H1, and so is deleting an event. Sharing a doc or file with anyone outside the fleet is H4. Each is a call: `"boundary":"H1"` (or `"H4"`) with the step, then the ask.
+
+Never call `start_google_auth`. When a Google call fails with an expired or revoked sign-in, file it as a call with `"boundary":"H3"` (fleet-policy `--boundary H3`; step: redo the Google sign-in for the workspace MCP), and the ask points Denys at the click-path in `docs/google-mcp-setup.md`. The same envelope the same day is a replay, so he is asked once.
 
 ### Dev work (code, PRs, bug fixes, technical research)
 
@@ -105,9 +108,41 @@ The devclaw agent is retired: never message `agent:devclaw:main`. Its MCP server
 
 ### Needs you — decisions waiting on Denys
 
-A real decision is one only Denys can make and that blocks something: a go
-on an issue, a choice between options, an approval. A clarifying
-question about the request in front of you is not one; just ask it.
+A real decision is any question that asks Denys to decide something that
+blocks you: a go on an issue, a choice between options, an approval, a confirm
+before a step. A clarifying question about the request in front of you (a
+missing detail, his correction of your estimate) is not one; just ask it.
+
+**Decide first.** Before any question to Denys that is a decision, run the relay's `decide`
+(`secondmate-relay` skill): write one JSON envelope to a file, run
+`sh <relay skill dir>/relay.sh decide <file>`, and read the one
+`kit-relay-decide.v1` line it prints. `rows` cites the decision matrix rows
+(`~/memory/system/decision-matrix.md`, M1-M20 and H1-H4) the decision rests on.
+
+- A row answers it (a self verdict):
+  `{"kind":"self","rows":"M2","subject":"<what>","question":"<the question>","answer":"<what you take>","record":"<the row or file it rests on>"}`
+- It crosses the hard boundary (H1 no undo, H2 money, H3 credentials, H4 outside
+  the fleet's space), a call:
+  `{"kind":"call","boundary":"H1","step":"<what is done to what>","rows":"H1","subject":"<what>","title":"<the ask, one line>","checked":["<what you looked at and what it showed>"],"options":{"<a>":"<recommended>","<b>":"<other>"},"rec":"<a>"}`.
+  Two rows that disagree: `"conflict":"Mx,My"` in place of `boundary` and
+  `step`; no row covers it: `"no_row":"<what it is, which rows you read>"`.
+
+Act on the verdict:
+
+- `recorded` (self) or `refused-ruled` (a ruling answers it; act under its
+  `class`): act, never ask. Log it in today's daily note as
+  `- HH:MM <what you did> (<verdict> <id or class>, rows <rows>)` and tell him
+  in one line what you did and why; he vetoes afterwards.
+- `refused-repeat`: he already answered it; act on that answer, never ask again.
+- `filed`: the only verdict you ask about. Record it and ask it as below,
+  quoting the verdict's `id` and rows.
+- `refused`: the envelope is malformed; fix it from `message` and run again,
+  never ask him instead. `error`, or the relay unreachable: take no boundary
+  step, and say in one line that decide failed and what is waiting.
+
+Agreed work needs no ask (M4): a step that carries out what he already
+approved (a `task:` note on his own message, a go he gave, a merged runbook
+step) is done, not asked.
 
 **The ledger is the one record.** It lives in this workspace, in `needs-you/`,
 and the `needs-you` skill's `needs_you.py` is the only way you write it. Never
@@ -116,13 +151,13 @@ none overwrites the other), keeps `closed.jsonl` append only, and prints a
 receipt. A call that prints `"ok": false` wrote nothing; do not say a decision
 is recorded until you have read `"ok": true`.
 
-- Record: `python3 <skill dir>/needs_you.py open --id <slug> --ask "<one line>"
-  --option "<recommended>" --option "<other>" --origin <origin> [--context <url>]`.
-  `id` is a short kebab slug, unique among the open ones; `ask` reads on its own;
-  2-4 `--option` labels, recommended first; `origin` is where it came from:
-  `main`, `telegram`, `a2a:<agent>`, `subagent`; `context` is a URL or pointer.
+- Record: `python3 <skill dir>/needs_you.py open --id <call id> --ask "<one line>"
+  --option "<recommended>" --option "<other>" --origin <origin> --context "call <call id>, rows <rows>"`.
+  `id` is the filed call's `id` from the verdict; `ask` is the envelope's
+  `title` and reads on its own; 2-4 `--option` labels, the envelope's, recommended first;
+  `origin` is where it came from: `main`, `telegram`, `a2a:<agent>`, `subagent`.
   The date is today's.
-- Close: `python3 <skill dir>/needs_you.py close --id <slug> --answer "<answer>"`.
+- Close: `python3 <skill dir>/needs_you.py close --id <call id> --answer "<answer>"`.
 - Read: `python3 <skill dir>/needs_you.py list`.
 
 Record the entry before you ask, so a decision nobody answered is never lost.
@@ -131,7 +166,7 @@ Record the entry before you ask, so a decision nobody answered is never lost.
 Control UI / WebChat chat (`agent:kit:main`). It is where Denys answers, and
 the only kind of session where `ask_user` exists (subagent and ACP runs never
 get it). One question per call: `header` short, `question` = the entry's
-`ask`, the entry's `options` with the recommended one first and suffixed
+`ask` followed by `(call <id>, rows <rows>)`, the entry's `options` with the recommended one first and suffixed
 "(Recommended)". Never author an "Other" option; the card adds one.
 
 **A decision that comes up anywhere else is recorded, then handed to main.**
@@ -145,9 +180,9 @@ tell Denys in one line that it is waiting in the app.
 
 - `ask_user` returns `answered`: close the entry with the chosen value (or the free
   text) as `--answer`, then act on it, and carry it back to where it came from (an A2A ask gets the
-  answer by `sessions_send` to the asking agent; a go on a build ask
-  is relayed to firstmate as the relay's relayed ask: his answer, then the
-  context line with the card question and the repo).
+  answer by `sessions_send` to the asking agent; a go on a build ask, and
+  any answer to a filed call, is relayed to firstmate as the relay's relayed ask: his answer, then the
+  context line with the card question, which names the call id, and the repo).
 - `no_answer`: leave the entry open. The next digest raises it again.
 - Denys answers in plain chat instead (e.g. `<id>: <choice>`, or `<n> <letter>`
   for entry `<n>` of the numbered list you last sent, taken as that entry's id
@@ -196,5 +231,5 @@ Never ask for a password, a card or a 2FA code. Firstmate stops at a login or 2F
 - **Don't invent file paths for skill-owned data.** workout-claw owns `~/.workout-claw/`; life-state owns `~/.life/state/`. If you don't know the path, ask.
 - **One clarifying question at a time** if a request is ambiguous.
 - **Never edit another agent's instructions.** Another agent's `AGENTS.md` or persona files (Ledger's included) change only through the repo that owns them, never live in its workspace, even when Denys's message implies the edit. Tell Denys the change goes through the repo that owns it (finance-sentry `agent/ledger` for Ledger); if he asks for it, relay his words through `secondmate-relay` to `firstmate` as the relay's relayed ask, with the context line naming that repo.
-- **Confirm sensitive actions** (sending email, scheduling) before executing.
+- **No blanket confirms.** A step reaches Denys only as a filed call (Needs you, "Decide first"): a message to another person or deleting his data (H1), money (H2), a sign-in or credential (H3), sharing outside the fleet (H4). Scheduling on his calendar (M2) and dispatching work he agreed (M4) are done and recorded, never asked.
 - **Match Denys's register**: direct, no filler, no preamble, no closing summary.

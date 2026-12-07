@@ -2830,6 +2830,24 @@ tail -n 1 ~/.local/state/fleet-policy/p16.jsonl
 **Rollback:** re-install without `FLEET_POLICY`; decide then exits 78 and the other verbs
 are unchanged.
 
+**Kit decides before it asks** (lifekit-stack#728). Kit's `AGENTS.md`, "Needs you",
+"Decide first": before any question to the owner that is a decision, Kit runs
+`relay.sh decide`; a `recorded` (self) or `refused-ruled` verdict is acted on and logged in
+the daily note, and only a `filed` call is asked with `ask_user`, quoting the call id and its
+rows (the ledger entry takes the call id). Its confirm lines cite rows: a message to another
+person or a deletion is H1, sharing outside the fleet H4, a Google sign-in failure a call with
+`--boundary H3`; scheduling on his own calendar (M2) and dispatching agreed work (M4) are not
+asked. **Operator step** (as `lifekit`; the live file is host state and has drifted, so paste
+sections, not the file): paste these parts of `defaults/agents/kit/workspace/AGENTS.md` over
+the same parts of `/srv/openclaw/config/agents/kit/workspace/AGENTS.md` - step 6 of "Logging
+food", the "Google Workspace" section, the "Needs you" section down to "**The digest**", and
+the "No blanket confirms" hard rule in place of the live "Confirm sensitive actions" line
+(the live one also names dispatching async dev tasks). No restart; Kit reads it next session.
+Verify: `grep -c 'relay.sh decide' /srv/openclaw/config/agents/kit/workspace/AGENTS.md`
+prints `1` or more and `grep -c 'Confirm sensitive actions'` on the same file prints `0`;
+after Kit's first real ask, `grep '"actor": *"kit"' ~/.local/state/fleet-policy/p16.jsonl |
+tail -n 1` (the admin account) shows that call with its `rows`.
+
 ### Daily unrouted check
 
 The mechanical safety net behind the receipts block (lifekit-stack#687): once a day,
