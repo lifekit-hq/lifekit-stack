@@ -4391,7 +4391,8 @@ directory, totals over every home: `fleet_workers{state}`,
 `fleet_scout_judge_lag_days`, `fleet_stalled_items{source="note"}` and
 `fleet_stalled_oldest_age_seconds{source="note"}` (each only when its source is
 read; "Fleet decay alerts"), plus
-`fleet_publisher_last_success_timestamp_seconds`. Grafana's `box` dashboard has
+`fleet_publisher_last_success_timestamp_seconds`. Prometheus stores only the
+ones a reader names (`docs/metrics-census.md`); Grafana's `box` dashboard has
 a Fleet row for them. It also copies each home's validated
 `data/fleet-metrics/daily.jsonl` rows into
 `/var/lib/lifekit-fleet/metrics/daily.jsonl`, one row per (date, home) with the
