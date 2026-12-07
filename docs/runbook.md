@@ -2861,10 +2861,11 @@ and never messages the owner.
   promises of each conversation (`--model`, default `haiku`; see "Model choice" below).
 - **Receipts.** Each item of a turn needs its own: the id the model cited for it, counted
   when an agent reply of the item's turn shows it from the item's own message on (an ask from
-  the owner's message, a promise from the agent's), or a reply of a later turn shows it and no
-  item of a turn after the item's, up to that later one, cites it (a receipt shown after the
-  owner's "go" or "status?" counts, but never for an earlier item when a later ask or promise
-  cites it), else an id
+  the owner's message, a promise from the agent's; a promise linked to an earlier turn's ask
+  has that ask's turn), or a reply of a later turn shows it and no other item of the
+  conversation cites it (a receipt shown after the owner's "go" or "status?" counts; when
+  items of different turns cite it and it is shown in neither's turn, the check cannot tell
+  whose it is, so it routes neither and both turns are filed), else an id
   the agent's replies in the item's turn show from there that the model did not cite for
   another item of the conversation, so one item's receipt never routes a later promise or a
   second ask in the same message. An id the agent's replies of one turn show routes one piece

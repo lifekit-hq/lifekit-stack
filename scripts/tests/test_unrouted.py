@@ -833,12 +833,13 @@ def test_a_receipt_of_a_later_turn_item_never_routes_an_earlier_one(
     assert filed["fingerprint"] == it["fingerprint"]
 
 
-def test_a_receipt_shown_after_go_never_routes_an_earlier_item(
+def test_a_receipt_shown_after_go_routes_neither_of_two_earlier_items(
     env, tmp_path, monkeypatch
 ):
-    """The receipt of an ask filed once the owner says yes belongs to that ask:
-    an earlier promise the model gave it too is listed and filed, and the ask
-    is routed."""
+    """An ask is filed once the owner says yes, and the model gives its receipt
+    to an earlier promise too. The id is shown only in a turn after both items,
+    so the check cannot tell whose it is: neither is routed by it, and both
+    turns are listed and filed (#759: a duplicate, never lost work)."""
     talk = Scripted(
         env,
         tmp_path,
@@ -859,11 +860,12 @@ def test_a_receipt_shown_after_go_never_routes_an_earlier_item(
             item("ask", 2, "File Y", receipt="acme/x#12"),
         ],
     )
-    assert doc["routed"] == 1
-    (it,) = doc["items"]
-    assert it["kind"] == "promise" and it["quote"] == "I'll fix the timer"
-    (filed,) = env.filed()
-    assert filed["fingerprint"] == it["fingerprint"]
+    assert doc["routed"] == 0
+    assert sorted(it["quote"] for it in doc["items"]) == [
+        "File Y",
+        "I'll fix the timer",
+    ]
+    assert len({f["fingerprint"] for f in env.filed()}) == 2
 
 
 def test_one_reply_receipt_never_routes_a_promise_linked_to_an_earlier_ask(
@@ -912,8 +914,9 @@ def test_a_reply_after_go_never_routes_a_promise_linked_to_an_earlier_ask(
     env, tmp_path, monkeypatch
 ):
     """The reply after the owner's yes files the ask and promises the earlier
-    timer fix; the model gives both its id. The ask, said first, is routed by
-    it; the timer promise is listed and filed."""
+    timer fix; the model gives both its id. The reply is in neither item's
+    turn, so the shared id routes neither: the timer promise is never routed
+    by the ask's receipt, and both turns are listed and filed."""
     talk = Scripted(
         env,
         tmp_path,
@@ -940,11 +943,48 @@ def test_a_reply_after_go_never_routes_a_promise_linked_to_an_earlier_ask(
             item("promise", 5, "timer fix tonight", about=0, receipt="acme/x#12"),
         ],
     )
-    assert doc["routed"] == 1
-    (it,) = doc["items"]
-    assert it["kind"] == "promise" and it["quote"] == "timer fix tonight"
-    (filed,) = env.filed()
-    assert filed["fingerprint"] == it["fingerprint"]
+    assert doc["routed"] == 0
+    assert sorted(it["quote"] for it in doc["items"]) == ["File Y", "timer fix tonight"]
+    assert len({f["fingerprint"] for f in env.filed()}) == 2
+
+
+def test_a_later_items_wrong_cite_never_takes_an_earlier_items_receipt(
+    env, tmp_path, monkeypatch
+):
+    """The export is filed in a reply to a later "status?", and the model also
+    gives that id to the timer ask said in between (#759 case 1). The timer
+    work is never marked routed by the export's receipt: both turns are listed
+    and filed."""
+    talk = Scripted(
+        env,
+        tmp_path,
+        monkeypatch,
+        (
+            chat(
+                "2026-11-25T10:00:00.000Z", "user", "File the export bug.", owner=True
+            ),
+            chat("2026-11-25T10:00:20.000Z", "assistant", "Will do."),
+            chat("2026-11-25T10:01:00.000Z", "user", "Also fix the timer.", owner=True),
+            chat("2026-11-25T10:01:20.000Z", "assistant", "On it."),
+            chat("2026-11-25T10:02:00.000Z", "user", "status?", owner=True),
+            chat(
+                "2026-11-25T10:02:20.000Z",
+                "assistant",
+                "Filed acme/x#12 for the export.",
+            ),
+        ),
+    )
+    doc = talk.run(
+        DAY_25,
+        [
+            item("ask", 0, "File the export bug", receipt="acme/x#12"),
+            item("ask", 2, "Also fix the timer", receipt="acme/x#12"),
+        ],
+    )
+    assert doc["routed"] == 0
+    quotes = sorted(it["quote"] for it in doc["items"])
+    assert quotes == ["Also fix the timer", "File the export bug"]
+    assert len({f["fingerprint"] for f in env.filed()}) == 2
 
 
 def test_routed_items_are_not_listed(env):

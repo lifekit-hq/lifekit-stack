@@ -17,11 +17,11 @@ This job is the mechanical safety net behind it. Once a day it:
      model that passes the replay test, docs/runbook.md);
   4. looks for each one's receipt: the id the model saw cited, when an agent
      reply of the item's turn shows it from the item's own message on (an ask
-     from the owner's message, a promise from the agent's) or a reply of a
-     later turn shows it and no item of a turn after the item's, up to that
-     later one, cites it, else an id an
-     agent reply of the item's turn shows from there that the model did not
-     cite for another item of the conversation; an id the agent showed in one
+     from the owner's message, a promise from the agent's), or a reply of a
+     later turn shows it and no other item of the conversation cites it, else
+     an id an agent reply of the item's turn shows from there that the model
+     did not cite for another item of the conversation (a promise linked to an
+     ask of an earlier turn has that ask's turn); an id the agent showed in one
      turn's replies routes one piece of work, the item said first that claims
      it; checked where it lives - a firstmate
      task note (`<home>/state/inbox[/handled]/<id>.note`), a captain-held or
@@ -581,13 +581,13 @@ def assess(
     conv: Conversation, items: list[dict[str, Any]], receipts: Receipts, day: str
 ) -> list[dict[str, Any]]:
     """Each item with its receipt verdict, its time and, when unrouted, its
-    fingerprint. A cited id counts when an agent reply of the item's turn shows
-    it from the item's own message on, or a reply of a later turn shows it and
-    no item of a turn after the item's, up to that later one, cites it; a
-    reply's receipt the model cited for another item of the conversation never
-    routes this one; and an id the agent showed in one turn's replies routes
-    one piece of work, the item said first that claims it, whatever turn the
-    model linked each item to."""
+    fingerprint. A cited id counts when an agent reply of the item's turn (its
+    anchor's) shows it from the item's own message on, or any later reply shows
+    it and no other item of the conversation cites it; a reply's receipt the
+    model cited for another item of the conversation never routes this one;
+    and an id the agent showed in one turn's replies routes one piece of work,
+    the item said first that claims it, whatever turn the model linked each
+    item to."""
     cited = [set(receipts.ids(it["receipt"] or "")) for it in items]
     ok = ("found", "unchecked")
     claimed: dict[int, set[str]] = {}  # turn whose replies showed an id -> claimed
@@ -595,20 +595,18 @@ def assess(
     verdicts: dict[int, tuple[str | None, str | None]] = {}
     for n in order:
         it = items[n]
-        shown = dict.fromkeys(
-            receipts.ids(turn_replies(conv, it["msg"])), turn_of(conv, it["msg"])
-        )
+        others = set().union(*(c for m, c in enumerate(cited) if m != n))
+        turn = turn_of(conv, it["msg"])
+        home = turn == turn_of(conv, it["anchor"])
+        shown = {
+            r: turn
+            for r in receipts.ids(turn_replies(conv, it["msg"]))
+            if home or r not in others
+        }
         for j in range(it["msg"] + 1, len(conv.messages)):
             if conv.who(j) == "owner":
-                there = set().union(
-                    *(
-                        c
-                        for o, c in zip(items, cited)
-                        if it["anchor"] < o["anchor"] <= j
-                    )
-                )
                 for r in receipts.ids(turn_replies(conv, j)):
-                    if r not in there:
+                    if r not in others:
                         shown.setdefault(r, j)
         own = [r for r in receipts.ids(it["receipt"] or "") if r in shown]
         taken = {r for r in own if r in claimed.get(shown[r], set())}
