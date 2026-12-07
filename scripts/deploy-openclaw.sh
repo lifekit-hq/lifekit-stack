@@ -439,6 +439,9 @@ if ! openclaw_compose up -d 2>&1 | tee "${up_log}"; then
   openclaw_compose up -d
 fi
 rm -f "${up_log}"
+# The one-time log-opts recreate (lib/deploy-common.sh); a recreated gateway
+# is reattached by post-up like any other gateway recreate.
+recreate_predating_log_opts "${OPENCLAW_PROJECT}" openclaw_compose
 
 }
 

@@ -250,3 +250,46 @@ deploy_private_docker_config() {
   export DOCKER_CONFIG="${DEPLOY_DOCKER_CONFIG}"
   export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 }
+
+# Recreate a project's running containers that predate the daemon's log-opts
+# (scripts/docker-builder-gc.sh, docs/runbook.md "Applying the Docker builder
+# cache cap"). Log opts apply at container creation only, so after the operator
+# restarts dockerd with them a container keeps its old log config until
+# something recreates it, and `up` alone never does when its compose config is
+# unchanged. Called right after a project's own `up`, in the deploy's project
+# order, with the compose function that brought it up; optional service names
+# limit the candidates (the edge's traefik-only path). A container without the
+# log tag is recreated only once a container created now would get it
+# (`--log-opts-live`, asked once per deploy): before the restart, recreating
+# changes nothing, so the deploy prints the gap and moves on. Once every
+# container carries the tag this is one `docker ps` per project and no-op.
+DEPLOY_LOG_OPTS_LIVE=""
+recreate_predating_log_opts() {
+  local project="$1" compose_fn="$2" ids services live_status=0
+  shift 2
+  ids="$(docker ps -q --filter "label=com.docker.compose.project=${project}" \
+    --filter "label=com.docker.compose.oneoff=False" 2>/dev/null || true)"
+  [[ -n "${ids}" ]] || return 0
+  # shellcheck disable=SC2086 # one id per word
+  mapfile -t services < <(docker inspect ${ids} 2>/dev/null | python3 -c '
+import json, sys
+only = set(sys.argv[1:])
+for c in json.load(sys.stdin):
+    log = c["HostConfig"]["LogConfig"]
+    svc = (c["Config"].get("Labels") or {}).get("com.docker.compose.service")
+    if log.get("Type") == "json-file" and "tag" not in (log.get("Config") or {}) \
+            and svc and (not only or svc in only):
+        print(svc)' "$@" 2>/dev/null | sort -u)
+  ((${#services[@]})) || return 0
+  if [[ -z "${DEPLOY_LOG_OPTS_LIVE}" ]]; then
+    bash "${REPO_DIR}/scripts/docker-builder-gc.sh" --log-opts-live || live_status=$?
+    DEPLOY_LOG_OPTS_LIVE="${live_status}"
+  fi
+  if [[ "${DEPLOY_LOG_OPTS_LIVE}" != 0 ]]; then
+    warn "${project}: ${services[*]} predate the daemon's log opts, and the running daemon does not apply them yet; not recreated (docs/runbook.md \"Applying the Docker builder cache cap\")"
+    return 0
+  fi
+  say "${project}: recreating ${services[*]} for the daemon's log opts (created before them)"
+  "${compose_fn}" up -d --no-deps --force-recreate "${services[@]}" \
+    || fail_later "${project}: recreating ${services[*]} for the daemon's log opts failed (output above)"
+}

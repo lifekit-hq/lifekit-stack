@@ -35,7 +35,7 @@ groups:
             model:
               refId: A
               expr: >-
-                sum(count_over_time({service_name="docker"}
+                sum(count_over_time({service_name=~".+"}
                 |~ "\\[create_drive_(file|folder)\\] Invoked\\."
                 [2m]))
               queryType: instant
