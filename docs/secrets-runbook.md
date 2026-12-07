@@ -236,8 +236,8 @@ docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper' 
   expiry (below). The box cannot read a setup token's expiry, so the date is
   written in the rule.
 - `claude-credential-expiring`: 7 days before any Claude credential the
-  gateway reports an expiry for. `lifekit-claude-auth-expiry.timer` (every 10
-  minutes, installed by `scripts/host-gauge/install-host-gauges.sh`) runs
+  gateway reports an expiry for. `lifekit-claude-auth-expiry.timer` (hourly,
+  installed by `scripts/host-gauge/install-host-gauges.sh`) runs
   `scripts/openclaw-auth/claude_auth_expiry.py`, which reads
   `claude auth status` and `openclaw models status` in the gateway and writes
   `lifekit_claude_credential_expiry_timestamp_seconds{credential,profile}` to
@@ -250,7 +250,8 @@ docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper' 
   expiring profile near, the rule has no series and stays quiet.
 - `claude-code-off-setup-token`: the same exporter's
   `lifekit_claude_code_auth_method{method}` has not said `oauth_token` for 10
-  minutes while `claude auth status` answers: the wrapper fell back to the
+  minutes while `claude auth status` answers (the exporter runs hourly, so the
+  rule fires up to about 70 minutes after the change): the wrapper fell back to the
   stored login (or there is no credential at all), so the setup token is not
   resolving. It fires whatever the stored login's expiry, including when no
   login is left to expire. Fix the wrapper's source as above; its

@@ -822,6 +822,11 @@ def test_quota_runway_alert_gates_on_the_limiting_windows_reset(series, fires):
         ("claude_quota_share.prom", "20m", False),
         ("claude_quota_share.prom", "100m", False),
         ("claude_quota_share.prom", "130m", True),
+        # the Claude auth expiry file is hourly too (issue 890)
+        ("claude_auth_expiry.prom", "100m", False),
+        ("claude_auth_expiry.prom", "130m", True),
+        # the spend guard (10 minutes) keeps the 15-minute threshold
+        ("openclaw_api_spend.prom", "20m", True),
     ],
 )
 def test_textfile_staleness_is_per_file_cadence(file, eval_time, fires):

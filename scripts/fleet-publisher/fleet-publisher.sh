@@ -106,8 +106,8 @@
 # the screen changes feed (gh, tens of seconds) every FLEET_SCREENS_EVERY seconds
 # (default 300) and the activity journal (a row per finished day) every
 # FLEET_JOURNAL_EVERY seconds (default 900), and the gateway read behind
-# scheduled (openclaw cron list, ~10 s) every FLEET_SCHEDULED_EVERY seconds
-# (default 300), and the PC's own summary read (ssh, bounded by
+# scheduled (openclaw cron list, ~10 s and ~9 CPU seconds) every
+# FLEET_SCHEDULED_EVERY seconds (default 900, issue 890), and the PC's own summary read (ssh, bounded by
 # PC_FETCH_TIMEOUT, default 45) every PC_FETCH_EVERY seconds (default 300);
 # none starts once the run is
 # FLEET_SLOW_BUDGET seconds old (default 120), it stays due for the next run.
@@ -142,7 +142,7 @@ PC_STALE_SECONDS="${PC_STALE_SECONDS:-1200}"
 STATE_DIR="${FLEET_STATE_DIR:-${STATE_DIRECTORY:-$HOME/.local/state/lifekit-fleet-publisher}}"
 SCREENS_EVERY="${FLEET_SCREENS_EVERY:-300}"
 JOURNAL_EVERY="${FLEET_JOURNAL_EVERY:-900}"
-SCHEDULED_EVERY="${FLEET_SCHEDULED_EVERY:-300}"
+SCHEDULED_EVERY="${FLEET_SCHEDULED_EVERY:-900}"
 SLOW_BUDGET="${FLEET_SLOW_BUDGET:-120}"
 PC_FETCH_EVERY="${PC_FETCH_EVERY:-300}"
 PC_FETCH_TIMEOUT="${PC_FETCH_TIMEOUT:-45}"

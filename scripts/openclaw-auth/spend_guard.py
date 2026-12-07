@@ -301,11 +301,6 @@ def current_state(args) -> dict:
         raise GatewayUnavailable(f"auth-mode.sh: {proc.stderr.strip()[-200:]}")
     if mode not in MODES:
         raise InputError(f"auth-mode.sh mode unreadable: {proc.stderr.strip()[:200]}")
-    if "runtime default applies" in proc.stderr:
-        print(
-            f"spend guard: auth config unset, the runtime default applies; mode {mode}",
-            file=sys.stderr,
-        )
     if mode != "api":
         return {"mode": mode, "billingDisabled": False}
     proc = auth_mode(args, "status", "--json", "--quick")
