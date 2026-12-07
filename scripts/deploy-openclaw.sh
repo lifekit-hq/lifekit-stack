@@ -15,7 +15,8 @@
 #              and audit the gateway's SOPS-backed secrets
 #   post-up    reattach openclaw-cli, reset stuck sessions, skill native deps,
 #              the youtube-transcript and video-eval skills, learnclaw's
-#              contract, doctor / health / channels status
+#              contract, the shared persona blocks (install, then --check),
+#              doctor / health / channels status
 #   smoke      one real agent turn per runtime, then the post-upgrade smoke
 #              check of each pillar the deployed range upgraded
 #
@@ -846,6 +847,29 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-learncl
 say "study-panel agent contract -> ${OPENCLAW_CONFIG_DIR}/agents/study-panel/workspace"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-study-panel.sh" \
   || fail_later "study-panel agent install failed (output above)"
+
+# ─── shared persona blocks ───────────────────────────────────────────────────
+#
+# defaults/agents/shared/*.md (dev-problems, a2a-envelope, receipts, and
+# standing-intents for kit and finance) go into the SOUL.md of every agent with
+# a door; the reader and the study panel have none and are skipped by the
+# script. It runs after the agent installs above, so a SOUL.md one of them just
+# rewrote from git gets its blocks back, then `--check` proves every workspace
+# holds the shipped text. Either one failing (a missing SOUL.md, a marker
+# problem, drift left after the install) fails the deploy after the rest ran;
+# docs/runbook.md, "Development-class problems: file and carry on". A box with
+# no agent workspace yet skips with a note.
+if compgen -G "${OPENCLAW_CONFIG_DIR}/agents/*/workspace" >/dev/null; then
+  say "shared persona blocks -> ${OPENCLAW_CONFIG_DIR}/agents/*/workspace/SOUL.md"
+  if OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-dev-problem-block.sh"; then
+    OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-dev-problem-block.sh" --check \
+      || fail_later "shared persona blocks: installed, but --check still reports drift (output above)"
+  else
+    fail_later "shared persona blocks install failed (output above)"
+  fi
+else
+  say "shared persona blocks: no agent workspace under ${OPENCLAW_CONFIG_DIR}/agents; skipped"
+fi
 
 # ─── intake door allow lists ─────────────────────────────────────────────────
 #

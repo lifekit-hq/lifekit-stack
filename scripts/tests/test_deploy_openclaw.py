@@ -1066,13 +1066,14 @@ def test_platform_config_is_not_applied_while_the_gateway_never_listens(env):
 YT_PAYLOAD = b"#!/usr/bin/env python3\nprint('yt-dlp stub')\n"
 
 
-def post_up_ytt(env, tmp_path, ensure=None, curl_fail=False):
+def post_up_ytt(env, tmp_path, ensure=None, curl_fail=False, blocks=None):
     """Run the post_up phase against a scratch repo; return (result, failures, state).
 
     The scratch repo carries the real skill and the real ensure script with its
     yt-dlp pin moved to YT_PAYLOAD's sum (curl, on PATH, serves that payload),
-    or `ensure` as the script body instead. The gateway state dir holds a stale
-    copy of the skill and an openclaw.json.
+    or `ensure` as the script body instead. It also carries the real shared
+    persona block installer and its blocks, or `blocks` as the installer's body.
+    The gateway state dir holds a stale copy of the skill and an openclaw.json.
     """
     bin_dir = Path(env["PATH"].split(":")[0])
     stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
@@ -1096,10 +1097,22 @@ def post_up_ytt(env, tmp_path, ensure=None, curl_fail=False):
             REPO / "skills" / skill, fake / "skills" / skill, dirs_exist_ok=True
         )
     (fake / "scripts").mkdir(parents=True, exist_ok=True)
-    for name in ("ensure-video-eval.sh", "ensure-job-queue.sh", "ensure-learnclaw.sh"):
+    for name in (
+        "ensure-video-eval.sh",
+        "ensure-job-queue.sh",
+        "ensure-learnclaw.sh",
+        "ensure-dev-problem-block.sh",
+    ):
         shutil.copy(REPO / "scripts" / name, fake / "scripts" / name)
+    if blocks is not None:
+        stub(fake / "scripts/ensure-dev-problem-block.sh", blocks)
+    shutil.copytree(
+        REPO / "defaults/agents", fake / "defaults/agents", dirs_exist_ok=True
+    )
     (fake / "scripts/lib").mkdir(parents=True, exist_ok=True)
     shutil.copy(GATEWAY_LIB, fake / "scripts/lib/openclaw-gateway.sh")
+    # The scratch repo is no git checkout; the stamp has its own tests.
+    stub(fake / "scripts/lib/install-stamp.sh", "#!/bin/sh\nexit 0\n")
     # The doc-door script drives the gateway container; its own tests cover it.
     # So does the reader agent's (its own tests: test_reader_agent.py), and the
     # intake door's (test_intake_door.py), and the needs-you skill's
@@ -1177,6 +1190,7 @@ def test_post_up_installs_the_repo_youtube_transcript_skill_into_the_shared_dir(
 def test_post_up_installs_the_video_eval_skill_into_kits_workspace(env, tmp_path):
     kit = tmp_path / "gw-state/agents/kit/workspace"
     (kit / "skills/reel-claim-check").mkdir(parents=True)
+    (kit / "SOUL.md").write_text("# SOUL.md - Kit\n")
     (kit / "skills/reel-claim-check/reel.py").write_text("old\n")
     r, failures, _ = post_up_ytt(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -1230,6 +1244,72 @@ def test_post_up_youtube_transcript_failure_fails_the_deploy_but_not_the_phase(
     # The rest of post_up still ran.
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
     assert "openclaw-cli channels status" in calls
+
+
+SHARED_BLOCKS = ("dev-problems", "a2a-envelope", "receipts", "standing-intents")
+
+
+def test_post_up_installs_the_shared_persona_blocks_then_checks_them(env, tmp_path):
+    # Kit's live SOUL.md held none of the shared blocks (issue 729): the deploy
+    # now installs them for every agent with a door and checks the result.
+    kit = tmp_path / "gw-state/agents/kit/workspace"
+    kit.mkdir(parents=True)
+    (kit / "SOUL.md").write_text("# SOUL.md - Kit\n\nSharp, terse.\n")
+    r, failures, _ = post_up_ytt(env, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert failures == []
+    soul = (kit / "SOUL.md").read_text()
+    assert soul.startswith("# SOUL.md - Kit\n\nSharp, terse.\n")
+    for name in SHARED_BLOCKS:
+        assert soul.count(f"<!-- lifekit:{name}:begin -->") == 1, name
+    out = r.stdout
+    # Install, then the check finds every block in place.
+    assert out.count("agent 'kit': receipts block installed") == 1
+    assert out.count("agent 'kit': receipts block unchanged") == 1
+    assert out.index("block installed") < out.index("block unchanged")
+    # After the agent installs that rewrite a SOUL.md, before the health checks.
+    assert out.index("learnclaw contract and skill ->") < out.index(
+        "shared persona blocks ->"
+    )
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
+    assert "openclaw-cli doctor" in calls
+
+
+def test_post_up_skips_the_shared_persona_blocks_on_a_box_without_agents(env, tmp_path):
+    r, failures, state = post_up_ytt(env, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert failures == []
+    assert "shared persona blocks: no agent workspace under" in r.stdout
+    assert not (state / "agents").exists()
+
+
+def test_a_failed_shared_persona_block_install_fails_the_deploy_not_the_phase(
+    env, tmp_path
+):
+    # A workspace with no SOUL.md: the installer reports it and exits 1.
+    (tmp_path / "gw-state/agents/kit/workspace").mkdir(parents=True)
+    r, failures, _ = post_up_ytt(env, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert failures == ["shared persona blocks install failed (output above)"]
+    assert "agent 'kit': no SOUL.md" in r.stderr
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
+    assert "openclaw-cli channels status" in calls
+
+
+def test_shared_persona_block_drift_after_the_install_fails_the_deploy(env, tmp_path):
+    (tmp_path / "gw-state/agents/kit/workspace").mkdir(parents=True)
+    log = tmp_path / "blocks.log"
+    r, failures, _ = post_up_ytt(
+        env,
+        tmp_path,
+        blocks=f'#!/bin/sh\necho "blocks $*" >> "{log}"\n[ "$1" != --check ]\n',
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert failures == [
+        "shared persona blocks: installed, but --check still reports drift"
+        " (output above)"
+    ]
+    assert log.read_text().splitlines() == ["blocks ", "blocks --check"]
 
 
 def cutover_calls(env):

@@ -39,7 +39,9 @@
 # the blocks on the next run. --check writes nothing and exits 1 when any
 # workspace lacks a block, holds a different text between its markers, has no
 # SOUL.md or has a marker problem; each such block is named on stdout.
-# ensure-learnclaw.sh runs it for learnclaw after the deploy rewrites that
+# The deploy runs it for every workspace and then runs --check
+# (deploy-openclaw.sh, post-up phase); either failing fails the deploy.
+# ensure-learnclaw.sh also runs it for learnclaw after it rewrites that
 # SOUL.md from git.
 #
 # Re-running converges. A workspace with no SOUL.md, or whose SOUL.md has a

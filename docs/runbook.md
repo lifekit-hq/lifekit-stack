@@ -1856,8 +1856,13 @@ not a notification channel and adds no rule.
   Ledger's `AGENTS.md` is composed from finance-sentry and byte-compared, so the block goes in
   its host-state `SOUL.md`, like every other agent's. `ledger-persona.py check` exempts the
   block's devclaw mention and still flags a devclaw handoff anywhere else.
+- **The deploy installs it:** the OpenClaw post-up phase (`scripts/deploy-openclaw.sh`) runs the
+  script for every workspace after the agent installs, then runs it with `--check`; a failed
+  install or drift left after it fails the deploy (output above the red line). A box with no
+  agent workspace skips with a note. A merge that changes a block, an agent definition or the
+  script reaches every live `SOUL.md` this way, with no operator step.
 - **Learnclaw:** the deploy rewrites its `SOUL.md` from git (`ensure-learnclaw.sh`), which
-  then re-applies the block, so nothing is needed by hand there. The other agents' templates
+  then re-applies the block, before the deploy's own run above. The other agents' templates
   in `defaults/agents/<id>/workspace/` stay hand-copied, as with the answer-shape section.
 - **Externally blocked:** an item that waits on someone outside the fleet is a held record
   with owner `external` (firstmate sets the hold), which the fleet page shows as a held item
@@ -1921,8 +1926,9 @@ Nothing the owner asks for, and nothing an agent promises, is held in chat or ag
 receipt in the same turn": the ask or commitment is filed in the intake store in the turn it is
 said, with the decision 0016 envelope (`origin`, `owner`, `class`, `fingerprint`, `acceptance`,
 `thread`), and the reply shows the owner the receipt id. Reversible work needs no second go
-(vault decision 0018 row C1). The doors are the intake door (`file_intake` on the devclaw intake
-projects, "Intake door") and the agent-to-agent envelope to Kit; when a door fails the agent files the failure
+(vault decision 0018 row C1; the block cites decision 0017 row M2 for doing it now and row H1 for
+the one go it still asks, an action that cannot be undone). The doors are the intake door
+(`file_intake` on the devclaw intake projects, "Intake door") and the agent-to-agent envelope to Kit; when a door fails the agent files the failure
 itself in the intake store and never hands the item back to the owner. This is gap G1 of vault
 decision 0019, at the persona level.
 
@@ -1933,7 +1939,9 @@ decision 0019, at the persona level.
 - **Drift check:** `scripts/ensure-dev-problem-block.sh --check` writes nothing and exits 1 when
   any workspace (all of `agents/*/workspace`, so an agent defined later is covered) lacks a
   shared block, holds a different text between its markers, has no `SOUL.md` or has a marker
-  problem; each failing block is named on stdout as `missing` or `differs`.
+  problem; each failing block is named on stdout as `missing` or `differs`. The deploy runs
+  it right after its install ("Development-class problems: file and carry on", "The deploy
+  installs it").
 - **Agents with no door:** an agent whose `defaults/agents/<id>/agent.json` denies the devclaw
   intake tool and ships `tools.agentToAgent.send: []` (today the reader and the study panel) can
   reach neither door and answers in a parseable format, so the script gives it none of the three
