@@ -2194,6 +2194,202 @@ groups:
             under homes carries the reason, and fleet_home_summary_invalid_reason{home,kind} names the
             home and the kind (e.g. orphan_in_flight). The cause is that home's state, fixed in the home.
 
+      - uid: fleet-summary-invalid-24h
+        title: fleet summary has been invalid for a day
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # The fleet decay alerts (issue 793), part 1 of 4: fleet-summary-invalid
+              # promoted to a page once the summary has been invalid for 24 h. The
+              # window holds the duration, so a Grafana reload (every deploy) does not
+              # restart a `for` clock; the offset clause needs the series a day old, so
+              # a publisher installed today cannot page. scripts/fleet-publisher/
+              # fleet_status.py SELF_CHECKS repeats this query for the fleet page's
+              # self-check line; a test keeps the two equal.
+              expr: max_over_time(fleet_summary_valid[24h]) and fleet_summary_valid offset 24h
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+        # Only boxes that run the publisher have the series; a vanished one is
+        # fleet-summary-stale's to report.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "the fleet summary has been invalid for 24 hours"
+          description: >-
+            fleet_summary_valid has not been 1 once in 24 hours: the fleet page has shown a picture its
+            source does not vouch for all day. fleet_home_summary_invalid_reason{home,kind} names the home
+            and kind; the fix is that home's state. Runbook: docs/runbook.md "Fleet decay alerts", line
+            "fleet-summary-invalid-24h".
+
+      - uid: service-not-ready
+        title: a service has not been ready for 30 minutes
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Part 2 of 4. lifekit_ready{project,service} is the readiness probe
+              # (scripts/ready-gauge/, every 5 min): GET of each service's declared
+              # lifekit.contract.ready path, 0 also for a stopped container. The 30m
+              # maximum is 0 only when no probe in 30 minutes answered; the offset
+              # clause needs the series 30 minutes old, so a new service or a fresh
+              # install of the probe gets its 30 minutes. Same query in SELF_CHECKS.
+              expr: max_over_time(lifekit_ready[30m]) and lifekit_ready offset 30m
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+        # Without the probe installed there is no series; textfile-collector-stale
+        # reports a probe that stopped writing.
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} ({{ $labels.project }}) has not been ready for 30 minutes"
+          description: >-
+            {{ $labels.service }} in compose project {{ $labels.project }} did not answer its
+            lifekit.contract.ready path with a 2xx in any probe for 30 minutes (stopped, or up and
+            answering an error such as 503). Check `docker ps -a` and the service's logs, then curl the
+            ready path on its container address. Runbook: docs/runbook.md "Fleet decay alerts", line
+            "service-not-ready".
+
+      - uid: scout-judge-behind
+        title: the scout judge is more than 2 days behind
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Part 3 of 4. fleet_scout_judge_lag_days (scripts/fleet-publisher/): days
+              # since the oldest announced scout day not yet judged was announced, 0 when
+              # every announced day is judged; absent when the judge is not read. Same
+              # query in SELF_CHECKS.
+              expr: fleet_scout_judge_lag_days
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [2]}
+        # No series: the publisher does not read the scout (FLEET_SCOUT_STATE /
+        # FLEET_SCOUT_JUDGE unset or unreadable); the fleet page names the reason.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'the scout judge is {{ printf "%.1f" $values.B.Value }} days behind its daily fetch'
+          description: >-
+            An announced scout day has waited more than 2 days for its judgement, so the scout's
+            candidates are piling up unread. Check the judging home's watch loop and its scout-judge task,
+            then data/scout/judged.tsv. Runbook: docs/runbook.md "Fleet decay alerts", line
+            "scout-judge-behind".
+
+      - uid: inbox-notes-stalled
+        title: an fm-inbox note has waited over 7 days
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Part 4 of 4. fleet_stalled_oldest_age_seconds{source="note"}
+              # (scripts/fleet-publisher/): the age of the oldest fm-inbox note past
+              # inbox.hours (fleet-stalled.json), 0 when none is; fleet_stalled_items
+              # {source="note"} counts them. Same query in SELF_CHECKS.
+              expr: fleet_stalled_oldest_age_seconds{source="note"}
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [604800]}
+        # No series: an fm-inbox is unreadable; the fleet page names it.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "the oldest unacknowledged fm-inbox note is {{ humanizeDuration $values.B.Value }} old"
+          description: >-
+            fm-inbox notes are waiting unacknowledged and the oldest has waited over 7 days; the fleet
+            page's stalled list names each note and home. Acknowledge (move to handled/) or act on them.
+            Runbook: docs/runbook.md "Fleet decay alerts", line "inbox-notes-stalled".
+
       - uid: grafana-notification-delivery-failing
         title: Grafana alert notification delivery is failing
         condition: C

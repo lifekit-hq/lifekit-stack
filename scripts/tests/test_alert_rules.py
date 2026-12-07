@@ -1210,3 +1210,121 @@ def test_claude_code_off_setup_token_rule_fires_off_the_token(status, fires):
         assert code != 0 and "got:" in output, output
     else:
         assert code == 0, output
+
+
+# --- the fleet decay alerts (issue 793) ----------------------------------------
+
+DECAY = (
+    "service-not-ready",
+    "scout-judge-behind",
+    "inbox-notes-stalled",
+    "fleet-summary-invalid-24h",
+)
+POLICIES = (
+    REPO / "compose/observability/grafana/provisioning/alerting/policies.yml.tmpl"
+)
+RUNBOOK = REPO / "docs/runbook.md"
+
+
+def decay_fires(uid: str, series: list[tuple[str, str]], eval_time: str) -> bool:
+    """The rule's own query and threshold in promtool at eval_time (1m steps)."""
+    rule = RULES[uid]
+    (expr,) = queries(rule)
+    op, limit = threshold(rule)
+    code, output = promtool_expr_alerts(
+        f"({expr}) {'>' if op == 'gt' else '<'} {limit}", series, eval_time
+    )
+    assert code == 0 or "got:" in output, output
+    return code != 0
+
+
+@pytest.mark.parametrize("uid", DECAY)
+def test_decay_rules_page_once_with_their_runbook_line(uid):
+    rule = RULES[uid]
+    # severity=critical is the one label the policy routes to Telegram.
+    assert rule["labels"] == {"severity": "critical"}
+    assert rule["noDataState"] == "OK"
+    description = rule["annotations"]["description"]
+    assert 'docs/runbook.md "Fleet decay alerts"' in description
+    assert f'"{uid}"' in description
+    section = (
+        RUNBOOK.read_text().split("## Fleet decay alerts\n", 1)[1].split("\n## ", 1)[0]
+    )
+    assert f"| `{uid}` |" in section
+    assert f"| `{uid}` (critical) |" in RUNBOOK.read_text()
+
+
+def test_decay_rules_reach_telegram_and_repeat_no_sooner_than_4h():
+    policies = POLICIES.read_text()
+    assert '["severity", "=", "critical"]' in policies
+    # Both the root and the ops-door route repeat at 4h; no route repeats faster.
+    assert re.findall(r"repeat_interval: (\S+)", policies) == ["4h", "4h"]
+
+
+# A stopped or failing service: the probe reads 0 (a stopped ops-door included,
+# test_ready_gauge.py). Ready for an hour, then not.
+@pytest.mark.parametrize(
+    ("values", "eval_time", "fires"),
+    [
+        ("1x60 0x40", "80m", False),  # 20 min not ready: still within 30
+        ("1x60 0x40", "95m", True),  # 34 min not ready
+        ("1x60 0x40 1x20", "105m", False),  # ready again: resolved
+        ("1x60 0x10 1x1 0x30", "95m", False),  # one ready probe in the window
+        ("_x60 0x40", "80m", False),  # a new series gets its 30 minutes
+        ("_x60 0x40", "95m", True),
+    ],
+)
+def test_service_not_ready_fires_after_30_minutes(values, eval_time, fires):
+    series = 'lifekit_ready{project="compose",service="ops-door"}'
+    assert decay_fires("service-not-ready", [(series, values)], eval_time) is fires
+
+
+@pytest.mark.parametrize(
+    ("values", "eval_time", "fires"),
+    [
+        ("1.5x20", "10m", False),
+        ("2.5x20", "10m", True),  # the 2026-11-30 case: 3 days behind
+        ("3x10 0x10", "15m", False),  # judged again: resolved
+    ],
+)
+def test_scout_judge_behind_fires_past_two_days(values, eval_time, fires):
+    assert (
+        decay_fires(
+            "scout-judge-behind", [("fleet_scout_judge_lag_days", values)], eval_time
+        )
+        is fires
+    )
+
+
+WEEK = 7 * 86400
+
+
+@pytest.mark.parametrize(
+    ("values", "eval_time", "fires"),
+    [
+        (f"{WEEK - 3600}x20", "10m", False),
+        (f"{26 * 86400}x20", "10m", True),  # the 2026-11-30 case: 26 days
+        (f"{WEEK + 60}x10 0x10", "15m", False),  # acknowledged: resolved
+    ],
+)
+def test_inbox_notes_stalled_fires_past_seven_days(values, eval_time, fires):
+    series = 'fleet_stalled_oldest_age_seconds{source="note"}'
+    assert decay_fires("inbox-notes-stalled", [(series, values)], eval_time) is fires
+
+
+@pytest.mark.parametrize(
+    ("values", "eval_time", "fires"),
+    [
+        ("1x100 0x1500", "1000m", False),  # 15 h invalid: the warning's
+        ("1x100 0x1500", "1560m", True),  # 24 h and more
+        ("1x100 0x1500 1x10", "1605m", False),  # valid again: resolved
+        ("_x100 0x1500", "1500m", False),  # a series under a day old
+    ],
+)
+def test_fleet_summary_invalid_pages_after_a_day(values, eval_time, fires):
+    assert (
+        decay_fires(
+            "fleet-summary-invalid-24h", [("fleet_summary_valid", values)], eval_time
+        )
+        is fires
+    )

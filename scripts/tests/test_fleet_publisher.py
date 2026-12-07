@@ -5244,6 +5244,7 @@ def test_an_announced_scout_day_without_a_judge_record_is_stalled(homes):
         "announced": 10,
         "open": 8,
         "oldest": 1799827200,
+        "lag_days": 2,
     }
     # The judge's row for a day clears it.
     with (judge / "data/scout/judged.tsv").open("a") as fh:
@@ -5560,6 +5561,8 @@ def test_an_empty_inbox_is_read_with_no_notes(homes):
         "reason": None,
         "open": 0,
         "oldest": None,
+        "stalled": 0,
+        "oldest_stalled": None,
     }
 
 
@@ -5585,6 +5588,8 @@ def test_an_aged_note_is_stalled_under_firstmate_and_a_fresh_one_is_counted(home
         "reason": None,
         "open": 2,
         "oldest": NOW - 3 * DAY,
+        "stalled": 1,
+        "oldest_stalled": NOW - 3 * DAY,
     }
 
 
@@ -8176,3 +8181,211 @@ def test_a_scout_block_without_judge_hours_leaves_the_scout_row_unread(homes):
     rows = [q for q in status(homes)["pipeline"] if q["type"] == "scout"]
     assert rows
     assert all(q["threshold_s"] is None for q in rows)
+
+
+# --- the fleet decay alerts' gauges and self-check (issue 793) -------------------
+
+
+def prom_values(homes):
+    """fleet.prom as {series: float}; lag days are fractional."""
+    parsed = {}
+    for line in (homes.prom / "fleet.prom").read_text().splitlines():
+        if line and not line.startswith("#"):
+            name, value = line.rsplit(" ", 1)
+            parsed[name] = float(value)
+    return parsed
+
+
+NOTE_COUNT = 'fleet_stalled_items{source="note"}'
+NOTE_AGE = 'fleet_stalled_oldest_age_seconds{source="note"}'
+
+
+def test_a_backdated_note_publishes_the_stalled_note_gauges_and_clears(homes):
+    home = side_home(homes)
+    inbox_note(home, "1-old", NOW - 8 * DAY)
+    inbox_note(home, "2-aged", NOW - 3 * DAY)
+    inbox_note(home, "3-fresh", NOW - 3600)
+    assert homes.run(home).returncode == 0
+    values = prom_values(homes)
+    assert values[NOTE_COUNT] == 2
+    assert values[NOTE_AGE] == 8 * DAY  # over the 7-day inbox-notes-stalled line
+    # Acknowledged (moved to handled/): the count and the age fall back.
+    (home / "state/inbox/handled").mkdir()
+    for name in ("1-old", "2-aged"):
+        (home / f"state/inbox/{name}.note").rename(
+            home / f"state/inbox/handled/{name}.note"
+        )
+    assert homes.run(home).returncode == 0
+    values = prom_values(homes)
+    assert values[NOTE_COUNT] == 0 and values[NOTE_AGE] == 0
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-000 directory")
+def test_an_unreadable_inbox_publishes_no_note_gauge(homes):
+    # No series rather than a 0 that reads as "nothing waiting": the self-check
+    # then says "no data".
+    home = side_home(homes)
+    inbox_note(home, "1-old", NOW - 8 * DAY)
+    inbox = home / "state/inbox"
+    inbox.chmod(0o000)
+    try:
+        assert homes.run(home).returncode == 0
+    finally:
+        inbox.chmod(0o755)
+    values = prom_values(homes)
+    assert NOTE_COUNT not in values and NOTE_AGE not in values
+
+
+def test_a_backdated_announced_day_publishes_the_judge_lag_and_clears(homes):
+    state = scout_days(homes, {"2026-11-27": ["harness\tgh:a x y"]}, sent_age=3 * DAY)
+    judge = homes.tmp / "fm"
+    (judge / "data/scout").mkdir(parents=True)
+    (judge / "data/scout/judged.tsv").write_text("2026-11-26\tgh:a\taccept\n")
+    env = {"FLEET_SCOUT_STATE": str(state), "FLEET_SCOUT_JUDGE": str(judge)}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    assert status(homes)["stalled_sources"]["scout_judge"]["lag_days"] == 3
+    assert prom_values(homes)["fleet_scout_judge_lag_days"] == 3
+    with (judge / "data/scout/judged.tsv").open("a") as fh:
+        fh.write("2026-11-27\tgh:a\tdrop\n")
+    assert homes.run(side_home(homes), **env).returncode == 0
+    assert prom_values(homes)["fleet_scout_judge_lag_days"] == 0
+
+
+def test_an_unread_judge_publishes_no_lag_gauge(homes):
+    assert homes.run(side_home(homes)).returncode == 0
+    assert "fleet_scout_judge_lag_days" not in prom_values(homes)
+
+
+def test_self_check_table_is_the_rules_own_query_and_threshold():
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load(
+        (
+            REPO / "compose/observability/grafana/provisioning/alerting/rules.yml"
+        ).read_text()
+    )
+    rules = {r["uid"]: r for g in doc["groups"] for r in g["rules"]}
+    for spec in fleet_status.SELF_CHECKS:
+        rule = rules[spec["id"]]
+        (expr,) = [
+            d["model"]["expr"]
+            for d in rule["data"]
+            if d["datasourceUid"] == "prometheus"
+        ]
+        (cond,) = [d for d in rule["data"] if d["model"]["refId"] == rule["condition"]]
+        evaluator = cond["model"]["conditions"][0]["evaluator"]
+        assert spec["query"] == expr, spec["id"]
+        assert (spec["op"], spec["threshold"]) == (
+            evaluator["type"],
+            evaluator["params"][0],
+        ), spec["id"]
+        assert rule["labels"]["severity"] == "critical"
+    assert len(fleet_status.SELF_CHECKS) == 4
+
+
+@pytest.fixture
+def fake_prom():
+    """A Prometheus answering /api/v1/query from `answers` ({query: result});
+    a query not in it has no series. Records each query's `time`."""
+    import http.server
+    import threading
+    import urllib.parse
+
+    answers: dict[str, list] = {}
+    seen: list[tuple[str, str]] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - the stdlib's name
+            url = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(url.query)
+            query = qs["query"][0]
+            seen.append((query, qs["time"][0]))
+            body = json.dumps(
+                {
+                    "status": "success",
+                    "data": {"resultType": "vector", "result": answers.get(query, [])},
+                }
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield (f"http://127.0.0.1:{server.server_port}", answers, seen)
+    finally:
+        server.shutdown()
+
+
+def sample(value, **labels):
+    return {"metric": labels, "value": [NOW, str(value)]}
+
+
+def checks_by_id(page):
+    return {c["id"]: c for c in page["self_check"]["checks"]}
+
+
+def test_self_check_line_states_each_rule(homes, fake_prom):
+    url, answers, seen = fake_prom
+    q = {spec["id"]: spec["query"] for spec in fleet_status.SELF_CHECKS}
+    answers[q["service-not-ready"]] = [
+        sample(1, project="compose", service="notify-relay"),
+        sample(0, project="compose", service="ops-door"),
+    ]
+    answers[q["scout-judge-behind"]] = [sample(0.4)]
+    # inbox-notes-stalled: no series (an unreadable inbox).
+    answers[q["fleet-summary-invalid-24h"]] = [sample(1)]
+    assert homes.run(side_home(homes), FLEET_PROM_URL=url).returncode == 0
+    check = status(homes)["self_check"]
+    assert check["checked_epoch"] == NOW
+    by_id = checks_by_id(status(homes))
+    assert by_id["service-not-ready"]["state"] == "alert"
+    assert by_id["service-not-ready"]["subjects"] == ["ops-door"]
+    assert by_id["service-not-ready"]["value"] == 0
+    assert by_id["scout-judge-behind"]["state"] == "ok"
+    assert by_id["inbox-notes-stalled"]["state"] == "no-data"
+    assert by_id["fleet-summary-invalid-24h"]["state"] == "ok"
+    assert check["line"] == (
+        "Self-check: readiness ALERT (ops-door); scout judge ok (0.4 d); "
+        "inbox notes no data; fleet summary ok"
+    )
+    # Every rule's own query, at the publish time (the activity journal reads
+    # the same Prometheus for its own rows).
+    mine = sorted(x for x in seen if x[0] in q.values())
+    assert mine == sorted((query, str(NOW)) for query in q.values())
+
+
+def test_self_check_names_an_old_note_in_days(homes, fake_prom):
+    url, answers, _ = fake_prom
+    query = 'fleet_stalled_oldest_age_seconds{source="note"}'
+    answers[query] = [sample(26 * DAY)]
+    assert homes.run(side_home(homes), FLEET_PROM_URL=url).returncode == 0
+    check = status(homes)["self_check"]
+    assert checks_by_id(status(homes))["inbox-notes-stalled"]["state"] == "alert"
+    assert "inbox notes ALERT (26.0 d)" in check["line"]
+
+
+def test_self_check_says_unknown_once_when_prometheus_is_down(homes):
+    # A closed port: one error line, every check unknown, nothing guessed.
+    assert (
+        homes.run(side_home(homes), FLEET_PROM_URL="http://127.0.0.1:9").returncode == 0
+    )
+    page = status(homes)
+    assert {c["state"] for c in page["self_check"]["checks"]} == {"unknown"}
+    assert [e for e in page["errors"] if e.startswith("self-check")] == [
+        "self-check: Prometheus unreadable (URLError)"
+    ]
+    assert page["self_check"]["line"] == (
+        "Self-check: readiness unknown; scout judge unknown; "
+        "inbox notes unknown; fleet summary unknown"
+    )
+
+
+def test_no_prometheus_url_leaves_the_self_check_null(homes):
+    assert homes.run(side_home(homes)).returncode == 0
+    assert status(homes)["self_check"] is None

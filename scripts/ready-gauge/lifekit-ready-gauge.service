@@ -1,0 +1,20 @@
+[Unit]
+Description=Probe every declared readiness path into node-exporter's textfile collector
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+# The admin account (README "VPS users"): it owns the textfile directory and
+# is in the docker group, which lists the containers and their addresses.
+# install-host-gauges.sh substitutes the placeholder at install time.
+User=__ADMIN_USER__
+ExecStart=/usr/local/bin/lifekit-ready-gauge.sh /var/lib/node_exporter/textfile
+# Reads docker and probes container addresses; writes only its gauge.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/node_exporter/textfile
+
+[Install]
+WantedBy=multi-user.target
