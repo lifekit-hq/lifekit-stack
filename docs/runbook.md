@@ -475,8 +475,9 @@ fails when a script spells a model out or the policy model leaves the allow list
 per-script behavioral tests (`test_deploy_openclaw.py`, `test_kit_cron_models.py`, `test_reader_agent.py`,
 `test_finance_pulse.py`), which assert the policy model in the stubbed argv. Kit's chat model
 is a per-agent entry (host state) and is not covered. The scripts are host steps after the merge: the deploy runs
-`ensure-doc-door.sh`, and only the `--check` of the others ("Cron declarations check"); run `ensure-kit-cron-models.sh`,
-`ensure-needs-you-digest.sh` and `ensure-finance-pulse.sh` as `lifekit` (each with `--check` first). No heartbeat runs (2026.11.9 retired the key;
+`ensure-doc-door.sh`, and checks the rest against `scripts/cron/manifest.yaml` ("Cron declarations check"); converge
+them as `lifekit` with `python3 scripts/cron/reconcile.py apply` (`--check` first), which also sets the cron model on
+every Kit row. No heartbeat runs (2026.11.9 retired the key;
 the finance pulse is the gated `ledger-pulse` row above), so it makes no model call.
 
 **Gates for the scheduled mail jobs.** Like `ledger-pulse` and `job-queue-drain`, the doc-door scan and the needs-you mail
@@ -2259,34 +2260,30 @@ nothing runs ("The fleet store" below).
   `docker exec compose-tempo-1 wget -qO- "http://localhost:3200/api/search?q=%7Bname%3D%22openclaw.exec%22%20%26%26%20span.openclaw.exec.command_length%3D58%7D&start=$(( $(date +%s) - 21600 ))&end=$(date +%s)&limit=1000&spss=1"`.
   That query covers the last 6 hours; step `start` and `end` back for older ones.
 
-Operator step, once per host, after the PR has deployed (a deploy run shows `cron:
-'job-queue-drain' is not set up` until it is done). Run as lifekit on the VPS:
+- **The row's failure alert fires on 3 failed runs in a row, not 1** (lifekit-stack#889). Over
+  2026-11-07 to 2026-12-07 the gate took 0.25 s (p50) to 5.65 s (p99) on an idle queue; the
+  alerts came from evaluations that timed out at about 33 s while the gateway restarted or
+  stalled (2026-12-07 19:01 UTC, five minutes after a restart), with nothing failing in the
+  queue. The 30 s cannot be raised and the row retries 2 minutes later, and a skipped tick
+  resets the count, so 3 in a row means about 6 minutes in which every evaluation failed.
+
+The row is declared in `scripts/cron/manifest.yaml` (`job-queue-drain`), with its message,
+timeout, delivery to the owner's chat and failure alert. Set it up, or converge it after a
+change, as lifekit on the VPS (a deploy run shows `cron: 'job-queue-drain' is not set up` and a
+red cron declarations check until it is done):
 
 ```bash
+cd /srv/lifekit-stack && python3 scripts/cron/reconcile.py --check   # writes nothing; drift lines name the fields
+python3 scripts/cron/reconcile.py apply                               # adds or edits the declared rows, then checks again
 G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
   --filter label=com.docker.compose.service=openclaw-gateway)
-# The answers go to the owner's chat, from the env file. `cron add` has no failure-alert
-# flags, so the edit sets them.
-CHAT=$(sed -nE 's/^[[:space:]]*LIFEKIT_TELEGRAM_CHAT=["'"'"']?([0-9-]+)["'"'"']?[[:space:]]*$/\1/p' \
-  /srv/lifekit-secrets/stack.env)
-docker exec "$G" openclaw cron add \
-  --name job-queue-drain \
-  --description "Every 2 min: run one ready job from the shared job queue when its egress answers. Declared in docs/runbook.md (source: lifekit-stack)." \
-  --agent kit --session isolated --every 2m \
-  --trigger-script /home/node/.openclaw/skills/job-queue/drain-gate.js \
-  --message "Drain the shared job queue: follow the job instructions below exactly, one job, then answer as they say. With no job instructions below, reply exactly NO_REPLY." \
-  --timeout-seconds 900 \
-  --announce --channel telegram --account default --to "$CHAT"
 ID=$(docker exec "$G" openclaw cron list --json \
   | docker exec -i "$G" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write((j.jobs||j).find(x=>x.name==="job-queue-drain").id)})')
-docker exec "$G" openclaw cron edit "$ID" \
-  --failure-alert --failure-alert-after 1 \
-  --failure-alert-mode announce --failure-alert-channel telegram \
-  --failure-alert-account-id default --failure-alert-to "$CHAT"
 ```
 
-- **A changed gate:** the row stores the script, so when a deploy reports the gate `DIFFERS`,
-  re-apply it: `docker exec "$G" openclaw cron edit "$ID" --trigger-script /home/node/.openclaw/skills/job-queue/drain-gate.js`.
+- **A changed gate:** the row stores the script, so when a deploy reports the gate `DIFFERS`
+  (or the cron declarations check reports `trigger` drift), re-apply it:
+  `python3 scripts/cron/reconcile.py apply`.
 - **What is waiting:** `docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py list`
   (`depth` prints the counts only, as JSON: what the fleet status page shows; `list --json`
   prints one item envelope per job, with no label, result or payload: what its stalled
@@ -3214,7 +3211,9 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
 
 **Rollback.** The deploy re-runs `ensure-doc-door.sh` on every OpenClaw-path merge, and it moves the job
 to the reader whenever the reader entry is applied and verified, so `DOC_DOOR_AGENT=kit` alone does not
-last: the next deploy undoes it. To keep the jobs on Kit, retire the reader first:
+last: the next deploy undoes it. `scripts/cron/manifest.yaml` declares `doc-door` on the reader too, so a rollback that
+keeps it on Kit also changes its `agent:` there in a PR, or the deploy's cron declarations check goes red. To
+keep the jobs on Kit, retire the reader first:
 
 1. `openclaw agents delete reader`, then remove its allowlist rows with
    `openclaw approvals allowlist remove --agent reader <path>`. With no entry the deploy leaves both
@@ -3226,15 +3225,15 @@ last: the next deploy undoes it. To keep the jobs on Kit, retire the reader firs
    so its move stays; the `doc-door` move stays only while the reader entry is absent.
 
 The env overrides alone are a one-off for testing: the next deploy puts `doc-door` back on the reader, and its
-`ensure-needs-you-digest.sh --check` reports the mail reader row on Kit as drift ("Cron declarations check").
+cron declarations check reports the row as drift against `scripts/cron/manifest.yaml` ("Cron declarations check").
 
 **A refused `cron.update`.** When the gateway answers the job edit with `invalid cron.update params: MCP
 authorization was disconnected or replaced` (the MCP authorization behind the job's stored creator
 authority was retired by a gateway restart or reconnect), `ensure-doc-door.sh` leaves the row unchanged, prints
 one `cron 'doc-door' (...) NOT updated` line and does not print `converged`; that step stays green, the
 fail-closed check still runs on the row as it stands, and the next deploy retries. The deploy's cron
-declarations check (below, "Cron declarations check") then runs `ensure-doc-door.sh --check` and reports the
-unconverged row as drift, so the deploy as a whole goes red until an edit lands. Any other edit failure is
+declarations check (below, "Cron declarations check") then compares the row with `scripts/cron/manifest.yaml`
+and reports the unconverged row as drift, so the deploy as a whole goes red until an edit lands. Any other edit failure is
 still red. If the line repeats across deploys, the authorization is genuinely gone: restore it as an operator
 step (reconnect the Workspace MCP, `docs/google-mcp-setup.md`), then re-run `scripts/ensure-doc-door.sh`.
 
@@ -3901,33 +3900,43 @@ with the gateway stopped) before starting the `:prev` image.
 
 ## Cron declarations check
 
-Cron rows live in the gateway's store, not in git. Each `scripts/ensure-*.sh` that adds or edits a row
-is that row's declaration, and accepts `--check`: it writes nothing, compares the live row's agent,
-schedule (expression and time zone), enabled flag, payload, trigger and delivery with what a converge sets
-(the timeout, light-context and failure-alert settings a converge also sets are not all compared), and exits 0 when they
-agree (`ok: cron '<name>' ... agrees with <script>`), 1 on drift (`drift: ...` or `refusing: ...`, naming
-the field), 2 on bad usage, and 3 when it could not check (no gateway container, no owner chat id,
-unreadable cron list). The shared part is `scripts/lib/cron-check.sh`. The gateway records the inference
-account on live rows itself, so `--check` and the converges treat `<cron model>@anthropic:api-key` as the
-declared model (that one form only).
+Cron rows live in the gateway's store, not in git. `scripts/cron/manifest.yaml` declares the rows the repo
+owns (name, agent, schedule, payload, delivery, failure alert, trigger; a row declares only the fields it
+owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
 
-`scripts/check-cron-declarations.sh` runs every declaration's `--check` and prints one line per script
-(`ok`, `drift` for exit 1, `error` for any other non-zero, with the script's last line); an `error` line
-means the check did not run (a gateway restart, a missing env value), not that git and live disagree. The deploy runs it on every deploy, path gate or
-not, and fails the deploy at the end when any line is not `ok`. It never changes a row itself: a red
-deploy here means git and live disagree, and the fix is a decision, not a retry.
+- `reconcile.py --check` writes nothing. It lists the crons once, prints one line per declared row (`ok`,
+  `drift` naming the fields, `error` for a name two live rows share) and one per store-wide rule finding,
+  and exits 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest, 3 when it could not check (no
+  gateway container, no owner chat id, an unreadable cron list). A row created by hand (`create: false`:
+  `ledger-pulse`, `goal-weekly-checkin`, `today-brief`) is checked only for the parts the repo owns.
+- The rules cover every live row, declared or not. `delivery_channels`: an enabled row that announces, or
+  carries a failure alert, names a supported channel (`telegram`); `last` or no channel is drift (issue 896:
+  the gateway answers `Unsupported channel: last`), and on a disabled row a `note`. `cron_model_agents`:
+  every model-turn row on Kit runs on the cron model (`scripts/lib/cron-model.sh`); the gateway records the
+  inference account on live rows itself, so `<cron model>@anthropic:api-key` counts as the cron model.
+- `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
+  adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
+  payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never
+  removes a row the manifest does not name, never creates a hand-made one, and leaves a channel finding on an
+  undeclared row to the operator.
 
-- **Live is behind git** (the row is missing, paused, on an older prompt): run the named script without
-  `--check`, as `lifekit` from `/srv/lifekit-stack`, then re-run the check.
-- **Live is the intended design**: change the script in a PR so it declares what runs.
-- **The job is retired**: `openclaw cron rm <id>`, and delete the script and its line in
-  `DECLARATIONS` in the same PR.
+`scripts/check-cron-declarations.sh` runs the check; the deploy runs it on every deploy, path gate or not,
+and fails the deploy at the end on any non-zero exit. It never changes a row itself: a red deploy here
+means git and live disagree, and the fix is a decision, not a retry.
 
-Read-only, any time: `bash /srv/lifekit-stack/scripts/check-cron-declarations.sh` (a few minutes: each
-script lists the crons itself). A new cron-installing `ensure-*.sh` must take `--check` and be listed in
-`DECLARATIONS`; `scripts/tests/test_cron_check.py` fails otherwise. Rows no script declares (operator
-steps in this runbook, such as `workout-nudge` and `evening-day-plan`, and rows agents add themselves)
-are not checked.
+- **Live is behind git** (the row is missing, paused, on an older prompt, routed to `last`): as `lifekit`
+  from `/srv/lifekit-stack`, `python3 scripts/cron/reconcile.py apply`. It ends with the check; exit 0 is
+  done.
+- **Live is the intended design**: change the manifest in a PR so it declares what runs.
+- **The job is retired**: `openclaw cron rm <id>`, and delete its manifest entry in the same PR.
+- **An undeclared row fails a rule**: fix it by hand (`openclaw cron edit <id> --channel telegram ...`), or
+  disable or remove it.
+
+Read-only, any time: `bash /srv/lifekit-stack/scripts/check-cron-declarations.sh`. The old per-row
+`scripts/ensure-*.sh --check` scripts stay until this check is clean on the box; the deploy still runs
+`ensure-doc-door.sh`, whose row the manifest declares the same way. Rows the manifest does not name
+(operator steps in this runbook, such as `workout-nudge` and `evening-day-plan`, and rows agents add
+themselves) get the rules only. Skills (stage 2) and agents (stage 3) follow in their own issues.
 
 ## Path-gated OpenClaw deploys
 
@@ -3973,9 +3982,10 @@ The recurring callers, measured over one idle hour on 2026-12-07 (issue 890):
 
 Total before: 616 CPU-s/h, about 0.17 of a core. In API mode the spend guard
 also runs `auth-mode.sh status --quick` and `probe`. Two more sources run only
-at deploy: `check-cron-declarations.sh`, which runs one `cron list` per
-`ensure-*.sh --check`, plus their `models status`, `agents list`,
-`approvals get` and `config get` calls (about 170 CPU-s per deploy). The second
+at deploy: `check-cron-declarations.sh`, which since issue 842 runs one
+`cron list` for every declared row (about 170 CPU-s per deploy before, when
+each `ensure-*.sh --check` listed the crons itself and ran its own
+`models status`, `agents list`, `approvals get` and `config get` calls). The second
 is the upgrade smoke (`scripts/upgrade-smoke/openclaw.sh`), which runs only
 when the OpenClaw pin changed. `kit-notify.sh` runs on demand.
 

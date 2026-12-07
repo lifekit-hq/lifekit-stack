@@ -1,0 +1,1 @@
+ Side hustles: from the same JSON, when status_page.side_hustles is an object, print each entry of its lines array exactly as given, one line each, in order, after the Problems line (3 lines at most, never reworded, never with numbers of your own; the brief stays within 12 lines); when it is null or absent, or lines is empty, print nothing for it and no placeholder.

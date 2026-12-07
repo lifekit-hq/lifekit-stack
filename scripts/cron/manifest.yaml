@@ -1,0 +1,320 @@
+# The OpenClaw cron rows the repo declares (issue 842, stage 1 of 3).
+#
+# Cron rows live in the gateway's store, not in git. This file is their one
+# declaration, and scripts/cron/reconcile.py is the one reconciler:
+#   reconcile.py --check   read-only; deploy.sh runs it and goes red on drift
+#   reconcile.py apply     converges the rows; an operator step (docs/runbook.md,
+#                          "Cron declarations check"), never run by the deploy
+#   reconcile.py --list    the declared row names, for the fleet publisher
+#
+# A row declares only the fields it owns: a field left out is never compared
+# and never changed. Field reference:
+#   name            the row's name in the gateway (unique)
+#   create          false for a row the owner created by hand: a missing one is
+#                   drift, apply never creates or removes it (default true)
+#   agent           agentId
+#   enabled         true: apply re-enables a paused row
+#   display_name, description
+#   schedule        {cron, tz, exact} (exact: no stagger) or {every: <n>s|m|h}
+#   session         isolated, or session:<key> (a pinned session)
+#   command         a command payload: {argv, timeout_seconds,
+#                   no_output_timeout_seconds, output_max_bytes}
+#   turn            a model turn: {message, model, tools, light_context,
+#                   timeout_seconds}, or for a row whose prompt is the owner's,
+#                   message_block (a marked block apply adds or replaces),
+#                   message_patch (texts the prompt must carry, and the edits
+#                   that put them there) and tools_include (tools the
+#                   allow-list must hold)
+#   delivery        none, or {channel, account, to}: announce, not best-effort
+#   failure_alert   {after, channel, account, to}: announce after N failures
+#   trigger         none, or {script, source, install}: the gate script path
+#                   in the container, the repo file the stored script must
+#                   equal, and the files apply copies into the gateway state dir
+#
+# Values: `to: owner` is the owner chat, LIFEKIT_TELEGRAM_CHAT in the env file
+# (never a chat id here). In texts, {{cron_model}} is the repo's cron model
+# (scripts/lib/cron-model.sh), {{file:<repo path>}} a file's text without its
+# trailing newlines, {{job_id:<name>}} the live id of another declared row.
+# A message `file:` is read the same way.
+#
+# Rules apply to every live row, declared or not:
+#   delivery_channels  an enabled row that announces, or has a failure alert,
+#                      names one of these channels: "last" or none fails the
+#                      check (issue 896); a disabled row gets a note
+#   cron_model_agents  every model-turn row of these agents runs on the cron
+#                      model ({{cron_model}}, or it with @anthropic:api-key);
+#                      a row naming no agent counts as the first one
+#
+# Skills (stage 2) and agents (stage 3) follow in their own issues.
+
+rules:
+  delivery_channels: [telegram]
+  cron_model_agents: [kit]
+
+jobs:
+  - name: planning-reminder
+    agent: kit
+    enabled: true
+    display_name: Weekly planning reminder
+    description: >-
+      A fixed one-line reminder of the weekly planning session, Mondays at
+      10:00, in Kit's Telegram chat. A command payload: no model turn, nothing
+      read. Declared by scripts/ensure-planning-reminder.sh (source:
+      lifekit-stack).
+    schedule: {cron: "0 10 * * 1", tz: Europe/Dublin, exact: true}
+    session: isolated
+    command:
+      argv: [echo, "Monday planning session: time to open this week's planning session."]
+      timeout_seconds: 60
+      no_output_timeout_seconds: 30
+      output_max_bytes: 1000
+    delivery: {channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  - name: learnclaw-weekcount
+    agent: learnclaw
+    enabled: true
+    display_name: Learnclaw weekly count file
+    description: >-
+      Writes the weekly LeetCode count line (weekly-count.json in learnclaw's
+      workspace) at 07:10 Monday to Saturday for learnclaw-morning to quote; a
+      command payload, so an unreadable record fails the run; sends nothing.
+      Declared by scripts/ensure-learnclaw-weekcount.sh (source:
+      lifekit-stack).
+    schedule: {cron: "10 7 * * 1,2,3,4,5,6", tz: Europe/Dublin, exact: true}
+    session: isolated
+    command:
+      argv:
+        - python3
+        - /home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py
+        - weekfile
+        - --out
+        - /home/node/.openclaw/agents/learnclaw/workspace/weekly-count.json
+        - --target
+        - "20"
+      timeout_seconds: 60
+      no_output_timeout_seconds: 30
+      output_max_bytes: 1000
+    delivery: {channel: telegram, account: reading, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  - name: learnclaw-morning
+    agent: learnclaw
+    enabled: true
+    display_name: Learnclaw morning learning message
+    description: >-
+      At most 4 lines at 07:15 Monday to Saturday in learnclaw's own Telegram
+      chat: today's LearnHarness session or goal and its gap, one practical
+      output, the mirror's newest session date, the week's count of problems
+      solved by hand against the weekly target. Read-only (LearnHarness mirror
+      and domains/learning.md). Declared by scripts/ensure-learnclaw-morning.sh
+      (source: lifekit-stack).
+    schedule: {cron: "15 7 * * 1,2,3,4,5,6", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/learnclaw-morning.md}
+      model: "{{cron_model}}"
+      tools: [read]
+      light_context: true
+      timeout_seconds: 300
+    delivery: {channel: telegram, account: reading, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  # A command payload: a row still on a model turn is removed and re-added.
+  - name: leetcode-daily
+    agent: learnclaw
+    enabled: true
+    display_name: Daily LeetCode problem
+    description: >-
+      One LeetCode problem (name and link) on home days at 17:30, in
+      learnclaw's own Telegram chat; a command payload, so a daily.py error
+      fails the run; picked and recorded by skills/leetcode-daily. Declared by
+      scripts/ensure-leetcode-daily.sh (source: lifekit-stack).
+    schedule: {cron: "30 17 * * 1,3,5,6", tz: Europe/Dublin, exact: true}
+    session: isolated
+    command:
+      argv:
+        - python3
+        - /home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py
+        - next
+        - --record
+        - --push
+      timeout_seconds: 60
+      no_output_timeout_seconds: 30
+      output_max_bytes: 1000
+    delivery: {channel: telegram, account: reading, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  - name: memory-vault-cleanup
+    agent: kit
+    enabled: true
+    display_name: Memory vault cleanup
+    description: >-
+      Weekly model pass over the vault: model jobs M1-M4 and M6 on the findings
+      memory_vault_audit just wrote, committed as memory-model with model:
+      subjects; owner calls go through the relay decide, each once. Declared by
+      scripts/ensure-memory-vault-cleanup.sh (source: lifekit-stack).
+    schedule: {cron: "50 3 * * 0", tz: Europe/Dublin}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/memory-vault-cleanup.md}
+      timeout_seconds: 1200
+    delivery: none
+
+  # Runs as the reader agent (docs/runbook.md, "Reader agent"); deploy's
+  # ensure-doc-door.sh installs the skill and the gate and sets the same row.
+  - name: doc-door
+    agent: reader
+    enabled: true
+    display_name: Document door
+    description: >-
+      Files a cited report for each new document attachment in the mailbox;
+      reads mail and files the original into a Drive subject folder (create
+      only), delivers nothing. Declared by scripts/ensure-doc-door.sh (source:
+      lifekit-stack).
+    schedule: {cron: "20 7,13,19 * * *", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/doc-door.md}
+      model: "{{cron_model}}"
+      tools: [exec]
+      light_context: true
+      timeout_seconds: 600
+    delivery: none
+    trigger:
+      script: /home/node/.openclaw/gates/doc-door/scan.js
+      source: scripts/doc-door-gate/scan.js
+      install: [{source: scripts/doc-door-gate/scan.js, path: gates/doc-door/scan.js}]
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  # The mail reader stays on kit, ungated, until the reader agent carries the
+  # anthropic:api-key profile: the gateway refuses to move a row to an agent
+  # without its inference account (issue 770). Moving it is a change here:
+  # agent reader, the mail.js gate as trigger, and the idle rule in the digest.
+  - name: needs-you-mail-reader
+    agent: kit
+    enabled: true
+    display_name: Needs-you mail reader
+    description: >-
+      Reads the new mail with the two Gmail read tools only and keeps its
+      summary in run history for the needs-you digest; delivers nothing.
+      Declared by scripts/ensure-needs-you-digest.sh (source: lifekit-stack).
+    schedule: {cron: "45 8,16 * * *", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/needs-you-mail-reader.md}
+      model: "{{cron_model}}@anthropic:api-key"
+      tools: [google-workspace__search_gmail_messages, google-workspace__get_gmail_messages_content_batch]
+      light_context: true
+      timeout_seconds: 300
+    delivery: none
+    trigger: none
+
+  # Issue 896: the digest posts into kit's main session as a turn of it and
+  # delivers nothing (the #769 design). A Telegram or "last" route is drift.
+  - name: needs-you-digest
+    agent: kit
+    enabled: true
+    display_name: Needs-you digest
+    description: >-
+      Twice-daily digest (09:00 and 17:00) of the decisions still open in
+      kit's needs-you ledger, the fleet's open decisions and the summary of the
+      new mail written by needs-you-mail-reader, posted into kit's main Control
+      UI chat as a turn of that session (no delivery); says "Nothing needs you
+      today." when none are. Declared by scripts/ensure-needs-you-digest.sh
+      (source: lifekit-stack).
+    schedule: {cron: "0 9,17 * * *", tz: Europe/Dublin}
+    session: session:agent:kit:main
+    turn:
+      message: {file: scripts/cron/messages/needs-you-digest.md}
+      model: "{{cron_model}}@anthropic:api-key"
+      tools: [read, exec, process]
+      timeout_seconds: 300
+    delivery: none
+    trigger: none
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  # Issue 889: the drain's trigger script runs inside the gateway's fixed 30 s
+  # trigger budget. On an idle queue it takes 0.25 s (p50) to 5.65 s (p99) over
+  # 30 days; the failures were evaluations that timed out at about 33 s while
+  # the gateway restarted or stalled (2026-12-07 19:01 UTC, 5 minutes after a
+  # restart), not a job. The budget is not configurable, and the next tick runs
+  # 2 minutes later, so one timeout is noise: the alert fires on 3 in a row.
+  - name: job-queue-drain
+    agent: kit
+    enabled: true
+    description: >-
+      Every 2 min: run one ready job from the shared job queue when its egress
+      answers. Declared in scripts/cron/manifest.yaml (source: lifekit-stack).
+    schedule: {every: 2m}
+    session: isolated
+    turn:
+      message: >-
+        Drain the shared job queue: follow the job instructions below exactly,
+        one job, then answer as they say. With no job instructions below, reply
+        exactly NO_REPLY.
+      timeout_seconds: 900
+    trigger:
+      script: /home/node/.openclaw/skills/job-queue/drain-gate.js
+      source: skills/job-queue/drain-gate.js
+    delivery: {channel: telegram, account: default, to: owner}
+    failure_alert: {after: 3, channel: telegram, account: default, to: owner}
+
+  # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
+  # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
+  # Successful pulse runs take 100-170 s: 300 s is about 1.75x the slowest.
+  - name: ledger-pulse
+    create: false
+    turn:
+      message: {file: scripts/cron/messages/ledger-pulse.md}
+      model: "{{cron_model}}"
+      timeout_seconds: 300
+    trigger:
+      script: /home/node/.openclaw/gates/ledger-pulse/gate.js
+      source: scripts/finance-pulse-gate/gate.js
+      install:
+        - {source: scripts/finance-pulse-gate/gate.js, path: gates/ledger-pulse/gate.js}
+        - {source: scripts/finance-pulse-gate/pulse_gate.py, path: gates/ledger-pulse/pulse_gate.py, mode: "0755"}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  # The owner's prompt: the repo owns one marked block (the weekly solved count,
+  # read from learnclaw) and the exec tool it needs, nothing else.
+  - name: goal-weekly-checkin
+    create: false
+    turn:
+      message_block:
+        start: <<LEETCODE-COUNT
+        end: LEETCODE-COUNT>>
+        text: {file: scripts/cron/messages/goal-weekly-checkin-block.md}
+      tools_include: [exec]
+
+  # The owner's prompt: the repo owns the fleet step (step 6) and its sentence,
+  # and the light context. A fix is applied only when every text it replaces
+  # occurs once and the result carries the step; a prompt none fits is drift
+  # that needs the step placed by hand.
+  - name: today-brief
+    create: false
+    turn:
+      light_context: true
+      message_patch:
+        require:
+          - &step "{{file:scripts/cron/messages/today-brief/step-v3.md}}{{file:scripts/cron/messages/today-brief/outcome.md}}\
+            {{file:scripts/cron/messages/today-brief/problems.md}}"
+          - &fleet "{{file:scripts/cron/messages/today-brief/fleet.md}}"
+        forbid:
+          - &retired "{{file:scripts/cron/messages/today-brief/retired-side.md}}"
+        fixes:
+          - replace: [{old: *retired, new: ""}]
+          - unless: [*step]
+            replace:
+              - old: "{{file:scripts/cron/messages/today-brief/step-v3.md}}{{file:scripts/cron/messages/today-brief/outcome.md}}"
+                new: *step
+          - unless: [*step]
+            replace: [{old: "{{file:scripts/cron/messages/today-brief/step-v3.md}}", new: *step}]
+          - unless: ["secondmate-relay/relay.sh status"]
+            replace:
+              - old: "\n\nMessage (Telegram"
+                new: "\n{{file:scripts/cron/messages/today-brief/step-v3.md}}{{file:scripts/cron/messages/today-brief/outcome.md}}\
+                  {{file:scripts/cron/messages/today-brief/problems.md}}\n\nMessage (Telegram"
+              - old: "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
+                new: *fleet

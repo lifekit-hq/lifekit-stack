@@ -1,0 +1,476 @@
+"""scripts/cron/reconcile.py and its deploy check (issues 842, 896, 889).
+
+`docker` is fake_cron_gateway.py: one gateway whose cron store is a JSON file and
+whose `cron add`/`edit`/`enable`/`disable`/`rm` store the flags the reconciler
+sends. Most tests run a small manifest of their own (CRON_MANIFEST); the last
+ones run the repo's manifest itself.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+RECONCILE = REPO / "scripts/cron/reconcile.py"
+CHECK = REPO / "scripts/check-cron-declarations.sh"
+FAKE = Path(__file__).resolve().parent / "fake_cron_gateway.py"
+OWNER = "987654321"
+WRITES = {"add", "edit", "enable", "disable", "rm"}
+
+sys.path.insert(0, str(REPO / "scripts/cron"))
+import reconcile  # noqa: E402
+
+MODEL = reconcile.cron_model()
+
+MANIFEST = """
+rules: {delivery_channels: [telegram], cron_model_agents: [kit]}
+jobs:
+  - name: nightly
+    agent: kit
+    enabled: true
+    description: Nightly note.
+    schedule: {cron: "0 21 * * *", tz: Europe/Dublin}
+    session: isolated
+    turn:
+      message: Say hello.
+      model: "{{cron_model}}"
+      timeout_seconds: 120
+    delivery: {channel: telegram, account: default, to: owner}
+    failure_alert: {after: 3, channel: telegram, account: default, to: owner}
+  - name: quiet
+    agent: kit
+    enabled: true
+    schedule: {every: 2m}
+    session: session:agent:kit:main
+    turn:
+      message: Look around.
+    delivery: none
+"""
+
+
+class Box:
+    def __init__(self, tmp_path: Path, manifest: str | None = MANIFEST):
+        self.tmp = tmp_path
+        bindir = tmp_path / "bin"
+        bindir.mkdir()
+        docker = bindir / "docker"
+        docker.write_text(f'#!/bin/sh\nexec {sys.executable} {FAKE} "$@"\n')
+        docker.chmod(0o755)
+        self.store = tmp_path / "store.json"
+        self.store.write_text(json.dumps({"jobs": []}))
+        self.calls = tmp_path / "calls.jsonl"
+        self.state = tmp_path / "state"
+        self.state.mkdir()
+        (tmp_path / "stack.env").write_text(f"LIFEKIT_TELEGRAM_CHAT={OWNER}\n")
+        self.env = {
+            **os.environ,
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "FAKE_STORE": str(self.store),
+            "FAKE_CALLS": str(self.calls),
+            "FAKE_STATE": str(self.state),
+            "ENV_FILE": str(tmp_path / "stack.env"),
+            "OPENCLAW_CONFIG_DIR": str(self.state),
+        }
+        self.env.pop("DOCKER", None)
+        if manifest is not None:
+            path = tmp_path / "manifest.yaml"
+            path.write_text(manifest)
+            self.env["CRON_MANIFEST"] = str(path)
+        else:
+            # The drain's gate ships with its skill, which the deploy installs
+            # (ensure-job-queue.sh) before the cron rows are reconciled.
+            gate = self.state / "skills/job-queue/drain-gate.js"
+            gate.parent.mkdir(parents=True)
+            gate.write_text((REPO / "skills/job-queue/drain-gate.js").read_text())
+
+    def run(self, *args: str, script: Path = RECONCILE, **env: str):
+        cmd = (
+            ["bash", str(script)]
+            if script.suffix == ".sh"
+            else [sys.executable, str(script)]
+        )
+        return subprocess.run(
+            [*cmd, *args],
+            env={**self.env, **env},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def jobs(self) -> dict[str, dict]:
+        return {j["name"]: j for j in json.loads(self.store.read_text())["jobs"]}
+
+    def edit(self, name: str, **fields) -> None:
+        store = json.loads(self.store.read_text())
+        for job in store["jobs"]:
+            if job["name"] == name:
+                job.update(fields)
+        self.store.write_text(json.dumps(store))
+
+    def add_raw(self, job: dict) -> None:
+        store = json.loads(self.store.read_text())
+        store["jobs"].append(job)
+        self.store.write_text(json.dumps(store))
+
+    def writes(self) -> list[list[str]]:
+        if not self.calls.exists():
+            return []
+        out = []
+        for argv in map(json.loads, self.calls.read_text().splitlines()):
+            if argv[:1] == ["exec"] and argv[4:5] and argv[4] in WRITES:
+                out.append(argv)
+        return out
+
+    def converged(self) -> None:
+        r = self.run("apply")
+        assert r.returncode == 0, r.stdout + r.stderr
+        self.calls.unlink()
+
+
+def table(r: subprocess.CompletedProcess) -> dict[str, tuple[str, str]]:
+    out = {}
+    for line in r.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) >= 2 and parts[1] in ("ok", "drift", "error", "note"):
+            out[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else "")
+        elif len(parts) >= 3 and parts[1] == "(rule)":
+            state, _, detail = parts[2].partition(" ")
+            out[f"{parts[0]} (rule)"] = (state, detail.strip())
+    return out
+
+
+# --- check ----------------------------------------------------------------------
+
+
+def test_missing_rows_are_drift_and_check_writes_nothing(tmp_path):
+    box = Box(tmp_path)
+    r = box.run("--check")
+    assert r.returncode == 1, r.stdout + r.stderr
+    t = table(r)
+    assert t["nightly"][0] == "drift" and "not live" in t["nightly"][1]
+    assert t["quiet"][0] == "drift"
+    assert box.writes() == []
+    assert list(box.state.iterdir()) == []
+
+
+def test_apply_converges_and_the_check_then_agrees(tmp_path):
+    box = Box(tmp_path)
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "--- check after apply" in r.stdout
+    jobs = box.jobs()
+    assert jobs["nightly"]["payload"]["model"] == MODEL
+    assert jobs["nightly"]["delivery"] == {
+        "mode": "announce",
+        "channel": "telegram",
+        "accountId": "default",
+        "to": OWNER,
+        "bestEffort": False,
+    }
+    assert jobs["nightly"]["failureAlert"]["after"] == 3
+    assert jobs["quiet"]["sessionTarget"] == "session:agent:kit:main"
+    assert jobs["quiet"]["delivery"]["mode"] == "none"
+    box.calls.unlink()
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout
+    assert "all 2 cron declarations match live" in r.stdout
+    assert box.writes() == []
+
+
+def test_the_owner_chat_id_is_never_printed(tmp_path):
+    box = Box(tmp_path)
+    for args in (["--check"], ["apply"], ["--check"]):
+        r = box.run(*args)
+        assert OWNER not in r.stdout + r.stderr
+    box.edit(
+        "nightly",
+        delivery={"mode": "announce", "channel": "telegram", "to": "123456789"},
+    )
+    r = box.run("--check")
+    assert r.returncode == 1
+    assert OWNER not in r.stdout + r.stderr and "123456789" not in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize(
+    "fields,needle",
+    [
+        ({"enabled": False}, "enabled"),
+        ({"agentId": "reader"}, "agent"),
+        (
+            {"schedule": {"kind": "cron", "expr": "0 22 * * *", "tz": "Europe/Dublin"}},
+            "schedule",
+        ),
+        ({"description": "edited by hand"}, "description"),
+    ],
+)
+def test_a_hand_edited_row_is_drift_and_apply_puts_it_back(tmp_path, fields, needle):
+    box = Box(tmp_path)
+    box.converged()
+    box.edit("nightly", **fields)
+    r = box.run("--check")
+    assert r.returncode == 1
+    state, detail = table(r)["nightly"]
+    assert state == "drift" and needle in detail, r.stdout
+    assert box.writes() == []
+    assert box.run("apply").returncode == 0
+    assert box.run("--check").returncode == 0
+
+
+def test_a_changed_message_or_model_is_drift(tmp_path):
+    box = Box(tmp_path)
+    box.converged()
+    job = box.jobs()["nightly"]
+    box.edit(
+        "nightly",
+        payload={**job["payload"], "message": "Say goodbye.", "model": "other/model"},
+    )
+    state, detail = table(box.run("--check"))["nightly"]
+    assert state == "drift" and "message" in detail and "model" in detail
+
+
+def test_the_model_with_its_inference_account_agrees(tmp_path):
+    box = Box(tmp_path)
+    box.converged()
+    job = box.jobs()["nightly"]
+    box.edit(
+        "nightly", payload={**job["payload"], "model": MODEL + "@anthropic:api-key"}
+    )
+    assert box.run("--check").returncode == 0
+
+
+# --- the delivery channel rule (issue 896) ---------------------------------------
+
+
+def test_an_enabled_row_announcing_on_last_fails_the_check(tmp_path):
+    box = Box(tmp_path, manifest="rules: {delivery_channels: [telegram]}\njobs: []\n")
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "hand-made",
+            "enabled": True,
+            "payload": {"kind": "agentTurn", "message": "hi"},
+            "delivery": {"mode": "announce", "channel": "last"},
+        }
+    )
+    r = box.run("--check")
+    assert r.returncode == 1, r.stdout
+    state, detail = table(r)["hand-made (rule)"]
+    assert state == "drift" and "'last' is not supported" in detail
+    r = box.run(script=CHECK)
+    assert r.returncode == 1
+    assert "reconcile.py apply" in r.stderr
+
+
+def test_an_announce_with_no_channel_reads_as_last(tmp_path):
+    box = Box(tmp_path, manifest="rules: {delivery_channels: [telegram]}\njobs: []\n")
+    box.add_raw(
+        {"id": "x1", "name": "bare", "enabled": True, "delivery": {"mode": "announce"}}
+    )
+    state, detail = table(box.run("--check"))["bare (rule)"]
+    assert state == "drift" and "'last'" in detail
+
+
+def test_a_failure_alert_on_last_fails_the_check(tmp_path):
+    box = Box(tmp_path, manifest="rules: {delivery_channels: [telegram]}\njobs: []\n")
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "alerting",
+            "enabled": True,
+            "delivery": {"mode": "none", "channel": "last"},
+            "failureAlert": {"after": 1, "mode": "announce"},
+        }
+    )
+    r = box.run("--check")
+    assert r.returncode == 1
+    assert "failure alert channel 'last'" in table(r)["alerting (rule)"][1]
+
+
+def test_a_disabled_row_on_last_and_a_none_delivery_on_last_are_not_drift(tmp_path):
+    box = Box(tmp_path, manifest="rules: {delivery_channels: [telegram]}\njobs: []\n")
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "off",
+            "enabled": False,
+            "delivery": {"mode": "announce", "channel": "last"},
+        }
+    )
+    box.add_raw(
+        {
+            "id": "x2",
+            "name": "silent",
+            "enabled": True,
+            "delivery": {"mode": "none", "channel": "last"},
+        }
+    )
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout
+    t = table(r)
+    assert t["off (rule)"][0] == "note"
+    assert "silent (rule)" not in t
+
+
+def test_a_kit_row_off_the_cron_model_is_drift_and_apply_sets_it(tmp_path):
+    box = Box(tmp_path, manifest="rules: {cron_model_agents: [kit]}\njobs: []\n")
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "kit-row",
+            "agentId": "kit",
+            "payload": {"kind": "agentTurn", "message": "hi"},
+        }
+    )
+    box.add_raw(
+        {
+            "id": "x2",
+            "name": "other",
+            "agentId": "reader",
+            "payload": {"kind": "agentTurn", "message": "hi"},
+        }
+    )
+    r = box.run("--check")
+    assert r.returncode == 1
+    assert "kit-row (rule)" in table(r) and "other (rule)" not in table(r)
+    assert box.run("apply").returncode == 0
+    assert box.jobs()["kit-row"]["payload"]["model"] == MODEL
+    assert "model" not in box.jobs()["other"]["payload"]
+
+
+# --- the check cannot run ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("env", [{"FAKE_NO_GATEWAY": "1"}, {"FAKE_LIST_FAILS": "1"}])
+def test_no_gateway_or_an_unreadable_list_exits_3(tmp_path, env):
+    box = Box(tmp_path)
+    r = box.run("--check", **env)
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert "cannot check the cron rows" in r.stderr
+    r = box.run(script=CHECK, **env)
+    assert r.returncode == 3
+    assert box.writes() == []
+
+
+def test_no_owner_chat_id_exits_3(tmp_path):
+    box = Box(tmp_path)
+    (tmp_path / "stack.env").write_text("OTHER=1\n")
+    r = box.run("--check")
+    assert r.returncode == 3 and "LIFEKIT_TELEGRAM_CHAT" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "manifest,needle",
+    [
+        ("jobs:\n  - name: a\n    agent: kit\n    bogus: 1\n", "bogus"),
+        ("jobs:\n  - {name: a, create: false}\n  - {name: a, create: false}\n", "a"),
+        ("jobs:\n  - name: a\n    turn: {message: hi}\n", "agent"),
+    ],
+)
+def test_a_bad_manifest_is_a_usage_error(tmp_path, manifest, needle):
+    box = Box(tmp_path, manifest=manifest)
+    r = box.run("--check")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert r.stderr.startswith("manifest:") and needle in r.stderr
+    assert box.writes() == []
+
+
+def test_a_bad_argument_is_a_usage_error(tmp_path):
+    box = Box(tmp_path)
+    assert box.run("--converge").returncode == 2
+    assert box.run("--bogus", script=CHECK).returncode == 2
+
+
+def test_list_reads_no_gateway(tmp_path):
+    box = Box(tmp_path)
+    r = box.run("--list", FAKE_NO_GATEWAY="1")
+    assert r.returncode == 0
+    assert r.stdout.splitlines() == [
+        "nightly\tscripts/cron/manifest.yaml\tkit",
+        "quiet\tscripts/cron/manifest.yaml\tkit",
+    ]
+    assert box.run("--list", script=CHECK).stdout == r.stdout
+    assert not box.calls.exists()
+
+
+# --- the repo's manifest ------------------------------------------------------------
+
+
+HAND_MADE = {"ledger-pulse", "goal-weekly-checkin", "today-brief"}
+
+
+def test_the_repo_manifest_lists_every_row_with_its_agent(tmp_path):
+    box = Box(tmp_path, manifest=None)
+    rows = [line.split("\t") for line in box.run("--list").stdout.splitlines()]
+    names = [r[0] for r in rows]
+    assert len(names) == len(set(names))
+    assert HAND_MADE <= set(names)
+    agents = {r[0]: r[2] for r in rows}
+    assert agents["needs-you-mail-reader"] == "kit"
+    assert agents["doc-door"] == "reader"
+    assert agents["ledger-pulse"] == ""
+
+
+def test_the_repo_manifest_applies_to_an_empty_store(tmp_path):
+    box = Box(tmp_path, manifest=None)
+    r = box.run("apply")
+    jobs = box.jobs()
+    created = {
+        line.split()[1] for line in r.stdout.splitlines() if line.startswith("added ")
+    }
+    assert created == set(jobs) and not (HAND_MADE & set(jobs)), r.stdout
+    # Only the rows created by hand stay missing after apply.
+    after = r.stdout.split("--- check after apply", 1)[1]
+    t = table(subprocess.CompletedProcess([], 0, after, ""))
+    assert {n for n, (s, _) in t.items() if s != "ok"} == HAND_MADE, after
+    assert r.returncode == 1
+    assert OWNER not in r.stdout + r.stderr
+    # The gate files the manifest names are installed into the state dir, the
+    # hand-made rows' too.
+    assert (box.state / "gates/doc-door/scan.js").is_file()
+    assert (box.state / "gates/ledger-pulse/gate.js").is_file()
+
+
+def test_the_digest_posts_into_kits_session_with_no_delivery(tmp_path):
+    # Issue 896: the digest's announce went to an unsupported route; it declares
+    # its #769 design, a turn of kit's main session that delivers nothing.
+    box = Box(tmp_path, manifest=None)
+    box.run("apply")
+    box.edit(
+        "needs-you-digest",
+        sessionTarget="current",
+        delivery={
+            "mode": "announce",
+            "channel": "telegram",
+            "to": OWNER,
+            "accountId": "default",
+        },
+    )
+    r = box.run("--check")
+    state, detail = table(r)["needs-you-digest"]
+    assert state == "drift" and "session" in detail and "delivery" in detail
+    box.run("apply")
+    digest = box.jobs()["needs-you-digest"]
+    assert digest["sessionTarget"] == "session:agent:kit:main"
+    assert digest["delivery"] == {"mode": "none"}
+
+
+def test_the_drain_alerts_after_3_failed_runs(tmp_path):
+    # Issue 889: one trigger timeout while the gateway restarts is noise.
+    box = Box(tmp_path, manifest=None)
+    box.run("apply")
+    drain = box.jobs()["job-queue-drain"]
+    assert drain["failureAlert"]["after"] == 3
+    assert drain["schedule"]["everyMs"] == 120000
+    assert (
+        drain["trigger"]["script"]
+        == (REPO / "skills/job-queue/drain-gate.js").read_text()
+    )
+    box.edit("job-queue-drain", failureAlert={**drain["failureAlert"], "after": 1})
+    state, detail = table(box.run("--check"))["job-queue-drain"]
+    assert state == "drift" and "failure" in detail
