@@ -431,6 +431,35 @@ def test_memory_vault_cleanup_check(tmp_path, mvc_env):
     assert_agrees(run(MVC, env, "--check"), "memory-vault-cleanup")
 
 
+def installed_mvc_message(state: Path, env) -> str:
+    assert run(MVC, env).returncode == 0
+    (job,) = json.loads(state.read_text())["jobs"]
+    return job["payload"]["message"]
+
+
+def test_memory_vault_cleanup_first_run_decides_every_call(mvc_env):
+    # The live vault's audits/needs-denys-state.json holds the calls the job used to
+    # post through notify-relay; none of them went through decide. A prompt that
+    # reads that list as "decided" would decide nothing on its first run (#731).
+    state, env = mvc_env
+    message = installed_mvc_message(state, env)
+    assert "needs-denys-state" not in message
+    assert "Read audits/m6-decided.json" in message
+    assert "(a missing file is an empty array)" in message
+
+
+def test_memory_vault_cleanup_keys_calls_not_wording(mvc_env):
+    # The model rewords a call week to week; matching on the line text decided and
+    # filed a reworded call a second time. The installed prompt keys the state on the
+    # finding's rule and path, and drops keys no longer among the run's calls.
+    state, env = mvc_env
+    message = installed_mvc_message(state, env)
+    assert "a key: '<rule> <path>' of the finding" in message
+    assert "never decide it again, however you word it this week" in message
+    assert '{"key", "verdict", "id"}' in message
+    assert "a key that is not among this run's calls drops out" in message
+
+
 # --- the sweep deploy.sh runs --------------------------------------------------------
 
 

@@ -503,7 +503,7 @@ what an earlier run sent ("no message in the last 7 days", "not yet delivered",
 the rebalance notice (about three a day for two weeks). A payload may decide only
 from its own inputs: acknowledged events, live tool data, the run's own date and
 time, or a state file the job itself writes and reads (the memory-vault cleanup's
-`audits/needs-denys-state.json`). So a notice that must reach the operator once
+`audits/m6-decided.json`). So a notice that must reach the operator once
 rides on the event finance-sentry emits once per episode (the `RebalanceProposal`
 and `ThesisBreak` companion events, relayed and acknowledged in step 1;
 finance-sentry classifies a `ThesisBroken` alert as a `ThesisBreak` event, and the
@@ -990,9 +990,14 @@ when a ruling or his earlier answer settles it), never posted. Only a `filed` ve
 reaches the owner, the way Kit's AGENTS.md ("Kit decides before it asks") hands a
 scheduled run's call to its main session: a needs-you ledger entry whose id is the call
 id and whose context quotes its rows, then a `sessions_send` to `agent:kit:main`. Each
-call is decided once: `audits/needs-denys-state.json` (vault-side state, not a knowledge
-page) lists the calls already decided, a call still listed there is not decided again,
-and one whose decide was refused or failed is left out so the next week's run retries it.
+call is decided once: `audits/m6-decided.json` (vault-side state, not a knowledge page)
+holds one `{key, verdict, id}` per decided call, keyed on the finding's rule and path
+(`contradiction <path>` for an M3 case) rather than the call's wording, so a call
+reworded the next week is not decided or filed again. A key whose decide was refused or
+failed is left out so the next week's run retries it, and a key no longer among the
+run's calls drops out. The file started empty with the decide path: the old
+notify-relay list in `audits/needs-denys-state.json` is never read, so the first run
+after the change decides every current call.
 
 **No OpenClaw delivery.** The job is created (and, on every re-run of the ensure script,
 converged) with `--no-deliver`, so OpenClaw's own runner fallback delivery is off -
@@ -1011,9 +1016,10 @@ line to the vault's `log.md` every time (`model pass: nothing to apply` when no
 finding needed it), with its edits as `model:` commits by `memory-model` and no
 `.model-pass` left behind; a run against a stale report appends a `skipped:
 audits/findings.json is stale (<date>)` line instead and touches nothing else.
-Either way, check `audits/needs-denys-state.json` holds the run's decided owner calls.
-Once the decide verb is installed, the first weekly run with a new owner call shows it
-as the newest lines of the admin account's `~/.local/state/fleet-policy/p16.jsonl`:
+Either way, check `audits/m6-decided.json` holds one entry per decided owner call.
+Once the decide verb is installed, the first weekly run decides every current owner
+call, and they show as the newest lines of the admin account's
+`~/.local/state/fleet-policy/p16.jsonl`:
 `grep '"actor": *"kit"' ~/.local/state/fleet-policy/p16.jsonl | tail -n 5` lists them
 with their rows, and each filed one is open in Kit's `needs_you.py list` under its call
 id.
