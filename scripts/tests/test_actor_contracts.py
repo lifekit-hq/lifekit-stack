@@ -5,7 +5,9 @@ contract store or path outside the Data flow table fails, and a provisional row 
 allowlist lets it pass; a unit write its contract does not declare fails and passes
 once declared; the gateway's vault mount must be read-only, with every read-write path
 under it declared by an agent; an agent with no direct file write must deny the file
-write tools; and the smoke definitions name a declared path and a refused one. The
+write tools; a pending write (one a mount blocks) passes as a note only with a follow-up
+issue, while it is blocked, and counts as no write for mounts, cron rows or smokes; and the
+smoke definitions name a declared path and a refused one. The
 fixtures are a synthetic repo and map; the last tests read this repo itself (no map:
 the mount, missing and tools rules only).
 """
@@ -436,6 +438,110 @@ def test_a_write_under_never_touches_fails(repo, capsys):
         "`/srv/memory/domains/learning.md` is under never-touched `/srv/memory/domains`"
         in out
     )
+
+
+PENDING = """\
+
+### Pending writes
+
+| Store | Path | Format | Writer | Reason |
+| --- | --- | --- | --- | --- |
+| vault | `/srv/memory/log.md` | md | bin/log.sh | blocked: the vault is mounted read-only (issue 917) |
+"""
+
+
+def test_a_pending_vault_write_passes_as_a_note_and_fails_once_it_is_a_write(
+    repo, capsys
+):
+    put(repo, "defaults/agents/reader/data-contract.md", READER + PENDING)
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+    assert (
+        "pending: defaults/agents/reader/data-contract.md:13: vault `/srv/memory/log.md`"
+        in out
+    )
+    assert ac.main(["--repo", str(repo), "--smokes"]) == 0
+    smokes = {s["agent"]: s for s in json.loads(capsys.readouterr().out)}
+    assert smokes["reader"]["allowed"] is None
+
+    put(
+        repo,
+        "defaults/agents/reader/data-contract.md",
+        READER + PENDING.replace("### Pending writes", "### Writes"),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "declares a vault write `/srv/memory/log.md` the gateway mounts read-only"
+        in out
+    )
+
+
+def test_a_pending_write_needs_an_issue_and_must_be_blocked(repo, capsys):
+    put(
+        repo,
+        "defaults/agents/reader/data-contract.md",
+        READER + PENDING.replace(" (issue 917)", ""),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "pending write `/srv/memory/log.md` names no follow-up issue" in out
+
+    put(
+        repo,
+        "defaults/agents/reader/data-contract.md",
+        READER + PENDING.replace("/srv/memory/log.md", "/srv/memory/domains/log.md"),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "pending vault write `/srv/memory/domains/log.md` is under a read-write mount"
+        in out
+    )
+
+
+def test_a_pending_write_unlocks_no_mount_and_covers_no_cron_write(repo, capsys):
+    put(repo, "defaults/agents/reader/data-contract.md", READER + PENDING)
+    put(
+        repo,
+        "compose/openclaw/docker-compose.yml",
+        COMPOSE.replace(
+            "      - /srv/openclaw/config:/home/node/.openclaw\n",
+            "      - /srv/openclaw/config:/home/node/.openclaw\n"
+            "      - /srv/memory/log.md:/home/node/memory/log.md\n",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "read-write `/srv/memory/log.md:/home/node/memory/log.md` is under the vault"
+        in out
+    )
+
+    put(repo, "compose/openclaw/docker-compose.yml", COMPOSE)
+    put(
+        repo,
+        "scripts/cron/data-contract.md",
+        CRON.replace("## weekly\n", "## weekly\n\nRuns as: reader\n").replace(
+            "| learning-record | `/srv/memory/domains/learning.md` | md table | record.py |\n",
+            "| vault | `/srv/memory/log.md` | md | bin/log.sh |\n",
+        ),
+    )
+    put(repo, "scripts/cron/manifest.yaml", "jobs:\n  - name: weekly\n")
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "row weekly writes `vault` `/srv/memory/log.md`, which agent reader does not declare"
+        in out
+    )
+    put(
+        repo,
+        "scripts/cron/data-contract.md",
+        "## weekly\n\nRuns as: reader\n" + PENDING,
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+    assert "pending: scripts/cron/data-contract.md" in out
 
 
 def test_smokes_name_a_declared_path_and_a_refused_one(repo, capsys):

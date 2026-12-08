@@ -83,6 +83,12 @@ write path of its own.
 | --- | --- | --- | --- |
 | doc-door | `/var/lib/lifekit/doc-door` | files | skills/doc-door/door.py |
 
+### Pending writes
+
+| Store | Path | Format | Writer | Reason |
+| --- | --- | --- | --- | --- |
+| vault | `/srv/memory/log.md` | md | vault bin/log.sh (skills/doc-door/door.py flush_logs; appends the line and commits it to the vault git) | blocked: the gateway mounts the vault read-only; issue 917 routes vault log lines through a host writer. door.py keeps the record `logged: false` and retries each scan |
+
 ## needs-you-mail-reader
 
 Reads mail through two Gmail read tools; its summary stays in the row's run history

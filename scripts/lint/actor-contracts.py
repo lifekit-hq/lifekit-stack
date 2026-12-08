@@ -11,7 +11,10 @@ contract is a `data-contract.md` kept beside its definition:
 
 Each section holds up to three tables under `### Reads`, `### Writes` and
 `### Never touches`, with the columns Store | Path | Format (Writes adds Writer,
-the script that does the write, empty for a direct tool write). A section may also
+the script that does the write, empty for a direct tool write). A write the actor's
+code attempts but a mechanism blocks today goes under `### Pending writes` (the Writes
+columns plus Reason, naming the follow-up issue): it is printed as a note and counts
+as no write anywhere else (mounts, cron rows, tools, smokes). A section may also
 carry a `Runs as: <agent>` line (a cron row the manifest does not give an agent).
 `docs/runbook.md` "Actor data contracts" has the format and the operator smokes.
 
@@ -33,6 +36,8 @@ dsdevq/memory). The gate fails when:
                apply_patch (or group:fs)
   never        a Writes path sits under a Never touches path of the same actor (never
                touches means never writes: an agent may read the vault it never touches)
+  pending      a Pending writes entry names no follow-up issue in its Reason, or an
+               agent's pending vault write sits under a read-write mount (it lands)
 
 `--smokes` prints, as JSON, the smoke the capability gauge (issue 796) runs per
 actor: a probe write where the contract declares one (expect it to land) and one
@@ -69,7 +74,13 @@ EXEC_STORE_ROOTS = ("/var/lib/", "/srv/memory")
 # store the actor chooses to write; data-flow-allowlist.yaml tracks its row.
 RUNTIME_HOMES = ("~/.claude", "~/.claude.json")
 SMOKE_FILE = ".lifekit-contract-smoke"
-SECTIONS = {"reads": "reads", "writes": "writes", "never touches": "never"}
+SECTIONS = {
+    "reads": "reads",
+    "writes": "writes",
+    "pending writes": "pending",
+    "never touches": "never",
+}
+ISSUE_REF = re.compile(r"(?:\bissue\s+|#|/issues/)\d+", re.I)
 
 df = sys.modules.get("data_flow")
 if df is None:
@@ -91,6 +102,7 @@ class Entry:
     path: str
     fmt: str = ""
     writer: str = ""
+    reason: str = ""
     line: int = 0
 
 
@@ -102,6 +114,7 @@ class Contract:
     runs_as: str = ""
     reads: list[Entry] = field(default_factory=list)
     writes: list[Entry] = field(default_factory=list)
+    pending: list[Entry] = field(default_factory=list)
     never: list[Entry] = field(default_factory=list)
 
     @property
@@ -157,6 +170,7 @@ def parse_contracts(text: str, source: str) -> list[Contract]:
             path=_path_cell(cols.get("path", "")),
             fmt=cols.get("format", ""),
             writer=cols.get("writer", "").strip("`- "),
+            reason=cols.get("reason", ""),
             line=i,
         )
         getattr(cur, table).append(e)
@@ -348,7 +362,8 @@ def load_fleet(repo: Path) -> Fleet:
 
 
 def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]:
-    """The gate's failures; a paused cron row's undeclared write goes to `notes`."""
+    """The gate's failures; a paused cron row's undeclared write and every pending
+    write go to `notes`."""
     by_store = {r.store: r for r in rows}
     fails: list[str] = []
     notes = notes if notes is not None else []
@@ -391,7 +406,7 @@ def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]
 
     # vocabulary and never-touches, every contract
     for _who, c in contracts:
-        for kind in ("reads", "writes", "never"):
+        for kind in ("reads", "writes", "pending", "never"):
             for e in getattr(c, kind):
                 where = f"{c.source}:{e.line}"
                 row = by_store.get(e.store)
@@ -408,7 +423,7 @@ def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]
                         where,
                         f"path `{e.path}` is not row `{e.store}`'s path ({row.path_cell})",
                     )
-                if kind == "writes":
+                if kind in ("writes", "pending"):
                     # "not read" pins no format: nobody reads the store.
                     want = row_formats(getattr(row, "fmt", "") or "") - {"not read"}
                     got = row_formats(e.fmt)
@@ -418,6 +433,18 @@ def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]
                             where,
                             f"format `{e.fmt}` is not one row `{e.store}` names ({', '.join(sorted(want))})",
                         )
+        for e in c.pending:
+            where = f"{c.source}:{e.line}"
+            if not ISSUE_REF.search(e.reason):
+                fail(
+                    "pending",
+                    where,
+                    f"pending write `{e.path}` names no follow-up issue in its Reason",
+                )
+            else:
+                notes.append(
+                    f"pending: {where}: {e.store} `{e.path}` ({e.writer or 'direct'}) - {e.reason}"
+                )
         for e in c.writes:
             for n in c.never:
                 if e.path and n.path and under(e.path, n.path):
@@ -467,8 +494,10 @@ def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]
             if aid not in fleet.agents:
                 fail("missing", c.where, f"runs as `{aid}`, which has no agent here")
             continue
-        for e in c.writes:
-            if any(a.store == e.store and under(e.path, a.path) for a in ac.writes):
+        for e, declared in [(e, ac.writes) for e in c.writes] + [
+            (e, ac.pending) for e in c.pending
+        ]:
+            if any(a.store == e.store and under(e.path, a.path) for a in declared):
                 continue
             msg = f"row {name} writes `{e.store}` `{e.path}`, which agent {aid} does not declare ({ac.where})"
             if job.get("enabled") is False:
@@ -519,6 +548,14 @@ def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]
                         f"defaults/agents/{aid}/{CONTRACT}:{e.line}",
                         f"declares a vault write `{e.path}` the gateway mounts read-only",
                     )
+            for aid, c in fleet.agents.items():
+                for e in c.pending if c else []:
+                    if under(e.path, root) and any(under(e.path, m[0]) for m in rw):
+                        fail(
+                            "pending",
+                            f"defaults/agents/{aid}/{CONTRACT}:{e.line}",
+                            f"pending vault write `{e.path}` is under a read-write mount: it lands, declare it under Writes",
+                        )
     return fails
 
 

@@ -1080,7 +1080,11 @@ it never touches, in the words of the vault's `## Data flow` table (store, path,
 
 A section holds up to three tables: `### Reads` and `### Never touches` (Store, Path, Format)
 and `### Writes` (Store, Path, Format, Writer: the script or tool that does the write, blank for
-an agent's direct file write). A cron row writes as its agent; a row the manifest gives no agent
+an agent's direct file write). A write the actor's code attempts but a mechanism blocks today goes
+under `### Pending writes` (the Writes columns plus Reason, which names the follow-up issue): the
+gate prints it as a `pending:` note and counts it as no write anywhere else, so it unlocks no
+read-write mount, covers no cron row's real write and is never a smoke's allowed path. A cron
+row's pending write must be its agent's pending write too. A cron row writes as its agent; a row the manifest gives no agent
 names one in a `Runs as: <agent>` line. Firstmate workers and devclaw sessions are defined in
 their own repos and carry their contracts there.
 
@@ -1099,7 +1103,18 @@ their own repos and carry their contracts there.
   declares, or an agent declares a vault write the gateway mounts read-only;
 - an agent with no direct file write does not deny the file write tools (`group:fs`, or `write`,
   `edit` and `apply_patch`) in its `agent.json`;
-- a write is under one of the actor's own never-touched paths.
+- a write is under one of the actor's own never-touched paths;
+- a pending write's Reason names no follow-up issue, or an agent's pending vault write sits under a
+  read-write mount (it lands, so it belongs under Writes).
+
+**Pending today: doc-door's vault log line.** `skills/doc-door/door.py` (`flush_logs`) appends one
+line per report to the vault's root `log.md` through the vault's `bin/log.sh`, which also commits
+it. The gateway mounts the vault read-only, so the call fails: each record keeps `logged: false`,
+every scan prints a `log line for <id> pending` line to stderr and retries, and the lines pile up
+until [issue 917](https://github.com/lifekit-hq/lifekit-stack/issues/917) routes vault log writes
+through a host writer. Nothing is lost: the reports and their state stay in
+`/var/lib/lifekit/doc-door`. The reader agent and the `doc-door` cron row declare the write under
+Pending writes.
 
 Enforcement is by mechanism, strongest first: the mount mode (the vault is read-only in the
 gateway and CLI; `domains/` is read-write over it for learnclaw's `record.py`, and
@@ -1265,8 +1280,8 @@ the rollback lossless.
 
 **Ledger's notes out of the vault (operator, once, issue 801).** After the deploy that drops
 the finance bind, move the notes Ledger wrote to the vault back into its workspace, then let
-`memory-sync.timer` commit the removal (`--ignore-existing` keeps a workspace copy that is
-already there):
+`memory-sync.timer` commit the removal (a note in both places keeps the vault copy, the one
+Ledger last appended to, and the workspace copy it replaces stays beside it as `<note>.ws`):
 
 ```bash
 sudo -u lifekit bash -euo pipefail <<'SH'
@@ -1274,7 +1289,7 @@ src=/srv/memory/agents/finance/memory
 dst=/srv/openclaw/config/agents/finance/workspace/memory
 [ -d "$src" ] || exit 0
 install -d -m 755 "$dst"
-rsync -a --ignore-existing "$src/" "$dst/"
+rsync -a --backup --suffix=.ws "$src/" "$dst/"
 rm -rf "$src"
 rmdir --ignore-fail-on-non-empty /srv/memory/agents/finance
 SH
