@@ -2017,7 +2017,7 @@ host as `lifekit` (the live `AGENTS.md` is host state): paste the revised devcla
 `defaults/agents/kit/workspace/AGENTS.md` into the live kit `AGENTS.md`. Ledger's own persona
 still tells it to hand build work to Kit with `sessions_send`; that line moves to this route by a finance-sentry `agent/ledger` change and a
 `PIN` bump. **Verify:** `grep -c 'lifekit:dev-problems:begin' /srv/openclaw/config/agents/*/workspace/SOUL.md`
-prints 1 for each agent with a door and 0 for the reader and the study panel. **Rollback:**
+prints 1 for each agent with a door and 0 for the reader. **Rollback:**
 revert the block in git (the deploy puts back whatever the repo ships), then delete the text
 between and including the two marker lines in each `SOUL.md`.
 
@@ -2040,7 +2040,7 @@ No operator step: the deploy installs and checks the block ("Development-class p
 and carry on", "The deploy installs it").
 
 **Verify:** `grep -c 'lifekit:a2a-envelope:begin' /srv/openclaw/config/agents/*/workspace/SOUL.md`
-prints 1 for each agent with a door and 0 for the reader and the study panel. Then the exchange
+prints 1 for each agent with a door and 0 for the reader. Then the exchange
 check, from the main agent: have Kit `sessions_send` Ledger one envelope with `type: request`, a fresh `thread` and `reply_expected: true`; read Ledger's
 session transcript and confirm its first message back is `type: ack` with that `thread`, a `state`
 of `submitted` or `rejected` and where the item lives, before any reply. Send the same `thread`
@@ -2071,7 +2071,7 @@ decision 0019, at the persona level.
   it right after its install ("Development-class problems: file and carry on", "The deploy
   installs it").
 - **Agents with no door:** an agent whose `defaults/agents/<id>/agent.json` denies the devclaw
-  intake tool and ships `tools.agentToAgent.send: []` (today the reader and the study panel) can
+  intake tool and ships `tools.agentToAgent.send: []` (today the reader) can
   reach neither door and answers in a parseable format, so the script gives it none of the three
   blocks and `--check` skips it (`no door reachable` on stdout). Its own ensure script rewrites
   its `SOUL.md` from git on each deploy, which leaves `--check` green. Any other agent, including
@@ -2085,7 +2085,7 @@ above).
 
 **Verify:** `--check` exits 0, and `grep -c 'lifekit:receipts:begin'
 /srv/openclaw/config/agents/*/workspace/SOUL.md` prints 1 for each agent with a door and 0 for
-the reader and the study panel. Then ask Kit for something
+the reader. Then ask Kit for something
 reversible and confirm the same reply carries a receipt id and no "saved for later".
 **Rollback:** revert the block in git, then delete the text between and including the two
 `lifekit:receipts` marker lines in each `SOUL.md`.
@@ -2769,7 +2769,7 @@ refuses an unknown project, and a refusal came back to the owner as work to forw
   `file_intake` to the global `tools.allow` when the live config has one and to each installed
   agent with a door (`tools.alsoAllow`, or `tools.allow` for an entry with an explicit list).
   It only adds; `--check` exits 1 naming each list without the tool. The agents with no door
-  (the reader and the study panel, "Agents with no door" above) get nothing.
+  (the reader, "Agents with no door" above) get nothing.
 
 Check by hand (as `lifekit`; `G=$(docker ps -q --filter label=com.docker.compose.service=openclaw-gateway)`):
 
@@ -3236,14 +3236,14 @@ not Kit, which does (decided in #528, built in #556). It runs only from those tw
 channel is bound to it, nothing chats with it, and no other agent can reach it.
 
 - **Agent-to-agent rule**: every agent can message Kit and no other agent, Kit can answer
-  each of them, and nothing can message the reader or the study panel. `tools.agentToAgent`
+  each of them, and nothing can message the reader. `tools.agentToAgent`
   stays on. Each agent's definition ships who it may message as
   `tools.agentToAgent.send` in `defaults/agents/<id>/agent.json`: Kit `["*"]`, Ledger
-  (`finance`), learnclaw and career `["kit"]`, the reader and the study panel `[]`.
+  (`finance`), learnclaw and career `["kit"]`, the reader `[]`.
   `tools.agentToAgent.allow` is every agent the repo defines (each `defaults/agents/<id>` with a
   `workspace/`, plus Ledger's id from `scripts/ledger-persona/ledger-persona.py`'s default
   workspace) except the ones that ship `send: []`, and never the reader. So learnclaw and
-  career cannot reach Ledger or the study panel, and only Kit reaches Ledger.
+  career cannot reach Ledger, and only Kit reaches Ledger.
   `scripts/ensure-reader-agent.sh` derives the list and the sends on every deploy and converges
   them with `openclaw config patch` (the allow list, and only the `send` key of each agent that
   has a live entry; an agent not installed on the box gets no entry), so a new agent definition
@@ -6656,10 +6656,7 @@ this before the change merged.
 | | anything else: every browser, Mobile Safari included | the `sso` check, then the gateway | `X-Auth-Request-Email`, the signed-in Logto email, on HTTP and the WebSocket upgrade |
 | `openclaw-internal`, `openclaw-edge:18893` (`lifekit-shared` only, not published) | `/api/diagnostics/prometheus` with the gateway-token bearer | the gateway | `service:prometheus`, capped at `operator.read` |
 | | `/v1/*` with the gateway-token bearer | the gateway | `service:finance-sentry`, capped at `operator.write` |
-| | `/v1/*` with the study door's own bearer (`STUDY_DOOR_EDGE_SECRET`; the route matches nothing while that secret is empty) | the gateway | `service:study-door`, capped at `operator.write` |
 | | anything else | 404 | - |
-| `study-door`, `127.0.0.1:18895` (published on loopback only; Serve's `:8098`) | `POST` or `OPTIONS` `/v1/turn` | the study door (not the gateway) | - (the door checks its own bearer and Origin) |
-| | any other method or path | 404 | - |
 | `learn-mcp`, `127.0.0.1:18896` (published on loopback only; Funnel's 443 `/learn-mcp`) | `POST`, `GET` or `DELETE` `/mcp` | learn-mcp (not the gateway) | no identity (any client-sent copy is removed); learn-mcp checks its own bearer and Anthropic's ranges against `X-Forwarded-For`, which this entrypoint keeps |
 | | any other method or path | 404 | - |
 | `openclaw-hook`, `127.0.0.1:18894` (published on loopback only) | `POST <hook path>/firstmate-reply` | the gateway | no identity (any client-sent copy is removed); the hook token, checked by the gateway |
@@ -6674,7 +6671,7 @@ Kit's channels and cron run inside the gateway and do not change.
 
 **Who gets in.** `gateway.auth.trustedProxy.allowUsers` holds exactly the
 owner's Logto email plus the service identities above (`service:prometheus`,
-`service:finance-sentry` and, once the study door is turned on, `service:study-door`). The gate already
+`service:finance-sentry`). The gate already
 admits only Logto's `admin` role, and the gateway narrows that to one email.
 A browser that signs in pairs as a device with OpenClaw's default scopes
 (`deviceAutoApprove`), and the owner's email adds `operator.admin`.
@@ -7359,147 +7356,6 @@ service: the same skill, installed by `scripts/ensure-workout-log.sh`.
   `scripts/ensure-workout-log.sh` and that the deploy's `openclaw secrets reload` ran.
 - **Not covered here:** the wger deploy, the owner account, exposure beyond the tailnet.
 
-## Study panel and study door
-
-The browser study panel sits beside a problem page (LeetCode and the like) and
-asks the owner one small question at a time. It has two server-side pieces:
-
-- **`study-panel`**, an OpenClaw agent with no tool at all
-  (`defaults/agents/study-panel/`): `tools.allow` is empty and the deny list
-  covers files, web, sessions, memory, messaging, nodes, agents, exec and the
-  MCP servers, and ends in a `*` deny (an empty allow-list alone still leaves the
-  gateway's own `openclaw` MCP tools on a local turn); it has no skills and no channel. It never writes the owner's
-  code and offers no solution. It answers with exactly one JSON object as text.
-- **The door** (`compose/study-door/`, compose project `study-door`, container
-  `study-door-study-door-1`, port 8098): one `POST /v1/turn` in, one gated reply
-  out. It asks the gateway's OpenAI-compatible API (`/v1/chat/completions`,
-  model `openclaw/study-panel`, no tools, `tool_choice: "none"`), parses the
-  answer as one JSON object (prose around it, a code fence or a second object is
-  a reject), then checks it before the panel sees it: a closed
-  schema (no code field, 280 characters of text, at most four tap options), a
-  code gate (a fenced block, `<pre>`, a statement shape, or a 12-token run
-  copied from the owner's code, or an answer that is not one JSON object,
-  becomes a fixed fallback reply), and an HTML
-  sanitiser for the small SVG/HTML visual (no script, link, image, form,
-  frame, event handler or external `url()`). The door never logs request or
-  reply bodies: a turn logs sizes, a hash, the outcome and the reject reason.
-  Raw model replies (never the page or the owner's request) go to an audit
-  spool (`study-door-spool` volume, mode 700/600) so a rejected answer can be
-  read. A rejected reply (`copies_owner_code`, `fenced_code`) can itself hold
-  owner code or a solution, which is why the spool stays private.
-
-Path: extension → `https://<host>.<tailnet>.ts.net:8098` (Tailscale Serve,
-tailnet only) → edge entrypoint `study-door`, `127.0.0.1:18895`
-(`compose/edge/traefik/study-door.yml`, `POST`/`OPTIONS` on `/v1/turn` only,
-every other path a 404) → the door → the edge's internal entrypoint
-(`openclaw-edge:18893`) with `STUDY_DOOR_EDGE_SECRET` as the bearer → the
-gateway, as the fixed identity `service:study-door` capped at `operator.write`.
-The door checks its own bearer (`STUDY_DOOR_TOKEN`), the extension's Origin and
-a per-minute rate limit (`STUDY_DOOR_RATE_PER_MIN`, default 20); the panel
-cannot name an agent, a model, a tool or a session.
-
-**Off until the owner turns it on.** Merging changes nothing for the door:
-`deploy.sh` brings the project up only once `STUDY_DOOR_TOKEN` and
-`STUDY_DOOR_EDGE_SECRET` are both in the rendered env file, and warns and
-skips otherwise (the wger pattern). The agent entry is host state and the
-deploy only reports it missing (`scripts/ensure-study-panel.sh`). The edge's
-new route, entrypoint and published loopback port do go live on the merge
-deploy (the edge is recreated); with the door off they answer 502 and nothing
-else changes. Prometheus scrapes the door through a `file_sd` targets file the
-deploy writes only while the door runs, so an absent door never fires
-`target-down`.
-
-**Operator steps (once; commands only, values never in git).** On the VPS as
-`lifekit` in `/srv/lifekit-stack`, gateway container
-`openclaw-openclaw-gateway-1`. **Prerequisite: the OpenClaw trusted-proxy
-cutover has run** ("OpenClaw behind the sign-in gate",
-`scripts/openclaw-sso.sh`). The door's bearer is `STUDY_DOOR_EDGE_SECRET`, not
-the gateway token, so a gateway still in token mode answers 401 and the door
-stays not ready; step 3 also needs `gateway.auth.trustedProxy.allowUsers` to
-exist.
-
-1. Prove the cap on this box. It must end with `study-panel canary passed`
-   (needs Docker and the `lifekit-openclaw:local` image; exit 77 means neither,
-   which is a skip, not a pass):
-
-   ```bash
-   CANARY_OUT=/tmp/study-panel-canary scripts/study-panel-canary/run.sh
-   ```
-
-   Stage one is a real local turn against a mock model that obeys an injected
-   page and calls every tool it knows: the model must be offered no tool and
-   every denied call must be refused with no effect. Stage two sends the door's
-   exact request (no tools, `tool_choice: "none"`) to the gateway's
-   `/v1/chat/completions` and requires `finish_reason: "stop"`, message content
-   that parses to the mock's reply object, and an empty tool catalogue offered to
-   the model. If it fails, read `$CANARY_OUT` and do not go on.
-
-2. Apply the agent entry (host state, merged into the live config), then read
-   the apply hint it prints; restart the gateway only if it says the keys need it:
-
-   ```bash
-   docker exec -i openclaw-openclaw-gateway-1 openclaw config patch --stdin < defaults/agents/study-panel/agent.json
-   scripts/ensure-study-panel.sh        # installs the contract; ends "study-panel agent verified"
-   ```
-
-3. Let the gateway accept the door's service identity (`allowUsers` replaces as
-   an array, so append to the live list):
-
-   ```bash
-   GW=openclaw-openclaw-gateway-1
-   docker exec "$GW" openclaw config get gateway.auth.trustedProxy.allowUsers --json \
-     | python3 -c 'import json,sys; t=sys.stdin.read(); a=json.loads(t[t.find("["):]); print(json.dumps({"gateway": {"auth": {"trustedProxy": {"allowUsers": a + ([] if "service:study-door" in a else ["service:study-door"])}}}}))' \
-     | docker exec -i "$GW" openclaw config patch --stdin
-   ```
-
-   A fresh `scripts/openclaw-sso.sh` run writes the same list.
-
-4. Mint the two secrets (add the two keys to the master file and their rows to
-   `docs/secrets.md` first; `set-secret.sh` refuses a name that is not already a
-   key), render, and redeploy so the edge reads `STUDY_DOOR_EDGE_SECRET` and the
-   door comes up ([`docs/secrets-runbook.md`](./secrets-runbook.md)):
-
-   ```bash
-   scripts/secrets/edit.sh master
-   openssl rand -hex 32 | scripts/set-secret.sh master STUDY_DOOR_TOKEN
-   openssl rand -hex 32 | scripts/set-secret.sh master STUDY_DOOR_EDGE_SECRET
-   ```
-
-   `STUDY_DOOR_TOKEN` is the panel's bearer: paste it once into the extension's
-   options (read it on the host with `sed -n 's/^STUDY_DOOR_TOKEN=//p'
-   /srv/lifekit-secrets/stack.env`); it goes nowhere else. Set
-   `STUDY_DOOR_ORIGIN=chrome-extension://<id>` in the env file once the
-   extension is loaded; until then every browser origin is refused (a `curl` with
-   the bearer still works). Rotate either secret by minting it again and
-   redeploying; a rotated `STUDY_DOOR_TOKEN` needs the new value in the panel.
-
-5. Publish it on the tailnet (tailnet only, never Funnel):
-
-   ```bash
-   sudo tailscale serve --bg --https=8098 http://127.0.0.1:18895
-   tailscale serve status        # 8098 -> 127.0.0.1:18895, "(tailnet only)"
-   ```
-
-6. Check it end to end, from the host (the bearer comes from the env file; the
-   body is a one-turn page):
-
-   ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<host>.<tailnet>.ts.net:8098/v1/turn   # 401
-   docker compose -p study-door ps                       # study-door healthy
-   docker logs study-door-study-door-1 --tail 5          # one JSON line per turn, no bodies
-   ```
-
-**Take it away.** Unset the two secrets and redeploy (the deploy stops warning
-only when both are present; remove the project with `docker compose -p
-study-door down`), `sudo tailscale serve --https=8098 off`, and
-`openclaw agents delete study-panel`.
-
-**What it does not do.** It does not read the page itself: the extension sends
-the page text, and the spike that proves it can read a problem page on the
-owner's PC is a separate piece. The door's rejects are visible only as the
-`study_door_events_total{kind="reject"}` counter and the audit spool; there is
-no alert on them yet.
-
 ## learn-mcp (the study coach's connector)
 
 learn-mcp is a claude.ai custom connector (an MCP server, streamable HTTP, the
@@ -7570,7 +7426,8 @@ name. Arguments and the token are never logged.
 **Off until the token exists.** Merging changes nothing for the service:
 `deploy.sh` brings the project up only once `LEARN_MCP_TOKEN` is non-empty in
 the rendered env file, and warns and skips otherwise. Its Prometheus targets
-file follows the study door's rule. The edge's entrypoint goes live on the
+file is rendered only while it runs, so an absent service fires no
+target-down. The edge's entrypoint goes live on the
 merge deploy and answers 502 while the service is off. The deploy's sign-in
 gate report (`scripts/deploy-edge.sh check`) lists every public Funnel path
 and goes red on anything off its "Public Funnel allowlist" (below).

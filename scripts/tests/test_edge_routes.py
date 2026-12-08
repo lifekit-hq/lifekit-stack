@@ -208,7 +208,6 @@ def test_openclaw_internal_routes_each_match_one_path_and_the_bearer():
     assert set(routes) == {
         "openclaw-prometheus",
         "openclaw-finance-sentry",
-        "openclaw-study-door",
     }
     bearer = 'Header(`Authorization`, `Bearer {{ env "OPENCLAW_GATEWAY_TOKEN" }}`)'
     assert routes["openclaw-prometheus"]["rule"] == (
@@ -217,45 +216,6 @@ def test_openclaw_internal_routes_each_match_one_path_and_the_bearer():
     assert (
         routes["openclaw-finance-sentry"]["rule"] == f"PathPrefix(`/v1/`) && {bearer}"
     )
-    # The door holds its own bearer, so its route is a different identity from
-    # finance-sentry's, never the same match.
-    door_bearer = 'Header(`Authorization`, `Bearer {{ env "STUDY_DOOR_EDGE_SECRET" }}`)'
-    assert _door_rule("set") == f"PathPrefix(`/v1/`) && {door_bearer}"
-
-
-def _door_rule(case):
-    """The study door's rule after the template's `if env` picks a branch."""
-    raw = ROUTERS["openclaw-study-door"]["rule"]
-    m = re.fullmatch(
-        r"\{\{ if env \"STUDY_DOOR_EDGE_SECRET\" -\}\}(.*?)\{\{- else -\}\}(.*?)\{\{- end \}\}",
-        re.sub(r"\s+", " ", raw).strip(),
-    )
-    assert m, raw
-    return (m.group(1) if case == "set" else m.group(2)).strip()
-
-
-@pytest.mark.parametrize("secret", ["", "s3cret"])
-def test_study_door_route_matches_nothing_while_its_secret_is_empty(secret):
-    rule = _door_rule("set" if secret else "empty")
-    if secret:
-        rule = rule.replace('{{ env "STUDY_DOOR_EDGE_SECRET" }}', secret)
-    matches = _compile(rule)
-    probes = [
-        {"method": "POST", "path": "/v1/chat/completions", "headers": h}
-        for h in (
-            {"Authorization": "Bearer "},
-            {"Authorization": "Bearer"},
-            {"Authorization": ""},
-            {},
-            {"Authorization": "Bearer s3cret"},
-        )
-    ]
-    got = [matches(r) for r in probes]
-    if secret:
-        assert got == [False, False, False, False, True]
-    else:
-        assert got == [False] * 5
-        assert not matches({"method": "GET", "path": "/", "headers": {}})
 
 
 @pytest.mark.parametrize(
@@ -263,7 +223,6 @@ def test_study_door_route_matches_nothing_while_its_secret_is_empty(secret):
     [
         ("openclaw-prometheus", "service:prometheus", "operator.read"),
         ("openclaw-finance-sentry", "service:finance-sentry", "operator.write"),
-        ("openclaw-study-door", "service:study-door", "operator.write"),
     ],
 )
 def test_openclaw_service_identities_carry_only_the_scope_they_need(
@@ -328,45 +287,6 @@ def test_reply_hook_entrypoint_is_loopback_published_and_trusts_no_forwarded_hea
 def test_hook_path_reaches_traefik_from_the_rendered_env():
     env = COMPOSE["services"]["traefik"]["environment"]
     assert env["OPENCLAW_HOOK_PATH"] == "${OPENCLAW_HOOK_PATH:-}"
-
-
-def test_study_door_edge_secret_reaches_traefik_from_the_rendered_env():
-    env = COMPOSE["services"]["traefik"]["environment"]
-    assert env["STUDY_DOOR_EDGE_SECRET"] == "${STUDY_DOOR_EDGE_SECRET:-}"
-
-
-def test_study_door_route_passes_only_post_and_options_on_the_one_path():
-    r = ROUTERS["study-door"]
-    assert r["entryPoints"] == ["study-door"]
-    assert _rule("study-door") == (
-        "Path(`/v1/turn`) && (Method(`POST`) || Method(`OPTIONS`))"
-    )
-    # No sign-in, no service identity: the door's bearer is the authentication.
-    assert r["middlewares"] == ["study-door-no-identity"]
-    assert MIDDLEWARES["study-door-no-identity"] == {
-        "headers": {
-            "customRequestHeaders": {
-                "X-Auth-Request-Email": "",
-                "X-Openclaw-Scopes": "",
-            }
-        }
-    }
-    assert HTTP["services"]["study-door"] == {
-        "loadBalancer": {"servers": [{"url": "http://study-door:8098"}]}
-    }
-
-
-def test_study_door_entrypoint_has_exactly_that_router():
-    assert set(_entrypoint_routers("study-door")) == {"study-door"}
-
-
-def test_study_door_entrypoint_is_loopback_published_and_trusts_no_forwarded_headers():
-    traefik = COMPOSE["services"]["traefik"]
-    cmd = traefik["command"]
-    assert "--entrypoints.study-door.address=:18895" in cmd
-    assert "--entrypoints.study-door.http.aliasHeadersStrategy=delete" in cmd
-    assert not any("study-door.forwardedHeaders" in c for c in cmd)
-    assert [p for p in traefik["ports"] if "18895" in p] == ["127.0.0.1:18895:18895"]
 
 
 def test_learn_mcp_route_passes_only_the_mcp_path_to_the_service():

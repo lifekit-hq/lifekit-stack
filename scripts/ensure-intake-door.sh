@@ -14,9 +14,9 @@
 #   - every installed agent with a door holds file_intake in its tools.alsoAllow
 #     (or in its tools.allow when its entry ships an explicit allow list).
 # An agent with no door is one whose defaults/agents/<id>/agent.json ships
-# tools.agentToAgent.send [] (the reader and the study panel): it reads untrusted
-# text or answers in a parseable format, holds no write tool, and gets nothing
-# here, as with the shared persona blocks (scripts/ensure-dev-problem-block.sh).
+# tools.agentToAgent.send [] (the reader): it reads untrusted text, holds no
+# write tool, and gets nothing here, as with the shared persona blocks
+# (scripts/ensure-dev-problem-block.sh).
 #
 # The deploy runs it twice (deploy-openclaw.sh, configure phase): `--files`
 # before the platform patch, beside fleet-gate, so the restart that patch asks
