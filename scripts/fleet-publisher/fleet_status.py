@@ -94,6 +94,8 @@ FLEET_INSTALLED_PROM (the release gauge's lifekit_installed.prom, which says
 per installed component whether it is behind main; unset: not read),
 FLEET_DEPLOY_STATE (the deploy's deploy-state.json, which says how the last
 deploy ended - ok, needs-host-step or failed; unset: not read),
+FLEET_LEARNHARNESS_SYNCED (learnharness-sync's .synced-at, the UTC time of its
+last pull from the PC that succeeded; unset: not read),
 FLEET_STALLED_CONFIG (the thresholds file, else fleet-stalled.json beside this
 script), FLEET_GOALS_CONFIG (the goal map, else fleet-goals.json beside this
 script), FLEET_PROM_URL (the box Prometheus for the self-check, default
@@ -1087,6 +1089,7 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             ("unrouted", ("hours",)),
             ("installed", ("behind_hours",)),
             ("deploy", ("hours",)),
+            ("learnharness", ("hours",)),
             ("shape", ("days",)),
             ("doc_door", ("open_hours",)),
             ("needs_you", ("hours",)),
@@ -1465,6 +1468,8 @@ NEEDS_YOU_ENVELOPE = {"owner": "kit", "class": "life", "store": "needs-you"}
 UNROUTED_ENVELOPE = {"owner": "firstmate", "class": "unclear", "store": "unrouted"}
 FINANCE_KINDS = ("alert", "companion-event", "thesis-revision", "recommendation")
 SCOUT_CANDIDATES = "candidates"
+# learnharness-sync's stamp: `date -u +%Y-%m-%dT%H:%M:%SZ` (issue 691).
+SYNCED_AT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 SCOUT_DAY_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 ADDED_RE = re.compile(r"^added:\s*(\S+)\s*$", re.M)
 
@@ -3464,6 +3469,58 @@ def deploy_stalls(
     ], source
 
 
+def learnharness_stalls(
+    cfg: dict[str, Any] | None, now: int
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The LearnHarness record's copy on the host is stalled when its last pull
+    from the PC that succeeded is older than `learnharness.hours`
+    (issue 691). learnharness-sync writes that pull's UTC time, as
+    `YYYY-MM-DDTHH:MM:SSZ`, to `.synced-at` beside the data
+    (FLEET_LEARNHARNESS_SYNCED); a failed pull leaves it as it was. The record
+    is a record, not an item store: one freshness row at most, no envelope. A
+    file unset, absent (never synced since install) or of a shape this does
+    not know is unread: an age is never guessed."""
+    path = os.environ.get("FLEET_LEARNHARNESS_SYNCED", "")
+    if cfg is None or "learnharness" not in cfg:
+        return [], {
+            "read": False,
+            "reason": "no learnharness thresholds in fleet-stalled.json",
+        }
+    if not path:
+        return [], {"read": False, "reason": "FLEET_LEARNHARNESS_SYNCED is not set"}
+    try:
+        text = Path(path).read_text().strip()
+    except FileNotFoundError:
+        return [], {
+            "read": False,
+            "reason": "learnharness never synced (no .synced-at)",
+        }
+    except (OSError, ValueError):
+        return [], {"read": False, "reason": "learnharness .synced-at unreadable"}
+    try:
+        assert SYNCED_AT_RE.match(text)
+        at = int(dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
+    except (ValueError, AssertionError):
+        return [], {"read": False, "reason": "learnharness .synced-at unreadable"}
+    window = int(cfg["learnharness"]["hours"] * 3600)
+    source = {"read": True, "reason": None, "synced_at": at}
+    if now - at < window:
+        return [], source
+    return [
+        {
+            "source": "learnharness",
+            "id": "learnharness",
+            "home_id": None,
+            "title": "LearnHarness record",
+            "url": None,
+            "reason": "not-synced",
+            "since": at,
+            "threshold": window,
+            "owner": cfg["learnharness"].get("owner", "firstmate"),
+        }
+    ], source
+
+
 def stalled_section(
     rows: list[dict[str, Any]], owners: list[str]
 ) -> list[dict[str, Any]]:
@@ -3622,6 +3679,7 @@ PROBLEM_SOURCE_KEY = {
     "unrouted": "unrouted",
     "installed": "installed",
     "deploy": "deploy",
+    "learnharness": "learnharness",
     "shape": "shape",
     "doc": "doc_door",
     "needs-you": "needs_you",
@@ -3654,6 +3712,7 @@ PROBLEM_PHRASE = {
     "unstamped": "never installed",
     "needs-host-step": "needs host step",
     "deploy-failed": "failed",
+    "not-synced": "not synced",
     "not-ready": "stuck in Shape",
     "open": "document open",
     "idle": "idle",
@@ -5181,6 +5240,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         )
         installed_rows, installed_source = installed_stalls(cfg, args.now, state)
         deploy_rows, deploy_source = deploy_stalls(cfg, args.now)
+        learnharness_rows, learnharness_source = learnharness_stalls(cfg, args.now)
         shape_rows, shape_source = shape_stalls(
             records,
             by_home,
@@ -5228,6 +5288,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             + unrouted_rows
             + installed_rows
             + deploy_rows
+            + learnharness_rows
             + shape_rows
             + door_rows
             + needs_rows
@@ -5257,6 +5318,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "unrouted": unrouted_stalled,
             "installed": installed_source,
             "deploy": deploy_source,
+            "learnharness": learnharness_source,
             "shape": shape_source,
             "doc_door": door_stalled,
             "needs_you": needs_stalled,

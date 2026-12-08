@@ -16,6 +16,7 @@
   "unrouted": {"hours": 26, "owner": "firstmate"},
   "installed": {"behind_hours": 24, "owner": "ops"},
   "deploy": {"hours": 1, "owner": "ops"},
+  "learnharness": {"hours": 48, "owner": "ops"},
   "shape": {
     "days": 3,
     "owner": "firstmate",

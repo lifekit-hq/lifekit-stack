@@ -7,8 +7,10 @@ is exercised against what it actually wrote.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -329,3 +331,156 @@ def test_ensure_learnclaw_creates_the_workspace_copy_dir(tmp_path):
     mirror = ws / "learnharness-mirror"
     assert mirror.is_dir()
     assert oct(mirror.stat().st_mode & 0o777) == "0o750"
+
+
+# --- #691: .synced-at tells a stale copy (PC off) from a fresh one ---
+
+SYNCED = MIRROR + "/.synced-at"
+
+
+@pytest.mark.parametrize(
+    "state, line",
+    [
+        ("fresh", "mirror newest session <YYYY-MM-DD>, synced <YYYY-MM-DD>"),
+        ("stale", "mirror newest session <YYYY-MM-DD>, PC off since <YYYY-MM-DD>"),
+        ("never", "mirror newest session <YYYY-MM-DD>, never synced"),
+    ],
+)
+def test_line_3_has_one_form_per_sync_state(tmp_path, state, line):
+    msg = declared_message(tmp_path)
+    (line3,) = [ln for ln in msg.splitlines() if ln.startswith("Line 3:")]
+    assert line in line3
+    assert SYNCED in line3  # the stamp is read from the mirror, beside the data
+    rule = {
+        "fresh": "When that time is at most 30 minutes old, write: " + line,
+        "stale": "When it is older than 30 minutes, the PC is off and the copy is "
+        "stale, not unreadable, so write: " + line,
+        "never": "Only when that file does not exist, write: " + line,
+    }[state]
+    assert rule in line3
+
+
+def test_a_stale_copy_is_never_reported_unreadable(tmp_path):
+    msg = declared_message(tmp_path)
+    (line3,) = [ln for ln in msg.splitlines() if ln.startswith("Line 3:")]
+    assert (
+        "mirror unreadable in place of mirror newest session <YYYY-MM-DD> only when "
+        "the mirror holds no session file you can read, never because the copy is old"
+    ) in line3
+    # The turn may read the stamp: it is named among the files it reads.
+    assert "its .synced-at file named in line 3" in msg.splitlines()[0]
+
+
+def pull_command(unit, data, rsync, source=None):
+    """ExecStart of the rendered unit as systemd would run it: continuation
+    lines joined, %% and $$ unescaped, then the real paths swapped for the
+    test's own; a local source replaces the PC (rsync then ignores -e)."""
+    lines = unit.splitlines()
+    i = next(n for n, ln in enumerate(lines) if ln.startswith("ExecStart="))
+    text = lines[i]
+    while text.endswith("\\"):
+        i += 1
+        text = text[:-1] + " " + lines[i]
+    text = text.removeprefix("ExecStart=").replace("%%", "%").replace("$$", "$")
+    text = text.replace("/var/lib/lifekit/learnharness/data/", f"{data}/")
+    text = text.replace("/usr/bin/rsync", str(rsync))
+    if source is not None:
+        text = text.replace("u@pc:./", f"{source}/")
+    return shlex.split(text)
+
+
+def fake_rsync(tmp_path, code):
+    rsync = tmp_path / f"rsync-{code}"
+    rsync.write_text(f"#!/bin/sh\nexit {code}\n")
+    rsync.chmod(0o755)
+    return rsync
+
+
+def test_a_pull_that_succeeds_stamps_the_data_before_the_mirror_copy(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    unit = render_sync(tmp_path / "ws/learnharness-mirror")
+    r = subprocess.run(pull_command(unit, data, fake_rsync(tmp_path, 0)), check=False)
+    assert r.returncode == 0
+    stamp = (data / ".synced-at").read_text().strip()
+    at = dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
+    assert abs(dt.datetime.now(dt.UTC) - at) < dt.timedelta(minutes=5)
+    assert not (data / ".synced-at.new").exists()
+
+
+@pytest.mark.parametrize("code", [255, 23])
+def test_a_failed_pull_never_updates_the_stamp(tmp_path, code):
+    # 255 (the PC off) still counts as success for the unit; 23 fails it. Neither
+    # touches .synced-at, so its age says how old the copy is.
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / ".synced-at").write_text("2026-12-01T07:10:03Z\n")
+    unit = render_sync(tmp_path / "ws/learnharness-mirror")
+    r = subprocess.run(
+        pull_command(unit, data, fake_rsync(tmp_path, code)), check=False
+    )
+    assert r.returncode == code
+    assert (data / ".synced-at").read_text() == "2026-12-01T07:10:03Z\n"
+
+
+def seed_pull(tmp_path):
+    src = tmp_path / "pc"
+    (src / "chats").mkdir(parents=True)
+    (src / "chats/a.json").write_text("{}")
+    (src / "settings.json").write_text("{}")
+    data = tmp_path / "data"
+    (data / "chats").mkdir(parents=True)
+    (data / "chats/gone.json").write_text("{}")
+    (data / ".synced-at").write_text("2026-12-01T07:10:03Z\n")
+    return src, data
+
+
+def test_a_real_pull_refreshes_the_record_and_restamps_it(tmp_path):
+    src, data = seed_pull(tmp_path)
+    unit = render_sync(tmp_path / "ws/learnharness-mirror")
+    cmd = pull_command(unit, data, "/usr/bin/rsync", source=src)
+    r = subprocess.run(cmd, check=False, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert (data / "chats/a.json").exists()
+    assert not (data / "chats/gone.json").exists()
+    assert not (data / "settings.json").exists()
+    stamp = (data / ".synced-at").read_text().strip()
+    at = dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
+    assert abs(dt.datetime.now(dt.UTC) - at) < dt.timedelta(minutes=5)
+
+
+def test_a_real_pulls_delete_keeps_the_stamp_when_the_pull_then_fails(tmp_path):
+    # The real rsync runs (its --delete removes chats/gone.json) and then the pull
+    # reports a partial transfer (23), so the stamp step is skipped: the old stamp
+    # survives only because the filter shields it from --delete.
+    src, data = seed_pull(tmp_path)
+    partial = tmp_path / "rsync-partial"
+    partial.write_text('#!/bin/sh\n/usr/bin/rsync "$@" || exit $?\nexit 23\n')
+    partial.chmod(0o755)
+    unit = render_sync(tmp_path / "ws/learnharness-mirror")
+    r = subprocess.run(
+        pull_command(unit, data, partial, source=src),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 23, r.stderr
+    assert (data / "chats/a.json").exists()
+    assert not (data / "chats/gone.json").exists()
+    assert (data / ".synced-at").read_text() == "2026-12-01T07:10:03Z\n"
+
+
+def test_the_mirror_copy_carries_the_stamp(tmp_path):
+    unit = render_sync(tmp_path / "ws/learnharness-mirror")
+    data = tmp_path / "data"
+    (data / "chats").mkdir(parents=True)
+    (data / "chats/a.json").write_text("{}")
+    (data / ".synced-at").write_text("2026-12-07T07:10:03Z\n")
+    mirror = tmp_path / "ws/learnharness-mirror"
+    mirror.mkdir(parents=True)
+    post = next(ln for ln in unit.splitlines() if ln.startswith("ExecStartPost="))
+    body = unit[unit.index(post) :].split("\n", 2)
+    cmd = (post + " " + body[1]).removeprefix("ExecStartPost=-").replace("\\", " ")
+    cmd = cmd.replace("/var/lib/lifekit/learnharness/data/", f"{data}/")
+    subprocess.run(cmd, shell=True, check=True)
+    assert (mirror / ".synced-at").read_text() == "2026-12-07T07:10:03Z\n"

@@ -10,7 +10,8 @@
 # It creates the sync key (first run only), renders and enables the system
 # units (the pull also refreshes the workspace copy), and prints the one authorized_keys line to add on the PC: rrsync -ro
 # limited to the LearnHarness data folder, from the tailnet only. Re-running
-# converges; --print shows the rendered service only.
+# converges; re-run it after any change to the unit files, which only this
+# installer puts on the host. --print shows the rendered service only.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${LH_SYNC_HOST:?set LH_SYNC_HOST to the PC tailnet name}"
