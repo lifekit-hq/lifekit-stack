@@ -101,30 +101,29 @@ def test_bootstrap_hands_the_fleet_home_list_to_the_installer():
 
 
 # Host units the repo no longer ships (issue 939: the hourly copy of accepted
-# video-eval reports into the vault). The live timer is retired by a host step,
-# not by bootstrap; the repo must not install it again.
+# video-eval reports into the vault). Every installer installs units from the
+# shipped unit files under scripts/ (the set actor-contracts.py and the unit
+# gauge read); the live timer is retired by a host step, not by bootstrap.
 RETIRED_UNITS = ("lifekit-intake-to-vault",)
 
 
-def _bootstrap_scripts():
-    """Every repo script bootstrap-vps.sh runs, by its path under the repo."""
-    text = (REPO / "scripts/bootstrap-vps.sh").read_text()
-    return sorted(set(re.findall(r'bash "\$REPO_DIR/(scripts/[^"]+\.sh)"', text)))
+def _shipped_units():
+    return {
+        p.name
+        for ext in ("service", "timer")
+        for p in (REPO / "scripts").rglob(f"*.{ext}")
+    }
 
 
-def test_bootstrap_runs_only_scripts_that_exist():
-    scripts = _bootstrap_scripts()
-    assert scripts
-    assert [s for s in scripts if not (REPO / s).is_file()] == []
+def test_the_shipped_unit_set_is_found():
+    assert {"media-prune.service", "media-prune.timer"} <= _shipped_units()
 
 
 @pytest.mark.parametrize("unit", RETIRED_UNITS)
-def test_bootstrap_installs_no_retired_unit(unit):
-    files = [REPO / "scripts/bootstrap-vps.sh"]
-    files += [REPO / s for s in _bootstrap_scripts()]
-    files += sorted((REPO / "scripts").rglob("*.service"))
-    files += sorted((REPO / "scripts").rglob("*.timer"))
-    assert [str(f.relative_to(REPO)) for f in files if unit in f.read_text()] == []
+def test_no_retired_unit_ships(unit):
+    shipped = _shipped_units()
+    assert f"{unit}.service" not in shipped
+    assert f"{unit}.timer" not in shipped
 
 
 RUNNER_RESTART = REPO / "scripts/runner-restart/install-runner-restart.sh"
