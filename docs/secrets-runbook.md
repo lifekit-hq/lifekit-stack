@@ -174,8 +174,9 @@ legacy row. Owner firstmate, review 2026-10-15.
 CI, on every PR (`scripts/tests/test_secrets.py`): both files are SOPS
 dotenv with every value encrypted; their recipients equal `.sops.yaml`;
 every name is in the inventory and every inventory row is in its file; the
-gateway file holds exactly the names the platform patch references; the
-resolver's protocol; and, on the box's runner, the gateway file really
+gateway file holds exactly the names the platform patch references; every
+secret-shaped `${NAME}` a compose file interpolates has a row in the
+inventory; the resolver's protocol; and, on the box's runner, the gateway file really
 decrypts with the gateway key (values checked for presence, never printed).
 That decrypt check runs on a PR only when it changes the gateway file, the
 sops installer or `ci.yml`; it always runs on push to `main` and on a weekly
