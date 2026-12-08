@@ -21,7 +21,7 @@
 #     side worktree and the branch moves with checkout, which keeps them; checkout refuses,
 #     failing the tick, when the remote changed one of the same files.
 #
-# The weekly model pass (scripts/ensure-memory-vault-cleanup.sh) commits under its own author.
+# The weekly model pass (scripts/vault-writer/model_pass.py) commits under its own author.
 # While its .model-pass lock is under an hour old the tick does nothing, so the pass's
 # half-done edits never land in an auto: commit.
 set -euo pipefail

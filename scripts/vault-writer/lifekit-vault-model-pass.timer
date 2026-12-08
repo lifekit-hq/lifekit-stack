@@ -1,0 +1,14 @@
+[Unit]
+Description=Run the weekly vault model pass after the weekly vault audit
+
+[Timer]
+# 20 minutes after lifekit-vault-audit.timer (Sunday 03:30 London), the slot of
+# the memory-vault-cleanup cron it succeeds. The pass reads only the report that
+# audit wrote today; a stale report is logged as skipped.
+OnCalendar=Sun *-*-* 03:50:00 Europe/London
+# A Sunday the box was off runs at the next boot, after the audit (the unit's After=).
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

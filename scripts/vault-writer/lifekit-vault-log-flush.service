@@ -1,0 +1,25 @@
+[Unit]
+Description=Append doc-door's pending vault log lines to the /srv/memory vault
+# A fresh box has no vault clone until the operator copies it in; skip, not fail.
+ConditionPathExists=/srv/memory/.git
+ConditionPathExists=/var/lib/lifekit/doc-door/state.json
+
+[Service]
+Type=oneshot
+# lifekit is the gateway's uid: it owns the 0700 doc-door state, and owns the
+# vault. door.py stays the one reader and writer of its state; bin/log.sh
+# commits each line as memory-sync does (docs/runbook.md "Vault writer (host timers)").
+User=lifekit
+Group=lifekit
+Environment="DOC_DOOR_DIR=/var/lib/lifekit/doc-door" "VAULT=/srv/memory"
+Environment="GIT_AUTHOR_NAME=Kit (lifekit-vps)" "GIT_AUTHOR_EMAIL=lifekit-vps@dsdevq.life"
+Environment="GIT_COMMITTER_NAME=Kit (lifekit-vps)" "GIT_COMMITTER_EMAIL=lifekit-vps@dsdevq.life"
+ExecStart=/usr/bin/python3 /srv/lifekit-stack/skills/doc-door/door.py log-flush
+TimeoutStartSec=600
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/memory /var/lib/lifekit/doc-door
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX

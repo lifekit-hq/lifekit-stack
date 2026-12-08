@@ -1,0 +1,12 @@
+[Unit]
+Description=Append doc-door's pending vault log lines hourly
+
+[Timer]
+# The doc-door scans run at 07:45, 13:45 and 19:45 London; a report filed in one
+# is logged within the hour. A tick with nothing pending reads state.json and exits.
+OnCalendar=*-*-* *:05:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

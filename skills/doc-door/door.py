@@ -15,6 +15,9 @@ them on the server and keep one cited report per document (SKILL.md).
     door.py check                         the scan job's gate: "DOOR idle" or "DOOR wake"
     door.py mail-check                    the mail reader's gate: "MAIL idle" or "MAIL wake"
     door.py mail-idle                     when mail-check last found nothing
+    door.py log-flush                     append the vault log line of every
+                                          report that has none yet (the host's
+                                          vault writer runs it, never the agent)
 
 Toward Google it speaks MCP to two servers and calls only the tools in
 ALLOWED_TOOLS: three mail reads on the google-workspace server (Kit's personal
@@ -31,6 +34,13 @@ The accepted report itself is also copied into Drive by drive_upload.py (rclone,
 a drive.file-only consent of its own), once that consent is in; until then
 nothing is attempted. A failure there leaves the copy pending and the next scan
 retries it, and never fails the scan either.
+
+Each accepted report also gets one line in the vault's root log.md, through the
+vault's bin/log.sh, which commits it. The gateway mounts the vault read-only, so
+the scan and the report only mark the record `logged: false`; `log-flush` is run
+on the host by lifekit-vault-log-flush.timer (scripts/vault-writer, issue 917),
+the vault's one writer for these lines. It skips while the vault's weekly model
+pass holds `.model-pass` (under an hour old).
 
 `check` and `mail-check` are the trigger scripts' read-only questions (docs/runbook.md,
 "Gates for the scheduled mail jobs"): one mail search each and no model, so a tick with
@@ -339,7 +349,6 @@ def scan(days: int, limit: int) -> int:
 
 def _scan(days: int, limit: int) -> int:
     state = load_state()
-    flush_logs(state)
     copy_pending(state)
     docs = state["docs"]
     shown = 0
@@ -660,8 +669,10 @@ def log_line(rec: dict, doc_id: str) -> str:
     return f"doc-door: read {rec['title']} - proposed Drive folder {rec['folder']}, owner page {rec['page']}, report {doc_id}"
 
 
-def flush_logs(state: dict) -> None:
-    """Append the vault log line of every report that has none yet."""
+def flush_logs(state: dict) -> int:
+    """Append the vault log line of every report that has none yet; the count
+    still pending afterwards."""
+    left = 0
     for doc_id, rec in sorted(state["docs"].items()):
         if rec["status"] != "reported" or rec.get("logged"):
             continue
@@ -681,13 +692,47 @@ def flush_logs(state: dict) -> None:
                 env={**os.environ, "VAULT": str(VAULT)},
             )
             rec["logged"] = True
-        except Exception as exc:  # noqa: BLE001 - retried next scan
+        except Exception as exc:  # noqa: BLE001 - retried on the next flush
+            left += 1
             err = getattr(exc, "stderr", "") or str(exc)
             print(
                 f"log line for {doc_id} pending: {err.strip().splitlines()[-1][:120] if err.strip() else exc}",
                 file=sys.stderr,
             )
     save_state(state)
+    return left
+
+
+MODEL_PASS_LOCK = ".model-pass"
+MODEL_PASS_HOLD = 3600  # seconds: the pass's lock counts while it is this fresh
+
+
+def log_flush() -> int:
+    """The host writer's tick: 0 when every reported record is logged (or the
+    model pass holds the vault), 1 when a line stays pending."""
+    try:
+        age = (
+            datetime.now(timezone.utc).timestamp()
+            - (VAULT / MODEL_PASS_LOCK).stat().st_mtime
+        )
+    except OSError:
+        age = None
+    if age is not None and age < MODEL_PASS_HOLD:
+        print("model pass running, log flush skipped")
+        return 0
+    with state_lock():
+        state = load_state()
+        due = sum(
+            1
+            for r in state["docs"].values()
+            if r["status"] == "reported" and not r.get("logged")
+        )
+        if not due:
+            print("no log line pending")
+            return 0
+        left = flush_logs(state)
+    print(f"logged {due - left} of {due} pending line(s)")
+    return 1 if left else 0
 
 
 REPORT_FLAGS = {
@@ -765,7 +810,6 @@ def _report(doc_id: str, args: list[str] | None = None) -> int:
         page=fields["Page"],
     )
     save_state(state)
-    flush_logs(state)
     file_pending(state)
     copy_pending(state)
     print(
@@ -878,9 +922,6 @@ def check() -> int:
     if drive_upload.configured() and any(r.get("copy") != "filed" for r in reported):
         print("DOOR wake\na report copy is pending")
         return 0
-    if any(r["status"] == "reported" and not r.get("logged") for r in docs.values()):
-        print("DOOR wake\na vault log line is pending")
-        return 0
     try:
         ids = parse_search(
             Mcp(timeout=GATE_TIMEOUT).call(
@@ -982,6 +1023,8 @@ def main(argv: list[str]) -> int:
         return mail_check()
     if cmd == "mail-idle":
         return mail_idle()
+    if cmd == "log-flush" and not rest:
+        return log_flush()
     die(__doc__ or "", 2)
     return 2
 

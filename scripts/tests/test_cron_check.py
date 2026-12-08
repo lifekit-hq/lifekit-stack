@@ -371,202 +371,6 @@ def test_goal_checkin_check(tmp_path):
     assert_drift(run(lc.CHECKIN_SCRIPT, env, "--check"), "declared by")
 
 
-# --- memory-vault-cleanup: a fake of its own (it reads the list with jq) -------------
-
-MVC = SCRIPTS / "ensure-memory-vault-cleanup.sh"
-
-# A fake gateway: `cron list` prints the state file, `cron add`/`edit`/`enable`/`rm`
-# apply their flags to it, and every call is logged to calls.jsonl.
-MVC_FAKE_DOCKER = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
-state = pathlib.Path(os.environ["FAKE_STATE"])
-args = sys.argv[1:]
-if args[0] == "ps":
-    print("gw123")
-    sys.exit(0)
-cmd = args[args.index("openclaw") + 1:]
-data = json.loads(state.read_text())
-log = state.parent / "calls.jsonl"
-def flag(name):
-    return cmd[cmd.index(name) + 1] if name in cmd else None
-def apply(job):
-    p = job.setdefault("payload", {})
-    if flag("--command-argv") is not None:
-        p["argv"] = json.loads(flag("--command-argv"))
-        p["kind"] = "command"
-    if flag("--session") is not None:
-        job["sessionTarget"] = flag("--session")
-    if flag("--agent") is not None:
-        job["agentId"] = flag("--agent")
-    if flag("--cron") is not None:
-        job["schedule"] = {"expr": flag("--cron"), "tz": flag("--tz")}
-    d = job.setdefault("delivery", {})
-    if "--announce" in cmd:
-        d["mode"] = "announce"
-    for f, k in (("--channel", "channel"), ("--account", "accountId"), ("--to", "to")):
-        if flag(f) is not None:
-            d[k] = flag(f)
-with log.open("a") as f:
-    f.write(json.dumps(cmd) + "\n")
-if cmd[:2] == ["cron", "list"]:
-    print(json.dumps(data))
-elif cmd[:2] == ["cron", "add"]:
-    job = {"id": "new1", "name": flag("--name")}
-    apply(job)
-    data["jobs"].append(job)
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "rm"]:
-    data["jobs"] = [j for j in data["jobs"] if j["id"] != cmd[2]]
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "edit"]:
-    for job in data["jobs"]:
-        if job["id"] == cmd[2]:
-            apply(job)
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "enable"]:
-    for job in data["jobs"]:
-        if job["id"] == cmd[2]:
-            job["enabled"] = True
-    state.write_text(json.dumps(data))
-else:
-    sys.exit("unexpected: " + " ".join(cmd))
-"""
-
-
-@pytest.fixture
-def mvc_env(tmp_path):
-    state = tmp_path / "state.json"
-    state.write_text(json.dumps({"jobs": []}))
-    (tmp_path / "bin").mkdir(exist_ok=True)
-    env = {
-        **os.environ,
-        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
-        "FAKE_STATE": str(state),
-        "ENV_FILE": str(tmp_path / "absent.env"),
-    }
-    # The fake models add/edit/enable; it does not keep --message or --description,
-    # so extend it here.
-    docker = tmp_path / "bin/docker"
-    docker.write_text(
-        MVC_FAKE_DOCKER.replace(
-            '    if flag("--session") is not None:',
-            '    for f, k in (("--message", "message"),):\n'
-            "        if flag(f) is not None:\n"
-            "            p[k] = flag(f)\n"
-            '    if flag("--description") is not None:\n'
-            '        job["description"] = flag("--description")\n'
-            '    if "--no-deliver" in cmd:\n'
-            '        job["delivery"] = {"mode": "none"}\n'
-            '    if flag("--session") is not None:',
-            1,
-        ).replace(
-            '    d = job.setdefault("delivery", {})',
-            '    d = job.setdefault("delivery", {"mode": "none"})',
-            1,
-        )
-    )
-    docker.chmod(0o755)
-    return state, env
-
-
-def test_memory_vault_cleanup_check(tmp_path, mvc_env):
-    state, env = mvc_env
-    assert_drift(run(MVC, env, "--check"), "drift: cron 'memory-vault-cleanup'")
-    assert run(MVC, env).returncode == 0
-    assert_agrees(run(MVC, env, "--check"), "memory-vault-cleanup")
-    data = json.loads(state.read_text())
-    data["jobs"][0]["payload"]["message"] = "an older prompt"
-    state.write_text(json.dumps(data))
-    logged = len(writes(tmp_path / "calls.jsonl"))
-    assert_drift(
-        run(MVC, env, "--check"), "payload.message is not the declared message"
-    )
-    assert len(writes(tmp_path / "calls.jsonl")) == logged
-    # the converge puts the declared prompt back, and enables a paused row
-    data["jobs"][0]["enabled"] = False
-    state.write_text(json.dumps(data))
-    assert run(MVC, env).returncode == 0
-    assert_agrees(run(MVC, env, "--check"), "memory-vault-cleanup")
-
-
-def installed_mvc_message(state: Path, env) -> str:
-    assert run(MVC, env).returncode == 0
-    (job,) = json.loads(state.read_text())["jobs"]
-    return job["payload"]["message"]
-
-
-def test_memory_vault_cleanup_first_run_decides_every_call(mvc_env):
-    # The live vault's audits/needs-denys-state.json holds the calls the job used to
-    # post through notify-relay; none of them went through decide. A prompt that
-    # reads that list as "decided" would decide nothing on its first run (#731).
-    state, env = mvc_env
-    message = installed_mvc_message(state, env)
-    assert "needs-denys-state" not in message
-    assert "Read audits/m6-decided.json" in message
-    assert "(a missing file is an empty array)" in message
-
-
-def test_memory_vault_cleanup_keys_calls_not_wording(mvc_env):
-    # The model rewords and recounts a call week to week; matching on the line text
-    # decided and filed the same call a second time. The installed prompt keys the
-    # state on the finding, never on counts or wording, and drops keys no longer
-    # among the run's calls.
-    state, env = mvc_env
-    message = installed_mvc_message(state, env)
-    assert "A finding's key is '<rule> <path>'" in message
-    assert "A key never holds a count or the detail's other wording" in message
-    assert "never decide it again, however you word it this week" in message
-    assert '{"key", "verdict", "id"}' in message
-    assert "a key that is not among this run's calls drops out" in message
-
-
-def test_memory_vault_cleanup_keys_each_adapter_apart(mvc_env):
-    # The audit flags adapter-unverified once per adapter on system/adapters.md. With
-    # one '<rule> <path>' key for all of them, a newly unverified adapter matched the
-    # key an older one had left in m6-decided.json and was never decided.
-    state, env = mvc_env
-    message = installed_mvc_message(state, env)
-    assert "Make one call per finding and one per M3 subject" in message
-    assert "'adapter-unverified system/adapters.md ChatGPT, outbox write'" in message
-    assert "appears at most once in this run's calls" in message
-
-
-def test_memory_vault_cleanup_keys_contradictions_on_subject(mvc_env):
-    # latest.md lists contradiction candidates newest first under a subject heading;
-    # keying on the first page named merged two subjects sharing that page and
-    # re-filed a subject whose newest page changed.
-    state, env = mvc_env
-    message = installed_mvc_message(state, env)
-    assert "An M3 case's key is 'contradiction <subject>'" in message
-    assert "'contradiction career-target'" in message
-    assert "first page its candidate line names" not in message
-
-
-def mvc_envelope_templates(message: str) -> dict:
-    dec, found, i = json.JSONDecoder(), {}, 0
-    while (i := message.find('{"kind":', i)) != -1:
-        obj, i = dec.raw_decode(message, i)
-        found[obj["kind"]] = obj
-    return found
-
-
-def test_memory_vault_cleanup_envelope_subject_is_the_call_key(mvc_env):
-    # fleet-policy treats a call with the class and subject of an open or answered one
-    # as a repeat. With 'memory-vault: <page>' as the subject, the five
-    # adapter-unverified calls on system/adapters.md collided: one was filed, the rest
-    # came back refused-repeat and were recorded as decided without reaching the owner.
-    state, env = mvc_env
-    templates = mvc_envelope_templates(installed_mvc_message(state, env))
-    assert set(templates) == {"self", "call"}
-    keys = [
-        "adapter-unverified system/adapters.md ChatGPT, outbox write",
-        "adapter-unverified system/adapters.md Gemini, inbox read",
-    ]
-    for kind, template in templates.items():
-        subjects = {template["subject"].replace("<key>", k) for k in keys}
-        assert subjects == {f"memory-vault: {k}" for k in keys}, kind
-
-
 # --- the deploy check ---------------------------------------------------------------
 #
 # deploy.sh runs scripts/check-cron-declarations.sh, which since issue 842 is
@@ -584,7 +388,6 @@ SCRIPT_ROWS = {
     "goal-weekly-checkin": "ensure-goal-checkin-solved.sh",
     "learnclaw-morning": "ensure-learnclaw-morning.sh",
     "leetcode-daily": "ensure-leetcode-daily.sh",
-    "memory-vault-cleanup": "ensure-memory-vault-cleanup.sh",
     "needs-you-digest": "ensure-needs-you-digest.sh",
     "needs-you-mail-reader": "ensure-needs-you-digest.sh",
     "today-brief": "ensure-today-brief-fleet.sh",
@@ -613,6 +416,9 @@ RETIRED_ROWS = (
     "revisit-0016-queue-mechanics",
     "learnclaw-weekcount",
     "planning-reminder",
+    # Issue 917: the weekly vault model pass runs from a host timer
+    # (scripts/vault-writer); the operator removes its paused live row.
+    "memory-vault-cleanup",
 )
 
 # The seven retired rows the gateway held before the operator step, with their
@@ -625,6 +431,7 @@ LIVE_RETIRED = (
     ("evening_log_sweep", False),
     ("heartbeat-finance", False),
     ("revisit-0016-queue-mechanics", False),
+    ("memory-vault-cleanup", False),
 )
 
 # The rows the owner created by hand, as stubs apply can bring to their

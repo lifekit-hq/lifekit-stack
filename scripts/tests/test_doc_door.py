@@ -10,8 +10,10 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import os
 import stat
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -268,7 +270,12 @@ def test_report_filed_and_logged_without_facts(env, capsys):
         "Drive: filed in Employment" in (door.HOME / "reports" / f"{d}.md").read_text()
     )
     rec = door.load_state()["docs"][d]
-    assert rec["status"] == "reported" and rec["logged"] is True
+    # The gateway's vault is read-only: the report never writes the log line,
+    # the host's log-flush does (issue 917).
+    assert rec["status"] == "reported" and rec.get("logged") is not True
+    assert not (door.VAULT / "logged.txt").exists()
+    assert run(["log-flush"]) == 0
+    assert door.load_state()["docs"][d]["logged"] is True
     logged = (door.VAULT / "logged.txt").read_text()
     assert "Employment" in logged and "domains/career.md" in logged
     assert "January" not in logged and "two months" not in logged
@@ -375,14 +382,36 @@ def test_a_scan_with_nothing_new_prints_no_guide(env, capsys):
     assert "HOW TO REPORT" not in capsys.readouterr().out
 
 
-def test_log_failure_is_retried(env):
+def test_log_failure_is_retried(env, capsys):
     run(["scan"])
     d = doc_id()
     (door.VAULT / "bin/log.sh").write_text("exit 1\n")
     assert run(["report", d], GOOD) == 0
+    assert run(["log-flush"]) == 1
     assert door.load_state()["docs"][d].get("logged") is not True
+    assert f"log line for {d} pending" in capsys.readouterr().err
     (door.VAULT / "bin/log.sh").write_text('echo "$@" >> "$VAULT/logged.txt"\n')
     run(["scan"])
+    assert door.load_state()["docs"][d].get("logged") is not True  # the scan never logs
+    assert run(["log-flush"]) == 0
+    assert door.load_state()["docs"][d]["logged"] is True
+    assert run(["log-flush"]) == 0
+    assert capsys.readouterr().out.strip().endswith("no log line pending")
+    assert (door.VAULT / "logged.txt").read_text().count(d) == 1
+
+
+def test_log_flush_waits_for_the_model_pass(env, capsys):
+    run(["scan"])
+    d = doc_id()
+    assert run(["report", d], GOOD) == 0
+    lock = door.VAULT / ".model-pass"
+    lock.touch()
+    assert run(["log-flush"]) == 0
+    assert "model pass running" in capsys.readouterr().out
+    assert door.load_state()["docs"][d].get("logged") is not True
+    old = time.time() - 2 * 3600  # a lock the pass left behind past its hour
+    os.utime(lock, (old, old))
+    assert run(["log-flush"]) == 0
     assert door.load_state()["docs"][d]["logged"] is True
 
 
@@ -714,6 +743,10 @@ def test_list_prints_one_envelope_per_open_document_and_never_its_content(env, c
 def test_a_document_the_door_has_finished_is_not_listed(env, capsys):
     run(["scan"])
     assert run(["report", doc_id()], GOOD) == 0
+    capsys.readouterr()
+    [item] = listed(capsys)
+    assert item["state"] == "log-pending"
+    assert run(["log-flush"]) == 0
     capsys.readouterr()
     rec = door.load_state()["docs"][doc_id()]
     assert rec["drive"] == "filed" and rec["logged"] is True

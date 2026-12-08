@@ -85,7 +85,6 @@ def test_scan_gate_idle_on_a_fresh_install_with_an_empty_window(env, capsys):
     [
         ({"status": "converted"}, "waits for its report"),
         ({"drive": "pending"}, "Drive filing is pending"),
-        ({"logged": False}, "vault log line is pending"),
     ],
 )
 def test_scan_gate_wakes_for_pending_work_without_searching(env, capsys, rec, why):
@@ -93,6 +92,13 @@ def test_scan_gate_wakes_for_pending_work_without_searching(env, capsys, rec, wh
     rc, out = run(capsys, "check")
     assert rc == 0 and out.startswith("DOOR wake\n") and why in out
     assert FakeMcp.calls == []
+
+
+def test_scan_gate_does_not_wake_for_a_pending_vault_log_line(env, capsys):
+    # The host's log-flush appends it (issue 917): a scan could not, so waking
+    # the agent for it would only spend a model turn.
+    seed({"logged": False})
+    assert run(capsys, "check") == (0, "DOOR idle\n")
 
 
 def test_scan_gate_wakes_for_a_new_message(env, capsys):

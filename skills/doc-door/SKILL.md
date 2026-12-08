@@ -39,7 +39,7 @@ with the exact words from the document and their line. The script rejects a quot
 that line, a fact count outside 3 to 5, and identifier-shaped text (long number runs, IBANs,
 e-mail addresses, PPS numbers): describe those instead ("the account number", never the number).
 Never put an address, an ID or a bank detail in any field. Exit 3 lists what to fix: fix and file
-again. On success it prints the proposal; the script appends the vault log line itself.
+again. On success it prints the proposal. The vault log line is appended later on the host (`door.py log-flush`), never by you.
 
 ## 3. Answer
 

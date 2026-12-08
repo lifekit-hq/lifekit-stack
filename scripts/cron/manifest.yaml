@@ -99,26 +99,6 @@ jobs:
     delivery: {channel: telegram, account: reading, to: owner}
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
-  # Paused (issue 801): the pass edits and commits vault pages, and the
-  # vault is read-only in the gateway. It stays paused until the pass moves
-  # to a host actor with its own contract and vault write path. The weekly
-  # audit (lifekit-vault-audit.timer) keeps running, and its findings wait.
-  - name: memory-vault-cleanup
-    agent: kit
-    enabled: false
-    display_name: Memory vault cleanup
-    description: >-
-      Weekly model pass over the vault: model jobs M1-M4 and M6 on the findings
-      memory_vault_audit just wrote, committed as memory-model with model:
-      subjects; owner calls go through the relay decide, each once. Declared by
-      scripts/ensure-memory-vault-cleanup.sh (source: lifekit-stack).
-    schedule: {cron: "50 3 * * 0", tz: Europe/Dublin}
-    session: isolated
-    turn:
-      message: {file: scripts/cron/messages/memory-vault-cleanup.md}
-      timeout_seconds: 1200
-    delivery: none
-
   # Runs as the reader agent (docs/runbook.md, "Reader agent"); deploy's
   # ensure-doc-door.sh installs the skill and the gate and sets the same row.
   - name: doc-door

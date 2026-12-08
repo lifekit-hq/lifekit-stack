@@ -30,26 +30,6 @@ the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 | --- | --- | --- | --- |
 | learning-record | `/srv/memory/domains/learning.md` | md table | skills/leetcode-daily/daily.py next --record (through record.py) |
 
-## memory-vault-cleanup
-
-Paused (`enabled: false`, issue 801): its writes are the vault's pages, which kit does not
-declare and the gateway mounts read-only. The lint notes a paused row's undeclared writes
-instead of failing on them; enabling the row again fails the lint until the pass has a vault
-write path of its own.
-
-### Reads
-
-| Store | Path | Format |
-| --- | --- | --- |
-| vault | `/srv/memory` | md |
-
-### Writes
-
-| Store | Path | Format | Writer |
-| --- | --- | --- | --- |
-| vault | `/srv/memory` | md | |
-| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json, jsonl | skills/needs-you/needs_you.py |
-
 ## doc-door
 
 ### Reads
@@ -63,12 +43,6 @@ write path of its own.
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
 | doc-door | `/var/lib/lifekit/doc-door` | files | skills/doc-door/door.py |
-
-### Pending writes
-
-| Store | Path | Format | Writer | Reason |
-| --- | --- | --- | --- | --- |
-| vault | `/srv/memory/log.md` | md | vault bin/log.sh (skills/doc-door/door.py flush_logs; appends the line and commits it to the vault git) | blocked: the gateway mounts the vault read-only; issue 917 routes vault log lines through a host writer. door.py keeps the record `logged: false` and retries each scan |
 
 ## needs-you-mail-reader
 
