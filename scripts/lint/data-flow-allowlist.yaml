@@ -93,3 +93,98 @@ units:
     remove_by: 2027-02-26
   - unit: scripts/yt-tunnel/yt-tunnel.service
     remove_by: 2027-02-26
+
+# Provisional rows for scripts/lint/actor-contracts.py: a store, path or format an
+# actor's data-contract.md names before the vault's `## Data flow` table has it. Each
+# goes once the vault row carries it (a vault edit, never this repo's). An entry for an
+# existing row adds its path or formats to that row.
+rows:
+  - store: agent-notes
+    path: /srv/openclaw/config/agents/{career,finance,learnclaw}/workspace/memory
+    format: md
+    reason: >-
+      the session-memory notes of every agent but kit, in its own workspace (kit's are
+      the vault's agents/kit/memory); needs a row (issue 801)
+    remove_by: 2027-02-26
+  # The host units' contracts (scripts/<dir>/data-contract.md), issue 801.
+  - store: alert-inbox-state
+    path: ~/.local/state/lifekit-alert-inbox
+    format: json
+    reason: alert-inbox's seen-alerts state
+    remove_by: 2027-02-26
+  - store: kit-held
+    path: ~/.local/state/lifekit-kit-held
+    format: json
+    reason: kit_held.py's seen requests and filed record (fleet-publisher writes, unrouted reads)
+    remove_by: 2027-02-26
+  - store: fleet-publisher-cache
+    path: ~/.local/state/lifekit-fleet-publisher
+    format: json, txt
+    reason: the fleet publisher's cadence stamps and caches
+    remove_by: 2027-02-26
+  - store: identity-backups
+    path: /srv/openclaw/backups/identity
+    format: sql.gz
+    reason: the nightly Logto dump, read by the off-box backup
+    remove_by: 2027-02-26
+  - store: openclaw-media
+    path: /srv/openclaw/config/media/inbound
+    format: files
+    reason: the gateway's inbound media, pruned by media-prune
+    remove_by: 2027-02-26
+  - store: morning-brief-inbox
+    path: /var/lib/lifekit/morning-brief
+    format: md
+    reason: the morning brief's inbox and its archive, rotated by memory-rotate
+    remove_by: 2027-02-26
+  - store: agent-scout-log
+    path: /srv/openclaw/config/agents/*/workspace/scout
+    format: jsonl
+    reason: an agent's scout rejected and source-health logs, rotated by memory-rotate
+    remove_by: 2027-02-26
+  - store: openclaw-config-mirror
+    path: /srv/openclaw-config
+    format: md, json
+    reason: the git checkout openclaw-config-sync mirrors the live config into
+    remove_by: 2027-02-26
+  - store: fm-home-state
+    path: <home>/state
+    format: files
+    reason: >-
+      a firstmate home's state directory as a whole; scout-judge's sandbox grants it for the
+      inbox note's wake queue and request records
+    remove_by: 2027-02-26
+  - store: scout-judgments
+    path: <home>/data/scout
+    reason: the row's path written as a firstmate home, as the unit names it
+    remove_by: 2027-02-26
+  - store: fm-ledger
+    path: <home>/state/fleet-ledger-archive
+    reason: the monthly gzip archive of the ledger (lifekit-fleet-ledger-rotate.sh)
+    remove_by: 2027-02-26
+  - store: fm-deliverables
+    path: <home>/data/<task>/.lavish/board.html
+    format: html
+    reason: the call board the fleet publisher renders when FLEET_LAVISH_AXI is set
+    remove_by: 2027-02-26
+  - store: intake
+    format: txt
+    reason: intake-shape's .shape-since stamp
+    remove_by: 2027-02-26
+  - store: learnharness-copy
+    path: /var/lib/lifekit/learnharness
+    reason: learnharness-sync's sandbox grants the copy's parent directory
+    remove_by: 2027-02-26
+  - store: openclaw-runtime
+    path: /srv/openclaw/config/agents/*/sessions
+    reason: the agents' session logs, which memory-rotate compresses and deletes
+    remove_by: 2027-02-26
+  - store: rotation-log
+    path: /var/lib/lifekit/rotation
+    format: txt
+    reason: logrotate's state and the rotation heartbeat beside the run log
+    remove_by: 2027-02-26
+  - store: vault
+    format: jsonl
+    reason: system/scout_log.jsonl, which memory-rotate truncates
+    remove_by: 2027-02-26

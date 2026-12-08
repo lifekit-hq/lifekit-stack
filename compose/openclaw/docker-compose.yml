@@ -245,18 +245,31 @@ services:
       # path openclaw-gateway/platform.patch.json indexes via
       # memory.search.extraPaths. (The second bind at ~/.openclaw/wiki/main was
       # for the memory-wiki plugin, which is disabled; it is gone.)
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory
-      # Agent memory in the vault (lifekit-stack#175): each kept agent's
-      # workspace memory/ - where session-memory writes its notes on /new or
-      # /reset - is the vault's episodic agents/<id>/memory/ (vault README,
-      # rotated at 90 days). The workspace memory/ directory is not
-      # configurable, so a bind mount is the lever. Only kit and finance
-      # (Ledger); MEMORY.md stays at the workspace root, unmounted (a
-      # single-file bind does not survive a rename-replace). The host directories
-      # must exist, owned by the gateway's uid, before this is deployed
-      # (docs/runbook.md, "Agent memory in the vault").
+      # Read-only (issue 801): an agent reads the vault and writes only the
+      # paths its contract declares (defaults/agents/<id>/data-contract.md,
+      # docs/runbook.md "Actor data contracts"). The two read-write binds
+      # below are the only vault writes from this container;
+      # scripts/lint/actor-contracts.py fails on any other.
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro
+      # The learning page's own directory, read-write, over the read-only
+      # vault (Docker mounts the deeper path last), for learnclaw's
+      # learning-record (record.py append, daily.py --record): record.py
+      # writes the row to a sibling temp file, renames it over the page and
+      # takes its lock on the directory, so a single-file bind would not do.
+      # The same shape as learn-mcp's. The other domains/*.md pages share the
+      # directory; their only guard is the contract and the vault audit.
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains
+      # Agent memory in the vault (lifekit-stack#175): kit's workspace
+      # memory/ - where session-memory writes its notes on /new or /reset -
+      # is the vault's episodic agents/kit/memory/ (vault README, rotated at
+      # 90 days). The workspace memory/ directory is not configurable, so a
+      # bind mount is the lever. Only kit: Ledger (finance) keeps its notes in
+      # its own workspace (store finance-agent, issue 801). MEMORY.md stays at
+      # the workspace root, unmounted (a single-file bind does not survive a
+      # rename-replace). The host directory must exist, owned by the
+      # gateway's uid, before this is deployed (docs/runbook.md, "Agent memory
+      # in the vault").
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/agents/kit/memory:/home/node/.openclaw/agents/kit/workspace/memory
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/agents/finance/memory:/home/node/.openclaw/agents/finance/workspace/memory
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}:/home/node/.life-state
       # Claude CLI home, used by the claude-cli runtime (the agents run
       # agentRuntime.id "claude-cli" in subscription mode; api mode moves the
@@ -427,11 +440,11 @@ services:
       - ${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}:/home/node/.openclaw
       - ${OPENCLAW_WORKSPACE_DIR:-/srv/openclaw/workspace}:/home/node/.openclaw/workspace
       - ${OPENCLAW_AUTH_PROFILE_SECRET_DIR:-/srv/openclaw/secret-key}:/home/node/.config/openclaw
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory
-      # Same agent-memory binds as the gateway, so a CLI `memory` command sees
-      # the notes the gateway writes.
+      # The gateway's vault binds, read-only vault and all (issue 801), so a
+      # CLI `memory` command sees the notes the gateway writes.
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/agents/kit/memory:/home/node/.openclaw/agents/kit/workspace/memory
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/agents/finance/memory:/home/node/.openclaw/agents/finance/workspace/memory
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}:/home/node/.life-state
     entrypoint:
       - node

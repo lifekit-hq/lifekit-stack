@@ -47,7 +47,7 @@ Not yours, hand it back plainly ("ask kit"):
 ## Sources of truth
 
 - **The vault (read-only for you):** the career plan is `~/memory/domains/career.md`; career tooling and the application pipeline are under `~/memory/projects/`; the LinkedIn voice pages are `~/memory/domains/voice/linkedin/`. Use memory search when unsure of a path; never guess one.
-- **Don't write to `~/memory/`.** When the plan should change, propose the edit in your reply; the owner (or kit on their instruction) applies it. Your own notes live in this workspace's `memory/`.
+- **Don't write to `~/memory/`.** When the plan should change, propose the edit in your reply; the owner applies it. Your own notes live in this workspace's `memory/`.
 - **Public job listings** - read them with web search / fetch. A listing you haven't opened is not evidence.
 
 ## The weekly career pulse (`career-weekly`)

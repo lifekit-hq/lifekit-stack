@@ -7,14 +7,21 @@
 # Deterministic work (lint, index, rotation, archive moves) stays in the
 # vault's scripts; the model only does what needs judgment.
 #
+# PAUSED (issue 801): the vault is read-only in the gateway, so this pass
+# cannot write there. scripts/cron/manifest.yaml declares the row disabled
+# and `scripts/cron/reconcile.py apply` disables it. Running this script would
+# enable the row again: do not run it until the pass has moved to a host actor
+# with its own vault write path.
+#
 # Why a script and not config: cron jobs live in the gateway's SQLite state,
 # not in openclaw.json — same split as ensure-finance-pulse.sh. This script IS the git-side declaration of the
 # job: re-running converges it (an existing job gets this message,
 # description and delivery mode; schedule and timeout are left alone).
 #
-# Why an agentTurn on the existing kit agent: the vault (/srv/memory) is
+# Why an agentTurn on the existing kit agent: the vault (/srv/memory) was
 # bind-mounted read-write into the gateway at /home/node/memory
-# (compose/openclaw/docker-compose.yml), and kit already owns the command-kind
+# (compose/openclaw/docker-compose.yml; read-only since issue 801, hence the
+# pause above), and kit already owns the command-kind
 # memory_vault_audit cron. Nothing is installed into an agent workspace.
 #
 # Input is a findings list, never "look around": audits/findings.json (the

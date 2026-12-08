@@ -37,7 +37,8 @@ typed layer it compiled (`claims[]`, entities/syntheses/reports) was retired fro
 
 ## The model pass (`memory-vault-cleanup`)
 
-This job only does the mechanical half. `memory-vault-cleanup`
+Paused since issue 801: the vault is read-only in the gateway, so the pass cannot write there
+(`docs/runbook.md` "The memory-vault-cleanup cron"). This job only does the mechanical half. `memory-vault-cleanup`
 (`../ensure-memory-vault-cleanup.sh`) is an agent-turn cron 20 minutes later
 on the `kit` agent: it runs the vault's model jobs M1-M4 and M6 on the findings
 this cron just wrote (`audits/findings.json` and two sections of

@@ -146,9 +146,13 @@ jobs:
     delivery: {channel: telegram, account: reading, to: owner}
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
+  # Paused (issue 801): the pass edits and commits vault pages, and the
+  # vault is read-only in the gateway. It stays paused until the pass moves
+  # to a host actor with its own contract and vault write path. The weekly
+  # audit (lifekit-vault-audit.timer) keeps running, and its findings wait.
   - name: memory-vault-cleanup
     agent: kit
-    enabled: true
+    enabled: false
     display_name: Memory vault cleanup
     description: >-
       Weekly model pass over the vault: model jobs M1-M4 and M6 on the findings

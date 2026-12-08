@@ -219,7 +219,9 @@ def test_no_heartbeat_keys_the_2026_11_9_schema_rejects():
 # no agent, fallback or cron runs on the codex agent runtime.
 ROUTED_PROVIDERS = {"anthropic", "openai"}
 UNROUTED_PROVIDERS = {"codex", "google", "kie", "ollama", "openrouter", "vllm", "xai"}
-MEMORY_AGENTS = ("kit", "finance")
+# Kit's session notes are the one agent memory in the vault; Ledger's stay in its
+# workspace since issue 801 (the vault is read-only in the gateway).
+MEMORY_AGENTS = ("kit",)
 
 
 def test_plugin_allowlist_keeps_what_the_stack_runs():
@@ -291,6 +293,8 @@ def test_agent_memory_lives_in_the_vault():
                 f"/home/node/.openclaw/agents/{agent}/workspace/memory"
             )
             assert want in mounts, f"{service} lacks the {agent} memory mount"
+        assert not [m for m in mounts if "agents/finance/memory" in m]
+        assert "${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro" in mounts
         # MEMORY.md stays in the workspace; a single-file bind does not
         # survive a rename-replace.
         assert not [m for m in mounts if "MEMORY.md" in m]
