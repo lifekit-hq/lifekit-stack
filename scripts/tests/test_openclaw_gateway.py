@@ -187,7 +187,6 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-learnclaw-morning.sh"],
     ["scripts/ensure-learnclaw.sh"],
     ["scripts/ensure-leetcode-daily.sh"],
-    ["scripts/ensure-memory-vault-cleanup.sh"],
     ["scripts/ensure-needs-you-digest.sh"],
     ["scripts/ensure-needs-you.sh"],
     ["scripts/ensure-reader-agent.sh"],

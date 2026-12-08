@@ -1,0 +1,31 @@
+[Unit]
+Description=Weekly vault model pass: model jobs M1-M4 and M6 on the findings the weekly audit just wrote
+# A fresh box has no vault clone until the operator copies it in; skip, not fail.
+ConditionPathExists=/srv/memory/.git
+After=docker.service lifekit-vault-audit.service
+# The owner calls the turn listed reach Kit from their own unit, which has the
+# docker socket this one hides (docs/runbook.md "Vault writer (host timers)").
+OnSuccess=lifekit-vault-owner-calls.service
+
+[Service]
+Type=oneshot
+# The admin account: it has Claude Code logged in and writes the vault through
+# its ACL. scripts/vault-writer/install-vault-writer.sh substitutes the
+# placeholders; the runner and its prompt run from the deploy checkout, so a
+# merge is live on the next run (docs/runbook.md "Vault writer (host timers)").
+User=__ADMIN_USER__
+Environment="PATH=__UNIT_PATH__" "MODEL_PASS_CLAUDE=__CLAUDE_BIN__" "MODEL_PASS_VAULT=/srv/memory"
+ExecStart=/usr/bin/python3 __REPO_DIR__/scripts/vault-writer/model_pass.py
+TimeoutStartSec=1800
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# The vault is its one write; Claude Code's home is runtime (session and
+# credential refresh), not a store.
+ReadWritePaths=/srv/memory -__ADMIN_HOME__/.claude -__ADMIN_HOME__/.claude.json
+# The admin account is in the docker group: the turn reads vault text, so it
+# gets no docker socket (/var/run is a link to /run), no /run/user, whose
+# user-manager bus would start a docker command outside this sandbox, and no
+# ~/.ssh, whose key would open a loopback ssh session outside it.
+InaccessiblePaths=-/run/docker.sock -/run/user -__ADMIN_HOME__/.ssh

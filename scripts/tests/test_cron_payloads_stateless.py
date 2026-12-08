@@ -85,7 +85,6 @@ def test_the_declared_payloads_are_all_found():
     for expected in (
         "scripts/finance-pulse.md",
         "scripts/ensure-needs-you-digest.sh",
-        "scripts/ensure-memory-vault-cleanup.sh",
         "scripts/ensure-today-brief-fleet.sh",
     ):
         assert (

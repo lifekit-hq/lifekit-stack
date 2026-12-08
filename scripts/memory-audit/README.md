@@ -35,13 +35,11 @@ Retired with this change: `vault-lint.py`, `vault-autofix.py`, `vault-rotate.py`
 `gen-report.py` and their pytest suite (git history keeps them). `openclaw wiki compile` is no longer part of the audit: the
 typed layer it compiled (`claims[]`, entities/syntheses/reports) was retired from the vault.
 
-## The model pass (`memory-vault-cleanup`)
+## The model pass (`lifekit-vault-model-pass.timer`)
 
-Paused since issue 801: the vault is read-only in the gateway, so the pass cannot write there
-(`docs/runbook.md` "The memory-vault-cleanup cron"). This job only does the mechanical half. `memory-vault-cleanup`
-(`../ensure-memory-vault-cleanup.sh`) is an agent-turn cron 20 minutes later
-on the `kit` agent: it runs the vault's model jobs M1-M4 and M6 on the findings
-this cron just wrote (`audits/findings.json` and two sections of
-`audits/latest.md`), commits each job as `memory-model` with a `model:` subject,
-and decides each owner call once through the kit-relay `decide` verb. See
-`docs/runbook.md` "The memory-vault-cleanup cron".
+This job only does the mechanical half. The model pass is a host timer 20 minutes later
+(`../vault-writer/`, issue 917; it was the `memory-vault-cleanup` Kit cron until the vault went
+read-only in the gateway): one `claude -p` turn runs the vault's model jobs M1-M4 and M6 on the
+findings this job just wrote (`audits/findings.json` and two sections of `audits/latest.md`),
+commits each job as `memory-model` with a `model:` subject, and lists its owner calls, which
+`lifekit-vault-owner-calls.service` then decides once each through the kit-relay `decide` verb. See `docs/runbook.md` "Vault writer (host timers)".

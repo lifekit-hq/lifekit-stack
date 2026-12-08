@@ -37,6 +37,7 @@ reply-pusher scripts/reply-pusher/install-reply-pusher.sh scripts/reply-pusher/r
 runner-restart scripts/runner-restart
 scout scripts/scout/install-scout.sh scripts/scout/lifekit-scout.service scripts/scout/lifekit-scout.timer scripts/scout/lifekit-scout-judge.service scripts/scout/lifekit-scout-judge.timer scripts/scout/scout-judge.sh scripts/scout/judge-run.sh
 unrouted scripts/unrouted/install-unrouted.sh scripts/unrouted/lifekit-unrouted.service scripts/unrouted/lifekit-unrouted.timer
+vault-writer scripts/vault-writer/install-vault-writer.sh scripts/vault-writer/lifekit-vault-model-pass.service scripts/vault-writer/lifekit-vault-model-pass.timer scripts/vault-writer/lifekit-vault-owner-calls.service scripts/vault-writer/lifekit-vault-log-flush.service scripts/vault-writer/lifekit-vault-log-flush.timer
 vault-audit scripts/memory-audit/install-vault-audit.sh scripts/memory-audit/lifekit-vault-audit.service scripts/memory-audit/lifekit-vault-audit.timer
 vault-door scripts/vault-door/install-vault-door.sh scripts/vault-door/vault_door.py scripts/vault-door/lifekit-vault-door-bridge.service scripts/vault-door/lifekit-vault-door-bridge.timer
 workspace-pointers scripts/workspace-pointers defaults/workspace-pointers
@@ -55,7 +56,6 @@ kit-cron-models scripts/ensure-kit-cron-models.sh
 learnclaw scripts/ensure-learnclaw.sh defaults/agents/learnclaw skills/learning-record skills/leetcode-daily
 learnclaw-morning scripts/ensure-learnclaw-morning.sh
 leetcode-daily scripts/ensure-leetcode-daily.sh
-memory-vault-cleanup scripts/ensure-memory-vault-cleanup.sh
 needs-you scripts/ensure-needs-you.sh skills/needs-you
 needs-you-digest scripts/ensure-needs-you-digest.sh scripts/doc-door-gate/mail.js
 reader-agent scripts/ensure-reader-agent.sh defaults/agents scripts/ledger-persona/ledger-persona.py
