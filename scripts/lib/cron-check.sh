@@ -15,8 +15,9 @@
 # Exit codes in --check mode: 0 the live row agrees with the declaration; 1
 # drift (the row is missing, or the verify names a field that differs); 2 bad
 # usage; 3 the check could not run (no gateway container, no owner chat id,
-# unreadable cron list). scripts/check-cron-declarations.sh runs every --check,
-# labels 1 drift and any other non-zero error, and the deploy fails on either.
+# unreadable cron list). The deploy no longer runs these: since issue 842 it
+# checks scripts/cron/manifest.yaml with scripts/cron/reconcile.py --check
+# (scripts/check-cron-declarations.sh).
 # Converge mode keeps exit 1 for all of these.
 
 CRON_CHECK=0

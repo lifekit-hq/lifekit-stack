@@ -693,17 +693,32 @@ fi
 
 # ─── Cron declarations: every declared job matches what runs live ──────────
 #
-# scripts/check-cron-declarations.sh runs every cron-installing ensure-*.sh
-# with --check (writes nothing) and prints one line per declaration. It runs on
-# every deploy, path gate or not: a live row can drift without a repo change
-# (paused by hand, moved to another agent, a refused edit). Drift, or a check
-# that could not run, goes red after the rest of the deploy like the contract
-# above; the fix is the named script run without --check, or a change to it
+# scripts/check-cron-declarations.sh runs scripts/cron/reconcile.py --check
+# (writes nothing): one line per row scripts/cron/manifest.yaml declares, and
+# per store-wide rule finding (an enabled row announcing on an unsupported
+# channel such as "last", a Kit row off the cron model). It runs on every
+# deploy, path gate or not: a live row can drift without a repo change (paused
+# by hand, moved to another agent, a refused edit). Drift, or a check that
+# could not run, goes red after the rest of the deploy like the contract above;
+# the fix is the operator's `reconcile.py apply`, or a manifest change
 # (docs/runbook.md, "Cron declarations check").
 say "cron declarations: declared jobs match live"
 ENV_FILE="${ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
   bash "${REPO_DIR}/scripts/check-cron-declarations.sh" \
-  || fail_later "cron declarations: a declared cron job does not match live (table above); run the named ensure script or fix its declaration per docs/runbook.md \"Cron declarations check\""
+  || fail_later "cron declarations: a cron row does not match scripts/cron/manifest.yaml (table above); run python3 scripts/cron/reconcile.py apply or fix the manifest per docs/runbook.md \"Cron declarations check\""
+
+# ─── Fleet-gate relay key: the gateway can file its P16 stops ───────────────
+#
+# The gateway mounts ${LIFEKIT_SECRETS_DIR}/oc-relay at /run/lifekit/oc-relay,
+# and the fleet-gate plugin files every P16 stop it blocks with
+# `ssh -F /run/lifekit/oc-relay/ssh_config`. The deploy cannot create that key
+# (no sudo, and the line goes into the admin account's authorized_keys), so
+# Docker leaves the directory empty and every stop says filing it failed
+# (issue 813). Without the ssh_config, key and pinned host key this goes red
+# like the assertions above; the fix is the one root step it names.
+say "fleet-gate relay key: ssh_config in place"
+bash "${REPO_DIR}/scripts/oc-relay/install-oc-relay.sh" --check \
+  || fail_later "fleet-gate relay: the gateway cannot file its P16 stops (no ssh_config, key or pinned host key, lines above); as root: sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh (docs/runbook.md \"openclaw sender (fleet-gate stops)\")"
 
 # ─── Docker builder cache cap + log opts: host fact the repo owns, report-only
 #

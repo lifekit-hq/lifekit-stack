@@ -33,6 +33,7 @@ ledger-persona-check scripts/ledger-persona/install-ledger-persona-check.sh scri
 media-prune scripts/media-prune
 memory-rotate scripts/rotate/install-memory-rotate.sh scripts/rotate/memory-rotate.sh scripts/rotate/memory-rotate.service scripts/rotate/memory-rotate.timer
 memory-sync scripts/sync/install-memory-sync.sh scripts/sync/memory-sync.service scripts/sync/memory-sync.sh scripts/sync/memory-sync.timer
+oc-relay scripts/oc-relay/install-oc-relay.sh
 offbox-backup scripts/offbox-backup/install-offbox-backup.sh scripts/offbox-backup/lifekit-offbox-backup.service scripts/offbox-backup/lifekit-offbox-backup.timer scripts/offbox-backup/lifekit-offbox-verify.service scripts/offbox-backup/lifekit-offbox-verify.timer
 ops-door-escalate scripts/ops-door/install-ops-door.sh scripts/ops-door/ops-door-escalate.service scripts/ops-door/ops-door-escalate.timer
 reply-pusher scripts/reply-pusher/install-reply-pusher.sh scripts/reply-pusher/reply_pusher.py scripts/reply-pusher/lifekit-reply-pusher.service scripts/reply-pusher/lifekit-reply-pusher.path

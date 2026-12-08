@@ -1,0 +1,1 @@
+ Problems: from the same JSON, when status_page.problems is an object, print its line field exactly as given, as one line (never more than one line, never reworded or split), after the Fleet notes; when status_page.problems is null or absent, print no Problems line and no placeholder.

@@ -270,20 +270,19 @@ as `lifekit-fleet-scheduled.py`), sorted timers, cron rows, intents, then name:
 | `schedule` | The timer's `On*=` keys joined with `; `; `cron <expr> (<tz>)`, `every <n><unit>` or `at <iso>` for a cron row; `when: <trigger keywords>` for an intent |
 | `next_run_epoch`, `last_run_epoch` | From `systemctl list-timers` or the cron row's state; an intent's last run is its last firing and it has no next run; `null` when unknown |
 | `last_result` | The service's systemd `Result` (`running` while it runs), the cron row's last run status, or the intent's status (`pending`, `armed`, `fired`, or `expired` once its date has passed: it no longer fires) |
-| `script` | The repo file that declares it: the `.timer` file, or the `scripts/ensure-*.sh` naming the cron row; `null` for a live row nothing in the repo declares, and for intents |
+| `script` | The repo file that declares it: the `.timer` file, or `scripts/cron/manifest.yaml` for a declared cron row; `null` for a live row nothing in the repo declares, and for intents |
 | `state` | `live`; `disabled` (a cron row switched off); `missing` (declared in the repo but absent from systemd or the gateway); `unknown` (that side could not be read, or its cached gateway rows are stale) |
 | `stale_seconds` | Cron rows and intents only, and only when `unknown` from the gateway side: how long ago that part was last read; `null` when it never was |
 | `expires_epoch`, `id` | Intents only: when it lapses, and its id |
 
 - **Declared comes from the checkout, at install.** The installer writes
   `lifekit-fleet-scheduled.json` beside the script (`scheduled.py manifest`): the
-  repo's timer files and the cron rows each declaring script names
-  (`check-cron-declarations.sh --list`, through `cron_check_declares` in
-  `scripts/lib/cron-check.sh`, the same declarations the deploy sweep checks),
-  each with its script's top-level `AGENT=` (`null` when it has none), which
-  owns the stalled row when the gateway lists no such cron (see "Stalled items").
-  The publisher never reads the checkout; a new timer or declaring script shows
-  after a re-install.
+  repo's timer files and the cron rows `scripts/cron/manifest.yaml` declares
+  (`check-cron-declarations.sh --list`, the same rows the deploy check
+  compares), each with the agent its manifest entry names (`null` for a row
+  created by hand, which names none), which owns the stalled row when the
+  gateway lists no such cron (see "Stalled items"). The publisher never reads
+  the checkout; a new timer or declared row shows after a re-install.
 - **Live comes from systemd every run, and from the gateway on cadence.**
   `openclaw cron list --all --json` takes about ten seconds, so the slow
   `scheduled` section caches it with the intents in the state directory, and
@@ -463,7 +462,7 @@ line), never a guess.
 | fm-inbox note (`<home>/state/inbox/*.note` of each home; acknowledging moves it to `handled/`) | pending for `inbox.hours` (48) | `inbox.hours` | the note's `at` | `inbox.owner` (`firstmate`) |
 | Intake-door spool (issue 744: a hand-off the door could not file stays in its spool, retried every ten minutes) | its oldest hand-off has waited `intake_spool.hours` (6): one row for the spool, the oldest hand-off's, carrying its `attempts` and `last_reason` (devclaw's refusal), `pending` (all waiting), `kind` `idea`, `stage` `capture`, `store` `intake-door`, `state` `spooled`; `id` is the hand-off's key, `title` `intake hand-off for <project>` | `intake_spool.hours` | when the oldest hand-off was spooled | `intake_spool.owner` (`ops`) |
 | Ops-door spool (issue 744: a repeated alert's Tier 2 call waits here for the host drainer, which runs every minute) | its oldest call has waited `ops_spool.minutes` (15): one row for the spool, the oldest call's, with `pending`, `kind` `ops`, `stage` `capture`, `store` `ops-door`, `state` `spooled`; `id` is the call id, `title` the call's. The drainer keeps no attempt count: `attempts` is `null`, and `last_reason` is `malformed request` when the drainer would refuse the file, else `null` | `ops_spool.minutes` | the oldest call file's modification time | `ops_spool.owner` (`ops`) |
-| OpenClaw cron job (issue 738: the enabled rows of `openclaw cron list`, as `scheduled.py gateway` caches them in `scheduled-gateway.json` of the state directory) | its last `cron.failed_runs` (2) runs in a row failed (`consecutiveErrors`; a failed last run with no count is one), or its next run time passed more than `cron.late_hours` (6) ago, or the repo declares it (the install-time manifest, `FLEET_SCHEDULED_MANIFEST`) and the gateway lists no row of that name (`run-missing`, since the install). One row per job, the failure first; the cache must have been read within the hour, else the source is unread | `cron.failed_runs`, `cron.late_hours` | the last run (failed), or the missed next run time (late) | the job's agent when it is an owner, else `cron.owner` (`ops`); a declared row whose script has no top-level `AGENT=`, or that lives on a second agent (`needs-you-mail-reader`), has no agent and falls to `cron.owner` |
+| OpenClaw cron job (issue 738: the enabled rows of `openclaw cron list`, as `scheduled.py gateway` caches them in `scheduled-gateway.json` of the state directory) | its last `cron.failed_runs` (2) runs in a row failed (`consecutiveErrors`; a failed last run with no count is one), or its next run time passed more than `cron.late_hours` (6) ago, or the repo declares it (the install-time manifest, `FLEET_SCHEDULED_MANIFEST`) and the gateway lists no row of that name (`run-missing`, since the install). One row per job, the failure first; the cache must have been read within the hour, else the source is unread | `cron.failed_runs`, `cron.late_hours` | the last run (failed), or the missed next run time (late) | the job's agent when it is an owner, else `cron.owner` (`ops`); a declared row whose manifest entry names no agent (one created by hand) falls to `cron.owner` |
 | Captain call | not marked stalled: every open call, aged ones included (above, "Aged captain calls stay counted"), is listed in `decisions_open` with its `days_waited` | - | - | - |
 
 - **Shape.** `records[].stalled` and `queue.top[].stalled` are `null` or
