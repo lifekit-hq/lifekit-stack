@@ -782,6 +782,7 @@ def test_the_unit_runner_replays_the_units_sandbox_as_its_user(tmp_path):
         assert f"--uid={ME}" in argv and "--wait" in argv
         assert argv[argv.index("ProtectSystem=strict") - 1] == "-p"
         assert "ReadWritePaths=-/var/lib/lifekit/learnharness" in argv
+        assert not any(a.startswith("ReadOnlyPaths=") for a in argv)
         assert argv[-5:] == [
             "/bin/sh",
             "-c",
@@ -789,6 +790,29 @@ def test_the_unit_runner_replays_the_units_sandbox_as_its_user(tmp_path):
             "sh",
             target,
         ]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the runner refuses uid 0 smokes")
+def test_the_unit_runner_replays_the_units_read_only_paths(tmp_path):
+    # Issue 959: a ReadOnlyPaths= under the unit's ReadWritePaths is replayed
+    # too, so the probe of the narrowed directory is refused.
+    doc, calls = run_units(
+        tmp_path,
+        [
+            unit_def(
+                read_write_paths=["/srv/memory"],
+                read_only_paths=["/srv/memory/domains/learning"],
+                allowed={"path": "/srv/memory"},
+                refused={"path": "/srv/memory/domains/learning"},
+            )
+        ],
+        {"/srv/memory": 0, "/srv/memory/domains/learning": 10},
+    )
+    assert doc["units"] == {"learnharness-sync": {"allowed": 0, "refused": 10}}
+    for argv in calls:
+        assert "ReadWritePaths=-/srv/memory" in argv
+        i = argv.index("ReadOnlyPaths=-/srv/memory/domains/learning")
+        assert argv[i - 1] == "-p"
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="the runner refuses uid 0 smokes")
@@ -803,6 +827,8 @@ def test_the_unit_runner_replays_the_units_sandbox_as_its_user(tmp_path):
         {"refused": {"path": "/srv/memory/$(id)"}},
         {"read_write_paths": ["/ok", "/srv/memory/a b"]},
         {"read_write_paths": "/srv/memory"},
+        {"read_only_paths": "/srv/memory/domains/learning"},
+        {"read_only_paths": ["/srv/memory/domains/../x"]},
     ],
 )
 def test_the_unit_runner_refuses_any_unexpected_definition(tmp_path, bad):

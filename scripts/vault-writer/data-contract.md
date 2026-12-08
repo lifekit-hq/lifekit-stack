@@ -66,7 +66,8 @@ the gateway. It commits `audits/m6-decided.json` as `memory-model`, keeping a re
 ## lifekit-vault-log-flush.service
 
 Runs `door.py log-flush` from the deploy checkout: door.py stays the one reader and writer of its
-state. Skips while the model pass holds `.model-pass`.
+state. Skips while the model pass holds `.model-pass`. Its sandbox makes the learning record's
+directory read-only (`ReadOnlyPaths=`), so the vault write cannot reach it (issue 959).
 
 ### Reads
 

@@ -54,7 +54,8 @@ where it says never (expect it to be refused), with the shell command for each.
 Classes: `agent` (in the gateway, through its mounts), `cron` (an enabled row with a
 declared write, in the gateway as its agent: the row's write, its agent's never) and
 `unit` (a strict-sandboxed unit with a named User, replayed by systemd-run with the
-unit's ReadWritePaths, its refused probe the first never path outside them). The
+unit's ReadWritePaths and ReadOnlyPaths, its refused probe the first never path
+outside the former or under the latter). The
 probe is PROBE_SH: exit 0 the write landed, 10 it was
 refused, 11 the directory is missing (never a pass). scripts/capability-gauge runs
 the agent and cron smokes, and its root ExecStartPre runner the unit ones (issue 918).
@@ -262,6 +263,7 @@ class Unit:
     exec_paths: list[str]
     user: str
     strict: bool
+    read_only: list[str] = field(default_factory=list)  # ReadOnlyPaths=
 
 
 def unit_info(path: Path, repo: Path) -> Unit:
@@ -294,6 +296,12 @@ def unit_info(path: Path, repo: Path) -> Unit:
         exec_paths=exec_paths,
         user=(d.get("User") or [""])[-1],
         strict=any(v.strip() == "strict" for v in d.get("ProtectSystem", [])),
+        read_only=[
+            p.lstrip("-+").rstrip("/")
+            for v in d.get("ReadOnlyPaths", [])
+            for p in v.split()
+            if p.lstrip("-+").startswith("/")
+        ],
     )
 
 
@@ -840,13 +848,19 @@ def smokes(fleet: Fleet) -> list[dict]:
             for p, how in u.writes
             if how in ("ReadWritePaths", "StateDirectory") and p.startswith("/")
         ]
+        ro = u.read_only
         ok = next((e.path for e in c.writes if e.path.startswith("/")), None)
+        # The first never path the sandbox refuses: outside its ReadWritePaths,
+        # or under a ReadOnlyPaths= that narrows them (issue 959).
         no = next(
             (
                 e.path
                 for e in c.never
                 if e.path.startswith("/")
-                and not any(under(_probe_dir(e.path), p) for p in rwp)
+                and (
+                    not any(under(_probe_dir(e.path), p) for p in rwp)
+                    or any(under(_probe_dir(e.path), p) for p in ro)
+                )
             ),
             None,
         )
@@ -862,6 +876,7 @@ def smokes(fleet: Fleet) -> list[dict]:
             "-p",
             "ProtectSystem=strict",
         ] + [x for p in rwp for x in ("-p", f"ReadWritePaths={p}")]
+        unit_prefix += [x for p in ro for x in ("-p", f"ReadOnlyPaths={p}")]
         okd, nod = _probe_dir(ok), _probe_dir(no)
         out.append(
             {
@@ -871,6 +886,7 @@ def smokes(fleet: Fleet) -> list[dict]:
                 "mechanism": "fs-sandbox",
                 "user": u.user,
                 "read_write_paths": rwp,
+                "read_only_paths": ro,
                 "allowed": {"path": okd, "command": probe(unit_prefix, okd)},
                 "refused": {"path": nod, "command": probe(unit_prefix, nod)},
             }

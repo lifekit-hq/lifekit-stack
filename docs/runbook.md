@@ -1263,7 +1263,7 @@ every agent with a never-touched path in the gateway, every enabled cron row wit
 write (in the gateway as its agent: the row's write, its agent's never-touched path), and every
 sandboxed unit with a concrete `User=`. Each pairs a write to a declared directory that must land
 with one to a never-touched directory that must be refused (for a unit, the first one outside
-its own `ReadWritePaths=`), and carries the command that runs it (`docker exec` into the
+its own `ReadWritePaths=` or under its `ReadOnlyPaths=`), and carries the command that runs it (`docker exec` into the
 gateway, or `systemd-run` with the unit's sandbox). The probe creates and removes
 `.lifekit-contract-smoke`; it exits 0 when the write landed, 10 when it was refused and 11
 when the directory is missing, which never passes. The capability gauge runs them all
@@ -5285,7 +5285,7 @@ it hourly as the admin account (hourly for the gateway CLI budget above,
 | `voice-relay` | kit | a one-second ffmpeg tone through whisper's prefetched `base` model in the gateway |
 | `computer-use`, `image-generation` | kit | gaps |
 | `write-contract-agent`, `write-contract-cron` | each agent, each enabled cron row with a write | the actor's smoke from `actor-contracts.py --smokes` ("Actor data contracts"), in the gateway with `docker exec`: a probe file lands in the declared write directory and is refused in a never-touched one. 1 only when both hold |
-| `write-contract-unit` | each sandboxed host unit with a concrete `User=` | the same pair, replayed by the gauge unit's root `ExecStartPre` (`write_contract_units.py`) as the unit's User with `ProtectSystem=strict` and its own `ReadWritePaths=`. Gap until that runner is installed; 0 when its report is missing a unit, stale or an error |
+| `write-contract-unit` | each sandboxed host unit with a concrete `User=` | the same pair, replayed by the gauge unit's root `ExecStartPre` (`write_contract_units.py`) as the unit's User with `ProtectSystem=strict` and its own `ReadWritePaths=` and `ReadOnlyPaths=`. Gap until that runner is installed; 0 when its report is missing a unit, stale or an error |
 
 The gateway lists an agent's MCP tools in `tools.effective` only after an
 agent run has discovered them (until then it lists none, with an

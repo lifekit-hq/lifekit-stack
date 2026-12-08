@@ -20,6 +20,8 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ReadWritePaths=/srv/memory /var/lib/lifekit/doc-door
+# The learning record is learnclaw's: this unit never writes it (data-contract.md).
+ReadOnlyPaths=-/srv/memory/domains/learning
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX
