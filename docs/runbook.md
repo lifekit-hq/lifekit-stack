@@ -933,6 +933,26 @@ Remove a row with `cron rm <id>`. The
 refuses them. `openclaw agents delete <id>` removes them along with the
 agent's entry and bindings.
 
+### Take the study panel away (one-time, if it was ever applied)
+
+The `study-panel` agent's definition and its ensure script are gone from the
+repo, so the deploy no longer checks its tool cap, and a leftover workspace
+would be treated as an agent with a door. Do this once, before or with the
+install check on the server. As the admin account, check whether a live entry
+or workspace exists:
+
+```bash
+GW=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
+  --filter label=com.docker.compose.service=openclaw-gateway | head -n 1)
+docker exec "$GW" openclaw config get agents.entries.study-panel --json
+sudo ls /srv/openclaw/config/agents/study-panel
+```
+
+If either one exists, run `docker exec "$GW" openclaw agents delete study-panel`.
+It removes the entry, its bindings and its `skill-collection-review-study-panel` cron,
+and moves the agent's directories to the trash; afterwards both checks come back empty.
+If neither exists, there is nothing to do. Not verified live.
+
 ### The memory-vault-cleanup cron
 
 **Paused (issue 801).** The vault is read-only in the gateway, so this pass cannot edit
