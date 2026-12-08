@@ -4705,6 +4705,25 @@ previous file stays. The new file and `lifekit-fleet-taken.py` appear only
 after the install command below is re-run (no sudo is needed beyond that, and
 no container is touched).
 
+**Queue runway.** Every run also adds `queue_runway` to `home-summary.json`: how far
+the weekly quota gets through the open work (contract in the README "Queue runway").
+Its inputs are the same run's `status_page.records` (the workable queue W: queued and
+in-flight ship and task records with no hold, both homes; the host steps waiting:
+queued ops records with no hold; the 7-day intake), each home's
+`state/fleet-ledger.jsonl` (`task.merged` events of the last 7 days), and the
+publisher's own `metrics/quota-snapshot.json` and `metrics/quota.jsonl` (the weekly
+percent left and the 7-day percent used; read from the previous run's copies, so at
+most a minute old). From them it publishes the yield r (merges per 1 percent of
+weekly quota), the capacity C (percent left times r), the balance C - W and the
+clear-by forecast. It refreshes every run, with the summary. A missing or stale
+input (no status page, a home's backlog unreadable, an unreadable ledger, a quota snapshot over an hour old, a
+history with nothing in the last 3 hours or covering less than 7 days) is a null
+field named in the block's `unknown`, never a zero; a helper that fails publishes
+`queue_runway: null` and the summary still goes out. Every input is a file the
+publisher already reads as its own account, so nothing new needs a grant; the
+helper `lifekit-fleet-runway.py` appears only after the install command below is
+re-run.
+
 The same run writes `/var/lib/lifekit-fleet/screen-changes.json` and the images
 under `screen-changes/`, the dashboard's "Screen changes" feed: each open pull
 request, or one merged in the last 7 days, in `FLEET_SCREEN_REPOS` (default `lifekit-hq/lifekit-dashboard`) that
