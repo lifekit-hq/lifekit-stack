@@ -114,6 +114,8 @@ Line 2: one practical output the owner makes today, a single concrete thing, at 
 Line 3: the mirror's state, in exactly one of three forms, where the first date is that of the newest session in the mirror and the second is the date in ${SYNCED_FILE}, which holds the UTC time of the last pull from the PC that succeeded (for example 2026-12-07T07:10:03Z; compare it with the session clock in UTC). When that time is at most 30 minutes old, write: mirror newest session <YYYY-MM-DD>, synced <YYYY-MM-DD>. When it is older than 30 minutes, the PC is off and the copy is stale, not unreadable, so write: mirror newest session <YYYY-MM-DD>, PC off since <YYYY-MM-DD>. Only when that file does not exist, write: mirror newest session <YYYY-MM-DD>, never synced. Write mirror unreadable in place of mirror newest session <YYYY-MM-DD> only when the mirror holds no session file you can read, never because the copy is old.
 Never teach, explain or quiz. If you cannot read the learning page or the mirror, say so in line 1 instead of guessing."
 
+DESCRIPTION="At most 3 lines at 07:15 Monday to Saturday in learnclaw's own Telegram chat: today's LearnHarness session or goal and its gap, one practical output, the mirror's newest session date with when it last synced from the PC (synced, PC off since, or never synced). Read-only (LearnHarness mirror with its .synced-at, and domains/learning.md). Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack)."
+
 # pick_json: first JSON object carrying the key (the CLI may interleave log lines).
 pick_json() {
   python3 -c '
@@ -151,7 +153,7 @@ if [ -z "$job_id" ]; then
   docker exec "$GATEWAY" openclaw cron add \
     --name "$JOB_NAME" \
     --display-name "Learnclaw morning learning message" \
-    --description "At most 3 lines at 07:15 Monday to Saturday in learnclaw's own Telegram chat: today's LearnHarness session or goal and its gap, one practical output, the mirror's newest session date with when it last synced from the PC (synced, PC off since, or never synced). Read-only (LearnHarness mirror with its .synced-at, and domains/learning.md). Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack)." \
+    --description "$DESCRIPTION" \
     --cron "$CRON_EXPR" --tz "$CRON_TZ" --exact \
     --agent "$AGENT" --session isolated \
     --message "$MESSAGE" --model "$MODEL" --tools "$JOB_TOOLS" --light-context \
@@ -165,6 +167,7 @@ fi
 
 if [ "$CRON_CHECK" = 0 ]; then
   docker exec "$GATEWAY" openclaw cron edit "$job_id" \
+    --description "$DESCRIPTION" \
     --cron "$CRON_EXPR" --tz "$CRON_TZ" --exact \
     --agent "$AGENT" --session isolated \
     --message "$MESSAGE" --model "$MODEL" --tools "$JOB_TOOLS" --light-context \
