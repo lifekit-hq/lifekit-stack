@@ -60,6 +60,11 @@
 #                           admin account's shim that sets the tailnet link
 #                           host); unset, no call board is opened (README
 #                           "Call boards").
+#   FLEET_GRAFANA_URL       Grafana's root URL, the base of the status page's
+#                           box dashboard link; unset, https://<this host's
+#                           tailnet name>:3000 (`tailscale status --json`,
+#                           Self.DNSName; TAILSCALE overrides the binary); set
+#                           but empty, or no name found, the page has no link.
 #
 # Tests set INSTALL_ROOT (a prefix for every installed path), SYSTEMCTL and SU; an
 # INSTALL_ROOT run needs no root and does not chown.
@@ -142,6 +147,24 @@ for name in FLEET_SCOUT_STATE FLEET_SCOUT_JUDGE FLEET_UNROUTED_STATE FLEET_LAVIS
   }
   sources_env+=" \"${name}=${value}\""
 done
+if [[ -z "${FLEET_GRAFANA_URL+set}" ]]; then
+  FLEET_GRAFANA_URL="$("${TAILSCALE:-tailscale}" status --json 2> /dev/null | python3 -c '
+import json, re, sys
+try:
+    name = json.load(sys.stdin)["Self"]["DNSName"].rstrip(".").lower()
+except Exception:
+    sys.exit()
+if re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", name):
+    print(f"https://{name}:3000")
+' 2> /dev/null || true)"
+fi
+if [[ -n "$FLEET_GRAFANA_URL" ]]; then
+  [[ "$FLEET_GRAFANA_URL" =~ ^https://[A-Za-z0-9._:/-]+$ ]] || {
+    echo "FLEET_GRAFANA_URL must be an https URL of [A-Za-z0-9._:/-]" >&2
+    exit 1
+  }
+  sources_env+=" \"FLEET_GRAFANA_URL=${FLEET_GRAFANA_URL}\""
+fi
 owner=(-o "$ADMIN_USER" -g "$ADMIN_USER")
 if [[ -n "$INSTALL_ROOT" ]]; then
   owner=()

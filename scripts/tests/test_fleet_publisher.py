@@ -22,6 +22,7 @@ NOW = 1_800_000_000
 NO_LIVE_SOURCES = {
     "FLEET_GH": "",
     "FLEET_PROM_URL": "",
+    "FLEET_GRAFANA_URL": "",
     "FLEET_CLIP_STATS": "",
     "FLEET_SCREEN_REPOS": "",
     "FLEET_INTAKE_CMD": "",
@@ -2088,6 +2089,7 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
             "TASKS_AXI": "/opt/tools/bin/tasks-axi",
             "INSTALL_ROOT": str(root),
             "SYSTEMCTL": str(fake),
+            "TAILSCALE": "false",
         },
         capture_output=True,
         text=True,
@@ -2203,6 +2205,7 @@ ITEM_SOURCES = (
     "FLEET_KIT_HELD_CMD",
     "FLEET_UNROUTED_STATE",
     "FLEET_LAVISH_AXI",
+    "FLEET_GRAFANA_URL",
 )
 
 
@@ -2224,6 +2227,7 @@ def run_installer(tmp_path, **env):
         "FLEET_NEEDS_YOU_LEDGER": "",
         "FLEET_KIT_HELD_CMD": "",
         "FLEET_A2A_CMD": "",
+        "TAILSCALE": "false",
         **env,
     }
     return subprocess.run(
@@ -2233,6 +2237,60 @@ def run_installer(tmp_path, **env):
         text=True,
         check=False,
     )
+
+
+def installed_env(tmp_path):
+    unit = (
+        tmp_path / "root/etc/systemd/system/lifekit-fleet-publisher.service"
+    ).read_text()
+    service = configparser.ConfigParser(interpolation=None)
+    service.optionxform = str
+    service.read_string(unit)
+    return service["Service"]["Environment"]
+
+
+def test_installer_derives_the_grafana_url_from_the_tailnet_name(tmp_path):
+    fake = stub(
+        tmp_path / "tailscale",
+        """echo '{"Self": {"DNSName": "Box.Example.ts.net."}}'\n""",
+    )
+    result = run_installer(tmp_path, FM_HOME="/srv/fleet-home", TAILSCALE=str(fake))
+    assert result.returncode == 0, result.stderr
+    assert '"FLEET_GRAFANA_URL=https://box.example.ts.net:3000"' in installed_env(
+        tmp_path
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "want"),
+    [
+        (
+            "https://grafana.example:8443",
+            "FLEET_GRAFANA_URL=https://grafana.example:8443",
+        ),
+        ("", None),  # set but empty: no link, the tailnet is not asked
+    ],
+)
+def test_an_explicit_grafana_url_wins_over_the_tailnet_name(tmp_path, url, want):
+    fake = stub(
+        tmp_path / "tailscale",
+        """echo '{"Self": {"DNSName": "box.example.ts.net."}}'\n""",
+    )
+    result = run_installer(
+        tmp_path, FM_HOME="/srv/fleet-home", TAILSCALE=str(fake), FLEET_GRAFANA_URL=url
+    )
+    assert result.returncode == 0, result.stderr
+    env = installed_env(tmp_path)
+    assert ("FLEET_GRAFANA_URL" in env) == (want is not None)
+    assert want is None or f'"{want}"' in env
+
+
+def test_installer_refuses_a_grafana_url_that_is_not_https(tmp_path):
+    result = run_installer(
+        tmp_path, FM_HOME="/srv/fleet-home", FLEET_GRAFANA_URL="http://box:3000"
+    )
+    assert result.returncode == 1
+    assert "FLEET_GRAFANA_URL must be an https URL" in result.stderr
 
 
 def test_installer_defaults_the_home_list_to_fm_home(tmp_path):
@@ -2798,7 +2856,6 @@ def test_a_fresh_pc_read_beats_a_stale_snapshot_cache(homes):
             summary(
                 generated_epoch=NOW - 40,
                 counts={"active_children": 0},
-                lane_capacity=lane_capacity(),
                 queued=[],
             )
         ),
@@ -2812,13 +2869,11 @@ def test_a_fresh_pc_read_beats_a_stale_snapshot_cache(homes):
     copy = homes.tmp / "state/pc-summary.json"
     assert json.loads(copy.read_text())["generated_epoch"] == NOW - 40
     assert copy.stat().st_mode & 0o777 == 0o600
-    # The next run publishes from the fresh copy: on, with its capacity.
+    # The next run publishes from the fresh copy: on.
     result = homes.run(first, main, FLEET_NOW=str(NOW + 60))
     assert result.returncode == 0, result.stderr
     (pc,) = homes_pc_entry(homes)
     assert (pc["state"], pc["last_seen_epoch"]) == ("idle", NOW - 40)
-    (row,) = [c for c in status(homes)["capacity"] if c["home_id"] == "pc"]
-    assert (row["machine"], row["allowed"]) == ("pc-box", 3)
     # Inside the cadence the PC is not read again.
     assert len((main / "fm-on.log").read_text().splitlines()) == 1
 
@@ -2836,9 +2891,6 @@ def test_a_pc_that_stops_answering_goes_off_from_its_last_copy(homes):
     assert "the PC summary read failed (exit 255)" in result.stderr
     (pc,) = homes_pc_entry(homes)
     assert (pc["state"], pc["last_seen_epoch"]) == ("off", NOW - 40)
-    result = homes.run(first, main, FLEET_NOW=str(later + 60))
-    (row,) = [c for c in status(homes)["capacity"] if c["home_id"] == "pc"]
-    assert (row["idle_reason"], row["generated_epoch"]) == ("host-offline", NOW - 40)
 
 
 @pytest.mark.parametrize(
@@ -3147,8 +3199,8 @@ def toon_list(tasks):
     return f"count: {len(tasks)}\ntasks[{len(tasks)}]{{{LIST_COLUMNS}}}:\n{rows}"
 
 
-def status_home(root, name, tasks, shows=None, capacity=None, ledger=()):
-    """A fleet home with a backlog wrapper and a capacity script. `list` prints
+def status_home(root, name, tasks, shows=None, ledger=()):
+    """A fleet home with a backlog wrapper. `list` prints
     the tasks; `show <id> --full` prints shows[id]; every call is logged."""
     home = make_home(root, name, summary(), ledger=ledger)
     (home / "bin").mkdir(exist_ok=True)
@@ -3162,17 +3214,6 @@ def status_home(root, name, tasks, shows=None, capacity=None, ledger=()):
         'case "$1" in list) cat "$FM_HOME/list.txt";; '
         'show) cat "$FM_HOME/show-$2.txt";; *) exit 2;; esac\n',
     )
-    cap = {
-        "schema": "fm-lane-capacity.v1",
-        "generated_epoch": NOW - 5,
-        "machine": "box",
-        "lanes": {"count": 1, "ids": ["x"]},
-        "cap": {"target": None, "status": "none"},
-        "quota": None,
-        **(capacity or {}),
-    }
-    (home / "capacity.json").write_text(json.dumps(cap))
-    stub(home / "bin/fm-capacity.sh", 'cat "$FM_HOME/capacity.json"\n')
     return home
 
 
@@ -3574,85 +3615,48 @@ def test_the_vault_spellings_are_one_row_linking_the_memory_plan(homes):
     )
 
 
-def test_capacity_is_published_per_home_with_an_idle_reason(homes):
-    vps = status_home(
-        homes.tmp,
-        "fm-vps",
-        [task("q1")],
-        capacity={"lanes": {"count": 2}, "cap": {"target": 2, "status": "ok"}},
-    )
-    main = status_home(
-        homes.tmp, "firstmate", [task("h1", held="yes", hold_kind="captain")]
-    )
-    pc_cache_in(vps)
-    result = homes.run(vps, main)
+def test_status_page_has_no_capacity_or_self_check_and_links_the_box_dashboard(
+    homes,
+):
+    # Grafana's box dashboard draws the host and quota series (issue 940): the
+    # page carries a plain link to it, not its own copy of them.
+    vps = status_home(homes.tmp, "fm-vps", [task("q1")])
+    result = homes.run(vps, FLEET_GRAFANA_URL="https://box.example.ts.net:3000/")
     assert result.returncode == 0, result.stderr
-    caps = {c["home_id"]: c for c in status(homes)["capacity"]}
-    assert caps["fm-vps"] == {
-        "home_id": "fm-vps",
-        "machine": "box",
-        "running": 2,
-        "allowed": 2,
-        "cap_status": "ok",
-        "quota": None,
-        "generated_epoch": NOW - 5,
-        "idle_reason": "cap-reached",
+    page = status(homes)
+    assert "capacity" not in page
+    assert "self_check" not in page
+    assert page["box_dashboard"] == {
+        "title": "Box at a glance",
+        "link": "https://box.example.ts.net:3000/d/lifekit-box",
     }
-    assert (caps["firstmate"]["allowed"], caps["firstmate"]["idle_reason"]) == (
-        None,
-        "all-held",
+    # The uid the link names is the provisioned box dashboard's own.
+    box = (
+        REPO / "compose/observability/grafana/provisioning/dashboards/lifekit/box.json"
     )
-    # The PC is on but its summary carries no capacity: a reason, not nulls.
-    assert caps["pc"]["running"] is None
-    assert caps["pc"]["idle_reason"] == "capacity-unpublished"
-    result = homes.run(vps, main, FLEET_NOW=str(NOW + 5000))
-    caps = {c["home_id"]: c for c in status(homes)["capacity"]}
-    assert caps["pc"]["idle_reason"] == "host-offline"
+    assert json.loads(box.read_text())["uid"] == "lifekit-box"
 
 
-def lane_capacity(**over):
-    return {
-        "schema": "fm-lane-capacity.v1",
-        "generated_epoch": NOW - 20,
-        "machine": "pc-box",
-        "lanes": {"count": 1, "ids": ["a"]},
-        "cap": {"target": 3, "status": "ok"},
-        "quota": {"runway": "ok"},
-        **over,
-    }
+@pytest.mark.parametrize("url", ["", "http://box:3000", "https://box :3000"])
+def test_no_https_grafana_url_publishes_no_box_dashboard_link(homes, url):
+    vps = status_home(homes.tmp, "fm-vps", [task("q1")])
+    assert homes.run(vps, FLEET_GRAFANA_URL=url).returncode == 0
+    assert status(homes)["box_dashboard"] is None
 
 
-def pc_status_row(homes, **pc):
+def test_the_pc_entry_carries_state_and_last_seen_only(homes):
     vps = status_home(homes.tmp, "fm-vps", [task("q1")])
     pc_cache_in(vps).write_text(
         json.dumps(
-            summary(generated_epoch=NOW - 60, counts={"active_children": 1}, **pc)
+            summary(
+                generated_epoch=NOW - 60,
+                counts={"active_children": 1},
+                lane_capacity={"schema": "fm-lane-capacity.v1"},
+                queued=[{"id": "q"}, {"id": "h", "hold_kind": "captain"}],
+            )
         )
     )
-    result = homes.run(vps)
-    assert result.returncode == 0, result.stderr
-    page = status(homes)
-    (row,) = [c for c in page["capacity"] if c["home_id"] == "pc"]
-    return row, page
-
-
-def test_pc_row_is_filled_from_the_capacity_its_summary_publishes(homes):
-    row, _ = pc_status_row(
-        homes,
-        lane_capacity=lane_capacity(),
-        queued=[{"id": "q"}, {"id": "h", "hold_kind": "captain"}],
-    )
-    assert row == {
-        "home_id": "pc",
-        "machine": "pc-box",
-        "running": 1,
-        "allowed": 3,
-        "cap_status": "ok",
-        "quota": "ok",
-        "generated_epoch": NOW - 20,
-        "idle_reason": None,
-    }
-    # The capacity feeds the row only; homes[] keeps state and last-seen.
+    assert homes.run(vps).returncode == 0
     (entry,) = homes_pc_entry(homes)
     assert set(entry) == {
         "id",
@@ -3664,84 +3668,6 @@ def test_pc_row_is_filled_from_the_capacity_its_summary_publishes(homes):
         "last_seen_epoch",
         "state",
     }
-
-
-@pytest.mark.parametrize(
-    ("lanes", "cap", "queued", "reason"),
-    [
-        (3, {"target": 3, "status": "ok"}, [{"id": "q"}], "cap-reached"),
-        (
-            0,
-            {"target": 3, "status": "ok"},
-            [{"id": "h", "hold_bucket": "x"}],
-            "all-held",
-        ),
-        (0, {"target": None, "status": "none"}, [], "queue-empty"),
-        # No queued list: nothing is known about the queue, so no queue reason.
-        (0, {"target": 3, "status": "ok"}, None, None),
-    ],
-)
-def test_pc_row_idle_reason_uses_its_cap_and_its_queue(
-    homes, lanes, cap, queued, reason
-):
-    extra = {} if queued is None else {"queued": queued}
-    row, _ = pc_status_row(
-        homes,
-        lane_capacity=lane_capacity(lanes={"count": lanes}, cap=cap, quota=None),
-        **extra,
-    )
-    assert row["idle_reason"] == reason
-
-
-def test_pc_row_with_an_unreadable_capacity_is_unpublished_and_an_error(homes):
-    row, page = pc_status_row(homes, lane_capacity={"schema": "other"})
-    assert (row["running"], row["idle_reason"]) == (None, "capacity-unpublished")
-    assert any("pc: published capacity unreadable" in e for e in page["errors"])
-
-
-def test_an_off_pc_is_host_offline_even_with_a_published_capacity(homes):
-    vps = status_home(homes.tmp, "fm-vps", [task("q1")])
-    pc_cache_in(vps).write_text(
-        json.dumps(summary(generated_epoch=NOW - 99_999, lane_capacity=lane_capacity()))
-    )
-    assert homes.run(vps).returncode == 0
-    (row,) = [c for c in status(homes)["capacity"] if c["home_id"] == "pc"]
-    assert (row["running"], row["idle_reason"]) == (None, "host-offline")
-    assert row["generated_epoch"] == NOW - 99_999
-
-
-def test_a_home_with_no_cap_declared_is_never_cap_reached(homes):
-    vps = status_home(
-        homes.tmp,
-        "fm-vps",
-        [task("q1")],
-        capacity={"lanes": {"count": 9}, "cap": {"target": None, "status": "none"}},
-    )
-    assert homes.run(vps).returncode == 0
-    (row,) = status(homes)["capacity"]
-    assert (row["running"], row["allowed"], row["cap_status"]) == (9, None, "none")
-    assert row["idle_reason"] is None
-
-
-@pytest.mark.parametrize(
-    ("running", "allowed", "quota", "queued", "held", "reason"),
-    [
-        (2, 2, None, 5, 0, "cap-reached"),
-        (0, 2, "exhausted_now", 5, 0, "quota"),
-        (0, 2, None, 0, 3, "all-held"),
-        (0, None, None, 0, 0, "queue-empty"),
-        (1, 2, None, 4, 0, None),
-        (1, None, "projected_exhaustion", 4, 0, None),
-        (5, None, None, 0, 0, "queue-empty"),
-        (2, 2, None, None, 0, "cap-reached"),
-        (0, 2, None, None, 0, None),
-    ],
-)
-def test_idle_reason_is_one_of_the_fixed_list(
-    running, allowed, quota, queued, held, reason
-):
-    cap = {"running": running, "allowed": allowed, "quota": quota}
-    assert fleet_status.idle_reason(cap, queued, held) == reason
 
 
 def test_queue_has_its_count_top_ten_and_seven_day_throughput(homes):
@@ -3873,8 +3799,6 @@ def test_an_unreadable_backlog_is_an_error_line_not_a_failure(homes):
     assert page["errors"][0].startswith(
         "fm-vps: backlog unreadable (CalledProcessError"
     )
-    # Capacity still reads; with no records it names no idle reason.
-    assert page["capacity"][0]["idle_reason"] is None
 
 
 def test_a_failing_helper_publishes_the_summary_with_a_null_status_page(homes):
@@ -8654,139 +8578,3 @@ def test_the_judge_lag_counts_from_the_newest_judged_day(homes):
 def test_an_unread_judge_publishes_no_lag_gauge(homes):
     assert homes.run(side_home(homes)).returncode == 0
     assert "fleet_scout_judge_lag_days" not in prom_values(homes)
-
-
-def test_self_check_table_is_the_rules_own_query_and_threshold():
-    yaml = pytest.importorskip("yaml")
-    doc = yaml.safe_load(
-        (
-            REPO / "compose/observability/grafana/provisioning/alerting/rules.yml"
-        ).read_text()
-    )
-    rules = {r["uid"]: r for g in doc["groups"] for r in g["rules"]}
-    for spec in fleet_status.SELF_CHECKS:
-        rule = rules[spec["id"]]
-        (expr,) = [
-            d["model"]["expr"]
-            for d in rule["data"]
-            if d["datasourceUid"] == "prometheus"
-        ]
-        (cond,) = [d for d in rule["data"] if d["model"]["refId"] == rule["condition"]]
-        evaluator = cond["model"]["conditions"][0]["evaluator"]
-        assert spec["query"] == expr, spec["id"]
-        assert (spec["op"], spec["threshold"]) == (
-            evaluator["type"],
-            evaluator["params"][0],
-        ), spec["id"]
-        assert rule["labels"]["severity"] == "critical"
-    assert len(fleet_status.SELF_CHECKS) == 4
-
-
-@pytest.fixture
-def fake_prom():
-    """A Prometheus answering /api/v1/query from `answers` ({query: result});
-    a query not in it has no series. Records each query's `time`."""
-    import http.server
-    import threading
-    import urllib.parse
-
-    answers: dict[str, list] = {}
-    seen: list[tuple[str, str]] = []
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802 - the stdlib's name
-            url = urllib.parse.urlparse(self.path)
-            qs = urllib.parse.parse_qs(url.query)
-            query = qs["query"][0]
-            seen.append((query, qs["time"][0]))
-            body = json.dumps(
-                {
-                    "status": "success",
-                    "data": {"resultType": "vector", "result": answers.get(query, [])},
-                }
-            ).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *_):
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield (f"http://127.0.0.1:{server.server_port}", answers, seen)
-    finally:
-        server.shutdown()
-
-
-def sample(value, **labels):
-    return {"metric": labels, "value": [NOW, str(value)]}
-
-
-def checks_by_id(page):
-    return {c["id"]: c for c in page["self_check"]["checks"]}
-
-
-def test_self_check_line_states_each_rule(homes, fake_prom):
-    url, answers, seen = fake_prom
-    q = {spec["id"]: spec["query"] for spec in fleet_status.SELF_CHECKS}
-    answers[q["service-not-ready"]] = [
-        sample(1, project="compose", service="notify-relay"),
-        sample(0, project="compose", service="ops-door"),
-    ]
-    answers[q["scout-judge-behind"]] = [sample(0.4)]
-    # inbox-notes-stalled: no series (an unreadable inbox).
-    answers[q["fleet-summary-invalid-24h"]] = [sample(1)]
-    assert homes.run(side_home(homes), FLEET_PROM_URL=url).returncode == 0
-    check = status(homes)["self_check"]
-    assert check["checked_epoch"] == NOW
-    by_id = checks_by_id(status(homes))
-    assert by_id["service-not-ready"]["state"] == "alert"
-    assert by_id["service-not-ready"]["subjects"] == ["ops-door"]
-    assert by_id["service-not-ready"]["value"] == 0
-    assert by_id["scout-judge-behind"]["state"] == "ok"
-    assert by_id["inbox-notes-stalled"]["state"] == "no-data"
-    assert by_id["fleet-summary-invalid-24h"]["state"] == "ok"
-    assert check["line"] == (
-        "Self-check: readiness ALERT (ops-door); scout judge ok (0.4 d); "
-        "inbox notes no data; fleet summary ok"
-    )
-    # Every rule's own query, at the publish time (the activity journal reads
-    # the same Prometheus for its own rows).
-    mine = sorted(x for x in seen if x[0] in q.values())
-    assert mine == sorted((query, str(NOW)) for query in q.values())
-
-
-def test_self_check_names_an_old_note_in_days(homes, fake_prom):
-    url, answers, _ = fake_prom
-    answers['last_over_time(fleet_stalled_oldest_age_seconds{source="note"}[15m])'] = [
-        sample(26 * DAY)
-    ]
-    assert homes.run(side_home(homes), FLEET_PROM_URL=url).returncode == 0
-    check = status(homes)["self_check"]
-    assert checks_by_id(status(homes))["inbox-notes-stalled"]["state"] == "alert"
-    assert "inbox notes ALERT (26.0 d)" in check["line"]
-
-
-def test_self_check_says_unknown_once_when_prometheus_is_down(homes):
-    # A closed port: one error line, every check unknown, nothing guessed.
-    assert (
-        homes.run(side_home(homes), FLEET_PROM_URL="http://127.0.0.1:9").returncode == 0
-    )
-    page = status(homes)
-    assert {c["state"] for c in page["self_check"]["checks"]} == {"unknown"}
-    assert [e for e in page["errors"] if e.startswith("self-check")] == [
-        "self-check: Prometheus unreadable (URLError)"
-    ]
-    assert page["self_check"]["line"] == (
-        "Self-check: readiness unknown; scout judge unknown; "
-        "inbox notes unknown; fleet summary unknown"
-    )
-
-
-def test_no_prometheus_url_leaves_the_self_check_null(homes):
-    assert homes.run(side_home(homes)).returncode == 0
-    assert status(homes)["self_check"] is None

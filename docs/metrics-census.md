@@ -120,7 +120,7 @@ Follow-ups outside this repo's deploy:
 | `claude_auth_expiry.prom` | textfile | 4 | 4 | 4 | `alert:claude-code-off-setup-token`, `alert:claude-credential-expiring` | keep | Every series feeds the credential-expiry and setup-token alerts. |
 | `claude_quota.prom` | textfile | 16 | 16 | 13 | `alert:claude-quota-behind-pace`, `alert:claude-quota-nearly-exhausted`, `alert:claude-quota-runway-short`, `panel:lifekit-box#13`, `panel:lifekit-box#32`, `panel:lifekit-claude-code#2` | trim | The quota alerts and the Shared Claude account panels read every name but `claude_quota_burn_multiple`, whose only reader (the Box burn-multiple panel) is removed; node-exporter's keep-list drops it at scrape. |
 | `claude_quota_share.prom` | textfile | 3 | 3 | 3 | `panel:lifekit-claude-code#6` | keep | Read by the Claude Code dashboard's transcript-derived share panel, the comparison #901 added; on trial with that dashboard from 2026-12-07 until the 2027-01-01 census, which drops it unless the dashboard has been opened. |
-| `fleet.prom` | textfile | 17 | 17 | 10 | `alert:fleet-summary-invalid`, `alert:fleet-summary-invalid-24h`, `alert:fleet-summary-stale`, `alert:inbox-notes-stalled`, `alert:scout-judge-behind`, `panel:lifekit-box#27`, `panel:lifekit-box#28`, `panel:lifekit-box#29`, `panel:lifekit-box#30`, `panel:lifekit-box#31`, `script:scripts/fleet-publisher/fleet_status.py` | trim | The summary, decision, worker and stall gauges feed the fleet alerts and the Fleet row; the unread names go at scrape. |
+| `fleet.prom` | textfile | 17 | 17 | 10 | `alert:fleet-summary-invalid`, `alert:fleet-summary-invalid-24h`, `alert:fleet-summary-stale`, `alert:inbox-notes-stalled`, `alert:scout-judge-behind`, `panel:lifekit-box#27`, `panel:lifekit-box#28`, `panel:lifekit-box#29`, `panel:lifekit-box#30`, `panel:lifekit-box#31` | trim | The summary, decision, worker and stall gauges feed the fleet alerts and the Fleet row; the unread names go at scrape. |
 | `fleet_lane_share.prom` | textfile (external) | 10 | 10 | 0 |  | drop | Written by the fleet-policy cron (outside this repo) with no reader here; dropped at scrape. |
 | `host_group.prom` | textfile | 7 | 7 | 4 | `alert:host-memory-pressure`, `rule:lifekit:group_memory_bytes`, `script:scripts/ops-report/weekly.py` | trim | Group memory feeds the memory-pressure alert, the recording rule and the weekly ops report; unread names go at scrape. |
 | `host_unit.prom` | textfile | 72 | 72 | 72 | `alert:host-unit-down-or-failed` | keep | Every series feeds the host-unit alert. |
@@ -171,7 +171,7 @@ item).
 | `fleet_decisions_open` | `fleet.prom` | 1 | `panel:lifekit-box#28` |
 | `fleet_oldest_decision_age_seconds` | `fleet.prom` | 1 | `panel:lifekit-box#29` |
 | `fleet_summary_generated_timestamp_seconds` | `fleet.prom` | 1 | `alert:fleet-summary-stale`, `panel:lifekit-box#31` |
-| `fleet_summary_valid` | `fleet.prom` | 1 | `alert:fleet-summary-invalid`, `alert:fleet-summary-invalid-24h`, `script:scripts/fleet-publisher/fleet_status.py` |
+| `fleet_summary_valid` | `fleet.prom` | 1 | `alert:fleet-summary-invalid`, `alert:fleet-summary-invalid-24h` |
 | `fleet_usage_limit_events_1h` | `fleet.prom` | 1 | `panel:lifekit-box#30` |
 | `fleet_workers` | `fleet.prom` | 5 | `panel:lifekit-box#27` |
 | `grafana_alerting_notification_requests_failed_total` | `grafana` | 2 | `alert:grafana-notification-delivery-failing` |

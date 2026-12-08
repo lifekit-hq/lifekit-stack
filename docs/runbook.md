@@ -4539,10 +4539,10 @@ state and last-seen time (from a fleet home's cached secondmate summary),
 per-item `started_at`, `landed_at`, `priority` and `ask` fields, and sanitised
 `metrics/quota.jsonl` / `metrics/quota-snapshot.json` (contract in the README).
 It also adds `status_page`, the living status page's sections (records,
-projects, capacity, queue, intake, how-it-works, delivered decisions, problems; README
+projects, queue, intake, how-it-works, the Grafana box dashboard link, delivered decisions, problems; README
 "Status page sections"), built by `fleet_status.py`, installed beside the script as
 `/usr/local/bin/lifekit-fleet-status.py`. That helper reads each home's backlog
-through its `bin/fm-tasks-axi.sh` and its `bin/fm-capacity.sh --json`, asks
+through its `bin/fm-tasks-axi.sh`, asks
 `gh` for open PRs (cached ten minutes in the publisher's state directory), and
 runs `jobq.py depth` in the gateway container (the admin account's `docker`
 group); a source it cannot read leaves a line in `status_page.errors`, never a
@@ -4726,7 +4726,7 @@ sudo FM_HOMES="<fleet home> [<fleet home> ...]" \
   FLEET_UNROUTED_STATE=/var/lib/lifekit-fleet/unrouted/unrouted.json \
   FLEET_LAVISH_AXI=<absolute path of the admin account's lavish-axi shim> \
   bash /srv/lifekit-stack/scripts/fleet-publisher/install-fleet-publisher.sh
-jq '.status_page | {items: [.items[].id], item_sources, stalled_sources, intake_spool}' /var/lib/lifekit-fleet/home-summary.json
+jq '.status_page | {items: [.items[].id], item_sources, stalled_sources, intake_spool, box_dashboard}' /var/lib/lifekit-fleet/home-summary.json
 ```
 
 After the next run, every `item_sources` entry (`finance`, `needs_you`, `jobq`,
@@ -4736,7 +4736,9 @@ needs-you decisions, jobs, open documents, devclaw goals and tasks and unrouted 
 and the intake spool need no variable: they are read by `docker exec` into the
 production gateway, found by its compose labels plus `oneoff=False` and the deploy
 checkout's compose dir (as `scripts/lib/openclaw-gateway.sh`), so a canary or
-rehearsal container of the same image is never asked instead. `FLEET_PLAN_MAP` is
+rehearsal container of the same image is never asked instead. `box_dashboard.link`
+needs no variable either: the installer derives Grafana's address from the host's
+tailnet name (`FLEET_GRAFANA_URL` overrides it). `FLEET_PLAN_MAP` is
 the one optional pin left out here: pass it only when a repo spelling needs folding.
 
 `bootstrap-vps.sh` runs the same installer when `FM_HOMES` (or `FM_HOME`) is
@@ -5161,15 +5163,10 @@ restarts the clock and a series that is new cannot page. The two publisher
 gauges are read through `last_over_time(...[15m])`, so one failed publish run
 that drops the series neither resolves a firing alert nor pages it again.
 
-**Self-check line.** The fleet page's status page carries `self_check`
-(`scripts/fleet-publisher/README.md` "Status page sections"): each of the four
-rules evaluated in Prometheus at publish time with the rule's own query and
-threshold, and one `line` such as `Self-check: readiness ok; scout judge ok
-(0.4 d); inbox notes ALERT; fleet summary ok`. `no data` means the rule cannot
-fire because its source is not publishing; `unknown` means Prometheus did not
-answer. A test keeps `SELF_CHECKS` in `fleet_status.py` equal to the rules.
-The fleet page shows the line once lifekit-dashboard#306 lands; until then read
-it from the published JSON (the `jq` line below).
+**Where their state shows.** In Grafana, which evaluates the rules: the fleet
+page no longer re-renders them (issue 940); its header links the box dashboard
+(`status_page.box_dashboard`, `scripts/fleet-publisher/README.md` "Status page
+sections").
 
 **Readiness probe.** `scripts/ready-gauge/lifekit-ready-gauge.sh` runs every 5
 minutes from `lifekit-ready-gauge.timer` as the admin account and writes
@@ -5197,7 +5194,6 @@ sudo FM_HOMES="<fleet home> [<fleet home> ...]" <the FLEET_* lines of "Fleet pub
 systemctl list-timers 'lifekit-ready-gauge*'
 cat /var/lib/node_exporter/textfile/lifekit_ready.prom
 grep -E 'fleet_scout_judge_lag_days|source="note"' /var/lib/node_exporter/textfile/fleet.prom
-jq '.status_page.self_check.line' /var/lib/lifekit-fleet/home-summary.json
 ```
 
 The merge's deploy reloads Grafana provisioning, which loads the rules; until
