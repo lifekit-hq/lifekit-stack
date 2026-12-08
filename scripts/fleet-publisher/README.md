@@ -621,11 +621,10 @@ publisher, so it is not a problem here until a source for it exists.
   own `since`. The first-seen mark lives in the publisher's state
   (`problems-seen.json`) and is dropped only when a run that read the problem's
   source no longer finds it, so the age resets only when the problem clears; a
-  source that could not be read keeps its marks, and a mark of a source the
-  publisher no longer has is dropped. The backlog's `no-status-line` marks of
-  queued records (issue 836: about 100 of them, first seen 2026-11-22) go on
-  the first run after that rule stopped covering queued records. An unreadable
-  mark file gives `problems: null` and an `errors[]` line.
+  source that could not be read keeps its marks. The backlog's `no-status-line`
+  marks of queued records (issue 836: about 100 of them, first seen 2026-11-22)
+  go on the first run after that rule stopped covering queued records. An
+  unreadable mark file gives `problems: null` and an `errors[]` line.
 - **The brief** (`scripts/ensure-today-brief-fleet.sh`) prints `line` exactly,
   as one line of its Fleet part, so the 12-line cap holds.
 

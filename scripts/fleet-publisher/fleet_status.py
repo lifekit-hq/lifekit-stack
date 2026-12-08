@@ -3537,8 +3537,7 @@ def problems(
     lives in this publisher's state (`problems-seen.json`) and is dropped only
     when a run reads the problem's source and no longer finds it, so the age
     resets only when the problem clears; a source that could not be read this
-    run keeps its marks, and a mark of a source the publisher no longer has is
-    dropped. Unreadable stalled thresholds or mark file: None
+    run keeps its marks. Unreadable stalled thresholds or mark file: None
     (and an `errors[]` line from its own reader or here), never a guess."""
     if rows is None:
         return None
@@ -3553,8 +3552,6 @@ def problems(
     kept: dict[str, Any] = {}
     for key, mark in marks.items():
         source = key.split(":", 1)[0]
-        if key not in current and source not in PROBLEM_SOURCE_KEY:
-            continue  # a retired source: nothing reads it, so it never clears
         read = ((sources or {}).get(PROBLEM_SOURCE_KEY.get(source, ""), {})).get("read")
         if key in current or not read:
             kept[key] = mark

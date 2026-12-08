@@ -4976,8 +4976,8 @@ def test_a_broken_mark_file_posts_no_problems_line(homes):
 
 def test_a_queued_record_is_never_silent_and_stale_marks_are_pruned(homes):
     # Issue 836: a queued record has no worker to write a status line, so it is
-    # never a `no-status-line` row; its old mark, and a mark of a source the
-    # publisher no longer has, go on the next run. An in-flight one still counts.
+    # never a `no-status-line` row; its old mark goes on the next run. An
+    # in-flight one still counts.
     old = "2027-01-01"
     vps = status_home(
         homes.tmp,
@@ -4990,12 +4990,7 @@ def test_a_queued_record_is_never_silent_and_stale_marks_are_pruned(homes):
     (homes.tmp / "state").mkdir(exist_ok=True)
     seen = homes.tmp / "state/problems-seen.json"
     seen.write_text(
-        json.dumps(
-            {
-                "backlog:fm-vps:waiting": {"first_seen": NOW - 16 * DAY},
-                "retired:fm-vps:gone": {"first_seen": NOW - 16 * DAY},
-            }
-        )
+        json.dumps({"backlog:fm-vps:waiting": {"first_seen": NOW - 16 * DAY}})
     )
     assert homes.run(vps).returncode == 0
     page = status(homes)
