@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """intake-shape - the shape gate between an accepted idea and a build hand-off.
 
-An `accept` (or `adopt`) verdict at the intake door used to end in a vault page
-(scripts/intake-to-vault). This is the step after it, with no model turn:
+An `accept` (or `adopt`) verdict at the intake door is the input; this is
+the step after it, with no model turn:
 
   open    every accepted intake row dated on or after the cutoff (below) and
           not yet shaping is first answered from the decision matrix

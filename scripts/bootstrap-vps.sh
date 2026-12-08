@@ -339,15 +339,6 @@ ADMIN_USER="$ADMIN_USER" FM_HOME="${FM_HOME:-}" FM_HOMES="${FM_HOMES:-}" bash "$
 say "Installing vault door script + systemd units"
 ADMIN_USER="$ADMIN_USER" FM_HOME="${FM_HOME:-}" bash "$REPO_DIR/scripts/vault-door/install-vault-door.sh"
 
-# ─── Intake to vault ──────────────────────────────────────────────────────────
-# Hourly, files each accepted video-eval report into the memory vault: one
-# source page (report + transcript), its index line and one log line, through
-# the vault's own bin/ gates. Skipped while there is no vault clone; see
-# scripts/intake-to-vault/ and docs/runbook.md "Intake to vault".
-
-say "Installing intake-to-vault script + systemd units"
-bash "$REPO_DIR/scripts/intake-to-vault/install-intake-to-vault.sh"
-
 # ─── Weekly vault audit ───────────────────────────────────────────────────────
 # Sunday 03:30 London, runs the vault's bin/audit.sh --rotate --log through
 # scripts/memory-audit/ and tells the owner through notify-relay. Replaces the

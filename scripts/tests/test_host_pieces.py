@@ -100,6 +100,33 @@ def test_bootstrap_hands_the_fleet_home_list_to_the_installer():
     assert 'FM_HOMES="${FM_HOMES:-}"' in line and 'FM_HOME="${FM_HOME:-}"' in line
 
 
+# Host units the repo no longer ships (issue 939: the hourly copy of accepted
+# video-eval reports into the vault). The live timer is retired by a host step,
+# not by bootstrap; the repo must not install it again.
+RETIRED_UNITS = ("lifekit-intake-to-vault",)
+
+
+def _bootstrap_scripts():
+    """Every repo script bootstrap-vps.sh runs, by its path under the repo."""
+    text = (REPO / "scripts/bootstrap-vps.sh").read_text()
+    return sorted(set(re.findall(r'bash "\$REPO_DIR/(scripts/[^"]+\.sh)"', text)))
+
+
+def test_bootstrap_runs_only_scripts_that_exist():
+    scripts = _bootstrap_scripts()
+    assert scripts
+    assert [s for s in scripts if not (REPO / s).is_file()] == []
+
+
+@pytest.mark.parametrize("unit", RETIRED_UNITS)
+def test_bootstrap_installs_no_retired_unit(unit):
+    files = [REPO / "scripts/bootstrap-vps.sh"]
+    files += [REPO / s for s in _bootstrap_scripts()]
+    files += sorted((REPO / "scripts").rglob("*.service"))
+    files += sorted((REPO / "scripts").rglob("*.timer"))
+    assert [str(f.relative_to(REPO)) for f in files if unit in f.read_text()] == []
+
+
 RUNNER_RESTART = REPO / "scripts/runner-restart/install-runner-restart.sh"
 FAKE_SYSTEMCTL = """#!/usr/bin/env bash
 echo "$*" >> "$STATE_DIR/calls"
