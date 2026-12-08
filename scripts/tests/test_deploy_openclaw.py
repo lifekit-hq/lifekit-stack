@@ -215,6 +215,10 @@ def env(tmp_path):
     scratch.mkdir()
     call_log = tmp_path / "docker-calls.log"
     call_log.write_text("")
+    # The learning page in its own directory, the gateway's read-write bind (issue 918).
+    page = tmp_path / "memory/domains/learning/learning.md"
+    page.parent.mkdir(parents=True)
+    page.write_text("# Learning\n")
     return {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -400,6 +404,26 @@ def test_deploy_runs_each_openclaw_phase_at_its_point_in_the_platform_sequence(
         )
     ]
     assert "(0/3); project edge brought up as traefik only" in r.stderr
+
+
+def test_a_vault_without_the_learning_directory_holds_back_openclaw_and_learn_mcp(
+    env, tmp_path
+):
+    # docker would create the missing bind source empty and root-owned in the
+    # vault; the deploy leaves the running containers alone and goes red.
+    (tmp_path / "memory/domains/learning/learning.md").unlink()
+    (tmp_path / "memory/domains/learning").rmdir()
+    r, trace, _fake = full_deploy(
+        env, tmp_path, env_text="LIFEKIT_TELEGRAM_CHAT=123\nLEARN_MCP_TOKEN=x\n"
+    )
+    assert r.returncode != 0
+    assert not [m for m in map(marker, trace) if m and m.startswith("openclaw:")]
+    assert not [
+        line for line in trace if " -p learn-mcp " in f" {line} " and " up " in line
+    ]
+    assert "OpenClaw phases held back:" in r.stderr
+    assert "learn-mcp: project learn-mcp held back:" in r.stderr
+    assert not (tmp_path / "memory/domains/learning").exists()
 
 
 @pytest.mark.parametrize(

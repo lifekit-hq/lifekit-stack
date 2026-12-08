@@ -42,10 +42,12 @@ Writers are serialised: `append` and `progress` hold an exclusive flock on
 the page's directory from the read to the lint, so two writers (learnclaw's daily.py in
 the gateway, learn-mcp in its own container, both on the same vault mount)
 cannot interleave and lose a row. The lock is on the directory itself, so it
-leaves no lock file in the vault for the vault lint to flag.
+leaves no lock file in the vault for the vault lint to flag. The page has that
+directory to itself (domains/learning/): it is the one vault path the gateway
+and learn-mcp mount read-write (issue 918), so no other page is writable there.
 
 Env: LEARNING_VAULT (default ~/memory), LEARNING_PAGE (default
-domains/learning.md, relative to the vault), LEARNING_TODAY (YYYY-MM-DD,
+domains/learning/learning.md, relative to the vault), LEARNING_TODAY (YYYY-MM-DD,
 tests only; default the local date), LEARNING_RELAY (the command `decide
 <id>` is appended to; default the gateway's relay ssh).
 """
@@ -100,6 +102,8 @@ RELAY = "ssh -F /run/lifekit/kit-relay/ssh_config relay"
 # the agreed learning plan); M2 is decide, record, the owner vetoes later.
 PROGRESS_ROWS = "M20,M2"
 SCOPE_ROWS = "M17"
+# The page, relative to the vault, in its own directory (the read-write mount).
+DEFAULT_PAGE = "domains/learning/learning.md"
 
 
 def fail(msg: str, code: int = 2) -> None:
@@ -114,7 +118,7 @@ def today() -> dt.date:
 
 def page_path() -> tuple[Path, Path]:
     vault = Path(os.environ.get("LEARNING_VAULT") or Path.home() / "memory")
-    page = vault / os.environ.get("LEARNING_PAGE", "domains/learning.md")
+    page = vault / os.environ.get("LEARNING_PAGE", DEFAULT_PAGE)
     if not page.is_file():
         fail(f"no learning page at {page}")
     return vault, page
@@ -450,7 +454,7 @@ def progress(args: argparse.Namespace) -> None:
             "question": f"Put '{topic}' on {where}?",
             "answer": "Yes, applied without asking: it follows the agreed plan. "
             "The owner vetoes by saying so; the undo is the next progress update.",
-            "record": f"domains/learning.md, {where} (record.py progress): {why}",
+            "record": f"{DEFAULT_PAGE}, {where} (record.py progress): {why}",
         },
         now,
     )

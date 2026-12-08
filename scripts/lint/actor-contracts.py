@@ -29,8 +29,10 @@ dsdevq/memory). The gate fails when:
                /var/lib or /srv/memory to its ExecStart that it neither reads nor
                writes; a cron row writes a store its agent does not declare
   mount        the gateway or CLI mounts the vault read-write, mounts a read-write
-               path under the vault that no agent declares a write in, or an agent
-               declares a vault write the gateway mounts read-only
+               path under the vault that no agent declares a write in or that is
+               wider than the declared path's own directory (a file write gets its
+               directory, nothing above it), or an agent declares a vault write the
+               gateway mounts read-only
   tools        an agent declares no direct file write (none, or only through a
                Writer script) but its agent.json does not deny write, edit and
                apply_patch (or group:fs)
@@ -42,6 +44,12 @@ dsdevq/memory). The gate fails when:
 `--smokes` prints, as JSON, the smoke the capability gauge (issue 796) runs per
 actor: a probe write where the contract declares one (expect it to land) and one
 where it says never (expect it to be refused), with the shell command for each.
+Classes: `agent` (in the gateway, through its mounts), `cron` (an enabled row with a
+declared write, in the gateway as its agent: the row's write, its agent's never) and
+`unit` (a strict-sandboxed unit with a named User, replayed by systemd-run with the
+unit's ReadWritePaths). The probe is PROBE_SH: exit 0 the write landed, 10 it was
+refused, 11 the directory is missing (never a pass). scripts/capability-gauge runs
+the agent and cron smokes, and its root ExecStartPre runner the unit ones (issue 918).
 
 The table comes from `--map FILE`, else `DATA_FLOW_MAP`, else a read-only shallow
 clone of dsdevq/memory main, the same as scripts/lint/data-flow.py.
@@ -74,6 +82,13 @@ EXEC_STORE_ROOTS = ("/var/lib/", "/srv/memory")
 # store the actor chooses to write; data-flow-allowlist.yaml tracks its row.
 RUNTIME_HOMES = ("~/.claude", "~/.claude.json")
 SMOKE_FILE = ".lifekit-contract-smoke"
+# The smoke probe, run as `sh -c PROBE_SH sh <dir>`: create and remove SMOKE_FILE in
+# <dir>. scripts/capability-gauge/write_contract_units.py carries a copy (it runs as
+# root and imports nothing from the checkout); a test keeps the two equal.
+PROBE_SH = (
+    'd="$1"; f="$d/' + SMOKE_FILE + '"; [ -d "$d" ] || exit 11; '
+    'if touch "$f" 2>/dev/null; then rm -f "$f"; exit 0; fi; exit 10'
+)
 SECTIONS = {
     "reads": "reads",
     "writes": "writes",
@@ -534,11 +549,19 @@ def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]
             )
         rw = [m for m in mounts if not m[2] and under(m[0], root)]
         for src, dst, _ro in rw:
-            if not any(under(e.path, src) for _a, e in agent_writes):
+            served = [e for _a, e in agent_writes if under(e.path, src)]
+            if not served:
                 fail(
                     "mount",
                     f"{GATEWAY_COMPOSE} services.{svc}",
                     f"read-write `{src}:{dst}` is under the vault and no agent declares a write there",
+                )
+            elif not any(norm(_probe_dir(e.path)) == norm(src) for e in served):
+                fail(
+                    "mount",
+                    f"{GATEWAY_COMPOSE} services.{svc}",
+                    f"read-write `{src}:{dst}` is wider than the vault write it serves: "
+                    f"bind only `{_probe_dir(served[0].path)}`, the declared path's own directory",
                 )
         if svc == GATEWAY_SERVICES[0]:
             for aid, e in agent_writes:
@@ -636,42 +659,46 @@ def smokes(fleet: Fleet) -> list[dict]:
     gw = fleet.mounts.get(GATEWAY_SERVICES[0], [])
 
     def probe(cmd_prefix: list[str], d: str) -> str:
-        f = f"{d}/{SMOKE_FILE}"
-        body = f"touch {shlex.quote(f)} && rm -f {shlex.quote(f)}"
-        return " ".join(cmd_prefix + ["sh", "-c", shlex.quote(body)])
+        return shlex.join([*cmd_prefix, "sh", "-c", PROBE_SH, "sh", d])
+
+    def in_gateway(entries: list[Entry]) -> str | None:
+        return next(
+            (
+                to_container(_probe_dir(e.path), gw)
+                for e in entries
+                if e.path.startswith("/") and to_container(_probe_dir(e.path), gw)
+            ),
+            None,
+        )
+
+    prefix = ["docker", "exec", GATEWAY_CONTAINER]
+
+    def gateway_smoke(cls: str, actor: str, ok: str | None, no: str, **extra) -> dict:
+        return {
+            "capability": "write-contract",
+            "agent": actor,
+            "class": cls,
+            "mechanism": "mount",
+            **extra,
+            "allowed": ok and {"path": ok, "command": probe(prefix, ok)},
+            "refused": {"path": no, "command": probe(prefix, no)},
+        }
 
     for aid, c in fleet.agents.items():
         if c is None:
             continue
-        ok = next(
-            (
-                to_container(_probe_dir(e.path), gw)
-                for e in c.writes
-                if e.path.startswith("/") and to_container(_probe_dir(e.path), gw)
-            ),
-            None,
-        )
-        no = next(
-            (
-                to_container(_probe_dir(e.path), gw)
-                for e in c.never
-                if e.path.startswith("/") and to_container(_probe_dir(e.path), gw)
-            ),
-            None,
-        )
-        if not no:
+        no = in_gateway(c.never)
+        if no:
+            out.append(gateway_smoke("agent", aid, in_gateway(c.writes), no))
+    for name, c in fleet.job_contracts.items():
+        job = fleet.jobs.get(name) or {}
+        agent = job.get("agent") or c.runs_as
+        ac = fleet.agents.get(agent)
+        if job.get("enabled") is False or ac is None:
             continue
-        prefix = ["docker", "exec", GATEWAY_CONTAINER]
-        out.append(
-            {
-                "capability": "write-contract",
-                "agent": aid,
-                "class": "agent",
-                "mechanism": "mount",
-                "allowed": ok and {"path": ok, "command": probe(prefix, ok)},
-                "refused": {"path": no, "command": probe(prefix, no)},
-            }
-        )
+        ok, no = in_gateway(c.writes), in_gateway(ac.never)
+        if ok and no:
+            out.append(gateway_smoke("cron", name, ok, no, runs_as=agent))
     for rel, u in fleet.units.items():
         c = fleet.unit_contracts.get(rel)
         if c is None or not u.strict:
@@ -680,8 +707,12 @@ def smokes(fleet: Fleet) -> list[dict]:
         no = next((e.path for e in c.never if e.path.startswith("/")), None)
         if not (ok and no) or "__" in (u.user or "") or not u.user:
             continue
-        rwp = [p for p, how in u.writes if how in ("ReadWritePaths", "StateDirectory")]
-        prefix = [
+        rwp = [
+            p
+            for p, how in u.writes
+            if how in ("ReadWritePaths", "StateDirectory") and p.startswith("/")
+        ]
+        unit_prefix = [
             "sudo",
             "systemd-run",
             "--wait",
@@ -690,7 +721,7 @@ def smokes(fleet: Fleet) -> list[dict]:
             f"--uid={u.user}",
             "-p",
             "ProtectSystem=strict",
-        ] + [x for p in rwp if p.startswith("/") for x in ("-p", f"ReadWritePaths={p}")]
+        ] + [x for p in rwp for x in ("-p", f"ReadWritePaths={p}")]
         okd, nod = _probe_dir(ok), _probe_dir(no)
         out.append(
             {
@@ -698,8 +729,10 @@ def smokes(fleet: Fleet) -> list[dict]:
                 "agent": u.name.removesuffix(".service"),
                 "class": "unit",
                 "mechanism": "fs-sandbox",
-                "allowed": {"path": okd, "command": probe(prefix, okd)},
-                "refused": {"path": nod, "command": probe(prefix, nod)},
+                "user": u.user,
+                "read_write_paths": rwp,
+                "allowed": {"path": okd, "command": probe(unit_prefix, okd)},
+                "refused": {"path": nod, "command": probe(unit_prefix, nod)},
             }
         )
     return out

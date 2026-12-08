@@ -1120,7 +1120,9 @@ their own repos and carry their contracts there.
 - a cron row writes what its agent does not declare (a row the manifest pauses with
   `enabled: false` is a note, so `memory-vault-cleanup` passes while paused and fails when enabled);
 - the gateway or CLI mounts the vault read-write, mounts a read-write path under it that no agent
-  declares, or an agent declares a vault write the gateway mounts read-only;
+  declares or that is wider than the declared write's own directory (issue 918: a file write
+  gets its directory, nothing above it), or an agent declares a vault write the gateway mounts
+  read-only;
 - an agent with no direct file write does not deny the file write tools (`group:fs`, or `write`,
   `edit` and `apply_patch`) in its `agent.json`;
 - a write is under one of the actor's own never-touched paths;
@@ -1137,27 +1139,51 @@ through a host writer. Nothing is lost: the reports and their state stay in
 Pending writes.
 
 Enforcement is by mechanism, strongest first: the mount mode (the vault is read-only in the
-gateway and CLI; `domains/` is read-write over it for learnclaw's `record.py`, and
+gateway and CLI; `domains/learning/` is read-write over it for learnclaw's `record.py`, and
 `agents/kit/memory` for Kit's session notes), then file ownership and the units' systemd sandbox
 (`ProtectSystem=strict` plus `ReadWritePaths=`), then the agents' tool deny lists, then this lint.
-The `domains/` bind is a directory because `record.py` replaces the record by rename under a
-lock: every page under `domains/` is writable from the gateway, and only the contracts and the
-weekly vault audit guard the others.
+OpenClaw has no per-path scope for `write`, `edit` or `apply_patch`, so the mount is the lever.
+The learning bind is a directory because `record.py` replaces the record by rename under a lock
+on that directory, so the page has the directory to itself (issue 918): `domains/learning/`
+holds only `learning.md`, and every other `domains/` page is read-only in the gateway, the CLI
+and learn-mcp.
+
+**The learning page's directory (operator, once, before the issue 918 merge deploys).** The page
+moves in the vault, a vault commit this repo never makes. Until the vault holds
+`domains/learning/learning.md`, `deploy.sh` holds back the OpenClaw phases and the learn-mcp
+`up` and goes red (docker would otherwise create the missing bind source empty and root-owned in
+the vault); the running containers keep their old `domains/` bind meanwhile. In the vault
+checkout, as its owner:
+
+```bash
+cd /srv/memory
+git mv domains/learning.md domains/learning/learning.md
+grep -rln 'domains/learning\.md' --include='*.md' . | xargs -r sed -i 's#domains/learning\.md#domains/learning/learning.md#g'
+git commit -am "move the learning page into its own directory (lifekit-stack#918)" && git push
+```
+
+The `grep` rewrites the links and the `learning-record` row of `system/system-map.md`'s Data
+flow table; once that row names the new path, drop its provisional entry from
+`scripts/lint/data-flow-allowlist.yaml`. Then rerun the deploy (CI `workflow_dispatch`).
 
 **A store, path or format the table lacks** goes in the `rows:` section of
 `scripts/lint/data-flow-allowlist.yaml` with a `reason` and a `remove_by` date; an entry for an
 existing row adds its path or formats to it. The gate prints each entry and flags an expired one.
 Each goes once the vault row carries it (a vault edit, never this repo's).
 
-**Smokes** (for the capability gauge, issue 796). `python3 scripts/lint/actor-contracts.py
---smokes` prints one JSON definition per agent and per sandboxed unit with a concrete `User=`:
-a write to a declared path that must succeed and a write to a never-touched path that must be
-refused, each with the command that runs it on the server (`docker exec` into the gateway for an
-agent, `systemd-run` with the unit's sandbox for a unit). A cron row writes as its agent, so the
-agent's smoke covers it. On the server (operator): the refused command must fail and the allowed
-one succeed. A write lands only when it is both granted by the mechanism (the mount or the
-sandbox) and declared here, and the lint keeps the two in step; the "refused, then passes once
-declared" shape is pinned in CI by `scripts/tests/test_actor_contracts.py`.
+**Smokes** (issue 918, run hourly by the capability gauge). `python3
+scripts/lint/actor-contracts.py --smokes` prints one JSON definition per actor of each class:
+every agent with a never-touched path in the gateway, every enabled cron row with a declared
+write (in the gateway as its agent: the row's write, its agent's never-touched path), and every
+sandboxed unit with a concrete `User=`. Each pairs a write to a declared directory that must land
+with one to a never-touched directory that must be refused, and carries the command that runs
+it (`docker exec` into the gateway, or `systemd-run` with the unit's sandbox). The probe creates
+and removes `.lifekit-contract-smoke`; it exits 0 when the write landed, 10 when it was refused
+and 11 when the directory is missing, which never passes. The capability gauge runs them all
+and reports one `write-contract-<class>` row per actor ("Capability gauge"). A write lands only
+when the mechanism (the mount or the sandbox) grants it and the contract declares it, and the
+lint keeps the two in step. So an undeclared write is refused and its row reads 0, and the same
+row passes once the write is declared and granted.
 
 ### Weekly vault audit (host timer)
 
@@ -3474,7 +3500,7 @@ against it on a local remote.
 ### learnclaw (the learning loop)
 
 learnclaw is the domain agent for the learning loop. It owns the artefact record on the vault's
-`domains/learning.md`, a table with one row per artefact step. For each topic the loop is:
+`domains/learning/learning.md`, a table with one row per artefact step. For each topic the loop is:
 predict before reading, read, build one from-scratch artefact, apply it in a real project, post
 about it, and get grilled. learnclaw reviews the artefact and grills the owner on it, but never
 writes the artefact. "Where am I" is computed from the rows each time it is asked: the last
@@ -3585,7 +3611,7 @@ rm /tmp/learnclaw.patch.json /tmp/kit-allow.patch.json
 **Verify:** `openclaw agents list` shows `learnclaw`. `openclaw skills --agent learnclaw list`
 shows `learning-record` ready. The rehearsal printed `recorded: | <date> | ...`, and on the host
 `sh bin/lint.sh --changed` in `/srv/memory` has no high or medium finding on
-`domains/learning.md`. `ensure-learnclaw.sh` prints `allowlist: 'learning-record' is on agent
+`domains/learning/learning.md`. `ensure-learnclaw.sh` prints `allowlist: 'learning-record' is on agent
 'learnclaw''s skills list`.
 
 **Pause** (the agent and its record stay): take `learnclaw` out of kit's
@@ -3608,7 +3634,7 @@ Kit's Sunday 18:00 `goal-weekly-checkin` reads that count from learnclaw instead
   one a day, on home days only: Monday, Wednesday, Friday and Saturday. Tuesday and Thursday are office
   days and Sunday is rest: no message. The slot is the home-day 17:30 interview-problem slot, Europe/Dublin.
 - **The list.** `skills/leetcode-daily/problems.json`, curated and in git: patterns in Track A order of the
-  vault's `domains/learning.md` (A1 Big-O, which has no problems to send, then hash maps, two pointers and
+  vault's `domains/learning/learning.md` (A1 Big-O, which has no problems to send, then hash maps, two pointers and
   sliding window, stacks and monotonic stack, binary search, linked lists, trees, heaps, graphs, intervals
   and greedy, backtracking, DP 1-D then 2-D, tries and union-find), problems in order inside a pattern. Pure
   basics and problems with no clear pattern are left out. Edit the list here, then
@@ -3622,7 +3648,7 @@ Kit's Sunday 18:00 `goal-weekly-checkin` reads that count from learnclaw instead
   The offered row is recorded when the problem is picked, before delivery, so a send that fails (or an
   unechoed reply) skips that problem for the day and it does not come back.
 - **The record: no second store.** Each step is one `leetcode: <slug>` row in the artefact record that
-  `learning-record` writes (the vault's `domains/learning.md`), through `record.py append`, so its checks and
+  `learning-record` writes (the vault's `domains/learning/learning.md`), through `record.py append`, so its checks and
   the vault lint apply: `in progress` = offered, `done` = solved by hand, `dropped` = skipped; the latest row
   is the state. A `done` row needs only the grilled cell, which holds the pattern and the time and space
   complexity in the owner's words. These rows are left out of the artefact projections of `record.py status`
@@ -3706,7 +3732,7 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   live, and issue 840 dropped both ("Retired cron rows"). The live row keeps the four-line prompt until the
   operator re-applies `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh` (the same
   step as #920). Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
-- **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`) and the vault page `domains/learning.md`, and nothing
+- **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`) and the vault page `domains/learning/learning.md`, and nothing
   else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
   `/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror`. `learnharness-sync.service` refreshes
@@ -5218,6 +5244,8 @@ it hourly as the admin account (hourly for the gateway CLI budget above,
 | `agent-to-agent` | kit | kit is in `agents list` and `tools.agentToAgent` is enabled with kit allowed (no message is sent) |
 | `voice-relay` | kit | a one-second ffmpeg tone through whisper's prefetched `base` model in the gateway |
 | `computer-use`, `image-generation` | kit | gaps |
+| `write-contract-agent`, `write-contract-cron` | each agent, each enabled cron row with a write | the actor's smoke from `actor-contracts.py --smokes` ("Actor data contracts"), in the gateway with `docker exec`: a probe file lands in the declared write directory and is refused in a never-touched one. 1 only when both hold |
+| `write-contract-unit` | each sandboxed host unit with a concrete `User=` | the same pair, replayed by the gauge unit's root `ExecStartPre` (`write_contract_units.py`) as the unit's User with `ProtectSystem=strict` and its own `ReadWritePaths=`. Gap until that runner is installed; 0 when its report is missing a unit, stale or an error |
 
 The gateway lists an agent's MCP tools in `tools.effective` only after an
 agent run has discovered them (until then it lists none, with an
@@ -5226,21 +5254,35 @@ deploy included, the MCP rows stay absent (gaps) until that agent's first run;
 a rarely used agent's MCP row (finance's `mcp-finance-sentry`) can stay absent
 for long stretches. A server `mcp status` shows not ok still reads 0 at once.
 
-No smoke makes a model call or writes an agent session. With no gateway
+No smoke makes a model call or writes an agent session. The write-contract
+rows follow the contracts, not `REGISTER`: a new actor brings its row with it.
+Their probe creates and removes `.lifekit-contract-smoke` in each declared
+directory, the vault's `domains/learning/` and root among them, as the actor
+itself. If the definitions cannot be read, one `write-contract` row for `fleet`
+reads 0. The unit smokes need root, since only root can start a transient unit
+as another account. That is the gauge unit's `ExecStartPre=+` line, which runs
+the root-owned copy `/usr/local/lib/lifekit/write_contract_units.py`, never the
+checkout. It takes the definitions from the lint run as the admin account,
+refuses any it does not expect (an account that is root or missing, a path that
+is not plain and absolute), and leaves its results in the unit's
+RuntimeDirectory for the pass. With no gateway
 running, every gateway row reads 0. If `docker` itself fails the script exits
 nonzero without rewriting the file, and *textfile metrics are stale* fires
 after three missed hours. The box dashboard's Capabilities row shows the
 register as one table (ok, defect, gap).
 
-**Operator step (live install):** the installer writes `/etc/systemd/system`,
-so a merge does not install the timer (the smokes themselves run from the
-checkout and update with each deploy). On the box, as the admin account:
+**Operator step (live install):** the installer writes `/etc/systemd/system`
+and the root-owned unit runner, so a merge does not install them (the other
+smokes run from the checkout and update with each deploy; until the rerun after
+issue 918 the `write-contract-unit` rows stay gaps). On the box, as the admin
+account:
 
 ```bash
 sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
 sudo systemctl start lifekit-capability-gauge.service   # one pass now, not in an hour
 systemctl list-timers 'lifekit-capability-gauge*'
 cat /var/lib/node_exporter/textfile/lifekit_capability.prom
+grep write-contract /var/lib/node_exporter/textfile/lifekit_capability.prom   # every ok ... 1
 ```
 
 To see a defect, point one smoke at a page that does not hold its marker and
@@ -7313,16 +7355,16 @@ dropped, no Docker socket, and two host mounts:
 - **The vault, read-only** at `/vault`. `learning_context` reads the learning
   page, and record.py's lint (the vault's `bin/lint.sh --changed`) reads the
   rest of the vault and its git history. A read-only `.git` is enough for that.
-- **`domains/`, read-write**, mounted over it at `/vault/domains`. This is the
-  service's whole write surface. record.py needs the page's directory, not
-  only the page, for two reasons. It writes the row to a sibling temp file and
-  renames it over the page; a rename onto a single-file bind mount fails, and
-  a file mount would go stale when the vault sync replaces the page. It also
-  takes its lock on that directory. The page is pinned by `LEARNING_PAGE` in
-  the compose file and no tool argument can change it, so the other pages in
-  `domains/` are writable to the container but reachable by no tool. A test
-  calls both tools with path-shaped values on a fixture vault that is
-  read-only except `domains/`. The learning page is the only file that changes.
+- **`domains/learning/`, read-write**, mounted over it at `/vault/domains/learning`.
+  This is the service's whole write surface. record.py needs the page's
+  directory, not only the page, for two reasons. It writes the row to a sibling
+  temp file and renames it over the page; a rename onto a single-file bind mount
+  fails, and a file mount would go stale when the vault sync replaces the page.
+  It also takes its lock on that directory. So the page has the directory to
+  itself (issue 918), and the other `domains/` pages stay read-only. The page is
+  pinned by `LEARNING_PAGE` in the compose file and no tool argument can change
+  it. A test calls both tools with path-shaped values on a fixture vault that is
+  read-only except `domains/learning/`. The learning page is the only file that changes.
 
 The LearnHarness mirror is the third mount, read-only at `/mirror`.
 
@@ -7415,7 +7457,7 @@ issue and re-check after each Tailscale upgrade.
 
 End to end, from the coach: in a claude.ai chat with the connector on, ask
 for today's problem; `learning_context` answers. Approve one save; the row
-appears in `domains/learning.md`, and a second `learning_context` shows it under
+appears in `domains/learning/learning.md`, and a second `learning_context` shows it under
 the recent rows. After the vault sync the row is on the vault's `main`.
 
 **Rotate.** Run `bash scripts/learn-mcp/token.sh` again, then the render and

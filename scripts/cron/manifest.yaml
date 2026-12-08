@@ -61,7 +61,7 @@ jobs:
       chat: today's LearnHarness session or goal and its gap, one practical
       output, the mirror's newest session date with when it last synced from
       the PC (synced, PC off since, or never synced). Read-only (LearnHarness
-      mirror with its .synced-at, and domains/learning.md).
+      mirror with its .synced-at, and domains/learning/learning.md).
       Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack).
     schedule: {cron: "15 7 * * 1,2,3,4,5,6", tz: Europe/Dublin, exact: true}
     session: isolated

@@ -192,9 +192,9 @@ MIRROR = {
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     v = tmp_path / "vault"
-    (v / "domains").mkdir(parents=True)
+    (v / "domains/learning").mkdir(parents=True)
     (v / "bin").mkdir()
-    (v / "domains/learning.md").write_text(PAGE)
+    (v / "domains/learning/learning.md").write_text(PAGE)
     (v / "bin/lint.sh").write_text(LINT)
     git = ["git", "-C", str(v), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git[:3], "init", "-q"], check=True)
@@ -248,7 +248,7 @@ def call(client, tool, **args):
 
 
 def rows(env):
-    lines = (env["vault"] / "domains/learning.md").read_text().splitlines()
+    lines = (env["vault"] / "domains/learning/learning.md").read_text().splitlines()
     return [ln for ln in lines if ln.startswith("| 2")]
 
 
@@ -584,14 +584,14 @@ def test_record_artefact_appends_one_row_through_record_py(client, env):
     ],
 )
 def test_record_artefact_refusals_write_nothing(client, env, args, said):
-    before = (env["vault"] / "domains/learning.md").read_bytes()
+    before = (env["vault"] / "domains/learning/learning.md").read_bytes()
     res = call(client, "record_artefact", **args)
     if said is None:  # an option-looking value is a cell, not an option
         assert not res.get("isError"), res
         assert rows(env)[-1].startswith("| 2026-11-27 | --status=done | --help |")
         return
     assert res["isError"] is True and said in res["content"][0]["text"]
-    assert (env["vault"] / "domains/learning.md").read_bytes() == before
+    assert (env["vault"] / "domains/learning/learning.md").read_bytes() == before
 
 
 # --- the access log --------------------------------------------------------------------------
@@ -637,15 +637,18 @@ def _tree(root):
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores the read-only modes")
 def test_the_tools_reach_no_file_but_the_learning_page(tmp_path, env, client):
     # The deployed mounts, on the fixture: the vault read-only but for the
-    # page's own directory, which also holds another page. Path-shaped values
+    # page's own directory, given another page as well (the deploy keeps it
+    # to the page alone; record.py must not lean on that). Path-shaped values
     # in every argument must stay cell text: the only file that changes is
     # the learning page, and nothing is created anywhere.
     vault = env["vault"]
     (vault / "CORE.md").write_text("core\n")
-    (vault / "domains/other.md").write_text("other\n")
+    (vault / "domains/learning/other.md").write_text("other\n")
     (tmp_path / "outside.txt").write_text("outside\n")
     read_only = [
-        p for p in [vault, *vault.rglob("*")] if not p.is_relative_to(vault / "domains")
+        p
+        for p in [vault, *vault.rglob("*")]
+        if not p.is_relative_to(vault / "domains/learning")
     ]
     modes = {p: p.stat().st_mode for p in read_only}
     before = _tree(tmp_path)
@@ -676,7 +679,7 @@ def test_the_tools_reach_no_file_but_the_learning_page(tmp_path, env, client):
         for p, mode in modes.items():
             p.chmod(mode)
     after = _tree(tmp_path)
-    page = Path("vault/domains/learning.md")
+    page = Path("vault/domains/learning/learning.md")
     assert set(after) == set(before)
     assert {k for k in after if after[k] != before[k]} == {page}
     old = before[page].decode().splitlines()

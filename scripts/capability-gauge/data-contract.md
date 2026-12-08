@@ -11,6 +11,13 @@ Also reads the fleet publisher's copy of the PC home summary
 (`~/.local/state/lifekit-fleet-publisher/pc-summary.json`, the fleet-publisher-cache row), and
 smokes the gateway and learn-mcp containers through `docker exec`.
 
+The write-contract smokes (issue 918) create and remove `.lifekit-contract-smoke` in each
+actor's declared write directory and try the same in one it never touches, as that actor: in
+the gateway through `docker exec`, or, for a host unit, in a transient unit as its User with its
+own sandbox (the root `ExecStartPre`, `write_contract_units.py`, which keeps its results in the
+unit's RuntimeDirectory). Those are the probed actors' writes, not this unit's: its own process
+writes only the textfile below.
+
 ### Writes
 
 | Store | Path | Format | Writer |

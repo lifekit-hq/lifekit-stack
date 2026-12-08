@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -39,7 +40,7 @@ MAP = """\
 | Store | Path | Format | Writer | Readers | Exposure | Owning repo |
 | --- | --- | --- | --- | --- | --- | --- |
 | vault | `/srv/memory` (dsdevq/memory) | md | memory-sync | all | vault | memory |
-| learning-record | `/srv/memory/domains/learning.md` (Artefact record) | md table | record.py | learnclaw | vault | memory |
+| learning-record | `/srv/memory/domains/learning/learning.md` (Artefact record) | md table | record.py | learnclaw | vault | memory |
 | gauges | `/var/lib/node_exporter/textfile` | prom text | gauge timers | prometheus | api | lifekit-stack |
 | fleet-view | `/var/lib/lifekit-fleet` | fleet-status-page.v1 | fleet-publisher | dashboard | publisher | lifekit-stack |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat}.json` | json, text | Kit | Kit | private | Kit workspace |
@@ -53,13 +54,13 @@ services:
     image: x
     volumes:
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning:/home/node/memory/domains/learning
       - /srv/openclaw/config:/home/node/.openclaw
   openclaw-cli:
     image: x
     volumes:
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning:/home/node/memory/domains/learning
 """
 
 MANIFEST = """\
@@ -96,7 +97,7 @@ LEARNCLAW = """\
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` | md table | record.py |
+| learning-record | `/srv/memory/domains/learning/learning.md` | md table | record.py |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat}.json` | json | |
 
 ### Never touches
@@ -123,7 +124,7 @@ CRON = """\
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` | md table | record.py |
+| learning-record | `/srv/memory/domains/learning/learning.md` | md table | record.py |
 """
 
 UNIT_CONTRACT = """\
@@ -354,12 +355,28 @@ def test_a_read_write_vault_path_needs_an_agent_that_declares_it(repo, capsys):
     assert "no agent declares a write there" in out
 
 
+def test_a_read_write_vault_bind_wider_than_its_write_fails(repo, capsys):
+    # Issue 918: binding all of domains/ read-write for one page there leaves every
+    # other domains/*.md page writable; the bind is the page's own directory.
+    wide = COMPOSE.replace(
+        "}/domains/learning:/home/node/memory/domains/learning",
+        "}/domains:/home/node/memory/domains",
+    )
+    put(repo, "compose/openclaw/docker-compose.yml", wide)
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "read-write `/srv/memory/domains:/home/node/memory/domains` is wider than the "
+        "vault write it serves: bind only `/srv/memory/domains/learning`"
+    ) in out
+
+
 def test_a_declared_vault_write_the_gateway_mounts_read_only_fails(repo, capsys):
     put(
         repo,
         "compose/openclaw/docker-compose.yml",
         COMPOSE.replace(
-            "      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains\n",
+            "      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning:/home/node/memory/domains/learning\n",
             "",
             1,
         ),
@@ -367,7 +384,7 @@ def test_a_declared_vault_write_the_gateway_mounts_read_only_fails(repo, capsys)
     rc, out = run(repo, capsys)
     assert rc == 1
     assert (
-        "declares a vault write `/srv/memory/domains/learning.md` the gateway mounts read-only"
+        "declares a vault write `/srv/memory/domains/learning/learning.md` the gateway mounts read-only"
         in out
     )
 
@@ -435,7 +452,7 @@ def test_a_write_under_never_touches_fails(repo, capsys):
     rc, out = run(repo, capsys)
     assert rc == 1
     assert (
-        "`/srv/memory/domains/learning.md` is under never-touched `/srv/memory/domains`"
+        "`/srv/memory/domains/learning/learning.md` is under never-touched `/srv/memory/domains`"
         in out
     )
 
@@ -490,12 +507,13 @@ def test_a_pending_write_needs_an_issue_and_must_be_blocked(repo, capsys):
     put(
         repo,
         "defaults/agents/reader/data-contract.md",
-        READER + PENDING.replace("/srv/memory/log.md", "/srv/memory/domains/log.md"),
+        READER
+        + PENDING.replace("/srv/memory/log.md", "/srv/memory/domains/learning/log.md"),
     )
     rc, out = run(repo, capsys)
     assert rc == 1
     assert (
-        "pending vault write `/srv/memory/domains/log.md` is under a read-write mount"
+        "pending vault write `/srv/memory/domains/learning/log.md` is under a read-write mount"
         in out
     )
 
@@ -523,7 +541,7 @@ def test_a_pending_write_unlocks_no_mount_and_covers_no_cron_write(repo, capsys)
         repo,
         "scripts/cron/data-contract.md",
         CRON.replace("## weekly\n", "## weekly\n\nRuns as: reader\n").replace(
-            "| learning-record | `/srv/memory/domains/learning.md` | md table | record.py |\n",
+            "| learning-record | `/srv/memory/domains/learning/learning.md` | md table | record.py |\n",
             "| vault | `/srv/memory/log.md` | md | bin/log.sh |\n",
         ),
     )
@@ -550,7 +568,7 @@ def test_smokes_name_a_declared_path_and_a_refused_one(repo, capsys):
     assert rc == 0
     learnclaw = smokes["learnclaw"]
     assert learnclaw["class"] == "agent" and learnclaw["mechanism"] == "mount"
-    assert learnclaw["allowed"]["path"] == "/home/node/memory/domains"
+    assert learnclaw["allowed"]["path"] == "/home/node/memory/domains/learning"
     assert learnclaw["refused"]["path"] == "/home/node/memory/system"
     assert learnclaw["refused"]["command"].startswith(
         "docker exec openclaw-openclaw-gateway-1 sh -c "
@@ -563,6 +581,25 @@ def test_smokes_name_a_declared_path_and_a_refused_one(repo, capsys):
         "ReadWritePaths=/var/lib/node_exporter/textfile" in gauge["allowed"]["command"]
     )
     assert gauge["refused"]["path"] == "/srv/memory"
+    assert gauge["user"] == "lifekit"
+    assert gauge["read_write_paths"] == ["/var/lib/node_exporter/textfile"]
+    # A cron row probes its own write in the gateway, as its agent, against
+    # its agent's never-touched path (issue 918: one smoke per actor class).
+    weekly = smokes["weekly"]
+    assert weekly["class"] == "cron" and weekly["runs_as"] == "learnclaw"
+    assert weekly["allowed"]["path"] == "/home/node/memory/domains/learning"
+    assert weekly["refused"]["path"] == learnclaw["refused"]["path"]
+    for s in (learnclaw, weekly, gauge):
+        for side in ("allowed", "refused"):
+            argv = shlex.split(s[side]["command"])
+            assert argv[-4:] == ["-c", ac.PROBE_SH, "sh", s[side]["path"]]
+
+
+def test_a_paused_cron_row_has_no_smoke(repo, capsys):
+    put(repo, "scripts/cron/manifest.yaml", MANIFEST.replace("true", "false"))
+    ac.main(["--repo", str(repo), "--smokes"])
+    smokes = {s["agent"]: s for s in json.loads(capsys.readouterr().out)}
+    assert "weekly" not in smokes and "learnclaw" in smokes
 
 
 # --- this repo ---------------------------------------------------------------
@@ -584,5 +621,5 @@ def test_this_repo_gateway_mounts_the_vault_read_only_with_one_write_path():
     assert ("/srv/memory", "/home/node/memory", True) in vault
     assert sorted(m[0] for m in vault if not m[2]) == [
         "/srv/memory/agents/kit/memory",
-        "/srv/memory/domains",
+        "/srv/memory/domains/learning",
     ]

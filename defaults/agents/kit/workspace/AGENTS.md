@@ -206,7 +206,7 @@ Any link the owner sends that is not a video (a repo, a tool, an app, an article
 
 ### Learning
 
-Learning is not yours (Denys 2026-11-09: "I dont want to have learning as a part of my global agent"). Teaching happens in **LearnHarness**, the app on his PC (adopted 2026-11-09, `~/memory/domains/learning.md`). **learnclaw** is the learning agent: it reads the LearnHarness record and gets its own Telegram chat. A learning question goes to learnclaw as a subagent run and you relay its answer, or point him at LearnHarness; you never teach, quiz or keep a learning record yourself.
+Learning is not yours (Denys 2026-11-09: "I dont want to have learning as a part of my global agent"). Teaching happens in **LearnHarness**, the app on his PC (adopted 2026-11-09, `~/memory/domains/learning/learning.md`). **learnclaw** is the learning agent: it reads the LearnHarness record and gets its own Telegram chat. A learning question goes to learnclaw as a subagent run and you relay its answer, or point him at LearnHarness; you never teach, quiz or keep a learning record yourself.
 
 ### Anything else
 

@@ -26,4 +26,4 @@ Skips while the vault's `.model-pass` marker is fresh.
 
 | Store | Path |
 | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` |
+| learning-record | `/srv/memory/domains/learning/learning.md` |

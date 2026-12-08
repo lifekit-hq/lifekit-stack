@@ -27,4 +27,4 @@ Skips while the vault's `.model-pass` marker is under an hour old.
 | Store | Path |
 | --- | --- |
 | intake | `/var/lib/lifekit/intake` |
-| learning-record | `/srv/memory/domains/learning.md` |
+| learning-record | `/srv/memory/domains/learning/learning.md` |
