@@ -82,6 +82,16 @@ def tools(*servers, denied=()):
     return json.dumps({"groups": [{"tools": [core]}, {"tools": mcp}]})
 
 
+EXAMPLE_SNAPSHOT = (
+    "- generic [active] [ref=e1]:\n"
+    "  - paragraph [ref=e7]: This domain is for use in documentation examples"
+    " without needing permission. This is not a service; avoid relying on it for"
+    " testing and monitoring purposes.\n"
+    '  - link "Learn more" [ref=e13] [cursor=pointer]:\n'
+    "    - /url: https://iana.org/help/example-domains\n"
+)
+
+
 def healthy_openclaw():
     servers = [
         {"name": n, "enabled": True, "ok": True}
@@ -89,7 +99,12 @@ def healthy_openclaw():
     ]
     return {
         "browser --json open": [0, '{"ok": true, "targetId": "T1"}'],
-        "browser --json snapshot --target-id T1": [0, '- heading "Example Domain"'],
+        # The body of https://example.com/'s `snapshot --format ai` reply as the
+        # real gateway browser returned it (2026-12-08): the page title is not in it.
+        "browser --json snapshot --target-id T1": [
+            0,
+            json.dumps({"ok": True, "format": "ai", "snapshot": EXAMPLE_SNAPSHOT}),
+        ],
         "browser close T1": [0, ""],
         "mcp status --json": [0, "log line\n" + json.dumps({"servers": servers})],
         "gateway call tools.effective --timeout 85000 --params "

@@ -104,7 +104,10 @@ TIMEOUT_S = int(os.environ.get("CAPABILITY_TIMEOUT", "90"))
 # tone measured 108-113 s on this box under its usual load, past TIMEOUT_S.
 VOICE_TIMEOUT_S = int(os.environ.get("CAPABILITY_VOICE_TIMEOUT", "300"))
 BROWSER_URL = os.environ.get("CAPABILITY_BROWSER_URL", "https://example.com/")
-BROWSER_EXPECT = os.environ.get("CAPABILITY_BROWSER_EXPECT", "Example Domain")
+# Body text, not the title: the `--format ai` snapshot carries no page title.
+BROWSER_EXPECT = os.environ.get(
+    "CAPABILITY_BROWSER_EXPECT", "for use in documentation examples"
+)
 PC_MAX_AGE_S = int(os.environ.get("CAPABILITY_PC_MAX_AGE", "86400"))
 
 

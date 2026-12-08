@@ -5162,7 +5162,7 @@ it hourly as the admin account (hourly for the gateway CLI budget above,
 
 | Capability | Agent | Smoke |
 | --- | --- | --- |
-| `browser-vps` | kit | `openclaw browser --json open` on `https://example.com/`, the tab's snapshot holds `Example Domain`, tab closed |
+| `browser-vps` | kit | `openclaw browser --json open` on `https://example.com/`, the tab's snapshot holds the body text `for use in documentation examples` (the snapshot carries no page title), tab closed |
 | `browser-pc` | pc-secondmate | the PC home's own report, `capabilities[]` in the home summary the fleet publisher copies to `pc-summary.json` (no report: gap; older than a day: 0) |
 | `browser-node` | kit | gap until the node host lands (issue 797) |
 | `mcp-finance-sentry`, `mcp-devclaw`, `mcp-google-workspace` | finance, kit, kit | `gateway call tools.effective` for `agent:<id>:main` holds a tool from that server; gap when `mcp status` has no such server |
