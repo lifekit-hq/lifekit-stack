@@ -302,10 +302,11 @@ survive every deploy. To switch search off again, set `enabled` to `false` in
 the platform file and let the next deploy converge it - a hand edit on the
 host is undone by the following deploy. The index this key builds is a
 derived layer: memory-core writes into each agent's own sqlite store under
-its workspace, never under the vault, so the index writes nothing there even
-though the gateway's `/home/node/memory` bind itself stays read-write for
-cron jobs, skills, and agents (decision record: vault `system/proposals.md`,
-`2026-09-18-memory-engines-as-derived-layers`). Applying it needs the gateway
+its workspace, never under the vault, so the index writes nothing there (decision
+record: vault `system/proposals.md`, `2026-09-18-memory-engines-as-derived-layers`).
+The gateway's `/home/node/memory` bind is read-only since issue 801, with
+`domains/` and Kit's `agents/kit/memory` mounted read-write over it (see
+[Actor data contracts](#actor-data-contracts)). Applying it needs the gateway
 restart `deploy.sh` already triggers for this key (confirmed against the
 2026.9.5 schema: this key's apply hint is "Restart the gateway to apply.",
 same as `plugins.entries`). After a deploy that changes this key, the owner
@@ -934,6 +935,14 @@ agent's entry and bindings.
 
 ### The memory-vault-cleanup cron
 
+**Paused (issue 801).** The vault is read-only in the gateway, so this pass cannot edit
+or commit pages there: `scripts/cron/manifest.yaml` declares the row `enabled: false`, and
+`python3 scripts/cron/reconcile.py apply` (operator, as `lifekit`) disables it on the host.
+Do not run `scripts/ensure-memory-vault-cleanup.sh`: it would enable the row again. The weekly
+audit keeps running and its findings wait in `audits/findings.json` until the pass moves to a
+host actor with its own contract and vault write path. What follows describes the pass as it
+ran.
+
 The vault's model pass: an agent-turn job named `memory-vault-cleanup` on the
 `kit` agent, 20 minutes after the weekly vault audit
 (`scripts/memory-audit/`, "Weekly vault audit (host timer)" below). It runs the vault design's model jobs, and only on the
@@ -1053,6 +1062,68 @@ discovery rules, exclusions and matching in its docstring. Two checks use it:
   stale rows to `audits/latest.md`. It runs as `lifekit`, which cannot read the admin home, so
   those roots are listed under "Not scanned" rather than guessed.
 
+The same CI job runs the actor contracts gate (`scripts/lint/actor-contracts.py`, next section):
+the data-flow lint asks that every store has a row; the contracts ask that every actor writes only
+the rows it declares.
+
+### Actor data contracts
+
+Every actor that writes declares, beside its definition, what it reads, what it writes and what
+it never touches, in the words of the vault's `## Data flow` table (store, path, format)
+(issue 801):
+
+| Actor | Contract |
+| --- | --- |
+| OpenClaw agent `<id>` | `defaults/agents/<id>/data-contract.md`, section `## <id>` |
+| Cron row of `scripts/cron/manifest.yaml` | `scripts/cron/data-contract.md`, section `## <name>` |
+| Host unit `scripts/<dir>/<unit>.service` | `scripts/<dir>/data-contract.md`, section `## <unit>.service` |
+
+A section holds up to three tables: `### Reads` and `### Never touches` (Store, Path, Format)
+and `### Writes` (Store, Path, Format, Writer: the script or tool that does the write, blank for
+an agent's direct file write). A cron row writes as its agent; a row the manifest gives no agent
+names one in a `Runs as: <agent>` line. Firstmate workers and devclaw sessions are defined in
+their own repos and carry their contracts there.
+
+**The gate** (`scripts/lint/actor-contracts.py`, CI job `data-flow`; locally
+`python3 scripts/lint/actor-contracts.py --map /srv/memory/system/system-map.md`) fails when:
+
+- an agent, cron row or unit has no contract section, or a section names no actor;
+- a contract names a store with no Data flow row, a path outside the row's path, or writes a
+  format the row does not name (a row whose format is "not read" pins none);
+- a unit's `ReadWritePaths=`, `StateDirectory=` or store-path environment is not under a declared
+  write (a sandbox wider than the declared write counts as an undeclared write), or an
+  `ExecStart` path under `/var/lib` or `/srv/memory` is in neither its Reads nor its Writes;
+- a cron row writes what its agent does not declare (a row the manifest pauses with
+  `enabled: false` is a note, so `memory-vault-cleanup` passes while paused and fails when enabled);
+- the gateway or CLI mounts the vault read-write, mounts a read-write path under it that no agent
+  declares, or an agent declares a vault write the gateway mounts read-only;
+- an agent with no direct file write does not deny the file write tools (`group:fs`, or `write`,
+  `edit` and `apply_patch`) in its `agent.json`;
+- a write is under one of the actor's own never-touched paths.
+
+Enforcement is by mechanism, strongest first: the mount mode (the vault is read-only in the
+gateway and CLI; `domains/` is read-write over it for learnclaw's `record.py`, and
+`agents/kit/memory` for Kit's session notes), then file ownership and the units' systemd sandbox
+(`ProtectSystem=strict` plus `ReadWritePaths=`), then the agents' tool deny lists, then this lint.
+The `domains/` bind is a directory because `record.py` replaces the record by rename under a
+lock: every page under `domains/` is writable from the gateway, and only the contracts and the
+weekly vault audit guard the others.
+
+**A store, path or format the table lacks** goes in the `rows:` section of
+`scripts/lint/data-flow-allowlist.yaml` with a `reason` and a `remove_by` date; an entry for an
+existing row adds its path or formats to it. The gate prints each entry and flags an expired one.
+Each goes once the vault row carries it (a vault edit, never this repo's).
+
+**Smokes** (for the capability gauge, issue 796). `python3 scripts/lint/actor-contracts.py
+--smokes` prints one JSON definition per agent and per sandboxed unit with a concrete `User=`:
+a write to a declared path that must succeed and a write to a never-touched path that must be
+refused, each with the command that runs it on the server (`docker exec` into the gateway for an
+agent, `systemd-run` with the unit's sandbox for a unit). A cron row writes as its agent, so the
+agent's smoke covers it. On the server (operator): the refused command must fail and the allowed
+one succeed. A write lands only when it is both granted by the mechanism (the mount or the
+sandbox) and declared here, and the lint keeps the two in step; the "refused, then passes once
+declared" shape is pinned in CI by `scripts/tests/test_actor_contracts.py`.
+
 ### Weekly vault audit (host timer)
 
 The mechanical half of the vault's upkeep: lint, index, rotation and the report
@@ -1129,12 +1200,14 @@ docker exec openclaw-openclaw-gateway-1 openclaw cron add --name memory_vault_au
 
 ### Agent memory in the vault
 
-Kit (`kit`) and Ledger (`finance`) keep their workspace `memory/`
-directory in the vault (lifekit-stack#175).
-`compose/openclaw/docker-compose.yml` bind-mounts
-`${LIFEKIT_LIFE_DIR}/agents/<id>/memory` over
-`/home/node/.openclaw/agents/<id>/workspace/memory` on `openclaw-gateway`, and
-on `openclaw-cli` too. The session-memory hook's notes, written on `/new` and
+Kit (`kit`) keeps its workspace `memory/` directory in the vault
+(lifekit-stack#175). `compose/openclaw/docker-compose.yml` bind-mounts
+`${LIFEKIT_LIFE_DIR}/agents/kit/memory` read-write over
+`/home/node/.openclaw/agents/kit/workspace/memory` on `openclaw-gateway`, and
+on `openclaw-cli` too: one of the two vault paths the gateway may write (see
+[Actor data contracts](#actor-data-contracts)). Ledger (`finance`) had the same bind until
+issue 801; its notes now stay in its own workspace (`agents/finance/workspace/memory`), and
+the notes it wrote to `/srv/memory/agents/finance/memory/` are an operator move (below). The session-memory hook's notes, written on `/new` and
 `/reset`, and the agents' own daily notes then land in the vault's episodic
 class `agents/<agent>/memory/`, which is not wiki-linted. `memory-sync.timer`
 commits and pushes them like any other vault edit. Only exact `YYYY-MM-DD.md`
@@ -1154,8 +1227,7 @@ What the mounts leave out:
   output. Dreaming is off (the platform file, see
   [Dreaming off](#dreaming-off-pluginsentriesmemory-coreconfigdreamingenabled)),
   so they are dead and are deleted rather than moved.
-- **Only these two agents.** The other agents keep their memory in their
-  workspace.
+- **Only Kit.** The other agents keep their memory in their workspace.
 
 The mounted notes are also under the vault path that `memory.search.extraPaths`
 indexes, so a `memory_search` hit on one may show up twice: once as workspace
@@ -1169,7 +1241,7 @@ the directories first and copy the existing notes in. The step is idempotent
 
 ```bash
 sudo -u lifekit bash -euo pipefail <<'SH'
-for id in kit finance; do
+for id in kit; do
   src=/srv/openclaw/config/agents/$id/workspace/memory
   dst=/srv/memory/agents/$id/memory
   install -d -m 755 "$dst"
@@ -1179,7 +1251,7 @@ for id in kit finance; do
 done
 cd /srv/memory
 grep -q 'lifekit-stack#175' log.md ||
-  sh bin/log.sh "agents/{kit,finance}/memory now hold those agents' workspace memory notes, bind-mounted into the gateway (lifekit-stack#175)"
+  sh bin/log.sh "agents/kit/memory now holds Kit's workspace memory notes, bind-mounted into the gateway (lifekit-stack#175)"
 SH
 ```
 
@@ -1191,14 +1263,31 @@ with a suffix after the date are not matched by the rotate glob and stay. The
 originals stay in the workspace, hidden under the mount, which is what makes
 the rollback lossless.
 
-**Rollback:** remove the two mount lines from both services and let the
+**Ledger's notes out of the vault (operator, once, issue 801).** After the deploy that drops
+the finance bind, move the notes Ledger wrote to the vault back into its workspace, then let
+`memory-sync.timer` commit the removal (`--ignore-existing` keeps a workspace copy that is
+already there):
+
+```bash
+sudo -u lifekit bash -euo pipefail <<'SH'
+src=/srv/memory/agents/finance/memory
+dst=/srv/openclaw/config/agents/finance/workspace/memory
+[ -d "$src" ] || exit 0
+install -d -m 755 "$dst"
+rsync -a --ignore-existing "$src/" "$dst/"
+rm -rf "$src"
+rmdir --ignore-fail-on-non-empty /srv/memory/agents/finance
+SH
+```
+
+**Rollback:** remove Kit's mount line from both services and let the
 merge redeploy. The agents go back to their workspace copies. Notes written
 while the mounts were live stay in the vault, under `agents/<id>/memory/`.
 
 **Verify** after the deploy:
 
-- Send `/new` to one of the three agents. A dated note appears under
-  `/srv/memory/agents/<id>/memory/`, named `YYYY-MM-DD-HHMM.md` or
+- Send `/new` to Kit. A dated note appears under
+  `/srv/memory/agents/kit/memory/`, named `YYYY-MM-DD-HHMM.md` or
   `YYYY-MM-DD-<slug>.md`.
 - A `memory_search` from that agent finds the note.
 - `docker exec openclaw-openclaw-gateway-1 openclaw doctor` is clean.

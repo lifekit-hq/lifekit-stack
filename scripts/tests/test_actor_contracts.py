@@ -1,0 +1,482 @@
+"""The actor contracts lint (scripts/lint/actor-contracts.py).
+
+What this file pins: an actor (agent, cron row, unit) with no contract fails; a
+contract store or path outside the Data flow table fails, and a provisional row in the
+allowlist lets it pass; a unit write its contract does not declare fails and passes
+once declared; the gateway's vault mount must be read-only, with every read-write path
+under it declared by an agent; an agent with no direct file write must deny the file
+write tools; and the smoke definitions name a declared path and a refused one. The
+fixtures are a synthetic repo and map; the last tests read this repo itself (no map:
+the mount, missing and tools rules only).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts/lint/actor-contracts.py"
+TODAY = dt.date(2026, 12, 8)
+
+spec = importlib.util.spec_from_file_location("actor_contracts", SCRIPT)
+ac = importlib.util.module_from_spec(spec)
+sys.modules["actor_contracts"] = ac
+spec.loader.exec_module(ac)
+
+MAP = """\
+# System map
+
+## Data flow
+
+| Store | Path | Format | Writer | Readers | Exposure | Owning repo |
+| --- | --- | --- | --- | --- | --- | --- |
+| vault | `/srv/memory` (dsdevq/memory) | md | memory-sync | all | vault | memory |
+| learning-record | `/srv/memory/domains/learning.md` (Artefact record) | md table | record.py | learnclaw | vault | memory |
+| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge timers | prometheus | api | lifekit-stack |
+| fleet-view | `/var/lib/lifekit-fleet` | fleet-status-page.v1 | fleet-publisher | dashboard | publisher | lifekit-stack |
+| kit-state | `kit/workspace/state/{deadlines,heartbeat}.json` | json, text | Kit | Kit | private | Kit workspace |
+
+## Next section
+"""
+
+COMPOSE = """\
+services:
+  openclaw-gateway:
+    image: x
+    volumes:
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains
+      - /srv/openclaw/config:/home/node/.openclaw
+  openclaw-cli:
+    image: x
+    volumes:
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains
+"""
+
+MANIFEST = """\
+jobs:
+  - name: weekly
+    agent: learnclaw
+    enabled: true
+"""
+
+UNIT = """\
+[Service]
+User=lifekit
+ProtectSystem=strict
+ReadWritePaths=/var/lib/node_exporter/textfile
+ExecStart=/usr/local/bin/gauge.sh /var/lib/node_exporter/textfile
+"""
+
+
+def agent_json(aid: str, deny: list[str] | None = None) -> str:
+    tools = {"deny": deny} if deny is not None else {}
+    return json.dumps({"agents": {"entries": {aid: {"tools": tools}}}})
+
+
+LEARNCLAW = """\
+## learnclaw
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| vault | `/srv/memory` | md |
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| learning-record | `/srv/memory/domains/learning.md` | md table | record.py |
+| kit-state | `kit/workspace/state/{deadlines,heartbeat}.json` | json | |
+
+### Never touches
+
+| Store | Path |
+| --- | --- |
+| vault | `/srv/memory/system` |
+"""
+
+READER = """\
+## reader
+
+### Never touches
+
+| Store | Path |
+| --- | --- |
+| vault | `/srv/memory` |
+"""
+
+CRON = """\
+## weekly
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| learning-record | `/srv/memory/domains/learning.md` | md table | record.py |
+"""
+
+UNIT_CONTRACT = """\
+## gauge.service
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |
+
+### Never touches
+
+| Store | Path |
+| --- | --- |
+| vault | `/srv/memory` |
+"""
+
+
+def put(root: Path, rel: str, text: str) -> Path:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+    return p
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    put(tmp_path, "compose/openclaw/docker-compose.yml", COMPOSE)
+    put(tmp_path, "scripts/cron/manifest.yaml", MANIFEST)
+    put(tmp_path, "scripts/cron/data-contract.md", CRON)
+    put(tmp_path, "defaults/agents/learnclaw/agent.json", agent_json("learnclaw"))
+    put(tmp_path, "defaults/agents/learnclaw/data-contract.md", LEARNCLAW)
+    put(
+        tmp_path,
+        "defaults/agents/reader/agent.json",
+        agent_json("reader", ["group:fs", "group:web"]),
+    )
+    put(tmp_path, "defaults/agents/reader/data-contract.md", READER)
+    put(tmp_path, "scripts/gauge/gauge.service", UNIT)
+    put(tmp_path, "scripts/gauge/data-contract.md", UNIT_CONTRACT)
+    put(tmp_path, "map.md", MAP)
+    put(tmp_path, "allow.yaml", "stores: []\n")
+    return tmp_path
+
+
+def run(repo: Path, capsys, *extra: str) -> tuple[int, str]:
+    rc = ac.main(
+        [
+            "--repo",
+            str(repo),
+            "--map",
+            str(repo / "map.md"),
+            "--allowlist",
+            str(repo / "allow.yaml"),
+            "--today",
+            TODAY.isoformat(),
+            *extra,
+        ]
+    )
+    return rc, capsys.readouterr().out
+
+
+def test_a_complete_fleet_passes(repo, capsys):
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+    assert "actor-contracts: ok" in out
+    assert "2 agent(s), 1 cron row(s), 1 unit(s)" in out
+
+
+def test_an_undeclared_unit_write_fails_then_passes_once_declared(repo, capsys):
+    put(
+        repo,
+        "scripts/gauge/gauge.service",
+        UNIT.replace(
+            "ReadWritePaths=/var/lib/node_exporter/textfile",
+            "ReadWritePaths=/var/lib/node_exporter/textfile /var/lib/lifekit-fleet",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "FAIL undeclared: scripts/gauge/gauge.service: ReadWritePaths `/var/lib/lifekit-fleet`"
+        in out
+    )
+    put(
+        repo,
+        "scripts/gauge/data-contract.md",
+        UNIT_CONTRACT.replace(
+            "| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |",
+            "| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |\n"
+            "| fleet-view | `/var/lib/lifekit-fleet` | fleet-status-page.v1 | gauge.sh |",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+
+
+def test_a_sandbox_wider_than_the_declared_write_fails(repo, capsys):
+    put(
+        repo,
+        "scripts/gauge/data-contract.md",
+        UNIT_CONTRACT.replace(
+            "`/var/lib/node_exporter/textfile`",
+            "`/var/lib/node_exporter/textfile/gauge.prom`",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "ReadWritePaths `/var/lib/node_exporter/textfile` is not in its Writes" in out
+    )
+
+
+def test_a_not_read_row_pins_no_format(repo, capsys):
+    put(
+        repo,
+        "map.md",
+        MAP.replace(
+            "| gauges | `/var/lib/node_exporter/textfile` | prom text |",
+            "| gauges | `/var/lib/node_exporter/textfile` | not read |",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+
+
+def test_an_execstart_store_path_must_be_read_or_written(repo, capsys):
+    put(
+        repo,
+        "scripts/gauge/gauge.service",
+        UNIT.replace(
+            "gauge.sh /var/lib/node_exporter/textfile\n",
+            "gauge.sh /var/lib/node_exporter/textfile --cache /var/lib/lifekit-fleet/c.json\n",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "ExecStart path `/var/lib/lifekit-fleet/c.json` is in neither" in out
+
+
+def test_every_actor_needs_a_contract(repo, capsys):
+    (repo / "defaults/agents/reader/data-contract.md").unlink()
+    put(repo, "scripts/other/other.service", UNIT)
+    put(
+        repo,
+        "scripts/cron/manifest.yaml",
+        MANIFEST + "  - name: daily\n    agent: reader\n",
+    )
+    put(repo, "scripts/gauge/data-contract.md", UNIT_CONTRACT + "\n## gone.service\n")
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "FAIL missing: defaults/agents/reader: no `## reader` section" in out
+    assert (
+        "FAIL missing: scripts/other/other.service: no `## other.service` section"
+        in out
+    )
+    assert "row daily has no `## daily` section" in out
+    assert "section `gone.service` names no actor beside it" in out
+
+
+def test_a_store_outside_the_table_fails_unless_provisional(repo, capsys):
+    put(
+        repo,
+        "defaults/agents/learnclaw/data-contract.md",
+        LEARNCLAW.replace(
+            "| kit-state |",
+            "| agent-notes | `/srv/openclaw/config/agents/learnclaw/workspace/memory` | md | |\n| kit-state |",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "store `agent-notes` has no Data flow row" in out
+    put(
+        repo,
+        "allow.yaml",
+        "rows:\n  - store: agent-notes\n    path: /srv/openclaw/config/agents/{career,learnclaw}/workspace/memory\n"
+        "    format: md\n    reason: test\n    remove_by: 2026-12-01\n",
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+    assert "provisional row EXPIRED (remove by 2026-12-01): agent-notes" in out
+
+
+def test_a_path_or_format_outside_the_row_fails(repo, capsys):
+    put(
+        repo,
+        "scripts/gauge/data-contract.md",
+        UNIT_CONTRACT.replace(
+            "| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |",
+            "| gauges | `/var/lib/node_exporter/textfile` | json | gauge.sh |\n"
+            "| gauges | `/var/lib/other` | prom text | gauge.sh |",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "format `json` is not one row `gauges` names (prom text)" in out
+    assert "path `/var/lib/other` is not row `gauges`'s path" in out
+
+
+def test_the_vault_must_be_read_only_in_the_gateway(repo, capsys):
+    put(
+        repo,
+        "compose/openclaw/docker-compose.yml",
+        COMPOSE.replace(":/home/node/memory:ro", ":/home/node/memory", 1),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "services.openclaw-gateway: the vault /srv/memory is mounted read-write" in out
+    )
+    assert "services.openclaw-cli" not in out
+
+
+def test_a_read_write_vault_path_needs_an_agent_that_declares_it(repo, capsys):
+    put(
+        repo,
+        "compose/openclaw/docker-compose.yml",
+        COMPOSE.replace(
+            "      - /srv/openclaw/config:/home/node/.openclaw\n",
+            "      - /srv/openclaw/config:/home/node/.openclaw\n"
+            "      - /srv/memory/agents/finance/memory:/home/node/.openclaw/agents/finance/workspace/memory\n",
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "read-write `/srv/memory/agents/finance/memory:" in out
+    assert "no agent declares a write there" in out
+
+
+def test_a_declared_vault_write_the_gateway_mounts_read_only_fails(repo, capsys):
+    put(
+        repo,
+        "compose/openclaw/docker-compose.yml",
+        COMPOSE.replace(
+            "      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains\n",
+            "",
+            1,
+        ),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "declares a vault write `/srv/memory/domains/learning.md` the gateway mounts read-only"
+        in out
+    )
+
+
+def test_an_agent_with_no_direct_write_must_deny_the_write_tools(repo, capsys):
+    put(repo, "defaults/agents/reader/agent.json", agent_json("reader", ["group:web"]))
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "FAIL tools: defaults/agents/reader/agent.json" in out
+    put(
+        repo,
+        "defaults/agents/reader/agent.json",
+        agent_json("reader", ["write", "edit", "apply_patch"]),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+
+
+def test_a_cron_row_writes_only_what_its_agent_declares(repo, capsys):
+    put(
+        repo,
+        "scripts/cron/data-contract.md",
+        CRON + "| gauges | `/var/lib/node_exporter/textfile` | prom text | x |\n",
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "row weekly writes `gauges` `/var/lib/node_exporter/textfile`, which agent learnclaw does not declare"
+        in out
+    )
+    put(
+        repo,
+        "scripts/cron/manifest.yaml",
+        MANIFEST.replace("enabled: true", "enabled: false"),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+    assert "paused: scripts/cron/data-contract.md" in out
+
+
+def test_a_row_without_an_agent_needs_runs_as(repo, capsys):
+    put(
+        repo,
+        "scripts/cron/manifest.yaml",
+        "jobs:\n  - name: weekly\n    create: false\n",
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "add `Runs as: <agent>`" in out
+    put(
+        repo,
+        "scripts/cron/data-contract.md",
+        CRON.replace("## weekly\n", "## weekly\n\nRuns as: learnclaw\n"),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+
+
+def test_a_write_under_never_touches_fails(repo, capsys):
+    put(
+        repo,
+        "defaults/agents/learnclaw/data-contract.md",
+        LEARNCLAW.replace("`/srv/memory/system`", "`/srv/memory/domains`"),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert (
+        "`/srv/memory/domains/learning.md` is under never-touched `/srv/memory/domains`"
+        in out
+    )
+
+
+def test_smokes_name_a_declared_path_and_a_refused_one(repo, capsys):
+    rc = ac.main(["--repo", str(repo), "--smokes"])
+    smokes = {s["agent"]: s for s in json.loads(capsys.readouterr().out)}
+    assert rc == 0
+    learnclaw = smokes["learnclaw"]
+    assert learnclaw["class"] == "agent" and learnclaw["mechanism"] == "mount"
+    assert learnclaw["allowed"]["path"] == "/home/node/memory/domains"
+    assert learnclaw["refused"]["path"] == "/home/node/memory/system"
+    assert learnclaw["refused"]["command"].startswith(
+        "docker exec openclaw-openclaw-gateway-1 sh -c "
+    )
+    assert smokes["reader"]["allowed"] is None
+    gauge = smokes["gauge"]
+    assert gauge["class"] == "unit" and gauge["mechanism"] == "fs-sandbox"
+    assert "--uid=lifekit" in gauge["allowed"]["command"]
+    assert (
+        "ReadWritePaths=/var/lib/node_exporter/textfile" in gauge["allowed"]["command"]
+    )
+    assert gauge["refused"]["path"] == "/srv/memory"
+
+
+# --- this repo ---------------------------------------------------------------
+
+
+def test_this_repo_gives_every_actor_a_contract_and_keeps_the_vault_read_only():
+    fleet = ac.load_fleet(REPO)
+    fails = [
+        f
+        for f in ac.check(fleet, [])
+        if f.startswith(("missing:", "mount:", "tools:", "never:"))
+    ]
+    assert fails == []
+
+
+def test_this_repo_gateway_mounts_the_vault_read_only_with_one_write_path():
+    mounts = ac.gateway_mounts(REPO)["openclaw-gateway"]
+    vault = [m for m in mounts if m[0].startswith("/srv/memory")]
+    assert ("/srv/memory", "/home/node/memory", True) in vault
+    assert sorted(m[0] for m in vault if not m[2]) == [
+        "/srv/memory/agents/kit/memory",
+        "/srv/memory/domains",
+    ]
