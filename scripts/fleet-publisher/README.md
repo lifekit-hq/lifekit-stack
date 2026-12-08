@@ -954,8 +954,9 @@ the summary. The dashboard's fleet page reads it; the card is the dashboard's.
   `merges_per_day`. The first moment the queue reaches 0 is `clear_by_epoch`; 8
   weeks without it is `not_within_horizon`.
 - **Unknown, never zero.** A null field is named in `unknown` with its reason, and a
-  field computed from it is null with the same reason. With no status page,
-  W, the host steps and the forecast are unknown; with no usable quota or ledger,
+  field computed from it is null with the same reason. With no status page, or
+  one reporting a home's backlog unreadable, W, the host steps, the intake and
+  the forecast are unknown; with no usable quota or ledger,
   r, C, the balance and the forecast are. A helper that fails, overruns (30 s) or
   prints anything matching a credential pattern publishes `queue_runway: null`;
   the rest of the summary publishes as before.

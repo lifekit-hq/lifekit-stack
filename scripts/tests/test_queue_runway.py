@@ -269,6 +269,40 @@ def test_no_status_page_leaves_the_queue_unknown(inputs):
     assert block["unknown"]["balance"] == "the status page was not built"
 
 
+def test_a_partial_backlog_leaves_the_queue_unknown(inputs):
+    # fleet_status.py drops a home whose backlog read fails and still prints
+    # the other homes' records, marking stalled_sources.backlog read: false.
+    page = {
+        "records": RECORDS,
+        "stalled_sources": {
+            "backlog": {"read": False, "reason": "a home's backlog is unreadable"}
+        },
+    }
+    block = build(inputs, status=[page])
+    for field in ("workable_queue", "host_steps_waiting", "balance", "clear_by_epoch"):
+        assert block[field] is None
+        assert block["unknown"][field] == "a home's backlog is unreadable"
+    assert block["inputs"]["intake_7d"] is None
+    assert block["inputs"]["intake_per_day"] is None
+    assert block["clear_by_state"] == "unknown"
+    # The quota side still stands on its own.
+    assert block["yield_per_percent"] == 1.4
+    assert block["capacity"] == 70.0
+    assert set(block["unknown"]) == {
+        "workable_queue",
+        "host_steps_waiting",
+        "balance",
+        "clear_by_epoch",
+    }
+
+
+def test_a_whole_backlog_read_counts_the_queue(inputs):
+    page = {"records": RECORDS, "stalled_sources": {"backlog": {"read": True}}}
+    block = build(inputs, status=[page])
+    assert block["workable_queue"] == 4
+    assert block["unknown"] == {}
+
+
 def test_an_unreadable_ledger_is_unknown_not_a_slow_week(inputs, tmp_path):
     ledgers = [inputs["ledgers"][0], ("server", tmp_path / "missing.jsonl")]
     block = build(inputs, ledgers=ledgers)

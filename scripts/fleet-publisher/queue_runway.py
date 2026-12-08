@@ -84,13 +84,18 @@ def read_json(path: Path) -> Any:
 # --- the queue -------------------------------------------------------------
 
 
-def status_records(status: Any) -> list[dict[str, Any]] | None:
-    """The status page's records, else None when the page was not built."""
+def status_records(status: Any) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """The status page's records, else None with the reason: the page was not
+    built, or it says a home's backlog is unreadable and holds only part of it."""
     if isinstance(status, list):
         status = status[0] if status else None
     if not isinstance(status, dict) or not isinstance(status.get("records"), list):
-        return None
-    return [r for r in status["records"] if isinstance(r, dict)]
+        return None, "the status page was not built"
+    sources = status.get("stalled_sources")
+    backlog = sources.get("backlog") if isinstance(sources, dict) else None
+    if isinstance(backlog, dict) and backlog.get("read") is False:
+        return None, "a home's backlog is unreadable"
+    return [r for r in status["records"] if isinstance(r, dict)], None
 
 
 def is_open(record: dict[str, Any]) -> bool:
@@ -302,12 +307,10 @@ def build(
     unknown: dict[str, str] = {}
     start = now - WEEK
 
-    records = status_records(status)
+    records, why_records = status_records(status)
     queue = hosts = new_items = None
     if records is None:
-        unknown["workable_queue"] = unknown["host_steps_waiting"] = (
-            "the status page was not built"
-        )
+        unknown["workable_queue"] = unknown["host_steps_waiting"] = why_records or ""
     else:
         queue, hosts, new_items = (
             workable(records),
