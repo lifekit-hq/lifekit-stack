@@ -4108,6 +4108,7 @@ The recurring callers, measured over one idle hour on 2026-12-07 (issue 890):
 | `lifekit-fleet-a2a.timer` (`a2a_threads.py --refresh`) | host timer, 10 min, now 20 min | `sessions list`, then `gateway call sessions.get` per changed session | about 21 | 124 | 62 |
 | `lifekit-openclaw-spend-guard.timer` (`auth-mode.sh mode`) | host timer, 10 min | `config get agents` (`config get auth` too until issue 890) | 10 | 129 | 71 |
 | Firstmate's custom check (outside this repo) | its own loop, about 6 min | `cron list --json`, `cron runs` | 9 | 98 | 98 |
+| `lifekit-capability-gauge.timer` (`capability_gauge.py`, issue 796, after the measurement) | host timer, 1 h | `browser open`, `snapshot`, `close`, `mcp status`, `tools.effective` per agent (2), `agents list`, `config get`, plus one whisper run | about 80 (projected from the per-call cost) | - | about 80 |
 
 Total before: 616 CPU-s/h, about 0.17 of a core. In API mode the spend guard
 also runs `auth-mode.sh status --quick` and `probe`. Two more sources run only
@@ -5264,6 +5265,67 @@ jq '.status_page.self_check.line' /var/lib/lifekit-fleet/home-summary.json
 
 The merge's deploy reloads Grafana provisioning, which loads the rules; until
 the timer and the publisher are installed the rules see no data and stay quiet.
+
+## Capability gauge
+
+The capability register (issue 796) is a gauge, not a page: each capability
+the fleet's agents can use is a row of `REGISTER` in
+`scripts/capability-gauge/capability_gauge.py`, named by capability, agent and
+mechanism (the upstream tool it rides on). `lifekit-capability-gauge.timer` runs
+it hourly as the admin account (hourly for the gateway CLI budget above,
+"Recurring openclaw CLI calls") and writes `lifekit_capability.prom`:
+
+- `lifekit_capability_declared{capability,agent,mechanism} 1` for every row.
+- `lifekit_capability_ok{...}` 1 when the row's smoke passed, 0 when it failed.
+  A 0 is a defect: fix it. No `ok` series is a gap: the row has no smoke yet,
+  or its piece is not installed here. A gap is not an issue until a domain case
+  pulls it; the gauge is the list the case reads.
+
+| Capability | Agent | Smoke |
+| --- | --- | --- |
+| `browser-vps` | kit | `openclaw browser --json open` on `https://example.com/`, the tab's snapshot holds the body text `for use in documentation examples` (the snapshot carries no page title), tab closed |
+| `browser-pc` | pc-secondmate | the PC home's own report, `capabilities[]` in the home summary the fleet publisher copies to `pc-summary.json` (no report: gap; older than a day: 0) |
+| `browser-node` | kit | gap until the node host lands (issue 797) |
+| `mcp-finance-sentry`, `mcp-devclaw`, `mcp-google-workspace` | finance, kit, kit | `gateway call tools.effective` for `agent:<id>:main` holds a tool from that server; 0 when `mcp status` shows the server not ok, or the agent's MCP tools are discovered without one from it; gap when `mcp status` has no such server, the agent has no main session, or its MCP tools are not discovered yet (below) |
+| `mcp-learn-mcp` | study-coach | MCP `initialize` + `tools/list` inside the learn-mcp container with its own bearer; gap when the project is not deployed |
+| `agent-to-agent` | kit | kit is in `agents list` and `tools.agentToAgent` is enabled with kit allowed (no message is sent) |
+| `voice-relay` | kit | a one-second ffmpeg tone through whisper's prefetched `base` model in the gateway |
+| `computer-use`, `image-generation` | kit | gaps |
+
+The gateway lists an agent's MCP tools in `tools.effective` only after an
+agent run has discovered them (until then it lists none, with an
+`mcp-not-yet-connected` notice). So after every gateway restart, each OpenClaw
+deploy included, the MCP rows stay absent (gaps) until that agent's first run;
+a rarely used agent's MCP row (finance's `mcp-finance-sentry`) can stay absent
+for long stretches. A server `mcp status` shows not ok still reads 0 at once.
+
+No smoke makes a model call or writes an agent session. With no gateway
+running, every gateway row reads 0. If `docker` itself fails the script exits
+nonzero without rewriting the file, and *textfile metrics are stale* fires
+after three missed hours. The box dashboard's Capabilities row shows the
+register as one table (ok, defect, gap).
+
+**Operator step (live install):** the installer writes `/etc/systemd/system`,
+so a merge does not install the timer (the smokes themselves run from the
+checkout and update with each deploy). On the box, as the admin account:
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
+sudo systemctl start lifekit-capability-gauge.service   # one pass now, not in an hour
+systemctl list-timers 'lifekit-capability-gauge*'
+cat /var/lib/node_exporter/textfile/lifekit_capability.prom
+```
+
+To see a defect, point one smoke at a page that does not hold its marker and
+run one pass; the row reads 0, and the next timer pass restores it:
+
+```bash
+sudo systemctl set-environment CAPABILITY_BROWSER_EXPECT=no-such-marker
+sudo systemctl start lifekit-capability-gauge.service
+grep browser-vps /var/lib/node_exporter/textfile/lifekit_capability.prom   # ok ... 0
+sudo systemctl unset-environment CAPABILITY_BROWSER_EXPECT
+sudo systemctl start lifekit-capability-gauge.service
+```
 
 ## Weekly release gauge
 

@@ -825,6 +825,9 @@ def test_quota_runway_alert_gates_on_the_limiting_windows_reset(series, fires):
         # the Claude auth expiry file is hourly too (issue 890)
         ("claude_auth_expiry.prom", "100m", False),
         ("claude_auth_expiry.prom", "130m", True),
+        # and so is the capability gauge (issue 796)
+        ("lifekit_capability.prom", "100m", False),
+        ("lifekit_capability.prom", "130m", True),
         # the spend guard (10 minutes) keeps the 15-minute threshold
         ("openclaw_api_spend.prom", "20m", True),
     ],

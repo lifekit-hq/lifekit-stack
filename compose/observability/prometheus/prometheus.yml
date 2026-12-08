@@ -212,6 +212,8 @@ scrape_configs:
           ledger_finance_drift_file|\
           lifekit_claude_auth_source_up|\
           lifekit_claude_code_auth_method|\
+          lifekit_capability_declared|\
+          lifekit_capability_ok|\
           lifekit_claude_credential_expiry_timestamp_seconds|\
           lifekit_ready|\
           node_filesystem_avail_bytes|\

@@ -1120,13 +1120,145 @@
       ]
     },
     {
+      "id": 36,
+      "type": "row",
+      "title": "Capabilities",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 35,
+      "title": "Capability register",
+      "description": "One row per capability in the register (scripts/capability-gauge, docs/runbook.md \"Capability gauge\"): ok = its smoke passed, defect = its smoke failed, gap = declared with no smoke or not installed here. A gap is not an issue until a domain case pulls it.",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "ok",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "defect",
+                        "color": "red",
+                        "index": 1
+                      },
+                      "-1": {
+                        "text": "gap",
+                        "color": "transparent",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "capability",
+            "desc": false
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (capability, agent, mechanism) (lifekit_capability_ok) or (max by (capability, agent, mechanism) (lifekit_capability_declared) * -1)",
+          "format": "table",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "capability": 0,
+              "agent": 1,
+              "mechanism": 2,
+              "Value": 3
+            },
+            "renameByName": {
+              "Value": "state"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": 24,
       "type": "row",
       "title": "Alerts",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 57,
+        "y": 67,
         "w": 24,
         "h": 1
       },
@@ -1138,7 +1270,7 @@
       "type": "alertlist",
       "gridPos": {
         "x": 0,
-        "y": 58,
+        "y": 68,
         "w": 24,
         "h": 9
       },
