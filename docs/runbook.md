@@ -305,7 +305,7 @@ derived layer: memory-core writes into each agent's own sqlite store under
 its workspace, never under the vault, so the index writes nothing there (decision
 record: vault `system/proposals.md`, `2026-09-18-memory-engines-as-derived-layers`).
 The gateway's `/home/node/memory` bind is read-only since issue 801, with
-`domains/` and Kit's `agents/kit/memory` mounted read-write over it (see
+`domains/learning/` and Kit's `agents/kit/memory` mounted read-write over it (see
 [Actor data contracts](#actor-data-contracts)). Applying it needs the gateway
 restart `deploy.sh` already triggers for this key (confirmed against the
 2026.9.5 schema: this key's apply hint is "Restart the gateway to apply.",
