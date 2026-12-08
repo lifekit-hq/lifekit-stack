@@ -155,7 +155,7 @@ if [ -z "$job_id" ]; then
   docker exec "$GATEWAY" openclaw cron add \
     --name "$JOB_NAME" \
     --display-name "Learnclaw morning learning message" \
-    --description "At most 4 lines at 07:15 Monday to Saturday in learnclaw's own Telegram chat: today's LearnHarness session or goal and its gap, one practical output, the mirror's newest session date, the week's count of problems solved by hand against the weekly target. Read-only (LearnHarness mirror and domains/learning.md). Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack)." \
+    --description "At most 4 lines at 07:15 Monday to Saturday in learnclaw's own Telegram chat: today's LearnHarness session or goal and its gap, one practical output, the mirror's newest session date with when it last synced from the PC (synced, PC off since, or never synced), the week's count of problems solved by hand against the weekly target. Read-only (LearnHarness mirror with its .synced-at, and domains/learning.md). Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack)." \
     --cron "$CRON_EXPR" --tz "$CRON_TZ" --exact \
     --agent "$AGENT" --session isolated \
     --message "$MESSAGE" --model "$MODEL" --tools "$JOB_TOOLS" --light-context \
