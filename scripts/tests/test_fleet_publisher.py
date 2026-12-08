@@ -2567,6 +2567,48 @@ def test_invalid_ask_sidecar_is_skipped_not_fatal(fleet, bad):
     assert "ask.json" in result.stderr
 
 
+ASK_DETAIL = "1. Rename the unit (recommended: yes)\n2. Drop the cron (recommended: no)"
+
+
+@pytest.mark.parametrize(
+    "extra, detail",
+    [
+        ({"detail": ASK_DETAIL}, ASK_DETAIL),
+        ({"detail": "x" * 8000}, "x" * 8000),
+        ({}, None),
+        ({"detail": "x" * 8001}, None),
+        ({"detail": ["not", "a", "string"]}, None),
+        ({"detail": 42}, None),
+    ],
+    ids=["with-detail", "at-limit", "without", "over-limit", "list", "number"],
+)
+def test_ask_sidecar_detail_is_published_only_when_valid(fleet, extra, detail):
+    fleet.write(summary(decisions_open=[decision("d1")]))
+    (ask_dir(fleet, "d1") / "ask.json").write_text(json.dumps(valid_ask(**extra)))
+    result = fleet.run()
+    assert result.returncode == 0, result.stderr
+    ask = fleet.published()["decisions_open"][0]["ask"]
+    # The rest of the ask is read either way; detail is there only when valid.
+    assert ask["question"] == "Ship it?"
+    assert [o["id"] for o in ask["options"]] == ["yes", "no"]
+    if detail is None:
+        assert "detail" not in ask
+    else:
+        assert ask["detail"] == detail
+    assert "ask.json" not in result.stderr
+
+
+def test_ask_sidecar_detail_with_a_credential_is_not_read(fleet):
+    fleet.write(summary(decisions_open=[decision("d1")]))
+    (ask_dir(fleet, "d1") / "ask.json").write_text(
+        json.dumps(valid_ask(detail="token ghp_" + "a" * 30))
+    )
+    result = fleet.run()
+    assert result.returncode == 0, result.stderr
+    assert "ask" not in fleet.published()["decisions_open"][0]
+    assert "looks like it holds a credential" in result.stderr
+
+
 def test_ask_sidecar_outside_the_data_dir_is_not_read(fleet, tmp_path_factory):
     outside = tmp_path_factory.mktemp("elsewhere") / "ask.json"
     outside.write_text(json.dumps(valid_ask()))

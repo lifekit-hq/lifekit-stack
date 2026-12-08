@@ -58,7 +58,8 @@
 # Items also gain started_at (active_children: the home ledger's latest
 # task.dispatched), landed_at (landed: its task.merged, else task.cleaned_up)
 # and priority (queued: the backlog line's "(priority: N)"); decisions_open
-# items the snapshot gives no ask gain the validated data/<id>/ask.json.
+# items the snapshot gives no ask gain the validated data/<id>/ask.json (with
+# its optional detail text when that is a string of at most 8000 characters).
 # A remote home (the PC) appears in homes[] from its secondmate summary as
 # state and last-seen only: the fresher of the copy this publisher reads from
 # the PC itself on the slow "pc" cadence and a fleet home's cached copy. OUT_DIR/metrics also gets
@@ -618,7 +619,8 @@ publish_home() {
           and (.free_text_allowed | type == "boolean")
           and ((.link // null) | . == null or (type == "string" and test("^https://[^ ]+$") and length <= 500)))
         | {question, options: [.options[] | {id, label, recommended: (.recommended // false)}],
-           free_text_allowed, link: (.link // null)}' "$src" 2> /dev/null)" && [[ -n "$out" ]]; then
+           free_text_allowed, link: (.link // null)}
+          + (if .detail | type == "string" and length > 0 and length <= 8000 then {detail} else {} end)' "$src" 2> /dev/null)" && [[ -n "$out" ]]; then
       printf '%s\t%s\n' "$rid" "$out" >> "$hw/asks.tsv"
     else
       echo "fleet-publisher: $id: $rid/ask.json is not a valid ask; not read" >&2

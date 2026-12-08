@@ -35,6 +35,7 @@ call boards (below, "Call boards") and the monthly ledger rotation (below, "Ledg
 | `landed[]` | `landed_at` | Epoch of the task's latest `task.merged` in the ledger, else its latest `task.cleaned_up`; absent when neither exists |
 | `queued[]` | `priority` | The number in the item's `(priority: N)` on its `- [ ] <id> - ...` line in the home's `data/backlog.md`; absent when the line has none |
 | `decisions_open[]` | `ask` | The validated `data/<id>/ask.json` when the snapshot's own item has no `ask` (below) |
+| `decisions_open[]` | `ask.detail` | The ask file's `detail` text (below); absent when the file has none or it fails its check |
 | `decisions_open[]` | `days_waited` | Whole days the call has waited, a number and nothing else: since the home ledger's `needs-decision` line for it, else its `hold_age_days` plus the whole days since the summary's `generated_epoch` (so it grows on each day's run even from an unchanged summary); `null` when neither is known |
 | `decisions_open[]` | (aged captain calls) | A captain call the summary buckets `aged` (`hold_bucket`, below) is listed too, and counted in `counts.decisions_open` |
 
@@ -140,7 +141,12 @@ call boards (below, "Call boards") and the monthly ledger rotation (below, "Ledg
   at most one `recommended`, and it first), boolean `free_text_allowed`, and
   an optional `https://` `link`. It is published normalised (`recommended`
   always a boolean, `link` `null` when absent). An invalid file is logged and
-  skipped; the decision then carries no `ask`, as before.
+  skipped; the decision then carries no `ask`, as before. An optional `detail`
+  (the full question text, each bundled item with its recommendation) is
+  published as `ask.detail` when it is a non-empty string of at most 8000
+  characters; a `detail` over that limit or not a string is dropped and the
+  rest of the ask is still published. An ask without `detail` publishes as it
+  did before the field existed.
 - **The PC (remote home).** The publisher reads the PC's own secondmate
   summary itself, so the row follows the PC without anyone running a command.
   Every `PC_FETCH_EVERY` seconds (default 300, a slow section, so it never
