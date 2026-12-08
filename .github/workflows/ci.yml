@@ -170,9 +170,10 @@ jobs:
           "$RUNNER_TEMP/data-flow-venv/bin/pip" install --quiet pyyaml
           "$RUNNER_TEMP/data-flow-venv/bin/python" scripts/lint/data-flow.py
 
-      # Actor contracts (docs/runbook.md "Actor data contracts"): every agent, cron row
-      # and host unit declares its reads and writes in the Data flow table's words, and
-      # an undeclared write fails here.
+      # Actor contracts (docs/runbook.md "Actor data contracts"): every agent, cron row,
+      # host unit and external actor (firstmate workers, devclaw sessions, read from their
+      # own repositories) declares its reads and writes in the Data flow table's words,
+      # and an undeclared write fails here.
       - name: Actor contracts gate
         run: |
           "$RUNNER_TEMP/data-flow-venv/bin/python" scripts/lint/actor-contracts.py

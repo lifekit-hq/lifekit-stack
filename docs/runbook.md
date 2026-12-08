@@ -1159,6 +1159,8 @@ it never touches, in the words of the vault's `## Data flow` table (store, path,
 | OpenClaw agent `<id>` | `defaults/agents/<id>/data-contract.md`, section `## <id>` |
 | Cron row of `scripts/cron/manifest.yaml` | `scripts/cron/data-contract.md`, section `## <name>` |
 | Host unit `scripts/<dir>/<unit>.service` | `scripts/<dir>/data-contract.md`, section `## <unit>.service` |
+| Firstmate worker (defined by the firstmate home config, `config/brief-include.md`) | `data-contract.md` in dsdevq/fleet-policy, section `## firstmate-worker` |
+| devclaw session (defined by devclaw's project row, `devclaw/project_registry.py`) | `devclaw/data-contract.md` in lifekit-hq/devclaw, section `## devclaw-session` |
 
 A section holds up to three tables: `### Reads` and `### Never touches` (Store, Path, Format)
 and `### Writes` (Store, Path, Format, Writer: the script or tool that does the write, blank for
@@ -1168,12 +1170,23 @@ gate prints it as a `pending:` note and counts it as no write anywhere else, so 
 read-write mount, covers no cron row's real write and is never a smoke's allowed path. A cron
 row's pending write must be its agent's pending write too. A cron row writes as its agent; a row the manifest gives no agent
 names one in a `Runs as: <agent>` line. Firstmate workers and devclaw sessions are defined in
-their own repos and carry their contracts there.
+their own repos and carry their contracts there: `scripts/lint/external-contracts.yaml` names
+each one's repository, ref (default `main`) and path, and the gate reads the file from there and
+checks it with the same vocabulary, never-touches and pending rules (the mount, unit, cron and
+tool rules are this repo's mechanisms and do not apply). While an actor's table has not landed,
+its row carries `awaiting` (a reason and a `remove_by` date): the gate prints it on every run,
+flags it once expired, and says when the table is in place and the entry can go. Before landing
+a table in its repo, check it from a lifekit-stack checkout with
+`python3 scripts/lint/actor-contracts.py --map /srv/memory/system/system-map.md --contract
+<actor>=<path to the draft>`; `awaiting` does not excuse a draft that cannot be read or has no
+section for the actor.
 
 **The gate** (`scripts/lint/actor-contracts.py`, CI job `data-flow`; locally
 `python3 scripts/lint/actor-contracts.py --map /srv/memory/system/system-map.md`) fails when:
 
-- an agent, cron row or unit has no contract section, or a section names no actor;
+- an agent, cron row, unit or external actor has no contract section, an external actor's
+  repository or file cannot be read, or a section names no actor (an external row's `awaiting`
+  turns its missing table into a note, never for a `--contract` draft);
 - a contract names a store with no Data flow row, a path outside the row's path, or writes a
   format the row does not name (a row whose format is "not read" pins none);
 - a unit's `ReadWritePaths=`, `StateDirectory=` or store-path environment is not under a declared
