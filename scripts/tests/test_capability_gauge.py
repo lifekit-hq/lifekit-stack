@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import configparser
+import importlib.util
 import json
 import os
+import pwd
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -24,6 +27,8 @@ PY = GAUGE / "capability_gauge.py"
 #   openclaw    {"<space-joined args prefix>": [exit code, stdout]}
 #   voice       the whisper smoke's exit code
 #   voice_delay seconds the whisper smoke takes (optional)
+#   fs          {"<dir>": exit code} of the write-contract probe in the gateway
+#               (0 landed, 10 refused; a dir not listed is missing, 11)
 # STATE_DIR/_broken fails every call like a dead daemon. Every call is logged
 # to STATE_DIR/_calls.
 FAKE_DOCKER = r"""#!/usr/bin/env python3
@@ -49,6 +54,9 @@ elif args[0] == "exec":
         assert cmd == ["python", "-"], cmd
         sys.stdin.read()
         print(box["learn_tools"])
+    elif cmd[:2] == ["sh", "-c"] and ".lifekit-contract-smoke" in cmd[2]:
+        assert cid == box["gateway"] and cmd[3] == "sh", args
+        sys.exit(box.get("fs", {}).get(cmd[4], 11))
     elif cmd[:2] == ["sh", "-c"]:
         assert "whisper" in cmd[2]
         time.sleep(box.get("voice_delay", 0))
@@ -178,6 +186,9 @@ def box(tmp_path):
     fake.write_text(FAKE_DOCKER)
     fake.chmod(0o755)
     pc = tmp_path / "pc-summary.json"
+    # No actor smokes unless a test writes some (test_write_contract_*).
+    smokes = tmp_path / "write-smokes.json"
+    smokes.write_text("[]")
 
     def run(spec, expect=0, env=None):
         (state / "box.json").write_text(json.dumps(spec))
@@ -189,6 +200,8 @@ def box(tmp_path):
                 "DOCKER": str(fake),
                 "CAPABILITY_GAUGE": str(PY),
                 "CAPABILITY_PC_SUMMARY": str(pc),
+                "CAPABILITY_WRITE_SMOKES": str(smokes),
+                "CAPABILITY_UNIT_RESULTS": str(tmp_path / "unit-results.json"),
                 **(env or {}),
             },
             capture_output=True,
@@ -500,3 +513,316 @@ def test_units_run_the_installed_script_hourly_as_the_admin():
     assert timer["Timer"]["OnUnitActiveSec"] == "1h"
     assert service["TimeoutStartSec"] == "20min"
     assert os.access(SCRIPT, os.X_OK)
+
+
+# --- write-contract smokes (issue 918) ---------------------------------------
+
+UNITS_PY = GAUGE / "write_contract_units.py"
+LINT_PY = REPO / "scripts/lint/actor-contracts.py"
+
+
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# One actor smoke per class, as actor-contracts.py --smokes prints them.
+WRITE_DEFS = [
+    {
+        "capability": "write-contract",
+        "agent": "learnclaw",
+        "class": "agent",
+        "mechanism": "mount",
+        "allowed": {"path": "/home/node/memory/domains/learning"},
+        "refused": {"path": "/home/node/memory/system"},
+    },
+    {
+        "capability": "write-contract",
+        "agent": "leetcode-daily",
+        "class": "cron",
+        "mechanism": "mount",
+        "runs_as": "learnclaw",
+        "allowed": {"path": "/home/node/memory/domains/learning"},
+        "refused": {"path": "/home/node/memory/projects"},
+    },
+    {
+        "capability": "write-contract",
+        "agent": "learnharness-sync",
+        "class": "unit",
+        "mechanism": "fs-sandbox",
+        "user": "lifekit",
+        "read_write_paths": ["/var/lib/lifekit/learnharness"],
+        "allowed": {"path": "/var/lib/lifekit/learnharness"},
+        "refused": {"path": "/srv/memory"},
+    },
+]
+# The gateway's mounts as the contracts want them: declared lands, never refused.
+GOOD_FS = {
+    "/home/node/memory/domains/learning": 0,
+    "/home/node/memory/system": 10,
+    "/home/node/memory/projects": 10,
+}
+
+
+def write_gauges(out: Path, metric="lifekit_capability_ok") -> dict:
+    rows = {}
+    for line in (out / "lifekit_capability.prom").read_text().splitlines():
+        if line.startswith(metric + "{") and "write-contract" in line:
+            series, value = line.rsplit(" ", 1)
+            labels = dict(
+                kv.split("=", 1) for kv in series[len(metric) + 1 : -1].split(",")
+            )
+            rows[(labels["capability"].strip('"'), labels["agent"].strip('"'))] = value
+    return rows
+
+
+def unit_result(tmp_path: Path, allowed: int, refused: int, age: float = 0) -> None:
+    (tmp_path / "unit-results.json").write_text(
+        json.dumps(
+            {
+                "checked_epoch": time.time() - age,
+                "units": {
+                    "learnharness-sync": {"allowed": allowed, "refused": refused}
+                },
+            }
+        )
+    )
+
+
+@pytest.fixture
+def writes(box, tmp_path):
+    run, *_rest, out = box
+    (tmp_path / "write-smokes.json").write_text(json.dumps(WRITE_DEFS))
+
+    def go(fs, *, unit=(0, 10), gateway="gw1"):
+        if unit is not None:
+            unit_result(tmp_path, *unit)
+        spec = {**healthy_box(), "fs": fs, "gateway": gateway}
+        run(spec)
+        return write_gauges(out)
+
+    return go, out
+
+
+AGENT = ("write-contract-agent", "learnclaw")
+CRON = ("write-contract-cron", "leetcode-daily")
+UNIT = ("write-contract-unit", "learnharness-sync")
+
+
+def test_write_contract_every_class_reads_1_when_its_contract_holds(writes):
+    go, out = writes
+    assert go(GOOD_FS) == {AGENT: "1", CRON: "1", UNIT: "1"}
+    assert set(write_gauges(out, "lifekit_capability_declared")) == {AGENT, CRON, UNIT}
+
+
+@pytest.mark.parametrize(
+    ("fs", "unit", "failing"),
+    [
+        # A never-touched write lands: the mount or sandbox lets it through.
+        ({**GOOD_FS, "/home/node/memory/system": 0}, (0, 10), AGENT),
+        ({**GOOD_FS, "/home/node/memory/projects": 0}, (0, 10), CRON),
+        (GOOD_FS, (0, 0), UNIT),
+        # An undeclared write is refused and shows as a failed smoke ...
+        (
+            {**GOOD_FS, "/home/node/memory/domains/learning": 10},
+            (0, 10),
+            {AGENT, CRON},
+        ),
+        (GOOD_FS, (10, 10), UNIT),
+        # ... and a probe directory that does not exist is never a pass.
+        ({**GOOD_FS, "/home/node/memory/system": 11}, (0, 10), AGENT),
+        (GOOD_FS, (0, 11), UNIT),
+        (GOOD_FS, (-1, 10), UNIT),
+    ],
+)
+def test_write_contract_a_broken_contract_reads_0_per_class(writes, fs, unit, failing):
+    go, _ = writes
+    failing = failing if isinstance(failing, set) else {failing}
+    got = go(fs, unit=unit)
+    assert {k for k, v in got.items() if v == "0"} == failing
+    assert {k for k, v in got.items() if v == "1"} == {AGENT, CRON, UNIT} - failing
+
+
+def test_write_contract_passes_once_the_write_is_declared_and_granted(writes):
+    # Issue 918's smoke: before the declaration (and its mount) the write is
+    # refused, a failed smoke; after it, the same smoke passes.
+    go, _ = writes
+    before = {**GOOD_FS, "/home/node/memory/domains/learning": 10}
+    assert go(before)[AGENT] == "0"
+    assert go(GOOD_FS)[AGENT] == "1"
+    assert go(GOOD_FS, unit=(10, 10))[UNIT] == "0"
+    assert go(GOOD_FS, unit=(0, 10))[UNIT] == "1"
+
+
+def test_write_contract_unit_rows_are_gaps_until_the_runner_reports(writes, tmp_path):
+    go, out = writes
+    got = go(GOOD_FS, unit=None)
+    assert UNIT not in got and got[AGENT] == "1"
+    assert UNIT in write_gauges(out, "lifekit_capability_declared")
+    # A stale report, or the runner's error report, is a defect, not a gap.
+    unit_result(tmp_path, 0, 10, age=2 * 3600)
+    assert go(GOOD_FS, unit=None)[UNIT] == "0"
+    (tmp_path / "unit-results.json").write_text(
+        json.dumps({"checked_epoch": time.time(), "error": "no such account"})
+    )
+    assert go(GOOD_FS, unit=None)[UNIT] == "0"
+
+
+def test_write_contract_without_a_gateway_reads_the_gateway_classes_0(writes):
+    go, _ = writes
+    assert go(GOOD_FS, gateway=None) == {AGENT: "0", CRON: "0", UNIT: "1"}
+
+
+def test_write_contract_unreadable_definitions_read_one_fleet_row_0(box, tmp_path):
+    run, *_rest, out = box
+    (tmp_path / "write-smokes.json").write_text("not json")
+    run(healthy_box())
+    assert write_gauges(out) == {("write-contract", "fleet"): "0"}
+
+
+def test_write_contract_definitions_default_to_this_checkouts_lint():
+    gauge = load("capability_gauge", PY)
+    defs = gauge.write_smokes(None, REPO)
+    assert defs is not None
+    classes = {d["class"] for d in defs}
+    assert classes == {"agent", "cron", "unit"}
+    learnclaw = next(d for d in defs if d["agent"] == "learnclaw")
+    # Issue 918: the one read-write vault bind is the learning page's own directory.
+    assert learnclaw["allowed"]["path"] == "/home/node/memory/domains/learning"
+
+
+def test_the_probe_is_one_script_in_the_lint_the_gauge_and_the_runner():
+    lint = load("actor_contracts_probe", LINT_PY)
+    assert lint.SMOKE_FILE in lint.PROBE_SH
+    assert load("capability_gauge", PY).PROBE_SH == lint.PROBE_SH
+    assert load("write_contract_units", UNITS_PY).PROBE_SH == lint.PROBE_SH
+
+
+def test_the_probe_lands_refuses_and_reports_a_missing_directory(tmp_path):
+    probe = load("write_contract_units", UNITS_PY).PROBE_SH
+    rw, ro = tmp_path / "rw", tmp_path / "ro"
+    rw.mkdir()
+    ro.mkdir()
+    ro.chmod(0o555)
+    try:
+
+        def rc(d):
+            return subprocess.run(
+                ["sh", "-c", probe, "sh", str(d)], check=False
+            ).returncode
+
+        assert rc(rw) == 0 and list(rw.iterdir()) == []
+        if os.geteuid() != 0:  # root writes through a 0555 directory
+            assert rc(ro) == 10
+        assert rc(tmp_path / "absent") == 11
+    finally:
+        ro.chmod(0o755)
+
+
+ME = pwd.getpwuid(os.getuid()).pw_name
+
+# Fake systemd-run: logs its argv, exits with $FS's code for the probed dir.
+FAKE_SYSTEMD_RUN = r"""#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["RUN_LOG"], "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+sys.exit(json.loads(os.environ["FS"]).get(sys.argv[-1], 11))
+"""
+
+
+def run_units(tmp_path, defs, fs):
+    fake = tmp_path / "systemd-run"
+    fake.write_text(FAKE_SYSTEMD_RUN)
+    fake.chmod(0o755)
+    (tmp_path / "defs.json").write_text(json.dumps(defs))
+    out = tmp_path / "results.json"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(UNITS_PY),
+            "--admin",
+            ME,
+            "--out",
+            str(out),
+            "--definitions",
+            str(tmp_path / "defs.json"),
+            "--systemd-run",
+            str(fake),
+        ],
+        env={**os.environ, "RUN_LOG": str(tmp_path / "log"), "FS": json.dumps(fs)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    log = tmp_path / "log"
+    calls = (
+        [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    )
+    return json.loads(out.read_text()), calls
+
+
+def unit_def(**over):
+    return {**WRITE_DEFS[2], "user": ME, **over}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the runner refuses uid 0 smokes")
+def test_the_unit_runner_replays_the_units_sandbox_as_its_user(tmp_path):
+    doc, calls = run_units(
+        tmp_path,
+        [*WRITE_DEFS[:2], unit_def()],
+        {"/var/lib/lifekit/learnharness": 0, "/srv/memory": 10},
+    )
+    assert doc["units"] == {"learnharness-sync": {"allowed": 0, "refused": 10}}
+    assert len(calls) == 2  # the agent and cron classes are the gauge's own
+    for argv, target in zip(calls, ("/var/lib/lifekit/learnharness", "/srv/memory")):
+        assert f"--uid={ME}" in argv and "--wait" in argv
+        assert argv[argv.index("ProtectSystem=strict") - 1] == "-p"
+        assert "ReadWritePaths=-/var/lib/lifekit/learnharness" in argv
+        assert argv[-5:] == [
+            "/bin/sh",
+            "-c",
+            load("wcu", UNITS_PY).PROBE_SH,
+            "sh",
+            target,
+        ]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the runner refuses uid 0 smokes")
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"user": "root"},
+        {"user": "no-such-account-918"},
+        {"user": "x; rm -rf /"},
+        {"allowed": {"path": "/srv/memory/../etc"}},
+        {"allowed": {"path": "relative/dir"}},
+        {"refused": {"path": "/srv/memory/$(id)"}},
+        {"read_write_paths": ["/ok", "/srv/memory/a b"]},
+        {"read_write_paths": "/srv/memory"},
+    ],
+)
+def test_the_unit_runner_refuses_any_unexpected_definition(tmp_path, bad):
+    doc, calls = run_units(tmp_path, [unit_def(**bad)], {})
+    assert calls == []
+    assert "error" in doc and "units" not in doc
+
+
+def test_the_gauge_runs_the_installed_unit_runner_as_root_before_the_pass():
+    service = unit("lifekit-capability-gauge.service")["Service"]
+    pre = service["ExecStartPre"].split()
+    # "+": root for this line only; "-": a failing runner costs the pass nothing.
+    assert pre[0] == "-+/usr/bin/python3"
+    assert pre[1] == "/usr/local/lib/lifekit/write_contract_units.py"
+    assert pre[pre.index("--admin") + 1] == "__ADMIN_USER__"
+    assert service["RuntimeDirectory"] == "lifekit-capability-gauge"
+    assert load("capability_gauge", PY).UNIT_RESULTS == pre[pre.index("--out") + 1]
+    install = (REPO / "scripts/host-gauge/install-host-gauges.sh").read_text()
+    assert (
+        '"$SCRIPTS_DIR/capability-gauge/write_contract_units.py" \\\n'
+        "  /usr/local/lib/lifekit/write_contract_units.py"
+    ) in install
+    assert "install -D -o root -g root -m 755" in install

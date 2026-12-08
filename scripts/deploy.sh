@@ -122,6 +122,7 @@ fi
 # project). Decided here, after the re-exec, so the path list is
 # the one in the revision being deployed.
 openclaw_gate_decide
+learning_dir_ensure
 if [[ "${OPENCLAW_GATE_RUN}" == "1" ]]; then
   say "OpenClaw phases: RUN (${OPENCLAW_GATE_REASON})"
 else

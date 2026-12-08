@@ -92,6 +92,13 @@ units:
 # goes once the vault row carries it (a vault edit, never this repo's). An entry for an
 # existing row adds its path or formats to that row.
 rows:
+  - store: learning-record
+    path: /srv/memory/domains/learning/learning.md
+    reason: >-
+      the learning page moved into its own directory, the one read-write vault bind in
+      the gateway and learn-mcp (issue 918); the vault's Data flow row still names
+      domains/learning.md until the vault moves the page
+    remove_by: 2027-02-26
   - store: agent-notes
     path: /srv/openclaw/config/agents/{career,finance,learnclaw}/workspace/memory
     format: md

@@ -6,7 +6,7 @@ metadata: { "openclaw": { "requires": { "bins": ["python3", "ssh"] } } }
 
 # Learning record
 
-The record is the table under "Artefact record" on `~/memory/domains/learning.md`. One row is one from-scratch artefact; the table is append-only. `record.py` (next to this file) is the only way you write it, and it is your only write anywhere in `~/memory/`: the record, and the page's In-progress and Solid lists.
+The record is the table under "Artefact record" on `~/memory/domains/learning/learning.md`. One row is one from-scratch artefact; the table is append-only. `record.py` (next to this file) is the only way you write it, and it is your only write anywhere in `~/memory/`: the record, and the page's In-progress and Solid lists.
 
 Run it as `python3 <this skill's dir>/record.py ...`.
 

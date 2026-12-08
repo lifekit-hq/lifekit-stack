@@ -1,5 +1,5 @@
 {
- "_comment": "Curated LeetCode list for learnclaw's daily problem (skills/leetcode-daily). Order is the pick order: patterns in Track A order (vault domains/learning.md), problems in order inside a pattern. Pure basics and problems with no clear pattern are left out.",
+ "_comment": "Curated LeetCode list for learnclaw's daily problem (skills/leetcode-daily). Order is the pick order: patterns in Track A order (vault domains/learning/learning.md), problems in order inside a pattern. Pure basics and problems with no clear pattern are left out.",
  "patterns": [
   {
    "id": "A1",

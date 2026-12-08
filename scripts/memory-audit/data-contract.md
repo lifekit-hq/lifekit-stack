@@ -28,4 +28,4 @@ The audit logic is the vault's own `bin/audit.sh`. Its live data-flow discovery 
 | Store | Path |
 | --- | --- |
 | intake | `/var/lib/lifekit/intake` |
-| learning-record | `/srv/memory/domains/learning.md` |
+| learning-record | `/srv/memory/domains/learning/learning.md` |

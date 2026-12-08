@@ -54,16 +54,16 @@ for f in $(git diff --name-only); do
     [ -e "$l.md" ] || printf 'medium\tbroken-link\t%s\t[[%s]] resolves to nothing\n' "$f" "$l"
   done
 done
-printf 'low\tline-too-long\tdomains/learning.md\tfine\n'
+printf 'low\tline-too-long\tdomains/learning/learning.md\tfine\n'
 """
 
 
 @pytest.fixture
 def vault(tmp_path):
     v = tmp_path / "vault"
-    (v / "domains").mkdir(parents=True)
+    (v / "domains/learning").mkdir(parents=True)
     (v / "bin").mkdir()
-    (v / "domains/learning.md").write_text(PAGE)
+    (v / "domains/learning/learning.md").write_text(PAGE)
     (v / "bin/lint.sh").write_text(LINT)
     (v / "career.md").write_text("career\n")
     git = ["git", "-C", str(v), "-c", "user.name=t", "-c", "user.email=t@t"]
@@ -84,7 +84,7 @@ def record(vault, *args, today="2026-10-28"):
 
 
 def table_rows(vault):
-    lines = (vault / "domains/learning.md").read_text().splitlines()
+    lines = (vault / "domains/learning/learning.md").read_text().splitlines()
     return [ln for ln in lines if ln.startswith("| ") and not ln.startswith("| date")]
 
 
@@ -109,10 +109,10 @@ def test_append_adds_one_row_at_the_end_of_the_table_and_bumps_updated_at(vault)
         rows[1]
         == "| 2026-10-28 | caching | repo/cache.py | - | - | - | - | in progress |"
     )
-    text = (vault / "domains/learning.md").read_text()
+    text = (vault / "domains/learning/learning.md").read_text()
     assert "updatedAt: 2026-10-28" in text
     assert text.index(rows[1]) < text.index("## In-progress")
-    assert not list((vault / "domains").glob(".*tmp"))
+    assert not list((vault / "domains/learning").glob(".*tmp"))
 
 
 def test_the_latest_row_is_the_topics_state(vault):
@@ -164,14 +164,14 @@ def test_a_future_checkpoint_with_no_artefact_row_yet_is_due(vault):
 
 @pytest.mark.parametrize("date", ["2026-02-30", "due 2026-13-01"])
 def test_append_refuses_an_impossible_calendar_date_and_writes_nothing(vault, date):
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     r = record(vault, "append", "--topic", "caching", "--artefact", "a", "--date", date)
     assert r.returncode == 2 and "date: YYYY-MM-DD" in r.stderr
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
 
 
 def test_status_reports_a_row_with_an_impossible_date_instead_of_crashing(vault):
-    page = vault / "domains/learning.md"
+    page = vault / "domains/learning/learning.md"
     bad = "| 2026-02-30 | tracing | t.py | - | - | - | - | in progress |"
     page.write_text(
         page.read_text().replace("\n\n## In-progress", f"\n{bad}\n\n## In-progress")
@@ -208,18 +208,21 @@ def test_status_reports_a_row_with_an_impossible_date_instead_of_crashing(vault)
     ],
 )
 def test_append_refuses_a_bad_row_and_writes_nothing(vault, args, said):
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     r = record(vault, "append", "--topic", "caching", "--artefact", "a", *args)
     assert r.returncode == 2 and said in r.stderr
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
 
 
 def test_a_lint_refusal_puts_the_page_back_byte_for_byte(vault):
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     r = record(vault, "append", "--topic", "see [[no-such-page]]", "--artefact", "a")
     assert r.returncode == 1
-    assert "medium\tbroken-link\tdomains/learning.md\t[[no-such-page]]" in r.stderr
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (
+        "medium\tbroken-link\tdomains/learning/learning.md\t[[no-such-page]]"
+        in r.stderr
+    )
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
 
 
 def test_a_link_that_resolves_passes_the_lint(vault):
@@ -229,10 +232,10 @@ def test_a_link_that_resolves_passes_the_lint(vault):
 
 def test_a_lint_that_does_not_run_puts_the_page_back(vault):
     (vault / "bin/lint.sh").write_text("#!/bin/sh\necho boom >&2\nexit 2\n")
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     r = record(vault, "append", "--topic", "caching", "--artefact", "a")
     assert r.returncode == 1 and "lint exited 2: boom" in r.stderr
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
 
 
 def test_append_never_commits(vault):
@@ -245,14 +248,16 @@ def test_append_never_commits(vault):
 
 def test_no_lint_means_nothing_is_written(vault):
     (vault / "bin/lint.sh").unlink()
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     r = record(vault, "append", "--topic", "caching", "--artefact", "a")
     assert r.returncode == 2 and "no vault lint" in r.stderr
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
 
 
 def test_a_page_without_the_record_table_is_refused(vault):
-    (vault / "domains/learning.md").write_text("---\nupdatedAt: x\n---\n# Learning\n")
+    (vault / "domains/learning/learning.md").write_text(
+        "---\nupdatedAt: x\n---\n# Learning\n"
+    )
     r = record(vault, "status")
     assert r.returncode == 2 and "no '## Artefact record' section" in r.stderr
 
@@ -280,7 +285,7 @@ _(to fill)_
 
 @pytest.fixture
 def relay(vault, tmp_path):
-    page = vault / "domains/learning.md"
+    page = vault / "domains/learning/learning.md"
     page.write_text(page.read_text() + LISTS_TAIL)
     calls = tmp_path / "calls"
     calls.mkdir()
@@ -320,7 +325,7 @@ def filed(relay):
 
 
 def section(vault, heading):
-    text = (vault / "domains/learning.md").read_text()
+    text = (vault / "domains/learning/learning.md").read_text()
     body = text.split(heading, 1)[1].split("\n## ", 1)[0]
     return [ln for ln in body.splitlines() if ln.startswith("- ")]
 
@@ -342,7 +347,9 @@ def test_progress_applies_without_asking_and_records_a_self_decision(vault, rela
     assert r.stdout.startswith(f"applied: {line}")
     assert '"verdict":"recorded"' in r.stdout
     assert section(vault, "## In-progress") == [line]
-    assert "updatedAt: 2026-10-28" in (vault / "domains/learning.md").read_text()
+    assert (
+        "updatedAt: 2026-10-28" in (vault / "domains/learning/learning.md").read_text()
+    )
     [(argv, env)] = filed(relay)
     assert argv[0] == "decide" and argv[1].startswith("kit-learn-20261028-")
     # M19 is retired (fleet-policy refuses it and names M20); M2 is the owner's veto.
@@ -381,7 +388,7 @@ def test_progress_to_solid_moves_the_topic_off_in_progress(vault, relay):
         "- an older topic (2026-05-18)",
         "- caching: the artefact row is done (2026-10-28)",
     ]
-    assert "_(to fill)_" in (vault / "domains/learning.md").read_text()
+    assert "_(to fill)_" in (vault / "domains/learning/learning.md").read_text()
     r = run(
         vault,
         relay,
@@ -409,7 +416,7 @@ def test_progress_moves_and_removes_a_hand_written_line(vault, relay):
     assert section(vault, "## In-progress") == [
         "- an older topic: the grilling found a gap (2026-10-28)"
     ]
-    page = vault / "domains/learning.md"
+    page = vault / "domains/learning/learning.md"
     page.write_text(
         page.read_text().replace(
             "- an older topic: the grilling found a gap (2026-10-28)",
@@ -451,10 +458,10 @@ def test_every_progress_self_call_carries_the_same_answer(vault, relay):
 def test_progress_again_writes_nothing_and_files_the_same_envelope(vault, relay):
     args = ("progress", "--topic", "caching", "--to", "in-progress", "--why", "gap")
     run(vault, relay, *args)
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     r = run(vault, relay, *args)
     assert r.returncode == 0 and r.stdout.startswith("unchanged:")
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
     (a1, e1), (a2, e2) = filed(relay)
     assert a1 == a2 and e1 == e2  # the same request id: a replay on the host
 
@@ -485,17 +492,17 @@ def test_progress_keeps_the_page_and_exits_3_when_the_relay_fails(vault, relay):
     ],
 )
 def test_progress_refuses_a_bad_line_and_files_nothing(vault, relay, args, said):
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     base = {"--topic": "caching", "--to": "solid", "--why": "done"}
     base.update(dict(zip(args[::2], args[1::2], strict=True)))
     r = run(vault, relay, "progress", *[x for kv in base.items() for x in kv])
     assert r.returncode == 2 and said in r.stderr
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
     assert filed(relay) == []
 
 
 def test_progress_lint_refusal_puts_the_page_back_and_files_nothing(vault, relay):
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     r = run(
         vault,
         relay,
@@ -508,12 +515,12 @@ def test_progress_lint_refusal_puts_the_page_back_and_files_nothing(vault, relay
         "see [[no-such-page]]",
     )
     assert r.returncode == 1
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
     assert filed(relay) == []
 
 
 def test_ask_files_a_scope_call_under_m17_and_writes_nothing(vault, relay):
-    before = (vault / "domains/learning.md").read_bytes()
+    before = (vault / "domains/learning/learning.md").read_bytes()
     r = run(
         vault,
         relay,
@@ -532,7 +539,7 @@ def test_ask_files_a_scope_call_under_m17_and_writes_nothing(vault, relay):
     )
     assert r.returncode == 0, r.stderr
     assert '"verdict":"filed"' in r.stdout
-    assert (vault / "domains/learning.md").read_bytes() == before
+    assert (vault / "domains/learning/learning.md").read_bytes() == before
     [(argv, env)] = filed(relay)
     assert argv[0] == "decide" and argv[1].startswith("kit-learn-")
     assert env["kind"] == "call" and env["class"] == "any.direction"
@@ -642,14 +649,14 @@ def test_concurrent_appends_from_record_and_daily_all_land_and_the_lint_stays_gr
     page_findings = [
         f.split("\t")[0]
         for f in lint.stdout.splitlines()
-        if f.split("\t")[2:3] == ["domains/learning.md"]
+        if f.split("\t")[2:3] == ["domains/learning/learning.md"]
     ]
     assert page_findings == ["low"]
-    assert [p.name for p in (vault / "domains").iterdir()] == ["learning.md"]
+    assert [p.name for p in (vault / "domains/learning").iterdir()] == ["learning.md"]
 
 
 def test_append_waits_for_a_writer_holding_the_page_lock(vault):
-    fd = os.open(vault / "domains", os.O_RDONLY)
+    fd = os.open(vault / "domains/learning", os.O_RDONLY)
     fcntl.flock(fd, fcntl.LOCK_EX)
     try:
         p = subprocess.Popen(

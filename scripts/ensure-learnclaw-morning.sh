@@ -18,7 +18,7 @@
 # (JSON files in learnclaw's workspace, learnharness-mirror/, and its .synced-at, a copy that
 # learnharness-sync refreshes from ~/.life-state/learnharness/data: the read
 # tool reaches the workspace and the vault, not ~/.life-state, #611), the vault
-# page domains/learning.md, and nothing else. Its tool allow-list is exactly `read`:
+# page domains/learning/learning.md, and nothing else. Its tool allow-list is exactly `read`:
 # no exec, no write, no sessions_spawn, no web, no message tool.
 #
 # Unlike leetcode-daily this needs a model turn, so it is an agent-turn payload
@@ -107,14 +107,14 @@ PY
 GATEWAY="$(openclaw_gateway_id)" || cron_check_fail "cannot pick the openclaw-gateway container"
 [ -n "$GATEWAY" ] || cron_check_fail "no running openclaw-gateway container in compose project openclaw"
 
-MESSAGE="Morning learning message for the owner. Read only: use the read tool, and only on the vault page /home/node/memory/domains/learning.md and the JSON files of the LearnHarness mirror under /home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror (the sessions and the knowledge graph) with its .synced-at file named in line 3. Read nothing else, write nothing anywhere, record no row, send nothing yourself, start no subagent, open no web page, run no command.
+MESSAGE="Morning learning message for the owner. Read only: use the read tool, and only on the vault page /home/node/memory/domains/learning/learning.md and the JSON files of the LearnHarness mirror under /home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror (the sessions and the knowledge graph) with its .synced-at file named in line 3. Read nothing else, write nothing anywhere, record no row, send nothing yourself, start no subagent, open no web page, run no command.
 Reply with at most 3 lines, plain text, no heading, no list marks, nothing before or after:
 Line 1: today's one LearnHarness session to open, or the one goal on the learning page to work on, and the gap it closes (what the record shows is shaky or missing), at most 200 characters.
 Line 2: one practical output the owner makes today, a single concrete thing, at most 200 characters.
 Line 3: the mirror's state, in exactly one of three forms, where the first date is that of the newest session in the mirror and the second is the date in ${SYNCED_FILE}, which holds the UTC time of the last pull from the PC that succeeded (for example 2026-12-07T07:10:03Z; compare it with the session clock in UTC). When that time is at most 30 minutes old, write: mirror newest session <YYYY-MM-DD>, synced <YYYY-MM-DD>. When it is older than 30 minutes, the PC is off and the copy is stale, not unreadable, so write: mirror newest session <YYYY-MM-DD>, PC off since <YYYY-MM-DD>. Only when that file does not exist, write: mirror newest session <YYYY-MM-DD>, never synced. Write mirror unreadable in place of mirror newest session <YYYY-MM-DD> only when the mirror holds no session file you can read, never because the copy is old.
 Never teach, explain or quiz. If you cannot read the learning page or the mirror, say so in line 1 instead of guessing."
 
-DESCRIPTION="At most 3 lines at 07:15 Monday to Saturday in learnclaw's own Telegram chat: today's LearnHarness session or goal and its gap, one practical output, the mirror's newest session date with when it last synced from the PC (synced, PC off since, or never synced). Read-only (LearnHarness mirror with its .synced-at, and domains/learning.md). Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack)."
+DESCRIPTION="At most 3 lines at 07:15 Monday to Saturday in learnclaw's own Telegram chat: today's LearnHarness session or goal and its gap, one practical output, the mirror's newest session date with when it last synced from the PC (synced, PC off since, or never synced). Read-only (LearnHarness mirror with its .synced-at, and domains/learning/learning.md). Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack)."
 
 # pick_json: first JSON object carrying the key (the CLI may interleave log lines).
 pick_json() {

@@ -31,4 +31,4 @@ the footprint report.
 
 | Store | Path |
 | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` |
+| learning-record | `/srv/memory/domains/learning/learning.md` |

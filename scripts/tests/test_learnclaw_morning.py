@@ -133,7 +133,7 @@ def test_the_job_is_declared_read_only_on_learnclaws_own_bot(tmp_path):
     assert "at most 3 lines" in msg
     assert "weekly-count.json" not in msg  # no writer since issue 840
     assert "mirror newest session <YYYY-MM-DD>" in msg
-    assert "/home/node/memory/domains/learning.md" in msg
+    assert "/home/node/memory/domains/learning/learning.md" in msg
     assert MIRROR in msg
     assert ".life-state" not in msg  # outside what the read tool reaches
     assert "write nothing" in msg

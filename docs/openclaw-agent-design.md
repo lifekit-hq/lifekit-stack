@@ -17,7 +17,7 @@ This page is the design, not a mirror of live state. The live fleet is host stat
 | kit | Everything without a domain agent, including food, workouts and daily state; dispatch | Telegram default account plus the `telegram:*` catch-all |
 | finance | Investing, finance-sentry companion | Own Telegram account, inbound hook |
 | career | Career plan, job search, LinkedIn as a job-search tool (read-only, drafts-only). Paused: `career-weekly` is disabled until the job hunt restarts; the agent and its bot stay | Own Telegram account |
-| learnclaw | The learning loop: the artefact record on the vault's `domains/learning.md`, predict-read-build-apply-post, the grilling. It reviews the artefact, never writes it | Control UI chat, its own Telegram bot (`reading`) and a subagent role under kit; one cron, the daily LeetCode problem (`docs/runbook.md` "learnclaw (the learning loop)", "Daily LeetCode problem") |
+| learnclaw | The learning loop: the artefact record on the vault's `domains/learning/learning.md`, predict-read-build-apply-post, the grilling. It reviews the artefact, never writes it | Control UI chat, its own Telegram bot (`reading`) and a subagent role under kit; one cron, the daily LeetCode problem (`docs/runbook.md` "learnclaw (the learning loop)", "Daily LeetCode problem") |
 
 The table is the intended route; `openclaw agents list --bindings` is the truth.
 
@@ -61,7 +61,7 @@ Decisions go to the OpenClaw app, not Telegram. kit keeps the one ledger of open
 
 ### Workspaces and memory
 
-Each agent's workspace holds its bootstrap files (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, and `USER.md` and `MEMORY.md`, which are pointers to the vault that every deploy rewrites for kit, career, finance and learnclaw - `docs/runbook.md` "Workspace memory files are pointers"), daily notes under `memory/` (for Kit that directory is the vault's `agents/kit/memory/`, bind-mounted - `docs/runbook.md` "Agent memory in the vault"), and its installed skills. The vault is mounted read-only for every agent (`~/memory`, searchable through `memory.search`), with `domains/` and Kit's notes read-write over it; agents propose vault edits rather than writing there, and each agent's reads and writes are its contract (`docs/runbook.md` "Actor data contracts").
+Each agent's workspace holds its bootstrap files (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, and `USER.md` and `MEMORY.md`, which are pointers to the vault that every deploy rewrites for kit, career, finance and learnclaw - `docs/runbook.md` "Workspace memory files are pointers"), daily notes under `memory/` (for Kit that directory is the vault's `agents/kit/memory/`, bind-mounted - `docs/runbook.md` "Agent memory in the vault"), and its installed skills. The vault is mounted read-only for every agent (`~/memory`, searchable through `memory.search`), with the learning page's `domains/learning/` and Kit's notes read-write over it; agents propose vault edits rather than writing there, and each agent's reads and writes are its contract (`docs/runbook.md` "Actor data contracts").
 
 Claude Code's own auto-memory (`~/.claude/projects/<workspace>/memory/`) is off for every agent: it is per-machine, invisible to the vault and to the projects that own the data, and it drifts. The OpenClaw image locks it off with a root-owned managed settings file that a workspace settings file cannot override (`docs/runbook.md` "lifekit Claude Code home").
 

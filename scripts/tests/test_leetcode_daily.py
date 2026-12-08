@@ -56,9 +56,9 @@ MODEL = "anthropic/claude-sonnet-5-5@anthropic:api-key"
 @pytest.fixture
 def vault(tmp_path):
     v = tmp_path / "vault"
-    (v / "domains").mkdir(parents=True)
+    (v / "domains/learning").mkdir(parents=True)
     (v / "bin").mkdir()
-    (v / "domains/learning.md").write_text(PAGE)
+    (v / "domains/learning/learning.md").write_text(PAGE)
     (v / "bin/lint.sh").write_text(LINT)
     return v
 
@@ -79,7 +79,7 @@ def daily(vault, *args, day=MON):
 
 
 def rows(vault):
-    lines = (vault / "domains/learning.md").read_text().splitlines()
+    lines = (vault / "domains/learning/learning.md").read_text().splitlines()
     return [ln for ln in lines if ln.startswith("| ") and not ln.startswith("| date")]
 
 
@@ -337,7 +337,7 @@ def weekfile(vault, tmp_path, day, target=20):
 
 
 def solve_row(vault, slug, day, status="done", topic=None):
-    page = vault / "domains/learning.md"
+    page = vault / "domains/learning/learning.md"
     row = f"| {day} | {topic or 'leetcode: ' + slug} | https://leetcode.com/problems/{slug}/ | - | - | - | - | {status} |\n"
     head, sep, tail = page.read_text().partition("\n## In-progress")
     page.write_text(head.rstrip("\n") + "\n" + row + sep + tail)  # inside the table
@@ -390,7 +390,7 @@ def test_an_unreadable_record_writes_unreadable_never_zero_and_fails_the_run(
     solve_row(vault, "two-sum", TUE)
     out = tmp_path / "weekly-count.json"
     out.write_text(json.dumps({"for_date": TUE, "line": "Tue 1/20"}))  # yesterday's
-    (vault / "domains/learning.md").unlink()
+    (vault / "domains/learning/learning.md").unlink()
     r, got = weekfile(vault, tmp_path, WED)
     assert r.returncode == 1 and "cannot count the week" in r.stderr
     assert r.stdout == ""
@@ -550,16 +550,16 @@ def test_push_prints_only_the_message_and_records(vault):
 
 @pytest.mark.parametrize("day", [TUE, THU, SUN])
 def test_push_on_a_skip_day_is_no_reply_and_records_nothing(vault, day):
-    page = (vault / "domains/learning.md").read_text()
+    page = (vault / "domains/learning/learning.md").read_text()
     r = push(vault, day)
     assert r.returncode == 0 and r.stdout == "NO_REPLY\n"
-    assert (vault / "domains/learning.md").read_text() == page
+    assert (vault / "domains/learning/learning.md").read_text() == page
 
 
 def test_an_error_run_is_counted_as_failed_by_the_cron_command(vault):
     # The cron runs exactly this argv; the scheduler counts a non-zero exit as
     # a failed run (and fires the failure alert). Nothing reaches the chat.
-    (vault / "domains/learning.md").unlink()
+    (vault / "domains/learning/learning.md").unlink()
     r = push(vault)
     assert r.returncode != 0
     assert r.stdout == ""
@@ -568,10 +568,10 @@ def test_an_error_run_is_counted_as_failed_by_the_cron_command(vault):
 
 def test_a_lint_that_does_not_run_fails_the_push_and_leaves_the_page(vault):
     (vault / "bin/lint.sh").write_text("#!/bin/sh\necho boom >&2\nexit 2\n")
-    page = (vault / "domains/learning.md").read_text()
+    page = (vault / "domains/learning/learning.md").read_text()
     r = push(vault)
     assert r.returncode != 0 and r.stdout == ""
-    assert (vault / "domains/learning.md").read_text() == page
+    assert (vault / "domains/learning/learning.md").read_text() == page
 
 
 def test_an_unreadable_problem_list_fails_the_push(vault, tmp_path):
@@ -593,7 +593,7 @@ def test_an_unreadable_problem_list_fails_the_push(vault, tmp_path):
 
 
 def test_an_error_run_exits_nonzero_with_no_send_line(vault):
-    (vault / "domains/learning.md").unlink()
+    (vault / "domains/learning/learning.md").unlink()
     r = daily(vault, "next", "--record")
     assert r.returncode != 0
     assert "SEND" not in r.stdout and "NO_REPLY" not in r.stdout
