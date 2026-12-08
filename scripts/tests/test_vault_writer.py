@@ -175,6 +175,57 @@ def test_the_model_call_is_claude_code_with_file_and_shell_tools_only(monkeypatc
     assert argv[argv.index("--setting-sources") + 1] == ""
 
 
+def allowed_rules(argv: list[str]) -> list[str]:
+    start = argv.index("--allowedTools") + 1
+    end = next(i for i in range(start, len(argv)) if argv[i].startswith("--"))
+    return argv[start:end]
+
+
+def shell_allows(rules: list[str], command: str) -> bool:
+    """Claude Code's documented Bash rule grammar: bare `Bash` allows any
+    command, `Bash(<prefix>:*)` the prefix alone or followed by arguments, and
+    a compound command only when every part is allowed."""
+    if "Bash" in rules:
+        return True
+    prefixes = [r[5:-3] for r in rules if r.startswith("Bash(") and r.endswith(":*)")]
+    parts = [p.strip() for p in re.split(r"&&|\|\||;|\|", command) if p.strip()]
+    return all(any(p == x or p.startswith(x + " ") for x in prefixes) for p in parts)
+
+
+def test_the_turns_shell_reaches_docker_only_through_kit_py(vault, monkeypatch):
+    model_pass = runner()
+    monkeypatch.delenv("MODEL_PASS_CMD", raising=False)
+    rules = allowed_rules(model_pass.model_argv())
+    assert "Bash" not in rules
+    kit = kit_commands(model_pass.prompt(vault))
+    needed = [
+        shlex.join(kit["decide"]),
+        shlex.join(kit["needs-you"]),
+        "git status --porcelain -- people/a.md",
+        "git add -- people/a.md && git commit --no-verify -m 'model: M1 split' -- people/a.md",
+        "git checkout -- people/a.md",
+        "sh bin/lint.sh",
+        "sh bin/lint.sh --changed --tsv",
+        "sh bin/log.sh -k audit 'model pass: nothing to apply'",
+        "mkdir -p /tmp/vault-m6",
+        "jq -n '{kind: \"self\"}'",
+        "rm people/new.md",
+    ]
+    for command in needed:
+        assert shell_allows(rules, command), command
+    for command in [
+        "docker run -v /:/h alpine chroot /h",
+        "docker exec openclaw-openclaw-gateway-1 sh",
+        "python3 -c 'import os'",
+        f"python3 {HERE / 'model_pass.py'}",
+        "sh -c 'docker ps'",
+        "bash",
+        "curl -sS http://127.0.0.1",
+        "git status && docker ps",
+    ]:
+        assert not shell_allows(rules, command), command
+
+
 # --- kit.py --------------------------------------------------------------------
 
 FAKE_DOCKER = f"""#!{sys.executable}

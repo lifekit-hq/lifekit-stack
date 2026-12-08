@@ -988,8 +988,10 @@ it holds `.model-pass` for the whole turn and removes it afterwards, also on a f
 turn as `memory-model` (`GIT_AUTHOR_*` and `GIT_COMMITTER_*`). It fails the unit when the turn errors,
 times out (25 minutes) or leaves no `audit | model pass:` line for today in `log.md`, so the unit
 gauge and the "host systemd unit is down or failed" rule report it. The turn gets the prompt in
-`scripts/vault-writer/model-pass.md` on stdin, with Claude Code's file and shell tools only (no MCP
-server, no settings, no session kept), on the `sonnet` alias (`MODEL_PASS_MODEL` overrides). Its
+`scripts/vault-writer/model-pass.md` on stdin, with Claude Code's file tools and a shell allowed only
+the commands the prompt runs (`git`, `sh bin/log.sh`, `sh bin/lint.sh`, `jq`, `mkdir`, `rm` and
+`kit.py`; the admin account is in the `docker` group, so `kit.py` is the one command that reaches the
+gateway), with no MCP server, no settings and no session kept, on the `sonnet` alias (`MODEL_PASS_MODEL` overrides). Its
 reply goes to the journal: `journalctl -u lifekit-vault-model-pass.service`.
 
 Deterministic work (lint, index, rotation, archive moves) stays in the vault's

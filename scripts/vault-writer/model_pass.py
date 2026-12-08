@@ -55,6 +55,7 @@ AUTHOR = {
     "GIT_COMMITTER_EMAIL": "memory-model@lifekit.invalid",
 }
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep"
+SHELL = ("git", "sh bin/log.sh", "sh bin/lint.sh", "jq", "mkdir", "rm")
 MAX_TURNS = "300"
 
 
@@ -90,9 +91,23 @@ def log_line(vault: Path, env: dict, text: str) -> None:
     )
 
 
+def kit_command() -> str:
+    return f"python3 {shlex.quote(str(KIT))}"
+
+
+def allowed_tools() -> list[str]:
+    """The turn's permission rules: file tools, and Bash only for the commands
+    the prompt runs, so kit.py is the one command that reaches docker."""
+    shell = [f"Bash({cmd}:*)" for cmd in (*SHELL, kit_command())]
+    return ["Read", "Edit", "Write", "Glob", "Grep", *shell]
+
+
 def prompt(vault: Path) -> str:
-    kit = f"python3 {shlex.quote(str(KIT))}"
-    return PROMPT.read_text().replace("__KIT__", kit).replace("__VAULT__", str(vault))
+    return (
+        PROMPT.read_text()
+        .replace("__KIT__", kit_command())
+        .replace("__VAULT__", str(vault))
+    )
 
 
 def model_argv() -> list[str]:
@@ -103,7 +118,7 @@ def model_argv() -> list[str]:
         os.environ.get("MODEL_PASS_CLAUDE") or "claude",
         "-p", "--model", os.environ.get("MODEL_PASS_MODEL") or "sonnet",
         "--output-format", "json",
-        "--tools", TOOLS, "--allowedTools", TOOLS,
+        "--tools", TOOLS, "--allowedTools", *allowed_tools(),
         "--strict-mcp-config", "--setting-sources", "",
         "--no-session-persistence", "--max-turns", MAX_TURNS,
     ]  # fmt: skip
