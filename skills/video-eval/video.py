@@ -971,7 +971,7 @@ def _transcript_path(root: Path, item: Item) -> Path:
 
 
 def _report_path(root: Path, item: Item, rubric: Rubric, kind: str = KIND) -> Path:
-    # A note is kept out of intake-to-vault's reach, which files reports/*.md.
+    # A note's report is kept apart from the video reports, in reports/notes/.
     reports = root / "reports" / "notes" if kind == NOTE else root / "reports"
     return reports / f"{item.key}.{rubric.stamp}.md"
 
@@ -1449,8 +1449,7 @@ def _file_direct(
     """(exit code, output) for an item its producer has judged already: the
     three lines, an earlier verdict for the same item, or the reasons the
     report does not follow the rubric. Its report is kept in reports/<kind>s/,
-    out of reach of intake-to-vault, which files a video's report with its
-    transcript. With envelope fields the output ends with the receipt line, and
+    apart from the video reports. With envelope fields the output ends with the receipt line, and
     the envelope is kept beside the report (see `_keep_envelope`)."""
     now = time.time() if now is None else now
     rubric = load_rubric()

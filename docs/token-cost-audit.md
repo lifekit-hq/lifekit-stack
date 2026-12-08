@@ -191,7 +191,7 @@ Not gateway crons, but the next-largest recurring spend: 7 days across `vps` and
   output is used before it runs more; **keep** pending that answer. The daily `lifekit-scout.timer`
   fetch is a script (`feed2exec`) and ends with no model call when nothing is new.
 - **Systemd timers** (`lifekit-vault-audit`, `memory-sync`, `memory-rotate`, `learnharness-sync`,
-  `lifekit-intake-to-vault`, the gauges, backups, prune, `lifekit-ledger-drift`,
+  the gauges, backups, prune, `lifekit-ledger-drift`,
   `lifekit-fleet-publisher`): none of these call a model. **keep**.
 
 ## Ranked actions
