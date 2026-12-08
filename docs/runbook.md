@@ -3967,10 +3967,13 @@ wc -l < ~/cron-retired-840.jsonl   # 7: two workout-nudge rows and the five othe
 # 2. Remove them, one `cron rm` per saved id.
 python3 -c 'import json, sys; [print(json.loads(l)["id"]) for l in open(sys.argv[1])]' ~/cron-retired-840.jsonl \
   | while read -r id; do docker exec "$G" openclaw cron rm "$id"; done
-# 3. Re-stamp workout-log, drop the workspace copies of the two retired commands, and re-apply
-#    learnclaw-morning without its count line (the same step as #920).
+# 3. Re-stamp workout-log, drop the workspace copies of the two retired commands, re-apply
+#    learnclaw-morning without its count line (the same step as #920), and re-apply learnclaw's
+#    workspace AGENTS.md, which now says the morning message has at most 3 lines (the deploy's
+#    OpenClaw phase runs ensure-learnclaw.sh too; a second run is a no-op).
 /srv/lifekit-stack/scripts/ensure-workout-log.sh
 /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
+/srv/lifekit-stack/scripts/ensure-learnclaw.sh
 rm -f /srv/openclaw/config/agents/kit/workspace/skills/workout-log/nudge.sh \
   /srv/openclaw/config/agents/kit/workspace/skills/workout-log/day-check.sh
 ```
