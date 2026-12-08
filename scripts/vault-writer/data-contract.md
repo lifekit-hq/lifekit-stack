@@ -29,7 +29,7 @@ One `claude -p` turn in the vault on the findings the weekly audit wrote today, 
 
 | Store | Path |
 | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` |
+| learning-record | `/srv/memory/domains/learning/learning.md` |
 | intake | `/var/lib/lifekit/intake` |
 | doc-door | `/var/lib/lifekit/doc-door` |
 
@@ -59,7 +59,7 @@ the gateway. It commits `audits/m6-decided.json` as `memory-model`, keeping a re
 
 | Store | Path |
 | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` |
+| learning-record | `/srv/memory/domains/learning/learning.md` |
 | intake | `/var/lib/lifekit/intake` |
 | doc-door | `/var/lib/lifekit/doc-door` |
 
@@ -86,5 +86,5 @@ state. Skips while the model pass holds `.model-pass`.
 
 | Store | Path |
 | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` |
+| learning-record | `/srv/memory/domains/learning/learning.md` |
 | intake | `/var/lib/lifekit/intake` |

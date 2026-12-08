@@ -42,5 +42,5 @@ write; empty means the agent writes with its own tools.
 | Store | Path |
 | --- | --- |
 | vault | `/srv/memory/system` |
-| learning-record | `/srv/memory/domains/learning.md` |
+| learning-record | `/srv/memory/domains/learning/learning.md` |
 | finance-agent | `openclaw agents/finance/state` |

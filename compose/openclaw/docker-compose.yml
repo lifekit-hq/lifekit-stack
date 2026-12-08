@@ -256,9 +256,12 @@ services:
       # learning-record (record.py append, daily.py --record): record.py
       # writes the row to a sibling temp file, renames it over the page and
       # takes its lock on the directory, so a single-file bind would not do.
-      # The same shape as learn-mcp's. The other domains/*.md pages share the
-      # directory; their only guard is the contract and the vault audit.
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains
+      # The same shape as learn-mcp's. The page is the directory's only file
+      # (issue 918), so the other domains/*.md pages stay read-only here; the
+      # lint fails a read-write vault bind wider than the write it serves.
+      # deploy.sh leaves the OpenClaw project down-level until the vault has
+      # the page there (docs/runbook.md "Actor data contracts").
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning:/home/node/memory/domains/learning
       # Agent memory in the vault (lifekit-stack#175): kit's workspace
       # memory/ - where session-memory writes its notes on /new or /reset -
       # is the vault's episodic agents/kit/memory/ (vault README, rotated at
@@ -443,7 +446,7 @@ services:
       # The gateway's vault binds, read-only vault and all (issue 801), so a
       # CLI `memory` command sees the notes the gateway writes.
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains:/home/node/memory/domains
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning:/home/node/memory/domains/learning
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/agents/kit/memory:/home/node/.openclaw/agents/kit/workspace/memory
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}:/home/node/.life-state
     entrypoint:

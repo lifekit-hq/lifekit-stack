@@ -82,18 +82,22 @@ def _mounts():
 
 def test_the_only_writable_mount_is_the_learning_pages_own_directory():
     mounts = {target: (source, ro) for source, target, ro in _mounts()}
-    assert set(mounts) == {"/vault", "/vault/domains", "/mirror"}
+    assert set(mounts) == {"/vault", "/vault/domains/learning", "/mirror"}
     vault_src, vault_ro = mounts["/vault"]
     assert vault_ro is True
     assert mounts["/mirror"][1] is True
-    domains_src, domains_ro = mounts["/vault/domains"]
-    assert domains_ro is False
-    # the writable mount is the read-only vault's own domains/, nothing wider
-    assert domains_src == vault_src + "/domains"
+    page_src, page_ro = mounts["/vault/domains/learning"]
+    assert page_ro is False
+    # the writable mount is the page's own directory under the read-only vault,
+    # not domains/ with every other page in it (issue 918)
+    assert page_src == vault_src + "/domains/learning"
     # and it is the directory of the one page record.py is pinned to
     env = SVC["environment"]
     assert env["LEARNING_VAULT"] == "/vault"
-    assert str(Path("/vault") / Path(env["LEARNING_PAGE"]).parent) == "/vault/domains"
+    assert (
+        str(Path("/vault") / Path(env["LEARNING_PAGE"]).parent)
+        == "/vault/domains/learning"
+    )
 
 
 def test_no_host_socket_or_other_host_path_is_mounted():

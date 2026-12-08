@@ -122,6 +122,10 @@ fi
 # project). Decided here, after the re-exec, so the path list is
 # the one in the revision being deployed.
 openclaw_gate_decide
+if [[ "${OPENCLAW_GATE_RUN}" == "1" ]] && learning_page_missing "OpenClaw phases"; then
+  OPENCLAW_GATE_RUN=0
+  OPENCLAW_GATE_REASON="the vault has no domains/learning/learning.md, the gateway's read-write bind"
+fi
 if [[ "${OPENCLAW_GATE_RUN}" == "1" ]]; then
   say "OpenClaw phases: RUN (${OPENCLAW_GATE_REASON})"
 else
@@ -515,6 +519,8 @@ say "learn-mcp (compose project ${LEARN_MCP_PROJECT})"
 if ! grep -qE '^[[:space:]]*LEARN_MCP_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
   warn "learn-mcp: LEARN_MCP_TOKEN is not in ${ENV_FILE}; project ${LEARN_MCP_PROJECT} not brought up (docs/runbook.md \"learn-mcp (the study coach's connector)\")"
   rm -f "${LEARN_MCP_TARGETS_FILE}"
+elif learning_page_missing "learn-mcp: project ${LEARN_MCP_PROJECT}"; then
+  : # left as it runs; its targets file stays with it
 elif learn_mcp_compose up -d --build --wait --wait-timeout 120; then
   recreate_predating_log_opts "${LEARN_MCP_PROJECT}" learn_mcp_compose
   printf '[{"targets": ["learn-mcp:8099"]}]\n' >"${LEARN_MCP_TARGETS_FILE}"

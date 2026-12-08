@@ -203,6 +203,18 @@ say() { CURRENT_STEP="$*"; printf '\n\033[1;34m→ %s\033[0m\n' "$*"; }
 fail_later() { DEPLOY_FAILURES+=("$*"); printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; }
 warn() { printf '\033[1;33m! %s\033[0m\n' "$*" >&2; }
 
+# The learning page's own directory is the one read-write vault bind of the
+# gateway, the CLI and learn-mcp (issue 918). docker compose creates a missing
+# bind source as an empty root-owned directory, inside the vault; until the
+# vault holds the page there, the containers stay as they run and the deploy
+# goes red. Returns 0 (and queues the failure) when the page is missing.
+learning_page_missing() {
+  local page="${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning/learning.md"
+  [[ -f "${page}" ]] && return 1
+  fail_later "$1 held back: ${page} is missing; the running containers stay as they are (docs/runbook.md \"Actor data contracts\", the learning page's directory)"
+  return 0
+}
+
 deploy_require_env_file() {
   if [[ ! -f "${ENV_FILE}" ]]; then
     echo "Missing ${ENV_FILE}. Render it from the master secrets boundary:" >&2

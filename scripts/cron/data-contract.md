@@ -13,7 +13,7 @@ the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 | Store | Path | Format |
 | --- | --- | --- |
 | learnharness-mirror | `openclaw agents/learnclaw/workspace/learnharness-mirror` | json |
-| learning-record | `/srv/memory/domains/learning.md` | md table |
+| learning-record | `/srv/memory/domains/learning/learning.md` | md table |
 
 ## leetcode-daily
 
@@ -22,13 +22,13 @@ the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 | Store | Path | Format |
 | --- | --- | --- |
 | leetcode-daily | `learnclaw skills/leetcode-daily/problems.json` | json |
-| learning-record | `/srv/memory/domains/learning.md` | md table |
+| learning-record | `/srv/memory/domains/learning/learning.md` | md table |
 
 ### Writes
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` | md table | skills/leetcode-daily/daily.py next --record (through record.py) |
+| learning-record | `/srv/memory/domains/learning/learning.md` | md table | skills/leetcode-daily/daily.py next --record (through record.py) |
 
 ## doc-door
 
@@ -93,7 +93,7 @@ The repo owns one block of the owner's prompt: the week's LeetCode count, read w
 
 | Store | Path | Format |
 | --- | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` | md table |
+| learning-record | `/srv/memory/domains/learning/learning.md` | md table |
 
 ## today-brief
 

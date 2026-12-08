@@ -443,7 +443,7 @@ def describe(body: bytes) -> dict[str, str]:
 def ready() -> str:
     """Empty when the record can be read and written through its skill; else why not."""
     vault = Path(os.environ.get("LEARNING_VAULT") or "/vault")
-    page = vault / os.environ.get("LEARNING_PAGE", "domains/learning.md")
+    page = vault / os.environ.get("LEARNING_PAGE", "domains/learning/learning.md")
     if not os.environ.get("LEARN_MCP_TOKEN"):
         return "no LEARN_MCP_TOKEN"
     if not page.is_file():

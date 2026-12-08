@@ -40,6 +40,18 @@ make no model call and write no agent session:
   voice-relay       ffmpeg makes a one-second tone and whisper transcribes it
                     offline with the image's prefetched `base` model, inside the
                     gateway: the Telegram voice-note path minus Telegram.
+  write-contract-*  one row per actor smoke of `actor-contracts.py --smokes`
+                    (issue 918; the rows follow the contracts, not REGISTER): a
+                    probe file created and removed where the actor's contract
+                    declares a write (it must land) and where it says never (it
+                    must be refused). 1 only when both hold. Class `agent` and
+                    `cron` (mechanism mount): inside the gateway with docker exec.
+                    Class `unit` (fs-sandbox): replayed as the unit's User in its
+                    sandbox by write_contract_units.py, the unit's root
+                    ExecStartPre, whose results file this pass reads; no file
+                    (the runner is not installed) leaves the unit rows absent.
+                    When the definitions cannot be read, one write-contract row
+                    for the fleet reads 0.
 
 The gateway is the production one (scripts/lib/openclaw-gateway.sh, resolved by
 lifekit-capability-gauge.sh). With no gateway running, every gateway row reads 0.
@@ -113,6 +125,19 @@ BROWSER_EXPECT = os.environ.get(
     "CAPABILITY_BROWSER_EXPECT", "for use in documentation examples"
 )
 PC_MAX_AGE_S = int(os.environ.get("CAPABILITY_PC_MAX_AGE", "86400"))
+REPO = Path(__file__).resolve().parents[2]
+# The write-contract probe, a copy of scripts/lint/actor-contracts.py PROBE_SH
+# (test_capability_gauge keeps them equal), run in the gateway with docker exec:
+# exit 0 the write landed, 10 it was refused, 11 no such directory.
+PROBE_SH = (
+    'd="$1"; f="$d/.lifekit-contract-smoke"; [ -d "$d" ] || exit 11; '
+    'if touch "$f" 2>/dev/null; then rm -f "$f"; exit 0; fi; exit 10'
+)
+LANDED, REFUSED = 0, 10
+# The unit results write_contract_units.py leaves for this pass (the gauge
+# unit's RuntimeDirectory); older than an hour is stale.
+UNIT_RESULTS = "/run/lifekit-capability-gauge/write-contract.json"
+UNIT_RESULTS_MAX_AGE_S = 3600
 
 
 class DockerDown(Exception):
@@ -410,13 +435,111 @@ def pc_rows(path: Path, now: float) -> dict[tuple[str, str], int]:
     return out
 
 
+def write_smokes(source: str | None, repo: Path) -> list[dict] | None:
+    """The actor smoke definitions; None when they cannot be read.
+
+    From `source` (a JSON file) when given, else the checkout's own lint.
+    """
+    try:
+        if source:
+            defs = json.loads(Path(source).read_text())
+        else:
+            rc, out = run(
+                [
+                    sys.executable,
+                    str(repo / "scripts/lint/actor-contracts.py"),
+                    "--repo",
+                    str(repo),
+                    "--smokes",
+                ]
+            )
+            if rc != 0:
+                return None
+            defs = json.loads(out)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(defs, list):
+        return None
+    return [
+        d
+        for d in defs
+        if isinstance(d, dict)
+        and d.get("class") in ("agent", "cron", "unit")
+        and isinstance(d.get("agent"), str)
+        and isinstance(d.get("mechanism"), str)
+        and isinstance((d.get("refused") or {}).get("path"), str)
+    ]
+
+
+def write_row(d: dict) -> Row:
+    return Row(f"write-contract-{d['class']}", d["agent"], d["mechanism"], "write")
+
+
+# Stands for every write-contract row when the definitions cannot be read.
+WRITE_UNREADABLE = Row("write-contract", "fleet", "actor-contracts", "write")
+
+
+def smoke_write_gateway(gw: Gateway, d: dict) -> int:
+    """1 when the declared write lands and the never-touched one is refused."""
+
+    def probe(path: str) -> int:
+        return gw.exec("sh", "-c", PROBE_SH, "sh", path)[0]
+
+    allowed = (d.get("allowed") or {}).get("path")
+    if isinstance(allowed, str) and probe(allowed) != LANDED:
+        return 0
+    return int(probe(d["refused"]["path"]) == REFUSED)
+
+
+def unit_results(path: Path, now: float) -> dict | None:
+    """{unit: {allowed, refused}} from the root runner; None when it left no file.
+
+    A file with an error, or older than an hour, reads as {} (every unit row 0).
+    """
+    try:
+        doc = json.loads(path.read_text())
+    except OSError:
+        return None
+    except ValueError:
+        return {}
+    checked = doc.get("checked_epoch") if isinstance(doc, dict) else None
+    if not isinstance(checked, (int, float)) or now - checked > UNIT_RESULTS_MAX_AGE_S:
+        return {}
+    units = doc.get("units")
+    return units if isinstance(units, dict) else {}
+
+
+def smoke_write_unit(results: dict, name: str) -> int:
+    r = results.get(name)
+    if not isinstance(r, dict):
+        return 0
+    return int(r.get("allowed") == LANDED and r.get("refused") == REFUSED)
+
+
 # --- the pass ----------------------------------------------------------------
+
+
+def probe_writes(
+    gw: Gateway | None, defs: list[dict] | None, units: dict | None
+) -> dict[Row, int]:
+    """The write-contract rows: Row -> 1|0, unit rows absent without a results file."""
+    if defs is None:
+        return {WRITE_UNREADABLE: 0}
+    results: dict[Row, int] = {}
+    for d in defs:
+        row = write_row(d)
+        if d["class"] == "unit":
+            if units is not None:
+                results[row] = smoke_write_unit(units, d["agent"])
+        else:
+            results[row] = smoke_write_gateway(gw, d) if gw else 0
+    return results
 
 
 def probe_all(
     docker: str, gateway: str | None, pc_summary: Path, now: float
 ) -> dict[Row, int]:
-    """Row -> 1|0 for every applicable probed row; rows left out are gaps."""
+    """Row -> 1|0 for every applicable probed row of REGISTER; rows left out are gaps."""
     results: dict[Row, int] = {}
     gw = Gateway(docker, gateway) if gateway else None
     configured = configured_mcp_servers(gw) if gw else None
@@ -464,13 +587,13 @@ def labels(row: Row) -> str:
     )
 
 
-def render_prom(results: dict[Row, int]) -> str:
+def render_prom(results: dict[Row, int], rows: tuple[Row, ...] = REGISTER) -> str:
     lines = [
         f"# HELP {DECLARED} A capability row of the register (scripts/capability-gauge); "
         f"a row with no {OK} series is a gap.",
         f"# TYPE {DECLARED} gauge",
     ]
-    lines += sorted(f"{DECLARED}{{{labels(r)}}} 1" for r in REGISTER)
+    lines += sorted(f"{DECLARED}{{{labels(r)}}} 1" for r in rows)
     lines += [
         f"# HELP {OK} 1 when the capability's smoke passed, 0 when it failed (a defect); "
         "absent when it has no smoke or is not installed.",
@@ -511,16 +634,42 @@ def main(argv: list[str] | None = None) -> int:
         help="the fleet publisher's copy of the PC home summary",
     )
     parser.add_argument("--docker", default=os.environ.get("DOCKER", "docker"))
+    parser.add_argument(
+        "--write-smokes",
+        default=os.environ.get("CAPABILITY_WRITE_SMOKES", ""),
+        help="the actor smoke definitions as JSON; default: the checkout's "
+        "actor-contracts.py --smokes",
+    )
+    parser.add_argument(
+        "--unit-results",
+        default=os.environ.get("CAPABILITY_UNIT_RESULTS", UNIT_RESULTS),
+        help="the unit smokes' results, left by write_contract_units.py",
+    )
     args = parser.parse_args(argv)
+    now = time.time()
+    defs = write_smokes(args.write_smokes or None, REPO)
     try:
         results = probe_all(
-            args.docker, args.gateway or None, Path(args.pc_summary), time.time()
+            args.docker, args.gateway or None, Path(args.pc_summary), now
+        )
+        writes = probe_writes(
+            Gateway(args.docker, args.gateway) if args.gateway else None,
+            defs,
+            unit_results(Path(args.unit_results), now),
         )
     except DockerDown as exc:
         print(f"capability gauge: {exc}; not writing", file=sys.stderr)
         return 1
-    write_atomic(Path(args.textfile) / PROM_NAME, render_prom(results))
-    bad = sorted(r.capability for r, v in results.items() if v == 0)
+    rows = REGISTER + (
+        tuple(write_row(d) for d in defs) if defs is not None else (WRITE_UNREADABLE,)
+    )
+    results.update(writes)
+    write_atomic(Path(args.textfile) / PROM_NAME, render_prom(results, rows))
+    bad = sorted(
+        f"{r.capability}/{r.agent}" if r.probe == "write" else r.capability
+        for r, v in results.items()
+        if v == 0
+    )
     print(
         f"capability gauge: {sum(results.values())}/{len(results)} ok"
         + (f", failing: {','.join(bad)}" if bad else ""),
