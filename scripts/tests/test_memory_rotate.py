@@ -7,7 +7,6 @@ logs; the trajectory delete runs for real.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import time
 from pathlib import Path
@@ -15,16 +14,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/rotate/memory-rotate.sh"
 DAY = 86400
-
-
-def trajectory_find_line() -> str:
-    lines = [
-        ln.strip()
-        for ln in SCRIPT.read_text().splitlines()
-        if ln.strip().startswith("find ")
-    ]
-    assert len(lines) == 1, lines
-    return lines[0]
 
 
 def run(tmp_path: Path, agents: Path) -> subprocess.CompletedProcess:
@@ -52,12 +41,19 @@ def aged(path: Path, days: float) -> Path:
     return path
 
 
-def test_the_one_find_line_deletes_trajectory_files_after_60_days():
-    line = trajectory_find_line()
-    assert re.search(r"-name '\*\.trajectory\.jsonl\*'", line), line
-    assert re.search(r"-mtime \+60\b", line), line
-    assert line.endswith("-delete"), line
-    assert "*/sessions/*" in line, line
+def test_the_age_limit_is_60_days(tmp_path):
+    # find's -mtime +60 matches files whose age, in whole days rounded down,
+    # is over 60: a 60.5-day-old file stays, a 61.5-day-old one goes.
+    agents = tmp_path / "agents"
+    sessions = agents / "kit/sessions"
+    kept = aged(sessions / "kept.trajectory.jsonl", 60.5)
+    gone = aged(sessions / "gone.trajectory.jsonl", 61.5)
+
+    result = run(tmp_path, agents)
+
+    assert result.returncode == 0, result.stderr
+    assert kept.exists()
+    assert not gone.exists()
 
 
 def test_old_trajectories_go_and_everything_else_stays(tmp_path):

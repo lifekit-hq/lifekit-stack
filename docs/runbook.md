@@ -8147,6 +8147,17 @@ The delete matches trajectory files by name, not by directory: they sit in
 year (`session.maintenance.pruneAfter`, #780), so a systemd tmpfiles.d age
 line on that directory would delete idle conversations too.
 
+**Operator step (live install):** the installer writes `/usr/local/bin` and
+`/etc/systemd/system`, so a merge does not install it (the deploy only reports
+drift). Until it runs, the installed wrapper is the old copy, which still calls
+the removed Python rotation script and fails. Run on the box, as the admin
+account:
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/rotate/install-memory-rotate.sh
+sudo systemctl start memory-rotate.service && systemctl show memory-rotate.service -p Result
+```
+
 The vault rotates its own pages (its `bin/rotate.sh`, from the weekly
 vault audit, `lifekit-vault-audit.timer`); nothing here edits `/srv/memory`. The closed
 proposals archive the old `rotate-extras.py` did is the vault's job too.
