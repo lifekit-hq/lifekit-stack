@@ -18,9 +18,10 @@
 # job: re-running converges it (an existing job gets this message,
 # description and delivery mode; schedule and timeout are left alone).
 #
-# Why an agentTurn on the existing kit agent: the vault (/srv/memory) is
+# Why an agentTurn on the existing kit agent: the vault (/srv/memory) was
 # bind-mounted read-write into the gateway at /home/node/memory
-# (compose/openclaw/docker-compose.yml), and kit already owns the command-kind
+# (compose/openclaw/docker-compose.yml; read-only since issue 801, hence the
+# pause above), and kit already owns the command-kind
 # memory_vault_audit cron. Nothing is installed into an agent workspace.
 #
 # Input is a findings list, never "look around": audits/findings.json (the
