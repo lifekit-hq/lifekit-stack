@@ -5,7 +5,8 @@ parsed as text (key names and sops metadata are plaintext by design).
 
 This file holds the tests that the two SOPS files, .sops.yaml and
 docs/secrets.md can satisfy on their own - structure, recipients, naming,
-and the inventory cross-check. The gateway boundary's platform-patch
+the inventory cross-check, and the check that every secret-shaped ${NAME}
+a compose file interpolates has a row. The gateway boundary's platform-patch
 wiring, the exec resolver and its protocol, and the on-box
 decrypt-with-the-real-gateway-key test (ci.yml, self-hosted runner only)
 live outside this file, per docs/secrets-runbook.md's CI section.
@@ -189,6 +190,94 @@ def test_inventory_rows_point_at_their_file():
 def test_parked_secrets_have_no_other_class():
     for name, row in inventory().items():
         assert name.startswith("PARKED_") == (row["class"] == "parked"), name
+
+
+# ─── compose interpolations <-> inventory ────────────────────────────────────
+
+# A name that ends in one of these words (or in <word>_ID, as an access key
+# id does) is a credential. Settings (`..._SECRET_DIR`, `..._PORT`) are not.
+SECRET_SHAPE_RE = re.compile(r"_(TOKEN|SECRET|PASSWORD|KEY|PROOF|IDENTITY)(_ID)?$")
+# `$${X}` is compose's escape for a literal `${X}`, not an interpolation.
+INTERPOLATION_RE = re.compile(r"(?<!\$)\$\{([A-Z][A-Z0-9_]*)")
+LISTED_RE = re.compile(r"^\|\s*`([A-Z][A-Z0-9_]*)`\s*\|")
+
+
+def listed_names(text: str) -> set[str]:
+    """Every name in the first column of any table in docs/secrets.md."""
+    return {m.group(1) for line in text.splitlines() if (m := LISTED_RE.match(line))}
+
+
+def compose_files() -> list[Path]:
+    tracked = subprocess.run(
+        ["git", "ls-files", "compose"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    return [
+        REPO / p
+        for p in tracked
+        if p.endswith((".yml", ".yaml"))
+        and re.search(r"^services:", (REPO / p).read_text(), re.M)
+    ]
+
+
+def secret_interpolations(text: str) -> set[str]:
+    """Secret-shaped ${NAME}s in one compose file, comment lines skipped."""
+    return {
+        name
+        for line in text.splitlines()
+        if not line.lstrip().startswith("#")
+        for name in INTERPOLATION_RE.findall(line)
+        if SECRET_SHAPE_RE.search(name)
+    }
+
+
+def unlisted_compose_secrets(texts: dict[str, str], inventory_text: str) -> list[str]:
+    listed = listed_names(inventory_text)
+    return sorted(
+        f"{where}: ${{{name}}}"
+        for where, text in texts.items()
+        for name in secret_interpolations(text)
+        if name not in listed
+    )
+
+
+def test_every_compose_secret_is_inventoried():
+    files = compose_files()
+    assert files, "no compose file found under compose/"
+    texts = {p.relative_to(REPO).as_posix(): p.read_text() for p in files}
+    missing = unlisted_compose_secrets(texts, INVENTORY.read_text())
+    assert (
+        not missing
+    ), f"secret-shaped compose interpolations with no row in docs/secrets.md: {missing}"
+
+
+def test_compose_secret_check_fails_on_an_unlisted_name():
+    compose = (
+        "services:\n"
+        "  app:\n"
+        "    environment:\n"
+        "      # ${COMMENTED_OUT_TOKEN} is not an interpolation\n"
+        "      A: ${NEW_APP_API_TOKEN:-}\n"
+        "      B: ${LISTED_DB_PASSWORD:-${NEW_APP_FALLBACK_SECRET:-}}\n"
+        "      C: $${ESCAPED_SECRET}\n"
+        "      D: ${OPENCLAW_TZ:-UTC}\n"
+        "      E: ${NEW_APP_AUTH_SECRET_DIR}\n"
+    )
+    inventory_text = (
+        "| Name | Boundary |\n| --- | --- |\n| `LISTED_DB_PASSWORD` | master |\n"
+    )
+    assert unlisted_compose_secrets({"x.yml": compose}, inventory_text) == [
+        "x.yml: ${NEW_APP_API_TOKEN}",
+        "x.yml: ${NEW_APP_FALLBACK_SECRET}",
+    ]
+    # a row in any table of the page is enough
+    inventory_text += (
+        "| `NEW_APP_API_TOKEN` | api-token |\n| `NEW_APP_FALLBACK_SECRET` | x |\n"
+    )
+    assert unlisted_compose_secrets({"x.yml": compose}, inventory_text) == []
 
 
 # ─── the secrets/ directory ──────────────────────────────────────────────────
