@@ -24,8 +24,12 @@ make no model call and write no agent session:
                     CAPABILITY_PC_MAX_AGE reads 0.
   mcp-<server>      `openclaw gateway call tools.effective` for the agent's main
                     session: 1 when the agent's effective tool list holds at
-                    least one tool from that MCP server. Absent when the gateway
-                    has no such server configured (`openclaw mcp status --json`).
+                    least one tool from that MCP server, 0 when the server is
+                    unhealthy in `openclaw mcp status --json` or the agent's MCP
+                    tools are discovered without one from it. Absent when the
+                    server is not configured, or the agent has not discovered
+                    its MCP tools yet (no main session, or no run since the
+                    gateway started: the gateway lists them only after a run).
   mcp-learn-mcp     learn-mcp is the claude.ai study coach's connector, not a
                     gateway server: an MCP initialize + tools/list inside its own
                     container with its own bearer (the value never leaves it).
@@ -189,22 +193,44 @@ def smoke_browser(gw: Gateway) -> int:
         gw.exec("openclaw", "browser", "close", target)
 
 
-def configured_mcp_servers(gw: Gateway) -> set[str] | None:
+def configured_mcp_servers(gw: Gateway) -> dict[str, bool] | None:
+    """Enabled MCP server name -> healthy (`ok`), from `openclaw mcp status`."""
     status = gw.openclaw_json("mcp", "status", "--json")
     servers = (status or {}).get("servers")
     if not isinstance(servers, list):
         return None
     return {
-        str(s.get("name"))
+        str(s.get("name")): s.get("ok") is True
         for s in servers
         if isinstance(s, dict) and s.get("name") and s.get("enabled") is not False
     }
 
 
-def effective_mcp_servers(gw: Gateway, agent: str) -> set[str] | None:
-    """The MCP servers with at least one tool in the agent's effective tool list."""
+@dataclass(frozen=True)
+class Effective:
+    """The MCP part of an agent's tools.effective reply."""
+
+    # Servers with at least one tool the session may use.
+    usable: frozenset[str]
+    # Servers a finished discovery reported: a tool listed (usable or denied),
+    # or an `mcp-server-diagnostic:<server>` notice. Empty until an agent run
+    # discovered the session's MCP tools: the gateway then lists none and
+    # says why in an mcp-not-yet-connected (or -listed, or stale) notice.
+    discovered: frozenset[str]
+
+
+UNKNOWN_SESSION = "unknown session key"
+
+
+def effective_mcp(gw: Gateway, agent: str) -> Effective | None:
+    """The agent main session's MCP tools; None when the call fails.
+
+    An agent with no main session yet (the gateway's `unknown session key`
+    request error, which `--json` prints on stdout) has discovered nothing.
+    """
     params = json.dumps({"sessionKey": f"agent:{agent}:main"})
-    reply = gw.openclaw_json(
+    rc, out = gw.exec(
+        "openclaw",
         "gateway",
         "call",
         "tools.effective",
@@ -214,19 +240,48 @@ def effective_mcp_servers(gw: Gateway, agent: str) -> set[str] | None:
         params,
         "--json",
     )
-    groups = (reply or {}).get("groups")
+    reply = first_json(out) or {}
+    if rc != 0:
+        error = reply.get("error")
+        message = error.get("message") if isinstance(error, dict) else None
+        if isinstance(message, str) and UNKNOWN_SESSION in message:
+            return Effective(frozenset(), frozenset())
+        return None
+    groups = reply.get("groups")
     if not isinstance(groups, list):
         return None
-    return {
-        str(tool["mcpServer"])
+    mcp = [
+        tool
         for group in groups
         if isinstance(group, dict)
         for tool in group.get("tools") or []
         if isinstance(tool, dict)
         and tool.get("source") == "mcp"
         and tool.get("mcpServer")
-        and not tool.get("deniedBySession")
+    ]
+    notices = reply.get("notices")
+    diagnosed = {
+        str(server)
+        for n in (notices if isinstance(notices, list) else [])
+        if isinstance(n, dict)
+        and str(n.get("id", "")).startswith("mcp-server-diagnostic:")
+        for server in n.get("servers") or []
     }
+    return Effective(
+        usable=frozenset(
+            str(t["mcpServer"]) for t in mcp if not t.get("deniedBySession")
+        ),
+        discovered=frozenset({str(t["mcpServer"]) for t in mcp} | diagnosed),
+    )
+
+
+def smoke_mcp(eff: Effective | None, server: str) -> int | None:
+    """1|0 for a configured, healthy server; None (a gap) until discovery ran."""
+    if eff is None:
+        return 0
+    if server in eff.usable:
+        return 1
+    return 0 if eff.discovered else None
 
 
 def smoke_a2a(gw: Gateway, agent: str) -> int:
@@ -365,7 +420,7 @@ def probe_all(
     results: dict[Row, int] = {}
     gw = Gateway(docker, gateway) if gateway else None
     configured = configured_mcp_servers(gw) if gw else None
-    effective: dict[str, set[str] | None] = {}
+    effective: dict[str, Effective | None] = {}
     pc = pc_rows(pc_summary, now)
     for row in REGISTER:
         if row.probe is None:
@@ -385,13 +440,14 @@ def probe_all(
         if row.probe == "mcp":
             if configured is not None and row.server not in configured:
                 continue  # not configured on this box: a gap, not a defect
-            if configured is None:
+            if configured is None or not configured[row.server]:
                 results[row] = 0
                 continue
             if row.agent not in effective:
-                effective[row.agent] = effective_mcp_servers(gw, row.agent)
-            servers = effective[row.agent]
-            results[row] = int(servers is not None and row.server in servers)
+                effective[row.agent] = effective_mcp(gw, row.agent)
+            value = smoke_mcp(effective[row.agent], row.server)
+            if value is not None:
+                results[row] = value
         elif row.probe == "browser":
             results[row] = smoke_browser(gw)
         elif row.probe == "a2a":

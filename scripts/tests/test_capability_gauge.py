@@ -66,7 +66,7 @@ else:
 """
 
 
-def tools(*servers, denied=()):
+def tools(*servers, denied=(), notices=None):
     """A tools.effective reply with one tool per MCP server, plus a core tool."""
     mcp = [
         {
@@ -79,7 +79,47 @@ def tools(*servers, denied=()):
         for s in servers
     ]
     core = {"id": "read", "source": "core"}
-    return json.dumps({"groups": [{"tools": [core]}, {"tools": mcp}]})
+    groups = [{"tools": [core]}] + ([{"tools": mcp}] if mcp else [])
+    return json.dumps({"groups": groups, **({"notices": notices} if notices else {})})
+
+
+def not_yet_connected(*servers):
+    """tools.effective before an agent run discovered the session's MCP tools.
+
+    The notice as a disposable gateway (OpenClaw 2026.12.2) returned it for a
+    configured, healthy devclaw server, with no MCP tool listed (2026-12-08).
+    """
+    names = ", ".join(f'"{s}"' for s in sorted(servers))
+    return tools(
+        notices=[
+            {
+                "id": "mcp-not-yet-connected",
+                "severity": "info",
+                "message": f"MCP servers {names} are configured but not connected"
+                " for this session yet. MCP tools will appear here after an agent"
+                " run discovers them.",
+                "servers": sorted(servers),
+            }
+        ]
+    )
+
+
+def unknown_session(agent):
+    """`gateway call --json`'s reply for a session key the gateway lacks (exit 1)."""
+    return [
+        1,
+        json.dumps(
+            {
+                "ok": False,
+                "error": {
+                    "type": "gateway_request_error",
+                    "code": "INVALID_REQUEST",
+                    "message": f'unknown session key "agent:{agent}:main"',
+                    "retryable": False,
+                },
+            }
+        ),
+    ]
 
 
 EXAMPLE_SNAPSHOT = (
@@ -253,12 +293,104 @@ def test_an_unconfigured_mcp_server_and_absent_learn_mcp_are_gaps(box):
     spec = healthy_box()
     spec["openclaw"]["mcp status --json"] = [
         0,
-        json.dumps({"servers": [{"name": "devclaw"}, {"name": "google-workspace"}]}),
+        json.dumps(
+            {
+                "servers": [
+                    {"name": "devclaw", "enabled": True, "ok": True},
+                    {"name": "google-workspace", "enabled": True, "ok": True},
+                ]
+            }
+        ),
     ]
     spec["learn"] = None
     run(spec)
     expected = dict(LIVE)
     del expected["mcp-finance-sentry"], expected["mcp-learn-mcp"]
+    assert gauges() == expected
+
+
+KIT_TOOLS = (
+    "gateway call tools.effective --timeout 85000 --params "
+    '{"sessionKey": "agent:kit:main"}'
+)
+FINANCE_TOOLS = (
+    "gateway call tools.effective --timeout 85000 --params "
+    '{"sessionKey": "agent:finance:main"}'
+)
+
+
+def test_mcp_tools_not_yet_discovered_are_gaps_not_defects(box):
+    # After a gateway restart the gateway lists an agent's MCP tools only once
+    # an agent run discovered them; a healthy server must not read as a defect.
+    run, gauges, *_ = box
+    spec = healthy_box()
+    spec["openclaw"][KIT_TOOLS] = [0, not_yet_connected("devclaw", "google-workspace")]
+    run(spec)
+    expected = dict(LIVE)
+    del expected["mcp-devclaw"], expected["mcp-google-workspace"]
+    assert gauges() == expected
+    # No notice and no MCP tool at all: discovery has not run either.
+    spec["openclaw"][KIT_TOOLS] = [0, tools()]
+    run(spec)
+    assert gauges() == expected
+
+
+def test_an_agent_with_no_main_session_is_a_gap(box):
+    run, gauges, *_ = box
+    spec = healthy_box()
+    spec["openclaw"][FINANCE_TOOLS] = unknown_session("finance")
+    run(spec)
+    expected = dict(LIVE)
+    del expected["mcp-finance-sentry"]
+    assert gauges() == expected
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["unhealthy", "diagnostic", "call-failed"],
+)
+def test_a_real_mcp_failure_still_reads_0(box, failure):
+    run, gauges, *_ = box
+    spec = healthy_box()
+    if failure == "unhealthy":
+        # Configured but failing in `openclaw mcp status`: a defect even though
+        # discovery has not run (the agent could not get its tools).
+        servers = [
+            {"name": n, "enabled": True, "ok": n != "devclaw"}
+            for n in ("finance-sentry", "devclaw", "google-workspace")
+        ]
+        spec["openclaw"]["mcp status --json"] = [0, json.dumps({"servers": servers})]
+        spec["openclaw"][KIT_TOOLS] = [
+            0,
+            not_yet_connected("devclaw", "google-workspace"),
+        ]
+    elif failure == "diagnostic":
+        # Discovery ran and reported the server failing, with no MCP tool
+        # listed at all: both of kit's servers are defects, not gaps.
+        spec["openclaw"][KIT_TOOLS] = [
+            0,
+            tools(
+                notices=[
+                    {
+                        "id": "mcp-server-diagnostic:devclaw",
+                        "severity": "warning",
+                        "message": 'MCP server "devclaw": connection refused',
+                        "servers": ["devclaw"],
+                    }
+                ],
+            ),
+        ]
+    elif failure == "call-failed":
+        spec["openclaw"][KIT_TOOLS] = [
+            1,
+            json.dumps({"ok": False, "error": {"message": "gateway timeout"}}),
+        ]
+    run(spec)
+    expected = {**LIVE, "mcp-devclaw": "0"}
+    if failure == "unhealthy":
+        del expected["mcp-google-workspace"]  # healthy, not yet discovered: a gap
+    else:
+        expected["mcp-google-workspace"] = "0"
     assert gauges() == expected
 
 

@@ -5165,11 +5165,18 @@ it hourly as the admin account (hourly for the gateway CLI budget above,
 | `browser-vps` | kit | `openclaw browser --json open` on `https://example.com/`, the tab's snapshot holds the body text `for use in documentation examples` (the snapshot carries no page title), tab closed |
 | `browser-pc` | pc-secondmate | the PC home's own report, `capabilities[]` in the home summary the fleet publisher copies to `pc-summary.json` (no report: gap; older than a day: 0) |
 | `browser-node` | kit | gap until the node host lands (issue 797) |
-| `mcp-finance-sentry`, `mcp-devclaw`, `mcp-google-workspace` | finance, kit, kit | `gateway call tools.effective` for `agent:<id>:main` holds a tool from that server; gap when `mcp status` has no such server |
+| `mcp-finance-sentry`, `mcp-devclaw`, `mcp-google-workspace` | finance, kit, kit | `gateway call tools.effective` for `agent:<id>:main` holds a tool from that server; 0 when `mcp status` shows the server not ok, or the agent's MCP tools are discovered without one from it; gap when `mcp status` has no such server, the agent has no main session, or its MCP tools are not discovered yet (below) |
 | `mcp-learn-mcp` | study-coach | MCP `initialize` + `tools/list` inside the learn-mcp container with its own bearer; gap when the project is not deployed |
 | `agent-to-agent` | kit | kit is in `agents list` and `tools.agentToAgent` is enabled with kit allowed (no message is sent) |
 | `voice-relay` | kit | a one-second ffmpeg tone through whisper's prefetched `base` model in the gateway |
 | `computer-use`, `image-generation` | kit | gaps |
+
+The gateway lists an agent's MCP tools in `tools.effective` only after an
+agent run has discovered them (until then it lists none, with an
+`mcp-not-yet-connected` notice). So after every gateway restart, each OpenClaw
+deploy included, the MCP rows stay absent (gaps) until that agent's first run;
+a rarely used agent's MCP row (finance's `mcp-finance-sentry`) can stay absent
+for long stretches. A server `mcp status` shows not ok still reads 0 at once.
 
 No smoke makes a model call or writes an agent session. With no gateway
 running, every gateway row reads 0. If `docker` itself fails the script exits
