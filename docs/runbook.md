@@ -992,10 +992,13 @@ times out (25 minutes), leaves no `audit | model pass:` line for today in `log.m
 it. The turn gets the prompt in `scripts/vault-writer/model-pass.md` on stdin, with Claude Code's
 file tools and shell, no MCP server, no settings and no session kept, on the `sonnet` alias
 (`MODEL_PASS_MODEL` overrides). The admin account is in the `docker` group, so the unit hides the
-docker socket (`InaccessiblePaths=/run/docker.sock`): the turn, which reads vault text, cannot reach
-docker or the gateway. That confines the turn, not the vault: what it writes there is still run
-later by accounts in the `docker` group (memory-sync's git, the audit's scripts, the owner-calls
-unit's commit). Its reply goes to the journal: `journalctl -u lifekit-vault-model-pass.service`.
+docker socket and the account's user-manager bus (`InaccessiblePaths=/run/docker.sock /run/user`):
+the turn, which reads vault text, has no direct way to docker or the gateway. That does not confine
+what it writes: the vault is still run later by accounts in the `docker` group (memory-sync's git,
+the audit's scripts, the owner-calls unit's commit), and Claude Code's home (`~/.claude`,
+`~/.claude.json`) stays writable for its session, so a hook or MCP server written there runs in the
+admin's next interactive Claude Code session, outside this sandbox. Its reply goes to the journal:
+`journalctl -u lifekit-vault-model-pass.service`.
 
 Deterministic work (lint, index, rotation, archive moves) stays in the vault's
 scripts. Every edit is a git commit by `memory-model` with a `model:` subject, so
@@ -1037,14 +1040,16 @@ so it never runs `kit.py`: it lists each call as `{key, envelope}` in `audits/m6
 `lifekit-vault-owner-calls.service` (`model_pass.py relay`, no model) sends them after it,
 holding `.model-pass`. It sends only a well-formed envelope whose subject is `memory-vault: <key>`,
 each key once. A call a matrix row answers
-is a self call, whose answer the turn applies itself: `recorded` (or `refused-ruled` /
-`refused-repeat` when a ruling or his earlier answer settles it), never posted. The relay step
-makes no edit, so an answer a ruling implies for a call is not applied by the pass. Only a `filed` verdict reaches the owner: a needs-you ledger entry whose id
+is a self call: `recorded` (or `refused-ruled` / `refused-repeat` when a ruling or his earlier
+answer settles it), never posted. The relay step makes no edit, so no edit precedes its verdict:
+the turn makes the edit a self call's answer names only once `audits/m6-decided.json` holds its key
+as `recorded`, on the next week's run, and an answer a ruling implies is not applied by the pass. Only a `filed` verdict reaches the owner: a needs-you ledger entry whose id
 is the call id, whose ask and options are the envelope's title and options, and whose context quotes
 its rows; a filed call the ledger refuses fails the unit and is left out. Kit's main session raises every open entry at its
 next needs-you digest; the cron's `sessions_send` to `agent:kit:main` has no host form and is not
 needed for that. Each call is decided once: `audits/m6-decided.json` (vault-side state, not a
-knowledge page) holds one `{key, verdict, id}` per decided call. There is one call per finding, keyed
+knowledge page) holds one `{key, verdict, id}` per decided call, and one `{key, verdict: "refused",
+message}` per call fleet-policy refused. There is one call per finding, keyed
 on its rule and path plus the one thing its detail names when the rule can flag several
 on that path (the adapter of an `adapter-unverified` finding), and one per M3 subject,
 keyed `contradiction <subject>` on its `audits/latest.md` heading; never on counts or
@@ -1052,8 +1057,9 @@ the call's wording, so a call reworded or recounted the next week is not decided
 filed again, and a new adapter on an already-flagged page still is. The key is also the
 envelope subject (`memory-vault: <key>`), so fleet-policy's repeat and ruling checks
 match one call, never every call on the same page. A key whose
-decide was refused or failed is left out so the next week's run retries it (a refused envelope is
-not fixed and resent the same day), and a key no longer among the run's calls drops out. The old notify-relay list in
+decide failed is left out so the next week's run retries it; a refused one is kept with the
+relay's message, so the next week's turn fixes the envelope from it and the relay sends it once
+more. A key no longer among the run's calls drops out. The old notify-relay list in
 `audits/needs-denys-state.json` is never read.
 
 **The doc-door log flush.** In the gateway `door.py` files each report and marks its vault log line

@@ -7,11 +7,12 @@ runs it as memory-model in the vault, removes the lock also on a failure, and
 fails unless the turn, following the emitted prompt's own log command, left
 today's `model pass:` line and wrote audits/m6-calls.json. The relay step sends
 each listed call whose key is not yet decided, once, through kit.py, records a
-filed one in Kit's needs-you ledger and commits audits/m6-decided.json; the
+filed one in Kit's needs-you ledger and commits audits/m6-decided.json, where a
+refused call is kept with its message and sent once more the next week; the
 prompt's envelope templates pass its checks. kit.py reaches Kit only through
 the one production gateway (refusing two), and its dry run reaches nothing.
 The installer renders the units, the turn's unit hides the docker socket and
-hands off to the owner-calls unit, and the pass's timer fires 20 minutes after
+the user-manager bus and hands off to the owner-calls unit, and the pass's timer fires 20 minutes after
 the audit's on Sunday, London time.
 """
 
@@ -390,6 +391,7 @@ def test_relay_sends_each_new_call_once_and_commits_what_settled(repo, docker):
     ]]  # fmt: skip
     assert decided(repo) == [
         {"key": "new filed", "verdict": "filed", "id": "c1"},
+        {"key": "new refused", "verdict": "refused", "message": "no reason"},
         {"key": "new self", "verdict": "recorded", "id": "s1"},
         {"key": "old a", "verdict": "filed", "id": "c0"},
     ]
@@ -416,6 +418,19 @@ def test_relay_sends_no_malformed_or_repeated_call(repo, docker, bad):
     assert res.returncode == 0, res.stdout + res.stderr
     assert sent(docker) == ["memory-vault: a"]
     assert [d["key"] for d in decided(repo)] == ["a"]
+
+
+def test_a_call_refused_last_week_is_sent_once_more(repo, docker):
+    # The turn cannot reach the relay: it reads last week's refusal message from
+    # audits/m6-decided.json and fixes the envelope, and the relay sends it again.
+    res = relay(
+        repo,
+        [listed("a", title="fixed")],
+        [{"key": "a", "verdict": "refused", "message": "no options"}],
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert sent(docker) == ["memory-vault: a"]
+    assert decided(repo) == [{"key": "a", "verdict": "filed", "id": "c1"}]
 
 
 def test_a_filed_call_kit_cannot_record_fails_and_is_left_out(repo, docker):
@@ -543,12 +558,15 @@ def test_installer_renders_the_units(tmp_path):
     assert (tmp_path / "root/var/lib/lifekit/installed/vault-writer").is_file()
 
 
-def test_the_turns_unit_hides_the_docker_socket_and_hands_off_the_calls(tmp_path):
+def test_the_turns_unit_hides_docker_and_the_user_bus_and_hands_off_the_calls(tmp_path):
     units, res = run_installer(tmp_path)
     assert res.returncode == 0, res.stderr
     turn = unit(units / "lifekit-vault-model-pass.service")
     hidden = [p.lstrip("-") for p in turn["Service"]["InaccessiblePaths"].split()]
     assert "/run/docker.sock" in hidden
+    # the admin's lingering user manager listens on /run/user/<uid>/bus: a
+    # `systemd-run --user` there would start docker outside the sandbox.
+    assert "/run/user" in hidden
     assert turn["Unit"]["OnSuccess"] == "lifekit-vault-owner-calls.service"
     owner = unit(units / "lifekit-vault-owner-calls.service")
     assert "InaccessiblePaths" not in owner["Service"]

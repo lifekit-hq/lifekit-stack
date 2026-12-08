@@ -33,13 +33,16 @@ What the runner does itself, so a model turn never decides it:
 
 The turn never reaches Kit: it lists its owner calls in audits/m6-calls.json,
 one {"key", "envelope"} per call, and commits it. `relay` then sends each call
-whose key audits/m6-decided.json does not hold through kit.py beside it (the
-relay `decide` over `docker exec` into the gateway), records each `filed` one
-in Kit's needs-you ledger the same way, and commits audits/m6-decided.json:
+that audits/m6-decided.json does not hold as settled through kit.py beside it
+(the relay `decide` over `docker exec` into the gateway), records each `filed`
+one in Kit's needs-you ledger the same way, and commits audits/m6-decided.json:
 one {"key", "verdict", "id"} per call of this run that a decide settled, the
-earlier object for a key the file held. A call refused, unreachable or not
-well formed is left out, so the next week's run sends it again. The turn's
-reply goes to the journal.
+earlier object for a key the file held settled, and one {"key", "verdict":
+"refused", "message"} per call refused, whose envelope the next week's turn
+fixes from the message before it is sent once more. A call unreachable or not
+well formed is left out, so the next week's run sends it again. A self call's
+edit waits for its `recorded` here: the turn makes it on the next run. The
+turn's reply goes to the journal.
 
 Environment: MODEL_PASS_VAULT (default /srv/memory), MODEL_PASS_CLAUDE (the
 Claude Code binary, default `claude`), MODEL_PASS_MODEL (default sonnet),
@@ -290,12 +293,15 @@ def relay(vault: Path, env: dict) -> int:
             say(f"left out {key!r}: {why}")
             continue
         seen.add(key)
-        if key in earlier:
+        if earlier.get(key, {}).get("verdict") in SETTLED:
             decided.append(earlier[key])
             continue
         line, why = decide(call["envelope"])
         if why:
             say(f"left out {key!r}: decide {why}")
+            if line.get("verdict") == "refused":
+                message = str(line.get("message") or "")[:300]
+                decided.append({"key": key, "verdict": "refused", "message": message})
             continue
         if line["verdict"] == "filed" and not line.get("replay"):
             why = needs_you(call["envelope"], line)
