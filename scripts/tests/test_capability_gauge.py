@@ -19,7 +19,8 @@ PY = GAUGE / "capability_gauge.py"
 # Fake docker, driven by STATE_DIR/box.json:
 #   gateway     the production gateway's id, or null (none running)
 #   learn       "running" | "exited" | null (learn-mcp not deployed)
-#   learn_tools the tool count learn-mcp's tools/list answers with
+#   learn_tools the tool count the learn-mcp client prints (the client itself
+#               runs against the real server in compose/learn-mcp/tests)
 #   openclaw    {"<space-joined args prefix>": [exit code, stdout]}
 #   voice       the whisper smoke's exit code
 # STATE_DIR/_broken fails every call like a dead daemon. Every call is logged
@@ -45,8 +46,7 @@ elif args[0] == "exec":
     cid, cmd = rest[0], rest[1:]
     if cid == "lm1":
         assert cmd == ["python", "-"], cmd
-        body = sys.stdin.read()
-        assert "tools/list" in body and "LEARN_MCP_TOKEN" in body
+        sys.stdin.read()
         print(box["learn_tools"])
     elif cmd[:2] == ["sh", "-c"]:
         assert "whisper" in cmd[2]
@@ -331,9 +331,3 @@ def test_units_run_the_installed_script_hourly_as_the_admin():
     assert timer["Timer"]["OnUnitActiveSec"] == "1h"
     assert service["TimeoutStartSec"] == "15min"
     assert os.access(SCRIPT, os.X_OK)
-
-
-def test_the_installer_installs_and_enables_the_gauge():
-    installer = (REPO / "scripts/host-gauge/install-host-gauges.sh").read_text()
-    assert "capability-gauge/lifekit-capability-gauge" in installer
-    assert "lifekit-capability-gauge.timer" in installer

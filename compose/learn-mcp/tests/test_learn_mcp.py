@@ -10,11 +10,15 @@ Starlette's TestClient; record_artefact runs the real record.py.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
+import socket
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -401,6 +405,62 @@ def test_exactly_two_tools_and_neither_takes_a_path(client):
         "post",
     }
     assert tools["learning_context"]["annotations"]["readOnlyHint"] is True
+
+
+@pytest.fixture
+def served(env):
+    """The real app on a loopback port, as the gauge's client reaches it in-container."""
+    import uvicorn
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    app = uvicorn.Server(
+        uvicorn.Config(server.build_app(), log_config=None, access_log=False)
+    )
+    thread = threading.Thread(target=app.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 20
+    while not app.started:
+        assert thread.is_alive() and time.monotonic() < deadline
+        time.sleep(0.05)
+    yield sock.getsockname()[1]
+    app.should_exit = True
+    thread.join(10)
+    sock.close()
+
+
+def gauge_client(port: int, token: str) -> subprocess.CompletedProcess:
+    """The capability gauge's learn-mcp smoke client (scripts/capability-gauge)."""
+    spec = importlib.util.spec_from_file_location(
+        "capability_gauge", REPO / "scripts/capability-gauge/capability_gauge.py"
+    )
+    gauge = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = gauge
+    spec.loader.exec_module(gauge)
+    return subprocess.run(
+        [sys.executable, "-"],
+        input=gauge.LEARN_MCP_CLIENT,
+        env={**os.environ, "LEARN_MCP_PORT": str(port), "LEARN_MCP_TOKEN": token},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_the_capability_gauge_client_counts_the_real_tools(served):
+    # Issue 796: mcp-learn-mcp reads 1 when this prints a count above 0; the
+    # server's two tools are the oracle (test_exactly_two_tools_...).
+    proc = gauge_client(served, TOKEN)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split() == ["2"]
+    assert TOKEN not in proc.stdout + proc.stderr
+
+
+def test_the_capability_gauge_client_fails_on_a_wrong_bearer(served):
+    proc = gauge_client(served, "x" * 64)
+    assert proc.returncode != 0
+    assert proc.stdout.strip() == ""
 
 
 def structured(res):

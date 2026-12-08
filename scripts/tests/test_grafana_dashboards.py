@@ -1,11 +1,14 @@
 """Provisioned Grafana dashboards: valid JSON, unique stable uids, the
 provisioned Prometheus datasource by uid, and node-exporter collectors the
 Box dashboard's host panels depend on, and the collector pipelines the
-Claude Code dashboard reads (no Docker, no network)."""
+Claude Code dashboard reads (no network; the capability table's query runs
+in promtool, or its prom/prometheus image when only that is present)."""
 
 from __future__ import annotations
 
 import json
+import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -59,19 +62,19 @@ def test_box_dashboard_covers_rows():
         assert metric in exprs
 
 
+def capability_panel():
+    d = json.loads((PROV / "dashboards/lifekit/box.json").read_text())
+    (panel,) = [p for p in d["panels"] if p["title"] == "Capability register"]
+    return panel
+
+
 def test_capability_table_shows_defects_and_gaps():
     # Issue 796: one row per register row; a declared row with no ok series
     # (a gap) still shows, as -1, beside the 1s (ok) and 0s (defect).
-    d = json.loads((PROV / "dashboards/lifekit/box.json").read_text())
-    (panel,) = [p for p in d["panels"] if p["title"] == "Capability register"]
+    panel = capability_panel()
     assert panel["type"] == "table"
     (target,) = panel["targets"]
     assert target["format"] == "table" and target["instant"] and not target["range"]
-    left, right = target["expr"].split(" or ")
-    assert "lifekit_capability_ok" in left
-    assert "lifekit_capability_declared" in right and right.endswith("* -1)")
-    for side in (left, right):
-        assert "max by (capability, agent, mechanism)" in side
     (override,) = panel["fieldConfig"]["overrides"]
     (mapping,) = [p for p in override["properties"] if p["id"] == "mappings"]
     options = mapping["value"][0]["options"]
@@ -81,6 +84,71 @@ def test_capability_table_shows_defects_and_gaps():
         "-1": "gap",
     }
 
+
+
+def test_capability_table_query_reads_ok_defect_and_gap():
+    """The panel's own query, evaluated by Prometheus (promtool).
+
+    The oracle is the register's contract (issue 796): a row whose smoke passed
+    reads 1, a failed one 0 (not hidden by the declared fallback), and a
+    declared row with no ok series -1, one sample per row whatever the scrape
+    labels.
+    """
+    yaml = pytest.importorskip("yaml")
+    from test_alert_rules import promtool_cmd
+
+    (target,) = capability_panel()["targets"]
+    scrape = 'instance="node-exporter:9100",job="node-exporter"'
+
+    def row(cap):
+        return f'capability="{cap}",agent="kit",mechanism="m-{cap}"'
+
+    series = [
+        (f"lifekit_capability_declared{{{row(c)},{scrape}}}", 1)
+        for c in ("live", "broken", "gap")
+    ] + [
+        (f"lifekit_capability_ok{{{row('live')},{scrape}}}", 1),
+        (f"lifekit_capability_ok{{{row('broken')},{scrape}}}", 0),
+    ]
+    expected = {"live": 1, "broken": 0, "gap": -1}
+    with tempfile.TemporaryDirectory() as tmp:
+        workdir = Path(tmp)
+        cmd = promtool_cmd(workdir)
+        if cmd is None:
+            pytest.skip("promtool (or the prom/prometheus image) is not available")
+        (workdir / "test.yml").write_text(
+            yaml.safe_dump(
+                {
+                    "rule_files": [],
+                    "evaluation_interval": "1m",
+                    "tests": [
+                        {
+                            "interval": "1m",
+                            "input_series": [
+                                {"series": s, "values": f"{v}x10"} for s, v in series
+                            ],
+                            "promql_expr_test": [
+                                {
+                                    "expr": target["expr"],
+                                    "eval_time": "5m",
+                                    "exp_samples": [
+                                        {"labels": f"{{{row(c)}}}", "value": v}
+                                        for c, v in expected.items()
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            )
+        )
+        proc = subprocess.run(
+            [*cmd, "test", "rules", str(workdir / "test.yml")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 def test_node_exporter_collectors():
     yaml = pytest.importorskip("yaml")
