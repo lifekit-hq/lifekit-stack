@@ -12,8 +12,6 @@ sections"). Everything is read from structured sources, never from prose:
                 whatever spelling (short name, owner/name, FLEET_PLAN_MAP alias;
                 none: the "no project" group), open PRs per repo from `gh`
                 (cached), plan links
-  capacity      each on-host home's bin/fm-capacity.sh --json, then each remote
-                home (the PC) from the publisher's read of its cached summary
   queue         the open queued records, and the 7-day throughput from the
                 fleet-metrics daily rows
   intake        the shared job queue's depth (`jobq.py depth` in the gateway)
@@ -53,12 +51,12 @@ sections"). Everything is read from structured sources, never from prose:
                 someone outside the fleet (the intake door's `blocked-on:`
                 envelope line, or a `github.external_labels` label): a state on
                 the page, never a stalled row, a problem or a message
-  self_check    the four fleet decay alerts (issue 793) evaluated now in
-                Prometheus (FLEET_PROM_URL) with each rule's own query and
-                threshold: ok, alert, no-data or unknown, and one line
+  box_dashboard the Grafana box dashboard ("Box at a glance") as a plain link
+                for the page header (FLEET_GRAFANA_URL); the host and quota
+                series are drawn there, not on the page
 
 Usage: fleet_status.py --home <id>=<path> [--home ...] --now <epoch>
-         --state-dir <dir> [--daily <jsonl> ...] [--remote <json> ...]
+         --state-dir <dir> [--daily <jsonl> ...]
 
 Env: TASKS_AXI (absolute tasks-axi; its directory goes on PATH so the home's
 wrapper finds it and node), CREDENTIAL_RE (a record whose text matches it is
@@ -98,8 +96,8 @@ FLEET_LEARNHARNESS_SYNCED (learnharness-sync's .synced-at, the UTC time of its
 last pull from the PC that succeeded; unset: not read),
 FLEET_STALLED_CONFIG (the thresholds file, else fleet-stalled.json beside this
 script), FLEET_GOALS_CONFIG (the goal map, else fleet-goals.json beside this
-script), FLEET_PROM_URL (the box Prometheus for the self-check, default
-http://127.0.0.1:9090; empty: self_check is null), OPENCLAW_GATEWAY_WORKDIR (the deploy checkout's compose dir that picks
+script), FLEET_GRAFANA_URL (Grafana's root URL, the box dashboard link's base;
+unset or empty: box_dashboard is null), OPENCLAW_GATEWAY_WORKDIR (the deploy checkout's compose dir that picks
 the production gateway for the `docker exec` reads, default
 /srv/lifekit-stack/compose/openclaw). The clip queue is read from clip's default ~/clip-data/queue; a
 missing directory or input file is named in the clip source's reason, not in
@@ -118,8 +116,6 @@ import shlex
 import subprocess
 import sys
 import time
-import urllib.parse
-import urllib.request
 import zoneinfo
 from pathlib import Path
 from typing import Any
@@ -196,6 +192,12 @@ WORKFLOWS = (
 # Repo spellings whose vault project is not their own name; FLEET_PLAN_MAP adds
 # to and overrides these.
 PLAN_MAP = {"vault": "memory"}
+# The Grafana box dashboard the page header links to: it draws the host and
+# quota series, so the page does not (its uid is fixed in
+# compose/observability/grafana/provisioning/dashboards/lifekit/box.json).
+BOX_DASHBOARD_UID = "lifekit-box"
+BOX_DASHBOARD_TITLE = "Box at a glance"
+GRAFANA_URL_RE = re.compile(r"https://[^\s?#]+")
 
 
 def run(cmd: list[str], *, env: dict[str, str] | None = None, timeout: int = 20) -> str:
@@ -603,6 +605,18 @@ def vault_page_url(vault: Path, page: str) -> str | None:
     return f"https://github.com/{slug}/blob/HEAD/{page}" if slug else None
 
 
+def box_dashboard() -> dict[str, Any] | None:
+    """The page header's link to the Grafana box dashboard, from Grafana's root
+    URL (FLEET_GRAFANA_URL); None when it is unset, empty or not an https URL."""
+    root = os.environ.get("FLEET_GRAFANA_URL", "")
+    if not GRAFANA_URL_RE.fullmatch(root):
+        return None
+    return {
+        "title": BOX_DASHBOARD_TITLE,
+        "link": f"{root.rstrip('/')}/d/{BOX_DASHBOARD_UID}",
+    }
+
+
 def plan_map() -> dict[str, str]:
     pairs = (
         p.split("=", 1)
@@ -697,115 +711,7 @@ def projects(
     return rows
 
 
-# --- capacity, queue, intake ----------------------------------------------------
-
-
-def idle_reason(cap: dict[str, Any], queued: int | None, held: int) -> str | None:
-    """Why a home runs fewer workers than it may, from the fixed list; None when
-    nothing explains it (room and open work: it should dispatch). A home with no
-    declared cap never reads as cap-reached; one whose queue is not known
-    (queued None) gets no queue-based reason."""
-    running, allowed = cap["running"], cap["allowed"]
-    if allowed is not None and running >= allowed:
-        return "cap-reached"
-    if cap["quota"] == "exhausted_now":
-        return "quota"
-    if queued is None:
-        return None
-    if queued == 0:
-        return "all-held" if held else "queue-empty"
-    return None
-
-
-def capacity_row(
-    home_id: str, doc: Any, queued: int | None, held: int
-) -> dict[str, Any]:
-    """One capacity row from an fm-lane-capacity.v1 document. `allowed` is the
-    declared cap; with none declared it is None and `cap_status` says "none"
-    (the page shows "no cap declared"), never an invented count."""
-    if not isinstance(doc, dict) or doc.get("schema") != "fm-lane-capacity.v1":
-        raise ValueError("not an fm-lane-capacity.v1 document")
-    lanes, cap, quota = doc.get("lanes") or {}, doc.get("cap") or {}, doc.get("quota")
-    out = {
-        "home_id": home_id,
-        "machine": doc.get("machine"),
-        "running": int(lanes.get("count") or 0),
-        "allowed": cap.get("target") if cap.get("status") == "ok" else None,
-        "cap_status": cap.get("status"),
-        "quota": quota.get("runway") if isinstance(quota, dict) else None,
-        "generated_epoch": doc.get("generated_epoch"),
-        "idle_reason": None,
-    }
-    out["idle_reason"] = idle_reason(out, queued, held)
-    return out
-
-
-def capacity(
-    home_id: str, home: str, records: list[dict[str, Any]] | None
-) -> dict[str, Any]:
-    script = Path(home) / "bin/fm-capacity.sh"
-    doc = json.loads(
-        run([str(script), "--json"], env={**os.environ, "FM_HOME": home}, timeout=30)
-    )
-    if records is None:  # an unreadable backlog explains nothing
-        row = capacity_row(home_id, doc, None, 0)
-        return {**row, "idle_reason": None}
-    return capacity_row(
-        home_id,
-        doc,
-        sum(r["state"] == "queued" for r in records),
-        sum(r["state"] == "held" for r in records),
-    )
-
-
-def remote_capacity(entry: dict[str, Any], errors: list[str]) -> dict[str, Any]:
-    """A remote home's row (the PC), from what the publisher read of its cached
-    summary: off is host-offline; on, the lane capacity its summary carries, or,
-    when it carries none, capacity-unpublished rather than a row of nulls."""
-    home_id = str(entry.get("id"))
-    seen = entry.get("last_seen_epoch")
-    blank = {
-        "home_id": home_id,
-        "machine": None,
-        "running": None,
-        "allowed": None,
-        "cap_status": None,
-        "quota": None,
-        "generated_epoch": seen,
-        "idle_reason": "host-offline",
-    }
-    if entry.get("state") == "off":
-        return blank
-    doc = entry.get("lane_capacity")
-    if doc is not None:
-        queued = entry.get("queued")
-        try:
-            return capacity_row(
-                home_id,
-                doc,
-                queued if isinstance(queued, int) else None,
-                entry.get("held") if isinstance(entry.get("held"), int) else 0,
-            )
-        except (ValueError, TypeError, AttributeError) as exc:
-            errors.append(
-                f"{home_id}: published capacity unreadable ({exc.__class__.__name__})"
-            )
-    return {**blank, "idle_reason": "capacity-unpublished"}
-
-
-def remote_entries(paths: list[str], errors: list[str]) -> list[dict[str, Any]]:
-    entries = []
-    for path in paths:
-        try:
-            doc = json.loads(Path(path).read_text())
-        except (OSError, ValueError) as exc:
-            errors.append(f"remote homes unreadable ({exc.__class__.__name__})")
-            continue
-        if not isinstance(doc, list):
-            errors.append("remote homes unreadable (not a list)")
-            continue
-        entries.extend(e for e in doc if isinstance(e, dict))
-    return entries
+# --- queue, intake ---------------------------------------------------------------
 
 
 def daily_rows(paths: list[str]) -> dict[tuple[str, str], dict[str, Any]]:
@@ -3542,127 +3448,6 @@ def stalled_section(
     return groups
 
 
-# --- self-check ------------------------------------------------------------------
-
-# The fleet decay alerts (issue 793) as their rules in
-# compose/observability/grafana/provisioning/alerting/rules.yml state them: the
-# rule's Prometheus query and the threshold its condition applies. The
-# self-check runs the same query now, so the page shows each rule's state and
-# an alert that is not firing reads as "ok" (or "no data"), never as nothing.
-# `days` is the value's size of one day, for the line (None: no age shown).
-# scripts/tests/test_fleet_publisher.py keeps this table equal to the rules.
-SELF_CHECKS: tuple[dict[str, Any], ...] = (
-    {
-        "id": "service-not-ready",
-        "title": "readiness",
-        "query": "max_over_time(lifekit_ready[30m]) and lifekit_ready offset 30m",
-        "op": "lt",
-        "threshold": 1,
-        "days": None,
-    },
-    {
-        "id": "scout-judge-behind",
-        "title": "scout judge",
-        "query": "last_over_time(fleet_scout_judge_lag_days[15m])",
-        "op": "gt",
-        "threshold": 2,
-        "days": 1,
-    },
-    {
-        "id": "inbox-notes-stalled",
-        "title": "inbox notes",
-        "query": 'last_over_time(fleet_stalled_oldest_age_seconds{source="note"}[15m])',
-        "op": "gt",
-        "threshold": 604800,
-        "days": 86400,
-    },
-    {
-        "id": "fleet-summary-invalid-24h",
-        "title": "fleet summary",
-        "query": "max_over_time(fleet_summary_valid[24h]) and fleet_summary_valid offset 24h",
-        "op": "lt",
-        "threshold": 1,
-        "days": None,
-    },
-)
-SELF_CHECK_WORD = {
-    "ok": "ok",
-    "alert": "ALERT",
-    "no-data": "no data",
-    "unknown": "unknown",
-}
-
-
-def prom_vector(base: str, query: str, at: int) -> list[tuple[dict[str, str], float]]:
-    """One instant query's samples as (labels, value); NaN samples dropped."""
-    url = f"{base.rstrip('/')}/api/v1/query?" + urllib.parse.urlencode(
-        {"query": query, "time": at}
-    )
-    with urllib.request.urlopen(url, timeout=5) as resp:  # noqa: S310 - operator-set URL
-        doc = json.load(resp)
-    result = doc["data"]["result"]
-    if doc["status"] != "success" or not isinstance(result, list):
-        raise ValueError("not an instant vector")
-    samples = [(r.get("metric") or {}, float(r["value"][1])) for r in result]
-    return [(m, v) for m, v in samples if v == v]
-
-
-def self_check(now: int, errors: list[str]) -> dict[str, Any] | None:
-    """Each decay alert's condition evaluated now: `alert` when a series breaches
-    the threshold (the rule then fires once its `for` has passed), `ok` when
-    none does, `no-data` when the query has no series (the rule cannot fire:
-    its source is not publishing) and `unknown` when Prometheus did not answer
-    (the first failure skips the rest, so a down Prometheus costs one timeout).
-    `subjects` names the breaching series (their `service` or `home` label).
-    FLEET_PROM_URL empty: null."""
-    base = os.environ.get("FLEET_PROM_URL", "http://127.0.0.1:9090")
-    if not base:
-        return None
-    checks, parts = [], []
-    reachable = True
-    for spec in SELF_CHECKS:
-        entry: dict[str, Any] = {
-            "id": spec["id"],
-            "title": spec["title"],
-            "state": "unknown",
-            "value": None,
-            "threshold": spec["threshold"],
-            "subjects": [],
-        }
-        samples = None
-        if reachable:
-            try:
-                samples = prom_vector(base, spec["query"], now)
-            except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
-                errors.append(
-                    f"self-check: Prometheus unreadable ({exc.__class__.__name__})"
-                )
-                reachable = False
-        if samples == []:
-            entry["state"] = "no-data"
-        elif samples:
-            gt = spec["op"] == "gt"
-            limit = spec["threshold"]
-            breach = [m for m, v in samples if (v > limit if gt else v < limit)]
-            entry["value"] = (max if gt else min)(v for _, v in samples)
-            entry["state"] = "alert" if breach else "ok"
-            entry["subjects"] = sorted(
-                {m.get("service") or m.get("home") or "" for m in breach} - {""}
-            )
-        checks.append(entry)
-        detail = ""
-        if entry["state"] == "alert" and entry["subjects"]:
-            detail = f" ({', '.join(entry['subjects'])})"
-        elif entry["value"] is not None and spec["days"]:
-            detail = f" ({entry['value'] / spec['days']:.1f} d)"
-        parts.append(f"{spec['title']} {SELF_CHECK_WORD[entry['state']]}{detail}")
-    return {
-        "checked_epoch": now,
-        "checks": checks,
-        "line": "Self-check: " + "; ".join(parts),
-    }
-
-
 # --- problems --------------------------------------------------------------------
 
 PROBLEMS_SHOWN = 3
@@ -5198,13 +4983,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         for k, v in record_cache.items()
         if k in listed or by_home.get(k.split("\t", 1)[0], []) is None
     }
-    caps = []
-    for home_id, home in homes:
-        try:
-            caps.append(capacity(home_id, home, by_home.get(home_id)))
-        except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
-            errors.append(f"{home_id}: capacity unreadable ({exc.__class__.__name__})")
-    caps.extend(remote_capacity(e, errors) for e in remote_entries(args.remote, errors))
     rows = projects(records, homes, pr_cache, args.now, errors)
     stalled, sources, stalled_rows = None, None, None
     cfg = stalled_config(errors)
@@ -5344,7 +5122,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     decided_cache = load_cache(state / "status-decisions.json")
     outcomes = delivered(state, args.now, errors, vault, decided_cache)
     save_cache(state / "status-decisions.json", decided_cache)
-    checked = self_check(args.now, errors)
     problem_sources = sources and {**sources, "clip": {"read": clip_checked}}
     problem_list = problems(stalled_rows, problem_sources, state, args.now, errors)
     items: list[dict[str, Any]] = []
@@ -5427,12 +5204,12 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "generated_epoch": args.now,
         "records": records,
         "projects": rows,
-        "capacity": caps,
         "queue": queue(records, args.daily, args.now),
         "intake": depth,
         "intake_spool": spool_field(spool),
         "ops_spool": spool_field(ops),
         "how_it_works": how,
+        "box_dashboard": box_dashboard(),
         "stalled": stalled,
         "stalled_sources": sources,
         "delivered": outcomes,
@@ -5449,7 +5226,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "follow_ups": [
             f"owner page for {h['title'].lower()}" for h in how if not h["url"]
         ],
-        "self_check": checked,
         "errors": errors,
     }
 
@@ -5469,7 +5245,6 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--now", type=int, required=True)
     parser.add_argument("--state-dir", required=True)
     parser.add_argument("--daily", action="append", default=[])
-    parser.add_argument("--remote", action="append", default=[])
     args = parser.parse_args(argv)
     json.dump(build(args), sys.stdout, separators=(",", ":"))
     print()

@@ -68,7 +68,8 @@
 # status_page holds the living status page's sections, from fleet_status.py
 # beside this script (FLEET_STATUS overrides; installed as
 # lifekit-fleet-status.py): each on-host home's backlog records whole, a
-# per-repo rollup, capacity, queue, intake depth and how-it-works links. It is
+# per-repo rollup, queue, intake depth, how-it-works links and the Grafana box
+# dashboard link (FLEET_GRAFANA_URL; the host and quota series live there). It is
 # null when the helper fails; the rest of the summary publishes regardless.
 # Also writes OUT_DIR/taken-for-you.json, the "Taken for you" feed (contract in
 # README.md): the last 200 actions the fleet took under a standing ruling,
@@ -886,7 +887,6 @@ tick homes
 publish_remote_home() {
   local file="${PC_SUMMARY_FILE:-}" home cache found=() candidates=() c epoch best=-1
   echo '[]' > "$work/remote.json"
-  echo '[]' > "$work/remote-status.json"
   [[ " ${ids[*]} " != *" $PC_HOME_ID "* && "$PC_HOME_ID" =~ $SLUG_RE ]] || return 0
   if [[ -z "$file" ]]; then
     [[ ! -e "$STATE_DIR/pc-summary.json" ]] || candidates+=("$STATE_DIR/pc-summary.json")
@@ -918,24 +918,16 @@ publish_remote_home() {
         last_seen_epoch: $seen,
         state: (if $seen == null or ($now - $seen) > $stale then "off"
                 elif ((($s.counts.active_children // ($s.active_children | length? // 0)) // 0) > 0) then "working"
-                else "idle" end),
-        # For the status page row only, dropped from homes[]: the lane capacity
-        # the PC publishes in its summary (null when it publishes none) and its
-        # queued items split by hold (null without a queued list).
-        lane_capacity: (if $seen == null then null else (($s.lane_capacity | objects) // null) end),
-        queued: (($s.queued | arrays | [.[] | objects | select(.hold_kind == null and .hold_bucket == null)] | length) // null),
-        held: (($s.queued | arrays | [.[] | objects | select(.hold_kind != null or .hold_bucket != null)] | length) // null)}]' \
-    > "$work/remote-status.json" || echo '[]' > "$work/remote-status.json"
-  jq -c 'map(del(.lane_capacity, .queued, .held))' "$work/remote-status.json" > "$work/remote.json" ||
-    echo '[]' > "$work/remote.json"
+                else "idle" end)}]' \
+    > "$work/remote.json" || echo '[]' > "$work/remote.json"
 }
 publish_remote_home
 
 # The living status page's sections (README "Status page sections"): records,
-# projects, capacity, queue, intake and how-it-works, built by fleet_status.py
-# beside this script (FLEET_STATUS overrides it) from each on-host home's
-# backlog and capacity, gh, the job queue and the daily metrics. The PC is
-# never read here: its capacity row comes from the PC entry publish_remote_home built. A helper that fails or
+# projects, queue, intake, how-it-works and the box dashboard link, built by
+# fleet_status.py beside this script (FLEET_STATUS overrides it) from each
+# on-host home's backlog, gh, the job queue and the daily metrics. The PC is
+# never read here. A helper that fails or
 # overruns, or output that looks like a credential, publishes status_page as
 # null; it never stops the summary.
 publish_status_page() {
@@ -964,7 +956,7 @@ publish_status_page() {
     timeout 50 python3 "$helper" "${args[@]}" \
     --now "$NOW" --state-dir "$STATE_DIR" \
     --daily "$OUT_DIR/metrics/daily.jsonl" --daily "$work/daily-source.jsonl" \
-    --remote "$work/remote-status.json" > "$work/status.out" || {
+    > "$work/status.out" || {
     echo "fleet-publisher: fleet_status.py failed; status_page not published" >&2
     return 0
   }

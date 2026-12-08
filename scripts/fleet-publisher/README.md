@@ -15,7 +15,7 @@ Every source field passes through unchanged, except that `decisions_open` and
 folded decisions (both below); the fields below are
 added or, with more than one home, aggregated. The fleet homes are only ever read (files,
 `fm-captain-hold.sh binding`, `tasks-axi show`, `fm-fleet-snapshot.sh --contribution-input`, and for the status page
-`fm-tasks-axi.sh list`/`show` and `fm-capacity.sh --json`), except for the opt-in
+`fm-tasks-axi.sh list`/`show`), except for the opt-in
 call boards (below, "Call boards") and the monthly ledger rotation (below, "Ledger rotation").
 
 | Where | Field | Meaning |
@@ -168,8 +168,7 @@ call boards (below, "Call boards") and the monthly ledger rotation (below, "Ledg
   `state` is `working` (the summary has active children), `idle`, or `off`
   (older than `PC_STALE_SECONDS`, default 1200, or missing, unreadable, not a
   home summary, or credential-bearing; then `last_seen_epoch` is the summary's
-  time, or `null`). It carries no counts and contributes no list items (its
-  status page capacity row is below). It never affects the fleet's `valid`,
+  time, or `null`). It carries no counts and contributes no list items. It never affects the fleet's `valid`,
   `reason`, `counts` or `generated_epoch`, never fails the run, and is left out of the `fleet_home_summary_*` metrics: a PC
   that is off is normal.
 
@@ -322,10 +321,12 @@ as `lifekit-fleet-scheduled.py`), sorted timers, cron rows, intents, then name:
 `fleet_status.py` (beside the script; installed as
 `/usr/local/bin/lifekit-fleet-status.py`; `FLEET_STATUS` overrides it) builds
 the sections the dashboard landing renders. It reads structured sources only,
-and only the on-host homes in `FM_HOMES`: the PC appears through its summary
-alone, which the publisher hands it as `--remote`. Each home is read with
+and only the on-host homes in `FM_HOMES`: the PC is never read here. Each home is read with
 `FM_HOME` set to it, through its own `bin/fm-tasks-axi.sh` (with `TASKS_AXI`'s
-directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays in `homes[]` (above).
+directory on `PATH`). Per-home freshness stays in `homes[]` (above). The host
+and quota series (lanes, caps, quota runway, the fleet decay alerts) are not
+re-rendered here: the Grafana box dashboard draws them, and `box_dashboard`
+links it (issue 940).
 
 | Field | Meaning |
 | --- | --- |
@@ -334,11 +335,11 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `records[]` | `created`, `stalled` | `created` is the record's creation date (`null` when it has none). `stalled` is `null` or `{since, threshold, owner}` (below); only a queued or in-flight record can carry it |
 | `records[].hold` | `null` unless held: `{kind, owner, until, reason}`. `owner` is `captain` (a captain call), `external` (an outside wait), else `firstmate` (parked, or a kind it does not know); `until` and `reason` are the restart condition |
 | `projects[]` | One row per project (see "One row per project"), then `name: "no project"` (`repo: null`) for records without one: `github` (owner/name), `in_flight`, `queued`, `held`, `held_external` (the held ones whose `hold.owner` is `external`: blocked on an outside party, shown as a state and never sent as a message), `last_landed` (`{id, home_id, title, closed, pr_url}` of the latest done record closed in the last 7 days, else `null`), `open_prs` and `open_prs_as_of` (epoch), `plan_url`. Busiest first, "no project" last |
-| `capacity[]` | Per on-host home: `home_id`, `machine`, `running` (lanes), `allowed` (the declared cap, `null` when none is), `cap_status` (`ok`, `none` for no cap declared, which the page shows as "no cap declared", or `invalid`), `quota` (runway status or `null`), `generated_epoch`, `idle_reason`; then one PC row (below) |
 | `queue` | `count` (open queued records, all homes), `held`, `held_external` (as in `projects[]`), `top` (10: `id`, `home_id`, `title`, `repo`, `priority`, `blocked`, `stalled`), `throughput` (`{days: 7, from, to, days_with_data, merged_prs, runs}` over the 7 whole UTC days before today, from the daily metrics), from which the dashboard computes an ETA |
 | `intake` | The shared job queue's depth: `{waiting, running, done_24h, failed_24h}`, or `null` |
 | `intake_spool` | The intake door's held hand-offs: `{pending, oldest_epoch}` (`pending` = occurrences waiting for the retry, `oldest_epoch` = when the oldest was spooled, `null` when none is), or `null` |
 | `ops_spool` | The ops door's spooled Tier 2 calls waiting for the host drainer, the same shape: `{pending, oldest_epoch}` (the oldest file's modification time), or `null` when `FLEET_OPS_SPOOL_DIR` is unset or its directory is missing or unreadable |
+| `box_dashboard` | The page header's plain link to the Grafana box dashboard: `{title: "Box at a glance", link}`, `link` being `FLEET_GRAFANA_URL` (Grafana's root URL) plus `/d/lifekit-box`; `null` when `FLEET_GRAFANA_URL` is unset, empty or not `https://`. The installer sets it (below, "Box dashboard link") |
 | `how_it_works[]` | `{id, title, url}` for `intake`, `queue-to-merge`, `monday-loop`: the workflow's vault owner page (`system/workflows/<id>.md`), `url: null` when the vault lacks it |
 | `stalled[]` | The stalled items grouped by owner (see "Stalled items"): one group per configured owner, `{owner, count, items[]}`, or `null` when the thresholds could not be read |
 | `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `learnharness`, `shape`, `doc_door`, `needs_you`, `finance`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool`, `intake`): `{read, reason}` (`learnharness` adds `synced_at`, the epoch of the last pull that succeeded; `kit_held`, `unrouted`, `shape`, `doc_door`, `needs_you`, `finance`, `devclaw`, `inbox`, `cron`, `intake_spool`, `ops_spool` and `intake` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none, and `stalled` and `oldest_stalled`, the count and oldest `at` of the notes past `inbox.hours` (published as `fleet_stalled_items` / `fleet_stalled_oldest_age_seconds{source="note"}`) (`finance`, `intake_spool` and `ops_spool` add it too, the oldest item's epoch; `intake` adds `stages`, `open` and `oldest` per stage `capture`, `evaluate`, `shape`); `scout_judge` adds `announced`, every announced candidates day, and `lag_days`, the days since the oldest announced day newer than the newest judged day was announced, 0 when the judge is current even if older days stay unjudged (published as `fleet_scout_judge_lag_days`); `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
@@ -350,7 +351,6 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
 | `goal_outcomes[]`, `goal_sources` | Per ranked goal of the goals page, what landed in the last 7 days in the owner's terms (see "Goal outcomes"): `{goal, outcomes[], landed_count, since}`, and each outcome source's `{read, reason}`; both `null` when the goal map could not be read |
 | `delivered[]` | The 3-line outcomes of accepted decisions whose items are all closed (see "Delivered decisions"), or `null` when the mark file could not be read |
 | `follow_ups[]` | The owner pages still to be written |
-| `self_check` | The four fleet decay alerts (docs/runbook.md "Fleet decay alerts") evaluated in Prometheus (`FLEET_PROM_URL`) at publish time with each rule's own query and threshold: `{checked_epoch, checks[], line}`, each check `{id (the rule uid), title, state, value, threshold, subjects}` with `state` one of `ok`, `alert`, `no-data` (no series: the rule cannot fire) and `unknown` (Prometheus did not answer; an `errors[]` line says so), `subjects` the breaching series' `service` or `home`; `line` is the page's one-line self-check; the fleet page shows it once lifekit-dashboard#306 lands. `null` when `FLEET_PROM_URL` is empty |
 | `errors[]` | One line per source that could not be read this run |
 
 - **Records** are read whole. A row the list truncates (a long title) is read
@@ -389,22 +389,10 @@ directory on `PATH`) and `bin/fm-capacity.sh --json`. Per-home freshness stays i
   its entry in `FLEET_PLAN_MAP` (`"<repo>=<project> ..."`, host config; built
   in: `vault=memory`), linked
   on GitHub from the vault's own `origin`; `null` when there is no such page.
-- **Idle reason**, the first that holds: `cap-reached` (running at or over a
-  declared cap; a home with no cap declared never reads as this), `quota`
-  (runway `exhausted_now`), `all-held` (nothing queued, something held),
-  `queue-empty`; else `null` (room and open work). A home whose backlog is
-  unreadable gets `null`.
-- **The PC row** comes from the publisher's PC entry (`--remote`): the
-  summary it last read from the PC, or the snapshot cache (see "The PC
-  (remote home)"); `fleet_status.py` never reads the PC itself. Its state `off` gives a row of nulls
-  with `idle_reason` `host-offline` and `generated_epoch` its last-seen time.
-  On, a summary that carries `lane_capacity` (the PC home's
-  `fm-lane-capacity.v1` document, as its `fm-capacity.sh --publish` writes it)
-  fills the row like an on-host home's, with the idle reason's queue counts
-  from the summary's `queued` list (an item with `hold_kind` or `hold_bucket`
-  is held; no list, no queue-based reason). A summary with no `lane_capacity`
-  gives the row of nulls with `idle_reason` `capacity-unpublished`; one that
-  is not that document does the same and adds an `errors[]` line.
+- **Box dashboard link**: `FLEET_GRAFANA_URL` in the unit, which the
+  installer takes as given (set but empty: no link) or, unset, derives as
+  `https://<the host's tailnet name>:3000` from `tailscale status --json`
+  (`Self.DNSName`, Grafana's tailnet port); no name found, no link.
 - **Intake** runs `jobq.py depth` in the running `openclaw-gateway` container
   with `docker exec`. That is the production gateway, found as
   `scripts/lib/openclaw-gateway.sh` finds it: its compose labels plus
