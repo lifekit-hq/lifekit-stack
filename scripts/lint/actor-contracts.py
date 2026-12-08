@@ -2,12 +2,17 @@
 """Actor contracts lint: every actor declares what it reads, writes and never touches.
 
 An actor is an OpenClaw agent (`defaults/agents/<id>/`), a cron row of
-`scripts/cron/manifest.yaml`, or a host unit (`scripts/**/*.service`). Its
-contract is a `data-contract.md` kept beside its definition:
+`scripts/cron/manifest.yaml`, a host unit (`scripts/**/*.service`), or an actor
+defined in another repository (a row of `scripts/lint/external-contracts.yaml`:
+firstmate workers, devclaw sessions). Its contract is a `data-contract.md` kept
+beside its definition:
 
   defaults/agents/<id>/data-contract.md   one section, `## <id>`
   scripts/cron/data-contract.md           one section per manifest row, `## <name>`
   scripts/<dir>/data-contract.md          one section per unit in <dir>, `## <unit>.service`
+  <repo>:<path> of an external row        one section, `## <actor>`, read from the
+                                          repo's `ref` (default main); `--contract
+                                          <actor>=FILE` reads a local file instead
 
 Each section holds up to three tables under `### Reads`, `### Writes` and
 `### Never touches`, with the columns Store | Path | Format (Writes adds Writer,
@@ -21,7 +26,9 @@ carry a `Runs as: <agent>` line (a cron row the manifest does not give an agent)
 The vocabulary is the vault's `## Data flow` table (system/system-map.md,
 dsdevq/memory). The gate fails when:
 
-  missing      an actor has no contract section, or a section names no actor
+  missing      an actor has no contract section, or a section names no actor (an
+               external actor whose row carries `awaiting` is a note until its
+               table lands)
   vocabulary   an entry's Store is not a Data flow row, its Path is not that row's
                path or under it, or a Writes Format is not one of the row's formats
   undeclared   a unit writes a path (ReadWritePaths=, StateDirectory=, a store-like
@@ -58,12 +65,14 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 CONTRACT = "data-contract.md"
 ALLOWLIST = Path(__file__).resolve().with_name("data-flow-allowlist.yaml")
+EXTERNAL = Path(__file__).resolve().with_name("external-contracts.yaml")
 GATEWAY_COMPOSE = "compose/openclaw/docker-compose.yml"
 GATEWAY_SERVICES = ("openclaw-gateway", "openclaw-cli")
 GATEWAY_CONTAINER = "openclaw-openclaw-gateway-1"
@@ -302,6 +311,118 @@ def manifest_jobs(repo: Path) -> list[dict]:
 
 
 @dataclass
+class External:
+    """An actor defined in another repository, and its contract read from there."""
+
+    actor: str
+    where: str  # <repo>:<path>
+    contract: Contract | None = None
+    error: str = ""
+    awaiting: str = ""  # the note while its table has not landed, else ""
+    local: bool = False  # read from a --contract file, not the repository
+
+
+def repo_url(repo: str) -> str:
+    """`owner/name` is a GitHub repository; anything else is a git URL or path."""
+    if re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        return f"https://github.com/{repo}.git"
+    return repo
+
+
+def fetch_repo_file(repo: str, ref: str, path: str) -> str | None:
+    """`path` at the tip of `ref` in `repo`, or None when the file is not there;
+    an unreadable repository raises (the same shallow, blob-less clone as the map)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(
+            [
+                "git",
+                "clone",
+                "--quiet",
+                "--depth",
+                "1",
+                "--branch",
+                ref,
+                "--filter=blob:none",
+                "--no-checkout",
+                repo_url(repo),
+                tmp,
+            ],
+            check=True,
+            capture_output=True,
+            timeout=120,
+        )
+        r = subprocess.run(
+            ["git", "-C", tmp, "show", f"HEAD:{path}"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return r.stdout if r.returncode == 0 else None
+
+
+def load_external(
+    registry: Path, overrides: dict[str, Path], today, fetch=fetch_repo_file
+) -> tuple[dict[str, External], list[Contract]]:
+    """The external actors of `registry` with their contracts, and any section in
+    their files that names another actor."""
+    if not registry.is_file():
+        return {}, []
+    yaml, loader = df._yaml()
+    doc = yaml.load(registry.read_text(), Loader=loader) or {}
+    out: dict[str, External] = {}
+    orphans: list[Contract] = []
+    for i, e in enumerate(doc.get("actors") or [], 1):
+        if not isinstance(e, dict) or not all(
+            e.get(k) for k in ("actor", "repo", "path")
+        ):
+            raise ValueError(
+                f"{registry.name}: actors entry {i} needs `actor`, `repo` and `path`"
+            )
+        name, path = str(e["actor"]), str(e["path"])
+        ext = External(name, f"{e['repo']}:{path}")
+        aw = e.get("awaiting")
+        if aw is not None:
+            if not isinstance(aw, dict) or not (
+                aw.get("reason") and aw.get("remove_by")
+            ):
+                raise ValueError(
+                    f"{registry.name}: {name}'s `awaiting` needs `reason` and `remove_by`"
+                )
+            due = df._date(aw["remove_by"])
+            tag = "EXPIRED " if due < today else ""
+            ext.awaiting = (
+                f"awaiting {tag}(remove by {due}): external {name} ({ext.where})"
+                f" - {aw['reason']}"
+            )
+        try:
+            if name in overrides:
+                text = overrides[name].read_text()
+                source = str(overrides[name])
+                ext.local = True
+            else:
+                text = fetch(str(e["repo"]), str(e.get("ref") or "main"), path)
+                source = ext.where
+        except (OSError, subprocess.SubprocessError) as err:
+            msg = (getattr(err, "stderr", None) or b"").strip()
+            msg = msg.decode(errors="replace") if isinstance(msg, bytes) else msg
+            ext.error = (
+                f"cannot read {ext.where}: {msg.splitlines()[-1] if msg else err}"
+            )
+            out[name] = ext
+            continue
+        if text is None:
+            ext.error = f"{ext.where} does not exist"
+        else:
+            cs = parse_contracts(text, source)
+            ext.contract = next((c for c in cs if c.name == name), None)
+            orphans += [c for c in cs if c.name != name]
+            if ext.contract is None:
+                ext.error = f"no `## {name}` section in {source}"
+        out[name] = ext
+    return out, orphans
+
+
+@dataclass
 class Fleet:
     agents: dict[str, Contract | None]
     agent_dirs: dict[str, Path]
@@ -311,6 +432,7 @@ class Fleet:
     unit_contracts: dict[str, Contract]
     orphans: list[Contract]
     mounts: dict[str, list[tuple[str, str, bool]]]
+    external: dict[str, External] = field(default_factory=dict)
 
 
 def load_fleet(repo: Path) -> Fleet:
@@ -401,6 +523,18 @@ def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]
             )
         else:
             contracts.append((f"unit {rel}", c))
+    for name, ext in fleet.external.items():
+        if ext.contract is not None:
+            contracts.append((f"external {name}", ext.contract))
+            if ext.awaiting and not ext.local:
+                notes.append(
+                    f"external {name}: its contract is in place, drop `awaiting` from "
+                    f"{EXTERNAL.name}"
+                )
+        elif ext.awaiting:
+            notes.append(f"{ext.awaiting} [{ext.error}]")
+        else:
+            fail("missing", ext.where, ext.error)
     for c in fleet.orphans:
         fail("missing", c.where, f"section `{c.name}` names no actor beside it")
 
@@ -709,6 +843,13 @@ def smokes(fleet: Fleet) -> list[dict]:
 # main
 
 
+def _override(value: str) -> tuple[str, Path]:
+    actor, sep, path = value.partition("=")
+    if not sep or not actor or not path:
+        raise ValueError(f"--contract wants ACTOR=FILE, got `{value}`")
+    return actor, Path(path)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument(
@@ -716,6 +857,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--repo", default=str(REPO))
     ap.add_argument("--allowlist", default=str(ALLOWLIST))
+    ap.add_argument(
+        "--external",
+        default=str(EXTERNAL),
+        help="the registry of actors defined in another repository",
+    )
+    ap.add_argument(
+        "--contract",
+        action="append",
+        default=[],
+        metavar="ACTOR=FILE",
+        help="read an external actor's contract from FILE instead of its repository",
+    )
     ap.add_argument("--today", help="YYYY-MM-DD (tests)")
     ap.add_argument(
         "--smokes",
@@ -746,15 +899,31 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as err:
         print(f"actor-contracts: FAIL - {err}", file=sys.stderr)
         return 2
+    try:
+        overrides = dict(_override(v) for v in args.contract)
+        fleet.external, orphans = load_external(Path(args.external), overrides, today)
+    except ValueError as err:
+        print(f"actor-contracts: FAIL - {err}", file=sys.stderr)
+        return 2
+    unknown = sorted(set(overrides) - set(fleet.external))
+    if unknown:
+        print(
+            f"actor-contracts: FAIL - --contract names no external actor: {', '.join(unknown)}",
+            file=sys.stderr,
+        )
+        return 2
+    fleet.orphans += orphans
     fails = check(fleet, rows, notes)
     n = (
         sum(1 for c in fleet.agents.values() if c)
         + len(fleet.job_contracts)
         + len(fleet.unit_contracts)
+        + sum(1 for e in fleet.external.values() if e.contract)
     )
     print(
         f"actor-contracts: {len(fleet.agents)} agent(s), {len(fleet.jobs)} cron row(s), "
-        f"{len(fleet.units)} unit(s); {n} contract(s)"
+        f"{len(fleet.units)} unit(s), {len(fleet.external)} external actor(s); "
+        f"{n} contract(s)"
     )
     for n in notes:
         print(f"  {n}")

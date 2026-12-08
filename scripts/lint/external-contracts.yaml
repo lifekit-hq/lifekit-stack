@@ -1,0 +1,25 @@
+# Actors defined in another repository (docs/runbook.md "Actor data contracts").
+# Each keeps its data-contract.md there, beside its definition; actor-contracts.py
+# reads it from the repository's `ref` (default main) and checks it against the same
+# Data flow vocabulary as this repo's actors, so a store such an actor writes with no
+# row fails here. `awaiting` (reason, remove_by) holds an actor whose table has not
+# landed yet: the gate prints it on every run, flags it once expired, and says when
+# the table is in place and the entry can go.
+actors:
+  # Firstmate workers (crewmates). Their definition is the firstmate home config:
+  # config/brief-include.md, the brief section every worker gets, generated from the
+  # operator-private fleet-policy repository.
+  - actor: firstmate-worker
+    repo: dsdevq/fleet-policy
+    path: data-contract.md
+    awaiting:
+      reason: the table lands beside brief-include.md in dsdevq/fleet-policy (issue 919)
+      remove_by: 2027-02-26
+  # devclaw sessions. Their definition is devclaw's project row
+  # (devclaw/project_registry.py, the `projects` table).
+  - actor: devclaw-session
+    repo: lifekit-hq/devclaw
+    path: devclaw/data-contract.md
+    awaiting:
+      reason: the table lands beside project_registry.py in lifekit-hq/devclaw (issue 919)
+      remove_by: 2027-02-26

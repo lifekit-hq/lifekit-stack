@@ -6,9 +6,11 @@ allowlist lets it pass; a unit write its contract does not declare fails and pas
 once declared; the gateway's vault mount must be read-only, with every read-write path
 under it declared by an agent; an agent with no direct file write must deny the file
 write tools; a pending write (one a mount blocks) passes as a note only with a follow-up
-issue, while it is blocked, and counts as no write for mounts, cron rows or smokes; and the
-smoke definitions name a declared path and a refused one. The
-fixtures are a synthetic repo and map; the last tests read this repo itself (no map:
+issue, while it is blocked, and counts as no write for mounts, cron rows or smokes; an
+actor defined in another repository (external-contracts.yaml) is checked against the same
+vocabulary, read from its repository or a --contract file, and is missing unless its row
+still carries `awaiting`; and the smoke definitions name a declared path and a refused one.
+The fixtures are a synthetic repo and map; the last tests read this repo itself (no map:
 the mount, missing and tools rules only).
 """
 
@@ -17,6 +19,7 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,6 +46,7 @@ MAP = """\
 | gauges | `/var/lib/node_exporter/textfile` | prom text | gauge timers | prometheus | api | lifekit-stack |
 | fleet-view | `/var/lib/lifekit-fleet` | fleet-status-page.v1 | fleet-publisher | dashboard | publisher | lifekit-stack |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat}.json` | json, text | Kit | Kit | private | Kit workspace |
+| fm-status | `<home>/state/<task>.status` | text lines | crewmates | firstmate | publisher | firstmate |
 
 ## Next section
 """
@@ -167,6 +171,7 @@ def repo(tmp_path: Path) -> Path:
     put(tmp_path, "scripts/gauge/data-contract.md", UNIT_CONTRACT)
     put(tmp_path, "map.md", MAP)
     put(tmp_path, "allow.yaml", "stores: []\n")
+    put(tmp_path, "external.yaml", "actors: []\n")
     return tmp_path
 
 
@@ -181,6 +186,8 @@ def run(repo: Path, capsys, *extra: str) -> tuple[int, str]:
             str(repo / "allow.yaml"),
             "--today",
             TODAY.isoformat(),
+            "--external",
+            str(repo / "external.yaml"),
             *extra,
         ]
     )
@@ -565,6 +572,133 @@ def test_smokes_name_a_declared_path_and_a_refused_one(repo, capsys):
     assert gauge["refused"]["path"] == "/srv/memory"
 
 
+# --- actors defined in another repository --------------------------------------
+
+WORKER = """\
+## worker
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| fm-status | `<home>/state/<task>.status` | text lines | |
+
+### Never touches
+
+| Store | Path |
+| --- | --- |
+| vault | `/srv/memory` |
+"""
+
+REGISTRY = """\
+actors:
+  - actor: worker
+    repo: {repo}
+    path: data-contract.md
+"""
+
+AWAITING = """\
+    awaiting:
+      reason: the table lands there (issue 919)
+      remove_by: {due}
+"""
+
+
+def test_an_external_contract_is_checked_against_the_same_vocabulary(repo, capsys):
+    put(repo, "external.yaml", REGISTRY.format(repo="owner/worker"))
+    worker = put(repo, "worker.md", WORKER)
+    rc, out = run(repo, capsys, "--contract", f"worker={worker}")
+    assert rc == 0, out
+    assert "1 external actor(s); 5 contract(s)" in out
+
+    put(
+        repo,
+        "worker.md",
+        WORKER.replace(
+            "| fm-status |",
+            "| fm-scratch | `<home>/data/<task>/scratch` | md | |\n| fm-status |",
+        ),
+    )
+    rc, out = run(repo, capsys, "--contract", f"worker={worker}")
+    assert rc == 1
+    assert (
+        f"FAIL vocabulary: {worker}:7: store `fm-scratch` has no Data flow row" in out
+    )
+
+    put(repo, "worker.md", WORKER + "\n## other\n")
+    rc, out = run(repo, capsys, "--contract", f"worker={worker}")
+    assert rc == 1
+    assert "section `other` names no actor beside it" in out
+
+
+def test_an_external_actor_without_its_table_fails_unless_awaiting(repo, capsys):
+    put(repo, "external.yaml", REGISTRY.format(repo="owner/worker"))
+    empty = put(repo, "worker.md", "# nothing yet\n")
+    rc, out = run(repo, capsys, "--contract", f"worker={empty}")
+    assert rc == 1
+    assert "FAIL missing: owner/worker:data-contract.md: no `## worker` section" in out
+
+    put(
+        repo,
+        "external.yaml",
+        REGISTRY.format(repo="owner/worker") + AWAITING.format(due="2026-12-01"),
+    )
+    rc, out = run(repo, capsys, "--contract", f"worker={empty}")
+    assert rc == 0, out
+    assert (
+        "awaiting EXPIRED (remove by 2026-12-01): external worker "
+        "(owner/worker:data-contract.md) - the table lands there (issue 919)"
+    ) in out
+
+
+def test_an_external_contract_is_read_from_its_repository(repo, tmp_path, capsys):
+    src = tmp_path / "worker-repo"
+    git = ["git", "-C", str(src), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(src)], check=True)
+    put(src, "README.md", "x\n")
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "init"], check=True)
+    url = src.as_uri()
+    put(
+        repo,
+        "external.yaml",
+        REGISTRY.format(repo=url) + AWAITING.format(due="2027-02-26"),
+    )
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+    assert f"[{url}:data-contract.md does not exist]" in out
+
+    put(src, "data-contract.md", WORKER)
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "contract"], check=True)
+    rc, out = run(repo, capsys)
+    assert rc == 0, out
+    assert "external worker: its contract is in place, drop `awaiting`" in out
+
+    put(repo, "external.yaml", REGISTRY.format(repo=str(tmp_path / "gone")))
+    rc, out = run(repo, capsys)
+    assert rc == 1
+    assert "FAIL missing: " in out and "cannot read " in out
+
+
+def test_a_contract_override_must_name_an_external_actor(repo, capsys):
+    rc = ac.main(
+        [
+            "--repo",
+            str(repo),
+            "--map",
+            str(repo / "map.md"),
+            "--allowlist",
+            str(repo / "allow.yaml"),
+            "--external",
+            str(repo / "external.yaml"),
+            "--contract",
+            f"nobody={repo / 'map.md'}",
+        ]
+    )
+    assert rc == 2
+
+
 # --- this repo ---------------------------------------------------------------
 
 
@@ -576,6 +710,19 @@ def test_this_repo_gives_every_actor_a_contract_and_keeps_the_vault_read_only():
         if f.startswith(("missing:", "mount:", "tools:", "never:"))
     ]
     assert fails == []
+
+
+def test_this_repo_registers_firstmate_workers_and_devclaw_sessions():
+    fetched = []
+
+    def fetch(repo, ref, path):
+        fetched.append((repo, ref, path))
+        return None
+
+    ext, orphans = ac.load_external(ac.EXTERNAL, {}, TODAY, fetch)
+    assert sorted(ext) == ["devclaw-session", "firstmate-worker"]
+    assert orphans == []
+    assert ("lifekit-hq/devclaw", "main", "devclaw/data-contract.md") in fetched
 
 
 def test_this_repo_gateway_mounts_the_vault_read_only_with_one_write_path():
