@@ -1,0 +1,90 @@
+# Three oauth2-proxy instances for scripts/identity/rehearse-m2m-bearer.sh,
+# added to the throwaway Logto of rehearsal.compose.yml (`-f` both files).
+# All take compose/edge/docker-compose.yml's oauth2-proxy settings (same
+# image, endpoints given rather than discovered, ES384, forward-auth answer
+# `static://202`, X-Auth-Request headers) plus the two that let a machine
+# token through: skip-jwt-bearer-tokens, and the M2M resource indicator as an
+# extra audience. They differ in what they read as groups:
+#   proxy-edge   the edge's own choice: groups from `roles`, allowed group
+#                `admin`.
+#   proxy-scope  groups from `scope`, no allowed group at the proxy, so each
+#                route can ask for one (/oauth2/auth?allowed_groups=...).
+#   proxy-scopes the same, groups from `scopes` and email from
+#                `preferred_username`: the claims a Logto custom JWT script
+#                adds to client-credentials tokens.
+# Loopback ports only, no external network. The rehearsal script sets every
+# variable and tears the project down with the Logto.
+---
+x-proxy-env: &proxy-env
+  OAUTH2_PROXY_PROVIDER: oidc
+  OAUTH2_PROXY_OIDC_ISSUER_URL: https://logto-rehearsal.invalid:${REHEARSAL_PORT:?}/oidc
+  OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "true"
+  OAUTH2_PROXY_LOGIN_URL: https://logto-rehearsal.invalid:${REHEARSAL_PORT:?}/oidc/auth
+  OAUTH2_PROXY_REDEEM_URL: http://logto:3001/oidc/token
+  OAUTH2_PROXY_OIDC_JWKS_URL: http://logto:3001/oidc/jwks
+  OAUTH2_PROXY_PROFILE_URL: http://logto:3001/oidc/me
+  OAUTH2_PROXY_OIDC_ENABLED_SIGNING_ALGS: ES384
+  OAUTH2_PROXY_CLIENT_ID: ${REHEARSAL_GATE_CLIENT_ID:?}
+  OAUTH2_PROXY_CLIENT_SECRET: ${REHEARSAL_GATE_CLIENT_SECRET:?}
+  OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+  OAUTH2_PROXY_SCOPE: openid profile email offline_access roles
+  OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+  OAUTH2_PROXY_COOKIE_SECRET: ${REHEARSAL_COOKIE_SECRET:?}
+  OAUTH2_PROXY_COOKIE_SECURE: "true"
+  OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+  OAUTH2_PROXY_REVERSE_PROXY: "true"
+  OAUTH2_PROXY_UPSTREAMS: static://202
+  OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+  OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+  OAUTH2_PROXY_API_ROUTES: ^/api/
+  # The two machine-token settings under test.
+  OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS: "true"
+  OAUTH2_PROXY_OIDC_EXTRA_AUDIENCES: ${REHEARSAL_RESOURCE:?}
+
+x-proxy: &proxy
+  image: ${REHEARSAL_OAUTH2_PROXY_IMAGE:?}
+  labels:
+    lifekit.contract: "none"  # throwaway rehearsal, never deployed (scripts/platform-contract.py)
+  depends_on:
+    logto:
+      condition: service_healthy
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  deploy:
+    resources:
+      limits:
+        memory: 64m
+        pids: 64
+
+services:
+
+  proxy-edge:
+    <<: *proxy
+    environment:
+      <<: *proxy-env
+      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: roles
+      OAUTH2_PROXY_ALLOWED_GROUPS: admin
+    ports:
+      - "127.0.0.1:${REHEARSAL_PROXY_EDGE_PORT:?}:4180"
+
+  proxy-scope:
+    <<: *proxy
+    environment:
+      <<: *proxy-env
+      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: scope
+    ports:
+      - "127.0.0.1:${REHEARSAL_PROXY_SCOPE_PORT:?}:4180"
+
+  proxy-scopes:
+    <<: *proxy
+    environment:
+      <<: *proxy-env
+      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: scopes
+      # The service name the same script adds, in the header the OpenClaw
+      # gateway reads (trustedProxy.userHeader x-auth-request-email).
+      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: preferred_username
+    ports:
+      - "127.0.0.1:${REHEARSAL_PROXY_SCOPES_PORT:?}:4180"

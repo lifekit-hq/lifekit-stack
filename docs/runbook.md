@@ -5788,6 +5788,12 @@ tears it down. It never touches the `identity` project. Run it after a Logto
 upgrade, before the bootstrap or the script is used against the new
 version: the bootstrap writes Logto's tables directly.
 
+`bash scripts/identity/rehearse-m2m-bearer.sh` is the same kind of throwaway
+(project `logto-bearer-rehearsal`, ports 13011/13012 and 14180-14182) with
+oauth2-proxy in the edge's settings in front: it shows which identity and
+groups the proxy asserts for an M2M bearer token, with and without a custom
+JWT script. Findings: [docs/m2m-bearer-spike.md](./m2m-bearer-spike.md).
+
 ### Fleet identity (`fleet-agent`)
 
 One narrow Logto identity for the fleet's routine calls to the owner's own
