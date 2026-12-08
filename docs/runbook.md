@@ -5432,7 +5432,9 @@ only printed red lines in a log nobody read, and the same step sat next to real 
 exact installer command of every behind or unstamped component. The installer is the script that
 calls `lib/install-stamp.sh <component>`; its `kind` is `host` for an `install-*.sh` (printed as
 `sudo <required env> bash /srv/lifekit-stack/<path>`, the env being the `${VAR:?}` the script
-requires; `fleet-publisher` takes `FM_HOMES`), `deploy` for an `ensure-*.sh` the deploy's own
+requires; `fleet-publisher` takes `FM_HOMES`; `user-skills` installs into the running account's
+own `~/.claude`, so it prints `as the admin account: bash /srv/lifekit-stack/<path>` and no sudo,
+since sudo would install into `/root`), `deploy` for an `ensure-*.sh` the deploy's own
 OpenClaw phases run, `unknown` when no script stamps it (a manifest bug,
 `test_every_real_component_has_a_known_installer`). The deploy then ends in one of three states,
 written to `/var/lib/lifekit/deploy-state.json` (`scripts/lib/deploy-state.sh`):
@@ -8290,6 +8292,42 @@ it. *Ledger finance drift* below reports a file that appears anyway.
 The auto-memory files already under `projects/*/memory/` are left in place:
 the env key only stops new ones. `lifekit-stack migrate` copies the laptop's
 `settings.json` over this one; the next deploy merges the keys back.
+
+### User-scope skills (pinned upstream)
+
+Four upstream skills sit at user scope on the box, in the admin account's
+`~/.claude/skills`: `grilling`, `grill-me`, `retro` and `writing-for-agents`.
+Every Claude Code session that account runs sees their descriptions, crewmates
+included. They stay because grilling-board and the harness exercises use them.
+`scripts/claude-home/user-skills.txt` declares them: the upstream repo, one
+pinned commit (a full SHA), and each skill's directory in it.
+`scripts/claude-home/install-user-skills.sh` makes each installed skill a
+verbatim copy of that directory at the pin. It touches no other skill, and it
+leaves a skill installed after you drop it from the file. Deploys do not run
+it, because these skills belong to the admin account, not to `lifekit`.
+
+**Host step**, as the account whose skills these are (no sudo). Run it after a
+change to the pin merges:
+
+```bash
+bash /srv/lifekit-stack/scripts/claude-home/install-user-skills.sh --check   # drift, writes nothing; exit 1 if any
+bash /srv/lifekit-stack/scripts/claude-home/install-user-skills.sh           # converge on the pin
+```
+
+An install records the checkout's commit as release-gauge component
+`user-skills`, so a merged bump that is not installed yet shows as behind.
+
+**Bumping the pin:**
+
+1. Read what changed upstream in the four directories since the pin:
+   `git log --oneline <pinned>..<new> -- skills/productivity/grilling skills/productivity/grill-me skills/engineering/retro skills/productivity/writing-for-agents`,
+   in a clone of the repo the file names.
+2. Put the new full SHA on the `commit` line. If upstream moved a skill, fix
+   its directory too.
+3. Merge it through a PR, then run the host step above.
+
+A skill's description is model-visible in every session, so a bump that changes
+a description changes what every session loads.
 
 ### Off-box backup (R2)
 
