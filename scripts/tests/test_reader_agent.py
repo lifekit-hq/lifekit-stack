@@ -371,7 +371,7 @@ def test_a_channel_binding_is_refused(box):
 
 
 # The owner's rule (2026-11-25, #683): every agent can message Kit and no other agent,
-# Kit keeps its exchange with each of them, and the reader and the study panel stay
+# Kit keeps its exchange with each of them, and the reader stays
 # unreachable. The agents that run today, by name: the oracle the derived list and the
 # converged sends are held to.
 ALLOW = ["career", "finance", "kit", "learnclaw"]
@@ -434,22 +434,21 @@ def test_agent_to_agent_on_with_no_allow_list_converges_to_the_users_only(box):
 
 
 def test_every_running_agent_reaches_kit_and_only_kit(box):
-    # the live entries as they were before #683: no per-agent send, the study panel's []
+    # the live entries as they were before #683: no per-agent send
     box.put("entry", ENTRY)
     box.put("a2a", True)
     box.put("a2a_allow", ["kit", "finance"])
     live = {i: {"workspace": f"/w/{i}"} for i in SEND}
-    live["study-panel"] = {"tools": {"agentToAgent": {"send": []}}}
     box.put("entries", live)
     done = box.run()
     assert done.returncode == 0, done.stderr
     allow = box.get("a2a_allow")
-    assert allow == ALLOW and not {"reader", "study-panel"} & set(allow)
+    assert allow == ALLOW and "reader" not in allow
     got = sends(box)
-    assert {i: got[i] for i in SEND} == SEND and got["study-panel"] == []
+    assert {i: got[i] for i in SEND} == SEND
     assert box.get("entries")["kit"]["workspace"] == "/w/kit"
     for agent in ("learnclaw", "career"):
-        assert not {"finance", "study-panel", "reader", "*"} & set(got[agent])
+        assert not {"finance", "reader", "*"} & set(got[agent])
     # Ledger is reached by Kit alone
     assert [i for i, s in got.items() if {"finance", "*"} & set(s)] == ["kit"]
     assert box.run("--check").returncode == 0

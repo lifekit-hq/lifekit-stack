@@ -64,7 +64,6 @@ needs-you-digest scripts/ensure-needs-you-digest.sh scripts/doc-door-gate/mail.j
 planning-reminder scripts/ensure-planning-reminder.sh
 reader-agent scripts/ensure-reader-agent.sh defaults/agents scripts/ledger-persona/ledger-persona.py
 secondmate-relay scripts/ensure-secondmate-relay.sh skills/secondmate-relay
-study-panel scripts/ensure-study-panel.sh defaults/agents/study-panel
 today-brief-fleet scripts/ensure-today-brief-fleet.sh
 video-drop-door scripts/ensure-video-drop-door.sh compose/openclaw-gateway/plugins/video-drop-door
 video-eval scripts/ensure-video-eval.sh skills/video-eval

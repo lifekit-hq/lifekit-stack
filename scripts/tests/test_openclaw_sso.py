@@ -301,7 +301,6 @@ def test_cutover_moves_the_gateway_behind_the_gate_in_order(box):
                 EMAIL,
                 "service:prometheus",
                 "service:finance-sentry",
-                "service:study-door",
             ],
             "deviceAutoApprove": {"enabled": True},
         },

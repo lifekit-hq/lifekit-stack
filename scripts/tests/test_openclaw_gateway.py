@@ -194,7 +194,6 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-planning-reminder.sh"],
     ["scripts/ensure-reader-agent.sh"],
     ["scripts/ensure-secondmate-relay.sh"],
-    ["scripts/ensure-study-panel.sh"],
     ["scripts/ensure-today-brief-fleet.sh"],
     ["scripts/ensure-video-drop-door.sh"],
     ["scripts/ensure-video-eval.sh"],
@@ -210,7 +209,7 @@ def host(docker, tmp_path):
     yt-dlp that passes its checksum, so each one reaches its gateway lookup
     without the network. Nothing here touches /srv or a real container."""
     config = tmp_path / "config"
-    for agent in ("kit", "learnclaw", "reader", "study-panel"):
+    for agent in ("kit", "learnclaw", "reader"):
         (config / "agents" / agent / "workspace").mkdir(parents=True)
     lh = config / "agents/learnclaw/workspace/skills/learnharness"
     lh.mkdir(parents=True)

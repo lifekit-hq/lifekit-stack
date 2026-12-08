@@ -29,7 +29,7 @@
 # An agent that can reach no door gets no block and is not checked: its
 # defaults/agents/<id>/agent.json denies the devclaw intake tool and ships
 # tools.agentToAgent.send []. Every block asks for one of those doors, and such
-# an agent (the reader, the study panel) has a parseable-reply contract and a
+# an agent (the reader) has a parseable-reply contract and a
 # SOUL.md its own ensure script rewrites from git. An agent with no definition
 # there, Ledger included, gets the blocks.
 #

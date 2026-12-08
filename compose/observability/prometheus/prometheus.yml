@@ -107,21 +107,11 @@ scrape_configs:
       - targets: ['ops-door:8097']
     metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
-  # study-door's request and gateway-latency counters (platform contract). Its
-  # own project, reached over lifekit-shared. file_sd, not static: the door is
-  # off until its secrets are placed, and a static target for an absent door
-  # would fire the critical target-down alert. scripts/deploy.sh writes the
-  # targets file only while the door is up (gitignored, rendered).
-  - job_name: study-door
-    metrics_path: /metrics
-    file_sd_configs:
-      - files: ['/etc/prometheus/lifekit/study-door-targets.json']
-        refresh_interval: 30s
-    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
-
   # learn-mcp's request and tool-call counters (platform contract). Its own
-  # project, reached over lifekit-shared; file_sd for the study door's reason
-  # (off until its token is placed; scripts/deploy.sh writes the file).
+  # project, reached over lifekit-shared. file_sd, not static: the service is
+  # off until its token is placed, and a static target for an absent service
+  # would fire the critical target-down alert. scripts/deploy.sh writes the
+  # targets file only while it is up (gitignored, rendered).
   - job_name: learn-mcp
     metrics_path: /metrics
     file_sd_configs:

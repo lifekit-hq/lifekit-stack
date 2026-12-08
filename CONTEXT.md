@@ -47,7 +47,7 @@ The owner's plain-text memory store (`~/memory/`, on the box `/srv/memory`), mou
 _Avoid_: knowledge layer, `~/.life/` (older docs for the same store)
 
 **Door**:
-A narrow, scripted entry point through which work or a signal enters the stack with an envelope and returns a receipt at once: `ops-door`, `doc-door`, `vault door`, `study-door`, the video drop door.
+A narrow, scripted entry point through which work or a signal enters the stack with an envelope and returns a receipt at once: `ops-door`, `doc-door`, `vault door`, the video drop door.
 
 **Envelope**:
 A small typed payload a producer sends and a receiver validates. In notify-relay it is the JSON owner-notification (`level`, `source`, `subject`, `headline`); at a door it is the work-intake record (owner, class, acceptance, fingerprint).

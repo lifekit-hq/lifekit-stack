@@ -125,8 +125,8 @@ if bad:
 # definitions, never live config values: every defaults/agents/<id> that has a
 # workspace (the shared/ snippets are not an agent) and Ledger's id from its persona
 # installer's default workspace (scripts/ledger-persona), each with the send list its
-# defaults/agents/<id>/agent.json ships. An agent that ships send [] (the reader, the
-# study panel) is isolated and stays out of the allow list; every other one is in it
+# defaults/agents/<id>/agent.json ships. An agent that ships send [] (the reader)
+# is isolated and stays out of the allow list; every other one is in it
 # and must ship a send list (Kit ["*"], every other agent ["kit"], so an agent reaches
 # Kit and no other agent). A new definition joins on the next deploy without an edit
 # here. Disabled is accepted too. Enabled with an absent or empty allow list means

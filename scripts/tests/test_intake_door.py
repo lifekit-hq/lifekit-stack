@@ -549,7 +549,6 @@ LIVE = {
         "learnclaw": {"tools": {"profile": "coding"}},
         "ledger": {"tools": {"profile": "coding"}},
         "reader": {"tools": {"allow": ["read"], "deny": ["devclaw__*"]}},
-        "study-panel": {"tools": {"allow": [], "deny": ["*"]}},
     },
 }
 
@@ -632,9 +631,8 @@ def test_ensure_installs_the_plugin_and_gives_every_agent_with_a_door_the_tool(
     ]
     assert e["learnclaw"]["tools"]["alsoAllow"] == ["file_intake"]
     assert e["ledger"]["tools"]["alsoAllow"] == ["file_intake"]
-    # The doorless agents keep their caps exactly.
+    # The doorless reader keeps its cap exactly.
     assert e["reader"] == LIVE["agents.entries"]["reader"]
-    assert e["study-panel"] == LIVE["agents.entries"]["study-panel"]
 
     # Converged: a second run patches nothing and reloads nothing.
     r, live2, docker = _ensure(tmp_path, live)

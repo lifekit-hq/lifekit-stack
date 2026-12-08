@@ -328,13 +328,10 @@ def definition(defs, agent, deny, send):
 
 
 def test_the_shipped_agents_with_no_door_get_no_block_and_pass_the_check(tmp_path):
-    # The reader and the study panel ship devclaw denied and send [], so neither
-    # door is reachable; their SOUL.md stays the git copy their own script installs.
+    # The reader ships devclaw denied and send [], so no door is reachable; its
+    # SOUL.md stays the git copy its own script installs.
     capped = {
         "reader": (REPO / "defaults/agents/reader/workspace/SOUL.md").read_text(),
-        "study-panel": (
-            REPO / "defaults/agents/study-panel/workspace/SOUL.md"
-        ).read_text(),
     }
     root = state(tmp_path, {"kit": PERSONAS["kit"], **capped})
     r = run(root)

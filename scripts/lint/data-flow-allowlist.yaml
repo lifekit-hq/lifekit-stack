@@ -30,9 +30,6 @@ stores:
   - store: volume:compose_people-state
     reason: people-serve state; needs a row
     remove_by: 2027-02-26
-  - store: volume:study-door_study-door-spool
-    reason: study-door is defined but not deployed; a row once it deploys, or retire the compose file
-    remove_by: 2027-02-26
   - store: volume:wger_media
     reason: wger uploaded media; the wger row names only the database
     remove_by: 2027-02-26
