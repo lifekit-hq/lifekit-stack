@@ -20,7 +20,7 @@ OpenClaw uses its own table and x1.25). Sources, one per figure:
   compose labels); n/a when the container is down.
 
 A source that is absent or unreadable contributes n/a (openclaw) or 0 and the
-line still prints; this module never raises into the weekly report.
+line still prints; this module never raises into its caller.
 
 Paths (flag, then env, then the default on this box):
     --days N              LIFEKIT_COST_DAYS            7
@@ -257,7 +257,7 @@ def safe_cost_line(**kw):
     """cost_line that can never fail the caller."""
     try:
         return cost_line(**kw)
-    except Exception as exc:  # noqa: BLE001 - weekly report must always render
+    except Exception as exc:  # noqa: BLE001 - the line must always print
         return f"unavailable ({type(exc).__name__})"
 
 

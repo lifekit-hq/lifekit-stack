@@ -106,8 +106,8 @@ Follow-ups outside this repo's deploy:
 | `lifekit-dashboard` | exporter | 577 | 577 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. Its page-hit evidence lives in its own route logs, not here. |
 | `backstage` | exporter | 626 | 626 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `basket` | exporter | 584 | 584 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
-| `containers` | exporter | 427 | 427 | 383 | `alert:target-down`, `alert:container-exited-abnormally`, `alert:container-near-memory-cap`, `alert:container-oom-killed`, `alert:container-restarting`, `alert:container-restarting-slow`, `alert:container-stopped-or-vanished`, `alert:container-unhealthy`, `alert:docker-exporter-scrape-errors`, `panel:lifekit-box#3`, `panel:lifekit-box#4`, `panel:lifekit-box#5`, `panel:lifekit-box#6`, `panel:lifekit-box#9`, `rule:lifekit:group_memory_bytes`, `script:scripts/ops-report/weekly.py` | trim | Container state and memory gauges are what the box alerts and the health panels read; the exporter's own runtime series are not. |
-| `node-exporter` | exporter | 182 | 182 | 34 | `alert:target-down`, `alert:container-near-memory-cap`, `alert:host-memory-pressure`, `alert:host-ram-nearly-exhausted`, `alert:host-swap-and-ram-pressure`, `alert:host-swap-high`, `alert:root-filesystem-low-space`, `alert:textfile-collector-scrape-error`, `alert:textfile-collector-stale`, `panel:lifekit-box#10`, `panel:lifekit-box#15`, `panel:lifekit-box#8`, `script:scripts/ops-report/weekly.py` | trim | Root filesystem and memory feed the host alerts; the textfile gauges are kept per name (see their rows). Load average, PSI and unread textfile names are dropped. |
+| `containers` | exporter | 427 | 427 | 339 | `alert:target-down`, `alert:container-exited-abnormally`, `alert:container-near-memory-cap`, `alert:container-oom-killed`, `alert:container-restarting`, `alert:container-restarting-slow`, `alert:container-stopped-or-vanished`, `alert:container-unhealthy`, `alert:docker-exporter-scrape-errors`, `panel:lifekit-box#3`, `panel:lifekit-box#4`, `panel:lifekit-box#5`, `panel:lifekit-box#6`, `panel:lifekit-box#9`, `rule:lifekit:group_memory_bytes` | trim | Container state and memory gauges are what the box alerts and the health panels read; the exporter's own runtime series are not. |
+| `node-exporter` | exporter | 182 | 182 | 34 | `alert:target-down`, `alert:container-near-memory-cap`, `alert:host-memory-pressure`, `alert:host-ram-nearly-exhausted`, `alert:host-swap-and-ram-pressure`, `alert:host-swap-high`, `alert:root-filesystem-low-space`, `alert:textfile-collector-scrape-error`, `alert:textfile-collector-stale`, `panel:lifekit-box#10`, `panel:lifekit-box#15`, `panel:lifekit-box#8` | trim | Root filesystem and memory feed the host alerts; the textfile gauges are kept per name (see their rows). Load average, PSI and unread textfile names are dropped. |
 | `openclaw` | exporter | 11554 | 11554 | 10 | `alert:target-down`, `alert:openclaw-run-failed`, `panel:lifekit-box#20`, `script:scripts/fleet-publisher/activity_journal.py` | trim | Only openclaw_run_completed_total is read (the run-failed alert, a Box panel, the fleet journal); the RPC histograms, about 11,000 series and the largest share of the box, go at scrape. |
 | `traefik` | exporter | 890 | 890 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `oauth2-proxy` | exporter | 73 | 73 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
@@ -122,7 +122,7 @@ Follow-ups outside this repo's deploy:
 | `claude_quota_share.prom` | textfile | 3 | 3 | 3 | `panel:lifekit-claude-code#6` | keep | Read by the Claude Code dashboard's transcript-derived share panel, the comparison #901 added; on trial with that dashboard from 2026-12-07 until the 2027-01-01 census, which drops it unless the dashboard has been opened. |
 | `fleet.prom` | textfile | 17 | 17 | 10 | `alert:fleet-summary-invalid`, `alert:fleet-summary-invalid-24h`, `alert:fleet-summary-stale`, `alert:inbox-notes-stalled`, `alert:scout-judge-behind`, `panel:lifekit-box#27`, `panel:lifekit-box#28`, `panel:lifekit-box#29`, `panel:lifekit-box#30`, `panel:lifekit-box#31` | trim | The summary, decision, worker and stall gauges feed the fleet alerts and the Fleet row; the unread names go at scrape. |
 | `fleet_lane_share.prom` | textfile (external) | 10 | 10 | 0 |  | drop | Written by the fleet-policy cron (outside this repo) with no reader here; dropped at scrape. |
-| `host_group.prom` | textfile | 7 | 7 | 4 | `alert:host-memory-pressure`, `rule:lifekit:group_memory_bytes`, `script:scripts/ops-report/weekly.py` | trim | Group memory feeds the memory-pressure alert, the recording rule and the weekly ops report; unread names go at scrape. |
+| `host_group.prom` | textfile | 7 | 7 | 4 | `alert:host-memory-pressure`, `rule:lifekit:group_memory_bytes` | trim | Group memory feeds the memory-pressure alert and the recording rule; unread names go at scrape. |
 | `host_unit.prom` | textfile | 72 | 72 | 72 | `alert:host-unit-down-or-failed` | keep | Every series feeds the host-unit alert. |
 | `ledger_finance_drift.prom` | textfile | 1 | 1 | 0 | `alert:ledger-finance-drift` | trim | `ledger_finance_drift_file`, written only while drift exists, feeds the ledger drift alert; the `ledger_finance_drift_files` count has no reader and node-exporter's keep-list drops it. |
 | `lifekit_capability.prom` | textfile | 0 | 0 | 0 | `panel:lifekit-box#35` | keep | The capability register (issue 796): the box dashboard's Capabilities table reads both names. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
@@ -155,15 +155,14 @@ item).
 | `devclaw_tick_age_seconds` | `devclaw` | 1 | `alert:devclaw-heartbeat-hung`, `panel:lifekit-box#17` |
 | `devclaw_tick_seconds` | `devclaw` | 1 | `alert:devclaw-heartbeat-hung`, `panel:lifekit-box#17` |
 | `devclaw_tokens_total` | `devclaw` | 4 | `alert:devclaw-token-burn-high`, `panel:lifekit-box#19`, `script:scripts/quota-share/quota_share.py` |
-| `docker_container_exit_code` | `containers` | 44 | `alert:container-exited-abnormally`, `script:scripts/ops-report/weekly.py` |
-| `docker_container_healthy` | `containers` | 27 | `alert:container-unhealthy`, `panel:lifekit-box#4`, `script:scripts/ops-report/weekly.py` |
+| `docker_container_exit_code` | `containers` | 44 | `alert:container-exited-abnormally` |
+| `docker_container_healthy` | `containers` | 27 | `alert:container-unhealthy`, `panel:lifekit-box#4` |
 | `docker_container_memory_limit_bytes` | `containers` | 43 | `alert:container-near-memory-cap` |
-| `docker_container_memory_usage_bytes` | `containers` | 43 | `alert:container-near-memory-cap`, `panel:lifekit-box#9`, `rule:lifekit:group_memory_bytes`, `script:scripts/ops-report/weekly.py` |
-| `docker_container_oom_killed` | `containers` | 44 | `alert:container-oom-killed`, `script:scripts/ops-report/weekly.py` |
-| `docker_container_restart_count` | `containers` | 44 | `alert:container-restarting`, `alert:container-restarting-slow`, `panel:lifekit-box#5`, `script:scripts/ops-report/weekly.py` |
+| `docker_container_memory_usage_bytes` | `containers` | 43 | `alert:container-near-memory-cap`, `panel:lifekit-box#9`, `rule:lifekit:group_memory_bytes` |
+| `docker_container_oom_killed` | `containers` | 44 | `alert:container-oom-killed` |
+| `docker_container_restart_count` | `containers` | 44 | `alert:container-restarting`, `alert:container-restarting-slow`, `panel:lifekit-box#5` |
 | `docker_container_restarting` | `containers` | 44 | `alert:container-exited-abnormally`, `alert:container-stopped-or-vanished` |
-| `docker_container_running` | `containers` | 44 | `alert:container-exited-abnormally`, `alert:container-stopped-or-vanished`, `panel:lifekit-box#3`, `script:scripts/ops-report/weekly.py` |
-| `docker_container_started_at_seconds` | `containers` | 44 | `script:scripts/ops-report/weekly.py` |
+| `docker_container_running` | `containers` | 44 | `alert:container-exited-abnormally`, `alert:container-stopped-or-vanished`, `panel:lifekit-box#3` |
 | `docker_exporter_scrape_errors` | `containers` | 1 | `alert:docker-exporter-scrape-errors`, `panel:lifekit-box#6` |
 | `finance_backup_last_verified_age_seconds` | `finance-sentry-api` | 1 | `alert:finance-backup-verify-stale` |
 | `finance_job_consecutive_failures` | `finance-sentry-api` | 80 | `alert:finance-job-consecutive-failures` |
@@ -178,7 +177,7 @@ item).
 | `grafana_alerting_notifications_failed_total` | `grafana` | 2 | `alert:grafana-notification-delivery-failing` |
 | `grafana_alerting_rule_evaluation_failures_total` | `grafana` | 1 | `alert:grafana-rule-evaluation-failing` |
 | `grafana_http_request_duration_seconds_count` | `grafana` | 12 | `script:scripts/lint/metrics-census.py` |
-| `host_group_memory_bytes` | `host_group.prom` | 3 | `rule:lifekit:group_memory_bytes`, `script:scripts/ops-report/weekly.py` |
+| `host_group_memory_bytes` | `host_group.prom` | 3 | `rule:lifekit:group_memory_bytes` |
 | `host_unit_active` | `host_unit.prom` | 36 | `alert:host-unit-down-or-failed` |
 | `host_unit_failed` | `host_unit.prom` | 36 | `alert:host-unit-down-or-failed` |
 | `host_vmstat_pswpin_pages_total` | `host_group.prom` | 1 | `alert:host-memory-pressure` |
@@ -187,10 +186,10 @@ item).
 | `lifekit_claude_credential_expiry_timestamp_seconds` | `claude_auth_expiry.prom` | 1 | `alert:claude-credential-expiring` |
 | `node_filesystem_avail_bytes` | `node-exporter` | 6 | `alert:root-filesystem-low-space`, `panel:lifekit-box#8` |
 | `node_filesystem_size_bytes` | `node-exporter` | 6 | `alert:root-filesystem-low-space`, `panel:lifekit-box#8` |
-| `node_memory_MemAvailable_bytes` | `node-exporter` | 1 | `alert:host-memory-pressure`, `alert:host-ram-nearly-exhausted`, `alert:host-swap-and-ram-pressure`, `panel:lifekit-box#10`, `script:scripts/ops-report/weekly.py` |
-| `node_memory_MemTotal_bytes` | `node-exporter` | 1 | `alert:container-near-memory-cap`, `alert:host-ram-nearly-exhausted`, `alert:host-swap-and-ram-pressure`, `panel:lifekit-box#10`, `script:scripts/ops-report/weekly.py` |
-| `node_memory_SwapFree_bytes` | `node-exporter` | 1 | `alert:host-swap-and-ram-pressure`, `alert:host-swap-high`, `script:scripts/ops-report/weekly.py` |
-| `node_memory_SwapTotal_bytes` | `node-exporter` | 1 | `alert:host-swap-and-ram-pressure`, `alert:host-swap-high`, `script:scripts/ops-report/weekly.py` |
+| `node_memory_MemAvailable_bytes` | `node-exporter` | 1 | `alert:host-memory-pressure`, `alert:host-ram-nearly-exhausted`, `alert:host-swap-and-ram-pressure`, `panel:lifekit-box#10` |
+| `node_memory_MemTotal_bytes` | `node-exporter` | 1 | `alert:container-near-memory-cap`, `alert:host-ram-nearly-exhausted`, `alert:host-swap-and-ram-pressure`, `panel:lifekit-box#10` |
+| `node_memory_SwapFree_bytes` | `node-exporter` | 1 | `alert:host-swap-and-ram-pressure`, `alert:host-swap-high` |
+| `node_memory_SwapTotal_bytes` | `node-exporter` | 1 | `alert:host-swap-and-ram-pressure`, `alert:host-swap-high` |
 | `node_textfile_mtime_seconds` | `node-exporter` | 12 | `alert:textfile-collector-stale`, `panel:lifekit-box#15` |
 | `node_textfile_scrape_error` | `node-exporter` | 1 | `alert:textfile-collector-scrape-error` |
 | `notify_relay_telegram_sends_total` | `notify-relay` | 2 | `alert:notify-relay-cannot-deliver`, `panel:lifekit-box#23` |
@@ -227,6 +226,7 @@ item).
 | `lifekit-box#8` | Box at a glance | Root filesystem free | `node_filesystem_avail_bytes`, `node_filesystem_size_bytes` | `alert:root-filesystem-low-space` |
 | `lifekit-box#9` | Box at a glance | Container memory | `docker_container_memory_usage_bytes` | `alert:container-near-memory-cap` |
 | `lifekit-box#10` | Box at a glance | Host memory used | `node_memory_MemAvailable_bytes`, `node_memory_MemTotal_bytes` | `alert:container-near-memory-cap`, `alert:host-memory-pressure`, `alert:host-ram-nearly-exhausted`, `alert:host-swap-and-ram-pressure` |
+| `lifekit-box#37` | Box at a glance | Memory by group vs budget (30-minute average) | `lifekit:group_memory_bytes` | `alert:host-memory-pressure` |
 | `lifekit-box#13` | Box at a glance | Quota remaining | `claude_quota_percent_remaining` | `alert:claude-quota-nearly-exhausted` |
 | `lifekit-box#15` | Box at a glance | Quota data age | `node_textfile_mtime_seconds` | `alert:textfile-collector-stale` |
 | `lifekit-box#32` | Box at a glance | Quota runway | `claude_quota_limiting_window`, `claude_quota_projected_exhausted_at_seconds`, `claude_quota_runway_seconds`, `claude_quota_runway_status` | `alert:claude-quota-runway-short` |

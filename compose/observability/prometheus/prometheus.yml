@@ -165,7 +165,6 @@ scrape_configs:
           docker_container_restart_count|\
           docker_container_restarting|\
           docker_container_running|\
-          docker_container_started_at_seconds|\
           docker_exporter_scrape_errors)"
 
   # Host-level metrics (root fs free space today). The `box` rule group's
