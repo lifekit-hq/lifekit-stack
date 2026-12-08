@@ -79,9 +79,6 @@ The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in fro
 **Alert rule**:
 A provisioned Grafana rule in `compose/observability/grafana/provisioning/alerting/`. Rules are files, reloaded by `deploy.sh`; `severity: critical` ones page Telegram directly.
 
-**Idle lane**:
-A free worker lane sitting beside ready work in a supervisor's home; `scripts/idle-lanes` escalates it at timed thresholds (a note, then an `act` envelope).
-
 ## Relationships
 - A **Compose project** holds services; every product service in it carries a **Platform contract** label (`v1` or `none`) or `deploy.sh` stops before `up`.
 - The **OpenClaw gateway** hosts **Kit** and every **Domain agent**; a **Binding** routes each channel message to exactly one agent, falling through to **Kit**.

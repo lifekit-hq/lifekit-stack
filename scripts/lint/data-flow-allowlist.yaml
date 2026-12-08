@@ -51,8 +51,6 @@ units:
     remove_by: 2027-02-26
   - unit: scripts/identity-backup/lifekit-identity-backup.service
     remove_by: 2027-02-26
-  - unit: scripts/idle-lanes/lifekit-idle-lanes.service
-    remove_by: 2027-02-26
   - unit: scripts/intake-shape/lifekit-intake-shape.service
     remove_by: 2027-02-26
   - unit: scripts/ledger-drift/lifekit-ledger-drift.service
