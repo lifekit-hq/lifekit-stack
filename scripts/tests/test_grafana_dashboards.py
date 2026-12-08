@@ -85,7 +85,6 @@ def test_capability_table_shows_defects_and_gaps():
     }
 
 
-
 def test_capability_table_query_reads_ok_defect_and_gap():
     """The panel's own query, evaluated by Prometheus (promtool).
 
@@ -149,6 +148,7 @@ def test_capability_table_query_reads_ok_defect_and_gap():
             check=False,
         )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
 
 def test_node_exporter_collectors():
     yaml = pytest.importorskip("yaml")
