@@ -560,6 +560,7 @@ def test_installer_renders_the_units(tmp_path):
     flush = (units / "lifekit-vault-log-flush.service").read_text()
     assert "User=lifekit" in flush and "door.py log-flush" in flush
     assert "ReadWritePaths=/srv/memory /var/lib/lifekit/doc-door" in flush
+    assert "ReadOnlyPaths=-/srv/memory/domains/learning" in flush
     assert (tmp_path / "root/var/lib/lifekit/installed/vault-writer").is_file()
 
 

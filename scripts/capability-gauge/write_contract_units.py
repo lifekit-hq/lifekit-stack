@@ -5,7 +5,7 @@ The unit class of the capability gauge's write-contract smokes. Runs as root, as
 the gauge unit's `ExecStartPre=+` line, because only root can start a transient
 unit under another account: for each unit smoke `actor-contracts.py --smokes`
 defines, one `systemd-run` as the unit's User, with ProtectSystem=strict and the
-unit's own ReadWritePaths, probes the directory its contract declares a write in
+unit's own ReadWritePaths and ReadOnlyPaths, probes the directory its contract declares a write in
 (the write must land) and one it never touches (the write must be refused).
 
 Root runs no code from the checkout: the definitions come from the lint run as
@@ -85,11 +85,16 @@ def unit_smokes(defs) -> list[dict]:
         rwp = d.get("read_write_paths")
         if not isinstance(rwp, list):
             raise Invalid(f"{name}: read_write_paths is not a list")
+        # Absent from a lint older than issue 959: no narrowing to replay.
+        ro = d.get("read_only_paths", [])
+        if not isinstance(ro, list):
+            raise Invalid(f"{name}: read_only_paths is not a list")
         out.append(
             {
                 "name": name,
                 "user": safe_user(d.get("user")),
                 "rwp": [safe_path(p) for p in rwp],
+                "ro": [safe_path(p) for p in ro],
                 "allowed": safe_path((d.get("allowed") or {}).get("path")),
                 "refused": safe_path((d.get("refused") or {}).get("path")),
             }
@@ -97,9 +102,11 @@ def unit_smokes(defs) -> list[dict]:
     return out
 
 
-def probe_cmd(systemd_run: str, user: str, rwp: list[str], target: str) -> list[str]:
-    # "-" before a ReadWritePaths entry: a missing one must not fail the
-    # namespace setup (the probe then reports the missing directory itself).
+def probe_cmd(
+    systemd_run: str, user: str, rwp: list[str], ro: list[str], target: str
+) -> list[str]:
+    # "-" before a ReadWritePaths or ReadOnlyPaths entry: a missing one must not
+    # fail the namespace setup (the probe then reports the missing directory).
     return [
         systemd_run,
         "--wait",
@@ -111,6 +118,7 @@ def probe_cmd(systemd_run: str, user: str, rwp: list[str], target: str) -> list[
         "-p",
         f"RuntimeMaxSec={PROBE_TIMEOUT_S}",
         *[x for p in rwp for x in ("-p", f"ReadWritePaths=-{p}")],
+        *[x for p in ro for x in ("-p", f"ReadOnlyPaths=-{p}")],
         "/bin/sh",
         "-c",
         PROBE_SH,
@@ -197,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     units = {}
     for s in smokes:
         units[s["name"]] = {
-            side: run_probe(probe_cmd(args.systemd_run, s["user"], s["rwp"], s[side]))
+            side: run_probe(
+                probe_cmd(args.systemd_run, s["user"], s["rwp"], s["ro"], s[side])
+            )
             for side in ("allowed", "refused")
         }
     write_atomic(out, {"checked_epoch": int(time.time()), "units": units})

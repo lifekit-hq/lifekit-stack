@@ -633,14 +633,47 @@ def test_this_repo_unit_smokes_refuse_a_path_their_sandbox_does_not_grant(capsys
     assert ac.main(["--repo", str(REPO), "--smokes"]) == 0
     units = [s for s in json.loads(capsys.readouterr().out) if s["class"] == "unit"]
     assert units
+
+    def under(path, roots):
+        return any(path == p or path.startswith(p.rstrip("/") + "/") for p in roots)
+
     for s in units:
         refused = s["refused"]["path"]
-        assert not any(
-            refused == p or refused.startswith(p.rstrip("/") + "/")
-            for p in s["read_write_paths"]
-        ), s
+        granted = under(refused, s["read_write_paths"])
+        assert not granted or under(refused, s["read_only_paths"]), s
     flush = {s["agent"]: s for s in units}["lifekit-vault-log-flush"]
-    assert flush["refused"]["path"] == "/var/lib/lifekit/intake"
+    # Issue 959: the unit may write the vault but not the learning record's
+    # directory, so the smoke probes that directory and expects a refusal.
+    assert flush["read_only_paths"] == ["/srv/memory/domains/learning"]
+    assert flush["refused"]["path"] == "/srv/memory/domains/learning"
+    argv = shlex.split(flush["refused"]["command"])
+    assert "ReadOnlyPaths=/srv/memory/domains/learning" in argv
+
+
+def test_a_unit_smoke_probes_a_never_path_its_read_only_paths_narrow(repo, capsys):
+    put(
+        repo,
+        "scripts/gauge/gauge.service",
+        UNIT
+        + "ReadWritePaths=/srv/memory\nReadOnlyPaths=-/srv/memory/domains/learning\n",
+    )
+    put(
+        repo,
+        "scripts/gauge/data-contract.md",
+        UNIT_CONTRACT.replace(
+            "| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |",
+            "| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |\n"
+            "| vault | `/srv/memory` | md | gauge.sh |",
+        ).replace(
+            "| vault | `/srv/memory` |\n",
+            "| learning-record | `/srv/memory/domains/learning/learning.md` |\n"
+            "| fleet-view | `/var/lib/lifekit-fleet` |\n",
+        ),
+    )
+    ac.main(["--repo", str(repo), "--smokes"])
+    gauge = {s["agent"]: s for s in json.loads(capsys.readouterr().out)}["gauge"]
+    assert gauge["read_only_paths"] == ["/srv/memory/domains/learning"]
+    assert gauge["refused"]["path"] == "/srv/memory/domains/learning"
 
 
 def test_a_paused_cron_row_has_no_smoke(repo, capsys):
