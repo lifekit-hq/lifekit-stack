@@ -1700,24 +1700,33 @@ second script:
   `ssh -F /run/lifekit/oc-relay/ssh_config relay decide oc-...` with the JSON envelope on
   stdin; the relay must be installed with `FLEET_POLICY` ("Decisions through
   fleet-policy", Install), else decide exits 78 and every stop says filing failed.
-- **Operator step** (once per host, after the PR that adds the sender and the mount has
-  deployed; nothing is filed until it is done, and a stop is still blocked meanwhile, with
-  the reason saying filing failed). Same as the finance-sentry steps above with these
-  changes: step 1 first (the installed copy needs the `openclaw` arm, else exit 78); in
-  step 2 use `oc-relay` for the directory and `-C oc-relay@openclaw-gateway`, `IdentityFile`
-  and `UserKnownHostsFile` under `/run/lifekit/oc-relay/`, and hand the directory to the
-  gateway's uid (`docker exec openclaw-openclaw-gateway-1 id -u`, 1000); authorize it with
+- **Operator step** (once per host; nothing is filed until it is done, and a stop is still
+  blocked meanwhile, with the reason saying filing failed, for example `Can't open user
+  config file /run/lifekit/oc-relay/ssh_config`). The deploy cannot do it (no sudo, and the
+  line goes into the admin account's `authorized_keys`), so every deploy goes red with
+  `fleet-gate relay: the gateway cannot file its P16 stops` until it is done
+  (`install-oc-relay.sh --check`). The installed kit-relay needs the `openclaw` arm and
+  `FLEET_POLICY` first (else exit 78). Then one root command, re-runnable:
 
   ```bash
-  printf 'restrict,command="/usr/local/libexec/kit-relay openclaw",from="172.16.0.0/12" %s\n' \
-    "$(sudo cat /srv/lifekit-secrets/oc-relay/id_ed25519.pub)" >> ~/.ssh/authorized_keys
+  sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh
   ```
+
+  It takes over the directory Docker created empty, keeps an existing key or generates
+  one (`-C oc-relay@openclaw-gateway`), rewrites the pinned `known_hosts` and the
+  `ssh_config` (the same shape as `kit-relay/`'s, paths under `/run/lifekit/oc-relay/`),
+  hands the directory to the gateway's uid (`GATEWAY_UID`, default 1000:
+  `docker exec openclaw-openclaw-gateway-1 id -u`) and appends
+  `restrict,command="/usr/local/libexec/kit-relay openclaw",from="172.16.0.0/12" <key>`
+  to the admin account's `authorized_keys` unless that key is already there. The gateway
+  sees the files at once through its read-only mount; no restart.
 
   Verify with `docker exec "$G" ssh -F /run/lifekit/oc-relay/ssh_config relay 'note oc-smoke-<day>' <<< 'relay smoke test - ignore'`
   (outcome `created`; answer and ack it from the second mate's home afterwards), and
   `... relay 'note kit-x' </dev/null` is refused, exit 64.
-- **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/oc-relay`.
-  The other relays are untouched.
+- **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/oc-relay`
+  (every deploy then goes red again until the installer is re-run). The other relays are
+  untouched.
 
 #### Home argument (answers for the main home)
 

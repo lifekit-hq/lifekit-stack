@@ -276,14 +276,20 @@ def marker(line: str) -> str | None:
 
 
 def full_deploy(
-    env, tmp_path, env_text="LIFEKIT_TELEGRAM_CHAT=123\n", identity=None, edge=None
+    env,
+    tmp_path,
+    env_text="LIFEKIT_TELEGRAM_CHAT=123\n",
+    identity=None,
+    edge=None,
+    oc_relay="#!/bin/sh\nexit 0\n",
 ):
     """Run deploy.sh end to end in a scratch repo; return (result, trace, repo).
 
     `identity` is the body of a stub scripts/deploy-identity.sh, which the
     deploy calls only once LOGTO_DB_PASSWORD is in the env file; `edge` the
     body of a stub scripts/deploy-edge.sh, called only once identity is up
-    and the edge's three secrets are in it.
+    and the edge's three secrets are in it; `oc_relay` the body of
+    scripts/oc-relay/install-oc-relay.sh.
     """
     fake = tmp_path / "repo"
     (fake / "scripts/lib").mkdir(parents=True)
@@ -305,6 +311,7 @@ def full_deploy(
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/ops-door/install-ops-door.sh", "#!/bin/sh\nexit 0\n")
+    stub(fake / "scripts/oc-relay/install-oc-relay.sh", oc_relay)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
     stub(fake / "scripts/reminder-bot/build-image.sh", REMINDER_BUILD_SH)
@@ -438,6 +445,29 @@ def test_cron_declaration_drift_fails_the_deploy_after_the_rest_ran(
     assert "builder-gc" in trace and "tmp-scratch" in trace
     assert (r.returncode == 0) is ok, r.stdout + r.stderr
     assert ("cron declarations:" in r.stderr) is not ok
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_every_deploy_fails_while_the_fleet_gate_relay_key_is_missing(
+    env, tmp_path, installed
+):
+    """Issue 813: the gateway's fleet-gate plugin read an ssh_config that was
+    never installed; the deploy now runs the installer's own --check."""
+    secrets = tmp_path / "lifekit-secrets"
+    keydir = secrets / "oc-relay"
+    keydir.mkdir(parents=True)  # what Docker leaves behind
+    if installed:
+        for name in ("ssh_config", "id_ed25519", "known_hosts"):
+            (keydir / name).write_text("")
+    r, trace, _ = full_deploy(
+        {**env, "LIFEKIT_SECRETS_DIR": str(secrets)},
+        tmp_path,
+        oc_relay=(REPO / "scripts/oc-relay/install-oc-relay.sh").read_text(),
+    )
+    assert "builder-gc" in trace and "tmp-scratch" in trace
+    assert (r.returncode == 0) is installed, r.stdout + r.stderr
+    assert ("✓ deploy complete." in r.stdout) is installed
+    assert ("fleet-gate relay: the gateway cannot file" in r.stderr) is not installed
 
 
 def test_identity_oidc_network_is_created_before_the_platform_up(env, tmp_path):
@@ -1687,6 +1717,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/ops-door/install-ops-door.sh", "#!/bin/sh\nexit 0\n")
+    stub(fake / "scripts/oc-relay/install-oc-relay.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
     stub(

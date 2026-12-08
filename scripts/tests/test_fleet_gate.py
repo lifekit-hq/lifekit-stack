@@ -288,6 +288,15 @@ def test_a_class_s_call_is_blocked_and_filed_through_decide_with_its_rows(box):
 
 
 @needs_node
+def test_without_an_override_a_stop_is_filed_through_the_oc_relay_mount(box):
+    """The default is where compose mounts the directory install-oc-relay.sh
+    fills (scripts/tests/test_oc_relay.py), the path issue 813 found empty."""
+    play(box, before("ask_user", {"question": "a"}), FLEET_GATE_RELAY_CONF="")
+    [(argv, _)] = filed(box)
+    assert argv[:2] == ["-F", "/run/lifekit/oc-relay/ssh_config"]
+
+
+@needs_node
 def test_a_retry_from_another_session_sends_the_same_envelope(box):
     """The relay refuses one request id with two envelopes (exit 65): the
     envelope holds only what the id hashes, never the session, run or time."""
