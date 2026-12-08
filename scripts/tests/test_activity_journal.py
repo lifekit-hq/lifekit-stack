@@ -16,7 +16,7 @@ SCRIPT = REPO / "scripts/fleet-publisher/activity_journal.py"
 DAY = dt.date(2026, 11, 10)
 START = int(dt.datetime(2026, 11, 10, tzinfo=dt.timezone.utc).timestamp())
 NOW = START + 86400 + 3 * 3600  # 03:00 UTC the next day, past the 2h delay
-OFF = {"FLEET_PROM_URL": "", "FLEET_GH": "", "FLEET_CLIP_STATS": ""}
+OFF = {"FLEET_PROM_URL": "", "FLEET_GH": ""}
 
 
 def write_jsonl(path, rows):
@@ -130,14 +130,13 @@ def test_appends_one_row_and_a_rerun_the_same_day_adds_nothing(box):
 
 
 def test_every_field_is_present_and_unreadable_sources_say_unavailable(box):
-    # Blocked case: no taken feed, no daily metrics, Prometheus, gh and clip all off.
+    # Blocked case: no taken feed, no daily metrics, Prometheus and gh off.
     result = box.run(ledgers=[box.tmp / "missing.jsonl"])
     assert result.returncode == 0, result.stderr
     (row,) = box.rows()
     fields = (
         "merged_prs_by_repo decisions_owner decisions_taken_for_owner failed_tasks red_ci_runs "
-        "stalled_task_hours devclaw_sessions openclaw_runs openclaw_errors fleet_weighted_tokens "
-        "clip_stats"
+        "stalled_task_hours devclaw_sessions openclaw_runs openclaw_errors fleet_weighted_tokens"
     ).split()
     assert all(row[f] == "unavailable" for f in fields)
     # Allowed case: the same day again appends nothing.
@@ -211,11 +210,12 @@ def test_survives_restart_and_catches_up_missed_days(box):
     ]
 
 
-def test_clip_stats_keep_numeric_fields_only(box, tmp_path):
+def test_no_clip_stats_field_is_written_even_with_the_old_feed_set(box, tmp_path):
+    # Issue 836: the clip stats reader is gone; the old variable reads nothing.
     feed = tmp_path / "clip.json"
-    feed.write_text(json.dumps({"views": 12, "note": "free text", "subs": 3.5}))
+    feed.write_text(json.dumps({"views": 12, "subs": 3.5}))
     box.run(FLEET_CLIP_STATS=str(feed))
-    assert box.rows()[0]["clip_stats"] == {"subs": 3.5, "views": 12}
+    assert "clip_stats" not in box.rows()[0]
 
 
 def test_retro_board_after_14_days_has_four_parts_and_three_changes(box):
@@ -315,28 +315,27 @@ def test_unreadable_problem_fields_do_not_make_a_clean_day(box):
     assert not any("no failed task" in line for line in board["went_well"])
 
 
-def test_unset_clip_feed_is_not_a_problem_but_a_failing_one_is(box):
-    board, markdown = fortnight(box)
-    assert board["not_configured"] == ["clip_stats"]
-    assert "## Not configured" in markdown
-    assert all(
-        r["problem"] != "unavailable:clip_stats" for r in board["recurring_problems"]
+def test_old_rows_with_an_unavailable_clip_stats_field_are_not_a_problem(box):
+    # Issue 836: rows written before the reader went carry clip_stats
+    # "unavailable"; the board ignores the field and has no not_configured list.
+    journal = box.out / "journal/activity.jsonl"
+    journal.parent.mkdir(parents=True)
+    write_jsonl(
+        journal,
+        [
+            {
+                "schema": "fleet-activity-journal.v1",
+                "date": (DAY - dt.timedelta(days=13 - n)).isoformat(),
+                "recorded_epoch": NOW,
+                "clip_stats": "unavailable",
+            }
+            for n in range(13)
+        ],
     )
-    assert all(
-        c["basis"] != "unavailable:clip_stats" for c in board["proposed_changes"]
-    )
-    assert not any("clip_stats" in line for line in board["went_wrong"])
-
-
-def test_configured_clip_feed_that_fails_still_counts(box):
-    board, markdown = fortnight(
-        box, FLEET_CLIP_STATS=str(box.tmp / "no-such-feed.json")
-    )
-    assert board["not_configured"] == []
-    assert "## Not configured" not in markdown
-    assert any(
-        r["problem"] == "unavailable:clip_stats" for r in board["recurring_problems"]
-    )
-    assert any(
-        c["basis"] == "unavailable:clip_stats" for c in board["proposed_changes"]
-    )
+    assert box.run().returncode == 0
+    (path,) = (box.out / "journal/retro").glob("*.json")
+    board = json.loads(path.read_text())
+    assert "not_configured" not in board
+    assert "Not configured" not in path.with_suffix(".md").read_text()
+    assert all("clip_stats" not in r["problem"] for r in board["recurring_problems"])
+    assert all("clip_stats" not in c["basis"] for c in board["proposed_changes"])

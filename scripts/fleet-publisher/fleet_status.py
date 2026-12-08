@@ -187,7 +187,6 @@ WORKFLOWS = (
         "A task from queue to merge",
         "system/workflows/queue-to-merge.md",
     ),
-    ("monday-loop", "The Monday loop", "system/workflows/monday-loop.md"),
 )
 # Repo spellings whose vault project is not their own name; FLEET_PLAN_MAP adds
 # to and overrides these.
@@ -1069,14 +1068,16 @@ def backlog_stalls(
     cfg: dict[str, Any],
     now: int,
 ) -> list[dict[str, Any]]:
-    """Queued or in-flight records with no status line (or, for one that has
-    none yet, no creation) inside the threshold. Held and done records keep
-    their own buckets. Marks each record's `stalled` and returns the rows."""
+    """In-flight records with no status line (or, for one that has none yet,
+    no creation) inside the threshold. A queued record has no worker to write
+    a status line, so its wait is the queue's (the summary's `queue_runway`),
+    never a silent row; held and done records keep their own buckets. Marks
+    each record's `stalled` and returns the rows."""
     threshold = cfg["backlog"]["hours"] * 3600
     paths = dict(homes)
     rows = []
     for rec in records:
-        if rec["state"] not in ("queued", "in_flight") or rec["home_id"] not in paths:
+        if rec["state"] != "in_flight" or rec["home_id"] not in paths:
             continue
         created = parse_time(f"{rec['created']}T00:00:00Z") if rec["created"] else None
         seen = [
@@ -3536,7 +3537,8 @@ def problems(
     lives in this publisher's state (`problems-seen.json`) and is dropped only
     when a run reads the problem's source and no longer finds it, so the age
     resets only when the problem clears; a source that could not be read this
-    run keeps its marks. Unreadable stalled thresholds or mark file: None
+    run keeps its marks, and a mark of a source the publisher no longer has is
+    dropped. Unreadable stalled thresholds or mark file: None
     (and an `errors[]` line from its own reader or here), never a guess."""
     if rows is None:
         return None
@@ -3551,6 +3553,8 @@ def problems(
     kept: dict[str, Any] = {}
     for key, mark in marks.items():
         source = key.split(":", 1)[0]
+        if key not in current and source not in PROBLEM_SOURCE_KEY:
+            continue  # a retired source: nothing reads it, so it never clears
         read = ((sources or {}).get(PROBLEM_SOURCE_KEY.get(source, ""), {})).get("read")
         if key in current or not read:
             kept[key] = mark

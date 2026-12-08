@@ -4835,12 +4835,10 @@ after the first run of a month names each rotated home, and
 the usual cause is the home's ledger lock held for over 30 s. Read an archive with
 `zcat`; nothing removes archives.
 
-**Clip stats feed (operator step).** The same run appends the daily activity
-journal under `/var/lib/lifekit-fleet/journal/`. Its `clip_stats` field reads
-`FLEET_CLIP_STATS`, which the unit does not set, so the field says `unavailable`
-until an operator points the variable (a systemd drop-in for the unit) at the
-side-hustle feed. Feed format and how the retro board treats an unset variable:
-README "Activity journal and retro board".
+The same run appends the daily activity journal under
+`/var/lib/lifekit-fleet/journal/` (README "Activity journal and retro board").
+It has no clip stats field any more (issue 836), so a `FLEET_CLIP_STATS` drop-in
+left on the unit is not read and can be removed.
 
 ## Scout judge job
 

@@ -20,14 +20,13 @@ already has a row is never written again, so a rerun adds nothing.
 Sources (all read-only): the fleet ledgers (merged PRs, failed tasks, resolved
 decisions), OUT_DIR/taken-for-you.json (decisions taken for the owner),
 OUT_DIR/metrics/daily.jsonl (stalled task hours, fleet spend in weighted
-tokens), Prometheus (OpenClaw runs and errors, DevClaw sessions), gh (red CI on
-main) and the clip stats feed.
+tokens), Prometheus (OpenClaw runs and errors, DevClaw sessions) and gh (red CI
+on main).
 
 Env: FLEET_PROM_URL (default http://127.0.0.1:9090; empty skips), FLEET_GH
 (default gh; empty skips), FLEET_JOURNAL_REPOS (owner/name list for red CI;
 default the repos whose PRs the ledger merged in the 14 days before the day),
-FLEET_CLIP_STATS (path or http(s) URL of the clip stats JSON; only its numeric
-top-level fields are kept; unset skips), FLEET_JOURNAL_DELAY (seconds a day
+FLEET_JOURNAL_DELAY (seconds a day
 must be over before its row is written, default 7200, so the day's fleet
 metrics exist), CREDENTIAL_RE (output that matches it is not written).
 
@@ -66,7 +65,6 @@ FIELDS = (
     "openclaw_runs",
     "openclaw_errors",
     "fleet_weighted_tokens",
-    "clip_stats",
 )
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 PR_RE = re.compile(r"^https://github\.com/([^/\s]+/[^/\s]+)/pull/\d+")
@@ -299,31 +297,6 @@ def red_ci(ledgers: Ledgers, day: dt.date, start: int, end: int) -> int:
     return total
 
 
-def clip_stats() -> dict[str, float]:
-    src = os.environ.get("FLEET_CLIP_STATS", "")
-    if not src:
-        raise SourceError("FLEET_CLIP_STATS is unset")
-    try:
-        if src.startswith(("http://", "https://")):
-            with urllib.request.urlopen(src, timeout=10) as resp:  # noqa: S310 - operator-set URL
-                doc = json.load(resp)
-        else:
-            doc = json.loads(Path(src).read_text())
-    except (OSError, ValueError) as exc:
-        raise SourceError(f"clip stats: {exc}") from exc
-    if not isinstance(doc, dict):
-        raise SourceError("clip stats: not an object")
-    # Numeric top-level fields only: no free text is carried over.
-    kept = {
-        k: v
-        for k, v in doc.items()
-        if SLUG_RE.match(k) and isinstance(v, (int, float)) and not isinstance(v, bool)
-    }
-    if not kept:
-        raise SourceError("clip stats: no numeric fields")
-    return dict(sorted(kept.items())[:20])
-
-
 # ---- the journal --------------------------------------------------------------
 
 
@@ -365,7 +338,6 @@ def build_row(
         "fleet_weighted_tokens": lambda: int(
             daily_metric(args.daily, day, "weighted_tokens", args.home)
         ),
-        "clip_stats": clip_stats,
     }
     row: dict[str, Any] = {
         "schema": SCHEMA,
@@ -431,7 +403,7 @@ def num(value: Any) -> float | None:
     )
 
 
-def problems_of(row: dict[str, Any], unconfigured: frozenset[str]) -> list[str]:
+def problems_of(row: dict[str, Any]) -> list[str]:
     found = []
     if (num(row.get("failed_tasks")) or 0) > 0:
         found.append("failed-tasks")
@@ -441,11 +413,7 @@ def problems_of(row: dict[str, Any], unconfigured: frozenset[str]) -> list[str]:
         found.append("stalled-work")
     if (num(row.get("openclaw_errors")) or 0) > 0:
         found.append("openclaw-errors")
-    found += [
-        f"unavailable:{f}"
-        for f in FIELDS
-        if row.get(f) == UNAVAILABLE and f not in unconfigured
-    ]
+    found += [f"unavailable:{f}" for f in FIELDS if row.get(f) == UNAVAILABLE]
     return found
 
 
@@ -467,13 +435,7 @@ def change_for(problem: str, days: int) -> str:
 def retro_board(
     rows: list[dict[str, Any]], first: dt.date, last: dt.date, now: int
 ) -> dict[str, Any]:
-    unconfigured = frozenset(
-        [] if os.environ.get("FLEET_CLIP_STATS") else ["clip_stats"]
-    )
-    not_configured = sorted(
-        f for f in unconfigured if any(r.get(f) == UNAVAILABLE for r in rows)
-    )
-    per_day = {r["date"]: problems_of(r, unconfigured) for r in rows}
+    per_day = {r["date"]: problems_of(r) for r in rows}
     tally: dict[str, list[str]] = {}
     for date, found in sorted(per_day.items()):
         for problem in found:
@@ -568,12 +530,7 @@ def retro_board(
     stalled = sum(num(r.get("stalled_task_hours")) or 0 for r in rows)
     if stalled:
         went_wrong.append(f"{stalled:.1f} stalled task-hours.")
-    gaps = sum(
-        1
-        for r in rows
-        for f in FIELDS
-        if r.get(f) == UNAVAILABLE and f not in unconfigured
-    )
+    gaps = sum(1 for r in rows for f in FIELDS if r.get(f) == UNAVAILABLE)
     if gaps:
         went_wrong.append(f"{gaps} journal fields were unavailable.")
     return {
@@ -586,7 +543,6 @@ def retro_board(
         "went_wrong": went_wrong,
         "recurring_problems": recurring,
         "proposed_changes": proposed,
-        "not_configured": not_configured,
     }
 
 
@@ -611,12 +567,6 @@ def retro_markdown(board: dict[str, Any]) -> str:
         f"- {r['problem']}: {r['days']} days ({', '.join(r['dates'])})"
         for r in board["recurring_problems"]
     ] or ["- None."]
-    if board["not_configured"]:
-        lines += ["", "## Not configured", ""]
-        lines += [
-            f"- {f}: its source is not set up, so every row says unavailable."
-            for f in board["not_configured"]
-        ]
     lines += ["", "## Proposed changes", ""]
     lines += [
         f"{i}. {c['change']} (basis: {c['basis']}, {c['days']} days)"
