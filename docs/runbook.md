@@ -4716,7 +4716,7 @@ percent left and the 7-day percent used; read from the previous run's copies, so
 most a minute old). From them it publishes the yield r (merges per 1 percent of
 weekly quota), the capacity C (percent left times r), the balance C - W and the
 clear-by forecast. It refreshes every run, with the summary. A missing or stale
-input (no status page, an unreadable ledger, a quota snapshot over an hour old, a
+input (no status page, a home's backlog unreadable, an unreadable ledger, a quota snapshot over an hour old, a
 history with nothing in the last 3 hours or covering less than 7 days) is a null
 field named in the block's `unknown`, never a zero; a helper that fails publishes
 `queue_runway: null` and the summary still goes out. Every input is a file the
