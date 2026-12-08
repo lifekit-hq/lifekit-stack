@@ -406,24 +406,30 @@ def test_deploy_runs_each_openclaw_phase_at_its_point_in_the_platform_sequence(
     assert "(0/3); project edge brought up as traefik only" in r.stderr
 
 
-def test_a_vault_without_the_learning_directory_holds_back_openclaw_and_learn_mcp(
+def test_a_vault_without_the_learning_directory_gets_it_and_every_phase_still_runs(
     env, tmp_path
 ):
     # docker would create the missing bind source empty and root-owned in the
-    # vault; the deploy leaves the running containers alone and goes red.
+    # vault; the deploy creates it as the vault's owner instead, warns that
+    # learnclaw's record has no page yet, and holds nothing back.
     (tmp_path / "memory/domains/learning/learning.md").unlink()
     (tmp_path / "memory/domains/learning").rmdir()
+    (tmp_path / "repo/compose/observability/prometheus").mkdir(parents=True)
     r, trace, _fake = full_deploy(
         env, tmp_path, env_text="LIFEKIT_TELEGRAM_CHAT=123\nLEARN_MCP_TOKEN=x\n"
     )
-    assert r.returncode != 0
-    assert not [m for m in map(marker, trace) if m and m.startswith("openclaw:")]
-    assert not [
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [m for m in map(marker, trace) if m and m.startswith("openclaw:")] == [
+        f"openclaw:{p}" for p in PHASES
+    ]
+    assert [
         line for line in trace if " -p learn-mcp " in f" {line} " and " up " in line
     ]
-    assert "OpenClaw phases held back:" in r.stderr
-    assert "learn-mcp: project learn-mcp held back:" in r.stderr
-    assert not (tmp_path / "memory/domains/learning").exists()
+    learning = tmp_path / "memory/domains/learning"
+    assert learning.is_dir()
+    assert learning.stat().st_uid == os.getuid()
+    assert not list(learning.iterdir())
+    assert "learning.md is missing; learnclaw's record writes fail" in r.stderr
 
 
 @pytest.mark.parametrize(

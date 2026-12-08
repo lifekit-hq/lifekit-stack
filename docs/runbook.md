@@ -1221,11 +1221,11 @@ holds only `learning.md`, and every other `domains/` page is read-only in the ga
 and learn-mcp.
 
 **The learning page's directory (operator, once, before the issue 918 merge deploys).** The page
-moves in the vault, a vault commit this repo never makes. Until the vault holds
-`domains/learning/learning.md`, `deploy.sh` holds back the OpenClaw phases and the learn-mcp
-`up` and goes red (docker would otherwise create the missing bind source empty and root-owned in
-the vault); the running containers keep their old `domains/` bind meanwhile. In the vault
-checkout, as its owner:
+moves in the vault, a vault commit this repo never makes. `deploy.sh` creates the empty
+`domains/learning/` as the vault's owner before any compose call (docker would otherwise create
+the missing bind source root-owned in the vault) and runs every phase. Until the page is in it,
+the deploy warns that `domains/learning/learning.md` is missing, and learnclaw's `record.py`
+and learn-mcp's `record_artefact` fail for want of the page. In the vault checkout, as its owner:
 
 ```bash
 cd /srv/memory
@@ -1240,7 +1240,8 @@ git commit -am "move the learning page into its own directory (lifekit-stack#918
 The `grep` rewrites the path mentions, the `[[domains/learning]]` and `[[domains/learning|…]]`
 wikilinks, and the `learning-record` row of `system/system-map.md`'s Data
 flow table; once that row names the new path, drop its provisional entry from
-`scripts/lint/data-flow-allowlist.yaml`. Then rerun the deploy (CI `workflow_dispatch`).
+`scripts/lint/data-flow-allowlist.yaml`. The running containers see the moved page through
+their `domains/learning/` bind at once; no redeploy is needed.
 
 **A store, path or format the table lacks** goes in the `rows:` section of
 `scripts/lint/data-flow-allowlist.yaml` with a `reason` and a `remove_by` date; an entry for an

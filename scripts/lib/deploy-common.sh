@@ -204,15 +204,17 @@ fail_later() { DEPLOY_FAILURES+=("$*"); printf '\033[1;31m✗ %s\033[0m\n' "$*" 
 warn() { printf '\033[1;33m! %s\033[0m\n' "$*" >&2; }
 
 # The learning page's own directory is the one read-write vault bind of the
-# gateway, the CLI and learn-mcp (issue 918). docker compose creates a missing
-# bind source as an empty root-owned directory, inside the vault; until the
-# vault holds the page there, the containers stay as they run and the deploy
-# goes red. Returns 0 (and queues the failure) when the page is missing.
-learning_page_missing() {
-  local page="${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning/learning.md"
-  [[ -f "${page}" ]] && return 1
-  fail_later "$1 held back: ${page} is missing; the running containers stay as they are (docs/runbook.md \"Actor data contracts\", the learning page's directory)"
-  return 0
+# gateway, the CLI and learn-mcp (issue 918). docker compose would create a
+# missing bind source empty and root-owned inside the vault, so the deploy
+# creates it as the vault's owner first. A missing page only costs learnclaw's
+# record, with a warning; every phase still runs.
+learning_dir_ensure() {
+  local dir="${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning"
+  if ! mkdir -p "${dir}"; then
+    fail_later "learning record: could not create ${dir}, the gateway's read-write bind (docs/runbook.md \"Actor data contracts\", the learning page's directory)"
+  elif [[ ! -f "${dir}/learning.md" ]]; then
+    warn "learning record: ${dir}/learning.md is missing; learnclaw's record writes fail until the page moves there (docs/runbook.md \"Actor data contracts\", the learning page's directory)"
+  fi
 }
 
 deploy_require_env_file() {
