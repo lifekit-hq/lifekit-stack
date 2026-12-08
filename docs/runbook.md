@@ -1243,6 +1243,15 @@ flow table; once that row names the new path, drop its provisional entry from
 `scripts/lint/data-flow-allowlist.yaml`. The running containers see the moved page through
 their `domains/learning/` bind at once; no redeploy is needed.
 
+Right after the move, converge the `learnclaw-morning` cron row, whose declared message now reads
+the new path. Move the page and converge the row together: with only one done, the morning turn
+reads a path that does not exist. Until the row is converged, the deploy's cron-declarations
+check reads red (the live message differs from the manifest):
+
+```bash
+cd /srv/lifekit-stack && sudo -u lifekit python3 scripts/cron/reconcile.py apply
+```
+
 **A store, path or format the table lacks** goes in the `rows:` section of
 `scripts/lint/data-flow-allowlist.yaml` with a `reason` and a `remove_by` date; an entry for an
 existing row adds its path or formats to it. The gate prints each entry and flags an expired one.

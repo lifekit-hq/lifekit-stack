@@ -618,9 +618,9 @@ def test_a_unit_smoke_refuses_a_never_path_outside_its_own_sandbox(repo, capsys)
             "| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |\n"
             "| vault | `/srv/memory` | md | gauge.sh |",
         ).replace(
-            "| vault | `/srv/memory` |",
+            "| vault | `/srv/memory` |\n",
             "| learning-record | `/srv/memory/domains/learning/learning.md` |\n"
-            "| fleet-view | `/var/lib/lifekit-fleet` |",
+            "| fleet-view | `/var/lib/lifekit-fleet` |\n",
         ),
     )
     ac.main(["--repo", str(repo), "--smokes"])
