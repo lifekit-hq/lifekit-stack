@@ -4300,18 +4300,22 @@ capping nothing, which is exactly what `--check` compares the ceiling for.
 
 ## Scheduled Docker image and build-cache prune
 
-`scripts/docker-prune-policy.sh` installs `lifekit-docker-prune.timer`, which
-runs nightly (03:30 with up to 30 minutes of random delay; `Persistent=true`
-catches up a missed run) as root:
+`scripts/docker-prune-policy.sh` installs `lifekit-docker-prune.timer`, the
+box's one Docker prune timer, which runs nightly (03:30 with up to 30 minutes
+of random delay; `Persistent=true` catches up a missed run) as root:
 
 ```bash
-docker image prune -af --filter "until=336h"
+docker image prune -af --filter "until=336h" --filter "label!=lifekit.keep=rollback"
 docker builder prune -af --filter "until=336h"
+docker volume prune -f
 ```
 
-Each prune prints its own `Total reclaimed space` line, tagged `[image]` or
-`[builder]`; read them with `journalctl -u lifekit-docker-prune.service`. The
-unit fails if either prune fails, after attempting both.
+Each prune prints its own `Total reclaimed space` line, tagged `[image]`,
+`[builder]` or `[volume]`; read them with `journalctl -u
+lifekit-docker-prune.service`. The unit fails if any prune fails or is
+refused, after attempting the rest. It never touches networks or named
+volumes (`volume prune` without `--all` removes anonymous volumes only), and
+it restarts neither dockerd nor a container.
 
 How it fits with the cache cap above: the cap is a size ceiling, this is an age
 floor. `until=336h` only touches build-cache records idle for two weeks
@@ -4324,6 +4328,17 @@ rebuilt on next use - for instance the image of a profile-gated service
 while its container does not exist; and a build stage nobody has run in two
 weeks re-runs.
 
+**Rollback images.** `image prune -a` removes every image no container uses,
+which includes `lifekit-openclaw:prev` (the [one-rollback
+rule](#the-one-rollback-rule)) once it is older than 14 days. The gateway
+Dockerfile stamps `LABEL lifekit.keep="rollback"` and `:prev` is a retag of
+the image that ran the previous version, so the `label!=` filter skips it. An
+image built before the label existed does not carry it, and a label cannot be
+added to an existing image: if any `*:prev` image lacks the label the script
+skips the image prune, still runs the builder and volume prunes, and fails the
+unit with the image names on stderr. To clear it, rebuild the running version
+from its commit (with the label) and tag it `:prev`.
+
 `bootstrap-vps.sh` installs it (root): the script writes a root-owned copy to
 `/usr/local/bin/lifekit-docker-prune.sh`, two units, and enables the timer. It
 never prunes while installing and never touches `daemon.json` or dockerd.
@@ -4334,57 +4349,24 @@ script or units reaches the timer only on the next root apply:
 ```bash
 sudo bash /srv/lifekit-stack/scripts/docker-prune-policy.sh           # install/refresh units, enable timer
 bash /srv/lifekit-stack/scripts/docker-prune-policy.sh --check         # read-only; exit 0 once converged
-sudo bash /srv/lifekit-stack/scripts/docker-prune-policy.sh --prune    # run both prunes now
+sudo bash /srv/lifekit-stack/scripts/docker-prune-policy.sh --prune    # run the prunes now
 ```
 
 To undo: `sudo systemctl disable --now lifekit-docker-prune.timer`, remove the
 copy and the two unit files (paths printed by `--check`), then `sudo systemctl
 daemon-reload`.
 
-## Weekly Docker image and anonymous-volume prune
-
-`scripts/docker-weekly-prune/` holds `lifekit-docker-weekly-prune.timer`
-(Sundays 04:15 with up to 30 minutes of random delay; `Persistent=true` catches
-up a missed run), run as root, same shape as the other host timers. It runs:
+This timer replaced a separate weekly `lifekit-docker-weekly-prune.timer`. A
+box that still has it installed retires it once (root):
 
 ```bash
-docker image prune -a -f --filter "label!=lifekit.keep=rollback"
-docker volume prune -f
+sudo systemctl disable --now lifekit-docker-weekly-prune.timer
+sudo rm -f /usr/local/bin/lifekit-docker-weekly-prune.sh \
+  /etc/systemd/system/lifekit-docker-weekly-prune.service \
+  /etc/systemd/system/lifekit-docker-weekly-prune.timer \
+  /var/lib/lifekit/installed/docker-weekly-prune
+sudo systemctl daemon-reload
 ```
-
-It never touches build cache (the nightly prune and the cache cap above own
-that), networks or named volumes (`volume prune` without `--all` removes
-anonymous volumes only), and it restarts neither dockerd nor a container. Read
-what each half reclaimed with `journalctl -u lifekit-docker-weekly-prune.service`
-(lines tagged `[image]` / `[volume]`).
-
-**Rollback images.** `image prune -a` removes every image no container uses,
-which includes `lifekit-openclaw:prev` (the [one-rollback
-rule](#the-one-rollback-rule)). The gateway Dockerfile stamps
-`LABEL lifekit.keep="rollback"` and `:prev` is a retag of the image that ran
-the previous version, so the filter skips it. An image built before the label
-existed does not carry it, and a label cannot be added to an existing image:
-if any `*:prev` image lacks the label the script skips the image prune, still
-runs the volume prune and fails the unit with the image names on stderr. The
-label reaches `:prev` on the first version bump after it merges; until then
-the unit stays red rather than delete the rollback image. To clear it sooner,
-rebuild the running version from its commit (with the label) and tag it
-`:prev`. The nightly `lifekit-docker-prune` above filters by age, not by
-label, and does not honour the keep label.
-
-**Operator step (install).** Merging does not install it, and
-`bootstrap-vps.sh` does not call the installer; run on the box when asked to
-enable it:
-
-```bash
-sudo bash /srv/lifekit-stack/scripts/docker-weekly-prune/install-docker-weekly-prune.sh
-systemctl list-timers 'lifekit-docker-weekly-prune*'
-```
-
-Once installed, the host unit gauge covers the timer (`lifekit-*.timer`). To
-undo: `sudo systemctl disable --now lifekit-docker-weekly-prune.timer`, remove
-`/usr/local/bin/lifekit-docker-weekly-prune.sh` and the two unit files under
-`/etc/systemd/system`, then `sudo systemctl daemon-reload`.
 
 ## Moving /tmp off RAM (agent scratch)
 
@@ -8768,7 +8750,7 @@ the rule, labels, what was done and the verification result:
 | `host-swap-and-ram-pressure` (warning) | As `host-ram-nearly-exhausted` | As `host-ram-nearly-exhausted` | R1 |
 | `textfile-collector-stale` (warning) | `journalctl -u <writer> -n 30`. Quota telemetry returning 429 is not exhaustion: log-only. Once the cause is fixed, start the writer unit once and verify the file's mtime advances | Unit file edits | Stale over 2 h for a non-quota file, or R2 |
 | `textfile-collector-scrape-error` (warning) | `docker logs compose-node-exporter-1 --tail 50`; a malformed repo gauge: ISSUE | | Still firing after 1 h |
-| `host-unit-down-or-failed` (warning) | `systemctl status <u>`, `journalctl -u <u> -n 50`. A failed one-shot unit may be reset (`reset-failed`) and started once after its cause is fixed; the weekly-prune red from an unlabelled `:prev` image is by design ("Rollback images"); repo bugs: ISSUE. Verify the unit is active | Runner units, docker, containerd, tailscaled and the prune units | Backup or verify unit red 2 nights; any unit red 24 h |
+| `host-unit-down-or-failed` (warning) | `systemctl status <u>`, `journalctl -u <u> -n 50`. A failed one-shot unit may be reset (`reset-failed`) and started once after its cause is fixed; the `lifekit-docker-prune` red from an unlabelled `:prev` image is by design ("Rollback images"); repo bugs: ISSUE. Verify the unit is active | Runner units, docker, containerd, tailscaled and the prune units | Backup or verify unit red 2 nights; any unit red 24 h |
 | `claude-quota-behind-pace` (warning) | Log-only: low usage is not a reason to change work | | Never |
 | `claude-quota-nearly-exhausted` (critical) | Log-only; pausing and resuming at the reset belongs to the fleet owner | | One report per weekly window, keyed by the reset date |
 | `claude-quota-runway-short` (warning) | Log-only: burning the quota down before the reset is intended | | Never |

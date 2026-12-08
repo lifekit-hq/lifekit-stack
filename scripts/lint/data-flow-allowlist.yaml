@@ -43,8 +43,6 @@ stores:
 units:
   - unit: scripts/alert-inbox/alert-inbox.service
     remove_by: 2027-02-26
-  - unit: scripts/docker-weekly-prune/lifekit-docker-weekly-prune.service
-    remove_by: 2027-02-26
   - unit: scripts/fleet-publisher/lifekit-fleet-publisher.service
     remove_by: 2027-02-26
   - unit: scripts/host-gauge/host-group-gauge.service

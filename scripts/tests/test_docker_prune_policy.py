@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -25,6 +26,7 @@ def host(tmp_path):
     )
     (bin_dir / "docker").write_text(
         f'#!/bin/sh\necho "docker $*" >> {log}\n'
+        '[ "$2" != ls ] || exit 0\n'
         '[ "$1" != "$DOCKER_FAIL" ] || { echo boom >&2; exit 1; }\n'
         'echo "Total reclaimed space: 1GB"\n'
     )
@@ -54,24 +56,155 @@ def host(tmp_path):
     return run
 
 
-def test_prune_runs_image_then_builder_with_the_age_floor_and_logs_reclaimed(host):
+def test_prune_runs_image_builder_volume_with_the_age_floor_and_keep_label(host):
     result = host("--prune")
 
     assert result.returncode == 0, result.stderr
     calls = host.log.read_text().splitlines()
-    assert calls == [
-        "docker image prune -af --filter until=336h",
+    assert [c for c in calls if " prune " in c] == [
+        (
+            "docker image prune -af --filter until=336h"
+            " --filter label!=lifekit.keep=rollback"
+        ),
         "docker builder prune -af --filter until=336h",
+        "docker volume prune -f",
     ]
     assert "  [image] Total reclaimed space: 1GB" in result.stdout
     assert "[builder]" in result.stdout
+    assert "[volume]" in result.stdout
 
 
-def test_prune_attempts_both_and_fails_when_one_fails(host):
+def test_prune_attempts_the_rest_and_fails_when_one_fails(host):
     result = host("--prune", DOCKER_FAIL="image")
 
     assert result.returncode == 1
-    assert "docker builder prune" in host.log.read_text()
+    log = host.log.read_text()
+    assert "docker builder prune" in log
+    assert "docker volume prune" in log
+
+
+def test_gateway_image_carries_the_keep_label():
+    dockerfile = (REPO / "compose/openclaw-gateway/Dockerfile").read_text()
+    assert 'LABEL lifekit.keep="rollback"' in dockerfile
+
+
+# A docker stand-in that keeps images in a JSON file and applies the `until`
+# and `label!=` filters the way dockerd does (ANDed: an image is removed only
+# when no container uses it, it is older than `until`, and it lacks the
+# label), so the tests check what survives, not just the command line.
+FAKE_DOCKER = r"""#!/usr/bin/env python3
+import json, os, sys
+state = os.environ["STATE"]
+args = sys.argv[1:]
+with open(state + "/calls", "a") as f:
+    f.write(" ".join(args) + "\n")
+images = json.load(open(state + "/images.json"))
+def filters():
+    return [args[i + 1] for i, a in enumerate(args) if a == "--filter"]
+if args[:2] == ["image", "ls"]:
+    for i in images:
+        for t in i["tags"]:
+            if t.endswith(":prev"):
+                print(t)
+elif args[:2] == ["image", "inspect"]:
+    for i in images:
+        if args[-1] in i["tags"]:
+            print(i["labels"].get("lifekit.keep", ""))
+elif args[:3] == ["image", "prune", "-af"]:
+    def removed(i):
+        if i["used"]:
+            return False
+        for f in filters():
+            if f.startswith("until="):
+                if i["age_h"] <= int(f.removeprefix("until=").removesuffix("h")):
+                    return False
+            elif f.startswith("label!="):
+                key, _, val = f.removeprefix("label!=").partition("=")
+                if i["labels"].get(key) == val:
+                    return False
+            else:
+                sys.exit(98)
+        return True
+    images[:] = [i for i in images if not removed(i)]
+    json.dump(images, open(state + "/images.json", "w"))
+    print("Total reclaimed space: 1GB")
+elif args[:2] in (["builder", "prune"], ["volume", "prune"]):
+    print("Total reclaimed space: 0B")
+else:
+    sys.exit(99)
+"""
+
+
+def image(tag, *, days, keep=False, used=False):
+    return {
+        "tags": [tag],
+        "labels": {"lifekit.keep": "rollback"} if keep else {},
+        "used": used,
+        "age_h": days * 24,
+    }
+
+
+@pytest.fixture
+def images(tmp_path):
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(FAKE_DOCKER)
+    (bin_dir / "docker").chmod(0o755)
+
+    def go(stock):
+        (tmp_path / "images.json").write_text(json.dumps(stock))
+        (tmp_path / "calls").write_text("")
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "--prune"],
+            env={
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "STATE": str(tmp_path),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        left = [
+            t
+            for i in json.loads((tmp_path / "images.json").read_text())
+            for t in i["tags"]
+        ]
+        calls = (tmp_path / "calls").read_text().splitlines()
+        return result, left, calls
+
+    return go
+
+
+def test_old_rollback_image_survives_while_old_unlabelled_image_goes(images):
+    result, left, _ = images(
+        [
+            image("lifekit-openclaw:prev", days=30, keep=True),
+            image("lifekit-openclaw:local", days=30, used=True),
+            image("old/thing:1", days=30),
+            image("fresh/thing:1", days=3),
+        ]
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert left == [
+        "lifekit-openclaw:prev",
+        "lifekit-openclaw:local",
+        "fresh/thing:1",
+    ]
+
+
+def test_unlabelled_prev_is_refused_not_pruned(images):
+    result, left, calls = images(
+        [image("lifekit-openclaw:prev", days=30), image("old/thing:1", days=30)]
+    )
+
+    assert result.returncode == 1
+    assert "lifekit-openclaw:prev" in result.stderr
+    assert left == ["lifekit-openclaw:prev", "old/thing:1"]
+    assert not any(c.startswith("image prune") for c in calls)
+    assert any(c.startswith("builder prune") for c in calls)
+    assert "volume prune -f" in calls
 
 
 def test_apply_installs_units_then_check_passes(host):
