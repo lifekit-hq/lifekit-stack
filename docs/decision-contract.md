@@ -96,7 +96,9 @@ The source is the fleet feed (`GET /api/fleet`, `decisions_open[]`). Each item c
 ```
 
 The recommended option comes first, there is at most one recommended option, and there are at
-most 6 options. `ask` is `null` when the call has none. The backend reads the item fresh on every
+most 6 options. An `ask` read from the call's `ask.json` may also carry `detail`: the full
+question text with each bundled item and its recommendation, at most 8000 characters, absent when
+the call has none. `ask` is `null` when the call has none. The backend reads the item fresh on every
 request and never trusts options sent by the browser.
 
 ### Request
