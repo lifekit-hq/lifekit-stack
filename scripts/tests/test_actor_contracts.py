@@ -638,17 +638,35 @@ def test_an_external_actor_without_its_table_fails_unless_awaiting(repo, capsys)
     assert rc == 1
     assert "FAIL missing: owner/worker:data-contract.md: no `## worker` section" in out
 
+    gone = repo / "gone"
     put(
         repo,
         "external.yaml",
-        REGISTRY.format(repo="owner/worker") + AWAITING.format(due="2026-12-01"),
+        REGISTRY.format(repo=gone) + AWAITING.format(due="2026-12-01"),
     )
-    rc, out = run(repo, capsys, "--contract", f"worker={empty}")
+    rc, out = run(repo, capsys)
     assert rc == 0, out
     assert (
         "awaiting EXPIRED (remove by 2026-12-01): external worker "
-        "(owner/worker:data-contract.md) - the table lands there (issue 919)"
+        f"({gone}:data-contract.md) - the table lands there (issue 919)"
     ) in out
+
+
+def test_awaiting_does_not_excuse_a_broken_draft(repo, capsys):
+    put(
+        repo,
+        "external.yaml",
+        REGISTRY.format(repo="owner/worker") + AWAITING.format(due="2027-02-26"),
+    )
+    empty = put(repo, "worker.md", "# nothing yet\n")
+    rc, out = run(repo, capsys, "--contract", f"worker={empty}")
+    assert rc == 1
+    assert f"no `## worker` section in {empty}" in out
+
+    typo = repo / "wroker.md"
+    rc, out = run(repo, capsys, "--contract", f"worker={typo}")
+    assert rc == 1
+    assert f"FAIL missing: owner/worker:data-contract.md: cannot read {typo}:" in out
 
 
 def test_an_external_contract_is_read_from_its_repository(repo, tmp_path, capsys):

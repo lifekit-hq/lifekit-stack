@@ -28,7 +28,7 @@ dsdevq/memory). The gate fails when:
 
   missing      an actor has no contract section, or a section names no actor (an
                external actor whose row carries `awaiting` is a note until its
-               table lands)
+               table lands, unless its table is a --contract draft)
   vocabulary   an entry's Store is not a Data flow row, its Path is not that row's
                path or under it, or a Writes Format is not one of the row's formats
   undeclared   a unit writes a path (ReadWritePaths=, StateDirectory=, a store-like
@@ -394,20 +394,17 @@ def load_external(
                 f"awaiting {tag}(remove by {due}): external {name} ({ext.where})"
                 f" - {aw['reason']}"
             )
+        ext.local = name in overrides
+        source = str(overrides[name]) if ext.local else ext.where
         try:
-            if name in overrides:
+            if ext.local:
                 text = overrides[name].read_text()
-                source = str(overrides[name])
-                ext.local = True
             else:
                 text = fetch(str(e["repo"]), str(e.get("ref") or "main"), path)
-                source = ext.where
         except (OSError, subprocess.SubprocessError) as err:
             msg = (getattr(err, "stderr", None) or b"").strip()
             msg = msg.decode(errors="replace") if isinstance(msg, bytes) else msg
-            ext.error = (
-                f"cannot read {ext.where}: {msg.splitlines()[-1] if msg else err}"
-            )
+            ext.error = f"cannot read {source}: {msg.splitlines()[-1] if msg else err}"
             out[name] = ext
             continue
         if text is None:
@@ -531,7 +528,7 @@ def check(fleet: Fleet, rows: list, notes: list[str] | None = None) -> list[str]
                     f"external {name}: its contract is in place, drop `awaiting` from "
                     f"{EXTERNAL.name}"
                 )
-        elif ext.awaiting:
+        elif ext.awaiting and not ext.local:
             notes.append(f"{ext.awaiting} [{ext.error}]")
         else:
             fail("missing", ext.where, ext.error)

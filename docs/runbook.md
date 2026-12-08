@@ -1116,7 +1116,8 @@ its row carries `awaiting` (a reason and a `remove_by` date): the gate prints it
 flags it once expired, and says when the table is in place and the entry can go. Before landing
 a table in its repo, check it from a lifekit-stack checkout with
 `python3 scripts/lint/actor-contracts.py --map /srv/memory/system/system-map.md --contract
-<actor>=<path to the draft>`.
+<actor>=<path to the draft>`; `awaiting` does not excuse a draft that cannot be read or has no
+section for the actor.
 
 **The gate** (`scripts/lint/actor-contracts.py`, CI job `data-flow`; locally
 `python3 scripts/lint/actor-contracts.py --map /srv/memory/system/system-map.md`) fails when:
