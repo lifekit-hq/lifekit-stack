@@ -2155,6 +2155,9 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     screens = root / "usr/local/bin/lifekit-fleet-screens.py"
     assert os.access(screens, os.X_OK)
     assert screens.read_text() == (DIR / "screen_changes.py").read_text()
+    runway = root / "usr/local/bin/lifekit-fleet-runway.py"
+    assert os.access(runway, os.X_OK)
+    assert runway.read_text() == (DIR / "queue_runway.py").read_text()
     scheduled = root / "usr/local/bin/lifekit-fleet-scheduled.py"
     assert os.access(scheduled, os.X_OK)
     assert scheduled.read_text() == (DIR / "scheduled.py").read_text()
@@ -8578,3 +8581,87 @@ def test_the_judge_lag_counts_from_the_newest_judged_day(homes):
 def test_an_unread_judge_publishes_no_lag_gauge(homes):
     assert homes.run(side_home(homes)).returncode == 0
     assert "fleet_scout_judge_lag_days" not in prom_values(homes)
+
+
+# --- queue runway ------------------------------------------------------------
+
+
+def merged_event(task_id, ts):
+    return {"v": 1, "ts": ts, "event": "task.merged", "task": task_id}
+
+
+def test_queue_runway_publishes_with_the_summary(homes):
+    vps = status_home(
+        homes.tmp,
+        "fm-vps",
+        [task("a1"), task("a2", state="in_flight"), task("a3", kind="ops")],
+        ledger=[merged_event("m1", NOW - 3600), merged_event("m2", NOW - 7200)],
+    )
+    metrics = homes.out / "metrics"
+    metrics.mkdir()
+    resets = NOW + 3 * 86400
+    (metrics / "quota-snapshot.json").write_text(
+        json.dumps(
+            {
+                "schema": "fleet-quota-snapshot.v1",
+                "generated_epoch": NOW - 60,
+                "windows": {
+                    "seven_day": {"percent_remaining": 40, "resets_at": resets}
+                },
+            }
+        )
+    )
+    (metrics / "quota.jsonl").write_text(
+        "".join(
+            json.dumps({"ts": ts, "slot": 1, "seven_day": {"percent_used": pct}}) + "\n"
+            for ts, pct in ((NOW - 8 * 86400, 10), (NOW - 600, 20))
+        )
+    )
+    result = homes.run(vps)
+    assert result.returncode == 0, result.stderr
+    block = homes.published()["queue_runway"]
+    assert block["schema"] == "fleet-queue-runway.v1"
+    assert block["computed_epoch"] == NOW
+    assert block["workable_queue"] == 2
+    assert block["host_steps_waiting"] == 1
+    assert block["inputs"]["merges_7d"] == 2
+    assert block["yield_per_percent"] == 0.2  # 2 merges / 10 percent
+    assert block["capacity"] == 8.0  # 40 percent x 0.2
+    assert block["balance"] == 6.0
+    assert block["unknown"] == {}
+
+
+def test_queue_runway_names_a_missing_quota_input_and_never_zeroes_it(homes):
+    vps = status_home(
+        homes.tmp, "fm-vps", [task("a1")], ledger=[merged_event("m1", NOW - 60)]
+    )
+    result = homes.run(vps)
+    assert result.returncode == 0, result.stderr
+    block = homes.published()["queue_runway"]
+    assert block["workable_queue"] == 1
+    assert block["inputs"]["merges_7d"] == 1
+    for field in ("yield_per_percent", "capacity", "balance", "clear_by_epoch"):
+        assert block[field] is None
+        assert block["unknown"][field] == "the quota history is unreadable"
+    assert block["clear_by_state"] == "unknown"
+
+
+def test_a_failing_runway_helper_publishes_a_null_queue_runway(homes):
+    vps = status_home(homes.tmp, "fm-vps", [task("a1")])
+    broken = homes.tmp / "broken.py"
+    broken.write_text("raise SystemExit(1)\n")
+    result = homes.run(vps, FLEET_QUEUE_RUNWAY=str(broken))
+    assert result.returncode == 0, result.stderr
+    assert "queue_runway.py failed" in result.stderr
+    assert homes.published()["queue_runway"] is None
+    assert homes.published()["status_page"]["records"]
+
+
+def test_a_runway_holding_a_credential_is_not_published(homes):
+    vps = status_home(homes.tmp, "fm-vps", [task("a1")])
+    leaky = homes.tmp / "leaky.py"
+    leaky.write_text('import json\nprint(json.dumps({"x": "ghp_' + "a" * 36 + '"}))\n')
+    result = homes.run(vps, FLEET_QUEUE_RUNWAY=str(leaky))
+    assert result.returncode == 0, result.stderr
+    assert "looks like it holds a credential" in result.stderr
+    assert homes.published()["queue_runway"] is None

@@ -22,6 +22,7 @@ call boards (below, "Call boards") and the monthly ledger rotation (below, "Ledg
 | --- | --- | --- |
 | top | `published_epoch` | Publish time |
 | top | `status_page` | The living status page's sections (schema `fleet-status-page.v1`, below), or `null` when they could not be built |
+| top | `queue_runway` | How far the weekly quota gets through the open work (schema `fleet-queue-runway.v1`, below, "Queue runway"), or `null` when it could not be built |
 | top | `scheduled` | The fleet's scheduled work as one list: every repo timer, every OpenClaw cron row, and Kit's and Ledger's standing intents, active or recently expired (below, "Scheduled work"); `[]` when it cannot be built |
 | top | `homes[]` | One entry per home, in `FM_HOMES` order: `id`, `path`, `published`, `valid`, `reason`, and for a published home its `schema`, `generated_epoch`, `state`, `counts`, `invalidity` |
 | every item of every top-level list | `home_id` | The id of the home the item came from (`active_children`, `decisions_open`, `holds`, `queued`, `landed`, `endpoints`, `omitted`) |
@@ -183,6 +184,7 @@ the stamp's critical path. Order and cadence of a run:
 | ledger rotation (`FLEET_LEDGER_ROTATE`, see "Ledger rotation") | every run; a home rotates once a UTC month | `state/fleet-ledger-archive/` and `state/fleet-ledger.jsonl` in each fleet home | under 1 s (a home not due costs one glob; a 43 MB ledger rotates in about 1 s) |
 | homes (read each home, join boards, reports, hold origins) | every run | the merged summary | 8 s |
 | `status_page` (`fleet_status.py`) | every run | `status_page` in the summary | 3 s |
+| `queue_runway` (`queue_runway.py`) | every run | `queue_runway` in the summary | under 1 s |
 | publish (the summary, `fleet.prom`) | every run | `home-summary.json`, `fleet.prom` | under 1 s |
 | daily metrics, quota history and snapshot | every run | `metrics/` | under 1 s |
 | taken-for-you feed | every run | `taken-for-you.json` | under 1 s |
@@ -907,6 +909,56 @@ the record and its closed items). The dashboard's fleet page reads it from
 - **Brief.** `brief_date` is the one brief that carries the outcome: the first brief
   (`brief` `at`/`tz` in the config) after delivery that no other outcome holds, so a
   brief carries at most one outcome, three lines, and the 12-line cap holds.
+
+## Queue runway (`queue_runway`)
+
+One number pair for the owner: what the weekly quota still buys against the work
+that is open, and when the queue clears. `queue_runway.py` (beside the script;
+installed as `/usr/local/bin/lifekit-fleet-runway.py`; `FLEET_QUEUE_RUNWAY`
+overrides) builds it every run, after `status_page`, and the publisher puts it in
+the summary. The dashboard's fleet page reads it; the card is the dashboard's.
+
+| Field | Meaning |
+| --- | --- |
+| `schema`, `computed_epoch` | `fleet-queue-runway.v1`, the publish time |
+| `workable_queue` | **W**: the status page `records[]` that are `queued` or `in_flight`, of kind `ship` or `task`, with no `hold`, all on-host homes. A held record (a captain call, a date-gated `future` hold, the parked clip freeze, an outside wait) is the page's `held` state and never counts; `ops` (host steps), `captain`, `scout` and `trial` records are not queue work |
+| `yield_per_percent` | **r**: merges per 1 percent of weekly quota over the last 7 days, `inputs.merges_7d / inputs.quota_used_percent_7d` |
+| `capacity` | **C**: `inputs.weekly_percent_left × r`, the merges the quota still buys before the reset |
+| `balance` | `C − W`: positive is quota to spare this week, negative is items carried into next week |
+| `clear_by_epoch`, `clear_by_state` | The forecast time the queue empties (below), and `forecast`, `clear` (W is 0: `clear_by_epoch` is now), `not_within_horizon` (it does not empty within 8 weeks, or nothing merges: `clear_by_epoch` null) or `unknown` |
+| `host_steps_waiting` | `queued` `ops` records with no `hold`: host steps waiting for hands. Published beside the runway and never in W, C or the forecast: they do not clear with quota |
+| `inputs` | `merges_7d` (distinct home and task `task.merged` events in the last 7 days, every home's `state/fleet-ledger.jsonl`), `quota_used_percent_7d`, `weekly_percent_left`, `weekly_resets_at` and `quota_exhausted_at` (epoch), `merges_per_day` (`merges_7d / 7`), `intake_7d` and `intake_per_day` (`intake_7d / 7`) |
+| `unknown` | `{<field>: <reason>}` for every field above that is null because an input was missing or unusable; `{}` when everything is known |
+
+- **Quota inputs** are the publisher's own sanitised copies (above, "Quota history
+  and snapshot"), as the previous run left them: at most a run old, and no account
+  key is read. `weekly_percent_left` and `weekly_resets_at` are the snapshot's
+  `seven_day` window; the snapshot is unusable when it is missing, over an hour old
+  (the gauge refreshes every 5 minutes), has no `seven_day` window, or its reset has
+  passed. `quota_used_percent_7d` sums, per account slot in `quota.jsonl`, each
+  `seven_day.percent_used` sample's rise over the sample before it, and after a
+  reset (the reading drops, or `resets_at` moves by over an hour) the new window's
+  whole reading, from the last sample at or before 7 days ago; the history is
+  unusable when it has no sample in the last 3 hours or none within 2 hours of 7
+  days ago. 0 percent used leaves r unknown, never infinite.
+- **Merges** are unknown when any home's ledger cannot be read: a partial sum would
+  read as a slow week. An empty ledger is a real 0.
+- **Intake** is the `ship` and `task` records with no `hold`, open or done, whose
+  `created` date is today or one of the six UTC days before.
+- **Clear-by.** From now, merges drain the queue at a pace while new items arrive
+  at `intake_per_day`. This week the pace spends C by the quota tool's
+  `projected_exhausted_at` when the snapshot's `limiting_window` is `seven_day` and
+  it falls before the reset (`inputs.quota_exhausted_at`), else at
+  `merges_per_day` until C is spent or the week resets; from exhaustion to the reset
+  nothing merges and the queue only grows. Each later week buys `100 × r` merges at
+  `merges_per_day`. The first moment the queue reaches 0 is `clear_by_epoch`; 8
+  weeks without it is `not_within_horizon`.
+- **Unknown, never zero.** A null field is named in `unknown` with its reason, and a
+  field computed from it is null with the same reason. With no status page,
+  W, the host steps and the forecast are unknown; with no usable quota or ledger,
+  r, C, the balance and the forecast are. A helper that fails, overruns (30 s) or
+  prints anything matching a credential pattern publishes `queue_runway: null`;
+  the rest of the summary publishes as before.
 
 ## Daily fleet metrics (`OUT_DIR/metrics/daily.jsonl`)
 

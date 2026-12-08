@@ -91,6 +91,10 @@
 # lifekit-fleet-scheduled.json beside the script), systemd, and the gateway's
 # cron rows and Kit and Ledger standing intents cached in the state dir by the
 # slow "scheduled" section; [] when it cannot be built.
+# queue_runway weighs the workable queue against what the weekly quota still
+# buys (README "Queue runway"), from queue_runway.py beside this script
+# (FLEET_QUEUE_RUNWAY overrides; installed as lifekit-fleet-runway.py); null
+# when the helper fails, and an unusable input is a named unknown, never zero.
 # The dashboard never reads Lavish or fleet-home state. Writes TEXTFILE_DIR/fleet.prom:
 #   fleet_workers{state}                          active children by state, all homes
 #   fleet_decisions_open                          open captain decisions (aged ones too), all homes
@@ -1013,11 +1017,47 @@ publish_scheduled() {
 publish_scheduled
 tick scheduled
 
+# Queue runway (README "Queue runway"): queue_runway.py beside this script
+# (FLEET_QUEUE_RUNWAY overrides; installed as lifekit-fleet-runway.py) weighs the
+# workable queue from this run's status page records against the merges in each
+# home's ledger and the quota copies this publisher last wrote (at most one run
+# old). An unusable input is a null field named in the block's `unknown`; a
+# helper that fails, or output that looks like a credential, publishes null.
+publish_queue_runway() {
+  local here helper="${FLEET_QUEUE_RUNWAY:-}" args=() i
+  here="$(dirname "$(realpath "$0")")"
+  echo '[]' > "$work/runway.json"
+  if [[ -z "$helper" ]]; then
+    for helper in "$here/queue_runway.py" "$here/lifekit-fleet-runway.py" ""; do
+      [[ -z "$helper" || -r "$helper" ]] && break
+    done
+  fi
+  [[ -n "$helper" ]] || {
+    echo "fleet-publisher: no queue_runway.py; queue_runway not published" >&2
+    return 0
+  }
+  for i in "${!ids[@]}"; do args+=(--ledger "${ids[$i]}=${ledger_files[$i]}"); done
+  timeout 30 python3 -I "$helper" --now "$NOW" --status "$work/status.json" "${args[@]}" \
+    --quota-snapshot "$OUT_DIR/metrics/quota-snapshot.json" \
+    --quota-history "$OUT_DIR/metrics/quota.jsonl" > "$work/runway.out" || {
+    echo "fleet-publisher: queue_runway.py failed; queue_runway not published" >&2
+    return 0
+  }
+  if grep -Eq "$CREDENTIAL_RE" "$work/runway.out"; then
+    echo "fleet-publisher: queue_runway looks like it holds a credential; not publishing it" >&2
+  elif ! jq -c 'objects | [.]' "$work/runway.out" > "$work/runway.json" 2> /dev/null; then
+    echo "fleet-publisher: queue_runway.py printed no JSON object; queue_runway not published" >&2
+    echo '[]' > "$work/runway.json"
+  fi
+}
+publish_queue_runway
+tick queue_runway
+
 # One home: its summary as-is. More: the lists concatenated, and the fields
 # that describe the whole fleet aggregated over every home.
 jq -s --slurpfile homes "$work/homes.jsonl" --slurpfile remote "$work/remote.json" \
   --slurpfile status "$work/status.json" --slurpfile scheduled "$work/scheduled.json" \
-  --argjson now "$NOW" '
+  --slurpfile runway "$work/runway.json" --argjson now "$NOW" '
   . as $parts
   | if ($homes | length) == 1 then $parts[0]
     else ([$parts[] | to_entries[] | select(.value | type == "array") | .key] | unique) as $lists
@@ -1034,7 +1074,8 @@ jq -s --slurpfile homes "$work/homes.jsonl" --slurpfile remote "$work/remote.jso
     end
   | .homes = ($homes + $remote[0]) | .published_epoch = $now
   | .status_page = ($status[0][0] // null)
-  | .scheduled = ($scheduled[0] // [])' "$work/published.jsonl" > "$summary_tmp"
+  | .scheduled = ($scheduled[0] // [])
+  | .queue_runway = ($runway[0][0] // null)' "$work/published.jsonl" > "$summary_tmp"
 grep -Eq "$CREDENTIAL_RE" "$summary_tmp" && {
   echo "fleet-publisher: the published summary looks like it holds a credential; not publishing" >&2
   exit 3
