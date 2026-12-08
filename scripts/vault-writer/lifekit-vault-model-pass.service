@@ -25,6 +25,7 @@ ProtectSystem=strict
 # credential refresh), not a store.
 ReadWritePaths=/srv/memory -__ADMIN_HOME__/.claude -__ADMIN_HOME__/.claude.json
 # The admin account is in the docker group: the turn reads vault text, so it
-# gets no docker socket (/var/run is a link to /run) and no /run/user, whose
-# user-manager bus would start a docker command outside this sandbox.
-InaccessiblePaths=-/run/docker.sock -/run/user
+# gets no docker socket (/var/run is a link to /run), no /run/user, whose
+# user-manager bus would start a docker command outside this sandbox, and no
+# ~/.ssh, whose key would open a loopback ssh session outside it.
+InaccessiblePaths=-/run/docker.sock -/run/user -__ADMIN_HOME__/.ssh

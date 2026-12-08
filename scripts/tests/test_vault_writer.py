@@ -374,7 +374,7 @@ def test_relay_sends_each_new_call_once_and_commits_what_settled(repo, docker):
                 options={"a": "yes", "b": "no"},
                 rows="M6",
             ),
-            listed("new self", kind="self", rows="M2"),
+            listed("new self", kind="self", rows="M2", answer="page X's figure wins"),
             listed("new refused", title="t"),
         ],
         [
@@ -392,7 +392,12 @@ def test_relay_sends_each_new_call_once_and_commits_what_settled(repo, docker):
     assert decided(repo) == [
         {"key": "new filed", "verdict": "filed", "id": "c1"},
         {"key": "new refused", "verdict": "refused", "message": "no reason"},
-        {"key": "new self", "verdict": "recorded", "id": "s1"},
+        {
+            "key": "new self",
+            "verdict": "recorded",
+            "id": "s1",
+            "answer": "page X's figure wins",
+        },
         {"key": "old a", "verdict": "filed", "id": "c0"},
     ]
     assert (repo / "audits/m6-decided.json").read_text().endswith("]\n")
@@ -567,6 +572,9 @@ def test_the_turns_unit_hides_docker_and_the_user_bus_and_hands_off_the_calls(tm
     # the admin's lingering user manager listens on /run/user/<uid>/bus: a
     # `systemd-run --user` there would start docker outside the sandbox.
     assert "/run/user" in hidden
+    # the admin's key is in its own authorized_keys: a loopback ssh session
+    # would run docker outside the sandbox.
+    assert "/home/ops-nobody/.ssh" in hidden
     assert turn["Unit"]["OnSuccess"] == "lifekit-vault-owner-calls.service"
     owner = unit(units / "lifekit-vault-owner-calls.service")
     assert "InaccessiblePaths" not in owner["Service"]

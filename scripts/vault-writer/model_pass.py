@@ -36,12 +36,14 @@ one {"key", "envelope"} per call, and commits it. `relay` then sends each call
 that audits/m6-decided.json does not hold as settled through kit.py beside it
 (the relay `decide` over `docker exec` into the gateway), records each `filed`
 one in Kit's needs-you ledger the same way, and commits audits/m6-decided.json:
-one {"key", "verdict", "id"} per call of this run that a decide settled, the
-earlier object for a key the file held settled, and one {"key", "verdict":
+one {"key", "verdict", "id"} per call of this run that a decide settled (plus
+the envelope's "answer" for a recorded one), the earlier object for a key the
+file held settled, and one {"key", "verdict":
 "refused", "message"} per call refused, whose envelope the next week's turn
 fixes from the message before it is sent once more. A call unreachable or not
 well formed is left out, so the next week's run sends it again. A self call's
-edit waits for its `recorded` here: the turn makes it on the next run. The
+edit waits for its `recorded` here: the turn makes the stored answer's edit on
+the next run. The
 turn's reply goes to the journal.
 
 Environment: MODEL_PASS_VAULT (default /srv/memory), MODEL_PASS_CLAUDE (the
@@ -312,7 +314,11 @@ def relay(vault: Path, env: dict) -> int:
                 failed = True
                 continue
         say(f"{key!r}: {line['verdict']} {line['id']}")
-        decided.append({"key": key, "verdict": line["verdict"], "id": line["id"]})
+        record = {"key": key, "verdict": line["verdict"], "id": line["id"]}
+        answer = call["envelope"].get("answer")
+        if line["verdict"] == "recorded" and isinstance(answer, str):
+            record["answer"] = answer
+        decided.append(record)
     try:
         commit_decided(vault, env, decided)
     except (OSError, subprocess.SubprocessError) as exc:

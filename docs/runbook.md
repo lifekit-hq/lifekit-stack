@@ -992,8 +992,9 @@ times out (25 minutes), leaves no `audit | model pass:` line for today in `log.m
 it. The turn gets the prompt in `scripts/vault-writer/model-pass.md` on stdin, with Claude Code's
 file tools and shell, no MCP server, no settings and no session kept, on the `sonnet` alias
 (`MODEL_PASS_MODEL` overrides). The admin account is in the `docker` group, so the unit hides the
-docker socket and the account's user-manager bus (`InaccessiblePaths=/run/docker.sock /run/user`):
-the turn, which reads vault text, has no direct way to docker or the gateway. That does not confine
+docker socket, the account's user-manager bus and its ssh keys (`InaccessiblePaths=/run/docker.sock
+/run/user ~/.ssh`): the turn, which reads vault text, has no docker socket, no `systemd-run --user`
+and no key for a loopback `ssh` session, the ways to docker or the gateway outside this sandbox. That does not confine
 what it writes: the vault is still run later by accounts in the `docker` group (memory-sync's git,
 the audit's scripts, the owner-calls unit's commit), and Claude Code's home (`~/.claude`,
 `~/.claude.json`) stays writable for its session, so a hook or MCP server written there runs in the
@@ -1042,13 +1043,14 @@ holding `.model-pass`. It sends only a well-formed envelope whose subject is `me
 each key once. A call a matrix row answers
 is a self call: `recorded` (or `refused-ruled` / `refused-repeat` when a ruling or his earlier
 answer settles it), never posted. The relay step makes no edit, so no edit precedes its verdict:
-the turn makes the edit a self call's answer names only once `audits/m6-decided.json` holds its key
-as `recorded`, on the next week's run, and an answer a ruling implies is not applied by the pass. Only a `filed` verdict reaches the owner: a needs-you ledger entry whose id
+a `recorded` self call's object in `audits/m6-decided.json` keeps the envelope's `answer`, and the
+turn makes the edit that stored answer names (never one it rebuilt that week) on the next week's run, and an answer a ruling implies is not applied by the pass. Only a `filed` verdict reaches the owner: a needs-you ledger entry whose id
 is the call id, whose ask and options are the envelope's title and options, and whose context quotes
 its rows; a filed call the ledger refuses fails the unit and is left out. Kit's main session raises every open entry at its
 next needs-you digest; the cron's `sessions_send` to `agent:kit:main` has no host form and is not
 needed for that. Each call is decided once: `audits/m6-decided.json` (vault-side state, not a
-knowledge page) holds one `{key, verdict, id}` per decided call, and one `{key, verdict: "refused",
+knowledge page) holds one `{key, verdict, id}` per decided call (plus `answer` for a recorded self
+call), and one `{key, verdict: "refused",
 message}` per call fleet-policy refused. There is one call per finding, keyed
 on its rule and path plus the one thing its detail names when the rule can flag several
 on that path (the adapter of an `adapter-unverified` finding), and one per M3 subject,

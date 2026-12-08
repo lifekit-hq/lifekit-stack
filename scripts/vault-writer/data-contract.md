@@ -39,7 +39,8 @@ One `claude -p` turn in the vault on the findings the weekly audit wrote today, 
 each call in `audits/m6-calls.json` that `audits/m6-decided.json` does not hold as settled through
 `kit.py` over `docker exec`: the relay `decide` runs Kit's `secondmate-relay` skill in the gateway
 (fleet-policy writes its own `p16.jsonl`), and a filed call is recorded by Kit's `needs_you.py` in
-the gateway. It commits `audits/m6-decided.json` as `memory-model`.
+the gateway. It commits `audits/m6-decided.json` as `memory-model`, keeping a recorded self call's
+`answer`, the one edit the next week's turn may make for it.
 
 ### Reads
 
