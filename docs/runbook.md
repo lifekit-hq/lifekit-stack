@@ -8155,6 +8155,7 @@ account:
 
 ```bash
 sudo bash /srv/lifekit-stack/scripts/rotate/install-memory-rotate.sh
+systemctl list-timers 'memory-rotate*'
 sudo systemctl start memory-rotate.service && systemctl show memory-rotate.service -p Result
 ```
 
@@ -8183,15 +8184,6 @@ docker exec openclaw-openclaw-gateway-1 sh -c '
   msg=$(printf %s "$job" | jq -r .payload.message)
   new=$(printf %s "$msg" | sed "s|~/memory/topics.yaml|~/.life-state/morning-brief/topics.yaml|g")
   if [ "$new" != "$msg" ]; then openclaw cron edit "$id" --message "$new" >/dev/null && echo repointed; else echo unchanged; fi'
-```
-
-**Operator step (live install):** the installer writes `/usr/local/bin` and
-`/etc/systemd/system`, so a merge does not install it (the deploy only reports
-drift). Run on the box, as the admin account:
-
-```bash
-sudo bash /srv/lifekit-stack/scripts/rotate/install-memory-rotate.sh
-systemctl list-timers 'memory-rotate*'
 ```
 
 ### lifekit Claude Code home
