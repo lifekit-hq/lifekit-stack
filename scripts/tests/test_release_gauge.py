@@ -462,6 +462,32 @@ def test_ensure_installers_are_deploy_steps_not_host_steps(tmp_path, stack):
     assert step["command"] == "bash /srv/lifekit-stack/scripts/b/ensure-b.sh"
 
 
+def test_user_skills_is_a_host_step_run_as_the_admin_account_without_sudo(
+    tmp_path, stack
+):
+    # Under sudo HOME is /root, so the installer would fill /root/.claude/skills
+    # and stamp the component current; the step must name no sudo.
+    stack.commit(
+        T0 + 10,
+        **{
+            "scripts__release-gauge__components.txt": "user-skills scripts/claude-home\n",
+            "scripts__claude-home__install-user-skills.sh": (
+                'bash "${HERE}/../lib/install-stamp.sh" user-skills\n'
+            ),
+        },
+    )
+    steps = tmp_path / "steps.json"
+    behind_report(tmp_path, stack, expect=1, steps=steps)
+    (step,) = json.loads(steps.read_text())
+    assert step == {
+        "component": "user-skills",
+        "why": "unstamped",
+        "kind": "host",
+        "command": "as the admin account: bash "
+        "/srv/lifekit-stack/scripts/claude-home/install-user-skills.sh",
+    }
+
+
 def test_every_real_component_has_a_known_installer():
     # A component whose stamping script cannot be found would be reported
     # "unknown" with no command to run; the manifest and the installers must agree.

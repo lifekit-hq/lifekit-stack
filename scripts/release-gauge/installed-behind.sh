@@ -70,6 +70,8 @@ installer_of() {
 # The exact command for a component's installer. An install-*.sh is a root step
 # on the box; its required variables (`${VAR:?...}`) are shown as placeholders,
 # and fleet-publisher's FM_HOMES (read with a fallback, so not `:?`) likewise.
+# user-skills installs into the running account's own ~/.claude, so it runs as
+# the admin account, never under sudo (which would install into /root).
 installer_command() {
   local c="$1" rel stack="${LIFEKIT_STACK_DIR:-/srv/lifekit-stack}" env_words="" v
   rel="$(installer_of "$c")"
@@ -79,6 +81,10 @@ installer_command() {
   }
   if [[ "$(basename "$rel")" == ensure-* ]]; then
     printf 'deploy\tbash %s/%s\n' "$stack" "$rel"
+    return 0
+  fi
+  if [[ "$c" == user-skills ]]; then
+    printf 'host\tas the admin account: bash %s/%s\n' "$stack" "$rel"
     return 0
   fi
   while read -r v; do
