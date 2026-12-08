@@ -52,52 +52,6 @@ rules:
   cron_model_agents: [kit]
 
 jobs:
-  - name: planning-reminder
-    agent: kit
-    enabled: true
-    display_name: Weekly planning reminder
-    description: >-
-      A fixed one-line reminder of the weekly planning session, Mondays at
-      10:00, in Kit's Telegram chat. A command payload: no model turn, nothing
-      read. Declared by scripts/ensure-planning-reminder.sh (source:
-      lifekit-stack).
-    schedule: {cron: "0 10 * * 1", tz: Europe/Dublin, exact: true}
-    session: isolated
-    command:
-      argv: [echo, "Monday planning session: time to open this week's planning session."]
-      timeout_seconds: 60
-      no_output_timeout_seconds: 30
-      output_max_bytes: 1000
-    delivery: {channel: telegram, account: default, to: owner}
-    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
-
-  - name: learnclaw-weekcount
-    agent: learnclaw
-    enabled: true
-    display_name: Learnclaw weekly count file
-    description: >-
-      Writes the weekly LeetCode count line (weekly-count.json in learnclaw's
-      workspace) at 07:10 Monday to Saturday for learnclaw-morning to quote; a
-      command payload, so an unreadable record fails the run; sends nothing.
-      Declared by scripts/ensure-learnclaw-weekcount.sh (source:
-      lifekit-stack).
-    schedule: {cron: "10 7 * * 1,2,3,4,5,6", tz: Europe/Dublin, exact: true}
-    session: isolated
-    command:
-      argv:
-        - python3
-        - /home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py
-        - weekfile
-        - --out
-        - /home/node/.openclaw/agents/learnclaw/workspace/weekly-count.json
-        - --target
-        - "20"
-      timeout_seconds: 60
-      no_output_timeout_seconds: 30
-      output_max_bytes: 1000
-    delivery: {channel: telegram, account: reading, to: owner}
-    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
-
   - name: learnclaw-morning
     agent: learnclaw
     enabled: true

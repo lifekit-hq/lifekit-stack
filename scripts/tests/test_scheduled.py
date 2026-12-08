@@ -497,8 +497,6 @@ def test_the_manifest_lists_every_repo_timer_and_declared_row():
     assert set(names.values()) == {"scripts/cron/manifest.yaml"}
     assert {"ledger-pulse", "needs-you-mail-reader", "job-queue-drain"} <= set(names)
     agents = {c["name"]: c["agent"] for c in doc["cron"]}
-    assert agents["planning-reminder"] == "kit"
-    assert agents["learnclaw-weekcount"] == "learnclaw"
     assert agents["doc-door"] == "reader"
     assert agents["needs-you-digest"] == "kit"
     assert agents["needs-you-mail-reader"] == "kit"

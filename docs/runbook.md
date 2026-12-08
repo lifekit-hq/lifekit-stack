@@ -2126,20 +2126,20 @@ transfer" and confirm the reply names a date about 90 days out. **Rollback:** re
 git, then replace the text between and including the two `lifekit:standing-intents` marker
 lines with the one-line rule the block opens with.
 
-### Kit's workout log and gym-day nudge
+### Kit's workout log
 
-Kit logs a gym session from one typed or spoken line and confirms it in one line, answers
-"what did I do last <lift>", and on gym days at 21:00 nudges the owner when nothing is
-logged for the day.
+Kit logs a gym session from one typed or spoken line and confirms it in one line, and answers
+"what did I do last <lift>". It sends no scheduled nudge: the gym-day 21:00 `workout-nudge` row
+was retired (decision D3a, issue 840; "Retired cron rows").
 
 - **CLI:** `workout-claw` is baked into the gateway image, pinned in
   `compose/openclaw-gateway/package.json` and bumped by Dependabot like the agent CLIs.
   Its data stays at `${LIFEKIT_STATE_DIR_HOST}/state/workout-claw` (mounted as
   `~/.workout-claw`). The host checkout `/srv/workout-claw` is no longer mounted or
   installed; it can be deleted once the image with the pin has deployed.
-- **Skill:** `skills/workout-log` (`SKILL.md` + `nudge.sh`), installed into kit's
-  workspace by `scripts/ensure-workout-log.sh`, which also reports kit's allowlist and the
-  cron read-only. Voice notes reach kit already transcribed (OpenClaw's audio
+- **Skill:** `skills/workout-log` (`SKILL.md` + `wger.py`), installed into kit's
+  workspace by `scripts/ensure-workout-log.sh`, which also reports kit's allowlist
+  read-only. Voice notes reach kit already transcribed (OpenClaw's audio
   auto-detection, the local `whisper` CLI in the image).
 
   **Voice-note transcription model.** `tools.media.models` in
@@ -2153,12 +2153,6 @@ logged for the day.
   `docker exec openclaw-openclaw-gateway-1 sh -c 'whisper <audio file> --model base --fp16 False --output_dir <scratch dir>'`.
   A cached `large-v3-turbo.pt` in the whisper cache is unused and safe for the operator
   to delete.
-- **Nudge:** the `workout-nudge` cron, a command payload that runs `nudge.sh` (no model
-  turn). Its day-of-week field is the gym-days setting: host state in the gateway's cron
-  store, never in git. `nudge.sh` asks `workout-claw summary` for today (the gateway's
-  local date): nothing logged prints one nudge line, which the cron announces to Telegram;
-  a logged session prints `NO_REPLY`, which the scheduler suppresses; a workout-claw error
-  exits 1, so the failure alert fires instead of a wrong nudge.
 
 Operator steps, once per host, after the PR has deployed (the deploy rebuilt and
 recreated the gateway with the baked CLI). Run as lifekit on the VPS:
@@ -2176,107 +2170,16 @@ docker exec "$G" npm ls -g --depth=0 workout-claw   # the version pinned in pack
 docker exec "$G" node -e 'const c=require(process.env.OPENCLAW_CONFIG_PATH);const s=c.agents.entries.kit.skills;if(!Array.isArray(s))process.exit(1);if(!s.includes("workout-log"))s.push("workout-log");process.stdout.write(JSON.stringify({agents:{entries:{kit:{skills:s}}}}))' > /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
-
-# 3. The nudge. GYM_DAYS is the cron day-of-week list (0-6, Sunday is 0; e.g. 1,3,5);
-#    the chat is the owner's, from the env file. `cron add` has no failure-alert
-#    flags, so the edit sets them.
-GYM_DAYS=<gym days>
-CHAT=$(sed -nE 's/^[[:space:]]*LIFEKIT_TELEGRAM_CHAT=["'"'"']?([0-9-]+)["'"'"']?[[:space:]]*$/\1/p' \
-  /srv/lifekit-secrets/stack.env)
-docker exec "$G" openclaw cron add \
-  --name workout-nudge \
-  --description "Gym days 21:00: nudge the owner when no workout is logged today. Declared in docs/runbook.md (source: lifekit-stack)." \
-  --agent kit --session isolated \
-  --cron "0 21 * * ${GYM_DAYS}" --tz "$(docker exec "$G" printenv TZ)" --exact \
-  --command-argv '["sh","/home/node/.openclaw/agents/kit/workspace/skills/workout-log/nudge.sh"]' \
-  --timeout-seconds 20 --no-output-timeout-seconds 10 --output-max-bytes 1000 \
-  --announce --channel telegram --account default --to "$CHAT"
-ID=$(docker exec "$G" openclaw cron list --json \
-  | docker exec -i "$G" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write((j.jobs||j).find(x=>x.name==="workout-nudge").id)})')
-docker exec "$G" openclaw cron edit "$ID" \
-  --failure-alert --failure-alert-after 1 \
-  --failure-alert-mode announce --failure-alert-channel telegram \
-  --failure-alert-account-id default --failure-alert-to "$CHAT"
 ```
 
 - **Kit's `AGENTS.md`** is live host state, merged by hand: its workout routing points
   typed or spoken session lines and "what did I do last <lift>" at the `workout-log`
   skill. A planned-session flow the workspace already has (a "done" reply that logs the
   day's plan) stays; the skill defers to it.
-- **One nudge:** any older gym nudge in kit's workspace (a sweep script or cron prompt
-  that names fixed gym days) loses its gym part, so the owner gets one nudge, on the days
-  this cron names.
-- **Changing the gym days:** `docker exec "$G" openclaw cron edit "$ID" --cron "0 21 * * <days>"`.
-- **Verify:** `docker exec "$G" sh /home/node/.openclaw/agents/kit/workspace/skills/workout-log/nudge.sh`
-  prints the nudge line on a day with nothing logged and `NO_REPLY` once a session is
-  logged; it reads only. Then send kit one session line and check the one-line confirm
-  matches `workout-claw summary`.
-- **Rollback:** `docker exec "$G" openclaw cron rm "$ID"`, re-apply kit's old skills list, and remove the
-  skill folder from kit's workspace. The CLI pin rolls back with the image ("Rolling back
-  OpenClaw").
-- **Not declared in git.** `scripts/cron/manifest.yaml` does not name `workout-nudge`, so the
-  deploy's cron declarations check applies only its store-wide rules to it ("Cron declarations
-  check"): the row above is an operator step and its live state is the operator's. Running step 3 twice leaves two rows of the same name; keep one with
-  `cron rm <id>` (the 2026-11-26 check found one enabled and one disabled copy).
-
-### Kit's evening day plan (command cron)
-
-This row is an operator step, not declared in `scripts/cron/manifest.yaml`, so the deploy's cron
-declarations check applies only its store-wide rules to it. It may be paused live (the 2026-11-26 check found it
-disabled): `docker exec "$G" openclaw cron enable <id>` turns it back on, and nothing in git
-expects either state.
-
-The 21:00 `evening-day-plan` row is a command payload, not an agent turn: its message is a
-fixed line, so a model only paid for reading two CLIs and copying numbers.
-`skills/workout-log/day-check.sh <kcal target> <protein target g>` (installed with the
-workout-log skill by `scripts/ensure-workout-log.sh`) runs `nutrition-claw summary` and
-`workout-claw summary` for today and prints the whole delivery line:
-
-```
-Day check | nutrition 1840kcal/2278 160g -> 112g under | gym Wed: done (legs) | tomorrow's priorities?
-```
-
-kcal is eaten/target; the protein part is target -> eaten, then `under`, `over` or
-`on target`; the gym part is `done (<muscle groups>)` or `no session`. The two targets are
-the owner's numbers from the vault health page and live in the cron row (host state),
-never in git. If either CLI fails or its summary lacks the numbers, the script prints
-the reason on stderr and exits 1, so the failure alert fires instead of a wrong line.
-`day-check.sh` passes `--date "$(date +%F)"` (the gateway's TZ) to both CLIs, reads `consumed` under
-the `calories_kcal` and `protein_g` blocks, prefers the CLI's own `goal` over the arguments, and
-names the distinct exercise `muscle` values (falling back to `muscle_group`). Rehearse read-only:
-`docker exec -i "$G" sh -s -- <kcal> <protein-g> < skills/workout-log/day-check.sh`.
-
-Operator steps, after the PR has deployed and `ensure-workout-log.sh` has run. Run as
-lifekit on the VPS; read the old row first (`cron show`), and keep its delivery
-destination if it differs from the owner's Telegram chat below:
-
-```bash
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
-docker exec "$G" sh /home/node/.openclaw/agents/kit/workspace/skills/workout-log/day-check.sh <kcal> <protein-g>   # rehearse: prints the line, sends nothing
-OLD=$(docker exec "$G" openclaw cron list --json \
-  | docker exec -i "$G" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write((j.jobs||j).find(x=>x.name==="evening-day-plan").id)})')
-docker exec "$G" openclaw cron show "$OLD"   # note the schedule and delivery
-CHAT=$(sed -nE 's/^[[:space:]]*LIFEKIT_TELEGRAM_CHAT=["'"'"']?([0-9-]+)["'"'"']?[[:space:]]*$/\1/p' \
-  /srv/lifekit-secrets/stack.env)
-docker exec "$G" openclaw cron rm "$OLD"
-docker exec "$G" openclaw cron add \
-  --name evening-day-plan \
-  --description "21:00 day check: nutrition and gym lines printed by day-check.sh, no model turn. Declared in docs/runbook.md (source: lifekit-stack)." \
-  --agent kit --session isolated \
-  --cron "0 21 * * *" --tz "$(docker exec "$G" printenv TZ)" --exact \
-  --command-argv '["sh","/home/node/.openclaw/agents/kit/workspace/skills/workout-log/day-check.sh","<kcal>","<protein-g>"]' \
-  --timeout-seconds 20 --no-output-timeout-seconds 10 --output-max-bytes 1000 \
-  --announce --channel telegram --account default --to "$CHAT"
-ID=$(docker exec "$G" openclaw cron list --json \
-  | docker exec -i "$G" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write((j.jobs||j).find(x=>x.name==="evening-day-plan").id)})')
-docker exec "$G" openclaw cron edit "$ID" \
-  --failure-alert --failure-alert-after 1 \
-  --failure-alert-mode announce --failure-alert-channel telegram \
-  --failure-alert-account-id default --failure-alert-to "$CHAT"
-```
-
-Rollback: `cron rm "$ID"` and re-add the old prompt row from the `cron show` output.
+- **Verify:** send kit one session line and check the one-line confirm matches
+  `workout-claw summary`.
+- **Rollback:** re-apply kit's old skills list and remove the skill folder from kit's
+  workspace. The CLI pin rolls back with the image ("Rolling back OpenClaw").
 
 ### Shared job queue
 
@@ -3712,7 +3615,7 @@ Kit's Sunday 18:00 `goal-weekly-checkin` reads that count from learnclaw instead
   (default today, Dublin).
 - **The cron.** `scripts/ensure-leetcode-daily.sh` declares `leetcode-daily`: agent `learnclaw`, `30 17 * * 1,3,5,6`
   Europe/Dublin, isolated, announce to Telegram account `reading` at the owner chat, failure alert through
-  Kit's `default` account. It is a **command payload** (like `workout-nudge`): the row runs
+  Kit's `default` account. It is a **command payload**: the row runs
   `python3 .../daily.py next --record --push` directly, with no model turn, and announces its stdout. The script
   refuses a schedule that can fire on Tuesday, Thursday or Sunday, replaces a row that is still the old agent
   turn (`cron rm`, then add as a command), and after converging re-reads the live row and exits 1 unless the
@@ -3779,12 +3682,12 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   is at most 30 minutes old, `mirror newest session <date>, PC off since <date>` when it is older (a stale copy,
   never `mirror unreadable`), `mirror newest session <date>, never synced` only when the file is absent;
   `mirror unreadable` stands in for the first part only when the mirror holds no session file; (4) the weekly count of problems solved by hand, `<weekday> <n>/<target>` (`Mon 0/20`),
-  quoted by the model from `weekly-count.json` and never counted by it (#620): `learnclaw-weekcount`, a command job
-  at 07:10 (below), runs `daily.py weekfile`, the tested counter behind `daily.py week` (latest row per
-  `leetcode: <slug>` topic, status `done`, dated Monday to Sunday, so it resets on Monday). The turn writes the
+  quoted by the model from `weekly-count.json` and never counted by it (#620). The turn writes the
   file's `line` only when its `for_date` is today; otherwise, or if the file is unreadable, the line says
-  `<weekday> count unreadable`, never 0. The target is the row's `--target` argument in `scripts/cron/manifest.yaml`
-  (20, week of 2026-11-23); change it there and run `python3 scripts/cron/reconcile.py apply`. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
+  `<weekday> count unreadable`, never 0. No cron writes that file: its 07:10 `learnclaw-weekcount` job was
+  declared but never created live, and issue 840 dropped it ("Retired cron rows"), so line 4 reads `count unreadable`.
+  `daily.py weekfile --out <file> --target <n>` (the tested counter behind `daily.py week`) still writes it by
+  hand. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
 - **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`), the vault page `domains/learning.md` and `weekly-count.json`, and nothing
   else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
@@ -3801,12 +3704,6 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   live row and exits 1 (naming the field) unless the agent, schedule and its timezone, message, tool list, model, isolated
   session and delivery (announce, Telegram, `reading`, owner chat) are the declared ones.
   Tests: `scripts/tests/test_learnclaw_morning.py`.
-- **The count file.** `scripts/ensure-learnclaw-weekcount.sh` declares `learnclaw-weekcount`: agent `learnclaw`,
-  `10 7 * * 1,2,3,4,5,6` Europe/Dublin, a command payload (no model turn) that runs
-  `daily.py weekfile --out <workspace>/weekly-count.json --target <target>`, replacing the file atomically with
-  `{"for_date", "line"}`. It prints `NO_REPLY`, so nothing is sent. A record that cannot be read writes
-  `<weekday> count unreadable` and exits 1, so the failure alert fires. The script re-reads the live row and exits 1
-  unless schedule, agent, argv and delivery are the declared ones. Tests: `scripts/tests/test_leetcode_daily.py`.
 - **Cost.** One short model turn a day; the turn reads a page and a few session files.
 
 **Apply** (once, after the PR merges and the deploy has run; the `reading` account must already be enabled and
@@ -3817,7 +3714,6 @@ again after every change to the unit, such as #691's `.synced-at`), then pull an
 LH_SYNC_HOST=<PC tailnet name> LH_SYNC_USER=<PC account> \
   /srv/lifekit-stack/scripts/learnharness-sync/install-learnharness-sync.sh   # as the admin account
 sudo systemctl start learnharness-sync.service                                 # fills the workspace copy now
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-weekcount.sh
 sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
 ```
 
@@ -3839,31 +3735,6 @@ docker exec "$GW" openclaw cron run "$ID" --expect-final --json
 **Undo.** Pause: `openclaw cron disable <id>` (the next run of the ensure script enables it again, so stop
 running it). Retire: `openclaw cron rm <id>` and revert the PR. The mirror, the learning page and the record are
 untouched either way.
-
-### Weekly planning reminder (`planning-reminder`, #619)
-
-A recurring reminder from Kit for the owner's weekly planning session: every Monday at 10:00 Europe/Dublin, one
-fixed line in Kit's own Telegram chat (account `default`) pointing at the planning session and nothing else.
-
-- **What the row is.** `scripts/ensure-planning-reminder.sh` declares `planning-reminder`: agent `kit`,
-  `0 10 * * 1` Europe/Dublin, isolated, a command payload (`echo` of one fixed line), announce to Telegram
-  `default` at the owner chat, failure alert after one failure. No model turn runs and nothing is read, so the
-  message cannot carry vault, mail or calendar content. The owner chat id comes from `LIFEKIT_TELEGRAM_CHAT` in the
-  host env file (or `PLANNING_REMINDER_CHAT`) and is never written to git.
-- **Fail closed.** The script exits 1 with a plain reason when the owner chat id cannot be resolved (it never
-  guesses a target) or when the cron is not Monday only, and exits 1 naming the field when the re-read live row
-  differs from the declared one. A re-run on a converged row changes nothing (it only re-enables a paused row).
-  Tests: `scripts/tests/test_planning_reminder.py`.
-
-**Apply** (on the host, after the PR merges and the deploy has run; a separate gated step):
-
-```bash
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-planning-reminder.sh
-```
-
-**Remove.** Pause: `openclaw cron disable <id>` (a later run of the ensure script enables it again, so stop running
-it). Retire: `openclaw cron rm <id>` inside the gateway (`docker exec <gateway> openclaw cron list --all --json`
-shows the id) and revert the PR.
 
 ### Kit one-shot notice (`kit-notify.sh`, #725)
 
@@ -4064,8 +3935,50 @@ means git and live disagree, and the fix is a decision, not a retry.
 Read-only, any time: `bash /srv/lifekit-stack/scripts/check-cron-declarations.sh`. The old per-row
 `scripts/ensure-*.sh --check` scripts stay until this check is clean on the box; the deploy still runs
 `ensure-doc-door.sh`, whose row the manifest declares the same way. Rows the manifest does not name
-(operator steps in this runbook, such as `workout-nudge` and `evening-day-plan`, and rows agents add
-themselves) get the rules only. Skills (stage 2) and agents (stage 3) follow in their own issues.
+(operator steps in this runbook and rows agents add themselves) get the rules only. Skills (stage 2) and
+agents (stage 3) follow in their own issues.
+
+### Retired cron rows (issue 840)
+
+Decision D3a (2026-11-13) retired the Monday, Wednesday and Friday 21:00 `workout-nudge`. Six rows sat
+disabled in the store: `Proactive check (career)`, `evening-day-plan`, `evening_log_sweep`,
+`heartbeat-finance`, `revisit-0016-queue-mechanics` and a second `workout-nudge`. Two declared jobs,
+`learnclaw-weekcount` and `planning-reminder`, were never created live, so the check reported them missing.
+The repo dropped the two declarations, their `ensure-*.sh` scripts, and `nudge.sh` and `day-check.sh` (the
+commands behind `workout-nudge` and `evening-day-plan`); `scripts/tests/test_cron_check.py` fails if any of
+the eight names comes back as a declaration, a script or a skill file.
+
+The seven live rows are the operator's to remove (`reconcile.py apply` never removes a row). As `lifekit` on
+the VPS, after the merge has deployed:
+
+```bash
+G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
+  --filter label=com.docker.compose.service=openclaw-gateway)
+# 1. Save each row as the gateway holds it: the undo source. Private (delivery targets): keep it off git.
+docker exec "$G" openclaw cron list --all --json | python3 -c '
+import json, sys
+t = sys.stdin.read()
+retired = {"workout-nudge", "Proactive check (career)", "evening-day-plan", "evening_log_sweep",
+           "heartbeat-finance", "revisit-0016-queue-mechanics"}
+for j in json.JSONDecoder().raw_decode(t, t.find("{"))[0]["jobs"]:
+    if j["name"] in retired:
+        print(json.dumps(j))' > ~/cron-retired-840.jsonl
+chmod 600 ~/cron-retired-840.jsonl
+wc -l < ~/cron-retired-840.jsonl   # 7: two workout-nudge rows and the five others
+# 2. Remove them, one `cron rm` per saved id.
+python3 -c 'import json, sys; [print(json.loads(l)["id"]) for l in open(sys.argv[1])]' ~/cron-retired-840.jsonl \
+  | while read -r id; do docker exec "$G" openclaw cron rm "$id"; done
+# 3. The workspace copies of the two retired commands.
+rm -f /srv/openclaw/config/agents/kit/workspace/skills/workout-log/nudge.sh \
+  /srv/openclaw/config/agents/kit/workspace/skills/workout-log/day-check.sh
+```
+
+**Verify.** `docker exec "$G" openclaw cron list --all --json` holds 14 rows and none of the seven names, and
+`bash /srv/lifekit-stack/scripts/check-cron-declarations.sh` exits 0 with no `missing` line.
+**Undo** one row: re-create it with `openclaw cron add` from its line in `~/cron-retired-840.jsonl` (name,
+agent, schedule, payload, delivery and `enabled` as saved; a failure alert through `cron edit`), as the
+removed runbook sections did. Restoring `nudge.sh` or `day-check.sh` also needs the file from git history
+(`git show <commit before #840>:skills/workout-log/nudge.sh`).
 
 ## Path-gated OpenClaw deploys
 

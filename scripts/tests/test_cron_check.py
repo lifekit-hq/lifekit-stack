@@ -27,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_finance_pulse as fp  # noqa: E402
 import test_learnclaw_morning as lm  # noqa: E402
 import test_leetcode_daily as lc  # noqa: E402
-import test_planning_reminder as pr  # noqa: E402
 import test_reader_agent as ra  # noqa: E402
 import test_today_brief_fleet as tb  # noqa: E402
 
@@ -64,15 +63,8 @@ def assert_agrees(r: subprocess.CompletedProcess, job: str) -> None:
 
 FULL = [
     # (module, script, job name, env for the fake box)
-    (pr, SCRIPTS / "ensure-planning-reminder.sh", "planning-reminder", {}),
     (lm, SCRIPTS / "ensure-learnclaw-morning.sh", "learnclaw-morning", {}),
     (lc, SCRIPTS / "ensure-leetcode-daily.sh", "leetcode-daily", {}),
-    (
-        lc,
-        SCRIPTS / "ensure-learnclaw-weekcount.sh",
-        "learnclaw-weekcount",
-        {"LEARNCLAW_WEEKCOUNT_CHAT": "424242"},
-    ),
 ]
 
 
@@ -146,8 +138,8 @@ def test_an_agent_turn_leetcode_row_is_drift_not_replaced(tmp_path):
 
 
 def test_a_bad_argument_is_a_usage_error_not_drift(tmp_path):
-    state, env = pr.fake_box(tmp_path, [])
-    r = run(SCRIPTS / "ensure-planning-reminder.sh", env, "--chek")
+    state, env = lc.fake_box(tmp_path, [])
+    r = run(SCRIPTS / "ensure-leetcode-daily.sh", env, "--chek")
     assert r.returncode == 2 and "usage:" in r.stderr
 
 
@@ -382,15 +374,80 @@ def test_goal_checkin_check(tmp_path):
 
 MVC = SCRIPTS / "ensure-memory-vault-cleanup.sh"
 
+# A fake gateway: `cron list` prints the state file, `cron add`/`edit`/`enable`/`rm`
+# apply their flags to it, and every call is logged to calls.jsonl.
+MVC_FAKE_DOCKER = r"""#!/usr/bin/env python3
+import json, os, pathlib, sys
+state = pathlib.Path(os.environ["FAKE_STATE"])
+args = sys.argv[1:]
+if args[0] == "ps":
+    print("gw123")
+    sys.exit(0)
+cmd = args[args.index("openclaw") + 1:]
+data = json.loads(state.read_text())
+log = state.parent / "calls.jsonl"
+def flag(name):
+    return cmd[cmd.index(name) + 1] if name in cmd else None
+def apply(job):
+    p = job.setdefault("payload", {})
+    if flag("--command-argv") is not None:
+        p["argv"] = json.loads(flag("--command-argv"))
+        p["kind"] = "command"
+    if flag("--session") is not None:
+        job["sessionTarget"] = flag("--session")
+    if flag("--agent") is not None:
+        job["agentId"] = flag("--agent")
+    if flag("--cron") is not None:
+        job["schedule"] = {"expr": flag("--cron"), "tz": flag("--tz")}
+    d = job.setdefault("delivery", {})
+    if "--announce" in cmd:
+        d["mode"] = "announce"
+    for f, k in (("--channel", "channel"), ("--account", "accountId"), ("--to", "to")):
+        if flag(f) is not None:
+            d[k] = flag(f)
+with log.open("a") as f:
+    f.write(json.dumps(cmd) + "\n")
+if cmd[:2] == ["cron", "list"]:
+    print(json.dumps(data))
+elif cmd[:2] == ["cron", "add"]:
+    job = {"id": "new1", "name": flag("--name")}
+    apply(job)
+    data["jobs"].append(job)
+    state.write_text(json.dumps(data))
+elif cmd[:2] == ["cron", "rm"]:
+    data["jobs"] = [j for j in data["jobs"] if j["id"] != cmd[2]]
+    state.write_text(json.dumps(data))
+elif cmd[:2] == ["cron", "edit"]:
+    for job in data["jobs"]:
+        if job["id"] == cmd[2]:
+            apply(job)
+    state.write_text(json.dumps(data))
+elif cmd[:2] == ["cron", "enable"]:
+    for job in data["jobs"]:
+        if job["id"] == cmd[2]:
+            job["enabled"] = True
+    state.write_text(json.dumps(data))
+else:
+    sys.exit("unexpected: " + " ".join(cmd))
+"""
+
 
 @pytest.fixture
 def mvc_env(tmp_path):
-    state, env = pr.fake_box(tmp_path, [])
-    # pr's fake models add/edit/enable; it does not keep --message or --description,
-    # so wrap it with one that does.
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"jobs": []}))
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+        "FAKE_STATE": str(state),
+        "ENV_FILE": str(tmp_path / "absent.env"),
+    }
+    # The fake models add/edit/enable; it does not keep --message or --description,
+    # so extend it here.
     docker = tmp_path / "bin/docker"
     docker.write_text(
-        pr.FAKE_DOCKER.replace(
+        MVC_FAKE_DOCKER.replace(
             '    if flag("--session") is not None:',
             '    for f, k in (("--message", "message"),):\n'
             "        if flag(f) is not None:\n"
@@ -407,6 +464,7 @@ def mvc_env(tmp_path):
             1,
         )
     )
+    docker.chmod(0o755)
     return state, env
 
 
@@ -524,12 +582,10 @@ SCRIPT_ROWS = {
     "ledger-pulse": "ensure-finance-pulse.sh",
     "goal-weekly-checkin": "ensure-goal-checkin-solved.sh",
     "learnclaw-morning": "ensure-learnclaw-morning.sh",
-    "learnclaw-weekcount": "ensure-learnclaw-weekcount.sh",
     "leetcode-daily": "ensure-leetcode-daily.sh",
     "memory-vault-cleanup": "ensure-memory-vault-cleanup.sh",
     "needs-you-digest": "ensure-needs-you-digest.sh",
     "needs-you-mail-reader": "ensure-needs-you-digest.sh",
-    "planning-reminder": "ensure-planning-reminder.sh",
     "today-brief": "ensure-today-brief-fleet.sh",
 }
 
@@ -541,3 +597,41 @@ def test_every_row_a_script_declares_is_in_the_manifest():
     names = {line.split("\t")[0] for line in listed.splitlines()}
     missing = {n: s for n, s in SCRIPT_ROWS.items() if n not in names}
     assert missing == {}, missing
+
+
+# Retired rows (issue 840): the workout nudge (decision D3a), the rows found
+# disabled live, and two declared jobs that never ran. The operator removes the
+# live rows (docs/runbook.md, "Retired cron rows"); the repo must not declare,
+# install or point back at any of them.
+RETIRED_ROWS = (
+    "workout-nudge",
+    "Proactive check (career)",
+    "evening-day-plan",
+    "evening_log_sweep",
+    "heartbeat-finance",
+    "revisit-0016-queue-mechanics",
+    "learnclaw-weekcount",
+    "planning-reminder",
+)
+
+
+def test_no_retired_row_is_declared_or_installed():
+    listed = subprocess.run(
+        ["bash", str(SWEEP), "--list"], capture_output=True, text=True, check=True
+    ).stdout
+    names = {line.split("\t")[0] for line in listed.splitlines()}
+    assert names.isdisjoint(RETIRED_ROWS), names & set(RETIRED_ROWS)
+    sources = [
+        *SCRIPTS.glob("*.sh"),
+        SCRIPTS / "cron/manifest.yaml",
+        *SCRIPTS.glob("cron/messages/**/*"),
+        *(REPO / "skills").rglob("*"),
+    ]
+    named = {
+        (str(f.relative_to(REPO)), row)
+        for f in sources
+        if f.is_file()
+        for row in RETIRED_ROWS
+        if row in f.read_text(errors="replace")
+    }
+    assert named == set(), named

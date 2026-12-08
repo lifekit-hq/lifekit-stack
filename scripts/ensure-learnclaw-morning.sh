@@ -11,9 +11,10 @@
 # session <date>, synced <date>`, or `PC off since <date>` once the mirror's
 # .synced-at is more than 30 minutes old, or `never synced` without that file
 # (issue 691), (4) the weekly count of LeetCode problems solved by hand
-# against the weekly target, e.g. `Mon 0/20`: quoted from weekly-count.json, which
-# scripts/ensure-learnclaw-weekcount.sh's 07:10 command job writes with the tested
-# `daily.py weekfile` (issue 620), never counted by the model. Sunday is excluded by the schedule alone: this script
+# against the weekly target, e.g. `Mon 0/20`: quoted from weekly-count.json
+# (`daily.py weekfile`, issue 620), never counted by the model. No cron writes
+# that file since its 07:10 job was retired (issue 840), so line 4 reads
+# `<weekday> count unreadable`. Sunday is excluded by the schedule alone: this script
 # refuses any cron expression that can fire on Sunday.
 #
 # Read-only by construction: the turn reads the LearnHarness mirror

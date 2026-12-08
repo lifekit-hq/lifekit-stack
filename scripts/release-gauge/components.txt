@@ -57,12 +57,10 @@ job-queue scripts/ensure-job-queue.sh skills/job-queue
 kit-cron-models scripts/ensure-kit-cron-models.sh
 learnclaw scripts/ensure-learnclaw.sh defaults/agents/learnclaw skills/learning-record skills/leetcode-daily
 learnclaw-morning scripts/ensure-learnclaw-morning.sh
-learnclaw-weekcount scripts/ensure-learnclaw-weekcount.sh
 leetcode-daily scripts/ensure-leetcode-daily.sh
 memory-vault-cleanup scripts/ensure-memory-vault-cleanup.sh
 needs-you scripts/ensure-needs-you.sh skills/needs-you
 needs-you-digest scripts/ensure-needs-you-digest.sh scripts/doc-door-gate/mail.js
-planning-reminder scripts/ensure-planning-reminder.sh
 reader-agent scripts/ensure-reader-agent.sh defaults/agents scripts/ledger-persona/ledger-persona.py
 secondmate-relay scripts/ensure-secondmate-relay.sh skills/secondmate-relay
 study-panel scripts/ensure-study-panel.sh defaults/agents/study-panel
