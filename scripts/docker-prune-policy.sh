@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# docker-prune-policy.sh — the repository's scheduled Docker image + build-cache
-# prune: a nightly `docker image prune -af` and `docker builder prune -af`,
-# both with a 14-day age floor, run by a systemd timer as root.
+# docker-prune-policy.sh — the repository's one scheduled Docker prune: a
+# nightly `docker image prune -af` and `docker builder prune -af`, both with a
+# 14-day age floor, plus `docker volume prune -f` (anonymous volumes only), run
+# by a systemd timer as root. The image prune also skips every image labelled
+# lifekit.keep=rollback (see "Rollback images" below).
 #
 # Evidence: an ordinary `docker image prune` / `docker builder prune` dry
 # reading on the box showed ~93 GB reclaimable (images no container uses,
@@ -25,6 +27,24 @@
 #   - `builder prune -a` removes all unused cache, including records shared
 #     with images, once they are 14 days idle; a stage nobody has built in
 #     two weeks re-runs on the next build.
+#   - `volume prune` without --all removes anonymous volumes no container
+#     (running or stopped) uses; named volumes and networks are never touched.
+#
+# Rollback images: `image prune -a` removes every image no container uses,
+# which includes lifekit-openclaw:prev (the one-rollback rule) once it is
+# older than the age floor. The gateway Dockerfile stamps the keep label on
+# the image, so the `label!=` filter skips it and any image that carries the
+# label. :prev is a retag of the image that ran the previous version, so it
+# carries the label only once that image was built from a Dockerfile that has
+# it. An unlabelled *:prev is therefore refused: the image prune is skipped,
+# the builder and volume prunes still run, and the unit fails so the journal
+# says why.
+#
+# The label is on every image built from the gateway Dockerfile, so the
+# filter also skips the untagged image a gateway rebuild leaves behind. After
+# the image prune, `docker rmi` removes each image that carries the label, has
+# no tag, is older than the age floor and that no container (running or
+# stopped) uses. A tagged image, :prev included, is never a candidate.
 #
 # Modes:
 #   (default)  write the prune copy and units, enable the timer (root;
@@ -34,9 +54,9 @@
 #              enabled; 1 on any mismatch. deploy.sh runs it after `up` as a
 #              report-only line — the deploy account has no sudo and cannot
 #              apply any of this.
-#   --prune    run both prunes now and log what each reclaimed (root or a
+#   --prune    run the prunes now and log what each reclaimed (root or a
 #              docker-group user; the timer runs it). Exits non-zero when
-#              either prune fails, after attempting both.
+#              any prune fails or is refused, after attempting the rest.
 #
 # Nothing here touches /etc/docker/daemon.json or restarts dockerd.
 #
@@ -56,6 +76,8 @@ PRUNE_UNIT_DIR="${PRUNE_UNIT_DIR:-/etc/systemd/system}"
 PRUNE_BIN="${PRUNE_BIN:-/usr/local/bin/lifekit-docker-prune.sh}"
 PRUNE_UNTIL="${DOCKER_PRUNE_UNTIL:-${DEFAULT_UNTIL}}"
 PRUNE_UNIT=lifekit-docker-prune
+KEEP_LABEL_KEY=lifekit.keep
+KEEP_LABEL="${KEEP_LABEL_KEY}=rollback"
 SELF="$(realpath "${BASH_SOURCE[0]}")"
 
 say() { printf '\n\033[1;34m→ %s\033[0m\n' "$*"; }
@@ -66,7 +88,7 @@ want_service() {
   cat <<EOF
 # Managed by lifekit-stack scripts/docker-prune-policy.sh — do not hand-edit.
 [Unit]
-Description=Prune Docker images and build cache unused for 14 days
+Description=Prune Docker images and build cache unused for 14 days, and anonymous volumes
 
 [Service]
 Type=oneshot
@@ -78,7 +100,7 @@ want_timer() {
   cat <<EOF
 # Managed by lifekit-stack scripts/docker-prune-policy.sh — do not hand-edit.
 [Unit]
-Description=Nightly Docker image and build-cache prune
+Description=Nightly Docker image, build-cache and anonymous-volume prune
 
 [Timer]
 OnCalendar=*-*-* 03:30:00
@@ -121,16 +143,51 @@ check() {
   return "${mismatch}"
 }
 
-# pipefail makes a failed prune count even though sed ends the pipe. Each prune prints its own "Total reclaimed space" line; the prefix makes the
-# journal entry say which half reclaimed what.
-prune() {
-  local failed=0 kind
-  for kind in image builder; do
-    echo "docker ${kind} prune -af --filter until=${PRUNE_UNTIL}"
-    if ! docker "${kind}" prune -af --filter "until=${PRUNE_UNTIL}" 2>&1 | sed "s/^/  [${kind}] /"; then
-      failed=1
-    fi
+# Every *:prev image that lacks the keep label, one per line.
+unlabelled_rollbacks() {
+  local ref label
+  while read -r ref; do
+    [[ -n "${ref}" ]] || continue
+    label="$(docker image inspect --format "{{index .Config.Labels \"${KEEP_LABEL_KEY}\"}}" "${ref}" 2>/dev/null || true)"
+    [[ "${label}" == rollback ]] || echo "${ref}"
+  done < <(docker image ls --filter 'reference=*:prev' --format '{{.Repository}}:{{.Tag}}')
+}
+
+# Untagged keep-labelled images past the age floor that no container uses.
+remove_untagged_kept() {
+  local ids id failed=0
+  ids="$(docker image ls --filter dangling=true --filter "label=${KEEP_LABEL}" \
+    --filter "until=${PRUNE_UNTIL}" --format '{{.ID}}')" || return 1
+  for id in ${ids}; do
+    [[ -z "$(docker ps -aq --filter "ancestor=${id}")" ]] || continue
+    echo "docker rmi ${id}"
+    docker rmi "${id}" 2>&1 | sed 's/^/  [rmi] /' || failed=1
   done
+  return "${failed}"
+}
+
+# pipefail makes a failed prune count even though sed ends the pipe. Each
+# prune prints its own "Total reclaimed space" line; the prefix makes the
+# journal entry say which one reclaimed what.
+run_prune() {
+  local kind="$1"
+  shift
+  echo "docker ${kind} prune $*"
+  docker "${kind}" prune "$@" 2>&1 | sed "s/^/  [${kind}] /"
+}
+
+prune() {
+  local failed=0 bad
+  bad="$(unlabelled_rollbacks)"
+  if [[ -n "${bad}" ]]; then
+    echo "refusing image prune: rollback image(s) without ${KEEP_LABEL}: ${bad//$'\n'/ }" >&2
+    failed=1
+  else
+    run_prune image -af --filter "until=${PRUNE_UNTIL}" --filter "label!=${KEEP_LABEL}" || failed=1
+    remove_untagged_kept || failed=1
+  fi
+  run_prune builder -af --filter "until=${PRUNE_UNTIL}" || failed=1
+  run_prune volume -f || failed=1
   return "${failed}"
 }
 

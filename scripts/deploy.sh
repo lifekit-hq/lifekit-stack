@@ -734,7 +734,7 @@ esac
 # ─── Docker prune timer: host fact the repo owns, report-only ───────────────
 #
 # scripts/docker-prune-policy.sh carries the nightly image + build-cache prune
-# (14-day age floor). The deploy has no sudo, so it cannot install the timer;
+# (14-day age floor, rollback-labelled images kept) and anonymous-volume prune. The deploy has no sudo, so it cannot install the timer;
 # it only reports whether the box has it. Same shape as the two above.
 say "docker prune timer (host fact, report-only)"
 DOCKER_PRUNE_STATUS=0
