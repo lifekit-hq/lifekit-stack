@@ -1,0 +1,15 @@
+# Upstream skills a Claude Code account keeps at user scope (~/.claude/skills),
+# installed by install-user-skills.sh from one pinned upstream commit
+# (issue 943). Each is a verbatim copy of the skill's directory at that commit.
+#
+#   repo <git URL>
+#   commit <full 40-hex SHA>
+#   <skill name> <directory in the repo>
+#
+# Bumping the pin: docs/runbook.md "User-scope skills (pinned upstream)".
+repo https://github.com/mattpocock/skills
+commit b2fb44151ea2afdfc7a15b5928eff495285e2dc4
+grilling skills/productivity/grilling
+grill-me skills/productivity/grill-me
+retro skills/engineering/retro
+writing-for-agents skills/productivity/writing-for-agents
