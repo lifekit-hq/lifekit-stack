@@ -12,9 +12,6 @@ actors:
   - actor: firstmate-worker
     repo: dsdevq/fleet-policy
     path: data-contract.md
-    awaiting:
-      reason: the table lands beside brief-include.md in dsdevq/fleet-policy (issue 919)
-      remove_by: 2027-02-26
   # devclaw sessions. Their definition is devclaw's project row
   # (devclaw/project_registry.py, the `projects` table).
   - actor: devclaw-session
