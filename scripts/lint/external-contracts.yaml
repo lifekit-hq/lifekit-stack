@@ -17,6 +17,3 @@ actors:
   - actor: devclaw-session
     repo: lifekit-hq/devclaw
     path: devclaw/data-contract.md
-    awaiting:
-      reason: the table lands beside project_registry.py in lifekit-hq/devclaw (issue 919)
-      remove_by: 2027-02-26

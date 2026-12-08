@@ -820,9 +820,9 @@ def test_this_repo_registers_firstmate_workers_and_devclaw_sessions():
     assert orphans == []
     assert ("lifekit-hq/devclaw", "main", "devclaw/data-contract.md") in fetched
     assert ("dsdevq/fleet-policy", "main", "data-contract.md") in fetched
-    # firstmate-worker's table is live, so a missing one fails; devclaw's has not landed.
+    # Both tables are live, so a missing one fails.
     assert ext["firstmate-worker"].awaiting == ""
-    assert ext["devclaw-session"].awaiting
+    assert ext["devclaw-session"].awaiting == ""
 
 
 def test_this_repo_gateway_mounts_the_vault_read_only_with_one_write_path():
