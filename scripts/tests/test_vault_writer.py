@@ -4,13 +4,15 @@ mounts read-only.
 What this file pins: the weekly model pass skips a stale audit report with one
 log line and no model turn; on a fresh one it holds .model-pass for the turn,
 runs it as memory-model in the vault, removes the lock also on a failure, and
-fails unless the turn left today's `model pass:` line. kit.py reaches Kit only
-through the one production gateway (refusing two), pipes the decide envelope to
-Kit's relay and records a filed call with Kit's needs_you.py, and its dry run
-reaches nothing. The prompt the runner emits runs kit.py as a working command
-and keeps the envelope subject `memory-vault: <key>` (#731 and after). The
-installer renders both units, and the pass's timer fires 20 minutes after the
-audit's on Sunday, London time.
+fails unless the turn, following the emitted prompt's own log command, left
+today's `model pass:` line and wrote audits/m6-calls.json. The relay step sends
+each listed call whose key is not yet decided, once, through kit.py, records a
+filed one in Kit's needs-you ledger and commits audits/m6-decided.json; the
+prompt's envelope templates pass its checks. kit.py reaches Kit only through
+the one production gateway (refusing two), and its dry run reaches nothing.
+The installer renders the units, the turn's unit hides the docker socket and
+hands off to the owner-calls unit, and the pass's timer fires 20 minutes after
+the audit's on Sunday, London time.
 """
 
 from __future__ import annotations
@@ -18,8 +20,6 @@ from __future__ import annotations
 import configparser
 import json
 import os
-import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -41,9 +41,11 @@ LOG_SH = """#!/bin/sh
 printf '## [%s] %s | %s\\n' "$(date -u +%F)" "$kind" "$*" >> "$VAULT/log.md"
 """
 
-# A fake model turn: records what it saw, then does what FAKE_TURN says.
+# A fake model turn: records what it saw, then does what FAKE_TURN says. Its
+# closing log line is the command and text the emitted prompt quotes, run as
+# written, and its call list goes where the prompt says.
 FAKE_MODEL = f"""#!{sys.executable}
-import json, os, subprocess, sys
+import json, os, re, shlex, subprocess, sys
 prompt = sys.stdin.read()
 vault = os.getcwd()
 seen = {{
@@ -52,16 +54,21 @@ seen = {{
     "committer": os.environ.get("GIT_COMMITTER_EMAIL"),
     "vault_env": os.environ.get("VAULT"),
     "cwd": vault,
-    "placeholders": "__KIT__" in prompt or "__VAULT__" in prompt,
-    "kit": {str(KIT)!r} in prompt,
+    "placeholders": re.search(r"__[A-Z]+__", prompt) is not None,
 }}
 open(os.environ["FAKE_SEEN"], "w").write(json.dumps(seen))
 turn = os.environ.get("FAKE_TURN", "ok")
 if turn == "crash":
     print("boom", file=sys.stderr)
     sys.exit(3)
+if turn in ("ok", "nocalls"):
+    log = re.search(r"one line with '([^']*-k audit <line>)'", prompt).group(1)
+    line = re.search(r"or '(model pass: nothing to apply)'", prompt).group(1)
+    argv = [line if a == "<line>" else a for a in shlex.split(log)]
+    subprocess.run(argv, check=True)
 if turn == "ok":
-    subprocess.run(["sh", "bin/log.sh", "-k", "audit", "model pass: nothing to apply"], check=True)
+    calls = re.search(r"List every call of this run in (\\S+) ", prompt).group(1)
+    open(calls, "w").write(os.environ.get("FAKE_CALLS", "[]\\n"))
 print(json.dumps({{"type": "result", "is_error": turn == "error",
                    "result": "summary" if turn != "error" else "max turns",
                    "total_cost_usd": 0.5}}))
@@ -88,9 +95,9 @@ def findings(vault: Path, date: str) -> None:
     (vault / "audits/findings.json").write_text(json.dumps({"date": date}))
 
 
-def model_pass(**env) -> subprocess.CompletedProcess:
+def model_pass(*argv, **env) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(MODEL_PASS)],
+        [sys.executable, str(MODEL_PASS), *argv],
         env={**os.environ, **env},
         capture_output=True,
         text=True,
@@ -127,10 +134,11 @@ def test_a_fresh_report_runs_one_turn_as_memory_model(vault, tmp_path):
     assert s["author"] == "memory-model"
     assert s["committer"] == "memory-model@lifekit.invalid"
     assert s["vault_env"] == str(vault) and s["cwd"] == str(vault)
-    assert s["placeholders"] is False and s["kit"] is True
+    assert s["placeholders"] is False
     assert not (vault / ".model-pass").exists()
     assert "summary" in res.stdout and "(cost 0.5 USD)" in res.stdout
     assert f"## [{TODAY}] audit | model pass:" in (vault / "log.md").read_text()
+    assert json.loads((vault / "audits/m6-calls.json").read_text()) == []
 
 
 @pytest.mark.parametrize(
@@ -139,6 +147,7 @@ def test_a_fresh_report_runs_one_turn_as_memory_model(vault, tmp_path):
         ("crash", "model exit 3: boom"),
         ("error", "model error: max turns"),
         ("silent", "left no `audit | model pass:` line"),
+        ("nocalls", "wrote no audits/m6-calls.json"),
     ],
 )
 def test_a_failed_turn_fails_the_unit_and_frees_the_lock(vault, tmp_path, turn, why):
@@ -171,59 +180,9 @@ def test_the_model_call_is_claude_code_with_file_and_shell_tools_only(monkeypatc
     argv = model_pass.model_argv()
     assert argv[:4] == ["/opt/claude", "-p", "--model", "sonnet"]
     assert argv[argv.index("--tools") + 1] == "Bash,Read,Edit,Write,Glob,Grep"
+    assert argv[argv.index("--allowedTools") + 1] == "Bash,Read,Edit,Write,Glob,Grep"
     assert "--strict-mcp-config" in argv and "--no-session-persistence" in argv
     assert argv[argv.index("--setting-sources") + 1] == ""
-
-
-def allowed_rules(argv: list[str]) -> list[str]:
-    start = argv.index("--allowedTools") + 1
-    end = next(i for i in range(start, len(argv)) if argv[i].startswith("--"))
-    return argv[start:end]
-
-
-def shell_allows(rules: list[str], command: str) -> bool:
-    """Claude Code's documented Bash rule grammar: bare `Bash` allows any
-    command, `Bash(<prefix>:*)` the prefix alone or followed by arguments, and
-    a compound command only when every part is allowed."""
-    if "Bash" in rules:
-        return True
-    prefixes = [r[5:-3] for r in rules if r.startswith("Bash(") and r.endswith(":*)")]
-    parts = [p.strip() for p in re.split(r"&&|\|\||;|\|", command) if p.strip()]
-    return all(any(p == x or p.startswith(x + " ") for x in prefixes) for p in parts)
-
-
-def test_the_turns_shell_reaches_docker_only_through_kit_py(vault, monkeypatch):
-    model_pass = runner()
-    monkeypatch.delenv("MODEL_PASS_CMD", raising=False)
-    rules = allowed_rules(model_pass.model_argv())
-    assert "Bash" not in rules
-    kit = kit_commands(model_pass.prompt(vault))
-    needed = [
-        shlex.join(kit["decide"]),
-        shlex.join(kit["needs-you"]),
-        "git status --porcelain -- people/a.md",
-        "git add -- people/a.md && git commit --no-verify -m 'model: M1 split' -- people/a.md",
-        "git checkout -- people/a.md",
-        "sh bin/lint.sh",
-        "sh bin/lint.sh --changed --tsv",
-        "sh bin/log.sh -k audit 'model pass: nothing to apply'",
-        "mkdir -p /tmp/vault-m6",
-        "jq -n '{kind: \"self\"}'",
-        "rm people/new.md",
-    ]
-    for command in needed:
-        assert shell_allows(rules, command), command
-    for command in [
-        "docker run -v /:/h alpine chroot /h",
-        "docker exec openclaw-openclaw-gateway-1 sh",
-        "python3 -c 'import os'",
-        f"python3 {HERE / 'model_pass.py'}",
-        "sh -c 'docker ps'",
-        "bash",
-        "curl -sS http://127.0.0.1",
-        "git status && docker ps",
-    ]:
-        assert not shell_allows(rules, command), command
 
 
 # --- kit.py --------------------------------------------------------------------
@@ -240,7 +199,13 @@ if argv[0] == "ps":
     sys.exit(0)
 data = sys.stdin.read() if "-i" in argv else ""
 open(log, "a").write(json.dumps({{"argv": argv, "stdin": data}}) + "\\n")
-print('{{"schema":"kit-relay-decide.v1","verdict":"filed","id":"c1"}}')
+if any(a.endswith("needs_you.py") for a in argv):
+    print(json.dumps({{"ok": os.environ.get("FAKE_LEDGER", "ok") == "ok"}}))
+    sys.exit(0 if os.environ.get("FAKE_LEDGER", "ok") == "ok" else 1)
+subject = json.loads(data).get("subject") if data.strip() else None
+answers = json.loads(os.environ.get("FAKE_VERDICTS", "{{}}"))
+line = answers.get(subject, {{"verdict": "filed", "id": "c1"}})
+print(json.dumps({{"schema": "kit-relay-decide.v1", **line}}))
 sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 """
 
@@ -278,7 +243,7 @@ def test_decide_pipes_the_envelope_to_kits_relay(docker, tmp_path):
     env.write_text(ENVELOPE)
     res = kit("decide", str(env), FAKE_EXIT="2")
     assert res.returncode == 2  # the relay's status, a refusal here
-    assert '"verdict":"filed"' in res.stdout
+    assert json.loads(res.stdout)["verdict"] == "filed"
     (call,) = calls(docker)
     assert call["argv"][:3] == ["exec", "-i", "gw1"]
     assert call["argv"][-1].endswith(
@@ -341,44 +306,163 @@ def test_the_dry_run_reaches_nothing(docker, tmp_path):
     assert calls(docker) == []
 
 
-# --- the prompt the runner emits ----------------------------------------------------
+# --- the owner calls (model_pass.py relay) -------------------------------------------
 
 
-def kit_commands(text: str) -> dict[str, list[str]]:
-    """Every quoted `python3 ...` command in the emitted prompt, by its verb."""
-    found = {}
-    for cmd in re.findall(r"'(python3 [^']*)'", text):
-        argv = shlex.split(cmd)
-        found[argv[2]] = argv
-    return found
+def git(vault: Path, *argv: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(vault), "-c", "user.name=t", "-c", "user.email=t@t", *argv],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
 
 
-def test_the_emitted_prompt_runs_kit_py_from_the_vault(vault, docker, tmp_path):
-    text = runner().prompt(vault)
-    assert not re.search(r"__[A-Z]+__", text)
-    assert str(vault) in text
-    commands = kit_commands(text)
-    assert set(commands) == {"decide", "needs-you"}
-    for argv in commands.values():
-        assert argv[:2] == ["python3", str(KIT)]
+@pytest.fixture
+def repo(vault):
+    git(vault, "init", "-q")
+    git(vault, "add", "-A")
+    git(vault, "commit", "-qm", "init")
+    return vault
 
-    template = envelope_templates(text)["call"]
-    env = tmp_path / "env.json"
-    env.write_text(json.dumps(template))
-    decide = [str(env) if a == "<file>" else a for a in commands["decide"]]
-    res = subprocess.run(decide, cwd=vault, capture_output=True, text=True, timeout=60)
-    assert res.returncode == 0, res.stderr
-    assert json.loads(res.stdout)["schema"] == "kit-relay-decide.v1"
 
-    opened = [re.sub(r"<[^>]*>", "x", a) for a in commands["needs-you"]]
-    res = subprocess.run(opened, cwd=vault, capture_output=True, text=True, timeout=60)
-    assert res.returncode == 0, res.stderr
+def listed(key: str, kind: str = "call", **fields) -> dict:
+    return {
+        "key": key,
+        "envelope": {"kind": kind, "subject": f"memory-vault: {key}", **fields},
+    }
 
-    relay, ledger = calls(docker)
-    assert relay["argv"][-1].endswith("/secondmate-relay/relay.sh")
-    assert json.loads(relay["stdin"]) == template
-    assert ledger["argv"][3].endswith("/needs-you/needs_you.py")
-    assert ledger["argv"][4] == "open"
+
+def relay(vault: Path, listed_calls: list, decided: list | None = None, **env):
+    findings(vault, TODAY)
+    (vault / "audits/m6-calls.json").write_text(json.dumps(listed_calls))
+    if decided is not None:
+        (vault / "audits/m6-decided.json").write_text(json.dumps(decided))
+    return model_pass("relay", **env)
+
+
+def decided(vault: Path) -> list:
+    return json.loads((vault / "audits/m6-decided.json").read_text())
+
+
+def sent(log: Path) -> list[str]:
+    return [json.loads(c["stdin"])["subject"] for c in calls(log) if c["stdin"]]
+
+
+def ledger(log: Path) -> list[list[str]]:
+    return [
+        c["argv"][4:]
+        for c in calls(log)
+        if c["argv"][3:4] and c["argv"][3].endswith("needs_you.py")
+    ]
+
+
+def test_relay_sends_each_new_call_once_and_commits_what_settled(repo, docker):
+    verdicts = {
+        "memory-vault: new filed": {"verdict": "filed", "id": "c1", "rows": "M6"},
+        "memory-vault: new self": {"verdict": "recorded", "id": "s1", "rows": "M2"},
+        "memory-vault: new refused": {"verdict": "refused", "message": "no reason"},
+    }
+    res = relay(
+        repo,
+        [
+            listed("old a", title="old"),
+            listed(
+                "new filed",
+                title="Split X?",
+                options={"a": "yes", "b": "no"},
+                rows="M6",
+            ),
+            listed("new self", kind="self", rows="M2"),
+            listed("new refused", title="t"),
+        ],
+        [
+            {"key": "old a", "verdict": "filed", "id": "c0"},
+            {"key": "gone b", "verdict": "recorded", "id": "c9"},
+        ],
+        FAKE_VERDICTS=json.dumps(verdicts),
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert sorted(sent(docker)) == sorted(verdicts)
+    assert ledger(docker) == [[
+        "open", "--id", "c1", "--ask", "Split X?", "--option", "yes", "--option", "no",
+        "--origin", "main", "--context", "call c1, rows M6",
+    ]]  # fmt: skip
+    assert decided(repo) == [
+        {"key": "new filed", "verdict": "filed", "id": "c1"},
+        {"key": "new self", "verdict": "recorded", "id": "s1"},
+        {"key": "old a", "verdict": "filed", "id": "c0"},
+    ]
+    assert (repo / "audits/m6-decided.json").read_text().endswith("]\n")
+    assert "new refused" in res.stdout
+    head = git(repo, "log", "-1", "--format=%an|%s", "--", "audits/m6-decided.json")
+    assert head.strip() == "memory-model|model: M6 owner calls"
+    assert git(repo, "status", "--porcelain", "--", "audits/m6-decided.json") == ""
+    assert not (repo / ".model-pass").exists()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        listed("a"),
+        {"key": "b", "envelope": {"kind": "call", "subject": "memory-vault: other"}},
+        {"key": "c", "envelope": {"kind": "note", "subject": "memory-vault: c"}},
+        {"key": "d"},
+        "e",
+    ],
+)
+def test_relay_sends_no_malformed_or_repeated_call(repo, docker, bad):
+    res = relay(repo, [listed("a"), bad])
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert sent(docker) == ["memory-vault: a"]
+    assert [d["key"] for d in decided(repo)] == ["a"]
+
+
+def test_a_filed_call_kit_cannot_record_fails_and_is_left_out(repo, docker):
+    res = relay(repo, [listed("a", title="t")], FAKE_LEDGER="fail")
+    assert res.returncode == 1 and "not recorded for Kit" in res.stdout
+    assert decided(repo) == []
+
+
+def test_a_replayed_filing_is_not_recorded_twice(repo, docker):
+    replay = {"memory-vault: a": {"verdict": "filed", "id": "c1", "replay": True}}
+    res = relay(repo, [listed("a", title="t")], FAKE_VERDICTS=json.dumps(replay))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert ledger(docker) == []
+    assert decided(repo) == [{"key": "a", "verdict": "filed", "id": "c1"}]
+
+
+def test_relay_sends_nothing_on_a_stale_report(repo, docker):
+    (repo / "audits/m6-calls.json").write_text(json.dumps([listed("a")]))
+    findings(repo, "2020-01-05")
+    res = model_pass("relay")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert calls(docker) == []
+    assert not (repo / "audits/m6-decided.json").exists()
+
+
+def test_the_prompts_envelopes_reach_kit_through_the_relay(repo, docker, tmp_path):
+    templates = envelope_templates(runner().prompt(repo))
+    keys = {"call": "restated-subject people/a.md", "self": "page-too-long people/b.md"}
+    listing = []
+    for kind, key in keys.items():
+        env = {
+            **templates[kind],
+            "subject": templates[kind]["subject"].replace("<key>", key),
+        }
+        listing.append({"key": key, "envelope": env})
+    dry = tmp_path / "dry"
+    res = relay(repo, listing, KIT_DRY_RUN=str(dry))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert {d["key"]: d["verdict"] for d in decided(repo)} == {
+        keys["call"]: "filed",
+        keys["self"]: "recorded",
+    }
+    (opened,) = [
+        json.loads(x) for x in (dry / "needs-you.jsonl").read_text().splitlines()
+    ]
+    assert opened[opened.index("--ask") + 1] == templates["call"]["title"]
+    assert calls(docker) == []
 
 
 def envelope_templates(text: str) -> dict:
@@ -424,7 +508,7 @@ def run_installer(tmp_path, **extra):
     return root / "etc/systemd/system", res
 
 
-def test_installer_renders_both_units(tmp_path):
+def test_installer_renders_the_units(tmp_path):
     units, res = run_installer(tmp_path)
     assert res.returncode == 0, res.stderr
     mp = (units / "lifekit-vault-model-pass.service").read_text()
@@ -441,6 +525,12 @@ def test_installer_renders_both_units(tmp_path):
         "ReadWritePaths=/srv/memory -/home/ops-nobody/.claude -/home/ops-nobody/.claude.json"
         in mp
     )
+    calls_unit = (units / "lifekit-vault-owner-calls.service").read_text()
+    assert "__" not in calls_unit and "User=ops-nobody" in calls_unit
+    assert (
+        "ExecStart=/usr/bin/python3 /srv/lifekit-stack/scripts/vault-writer/model_pass.py relay"
+        in calls_unit
+    )
     for unit in (
         "lifekit-vault-model-pass.timer",
         "lifekit-vault-log-flush.service",
@@ -451,6 +541,19 @@ def test_installer_renders_both_units(tmp_path):
     assert "User=lifekit" in flush and "door.py log-flush" in flush
     assert "ReadWritePaths=/srv/memory /var/lib/lifekit/doc-door" in flush
     assert (tmp_path / "root/var/lib/lifekit/installed/vault-writer").is_file()
+
+
+def test_the_turns_unit_hides_the_docker_socket_and_hands_off_the_calls(tmp_path):
+    units, res = run_installer(tmp_path)
+    assert res.returncode == 0, res.stderr
+    turn = unit(units / "lifekit-vault-model-pass.service")
+    hidden = [p.lstrip("-") for p in turn["Service"]["InaccessiblePaths"].split()]
+    assert "/run/docker.sock" in hidden
+    assert turn["Unit"]["OnSuccess"] == "lifekit-vault-owner-calls.service"
+    owner = unit(units / "lifekit-vault-owner-calls.service")
+    assert "InaccessiblePaths" not in owner["Service"]
+    assert owner["Service"]["User"] == turn["Service"]["User"]
+    assert "lifekit-vault-model-pass.service" in owner["Unit"]["After"].split()
 
 
 def test_installer_needs_claude_code(tmp_path):

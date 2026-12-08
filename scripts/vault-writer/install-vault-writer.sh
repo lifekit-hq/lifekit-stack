@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # install-vault-writer.sh - install the host's vault writer (root): the weekly
-# vault model pass and the hourly doc-door log flush, the two host timers that
-# write the vault the gateway mounts read-only (docs/runbook.md "Vault writer
+# vault model pass (with the unit that sends its owner calls to Kit) and the
+# hourly doc-door log flush, the two host timers that write the vault the
+# gateway mounts read-only (docs/runbook.md "Vault writer
 # (host timers)", lifekit-stack#917):
 #
 #   sudo bash /srv/lifekit-stack/scripts/vault-writer/install-vault-writer.sh
 #
-# Only the four unit files are installed: the services run the model pass and
-# door.py from the deploy checkout, so a merge is live on the next run. Both
-# units skip while /srv/memory has no clone.
+# Only the five unit files are installed: the services run the model pass and
+# door.py from the deploy checkout, so a merge is live on the next run. All
+# three services skip while /srv/memory has no clone.
 #
 # CLAUDE_BIN (optional) is the absolute path of Claude Code; unset, it is looked
 # up as the admin account (login shell, then an interactive one). No Claude
@@ -64,11 +65,13 @@ UNIT_PATH="${CLAUDE_BIN%/*}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/s
 
 UNIT_DIR="$INSTALL_ROOT/etc/systemd/system"
 install -d -m 755 "$UNIT_DIR"
-sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
-  -e "s|__UNIT_PATH__|${UNIT_PATH}|" -e "s|__CLAUDE_BIN__|${CLAUDE_BIN}|" \
-  -e "s|__REPO_DIR__|${REPO_DIR}|" \
-  "$HERE/lifekit-vault-model-pass.service" > "$UNIT_DIR/lifekit-vault-model-pass.service"
-chmod 644 "$UNIT_DIR/lifekit-vault-model-pass.service"
+for unit in lifekit-vault-model-pass.service lifekit-vault-owner-calls.service; do
+  sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
+    -e "s|__UNIT_PATH__|${UNIT_PATH}|" -e "s|__CLAUDE_BIN__|${CLAUDE_BIN}|" \
+    -e "s|__REPO_DIR__|${REPO_DIR}|" \
+    "$HERE/$unit" > "$UNIT_DIR/$unit"
+  chmod 644 "$UNIT_DIR/$unit"
+done
 for unit in lifekit-vault-model-pass.timer lifekit-vault-log-flush.service lifekit-vault-log-flush.timer; do
   install -m 644 "$HERE/$unit" "$UNIT_DIR/$unit"
 done

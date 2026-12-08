@@ -3,12 +3,14 @@ Description=Weekly vault model pass: model jobs M1-M4 and M6 on the findings the
 # A fresh box has no vault clone until the operator copies it in; skip, not fail.
 ConditionPathExists=/srv/memory/.git
 After=docker.service lifekit-vault-audit.service
+# The owner calls the turn listed reach Kit from their own unit, which has the
+# docker socket this one hides (docs/runbook.md "Vault writer (host timers)").
+OnSuccess=lifekit-vault-owner-calls.service
 
 [Service]
 Type=oneshot
-# The admin account: it has Claude Code logged in, reaches the gateway for the
-# relay decide and the needs-you ledger (docker group), and writes the vault
-# through its ACL. scripts/vault-writer/install-vault-writer.sh substitutes the
+# The admin account: it has Claude Code logged in and writes the vault through
+# its ACL. scripts/vault-writer/install-vault-writer.sh substitutes the
 # placeholders; the runner and its prompt run from the deploy checkout, so a
 # merge is live on the next run (docs/runbook.md "Vault writer (host timers)").
 User=__ADMIN_USER__
@@ -22,3 +24,6 @@ ProtectSystem=strict
 # The vault is its one write; Claude Code's home is runtime (session and
 # credential refresh), not a store.
 ReadWritePaths=/srv/memory -__ADMIN_HOME__/.claude -__ADMIN_HOME__/.claude.json
+# The admin account is in the docker group: the turn reads vault text, so it
+# gets no docker socket (/var/run is a link to /run).
+InaccessiblePaths=-/run/docker.sock

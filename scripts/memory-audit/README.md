@@ -41,5 +41,5 @@ This job only does the mechanical half. The model pass is a host timer 20 minute
 (`../vault-writer/`, issue 917; it was the `memory-vault-cleanup` Kit cron until the vault went
 read-only in the gateway): one `claude -p` turn runs the vault's model jobs M1-M4 and M6 on the
 findings this job just wrote (`audits/findings.json` and two sections of `audits/latest.md`),
-commits each job as `memory-model` with a `model:` subject, and decides each owner call once
-through the kit-relay `decide` verb. See `docs/runbook.md` "Vault writer (host timers)".
+commits each job as `memory-model` with a `model:` subject, and lists its owner calls, which
+`lifekit-vault-owner-calls.service` then decides once each through the kit-relay `decide` verb. See `docs/runbook.md` "Vault writer (host timers)".

@@ -1,0 +1,20 @@
+[Unit]
+Description=Send the weekly vault model pass's owner calls to Kit and record what they settled
+# Started by lifekit-vault-model-pass.service when its turn succeeds; no timer.
+ConditionPathExists=/srv/memory/.git
+After=docker.service lifekit-vault-model-pass.service
+
+[Service]
+Type=oneshot
+# The admin account: its docker group reaches the gateway for the relay decide
+# and the needs-you ledger (kit.py), and it writes the vault through its ACL.
+# No model runs here: it sends the envelopes in audits/m6-calls.json and
+# commits audits/m6-decided.json (docs/runbook.md "Vault writer (host timers)").
+User=__ADMIN_USER__
+Environment="MODEL_PASS_VAULT=/srv/memory"
+ExecStart=/usr/bin/python3 __REPO_DIR__/scripts/vault-writer/model_pass.py relay
+TimeoutStartSec=1800
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/memory
