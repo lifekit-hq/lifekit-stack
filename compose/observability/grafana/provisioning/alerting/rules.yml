@@ -2209,9 +2209,7 @@ groups:
               # promoted to a page once the summary has been invalid for 24 h. The
               # window holds the duration, so a Grafana reload (every deploy) does not
               # restart a `for` clock; the offset clause needs the series a day old, so
-              # a publisher installed today cannot page. scripts/fleet-publisher/
-              # fleet_status.py SELF_CHECKS repeats this query for the fleet page's
-              # self-check line; a test keeps the two equal.
+              # a publisher installed today cannot page.
               expr: max_over_time(fleet_summary_valid[24h]) and fleet_summary_valid offset 24h
               instant: true
               intervalMs: 1000
@@ -2261,7 +2259,7 @@ groups:
               # lifekit.contract.ready path, 0 also for a stopped container. The 30m
               # maximum is 0 only when no probe in 30 minutes answered; the offset
               # clause needs the series 30 minutes old, so a new service or a fresh
-              # install of the probe gets its 30 minutes. Same query in SELF_CHECKS.
+              # install of the probe gets its 30 minutes.
               expr: max_over_time(lifekit_ready[30m]) and lifekit_ready offset 30m
               instant: true
               intervalMs: 1000
@@ -2311,7 +2309,7 @@ groups:
               # since the oldest announced scout day newer than the newest judged day
               # was announced, 0 when the judge is current; absent when the judge is
               # not read. The 15m window rides out a publish run that drops the series,
-              # so a failed run neither resolves nor re-pages. Same query in SELF_CHECKS.
+              # so a failed run neither resolves nor re-pages.
               expr: last_over_time(fleet_scout_judge_lag_days[15m])
               instant: true
               intervalMs: 1000
@@ -2360,7 +2358,7 @@ groups:
               # (scripts/fleet-publisher/): the age of the oldest fm-inbox note past
               # inbox.hours (fleet-stalled.json), 0 when none is; fleet_stalled_items
               # {source="note"} counts them. The 15m window rides out a publish run
-              # that drops the series. Same query in SELF_CHECKS.
+              # that drops the series.
               expr: last_over_time(fleet_stalled_oldest_age_seconds{source="note"}[15m])
               instant: true
               intervalMs: 1000
