@@ -84,8 +84,26 @@ def test_every_skill_in_the_repo_is_installed():
     assert uninstalled(REPO / "skills", REPO / "scripts") == []
 
 
+# Issue 918 moved the learning page into its own directory; the vault move is the
+# operator's host step (issue 951). Until a vault copy has made it, that one path
+# is expected missing there, and every other path is still checked.
+LEARNING_PAGE = "domains/learning/learning.md"
+LEARNING_PAGE_BEFORE = "domains/learning.md"
+
+
 def test_skill_vault_paths_exist_in_the_vault_copy():
     vault = Path(os.environ.get("LIFEKIT_VAULT_COPY", "/srv/memory"))
     if not vault.is_dir():
         pytest.skip(f"no vault copy at {vault}")
-    assert missing_vault_paths(REPO / "skills", vault) == []
+    missing = missing_vault_paths(REPO / "skills", vault)
+    premove = (
+        not (vault / LEARNING_PAGE).exists() and (vault / LEARNING_PAGE_BEFORE).exists()
+    )
+    if premove:
+        missing = [m for m in missing if not m.endswith(f"~/memory/{LEARNING_PAGE}")]
+    assert missing == []
+    if premove:
+        pytest.skip(
+            f"{vault} still has {LEARNING_PAGE_BEFORE}, not {LEARNING_PAGE}: the vault move "
+            "is the operator's host step (lifekit-hq/lifekit-stack#951); every other path exists"
+        )
