@@ -4539,7 +4539,7 @@ ops_spool, stalled_sources}'` shows both; the unit's default `FLEET_OPS_SPOOL_DI
 The LearnHarness record is one more (issue 691, `learnharness.hours`, 48, owner `ops`): learnharness-sync's
 `.synced-at` (`FLEET_LEARNHARNESS_SYNCED`, default `/var/lib/lifekit/learnharness/data/.synced-at`, needing no
 setting) older than that is one row, so a PC off for days or a pull that keeps failing shows on the page; the file
-absent is `read: false` ("never synced"), never fresh ("learnclaw").
+absent is `read: false` ("learnharness never synced"), never fresh (see "learnclaw (the learning loop)").
 Installed components are one more (`installed.behind_hours`, 24): the publisher reads
 the release gauge's `lifekit_installed.prom` from its textfile directory
 (`FLEET_INSTALLED_PROM` overrides), and a component
