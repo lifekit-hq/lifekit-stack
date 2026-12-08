@@ -4339,6 +4339,13 @@ skips the image prune, still runs the builder and volume prunes, and fails the
 unit with the image names on stderr. To clear it, rebuild the running version
 from its commit (with the label) and tag it `:prev`.
 
+Every image built from the gateway Dockerfile carries the label, so the
+`label!=` filter also skips the untagged image a gateway rebuild leaves
+behind. After the image prune the script `docker rmi`s each image that carries
+the label, has no tag, is older than 14 days and that no container (running or
+stopped) uses; its output is tagged `[rmi]`. A tagged image, `:prev`
+included, is never removed this way.
+
 `bootstrap-vps.sh` installs it (root): the script writes a root-owned copy to
 `/usr/local/bin/lifekit-docker-prune.sh`, two units, and enables the timer. It
 never prunes while installing and never touches `daemon.json` or dockerd.

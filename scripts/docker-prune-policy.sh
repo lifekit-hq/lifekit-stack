@@ -40,6 +40,12 @@
 # the builder and volume prunes still run, and the unit fails so the journal
 # says why.
 #
+# The label is on every image built from the gateway Dockerfile, so the
+# filter also skips the untagged image a gateway rebuild leaves behind. After
+# the image prune, `docker rmi` removes each image that carries the label, has
+# no tag, is older than the age floor and that no container (running or
+# stopped) uses. A tagged image, :prev included, is never a candidate.
+#
 # Modes:
 #   (default)  write the prune copy and units, enable the timer (root;
 #              bootstrap-vps.sh runs it). Idempotent. Never prunes.
@@ -147,6 +153,19 @@ unlabelled_rollbacks() {
   done < <(docker image ls --filter 'reference=*:prev' --format '{{.Repository}}:{{.Tag}}')
 }
 
+# Untagged keep-labelled images past the age floor that no container uses.
+remove_untagged_kept() {
+  local ids id failed=0
+  ids="$(docker image ls --filter dangling=true --filter "label=${KEEP_LABEL}" \
+    --filter "until=${PRUNE_UNTIL}" --format '{{.ID}}')" || return 1
+  for id in ${ids}; do
+    [[ -z "$(docker ps -aq --filter "ancestor=${id}")" ]] || continue
+    echo "docker rmi ${id}"
+    docker rmi "${id}" 2>&1 | sed 's/^/  [rmi] /' || failed=1
+  done
+  return "${failed}"
+}
+
 # pipefail makes a failed prune count even though sed ends the pipe. Each
 # prune prints its own "Total reclaimed space" line; the prefix makes the
 # journal entry say which one reclaimed what.
@@ -165,6 +184,7 @@ prune() {
     failed=1
   else
     run_prune image -af --filter "until=${PRUNE_UNTIL}" --filter "label!=${KEEP_LABEL}" || failed=1
+    remove_untagged_kept || failed=1
   fi
   run_prune builder -af --filter "until=${PRUNE_UNTIL}" || failed=1
   run_prune volume -f || failed=1

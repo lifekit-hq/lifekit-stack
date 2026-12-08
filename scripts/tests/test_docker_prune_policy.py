@@ -101,11 +101,41 @@ with open(state + "/calls", "a") as f:
 images = json.load(open(state + "/images.json"))
 def filters():
     return [args[i + 1] for i, a in enumerate(args) if a == "--filter"]
+def old(i, f):
+    return i["age_h"] > int(f.removeprefix("until=").removesuffix("h"))
+def has(i, f):
+    key, _, val = f.partition("=")
+    return i["labels"].get(key) == val
 if args[:2] == ["image", "ls"]:
-    for i in images:
-        for t in i["tags"]:
-            if t.endswith(":prev"):
+    shown = images
+    for f in filters():
+        if f == "reference=*:prev":
+            shown = [i for i in shown if any(t.endswith(":prev") for t in i["tags"])]
+        elif f == "dangling=true":
+            shown = [i for i in shown if not i["tags"]]
+        elif f.startswith("label="):
+            shown = [i for i in shown if has(i, f.removeprefix("label="))]
+        elif f.startswith("until="):
+            shown = [i for i in shown if old(i, f)]
+        else:
+            sys.exit(97)
+    for i in shown:
+        if "{{.ID}}" in args:
+            print(i["id"])
+        else:
+            for t in i["tags"]:
                 print(t)
+elif args[:3] == ["ps", "-aq", "--filter"] and args[3].startswith("ancestor="):
+    for i in images:
+        if i["id"] == args[3].removeprefix("ancestor=") and i["used"]:
+            print("c0ffee")
+elif args[0] == "rmi":
+    target = [i for i in images if i["id"] == args[1]]
+    if not target or target[0]["used"] or target[0]["tags"]:
+        sys.exit(1)
+    images.remove(target[0])
+    json.dump(images, open(state + "/images.json", "w"))
+    print("Deleted: " + args[1])
 elif args[:2] == ["image", "inspect"]:
     for i in images:
         if args[-1] in i["tags"]:
@@ -116,11 +146,10 @@ elif args[:3] == ["image", "prune", "-af"]:
             return False
         for f in filters():
             if f.startswith("until="):
-                if i["age_h"] <= int(f.removeprefix("until=").removesuffix("h")):
+                if not old(i, f):
                     return False
             elif f.startswith("label!="):
-                key, _, val = f.removeprefix("label!=").partition("=")
-                if i["labels"].get(key) == val:
+                if has(i, f.removeprefix("label!=")):
                     return False
             else:
                 sys.exit(98)
@@ -135,9 +164,10 @@ else:
 """
 
 
-def image(tag, *, days, keep=False, used=False):
+def image(tag, *, days, keep=False, used=False, id=None):
     return {
-        "tags": [tag],
+        "id": id or tag,
+        "tags": [tag] if tag else [],
         "labels": {"lifekit.keep": "rollback"} if keep else {},
         "used": used,
         "age_h": days * 24,
@@ -165,11 +195,7 @@ def images(tmp_path):
             text=True,
             check=False,
         )
-        left = [
-            t
-            for i in json.loads((tmp_path / "images.json").read_text())
-            for t in i["tags"]
-        ]
+        left = [i["id"] for i in json.loads((tmp_path / "images.json").read_text())]
         calls = (tmp_path / "calls").read_text().splitlines()
         return result, left, calls
 
@@ -192,6 +218,25 @@ def test_old_rollback_image_survives_while_old_unlabelled_image_goes(images):
         "lifekit-openclaw:local",
         "fresh/thing:1",
     ]
+
+
+def test_old_untagged_labelled_image_goes_while_tagged_and_used_ones_stay(images):
+    result, left, calls = images(
+        [
+            image("lifekit-openclaw:prev", days=30, keep=True),
+            image(None, days=30, keep=True, id="sha256:oldgateway"),
+            image(None, days=30, keep=True, used=True, id="sha256:stoppedgateway"),
+            image(None, days=3, keep=True, id="sha256:recentgateway"),
+        ]
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert left == [
+        "lifekit-openclaw:prev",
+        "sha256:stoppedgateway",
+        "sha256:recentgateway",
+    ]
+    assert "rmi sha256:oldgateway" in calls
 
 
 def test_unlabelled_prev_is_refused_not_pruned(images):
