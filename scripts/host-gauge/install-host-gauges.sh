@@ -6,9 +6,9 @@
 # (scripts/openclaw-auth, every 10 minutes, with its state directory) and the
 # gateway's Claude credential expiry gauge (scripts/openclaw-auth, every 10
 # minutes; issue 781), the readiness probe (scripts/ready-gauge; issue 793) and
-# the capability register's smokes (scripts/capability-gauge;
+# the capability register's smokes (scripts/capability-gauge, hourly;
 # issue 796) as systemd timers (root). Same shape as the quota gauge: every 5
-# minutes into node-exporter's textfile directory, run as ADMIN_USER.
+# minutes unless noted, into node-exporter's textfile directory, run as ADMIN_USER.
 # bootstrap-vps.sh calls it; on a live box run it alone to install or update
 # just these timers without the rest of the bootstrap:
 #
