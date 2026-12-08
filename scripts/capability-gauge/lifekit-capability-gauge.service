@@ -11,10 +11,11 @@ Type=oneshot
 # install-host-gauges.sh substitutes the placeholder at install time.
 User=__ADMIN_USER__
 # A pass is about eight gateway CLI calls (browser, MCP status and tool lists per
-# agent, agent list, config) plus whisper, each capped at CAPABILITY_TIMEOUT
-# (90 s); a hung gateway must not hold the unit for the hour. A killed pass
-# writes nothing, so textfile-collector-stale fires after three missed hours.
-TimeoutStartSec=15min
+# agent, agent list, config), each capped at CAPABILITY_TIMEOUT (90 s), plus
+# whisper, capped at the voice-note path's 300 s (CAPABILITY_VOICE_TIMEOUT); a
+# hung gateway must not hold the unit for the hour. A killed pass writes
+# nothing, so textfile-collector-stale fires after three missed hours.
+TimeoutStartSec=20min
 ExecStart=/usr/local/bin/lifekit-capability-gauge.sh /var/lib/node_exporter/textfile
 NoNewPrivileges=yes
 PrivateTmp=yes

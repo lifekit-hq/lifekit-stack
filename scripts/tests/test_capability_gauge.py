@@ -23,10 +23,11 @@ PY = GAUGE / "capability_gauge.py"
 #               runs against the real server in compose/learn-mcp/tests)
 #   openclaw    {"<space-joined args prefix>": [exit code, stdout]}
 #   voice       the whisper smoke's exit code
+#   voice_delay seconds the whisper smoke takes (optional)
 # STATE_DIR/_broken fails every call like a dead daemon. Every call is logged
 # to STATE_DIR/_calls.
 FAKE_DOCKER = r"""#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 state = os.environ["STATE_DIR"]
 args = sys.argv[1:]
 with open(os.path.join(state, "_calls"), "a") as f:
@@ -50,6 +51,7 @@ elif args[0] == "exec":
         print(box["learn_tools"])
     elif cmd[:2] == ["sh", "-c"]:
         assert "whisper" in cmd[2]
+        time.sleep(box.get("voice_delay", 0))
         sys.exit(box["voice"])
     else:
         assert cid == box["gateway"] and cmd[0] == "openclaw", args
@@ -122,7 +124,7 @@ def box(tmp_path):
     fake.chmod(0o755)
     pc = tmp_path / "pc-summary.json"
 
-    def run(spec, expect=0):
+    def run(spec, expect=0, env=None):
         (state / "box.json").write_text(json.dumps(spec))
         proc = subprocess.run(
             ["bash", str(SCRIPT), str(out)],
@@ -132,6 +134,7 @@ def box(tmp_path):
                 "DOCKER": str(fake),
                 "CAPABILITY_GAUGE": str(PY),
                 "CAPABILITY_PC_SUMMARY": str(pc),
+                **(env or {}),
             },
             capture_output=True,
             text=True,
@@ -268,6 +271,25 @@ def test_a_failing_gateway_cli_is_a_defect_not_a_gap(box):
     }
 
 
+def test_a_slow_transcription_within_the_voice_budget_reads_1(box):
+    # Measured live (2026-12-08, disposable gateway on the box): whisper took
+    # 108-113 s for the one-second tone, past the 90 s CLI cap; the real
+    # voice-note path allows 300 s (platform.patch.json tools.media.models).
+    # Scaled down: a 6 s CLI cap and an 8 s transcription.
+    run, gauges, *_ = box
+    spec = healthy_box()
+    spec["openclaw"] = {
+        k.replace("--timeout 85000", "--timeout 1000"): v
+        for k, v in spec["openclaw"].items()
+    }
+    spec["voice_delay"] = 8
+    run(spec, env={"CAPABILITY_TIMEOUT": "6"})
+    assert gauges()["voice-relay"] == "1"
+    spec["voice_delay"] = 3
+    run(spec, env={"CAPABILITY_TIMEOUT": "6", "CAPABILITY_VOICE_TIMEOUT": "2"})
+    assert gauges()["voice-relay"] == "0"
+
+
 def test_pc_browser_reads_the_pc_home_report(box):
     run, gauges, pc, *_ = box
     now = time.time()
@@ -329,5 +351,5 @@ def test_units_run_the_installed_script_hourly_as_the_admin():
     # Hourly for the gateway CLI budget (issue 890); textfile-collector-stale
     # judges lifekit_capability.prom on the hourly cadence (test_alert_rules).
     assert timer["Timer"]["OnUnitActiveSec"] == "1h"
-    assert service["TimeoutStartSec"] == "15min"
+    assert service["TimeoutStartSec"] == "20min"
     assert os.access(SCRIPT, os.X_OK)
