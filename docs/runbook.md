@@ -8134,16 +8134,18 @@ sudo systemctl start openclaw-config-sync.service && systemctl show openclaw-con
 
 `memory-rotate.timer` (monthly, the 1st at 04:00) runs
 `/usr/local/bin/memory-rotate.sh` as `lifekit`. It rotates runtime state only,
-with no LLM: logrotate for the `.jsonl` logs in
-`scripts/rotate/logrotate-memory.conf`, then `scripts/rotate/rotate-state.py`,
-straight from the repo checkout:
+with no LLM, in two steps:
 
-- the morning brief's `inbox.md`: dated items older than 30 days move to
-  `inbox-archive.md` under a `<!-- rotated <date> -->` banner;
-- OpenClaw agent `*.trajectory.jsonl`: gzipped after 7 days, the `.gz` deleted
-  after 60;
-- a report-only session footprint, `heartbeat.txt` and one `run-log.jsonl`
-  line in `/var/lib/lifekit/rotation/`.
+- logrotate for the `.jsonl` logs in `scripts/rotate/logrotate-memory.conf`,
+  straight from the repo checkout, its state in `/var/lib/lifekit/rotation/`;
+- one `find` deletes OpenClaw agent trajectory logs (`*.trajectory.jsonl`, and
+  any `.gz` or `.deleted.<ms>` copy of one) in each agent's `sessions/` once
+  untouched for more than 60 days. Nothing is compressed.
+
+The delete matches trajectory files by name, not by directory: they sit in
+`sessions/` beside the conversation transcripts, which the gateway keeps for a
+year (`session.maintenance.pruneAfter`, #780), so a systemd tmpfiles.d age
+line on that directory would delete idle conversations too.
 
 The vault rotates its own pages (its `bin/rotate.sh`, from the weekly
 vault audit, `lifekit-vault-audit.timer`); nothing here edits `/srv/memory`. The closed

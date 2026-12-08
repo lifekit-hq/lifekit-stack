@@ -7,23 +7,14 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## memory-rotate.service
 
-Rotates by logrotate (copytruncate) and `rotate-state.py`; reads the agents' session logs for
-the footprint report.
-
-### Reads
-
-| Store | Path | Format |
-| --- | --- | --- |
-| openclaw-runtime | `/srv/openclaw/config/agents/*/sessions` | jsonl |
+Rotates by logrotate (copytruncate) and deletes old agent trajectory logs with one `find`.
 
 ### Writes
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| rotation-log | `/var/lib/lifekit/rotation/run-log.jsonl` | jsonl | memory-rotate.sh |
-| rotation-log | `/var/lib/lifekit/rotation` | txt | logrotate (state), memory-rotate.sh (heartbeat) |
-| morning-brief-inbox | `/var/lib/lifekit/morning-brief` | md | rotate-state.py |
-| openclaw-runtime | `/srv/openclaw/config/agents/*/sessions` | jsonl | rotate-state.py (gzips or deletes old trajectories) |
+| rotation-log | `/var/lib/lifekit/rotation` | txt | logrotate (state) |
+| openclaw-runtime | `/srv/openclaw/config/agents/*/sessions` | jsonl | memory-rotate.sh (deletes trajectory logs older than 60 days) |
 | agent-scout-log | `/srv/openclaw/config/agents/*/workspace/scout` | jsonl | logrotate (copytruncate) |
 | vault | `/srv/memory/system/scout_log.jsonl` | jsonl | logrotate (copytruncate) |
 

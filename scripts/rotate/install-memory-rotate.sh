@@ -7,9 +7,8 @@
 #
 # `--check` is read-only: exit 0 only when the installed copies match the repo
 # and the timer is enabled. deploy.sh runs it as a report-only line (the deploy
-# account has no sudo). The wrapper runs rotate-state.py and the logrotate
-# config straight from the repo checkout, so only the wrapper and units need
-# installing.
+# account has no sudo). The wrapper runs the logrotate config straight from
+# the repo checkout, so only the wrapper and units need installing.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
