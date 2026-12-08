@@ -1229,12 +1229,16 @@ checkout, as its owner:
 
 ```bash
 cd /srv/memory
+mkdir -p domains/learning
 git mv domains/learning.md domains/learning/learning.md
-grep -rln 'domains/learning\.md' --include='*.md' . | xargs -r sed -i 's#domains/learning\.md#domains/learning/learning.md#g'
+grep -rlE 'domains/learning\.md|\[\[domains/learning[]|]' --include='*.md' . \
+  | xargs -r sed -i -e 's#domains/learning\.md#domains/learning/learning.md#g' \
+    -e 's#\[\[domains/learning\([]|]\)#[[domains/learning/learning\1#g'
 git commit -am "move the learning page into its own directory (lifekit-stack#918)" && git push
 ```
 
-The `grep` rewrites the links and the `learning-record` row of `system/system-map.md`'s Data
+The `grep` rewrites the path mentions, the `[[domains/learning]]` and `[[domains/learning|…]]`
+wikilinks, and the `learning-record` row of `system/system-map.md`'s Data
 flow table; once that row names the new path, drop its provisional entry from
 `scripts/lint/data-flow-allowlist.yaml`. Then rerun the deploy (CI `workflow_dispatch`).
 
