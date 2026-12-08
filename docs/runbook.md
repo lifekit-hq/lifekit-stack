@@ -5413,7 +5413,9 @@ only printed red lines in a log nobody read, and the same step sat next to real 
 exact installer command of every behind or unstamped component. The installer is the script that
 calls `lib/install-stamp.sh <component>`; its `kind` is `host` for an `install-*.sh` (printed as
 `sudo <required env> bash /srv/lifekit-stack/<path>`, the env being the `${VAR:?}` the script
-requires; `fleet-publisher` takes `FM_HOMES`), `deploy` for an `ensure-*.sh` the deploy's own
+requires; `fleet-publisher` takes `FM_HOMES`; `user-skills` installs into the running account's
+own `~/.claude`, so it prints `as the admin account: bash /srv/lifekit-stack/<path>` and no sudo,
+since sudo would install into `/root`), `deploy` for an `ensure-*.sh` the deploy's own
 OpenClaw phases run, `unknown` when no script stamps it (a manifest bug,
 `test_every_real_component_has_a_known_installer`). The deploy then ends in one of three states,
 written to `/var/lib/lifekit/deploy-state.json` (`scripts/lib/deploy-state.sh`):
