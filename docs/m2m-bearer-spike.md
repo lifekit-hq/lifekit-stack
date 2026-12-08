@@ -113,14 +113,16 @@ listens on loopback ports 13011/13012 (Logto) and 14180-14182 (the proxies). It 
 4. Installs the custom JWT script with `PUT /api/configs/jwt-customizer/client-credentials` and
    checks again.
 
-It fails if a secret or a token reaches its output. The core of it by hand, with the throwaway up
-(`KEEP=1`) and the M2M app's id and secret at hand (`logto-admin.py ensure-m2m-app ... --secret-file`):
+It fails if a secret or a token reaches its output. The core of it by hand: run it with `KEEP=1`,
+which leaves the throwaway up and keeps the work dir it prints (mode 0700, holding the test
+client's `client.id` and `client.secret`); remove both when done.
 
 ```bash
-# mint (client id and secret of the M2M app)
-curl -s -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials \
+# mint (the test client's id and secret from the kept work dir)
+W=<work dir printed by the KEEP=1 run>
+TOKEN="$(curl -s -u "$(cat "$W/client.id"):$(cat "$W/client.secret")" -d grant_type=client_credentials \
   --data-urlencode resource=https://fleet.rehearsal.invalid/api -d 'scope=fleet:read fleet:write' \
-  http://127.0.0.1:13011/oidc/token
+  http://127.0.0.1:13011/oidc/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
 # send it through a proxy; print the identity headers it answers with
 curl -s -o /dev/null -D - -H "Authorization: Bearer $TOKEN" \
   'http://127.0.0.1:14182/oauth2/auth?allowed_groups=fleet:read' | grep -i '^x-auth-request-'

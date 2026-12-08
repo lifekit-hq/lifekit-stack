@@ -18,7 +18,8 @@
 # Env: REHEARSAL_PROJECT (default logto-bearer-rehearsal), REHEARSAL_PORT
 # (13011), REHEARSAL_ADMIN_PORT (13012), REHEARSAL_PROXY_EDGE_PORT (14180),
 # REHEARSAL_PROXY_SCOPE_PORT (14181), REHEARSAL_PROXY_SCOPES_PORT (14182),
-# KEEP=1 to leave the throwaway up.
+# KEEP=1 to leave the throwaway up, and its work dir (mode 0700: the test
+# client's id in client.id, its secret in client.secret, the minted tokens).
 
 set -euo pipefail
 
@@ -85,6 +86,8 @@ teardown() {
   local rc=$?
   if [[ "${KEEP:-0}" == 1 ]]; then
     echo "rehearse: KEEP=1, throwaway left up; tear down with the same env: docker compose -p ${PROJECT} down -v"
+    echo "rehearse: KEEP=1, work dir kept (client.id, client.secret, tokens; remove it when done): ${WORK}"
+    exit "${rc}"
   else
     compose down -v --remove-orphans >/dev/null 2>&1 || true
     if [[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=${PROJECT}")" ]] \
@@ -198,6 +201,7 @@ admin ensure-m2m-app rehearsal-client --resource "${REHEARSAL_RESOURCE}" \
   --scope fleet:read --scope fleet:write --secret-file "${WORK}/client.secret" >/dev/null
 remember_secret "${WORK}/client.secret"
 CLIENT_ID="$(mgmt app-id rehearsal-client)"
+printf '%s\n' "${CLIENT_ID}" >"${WORK}/client.id"
 REHEARSAL_GATE_CLIENT_ID="$(mgmt app-id "rehearsal gate")"
 REHEARSAL_GATE_CLIENT_SECRET="$(cat "${WORK}/gate.secret")"
 export REHEARSAL_GATE_CLIENT_ID REHEARSAL_GATE_CLIENT_SECRET
