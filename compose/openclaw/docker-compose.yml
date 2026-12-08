@@ -259,8 +259,9 @@ services:
       # The same shape as learn-mcp's. The page is the directory's only file
       # (issue 918), so the other domains/*.md pages stay read-only here; the
       # lint fails a read-write vault bind wider than the write it serves.
-      # deploy.sh leaves the OpenClaw project down-level until the vault has
-      # the page there (docs/runbook.md "Actor data contracts").
+      # deploy.sh creates the directory when the vault lacks it; record.py
+      # fails until the page is moved there (docs/runbook.md "Actor data
+      # contracts").
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning:/home/node/memory/domains/learning
       # Agent memory in the vault (lifekit-stack#175): kit's workspace
       # memory/ - where session-memory writes its notes on /new or /reset -

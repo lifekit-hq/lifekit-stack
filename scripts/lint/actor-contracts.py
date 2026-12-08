@@ -54,7 +54,8 @@ where it says never (expect it to be refused), with the shell command for each.
 Classes: `agent` (in the gateway, through its mounts), `cron` (an enabled row with a
 declared write, in the gateway as its agent: the row's write, its agent's never) and
 `unit` (a strict-sandboxed unit with a named User, replayed by systemd-run with the
-unit's ReadWritePaths). The probe is PROBE_SH: exit 0 the write landed, 10 it was
+unit's ReadWritePaths, its refused probe the first never path outside them). The
+probe is PROBE_SH: exit 0 the write landed, 10 it was
 refused, 11 the directory is missing (never a pass). scripts/capability-gauge runs
 the agent and cron smokes, and its root ExecStartPre runner the unit ones (issue 918).
 
@@ -834,15 +835,23 @@ def smokes(fleet: Fleet) -> list[dict]:
         c = fleet.unit_contracts.get(rel)
         if c is None or not u.strict:
             continue
-        ok = next((e.path for e in c.writes if e.path.startswith("/")), None)
-        no = next((e.path for e in c.never if e.path.startswith("/")), None)
-        if not (ok and no) or "__" in (u.user or "") or not u.user:
-            continue
         rwp = [
             p
             for p, how in u.writes
             if how in ("ReadWritePaths", "StateDirectory") and p.startswith("/")
         ]
+        ok = next((e.path for e in c.writes if e.path.startswith("/")), None)
+        no = next(
+            (
+                e.path
+                for e in c.never
+                if e.path.startswith("/")
+                and not any(under(_probe_dir(e.path), p) for p in rwp)
+            ),
+            None,
+        )
+        if not (ok and no) or "__" in (u.user or "") or not u.user:
+            continue
         unit_prefix = [
             "sudo",
             "systemd-run",

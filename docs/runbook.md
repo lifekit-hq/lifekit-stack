@@ -1253,9 +1253,9 @@ scripts/lint/actor-contracts.py --smokes` prints one JSON definition per actor o
 every agent with a never-touched path in the gateway, every enabled cron row with a declared
 write (in the gateway as its agent: the row's write, its agent's never-touched path), and every
 sandboxed unit with a concrete `User=`. Each pairs a write to a declared directory that must land
-with one to a never-touched directory that must be refused, and carries the command that runs
-it (`docker exec` into the gateway, or `systemd-run` with the unit's sandbox). The probe creates
-and removes `.lifekit-contract-smoke`; it exits 0 when the write landed, 10 when it was refused
+with one to a never-touched directory that must be refused (for a unit, the first one outside
+its own `ReadWritePaths=`), and carries the command that runs it (`docker exec` into the
+gateway, or `systemd-run` with the unit's sandbox). The probe creates and removes `.lifekit-contract-smoke`; it exits 0 when the write landed, 10 when it was refused
 and 11 when the directory is missing, which never passes. The capability gauge runs them all
 and reports one `write-contract-<class>` row per actor ("Capability gauge"). A write lands only
 when the mechanism (the mount or the sandbox) grants it and the contract declares it, and the

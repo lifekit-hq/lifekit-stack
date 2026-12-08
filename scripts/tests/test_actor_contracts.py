@@ -602,6 +602,47 @@ def test_smokes_name_a_declared_path_and_a_refused_one(repo, capsys):
             assert argv[-4:] == ["-c", ac.PROBE_SH, "sh", s[side]["path"]]
 
 
+def test_a_unit_smoke_refuses_a_never_path_outside_its_own_sandbox(repo, capsys):
+    # The unit may write the whole vault, so a refused probe under it would
+    # land (exit 0) every run: the smoke takes the next never path instead.
+    put(
+        repo,
+        "scripts/gauge/gauge.service",
+        UNIT + "ReadWritePaths=/srv/memory\n",
+    )
+    put(
+        repo,
+        "scripts/gauge/data-contract.md",
+        UNIT_CONTRACT.replace(
+            "| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |",
+            "| gauges | `/var/lib/node_exporter/textfile` | prom text | gauge.sh |\n"
+            "| vault | `/srv/memory` | md | gauge.sh |",
+        ).replace(
+            "| vault | `/srv/memory` |",
+            "| learning-record | `/srv/memory/domains/learning/learning.md` |\n"
+            "| fleet-view | `/var/lib/lifekit-fleet` |",
+        ),
+    )
+    ac.main(["--repo", str(repo), "--smokes"])
+    gauge = {s["agent"]: s for s in json.loads(capsys.readouterr().out)}["gauge"]
+    assert "/srv/memory" in gauge["read_write_paths"]
+    assert gauge["refused"]["path"] == "/var/lib/lifekit-fleet"
+
+
+def test_this_repo_unit_smokes_refuse_a_path_their_sandbox_does_not_grant(capsys):
+    assert ac.main(["--repo", str(REPO), "--smokes"]) == 0
+    units = [s for s in json.loads(capsys.readouterr().out) if s["class"] == "unit"]
+    assert units
+    for s in units:
+        refused = s["refused"]["path"]
+        assert not any(
+            refused == p or refused.startswith(p.rstrip("/") + "/")
+            for p in s["read_write_paths"]
+        ), s
+    flush = {s["agent"]: s for s in units}["lifekit-vault-log-flush"]
+    assert flush["refused"]["path"] == "/var/lib/lifekit/intake"
+
+
 def test_a_paused_cron_row_has_no_smoke(repo, capsys):
     put(repo, "scripts/cron/manifest.yaml", MANIFEST.replace("true", "false"))
     ac.main(["--repo", str(repo), "--smokes"])
