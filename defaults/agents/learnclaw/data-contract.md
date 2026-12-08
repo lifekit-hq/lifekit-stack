@@ -18,7 +18,6 @@ read-only and `/srv/memory/domains` read-write for `record.py`.
 | learning-record | `/srv/memory/domains/learning.md` | md table |
 | learnharness-mirror | `openclaw agents/learnclaw/workspace/learnharness-mirror` | json |
 | learnharness-copy | `/var/lib/lifekit/learnharness/data` | json |
-| learnclaw-weekcount | `learnclaw/workspace/weekly-count.json` | json |
 | leetcode-daily | `learnclaw skills/leetcode-daily/problems.json` | json |
 
 ### Writes

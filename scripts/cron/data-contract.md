@@ -14,7 +14,6 @@ the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 | --- | --- | --- |
 | learnharness-mirror | `openclaw agents/learnclaw/workspace/learnharness-mirror` | json |
 | learning-record | `/srv/memory/domains/learning.md` | md table |
-| learnclaw-weekcount | `learnclaw/workspace/weekly-count.json` | json |
 
 ## leetcode-daily
 

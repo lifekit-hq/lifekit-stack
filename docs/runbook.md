@@ -3676,19 +3676,17 @@ Learning reaches the owner only from learnclaw (decision 2026-11-09). Kit's `tod
 `evening-plan-note` carry no learning line any more, so learnclaw sends its own: one scheduled turn at 07:15
 Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `reading`, never Kit's `default`).
 
-- **What is sent.** At most four lines: (1) today's one LearnHarness session to open, or the one goal on the
+- **What is sent.** At most three lines: (1) today's one LearnHarness session to open, or the one goal on the
   learning page, and the gap it closes; (2) one practical output; (3) the mirror's state, read from the mirror
   and its `.synced-at` (#691): `mirror newest session <date>, synced <date>` when the last pull that succeeded
   is at most 30 minutes old, `mirror newest session <date>, PC off since <date>` when it is older (a stale copy,
   never `mirror unreadable`), `mirror newest session <date>, never synced` only when the file is absent;
-  `mirror unreadable` stands in for the first part only when the mirror holds no session file; (4) the weekly count of problems solved by hand, `<weekday> <n>/<target>` (`Mon 0/20`),
-  quoted by the model from `weekly-count.json` and never counted by it (#620). The turn writes the
-  file's `line` only when its `for_date` is today; otherwise, or if the file is unreadable, the line says
-  `<weekday> count unreadable`, never 0. No cron writes that file: its 07:10 `learnclaw-weekcount` job was
-  declared but never created live, and issue 840 dropped it ("Retired cron rows"), so line 4 reads `count unreadable`.
-  `daily.py weekfile --out <file> --target <n>` (the tested counter behind `daily.py week`) still writes it by
-  hand. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
-- **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`), the vault page `domains/learning.md` and `weekly-count.json`, and nothing
+  `mirror unreadable` stands in for the first part only when the mirror holds no session file. The weekly
+  count line (#620) went with its writer: the 07:10 `learnclaw-weekcount` job was declared but never created
+  live, and issue 840 dropped both ("Retired cron rows"). The live row keeps the four-line prompt until the
+  operator re-applies `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh` (the same
+  step as #920). Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
+- **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`) and the vault page `domains/learning.md`, and nothing
   else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
   `/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror`. `learnharness-sync.service` refreshes
@@ -3945,8 +3943,9 @@ disabled in the store: `Proactive check (career)`, `evening-day-plan`, `evening_
 `heartbeat-finance`, `revisit-0016-queue-mechanics` and a second `workout-nudge`. Two declared jobs,
 `learnclaw-weekcount` and `planning-reminder`, were never created live, so the check reported them missing.
 The repo dropped the two declarations, their `ensure-*.sh` scripts, and `nudge.sh` and `day-check.sh` (the
-commands behind `workout-nudge` and `evening-day-plan`); `scripts/tests/test_cron_check.py` fails if any of
-the eight names comes back as a declaration, a script or a skill file.
+commands behind `workout-nudge` and `evening-day-plan`), and the learnclaw-morning prompt's weekly count
+line, which only `learnclaw-weekcount` fed. `scripts/tests/test_cron_check.py` fails if any of the eight
+names comes back as a declaration, and runs the deploy check on a store after this step: it agrees.
 
 The seven live rows are the operator's to remove (`reconcile.py apply` never removes a row). As `lifekit` on
 the VPS, after the merge has deployed:
@@ -3968,13 +3967,16 @@ wc -l < ~/cron-retired-840.jsonl   # 7: two workout-nudge rows and the five othe
 # 2. Remove them, one `cron rm` per saved id.
 python3 -c 'import json, sys; [print(json.loads(l)["id"]) for l in open(sys.argv[1])]' ~/cron-retired-840.jsonl \
   | while read -r id; do docker exec "$G" openclaw cron rm "$id"; done
-# 3. The workspace copies of the two retired commands.
+# 3. Re-stamp workout-log, drop the workspace copies of the two retired commands, and re-apply
+#    learnclaw-morning without its count line (the same step as #920).
+/srv/lifekit-stack/scripts/ensure-workout-log.sh
+/srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
 rm -f /srv/openclaw/config/agents/kit/workspace/skills/workout-log/nudge.sh \
   /srv/openclaw/config/agents/kit/workspace/skills/workout-log/day-check.sh
 ```
 
 **Verify.** `docker exec "$G" openclaw cron list --all --json` holds 14 rows and none of the seven names, and
-`bash /srv/lifekit-stack/scripts/check-cron-declarations.sh` exits 0 with no `missing` line.
+`bash /srv/lifekit-stack/scripts/check-cron-declarations.sh` exits 0 with no `not live` line.
 **Undo** one row: re-create it with `openclaw cron add` from its line in `~/cron-retired-840.jsonl` (name,
 agent, schedule, payload, delivery and `enabled` as saved; a failure alert through `cron edit`), as the
 removed runbook sections did. Restoring `nudge.sh` or `day-check.sh` also needs the file from git history

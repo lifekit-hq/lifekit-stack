@@ -127,7 +127,8 @@ def test_the_job_is_declared_read_only_on_learnclaws_own_bot(tmp_path):
     # Read-only: no write, no subagent, no web, no send tool.
     assert p["toolsAllow"] == ["read"]
     msg = p["message"]
-    assert "at most 4 lines" in msg
+    assert "at most 3 lines" in msg
+    assert "weekly-count.json" not in msg  # no writer since issue 840
     assert "mirror newest session <YYYY-MM-DD>" in msg
     assert "/home/node/memory/domains/learning.md" in msg
     assert MIRROR in msg

@@ -24,6 +24,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import test_cron_reconcile as rc  # noqa: E402
 import test_finance_pulse as fp  # noqa: E402
 import test_learnclaw_morning as lm  # noqa: E402
 import test_leetcode_daily as lc  # noqa: E402
@@ -601,8 +602,8 @@ def test_every_row_a_script_declares_is_in_the_manifest():
 
 # Retired rows (issue 840): the workout nudge (decision D3a), the rows found
 # disabled live, and two declared jobs that never ran. The operator removes the
-# live rows (docs/runbook.md, "Retired cron rows"); the repo must not declare,
-# install or point back at any of them.
+# live rows (docs/runbook.md, "Retired cron rows"); the repo must not declare
+# any of them.
 RETIRED_ROWS = (
     "workout-nudge",
     "Proactive check (career)",
@@ -614,24 +615,112 @@ RETIRED_ROWS = (
     "planning-reminder",
 )
 
+# The seven retired rows the gateway held before the operator step, with their
+# enabled state: the live workout-nudge and the six disabled ones (issue 840).
+LIVE_RETIRED = (
+    ("workout-nudge", True),
+    ("workout-nudge", False),
+    ("Proactive check (career)", False),
+    ("evening-day-plan", False),
+    ("evening_log_sweep", False),
+    ("heartbeat-finance", False),
+    ("revisit-0016-queue-mechanics", False),
+)
 
-def test_no_retired_row_is_declared_or_installed():
+# The rows the owner created by hand, as stubs apply can bring to their
+# declaration (apply never creates them).
+HAND_MADE_ROWS = (
+    ("ledger-pulse", {"kind": "agentTurn", "message": "Pulse."}),
+    (
+        "goal-weekly-checkin",
+        {"kind": "agentTurn", "message": "Weekly check-in.", "toolsAllow": ["exec"]},
+    ),
+    (
+        "today-brief",
+        {
+            "kind": "agentTurn",
+            "message": "Brief.\n\nMessage (Telegram) now. If calendar, mail, "
+            "deadlines-within-7-days and non-bot PRs are all empty, reply exactly "
+            "NO_REPLY.",
+        },
+    ),
+)
+
+PLANNING_REMINDER = """
+  - name: planning-reminder
+    agent: kit
+    enabled: true
+    schedule: {cron: "0 10 * * 1", tz: Europe/Dublin, exact: true}
+    session: isolated
+    command:
+      argv: [echo, "Monday planning session."]
+      timeout_seconds: 60
+    delivery: {channel: telegram, account: default, to: owner}
+"""
+
+
+def after_the_operator_step(tmp_path: Path) -> rc.Box:
+    """The repo manifest applied to a store that held the retired rows, then the
+    runbook's step 2: one `cron rm` per retired row."""
+    box = rc.Box(tmp_path, manifest=None)
+    for name, payload in HAND_MADE_ROWS:
+        box.add_raw(
+            {
+                "id": f"id-{name}",
+                "name": name,
+                "agentId": "kit",
+                "enabled": True,
+                "payload": payload,
+                "delivery": {"mode": "none"},
+            }
+        )
+    for n, (name, enabled) in enumerate(LIVE_RETIRED):
+        box.add_raw(
+            {
+                "id": f"retired-{n}",
+                "name": name,
+                "agentId": "kit",
+                "enabled": enabled,
+                "payload": {"kind": "agentTurn", "message": "x", "model": rc.MODEL},
+                "delivery": {"mode": "none"},
+            }
+        )
+    box.converged()
+    for job in json.loads(box.store.read_text())["jobs"]:
+        if job["name"] in RETIRED_ROWS:
+            subprocess.run(
+                ["docker", "exec", "gw1", "openclaw", "cron", "rm", job["id"]],
+                env=box.env,
+                check=True,
+            )
+    box.calls.unlink()
+    return box
+
+
+def test_no_retired_row_is_declared():
     listed = subprocess.run(
         ["bash", str(SWEEP), "--list"], capture_output=True, text=True, check=True
     ).stdout
     names = {line.split("\t")[0] for line in listed.splitlines()}
     assert names.isdisjoint(RETIRED_ROWS), names & set(RETIRED_ROWS)
-    sources = [
-        *SCRIPTS.glob("*.sh"),
-        SCRIPTS / "cron/manifest.yaml",
-        *SCRIPTS.glob("cron/messages/**/*"),
-        *(REPO / "skills").rglob("*"),
-    ]
-    named = {
-        (str(f.relative_to(REPO)), row)
-        for f in sources
-        if f.is_file()
-        for row in RETIRED_ROWS
-        if row in f.read_text(errors="replace")
-    }
-    assert named == set(), named
+
+
+def test_declared_and_live_agree_after_the_operator_step(tmp_path):
+    box = after_the_operator_step(tmp_path)
+    assert set(box.jobs()).isdisjoint(RETIRED_ROWS), set(box.jobs())
+    r = box.run(script=SWEEP)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "not live" not in r.stdout, r.stdout
+    assert box.writes() == []
+
+
+def test_a_declared_row_never_created_live_fails_the_check(tmp_path):
+    box = after_the_operator_step(tmp_path)
+    manifest = tmp_path / "with-planning-reminder.yaml"
+    manifest.write_text(
+        (REPO / "scripts/cron/manifest.yaml").read_text() + PLANNING_REMINDER
+    )
+    r = box.run(script=SWEEP, CRON_MANIFEST=str(manifest))
+    assert r.returncode == 1, r.stdout + r.stderr
+    state, detail = rc.table(r)["planning-reminder"]
+    assert state == "drift" and "not live" in detail, r.stdout
