@@ -19,10 +19,12 @@ openclaw and OS budgets are left where they are.
 
 A budget is a **sustained** figure: the **30-minute average of resident memory,
 excluding reclaimable page cache**, so a short spike stays inside it (the OpenClaw
-gateway's 3.6 GiB peak is inside its 3.5 GiB budget as an average). The weekly ops
-report (`scripts/ops-report/weekly.py`) still compares each group's 30-minute average
-with its budget, so a group that drifts over shows up there. A minute in which a group has no container counts as 0, so a short-lived
-group is averaged over the full 30 minutes, not just the minutes it was alive.
+gateway's 3.6 GiB peak is inside its 3.5 GiB budget as an average). The Box dashboard's
+"Memory by group vs budget" panel
+(`compose/observability/grafana/provisioning/dashboards/lifekit/box.json`) draws each
+group's 30-minute average of `lifekit:group_memory_bytes` against its budget and turns
+the bar red above it, so a group that drifts over shows up there. The average is over
+the minutes the group had a running member: a group with none has no series.
 
 - Container groups read `docker_container_memory_usage_bytes` from
   `compose/container-exporter`, which is usage minus `inactive_file` - the number
@@ -73,7 +75,7 @@ then retired - see Alerts):
   that is about 6 x 0.4 + 3 x 0.27 + a handful of MCP helpers = 4.3 GiB measured
   (`user-1001.slice` minus `inactive_file`, 0.9 GiB more swapped), so the cap alone fits
   in 5.0 GiB. The budget is 6.8 GiB, the measured 7-day maximum 30-minute average (5.1
-  GiB at p95), so a weekly-report breach means use above anything seen that week.
+  GiB at p95), so a red bar on the dashboard means use above anything seen that week.
 - Runners: idle they are 0.2-0.45 GiB; a full image-rebuild deploy took the 30-minute
   average to 1.0 GiB (1.6 GiB raw, 18:19-18:44 UTC on 2026-10-01; the worst 7-day average
   was 1.37 GiB). 1.4 GiB covers that worst case.
@@ -186,16 +188,20 @@ The swap gauge is margin, not budget: it has no rule of its own, the host-wide
 
 ## Changing a budget
 
-A budget is a table row above, and the weekly report reads it from there. A budget moves
-because measured use moved: check the 7-day peak first. A merge to `main` reloads the
-Prometheus and Grafana rules on deploy; nothing is recreated.
+A budget is a table row above, and the Box dashboard's "Memory by group vs budget"
+panel repeats it as that group's red threshold (an override by series name, in bytes:
+GiB x 1024^3, rounded), so moving a budget is two edits, the row and the threshold. A
+budget moves because measured use moved: check the 7-day peak first. A merge to `main`
+reloads the Prometheus and Grafana rules on deploy; nothing is recreated.
 
 A **new group**, or a change to an existing group's members, is four edits that have to
 agree:
 
 1. the table row above (and the `Sum` / `Total` rows and the opening paragraph's three
    figures: the sum, the burst pool and the total);
-2. `GROUP_SELECTORS` in `scripts/ops-report/weekly.py`;
+2. the group's threshold override on the Box dashboard's "Memory by group vs budget"
+   panel (`compose/observability/grafana/provisioning/dashboards/lifekit/box.json`),
+   named as the recording rule names the group;
 3. the `lifekit:group_memory_bytes` recording rule
    (`compose/observability/prometheus/rules.yml`) - **twice**: the group's own
    `label_replace` branch and the burst pool's `unless (...)` list, or its containers are
@@ -203,7 +209,7 @@ agree:
 4. the compose-project list in [`runbook.md`](./runbook.md) "Production test for
    containers", which decides what an alert remedy may do to those containers.
 
-`scripts/ops-report/tests/test_weekly.py` and `scripts/tests/test_alert_rules.py` fail when
+`scripts/tests/test_resource_budget.py` and `scripts/tests/test_alert_rules.py` fail when
 1-3 disagree, the `Sum` / `Total` rows and the opening paragraph's figures included - the
-report never reads those three, so `test_the_doc_totals_match_the_rows_they_sum` is what
+panel never reads those three, so `test_the_doc_totals_match_the_rows_they_sum` is what
 holds them to the rows they sum. Nothing checks 4: it is prose.
