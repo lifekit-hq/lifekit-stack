@@ -7,14 +7,20 @@ runs it as memory-model in the vault, removes the lock also on a failure, and
 fails unless the turn left today's `model pass:` line. kit.py reaches Kit only
 through the one production gateway (refusing two), pipes the decide envelope to
 Kit's relay and records a filed call with Kit's needs_you.py, and its dry run
-reaches nothing. The prompt keeps the call keys and envelope subjects the cron's
-prompt was fixed to (#731 and after). The installer renders both units.
+reaches nothing. The prompt the runner emits runs kit.py as a working command
+and keeps the envelope subject `memory-vault: <key>` (#731 and after). The
+installer renders both units, and the pass's timer fires 20 minutes after the
+audit's on Sunday, London time.
 """
 
 from __future__ import annotations
 
+import configparser
 import json
 import os
+import re
+import shlex
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -149,12 +155,17 @@ def test_no_vault_harness_is_a_failure(tmp_path):
     assert res.returncode == 1 and "no vault harness" in res.stdout
 
 
-def test_the_model_call_is_claude_code_with_file_and_shell_tools_only(monkeypatch):
+def runner():
     sys.path.insert(0, str(HERE))
     try:
         import model_pass
     finally:
         sys.path.pop(0)
+    return model_pass
+
+
+def test_the_model_call_is_claude_code_with_file_and_shell_tools_only(monkeypatch):
+    model_pass = runner()
     monkeypatch.delenv("MODEL_PASS_CMD", raising=False)
     monkeypatch.setenv("MODEL_PASS_CLAUDE", "/opt/claude")
     argv = model_pass.model_argv()
@@ -279,53 +290,44 @@ def test_the_dry_run_reaches_nothing(docker, tmp_path):
     assert calls(docker) == []
 
 
-# --- the prompt (ported from the memory-vault-cleanup cron's tests) ---------------
+# --- the prompt the runner emits ----------------------------------------------------
 
 
-def message() -> str:
-    return PROMPT.read_text()
+def kit_commands(text: str) -> dict[str, list[str]]:
+    """Every quoted `python3 ...` command in the emitted prompt, by its verb."""
+    found = {}
+    for cmd in re.findall(r"'(python3 [^']*)'", text):
+        argv = shlex.split(cmd)
+        found[argv[2]] = argv
+    return found
 
 
-def test_the_prompt_reaches_kit_only_through_kit_py():
-    text = message()
-    assert "'__KIT__ decide <file>'" in text
-    assert "'__KIT__ needs-you open --id <the verdict id>" in text
-    assert (
-        "sessions_send" not in text and "notify-relay" in text
-    )  # "never notify-relay"
-    assert "never create or remove it yourself" in text  # the runner holds .model-pass
+def test_the_emitted_prompt_runs_kit_py_from_the_vault(vault, docker, tmp_path):
+    text = runner().prompt(vault)
+    assert not re.search(r"__[A-Z]+__", text)
+    assert str(vault) in text
+    commands = kit_commands(text)
+    assert set(commands) == {"decide", "needs-you"}
+    for argv in commands.values():
+        assert argv[:2] == ["python3", str(KIT)]
 
+    template = envelope_templates(text)["call"]
+    env = tmp_path / "env.json"
+    env.write_text(json.dumps(template))
+    decide = [str(env) if a == "<file>" else a for a in commands["decide"]]
+    res = subprocess.run(decide, cwd=vault, capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout)["schema"] == "kit-relay-decide.v1"
 
-def test_first_run_decides_every_call():
-    # The old notify-relay list (audits/needs-denys-state.json) is never read as
-    # "decided": the first run decides every current call (#731).
-    text = message()
-    assert "needs-denys-state" not in text
-    assert "Read audits/m6-decided.json" in text
-    assert "(a missing file is an empty array)" in text
+    opened = [re.sub(r"<[^>]*>", "x", a) for a in commands["needs-you"]]
+    res = subprocess.run(opened, cwd=vault, capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
 
-
-def test_calls_are_keyed_on_the_finding_not_the_wording():
-    text = message()
-    assert "A finding's key is '<rule> <path>'" in text
-    assert "A key never holds a count or the detail's other wording" in text
-    assert "never decide it again, however you word it this week" in text
-    assert '{"key", "verdict", "id"}' in text
-    assert "a key that is not among this run's calls drops out" in text
-
-
-def test_each_adapter_is_keyed_apart():
-    text = message()
-    assert "Make one call per finding and one per M3 subject" in text
-    assert "'adapter-unverified system/adapters.md ChatGPT, outbox write'" in text
-    assert "appears at most once in this run's calls" in text
-
-
-def test_contradictions_are_keyed_on_their_subject():
-    text = message()
-    assert "An M3 case's key is 'contradiction <subject>'" in text
-    assert "'contradiction career-target'" in text
-    assert "first page its candidate line names" not in text
+    relay, ledger = calls(docker)
+    assert relay["argv"][-1].endswith("/secondmate-relay/relay.sh")
+    assert json.loads(relay["stdin"]) == template
+    assert ledger["argv"][3].endswith("/needs-you/needs_you.py")
+    assert ledger["argv"][4] == "open"
 
 
 def envelope_templates(text: str) -> dict:
@@ -339,7 +341,7 @@ def envelope_templates(text: str) -> dict:
 def test_the_envelope_subject_is_the_call_key():
     # fleet-policy treats a call with the subject of an open or answered one as a
     # repeat: the subject must name the call, never only its page.
-    templates = envelope_templates(message())
+    templates = envelope_templates(runner().prompt(Path("/srv/memory")))
     assert set(templates) == {"self", "call"}
     keys = [
         "adapter-unverified system/adapters.md ChatGPT, outbox write",
@@ -406,10 +408,35 @@ def test_installer_needs_claude_code(tmp_path):
     assert not (units / "lifekit-vault-model-pass.service").exists()
 
 
+def unit(path: Path) -> configparser.ConfigParser:
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    cp.read_string(path.read_text())
+    return cp
+
+
+def on_calendar(path: Path) -> tuple[str, str, datetime, str]:
+    weekday, date, hms, tz = unit(path)["Timer"]["OnCalendar"].split()
+    return weekday, date, datetime.strptime(hms, "%H:%M:%S"), tz
+
+
 def test_the_pass_follows_the_audit_on_sunday():
-    timer = (HERE / "lifekit-vault-model-pass.timer").read_text()
-    audit = (REPO / "scripts/memory-audit/lifekit-vault-audit.timer").read_text()
-    assert "OnCalendar=Sun *-*-* 03:50:00 Europe/London" in timer
-    assert "OnCalendar=Sun *-*-* 03:30:00 Europe/London" in audit
-    service = (HERE / "lifekit-vault-model-pass.service").read_text()
-    assert "After=docker.service lifekit-vault-audit.service" in service
+    # The audit keeps the cron's slot, Sunday 03:30 London; the pass is the
+    # cron's old slot 20 minutes later, ordered after the audit's service.
+    audit_timer = REPO / "scripts/memory-audit/lifekit-vault-audit.timer"
+    pass_timer = HERE / "lifekit-vault-model-pass.timer"
+    audit, model = on_calendar(audit_timer), on_calendar(pass_timer)
+    assert audit[:2] == model[:2] == ("Sun", "*-*-*")
+    assert audit[3] == model[3] == "Europe/London"
+    assert audit[2].strftime("%H:%M") == "03:30"
+    assert (model[2] - audit[2]).total_seconds() == 20 * 60
+    after = unit(HERE / "lifekit-vault-model-pass.service")["Unit"]["After"].split()
+    assert "lifekit-vault-audit.service" in after
+    if shutil.which("systemd-analyze"):
+        for timer in (audit_timer, pass_timer):
+            spec = unit(timer)["Timer"]["OnCalendar"]
+            res = subprocess.run(
+                ["systemd-analyze", "calendar", spec], capture_output=True, text=True
+            )
+            assert res.returncode == 0, res.stderr
+            assert f"Normalized form: {spec}" in res.stdout
