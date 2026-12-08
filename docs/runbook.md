@@ -1122,8 +1122,9 @@ section for the actor.
 **The gate** (`scripts/lint/actor-contracts.py`, CI job `data-flow`; locally
 `python3 scripts/lint/actor-contracts.py --map /srv/memory/system/system-map.md`) fails when:
 
-- an agent, cron row, unit or external actor has no contract section (an external one while its
-  row carries no `awaiting`), its repository cannot be read, or a section names no actor;
+- an agent, cron row, unit or external actor has no contract section, an external actor's
+  repository or file cannot be read, or a section names no actor (an external row's `awaiting`
+  turns its missing table into a note, never for a `--contract` draft);
 - a contract names a store with no Data flow row, a path outside the row's path, or writes a
   format the row does not name (a row whose format is "not read" pins none);
 - a unit's `ReadWritePaths=`, `StateDirectory=` or store-path environment is not under a declared
