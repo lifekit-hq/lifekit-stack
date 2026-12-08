@@ -132,11 +132,6 @@ rows:
     format: files
     reason: the gateway's inbound media, pruned by media-prune
     remove_by: 2027-02-26
-  - store: morning-brief-inbox
-    path: /var/lib/lifekit/morning-brief
-    format: md
-    reason: the morning brief's inbox and its archive, rotated by memory-rotate
-    remove_by: 2027-02-26
   - store: agent-scout-log
     path: /srv/openclaw/config/agents/*/workspace/scout
     format: jsonl
@@ -177,12 +172,12 @@ rows:
     remove_by: 2027-02-26
   - store: openclaw-runtime
     path: /srv/openclaw/config/agents/*/sessions
-    reason: the agents' session logs, which memory-rotate compresses and deletes
+    reason: the agents' session logs, whose old trajectory files memory-rotate deletes
     remove_by: 2027-02-26
   - store: rotation-log
     path: /var/lib/lifekit/rotation
     format: txt
-    reason: logrotate's state and the rotation heartbeat beside the run log
+    reason: logrotate's state for memory-rotate
     remove_by: 2027-02-26
   - store: vault
     format: jsonl

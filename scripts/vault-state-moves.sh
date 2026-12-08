@@ -10,7 +10,7 @@
 #                  there is seeded once: from the vault's copy when it has one,
 #                  else from the generic template in defaults/morning-brief/.
 #                  The vault copies stay where they are; retiring them is the
-#                  vault's own change. memory-rotate rotates the inbox there.
+#                  vault's own change.
 #   ops-agent      the retired ops-agent's run dumps and .seen markers move
 #                  verbatim from the vault's projects/ops-agent/ to
 #                  $STATE/ops-agent/. plan.md and log.md stay in the vault. An

@@ -255,10 +255,10 @@ say "Installing alert-inbox poller + systemd units"
 ADMIN_USER="$ADMIN_USER" bash "$REPO_DIR/scripts/alert-inbox/install-alert-inbox.sh"
 
 # ─── runtime-state rotation timer ─────────────────────────────────────────────
-# Monthly rotation of runtime state, no LLM: logrotate for the .jsonl logs, the
-# morning brief's inbox under /var/lib/lifekit/morning-brief, and the OpenClaw
-# agent trajectories (scripts/rotate/rotate-state.py). The vault rotates its
-# own pages. Runtime state -> /var/lib/lifekit/rotation.
+# Monthly rotation of runtime state, no LLM: logrotate for the .jsonl logs and
+# deletion of OpenClaw agent trajectories older than 60 days
+# (scripts/rotate/memory-rotate.sh). The vault rotates its own pages. Runtime
+# state -> /var/lib/lifekit/rotation.
 
 say "Installing runtime-state rotation script + systemd units"
 LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/rotate/install-memory-rotate.sh"
