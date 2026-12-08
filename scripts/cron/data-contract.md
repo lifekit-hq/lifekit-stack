@@ -6,24 +6,6 @@ the manifest gives no agent names it in a `Runs as:` line. Store names and paths
 the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 (docs/runbook.md, "Actor data contracts"). A section with no table reads and writes no store.
 
-## planning-reminder
-
-A fixed `echo`: no store.
-
-## learnclaw-weekcount
-
-### Reads
-
-| Store | Path | Format |
-| --- | --- | --- |
-| learning-record | `/srv/memory/domains/learning.md` | md table |
-
-### Writes
-
-| Store | Path | Format | Writer |
-| --- | --- | --- | --- |
-| learnclaw-weekcount | `learnclaw/workspace/weekly-count.json` | json | skills/leetcode-daily/daily.py weekfile |
-
 ## learnclaw-morning
 
 ### Reads
@@ -32,7 +14,6 @@ A fixed `echo`: no store.
 | --- | --- | --- |
 | learnharness-mirror | `openclaw agents/learnclaw/workspace/learnharness-mirror` | json |
 | learning-record | `/srv/memory/domains/learning.md` | md table |
-| learnclaw-weekcount | `learnclaw/workspace/weekly-count.json` | json |
 
 ## leetcode-daily
 

@@ -1,9 +1,8 @@
-"""The two scripts that keep model turns out of kit's recurring jobs:
-skills/workout-log/day-check.sh (the evening-day-plan command cron) and
+"""The script that keeps model turns out of kit's needs-you digest:
 skills/secondmate-relay/needs-you-digest.mjs (the digest's precomputed reads),
 and the digest's model pin in scripts/ensure-needs-you-digest.sh.
 
-The claw CLIs and relay.sh are stubs; nothing touches live data or the gateway.
+relay.sh is a stub; nothing touches live data or the gateway.
 """
 
 from __future__ import annotations
@@ -18,124 +17,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-DAY_CHECK = REPO / "skills/workout-log/day-check.sh"
 DIGEST = REPO / "skills/secondmate-relay/needs-you-digest.mjs"
 ENSURE_DIGEST = REPO / "scripts/ensure-needs-you-digest.sh"
-
-
-def _nutrition(kcal=1840, protein=112, kcal_goal=2278, protein_goal=160):
-    block = "  {k}:\n    consumed: {c}\n    type: {t}\n    goal: {g}\n    pct: 0\n    status: ok\n"
-    return (
-        "date: 2026-11-01\nsummary:\n"
-        + block.format(k="calories_kcal", c=kcal, t="max", g=kcal_goal)
-        + block.format(k="protein_g", c=protein, t="min", g=protein_goal)
-        + block.format(k="carbs_g", c=999, t="max", g=300)
-    )
-
-
-NUTRITION = _nutrition()
-GYM_DONE = (
-    "date: 2026-11-01\nsessions:\n  - id: a\n    muscle_group: full\n    total_sets: 6\n"
-    "    exercises:\n      - name: squat\n        muscle: legs\n      - name: leg-press\n        muscle: legs\n"
-    "      - name: plank\n        muscle: core\n"
-)
-GYM_NONE = "date: 2026-11-01\nmessage: no workouts logged\n"
-
-
-def _stub(bindir: Path, name: str, text: str, rc: int = 0) -> None:
-    (bindir / f"{name}.out").write_text(text)
-    path = bindir / name
-    path.write_text(f'#!/bin/sh\ncat "{bindir}/{name}.out"\nexit {rc}\n')
-    path.chmod(0o755)
-
-
-@pytest.fixture
-def day_check(tmp_path):
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-
-    def run(nut=NUTRITION, gym=GYM_DONE, nut_rc=0, gym_rc=0, args=("2278", "160")):
-        _stub(bindir, "nutrition-claw", nut, nut_rc)
-        _stub(bindir, "workout-claw", gym, gym_rc)
-        return subprocess.run(
-            ["sh", str(DAY_CHECK), *args],
-            env={"PATH": f"{bindir}:/usr/bin:/bin", "HOME": str(tmp_path)},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-    return run
-
-
-def test_day_check_prints_the_whole_message_with_the_clis_numbers(day_check):
-    r = day_check()
-    assert r.returncode == 0, r.stderr
-    wd = datetime.datetime.now().strftime("%a")
-    assert r.stdout == (
-        f"Day check | nutrition 1840kcal/2278 160g -> 112g under | gym {wd}: done (legs, core)"
-        " | tomorrow's priorities?\n"
-    )
-
-
-def test_day_check_reads_consumed_not_other_blocks_and_prefers_the_clis_goal(day_check):
-    r = day_check(
-        nut=_nutrition(kcal=1500, kcal_goal=2100, protein_goal=150), args=("1", "2")
-    )
-    assert "nutrition 1500kcal/2100 150g -> 112g under" in r.stdout
-    assert "999" not in r.stdout
-
-
-def test_day_check_passes_todays_date_to_both_clis(day_check, tmp_path):
-    day_check()
-    bindir = tmp_path / "bin"
-    for name in ("nutrition-claw", "workout-claw"):
-        (bindir / name).write_text(
-            f'#!/bin/sh\necho "$@" > "{bindir}/{name}.args"\ncat "{bindir}/{name}.out"\n'
-        )
-    subprocess.run(
-        ["sh", str(DAY_CHECK), "2278", "160"],
-        env={"PATH": f"{bindir}:/usr/bin:/bin"},
-        check=True,
-        capture_output=True,
-    )
-    want = f"summary --date {datetime.date.today().isoformat()}"
-    for name in ("nutrition-claw", "workout-claw"):
-        assert (bindir / f"{name}.args").read_text().strip() == want
-
-
-@pytest.mark.parametrize(
-    "protein,word", [(170, "over"), (160, "on target"), (112, "under")]
-)
-def test_day_check_protein_verdict(day_check, protein, word):
-    r = day_check(nut=_nutrition(protein=protein))
-    assert f"160g -> {protein}g {word} |" in r.stdout
-
-
-def test_day_check_no_session(day_check):
-    r = day_check(gym=GYM_NONE)
-    assert r.returncode == 0, r.stderr
-    assert ": no session |" in r.stdout
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"nut_rc": 1, "nut": "error: corrupt JSON\n"},
-        {"gym_rc": 1, "gym": "error: corrupt JSON\n"},
-        {"nut": "date: 2026-11-01\nsummary:\n"},
-        {"gym": "something else\n"},
-    ],
-)
-def test_day_check_fails_closed_instead_of_printing_a_wrong_line(day_check, kwargs):
-    r = day_check(**kwargs)
-    assert r.returncode == 1 and r.stdout == ""
-    assert r.stderr.startswith("Day check failed:")
-
-
-def test_day_check_needs_numeric_targets(day_check):
-    assert day_check(args=()).returncode == 64
-    assert day_check(args=("x", "160")).returncode == 64
 
 
 # --- needs-you-digest.mjs ---------------------------------------------------

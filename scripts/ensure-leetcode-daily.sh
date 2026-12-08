@@ -5,7 +5,7 @@
 # Telegram chat (account `reading`, never Kit's `default`).
 #
 # The job is a command payload, not an agent turn: it runs
-# `daily.py next --record --push` directly (as `workout-nudge` does), with no
+# `daily.py next --record --push` directly, with no
 # model in the loop, so a daily.py error (vault page missing, lint refusing the
 # row, unreadable list) exits non-zero and the scheduler counts the run as
 # failed. The script decides the day (Tuesday and Thursday are office days,

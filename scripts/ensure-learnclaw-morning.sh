@@ -6,21 +6,19 @@
 # Learning reaches the owner only from learnclaw (decision 2026-11-09), so Kit's
 # today-brief and evening-plan-note carry no learning line.
 #
-# The message is at most four lines: (1) today's one LearnHarness session or
+# The message is at most three lines: (1) today's one LearnHarness session or
 # goal and the gap it closes, (2) one practical output, (3) `mirror newest
 # session <date>, synced <date>`, or `PC off since <date>` once the mirror's
 # .synced-at is more than 30 minutes old, or `never synced` without that file
-# (issue 691), (4) the weekly count of LeetCode problems solved by hand
-# against the weekly target, e.g. `Mon 0/20`: quoted from weekly-count.json, which
-# scripts/ensure-learnclaw-weekcount.sh's 07:10 command job writes with the tested
-# `daily.py weekfile` (issue 620), never counted by the model. Sunday is excluded by the schedule alone: this script
-# refuses any cron expression that can fire on Sunday.
+# (issue 691). The weekly count line went with its 07:10 writer, which was
+# never created live (issue 840). Sunday is excluded by the schedule alone: this
+# script refuses any cron expression that can fire on Sunday.
 #
 # Read-only by construction: the turn reads the LearnHarness mirror
 # (JSON files in learnclaw's workspace, learnharness-mirror/, and its .synced-at, a copy that
 # learnharness-sync refreshes from ~/.life-state/learnharness/data: the read
 # tool reaches the workspace and the vault, not ~/.life-state, #611), the vault
-# page domains/learning.md and weekly-count.json, and nothing else. Its tool allow-list is exactly `read`:
+# page domains/learning.md, and nothing else. Its tool allow-list is exactly `read`:
 # no exec, no write, no sessions_spawn, no web, no message tool.
 #
 # Unlike leetcode-daily this needs a model turn, so it is an agent-turn payload
@@ -72,7 +70,6 @@ ACCOUNT=reading
 JOB_TOOLS="read"
 CRON_EXPR="${LEARNCLAW_MORNING_CRON:-15 7 * * 1,2,3,4,5,6}"
 CRON_TZ="${LEARNCLAW_MORNING_TZ:-Europe/Dublin}"
-COUNT_FILE=/home/node/.openclaw/agents/learnclaw/workspace/weekly-count.json
 # Written by learnharness-sync after each pull that succeeded and copied with
 # the mirror (#691): its age tells a stale copy (the PC off) from a fresh one.
 SYNCED_FILE=/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror/.synced-at
@@ -110,13 +107,14 @@ PY
 GATEWAY="$(openclaw_gateway_id)" || cron_check_fail "cannot pick the openclaw-gateway container"
 [ -n "$GATEWAY" ] || cron_check_fail "no running openclaw-gateway container in compose project openclaw"
 
-MESSAGE="Morning learning message for the owner. Read only: use the read tool, and only on the vault page /home/node/memory/domains/learning.md, the weekly count file named in line 4, and the JSON files of the LearnHarness mirror under /home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror (the sessions and the knowledge graph) with its .synced-at file named in line 3. Read nothing else, write nothing anywhere, record no row, send nothing yourself, start no subagent, open no web page, run no command.
-Reply with at most 4 lines, plain text, no heading, no list marks, nothing before or after:
+MESSAGE="Morning learning message for the owner. Read only: use the read tool, and only on the vault page /home/node/memory/domains/learning.md and the JSON files of the LearnHarness mirror under /home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror (the sessions and the knowledge graph) with its .synced-at file named in line 3. Read nothing else, write nothing anywhere, record no row, send nothing yourself, start no subagent, open no web page, run no command.
+Reply with at most 3 lines, plain text, no heading, no list marks, nothing before or after:
 Line 1: today's one LearnHarness session to open, or the one goal on the learning page to work on, and the gap it closes (what the record shows is shaky or missing), at most 200 characters.
 Line 2: one practical output the owner makes today, a single concrete thing, at most 200 characters.
 Line 3: the mirror's state, in exactly one of three forms, where the first date is that of the newest session in the mirror and the second is the date in ${SYNCED_FILE}, which holds the UTC time of the last pull from the PC that succeeded (for example 2026-12-07T07:10:03Z; compare it with the session clock in UTC). When that time is at most 30 minutes old, write: mirror newest session <YYYY-MM-DD>, synced <YYYY-MM-DD>. When it is older than 30 minutes, the PC is off and the copy is stale, not unreadable, so write: mirror newest session <YYYY-MM-DD>, PC off since <YYYY-MM-DD>. Only when that file does not exist, write: mirror newest session <YYYY-MM-DD>, never synced. Write mirror unreadable in place of mirror newest session <YYYY-MM-DD> only when the mirror holds no session file you can read, never because the copy is old.
-Line 4: the weekly count line of problems solved by hand, quoted and never counted. Read the file ${COUNT_FILE}: JSON with for_date and line. When for_date is today's date from the session clock, write its line exactly as it is (for example Mon 0/20). When the file cannot be read, or for_date is any other date, write instead: <Mon|Tue|Wed|Thu|Fri|Sat> count unreadable, with today's weekday, and never write a number then. Do not look at the learning page for this line and do not work out a count yourself.
 Never teach, explain or quiz. If you cannot read the learning page or the mirror, say so in line 1 instead of guessing."
+
+DESCRIPTION="At most 3 lines at 07:15 Monday to Saturday in learnclaw's own Telegram chat: today's LearnHarness session or goal and its gap, one practical output, the mirror's newest session date with when it last synced from the PC (synced, PC off since, or never synced). Read-only (LearnHarness mirror with its .synced-at, and domains/learning.md). Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack)."
 
 # pick_json: first JSON object carrying the key (the CLI may interleave log lines).
 pick_json() {
@@ -155,7 +153,7 @@ if [ -z "$job_id" ]; then
   docker exec "$GATEWAY" openclaw cron add \
     --name "$JOB_NAME" \
     --display-name "Learnclaw morning learning message" \
-    --description "At most 4 lines at 07:15 Monday to Saturday in learnclaw's own Telegram chat: today's LearnHarness session or goal and its gap, one practical output, the mirror's newest session date with when it last synced from the PC (synced, PC off since, or never synced), the week's count of problems solved by hand against the weekly target. Read-only (LearnHarness mirror with its .synced-at, and domains/learning.md). Declared by scripts/ensure-learnclaw-morning.sh (source: lifekit-stack)." \
+    --description "$DESCRIPTION" \
     --cron "$CRON_EXPR" --tz "$CRON_TZ" --exact \
     --agent "$AGENT" --session isolated \
     --message "$MESSAGE" --model "$MODEL" --tools "$JOB_TOOLS" --light-context \
@@ -169,6 +167,7 @@ fi
 
 if [ "$CRON_CHECK" = 0 ]; then
   docker exec "$GATEWAY" openclaw cron edit "$job_id" \
+    --description "$DESCRIPTION" \
     --cron "$CRON_EXPR" --tz "$CRON_TZ" --exact \
     --agent "$AGENT" --session isolated \
     --message "$MESSAGE" --model "$MODEL" --tools "$JOB_TOOLS" --light-context \

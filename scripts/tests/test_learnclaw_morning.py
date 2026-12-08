@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/ensure-learnclaw-morning.sh"
@@ -46,6 +47,8 @@ def apply(job):
         job["sessionTarget"] = flag("--session")
     if flag("--agent") is not None:
         job["agentId"] = flag("--agent")
+    if flag("--description") is not None:
+        job["description"] = flag("--description")
     if flag("--cron") is not None:
         job["schedule"] = {"expr": flag("--cron"), "tz": flag("--tz")}
     d = job.setdefault("delivery", {})
@@ -127,7 +130,8 @@ def test_the_job_is_declared_read_only_on_learnclaws_own_bot(tmp_path):
     # Read-only: no write, no subagent, no web, no send tool.
     assert p["toolsAllow"] == ["read"]
     msg = p["message"]
-    assert "at most 4 lines" in msg
+    assert "at most 3 lines" in msg
+    assert "weekly-count.json" not in msg  # no writer since issue 840
     assert "mirror newest session <YYYY-MM-DD>" in msg
     assert "/home/node/memory/domains/learning.md" in msg
     assert MIRROR in msg
@@ -217,6 +221,26 @@ def test_a_row_for_another_agent_is_repointed_or_fails_closed(tmp_path):
     (job,) = json.loads(state.read_text())["jobs"]
     assert job["id"] == "old1" and job["agentId"] == "learnclaw"
     assert job["payload"]["toolsAllow"] == ["read"]
+
+
+def test_an_existing_row_takes_the_manifests_description(tmp_path):
+    # Re-running the installer on a row an older run created must leave nothing
+    # for check-cron-declarations to report: the manifest's description is the oracle.
+    manifest = yaml.safe_load((REPO / "scripts/cron/manifest.yaml").read_text())
+    (declared,) = [j for j in manifest["jobs"] if j["name"] == "learnclaw-morning"]
+    old = {
+        "id": "old1",
+        "name": "learnclaw-morning",
+        "agentId": "learnclaw",
+        "description": "At most 4 lines at 07:15 Monday to Saturday (an older run).",
+        "payload": {"kind": "agentTurn", "message": "x", "toolsAllow": ["read"]},
+    }
+    state, env = fake_box(tmp_path, [old])
+    r = run_script(env)
+    assert r.returncode == 0, r.stderr
+    (job,) = json.loads(state.read_text())["jobs"]
+    assert job["id"] == "old1"
+    assert job["description"] == declared["description"]
 
 
 def test_a_live_row_that_drifts_from_the_declaration_fails_the_run(tmp_path):
