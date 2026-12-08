@@ -1,0 +1,1 @@
+ Decision outcome: from the same JSON, status_page.delivered, keep the item whose brief_date is today's date, if any, and print its three lines exactly as given, in order, as the first lines of the Fleet section (3 lines at most, no heading, once; the brief stays within 12 lines). When none has today's brief_date or status_page.delivered is null or absent, print nothing for it.

@@ -494,15 +494,17 @@ def test_the_manifest_lists_every_repo_timer_and_declared_row():
     assert prune["schedule"].startswith("OnCalendar=")
     assert prune["script"] == "scripts/media-prune/media-prune.timer"
     names = {c["name"]: c["script"] for c in doc["cron"]}
-    assert names["ledger-pulse"] == "scripts/ensure-finance-pulse.sh"
-    assert names["needs-you-mail-reader"] == "scripts/ensure-needs-you-digest.sh"
+    assert set(names.values()) == {"scripts/cron/manifest.yaml"}
+    assert {"ledger-pulse", "needs-you-mail-reader", "job-queue-drain"} <= set(names)
     agents = {c["name"]: c["agent"] for c in doc["cron"]}
     assert agents["planning-reminder"] == "kit"
     assert agents["learnclaw-weekcount"] == "learnclaw"
-    assert agents["doc-door"] == "reader"  # the default of ${DOC_DOOR_AGENT:-reader}
+    assert agents["doc-door"] == "reader"
     assert agents["needs-you-digest"] == "kit"
-    assert agents["needs-you-mail-reader"] is None  # a second row, on READER_AGENT
-    assert agents["ledger-pulse"] is None  # its script has no top-level AGENT=
+    assert agents["needs-you-mail-reader"] == "kit"
+    assert (
+        agents["ledger-pulse"] is None
+    )  # created by hand: the manifest names no agent
 
 
 def test_the_sweep_lists_declared_rows_without_reaching_a_gateway(tmp_path):
@@ -518,7 +520,5 @@ def test_the_sweep_lists_declared_rows_without_reaching_a_gateway(tmp_path):
     )
     assert r.returncode == 0, r.stderr
     rows = [line.split("\t") for line in r.stdout.splitlines()]
-    assert ["today-brief", "scripts/ensure-today-brief-fleet.sh"] in rows
-    assert ["needs-you-digest", "scripts/ensure-needs-you-digest.sh"] in rows
-    # ensure-kit-cron-models.sh is a policy over Kit's rows: it names none.
-    assert all(script != "scripts/ensure-kit-cron-models.sh" for _, script in rows)
+    assert ["today-brief", "scripts/cron/manifest.yaml", ""] in rows
+    assert ["needs-you-digest", "scripts/cron/manifest.yaml", "kit"] in rows

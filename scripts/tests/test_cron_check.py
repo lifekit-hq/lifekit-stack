@@ -8,15 +8,14 @@ flags to it; these tests reuse those fakes. For every declaration:
   names the drift, and writes nothing;
 - agreement: after a converge, `--check` exits 0 and writes nothing.
 
-`scripts/check-cron-declarations.sh` then runs every `--check`; deploy.sh fails on
-its non-zero exit.
+The deploy's check is scripts/cron/reconcile.py now (test_cron_reconcile.py); the
+old scripts stay until it is clean on the box, and their `--check` with them.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -509,148 +508,36 @@ def test_memory_vault_cleanup_envelope_subject_is_the_call_key(mvc_env):
         assert subjects == {f"memory-vault: {k}" for k in keys}, kind
 
 
-# --- the sweep deploy.sh runs --------------------------------------------------------
+# --- the deploy check ---------------------------------------------------------------
+#
+# deploy.sh runs scripts/check-cron-declarations.sh, which since issue 842 is
+# scripts/cron/reconcile.py --check over scripts/cron/manifest.yaml; its own
+# tests are test_cron_reconcile.py, and test_deploy_openclaw.py runs the deploy
+# with that check failing. What stays here: every row an ensure-*.sh still
+# declares is in the manifest, so retiring the scripts loses no row.
+
+# The rows the cron-installing ensure-*.sh scripts create or edit, read off
+# each script's `cron add --name` and declared job names when the manifest was
+# written (issue 842): the migration must keep every one of them.
+SCRIPT_ROWS = {
+    "doc-door": "ensure-doc-door.sh",
+    "ledger-pulse": "ensure-finance-pulse.sh",
+    "goal-weekly-checkin": "ensure-goal-checkin-solved.sh",
+    "learnclaw-morning": "ensure-learnclaw-morning.sh",
+    "learnclaw-weekcount": "ensure-learnclaw-weekcount.sh",
+    "leetcode-daily": "ensure-leetcode-daily.sh",
+    "memory-vault-cleanup": "ensure-memory-vault-cleanup.sh",
+    "needs-you-digest": "ensure-needs-you-digest.sh",
+    "needs-you-mail-reader": "ensure-needs-you-digest.sh",
+    "planning-reminder": "ensure-planning-reminder.sh",
+    "today-brief": "ensure-today-brief-fleet.sh",
+}
 
 
-STUB_DOCKER = r"""#!/usr/bin/env python3
-import json, os, sys
-args = sys.argv[1:]
-with open(os.environ["CALLS"], "a") as f:
-    f.write(json.dumps(args) + "\n")
-mode = os.environ.get("STUB_MODE", "")
-if args[:1] == ["ps"]:
-    if mode != "no-gateway":
-        print("gw1")
-    sys.exit(0)
-cmd = args[args.index("openclaw") + 1 :] if "openclaw" in args else args
-if cmd[:2] == ["cron", "list"]:
-    if mode == "list-fails":
-        sys.exit("gateway closed the connection")
-    print(json.dumps({"jobs": []}))
-    sys.exit(0)
-if cmd[:2] == ["config", "get"]:
-    sys.exit("Config path not found: " + cmd[2])
-sys.exit("stub: no such call")
-"""
-
-
-def stub_box(tmp_path: Path, mode: str = "") -> dict:
-    """A box the declarations have never touched: an empty cron list, no reader."""
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    (bindir / "docker").write_text(STUB_DOCKER)
-    (bindir / "docker").chmod(0o755)
-    (tmp_path / "stack.env").write_text("LIFEKIT_TELEGRAM_CHAT=4242\n")
-    (tmp_path / "config").mkdir()
-    return {
-        **os.environ,
-        "PATH": f"{bindir}:{os.environ['PATH']}",
-        "CALLS": str(tmp_path / "calls.jsonl"),
-        "STUB_MODE": mode,
-        "ENV_FILE": str(tmp_path / "stack.env"),
-        "OPENCLAW_CONFIG_DIR": str(tmp_path / "config"),
-    }
-
-
-def stub_writes(tmp_path: Path) -> list[list[str]]:
-    calls = tmp_path / "calls.jsonl"
-    lines = calls.read_text().splitlines() if calls.exists() else []
-    out = []
-    for args in map(json.loads, lines):
-        cmd = args[args.index("openclaw") + 1 :] if "openclaw" in args else args
-        if cmd[:2] in WRITES or cmd[:2] == ["config", "patch"]:
-            out.append(args)
-    return out
-
-
-def sweep_table(r: subprocess.CompletedProcess) -> dict[str, str]:
-    """The sweep's own report: script name -> ok / drift / error."""
-    rows = [ln.split() for ln in r.stdout.splitlines()[1:]]
-    return {row[0]: row[1] for row in rows if row and row[0].endswith(".sh")}
-
-
-def cron_installers() -> list[str]:
-    return sorted(
-        p.name
-        for p in SCRIPTS.glob("ensure-*.sh")
-        if re.search(r"openclaw cron (add|edit)\b|cron edit \"\$", p.read_text())
-    )
-
-
-def test_the_sweep_checks_every_cron_installing_script_and_none_writes(tmp_path):
-    env = stub_box(tmp_path)
-    r = subprocess.run(["bash", str(SWEEP)], env=env, capture_output=True, text=True)
-    table = sweep_table(r)
-    assert cron_installers(), "no cron-installing script found; fix the pattern"
-    assert sorted(table) == cron_installers(), r.stdout
-    for name in table:
-        c = run(SCRIPTS / name, env, "--check")
-        assert c.returncode != 2, (name, c.stderr)
-        assert "usage:" not in c.stderr, (name, c.stderr)
-    assert stub_writes(tmp_path) == []
-    assert [p for p in (tmp_path / "config").rglob("*")] == []
-
-
-@pytest.mark.parametrize("mode", ["no-gateway", "list-fails"])
-def test_a_check_that_cannot_run_exits_3_and_the_sweep_calls_it_error(tmp_path, mode):
-    env = stub_box(tmp_path, mode)
-    r = subprocess.run(["bash", str(SWEEP)], env=env, capture_output=True, text=True)
-    assert r.returncode == 1
-    table = sweep_table(r)
-    # doc-door declares nothing until the reader agent exists, so it never reads
-    # the list on this box.
-    skipped = {"ensure-doc-door.sh"} if mode == "list-fails" else set()
-    assert {n: s for n, s in table.items() if n not in skipped} == {
-        n: "error" for n in cron_installers() if n not in skipped
-    }, r.stdout
-    for name in sorted(set(table) - skipped):
-        c = run(SCRIPTS / name, env, "--check")
-        assert c.returncode == 3, (name, c.stdout, c.stderr)
-    assert stub_writes(tmp_path) == []
-
-
-def test_without_a_gateway_a_converge_keeps_its_exit_code(tmp_path):
-    env = stub_box(tmp_path, "no-gateway")
-    assert run(SCRIPTS / "ensure-planning-reminder.sh", env).returncode == 1
-    assert run(SCRIPTS / "ensure-kit-cron-models.sh", env).returncode == 0
-
-
-def sweep(tmp_path, scripts: dict[str, int]):
-    """Run the sweep over stub scripts that exit with the given codes."""
-    stubs = tmp_path / "stubs"
-    stubs.mkdir()
-    names = []
-    for name, rc in scripts.items():
-        verdict = {0: "ok: cron 'x' agrees", 1: "drift: cron 'x' differs"}.get(
-            rc, "boom"
-        )
-        (stubs / name).write_text(
-            f'#!/usr/bin/env bash\n[ "$1" = --check ] || exit 9\necho "{verdict}"\nexit {rc}\n'
-        )
-        names.append(os.path.relpath(stubs / name, SCRIPTS))
-    return subprocess.run(
-        ["bash", str(SWEEP)],
-        env={**os.environ, "CRON_DECLARATIONS": " ".join(names)},
-        capture_output=True,
-        text=True,
-    )
-
-
-def test_the_sweep_passes_when_every_declaration_agrees(tmp_path):
-    r = sweep(tmp_path, {"a.sh": 0, "b.sh": 0})
-    assert r.returncode == 0, r.stderr
-    assert "all 2 cron declarations match live" in r.stdout
-
-
-@pytest.mark.parametrize("rc,state", [(1, "drift"), (3, "error")])
-def test_the_sweep_fails_on_one_drift_or_error_and_still_reports_the_rest(
-    tmp_path, rc, state
-):
-    r = sweep(tmp_path, {"a.sh": 0, "b.sh": rc, "c.sh": 0})
-    assert r.returncode == 1
-    lines = {
-        ln.split()[0].rsplit("/", 1)[-1]: ln.split()[1]
-        for ln in r.stdout.splitlines()[1:]
-    }
-    assert lines == {"a.sh": "ok", "b.sh": state, "c.sh": "ok"}
-    assert "1 cron declaration(s) do not match live" in r.stderr
+def test_every_row_a_script_declares_is_in_the_manifest():
+    listed = subprocess.run(
+        ["bash", str(SWEEP), "--list"], capture_output=True, text=True, check=True
+    ).stdout
+    names = {line.split("\t")[0] for line in listed.splitlines()}
+    missing = {n: s for n, s in SCRIPT_ROWS.items() if n not in names}
+    assert missing == {}, missing

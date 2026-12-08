@@ -91,8 +91,11 @@
 # its failure alert (docs/runbook.md). The owner chat id is read from the host
 # env file and never written to git.
 #
-# Run on the VPS host as lifekit, from the repo checkout:
-#   /srv/lifekit-stack/scripts/ensure-needs-you-digest.sh
+# Superseded: scripts/cron/manifest.yaml declares both rows, with the digest
+# announced to the owner's Telegram chat (issue 896), and
+# `python3 scripts/cron/reconcile.py apply` converges them. Do not run this
+# script on the VPS: it resets the digest to delivery none, which the deploy
+# check then reports as drift. It stays until stage 1 of issue 842 retires it.
 #
 # Converges on every run: creates each job when absent, then (new or existing)
 # re-applies the declared schedule, session binding, prompt, tool allow-list,

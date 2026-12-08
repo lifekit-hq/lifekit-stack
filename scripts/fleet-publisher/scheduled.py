@@ -6,10 +6,9 @@ Three subcommands, each printing JSON to stdout (contract in README.md,
 
   manifest --repo DIR
       What the repo declares, read at install time: every scripts/**/*.timer
-      unit with its schedule and the service it starts, and every cron row a
-      declaring script names (`check-cron-declarations.sh --list`, which reads
-      the names through scripts/lib/cron-check.sh), each with its script's
-      top-level `AGENT=` as `agent`. The installer writes it
+      unit with its schedule and the service it starts, and every cron row
+      scripts/cron/manifest.yaml declares (`check-cron-declarations.sh --list`),
+      each with the agent the manifest names as `agent`. The installer writes it
       beside the publisher, so the publisher never reads or runs the checkout.
 
   gateway
@@ -169,22 +168,6 @@ def timer_schedule(path: Path) -> tuple[str | None, str]:
     return ("; ".join(parts) or None), service
 
 
-def declared_agent(path: Path, name: str) -> str | None:
-    """The agent a declaring script puts its row `name` on: its top-level
-    `AGENT=` line (a literal, or the default of `${VAR:-literal}`), when its
-    top-level `JOB_NAME=` is that row; None when it has none, or the row is a
-    second one in the script, on an agent of its own."""
-    try:
-        text = path.read_text()
-    except OSError:
-        return None
-    job = re.search(r'^JOB_NAME="?([A-Za-z0-9_.-]+)', text, re.MULTILINE)
-    if not job or job.group(1) != name:
-        return None
-    found = re.search(r'^AGENT="?(?:\$\{\w+:-)?([A-Za-z0-9_.-]+)', text, re.MULTILINE)
-    return found.group(1) if found else None
-
-
 def manifest(repo: Path) -> dict[str, Any]:
     timers = []
     for path in sorted((repo / "scripts").rglob("*.timer")):
@@ -203,10 +186,11 @@ def manifest(repo: Path) -> dict[str, Any]:
     )
     cron = []
     for line in listed.splitlines():
-        name, _, script = line.partition("\t")
+        # "<row>\t<declarer>\t<agent>": the agent is empty for a row created by
+        # hand, whose manifest entry names none.
+        name, script, agent = (line.split("\t") + ["", ""])[:3]
         if name and script:
-            agent = declared_agent(repo / script, name)
-            cron.append({"name": name, "script": script, "agent": agent})
+            cron.append({"name": name, "script": script, "agent": agent or None})
     return {"schema": "fleet-scheduled-manifest.v1", "timers": timers, "cron": cron}
 
 
