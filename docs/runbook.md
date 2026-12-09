@@ -788,7 +788,10 @@ gateway).
 
 `agents.entries.<id>.skills` is host state. These are the whole lists; arrays
 replace under `config patch`, so a change patches the full list for that
-agent (dry-run first, the same two commands as above; the keys hot-reload):
+agent (dry-run first, the same two commands as above; the keys hot-reload).
+Every repo skill `scripts/skills/manifest.yaml` declares enabled for an agent
+must be on that agent's list: the deploy's skill check fails otherwise and
+prints the patch ("Skill declarations check").
 
 ```json5
 {
@@ -798,7 +801,7 @@ agent (dry-run first, the same two commands as above; the keys hot-reload):
         skills: [
           "github", "skill-vetter", "skill-creator", "secondmate-relay",
           "openai-whisper", "youtube-transcript", "workout-log", "job-queue",
-          "video-eval",
+          "video-eval", "needs-you",
         ],
       },
       career: {
@@ -1073,7 +1076,7 @@ under an hour old. A line that fails stays pending for the next tick and fails t
 **Install** (operator, root; the host step is lifekit-stack#949):
 
 1. The relay `decide` verb must be installed in Kit's workspace first: the model pass's owner calls
-   go through it. `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-secondmate-relay.sh` ("Kit's second-mate relay"), then
+   go through it. `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh` (the deploy runs it; "Skill declarations check"), then
    check that `docker exec "$GW" grep -c decide
    /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh` is not 0.
 2. Rehearse one weekly run on a copy of the vault, as the admin account (below).
@@ -1485,10 +1488,10 @@ decision comes up, and only through the `needs-you` skill's `needs_you.py` (`ope
 writers (the main session and a scheduled run) queue instead of overwriting each
 other, `open.json` is replaced whole (temp file and rename), `closed.jsonl` is only
 ever appended to, and each call prints a one-line JSON receipt (`"ok": true`; a
-refusal prints `"ok": false` and writes nothing; `open` refuses an id that is open, or that was already opened and closed on the same date, so a close is never mistaken for an earlier one). `ensure-needs-you.sh` installs it
-into kit's workspace (the deploy runs it) and reads the ledger back
+refusal prints `"ok": false` and writes nothing; `open` refuses an id that is open, or that was already opened and closed on the same date, so a close is never mistaken for an earlier one). The deploy installs it
+into kit's workspace from its row in `scripts/skills/manifest.yaml`, whose probe reads the ledger back
 (`needs_you.py list`, the file the fleet publisher reads); kit's skill allowlist is
-host state, so it only reports it. After the merge that carries this, the operator
+host state, so the skill check reports it and prints the patch ("Skill declarations check"). After the merge that carries this, the operator
 step is to merge the "Needs you" section of `defaults/agents/kit/workspace/AGENTS.md`
 into the live kit `AGENTS.md` (the live file is host state; the repo copy is the
 default, and #728 edits the same section, so merge by hand), add `needs-you` to
@@ -1526,7 +1529,7 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 reader writes no text but its final reply, a mail section of under 1500 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
 The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: its first step runs `skills/secondmate-relay/needs-you-digest.mjs`
-(installed by `ensure-secondmate-relay.sh`), which prints the open ledger entries oldest first with lettered options, the live fleet decisions, and the already-counted Later, Fleet, partial-view and not-shown figures, or a `needs-you digest failed:` / `fleet status unavailable:` line. The model keeps the call-versus-to-do judgment, the mail section and the final message.
+(installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, the live fleet decisions, and the already-counted Later, Fleet, partial-view and not-shown figures, or a `needs-you digest failed:` / `fleet status unavailable:` line. The model keeps the call-versus-to-do judgment, the mail section and the final message.
 The digest, allowed only `read`, `exec` and `process` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
 them and nothing else does), reads that summary with
@@ -1684,7 +1687,7 @@ pipe: kit copies the text into a file and runs one script; it never decides what
   useless off the box). The gateway reaches the host as `host.docker.internal`
   (`extra_hosts: host-gateway` in `compose/openclaw/docker-compose.yml`).
 - **Skill:** `skills/secondmate-relay` (`SKILL.md` + `relay.sh`), installed into kit's
-  workspace by `scripts/ensure-secondmate-relay.sh`. The request id is
+  workspace by the deploy (`scripts/ensure-skills.sh`). The request id is
   `kit-<UTC yyyymmdd>-<sha256(body)[:16]>`, so a retry of the same text the same day is
   a replay of the same note, never a second one.
 - **Answering:** the second mate answers a `kit-` note with `fm-inbox.sh reply <id>`
@@ -1739,8 +1742,8 @@ sudo chmod 0500 /srv/lifekit-secrets/kit-relay
 printf 'restrict,command="/usr/local/libexec/kit-relay",from="172.16.0.0/12" %s\n' \
   "$(sudo cat /srv/lifekit-secrets/kit-relay/id_ed25519.pub)" >> ~/.ssh/authorized_keys
 
-# 4. The skill into kit's workspace (as lifekit).
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-secondmate-relay.sh
+# 4. The skill into kit's workspace (as lifekit; the deploy runs it too).
+sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh
 
 # 5. Kit's skill allowlist. agents.entries.kit.skills replaces the defaults and a
 #    config patch replaces arrays, so derive the whole list from the live file.
@@ -2093,11 +2096,11 @@ and the status read is an HTTP GET Kit could always make.
   `/srv/openclaw/config/agents/kit/workspace/AGENTS.md` (paste the section, not the
   whole file: the live file has drifted from the template; no restart, Kit reads it on
   its next session), then re-run the Deploy line below for the widened `SKILL.md`.
-- **Deploy:** `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-secondmate-relay.sh`
-  (copies `SKILL.md` and `relay.sh`; no gateway restart). Verify from inside the gateway:
+- **Deploy:** `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh`
+  (copies `SKILL.md` and `relay.sh` with the other declared skills; no gateway restart). Verify from inside the gateway:
   `docker exec "$G" sh "$S" status | head -c 200`, and one `note <file> firstmate`
   shows `home=firstmate` in `journalctl -t kit-relay`.
-- **Rollback:** revert the skill and re-run the ensure script. Notes already sent stay
+- **Rollback:** revert the skill and re-run `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh`. Notes already sent stay
   in the inbox they were sent to.
 
 #### Development-class problems: file and carry on
@@ -2271,8 +2274,8 @@ was retired (decision D3a, issue 840; "Retired cron rows").
   `~/.workout-claw`). The host checkout `/srv/workout-claw` is no longer mounted or
   installed; it can be deleted once the image with the pin has deployed.
 - **Skill:** `skills/workout-log` (`SKILL.md` + `wger.py`), installed into kit's
-  workspace by `scripts/ensure-workout-log.sh`, which also reports kit's allowlist
-  read-only. Voice notes reach kit already transcribed (OpenClaw's audio
+  workspace by the deploy (`scripts/ensure-skills.sh`); the skill check reports kit's
+  allowlist read-only. Voice notes reach kit already transcribed (OpenClaw's audio
   auto-detection, the local `whisper` CLI in the image).
 
   **Voice-note transcription model.** `tools.media.models` in
@@ -2295,11 +2298,11 @@ G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
   --filter label=com.docker.compose.service=openclaw-gateway)
 docker exec "$G" npm ls -g --depth=0 workout-claw   # the version pinned in package.json
 
-# 1. The skill into kit's workspace.
-/srv/lifekit-stack/scripts/ensure-workout-log.sh
+# 1. The skill into kit's workspace (the deploy runs it too).
+bash /srv/lifekit-stack/scripts/ensure-skills.sh
 
 # 2. Kit's skill allowlist, derived from the live list as in "Kit's second-mate relay"
-#    step 5. Skip it when step 1 reported kit as unfiltered.
+#    step 5. Skip it when kit has no skills list (unfiltered).
 docker exec "$G" node -e 'const c=require(process.env.OPENCLAW_CONFIG_PATH);const s=c.agents.entries.kit.skills;if(!Array.isArray(s))process.exit(1);if(!s.includes("workout-log"))s.push("workout-log");process.stdout.write(JSON.stringify({agents:{entries:{kit:{skills:s}}}}))' > /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
@@ -2326,8 +2329,9 @@ nothing runs ("The fleet store" below).
 - **Skill:** `skills/job-queue` (`jobq.py`, stdlib only, plus `drain-gate.js` and a short
   `SKILL.md`), installed by the deploy into the gateway's shared skills directory
   (`/srv/openclaw/config/skills/job-queue`, `~/.openclaw/skills/job-queue` in the container) by
-  `scripts/ensure-job-queue.sh`, which also reports read-only whether the drain cron row exists
-  and runs the shipped gate. A change to either triggers the OpenClaw phases.
+  `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`, whose probe runs the
+  shipped gate); the drain cron row is `job-queue-drain` in `scripts/cron/manifest.yaml`. A change
+  to either triggers the OpenClaw phases.
 - **Jobs:** one private JSON file per job, `<kind>-<key>.json` (mode 0600) in
   `~/.life-state/job-queue/` in the gateway, i.e. `/var/lib/lifekit/job-queue/` on the host
   (mode 0700). A job is keyed by its kind and key (a reel's shortcode, say), so the same reel
@@ -2581,19 +2585,18 @@ sees the message ("Video drop door"); a link inside prose still reaches Kit, whi
   None of it is served, in git or in the openclaw-config mirror. The transcript is also kit's
   tool output, so it sits in kit's session history, which the encrypted off-box backup covers;
   Kit must not copy it elsewhere (the skill says so).
-- **Install:** the deploy. The OpenClaw post-up phase runs `scripts/ensure-job-queue.sh`, then
-  `scripts/ensure-video-eval.sh`. The second copies the skill into kit's workspace (a box with
-  no kit workspace skips) and removes the retired `reel-claim-check` skill there. It also
-  reports, read-only, whether kit's allowlist names the skill, whether `ffmpeg`, `whisper`, the
-  yt-dlp, `media.py` and `jobq.py` are present in the gateway, and whether the goals file is on file. A
-  change to `skills/video-eval/` or to the script triggers the OpenClaw phases; a failed
-  install turns the deploy red. `scripts/video-eval.sh` is the host side and runs from the
+- **Install:** the deploy. The OpenClaw post-up phase runs `scripts/ensure-skills.sh`, which
+  installs the job queue and copies this skill into kit's workspace (a box with no kit workspace
+  skips). The skill check then reports, read-only, whether kit's allowlist names the skill and
+  whether the gateway finds it eligible (a missing `ffmpeg` or `whisper` is named). A change to
+  `skills/video-eval/` or to the skill manifest triggers the OpenClaw phases; a failed install
+  turns the deploy red. `scripts/video-eval.sh` is the host side and runs from the
   checkout.
 
 Operator steps, once per host, after the PR has deployed. Run as lifekit on the VPS:
 
-1. Kit's skill allowlist (a deploy run shows `NOT on agent 'kit''s skills list` until it is
-   done; skip it when the deploy reported kit as unfiltered). It swaps the retired skill for
+1. Kit's skill allowlist (the deploy's skill check reports `not on agent kit's skills allowlist`
+   until it is done; skip it when kit has no skills list). It swaps the retired skill for
    this one:
 
 ```bash
@@ -2688,8 +2691,8 @@ Then:
   the copy in kit's session history and its backup until those rotate. An item accepted while
   the hourly vault filing ran (retired in issue 939) may also have a vault source page
   `sources/<date>-video-<key>-<rubric>.md`: delete that page and its log line in the vault too.
-- **yt-dlp stops working on Instagram or YouTube:** bump the pin in
-  `scripts/ensure-youtube-transcript.sh`; the next deploy installs it and this skill picks it
+- **yt-dlp stops working on Instagram or YouTube:** bump the yt-dlp `fetch` pin (url and sha256)
+  in `scripts/skills/manifest.yaml`; the next deploy installs it and this skill picks it
   up.
 - **Rollback:**
   1. Revert the PR. The deploy then reinstalls the reel claim check; check the reel skill's
@@ -3338,8 +3341,8 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
    the script sets the list and each agent's `send` to the repo's definitions when it is on, a
    re-run changes nothing) and the
    reader's allowlist is exactly the door script.
-4. `scripts/ensure-doc-door.sh`: installs the skill into the reader's workspace and moves the
-   `doc-door` job to the reader. `needs-you-mail-reader` stays on Kit as `scripts/cron/manifest.yaml`
+4. `scripts/ensure-skills.sh` installs the skill into the reader's workspace (its manifest row), then
+   `scripts/ensure-doc-door.sh` moves the `doc-door` job to the reader. `needs-you-mail-reader` stays on Kit as `scripts/cron/manifest.yaml`
    declares it (the digest stays on Kit too); moving it to the reader is a manifest change, applied
    with `python3 scripts/cron/reconcile.py apply`, once the reader carries the `anthropic:api-key`
    account (see "Inference accounts" under the needs-you digest): both jobs run on that account,
@@ -3366,8 +3369,9 @@ keep the jobs on Kit, retire the reader first:
 1. `openclaw agents delete reader`, then remove its allowlist rows with
    `openclaw approvals allowlist remove --agent reader <path>`. With no entry the deploy leaves both
    jobs wherever they are.
-2. Move the jobs back: `DOC_DOOR_AGENT=kit scripts/ensure-doc-door.sh` (Kit's copy of the door skill is
-   installed on that run, and the reader-era `--trigger-script` is cleared from a row that now runs as
+2. Move the jobs back: declare the doc-door skill for kit in `scripts/skills/manifest.yaml` and run
+   `scripts/ensure-skills.sh`, then `DOC_DOOR_AGENT=kit scripts/ensure-doc-door.sh` (it refuses an agent
+   without its own copy of the door skill; the reader-era `--trigger-script` is cleared from a row that now runs as
    Kit, since the gate reads the reader's state), and for `needs-you-mail-reader`, a manifest change back
    to agent `kit` with no trigger, applied with `python3 scripts/cron/reconcile.py apply`. The `doc-door`
    move stays only while the reader entry is absent.
@@ -3398,7 +3402,7 @@ of 2026-12-02 (issue 844); no code change makes the deploy recreate a row on its
 
 New document attachments in the owner's mailbox become one short cited report each, with no step
 for the owner. `skills/doc-door` (`door.py`, stdlib only) is run by the `doc-door` cron job
-(`scripts/ensure-doc-door.sh`, declared on every deploy; 07:20, 13:20 and 19:20 Dublin): `scan`
+(`scripts/ensure-doc-door.sh`, declared on every deploy; the skill is a row of `scripts/skills/manifest.yaml`; 07:20, 13:20 and 19:20 Dublin): `scan`
 speaks MCP to `google-workspace-mcp` (Kit's connector) itself for mail, and to
 `google-workspace-mcp-fleet` (the fleet's own Google identity) for Drive, and calls only `search_gmail_messages`,
 `get_gmail_message_content` and `get_gmail_attachment_content` (PDF, DOCX, XLSX and PPTX of
@@ -3415,8 +3419,8 @@ The page edit stays a proposal in the report.
 - **State is private and outside the vault:** `/var/lib/lifekit/doc-door/` on the host (mode
   700): `state.json` (one record per attachment content hash, so a re-sent file and a re-run are
   no-ops), `documents/` (the file and its converted text, a reading cache, never cited),
-  `reports/`, and `venv/` (the job's own MarkItDown, pinned in `ensure-doc-door.sh`; bump the
-  literal to upgrade).
+  `reports/`, and `venv/` (the job's own MarkItDown, pinned in the doc-door row of `scripts/skills/manifest.yaml`; bump
+  the version there to upgrade).
 - **Fail-closed:** the job's tool allow-list is exactly `exec`, it runs as the `reader` agent and it delivers nothing; the
   script exits 1 if the live row differs. A failed run alerts the owner through the `default`
   Telegram account, like the needs-you digest.
@@ -3479,7 +3483,7 @@ originals onto this narrower consent as well, and then taking the fleet connecto
   failure never fails the scan. With no config the door prints no such line and attempts nothing.
   Reports filed before the consent are copied by the first scans after it.
 - **rclone.** Pinned in `drive_upload.py` (the same version and sha256 as the off-box backup's;
-  bump both installers together), downloaded and checked by `scripts/ensure-doc-door.sh` on every deploy
+  bump both installers together), downloaded and checked by the doc-door row's optional setup step (`scripts/ensure-skills.sh`) on every deploy
   into the job's state dir (`/var/lib/lifekit/doc-door/bin/`, not the image). Every call passes an
   explicit `--config` and `--drive-scope drive.file`, a minimal environment and no `-v`
   (debug logging prints credentials).
@@ -3596,9 +3600,9 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
   `skills/README.md`). Change the persona here; the deploy overwrites the live files.
 - **LearnHarness (adopted 2026-11-09):** the owner learns in the LearnHarness desktop app on the
   PC, which teaches and keeps the learning record; learnclaw reads that record and never teaches.
-  - `scripts/ensure-learnclaw.sh` fetches LearnHarness's own `learnharness` skill from upstream at
-    a pinned commit (`LH_SKILL_COMMIT`), checks each file against its sha256 manifest and installs
-    it unedited into the workspace; a failed fetch or checksum keeps the installed copy.
+  - The deploy fetches LearnHarness's own `learnharness` skill from upstream at a pinned commit (the
+    `upstream` of its row in `scripts/skills/manifest.yaml`), checks each file against its sha256 there
+    and installs it unedited into the workspace; a failed fetch or checksum keeps the installed copy.
   - `scripts/learnharness-sync/` pulls the record (`chats/`, `graph/`, `jobs/` only, never
     `settings.json` or keys) every 10 minutes into `/var/lib/lifekit/learnharness/data`, the
     gateway's `~/.life-state/learnharness/data`. The PC side is one `authorized_keys` line,
@@ -3644,10 +3648,10 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
   - `record.py ask --part focus|backlog|track --change C --why W --checked F` files the focus
     list, Backlog or track change as a call (`class any.direction`, row M17) on the Calls page
     and writes nothing. `LEARNING_RELAY` overrides the relay command (tests).
-- **Install:** the deploy. The post-up phase runs `scripts/ensure-learnclaw.sh`. It copies the
-  contract and the skill into the learnclaw workspace and reports, read-only, whether
-  `learning-record` is on the agent's skill allowlist. A box without the workspace skips with a
-  note. `install-workspace-pointers.sh` and the openclaw-config mirror include learnclaw too.
+- **Install:** the deploy. The post-up phase runs `scripts/ensure-learnclaw.sh`, which copies the
+  contract into the learnclaw workspace, then `scripts/ensure-skills.sh`, which installs the three
+  declared skills; the skill check reports, read-only, whether each is on the agent's skill
+  allowlist ("Skill declarations check"). A box without the workspace skips with a note. `install-workspace-pointers.sh` and the openclaw-config mirror include learnclaw too.
 - **How it is invoked:**
   - The owner's own chat with learnclaw: the OpenClaw Control UI, or the `reading` Telegram bot once
     enabled. These are the only routes that record a row, since a row holds the owner's own words.
@@ -3670,8 +3674,9 @@ docker exec "$G" openclaw agents add learnclaw \
   --workspace /home/node/.openclaw/agents/learnclaw/workspace \
   --agent-dir /home/node/.openclaw/agents/learnclaw/agent \
   --model anthropic/claude-sonnet-5-5 --non-interactive --json
-# 2. As lifekit: install the contract and the skill, drop the bootstrap stub.
+# 2. As lifekit: install the contract and the skills, drop the bootstrap stub.
 sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw.sh
+sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh
 sudo -u lifekit rm -f /srv/openclaw/config/agents/learnclaw/workspace/BOOTSTRAP.md
 # 3. The entry: identity, description, the skill allowlist, the coding tool profile.
 cat > /tmp/learnclaw.patch.json <<'JSON'
@@ -3696,8 +3701,8 @@ rm /tmp/learnclaw.patch.json /tmp/kit-allow.patch.json
 **Verify:** `openclaw agents list` shows `learnclaw`. `openclaw skills --agent learnclaw list`
 shows `learning-record` ready. The rehearsal printed `recorded: | <date> | ...`, and on the host
 `sh bin/lint.sh --changed` in `/srv/memory` has no high or medium finding on
-`domains/learning/learning.md`. `ensure-learnclaw.sh` prints `allowlist: 'learning-record' is on agent
-'learnclaw''s skills list`.
+`domains/learning/learning.md`. `bash /srv/lifekit-stack/scripts/check-skill-declarations.sh` shows
+`learning-record` `ok` for `learnclaw`.
 
 **Pause** (the agent and its record stay): take `learnclaw` out of kit's
 `subagents.allowAgents`, and patch `{"agents":{"entries":{"learnclaw":{"skills":[]}}}}`. The
@@ -3761,7 +3766,8 @@ Kit's Sunday 18:00 `goal-weekly-checkin` reads that count from learnclaw instead
   row (host state; it carries the owner's goal, so it is edited in place, not copied into git): run
   `daily.py week`, take the `solved:` number, never ask the owner for it. It adds `exec` to the row's tool list
   when that list lacks it, and leaves the rest of the row alone. `DRY_RUN=1` prints the new message first.
-- **Install.** The deploy copies the skill with the rest of learnclaw (`ensure-learnclaw.sh`); the cron and the
+- **Install.** The deploy installs the skill from its row in `scripts/skills/manifest.yaml`
+  (`scripts/ensure-skills.sh`); the cron and the
   check-in wiring are operator steps, and the Telegram account is a platform key.
 
 **Operator steps (once).** The `reading` account carries a token ref again, so follow "Telegram bot tokens:
@@ -4064,8 +4070,8 @@ means git and live disagree, and the fix is a decision, not a retry.
 Read-only, any time: `bash /srv/lifekit-stack/scripts/check-cron-declarations.sh`. The old per-row
 `scripts/ensure-*.sh --check` scripts stay until this check is clean on the box; the deploy still runs
 `ensure-doc-door.sh`, whose row the manifest declares the same way. Rows the manifest does not name
-(operator steps in this runbook and rows agents add themselves) get the rules only. Skills (stage 2) and
-agents (stage 3) follow in their own issues.
+(operator steps in this runbook and rows agents add themselves) get the rules only. Skills (stage 2) are
+the next section; agents (stage 3) follow in their own issue.
 
 ### Retired cron rows (issue 840)
 
@@ -4098,11 +4104,11 @@ wc -l < ~/cron-retired-840.jsonl   # 7: two workout-nudge rows and the five othe
 # 2. Remove them, one `cron rm` per saved id.
 python3 -c 'import json, sys; [print(json.loads(l)["id"]) for l in open(sys.argv[1])]' ~/cron-retired-840.jsonl \
   | while read -r id; do docker exec "$G" openclaw cron rm "$id"; done
-# 3. Re-stamp workout-log, drop the workspace copies of the two retired commands, re-apply
+# 3. Re-install the declared skills (workout-log among them), drop the workspace copies of the two retired commands, re-apply
 #    learnclaw-morning without its count line (the same step as #920), and re-apply learnclaw's
 #    workspace AGENTS.md, which now says the morning message has at most 3 lines (the deploy's
 #    OpenClaw phase runs ensure-learnclaw.sh too; a second run is a no-op).
-/srv/lifekit-stack/scripts/ensure-workout-log.sh
+bash /srv/lifekit-stack/scripts/ensure-skills.sh
 /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
 /srv/lifekit-stack/scripts/ensure-learnclaw.sh
 rm -f /srv/openclaw/config/agents/kit/workspace/skills/workout-log/nudge.sh \
@@ -4115,6 +4121,44 @@ rm -f /srv/openclaw/config/agents/kit/workspace/skills/workout-log/nudge.sh \
 agent, schedule, payload, delivery and `enabled` as saved; a failure alert through `cron edit`), as the
 removed runbook sections did. Restoring `nudge.sh` or `day-check.sh` also needs the file from git history
 (`git show <commit before #840>:skills/workout-log/nudge.sh`).
+
+## Skill declarations check
+
+A skill is files in the gateway state dir plus whether an agent sees it. `scripts/skills/manifest.yaml`
+declares every skill the repo ships, one row each (name, the agent or agents that see it, source
+`workspace` or `managed`, `enabled`, the files and their modes, and any pinned download, pinned upstream
+copy, setup command or probe), and `scripts/skills/reconcile.py` is the one reconciler (issues 842, 912).
+It replaced the per-skill `ensure-needs-you.sh`, `ensure-secondmate-relay.sh`, `ensure-workout-log.sh`,
+`ensure-video-eval.sh`, `ensure-job-queue.sh` and `ensure-youtube-transcript.sh`, and the skill halves of
+`ensure-learnclaw.sh` and `ensure-doc-door.sh`.
+
+- `reconcile.py --check` writes nothing. It prints one line per declared skill and agent (and one per
+  shared copy): `ok`, or `drift` naming why (a file differs from git, the skill is not loaded or comes from
+  another copy, it is not on the agent's allowlist, disabled, not eligible with the missing requirement, or
+  its probe failed, or the declared agent has no workspace on this box, which `apply` skips). For an agent whose allowlist
+  lacks a declared skill it prints the `openclaw config patch` that adds it. Exit 0 when all agree, 1 on
+  drift, 2 on bad usage or a bad manifest, 3 when it could not run (no gateway container, or the lookup
+  matched two).
+- `reconcile.py apply` installs the declared files byte for byte, the pinned downloads (checked against
+  their sha256; a mismatch keeps the old copy), the pinned upstream copies and the setup steps, then runs
+  the check. It never writes an allowlist (`agents.entries.<id>.skills` stays host state) and never removes
+  a skill the manifest does not name. It exits 4 when an install step failed.
+- `reconcile.py --list` prints the declared rows and needs no gateway.
+
+The deploy's OpenClaw post-up phase runs `scripts/ensure-skills.sh` (`apply --no-check`, after the
+learnclaw contract and before the doc-door job, whose gate needs the installed `door.py`); a failed install
+fails the deploy at the end. `scripts/check-skill-declarations.sh` runs `--check` on every deploy, path gate
+or not, and fails the deploy at the end on any non-zero exit. A red deploy here means git and live disagree:
+
+- **A file drifted, or a skill is missing**: as `lifekit` from `/srv/lifekit-stack`,
+  `bash scripts/ensure-skills.sh`, then `bash scripts/check-skill-declarations.sh`.
+- **Not on the allowlist**: apply the patch the check printed (dry-run first, as it shows)
+  once the skill should be live for that agent, or set the row's `enabled: false` in a PR.
+- **Not eligible**: the line names the missing binary or env; fix the gateway image or secrets.
+- **Live is the intended design**: change the manifest in a PR.
+
+A new skill is a directory under `skills/` plus its row; `scripts/tests/test_skills_reconcile.py` fails on a
+skill directory no row declares.
 
 ## Path-gated OpenClaw deploys
 
@@ -7251,7 +7295,7 @@ Kit's `workout-log` skill talks to wger with `wger.py` (`skills/workout-log/`): 
 writes Kit's `routines/gym.json` into wger as a routine, `logs` reads the workout logs back
 (date range, exercise, sets, reps, weight), `nutrition`, `profile`, `log-write` and `log-delete`
 fill the app and take a mirror back ("Fill the app" below), `check` proves the URL and the token. No new
-service: the same skill, installed by `scripts/ensure-workout-log.sh`.
+service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
 
 - **Base URL.** `WGER_BASE_URL` for the skill's run; the script's default is
   `http://wger-nginx-1:8080`, wger's nginx on its own network with the gateway. The owner's
@@ -7288,9 +7332,9 @@ service: the same skill, installed by `scripts/ensure-workout-log.sh`.
   the value to the skill's run as `WGER_API_TOKEN`, and `wger.py` sends it only as
   `Authorization: Token <token>`. The deploy applies the patch and runs
   `openclaw secrets reload`; there is no env file and no plaintext copy on the host.
-- **Apply on the host.** After the PR deploys, `scripts/ensure-workout-log.sh` (as `lifekit`)
-  installs `wger.py` into kit's workspace and reports, read-only, whether the `apiKey`
-  ref is wired. The token exists only inside a skill run, so verify by asking Kit to run
+- **Apply on the host.** The deploy installs `wger.py` into kit's workspace
+  (`scripts/ensure-skills.sh`); its `apiKey` SecretRef is a platform key
+  (`compose/openclaw-gateway/platform.patch.json`), which the deploy applies and compares on every run. The token exists only inside a skill run, so verify by asking Kit to run
   `wger.py check` once (version, then an authenticated profile read).
 - **Rotate** (on exposure, or after a revoke): mint a new token for the owner account and
   pipe it straight in; the value is never printed or kept in a file.
@@ -7367,8 +7411,8 @@ service: the same skill, installed by `scripts/ensure-workout-log.sh`.
 - **When the token is revoked** (deleted or reset in wger's admin): every `wger.py` call
   exits 3 with `wger rejected the token (HTTP <code>): it is revoked or wrong` (wger 2.7.0 sends 403, other versions 401); Kit says so,
   stops, and nothing is written. Rotate as above. Exit 2 (`WGER_API_TOKEN is not set`)
-  means the value never reached the run: check the `apiKey` ref with
-  `scripts/ensure-workout-log.sh` and that the deploy's `openclaw secrets reload` ran.
+  means the value never reached the run: check that the deploy applied the `apiKey` ref
+  (`platform.patch.json`) and that the deploy's `openclaw secrets reload` ran.
 - **Not covered here:** the wger deploy, the owner account, exposure beyond the tailnet.
 
 ## learn-mcp (the study coach's connector)
@@ -8033,14 +8077,14 @@ that changes it (its allow-list, say) needs `systemctl --user restart yt-relay.s
 The shared job queue's default egress is this relay ("Shared job queue").
 
 The deploy installs the skill: the OpenClaw post-up phase runs
-`scripts/ensure-youtube-transcript.sh`, and a change to `skills/youtube-transcript/` or to
-that script triggers the OpenClaw phases (`scripts/lib/openclaw-paths.sh`), so a merge
+`scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`), and a change to
+`skills/youtube-transcript/` or to the manifest triggers the OpenClaw phases (`scripts/lib/openclaw-paths.sh`), so a merge
 that changes either lands on the host with no manual step. A failed install turns the
 deploy red and the next deploy retries it. To run it outside a deploy, as `lifekit` on the
 host:
 
 ```bash
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-youtube-transcript.sh
+sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh
 ```
 
 It copies the skill into the gateway's shared skills directory
@@ -8048,11 +8092,11 @@ It copies the skill into the gateway's shared skills directory
 container, visible to every agent whose allowlist does not narrow it) with a pinned,
 checksum-verified yt-dlp zipapp beside it. The directory is a bind mount and yt-dlp is
 python (3.11 in the image), so no image rebuild and no container recreate is needed;
-the skill watcher picks up `SKILL.md`. It prints each agent's allowlist state. An agent
+the skill watcher picks up `SKILL.md`. The skill check prints each declared agent's allowlist state. An agent
 with a `skills` list needs the name added: derive the whole list from the live file, as
 in "Kit's second-mate relay" step 5 (`agents.entries.<id>.skills`, a config patch
-replaces arrays). Bump yt-dlp by editing `YT_DLP_VERSION` and `YT_DLP_SHA256` in that
-script (the sum is the release's `SHA2-256SUMS` line for `yt-dlp`) and merging it;
+replaces arrays). Bump yt-dlp by editing the `fetch` entry's `url` and `sha256` in the
+manifest row (the sum is the release's `SHA2-256SUMS` line for `yt-dlp`) and merging it;
 YouTube changes break old yt-dlp, so bump first when fetches start failing with
 anything but the PC-off line.
 
@@ -8610,7 +8654,7 @@ the 0700 directory is its own. `jobq.py` stays the only writer and takes its own
 door holds no credential.
 
 **Host steps (once, in this order).** The queue's own install comes first
-(`scripts/ensure-job-queue.sh`, run by the deploy); the deploy goes red at "ops door:
+(`scripts/ensure-skills.sh`, run by the deploy); the deploy goes red at "ops door:
 receiver live" until the store directory and the script are in place.
 
 0. The deploy creates the store directory (`/var/lib/lifekit/job-queue`, the `lifekit`

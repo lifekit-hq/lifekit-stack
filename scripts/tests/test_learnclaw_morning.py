@@ -332,20 +332,12 @@ def test_the_copy_step_mirrors_the_record_and_removes_what_the_pc_dropped(tmp_pa
 def test_ensure_learnclaw_creates_the_workspace_copy_dir(tmp_path):
     ws = tmp_path / "state/agents/learnclaw/workspace"
     ws.mkdir(parents=True)
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    for name, body in (
-        ("docker", "#!/bin/sh\nexit 0\n"),
-        ("curl", "#!/bin/sh\nexit 22\n"),
-    ):
-        (bindir / name).write_text(body)
-        (bindir / name).chmod(0o755)
     r = subprocess.run(
         ["bash", str(REPO / "scripts/ensure-learnclaw.sh")],
         env={
             **os.environ,
-            "PATH": f"{bindir}:{os.environ['PATH']}",
             "OPENCLAW_CONFIG_DIR": str(tmp_path / "state"),
+            "LIFEKIT_INSTALLED_DIR": str(tmp_path / "stamps"),
         },
         capture_output=True,
         text=True,

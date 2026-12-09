@@ -1,4 +1,4 @@
-"""The doc-door skill (skills/doc-door/door.py) and its ensure script.
+"""The doc-door skill (skills/doc-door/door.py), its manifest row and its gate job script.
 
 The Workspace MCP is replaced by a canned fake that records every tool it is
 asked for, MarkItDown by a stub that prints a fixture, and the vault by a
@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+import skill_install
 from fakeserver import serve, stop
 
 REPO = Path(__file__).resolve().parents[2]
@@ -461,10 +462,12 @@ def test_unreadable_attachment_is_not_stored(env, monkeypatch, capsys):
     assert door.load_state()["docs"] == {}
 
 
-def test_ensure_script_pins_and_fails_closed():
+def test_the_gate_script_fails_closed_and_the_manifest_pins_markitdown():
     text = ENSURE.read_text()
-    assert 'MARKITDOWN_VERSION="' in text and 'JOB_TOOLS="exec"' in text
+    assert 'JOB_TOOLS="exec"' in text
     assert "--no-deliver" in text and "refusing:" in text
+    (venv, *_) = skill_install.row("doc-door")["setup"]
+    assert venv["run"][-1] == "0.1.9" and "markitdown[" in venv["run"][2]
 
 
 # --- Drive filing -----------------------------------------------------------------------

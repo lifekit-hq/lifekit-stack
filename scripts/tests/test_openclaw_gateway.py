@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -177,49 +176,35 @@ GATEWAY_SCRIPTS = [
     ["scripts/capability-gauge/lifekit-capability-gauge.sh"],
     ["scripts/video-eval.sh", "status", "video-x"],
     ["scripts/openclaw-auth/auth-mode.sh", "status"],
+    ["scripts/check-skill-declarations.sh"],
     ["scripts/ensure-doc-door.sh"],
     ["scripts/ensure-finance-pulse.sh"],
     ["scripts/ensure-fleet-gate.sh"],
     ["scripts/ensure-goal-checkin-solved.sh"],
     ["scripts/ensure-intake-door.sh"],
-    ["scripts/ensure-job-queue.sh"],
     ["scripts/ensure-kit-cron-models.sh"],
     ["scripts/ensure-learnclaw-morning.sh"],
-    ["scripts/ensure-learnclaw.sh"],
     ["scripts/ensure-leetcode-daily.sh"],
     ["scripts/ensure-needs-you-digest.sh"],
-    ["scripts/ensure-needs-you.sh"],
     ["scripts/ensure-reader-agent.sh"],
-    ["scripts/ensure-secondmate-relay.sh"],
+    ["scripts/ensure-skills.sh"],
     ["scripts/ensure-today-brief-fleet.sh"],
     ["scripts/ensure-video-drop-door.sh"],
-    ["scripts/ensure-video-eval.sh"],
-    ["scripts/ensure-workout-log.sh"],
-    ["scripts/ensure-youtube-transcript.sh"],
 ]
 
 
 @pytest.fixture
 def host(docker, tmp_path):
     """A throwaway host for the scripts' pre-gateway steps: agent workspaces, an
-    owner chat id, a fleet-gate table, the pinned learnharness skill and a
-    yt-dlp that passes its checksum, so each one reaches its gateway lookup
-    without the network. Nothing here touches /srv or a real container."""
+    owner chat id, a fleet-gate table and the doc-door skill, so each one
+    reaches its gateway lookup without the network. Nothing here touches /srv or a real container."""
     config = tmp_path / "config"
     for agent in ("kit", "learnclaw", "reader"):
         (config / "agents" / agent / "workspace").mkdir(parents=True)
-    lh = config / "agents/learnclaw/workspace/skills/learnharness"
-    lh.mkdir(parents=True)
-    commit = re.search(
-        r"^LH_SKILL_COMMIT=(\w+)",
-        (REPO / "scripts/ensure-learnclaw.sh").read_text(),
-        re.MULTILINE,
-    )
-    (lh / ".commit").write_text(commit.group(1) + "\n")
-    ytdlp = config / "skills/youtube-transcript/yt-dlp"
-    ytdlp.parent.mkdir(parents=True)
-    ytdlp.write_text("#!/bin/sh\n")
-    ytdlp.chmod(0o755)
+    # ensure-doc-door.sh wants the declared skill in place before its lookup.
+    door = config / "agents/kit/workspace/skills/doc-door/door.py"
+    door.parent.mkdir(parents=True)
+    door.write_text("")
     env_file = tmp_path / "stack.env"
     env_file.write_text("LIFEKIT_TELEGRAM_CHAT=12345\n")
     table = tmp_path / "p16-openclaw.json"
@@ -254,3 +239,12 @@ def test_every_gateway_script_stops_before_any_exec_when_two_gateways_match(host
         p.stdout + p.stderr
     )
     assert not [c for c in host.calls() if not c.startswith("ps")]
+
+
+def test_the_skill_install_writes_nothing_when_two_gateways_match(host):
+    host.containers([TWIN, PROD])
+    p = host.run(["bash", str(REPO / "scripts/ensure-skills.sh")])
+    assert p.returncode != 0
+    skills = Path(host.env["OPENCLAW_CONFIG_DIR"]) / "agents/kit/workspace/skills"
+    assert sorted(x.name for x in skills.iterdir()) == ["doc-door"]
+    assert not (Path(host.env["OPENCLAW_CONFIG_DIR"]) / "skills").exists()

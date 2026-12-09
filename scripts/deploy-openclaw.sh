@@ -760,50 +760,6 @@ if [[ -d "${SKILLS_DIR}" ]]; then
     ' || echo "(skill native-dep install reported issues — review above)"
 fi
 
-# ─── youtube-transcript skill ────────────────────────────────────────────────
-#
-# skills/youtube-transcript lives in the gateway's shared skills directory
-# (<state-dir>/skills), not the workspace, so nothing else carries a merged
-# change to it there. The script converges: it copies the skill, downloads
-# yt-dlp only when the pinned checksum does not already match, and reports
-# each agent's allowlist read-only (adding the skill to one stays an operator
-# patch, docs/runbook.md "YouTube transcripts through the PC").
-say "youtube-transcript skill -> ${OPENCLAW_CONFIG_DIR}/skills"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-youtube-transcript.sh" \
-  || fail_later "youtube-transcript skill install failed (output above)"
-
-# ─── shared job queue ────────────────────────────────────────────────────────
-#
-# skills/job-queue lives in the gateway's shared skills directory, like
-# youtube-transcript: the queue's module and the drain cron's gate, for every
-# skill that queues work for the egress (video-eval below). The script
-# converges and reports the drain cron row read-only (creating it, or
-# re-applying a changed gate, stays an operator step, docs/runbook.md "Shared
-# job queue").
-say "job queue -> ${OPENCLAW_CONFIG_DIR}/skills"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-job-queue.sh" \
-  || fail_later "job queue install failed (output above)"
-
-# ─── video-eval skill ────────────────────────────────────────────────────────
-#
-# skills/video-eval lives in kit's workspace, so nothing else carries a merged
-# change to it there. It imports youtube-transcript's media.py (yt-dlp, captions,
-# whisper) and queues on the job queue the steps above installed, so it follows
-# them. The script converges, removes the reel-claim-check skill it replaced,
-# skips a box with no kit workspace, and reports kit's allowlist read-only
-# (adding the skill to it stays an operator patch, docs/runbook.md "Video
-# evaluation").
-say "video-eval skill -> ${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/skills"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-eval.sh" \
-  || fail_later "video-eval skill install failed (output above)"
-
-# The needs-you skill: kit's ledger writer (lock, append-only closed.jsonl, receipt;
-# docs/runbook.md "Kit's needs-you decisions and the daily digest"). Converges,
-# skips a box with no kit workspace, and its check only reads the ledger.
-say "needs-you skill -> ${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/skills"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-needs-you.sh" \
-  || fail_later "needs-you skill install failed (output above)"
-
 # ─── reader agent ────────────────────────────────────────────────────────────
 #
 # The agent that reads untrusted mail and documents (the doc-door job runs as it,
@@ -817,27 +773,42 @@ say "reader agent contract and exec allowlist -> ${OPENCLAW_CONFIG_DIR}/agents/r
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-reader-agent.sh" \
   || fail_later "reader agent install failed (output above)"
 
-# ─── document door ───────────────────────────────────────────────────────────
-#
-# skills/doc-door lives in the reader agent's workspace (kit's until the reader
-# is applied), so nothing else carries a merged change to it there. The script
-# installs the skill, pins its own MarkItDown venv in the gateway state dir, and
-# declares the scheduled job (exec only, no delivery, verified fail-closed);
-# docs/runbook.md, "Document door".
-say "doc-door skill and job -> ${OPENCLAW_CONFIG_DIR}/agents/reader/workspace/skills"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-doc-door.sh" \
-  || fail_later "doc-door install failed (output above)"
-
-# ─── learnclaw contract and learning-record skill ────────────────────────────
+# ─── learnclaw contract ──────────────────────────────────────────────────────
 #
 # learnclaw's persona changes only through this repo: the script writes the git
-# contract (defaults/agents/learnclaw/workspace) and the learning-record skill
-# over the live workspace, skips a box with no learnclaw workspace, and reports
-# the agent's allowlist read-only (creating the agent and its entry stay
-# operator steps, docs/runbook.md "learnclaw (the learning loop)").
-say "learnclaw contract and skill -> ${OPENCLAW_CONFIG_DIR}/agents/learnclaw/workspace"
+# contract (defaults/agents/learnclaw/workspace) over the live workspace and
+# skips a box with no learnclaw workspace (creating the agent and its entry stay
+# operator steps, docs/runbook.md "learnclaw (the learning loop)"). Its skills
+# are declared in scripts/skills/manifest.yaml and installed below.
+say "learnclaw contract -> ${OPENCLAW_CONFIG_DIR}/agents/learnclaw/workspace"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-learnclaw.sh" \
   || fail_later "learnclaw contract install failed (output above)"
+
+# ─── declared skills ─────────────────────────────────────────────────────────
+#
+# Every skill this repo ships into the gateway is one row of
+# scripts/skills/manifest.yaml (name, agent, source, enabled, files), and
+# scripts/ensure-skills.sh installs them all: it copies each skill into its
+# agent's workspace or the shared skills directory, downloads pinned fetches
+# and upstream copies only when their sums do not match, runs each skill's
+# setup in the gateway, and skips an agent with no workspace. It follows the
+# reader and learnclaw contracts so their workspaces exist, and precedes the
+# doc-door job, whose gate needs door.py. It never writes an allowlist (host
+# state): deploy.sh's skill check reports that, with the patch (docs/runbook.md,
+# "Skill declarations check").
+say "declared skills -> ${OPENCLAW_CONFIG_DIR} (scripts/skills/manifest.yaml)"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-skills.sh" \
+  || fail_later "skill install failed (output above)"
+
+# ─── document door job ───────────────────────────────────────────────────────
+#
+# The doc-door skill is installed above; the script declares its scheduled job
+# on the reader (kit's until the reader is applied: exec only, no delivery,
+# verified fail-closed) and installs the job's gate; docs/runbook.md, "Document
+# door".
+say "doc-door job -> reader"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-doc-door.sh" \
+  || fail_later "doc-door job failed (output above)"
 
 # ─── shared persona blocks ───────────────────────────────────────────────────
 #

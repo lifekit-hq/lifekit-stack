@@ -1,4 +1,4 @@
-"""The video-eval skill, its ensure script and its host wrapper
+"""The video-eval skill, its install and its host wrapper
 (docs/runbook.md, "Video evaluation").
 
 yt-dlp, ffmpeg and whisper are replaced by stubs that write the files a real
@@ -27,12 +27,12 @@ from email.message import Message
 from pathlib import Path
 
 import pytest
+import skill_install
 
 yaml = pytest.importorskip("yaml")
 
 REPO = Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills/video-eval"
-ENSURE = REPO / "scripts/ensure-video-eval.sh"
 WRAPPER = REPO / "scripts/video-eval.sh"
 
 _SPEC = importlib.util.spec_from_file_location("video", SKILL / "video.py")
@@ -1994,96 +1994,41 @@ def test_adopt_needs_every_test_passed_and_no_project():
     ]
 
 
-# --- the ensure script ---------------------------------------------------------------------
+# --- the install (a row of scripts/skills/manifest.yaml, issue 912) --------------------------
 
 
-DOCKER = """#!/bin/sh
-case "$1" in
-  ps) [ -n "$GATEWAY" ] && echo "$GATEWAY" ;;
-  exec)
-    case "$*" in
-      *node*) printf %s "$ALLOWLIST" ;;
-      *) printf 'tool: ffmpeg present\\ntool: whisper present\\n' ;;
-    esac ;;
-esac
-exit 0
-"""
-
-
-def _ensure(tmp_path, *, workspace=True, gateway="", allowlist="yes"):
+def _install(tmp_path, *, workspace=True, mode=("apply", "--no-check"), **env):
     state = tmp_path / "state"
     ws = state / "agents/kit/workspace"
     if workspace:
         ws.mkdir(parents=True, exist_ok=True)
-    bindir = tmp_path / "dbin"
-    bindir.mkdir(exist_ok=True)
-    _stub(bindir / "docker", DOCKER)
-    r = subprocess.run(
-        ["bash", str(ENSURE)],
-        env={
-            **os.environ,
-            "PATH": f"{bindir}:{os.environ['PATH']}",
-            "OPENCLAW_CONFIG_DIR": str(state),
-            "GATEWAY": gateway,
-            "ALLOWLIST": allowlist,
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return r, ws / "skills"
+    state.mkdir(exist_ok=True)
+    return skill_install.install(
+        tmp_path, "video-eval", state, mode=mode, **env
+    ), ws / "skills"
 
 
-def test_ensure_installs_the_skill_into_kits_workspace(tmp_path):
-    r, skills = _ensure(tmp_path)
+def test_the_declared_skill_installs_into_kits_workspace(tmp_path):
+    r, skills = _install(tmp_path)
     assert r.returncode == 0, r.stderr
     for name in ("SKILL.md", "video.py", "rubric.md"):
         assert (skills / "video-eval" / name).read_bytes() == (
             SKILL / name
         ).read_bytes()
     assert os.access(skills / "video-eval/video.py", os.X_OK)
-    assert "no running openclaw-gateway container" in r.stdout
 
 
-def test_ensure_retires_the_reel_claim_check_skill(tmp_path):
-    old = tmp_path / "state/agents/kit/workspace/skills/reel-claim-check"
-    old.mkdir(parents=True)
-    (old / "SKILL.md").write_text("old")
-    (old / "reel.py").write_text("old")
-    r, _ = _ensure(tmp_path)
-    assert r.returncode == 0 and not old.exists()
-    assert "retired skill removed" in r.stdout
-
-
-def test_ensure_leaves_a_retired_dir_with_other_files_alone(tmp_path):
-    old = tmp_path / "state/agents/kit/workspace/skills/reel-claim-check"
-    old.mkdir(parents=True)
-    (old / "SKILL.md").write_text("old")
-    (old / "notes.md").write_text("mine")
-    r, _ = _ensure(tmp_path)
-    assert r.returncode == 0 and (old / "notes.md").exists()
-    assert not (old / "SKILL.md").exists()
-    assert "left in place" in r.stdout
-
-
-def test_ensure_skips_a_box_without_kit_and_succeeds(tmp_path):
-    r, skills = _ensure(tmp_path, workspace=False)
-    assert r.returncode == 0 and "no workspace for agent 'kit'" in r.stdout
+def test_the_install_skips_a_box_without_kit_and_succeeds(tmp_path):
+    r, skills = _install(tmp_path, workspace=False)
+    assert r.returncode == 0 and "skip, no workspace for agent kit" in r.stdout
     assert not skills.exists()
 
 
-@pytest.mark.parametrize(
-    "allowlist,said",
-    [
-        ("yes", "is on agent 'kit''s skills list"),
-        ("unfiltered", "has no skills list; the skill is visible"),
-        ("no", "NOT on agent 'kit''s skills list"),
-    ],
-)
-def test_ensure_reports_kits_allowlist_without_touching_it(tmp_path, allowlist, said):
-    r, _ = _ensure(tmp_path, gateway="abc123", allowlist=allowlist)
-    assert r.returncode == 0, r.stderr
-    assert said in r.stdout and "tool: whisper present" in r.stdout
+def test_a_missing_tool_is_drift_for_the_check(tmp_path):
+    assert _install(tmp_path)[0].returncode == 0
+    r, _ = _install(tmp_path, mode=("--check",), FAKE_INELIGIBLE="video-eval")
+    assert r.returncode == 1
+    assert "not eligible (missing bins whisper)" in r.stdout
 
 
 # --- the host wrapper ----------------------------------------------------------------------

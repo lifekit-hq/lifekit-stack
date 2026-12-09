@@ -50,8 +50,8 @@ any answer they cannot read as "nothing to do" wakes the job as before.
 State lives in DOC_DOOR_DIR (default ~/.life-state/doc-door, mode 700, outside
 the vault, never cited as a source): state.json (idempotency: one record per
 attachment content hash), documents/ (the file and its converted text),
-reports/. The converter is MarkItDown in the job's own pinned venv
-(scripts/ensure-doc-door.sh). Stdlib only.
+reports/. The converter is MarkItDown in the job's own pinned venv (the
+doc-door row's setup in scripts/skills/manifest.yaml). Stdlib only.
 """
 
 from __future__ import annotations

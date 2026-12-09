@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# ensure-doc-door.sh - install the doc-door skill (skills/doc-door) into the
-# reader agent's workspace, give it its own pinned MarkItDown venv in the
-# gateway's state dir, and idempotently declare the scheduled job that runs it.
+# ensure-doc-door.sh - idempotently declare the scheduled job that runs the
+# doc-door skill (skills/doc-door), and install the job's gate. The skill itself,
+# its pinned MarkItDown venv and the report copies' rclone are declared in
+# scripts/skills/manifest.yaml and installed by scripts/ensure-skills.sh, which
+# the deploy runs first (docs/runbook.md, "Skill declarations check").
 #
 # The job runs as the `reader` agent (docs/runbook.md, "Reader agent"): the one
 # agent that reads untrusted text and holds no write, send, web or delegation
 # tool, its only command the door script by path. Until the operator has applied
 # the reader (ensure-reader-agent.sh --check fails with "not installed") this
-# script leaves the job where it is. DOC_DOOR_AGENT=kit moves it back (rollback).
+# script leaves the job where it is. DOC_DOOR_AGENT=kit moves it back
+# (rollback); the doc-door row of the skill manifest then names kit too, since
+# the job runs the agent's own copy of door.py and this script refuses without it.
 #
 # The job notices new document attachments in the owner's mailbox (door.py
 # talks to the Workspace MCP itself: mail search/message/attachment reads, the
@@ -21,7 +25,7 @@
 #
 # The accepted report is also copied into Drive by drive_upload.py (rclone, a
 # drive.file-only consent of its own, docs/runbook.md "Report copies in Drive
-# (rclone)"). This script installs that module beside door.py and the pinned
+# (rclone)"). The skill install puts that module beside door.py and the pinned
 # rclone next to the job's venv; the copies stay off until the operator's
 # one-time consent has written the rclone config.
 #
@@ -55,7 +59,6 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/cron-model.sh"
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/cron-check.sh"
 cron_check_args "$@"
 MODEL="${DOC_DOOR_MODEL:-$(cron_model)}"
-MARKITDOWN_VERSION="0.1.9"
 AGENT="${DOC_DOOR_AGENT:-reader}"
 SKILL=doc-door
 JOB_NAME=doc-door
@@ -66,10 +69,9 @@ ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 workspace="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/agents/${AGENT}/workspace"
 skill_dest="${workspace}/skills/${SKILL}"
-door_dir=/home/node/.life-state/doc-door
 
 if [ "$AGENT" != reader ] && [ ! -d "$workspace" ]; then
-  echo "no workspace for agent '$AGENT' at $workspace; ${SKILL} not installed"
+  echo "no workspace for agent '$AGENT' at $workspace; the ${SKILL} job is not declared"
   exit 0
 fi
 if [ "$AGENT" = reader ]; then
@@ -85,44 +87,19 @@ fi
 gate_src="${repo_root}/scripts/doc-door-gate"
 gate_dest="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/gates/doc-door"
 [ -s "$gate_src/scan.js" ] || { echo "missing or empty: $gate_src/scan.js" >&2; exit 1; }
-# --check writes nothing: no skill, gate, venv or rclone install, no cron edit.
+# The job runs this agent's copy of door.py: without it there is nothing to run.
+[ -f "$skill_dest/door.py" ] \
+  || cron_check_fail "${SKILL} skill not installed at $skill_dest: declare it for agent '$AGENT' in scripts/skills/manifest.yaml and run scripts/ensure-skills.sh"
+# --check writes nothing: no gate install, no cron edit.
 if [ "$CRON_CHECK" = 0 ]; then
-  install -D -m 0644 "${repo_root}/skills/${SKILL}/SKILL.md" "$skill_dest/SKILL.md"
-  install -D -m 0755 "${repo_root}/skills/${SKILL}/door.py" "$skill_dest/door.py"
-  install -D -m 0755 "${repo_root}/skills/${SKILL}/drive_upload.py" "$skill_dest/drive_upload.py"
   install -D -m 0644 "$gate_src/scan.js" "$gate_dest/scan.js"
-  echo "skill installed -> $skill_dest"
+  echo "gate installed -> $gate_dest"
 fi
 
 GATEWAY="$(openclaw_gateway_id)" || cron_check_fail "cannot pick the openclaw-gateway container"
 [ -n "$GATEWAY" ] || cron_check_fail "no running openclaw-gateway container in compose project openclaw"
 
 container_skill=/home/node/.openclaw/agents/${AGENT}/workspace/skills/${SKILL}
-if [ "$CRON_CHECK" = 0 ]; then
-  # The job's own converter, pinned: a venv in the state dir (mode 700), so no
-  # image rebuild and nothing shared with another skill's dependencies.
-  docker exec "$GATEWAY" sh -c '
-    set -e
-    install -d -m 700 "$1" "$1/documents" "$1/reports"
-    have="$("$1/venv/bin/pip" show markitdown 2>/dev/null | sed -n "s/^Version: //p")"
-    if [ "$have" = "$2" ]; then
-      echo "markitdown $2 already in place"
-    else
-      python3 -m venv "$1/venv"
-      "$1/venv/bin/pip" install --quiet --no-cache-dir "markitdown[pdf,docx,xlsx,pptx]==$2"
-      echo "markitdown $2 installed"
-    fi' sh "$door_dir" "$MARKITDOWN_VERSION"
-
-  # The report copies' rclone: the version and sha256 are pinned in drive_upload.py
-  # (the same pair as the off-box backup's), downloaded and checked there, kept in
-  # the job's own state dir. Then one line on whether the consent is in.
-  # An optional add-on: a failure here must not stop the door job's own declaration.
-  docker exec "$GATEWAY" python3 "${container_skill}/drive_upload.py" install-rclone \
-    || echo "rclone install failed: report copies stay off until the next deploy" >&2
-  docker exec "$GATEWAY" python3 "${container_skill}/drive_upload.py" status \
-    || echo "report copy status unavailable" >&2
-fi
-
 ALERT_CHAT="${DOC_DOOR_ALERT_CHAT:-}"
 if [ -z "$ALERT_CHAT" ] && [ -r "$ENV_FILE" ]; then
   ALERT_CHAT="$(sed -nE 's/^[[:space:]]*LIFEKIT_TELEGRAM_CHAT=["'"'"']?([0-9-]+)["'"'"']?[[:space:]]*$/\1/p' \

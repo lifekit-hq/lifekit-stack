@@ -682,6 +682,23 @@ ENV_FILE="${ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
   bash "${REPO_DIR}/scripts/check-cron-declarations.sh" \
   || fail_later "cron declarations: a cron row does not match scripts/cron/manifest.yaml (table above); run python3 scripts/cron/reconcile.py apply or fix the manifest per docs/runbook.md \"Cron declarations check\""
 
+# ─── Skill declarations: every declared skill is installed and seen ────────
+#
+# scripts/check-skill-declarations.sh runs scripts/skills/reconcile.py --check
+# (writes nothing): one line per skill and agent scripts/skills/manifest.yaml
+# declares - its files as git has them, its pinned fetches and upstream copy,
+# and what the agent sees (loaded from the declared copy, on the allowlist,
+# enabled, every requirement met). It runs on every deploy, path gate or not:
+# an allowlist or a skill entry can change by hand. The OpenClaw phase installs
+# the skills first (scripts/ensure-skills.sh) when its paths changed; drift
+# left after that, or a check that could not run, goes red after the rest of
+# the deploy like the cron check above (docs/runbook.md, "Skill declarations
+# check").
+say "skill declarations: declared skills match live"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
+  bash "${REPO_DIR}/scripts/check-skill-declarations.sh" \
+  || fail_later "skill declarations: a skill does not match scripts/skills/manifest.yaml (table above); run bash scripts/ensure-skills.sh, apply the printed allowlist patch, or fix the manifest per docs/runbook.md \"Skill declarations check\""
+
 # ─── Fleet-gate relay key: the gateway can file its P16 stops ───────────────
 #
 # The gateway mounts ${LIFEKIT_SECRETS_DIR}/oc-relay at /run/lifekit/oc-relay,

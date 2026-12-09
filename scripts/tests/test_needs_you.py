@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+import skill_install
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "skills/needs-you/needs_you.py"
@@ -271,30 +272,26 @@ def test_a_held_lock_makes_the_second_writer_wait(tmp_path):
     assert json.loads(out)["ok"]
 
 
-def test_ensure_installs_the_skill_and_checks_the_ledger(tmp_path):
+def test_the_declared_skill_installs_and_its_probe_reads_the_ledger(tmp_path):
     ws = tmp_path / "config/agents/kit/workspace"
     (ws / "needs-you").mkdir(parents=True)
     (ws / "needs-you/open.json").write_text("[]\n")
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    (bindir / "docker").write_text("#!/bin/sh\nexit 1\n")
-    (bindir / "docker").chmod(0o755)
-    env = dict(
-        os.environ,
-        PATH=f"{bindir}:{os.environ['PATH']}",
-        OPENCLAW_CONFIG_DIR=str(tmp_path / "config"),
-        LIFEKIT_INSTALLED_DIR=str(tmp_path / "stamps"),
-    )
-    r = subprocess.run(
-        ["bash", str(REPO / "scripts/ensure-needs-you.sh")],
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert "skill installed" in r.stdout, r.stdout + r.stderr
-    assert "ledger readable: 0 open" in r.stdout
+    r = skill_install.install(tmp_path, "needs-you", tmp_path / "config")
+    assert r.returncode == 0, r.stdout + r.stderr
     dest = ws / "skills/needs-you"
     assert (dest / "needs_you.py").stat().st_mode & 0o111
+    # The check reads the ledger back with the installed copy, when there is one.
+    (probe,) = skill_install.row("needs-you")["probe"]
+    assert probe["run"] == ["python3", "{skill}/needs_you.py", "list"]
+    assert probe["if_exists"] == "{workspace}/needs-you"
+    env = {k: v for k, v in os.environ.items() if k != "NEEDS_YOU_DIR"}
+    listed = subprocess.run(
+        [sys.executable, str(dest / "needs_you.py"), "list"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert listed.returncode == 0, listed.stderr
     # The installed copy finds the workspace ledger on its own.
     p = subprocess.run(
         [
@@ -314,17 +311,12 @@ def test_ensure_installs_the_skill_and_checks_the_ledger(tmp_path):
         ],
         capture_output=True,
         text=True,
-        env={k: v for k, v in os.environ.items() if k != "NEEDS_YOU_DIR"},
+        env=env,
     )
     assert json.loads(p.stdout)["ledger"] == str(ws / "needs-you")
 
 
-def test_ensure_skips_a_box_without_kit(tmp_path):
-    env = dict(os.environ, OPENCLAW_CONFIG_DIR=str(tmp_path / "config"))
-    r = subprocess.run(
-        ["bash", str(REPO / "scripts/ensure-needs-you.sh")],
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert r.returncode == 0 and "not installed" in r.stdout
+def test_the_install_skips_a_box_without_kit(tmp_path):
+    (tmp_path / "config").mkdir()
+    r = skill_install.install(tmp_path, "needs-you", tmp_path / "config")
+    assert r.returncode == 0 and "skip, no workspace for agent kit" in r.stdout

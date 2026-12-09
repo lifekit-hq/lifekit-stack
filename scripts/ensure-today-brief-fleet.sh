@@ -21,7 +21,7 @@
 # expired/revoked error text; any other failure is reported as "unavailable".
 #
 # Run on the VPS host as lifekit, from the repo checkout, after
-# ensure-secondmate-relay.sh has installed the skill:
+# ensure-skills.sh has installed the secondmate-relay skill:
 #   /srv/lifekit-stack/scripts/ensure-today-brief-fleet.sh
 #
 # The same edit also sets `--light-context` (payload lightContext: true): the

@@ -269,7 +269,18 @@ def make_box(tmp_path, repo=REPO):
         def run(self, *args):
             return self.script("ensure-reader-agent.sh", *args)
 
+        # The deploy installs the declared doc-door skill (scripts/ensure-skills.sh)
+        # before ensure-doc-door.sh runs; model that for whichever agent the job
+        # is on, unless a test turns it off.
+        door_skill = True
+
         def script(self, name, *args, **extra_env):
+            agent = extra_env.get("DOC_DOOR_AGENT", "reader")
+            ws = conf / "agents" / agent / "workspace"
+            if name == "ensure-doc-door.sh" and self.door_skill and ws.is_dir():
+                dest = ws / "skills/doc-door"
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copy(repo / "skills/doc-door/door.py", dest / "door.py")
             return subprocess.run(
                 ["bash", str(repo / "scripts" / name), *args],
                 env={
@@ -749,12 +760,23 @@ def test_the_door_job_is_declared_as_the_reader_running_the_allowlisted_door(box
         assert f"Run exactly: {allowed} scan" in call[call.index("--message") + 1]
     row = box.job("doc-door")
     assert row["agentId"] == "reader" and row["payload"]["toolsAllow"] == ["exec"]
-    assert (box.workspace / "skills/doc-door/door.py").is_file()
     again = box.script("ensure-doc-door.sh")
     assert again.returncode == 0, again.stderr
     assert [c[:2] for c in box.calls()] == [["cron", "add"], ["cron", "edit"]] + [
         ["cron", "edit"]
     ]
+
+
+def test_the_door_job_refuses_an_agent_without_the_declared_skill(box):
+    box.put("entry", ENTRY)
+    assert box.run().returncode == 0
+    box.door_skill = False
+    done = box.script("ensure-doc-door.sh")
+    assert done.returncode == 1
+    assert "doc-door skill not installed" in done.stderr
+    assert "scripts/skills/manifest.yaml" in done.stderr
+    assert box.calls() == []
+    assert box.script("ensure-doc-door.sh", "--check").returncode == 3
 
 
 REFUSED = "invalid cron.update params: MCP authorization was disconnected or replaced"

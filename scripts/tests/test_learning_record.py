@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 import pytest
+import skill_install
 
 REPO = Path(__file__).resolve().parents[2]
 RECORD = REPO / "skills/learning-record/record.py"
@@ -677,32 +678,17 @@ def test_append_waits_for_a_writer_holding_the_page_lock(vault):
 # --- the ensure script ---------------------------------------------------------------------
 
 
-DOCKER = """#!/bin/sh
-case "$1" in
-  ps) [ -n "$GATEWAY" ] && echo "$GATEWAY" ;;
-  exec) printf %s "$ALLOWLIST" ;;
-esac
-exit 0
-"""
-
-
-def ensure(tmp_path, *, workspace=True, gateway="", allowlist="yes"):
+def ensure(tmp_path, *, workspace=True):
     state = tmp_path / "state"
     ws = state / "agents/learnclaw/workspace"
     if workspace:
         ws.mkdir(parents=True, exist_ok=True)
-    bindir = tmp_path / "dbin"
-    bindir.mkdir(exist_ok=True)
-    (bindir / "docker").write_text(DOCKER)
-    (bindir / "docker").chmod(0o755)
     r = subprocess.run(
         ["bash", str(ENSURE)],
         env={
             **os.environ,
-            "PATH": f"{bindir}:{os.environ['PATH']}",
             "OPENCLAW_CONFIG_DIR": str(state),
-            "GATEWAY": gateway,
-            "ALLOWLIST": allowlist,
+            "LIFEKIT_INSTALLED_DIR": str(tmp_path / "stamps"),
         },
         capture_output=True,
         text=True,
@@ -730,13 +716,7 @@ def test_ensure_writes_the_git_contract_over_the_live_one(tmp_path):
     assert (ws / "SOUL.md").read_text() == (
         (CONTRACT / "SOUL.md").read_text().rstrip("\n") + "\n\n" + shared + "\n"
     )
-    for f in ("SKILL.md", "record.py"):
-        assert (ws / "skills/learning-record" / f).read_bytes() == (
-            REPO / "skills/learning-record" / f
-        ).read_bytes()
-    assert os.access(ws / "skills/learning-record/record.py", os.X_OK)
     assert (ws / "memory/2026-10-28.md").read_text() == "notes\n"
-    assert "no running openclaw-gateway container" in r.stdout
 
 
 def test_ensure_skips_a_box_without_learnclaw_and_succeeds(tmp_path):
@@ -745,16 +725,41 @@ def test_ensure_skips_a_box_without_learnclaw_and_succeeds(tmp_path):
     assert not ws.exists()
 
 
+# The skill itself is a row of scripts/skills/manifest.yaml (issue 912).
+
+
+def test_the_declared_skill_installs_into_learnclaws_workspace(tmp_path):
+    ws = tmp_path / "state/agents/learnclaw/workspace"
+    ws.mkdir(parents=True)
+    r = skill_install.install(tmp_path, "learning-record", tmp_path / "state")
+    assert r.returncode == 0, r.stderr
+    for f in ("SKILL.md", "record.py"):
+        assert (ws / "skills/learning-record" / f).read_bytes() == (
+            REPO / "skills/learning-record" / f
+        ).read_bytes()
+    assert os.access(ws / "skills/learning-record/record.py", os.X_OK)
+
+
 @pytest.mark.parametrize(
-    "allowlist,said",
+    "allowlist,drift",
     [
-        ("yes", "is on agent 'learnclaw''s skills list"),
-        ("unfiltered", "has no skills list; the skill is visible"),
-        ("no", "NOT on agent 'learnclaw''s skills list - paused"),
-        ("noentry", "no agent entry 'learnclaw'"),
+        (["learning-record"], False),
+        (None, False),  # no skills key: unfiltered
+        (["leetcode-daily"], True),
     ],
 )
-def test_ensure_reports_the_allowlist_without_touching_it(tmp_path, allowlist, said):
-    r, _ = ensure(tmp_path, gateway="abc123", allowlist=allowlist)
-    assert r.returncode == 0, r.stderr
-    assert said in r.stdout
+def test_the_check_reads_learnclaws_allowlist_without_touching_it(
+    tmp_path, allowlist, drift
+):
+    state = tmp_path / "state"
+    (state / "agents/learnclaw/workspace").mkdir(parents=True)
+    assert skill_install.install(tmp_path, "learning-record", state).returncode == 0
+    entry = {} if allowlist is None else {"skills": allowlist}
+    config = tmp_path / "openclaw.json"
+    config.write_text(json.dumps({"agents": {"entries": {"learnclaw": entry}}}))
+    r = skill_install.install(
+        tmp_path, "learning-record", state, mode=("--check",), FAKE_CONFIG=str(config)
+    )
+    assert r.returncode == (1 if drift else 0), r.stdout + r.stderr
+    assert ("not on agent learnclaw's skills allowlist" in r.stdout) is drift
+    assert json.loads(config.read_text())["agents"]["entries"]["learnclaw"] == entry

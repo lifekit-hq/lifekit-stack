@@ -25,11 +25,11 @@ openclaw_path_matches() {
     compose/openclaw-gateway/* | compose/openclaw/* | defaults/* | skills/*) return 0 ;;
     platform.patch.json | */platform.patch.json) return 0 ;;
     scripts/deploy-openclaw.sh | scripts/deploy-trusted-proxies.sh | scripts/memory-audit/*) return 0 ;;
-    scripts/ensure-youtube-transcript.sh | scripts/ensure-video-eval.sh | scripts/ensure-job-queue.sh) return 0 ;;
+    scripts/ensure-skills.sh | scripts/skills/*) return 0 ;;
     scripts/ensure-video-drop-door.sh | scripts/ensure-learnclaw.sh | scripts/ensure-doc-door.sh) return 0 ;;
     scripts/ensure-reader-agent.sh | scripts/lib/cron-model.sh | scripts/doc-door-gate/*) return 0 ;;
     scripts/ensure-fleet-gate.sh | scripts/ensure-dev-problem-block.sh) return 0 ;;
-    scripts/openclaw-smoke-verdict.py | scripts/ensure-intake-door.sh | scripts/ensure-needs-you.sh) return 0 ;;
+    scripts/openclaw-smoke-verdict.py | scripts/ensure-intake-door.sh) return 0 ;;
     secrets/lifekit-gateway.env.sops) return 0 ;;
   esac
   return 1
