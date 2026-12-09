@@ -8,16 +8,11 @@ Type=oneshot
 # The admin account (README "VPS users"): it owns the textfile directory, holds
 # the Claude credentials quota-axi reads and the session logs quota-share reads,
 # and its gh login is the read-only GitHub access of the release section.
-# install-host-gauges.sh substitutes the placeholders at install time.
+# install-host-gauges.sh substitutes the placeholder at install time.
 User=__ADMIN_USER__
 ExecStart=/usr/local/bin/lifekit-gauges.sh /var/lib/node_exporter/textfile
 # quota-axi, quota-share and the GitHub reads each carry their own timeout.
 TimeoutStartSec=15min
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-# The textfile directory, and quota-axi's own response cache and fetch locks.
-ReadWritePaths=/var/lib/node_exporter/textfile -__ADMIN_HOME__/.cache/quota-axi
 
 [Install]
 WantedBy=multi-user.target

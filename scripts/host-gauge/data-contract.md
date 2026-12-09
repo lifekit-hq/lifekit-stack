@@ -17,7 +17,7 @@ a store) and GitHub over `gh`.
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| gauges | `/var/lib/node_exporter/textfile` | prom text | lifekit-gauges.sh (host_group, tmp_usage, host_unit, lifekit_installed, claude_quota, claude_quota_share and weekly_release .prom; the sandbox grants the directory) |
+| gauges | `/var/lib/node_exporter/textfile` | prom text | lifekit-gauges.sh (host_group, tmp_usage, host_unit, lifekit_installed, claude_quota, claude_quota_share and weekly_release .prom) |
 
 ### Never touches
 

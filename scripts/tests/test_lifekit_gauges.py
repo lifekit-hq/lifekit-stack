@@ -255,28 +255,73 @@ def test_an_unknown_section_writes_nothing_and_exits_2(box, only):
     assert list(out.iterdir()) == []
 
 
-def _unit(name):
+FAKE_SYSTEMCTL_LOGGED = """#!/usr/bin/env bash
+echo "$*" >> "$SYSTEMCTL_LOG"
+"""
+
+
+def _unit(path: Path):
     parser = configparser.ConfigParser(strict=False, interpolation=None)
     parser.optionxform = str
-    parser.read_string((GAUGE_DIR / name).read_text())
+    parser.read_string(path.read_text())
     return parser
 
 
-def test_the_service_is_sandboxed_to_the_textfile_dir_and_quota_axi_cache():
-    service = _unit("lifekit-gauges.service")["Service"]
-    assert service["ProtectSystem"] == "strict"
-    assert service["NoNewPrivileges"] == "yes"
-    assert service["ReadWritePaths"].split() == [
-        "/var/lib/node_exporter/textfile",
-        "-__ADMIN_HOME__/.cache/quota-axi",
-    ]
+def test_the_installer_installs_the_collector_and_retires_the_six_old_gauges(tmp_path):
+    root, bindir, log = tmp_path / "root", tmp_path / "bin", tmp_path / "systemctl.log"
+    units, bins = root / "etc/systemd/system", root / "usr/local/bin"
+    units.mkdir(parents=True)
+    bins.mkdir(parents=True)
+    bindir.mkdir()
+    (bindir / "systemctl").write_text(FAKE_SYSTEMCTL_LOGGED)
+    (bindir / "systemctl").chmod(0o755)
 
+    def leftovers(name):
+        return (units / f"{name}.timer", units / f"{name}.service", bins / f"{name}.sh")
 
-def test_the_installer_installs_the_collector_and_retires_the_six_old_gauges():
-    text = INSTALLER.read_text()
-    assert "host-gauge/lifekit-gauges " in text
-    assert "enable --now lifekit-gauges.timer" in text
-    assert "s|__ADMIN_HOME__|" in text
     for name in RETIRED:
-        assert name in text, name
-        assert not list((REPO / "scripts").glob(f"*/{name}.*")), name
+        for leftover in leftovers(name):
+            leftover.write_text("old\n")
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "INSTALL_ROOT": str(root),
+        "ADMIN_USER": "alice",
+        "SYSTEMCTL_LOG": str(log),
+    }
+
+    for _ in range(2):
+        log.write_text("")
+        proc = subprocess.run(
+            ["bash", str(INSTALLER)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        calls = [ln.split() for ln in log.read_text().splitlines()]
+
+        for name in RETIRED:
+            assert ["disable", "--now", f"{name}.timer"] in calls, name
+            for leftover in leftovers(name):
+                assert not leftover.exists(), leftover
+
+        service = _unit(units / "lifekit-gauges.service")["Service"]
+        assert service["User"] == "alice"
+        assert service["ExecStart"].split() == [
+            "/usr/local/bin/lifekit-gauges.sh",
+            "/var/lib/node_exporter/textfile",
+        ]
+        assert _unit(units / "lifekit-gauges.timer").has_section("Timer")
+        assert not [
+            u.name for u in units.glob("*.service") if "__ADMIN_USER__" in u.read_text()
+        ]
+
+        collector = bins / "lifekit-gauges.sh"
+        assert collector.stat().st_mode & stat.S_IXUSR
+        assert collector.read_bytes() == SCRIPT.read_bytes()
+
+        enable = next(c for c in calls if c[:2] == ["enable", "--now"])
+        assert "lifekit-gauges.timer" in enable[2:]
+        assert not any(f"{name}.timer" in enable for name in RETIRED)

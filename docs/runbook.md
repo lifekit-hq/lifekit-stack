@@ -4506,11 +4506,14 @@ series are the ones the alerts, the fleet publisher and the dashboard already re
 | `quota-share` | `claude_quota_share.prom` | `claude_quota_share_*`, hourly (skipped while the file is under 55 minutes old) | `scripts/quota-share/README.md`, "Claude Code OpenTelemetry" |
 | `release` | `weekly_release.prom` | `weekly_release_blocked{repo,pr_url,run_url}` | "Weekly release gauge" |
 
-One section failing does not stop the others: it keeps its previous file (so the
-*textfile metrics are stale* rule catches a section that keeps failing), the
+One section failing does not stop the others: it keeps its previous file, the
 journal names it (`lifekit-gauges: section failed: <section> (exit N)`), and the
-run exits 1, so `host_unit_failed{unit="lifekit-gauges"}` fires the *host systemd
-unit is down or failed* alert. A failed `quota-share` run retries on the next
+run exits 1. The alert that reports it is *textfile metrics are stale*, about 20
+minutes after the section's last good write (the 15-minute threshold plus
+`for: 5m`). `host_unit_failed{unit="lifekit-gauges"}` cannot fire for the
+collector's own failed run: the `unit` section samples the service's `Result`
+inside the next run, when systemd has already reset it to success, so *host
+systemd unit is down or failed* stays quiet. A failed `quota-share` run retries on the next
 5-minute pass, not an hour later. To run one section by hand, as the admin account:
 
 ```bash
@@ -5377,8 +5380,8 @@ run did not succeed, the open pending release PR, and writes
 (`weekly_release.prom`): 1 when the run did not succeed and the PR it should have merged (one
 created before the run started) is still open, else 0 with empty URLs. `RELEASE_REPOS` overrides
 the repo list. Any read failure (an expired `gh` login, GitHub down) fails the section without
-rewriting the file, so *host systemd unit is down or failed* and then *textfile metrics are
-stale* report it instead of a blocked release reading as healthy.
+rewriting the file, so *textfile metrics are stale* reports it (about 20 minutes later) instead
+of a blocked release reading as healthy; the journal names the failed section.
 
 The *Weekly Release stopped without merging* alert (`weekly-release-not-merged`, `rules.yml`)
 fires warning per repo while the gauge reads 1 (muted off the phone; it reaches the fleet store through the ops door); the message names the repo, the release PR and the

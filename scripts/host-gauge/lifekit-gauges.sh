@@ -24,9 +24,11 @@
 #   release      weekly_release.prom: weekly_release_blocked{repo,pr_url,run_url}
 #
 # Every section runs on its own: a failed one leaves its previous file in place
-# (it goes stale, textfile-collector-stale) and the others still write; the
-# script then names each failed section on stderr and exits 1, so the unit goes
-# failed (host-unit-down-or-failed names lifekit-gauges). --only runs just the
+# and the others still write; the script then names each failed section on
+# stderr (the journal) and exits 1. The file going stale is the signal: the
+# textfile-collector-stale alert fires about 20 minutes later. The unit's own
+# host_unit_failed cannot report it - its unit section samples Result inside
+# the next run, already reset to success. --only runs just the
 # sections named, quota-share without its hourly skip; deploy.sh runs
 # `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
 set -euo pipefail
@@ -419,7 +421,7 @@ section_release() {
   local repo run conclusion started run_url pr pr_url created blocked url
   tmp="$(mktemp "$OUT_DIR/.weekly_release.XXXXXX")"
   trap 'rm -f "$tmp"' EXIT
-  gh_read() { GH_NO_UPDATE_NOTIFIER=1 timeout 60 gh "$@"; }
+  gh_read() { timeout 60 gh "$@"; }
 
   {
     echo "# HELP weekly_release_blocked 1 when the latest Weekly Release run failed and its release PR is still open."
