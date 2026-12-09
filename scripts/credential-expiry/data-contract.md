@@ -10,7 +10,9 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 Runs `claude auth status --json` as each declared Claude home's user and `cswap list --json` as
 the admin account, through `setpriv`; both print the sign-in end date and no token, and only
 `loginExpiresAt`, `accounts[].number`, `accounts[].disabled` are read. `cswap list` keeps a usage
-cache and lock under its own state directory (a cache and not a store; the sandbox grants it).
+cache and lock and a log under its own state directory (a cache and a log, not stores; the sandbox
+grants the cache directory and the log file by name), and unlinks its migration flag in
+`~/.local/share`, which the sandbox makes an empty private tmpfs (issue 1021).
 It also reads the root-owned copy of the repo's declared-dates file (`/usr/local/lib/lifekit/credential-fixed-dates.json`, installed from `fixed-dates.json`): dates and their sources for credentials no command can date, never a token.
 
 ### Writes
