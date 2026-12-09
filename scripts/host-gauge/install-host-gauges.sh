@@ -81,6 +81,8 @@ install -D "${root_owner[@]}" -m 755 "$SCRIPTS_DIR/capability-gauge/write_contra
 # own login's end date), so root runs a root-owned copy and never the checkout's.
 install -D "${root_owner[@]}" -m 755 "$SCRIPTS_DIR/credential-expiry/credential_expiry.py" \
   "$LIB_DIR/credential_expiry.py"
+install -D "${root_owner[@]}" -m 644 "$SCRIPTS_DIR/credential-expiry/fixed-dates.json" \
+  "$LIB_DIR/credential-fixed-dates.json"
 sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
   "$SCRIPTS_DIR/credential-expiry/lifekit-credential-expiry.service" \
   > "$UNIT_DIR/lifekit-credential-expiry.service"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export when the host's credentials end, for the 7-day alert.
+"""Export when the host's credentials end, for the expiry alerts.
 
 Issue 1011 (parent 1009): the admin account's Claude `/login` runs firstmate
 and every worker and ends on a hard 30-day date that nothing watched. Neither
@@ -15,9 +15,17 @@ dates). This exporter reads exactly that field and nothing else:
   (`disabled`) keeps no date, so it is skipped; one that is enabled but shows no
   date is "unknown".
 
-The output is the generic shape a later credential-expiry exporter (fixed
-dates from a registry, the gateway's `openclaw models status`) can absorb by
-adding sources: one gauge per credential, labelled {credential, home, slot}.
+- `--fixed-dates FILE` (issue 1012): credentials no command can date, each a
+  date declared in the repo (`fixed-dates.json`, installed beside this script)
+  with the day it was set and where the date came from. The only one so far is
+  the devclaw setup token (credential="setup-token", home="lifekit-hq/devclaw",
+  slot=""), a one-year `claude setup-token` held as a GitHub Actions secret
+  that nothing can read back. The file carries a date and a source, never a
+  token; an entry missing either is not exported and the source reads down.
+
+The output is the generic shape a later credential-expiry exporter (the
+gateway's `openclaw models status`) can absorb by adding sources: one gauge per
+credential, labelled {credential, home, slot}.
 
   lifekit_credential_expiry_timestamp_seconds{credential,home,slot}  when it ends
   lifekit_credential_expiry_known{credential,home,slot}  1 a date was read, 0 not
@@ -47,7 +55,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 PROM_NAME = "credential_expiry.prom"
@@ -59,6 +67,8 @@ KNOWN = "lifekit_credential_expiry_known"
 SOURCE_UP = "lifekit_credential_source_up"
 CLAUDE_LOGIN = "claude-login"
 CSWAP_SLOT = "cswap-slot"
+FIXED_SOURCE = "fixed-dates"
+FIXED_HOME = "declared"
 
 Sample = tuple[str, dict, float]
 
@@ -167,6 +177,53 @@ def cswap_samples(user: str, listing: dict | None) -> list[Sample]:
     return out
 
 
+def declared_epoch(value) -> float | None:
+    """A declared YYYY-MM-DD as epoch seconds at 00:00 UTC; None for anything else."""
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC).timestamp()
+    except ValueError:
+        return None
+
+
+def fixed_samples(declared: object) -> list[Sample]:
+    """The declared-dates file's parsed JSON -> samples; None/malformed = source down.
+
+    Every entry needs a credential, a home, an `expires` date, the day it was
+    `set` and a `source` saying where the date came from; one that lacks any is
+    a source that is down (the rule for unknown says so), never a silent skip."""
+    source = {"source": FIXED_SOURCE, "home": FIXED_HOME}
+    entries = declared.get("credentials") if isinstance(declared, dict) else None
+    if not isinstance(entries, list) or not entries:
+        return [(SOURCE_UP, source, 0)]
+    out: list[Sample] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return [(SOURCE_UP, source, 0)]
+        credential, home = entry.get("credential"), entry.get("home")
+        expires = declared_epoch(entry.get("expires"))
+        if (
+            not (isinstance(credential, str) and credential)
+            or not (isinstance(home, str) and home)
+            or expires is None
+            or declared_epoch(entry.get("set")) is None
+            or not (isinstance(entry.get("source"), str) and entry["source"])
+        ):
+            return [(SOURCE_UP, source, 0)]
+        labels = {"credential": credential, "home": home, "slot": ""}
+        out += [(EXPIRY, labels, expires), (KNOWN, labels, 1)]
+    return [(SOURCE_UP, source, 1), *out]
+
+
+def read_fixed(path: Path) -> object:
+    """The declared-dates file's JSON, or None when it is missing or not JSON."""
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
 HELP = {
     EXPIRY: "When a credential's sign-in ends (epoch seconds); only while a date was read",
     KNOWN: "1 when the credential's end date was read on the last pass, 0 when it could not be",
@@ -202,7 +259,12 @@ def write_atomic(path: Path, text: str) -> None:
             os.unlink(tmp)
 
 
-def collect(homes: list[str], cswap_user: str | None, setpriv: str) -> list[Sample]:
+def collect(
+    homes: list[str],
+    cswap_user: str | None,
+    setpriv: str,
+    fixed_dates: Path | None = None,
+) -> list[Sample]:
     samples: list[Sample] = []
     for spec in homes:
         name, _, user = spec.partition(":")
@@ -211,6 +273,8 @@ def collect(homes: list[str], cswap_user: str | None, setpriv: str) -> list[Samp
     if cswap_user:
         listing = run_json(cswap_user, ["cswap", "list", "--json"], setpriv)
         samples += cswap_samples(cswap_user, listing)
+    if fixed_dates:
+        samples += fixed_samples(read_fixed(fixed_dates))
     return samples
 
 
@@ -229,9 +293,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--cswap-user", help="the account whose cswap slots to date (none: skip)"
     )
+    parser.add_argument(
+        "--fixed-dates",
+        type=Path,
+        help="JSON of credentials whose end date is declared in the repo (none: skip)",
+    )
     parser.add_argument("--setpriv", default=os.environ.get("SETPRIV", "setpriv"))
     args = parser.parse_args(argv)
-    samples = collect(args.home, args.cswap_user, args.setpriv)
+    samples = collect(args.home, args.cswap_user, args.setpriv, args.fixed_dates)
     write_atomic(Path(args.textfile) / PROM_NAME, render_prom(samples))
     healthy = all(v for n, _, v in samples if n == SOURCE_UP) and all(
         v for n, _, v in samples if n == KNOWN

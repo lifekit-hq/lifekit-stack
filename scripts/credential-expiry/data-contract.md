@@ -11,6 +11,7 @@ Runs `claude auth status --json` as each declared Claude home's user and `cswap 
 the admin account, through `setpriv`; both print the sign-in end date and no token, and only
 `loginExpiresAt`, `accounts[].number`, `accounts[].disabled` are read. `cswap list` keeps a usage
 cache and lock under its own state directory (a cache and not a store; the sandbox grants it).
+It also reads the root-owned copy of the repo's declared-dates file (`/usr/local/lib/lifekit/credential-fixed-dates.json`, installed from `fixed-dates.json`): dates and their sources for credentials no command can date, never a token.
 
 ### Writes
 
