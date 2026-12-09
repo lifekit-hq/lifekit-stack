@@ -53,7 +53,7 @@ version. The image is the unit of deployment.
 To force a version by hand (skip the Dependabot wait): edit the `FROM` tag,
 open a PR, merge. Same path, same checks.
 
-The agent CLIs (`claude`, `clawhub`, `summarize`) and the `workout-claw` skill CLI
+The agent CLIs (`claude`, `clawhub`, `summarize`)
 are baked into the same image at the exact versions in `compose/openclaw-gateway/package.json`;
 Dependabot's npm ecosystem opens their bump PRs. Only those top-level
 versions are pinned, not their transitive trees. The entrypoint installs
@@ -826,7 +826,7 @@ Not on any list:
 
 - `gh-issues`: it tells an agent to spawn fix agents and open PRs; builds go
   through the relay note instead.
-- `summarize`, `nutrition-claw`, `workout-claw`, `life-state`: their
+- `summarize`, `nutrition-claw`, `life-state`: their
   `skills.entries` are disabled, so an allowlist name shows the model
   nothing. The CLIs stay: Kit runs them by command from its persona and its
   cron prompts, and their workspace directories stay where they are.
@@ -2268,11 +2268,10 @@ Kit logs a gym session from one typed or spoken line and confirms it in one line
 "what did I do last <lift>". It sends no scheduled nudge: the gym-day 21:00 `workout-nudge` row
 was retired (decision D3a, issue 840; "Retired cron rows").
 
-- **CLI:** `workout-claw` is baked into the gateway image, pinned in
-  `compose/openclaw-gateway/package.json` and bumped by Dependabot like the agent CLIs.
-  Its data stays at `${LIFEKIT_STATE_DIR_HOST}/state/workout-claw` (mounted as
-  `~/.workout-claw`). The host checkout `/srv/workout-claw` is no longer mounted or
-  installed; it can be deleted once the image with the pin has deployed.
+- **Record:** wger is the one workout record (owner ruling 2026-12-02, issue 848). The skill
+  writes a session with `wger.py log-write`, reads it back and the last lift with
+  `wger.py logs`, and corrects one with `wger.py log-delete`. There is no `workout-claw` CLI
+  in the gateway image and no `~/.workout-claw` mount; the old store is retired as below.
 - **Skill:** `skills/workout-log` (`SKILL.md` + `wger.py`), installed into kit's
   workspace by the deploy (`scripts/ensure-skills.sh`); the skill check reports kit's
   allowlist read-only. Voice notes reach kit already transcribed (OpenClaw's audio
@@ -2296,8 +2295,6 @@ recreated the gateway with the baked CLI). Run as lifekit on the VPS:
 ```bash
 G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
   --filter label=com.docker.compose.service=openclaw-gateway)
-docker exec "$G" npm ls -g --depth=0 workout-claw   # the version pinned in package.json
-
 # 1. The skill into kit's workspace (the deploy runs it too).
 bash /srv/lifekit-stack/scripts/ensure-skills.sh
 
@@ -2313,9 +2310,34 @@ docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
   skill. A planned-session flow the workspace already has (a "done" reply that logs the
   day's plan) stays; the skill defers to it.
 - **Verify:** send kit one session line and check the one-line confirm matches
-  `workout-claw summary`.
+  `wger.py logs --from <date> --to <date>` (run in the gateway), and that the session is in the
+  wger app. The gateway has no `workout-claw` binary and no `.workout-claw` mount:
+  `docker exec "$G" sh -c 'command -v workout-claw; ls -d /home/node/.workout-claw'` prints
+  nothing and `ls` fails; `docker inspect "$G" --format '{{range .Mounts}}{{.Destination}}{{"\n"}}{{end}}' | grep workout-claw`
+  prints nothing.
 - **Rollback:** re-apply kit's old skills list and remove the skill folder from kit's
-  workspace. The CLI pin rolls back with the image ("Rolling back OpenClaw").
+  workspace. The image change rolls back with the image ("Rolling back OpenClaw").
+
+**Retiring the workout-claw store (issue 848; operator step, after the PR has deployed and
+the gateway has been recreated without the mount).** The store
+(`/var/lib/lifekit/state/workout-claw`, sessions logged up to 2026-11-25) is moved aside, not
+deleted: the archive is the undo for 30 days, then a dated follow-up deletes it. As `lifekit` on
+the VPS:
+
+```bash
+S=/var/lib/lifekit/state
+D=$(date +%F)
+mkdir -p /var/lib/lifekit/archive
+mv "$S/workout-claw" "/var/lib/lifekit/archive/workout-claw-$D"
+echo "delete on: $(date -d "$D + 30 days" +%F)"   # note it in the follow-up issue
+# Undo (within the 30 days): mv "/var/lib/lifekit/archive/workout-claw-$D" "$S/workout-claw"
+#   (the data only; the mount and the CLI are gone, so it is read by hand, not by Kit.)
+# Follow-up on the delete date, once nothing asked for the data:
+#   rm -rf "/var/lib/lifekit/archive/workout-claw-$D"
+```
+
+The deploy no longer recreates the directory (`deploy-openclaw.sh` dropped `workout-claw` from
+its one-time claw state move), and `/srv/workout-claw`, if still on the host, can be removed.
 
 ### Shared job queue
 
@@ -7479,7 +7501,7 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
     patches the profile fields wger 2.7 exposes (`birthdate`, `height`, 140-230 cm) when they
     differ, and adds a weight entry for `--date` (default today). A day has one entry: running it
     again with the same weight changes nothing, with another weight corrects that day's entry.
-  - `wger.py log-write "<exercises>" [--date YYYY-MM-DD]`: the line Kit gave `workout-claw log`
+  - `wger.py log-write "<exercises>" [--date YYYY-MM-DD]`: the session line Kit takes
     (`hack squat 3x10@60kg, bench press 8,8,6@60kg`; `@bw`, `lb` and uneven sets work) becomes
     one wger workout log per set. Each exercise is linked to the routine whose dates cover the
     day (the latest start wins) and its slot entry; a typed name resolves to the routine's own
@@ -7492,9 +7514,9 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
     line (a run cut short by a wger error) writes the rest, so sending the line again repairs it;
     holding anything else (other reps, weight or unit) exits 1 and writes nothing (correct those
     in the app). An exercise wger has no name for
-    fails alone (exit 1, `wger_exercise` hint) while the others are written. The skill calls it
-    only after `workout-claw summary` has shown the session; it never runs, reads or changes
-    workout-claw, and a non-zero exit is reported in Kit's reply next to the "Logged" line.
+    fails alone (exit 1, `wger_exercise` hint) while the others are written. It is how the skill
+    logs a session (wger is the one record, issue 848): the skill reads the day back with
+    `wger.py logs` before it says "Logged", and a non-zero exit is reported in Kit's reply.
   - `wger.py log-delete <YYYY-MM-DD> <exercise> [--dry-run]`: takes back a mirror (a wrong or
     test one): deletes that exercise's workout logs for the date, then each workout session that
     held one of those logs and is empty afterwards (a session still holding another exercise's

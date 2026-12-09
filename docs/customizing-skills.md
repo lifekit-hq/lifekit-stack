@@ -53,7 +53,7 @@ The skill works for anyone. Users with no `workout` context get sensible default
 Defines what each placeholder should fall back to. Example:
 
 ```yaml
-# skills/workout-claw/defaults.yaml
+# skills/workout-log/defaults.yaml
 workout:
   gym: "not specified"
   schedule: "3x/week"

@@ -4,10 +4,10 @@ Skills are NOT vendored in this repo. They are installed at deploy time via the 
 
 ## CLI tools
 
-`workout-claw` and `life-state` are not skills: their skill entries are disabled and Kit runs them as CLIs (routing in `AGENTS.md`). They must be on the gateway's PATH. Install them globally (host or container):
+`life-state` is not a skill: its skill entry is disabled and Kit runs it as a CLI (routing in `AGENTS.md`). It must be on the gateway's PATH. Install it globally (host or container):
 
 ```bash
-npm install -g workout-claw life-state
+npm install -g life-state
 ```
 
 ## Adding more skills
@@ -22,4 +22,4 @@ After install, the skill lives at `<workspace>/skills/<name>/SKILL.md` and Kit a
 
 ## Naming
 
-OpenClaw skill discovery is **flat** under `skills/` — no nested category directories. Use hyphen-prefix conventions to group related skills if needed (e.g. `health-workout-claw`, `health-life-state`).
+OpenClaw skill discovery is **flat** under `skills/` — no nested category directories. Use hyphen-prefix conventions to group related skills if needed (e.g. `health-workout-log`, `health-life-state`).

@@ -5,7 +5,7 @@
 # lifekit-router skill) to route user intents to the right MCP server.
 #
 # Health is not a module here: food and workouts run as Kit's workspace
-# skills (workout-claw, life-state), called as bash by the Kit agent. The
+# skills (workout-log, life-state), called as bash by the Kit agent. The
 # health-claw MCP wrapper was removed in the v2 cutover, so nothing below
 # points at it.
 #

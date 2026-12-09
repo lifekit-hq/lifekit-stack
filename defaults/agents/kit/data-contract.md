@@ -16,7 +16,6 @@ write; empty means the agent writes with its own tools.
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json, jsonl |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json |
 | kit-routines | `kit/workspace/routines/{gym,wger-routine,meals}.json` | json |
-| workout-log | `/var/lib/lifekit/state/workout-claw/logs` | json per day |
 | nutrition | `/var/lib/lifekit/state/nutrition-claw` | json, txt |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day |
 | intake | `/var/lib/lifekit/intake` | md |
@@ -31,7 +30,6 @@ write; empty means the agent writes with its own tools.
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json, jsonl | skills/needs-you/needs_you.py |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json | |
 | kit-routines | `kit/workspace/routines/{gym,wger-routine,meals}.json` | json | |
-| workout-log | `/var/lib/lifekit/state/workout-claw/logs` | json per day | skills/workout-log |
 | nutrition | `/var/lib/lifekit/state/nutrition-claw` | json, txt | nutrition-claw |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day | life-state |
 | intake | `/var/lib/lifekit/intake` | md | skills/video-eval/video.py |

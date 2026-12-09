@@ -34,3 +34,22 @@ def test_the_install_skips_an_agent_without_a_workspace(tmp_path):
     r = skill_install.install(tmp_path, "workout-log", tmp_path / "config")
     assert r.returncode == 0
     assert "skip, no workspace for agent kit" in r.stdout
+
+
+def test_the_skill_and_the_gateway_no_longer_carry_workout_claw():
+    """wger is the one workout record (issue 848): nothing calls, bakes or mounts the old CLI."""
+    skill = (SKILL / "SKILL.md").read_text()
+    assert "workout-claw" not in skill
+    assert '"bins"' not in skill  # nothing to find on PATH: the skill is wger.py alone
+    assert "wger.py log-write" in skill and "wger.py logs" in skill
+    assert "workout-claw" not in (SKILL / "wger.py").read_text()
+    gateway = REPO / "compose/openclaw-gateway"
+    assert "workout-claw" not in (gateway / "package.json").read_text()
+    assert "workout-claw" not in (gateway / "Dockerfile").read_text()
+    assert (
+        "workout-claw" not in (REPO / "compose/openclaw/docker-compose.yml").read_text()
+    )
+    kit = (REPO / "defaults/agents/kit/workspace/AGENTS.md").read_text()
+    assert "workout-claw" not in kit
+    goals = (REPO / "scripts/fleet-publisher/fleet-goals.json").read_text()
+    assert "workout-claw" not in goals

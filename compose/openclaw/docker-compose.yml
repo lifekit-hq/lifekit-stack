@@ -291,12 +291,7 @@ services:
       - ${LIFEKIT_GH_CONFIG:-/home/lifekit/.config/gh}:/home/node/.config/gh
       # Host gitconfig (user.name/email) so commits land with the right author.
       - ${LIFEKIT_GITCONFIG:-/home/lifekit/.gitconfig}:/home/node/.gitconfig:ro
-      # workout-claw data store. The CLI itself is baked into the image
-      # (compose/openclaw-gateway/package.json). It hardcodes $HOME/.workout-claw
-      # (src/lib/storage.ts); map it to the same logs dir under ~/.life so
-      # sessions persist and match the host/PC layout.
-      - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/workout-claw:/home/node/.workout-claw
-      # nutrition-claw data store. Same $HOME hardcode pattern as workout-claw.
+      # nutrition-claw data store. The CLI hardcodes $HOME/.nutrition-claw.
       # This mount was missing when the CLI was linked into the persisted npm
       # prefix (2026-06-20), so the in-container store was ephemeral and meal
       # logs vanished on every recreate. Host dir is the canonical claw store.

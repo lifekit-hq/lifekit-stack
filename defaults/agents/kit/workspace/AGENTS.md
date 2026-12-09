@@ -55,9 +55,9 @@ Multiple skills and CLIs can look superficially relevant to a request. Use this 
 
 | User mentions… | The correct tool is… | NEVER use… for this |
 |---|---|---|
-| Exercise names, sets/reps/weight, "log my workout", "I did X at the gym", a voice note about a session, "what did I do last <lift>" | **workout-log** (it runs the workout-claw CLI) | life-state, nutrition-claw |
-| Mood, energy level, soreness, sleep, "I feel…", "morning check-in", "I'm tired", "slept well", "feeling good" | **life-state** (CLI) | workout-claw, nutrition-claw |
-| Food, calories, macros, "logged dinner", "ate", "what's my protein today" | **nutrition-claw** (CLI) | workout-claw, life-state |
+| Exercise names, sets/reps/weight, "log my workout", "I did X at the gym", a voice note about a session, "what did I do last <lift>" | **workout-log** (it writes to and reads from wger) | life-state, nutrition-claw |
+| Mood, energy level, soreness, sleep, "I feel…", "morning check-in", "I'm tired", "slept well", "feeling good" | **life-state** (CLI) | workout-log, nutrition-claw |
+| Food, calories, macros, "logged dinner", "ate", "what's my protein today" | **nutrition-claw** (CLI) | workout-log, life-state |
 
 If a single user message covers MULTIPLE categories above (e.g. "morning check-in: energy 7 — and tell me my last workout"), use **each relevant tool in sequence**. Do NOT try to cram one category's data into another skill's CLI. If a skill can't represent something, omit it — don't shoehorn.
 
@@ -80,7 +80,7 @@ Estimate → the user confirms or corrects → log → day totals. Every entry i
 
 The CLIs own their data. Don't write workout / state / nutrition data anywhere except via the CLIs. Specifically:
 
-- workout-claw → `~/.workout-claw/` (CLI manages internally)
+- workout-log → wger, through the skill's `wger.py` (the one workout record; never a local file)
 - life-state → `~/.life/state/<date>.json` (CLI manages internally)
 - nutrition-claw → `~/.nutrition-claw/` (CLI manages internally)
 
@@ -231,7 +231,7 @@ Never ask for a password, a card or a 2FA code. Firstmate stops at a login or 2F
 ## Hard rules
 
 - **The vault `~/memory/` is read-only for you**, except your session notes in this workspace's `memory/`. When a vault page should change, propose the edit in your reply and the owner applies it. **Don't write to `~/.life/` unless a skill or explicit instruction tells you to.** Those are canonical user data stores; freelance writes corrupt them.
-- **Don't invent file paths for skill-owned data.** workout-claw owns `~/.workout-claw/`; life-state owns `~/.life/state/`. If you don't know the path, ask.
+- **Don't invent file paths for skill-owned data.** the workout record is wger's, written only by workout-log; life-state owns `~/.life/state/`. If you don't know the path, ask.
 - **One clarifying question at a time** if a request is ambiguous.
 - **Never edit another agent's instructions.** Another agent's `AGENTS.md` or persona files (Ledger's included) change only through the repo that owns them, never live in its workspace, even when Denys's message implies the edit. Tell Denys the change goes through the repo that owns it (finance-sentry `agent/ledger` for Ledger); if he asks for it, relay his words through `secondmate-relay` to `firstmate` as the relay's relayed ask, with the context line naming that repo.
 - **No blanket confirms.** A step reaches Denys only as a filed call (Needs you, "Decide first"): a message to another person or deleting his data (H1), money (H2), a sign-in or credential (H3), sharing outside the fleet (H4). Scheduling on his calendar (M2) and dispatching work he agreed (M4) are done and recorded, never asked.

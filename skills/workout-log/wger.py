@@ -21,12 +21,12 @@ Unknown fields in gym.json (steps, notes, deload rules, anything else) are ignor
 with that name (wger calls the name the plan's `description`), and left alone when the goals
 already match. `profile` sets the profile fields wger exposes (birth date, height in cm) and adds
 a weight entry for the day, or corrects that day's entry. `log-write` writes a session as wger
-workout logs, one per set, from the same line Kit gives `workout-claw log` ("hack squat 3x10@60kg,
+workout logs, one per set, from the line Kit takes from the owner ("hack squat 3x10@60kg,
 bench press 8,8,6@60kg"): each exercise is linked to the routine covering the date and its slot
 entry, and an exercise that already has logs on that date is never written twice (identical sets:
 unchanged; the first sets of the line, left by an interrupted run: the rest is written;
-any other difference: exit 1, nothing overwritten). workout-claw stays the record of the
-session; a wger failure here never touches it.
+any other difference: exit 1, nothing overwritten). wger is the one workout record;
+no other store is written.
 
 `log-delete` takes back what `log-write` wrote for one exercise on one date: every workout log
 of that exercise that day, then each workout session that held one of those logs and is empty
@@ -826,7 +826,7 @@ SESSION_PART = re.compile(
 
 
 def parse_session(line: str) -> list[dict]:
-    """workout-claw's syntax: `squat 5x5@100kg, bench press 8,8,6@60kg`. A comma that
+    """The session syntax: `squat 5x5@100kg, bench press 8,8,6@60kg`. A comma that
     starts a new exercise is the one followed by a letter; commas between digits separate sets."""
     out = []
     for part in re.split(r",\s*(?=[A-Za-z])", line.strip()):
@@ -867,7 +867,7 @@ def parse_session(line: str) -> list[dict]:
             }
         )
     if not out:
-        raise Fail("no exercises: pass the same line given to workout-claw log", 1)
+        raise Fail("no exercises: pass a line like 'squat 5x5@100kg'", 1)
     return out
 
 
@@ -1046,7 +1046,7 @@ def main(argv: list[str] | None = None) -> int:
     pr.set_defaults(fn=cmd_profile)
     lw = sub.add_parser("log-write")
     lw.add_argument(
-        "line", help='the line given to workout-claw log, e.g. "squat 5x5@100kg"'
+        "line", help='the session line, e.g. "squat 5x5@100kg, bench press 8,8,6@60kg"'
     )
     lw.add_argument("--date")
     lw.add_argument("--dry-run", action="store_true")
