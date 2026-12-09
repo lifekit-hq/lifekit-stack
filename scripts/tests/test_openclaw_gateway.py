@@ -213,7 +213,14 @@ def host(docker, tmp_path):
         json.dumps({"schema": "p16-openclaw.v1", "tools": {"read": {"class": "A"}}})
     )
     bin_dir = Path(docker.env["PATH"].split(":", 1)[0])
-    for name, body in (("curl", "exit 22"), ("sha256sum", "exit 0")):
+    # sha256sum reads its `-c -` list from a pipe under pipefail: a stub that
+    # exits unread can close the pipe before the writer runs, the writer dies
+    # of SIGPIPE and the check reads as failed (issue 915), so it drains stdin.
+    stubs = (
+        ("curl", "exit 22"),
+        ("sha256sum", 'case " $* " in *" - "*) cat >/dev/null ;; esac\nexit 0'),
+    )
+    for name, body in stubs:
         stub = bin_dir / name
         stub.write_text(f"#!/bin/sh\n{body}\n")
         stub.chmod(0o755)
