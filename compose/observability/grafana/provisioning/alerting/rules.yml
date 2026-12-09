@@ -2680,9 +2680,9 @@ groups:
               expression: B
               conditions:
                 - evaluator: {type: gt, params: [0]}
-        # A gauge that stopped writing, or whose section keeps failing, is
-        # textfile-collector-stale's job; boxes without the gauge have no
-        # series.
+        # A gauge that stopped writing, or whose section keeps failing after
+        # a first good write, is textfile-collector-stale's job; boxes without
+        # the gauge, or whose section never wrote, have no series.
         noDataState: OK
         execErrState: Error
         # The gauge only reports completed runs, so the state cannot flap.

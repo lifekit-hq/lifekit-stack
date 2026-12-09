@@ -4510,7 +4510,11 @@ One section failing does not stop the others: it keeps its previous file, the
 journal names it (`lifekit-gauges: section failed: <section> (exit N)`), and the
 run exits 1. The alert that reports it is *textfile metrics are stale*, about 20
 minutes after the section's last good write (the 15-minute threshold plus
-`for: 5m`). `host_unit_failed{unit="lifekit-gauges"}` cannot fire for the
+`for: 5m`). That alert covers only a section whose file already exists: a
+section that has never written its file (a fresh bootstrap where the admin
+account has no `gh` login yet, or quota-axi is not installed) stays silent to it,
+and shows only in the journal and in `systemctl --failed`.
+`host_unit_failed{unit="lifekit-gauges"}` cannot fire for the
 collector's own failed run: the `unit` section samples the service's `Result`
 inside the next run, when systemd has already reset it to success, so *host
 systemd unit is down or failed* stays quiet. A failed `quota-share` run retries on the next

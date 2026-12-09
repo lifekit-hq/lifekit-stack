@@ -26,7 +26,10 @@
 # Every section runs on its own: a failed one leaves its previous file in place
 # and the others still write; the script then names each failed section on
 # stderr (the journal) and exits 1. The file going stale is the signal: the
-# textfile-collector-stale alert fires about 20 minutes later. The unit's own
+# textfile-collector-stale alert fires about 20 minutes later. That covers only
+# a section whose file already exists: one that has never written its file (no
+# gh login yet on a fresh bootstrap, or quota-axi not installed) shows only in
+# the journal and in `systemctl --failed`. The unit's own
 # host_unit_failed cannot report it - its unit section samples Result inside
 # the next run, already reset to success. --only runs just the
 # sections named, quota-share without its hourly skip; deploy.sh runs
