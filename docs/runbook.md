@@ -4642,6 +4642,16 @@ systemd unit is down or failed* stays quiet. A failed `quota-share` run retries 
 bash /srv/lifekit-stack/scripts/host-gauge/lifekit-gauges.sh --only unit,tmp /tmp/gauges-check
 ```
 
+The service is sandboxed (`ProtectSystem=strict`, `PrivateTmp=yes`,
+`NoNewPrivileges=yes`): it writes only `/var/lib/node_exporter/textfile` and the
+admin account's `~/.cache/quota-axi` (quota-axi's response cache), the two
+`ReadWritePaths=`; everything it reads stays readable. The installer creates the
+cache directory as the admin account, since systemd will not start a unit whose
+`ReadWritePaths=` names a missing directory (status 226/NAMESPACE). A new section
+that writes elsewhere needs its path there. The by-hand run above is not
+sandboxed; `sudo systemctl start lifekit-gauges.service` then
+`journalctl -u lifekit-gauges.service` shows what the sandbox allows.
+
 **Install or update** (bootstrap runs it; after a merge that touches
 `scripts/host-gauge/` the fleet page's behind-main stall names it):
 
@@ -4688,6 +4698,12 @@ scratch leftovers hourly - it reports root-owned leftovers it cannot remove
 rather than deleting them, so a firing alert can mean genuine growth outdoing
 that job's hourly pace, not only its absence. `df -h /tmp` and `du -sh
 /tmp/* 2>/dev/null | sort -rh | head` on the box show what is filling it.
+
+The service runs with `PrivateTmp=yes`, so `df /tmp` inside it measures the
+private `/tmp` systemd backs with a directory under `/var/tmp`, i.e. the filesystem
+under `/var/tmp`. That equals the host's `/tmp` only while `/tmp` is on the same
+disk (the `tmp.mount` mask in "Moving /tmp off RAM"); with `/tmp` back on tmpfs the
+gauge would stop reporting it.
 
 Install and checks are in "Host textfile gauges" above.
 

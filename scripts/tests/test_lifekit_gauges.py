@@ -309,13 +309,25 @@ def test_the_installer_installs_the_collector_and_retires_the_six_old_gauges(tmp
 
         service = _unit(units / "lifekit-gauges.service")["Service"]
         assert service["User"] == "alice"
+        # Sandboxed: writes only the textfile directory and quota-axi's cache.
+        assert service["ProtectSystem"] == "strict"
+        assert service["PrivateTmp"] == "yes"
+        assert service["NoNewPrivileges"] == "yes"
+        assert service["ReadWritePaths"].split() == [
+            "/var/lib/node_exporter/textfile",
+            "/home/alice/.cache/quota-axi",
+        ]
+        # The granted directory exists, so the unit's namespace setup can bind it.
+        assert (root / "home/alice/.cache/quota-axi").is_dir()
         assert service["ExecStart"].split() == [
             "/usr/local/bin/lifekit-gauges.sh",
             "/var/lib/node_exporter/textfile",
         ]
         assert _unit(units / "lifekit-gauges.timer").has_section("Timer")
         assert not [
-            u.name for u in units.glob("*.service") if "__ADMIN_USER__" in u.read_text()
+            u.name
+            for u in units.glob("*.service")
+            if "__ADMIN_USER__" in u.read_text() or "__ADMIN_HOME__" in u.read_text()
         ]
 
         collector = bins / "lifekit-gauges.sh"

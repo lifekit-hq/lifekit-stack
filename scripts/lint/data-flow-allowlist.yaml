@@ -42,8 +42,6 @@ units:
     remove_by: 2027-02-26
   - unit: scripts/fleet-publisher/lifekit-fleet-publisher.service
     remove_by: 2027-02-26
-  - unit: scripts/host-gauge/lifekit-gauges.service
-    remove_by: 2027-02-26
   - unit: scripts/identity-backup/lifekit-identity-backup.service
     remove_by: 2027-02-26
   - unit: scripts/intake-shape/lifekit-intake-shape.service
