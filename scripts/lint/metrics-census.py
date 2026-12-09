@@ -795,8 +795,11 @@ def gap_opens_query(rng: int, off: int) -> str:
     before the evaluation time. `increase` misses the first open of a series that is
     new in the span (Grafana creates it at its first such request after a start) or
     back after going stale across a restart, even at its old value, so each series
-    also adds its value wherever it was absent one scrape earlier. Never undercounts;
-    a scrape outage can overcount."""
+    also adds its largest value where it was absent one scrape earlier. Not exact:
+    a series that appears more than once in the span adds one appearance (a lower
+    bound), and a scrape outage can overcount. What the lint needs holds: above zero
+    whenever an open came in the span, unless Grafana restarted and served it between
+    two scrapes at the old process's value."""
     fresh = f"{OPENS_COUNTER} unless {OPENS_COUNTER} offset {SCRAPE_INTERVAL}s"
     return (
         f"(sum(increase({OPENS_COUNTER}[{rng}s] offset {off}s)) or vector(0)) + "

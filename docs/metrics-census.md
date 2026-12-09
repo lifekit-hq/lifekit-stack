@@ -106,12 +106,14 @@ before compression even at 100 opens a day); no new service.
 Grafana's request counter has the same opens box-wide (its `handler` label is the
 route pattern, no uid). The stamp at the top counts the ones in the 30-day window that
 came before the stream's first line in that window (all 30 days when the stream is
-empty), rounded up from Prometheus's `increase` plus each series' value wherever it
-was absent one scrape earlier. Grafana creates the series at its first such request
+empty), rounded up from Prometheus's `increase` plus each series' largest value where
+it was absent one scrape earlier. Grafana creates the series at its first such request
 after a start, so after a restart it is new, or back from stale even at its old value,
-and `increase` misses that first open. It can overcount (a scrape outage reads as a
-restart) and reads zero when an open happened only if Grafana restarted and served it
-between two scrapes, at the old process's value. The 2026-12-07 census predates the stream:
+and `increase` misses that first open. The number is not exact: a series that comes
+back more than once adds only one appearance (an undercount), and a scrape outage reads
+as a restart (an overcount). Only zero versus above zero decides anything, and it reads
+zero when an open happened only if Grafana restarted and served it between two scrapes,
+at the old process's value. The 2026-12-07 census predates the stream:
 its box-wide count was zero, so each dashboard's opens were zero too. A zero in the table decides only while that
 count is zero; above zero, the dashboard stays until a census where it is.
 
