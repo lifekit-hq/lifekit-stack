@@ -198,9 +198,9 @@ def box(tmp_path):
         root = tmp_path
         remote = tmp_path / "remote/lifekit"
 
-        def run(self, cmd, **extra):
+        def run(self, cmd, *args, **extra):
             return subprocess.run(
-                [sys.executable, str(SCRIPT), cmd],
+                [sys.executable, str(SCRIPT), cmd, *args],
                 env={**env, **extra},
                 capture_output=True,
                 text=True,
@@ -612,6 +612,162 @@ def test_estimate_uploads_nothing(box):
     assert res.returncode == 0, res.stderr
     assert "openclaw-state" in res.stdout and "GB stored" in res.stdout
     assert not box.remote.exists()
+
+
+# ─── archive ────────────────────────────────────────────────────────────────
+
+RETIRED_SET = f"{WEDNESDAY}-old-thing"
+
+
+@pytest.fixture
+def dead(box):
+    """Dead host data: a tree with a nested dir, a symlink and a hard link,
+    and a loose file beside it."""
+    tree = box.root / "dead/old-thing"
+    (tree / "sub/deeper").mkdir(parents=True)
+    (tree / "a.txt").write_text("alpha")
+    (tree / "sub/deeper/b.bin").write_bytes(b"\0" * 5000)
+    (tree / "sub/link").symlink_to("../a.txt")
+    os.link(tree / "a.txt", tree / "sub/hard.txt")
+    loose = box.root / "dead/loose.log"
+    loose.write_text("old log")
+    return tree, loose
+
+
+def retired_tar(box, name="old-thing") -> tarfile.TarFile:
+    tar_path = box.root / "retired.tar"
+    tar_path.write_bytes(
+        plain(box.remote / "retired" / RETIRED_SET / f"{name}.tar.zst.age")
+    )
+    return tarfile.open(tar_path)
+
+
+def test_archive_uploads_a_verified_retired_set(box, dead):
+    tree, loose = dead
+    res = box.run("archive", "old-thing", str(tree), str(loose))
+    assert res.returncode == 0, res.stderr
+    set_dir = box.remote / "retired" / RETIRED_SET
+    assert sorted(p.name for p in set_dir.iterdir()) == [
+        "MANIFEST.json",
+        "old-thing.tar.zst.age",
+    ]
+    manifest = json.loads((set_dir / "MANIFEST.json").read_text())
+    assert manifest["label"] == "old-thing"
+    assert manifest["paths"] == [str(tree), str(loose)]
+    assert manifest["recipients"] == [ob.CAPTAIN_RECIPIENT, ONBOX_PUB]
+    (obj,) = manifest["objects"]
+    data = (set_dir / obj["name"]).read_bytes()
+    assert obj["bytes"] == len(data)
+    assert obj["sha256"] == hashlib.sha256(data).hexdigest()
+    # a.txt, its hard link, b.bin and the loose file; plus 3 dirs and a symlink
+    assert (obj["files"], obj["entries"]) == (4, 8)
+    log = (box.root / "age.log").read_text().splitlines()
+    assert f"age -e {ob.CAPTAIN_RECIPIENT} {ONBOX_PUB}" in log
+    # fetched back and listed: a cat of the object after its upload
+    calls = (box.root / "rclone.log").read_text().splitlines()
+    obj_path = str(set_dir / obj["name"])
+    assert calls.index(f"cat {obj_path}") > calls.index(f"rcat {obj_path}")
+    # the full host path in the members; content intact
+    tf = retired_tar(box)
+    rel = str(tree).lstrip("/")
+    assert f"{rel}/sub/deeper/b.bin" in tf.getnames()
+    assert tf.extractfile(f"{rel}/a.txt").read() == b"alpha"
+    location = f"lifekit/retired/{RETIRED_SET}/old-thing.tar.zst.age"
+    assert f"verified off-box: {location}" in res.stdout
+
+
+def test_archive_prints_no_value(box, dead):
+    res = box.run("archive", "old-thing", str(dead[0]))
+    assert res.returncode == 0, res.stderr
+    out = res.stdout + res.stderr
+    for value in (IDENTITY, "dont-read-me", str(box.root / "remote")):
+        assert value not in out
+
+
+def test_archive_fails_and_deletes_the_set_when_the_listing_differs(box, dead):
+    """tar leaves out one file: the ciphertext matches its manifest entry,
+    but the listing of what was fetched back does not match the disk."""
+    tar = fake(
+        box.root,
+        "tar",
+        "import os, sys\n"
+        "os.execvp('tar', ['tar', '--exclude=*/b.bin', *sys.argv[1:]])",
+    )
+    res = box.run("archive", "old-thing", str(dead[0]), TAR=tar)
+    assert res.returncode == 1
+    assert "listing does not match the manifest" in res.stderr
+    assert "6 entries and 2 files in the archive, 7 and 3 in the manifest" in res.stderr
+    assert "verified" not in res.stdout
+    assert not (box.remote / "retired" / RETIRED_SET).exists()
+
+
+def test_archive_fails_when_the_object_was_changed_in_the_bucket(box, dead):
+    fake_rclone = (
+        (box.root / "bin/rclone")
+        .read_text()
+        .replace(
+            'elif cmd == "cat":\n    sys.stdout.buffer.write(path.read_bytes())',
+            'elif cmd == "cat":\n    data = path.read_bytes()\n'
+            '    sys.stdout.buffer.write(data + (b"x" if path.suffix == ".age" else b""))',
+        )
+    )
+    (box.root / "bin/rclone").write_text(fake_rclone)
+    res = box.run("archive", "old-thing", str(dead[0]))
+    assert res.returncode == 1
+    assert "does not match the manifest" in res.stderr
+    assert not (box.remote / "retired" / RETIRED_SET).exists()
+
+
+@pytest.mark.parametrize("missing", ["r2", "identity"])
+def test_archive_not_configured_is_one_line_and_exit_1(box, dead, missing):
+    if missing == "r2":
+        box.env_file.write_text(f"OFFBOX_BACKUP_AGE_IDENTITY={IDENTITY}\n")
+        extra, key = {"OFFBOX_BACKUP_REMOTE": ""}, "OFFBOX_BACKUP_R2_SECRET_ACCESS_KEY"
+    else:
+        box.env_file.write_text("")
+        extra, key = {}, "OFFBOX_BACKUP_AGE_IDENTITY"
+    res = box.run("archive", "old-thing", str(dead[0]), **extra)
+    assert res.returncode == 1
+    lines = (res.stdout + res.stderr).strip().splitlines()
+    assert len(lines) == 1 and "not configured" in lines[0] and key in lines[0]
+    assert not box.remote.exists()
+
+
+@pytest.mark.parametrize(
+    "args, reason",
+    [
+        (["Old_Thing", "{tree}"], "label"),
+        (["old-thing", "{root}/dead/nope"], "does not exist"),
+        (["old-thing", "{tree}", "{tree}/sub"], "overlap"),
+        (["old-thing", "/"], "refusing to archive /"),
+        (["old-thing", "{root}/dead/alias"], "is a symlink"),
+        (["old-thing", "{root}/dead/alias/"], "is a symlink"),
+    ],
+)
+def test_archive_refuses_bad_input_before_any_upload(box, dead, args, reason):
+    (box.root / "dead/alias").symlink_to(dead[0])
+    args = [a.format(tree=dead[0], root=box.root) for a in args]
+    res = box.run("archive", *args)
+    assert res.returncode == 1
+    assert reason in res.stderr
+    assert not box.remote.exists()
+
+
+def test_retention_never_touches_retired_sets(box, dead):
+    assert box.run("archive", "old-thing", str(dead[0])).returncode == 0
+    for day in range(1, 10):  # more sets than retention keeps
+        d = box.remote / "daily" / f"2026-10-0{day}T03-30-00Z"
+        d.mkdir(parents=True)
+        (d / "MANIFEST.json").write_text("{}")
+    assert box.run("backup", OFFBOX_BACKUP_NOW="2026-10-14T04-00-00Z").returncode == 0
+    assert (box.remote / "retired" / RETIRED_SET / "MANIFEST.json").exists()
+
+
+def test_purge_takes_a_whole_retired_set_and_nothing_wider(box):
+    cfg = ob.Config({"OFFBOX_BACKUP_REMOTE": str(box.root / "remote")})
+    for bad in ("retired", "retired/", "retired/old-thing", f"retired/{WEDNESDAY}"):
+        with pytest.raises(ob.Failed):
+            ob.rclone(cfg, "purge", f"{cfg.base}/{bad}")
 
 
 def test_env_file_reader_keeps_only_its_keys(tmp_path):

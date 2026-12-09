@@ -35,10 +35,19 @@ No value read from the env file is ever printed.
             notify-relay (`good` or `act`); exit 1 only when it cannot be sent.
   estimate  produce every store without encrypting or uploading and print the
             compressed sizes and the retention's expected storage and cost.
+  archive <label> <path>...
+            put dead host data off-box before it is deleted: tar + zstd the
+            paths, encrypt to the same recipients, upload to
+            lifekit/retired/<UTC stamp>-<label>/ with a MANIFEST.json (sha256,
+            file count, listing digest), then fetch it back, decrypt it with
+            the on-box key and list the tar. Exit 0 only when that listing
+            matches the files on disk; otherwise the set is deleted and the
+            exit is 1. Retention never touches retired/.
 
 Until the R2 values are in the env file, backup and verify print one
 "not configured" line and exit 0: no partial upload, no alert. verify also
-needs OFFBOX_BACKUP_AGE_IDENTITY.
+needs OFFBOX_BACKUP_AGE_IDENTITY. archive needs both too, but prints its
+"not configured" line and exits 1: a missing backup must block the delete.
 
 Env overrides, for tests and rehearsals:
   OFFBOX_BACKUP_STACK_ENV  the env file (default /srv/lifekit-secrets/stack.env)
@@ -59,6 +68,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tarfile
@@ -89,6 +99,10 @@ MAX_AGE = dt.timedelta(hours=48)
 STAMP = "%Y-%m-%dT%H-%M-%SZ"
 MANIFEST = "MANIFEST.json"
 SET_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ")
+# archive's sets: lifekit/retired/<stamp>-<label>/, never pruned
+RETIRED = "retired"
+LABEL_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+RETIRED_RE = re.compile(SET_RE.pattern + "-" + LABEL_RE.pattern)
 CHUNK = 1 << 20
 # R2 storage, USD per GB-month past the 10 GB-month free tier; egress is free.
 R2_FREE_GB = 10
@@ -284,6 +298,12 @@ def set_path(cfg: Config, kind: str, name: str) -> str:
     return scoped(cfg, f"{cfg.base}/{kind}/{name}")
 
 
+def retired_path(cfg: Config, name: str) -> str:
+    if not RETIRED_RE.fullmatch(name):
+        raise Failed(f"refusing set {RETIRED}/{name}: not {RETIRED}/<stamp>-<label>")
+    return scoped(cfg, f"{cfg.base}/{RETIRED}/{name}")
+
+
 def rclone(
     cfg: Config, *args: str, check: bool = True, missing_ok: bool = False
 ) -> str:
@@ -291,7 +311,10 @@ def rclone(
     scoped(cfg, args[-1])
     if args[0] == "purge":
         kind, _, name = args[-1].removeprefix(cfg.base + "/").partition("/")
-        set_path(cfg, kind, name)
+        if kind == RETIRED:
+            retired_path(cfg, name)
+        else:
+            set_path(cfg, kind, name)
     res = subprocess.run(
         [RCLONE, *args],
         env=cfg.rclone_env,
@@ -400,6 +423,20 @@ def produce(source: dict) -> tuple[list[list[str]], object]:
         if source.get("zstd"):
             return [tar, [ZSTD, "-q", "-T2", "-6"]], subprocess.DEVNULL
         return [tar], subprocess.DEVNULL
+    if kind == "paths":
+        # names relative to /, NUL-separated in a list file: no name is ever
+        # read as an option, and the members carry the full host path
+        tar = [
+            TAR,
+            "-c",
+            "-C",
+            "/",
+            "--null",
+            "--verbatim-files-from",
+            "-T",
+            str(source["list"]),
+        ]
+        return [tar, [ZSTD, "-q", "-T2", "-6"]], subprocess.DEVNULL
     raise ValueError(kind)
 
 
@@ -626,6 +663,18 @@ def upload(cfg: Config, source: dict, recipients, path: str) -> dict:
     }
 
 
+def put_manifest(cfg: Config, dest: str, manifest: dict) -> None:
+    res = subprocess.run(
+        [RCLONE, "rcat", scoped(cfg, f"{dest}/{MANIFEST}")],
+        input=json.dumps(manifest, indent=2).encode(),
+        capture_output=True,
+        env=cfg.rclone_env,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise Failed(f"manifest upload failed: {res.stderr.decode()[-300:]}")
+
+
 def prune(cfg: Config) -> None:
     for kind, keep in KEEP.items():
         sets = list_sets(cfg, kind)
@@ -663,15 +712,7 @@ def backup(cfg: Config) -> int:
             "objects": objects,
             "skipped": skipped,
         }
-        res = subprocess.run(
-            [RCLONE, "rcat", scoped(cfg, f"{dest}/{MANIFEST}")],
-            input=json.dumps(manifest, indent=2).encode(),
-            capture_output=True,
-            env=cfg.rclone_env,
-            check=False,
-        )
-        if res.returncode != 0:
-            raise Failed(f"manifest upload failed: {res.stderr.decode()[-300:]}")
+        put_manifest(cfg, dest, manifest)
     except (Failed, OSError, subprocess.SubprocessError) as exc:
         print(f"offbox-backup: {kind}/{name} failed: {exc}", file=sys.stderr)
         if started:
@@ -991,6 +1032,206 @@ def post(env: dict) -> None:
         )
 
 
+# ─── archive ────────────────────────────────────────────────────────────────
+
+
+def archive_paths(paths: list[str]) -> list[Path]:
+    """Absolute, existing, not a symlink (tar would store only the link while
+    a delete of `link/` takes its target), not / and not nested in one
+    another (tar would store a nested path twice)."""
+    out: list[Path] = []
+    for raw in paths:
+        p = Path(os.path.abspath(raw))
+        if p == Path("/"):
+            raise Failed("refusing to archive /")
+        if not os.path.lexists(p):
+            raise Failed(f"{p} does not exist")
+        if p.is_symlink():
+            raise Failed(
+                f"{p} is a symlink; name the real path ({os.path.realpath(p)})"
+            )
+        for q in out:
+            if p == q or q in p.parents or p in q.parents:
+                raise Failed(f"{p} and {q} overlap")
+        out.append(p)
+    return out
+
+
+def listing_line(kind: str, size: int, name: str) -> str:
+    """One entry of the listing both sides build: d(ir), f(ile, with its
+    size), l(ink) or o(ther), and the path relative to /."""
+    return f"{kind} {size if kind == 'f' else 0} {name}"
+
+
+def listing_digest(lines) -> str:
+    h = hashlib.sha256()
+    for ln in sorted(lines):
+        h.update(ln.encode("utf-8", "surrogateescape") + b"\n")
+    return h.hexdigest()
+
+
+def disk_listing(paths: list[Path]) -> tuple[list[str], int]:
+    """-> (listing of every entry under paths, regular file count), as tar
+    will see it: symlinks not followed, sockets left out (tar skips them)."""
+    lines, files = [], 0
+
+    def add(p: Path) -> None:
+        nonlocal files
+        st = p.lstat()
+        mode = st.st_mode
+        if stat.S_ISSOCK(mode):
+            return
+        if stat.S_ISDIR(mode):
+            kind = "d"
+        elif stat.S_ISREG(mode):
+            kind = "f"
+            files += 1
+        elif stat.S_ISLNK(mode):
+            kind = "l"
+        else:
+            kind = "o"
+        lines.append(listing_line(kind, st.st_size, p.relative_to("/").as_posix()))
+
+    def fail(exc: OSError) -> None:
+        raise Failed(f"cannot read {exc.filename}: {exc.strerror}")
+
+    for top in paths:
+        add(top)
+        if not top.is_dir():
+            continue
+        for root, dirs, names in os.walk(top, onerror=fail):
+            for n in dirs + names:  # a symlink to a dir is in dirs, not walked
+                add(Path(root) / n)
+    return lines, files
+
+
+def archive_listing(stream) -> tuple[list[str], int]:
+    """The same listing, read from the tar's headers."""
+    lines, files, sizes = [], 0, {}
+    with tarfile.open(fileobj=stream, mode="r|") as tf:
+        for m in tf:
+            name = m.name.rstrip("/")
+            if m.isdir():
+                kind, size = "d", 0
+            elif m.isreg():
+                kind, size = "f", m.size
+                sizes[name] = m.size
+            elif m.islnk():  # a hard link to a file stored earlier
+                kind, size = "f", sizes.get(m.linkname.rstrip("/"), -1)
+            elif m.issym():
+                kind, size = "l", 0
+            else:
+                kind, size = "o", 0
+            files += kind == "f"
+            lines.append(listing_line(kind, size, name))
+        while stream.read(CHUNK):  # the end-of-archive padding
+            pass
+    return lines, files
+
+
+def check_retired(cfg: Config, where: str, obj: dict) -> str:
+    """Fetch, check the ciphertext, decrypt with the on-box key, list."""
+    dec = Decrypt(cfg, f"{where}/{obj['name']}", obj)
+    procs: list[subprocess.Popen] = []
+    try:
+        procs = spawn([[ZSTD, "-dc"]], dec.stdout)
+        lines, files = archive_listing(procs[-1].stdout)
+        finish(procs, {})
+    except Exception as exc:
+        kill(procs)  # zstd would block on a pipe nobody reads
+        dec.close()  # a download or decryption failure is the real reason
+        raise Failed(
+            f"{obj['name']}: the tar could not be listed "
+            f"({type(exc).__name__}: {str(exc)[-200:]})"
+        ) from exc
+    except BaseException:
+        kill(procs)
+        dec.abort()
+        raise
+    dec.close()  # raises if the download, the hash or the decryption failed
+    got = (len(lines), files, listing_digest(lines))
+    want = (obj["entries"], obj["files"], obj["listing_sha256"])
+    if got != want:
+        raise Failed(
+            f"{obj['name']}: the listing does not match the manifest "
+            f"({got[0]} entries and {got[1]} files in the archive, "
+            f"{want[0]} and {want[1]} in the manifest"
+            f"{'' if got[2] == want[2] else ', listing digest differs'})"
+        )
+    return f"{files} files, {len(lines)} entries, listing matches the manifest"
+
+
+def archive(cfg: Config, label: str, raw_paths: list[str]) -> int:
+    missing = cfg.missing + ([] if cfg.identity else [IDENTITY_KEY])
+    if missing:
+        print(
+            f"offbox-backup: not configured (missing {', '.join(missing)}); "
+            "nothing archived, so delete nothing",
+            file=sys.stderr,
+        )
+        return 1
+    if not LABEL_RE.fullmatch(label):
+        raise Failed(f"label {label!r} is not [a-z0-9-], at most 64 characters")
+    paths = archive_paths(raw_paths)
+    recipients = cfg.recipients()
+    name = f"{cfg.now.strftime(STAMP)}-{label}"
+    dest = retired_path(cfg, name)
+    obj_name = f"{label}.tar.zst.age"
+    location = f"{PREFIX}/{RETIRED}/{name}/{obj_name}"  # no bucket: an env value
+    scratch = scratch_dir()
+    started = False
+    try:
+        lines, files = disk_listing(paths)
+        names = scratch / "paths"
+        names.write_bytes(
+            b"".join(
+                p.relative_to("/").as_posix().encode("utf-8", "surrogateescape") + b"\0"
+                for p in paths
+            )
+        )
+        source = {
+            "name": obj_name,
+            "store": RETIRED,
+            "kind": "paths",
+            "list": names,
+            "source": " ".join(str(p) for p in paths),
+        }
+        started = True
+        obj = upload(cfg, source, recipients, f"{dest}/{obj_name}")
+        obj.update(
+            entries=len(lines), files=files, listing_sha256=listing_digest(lines)
+        )
+        put_manifest(
+            cfg,
+            dest,
+            {
+                "version": 1,
+                "created": cfg.now.isoformat(),
+                "label": label,
+                "paths": [str(p) for p in paths],
+                "recipients": recipients,
+                "objects": [obj],
+            },
+        )
+        # check what the bucket holds, against the manifest the bucket holds
+        (stored,) = json.loads(rclone(cfg, "cat", f"{dest}/{MANIFEST}"))["objects"]
+        result = check_retired(cfg, dest, stored)
+    except (Failed, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        print(f"offbox-backup: {RETIRED}/{name} failed: {exc}", file=sys.stderr)
+        if started:
+            rclone(cfg, "purge", dest, check=False)
+            print(
+                f"offbox-backup: removed {RETIRED}/{name}; do not delete the paths",
+                file=sys.stderr,
+            )
+        return 1
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    log(f"{location}: {obj['bytes']} bytes, {result}")
+    log(f"verified off-box: {location}")
+    return 0
+
+
 # ─── estimate ───────────────────────────────────────────────────────────────
 
 
@@ -1024,11 +1265,18 @@ def estimate(cfg: Config) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("command", choices=("backup", "verify", "estimate"))
+    sub = ap.add_subparsers(dest="command", required=True)
+    for command in ("backup", "verify", "estimate"):
+        sub.add_parser(command)
+    arc = sub.add_parser("archive", help="put paths off-box and verify the listing")
+    arc.add_argument("label", help="[a-z0-9-], names the set")
+    arc.add_argument("paths", nargs="+")
     args = ap.parse_args(argv)
     os.umask(0o077)
     try:
         cfg = Config()
+        if args.command == "archive":
+            return archive(cfg, args.label, args.paths)
         if args.command == "backup":
             return backup(cfg)
         if args.command == "estimate":
