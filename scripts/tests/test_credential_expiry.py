@@ -14,15 +14,17 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import stat
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import test_alert_rules as alerts  # noqa: E402
+import test_alert_rules as alerts
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/credential-expiry/credential_expiry.py"
@@ -44,7 +46,9 @@ ce = load()
 
 
 def iso(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch, timezone.utc).isoformat().replace("+00:00", "Z")
+    return (
+        datetime.fromtimestamp(epoch, UTC).isoformat().replace("+00:00", "Z")
+    )
 
 
 def status(epoch: float | None) -> dict:
@@ -99,14 +103,23 @@ def test_a_login_end_date_is_exported_with_its_labels():
         f'lifekit_credential_expiry_timestamp_seconds{{credential="claude-login",home="denys",slot=""}} {end}'
         in lines(samples)
     )
-    assert 'lifekit_credential_expiry_known{credential="claude-login",home="denys",slot=""} 1' in lines(samples)
-    assert 'lifekit_credential_source_up{source="claude-auth-status",home="denys"} 1' in lines(samples)
+    assert (
+        'lifekit_credential_expiry_known{credential="claude-login",home="denys",slot=""} 1'
+        in lines(samples)
+    )
+    assert (
+        'lifekit_credential_source_up{source="claude-auth-status",home="denys"} 1'
+        in lines(samples)
+    )
 
 
 def test_cswap_slots_are_dated_per_slot_and_a_disabled_slot_without_a_date_is_skipped():
     end = AT + 10 * DAY_S
     samples = ce.cswap_samples(
-        "denys", listing((1, end, False), (3, None, True), (4, end + DAY_S, True), (5, None, False))
+        "denys",
+        listing(
+            (1, end, False), (3, None, True), (4, end + DAY_S, True), (5, None, False)
+        ),
     )
     text = "\n".join(lines(samples))
     assert f'credential="cswap-slot",home="denys",slot="1"}} {end}' in text
@@ -115,22 +128,38 @@ def test_cswap_slots_are_dated_per_slot_and_a_disabled_slot_without_a_date_is_sk
     # Disabled, no date: cswap keeps none, nothing to watch.
     assert 'slot="3"' not in text
     # Enabled, no date: unknown.
-    assert 'lifekit_credential_expiry_known{credential="cswap-slot",home="denys",slot="5"} 0' in text
-    assert 'expiry_timestamp_seconds{credential="cswap-slot",home="denys",slot="5"}' not in text
+    assert (
+        'lifekit_credential_expiry_known{credential="cswap-slot",home="denys",slot="5"} 0'
+        in text
+    )
+    assert (
+        'expiry_timestamp_seconds{credential="cswap-slot",home="denys",slot="5"}'
+        not in text
+    )
 
 
-@pytest.mark.parametrize("reply", [None, {"loggedIn": False}, {"loginExpiresAt": "soon"}, {"loginExpiresAt": ""}])
+@pytest.mark.parametrize(
+    "reply",
+    [None, {"loggedIn": False}, {"loginExpiresAt": "soon"}, {"loginExpiresAt": ""}],
+)
 def test_a_home_with_no_readable_date_is_unknown_never_a_date(reply):
     text = "\n".join(lines(ce.claude_login_samples("fmcrew", reply)))
     assert "expiry_timestamp_seconds" not in text
     if reply is None:
-        assert 'lifekit_credential_source_up{source="claude-auth-status",home="fmcrew"} 0' in text
+        assert (
+            'lifekit_credential_source_up{source="claude-auth-status",home="fmcrew"} 0'
+            in text
+        )
     else:
-        assert 'lifekit_credential_expiry_known{credential="claude-login",home="fmcrew",slot=""} 0' in text
+        assert (
+            'lifekit_credential_expiry_known{credential="claude-login",home="fmcrew",slot=""} 0'
+            in text
+        )
 
 
 @pytest.mark.parametrize(
-    "reply", [None, {}, {"accounts": "none"}, {"accounts": [{"loginExpiresAt": iso(AT)}]}]
+    "reply",
+    [None, {}, {"accounts": "none"}, {"accounts": [{"loginExpiresAt": iso(AT)}]}],
 )
 def test_an_unreadable_cswap_listing_is_unknown_never_empty(reply):
     text = "\n".join(lines(ce.cswap_samples("denys", reply)))
@@ -153,7 +182,17 @@ def run_main(tmp_path, monkeypatch, capsys, claude_out, cswap_out, *extra):
     monkeypatch.setattr(ce, "RETRY_SLEEP_S", 0)
     textfile = tmp_path / "textfile"
     textfile.mkdir()
-    code = ce.main(["--textfile", str(textfile), "--home", "denys", "--cswap-user", "denys", *extra])
+    code = ce.main(
+        [
+            "--textfile",
+            str(textfile),
+            "--home",
+            "denys",
+            "--cswap-user",
+            "denys",
+            *extra,
+        ]
+    )
     captured = capsys.readouterr()
     return code, (textfile / "credential_expiry.prom").read_text(), captured
 
@@ -161,7 +200,11 @@ def run_main(tmp_path, monkeypatch, capsys, claude_out, cswap_out, *extra):
 def test_the_pass_exports_dates_and_no_token(tmp_path, monkeypatch, capsys):
     end = AT + 8 * DAY_S
     code, prom, captured = run_main(
-        tmp_path, monkeypatch, capsys, json.dumps(status(end)), json.dumps(listing((1, end, False)))
+        tmp_path,
+        monkeypatch,
+        capsys,
+        json.dumps(status(end)),
+        json.dumps(listing((1, end, False))),
     )
     # The fake commands exit 1 like a signed-out `claude auth status`: the JSON still counts.
     assert code == 0
@@ -170,8 +213,12 @@ def test_the_pass_exports_dates_and_no_token(tmp_path, monkeypatch, capsys):
     assert "accessToken" not in prom + captured.out + captured.err
 
 
-def test_a_source_that_does_not_answer_fails_the_pass_and_says_unknown(tmp_path, monkeypatch, capsys):
-    code, prom, captured = run_main(tmp_path, monkeypatch, capsys, "not json at all " + SECRET, "")
+def test_a_source_that_does_not_answer_fails_the_pass_and_says_unknown(
+    tmp_path, monkeypatch, capsys
+):
+    code, prom, captured = run_main(
+        tmp_path, monkeypatch, capsys, "not json at all " + SECRET, ""
+    )
     assert code == 1
     assert 'source_up{source="claude-auth-status",home="denys"} 0' in prom
     assert 'source_up{source="cswap-list",home="denys"} 0' in prom
@@ -194,13 +241,80 @@ def test_as_root_each_account_runs_in_a_clean_environment(monkeypatch):
     assert not any("TOKEN" in a for a in argv)
 
 
-def test_the_unit_declares_the_three_homes_and_runs_the_root_owned_copy():
-    unit = UNIT.read_text()
+def unit_model() -> dict[str, list[str]]:
+    """The service file as systemd reads it: key -> every value, in order."""
+    model: dict[str, list[str]] = {}
+    for line in (
+        UNIT.read_text()
+        .replace("__ADMIN_USER__", "denys")
+        .replace("__ADMIN_HOME__", "/home/denys")
+        .splitlines()
+    ):
+        line = line.strip()
+        if not line or line.startswith(("#", "[")):
+            continue
+        key, _, value = line.partition("=")
+        model.setdefault(key, []).append(value)
+    return model
+
+
+def test_the_unit_runs_the_root_owned_copy_for_the_three_declared_homes(
+    tmp_path, monkeypatch, capsys
+):
+    (exec_start,) = unit_model()["ExecStart"]
+    argv = shlex.split(exec_start)
+    assert argv[:2] == [
+        "/usr/bin/python3",
+        "/usr/local/lib/lifekit/credential_expiry.py",
+    ]
+    args = argv[2:]
+    args[args.index("--textfile") + 1] = str(tmp_path / "textfile")
+    fake_binaries(
+        tmp_path,
+        json.dumps(status(AT + 8 * DAY_S)),
+        json.dumps(listing((1, AT + 8 * DAY_S, False))),
+    )
+    monkeypatch.setattr(
+        ce, "as_user", lambda user, cmd, setpriv: [str(tmp_path / cmd[0]), *cmd[1:]]
+    )
+    (tmp_path / "textfile").mkdir()
+    assert ce.main(args) == 0
+    prom = (tmp_path / "textfile" / "credential_expiry.prom").read_text()
     for home in ("denys", "lifekit", "fmcrew"):
-        assert unit.count(f"--home {home}") == 1
-    assert "/usr/local/lib/lifekit/credential_expiry.py" in unit
-    assert "/srv/lifekit-stack" not in unit
-    assert "NoNewPrivileges=yes" in unit and "ProtectSystem=strict" in unit
+        assert (
+            f'lifekit_credential_source_up{{source="claude-auth-status",home="{home}"}} 1'
+            in prom
+        )
+    assert 'lifekit_credential_source_up{source="cswap-list",home="denys"} 1' in prom
+
+
+def test_the_unit_keeps_the_capabilities_the_root_write_and_the_user_drop_need():
+    model = unit_model()
+    assert "User" not in model
+    (caps,) = model["CapabilityBoundingSet"]
+    assert set(caps.split()) == {"CAP_SETUID", "CAP_SETGID", "CAP_DAC_OVERRIDE"}
+    assert (
+        "/var/lib/node_exporter/textfile" in " ".join(model["ReadWritePaths"]).split()
+    )
+    assert model["NoNewPrivileges"] == ["yes"] and model["ProtectSystem"] == ["strict"]
+
+
+def test_the_prom_replaces_the_old_one_readable_by_node_exporter_whatever_the_umask(
+    tmp_path,
+):
+    prom = tmp_path / ce.PROM_NAME
+    prom.write_text("stale\n")
+    prom.chmod(0o600)
+    old = os.umask(0o077)
+    try:
+        ce.write_atomic(
+            prom, ce.render_prom(ce.claude_login_samples("denys", status(AT)))
+        )
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(prom.stat().st_mode) == 0o644
+    assert "stale" not in prom.read_text()
+    assert [p.name for p in tmp_path.iterdir()] == [ce.PROM_NAME]
 
 
 # ── the rules ─────────────────────────────────────────────────────────────────
@@ -225,16 +339,18 @@ def test_the_unknown_rule_is_a_warning_that_waits_three_hourly_passes():
 def fires(rule: dict, samples, op: str, limit: float) -> bool:
     (expr,) = alerts.queries(rule)
     series_in = [(s, f"{v}x10") for s, v in series(samples)]
-    code, output = alerts.promtool_expr_alerts(f"({expr}) {op} {limit}", series_in, "5m")
+    code, output = alerts.promtool_expr_alerts(
+        f"({expr}) {op} {limit}", series_in, "5m"
+    )
     if code != 0:
         assert "got:" in output, output
     return code != 0
 
 
 def host_samples(days: float, other_days: float = 30):
-    return ce.claude_login_samples("denys", status(AT + days * DAY_S)) + ce.claude_login_samples(
-        "lifekit", status(AT + other_days * DAY_S)
-    )
+    return ce.claude_login_samples(
+        "denys", status(AT + days * DAY_S)
+    ) + ce.claude_login_samples("lifekit", status(AT + other_days * DAY_S))
 
 
 @pytest.mark.parametrize(("days", "expect"), [(6, True), (8, False), (-1, True)])
@@ -256,8 +372,18 @@ def test_a_cswap_slot_inside_seven_days_fires_even_when_the_login_is_fine():
         (ce.claude_login_samples("denys", None), True),
         (ce.claude_login_samples("denys", status(None)), True),
         (ce.cswap_samples("denys", None), True),
-        (ce.cswap_samples("denys", listing((1, AT + 30 * DAY_S, False), (5, None, False))), True),
-        (ce.cswap_samples("denys", listing((1, AT + 30 * DAY_S, False), (3, None, True))), False),
+        (
+            ce.cswap_samples(
+                "denys", listing((1, AT + 30 * DAY_S, False), (5, None, False))
+            ),
+            True,
+        ),
+        (
+            ce.cswap_samples(
+                "denys", listing((1, AT + 30 * DAY_S, False), (3, None, True))
+            ),
+            False,
+        ),
     ],
 )
 def test_a_missing_or_unreadable_source_is_unknown_never_fine(samples, expect):
@@ -270,9 +396,16 @@ def test_an_unreadable_source_does_not_fire_the_expiring_rule_so_the_unknown_rul
     assert fires(UNKNOWN, samples, ">", 0) is True
 
 
-def test_the_gauge_names_are_kept_by_prometheus_and_judged_hourly_by_staleness():
-    prometheus = (REPO / "compose/observability/prometheus/prometheus.yml").read_text()
+def test_prometheus_keeps_the_three_gauge_names_and_drops_other_textfile_names():
+    config = yaml.safe_load(
+        (REPO / "compose/observability/prometheus/prometheus.yml").read_text()
+    )
+    (job,) = [j for j in config["scrape_configs"] if j["job_name"] == "node-exporter"]
+    (keep,) = [
+        r
+        for r in job["metric_relabel_configs"]
+        if r["source_labels"] == ["exported_job", "exported_instance", "__name__"]
+    ]
     for name in (ce.EXPIRY, ce.KNOWN, ce.SOURCE_UP):
-        assert re.search(rf"\b{name}\|", prometheus), name
-    (expr,) = alerts.queries(alerts.RULES["textfile-collector-stale"])
-    assert "credential_expiry" in expr
+        assert re.fullmatch(keep["regex"], f";;{name}"), name
+    assert not re.fullmatch(keep["regex"], ";;lifekit_credential_expiry_unlisted")
