@@ -3319,7 +3319,7 @@ def deploy_stalls(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """How the last deploy ended (issue 844): scripts/lib/deploy-state.sh writes
     `deploy-state.json` (FLEET_DEPLOY_STATE) at the end of every deploy, with a
-    state of `ok`, `needs-host-step` (everything the deploy owns passed; a root
+    state of `ok`, `needs-host-step` (everything the deploy owns passed; an
     installer still has to run on the host, `steps` carries its exact command)
     or `failed`. The two that are not `ok` are one row each once they are older
     than `deploy.hours`, the row's title naming the components, so a deploy that
@@ -3348,12 +3348,12 @@ def deploy_stalls(
     source = {"read": True, "reason": None, "state": state}
     if state == "ok" or now - at < window:
         return [], source
+    # Every step left is one the deploy could not install (issue 845): a root
+    # installer, or a no-root one whose install failed in that deploy.
     components = sorted(
         str(step["component"])
         for step in steps
-        if isinstance(step, dict)
-        and step.get("kind") == "host"
-        and step.get("component")
+        if isinstance(step, dict) and step.get("component")
     )
     if state == "needs-host-step":
         title = "deploy: " + (", ".join(components) or "installer")
