@@ -30,6 +30,12 @@ the step after it, with no model turn:
           `handed-off` with the issue as `ref`; from then on the issue owns
           the item and the intake index keeps only the reference.
 
+Before a row opens an item (and on every `shaping` item at each answer step), the
+step looks in the registered repos for an open or closed issue whose body carries
+the row's intake link (its `source`; the step's own `intake-shape:` issues do not
+count). When one exists the rows become `handed-off <that issue>`, no call is
+opened, and a call opened before the issue existed is closed, never re-held.
+
 `sweep` runs both. Each step is checked first, so a run that stopped half-way
 is completed by the next one and nothing is filed twice (an auto-answered row
 whose filing failed is decided again next run: one more self-call line).
@@ -52,7 +58,9 @@ this step existed are never asked about. The first run records its UTC date in
 The owner's answer is free text or a dashboard option (`approve`, `drop`,
 `file-<project>`). `approve` (or yes/ok/ship) files the proposed shape; `drop`
 (or no/park/reject) files nothing; `file-<project>` files it in that registered
-project; any answer may carry `repo: <owner/name>`, `class:
+project; an answer that is an option's label reads as that option (`File it as
+proposed`, `File nothing`, `File it in <owner/repo>` - case and the repo's owner
+prefix ignored); any answer may carry `repo: <owner/name>`, `class:
 <dev|ops|finance|life>` and `done when: <text>` lines that override the
 proposal. An answer that starts with `matrix:`, or a matrix-settlement record,
 is recorded as auto-answered by the decision matrix, any other as the owner's.
@@ -87,6 +95,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -280,6 +289,20 @@ class Hub:
             )
         self.hold(item, None, reason)
 
+    def close(self, item: str, why: str) -> None:
+        """Close a held item the owner no longer needs to answer, recording why
+        in place of the owner's words."""
+        with tempfile.TemporaryDirectory() as tmp:
+            note = Path(tmp) / "decision.txt"
+            note.write_text(why + "\n", encoding="utf-8")
+            res = self.run(
+                [self.hold_cmd, "answer", item, "--decision-file", str(note)]
+            )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"fm-captain-hold answer {item} exit {res.returncode}: {one_line(res.stderr)[:200]}"
+            )
+
     def retitle(self, item: str, title: str) -> None:
         res = self.run([*self.tasks, "update", item, "--title", title])
         if res.returncode != 0:
@@ -414,6 +437,13 @@ def proposed_repo(project: str) -> str:
             if len(name) > len(best):
                 best = name
     return projects().get(best, "")
+
+
+def filed_issue(gh: Gh, intake: Path, row: Row) -> str | None:
+    """The issue already filed for the row's intake link (its source), looked
+    for in the owner repo first and then every registered one, else None."""
+    named = named_repo(row, report_text(intake, row))
+    return gh.filed([*([named] if named else []), *projects().values()], row["source"])
 
 
 def report_text(intake: Path, row: Row) -> str:
@@ -644,7 +674,13 @@ def open_items(intake: Path, hub: Hub, since: str, policy: Policy, gh: Gh) -> in
             if create and any(hub.state(ref) == "closed" for ref in pending):
                 log(f"{item}: waits for the answer on an earlier item of {row.key}")
                 continue
-            if not create:
+            existing = filed_issue(gh, intake, row) if create else None
+            if existing:
+                # Filed elsewhere (by hand or by follow-through) before the
+                # step saw the row: link it, open no call, file nothing.
+                status = ("handed-off", existing)
+                log(f"{item}: {row.key} is already filed as {existing}; no call opened")
+            elif not create:
                 hub.retitle(item, title)
                 status = ("shaping", item)
             else:
@@ -768,6 +804,32 @@ def _answer_tail(lines: list[str]) -> list[str]:
     return out
 
 
+def option_label(body: str) -> str | None:
+    """The option an answer that is just an option's label picks (the dashboard
+    shows the label, so an answer typed from it reads back as the label): the
+    string `approve` or `drop`, a registered repo for `File it in <repo>`, else
+    None. Case and a trailing stop are ignored, and so is the repo's owner
+    prefix (`file it in lifekit-stack` is `File it in lifekit-hq/lifekit-stack`).
+    Only the first line is read; the lines under it are overrides."""
+    lines = body.strip().splitlines()
+    line = " ".join((lines[0] if lines else "").lower().split()).strip(" .!;,:`'\"")
+    if line == "file it as proposed":
+        return "approve"
+    if line == "file nothing":
+        return "drop"
+    m = re.fullmatch(r"file it in (\S+)", line)
+    if not m:
+        return None
+    named = m[1].strip("`'\"")
+    short = named.rsplit("/", 1)[-1]
+    hits = {
+        repo
+        for name, repo in projects().items()
+        if short in (name, repo.lower().rsplit("/", 1)[-1])
+    }
+    return hits.pop() if len(hits) == 1 else None
+
+
 def parse_answer(text: str, row: Row, repo: str) -> Shape | str | None:
     """The shape the owner's answer files (`repo` is the row's owner repo
     unless the answer names another); the string `drop` when it files
@@ -792,6 +854,11 @@ def parse_answer(text: str, row: Row, repo: str) -> Shape | str | None:
     if chosen and chosen[1] in projects():
         repo = projects()[chosen[1]]
         first = "approve"
+    elif (picked := option_label(body)) is not None:
+        if picked in ("approve", "drop"):
+            first = picked
+        else:
+            repo, first = picked, "approve"
     for line in body.splitlines():
         m = re.match(r"^\s*(repo|class|done[ -]when)\s*:\s*(.+?)\s*$", line, re.I)
         if not m:
@@ -901,6 +968,24 @@ class Gh:
                 return found["url"]
         return None
 
+    def filed(self, repos: list[str], link: str) -> str | None:
+        """An open or closed issue in one of `repos` whose body carries the
+        intake `link`, else None. The step's own issues (they carry its marker)
+        are not matched: they are the item chain's, joined by next_item."""
+        if not re.match(r"https?://\S+$", link):
+            return None
+        mention = re.compile(re.escape(link) + r"(?![\w%/-])")
+        for repo in dict.fromkeys(repos):
+            out = self.need(
+                "issue", "list", "--repo", repo, "--state", "all", "--search",
+                f'"{link}" in:body', "--json", "url,body",
+            )  # fmt: skip
+            for found in json.loads(out or "[]"):
+                body = found.get("body") or ""
+                if "<!-- intake-shape:" not in body and mention.search(body):
+                    return found["url"]
+        return None
+
     def create(self, repo: str, title: str, body: str) -> str:
         out = self.need(
             "issue", "create", "--repo", repo, "--title", title, "--body", body
@@ -955,7 +1040,8 @@ def ask_again(hub: Hub, item: str, row: Row, repo: str, why: str) -> None:
 
 
 def answer_items(intake: Path, hub: Hub, gh: Gh) -> int:
-    """File the issue for every shaping item the owner has answered."""
+    """File the issue for every shaping item the owner has answered; an item
+    whose intake link already has an issue is linked to it and closed instead."""
     failed = 0
     items: dict[str, list[Row]] = {}
     for r in read_rows(intake):
@@ -966,6 +1052,19 @@ def answer_items(intake: Path, hub: Hub, gh: Gh) -> int:
         keys = [(m["source"], m["rubric"]) for m in members]
         try:
             state = hub.state(item)
+            existing = filed_issue(gh, intake, row)
+            if existing:
+                # An issue for this link exists (filed after the call opened):
+                # the call is closed, never re-held, and the rows join it.
+                if state == "open":
+                    hub.close(
+                        item, f"Already filed as {existing}; nothing left to answer."
+                    )
+                mark_rows(intake, dict.fromkeys(keys, ("handed-off", existing)))
+                log(
+                    f"{item}: {row.key} is already filed as {existing}; linked, call closed"
+                )
+                continue
             if state == "absent":
                 log(f"{item}: shaping row without its hub item, answer lost")
                 failed += 1
