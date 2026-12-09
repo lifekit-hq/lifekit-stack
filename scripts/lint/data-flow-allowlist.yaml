@@ -42,7 +42,7 @@ units:
     remove_by: 2027-02-26
   - unit: scripts/fleet-publisher/lifekit-fleet-publisher.service
     remove_by: 2027-02-26
-  - unit: scripts/host-gauge/host-group-gauge.service
+  - unit: scripts/host-gauge/lifekit-gauges.service
     remove_by: 2027-02-26
   - unit: scripts/identity-backup/lifekit-identity-backup.service
     remove_by: 2027-02-26
@@ -62,12 +62,6 @@ units:
     remove_by: 2027-02-26
   - unit: scripts/ops-door/ops-door-escalate.service
     remove_by: 2027-02-26
-  - unit: scripts/quota-gauge/claude-quota-gauge.service
-    remove_by: 2027-02-26
-  - unit: scripts/quota-gauge/claude-quota-share-gauge.service
-    remove_by: 2027-02-26
-  - unit: scripts/release-gauge/lifekit-release-gauge.service
-    remove_by: 2027-02-26
   - unit: scripts/rotate/memory-rotate.service
     remove_by: 2027-02-26
   - unit: scripts/scout/lifekit-scout.service
@@ -75,10 +69,6 @@ units:
   - unit: scripts/sync/memory-sync.service
     remove_by: 2027-02-26
   - unit: scripts/sync/openclaw-config-sync.service
-    remove_by: 2027-02-26
-  - unit: scripts/tmp-gauge/tmp-usage-gauge.service
-    remove_by: 2027-02-26
-  - unit: scripts/unit-gauge/unit-gauge.service
     remove_by: 2027-02-26
   - unit: scripts/vault-door/lifekit-vault-door-bridge.service
     remove_by: 2027-02-26

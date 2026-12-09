@@ -263,50 +263,19 @@ ADMIN_USER="$ADMIN_USER" bash "$REPO_DIR/scripts/alert-inbox/install-alert-inbox
 say "Installing runtime-state rotation script + systemd units"
 LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/rotate/install-memory-rotate.sh"
 
-# ─── Claude quota gauge timer ─────────────────────────────────────────────────
-# Every 5 minutes, write the shared Claude account's remaining quota per window
-# (quota-axi --json) into node-exporter's textfile collector directory; Grafana's
-# claude-quota-* rules alert on it. Runs as ADMIN_USER because that account holds
-# the Claude credentials and the nvm-installed quota-axi. The directory must be
-# owned by that account and world-readable (node-exporter reads it as nobody).
-
-say "Installing Claude quota gauge script + systemd units"
-install -d -o "$ADMIN_USER" -g "$ADMIN_USER" -m 755 /var/lib/node_exporter/textfile
-install -m 755 "$REPO_DIR/scripts/quota-gauge/claude-quota-gauge.sh" \
-  /usr/local/bin/claude-quota-gauge.sh
-sed "s/__ADMIN_USER__/${ADMIN_USER}/" \
-  "$REPO_DIR/scripts/quota-gauge/claude-quota-gauge.service" \
-  > /etc/systemd/system/claude-quota-gauge.service
-install -m 644 "$REPO_DIR/scripts/quota-gauge/claude-quota-gauge.timer" \
-  /etc/systemd/system/claude-quota-gauge.timer
-systemctl daemon-reload
-systemctl enable --now claude-quota-gauge.timer
-
-# Hourly sibling: each consumer's imputed share of the account's weekly usage
-# (scripts/quota-share) into claude_quota_share.prom. It reads the checkout at
-# /srv/lifekit-stack, which deploy.sh keeps current.
-install -m 755 "$REPO_DIR/scripts/quota-gauge/claude-quota-share-gauge.sh" \
-  /usr/local/bin/claude-quota-share-gauge.sh
-sed "s/__ADMIN_USER__/${ADMIN_USER}/" \
-  "$REPO_DIR/scripts/quota-gauge/claude-quota-share-gauge.service" \
-  > /etc/systemd/system/claude-quota-share-gauge.service
-install -m 644 "$REPO_DIR/scripts/quota-gauge/claude-quota-share-gauge.timer" \
-  /etc/systemd/system/claude-quota-share-gauge.timer
-systemctl daemon-reload
-systemctl enable --now claude-quota-share-gauge.timer
-
-# ─── Host gauge timers (host-group memory, /tmp usage, unit state, releases) ──
-# Same shape as the quota gauge, every 5 minutes into the same textfile
-# directory. host-group-gauge reports RAM and swap for the operator sessions,
-# CI runners and OS groups of docs/resource-budget.md; tmp-usage-gauge reports
-# /tmp size and free bytes (it used to be an operator crontab line);
-# unit-gauge reports active/failed state of the CI runners, tailscaled, the
-# other allowlisted host services, the lifekit timers and the sync and
-# rotation timers; lifekit-release-gauge
-# reports a Weekly Release run that left its release PR unmerged, read with
-# ADMIN_USER's gh login. lifekit-ledger-drift
-# reports files in the finance agent's auto-memory dir or outside its workspace
-# allowlist (docs/runbook.md "Ledger finance drift").
+# ─── Host gauges (the textfile collector and the other host timers) ──────────
+# One collector, lifekit-gauges, every 5 minutes into node-exporter's textfile
+# directory as ADMIN_USER (it holds the Claude credentials, the nvm-installed
+# quota-axi and the gh login; the directory must be owned by that account and
+# world-readable, node-exporter reads it as nobody): host-group memory for the
+# docs/resource-budget.md groups, /tmp usage, host unit state, installed
+# components behind main, the Claude quota per window, each consumer's hourly
+# share of it (scripts/quota-share, read from the checkout at
+# /srv/lifekit-stack, which deploy.sh keeps current) and a Weekly Release run
+# that left its release PR unmerged. The installer also installs the Ledger
+# finance drift check, the OpenClaw spend guard, the Claude auth expiry gauge,
+# the readiness probe and the capability gauge (docs/runbook.md
+# "Host textfile gauges").
 
 say "Installing host gauge scripts + systemd units"
 ADMIN_USER="$ADMIN_USER" bash "$REPO_DIR/scripts/host-gauge/install-host-gauges.sh"

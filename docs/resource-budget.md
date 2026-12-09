@@ -169,10 +169,10 @@ The existing *host swap and RAM are both under pressure* and *a container was OO
 rules are unchanged.
 
 **Host groups.** Operator sessions, runners and the OS are not containers, so
-`scripts/host-gauge/host-group-gauge.sh` (a systemd timer, every 5 minutes, installed by
-`bootstrap-vps.sh`) reads their cgroup v2 memory and writes
-`host_group_memory_bytes{group}` and `host_group_memory_swap_bytes{group}` for the
-textfile collector. RAM is `memory.current` minus `inactive_file`, the same
+the host-group section of `scripts/host-gauge/lifekit-gauges.sh` (a systemd timer, every
+5 minutes, installed by `bootstrap-vps.sh`) reads their cgroup v2 memory and writes
+`host_group_memory_bytes{group}` for the textfile collector (the per-group swap series
+had no reader and was dropped in issue 839). RAM is `memory.current` minus `inactive_file`, the same
 "resident, no reclaimable cache" definition as the container groups. The same script
 writes `host_vmstat_pswpin_pages_total` (from `/proc/vmstat`; node-exporter's vmstat
 collector is off), the swap-in signal above. The groups are:
@@ -183,7 +183,7 @@ collector is off), the swap-in signal above. The groups are:
 | `runners` | `system.slice/actions.runner.*.service` |
 | `os` | `system.slice/{docker,containerd,tailscaled,systemd-journald}.service` (never all of `system.slice`: docker's container scopes live there; cron, sshd and the other system services are therefore not counted) |
 
-The swap gauge is margin, not budget: it has no rule of its own, the host-wide
+Per-group swap is margin, not budget, so it is not written: the host-wide
 *host swap is over 75% used* rule covers it.
 
 ## Changing a budget

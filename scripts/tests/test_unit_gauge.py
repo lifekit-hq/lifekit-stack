@@ -1,4 +1,4 @@
-"""Behaviour of scripts/unit-gauge/unit-gauge.sh against a fake systemctl."""
+"""The unit section of scripts/host-gauge/lifekit-gauges.sh against a fake systemctl."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 yaml = pytest.importorskip("yaml")
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT = REPO / "scripts/unit-gauge/unit-gauge.sh"
+SCRIPT = REPO / "scripts/host-gauge/lifekit-gauges.sh"
 RULES = yaml.safe_load(
     (REPO / "compose/observability/grafana/provisioning/alerting/rules.yml").read_text()
 )
@@ -78,7 +78,7 @@ def host(tmp_path):
 
     def run(expect=0):
         proc = subprocess.run(
-            ["bash", str(SCRIPT), str(out)],
+            ["bash", str(SCRIPT), "--only", "unit", str(out)],
             env={**os.environ, "SYSTEMCTL": str(fake), "STATE_DIR": str(state)},
             capture_output=True,
             text=True,

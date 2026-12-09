@@ -30,8 +30,9 @@
 # instead of an old reading passing for clean. Run as the admin account from
 # lifekit-ledger-drift.timer (installed by install-host-gauges.sh).
 #
-#   ledger_finance_drift_file{area,path}  1 per offending file
-#   ledger_finance_drift_files            number of offending files
+#   ledger_finance_drift_file{area,path}  1 per offending file; a clean check
+#                                         writes the file with no series (its
+#                                         mtime still proves the check ran)
 set -euo pipefail
 DOCKER="${DOCKER:-docker}"
 # The production gateway resolver (issue 716): next to this script in the repo,
@@ -135,9 +136,6 @@ tmp="$(mktemp "$textfile/.ledger_finance_drift.XXXXXX")"
   echo "# HELP ledger_finance_drift_file 1 per file in the finance agent's auto-memory dir or outside its workspace allowlist."
   echo "# TYPE ledger_finance_drift_file gauge"
   ((count == 0)) || printf '%s\n' "${lines[@]}" | sort
-  echo "# HELP ledger_finance_drift_files Number of offending files in the finance agent's auto-memory dir and workspace."
-  echo "# TYPE ledger_finance_drift_files gauge"
-  echo "ledger_finance_drift_files $count"
 } > "$tmp"
 chmod 644 "$tmp"
 mv -f "$tmp" "$textfile/ledger_finance_drift.prom"

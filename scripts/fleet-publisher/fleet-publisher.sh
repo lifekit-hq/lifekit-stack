@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish the fleet summary for the dashboard and Prometheus. Runs from
 # lifekit-fleet-publisher.timer every minute as the account that owns the
-# fleet homes, same shape as scripts/quota-gauge/claude-quota-gauge.sh.
+# fleet homes, same shape as scripts/host-gauge/lifekit-gauges.sh.
 #
 #   arg 1  OUT_DIR       world-readable dir for the summary (default /var/lib/lifekit-fleet)
 #   arg 2  TEXTFILE_DIR  node-exporter textfile directory (default /var/lib/node_exporter/textfile)

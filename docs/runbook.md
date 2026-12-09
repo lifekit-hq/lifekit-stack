@@ -4488,12 +4488,73 @@ lifekit-tmp-scratch-sweep.timer` stops the sweep; removing the drop-in, the
 sweep copy and the two unit files (paths printed by `--check`) followed by `sudo systemctl
 daemon-reload` restores the distro defaults.
 
+## Host textfile gauges
+
+`scripts/host-gauge/lifekit-gauges.sh` is the one collector for the host gauges
+that node-exporter's textfile collector serves. `lifekit-gauges.timer` runs it every
+5 minutes as the admin account that owns `/var/lib/node_exporter/textfile`; each
+section writes its own file atomically (temp file, then `mv`), so the file names and
+series are the ones the alerts, the fleet publisher and the dashboard already read:
+
+| Section | File | Series | Runbook |
+| --- | --- | --- | --- |
+| `host-group` | `host_group.prom` | `host_group_memory_bytes{group}`, `host_vmstat_pswpin_pages_total` | "Host group memory gauge" |
+| `tmp` | `tmp_usage.prom` | `tmp_filesystem_size_bytes`, `tmp_filesystem_avail_bytes` | "/tmp usage alert" |
+| `unit` | `host_unit.prom` | `host_unit_active{unit}`, `host_unit_failed{unit}` | "Host unit gauge" |
+| `installed` | `lifekit_installed.prom` | `lifekit_component_behind{component}`, `lifekit_component_behind_since_seconds{component}` | "Installed components behind main" |
+| `quota` | `claude_quota.prom` | `claude_quota_*` from `quota-axi --json` | the `claude-quota-*` rules in `rules.yml` |
+| `quota-share` | `claude_quota_share.prom` | `claude_quota_share_*`, hourly (skipped while the file is under 55 minutes old) | `scripts/quota-share/README.md`, "Claude Code OpenTelemetry" |
+| `release` | `weekly_release.prom` | `weekly_release_blocked{repo,pr_url,run_url}` | "Weekly release gauge" |
+
+One section failing does not stop the others: it keeps its previous file, the
+journal names it (`lifekit-gauges: section failed: <section> (exit N)`), and the
+run exits 1. The alert that reports it is *textfile metrics are stale*, about 20
+minutes after the section's last good write (the 15-minute threshold plus
+`for: 5m`). That alert covers only a section whose file already exists: a
+section that has never written its file (a fresh bootstrap where the admin
+account has no `gh` login yet, or quota-axi is not installed) stays silent to it,
+and shows only in the journal and in `systemctl --failed`.
+`host_unit_failed{unit="lifekit-gauges"}` cannot fire for the
+collector's own failed run: the `unit` section samples the service's `Result`
+inside the next run, when systemd has already reset it to success, so *host
+systemd unit is down or failed* stays quiet. A failed `quota-share` run retries on the next
+5-minute pass, not an hour later. To run one section by hand, as the admin account:
+
+```bash
+bash /srv/lifekit-stack/scripts/host-gauge/lifekit-gauges.sh --only unit,tmp /tmp/gauges-check
+```
+
+**Install or update** (bootstrap runs it; after a merge that touches
+`scripts/host-gauge/` the fleet page's behind-main stall names it):
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
+systemctl list-timers 'lifekit-gauges*'
+systemctl status lifekit-gauges.service
+ls -l /var/lib/node_exporter/textfile
+```
+
+The installer also retires the six per-gauge timers this collector replaced
+(`host-group-gauge`, `tmp-usage-gauge`, `unit-gauge`, `lifekit-release-gauge`,
+`claude-quota-gauge`, `claude-quota-share-gauge`): it disables them and removes
+their unit files and `/usr/local/bin` copies, and it is safe to run again.
+
+**Dropped series (issue 839).** The collector no longer writes
+`host_group_memory_swap_bytes`, and the ledger-drift and spend-guard timers no
+longer write `ledger_finance_drift_files`, `openclaw_api_spend_usd`,
+`openclaw_api_credit_usd`, `openclaw_api_auth_mode`,
+`openclaw_api_key_billing_disabled` or `openclaw_api_spend_unpriced_tokens`: none
+had a reader in the alert rules, the fleet publisher or the repo's dashboard. A
+Grafana dashboard made at runtime, outside the repo, was not checked. If one needs
+a series back, restore its lines in the writer (`git log -S <series>` finds the
+commit) and add the name to Prometheus' keep-list (`docs/metrics-census.md`).
+
 ## /tmp usage alert
 
-`scripts/tmp-gauge/tmp-usage-gauge.sh` publishes `/tmp`'s size and available
-bytes as node-exporter textfile metrics every 5 minutes, the same shape as
-`scripts/quota-gauge/claude-quota-gauge.sh`. It exists because `/tmp` is
-tmpfs (RAM-backed) and node-exporter's own filesystem collector excludes
+The `tmp` section of `scripts/host-gauge/lifekit-gauges.sh` publishes `/tmp`'s size
+and available bytes as node-exporter textfile metrics every 5 minutes. It exists
+because `/tmp` was
+tmpfs (RAM-backed) when it was written, and node-exporter's own filesystem collector excludes
 tmpfs (`compose/docker-compose.yml` node-exporter
 `fs-types-exclude`), so nothing else on the box reported it before this -
 the gap behind the 2026-09-29 incident, where `/tmp` filled to 100% and
@@ -4510,30 +4571,13 @@ rather than deleting them, so a firing alert can mean genuine growth outdoing
 that job's hourly pace, not only its absence. `df -h /tmp` and `du -sh
 /tmp/* 2>/dev/null | sort -rh | head` on the box show what is filling it.
 
-The gauge is a bootstrap-installed systemd timer (`tmp-usage-gauge.timer`,
-every 5 minutes, running as the admin account that owns the textfile
-directory), installed next to the quota and host-group gauges by
-`scripts/bootstrap-vps.sh` (which runs `scripts/host-gauge/install-host-gauges.sh`).
-To install or update it on the box, run that install script with sudo (it needs
-no Tailscale variables and touches nothing else), then remove the old operator
-crontab line so two writers do not share the file:
-
-```bash
-sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
-systemctl list-timers 'tmp-usage-gauge*' 'host-group-gauge*'
-crontab -e   # delete: */5 * * * * bash .../scripts/tmp-gauge/tmp-usage-gauge.sh ...
-```
-
-The metric names (`tmp_filesystem_size_bytes`, `tmp_filesystem_avail_bytes`)
-and the 5-minute cadence are unchanged, so the alert and the staleness rule
-need nothing.
+Install and checks are in "Host textfile gauges" above.
 
 ## Host group memory gauge
 
-`scripts/host-gauge/host-group-gauge.sh` writes `host_group_memory_bytes` and
-`host_group_memory_swap_bytes` per `group` (`operator`, `runners`, `os`) every 5
-minutes from `host-group-gauge.timer`, installed by the same install script
-as above, plus `host_vmstat_pswpin_pages_total` (the swap-in counter the pressure
+The `host-group` section of `scripts/host-gauge/lifekit-gauges.sh` writes
+`host_group_memory_bytes` per `group` (`operator`, `runners`, `os`) every 5
+minutes ("Host textfile gauges" above), plus `host_vmstat_pswpin_pages_total` (the swap-in counter the pressure
 alert rates). Groups and their budgets are in `docs/resource-budget.md`; the
 *host memory is under pressure* alert reads them (it lists the top three groups).
 `cat /var/lib/node_exporter/textfile/host_group.prom` shows the current values;
@@ -4684,7 +4728,7 @@ The LearnHarness record is one more (issue 691, `learnharness.hours`, 48, owner 
 setting) older than that is one row, so a PC off for days or a pull that keeps failing shows on the page; the file
 absent is `read: false` ("learnharness never synced"), never fresh (see "learnclaw (the learning loop)").
 Installed components are one more (`installed.behind_hours`, 24): the publisher reads
-the release gauge's `lifekit_installed.prom` from its textfile directory
+the gauge collector's `lifekit_installed.prom` from its textfile directory
 (`FLEET_INSTALLED_PROM` overrides), and a component
 behind main for longer than that is a stalled row under `ops` named by the component
 ("Installed components behind main", below).
@@ -5161,9 +5205,9 @@ Filed issues and index marks stay.
 
 ## Host unit gauge
 
-`scripts/unit-gauge/unit-gauge.sh` writes `host_unit_active{unit}` and
-`host_unit_failed{unit}` every 5 minutes from `unit-gauge.timer` into the
-textfile directory (`host_unit.prom`). Units: every `actions.runner.*`
+The `unit` section of `scripts/host-gauge/lifekit-gauges.sh` writes
+`host_unit_active{unit}` and `host_unit_failed{unit}` every 5 minutes ("Host
+textfile gauges") into the textfile directory (`host_unit.prom`). Units: every `actions.runner.*`
 service, `tailscaled`, `docker`, `containerd`, `cron`, `unattended-upgrades`,
 the service of every `lifekit-*.timer`, the services of three timers named
 before that convention (`memory-sync`, `openclaw-config-sync` and
@@ -5172,8 +5216,8 @@ timer or the path unit, `active` tracks the
 `.timer`/`.path` (its oneshot service is inactive between runs by design) and `failed`
 is the service's last `Result` not being `success`. A unit not installed on
 the host is skipped, and so is one that is not enabled and not running unless it
-has failed. If `systemctl` itself errors the script exits nonzero without
-rewriting `host_unit.prom`, so `unit-gauge.service` goes failed and the
+has failed. If `systemctl` itself errors the section fails without
+rewriting `host_unit.prom`, so `lifekit-gauges.service` goes failed and the
 *textfile metrics are stale* alert fires. node-exporter's systemd collector
 stays off.
 
@@ -5185,20 +5229,8 @@ timer run stays reported until the next successful run; after fixing the cause,
 has its own response in "Memory-vault sync".
 
 Adding a unit or a timer outside the `lifekit-*` naming means editing the
-allowlists at the top of the script. A new `lifekit-*.timer` is picked up
-automatically.
-
-**Operator step (live install):** the installer writes `/etc/systemd/system`,
-so a merge does not install it. Run on the box, as the admin account:
-
-```bash
-sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
-systemctl list-timers 'unit-gauge*'
-cat /var/lib/node_exporter/textfile/host_unit.prom
-```
-
-The merge's deploy reloads Grafana provisioning, which loads the alert rule;
-until the timer is installed the rule sees no data and stays quiet.
+allowlists in the script's `unit` section. A new `lifekit-*.timer` is picked up
+automatically. Install and checks: "Host textfile gauges".
 
 ## Fleet decay alerts
 
@@ -5342,16 +5374,16 @@ lifekit-dashboard, devclaw; cron Mondays 00:07 UTC plus `workflow_dispatch`) mer
 missing check ends the run red with the PR still open; no pending PR is a green no-op. Those runs
 are on GitHub-hosted runners that cannot reach the box, so the box reads GitHub instead.
 
-`scripts/release-gauge/lifekit-release-gauge.sh` runs every 5 minutes from
-`lifekit-release-gauge.timer` as the admin account, on that account's existing `gh` login
+The `release` section of `scripts/host-gauge/lifekit-gauges.sh` runs every 5 minutes ("Host
+textfile gauges") as the admin account, on that account's existing `gh` login
 (read-only; no new token). Per repo it reads the latest completed Weekly Release run and, when that
 run did not succeed, the open pending release PR, and writes
 `weekly_release_blocked{repo,pr_url,run_url}` into the textfile directory
 (`weekly_release.prom`): 1 when the run did not succeed and the PR it should have merged (one
 created before the run started) is still open, else 0 with empty URLs. `RELEASE_REPOS` overrides
-the repo list. Any read failure (an expired `gh` login, GitHub down) exits nonzero without
-rewriting the file, so *host systemd unit is down or failed* and then *textfile metrics are
-stale* report it instead of a blocked release reading as healthy.
+the repo list. Any read failure (an expired `gh` login, GitHub down) fails the section without
+rewriting the file, so *textfile metrics are stale* reports it (about 20 minutes later) instead
+of a blocked release reading as healthy; the journal names the failed section.
 
 The *Weekly Release stopped without merging* alert (`weekly-release-not-merged`, `rules.yml`)
 fires warning per repo while the gauge reads 1 (muted off the phone; it reaches the fleet store through the ops door); the message names the repo, the release PR and the
@@ -5359,17 +5391,7 @@ run. Fix the PR's checks (the run log names the cause), then
 `gh workflow run weekly-release.yml -R <owner/repo>`; the alert resolves once a run succeeds or the
 PR is merged. The default notification policy repeats a still-firing alert every 4h.
 
-**Operator step (live install):** the installer writes `/etc/systemd/system`, so a merge does not
-install the timer. Run on the box, as the admin account:
-
-```bash
-sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
-systemctl list-timers 'lifekit-release-gauge*'
-cat /var/lib/node_exporter/textfile/weekly_release.prom
-```
-
-The merge's deploy reloads Grafana provisioning, which loads the alert rule; until the timer is
-installed the rule sees no data and stays quiet.
+Install and checks: "Host textfile gauges".
 
 ### Installed components behind main
 
@@ -5383,19 +5405,19 @@ arguments, `--files`) and a failed install write none, so the stamp only moves o
 `at`, the first install of that commit) as it was. `ensure-ops-door.sh` only checks, so it has
 no stamp.
 
-The same gauge run reads `scripts/release-gauge/components.txt` at `origin/main` of the deploy
+The collector's `installed` section reads `scripts/release-gauge/components.txt` at `origin/main` of the deploy
 checkout (`/srv/lifekit-stack`; `RELEASE_STACK_REPO`, `RELEASE_STACK_REF` and
 `LIFEKIT_INSTALLED_DIR` override) - one line per component, the paths it owns - and writes
 `lifekit_installed.prom`: `lifekit_component_behind{component}` is 1 when origin/main changed one
 of those paths after the stamped commit (with `lifekit_component_behind_since_seconds`, the commit
 time of the oldest such change), 0 when current, and -1 when unknown (no stamp, an unreadable
-stamp, or a commit the checkout does not have). A manifest it cannot read leaves the previous file and exits nonzero.
+stamp, or a commit the checkout does not have). A manifest it cannot read leaves the previous file and fails the section.
 The fleet page shows a component behind for more than 24 hours as an `installed` stalled source
 ("Fleet publisher", above). A component still at -1 is a row too (`unstamped`, "never installed")
 once the publisher has seen it unstamped for 24 hours; running its installer clears it.
 
 Both halves need the `lifekit` group: `/srv/lifekit-stack` and `/var/lib/lifekit` are
-`lifekit:lifekit 0750`, so the account the release gauge runs as (the admin account) must be in
+`lifekit:lifekit 0750`, so the account the collector runs as (the admin account) must be in
 the `lifekit` group to read the checkout, or the drift read must run as `lifekit`; an installer
 run without sudo (e.g. `install-yt-tunnel.sh`) needs the same group membership to write
 `/var/lib/lifekit/installed`. `scripts/bootstrap-vps.sh` adds the admin account to the group
@@ -5415,8 +5437,8 @@ bash /srv/lifekit-stack/scripts/release-gauge/installed-behind.sh   # the same, 
 ```
 
 Every deploy prints the same reading in its log (step "installed host components", issue 734):
-`scripts/release-gauge/installed-behind.sh` runs the gauge's drift half (`--installed-only`, no
-GitHub read) against the deploy checkout and prints one `✗ <component>: behind main since <time>
+`scripts/release-gauge/installed-behind.sh` runs the collector's `installed` section (`--only
+installed`, no GitHub read) against the deploy checkout and prints one `✗ <component>: behind main since <time>
 (installed <commit>)` line per behind component, then one line listing the components with no
 usable stamp. The deploy never installs and never fails on it; what it does with the reading is
 the next section.
@@ -7635,7 +7657,7 @@ check` against `PIN`:
 | --- | --- |
 | live equals the pinned composition | silent, exit 0 |
 | live differs or is missing, or a retired big-picture copy is back | one `act` envelope through notify-relay (the owner's Telegram, with the `stale:` lines and the first diff lines collapsed), exit 0; reported again each day until fixed |
-| the check cannot run (fetch, unreadable file, bad pin) or the relay refuses the envelope | reason in the journal, exit 1: the service fails, `unit-gauge` reports `host_unit_failed{unit="lifekit-ledger-persona-check"}` and the existing "host systemd unit is down or failed" rule alerts after 10 minutes |
+| the check cannot run (fetch, unreadable file, bad pin) or the relay refuses the envelope | reason in the journal, exit 1: the service fails, the gauge collector's `unit` section reports `host_unit_failed{unit="lifekit-ledger-persona-check"}` and the existing "host systemd unit is down or failed" rule alerts after 10 minutes |
 
 No new secret and no container change: the envelope is POSTed from inside the
 notify-relay container with `docker exec` (the port is not published), and the
@@ -7715,9 +7737,8 @@ went stale while finance-sentry moved on; they were cleaned up by hand twice.
   installs beside it.
 - **The report.** `lifekit-ledger-drift.timer` runs it every 5 minutes as the
   admin account with `--textfile`, which writes
-  `ledger_finance_drift_file{area,path}` (1 per hit) and
-  `ledger_finance_drift_files` into the textfile directory
-  (`ledger_finance_drift.prom`). The *Ledger finance drift* rule
+  `ledger_finance_drift_file{area,path}` (1 per hit; a clean check writes the file
+  with no series) into the textfile directory (`ledger_finance_drift.prom`). The *Ledger finance drift* rule
   (`ledger-finance-drift`, `rules.yml`) fires warning per file, which the
   notification policy mutes off the owner's phone, and reaches an agent through
   the ops door (Grafana's webhook, one `alert` item per fingerprint in the
@@ -7881,22 +7902,20 @@ old sessions.
 - **Prices** live in `scripts/openclaw-auth/prices.json`: list USD per million
   tokens (Sonnet 3/15, Opus 5/25, Haiku 4.x 1/5; cache write 1.25x, cache read
   0.1x of the input price). A model with no row is priced at the dearest tier
-  and shows in `openclaw_api_spend_unpriced_tokens`: add a row when that is
-  above 0. The figure is an estimate (list prices, 5-minute cache assumed),
+  and counts in `unpriced_tokens` of `spend_guard.py report --json`: add a row
+  when that is above 0. The figure is an estimate (list prices, 5-minute cache assumed),
   not an invoice.
 - **The credit** lives in `scripts/openclaw-auth/credit.json`: `credit_usd`,
   `since` (UTC) and `fallback_percent` (95). **A later top-up is a one-line
   edit**: add the amount to `credit_usd` and leave `since`; for a fresh credit
   period set both. Merge it like any change; the guard reads the deployed
   checkout.
-- **Metrics** (`openclaw_api_spend.prom`): `openclaw_api_spend_usd{window}`
-  (`since_topup`, `month`), `openclaw_api_credit_usd`,
-  `openclaw_api_credit_used_percent`, `openclaw_api_auth_mode{mode}` (`mode="unreadable"`
-  when the live config could not be read after `auth-mode.sh`'s bounded retries:
-  the file stays fresh and the unit exits 2),
-  `openclaw_api_key_billing_disabled` (absent then), `openclaw_api_key_probe_ok` (api mode
-  only), `openclaw_api_fallback_active{reason}`,
-  `openclaw_api_spend_unpriced_tokens`.
+- **Metrics** (`openclaw_api_spend.prom`): `openclaw_api_credit_used_percent`,
+  `openclaw_api_key_probe_ok` (api mode only) and `openclaw_api_fallback_active{reason}`.
+  When the live config could not be read after `auth-mode.sh`'s bounded retries the
+  file still stays fresh and the unit exits 2. The dollar, credit, mode, billing and
+  unpriced-token series had no reader and were dropped (issue 839): `spend_guard.py
+  report --json` shows the estimate and `auth-mode.sh status` the mode.
 - **What fails the unit, and what does not.** An `auth` path OpenClaw answers as
   "valid but unset ... the runtime default applies" is a valid read: `auth-mode.sh`
   reads it as `{}` and says so in one stderr line (`status --json` carries
@@ -8434,7 +8453,7 @@ release's `SHA256SUMS`) and rerun the installer.
 oneshot; a file `lifekit` cannot read counts as a failed store (tar exits
 non-zero), so one root-owned file under the state dir turns every night red
 until it is fixed. A listing error during retention also fails the oneshot and
-deletes nothing. `unit-gauge` reports `host_unit_failed{unit="lifekit-offbox-backup"}`
+deletes nothing. The gauge collector's `unit` section reports `host_unit_failed{unit="lifekit-offbox-backup"}`
 and the "host systemd unit is down or failed" rule alerts, like the identity
 dump. Fix the cause, start the service again, and `sudo systemctl
 reset-failed lifekit-offbox-backup.service`.
@@ -8955,8 +8974,8 @@ Other providers are accepted, but no official SLA in v0.x.
 
 Claude Code's built-in OTLP export replaces, once the numbers agree, the
 hand-made `claude_quota_share_percent` path (`scripts/quota-share`, which
-parses session transcripts, + `scripts/quota-gauge/claude-quota-share-gauge.sh`).
-**That script is not retired yet**: keep it running until firstmate's
+parses session transcripts, + the `quota-share` section of `scripts/host-gauge/lifekit-gauges.sh`).
+**That path is not retired yet**: keep it running until firstmate's
 absolute weighted 7-day usage agrees between the two for a full week (step 5).
 The "Claude Code usage" dashboard
 (`compose/observability/grafana/provisioning/dashboards/lifekit/claude-code.json`)

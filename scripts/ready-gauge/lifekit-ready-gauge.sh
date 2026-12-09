@@ -6,7 +6,7 @@
 # and the container exporter only sees the Docker healthcheck, which may probe
 # a different path (ops-door's healthcheck is /health), so a service that went
 # not-ready between deploys was silent. Atomic write into the textfile
-# collector directory (arg 1), same shape as scripts/unit-gauge/unit-gauge.sh.
+# collector directory (arg 1), same shape as scripts/host-gauge/lifekit-gauges.sh.
 # Run from lifekit-ready-gauge.timer (installed by install-host-gauges.sh) -
 # see docs/runbook.md "Fleet decay alerts".
 #

@@ -295,7 +295,13 @@ def test_unit_gauge_reports_a_failed_check_run(tmp_path):
     out_dir = tmp_path / "textfile"
     out_dir.mkdir()
     subprocess.run(
-        ["bash", str(REPO / "scripts/unit-gauge/unit-gauge.sh"), str(out_dir)],
+        [
+            "bash",
+            str(REPO / "scripts/host-gauge/lifekit-gauges.sh"),
+            "--only",
+            "unit",
+            str(out_dir),
+        ],
         env={**os.environ, "SYSTEMCTL": str(fake)},
         check=True,
         capture_output=True,

@@ -12,7 +12,7 @@
 # A box where the identity project was never deployed has nothing to dump
 # and exits 0; a deployed project whose Postgres is not running, or a failed
 # dump, exits 1, so the oneshot goes failed and the host unit gauge reports
-# it (scripts/unit-gauge/unit-gauge.sh watches lifekit-*.timer).
+# it (the unit section of scripts/host-gauge/lifekit-gauges.sh watches lifekit-*.timer).
 #
 # Env overrides (mainly for tests):
 #   IDENTITY_BACKUP_DIR   default /srv/openclaw/backups/identity

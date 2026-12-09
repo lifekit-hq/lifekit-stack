@@ -7,7 +7,7 @@
 #
 # Writes /var/lib/lifekit/installed/<component> atomically, as
 #   {"commit": "<HEAD of this checkout>", "at": "<UTC ISO-8601, first install of that commit>"}
-# The release gauge (scripts/release-gauge/lifekit-release-gauge.sh) compares
+# The host gauges' installed section (scripts/host-gauge/lifekit-gauges.sh) compares
 # that commit with origin/main for the paths the component owns
 # (scripts/release-gauge/components.txt) and exports whether it is behind.
 #

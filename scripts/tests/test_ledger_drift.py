@@ -167,30 +167,35 @@ def test_textfile_mode_writes_one_series_per_file_and_exits_zero(check):
     assert prom(check.out) == [
         'ledger_finance_drift_file{area="auto-memory",path="a \\"quoted\\" name.md"} 1',
         'ledger_finance_drift_file{area="workspace",path="thesis.md"} 1',
-        "ledger_finance_drift_files 2",
     ]
     assert oct((check.out / "ledger_finance_drift.prom").stat().st_mode & 0o777) == (
         "0o644"
     )
 
 
-def test_textfile_mode_clean_writes_only_the_count(check):
+def test_textfile_mode_clean_writes_a_file_with_no_series(check):
+    # Issue 839: the clean file carries no series (the files count had no
+    # reader); its fresh mtime is what proves the check ran.
     check.workspace(*CLEAN_WORKSPACE)
     check.run("--textfile", str(check.out))
-    assert prom(check.out) == ["ledger_finance_drift_files 0"]
+    assert prom(check.out) == []
+    assert (
+        "# TYPE ledger_finance_drift_file gauge"
+        in (check.out / "ledger_finance_drift.prom").read_text()
+    )
 
 
 @pytest.mark.parametrize("failure", ["_down", "_broken", "no-workspace"])
 def test_a_check_that_cannot_run_exits_2_and_keeps_the_previous_file(check, failure):
     previous = check.out / "ledger_finance_drift.prom"
-    previous.write_text("ledger_finance_drift_files 0\n")
+    previous.write_text("# previous run\n")
     if failure == "no-workspace":
         check.put(AUTO_MEMORY, "x.md")
     else:
         check.workspace("AGENTS.md")
         (check.state / failure).touch()
     check.run("--textfile", str(check.out), expect=2)
-    assert previous.read_text() == "ledger_finance_drift_files 0\n"
+    assert previous.read_text() == "# previous run\n"
     assert [p.name for p in check.out.iterdir()] == ["ledger_finance_drift.prom"]
 
 

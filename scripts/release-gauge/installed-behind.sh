@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # scripts/release-gauge/installed-behind.sh [<deploy checkout>] - print every
 # host component whose installed copy is behind main (issue 734). Read-only:
-# it runs the release gauge's drift half (lifekit-release-gauge.sh
-# --installed-only) against the checkout into a temp directory, so the deploy
+# it runs the host gauges' installed section (scripts/host-gauge/lifekit-gauges.sh
+# --only installed) against the checkout into a temp directory, so the deploy
 # log and the lifekit_installed.prom gauge always agree on what "behind" means
 # (the install stamps in /var/lib/lifekit/installed/ against the paths each
 # component owns in scripts/release-gauge/components.txt at origin/main).
@@ -19,7 +19,7 @@
 # line is the component's installer, run as the host step its docs/runbook.md
 # section names.
 #
-# Env: LIFEKIT_INSTALLED_DIR and RELEASE_STACK_REF, passed through to the gauge.
+# Env: LIFEKIT_INSTALLED_DIR and RELEASE_STACK_REF, passed through to the collector.
 # INSTALLED_STEPS_FILE (optional): also write, one JSON array, an entry per
 # behind or unstamped component naming the exact installer command to run
 # (issue 844): {"component", "why": "behind"|"unstamped", "kind": "host"|"deploy"|"unknown",
@@ -36,7 +36,7 @@ stamps="${LIFEKIT_INSTALLED_DIR:-/var/lib/lifekit/installed}"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 RELEASE_STACK_REPO="$repo" LIFEKIT_INSTALLED_DIR="$stamps" \
-  bash "$here/lifekit-release-gauge.sh" --installed-only "$out" || {
+  bash "$here/../host-gauge/lifekit-gauges.sh" --only installed "$out" || {
   echo "installed drift: could not read the install stamps against $repo (output above)" >&2
   exit 2
 }

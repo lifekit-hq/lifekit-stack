@@ -5,15 +5,19 @@ vault's Data flow table (store, path, format). `scripts/lint/actor-contracts.py`
 unit file grants or names a write this file does not declare (docs/runbook.md, "Actor data
 contracts"). Network peers, the Docker API and repo code are not stores and are named in prose.
 
-## host-group-gauge.service
+## lifekit-gauges.service
 
-Reads /sys/fs/cgroup and /proc only.
+Reads /sys/fs/cgroup, /proc, `df /tmp` and systemctl; the install stamps under
+`/var/lib/lifekit/installed` and the repo checkout's `origin/main` (no Data flow row); the
+Claude Code session logs (`~/.claude/projects`, the gateway's through `docker exec`; no Data
+flow row); the provider through quota-axi (which keeps its own response cache, a cache and not
+a store) and GitHub over `gh`.
 
 ### Writes
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| gauges | `/var/lib/node_exporter/textfile/host_group.prom` | prom text | host-group-gauge.sh |
+| gauges | `/var/lib/node_exporter/textfile` | prom text | lifekit-gauges.sh (host_group, tmp_usage, host_unit, lifekit_installed, claude_quota, claude_quota_share and weekly_release .prom) |
 
 ### Never touches
 

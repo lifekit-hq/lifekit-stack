@@ -40,19 +40,15 @@ gateway config. A successful flip clears the file; reaching "until" clears it to
 which allows BACKOFF_FAILURES fresh attempts. A pass that needs no flip clears a
 count below BACKOFF_FAILURES, so only back-to-back failures add up. auth-mode.sh
 status shows it.
-When only the mode cannot be read (auth-mode.sh retries its reads first) the pass still writes a fresh textfile - openclaw_api_auth_mode{mode=
-"unreadable"} 1, no billing sample, the spend metrics when the estimate worked -
-so the metric is not stale, and exits 2. A broken config file writes nothing.
+When only the mode cannot be read (auth-mode.sh retries its reads first) the pass still writes a fresh textfile - the spend metric when the estimate worked -
+so the file is not stale, and exits 2. A broken config file writes nothing.
 
-Metrics (openclaw_api_spend.prom):
-  openclaw_api_spend_usd{window="since_topup|month"}   estimated dollars
-  openclaw_api_credit_usd                              credit.json credit_usd
+Metrics (openclaw_api_spend.prom; the spend, credit, mode, billing and unpriced-token
+series had no reader and were dropped in issue 839 - `report --json` still shows the
+estimate with its unpriced tokens, and `auth-mode.sh status` the mode and billing):
   openclaw_api_credit_used_percent                     since_topup / credit * 100
-  openclaw_api_auth_mode{mode="api|subscription|mixed|unreadable"} 1 for the current mode
-  openclaw_api_key_billing_disabled                    1 when a profile is disabled for billing
   openclaw_api_key_probe_ok                            1 ok, 0 refused (api mode only)
   openclaw_api_fallback_active{reason}                 1 while the guard's fallback stands
-  openclaw_api_spend_unpriced_tokens                   tokens priced at 'default'
 """
 
 from __future__ import annotations
@@ -332,52 +328,14 @@ def esc(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def render_prom(
-    est: dict | None, state: dict, probe: str | None, marker: dict | None
-) -> str:
+def render_prom(est: dict | None, probe: str | None, marker: dict | None) -> str:
     metrics: list[tuple[str, str, list[tuple[str, float]]]] = []
     if est:
-        metrics += [
-            (
-                "openclaw_api_spend_usd|Estimated API spend in USD at list prices.",
-                "gauge",
-                [
-                    ('{window="since_topup"}', est["since_topup_usd"]),
-                    ('{window="month"}', est["month_usd"]),
-                ],
-            ),
-            (
-                "openclaw_api_credit_usd|Prepaid API credit in USD (scripts/openclaw-auth/credit.json).",
-                "gauge",
-                [("", est["credit_usd"])],
-            ),
+        metrics.append(
             (
                 "openclaw_api_credit_used_percent|Share of the credit estimated spent since its start date.",
                 "gauge",
                 [("", est["used_percent"])],
-            ),
-            (
-                "openclaw_api_spend_unpriced_tokens|Tokens priced at the default rate because prices.json has no row for their model.",
-                "gauge",
-                [("", est["unpriced_tokens"])],
-            ),
-        ]
-    metrics += [
-        (
-            "openclaw_api_auth_mode|1 for the mode OpenClaw's anthropic models run in.",
-            "gauge",
-            [
-                (f'{{mode="{m}"}}', int(state["mode"] == m))
-                for m in (*MODES, UNREADABLE)
-            ],
-        ),
-    ]
-    if state["mode"] != UNREADABLE:  # no state read, no billing claim
-        metrics.append(
-            (
-                "openclaw_api_key_billing_disabled|1 when OpenClaw disabled an anthropic:api-key profile for billing.",
-                "gauge",
-                [("", int(bool(state.get("billingDisabled"))))],
             )
         )
     if probe is not None:
@@ -401,7 +359,7 @@ def render_prom(
         name, helptext = head.split("|", 1)
         lines += [f"# HELP {name} {helptext}", f"# TYPE {name} {kind}"]
         lines += [f"{name}{labels} {value}" for labels, value in samples]
-    return "\n".join(lines) + "\n"
+    return "".join(f"{line}\n" for line in lines)
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -577,9 +535,7 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
         marker_path.unlink(missing_ok=True)  # api mode is back: the fallback is over
         marker = None
     if args.textfile:
-        write_atomic(
-            Path(args.textfile) / PROM_NAME, render_prom(est, state, probe, marker)
-        )
+        write_atomic(Path(args.textfile) / PROM_NAME, render_prom(est, probe, marker))
     return code or (2 if est is None or mode_error else 0)
 
 

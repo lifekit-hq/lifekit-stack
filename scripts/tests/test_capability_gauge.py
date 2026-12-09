@@ -837,7 +837,7 @@ def test_the_unit_runner_refuses_any_unexpected_definition(tmp_path, bad):
     assert "error" in doc and "units" not in doc
 
 
-def test_the_gauge_runs_the_installed_unit_runner_as_root_before_the_pass():
+def test_the_gauge_runs_the_installed_unit_runner_as_root_before_the_pass(tmp_path):
     service = unit("lifekit-capability-gauge.service")["Service"]
     pre = service["ExecStartPre"].split()
     # "+": root for this line only; "-": a failing runner costs the pass nothing.
@@ -846,9 +846,24 @@ def test_the_gauge_runs_the_installed_unit_runner_as_root_before_the_pass():
     assert pre[pre.index("--admin") + 1] == "__ADMIN_USER__"
     assert service["RuntimeDirectory"] == "lifekit-capability-gauge"
     assert load("capability_gauge", PY).UNIT_RESULTS == pre[pre.index("--out") + 1]
-    install = (REPO / "scripts/host-gauge/install-host-gauges.sh").read_text()
-    assert (
-        '"$SCRIPTS_DIR/capability-gauge/write_contract_units.py" \\\n'
-        "  /usr/local/lib/lifekit/write_contract_units.py"
-    ) in install
-    assert "install -D -o root -g root -m 755" in install
+    # The installer puts the runner copy exactly where ExecStartPre runs it
+    # (an INSTALL_ROOT run: no root, systemctl stubbed out).
+    root, bindir = tmp_path / "root", tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "systemctl").write_text("#!/bin/sh\nexit 0\n")
+    (bindir / "systemctl").chmod(0o755)
+    proc = subprocess.run(
+        ["bash", str(REPO / "scripts/host-gauge/install-host-gauges.sh")],
+        env={
+            **os.environ,
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "INSTALL_ROOT": str(root),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    runner = root / pre[1].lstrip("/")
+    assert runner.read_bytes() == (GAUGE / "write_contract_units.py").read_bytes()
+    assert runner.stat().st_mode & 0o777 == 0o755
