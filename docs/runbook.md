@@ -8504,6 +8504,30 @@ K=~/.config/sops/age/keys.txt
 
   Then reinstall the npm plugins (above) and start the gateway with `bash scripts/deploy.sh`.
 
+**Retiring dead host data** (the owner's call, 2026-12-02: dead data is deleted
+only after a tar to an off-box backup whose listing is verified). `archive`
+puts any paths off-box as one set and checks it before you delete anything:
+
+```bash
+sudo RCLONE="$(grep -oP '^Environment=RCLONE=\K\S+' /etc/systemd/system/lifekit-offbox-backup.service)" \
+  python3 /srv/lifekit-stack/scripts/offbox-backup/offbox_backup.py archive <label> <path>...
+```
+
+It tars the paths (full host paths in the members, symlinks not followed) with
+zstd, encrypts to the same recipients as the nightly set, and uploads
+`lifekit/retired/<UTC stamp>-<label>/<label>.tar.zst.age` plus a `MANIFEST.json`
+(the paths, the ciphertext's sha256, the file and entry counts, a digest of the
+listing). It then fetches the object back, checks its sha256, decrypts it with
+the on-box key and lists the tar against the manifest. Delete the paths only
+after exit 0 and the `verified off-box: lifekit/retired/...` line. Any failure
+deletes that set and exits 1; so does a missing R2 value or
+`OFFBOX_BACKUP_AGE_IDENTITY` (one `not configured` line, nothing uploaded).
+Run it as root for data `lifekit` cannot read; the `RCLONE` above is the units'
+pinned rclone, since Debian's cannot upload to R2 (above). Retention never
+touches `retired/`: those sets stay until removed by hand with `rclone purge
+offbox:<bucket>/lifekit/retired/<stamp>-<label>`. Restore as above:
+`age -d -i $K <label>.tar.zst.age | zstd -dc | sudo tar -x -C /`.
+
 **Undo:** `sudo systemctl disable --now lifekit-offbox-backup.timer
 lifekit-offbox-verify.timer && sudo rm
 /etc/systemd/system/lifekit-offbox-{backup,verify}.{service,timer} && sudo
