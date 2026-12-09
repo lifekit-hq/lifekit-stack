@@ -16,8 +16,9 @@
 # is behind main or unstamped is installed, in this order, before the installed
 # host components report reads the stamps again. The order follows the deploy's
 # OpenClaw phases (plugin files, shared skills, agents, persona blocks), then
-# the cron rows: skills (secondmate-relay's relay.sh) before today-brief-fleet
-# (the brief runs it), agents before needs-you-digest (the digest checks the
+# the cron rows: skills (every declared skill, secondmate-relay among them, under
+# the one `skills` stamp) before today-brief-fleet (the brief runs its
+# relay.sh), agents before needs-you-digest (the digest checks the
 # reader), and kit-cron-models last so it pins every Kit row the others edit.
 
 # The deploy account's Claude Code home and the workspace pointers
