@@ -2129,8 +2129,8 @@ not a notification channel and adds no rule.
   install or drift left after it fails the deploy (output above the red line). A box with no
   agent workspace skips with a note. A merge that changes a block, an agent definition or the
   script reaches every live `SOUL.md` this way, with no operator step.
-- **Learnclaw:** the deploy rewrites its `SOUL.md` from git (`ensure-learnclaw.sh`), which
-  then re-applies the block, before the deploy's own run above. The other agents' templates
+- **Learnclaw:** the deploy rewrites its `SOUL.md` from git (`ensure-agents.sh`, "Agent
+  declarations check"), which then re-applies the block, before the deploy's own run above. The other agents' templates
   in `defaults/agents/<id>/workspace/` stay hand-copied, as with the answer-shape section.
 - **Externally blocked:** an item that waits on someone outside the fleet is a state on the
   fleet page, never a message and never a stalled row (`scripts/fleet-publisher/README.md`).
@@ -2166,7 +2166,7 @@ decision 0016); this repo carries it into the persona of every agent with a door
 - **One source:** `defaults/agents/shared/a2a-envelope.md`, between its `lifekit:a2a-envelope`
   marker lines, spliced into each workspace's `SOUL.md` by the same
   `scripts/ensure-dev-problem-block.sh` as the block above (all shared blocks in one pass; a lone or
-  reversed marker for any of them leaves the whole file alone). `ensure-learnclaw.sh` re-applies it.
+  reversed marker for any of them leaves the whole file alone). `ensure-agents.sh` re-applies it.
   `scripts/tests/test_dev_problem_block.py` asserts the envelope fields and the ack text.
 - **Ledger:** its persona (finance-sentry `agent/ledger`, pinned by `scripts/ledger-persona/PIN`)
   carries a pointer to this block, not a second envelope text; the pin is at the commit that
@@ -2198,7 +2198,7 @@ decision 0019, at the persona level.
 
 - **One source:** `defaults/agents/shared/receipts.md`, between its `lifekit:receipts` marker
   lines, spliced by the same `scripts/ensure-dev-problem-block.sh` as the two blocks above (all
-  three in one pass; `ensure-learnclaw.sh` re-applies them). Ledger's `ledger-persona.py check`
+  three in one pass; `ensure-agents.sh` re-applies them). Ledger's `ledger-persona.py check`
   exempts this block's devclaw mention, as it does the dev-problems block.
 - **Drift check:** `scripts/ensure-dev-problem-block.sh --check` writes nothing and exits 1 when
   any workspace (all of `agents/*/workspace`, so an agent defined later is covered) lacks a
@@ -2209,10 +2209,10 @@ decision 0019, at the persona level.
 - **Agents with no door:** an agent whose `defaults/agents/<id>/agent.json` denies the devclaw
   intake tool and ships `tools.agentToAgent.send: []` (today the reader) can
   reach neither door and answers in a parseable format, so the script gives it none of the three
-  blocks and `--check` skips it (`no door reachable` on stdout). Its own ensure script rewrites
+  blocks and `--check` skips it (`no door reachable` on stdout). `ensure-agents.sh` rewrites
   its `SOUL.md` from git on each deploy, which leaves `--check` green. Any other agent, including
   one with no definition in the repo such as Ledger, gets the blocks.
-- **The doors:** the agent-to-agent allow list (#683, `ensure-reader-agent.sh`) and the intake
+- **The doors:** the agent-to-agent allow list (#683, "Agent declarations check") and the intake
   door ("Intake door", #686), which cannot refuse: a hand-off that fails is spooled and filed
   later, so the failure is never the owner's to carry.
 
@@ -3276,16 +3276,15 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   stays on. Each agent's definition ships who it may message as
   `tools.agentToAgent.send` in `defaults/agents/<id>/agent.json`: Kit `["*"]`, Ledger
   (`finance`), learnclaw and career `["kit"]`, the reader `[]`.
-  `tools.agentToAgent.allow` is every agent the repo defines (each `defaults/agents/<id>` with a
-  `workspace/`, plus Ledger's id from `scripts/ledger-persona/ledger-persona.py`'s default
-  workspace) except the ones that ship `send: []`, and never the reader. So learnclaw and
-  career cannot reach Ledger, and only Kit reaches Ledger.
-  `scripts/ensure-reader-agent.sh` derives the list and the sends on every deploy and converges
+  `tools.agentToAgent.allow` is every enabled row of `scripts/agents/manifest.yaml` (Ledger is
+  the `finance` row) whose definition ships a non-empty `send`, so never the reader. So learnclaw
+  and career cannot reach Ledger, and only Kit reaches Ledger.
+  `scripts/agents/reconcile.py` derives the list and the sends on every deploy and converges
   them with `openclaw config patch` (the allow list, and only the `send` key of each agent that
-  has a live entry; an agent not installed on the box gets no entry), so a new agent definition
-  (a `workspace/` plus an `agent.json` with its `send`) joins without an edit to the script; a
-  definition with no `send` list is refused, and `--check` fails when the live list or any live
-  send differs. OpenClaw (2026.11.4 schema) has no one-way rule: the requester and the target
+  has a live entry; an agent not installed on the box gets no entry), so a new agent (a row plus
+  its `defaults/agents/<id>/agent.json` with its `send`) joins without a code change; a
+  definition with no `send` list, or one with no row, is refused, and `--check` fails when the
+  live list or any live send differs ("Agent declarations check"). OpenClaw (2026.11.4 schema) has no one-way rule: the requester and the target
   must both match the global allow list, and an agent's own `send` only narrows its outbound
   sends inside it. So the reader stays out of the list, which also means it cannot send to Kit;
   a list that reaches the reader (`reader`, `*` or a trailing `*` pattern) is refused.
@@ -3334,14 +3333,15 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
 2. Apply the agent entry (host state, merged into the live config):
    `docker exec -i openclaw-openclaw-gateway-1 openclaw config patch --stdin < defaults/agents/reader/agent.json`.
    Read the apply hint it prints: restart the gateway only if it says the keys need it.
-3. `scripts/ensure-reader-agent.sh` (the deploy runs it too): installs the contract into
-   `/srv/openclaw/config/agents/reader/workspace`, allowlists the door script, and ends with
-   `reader agent verified` only when the live entry equals the shipped one, nothing is bound to the
-   reader, the reader is unreachable by other agents (`tools.agentToAgent` off, or on with a
-   non-empty `tools.agentToAgent.allow` that excludes it; enabled with no allow list is refused, and
-   the script sets the list and each agent's `send` to the repo's definitions when it is on, a
-   re-run changes nothing) and the
-   reader's allowlist is exactly the door script.
+3. `bash scripts/ensure-agents.sh` (the deploy runs it too): installs the contract into
+   `/srv/openclaw/config/agents/reader/workspace` and allowlists the door script, the latter only
+   when the live entry equals the shipped one and nothing is bound to the reader. Then
+   `python3 scripts/agents/reconcile.py --check reader` prints `reader ok` only when, on top of
+   that, the reader is unreachable by other agents (`tools.agentToAgent` off, or on with a
+   non-empty `tools.agentToAgent.allow` that excludes it; enabled with no allow list is drift, and
+   the install sets the list and each agent's `send` to the repo's definitions when it is on, a
+   re-run changes nothing) and the reader's allowlist is exactly the door script
+   ("Agent declarations check").
 4. `scripts/ensure-skills.sh` installs the skill into the reader's workspace (its manifest row), then
    `scripts/ensure-doc-door.sh` moves the `doc-door` job to the reader. `needs-you-mail-reader` stays on Kit as `scripts/cron/manifest.yaml`
    declares it (the digest stays on Kit too); moving it to the reader is a manifest change, applied
@@ -3649,10 +3649,11 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
   - `record.py ask --part focus|backlog|track --change C --why W --checked F` files the focus
     list, Backlog or track change as a call (`class any.direction`, row M17) on the Calls page
     and writes nothing. `LEARNING_RELAY` overrides the relay command (tests).
-- **Install:** the deploy. The post-up phase runs `scripts/ensure-learnclaw.sh`, which copies the
-  contract into the learnclaw workspace, then `scripts/ensure-skills.sh`, which installs the three
+- **Install:** the deploy. The post-up phase runs `scripts/ensure-agents.sh`, which copies the
+  contract into the learnclaw workspace (its row in `scripts/agents/manifest.yaml`, "Agent
+  declarations check"), then `scripts/ensure-skills.sh`, which installs the three
   declared skills; the skill check reports, read-only, whether each is on the agent's skill
-  allowlist ("Skill declarations check"). A box without the workspace skips with a note. `install-workspace-pointers.sh` and the openclaw-config mirror include learnclaw too.
+  allowlist ("Skill declarations check"). A box without the workspace or the agent skips with a note. `install-workspace-pointers.sh` and the openclaw-config mirror include learnclaw too.
 - **How it is invoked:**
   - The owner's own chat with learnclaw: the OpenClaw Control UI, or the `reading` Telegram bot once
     enabled. These are the only routes that record a row, since a row holds the owner's own words.
@@ -3676,7 +3677,7 @@ docker exec "$G" openclaw agents add learnclaw \
   --agent-dir /home/node/.openclaw/agents/learnclaw/agent \
   --model anthropic/claude-sonnet-5-5 --non-interactive --json
 # 2. As lifekit: install the contract and the skills, drop the bootstrap stub.
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw.sh
+sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-agents.sh
 sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh
 sudo -u lifekit rm -f /srv/openclaw/config/agents/learnclaw/workspace/BOOTSTRAP.md
 # 3. The entry: identity, description, the skill allowlist, the coding tool profile.
@@ -3828,8 +3829,8 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
   `/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror`. `learnharness-sync.service` refreshes
-  it after each pull (`ExecStartPost`, same files and modes, `--delete`); `ensure-learnclaw.sh` creates the
-  directory. No path was added to the agent's file access. The row's tool
+  it after each pull (`ExecStartPost`, same files and modes, `--delete`); `ensure-agents.sh` creates the
+  directory (learnclaw's `dirs` in `scripts/agents/manifest.yaml`). No path was added to the agent's file access. The row's tool
   allow-list is exactly `read`, which the script re-checks on the live row: no exec, no write, no
   `sessions_spawn`, no web, no send tool. It does not touch the `learning-record` skill.
 - **The row.** `scripts/ensure-learnclaw-morning.sh` declares `learnclaw-morning`: agent `learnclaw`,
@@ -3930,7 +3931,7 @@ absent, just before its "## Voice" section (at the end when there is none). A fi
 the heading stays byte-identical; nothing else in any file is rewritten, so a second run adds
 nothing. A persona with no workspace on the box (`health`, `learning` and `social` were retired
 2026-10-07) is skipped with a note. `reader` is also rewritten from the seed by
-`ensure-reader-agent.sh` on every deploy, so it carries the block either way.
+`ensure-agents.sh` on every deploy, so it carries the block either way.
 
 **Operator step after the PR merges** (as `lifekit`, from `/srv/lifekit-stack`; the deploy does not
 run it):
@@ -4108,10 +4109,10 @@ python3 -c 'import json, sys; [print(json.loads(l)["id"]) for l in open(sys.argv
 # 3. Re-install the declared skills (workout-log among them), drop the workspace copies of the two retired commands, re-apply
 #    learnclaw-morning without its count line (the same step as #920), and re-apply learnclaw's
 #    workspace AGENTS.md, which now says the morning message has at most 3 lines (the deploy's
-#    OpenClaw phase runs ensure-learnclaw.sh too; a second run is a no-op).
+#    OpenClaw phase runs ensure-agents.sh too; a second run is a no-op).
 bash /srv/lifekit-stack/scripts/ensure-skills.sh
 /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
-/srv/lifekit-stack/scripts/ensure-learnclaw.sh
+bash /srv/lifekit-stack/scripts/ensure-agents.sh
 rm -f /srv/openclaw/config/agents/kit/workspace/skills/workout-log/nudge.sh \
   /srv/openclaw/config/agents/kit/workspace/skills/workout-log/day-check.sh
 ```
@@ -4131,7 +4132,8 @@ declares every skill the repo ships, one row each (name, the agent or agents tha
 copy, setup command or probe), and `scripts/skills/reconcile.py` is the one reconciler (issues 842, 912).
 It replaced the per-skill `ensure-needs-you.sh`, `ensure-secondmate-relay.sh`, `ensure-workout-log.sh`,
 `ensure-video-eval.sh`, `ensure-job-queue.sh` and `ensure-youtube-transcript.sh`, and the skill halves of
-`ensure-learnclaw.sh` and `ensure-doc-door.sh`.
+`ensure-learnclaw.sh` (since replaced by the agents reconciler, "Agent declarations check") and
+`ensure-doc-door.sh`.
 
 - `reconcile.py --check` writes nothing. It prints one line per declared skill and agent (and one per
   shared copy): `ok`, or `drift` naming why (a file differs from git, the skill is not loaded or comes from
@@ -4147,7 +4149,7 @@ It replaced the per-skill `ensure-needs-you.sh`, `ensure-secondmate-relay.sh`, `
 - `reconcile.py --list` prints the declared rows and needs no gateway.
 
 The deploy's OpenClaw post-up phase runs `scripts/ensure-skills.sh` (`apply --no-check`, after the
-learnclaw contract and before the doc-door job, whose gate needs the installed `door.py`); a failed install
+declared agents and before the doc-door job, whose gate needs the installed `door.py`); a failed install
 fails the deploy at the end. `scripts/check-skill-declarations.sh` runs `--check` on every deploy, path gate
 or not, and fails the deploy at the end on any non-zero exit. A red deploy here means git and live disagree:
 
@@ -4160,6 +4162,55 @@ or not, and fails the deploy at the end on any non-zero exit. A red deploy here 
 
 A new skill is a directory under `skills/` plus its row; `scripts/tests/test_skills_reconcile.py` fails on a
 skill directory no row declares.
+
+## Agent declarations check
+
+An agent is a live entry in the gateway config plus the files the repo owns in its workspace.
+`scripts/agents/manifest.yaml` declares every OpenClaw agent the repo knows, one row each (name,
+workspace, model, the `defaults/agents/<id>/agent.json` that ships its entry, `enabled`, and any
+workspace contract, directories, exec allowlist or `unbound`), and `scripts/agents/reconcile.py` is the
+one reconciler (issues 842, 913). It replaced `ensure-reader-agent.sh` and `ensure-learnclaw.sh`.
+The rest of an entry (identity, skills allowlist, channels, auth) stays host state: the reconciler
+creates no agent and deletes none.
+
+- `reconcile.py --check [<name>...]` writes nothing. It prints one line per declared agent and one
+  for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
+  workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
+  of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
+  `tools.agentToAgent.send` for the others); a channel binding on an `unbound` agent; an exec
+  allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
+  extra one); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
+  `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
+  (`enabled: false`) agent still live; or an allow list that is unset, reaches the reader or differs
+  from the declared one. Exit 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest
+  (including an `agent.json` with no row), 3 when it could not run (no gateway container, the lookup
+  matched two, or a read failed), 5 when an agent named on the command line has no live entry (the
+  doc-door and digest scripts read that as "the reader is not installed").
+- `reconcile.py apply` installs each contract byte for byte (then re-applies the shared `SOUL.md`
+  blocks) and creates the declared directories, for an agent with a live entry or a workspace; sets
+  the allow list and each live agent's `send` with one `openclaw config patch`; then allowlists the
+  declared exec commands, only on an entry that is the declared cap. It never writes any other key,
+  and a second run writes nothing. It runs the check after; it exits 4 when a step failed, and
+  touches nothing when two gateways match.
+- `reconcile.py --list` prints the declared rows and needs no gateway.
+
+The deploy's OpenClaw post-up phase runs `scripts/ensure-agents.sh` (`apply --no-check`, before the
+declared skills); a failed install fails the deploy at the end. `scripts/check-agent-declarations.sh`
+runs `--check` on every deploy, path gate or not, and fails the deploy at the end on any non-zero
+exit. A red deploy here means git and live disagree:
+
+- **A contract file, directory, send or the allow list drifted**: as `lifekit` from
+  `/srv/lifekit-stack`, `bash scripts/ensure-agents.sh`, then `bash scripts/check-agent-declarations.sh`.
+- **An entry differs from its `agent.json`, or the reader is bound**: re-apply the definition, dry-run
+  first: `docker exec -i "$G" openclaw config patch --stdin --dry-run < defaults/agents/<id>/agent.json`,
+  then without `--dry-run`; unbind with `openclaw agents unbind`. Then `ensure-agents.sh`, which
+  allowlists the reader's door only after that.
+- **No live entry**: create the agent as its own section says, or set the row's `enabled: false` in a
+  PR once it is retired; a retired agent still live is removed with `openclaw agents delete <id>`.
+- **Live is the intended design**: change the manifest or the agent's `agent.json` in a PR.
+
+A new agent is a row plus `defaults/agents/<id>/agent.json` (with its `send`);
+`scripts/tests/test_agents_reconcile.py` fails on a definition no row declares.
 
 ## Path-gated OpenClaw deploys
 
@@ -5514,7 +5565,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `youtube-transcript`, `job-queue`, `video-eval`, `needs-you`, `reader-agent`, `needs-you-digest`, `doc-door`, `learnclaw`, `dev-problem-block`, `answer-shape`, `secondmate-relay`, `workout-log`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `alert-inbox`, `config-sync`, `fleet-publisher`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `ops-door-escalate`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills`, `needs-you-digest`, `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `alert-inbox`, `config-sync`, `fleet-publisher`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `ops-door-escalate`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.

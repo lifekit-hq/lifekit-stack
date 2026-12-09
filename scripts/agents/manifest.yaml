@@ -1,0 +1,98 @@
+# The OpenClaw agents the repo declares (issue 842, stage 3 of 3; issue 913).
+#
+# An agent is a live entry (agents.entries.<id> in openclaw.json) plus a
+# workspace. This file is their one declaration, and scripts/agents/reconcile.py
+# is the one reconciler:
+#   reconcile.py --check   read-only; deploy.sh runs it on every deploy and goes
+#                          red on drift
+#   reconcile.py apply     installs the repo-owned workspace files, allowlists
+#                          the declared exec paths and converges agent-to-agent,
+#                          then checks; the deploy's OpenClaw phase runs it
+#                          through scripts/ensure-agents.sh
+#   reconcile.py --list    the declared rows, with no gateway
+#
+# The entry itself is host state: apply never creates, edits or deletes one
+# beyond the agent-to-agent keys below. Creating an agent is an operator step
+# (`openclaw config patch` with its tools file, docs/runbook.md "Agent
+# declarations check"); retiring one is `openclaw agents delete <id>`.
+#
+# Field reference:
+#   name       the agent id (unique)
+#   enabled    true: the entry is live (in the config and in `openclaw agents
+#              list`) and matches this row; false: retired, the entry must be gone
+#   workspace  the agent's workspace inside the gateway, as `openclaw agents
+#              list --json` shows it (host path: the same under
+#              /srv/openclaw/config instead of /home/node/.openclaw)
+#   model      the entry's model (its primary, when the entry carries a mapping)
+#   tools      defaults/agents/<id>/agent.json: the keys the repo ships for the
+#              entry, as one `openclaw config patch`. Every key it ships under
+#              agents.entries.<id> is compared with live (lists in any order),
+#              except name and description; a file that ships tools.allow (a
+#              tool cap) also requires tools.profile unset. Each one ships
+#              tools.agentToAgent.send: whom the agent may message.
+#   contract   files under defaults/agents/<id>/workspace the repo owns: written
+#              over the live workspace (0644) on every apply. Only agents whose
+#              persona changes through this repo; the shared persona blocks
+#              scripts/ensure-dev-problem-block.sh puts into SOUL.md are kept.
+#   dirs       {<dir under the workspace>: <mode>} apply creates
+#   exec_allowlist
+#              the exact exec allowlist (`openclaw approvals`) of the agent:
+#              apply adds each path, and --check wants nothing else
+#   unbound    true: no channel binding; the agent runs only from cron jobs
+#
+# Agent-to-agent (when tools.agentToAgent.enabled is on): the global
+# tools.agentToAgent.allow is every enabled agent here whose tools ship a
+# non-empty send, and each live agent's send is the one its tools ship. apply
+# converges both with `openclaw config patch`; --check refuses any difference,
+# an empty allow list, or one that reaches an agent shipping send [] (the
+# reader). docs/runbook.md, "Reader agent".
+
+agents:
+  # The front door. Its persona is hand-copied from defaults/agents/kit/workspace
+  # and edited live, so the repo owns no file of it.
+  - name: kit
+    enabled: true
+    workspace: /home/node/.openclaw/agents/kit/workspace
+    model: anthropic/claude-opus-5-5
+    tools: defaults/agents/kit/agent.json
+
+  # Ledger. Its AGENTS.md is composed from finance-sentry
+  # (scripts/ledger-persona), so the workspace id is that installer's.
+  - name: finance
+    enabled: true
+    workspace: /home/node/.openclaw/agents/finance/workspace
+    model: anthropic/claude-sonnet-5-5
+    tools: defaults/agents/finance/agent.json
+
+  # Paused (career-weekly is off), but the entry and its bot stay.
+  - name: career
+    enabled: true
+    workspace: /home/node/.openclaw/agents/career/workspace
+    model: anthropic/claude-sonnet-5-5
+    tools: defaults/agents/career/agent.json
+
+  # The learning loop (docs/runbook.md, "learnclaw (the learning loop)"). Its
+  # skills are rows of scripts/skills/manifest.yaml; learnharness-mirror is
+  # where learnharness-sync copies the LearnHarness record, inside the
+  # workspace because learnclaw-morning has only the read tool (#611).
+  - name: learnclaw
+    enabled: true
+    workspace: /home/node/.openclaw/agents/learnclaw/workspace
+    model: anthropic/claude-sonnet-5-5
+    tools: defaults/agents/learnclaw/agent.json
+    contract: [AGENTS.md, SOUL.md, IDENTITY.md, skills/README.md]
+    dirs:
+      learnharness-mirror: "0750"
+
+  # The one agent that reads untrusted text (docs/runbook.md, "Reader agent").
+  # Its tools file is the whole tool cap, proved by scripts/reader-canary/run.sh
+  # before the operator applies it; its one command is the door script.
+  - name: reader
+    enabled: true
+    workspace: /home/node/.openclaw/agents/reader/workspace
+    model: anthropic/claude-sonnet-5-5
+    tools: defaults/agents/reader/agent.json
+    contract: [AGENTS.md, SOUL.md, IDENTITY.md, skills/README.md]
+    exec_allowlist:
+      - /home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.py
+    unbound: true

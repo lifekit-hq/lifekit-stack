@@ -176,7 +176,9 @@ GATEWAY_SCRIPTS = [
     ["scripts/capability-gauge/lifekit-capability-gauge.sh"],
     ["scripts/video-eval.sh", "status", "video-x"],
     ["scripts/openclaw-auth/auth-mode.sh", "status"],
+    ["scripts/check-agent-declarations.sh"],
     ["scripts/check-skill-declarations.sh"],
+    ["scripts/ensure-agents.sh"],
     ["scripts/ensure-doc-door.sh"],
     ["scripts/ensure-finance-pulse.sh"],
     ["scripts/ensure-fleet-gate.sh"],
@@ -186,7 +188,6 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-learnclaw-morning.sh"],
     ["scripts/ensure-leetcode-daily.sh"],
     ["scripts/ensure-needs-you-digest.sh"],
-    ["scripts/ensure-reader-agent.sh"],
     ["scripts/ensure-skills.sh"],
     ["scripts/ensure-today-brief-fleet.sh"],
     ["scripts/ensure-video-drop-door.sh"],
@@ -248,3 +249,12 @@ def test_the_skill_install_writes_nothing_when_two_gateways_match(host):
     skills = Path(host.env["OPENCLAW_CONFIG_DIR"]) / "agents/kit/workspace/skills"
     assert sorted(x.name for x in skills.iterdir()) == ["doc-door"]
     assert not (Path(host.env["OPENCLAW_CONFIG_DIR"]) / "skills").exists()
+
+
+def test_the_agents_install_writes_nothing_when_two_gateways_match(host):
+    host.containers([TWIN, PROD])
+    p = host.run(["bash", str(REPO / "scripts/ensure-agents.sh")])
+    assert p.returncode != 0
+    agents = Path(host.env["OPENCLAW_CONFIG_DIR"]) / "agents"
+    for a in ("learnclaw", "reader"):
+        assert list((agents / a / "workspace").iterdir()) == []

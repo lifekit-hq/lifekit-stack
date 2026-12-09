@@ -14,7 +14,7 @@
 #
 # A persona with no workspace on this box (health, learning and social were
 # retired 2026-10-07) is skipped with a note and does not fail the run; the
-# reader seed in git already carries the block, and ensure-reader-agent.sh
+# reader seed in git already carries the block, and scripts/ensure-agents.sh
 # rewrites the live reader file from it on every deploy.
 #
 # Run on the VPS host as lifekit, from the repo checkout:

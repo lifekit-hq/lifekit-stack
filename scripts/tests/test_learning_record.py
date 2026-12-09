@@ -1,5 +1,6 @@
-"""learnclaw's learning-record skill and its ensure script (docs/runbook.md,
-"learnclaw (the learning loop)").
+"""learnclaw's learning-record skill (docs/runbook.md, "learnclaw (the learning
+loop)"). Its workspace contract is scripts/agents/reconcile.py's, tested in
+test_agents_reconcile.py.
 
 The vault is a temporary git repo holding a learning page shaped like the real
 one and a stub bin/lint.sh that speaks the real lint's --changed --tsv output:
@@ -23,8 +24,6 @@ import skill_install
 
 REPO = Path(__file__).resolve().parents[2]
 RECORD = REPO / "skills/learning-record/record.py"
-ENSURE = REPO / "scripts/ensure-learnclaw.sh"
-CONTRACT = REPO / "defaults/agents/learnclaw/workspace"
 
 PAGE = """\
 ---
@@ -675,54 +674,7 @@ def test_append_waits_for_a_writer_holding_the_page_lock(vault):
     assert len(table_rows(vault)) == 2
 
 
-# --- the ensure script ---------------------------------------------------------------------
-
-
-def ensure(tmp_path, *, workspace=True):
-    state = tmp_path / "state"
-    ws = state / "agents/learnclaw/workspace"
-    if workspace:
-        ws.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run(
-        ["bash", str(ENSURE)],
-        env={
-            **os.environ,
-            "OPENCLAW_CONFIG_DIR": str(state),
-            "LIFEKIT_INSTALLED_DIR": str(tmp_path / "stamps"),
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return r, ws
-
-
-def test_ensure_writes_the_git_contract_over_the_live_one(tmp_path):
-    ws = tmp_path / "state/agents/learnclaw/workspace"
-    ws.mkdir(parents=True)
-    (ws / "AGENTS.md").write_text("edited live\n")
-    (ws / "memory").mkdir()
-    (ws / "memory/2026-10-28.md").write_text("notes\n")
-    r, ws = ensure(tmp_path)
-    assert r.returncode == 0, r.stderr
-    for f in ("AGENTS.md", "IDENTITY.md", "skills/README.md"):
-        assert (ws / f).read_bytes() == (CONTRACT / f).read_bytes()
-    # SOUL.md is the git persona plus the shared persona blocks the
-    # deploy puts back after the copy (scripts/ensure-dev-problem-block.sh).
-    shared = "\n\n".join(
-        (REPO / f"defaults/agents/shared/{n}.md").read_text().strip("\n")
-        for n in ("dev-problems", "a2a-envelope", "receipts")
-    )
-    assert (ws / "SOUL.md").read_text() == (
-        (CONTRACT / "SOUL.md").read_text().rstrip("\n") + "\n\n" + shared + "\n"
-    )
-    assert (ws / "memory/2026-10-28.md").read_text() == "notes\n"
-
-
-def test_ensure_skips_a_box_without_learnclaw_and_succeeds(tmp_path):
-    r, ws = ensure(tmp_path, workspace=False)
-    assert r.returncode == 0 and "no workspace for agent 'learnclaw'" in r.stdout
-    assert not ws.exists()
+# --- the skill ----------------------------------------------------------------------------
 
 
 # The skill itself is a row of scripts/skills/manifest.yaml (issue 912).

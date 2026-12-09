@@ -8,8 +8,8 @@
 # The job runs as the `reader` agent (docs/runbook.md, "Reader agent"): the one
 # agent that reads untrusted text and holds no write, send, web or delegation
 # tool, its only command the door script by path. Until the operator has applied
-# the reader (ensure-reader-agent.sh --check fails with "not installed") this
-# script leaves the job where it is. DOC_DOOR_AGENT=kit moves it back
+# the reader (scripts/agents/reconcile.py --check reader exits 5, not installed)
+# this script leaves the job where it is. DOC_DOOR_AGENT=kit moves it back
 # (rollback); the doc-door row of the skill manifest then names kit too, since
 # the job runs the agent's own copy of door.py and this script refuses without it.
 #
@@ -75,13 +75,14 @@ if [ "$AGENT" != reader ] && [ ! -d "$workspace" ]; then
   exit 0
 fi
 if [ "$AGENT" = reader ]; then
-  # The cap first: the job moves only to a reader whose live entry is the shipped one.
+  # The cap first: the job moves only to a reader whose live entry is the declared
+  # one (scripts/agents/manifest.yaml). Exit 5 = no live reader entry yet.
   rc=0
-  "${repo_root}/scripts/ensure-reader-agent.sh" --check || rc=$?
+  python3 "${repo_root}/scripts/agents/reconcile.py" --check reader || rc=$?
   case "$rc" in
     0) ;;
-    3) echo "reader agent not installed: ${SKILL} stays where it is (docs/runbook.md, \"Reader agent\")"; exit 0 ;;
-    *) [ "$CRON_CHECK" = 0 ] || cron_check_fail "ensure-reader-agent.sh --check failed (exit $rc): the agent this job belongs on is unknown"; exit "$rc" ;;
+    5) echo "reader agent not installed: ${SKILL} stays where it is (docs/runbook.md, \"Reader agent\")"; exit 0 ;;
+    *) [ "$CRON_CHECK" = 0 ] || cron_check_fail "agents reconcile.py --check reader failed (exit $rc): the agent this job belongs on is unknown"; exit "$rc" ;;
   esac
 fi
 gate_src="${repo_root}/scripts/doc-door-gate"

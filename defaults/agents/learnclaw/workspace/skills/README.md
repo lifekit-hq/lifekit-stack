@@ -10,7 +10,7 @@ The agent's allowlist is `agents.entries.learnclaw.skills` in the live `openclaw
 | `leetcode-daily` | The daily LeetCode problem: the cron's pick and send, recording a problem done or skipped, and the weekly solved count Kit's check-in reads. Writes only through `learning-record`. |
 | `learnharness` | Reading the LearnHarness learning record (sessions, answers, thinking, confidence, knowledge graph) from the synced copy at `~/.life-state/learnharness/data`. Read-only; LearnHarness's own skill, unedited. |
 
-All three are rows of `scripts/skills/manifest.yaml`, installed into this workspace by `scripts/ensure-skills.sh` on every deploy. `learnharness` is fetched from upstream (amosblomqvist/learnharness) at a pinned commit and checked file by file; it is never copied into this repo or edited. `learning-record` and `leetcode-daily` are vendored in this repo (`skills/learning-record/`, `skills/leetcode-daily/`). `scripts/ensure-learnclaw.sh` installs `AGENTS.md`, `SOUL.md`, `IDENTITY.md` and this file.
+All three are rows of `scripts/skills/manifest.yaml`, installed into this workspace by `scripts/ensure-skills.sh` on every deploy. `learnharness` is fetched from upstream (amosblomqvist/learnharness) at a pinned commit and checked file by file; it is never copied into this repo or edited. `learning-record` and `leetcode-daily` are vendored in this repo (`skills/learning-record/`, `skills/leetcode-daily/`). `scripts/ensure-agents.sh` installs `AGENTS.md`, `SOUL.md`, `IDENTITY.md` and this file (learnclaw's row in `scripts/agents/manifest.yaml`).
 
 ## Check
 

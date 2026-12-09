@@ -14,8 +14,8 @@
 #   configure  apply compose/openclaw-gateway/platform.patch.json, then reload
 #              and audit the gateway's SOPS-backed secrets
 #   post-up    reattach openclaw-cli, reset stuck sessions, skill native deps,
-#              the youtube-transcript and video-eval skills, learnclaw's
-#              contract, the shared persona blocks (install, then --check),
+#              the youtube-transcript and video-eval skills, the declared
+#              agents, the shared persona blocks (install, then --check),
 #              doctor / health / channels status
 #   smoke      one real agent turn per runtime, then the post-upgrade smoke
 #              check of each pillar the deployed range upgraded
@@ -760,29 +760,22 @@ if [[ -d "${SKILLS_DIR}" ]]; then
     ' || echo "(skill native-dep install reported issues — review above)"
 fi
 
-# ─── reader agent ────────────────────────────────────────────────────────────
+# ─── declared agents ─────────────────────────────────────────────────────────
 #
-# The agent that reads untrusted mail and documents (the doc-door job runs as it,
-# the needs-you mail reader moves to it by ensure-needs-you-digest.sh). Its
-# persona changes only through this repo: the script writes the git contract
-# (defaults/agents/reader/workspace), allowlists the door script as its one
-# command, and fails closed when the live entry is not the shipped tool cap.
-# A box where the operator has not applied the entry yet skips with a note
-# (applying it stays an operator step, docs/runbook.md "Reader agent").
-say "reader agent contract and exec allowlist -> ${OPENCLAW_CONFIG_DIR}/agents/reader/workspace"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-reader-agent.sh" \
-  || fail_later "reader agent install failed (output above)"
-
-# ─── learnclaw contract ──────────────────────────────────────────────────────
-#
-# learnclaw's persona changes only through this repo: the script writes the git
-# contract (defaults/agents/learnclaw/workspace) over the live workspace and
-# skips a box with no learnclaw workspace (creating the agent and its entry stay
-# operator steps, docs/runbook.md "learnclaw (the learning loop)"). Its skills
-# are declared in scripts/skills/manifest.yaml and installed below.
-say "learnclaw contract -> ${OPENCLAW_CONFIG_DIR}/agents/learnclaw/workspace"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-learnclaw.sh" \
-  || fail_later "learnclaw contract install failed (output above)"
+# Every agent is one row of scripts/agents/manifest.yaml (name, workspace,
+# model, tools, enabled), and scripts/ensure-agents.sh installs what the repo
+# owns of them: the git contract of the agents whose persona changes only
+# through this repo (learnclaw, the reader), learnclaw's mirror dir, the
+# reader's one exec command (the door script), and agent-to-agent (each live
+# agent's send from its defaults/agents/<id>/agent.json, and the global allow
+# list, which never reaches the reader). Entries themselves stay host state:
+# creating, changing or retiring one is an operator step, and deploy.sh's agent
+# check goes red when one differs from its row (docs/runbook.md, "Agent
+# declarations check"). It precedes the skills, the doc-door job (moved onto the
+# reader only once the reader's check passes) and the shared persona blocks.
+say "declared agents -> ${OPENCLAW_CONFIG_DIR}/agents (scripts/agents/manifest.yaml)"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-agents.sh" \
+  || fail_later "agent install failed (output above)"
 
 # ─── declared skills ─────────────────────────────────────────────────────────
 #
@@ -792,10 +785,9 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-learncl
 # agent's workspace or the shared skills directory, downloads pinned fetches
 # and upstream copies only when their sums do not match, runs each skill's
 # setup in the gateway, and skips an agent with no workspace. It follows the
-# reader and learnclaw contracts so their workspaces exist, and precedes the
-# doc-door job, whose gate needs door.py. It never writes an allowlist (host
-# state): deploy.sh's skill check reports that, with the patch (docs/runbook.md,
-# "Skill declarations check").
+# declared agents above and precedes the doc-door job, whose gate needs
+# door.py. It never writes an allowlist (host state): deploy.sh's skill check
+# reports that, with the patch (docs/runbook.md, "Skill declarations check").
 say "declared skills -> ${OPENCLAW_CONFIG_DIR} (scripts/skills/manifest.yaml)"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-skills.sh" \
   || fail_later "skill install failed (output above)"
