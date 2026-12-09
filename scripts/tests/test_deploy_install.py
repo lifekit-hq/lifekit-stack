@@ -128,14 +128,11 @@ def box(tmp_path):
     """A scratch deploy checkout with the real gauge scripts and stub
     installers; `current` is stamped at HEAD, the rest are behind or unstamped."""
     repo = tmp_path / "stack"
-    (repo / "scripts/release-gauge").mkdir(parents=True)
+    # Whole directories: installed-behind.sh calls whichever drift collector
+    # the checkout ships, so the scratch checkout carries it by location.
+    for rel in ("scripts/release-gauge", "scripts/host-gauge"):
+        shutil.copytree(REPO / rel, repo / rel)
     (repo / "scripts/lib").mkdir()
-    for name in (
-        "installed-behind.sh",
-        "lifekit-release-gauge.sh",
-        "deploy-install.sh",
-    ):
-        shutil.copy(GAUGE / name, repo / "scripts/release-gauge" / name)
     shutil.copy(LIB / "install-stamp.sh", repo / "scripts/lib/install-stamp.sh")
     for rel, text in STUBS.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -152,7 +149,7 @@ def box(tmp_path):
     (stamps / "current").write_text(
         json.dumps({"commit": head, "at": "2026-12-01T00:00:00Z"}) + "\n"
     )
-    # gh must never be read: --installed-only is the stamps half only.
+    # gh must never be read: installed drift reads the stamps only.
     nogh = tmp_path / "nogh"
     nogh.mkdir()
     (nogh / "gh").write_text("#!/bin/sh\necho gh called >&2\nexit 99\n")
