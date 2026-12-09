@@ -312,11 +312,13 @@ def read_records(
     errors: list[str],
     deadline: float,
     old_done: list[dict[str, Any]] | None = None,
+    capped: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """The home's open backlog, whole, and the records done within the throughput
     window, with the count of cut rows left unresolved. The rows done before
     the window go to `old_done` when it is given, as listed (queue truth needs
-    every done row's issue, never its full text). A row whose cells the
+    every done row's issue, never its full text); the home goes to `capped`
+    when it is given and the list hit LIST_LIMIT. A row whose cells the
     list truncated is read again with `show --full`, unless the cache holds the
     same row already resolved (titles rarely change, and each show costs a node
     start), and only until `deadline`: a cut row past it, or whose show fails,
@@ -333,6 +335,8 @@ def read_records(
 
     rows = toon_rows(axi("list", "--limit", str(LIST_LIMIT), "--fields", LIST_FIELDS))
     if len(rows) >= LIST_LIMIT:
+        if capped is not None:
+            capped.add(home_id)
         errors.append(
             f"{home_id}: backlog list hit its {LIST_LIMIT}-row limit; records may be missing"
         )
@@ -413,25 +417,31 @@ def repo_slug(repo: str, homes: list[tuple[str, str]]) -> str | None:
 
 
 def open_prs(
-    slugs: set[str], cache: dict[str, Any], now: int, errors: list[str]
+    slugs: set[str],
+    cache: dict[str, Any],
+    now: int,
+    errors: list[str],
+    later: set[str] | frozenset[str] = frozenset(),
 ) -> None:
-    """Refresh cache[slug] = {count, as_of, issues} for slugs older than
-    FLEET_PR_TTL (or cached before issues were read), within PR_BUDGET seconds in
-    all: the open PR count, then the open issues the stalled check ages. A failed
-    or skipped refresh keeps the last count and issues, so one bad minute never
-    blanks a row."""
+    """Refresh cache[slug] = {count, as_of, issues, issues_as_of} for slugs
+    whose issues were read longer than FLEET_PR_TTL ago (or never), within
+    PR_BUDGET seconds in all, `slugs` first and then `later`: the open PR
+    count, then the open issues the stalled check ages. A failed or skipped
+    refresh keeps the last count and issues, so one bad minute never blanks a
+    row; `issues_as_of` is when the issues were last read, so a reader can tell
+    a kept list from a current one (`current_issues`)."""
     gh = os.environ.get("FLEET_GH", "gh")
     if not gh:
         return
     ttl = int(os.environ.get("FLEET_PR_TTL") or 600)
     deadline = time.monotonic() + PR_BUDGET
-    for slug in sorted(slugs):
+    for slug in [*sorted(slugs), *sorted(later - slugs)]:
         hit = cache.get(slug)
         if (
             isinstance(hit, dict)
             and "issues" in hit
             and all("created" in i and "blocked_on" in i for i in hit["issues"])
-            and now - int(hit.get("as_of") or 0) < ttl
+            and now - int(hit.get("issues_as_of") or 0) < ttl
         ):
             continue
         left = deadline - time.monotonic()
@@ -483,6 +493,7 @@ def open_prs(
             )
             listed = json.loads(out)
             cache[slug]["issues"] = [i for i in map(slim_issue, listed) if i]
+            cache[slug]["issues_as_of"] = now
             if len(listed) >= ISSUE_LIMIT:
                 errors.append(
                     f"open issues of {slug} hit the {ISSUE_LIMIT}-issue limit; some are not aged"
@@ -491,6 +502,18 @@ def open_prs(
             errors.append(
                 f"open issues of {slug} unreadable ({exc.__class__.__name__})"
             )
+
+
+def current_issues(hit: Any, now: int) -> list[dict[str, Any]] | None:
+    """A project's cached open issues, or None when none were read or the last
+    read is older than twice FLEET_PR_TTL (its refreshes failed or were skipped
+    since): a kept list is not a current read."""
+    ttl = int(os.environ.get("FLEET_PR_TTL") or 600)
+    if not isinstance(hit, dict) or not isinstance(hit.get("issues"), list):
+        return None
+    if now - int(hit.get("issues_as_of") or 0) > 2 * ttl:
+        return None
+    return hit["issues"]
 
 
 def issues_unread(missing: list[str], capped: list[str]) -> str | None:
@@ -667,7 +690,11 @@ def projects(
     pr_cache: dict[str, Any],
     now: int,
     errors: list[str],
-) -> list[dict[str, Any]]:
+    old_done: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """One row per project of `records`, and beside them `{repo, github}` for
+    each repo only `old_done` names that resolves to a slug: it gets no row,
+    but its open issues are refreshed after the rows' own, for queue truth."""
     spellings = sorted({r["repo"] for r in records if r["repo"]})
     spelt = {repo: repo_slug(repo, homes) for repo in spellings}
     mapped = plan_map()
@@ -680,7 +707,12 @@ def projects(
         for repo in groups
         if repo
     }
-    open_prs({s for s in slugs.values() if s}, pr_cache, now, errors)
+    old = {
+        repo: slug
+        for repo in sorted({r["repo"] for r in old_done if r["repo"]} - set(spellings))
+        if (slug := repo_slug(repo, homes))
+    }
+    open_prs({s for s in slugs.values() if s}, pr_cache, now, errors, set(old.values()))
     vault = Path(os.environ.get("FLEET_VAULT") or "/srv/memory")
     rows = []
     for repo, items in groups.items():
@@ -714,7 +746,7 @@ def projects(
     rows.sort(
         key=lambda p: (p["repo"] is None, -(p["in_flight"] + p["queued"]), p["name"])
     )
-    return rows
+    return rows, [{"repo": repo, "github": slug} for repo, slug in old.items()]
 
 
 # --- queue, intake ---------------------------------------------------------------
@@ -2793,9 +2825,8 @@ def shape_stalls(
         )
     missing, capped = [], []
     for slug in sorted(slugs):
-        hit = pr_cache.get(slug)
-        issues = hit.get("issues") if isinstance(hit, dict) else None
-        if not isinstance(issues, list):
+        issues = current_issues(pr_cache.get(slug), now)
+        if issues is None:
             missing.append(slug)
             continue
         if len(issues) >= ISSUE_LIMIT:
@@ -2843,6 +2874,9 @@ TITLE_ISSUE_RE = re.compile(
 )
 
 
+TRUTH_NOTE = "a repo no backlog row of any age names in any home is not checked"
+
+
 def repo_names(rows: list[dict[str, Any]]) -> dict[str, str]:
     """Each spelling a row's title may use for a project -> its owner/name: the
     project's own spelling, its slug, and the short name of either."""
@@ -2873,17 +2907,17 @@ def record_issue(rec: dict[str, Any], names: dict[str, str]) -> tuple[str | None
 
 
 def open_issue_lists(
-    slugs: set[str], pr_cache: dict[str, Any]
+    slugs: set[str], pr_cache: dict[str, Any], now: int
 ) -> tuple[dict[str, dict[int, dict[str, Any]]], list[str], list[str]]:
     """Each project's open issues by number, from what the open-PR refresh
-    read, and the projects whose list is missing or hit ISSUE_LIMIT (an issue
-    past the limit is neither seen open nor known closed)."""
+    read, and the projects whose list is missing, not current or hit
+    ISSUE_LIMIT (an issue past the limit is neither seen open nor known
+    closed)."""
     lists: dict[str, dict[int, dict[str, Any]]] = {}
     missing, capped = [], []
     for slug in sorted(slugs):
-        hit = pr_cache.get(slug)
-        issues = hit.get("issues") if isinstance(hit, dict) else None
-        if not isinstance(issues, list):
+        issues = current_issues(pr_cache.get(slug), now)
+        if issues is None:
             missing.append(slug)
         elif len(issues) >= ISSUE_LIMIT:
             capped.append(slug)
@@ -2914,24 +2948,31 @@ def truth_side(offenders: list[dict[str, Any]], why: list[str]) -> dict[str, Any
 def queue_truth(
     records: list[dict[str, Any]],
     by_home: dict[str, list[dict[str, Any]] | None],
+    capped_homes: set[str],
     rows: list[dict[str, Any]],
     pr_cache: dict[str, Any],
     cfg: dict[str, Any] | None,
     pattern: re.Pattern[str] | None,
+    now: int,
 ) -> dict[str, Any]:
     """Whether the queue says what a worker can pick up (issue 1020): (a) every
     queued ship row with no hold whose issue is not open and labelled ready,
     and (b) every open ready issue of a project with no row, or whose rows are
     all done. Built from what this run already read - every home's backlog
     (`records`, done rows of any age included) and the projects' open issues
-    with their labels - so it reads nothing more and writes nothing."""
+    with their labels - so it reads nothing more and writes nothing. `rows`
+    are the projects, with the repos only old done rows name: a repo no
+    backlog row of any age names is not checked, as the section's `note`
+    says."""
     ready = str(((cfg or {}).get("shape") or {}).get("ready_label") or "ready").lower()
     names = repo_names(rows)
     slugs = {p["github"] for p in rows if p.get("github")}
-    lists, missing, capped = open_issue_lists(slugs, pr_cache)
+    lists, missing, capped = open_issue_lists(slugs, pr_cache, now)
     common = []
     if any(v is None for v in by_home.values()):
         common.append("a home's backlog is unreadable")
+    for home_id in sorted(capped_homes):
+        common.append(f"{home_id} backlog list hit its {LIST_LIMIT}-row limit")
     if not os.environ.get("FLEET_GH", "gh"):
         common.append("FLEET_GH is empty")
     elif not slugs:
@@ -3002,6 +3043,7 @@ def queue_truth(
         "read": not unread,
         "reason": None if not unread else "unread: " + ", ".join(unread),
         "ready_label": ready,
+        "note": TRUTH_NOTE,
         **sides,
     }
     if pattern and pattern.search(json.dumps(section)):
@@ -3009,6 +3051,7 @@ def queue_truth(
             "read": False,
             "reason": "withheld: it looks like it holds a credential",
             "ready_label": ready,
+            "note": TRUTH_NOTE,
             "rows": truth_side([], ["withheld"]),
             "issues": truth_side([], ["withheld"]),
         }
@@ -5158,6 +5201,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     records: list[dict[str, Any]] = []
     by_home: dict[str, list[dict[str, Any]] | None] = {}
     old_done: list[dict[str, Any]] = []
+    capped_homes: set[str] = set()
     kept = unresolved = 0
     run_deadline = time.monotonic() + RUN_BUDGET
     show_deadline = time.monotonic() + SHOW_BUDGET
@@ -5173,6 +5217,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                 errors,
                 show_deadline,
                 home_old,
+                capped_homes,
             )
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(
@@ -5201,7 +5246,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         for k, v in record_cache.items()
         if k in listed or by_home.get(k.split("\t", 1)[0], []) is None
     }
-    rows = projects(records, homes, pr_cache, args.now, errors)
+    rows, old_projects = projects(records, homes, pr_cache, args.now, errors, old_done)
     stalled, sources, stalled_rows = None, None, None
     cfg = stalled_config(errors)
     job_doc, jobq = read_jobs(errors)
@@ -5443,7 +5488,14 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "goal_sources": goal_sources,
         "decision_measures": decision_measures(errors),
         "queue_truth": queue_truth(
-            records + old_done, by_home, rows, pr_cache, cfg, pattern
+            records + old_done,
+            by_home,
+            capped_homes,
+            rows + old_projects,
+            pr_cache,
+            cfg,
+            pattern,
+            args.now,
         ),
         "follow_ups": [
             f"owner page for {h['title'].lower()}" for h in how if not h["url"]

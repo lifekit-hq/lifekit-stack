@@ -352,7 +352,7 @@ links it (issue 940).
 | `pipeline[]` | One row per item type x stage of decision 0019's six-stage model, in stage order (see "Pipeline view"): `{id, type, stage, owner, stores, count, oldest_age_s, threshold_s, read, reason, stalled}` |
 | `goal_outcomes[]`, `goal_sources` | Per ranked goal of the goals page, what landed in the last 7 days in the owner's terms (see "Goal outcomes"): `{goal, outcomes[], landed_count, since}`, and each outcome source's `{read, reason}`; both `null` when the goal map could not be read |
 | `decision_measures` | The owner's decision measures for this week and the last completed one, with the target and its date (see "Decision measures"); `{read: false, reason}` when the source is not read |
-| `queue_truth` | Whether the queue says what a worker can pick up (see "Queue truth"): `{read, reason, ready_label, rows, issues}`, each side `{read, reason, count, offenders[]}`, its count and offenders `null` when unread |
+| `queue_truth` | Whether the queue says what a worker can pick up (see "Queue truth"): `{read, reason, ready_label, note, rows, issues}`, each side `{read, reason, count, offenders[]}`, its count and offenders `null` when unread |
 | `delivered[]` | The 3-line outcomes of accepted decisions whose items are all closed (see "Delivered decisions"), or `null` when the mark file could not be read |
 | `follow_ups[]` | The owner pages still to be written |
 | `errors[]` | One line per source that could not be read this run |
@@ -476,7 +476,9 @@ line), never a guess.
 - **GitHub issues** come from `gh issue list -R <owner/name> --state open`
   (200 at most; a full page adds an `errors[]` line), read in the same per-repo
   refresh, TTL and 15 s budget as the open PR count and cached beside it in
-  `status-open-prs.json`; a failed refresh keeps the last issues. The body is
+  `status-open-prs.json`; a failed refresh keeps the last issues, but queue truth
+  and the Shape check count a list last read more than twice `FLEET_PR_TTL` ago
+  as not read. The body is
   read only for the door's `blocked-on:` line (`external_waits[]`) and is not
   cached.
 - **Jobs** come from `jobq.py list --json` in the gateway (`docker exec`, as
@@ -943,12 +945,15 @@ nothing. The command is `FLEET_POLICY_BIN` (default
 A queued build row should mean an open issue labelled ready that a worker can
 pick up, or carry its real wait as a hold; a ready issue should have a row
 (issue 1020). `fleet_status.py` checks both every run from what it already
-read: every home's backlog (done rows of any age included) and each registered
-project's open issues with their labels. It reads nothing more and writes
-nothing to either.
+read: every home's backlog (done rows of any age included) and the open issues,
+with their labels, of each registered project and of each repo only a done row
+older than the 7-day window names (refreshed after the projects' own, in the
+same 15 s budget). It writes nothing to either. A repo no backlog row of any age
+names in any home is not checked; `note` says so.
 
 ```json
 {"read": true, "reason": null, "ready_label": "ready",
+ "note": "a repo no backlog row of any age names in any home is not checked",
  "rows": {"read": true, "reason": null, "count": 1, "offenders": [
    {"id": "t-abc", "home_id": "fm-vps", "title": "alpha#12", "issue": "o/alpha#12",
     "url": "https://github.com/o/alpha/issues/12", "reason": "not-ready"}]},
@@ -968,7 +973,8 @@ nothing to either.
   (`ready`) of a registered project that no queued, held or in-flight row names
   (`no-row`), or that only done rows name (`row-done`, listed in `rows`).
 - **Missing is not zero.** A side whose sources were not all read (a home's
-  backlog unreadable, an issue list not read or at the 200-issue limit,
+  backlog unreadable or at the 1000-row list limit, an issue list not read,
+  last read more than twice `FLEET_PR_TTL` ago or at the 200-issue limit,
   `FLEET_GH` empty) is `read: false` with a `reason` and `count` and
   `offenders` `null`. The top-level `read` is true only when both sides were.
 - **The notice.** `queue_truth_alert.py` (beside the script; installed as

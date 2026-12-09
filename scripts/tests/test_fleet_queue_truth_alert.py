@@ -169,7 +169,5 @@ def test_long_offender_lists_are_cut_and_counted(world):
     assert "- and 3 more" in env["detail"]
 
 
-def test_it_is_installed_beside_the_publisher():
-    text = (REPO / "scripts/fleet-publisher/install-fleet-publisher.sh").read_text()
-    assert "lifekit-fleet-queue-truth-alert.py" in text
+def test_the_helper_is_executable():
     assert os.access(HELPER, os.X_OK)

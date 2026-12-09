@@ -8931,6 +8931,64 @@ def test_queue_truth_is_unread_when_an_issue_list_fails(homes):
     assert "issues not read for o/alpha" in truth["issues"]["reason"]
 
 
+def test_queue_truth_is_unread_when_the_kept_issue_list_is_stale(homes):
+    vps, env = queue_truth_world(homes)
+    assert homes.run(vps, **env).returncode == 0
+    assert status(homes)["queue_truth"]["read"] is True
+    # From now on gh cannot list issues; the cache still holds the last list.
+    stub(homes.tmp / "gh", 'if [ "$1" = issue ]; then exit 1; else echo "[]"; fi\n')
+    assert homes.run(vps, **env, FLEET_NOW=str(NOW + 60)).returncode == 0
+    truth = status(homes)["queue_truth"]
+    for side in ("rows", "issues"):
+        assert truth[side]["read"] is False
+        assert truth[side]["count"] is None
+        assert "issues not read for o/alpha" in truth[side]["reason"]
+    assert status(homes)["stalled_sources"]["shape"]["read"] is False
+
+
+def test_queue_truth_is_unread_when_a_backlog_list_hits_its_limit(homes):
+    tasks = [task(f"t{i}", repo="o/alpha") for i in range(fleet_status.LIST_LIMIT)]
+    vps, env = shape_world(homes, tasks, [ready_issue(1)])
+    assert homes.run(vps, **env).returncode == 0
+    truth = status(homes)["queue_truth"]
+    for side in ("rows", "issues"):
+        assert truth[side] == {
+            "read": False,
+            "reason": "fm-vps backlog list hit its 1000-row limit",
+            "count": None,
+            "offenders": None,
+        }
+
+
+def test_queue_truth_checks_repos_only_old_done_rows_name(homes):
+    records = [
+        task("good", repo="o/alpha", title="alpha#3"),
+        task(
+            "done-beta",
+            state="done",
+            repo="o/beta",
+            closed="2027-01-01",
+            title="beta#7",
+        ),
+    ]
+    vps, env = shape_world(homes, records, [ready_issue(3), ready_issue(7)])
+    assert homes.run(vps, **env).returncode == 0
+    page = status(homes)
+    truth = page["queue_truth"]
+    assert truth["note"] == (
+        "a repo no backlog row of any age names in any home is not checked"
+    )
+    got = {o["issue"]: (o["reason"], o["rows"]) for o in truth["issues"]["offenders"]}
+    # The stub lists the same two issues for every repo it is asked about.
+    assert got == {
+        "o/alpha#7": ("no-row", []),
+        "o/beta#3": ("no-row", []),
+        "o/beta#7": ("row-done", ["fm-vps/done-beta"]),
+    }
+    # o/beta has no open or recent row, so it is no project on the page.
+    assert [p["github"] for p in page["projects"]] == ["o/alpha"]
+
+
 def test_queue_truth_is_unread_when_a_home_backlog_is_unreadable(homes):
     vps, env = queue_truth_world(homes)
     stub(vps / "bin/fm-tasks-axi.sh", "exit 2\n")
