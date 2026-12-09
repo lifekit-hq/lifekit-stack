@@ -4903,6 +4903,19 @@ publisher already reads as its own account, so nothing new needs a grant; the
 helper `lifekit-fleet-runway.py` appears only after the install command below is
 re-run.
 
+The same run checks the queue against the ready issues (README "Queue truth"):
+`status_page.queue_truth` lists each queued build row with no hold whose issue is
+not open and labelled `ready`, and each open `ready` issue with no row or only a
+done one, from the backlogs and issue labels it already reads; it changes
+neither. When either count has been above zero for a day, one `wait` notice goes
+through notify-relay, then one a day while it stays. The notice helper
+`lifekit-fleet-queue-truth-alert.py` appears only after the install command below
+is re-run (the full VPS set). Check the live counts after the next run:
+
+```bash
+jq '.status_page.queue_truth | {read, reason, rows: (.rows | {read, reason, count}), issues: (.issues | {read, reason, count})}' /var/lib/lifekit-fleet/home-summary.json
+```
+
 The same run writes `/var/lib/lifekit-fleet/screen-changes.json` and the images
 under `screen-changes/`, the dashboard's "Screen changes" feed: each open pull
 request, or one merged in the last 7 days, in `FLEET_SCREEN_REPOS` (default `lifekit-hq/lifekit-dashboard`) that
@@ -5256,8 +5269,11 @@ has `gh` logged in and can write `/var/lib/lifekit/intake`), does two things wit
 2. **Answer.** When the owner's answer is recorded on the item, the step files ONE issue in the
    owning repo (a registered project from `INTAKE_SHAPE_REPOS`) with a `## Done when` section,
    `Owner repo:`, `Class:` and `Decision: owner ruled` (or `matrix auto-answered` when the
-   answer starts `matrix:`), then sets the `ready` label. **Only this step sets `ready`**, and
-   only after reading the filed issue back and finding all four. The row becomes
+   answer starts `matrix:`), and sets the `ready` label in that same `gh issue create`.
+   **Only this step sets `ready`**, and only on a body that has all four: the body is checked
+   before the create, so an issue without a done-when is never filed labelled. An issue a
+   stopped run already created (found by its marker) is labelled only after it is read back
+   and still has all four. The row becomes
    `handed-off <issue url>`; from then on the issue owns the item and the hub keeps the
    reference. Answer `approve` to file as proposed, `drop` to file nothing (or type the option
    label as shown: `File it as proposed`, `File nothing`, `File it in <owner/repo>`; case and

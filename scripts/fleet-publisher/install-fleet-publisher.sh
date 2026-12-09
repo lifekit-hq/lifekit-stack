@@ -216,6 +216,8 @@ install -m 755 "$HERE/activity_journal.py" "$INSTALL_ROOT/usr/local/bin/lifekit-
 install -m 755 "$HERE/scheduled.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-scheduled.py"
 # The queue runway helper (README "Queue runway"), found the same way.
 install -m 755 "$HERE/queue_runway.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-runway.py"
+# The queue truth notice helper (README "Queue truth"), found the same way.
+install -m 755 "$HERE/queue_truth_alert.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-queue-truth-alert.py"
 # The finance items command (FLEET_FINANCE_CMD), read-only against finance-sentry.
 install -m 755 "$HERE/finance_items.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-finance.py"
 # The devclaw items command (FLEET_DEVCLAW_CMD), devclaw's read-only export.

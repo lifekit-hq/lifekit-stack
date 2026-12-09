@@ -2,9 +2,10 @@
 
 What this file pins: an accept creates exactly one shaping item (a repeat adds a
 count to it, a repeat of a closed one opens a new item referencing it); the
-owner's answer files exactly one issue with the `ready` label and marks the
-intake row `handed-off` with the issue as `ref`; an issue missing `## Done when`
-is refused the label; a drop files nothing and an unfilable answer reopens the same item. All
+owner's answer files exactly one issue with the `ready` label, set in the same
+`gh issue create` that writes its `## Done when`, and marks the intake row
+`handed-off` with the issue as `ref`; a shape without a done-when files and
+labels nothing, and an issue found missing `## Done when` is refused the label; a drop files nothing and an unfilable answer reopens the same item. All
 fixtures are synthetic.
 """
 
@@ -80,12 +81,13 @@ if a[:2] == ["issue", "list"]:
 elif a[:2] == ["issue", "create"]:
     opt = dict(zip(a[2::2], a[3::2]))
     url = "https://github.com/%s/issues/%d" % (opt["--repo"], len(d["issues"]) + 1)
-    d["issues"].append({{"url": url, "body": opt["--body"], "title": opt["--title"]}})
+    d["issues"].append({{"url": url, "body": opt["--body"], "title": opt["--title"],
+                        "created_label": opt.get("--label")}})
+    if opt.get("--label"):
+        d["labels"].append([url, opt["--label"]])
     save(); print(url)
 elif a[:2] == ["issue", "view"]:
     body = next(i["body"] for i in d["issues"] if i["url"] == a[2])
-    if os.environ.get("STUB_STRIP_DONE"):
-        body = body.replace("## Done when", "## Notes")
     print(json.dumps({{"body": body}}))
 elif a[:2] == ["issue", "edit"]:
     d["labels"].append([a[2], a[4]]); save()
@@ -881,19 +883,45 @@ def test_answer_overrides_repo_class_and_done_when(env):
 
 def test_crash_after_create_does_not_file_twice(env, monkeypatch):
     answered(env, "approve")
-    real = shape.set_ready
-    monkeypatch.setattr(shape, "set_ready", lambda gh, url: ["boom"])
+    real = shape.mark_rows
+
+    def crash(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(shape, "mark_rows", crash)
     assert env.run("answer") == 1
-    monkeypatch.setattr(shape, "set_ready", real)
+    monkeypatch.setattr(shape, "mark_rows", real)
     assert env.run("answer") == 0
-    assert len(env.gh()["issues"]) == 1
-    assert env.gh()["labels"][0][1] == "ready"
+    [issue] = env.gh()["issues"]
+    assert issue["created_label"] == "ready"
+    assert {label for _, label in env.gh()["labels"]} == {"ready"}
     assert env.rows()[0]["status"] == "handed-off"
 
 
-def test_issue_missing_done_when_is_refused_the_label(env, monkeypatch):
+def test_new_issue_gets_ready_in_the_create_that_writes_done_when(env):
     answered(env, "approve")
-    monkeypatch.setenv("STUB_STRIP_DONE", "1")
+    assert env.run("answer") == 0
+    [issue] = env.gh()["issues"]
+    assert "## Done when\n\n- port the rubric" in issue["body"]
+    assert issue["created_label"] == "ready"
+    # One act: no separate `issue edit` labelled it after the create.
+    assert env.gh()["labels"] == [[issue["url"], "ready"]]
+
+
+def test_a_shape_without_done_when_creates_and_labels_nothing(env):
+    env.index(row("abc"))
+    [r] = env.rows()
+    empty = shape.Shape("lifekit-hq/lifekit-stack", "dev", "", "owner ruled")
+    with pytest.raises(RuntimeError, match="Done when"):
+        shape.file_issue(shape.Gh(), empty, r, "shape-abc")
+    assert env.gh() == {"issues": [], "labels": []}
+
+
+def test_found_issue_missing_done_when_is_refused_the_label(env):
+    """An issue a stopped run created, since edited to lose its done-when, is
+    read back and refused: the label never lands on an issue without one."""
+    answered(env, "approve")
+    env.seed_issue("<!-- intake-shape: shape-abc -->\nIntake: x\n\n## Notes\n\n- y\n")
     assert env.run("answer") == 1
     assert len(env.gh()["issues"]) == 1
     assert env.gh()["labels"] == []

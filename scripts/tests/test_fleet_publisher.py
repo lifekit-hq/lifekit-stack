@@ -37,6 +37,7 @@ NO_LIVE_SOURCES = {
     "FLEET_DEPLOY_STATE": "",
     "FLEET_LEARNHARNESS_SYNCED": "",
     "FLEET_INTAKE_INDEX": "",
+    "FLEET_NOTIFY_DOCKER": "",
 }
 
 
@@ -2159,6 +2160,9 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
     runway = root / "usr/local/bin/lifekit-fleet-runway.py"
     assert os.access(runway, os.X_OK)
     assert runway.read_text() == (DIR / "queue_runway.py").read_text()
+    truth = root / "usr/local/bin/lifekit-fleet-queue-truth-alert.py"
+    assert os.access(truth, os.X_OK)
+    assert truth.read_text() == (DIR / "queue_truth_alert.py").read_text()
     scheduled = root / "usr/local/bin/lifekit-fleet-scheduled.py"
     assert os.access(scheduled, os.X_OK)
     assert scheduled.read_text() == (DIR / "scheduled.py").read_text()
@@ -8809,3 +8813,130 @@ def test_a_failing_measures_command_is_read_false_with_an_error(homes):
     env["FLEET_MEASURES_CMD"] = f"cat {feed}"
     assert homes.run(side_home(homes), **env).returncode == 0
     assert status(homes)["decision_measures"]["read"] is False
+
+
+# --- queue truth: queued rows and ready issues that disagree (issue 1020) -------
+
+
+def ready_issue(number, labels=("ready",)):
+    return {**gh_issue(number, 2 * DAY, list(labels)), "title": f"Issue {number}"}
+
+
+def queue_truth_world(homes):
+    """One home's backlog and o/alpha's open issues, one of each case."""
+    records = [
+        task("closed", repo="o/alpha", title="alpha#1 fix the closed one"),
+        task("unlabelled", repo="o/alpha", title="alpha#2"),
+        task("good", repo="o/alpha", title="alpha#3"),
+        task(
+            "held",
+            repo="o/alpha",
+            title="alpha#4",
+            held="yes",
+            hold_kind="captain",
+            hold_reason="pick a or b",
+        ),
+        task("prose", repo="o/alpha", title="Bump the shell fix (alpha#12) next"),
+        task("linked", repo="o/alpha", links="https://github.com/o/alpha/issues/6"),
+        task("elsewhere", repo="o/alpha", title="beta#3"),
+        task("not-ship", repo="o/alpha", kind="ops", title="rotate a key"),
+        task("flying", state="in_flight", repo="o/alpha", title="alpha#10"),
+        task(
+            "done-recent",
+            state="done",
+            repo="o/alpha",
+            closed="2027-01-14",
+            title="alpha#5 https://github.com/o/alpha/pull/50",
+        ),
+        task(
+            "done-old",
+            state="done",
+            repo="o/alpha",
+            closed="2027-01-01",
+            title="alpha#7",
+        ),
+    ]
+    issues = [
+        ready_issue(2, ()),
+        ready_issue(3),
+        ready_issue(4, ("hold",)),
+        ready_issue(5),
+        ready_issue(6),
+        ready_issue(7),
+        ready_issue(8),
+        ready_issue(9, ("bug",)),
+        ready_issue(10),
+    ]
+    return shape_world(homes, records, issues)
+
+
+def test_queue_truth_lists_each_row_and_ready_issue_that_disagree(homes):
+    vps, env = queue_truth_world(homes)
+    result = homes.run(vps, **env)
+    assert result.returncode == 0, result.stderr
+    truth = status(homes)["queue_truth"]
+    assert truth["read"] is True and truth["reason"] is None
+    rows = truth["rows"]
+    assert rows["read"] is True
+    got = {o["id"]: (o["issue"], o["reason"]) for o in rows["offenders"]}
+    # A held row carries its wait; a good, in-flight, done or non-ship row is fine.
+    assert got == {
+        "closed": ("o/alpha#1", "not-open"),
+        "unlabelled": ("o/alpha#2", "not-ready"),
+        "prose": (None, "no-issue"),
+        "elsewhere": ("beta#3", "unknown-repo"),
+    }
+    assert rows["count"] == 4
+    unlabelled = next(o for o in rows["offenders"] if o["id"] == "unlabelled")
+    assert unlabelled["home_id"] == "fm-vps"
+    assert unlabelled["url"] == "https://github.com/o/alpha/issues/2"
+    issues = truth["issues"]
+    assert issues["read"] is True
+    got = {o["issue"]: (o["reason"], o["rows"]) for o in issues["offenders"]}
+    # 3 has a queued row, 6 a linked one, 10 an in-flight one; 4 and 9 are not ready.
+    assert got == {
+        "o/alpha#5": ("row-done", ["fm-vps/done-recent"]),
+        "o/alpha#7": ("row-done", ["fm-vps/done-old"]),  # done before the window
+        "o/alpha#8": ("no-row", []),
+    }
+    assert issues["count"] == 3
+    # The check wrote nothing to the backlog: only `list` reached the wrapper.
+    calls = (vps / "calls.log").read_text().splitlines()
+    assert calls and all(c.startswith("list ") for c in calls)
+    # The notice's clocks start on the first run that sees offenders.
+    clocks = json.loads((homes.tmp / "state/queue-truth-alert.json").read_text())
+    assert clocks == {"rows_since": NOW, "issues_since": NOW, "notified": None}
+
+
+def test_queue_truth_is_unread_never_zero_when_issues_are_not_read(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    truth = status(homes)["queue_truth"]
+    assert truth["read"] is False
+    for side in ("rows", "issues"):
+        assert truth[side] == {
+            "read": False,
+            "reason": "FLEET_GH is empty",
+            "count": None,
+            "offenders": None,
+        }
+
+
+def test_queue_truth_is_unread_when_an_issue_list_fails(homes):
+    vps, env = queue_truth_world(homes)
+    stub(homes.tmp / "gh", 'if [ "$1" = issue ]; then exit 1; else echo "[]"; fi\n')
+    assert homes.run(vps, **env).returncode == 0
+    truth = status(homes)["queue_truth"]
+    assert truth["rows"]["read"] is False
+    assert truth["rows"]["count"] is None
+    assert "issues not read for o/alpha" in truth["issues"]["reason"]
+
+
+def test_queue_truth_is_unread_when_a_home_backlog_is_unreadable(homes):
+    vps, env = queue_truth_world(homes)
+    stub(vps / "bin/fm-tasks-axi.sh", "exit 2\n")
+    assert homes.run(vps, **env).returncode == 0
+    truth = status(homes)["queue_truth"]
+    for side in ("rows", "issues"):
+        assert truth[side]["read"] is False
+        assert truth[side]["count"] is None
+        assert "backlog is unreadable" in truth[side]["reason"]

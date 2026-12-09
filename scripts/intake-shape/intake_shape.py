@@ -24,9 +24,12 @@ the step after it, with no model turn:
           references it.
   answer  once the owner's answer is recorded on a held item, the step files ONE
           GitHub issue in the owning repo with a `## Done when` section, the
-          owner repo, the class and a record of who ruled, then sets the
-          `ready` label. The label is set only here, and only on an issue
-          that passes `check_issue_body`. The intake row is marked
+          owner repo, the class and a record of who ruled, and the `ready`
+          label in the same `gh issue create`: the body is checked with
+          `check_issue_body` first, so an issue without a done-when is never
+          created labelled. An issue a run created before it stopped is found
+          by its marker and labelled only once its body, read back, passes the
+          same check. The label is set only here. The intake row is marked
           `handed-off` with the issue as `ref`; from then on the issue owns
           the item and the intake index keeps only the reference.
 
@@ -986,10 +989,13 @@ class Gh:
                     return found["url"]
         return None
 
-    def create(self, repo: str, title: str, body: str) -> str:
+    def create(self, repo: str, title: str, body: str, label: str | None = None) -> str:
+        if label:
+            self.ensure_label(repo)
         out = self.need(
-            "issue", "create", "--repo", repo, "--title", title, "--body", body
-        )
+            "issue", "create", "--repo", repo, "--title", title, "--body", body,
+            *(["--label", label] if label else []),
+        )  # fmt: skip
         url = out.strip().splitlines()[-1] if out.strip() else ""
         if not re.fullmatch(r"https://\S+/issues/\d+", url):
             raise RuntimeError(f"gh issue create printed no issue url: {out[:120]!r}")
@@ -999,18 +1005,24 @@ class Gh:
         out = self.need("issue", "view", url, "--json", "body")
         return json.loads(out)["body"]
 
-    def label(self, url: str) -> None:
-        repo = re.sub(r"/issues/\d+$", "", url.split("https://github.com/", 1)[-1])
+    def ensure_label(self, repo: str) -> None:
+        """Make sure the repo has the `ready` label; a refusal here surfaces as
+        the create or edit that names it failing."""
         self.run(
             "label", "create", READY, "--repo", repo, "--force",
             "--description", "Shaped: done-when, owner repo and class are on the issue",
         )  # fmt: skip
+
+    def label(self, url: str) -> None:
+        self.ensure_label(
+            re.sub(r"/issues/\d+$", "", url.split("https://github.com/", 1)[-1])
+        )
         self.need("issue", "edit", url, "--add-label", READY)
 
 
 def set_ready(gh: Gh, url: str) -> list[str]:
-    """Label an issue `ready` - the only place the label is ever set - after
-    its own body passes check_issue_body; returns the refusals."""
+    """Label an issue that already exists `ready` after its own body, read
+    back, passes check_issue_body; returns the refusals."""
     problems = check_issue_body(gh.body(url))
     if not problems:
         gh.label(url)
@@ -1018,11 +1030,20 @@ def set_ready(gh: Gh, url: str) -> list[str]:
 
 
 def file_issue(gh: Gh, shape: Shape, row: Row, item: str) -> str:
-    """The item's issue (found by its marker, else created) labelled `ready`;
-    raises when the label is refused."""
-    url = gh.find(shape.repo, item) or gh.create(
-        shape.repo, one_line(row["title"])[:120], issue_body(shape, row, item)
-    )
+    """The item's issue labelled `ready`; raises when the label is refused.
+    A new issue is created with the label in the same act as its done-when,
+    and only when the body passes check_issue_body, so no issue is ever
+    labelled without one. An issue a stopped run created (found by its marker)
+    is labelled through set_ready."""
+    url = gh.find(shape.repo, item)
+    if url is None:
+        body = issue_body(shape, row, item)
+        problems = check_issue_body(body)
+        if problems:
+            raise RuntimeError(
+                f"not filed, the label would be refused: {'; '.join(problems)}"
+            )
+        return gh.create(shape.repo, one_line(row["title"])[:120], body, READY)
     problems = set_ready(gh, url)
     if problems:
         raise RuntimeError(f"{url} refused the label: {'; '.join(problems)}")

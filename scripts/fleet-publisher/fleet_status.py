@@ -311,9 +311,12 @@ def read_records(
     now: int,
     errors: list[str],
     deadline: float,
+    old_done: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """The home's open backlog, whole, and the records done within the throughput
-    window, with the count of cut rows left unresolved. A row whose cells the
+    window, with the count of cut rows left unresolved. The rows done before
+    the window go to `old_done` when it is given, as listed (queue truth needs
+    every done row's issue, never its full text). A row whose cells the
     list truncated is read again with `show --full`, unless the cache holds the
     same row already resolved (titles rarely change, and each show costs a node
     start), and only until `deadline`: a cut row past it, or whose show fails,
@@ -347,6 +350,8 @@ def read_records(
         if not row.get("id"):
             continue
         if row.get("state") == "done" and (row.get("closed") or "")[:10] < since:
+            if old_done is not None:
+                old_done.append(record(home_id, row))
             continue
         key = f"{home_id}\t{row['id']}"
         if any(TRUNCATED in (v or "") for v in row.values()):
@@ -2828,6 +2833,188 @@ def shape_stalls(
     return rows, {**source, "open": listed, "oldest": min(sinces, default=None)}
 
 
+# --- queue truth (issue 1020) ---------------------------------------------------
+
+# A row's issue named at the start of its title, as the fleet writes ship rows
+# (`basket#224`, `memory#149 https://.../pull/153`): a short repo name or
+# owner/name, then the number. An issue named later in the title is prose.
+TITLE_ISSUE_RE = re.compile(
+    r"^([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)#([0-9]+)(?![A-Za-z0-9_#/-])"
+)
+
+
+def repo_names(rows: list[dict[str, Any]]) -> dict[str, str]:
+    """Each spelling a row's title may use for a project -> its owner/name: the
+    project's own spelling, its slug, and the short name of either."""
+    names: dict[str, str] = {}
+    for p in rows:
+        slug = p.get("github")
+        if not slug:
+            continue
+        for name in (slug, p["repo"]):
+            if name:
+                names.setdefault(name, slug)
+                names.setdefault(name.rsplit("/", 1)[-1], slug)
+    return names
+
+
+def record_issue(rec: dict[str, Any], names: dict[str, str]) -> tuple[str | None, bool]:
+    """The issue a backlog record builds, as `owner/name#n`, and whether its
+    repo is known: the record's first GitHub issue link, else the issue its
+    title starts with, its repo resolved through `names` (unresolved: the
+    title's own spelling, False). (None, False) when it names none."""
+    if rec.get("issues"):
+        return rec["issues"][0], True
+    m = TITLE_ISSUE_RE.match(rec.get("title") or "")
+    if not m:
+        return None, False
+    slug = names.get(m[1])
+    return (f"{slug}#{m[2]}", True) if slug else (f"{m[1]}#{m[2]}", False)
+
+
+def open_issue_lists(
+    slugs: set[str], pr_cache: dict[str, Any]
+) -> tuple[dict[str, dict[int, dict[str, Any]]], list[str], list[str]]:
+    """Each project's open issues by number, from what the open-PR refresh
+    read, and the projects whose list is missing or hit ISSUE_LIMIT (an issue
+    past the limit is neither seen open nor known closed)."""
+    lists: dict[str, dict[int, dict[str, Any]]] = {}
+    missing, capped = [], []
+    for slug in sorted(slugs):
+        hit = pr_cache.get(slug)
+        issues = hit.get("issues") if isinstance(hit, dict) else None
+        if not isinstance(issues, list):
+            missing.append(slug)
+        elif len(issues) >= ISSUE_LIMIT:
+            capped.append(slug)
+        else:
+            lists[slug] = {i["number"]: i for i in issues}
+    return lists, missing, capped
+
+
+def truth_side(offenders: list[dict[str, Any]], why: list[str]) -> dict[str, Any]:
+    """One side of the section: the offenders and their count when every
+    source it needs was read, else `read: false` with no count - a source
+    that could not be read is never a zero."""
+    if why:
+        return {
+            "read": False,
+            "reason": "; ".join(why),
+            "count": None,
+            "offenders": None,
+        }
+    return {
+        "read": True,
+        "reason": None,
+        "count": len(offenders),
+        "offenders": offenders,
+    }
+
+
+def queue_truth(
+    records: list[dict[str, Any]],
+    by_home: dict[str, list[dict[str, Any]] | None],
+    rows: list[dict[str, Any]],
+    pr_cache: dict[str, Any],
+    cfg: dict[str, Any] | None,
+    pattern: re.Pattern[str] | None,
+) -> dict[str, Any]:
+    """Whether the queue says what a worker can pick up (issue 1020): (a) every
+    queued ship row with no hold whose issue is not open and labelled ready,
+    and (b) every open ready issue of a project with no row, or whose rows are
+    all done. Built from what this run already read - every home's backlog
+    (`records`, done rows of any age included) and the projects' open issues
+    with their labels - so it reads nothing more and writes nothing."""
+    ready = str(((cfg or {}).get("shape") or {}).get("ready_label") or "ready").lower()
+    names = repo_names(rows)
+    slugs = {p["github"] for p in rows if p.get("github")}
+    lists, missing, capped = open_issue_lists(slugs, pr_cache)
+    common = []
+    if any(v is None for v in by_home.values()):
+        common.append("a home's backlog is unreadable")
+    if not os.environ.get("FLEET_GH", "gh"):
+        common.append("FLEET_GH is empty")
+    elif not slugs:
+        common.append("no registered project has a GitHub repo")
+    elif reason := issues_unread(missing, capped):
+        common.append(reason)
+
+    queued_bad: list[dict[str, Any]] = []
+    by_issue: dict[str, list[dict[str, Any]]] = {}
+    for rec in records:
+        ref, known = record_issue(rec, names)
+        if ref and known:
+            by_issue.setdefault(ref, []).append(rec)
+        if rec.get("kind") != "ship" or rec.get("state") != "queued" or rec.get("hold"):
+            continue
+        issue = None
+        slug, _, number = (ref or "").rpartition("#")
+        if ref is None:
+            why = "no-issue"
+        elif not known or slug not in slugs:
+            why = "unknown-repo"  # no registered project's issues to check
+        elif slug not in lists:
+            continue  # its project's list is unread: the side says so
+        else:
+            issue = lists[slug].get(int(number))
+            if issue is None:
+                why = "not-open"
+            elif ready not in issue["labels"]:
+                why = "not-ready"
+            else:
+                continue
+        queued_bad.append(
+            {
+                "id": rec["id"],
+                "home_id": rec["home_id"],
+                "title": rec["title"],
+                "issue": ref,
+                "url": issue["url"] if issue else None,
+                "reason": why,
+            }
+        )
+
+    ready_bad: list[dict[str, Any]] = []
+    for slug in sorted(lists):
+        for number in sorted(lists[slug]):
+            issue = lists[slug][number]
+            if ready not in issue["labels"]:
+                continue
+            linked = by_issue.get(f"{slug}#{number}", [])
+            if any(r.get("state") != "done" for r in linked):
+                continue
+            ready_bad.append(
+                {
+                    "issue": f"{slug}#{number}",
+                    "title": issue["title"],
+                    "url": issue["url"],
+                    "reason": "row-done" if linked else "no-row",
+                    "rows": sorted(f"{r['home_id']}/{r['id']}" for r in linked),
+                }
+            )
+    queued_bad.sort(key=lambda o: (o["home_id"], o["id"]))
+    sides = {
+        "rows": truth_side(queued_bad, common),
+        "issues": truth_side(ready_bad, common),
+    }
+    unread = [name for name, side in sides.items() if not side["read"]]
+    section = {
+        "read": not unread,
+        "reason": None if not unread else "unread: " + ", ".join(unread),
+        "ready_label": ready,
+        **sides,
+    }
+    if pattern and pattern.search(json.dumps(section)):
+        return {
+            "read": False,
+            "reason": "withheld: it looks like it holds a credential",
+            "ready_label": ready,
+            "rows": truth_side([], ["withheld"]),
+            "issues": truth_side([], ["withheld"]),
+        }
+    return section
+
+
 INSTALLED_PROM_FRESH = 3600  # the gauge rewrites it every 5 minutes
 INSTALLED_LINE = re.compile(
     r'^lifekit_component_behind(_since_seconds)?\{component="([a-z0-9][a-z0-9-]*)"\}'
@@ -4970,13 +5157,22 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     errors: list[str] = []
     records: list[dict[str, Any]] = []
     by_home: dict[str, list[dict[str, Any]] | None] = {}
+    old_done: list[dict[str, Any]] = []
     kept = unresolved = 0
     run_deadline = time.monotonic() + RUN_BUDGET
     show_deadline = time.monotonic() + SHOW_BUDGET
     for home_id, home in homes:
         try:
+            home_old: list[dict[str, Any]] = []
             got, cut = read_records(
-                home_id, home, tasks_axi, record_cache, args.now, errors, show_deadline
+                home_id,
+                home,
+                tasks_axi,
+                record_cache,
+                args.now,
+                errors,
+                show_deadline,
+                home_old,
             )
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(
@@ -4989,6 +5185,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         kept += len(got) - len(safe)
         by_home[home_id] = safe
         records.extend(safe)
+        old_done.extend(r for r in home_old if not withheld(r, pattern))
     if unresolved:
         errors.append(
             f"{unresolved} cut record(s) not shown in full: show failed or ran out of time"
@@ -5245,6 +5442,9 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "goal_outcomes": goals,
         "goal_sources": goal_sources,
         "decision_measures": decision_measures(errors),
+        "queue_truth": queue_truth(
+            records + old_done, by_home, rows, pr_cache, cfg, pattern
+        ),
         "follow_ups": [
             f"owner page for {h['title'].lower()}" for h in how if not h["url"]
         ],
