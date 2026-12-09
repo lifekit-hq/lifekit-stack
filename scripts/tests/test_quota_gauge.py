@@ -1,4 +1,5 @@
-"""Behaviour of scripts/quota-gauge/*.sh against a fake quota-axi / quota_share."""
+"""The quota and quota-share sections of scripts/host-gauge/lifekit-gauges.sh against a
+fake quota-axi / quota_share."""
 
 from __future__ import annotations
 
@@ -10,8 +11,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-GAUGE = REPO / "scripts/quota-gauge/claude-quota-gauge.sh"
-SHARE_GAUGE = REPO / "scripts/quota-gauge/claude-quota-share-gauge.sh"
+COLLECTOR = REPO / "scripts/host-gauge/lifekit-gauges.sh"
 
 WINDOW = {
     "id": "seven_day",
@@ -68,7 +68,10 @@ def run_gauge(env, bindir, out, data):
     (Path(env["FAKE_DIR"]) / "quota.json").write_text(json.dumps(data))
     fake(bindir, "quota-axi", 'cat "$FAKE_DIR/quota.json"\n')
     return subprocess.run(
-        ["bash", str(GAUGE), str(out)], env=env, capture_output=True, text=True
+        ["bash", str(COLLECTOR), "--only", "quota", str(out)],
+        env=env,
+        capture_output=True,
+        text=True,
     )
 
 
@@ -133,8 +136,8 @@ def run_share(env, bindir, out, exit_code):
         f"import json, sys\nprint(json.dumps({REPORT!r}))\nsys.exit({exit_code})\n"
     )
     return subprocess.run(
-        ["bash", str(SHARE_GAUGE), str(out), str(stub)],
-        env=env,
+        ["bash", str(COLLECTOR), "--only", "quota-share", str(out)],
+        env={**env, "QUOTA_SHARE": str(stub)},
         capture_output=True,
         text=True,
     )
@@ -158,7 +161,9 @@ def test_share_over_budget_exit_still_writes(env):
 def test_share_unreadable_quota_keeps_previous_file(env):
     e, bindir, out = env
     (out / "claude_quota_share.prom").write_text("old 1\n")
-    assert run_share(e, bindir, out, 2).returncode == 2
+    result = run_share(e, bindir, out, 2)
+    assert result.returncode == 1
+    assert "section failed: quota-share (exit 2)" in result.stderr
     assert (out / "claude_quota_share.prom").read_text() == "old 1\n"
     assert not [p for p in out.iterdir() if p.name.startswith(".")]
 
@@ -169,8 +174,8 @@ def test_share_crash_with_exit_one_keeps_previous_file(env):
     stub = Path(e["FAKE_DIR"]) / "quota_share.py"
     stub.write_text("import sys\nsys.exit(1)\n")
     result = subprocess.run(
-        ["bash", str(SHARE_GAUGE), str(out), str(stub)],
-        env=e,
+        ["bash", str(COLLECTOR), "--only", "quota-share", str(out)],
+        env={**e, "QUOTA_SHARE": str(stub)},
         capture_output=True,
         text=True,
         check=False,
@@ -187,8 +192,8 @@ def test_share_report_with_warnings_keeps_previous_file(env):
     report = {**REPORT, "warnings": ["gateway session logs unreadable"], "notes": []}
     stub.write_text(f"import json\nprint(json.dumps({report!r}))\n")
     result = subprocess.run(
-        ["bash", str(SHARE_GAUGE), str(out), str(stub)],
-        env=e,
+        ["bash", str(COLLECTOR), "--only", "quota-share", str(out)],
+        env={**e, "QUOTA_SHARE": str(stub)},
         capture_output=True,
         text=True,
         check=False,
@@ -205,8 +210,8 @@ def test_share_report_with_only_notes_still_writes(env):
     report = {**REPORT, "warnings": [], "notes": ["12 weighted units did not match"]}
     stub.write_text(f"import json\nprint(json.dumps({report!r}))\n")
     result = subprocess.run(
-        ["bash", str(SHARE_GAUGE), str(out), str(stub)],
-        env=e,
+        ["bash", str(COLLECTOR), "--only", "quota-share", str(out)],
+        env={**e, "QUOTA_SHARE": str(stub)},
         capture_output=True,
         text=True,
         check=False,

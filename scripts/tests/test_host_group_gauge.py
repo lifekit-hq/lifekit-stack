@@ -1,4 +1,5 @@
-"""Behaviour of scripts/host-gauge/host-group-gauge.sh against a fixture cgroup tree."""
+"""The host-group section of scripts/host-gauge/lifekit-gauges.sh against a fixture
+cgroup tree."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT = REPO / "scripts/host-gauge/host-group-gauge.sh"
+SCRIPT = REPO / "scripts/host-gauge/lifekit-gauges.sh"
 
 
 def cgroup(root, rel, current, inactive=0, swap=None):
@@ -23,7 +24,7 @@ def cgroup(root, rel, current, inactive=0, swap=None):
 
 def run(root, out, env=None):
     return subprocess.run(
-        ["bash", str(SCRIPT), str(out)],
+        ["bash", str(SCRIPT), "--only", "host-group", str(out)],
         env={
             **os.environ,
             "CGROUP_ROOT": str(root),
@@ -69,11 +70,8 @@ def test_groups_sum_and_exclude_page_cache(dirs):
     assert result.returncode == 0, result.stderr
     assert metrics(out) == {
         'host_group_memory_bytes{group="operator"}': 700,
-        'host_group_memory_swap_bytes{group="operator"}': 50,
         'host_group_memory_bytes{group="runners"}': 500,
-        'host_group_memory_swap_bytes{group="runners"}': 3,
         'host_group_memory_bytes{group="os"}': 580,
-        'host_group_memory_swap_bytes{group="os"}': 12,
         "host_vmstat_pswpin_pages_total": 0,
     }
 
@@ -82,7 +80,7 @@ def test_missing_groups_report_zero(dirs):
     root, out = dirs
     assert run(root, out).returncode == 0
     assert set(metrics(out).values()) == {0}
-    assert len(metrics(out)) == 7
+    assert len(metrics(out)) == 4
 
 
 def test_operator_slice_and_os_units_are_configurable(dirs):
@@ -111,8 +109,10 @@ def test_prom_format_has_help_and_type(dirs):
     root, out = dirs
     run(root, out)
     text = (out / "host_group.prom").read_text()
-    for name in ("host_group_memory_bytes", "host_group_memory_swap_bytes"):
-        assert f"# TYPE {name} gauge" in text
+    assert "# TYPE host_group_memory_bytes gauge" in text
+    assert "# TYPE host_vmstat_pswpin_pages_total counter" in text
+    # Issue 839: the per-group swap series had no reader and is not written.
+    assert "host_group_memory_swap_bytes" not in text
 
 
 def test_swap_in_counter_is_read_from_vmstat(dirs, tmp_path):

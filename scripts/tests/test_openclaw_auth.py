@@ -802,9 +802,7 @@ def test_guard_in_subscription_mode_exports_and_never_flips(box):
     )
     box.run_guard()
     prom = box.prom()
-    assert 'openclaw_api_spend_usd{window="since_topup"} 75.0' in prom
     assert "openclaw_api_credit_used_percent 75.0" in prom
-    assert 'openclaw_api_auth_mode{mode="subscription"} 1' in prom
     assert not any(ln.startswith("openclaw_api_fallback_active") for ln in prom)
     assert not any(
         ln.startswith("openclaw_api_key_probe_ok") for ln in prom
@@ -848,7 +846,6 @@ def test_guard_flips_api_to_subscription_and_says_why(box, setup, reason):
     assert box.config()["auth"]["order"]["anthropic"] == []
     prom = box.prom()
     assert f'openclaw_api_fallback_active{{reason="{reason}"}} 1' in prom
-    assert 'openclaw_api_auth_mode{mode="subscription"} 1' in prom
     assert json.loads((box.spend / "fallback.json").read_text())["reason"] == reason
 
 
@@ -860,7 +857,6 @@ def test_guard_leaves_a_healthy_api_box_alone_and_clears_a_stale_marker(box):
     prom = box.prom()
     assert box.config()["auth"]["order"]["anthropic"] == ["anthropic:api-key"]
     assert "openclaw_api_key_probe_ok 1" in prom
-    assert 'openclaw_api_auth_mode{mode="api"} 1' in prom
     assert not (box.spend / "fallback.json").exists()
     assert not any(ln.startswith("openclaw_api_fallback_active") for ln in prom)
 
@@ -970,7 +966,6 @@ def test_guard_still_flips_on_billing_when_usage_extraction_fails(box):
     assert box.config()["auth"]["order"]["anthropic"] == []
     prom = box.prom()
     assert 'openclaw_api_fallback_active{reason="billing"} 1' in prom
-    assert 'openclaw_api_auth_mode{mode="subscription"} 1' in prom
     assert not any(ln.startswith("openclaw_api_credit_used_percent") for ln in prom)
 
 
@@ -982,11 +977,10 @@ def test_guard_without_an_estimate_leaves_a_healthy_api_box_alone_but_fails(box)
     assert box.config()["auth"]["order"]["anthropic"] == ["anthropic:api-key"]
     prom = box.prom()
     assert "openclaw_api_key_probe_ok 1" in prom
-    assert 'openclaw_api_auth_mode{mode="api"} 1' in prom
-    assert not any(ln.startswith("openclaw_api_spend_usd") for ln in prom)
+    assert not any(ln.startswith("openclaw_api_credit_used_percent") for ln in prom)
 
 
-def test_guard_exports_a_mode_unreadable_sample_when_the_gateway_is_down(box):
+def test_guard_writes_a_fresh_file_when_the_gateway_is_down(box):
     (box.out / "openclaw_api_spend.prom").write_text("old 1\n")
     env = {**box.env, "DOCKER": "false"}
     proc = subprocess.run(
@@ -995,10 +989,9 @@ def test_guard_exports_a_mode_unreadable_sample_when_the_gateway_is_down(box):
     )  # fmt: skip
     assert proc.returncode == 2
     assert "mode unreadable" in proc.stderr
-    prom = box.prom()  # fresh, not the old file
-    assert 'openclaw_api_auth_mode{mode="unreadable"} 1' in prom
-    assert 'openclaw_api_auth_mode{mode="api"} 0' in prom
-    assert not any(ln.startswith("openclaw_api_key_billing_disabled") for ln in prom)
+    # Fresh, not the old file; no estimate, no probe and no fallback leave it
+    # without series (the mode and billing series were dropped in issue 839).
+    assert box.prom() == []
 
 
 def test_guard_keeps_exporting_when_only_the_mode_read_keeps_failing(box):
@@ -1007,9 +1000,7 @@ def test_guard_keeps_exporting_when_only_the_mode_read_keeps_failing(box):
     proc = box.run_guard(expect=2)
     assert "cannot read the live agents config" in proc.stderr
     assert "gateway busy" in proc.stderr
-    prom = box.prom()
-    assert 'openclaw_api_auth_mode{mode="unreadable"} 1' in prom
-    assert 'openclaw_api_spend_usd{window="since_topup"} 15.0' in prom
+    assert "openclaw_api_credit_used_percent 15.0" in box.prom()
     assert not any("config patch" in c and "--dry-run" not in c for c in box.calls())
 
 
@@ -1024,8 +1015,7 @@ def test_an_unset_auth_path_is_the_runtime_default_not_a_failure(box):
     assert status["authSource"] == "default"
     assert status["authOrder"] == []
     assert "runtime default" in box.auth("status", "--quick").stdout
-    box.run_guard()  # the unit does not fail
-    assert 'openclaw_api_auth_mode{mode="subscription"} 1' in box.prom()
+    box.run_guard()  # the unit does not fail: an unreadable mode would exit 2
 
 
 def test_mode_reads_only_the_agents_config(box):
@@ -1056,7 +1046,6 @@ def test_guard_keeps_the_last_metric_while_the_gateway_restarts(box):
     assert proc.stderr.count("gateway unavailable") == 1
     assert prom_file.read_text() == before
     assert prom_file.stat().st_mtime == old  # a skipped run stamps nothing fresh
-    assert 'openclaw_api_auth_mode{mode="unreadable"} 1' not in prom_file.read_text()
 
 
 def hold_after_a_restart_between_usage_and_the_state_read(box, *flags):
@@ -1118,8 +1107,7 @@ def test_guard_fails_when_the_gateway_is_down_and_there_is_no_last_metric(box):
 
 def test_guard_survives_a_transient_mode_read_failure(box):
     box.flag("_reads_fail_once")
-    box.run_guard()
-    assert 'openclaw_api_auth_mode{mode="subscription"} 1' in box.prom()
+    box.run_guard()  # exit 0: the retried read found the mode (unreadable exits 2)
 
 
 def test_usage_extract_treats_a_missing_agents_directory_as_no_usage(tmp_path):
@@ -1154,7 +1142,7 @@ def test_guard_ledger_keeps_spend_after_openclaw_prunes_the_sessions(box):
     box.run_guard()
     box.put("usage", [])  # the session is gone from the gateway
     box.run_guard()
-    assert 'openclaw_api_spend_usd{window="since_topup"} 25.0' in box.prom()
+    assert "openclaw_api_credit_used_percent 25.0" in box.prom()
 
 
 def test_report_prints_the_estimate(box):
@@ -1204,8 +1192,7 @@ def test_timer_units_are_valid_and_the_wrapper_runs_the_guard(box, tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     lines = (textfile / "openclaw_api_spend.prom").read_text().splitlines()
-    assert 'openclaw_api_spend_usd{window="since_topup"} 15.0' in lines
-    assert 'openclaw_api_auth_mode{mode="subscription"} 1' in lines
+    assert "openclaw_api_credit_used_percent 15.0" in lines
     assert (box.spend / "ledger.jsonl").exists()  # the wrapper's state dir
 
 

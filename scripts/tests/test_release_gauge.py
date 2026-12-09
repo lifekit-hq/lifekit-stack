@@ -1,4 +1,5 @@
-"""Behaviour of scripts/release-gauge/lifekit-release-gauge.sh against a fake gh."""
+"""The installed and release sections of scripts/host-gauge/lifekit-gauges.sh against
+a fake gh, plus the lifekit-gauges units and installed-behind.sh."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT = REPO / "scripts/release-gauge/lifekit-release-gauge.sh"
+SCRIPT = REPO / "scripts/host-gauge/lifekit-gauges.sh"
 SLUG = "lifekit-hq/finance-sentry"
 RUN_URL = "https://github.com/lifekit-hq/finance-sentry/actions/runs/38209202428"
 PR_URL = "https://github.com/lifekit-hq/finance-sentry/pull/851"
@@ -139,7 +140,7 @@ def gauge(tmp_path, stack):
         if repos is not None:
             env["RELEASE_REPOS"] = repos
         proc = subprocess.run(
-            ["bash", str(SCRIPT), str(out)],
+            ["bash", str(SCRIPT), "--only", "installed,release", str(out)],
             env=env,
             capture_output=True,
             text=True,
@@ -248,16 +249,16 @@ def test_unexpected_url_fails_instead_of_writing_a_broken_label(gauge):
 def _unit(name):
     parser = configparser.ConfigParser(strict=False, interpolation=None)
     parser.optionxform = str
-    parser.read_string((REPO / "scripts/release-gauge" / name).read_text())
+    parser.read_string((REPO / "scripts/host-gauge" / name).read_text())
     return parser
 
 
-def test_service_runs_the_gauge_as_the_admin_user_into_the_textfile_dir():
-    service = _unit("lifekit-release-gauge.service")
+def test_service_runs_the_collector_as_the_admin_user_into_the_textfile_dir():
+    service = _unit("lifekit-gauges.service")
     assert service["Service"]["Type"] == "oneshot"
     assert service["Service"]["User"] == "__ADMIN_USER__"
     assert service["Service"]["ExecStart"].split() == [
-        "/usr/local/bin/lifekit-release-gauge.sh",
+        "/usr/local/bin/lifekit-gauges.sh",
         "/var/lib/node_exporter/textfile",
     ]
     assert os.access(SCRIPT, os.X_OK)
@@ -265,7 +266,7 @@ def test_service_runs_the_gauge_as_the_admin_user_into_the_textfile_dir():
 
 def test_timer_runs_every_five_minutes():
     # textfile-collector-stale judges every 5-minute gauge against 15 minutes.
-    timer = _unit("lifekit-release-gauge.timer")
+    timer = _unit("lifekit-gauges.timer")
     assert timer["Timer"]["OnUnitActiveSec"] == "5min"
 
 

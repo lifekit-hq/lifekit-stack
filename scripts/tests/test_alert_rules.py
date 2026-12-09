@@ -893,8 +893,16 @@ DRIFT = "ledger_finance_drift_file"
 @pytest.mark.parametrize(
     ("series", "fires"),
     [
-        # A clean run writes no per-file series, only the count.
-        ([("ledger_finance_drift_files", 0)], False),
+        # A clean run writes the file with no per-file series (issue 839).
+        (
+            [
+                (
+                    'node_textfile_mtime_seconds{file="/var/lib/node_exporter/textfile/ledger_finance_drift.prom"}',
+                    0,
+                )
+            ],
+            False,
+        ),
         ([(DRIFT + '{area="auto-memory",path="thesis.md"}', 1)], True),
         ([(DRIFT + '{area="workspace",path="notes.md"}', 1)], True),
     ],
@@ -1086,7 +1094,7 @@ def test_openclaw_spend_guard_metrics_are_what_the_guard_writes():
         "used_percent": 1,
         "unpriced_tokens": 0,
     }
-    text = guard.render_prom(est, {"mode": "api"}, "ok", {"reason": "spend", "at": 1})
+    text = guard.render_prom(est, "ok", {"reason": "spend", "at": 1})
     for metric in ("openclaw_api_credit_used_percent", "openclaw_api_fallback_active"):
         assert any(line.startswith(metric) for line in text.splitlines())
 

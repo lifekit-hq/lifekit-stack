@@ -516,7 +516,7 @@ groups:
               # Free space as a fraction of size for /tmp, a 7.8GB tmpfs
               # (RAM-backed). node-exporter's own filesystem collector
               # excludes tmpfs, so these two gauges come from
-              # scripts/tmp-gauge/tmp-usage-gauge.sh through the textfile
+              # scripts/host-gauge/lifekit-gauges.sh through the textfile
               # collector instead - the 2026-09-29 incident (/tmp hit 100%,
               # every Claude session on the box lost its tool output) had no
               # metric to catch it.
@@ -668,9 +668,9 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              # Age of each textfile-collector file; every gauge that writes one (the quota
-              # gauge, the /tmp usage gauge, the host-group gauge, the release gauge, the
-              # Ledger drift check) rewrites it every 5 minutes, so 15 minutes is
+              # Age of each textfile-collector file; every gauge that writes one (each
+              # section of the lifekit-gauges collector - its failed section keeps its
+              # old file - and the Ledger drift check) rewrites it every 5 minutes, so 15 minutes is
               # three missed runs. The hourly files (quota share, Claude auth expiry, the
               # capability gauge) are the
               # exception: their age has 6600s taken off, so the same 900 threshold means
@@ -768,7 +768,7 @@ groups:
               refId: A
               # 1 for each host unit that is not active or is failed. The
               # CI runners, tailscaled and the host timers live outside
-              # Docker, so nothing else sees them; scripts/unit-gauge writes
+              # Docker, so nothing else sees them; scripts/host-gauge writes
               # both gauges through the textfile collector every 5 minutes.
               # For a watched timer the unit is its service: active tracks the
               # .timer and failed is the service's last Result, so a failed
@@ -814,7 +814,7 @@ groups:
       # The shared Claude account is a box-level resource like disk: one Max
       # subscription serves every consumer on the box (the operator's sessions,
       # firstmate, devclaw, all OpenClaw agents), and every other guard only
-      # watches its own corner. scripts/quota-gauge writes claude_quota_* from
+      # watches its own corner. scripts/host-gauge writes claude_quota_* from
       # `quota-axi --json` through node-exporter's textfile collector every
       # 5 minutes; the first two rules watch the weekly window itself, the third
       # (claude-quota-runway-short) the account-wide runway. No five-hour-window

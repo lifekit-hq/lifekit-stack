@@ -1,0 +1,485 @@
+#!/usr/bin/env bash
+# lifekit-gauges.sh [--only SECTION[,SECTION...]] [OUT_DIR]
+#
+# The host's textfile gauges in one collector (issue 839): each section writes
+# its own node-exporter textfile into OUT_DIR (default
+# /var/lib/node_exporter/textfile) with an atomic temp-file-and-rename, under
+# the same file and series names the six separate gauges used before it.
+# Runs from lifekit-gauges.timer every 5 minutes as the admin account
+# (installed by install-host-gauges.sh) - see docs/runbook.md "Host textfile
+# gauges". Read-only on the host apart from those files (and quota-axi's own
+# cache).
+#
+# Sections, in run order:
+#   host-group   host_group.prom: host_group_memory_bytes{group} and
+#                host_vmstat_pswpin_pages_total
+#   tmp          tmp_usage.prom: tmp_filesystem_{size,avail}_bytes
+#   unit         host_unit.prom: host_unit_{active,failed}{unit}
+#   installed    lifekit_installed.prom: lifekit_component_behind{component}
+#                and lifekit_component_behind_since_seconds{component}
+#   quota        claude_quota.prom: the claude_quota_* window and runway series
+#   quota-share  claude_quota_share.prom: claude_quota_share_percent{consumer};
+#                hourly - a full run skips it while the file is younger than
+#                GAUGES_SHARE_EVERY_SECONDS (default 3300)
+#   release      weekly_release.prom: weekly_release_blocked{repo,pr_url,run_url}
+#
+# Every section runs on its own: a failed one leaves its previous file in place
+# (it goes stale, textfile-collector-stale) and the others still write; the
+# script then names each failed section on stderr and exits 1, so the unit goes
+# failed (host-unit-down-or-failed names lifekit-gauges). --only runs just the
+# sections named, quota-share without its hourly skip; deploy.sh runs
+# `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
+set -euo pipefail
+
+SECTIONS=(host-group tmp unit installed quota quota-share release)
+ONLY=""
+if [[ "${1:-}" == --only ]]; then
+  [[ -n "${2:-}" ]] || {
+    echo "lifekit-gauges: --only needs a section list (of: ${SECTIONS[*]})" >&2
+    exit 2
+  }
+  ONLY=",$2,"
+  shift 2
+fi
+OUT_DIR="${1:-/var/lib/node_exporter/textfile}"
+for s in ${ONLY//,/ }; do
+  [[ " ${SECTIONS[*]} " == *" $s "* ]] || {
+    echo "lifekit-gauges: unknown section '$s' (one of: ${SECTIONS[*]})" >&2
+    exit 2
+  }
+done
+for d in "$HOME"/.nvm/versions/node/*/bin; do PATH="$d:$PATH"; done # quota-axi is an nvm-installed npm CLI
+
+# Each section keeps its temp file in the global `tmp` (and quota-share its
+# report in `report`), never a local: its EXIT trap runs after the function has
+# returned, when a local is gone. Sections run in their own subshells, so the
+# globals never meet.
+#
+# publish <tmp> <name>: make the finished temp file the live <name>.prom.
+publish() {
+  chmod 644 "$1"
+  mv -f "$1" "$OUT_DIR/$2.prom"
+}
+
+# --- host-group: RAM of the host groups that are not containers -------------
+# So the operator sessions, CI runners and OS rows of docs/resource-budget.md
+# are measurable. Reads cgroup v2 only (memory.current, memory.stat); groups
+# (CGROUP_ROOT overrides /sys/fs/cgroup; tests point it at a fixture):
+#   operator  the operator's login slice, HOST_GAUGE_OPERATOR_SLICE
+#             (default user.slice/user-1001.slice)
+#   runners   system.slice/actions.runner.*.service
+#   os        the daemon units in HOST_GAUGE_OS_UNITS (default docker,
+#             containerd, tailscaled, systemd-journald) under system.slice.
+#             Never all of system.slice: docker's container scopes live there.
+# RAM is memory.current minus inactive_file - resident memory without
+# reclaimable page cache, the budget's own definition. A group with no cgroup
+# present reports 0. host_vmstat_pswpin_pages_total is pages swapped in since
+# boot, from VMSTAT_FILE (default /proc/vmstat) - node-exporter's vmstat
+# collector is disabled, and the host-memory-pressure alert reads its rate as
+# the sustained swap-in signal.
+section_host_group() {
+  local root="${CGROUP_ROOT:-/sys/fs/cgroup}"
+  local operator_slice="${HOST_GAUGE_OPERATOR_SLICE:-user.slice/user-1001.slice}"
+  local vmstat="${VMSTAT_FILE:-/proc/vmstat}"
+  local os_units="${HOST_GAUGE_OS_UNITS:-docker containerd tailscaled systemd-journald}"
+  local -a os_dirs=() runner_dirs=()
+  local u g ram
+  for u in $os_units; do os_dirs+=("$root/system.slice/$u.service"); done
+  shopt -s nullglob
+  runner_dirs=("$root"/system.slice/actions.runner.*.service)
+  shopt -u nullglob
+
+  # sum_ram DIR...: resident bytes summed over the cgroup directories given.
+  sum_ram() {
+    local total=0 d cur inactive
+    for d in "$@"; do
+      [[ -r "$d/memory.current" ]] || continue
+      cur="$(< "$d/memory.current")"
+      inactive="$(awk '$1 == "inactive_file" {print $2}' "$d/memory.stat" 2> /dev/null || true)"
+      total=$((total + cur - ${inactive:-0}))
+    done
+    echo "$total"
+  }
+
+  tmp="$(mktemp "$OUT_DIR/.host_group.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "# HELP host_group_memory_bytes Resident memory of a host group, page cache excluded."
+    echo "# TYPE host_group_memory_bytes gauge"
+    for g in operator runners os; do
+      case "$g" in
+        operator) ram="$(sum_ram "$root/$operator_slice")" ;;
+        runners) ram="$(sum_ram "${runner_dirs[@]}")" ;;
+        os) ram="$(sum_ram "${os_dirs[@]}")" ;;
+      esac
+      echo "host_group_memory_bytes{group=\"$g\"} $ram"
+    done
+    echo "# HELP host_vmstat_pswpin_pages_total Pages swapped in since boot."
+    echo "# TYPE host_vmstat_pswpin_pages_total counter"
+    echo "host_vmstat_pswpin_pages_total $(awk '$1 == "pswpin" {print $2}' "$vmstat" 2> /dev/null | head -n1 | grep . || echo 0)"
+  } > "$tmp"
+  publish "$tmp" host_group
+}
+
+# --- tmp: /tmp usage ---------------------------------------------------------
+# node-exporter's own filesystem collector excludes tmpfs (compose/docker-compose.yml
+# node-exporter fs-types-exclude), so nothing else on the box reports /tmp when it
+# is one - the gap that let /tmp fill to 100% unnoticed on 2026-09-29.
+section_tmp() {
+  local size avail
+  read -r size avail < <(df -B1 --output=size,avail /tmp | tail -n1)
+  tmp="$(mktemp "$OUT_DIR/.tmp_usage.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "tmp_filesystem_size_bytes $size"
+    echo "tmp_filesystem_avail_bytes $avail"
+  } > "$tmp"
+  publish "$tmp" tmp_usage
+}
+
+# --- unit: host systemd unit state -------------------------------------------
+# The box's CI runners, tailscaled and the host timers run outside Docker, so
+# the container exporter cannot see them. node-exporter's systemd collector
+# stays off (it needs the system bus and exports every unit); this reads a
+# short allowlist instead (docs/runbook.md "Host unit gauge"; SYSTEMCTL
+# overrides the binary for tests).
+#
+#   host_unit_active{unit}  1 when the unit is active, else 0. For a watched
+#                           timer or path unit the unit is its service and
+#                           active tracks the .timer/.path (the oneshot service
+#                           is inactive between runs by design).
+#   host_unit_failed{unit}  1 when the unit's state is failed or its last
+#                           Result is not success, else 0.
+#
+# A unit that is not installed on this host is skipped, not reported down. So
+# is a unit that is not enabled and not running (installed but switched off on
+# purpose) unless it has failed. If systemctl itself errors the section fails
+# without touching host_unit.prom, so the file goes stale instead of an empty
+# gauge reading as healthy.
+section_unit() {
+  local systemctl="${SYSTEMCTL:-systemctl}"
+  # Long-running units: a patterns list for list-unit-files, then fixed names.
+  local runner_glob='actions.runner.*.service'
+  local -a fixed_units=(tailscaled.service docker.service containerd.service cron.service unattended-upgrades.service)
+  local timer_glob='lifekit-*.timer'
+  # Timers outside the lifekit-* naming: the vault sync, the openclaw-config sync
+  # and the vault rotation, named before the convention and kept for continuity.
+  local -a fixed_timers=(memory-sync.timer openclaw-config-sync.timer memory-rotate.timer)
+  # Path units handled like timers: the .path unit is the one that must stay
+  # active, its oneshot service is idle between runs and only its Result counts.
+  local -a fixed_paths=(lifekit-reply-pusher.path)
+  local -A seen=()
+  local -a lines=() units timers
+  local LOAD ACTIVE RESULT FILE_STATE u t timer svc runners globbed timer_active timer_file_state
+
+  # state UNIT -> sets LOAD, ACTIVE, RESULT, FILE_STATE (LOAD is not-found for
+  # an unknown unit). Exits the section when systemctl itself fails.
+  state() {
+    LOAD="" ACTIVE="" RESULT="" FILE_STATE=""
+    local out key value
+    out="$("$systemctl" show -p LoadState -p ActiveState -p Result -p UnitFileState "$1")" || {
+      echo "lifekit-gauges: unit: systemctl show $1 failed" >&2
+      exit 1
+    }
+    while IFS='=' read -r key value; do
+      case "$key" in
+        LoadState) LOAD="$value" ;;
+        ActiveState) ACTIVE="$value" ;;
+        Result) RESULT="$value" ;;
+        UnitFileState) FILE_STATE="$value" ;;
+      esac
+    done <<< "$out"
+  }
+
+  emit() { # label active_state result unit_file_state
+    local active=0 failed=0
+    [[ "$2" == "active" ]] && active=1
+    { [[ "$2" == "failed" ]] || { [[ -n "$3" ]] && [[ "$3" != "success" ]]; }; } && failed=1
+    [[ "$active" == 0 && "$failed" == 0 && "$4" != "enabled" ]] && return
+    lines+=("host_unit_active{unit=\"$1\"} $active" "host_unit_failed{unit=\"$1\"} $failed")
+  }
+
+  # list_installed GLOB -> unit names. list-unit-files exits 1 with no output
+  # when nothing matches; output on a failing run is systemctl's own error.
+  list_installed() {
+    local out rc=0
+    out="$("$systemctl" list-unit-files --no-legend --no-pager --plain "$1" 2>&1)" || rc=$?
+    if [[ "$rc" != 0 && -n "$out" ]]; then
+      echo "lifekit-gauges: unit: systemctl list-unit-files $1 failed: $out" >&2
+      exit 1
+    fi
+    awk 'NF {print $1}' <<< "$out"
+  }
+
+  units=("${fixed_units[@]}")
+  runners="$(list_installed "$runner_glob")"
+  while IFS= read -r u; do [[ -n "$u" ]] && units+=("$u"); done <<< "$runners"
+  for u in "${units[@]}"; do
+    [[ -n "${seen[$u]:-}" ]] && continue
+    seen[$u]=1
+    state "$u"
+    [[ -z "$LOAD" || "$LOAD" == "not-found" ]] && continue
+    emit "${u%.service}" "$ACTIVE" "$RESULT" "$FILE_STATE"
+  done
+
+  timers=("${fixed_timers[@]}" "${fixed_paths[@]}")
+  globbed="$(list_installed "$timer_glob")"
+  while IFS= read -r t; do [[ -n "$t" ]] && timers+=("$t"); done <<< "$globbed"
+  for timer in "${timers[@]}"; do
+    [[ -n "${seen[$timer]:-}" ]] && continue
+    seen[$timer]=1
+    svc="${timer%.*}.service"
+    state "$timer"
+    [[ -z "$LOAD" || "$LOAD" == "not-found" ]] && continue
+    timer_active="$ACTIVE" timer_file_state="$FILE_STATE"
+    state "$svc"
+    # A timer whose service is missing is itself broken; report it failed.
+    if [[ -z "$LOAD" || "$LOAD" == "not-found" ]]; then RESULT="not-found"; fi
+    emit "${svc%.service}" "$timer_active" "$RESULT" "$timer_file_state"
+  done
+
+  tmp="$(mktemp "$OUT_DIR/.host_unit.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "# HELP host_unit_active 1 when the host systemd unit (or a watched timer) is active."
+    echo "# TYPE host_unit_active gauge"
+    echo "# HELP host_unit_failed 1 when the host systemd unit is failed or its last Result is not success."
+    echo "# TYPE host_unit_failed gauge"
+    if ((${#lines[@]})); then printf '%s\n' "${lines[@]}" | sort; fi
+  } > "$tmp"
+  publish "$tmp" host_unit
+}
+
+# --- installed: installed components behind main (issue 689) ------------------
+# Each install-*/ensure-* script stamps /var/lib/lifekit/installed/<component>
+# with the commit it installed (scripts/lib/install-stamp.sh); this compares that
+# commit with origin/main of the deploy checkout for the paths the component
+# owns (scripts/release-gauge/components.txt, read at origin/main so a new row
+# needs no gauge re-install):
+#
+#   lifekit_component_behind{component}
+#       1 when a commit on origin/main that is not in the stamped commit changed
+#       a path the component owns (merged, never installed); 0 when none did;
+#       -1 unknown: no stamp, an unreadable stamp, or a commit the checkout
+#       does not have. Unknown is never current.
+#   lifekit_component_behind_since_seconds{component}
+#       for a behind component only: the commit time of the oldest such commit
+#       (squash merges, so the merge time), i.e. since when it has been behind.
+#       The fleet page's behind-main stall and installed-behind.sh read it.
+#
+# Inputs (env): RELEASE_STACK_REPO (the deploy checkout, default
+# /srv/lifekit-stack, read-only), RELEASE_STACK_REF (default origin/main; the
+# deploy fetches it on every merge), LIFEKIT_INSTALLED_DIR (default
+# /var/lib/lifekit/installed). An unreadable checkout or manifest fails the
+# section and leaves lifekit_installed.prom untouched.
+section_installed() {
+  local stack_repo="${RELEASE_STACK_REPO:-/srv/lifekit-stack}"
+  local stack_ref="${RELEASE_STACK_REF:-origin/main}"
+  local stamp_dir="${LIFEKIT_INSTALLED_DIR:-/var/lib/lifekit/installed}"
+  local manifest_path=scripts/release-gauge/components.txt
+  local component_re='^[a-z0-9][a-z0-9-]*$'
+  local manifest component paths_line commit since stamp line behind="" sinces=""
+  local -a paths
+
+  stack_git() { git -c safe.directory="$stack_repo" -C "$stack_repo" "$@"; }
+
+  manifest="$(stack_git show "$stack_ref:$manifest_path")" || {
+    echo "lifekit-gauges: installed: cannot read $manifest_path at $stack_ref in $stack_repo as $(id -un); the account must be in the lifekit group (or run the drift read as lifekit)" >&2
+    return 1
+  }
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    read -r component paths_line <<< "$line" || true
+    [[ -n "$component" ]] || continue
+    [[ "$component" =~ $component_re ]] || {
+      echo "lifekit-gauges: installed: bad component name '$component' in $manifest_path" >&2
+      return 1
+    }
+    read -r -a paths <<< "$paths_line"
+    ((${#paths[@]})) || {
+      echo "lifekit-gauges: installed: $component owns no paths in $manifest_path" >&2
+      return 1
+    }
+    stamp="$stamp_dir/$component"
+    commit=""
+    [[ -r "$stamp" ]] && commit="$(sed -nE 's/.*"commit": *"([0-9a-f]{40})".*/\1/p' "$stamp" | head -n 1)"
+    if [[ -z "$commit" ]] || ! stack_git cat-file -e "$commit^{commit}" 2> /dev/null; then
+      behind+="lifekit_component_behind{component=\"$component\"} -1"$'\n'
+      continue
+    fi
+    since="$(stack_git log --format=%ct "$commit..$stack_ref" -- "${paths[@]}" \
+      | awk 'NR == 1 || $1 < m { m = $1 } END { if (NR) print m }')" || return 1
+    if [[ -z "$since" ]]; then
+      behind+="lifekit_component_behind{component=\"$component\"} 0"$'\n'
+    else
+      behind+="lifekit_component_behind{component=\"$component\"} 1"$'\n'
+      sinces+="lifekit_component_behind_since_seconds{component=\"$component\"} $since"$'\n'
+    fi
+  done <<< "$manifest"
+  tmp="$(mktemp "$OUT_DIR/.lifekit_installed.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "# HELP lifekit_component_behind 1 when origin/main changed a path the component owns after its install stamp, 0 current, -1 unknown (no or unreadable stamp)."
+    echo "# TYPE lifekit_component_behind gauge"
+    printf '%s' "$behind"
+    echo "# HELP lifekit_component_behind_since_seconds Commit time of the oldest origin/main change the behind component has not installed."
+    echo "# TYPE lifekit_component_behind_since_seconds gauge"
+    printf '%s' "$sinces"
+  } > "$tmp"
+  publish "$tmp" lifekit_installed
+}
+
+# --- quota: the shared Claude account quota ----------------------------------
+# One gauge per quota window from `quota-axi --json`. --no-credential-refresh
+# keeps every read strictly read-only so the timer never races Claude Code's own
+# token refresh. Besides the per-window gauges it exports the account-wide runway
+# (all-models scope): seconds of usable quota left at the current pace, the
+# projected exhaustion time, quota-axi's runway status as a label, and which
+# window limits it. Runway lines are simply absent when quota-axi reports none,
+# and so is a window's reset line when its resetsAt is null (a window with no use).
+section_quota() {
+  tmp="$(mktemp "$OUT_DIR/.claude_quota.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  timeout 120 quota-axi --provider claude --no-credential-refresh --json | jq -r '
+    def iso: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdate;
+    .providers[] | select(.provider == "claude") |
+    (.windows[] |
+      "claude_quota_percent_remaining{window=\"\(.id)\"} \(.percentRemaining | numbers)",
+      "claude_quota_burn_multiple{window=\"\(.id)\"} \(.pace.burnMultiple | numbers)",
+      "claude_quota_reserve_percent_points{window=\"\(.id)\"} \(.pace.reservePercentPoints | numbers)",
+      "claude_quota_resets_at_seconds{window=\"\(.id)\"} \(.resetsAt | strings | iso)"),
+    (.quotaSemantics.effectiveAvailability[]? | select(.scope == "all_models") | .runway // empty |
+      "claude_quota_runway_seconds \(.usableRunwaySeconds | numbers)",
+      (.projectedExhaustedAt | strings | "claude_quota_projected_exhausted_at_seconds \(iso)"),
+      (.status | strings | "claude_quota_runway_status{status=\"\(.)\"} 1"),
+      (.limitingWindowId | strings | "claude_quota_limiting_window{window=\"\(.)\"} 1"))
+  ' > "$tmp"
+  publish "$tmp" claude_quota
+}
+
+# --- quota-share: each consumer's share of the weekly quota -------------------
+# The numbers come from scripts/quota-share (QUOTA_SHARE, default the deployed
+# checkout); its residual consumer is not measured and is skipped. Exit 1 from
+# quota_share.py only means "a consumer is over its share" - the report is still
+# valid - while 2 means quota-axi could not be read. Whenever the report is not
+# a JSON document with a consumers array (a crash also exits 1), or it carries
+# warnings (an input source could not be read, so the shares would be wrong),
+# the previous file stays in place and the warnings go to stderr.
+section_quota_share() {
+  local quota_share="${QUOTA_SHARE:-/srv/lifekit-stack/scripts/quota-share/quota_share.py}"
+  local rc=0
+  tmp="$(mktemp "$OUT_DIR/.claude_quota_share.XXXXXX")"
+  report="$(mktemp)"
+  trap 'rm -f "$tmp" "$report"' EXIT
+  timeout 300 python3 "$quota_share" --json > "$report" || rc=$?
+  if [[ "$rc" -gt 1 ]]; then
+    return "$rc"
+  fi
+  jq -e '.consumers | arrays' "$report" > /dev/null
+  if ! jq -e '(.warnings // []) | length == 0' "$report" > /dev/null; then
+    jq -r '.warnings[] | "lifekit-gauges: quota-share: " + .' "$report" >&2
+    return 1
+  fi
+  jq -r '.consumers[] | select(.imputedUsedPct != null) |
+    "claude_quota_share_percent{consumer=\"\(.name)\"} \(.imputedUsedPct)"' "$report" > "$tmp"
+  publish "$tmp" claude_quota_share
+}
+
+# share_due: the hourly quota-share section is due when its file is missing or
+# at least GAUGES_SHARE_EVERY_SECONDS old.
+share_due() {
+  local file="$OUT_DIR/claude_quota_share.prom" every="${GAUGES_SHARE_EVERY_SECONDS:-3300}"
+  [[ -e "$file" ]] || return 0
+  (($(date +%s) - $(stat -c %Y "$file") >= every))
+}
+
+# --- release: Weekly Release runs that left their release PR unmerged ---------
+# The weekly-release.yml job merges the open "autorelease: pending" Release
+# Please PR only after `gh pr checks --watch --fail-fast`, so a failing or
+# missing check ends the run red with the PR still open (2026-10-12
+# finance-sentry, noticed three days later). The GitHub-hosted release runners
+# cannot reach the box, so the box reads GitHub instead: the admin account's
+# existing `gh` login, read-only (docs/runbook.md "Weekly release gauge").
+#
+#   weekly_release_blocked{repo,pr_url,run_url}
+#       1 when the repo's latest completed Weekly Release run did not succeed
+#       and the pending release PR it should have merged is still open (the PR
+#       existed when that run started); pr_url and run_url name them. Else 0
+#       with both labels empty: a successful run (merged, or the "no pending
+#       release PR" no-op), or a PR opened after the failed run.
+#
+# Inputs (env): RELEASE_REPOS, the space-separated owner/name list (default the
+# four lifekit-hq repos that ship weekly-release.yml). If any read fails the
+# section fails without touching weekly_release.prom.
+section_release() {
+  local repos="${RELEASE_REPOS:-lifekit-hq/finance-sentry lifekit-hq/lifekit-stack lifekit-hq/lifekit-dashboard lifekit-hq/devclaw}"
+  local workflow=weekly-release.yml pending_label="autorelease: pending"
+  local slug_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  local url_re='^https://[^"\\[:space:]]+$'
+  local repo run conclusion started run_url pr pr_url created blocked url
+  tmp="$(mktemp "$OUT_DIR/.weekly_release.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  gh_read() { GH_NO_UPDATE_NOTIFIER=1 timeout 60 gh "$@"; }
+
+  {
+    echo "# HELP weekly_release_blocked 1 when the latest Weekly Release run failed and its release PR is still open."
+    echo "# TYPE weekly_release_blocked gauge"
+  } > "$tmp"
+  for repo in $repos; do
+    [[ "$repo" =~ $slug_re ]] || {
+      echo "lifekit-gauges: release: $repo is not an owner/name slug" >&2
+      return 2
+    }
+    run="$(gh_read api "repos/$repo/actions/workflows/$workflow/runs?status=completed&per_page=1" \
+      --jq '.workflow_runs[0] // empty | [.conclusion // "unknown", .run_started_at, .html_url] | @tsv')"
+    IFS=$'\t' read -r conclusion started run_url <<< "$run"
+    pr_url="" blocked=0
+    case "${conclusion:-success}" in
+      success | skipped | neutral) ;;
+      *)
+        pr="$(gh_read pr list -R "$repo" --state open --label "$pending_label" \
+          --json url,createdAt --jq '.[0] // empty | [.url, .createdAt] | @tsv')"
+        IFS=$'\t' read -r pr_url created <<< "$pr"
+        # ISO-8601 UTC stamps from the same API compare as strings.
+        if [[ -n "$pr_url" && ! "$created" > "$started" ]]; then
+          blocked=1
+        fi
+        ;;
+    esac
+    if ((blocked)); then
+      for url in "$pr_url" "$run_url"; do
+        [[ "$url" =~ $url_re ]] || {
+          echo "lifekit-gauges: release: $repo: unexpected URL '$url'" >&2
+          return 1
+        }
+      done
+    else
+      pr_url="" run_url=""
+    fi
+    echo "weekly_release_blocked{repo=\"$repo\",pr_url=\"$pr_url\",run_url=\"$run_url\"} $blocked" >> "$tmp"
+  done
+  publish "$tmp" weekly_release
+}
+
+failed=()
+for s in "${SECTIONS[@]}"; do
+  if [[ -n "$ONLY" ]]; then
+    [[ "$ONLY" == *",$s,"* ]] || continue
+  elif [[ "$s" == quota-share ]] && ! share_due; then
+    continue
+  fi
+  # Each section in its own subshell with errexit on: its traps, exits and
+  # failures stay its own, and the next section still runs.
+  set +e
+  (
+    set -e
+    "section_${s//-/_}"
+  )
+  rc=$?
+  set -e
+  ((rc == 0)) || failed+=("$s (exit $rc)")
+done
+if ((${#failed[@]})); then
+  printf 'lifekit-gauges: section failed: %s\n' "${failed[@]}" >&2
+  exit 1
+fi
