@@ -5258,9 +5258,10 @@ has `gh` logged in and can write `/var/lib/lifekit/intake`), does two things wit
    answer starts `matrix:`), then sets the `ready` label. **Only this step sets `ready`**, and
    only after reading the filed issue back and finding all four. The row becomes
    `handed-off <issue url>`; from then on the issue owns the item and the hub keeps the
-   reference. Answer `approve` to file as proposed (or the option label as shown, `File it as
-   proposed` / `File nothing` / `File it in <owner/repo>`, case and the repo's owner prefix ignored), `drop` to file nothing, or send
-   `repo:` / `class:` / `done when:` lines to change the proposal. A dashboard answer (an
+   reference. Answer `approve` to file as proposed, `drop` to file nothing (or type the option
+   label as shown: `File it as proposed`, `File nothing`, `File it in <owner/repo>`; case and
+   the repo's owner prefix are ignored), or send `repo:` / `class:` / `done when:` lines to
+   change the proposal. A dashboard answer (an
    option id on the `Answer:` line) reads the same way, and the newest recorded answer on
    the item counts. A closed item the decision
    matrix settled (its record opens "Captain answered this call through matrix settlement")
