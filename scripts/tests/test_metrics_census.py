@@ -12,7 +12,8 @@ dashboard's opens from the Loki stream and the opens before its first line from
 Grafana's box-wide counter, and keeps the hand-set rule; a dashboard under the
 30-day rule with zero opens fails only while no open is unattributed, and a missing,
 stale or unruled row, an exempt or trial with no reason and an ended trial fail.
-Prometheus and Loki are fakes; no network.
+Prometheus and Loki are fakes; no network. The box-wide count's query itself is
+evaluated by promtool across Grafana restarts.
 """
 
 from __future__ import annotations
@@ -20,7 +21,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -228,11 +231,11 @@ def fake(tmp_path, monkeypatch):
     exposed = {"app": 40, "quiet": 9, "node-exporter": 12, "grafana": 30}
 
     # the Loki stream: (time, uid) per dashboard open; Grafana's box-wide counter
-    # over the span before the stream's first line: what Prometheus's `increase`
-    # reads there, and the highest value of a series created inside the span
+    # over the span before the stream's first line, as Prometheus answers the
+    # census's query for it
     now = time.time()
     opens = [(now - 3 * 86400, "box"), (now - 86400, "box"), (now - 3600, "gone")]
-    counter = {"before": 0.0, "created": 0.0}
+    counter = {"before": 0.0}
     gap_queries: list[str] = []
     gap_times: list[float | None] = []
     loki_times: list[float] = []
@@ -264,13 +267,6 @@ def fake(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mc, "loki_get", loki_get)
 
-    counter_sel = re.escape(mc.OPENS_COUNTER)
-    gap = re.compile(
-        rf"\(sum\(increase\({counter_sel}\[(\d+)s\] offset (\d+)s\)\) "
-        rf"or vector\(0\)\) \+ \(sum\(max_over_time\({counter_sel}\[(\d+)s\] "
-        rf"offset (\d+)s\) unless {counter_sel} offset (\d+)s\) or vector\(0\)\)"
-    )
-
     def prom_query(base, query, at=None):
         if query.startswith("count by (__name__, job)"):
             return [
@@ -281,16 +277,11 @@ def fake(tmp_path, monkeypatch):
             return [
                 {"metric": {"job": j}, "value": [0, str(c)]} for j, c in exposed.items()
             ]
-        m = gap.fullmatch(query)
-        if m:
-            rng, off, rng2, off2, start_off = map(int, m.groups())
-            # both terms read the same span, and the series that are new in it
-            # are the ones absent at its start
-            assert (rng, off) == (rng2, off2) and start_off == off + rng
+        m = re.search(r"\[(\d+)s\] offset (\d+)s", query)
+        if m and query == mc.gap_opens_query(*map(int, m.groups())):
             gap_queries.append(query)
             gap_times.append(at)
-            total = counter["before"] + counter["created"]
-            return [{"metric": {}, "value": [at, str(total)]}]
+            return [{"metric": {}, "value": [at, str(counter["before"])]}]
         raise AssertionError(query)
 
     monkeypatch.setattr(mc, "prom_query", prom_query)
@@ -415,22 +406,78 @@ def test_zero_opens_do_not_decide_while_opens_are_unattributed(fake):
     assert "; 1 open before then is not attributed" in _census(fake)
 
 
-def test_gap_counts_a_counter_series_created_inside_it(fake):
-    # Grafana restarted before the window and served one dashboard before the
-    # stream began: its counter series first appears at 1, which `increase` reads
-    # as 0 and only the series' own value shows
+def test_gap_ends_where_the_stream_begins(fake):
+    # the span is evaluated at the census time, not whenever Prometheus answers,
+    # so it ends where the stream's evidence begins
     first = fake["opens"][0][0]
-    fake["counter"]["created"] = 1.0
+    fake["counter"]["before"] = 1.0
     text = _census(fake)
     assert "; 1 open before then is not attributed" in text
     assert mc.lint(text) == []
-    # the span is evaluated at the census time, not whenever Prometheus answers,
-    # so it ends where the stream's evidence begins
     assert fake["gap_times"] == [pytest.approx(fake["loki_times"][-1], abs=1e-6)]
     rng = int(re.search(r"\[(\d+)s\]", fake["gap_queries"][0]).group(1))
     off = int(re.search(r"offset (\d+)s", fake["gap_queries"][0]).group(1))
     assert fake["gap_times"][0] - off < first <= fake["gap_times"][0] - off + 1
     assert rng == int(first - (fake["gap_times"][0] - mc.WINDOW))
+
+
+@pytest.mark.parametrize(
+    "values, opens",
+    [
+        # Grafana restarted before the span; the series appears at its first open
+        ("_x19 1x19", 1),
+        # the old process's series reads 1 at the span start; Grafana restarts,
+        # the series goes stale and comes back at 1 with the new process's open
+        ("1x18 stale 1x19", 1),
+        # no open in the span
+        ("1x38", 0),
+    ],
+)
+def test_gap_query_counts_opens_across_grafana_restarts(values, opens):
+    """The census's gap query, evaluated by Prometheus (promtool) on a 15s scrape.
+
+    The oracle is the scenario: each series is one Grafana process history over
+    the span, and the expected value is the opens it saw. `increase` alone reads
+    the first two as 0 (a series new in the span, and one back at its old value
+    after a restart), which would let the lint remove an opened dashboard.
+    """
+    yaml = pytest.importorskip("yaml")
+    from test_alert_rules import promtool_cmd
+
+    series = mc.OPENS_COUNTER.replace("{", '{job="grafana", ', 1)
+    with tempfile.TemporaryDirectory() as tmp:
+        workdir = Path(tmp)
+        cmd = promtool_cmd(workdir)
+        if cmd is None:
+            pytest.skip("promtool (or the prom/prometheus image) is not available")
+        (workdir / "test.yml").write_text(
+            yaml.safe_dump(
+                {
+                    "rule_files": [],
+                    "evaluation_interval": "15s",
+                    "tests": [
+                        {
+                            "interval": f"{mc.SCRAPE_INTERVAL}s",
+                            "input_series": [{"series": series, "values": values}],
+                            "promql_expr_test": [
+                                {
+                                    "expr": mc.gap_opens_query(560, 1),
+                                    "eval_time": "10m",
+                                    "exp_samples": [{"labels": "{}", "value": opens}],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            )
+        )
+        proc = subprocess.run(
+            [*cmd, "test", "rules", str(workdir / "test.yml")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_dashboard_rows_must_match_the_provisioning(fake):

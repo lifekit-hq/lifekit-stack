@@ -153,6 +153,8 @@ OPENS_COUNTER = (
     "grafana_http_request_duration_seconds_count"
     '{handler="/api/dashboards/uid/:uid", method="GET", status_code="200"}'
 )
+# Prometheus's scrape interval for the grafana job (prometheus.yml's global one).
+SCRAPE_INTERVAL = 15
 RULES = ("30-day", "exempt")
 TRIAL = re.compile(r"trial until (\d{4}-\d{2}-\d{2})")
 
@@ -788,6 +790,21 @@ def loki_get(base: str, path: str, params: dict[str, str]) -> dict:
     return body["data"]
 
 
+def gap_opens_query(rng: int, off: int) -> str:
+    """Grafana's box-wide dashboard opens in the `rng` seconds that end `off` seconds
+    before the evaluation time. `increase` misses the first open of a series that is
+    new in the span (Grafana creates it at its first such request after a start) or
+    back after going stale across a restart, even at its old value, so each series
+    also adds its value wherever it was absent one scrape earlier. Never undercounts;
+    a scrape outage can overcount."""
+    fresh = f"{OPENS_COUNTER} unless {OPENS_COUNTER} offset {SCRAPE_INTERVAL}s"
+    return (
+        f"(sum(increase({OPENS_COUNTER}[{rng}s] offset {off}s)) or vector(0)) + "
+        f"(sum(max_over_time(({fresh})[{rng}s:{SCRAPE_INTERVAL // 3}s] offset {off}s))"
+        " or vector(0))"
+    )
+
+
 def dashboard_opens(
     loki: str, prom: str, now: float
 ) -> tuple[dict[str, int], float, int]:
@@ -820,13 +837,7 @@ def dashboard_opens(
         counts[uid] = counts.get(uid, 0) + round(float(r["value"][1]))
     before = 0
     if since - start >= 1:
-        rng, off = int(since - start), int(now - since) + 1
-        window = f"[{rng}s] offset {off}s"
-        query = (
-            f"(sum(increase({OPENS_COUNTER}{window})) or vector(0)) + "
-            f"(sum(max_over_time({OPENS_COUNTER}{window}) "
-            f"unless {OPENS_COUNTER} offset {off + rng}s) or vector(0))"
-        )
+        query = gap_opens_query(int(since - start), int(now - since) + 1)
         total = sum(float(r["value"][1]) for r in prom_query(prom, query, now))
         before = math.ceil(total) if total > 0 else 0
     return counts, since, before
