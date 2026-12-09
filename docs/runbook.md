@@ -7418,7 +7418,7 @@ redeploy; `web` re-applies it to the role on start.
 Kit's `workout-log` skill talks to wger with `wger.py` (`skills/workout-log/`): `routine`
 writes Kit's `routines/gym.json` into wger as a routine, `logs` reads the workout logs back
 (date range, exercise, sets, reps, weight), `nutrition`, `profile`, `log-write` and `log-delete`
-fill the app and take a mirror back ("Fill the app" below), `check` proves the URL and the token. No new
+fill the app and take a logged session back ("Fill the app" below), `check` proves the URL and the token. No new
 service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
 
 - **Base URL.** `WGER_BASE_URL` for the skill's run; the script's default is
@@ -7517,7 +7517,7 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
     fails alone (exit 1, `wger_exercise` hint) while the others are written. It is how the skill
     logs a session (wger is the one record, issue 848): the skill reads the day back with
     `wger.py logs` before it says "Logged", and a non-zero exit is reported in Kit's reply.
-  - `wger.py log-delete <YYYY-MM-DD> <exercise> [--dry-run]`: takes back a mirror (a wrong or
+  - `wger.py log-delete <YYYY-MM-DD> <exercise> [--dry-run]`: takes back a logged session (a wrong or
     test one): deletes that exercise's workout logs for the date, then each workout session that
     held one of those logs and is empty afterwards (a session still holding another exercise's
     logs, or one that held none of the deleted logs, such as an app-made session with notes,
