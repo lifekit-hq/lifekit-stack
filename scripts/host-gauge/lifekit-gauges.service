@@ -13,6 +13,15 @@ User=__ADMIN_USER__
 ExecStart=/usr/local/bin/lifekit-gauges.sh /var/lib/node_exporter/textfile
 # quota-axi, quota-share and the GitHub reads each carry their own timeout.
 TimeoutStartSec=15min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# The textfile directory, and quota-axi's response cache, the one place outside
+# it the collector writes (install-host-gauges.sh creates it as the admin account;
+# a missing ReadWritePaths= directory would fail the unit's namespace setup).
+# Everything else it reads stays readable: cgroups, the install stamps, the
+# checkout, ~/.claude/projects, the gh login and the docker socket.
+ReadWritePaths=/var/lib/node_exporter/textfile __ADMIN_HOME__/.cache/quota-axi
 
 [Install]
 WantedBy=multi-user.target

@@ -37,6 +37,12 @@ elif [[ $EUID -ne 0 ]]; then
   echo "Must run as root (sudo)." >&2
   exit 1
 fi
+ADMIN_HOME="$(getent passwd "$ADMIN_USER" | cut -d: -f6 || true)"
+[[ -n "$INSTALL_ROOT" && -z "$ADMIN_HOME" ]] && ADMIN_HOME="/home/$ADMIN_USER"
+[[ "$ADMIN_HOME" =~ ^/[A-Za-z0-9._/-]+$ ]] || {
+  echo "no home directory for $ADMIN_USER" >&2
+  exit 1
+}
 UNIT_DIR="$INSTALL_ROOT/etc/systemd/system"
 BIN_DIR="$INSTALL_ROOT/usr/local/bin"
 LIB_DIR="$INSTALL_ROOT/usr/local/lib/lifekit"
@@ -44,13 +50,22 @@ LIB_DIR="$INSTALL_ROOT/usr/local/lib/lifekit"
 install -d "${owner[@]}" -m 755 "$INSTALL_ROOT/var/lib/node_exporter/textfile"
 # The spend guard's ledger and fallback marker (docs/runbook.md "OpenClaw auth mode").
 install -d "${owner[@]}" -m 755 "$INSTALL_ROOT/var/lib/lifekit-openclaw-spend"
+# quota-axi's response cache: lifekit-gauges.service is sandboxed (ProtectSystem=strict)
+# and grants this directory in ReadWritePaths=, which fails to start the unit
+# while it is missing. Created as the admin account so it owns what it already owns.
+if [[ -n "$INSTALL_ROOT" ]]; then
+  mkdir -p "$INSTALL_ROOT$ADMIN_HOME/.cache/quota-axi"
+else
+  runuser -u "$ADMIN_USER" -- mkdir -p "$ADMIN_HOME/.cache/quota-axi"
+fi
 install -d -m 755 "$BIN_DIR" "$UNIT_DIR"
 for gauge in host-gauge/lifekit-gauges ledger-drift/lifekit-ledger-drift \
   openclaw-auth/lifekit-openclaw-spend-guard openclaw-auth/lifekit-claude-auth-expiry \
   ready-gauge/lifekit-ready-gauge capability-gauge/lifekit-capability-gauge; do
   name="$(basename "$gauge")"
   install -m 755 "$SCRIPTS_DIR/$gauge.sh" "$BIN_DIR/$name.sh"
-  sed "s|__ADMIN_USER__|${ADMIN_USER}|g" "$SCRIPTS_DIR/$gauge.service" \
+  sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
+    "$SCRIPTS_DIR/$gauge.service" \
     > "$UNIT_DIR/$name.service"
   install -m 644 "$SCRIPTS_DIR/$gauge.timer" "$UNIT_DIR/$name.timer"
 done
