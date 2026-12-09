@@ -199,6 +199,9 @@ scrape_configs:
           host_unit_failed|\
           host_vmstat_pswpin_pages_total|\
           ledger_finance_drift_file|\
+          lifekit_credential_expiry_known|\
+          lifekit_credential_expiry_timestamp_seconds|\
+          lifekit_credential_source_up|\
           lifekit_claude_auth_source_up|\
           lifekit_claude_code_auth_method|\
           lifekit_capability_declared|\

@@ -6,9 +6,10 @@
 # finance drift check (scripts/ledger-drift), the OpenClaw API spend guard
 # (scripts/openclaw-auth, every 10 minutes, with its state directory) and the
 # gateway's Claude credential expiry gauge (scripts/openclaw-auth, every 10
-# minutes; issue 781), the readiness probe (scripts/ready-gauge; issue 793) and
-# the capability register's smokes (scripts/capability-gauge, hourly;
-# issue 796; with the actors' write-contract smokes, issue 918). Every 5
+# minutes; issue 781), the host's Claude login and cswap slot expiry gauge
+# (scripts/credential-expiry, hourly, run as root; issue 1011), the readiness
+# probe (scripts/ready-gauge; issue 793) and the capability register's smokes
+# (scripts/capability-gauge, hourly; issue 796; with the actors' write-contract smokes, issue 918). Every 5
 # minutes unless noted, into node-exporter's textfile directory, run as
 # ADMIN_USER. It retires the six single-purpose gauge timers lifekit-gauges
 # replaced. bootstrap-vps.sh calls it; on a live box run it alone to install or
@@ -76,6 +77,15 @@ install -D -m 644 "$SCRIPTS_DIR/lib/openclaw-gateway.sh" "$LIB_DIR/openclaw-gate
 # root never runs code from the checkout, which the deploy account can write.
 install -D "${root_owner[@]}" -m 755 "$SCRIPTS_DIR/capability-gauge/write_contract_units.py" \
   "$LIB_DIR/write_contract_units.py"
+# The credential-expiry exporter runs as root (it becomes each account to read its
+# own login's end date), so root runs a root-owned copy and never the checkout's.
+install -D "${root_owner[@]}" -m 755 "$SCRIPTS_DIR/credential-expiry/credential_expiry.py" \
+  "$LIB_DIR/credential_expiry.py"
+sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
+  "$SCRIPTS_DIR/credential-expiry/lifekit-credential-expiry.service" \
+  > "$UNIT_DIR/lifekit-credential-expiry.service"
+install -m 644 "$SCRIPTS_DIR/credential-expiry/lifekit-credential-expiry.timer" \
+  "$UNIT_DIR/lifekit-credential-expiry.timer"
 for name in "${RETIRED[@]}"; do
   systemctl disable --now "$name.timer" 2> /dev/null || true
   rm -f "$UNIT_DIR/$name.timer" "$UNIT_DIR/$name.service" "$BIN_DIR/$name.sh"
@@ -83,7 +93,8 @@ done
 systemctl daemon-reload
 systemctl reset-failed "${RETIRED[@]/%/.service}" 2> /dev/null || true
 systemctl enable --now lifekit-gauges.timer lifekit-ledger-drift.timer lifekit-openclaw-spend-guard.timer \
-  lifekit-claude-auth-expiry.timer lifekit-ready-gauge.timer lifekit-capability-gauge.timer
+  lifekit-claude-auth-expiry.timer lifekit-credential-expiry.timer lifekit-ready-gauge.timer \
+  lifekit-capability-gauge.timer
 
 # Record the installed commit (issue 689; lifekit-gauges reads it).
 bash "$(dirname "${BASH_SOURCE[0]}")/../lib/install-stamp.sh" host-gauges

@@ -337,6 +337,63 @@ write agent stores only; it has no SecretRef migration for the shared auth
 store yet. The shared store therefore keeps `anthropic:setup-token` as it
 was before the move, and each agent's own profile takes precedence over it.
 
+## Login expiry monitor
+
+A Claude Code `/login` ends on a hard date about 30 days after the sign-in, and
+using it does not extend it. The admin account's login (`denys`, cswap slot 1,
+a claude.ai Max login) runs firstmate and every worker, so it is dated like the
+gateway's credentials. `claude auth status --json` and `cswap list --json` print
+the sign-in end as `loginExpiresAt` (the earlier of a login's two end dates) and
+no token; nothing else is read.
+
+`lifekit-credential-expiry.timer` (hourly, installed by
+`scripts/host-gauge/install-host-gauges.sh`) runs
+`scripts/credential-expiry/credential_expiry.py` as root: it becomes each
+declared account with `setpriv` to run that account's own `claude` or `cswap`,
+and writes `credential_expiry.prom` for node-exporter:
+
+| Series | Labels | Meaning |
+| --- | --- | --- |
+| `lifekit_credential_expiry_timestamp_seconds` | `credential`, `home`, `slot` | When the sign-in ends; `credential` is `claude-login` (one per declared home, `slot=""`) or `cswap-slot`. A slot cswap holds out of rotation shows no date and is skipped; a disabled slot that shows one is watched like the rest. |
+| `lifekit_credential_expiry_known` | the same | 1 a date was read, 0 not (signed out, a token with no login end, an enabled slot without a date) |
+| `lifekit_credential_source_up` | `source`, `home` | 1 the command answered with JSON, 0 not (missing binary, unreadable home, timeout) |
+
+The declared homes are the `--home` arguments in
+`scripts/credential-expiry/lifekit-credential-expiry.service` (`denys`,
+`lifekit`, `fmcrew`; the cswap user is the admin account). A new account is a
+reviewed edit there.
+
+Two Grafana rules, both `warning` through notify-relay
+(`docs/message-format.md`):
+
+- `credential-expiring`: any dated credential less than 7 days away (negative:
+  already ended). Renew a Claude login as its user with `claude auth login`
+  (`/login`); for the admin account run `cswap add` after, and check with
+  `claude auth status --json | jq .loginExpiresAt`.
+- `credential-expiry-unknown`: a credential whose date was not read for 3 hours.
+  Unknown is never reported as fine: without this rule the first one would be
+  silent for a source that stopped answering. A home that is signed out on
+  purpose does not belong in the unit's `--home` list.
+
+The gateway's own credentials stay with `claude_auth_expiry.py` and its rules
+(above); a later generic exporter takes both over by adding sources to this
+one (fixed dates for credentials no command can date, the gateway's
+`openclaw models status`).
+
+**Install (operator, after merge; the deploy does not install host units):**
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
+sudo systemctl start lifekit-credential-expiry.service
+journalctl -u lifekit-credential-expiry.service -n 20
+curl -s 'http://127.0.0.1:9090/api/v1/query?query=lifekit_credential_expiry_timestamp_seconds'
+```
+
+After the next scrape the last line must show the `denys` login end date as epoch seconds
+(`date -u -d @<value>` is the date `claude auth status --json | jq
+.loginExpiresAt` prints). A `source_up 0` or `known 0` line names a home to sign
+in again or drop; the unit fails (`host-unit-down-or-failed`) while one exists.
+
 ## Rebuild: a fresh box from the repo plus the master key
 
 Inputs: this repo, the captain age key from KeePassXC, the gateway age key
