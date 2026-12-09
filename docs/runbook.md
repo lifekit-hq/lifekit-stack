@@ -4699,6 +4699,12 @@ rather than deleting them, so a firing alert can mean genuine growth outdoing
 that job's hourly pace, not only its absence. `df -h /tmp` and `du -sh
 /tmp/* 2>/dev/null | sort -rh | head` on the box show what is filling it.
 
+The service runs with `PrivateTmp=yes`, so `df /tmp` inside it measures the
+private `/tmp` systemd backs with a directory under `/var/tmp`, i.e. the filesystem
+under `/var/tmp`. That equals the host's `/tmp` only while `/tmp` is on the same
+disk (the `tmp.mount` mask in "Moving /tmp off RAM"); with `/tmp` back on tmpfs the
+gauge would stop reporting it.
+
 Install and checks are in "Host textfile gauges" above.
 
 ## Host group memory gauge
