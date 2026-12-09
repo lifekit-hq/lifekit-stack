@@ -671,14 +671,16 @@ groups:
               # Age of each textfile-collector file; every gauge that writes one (each
               # section of the lifekit-gauges collector - its failed section keeps its
               # old file - and the Ledger drift check) rewrites it every 5 minutes, so 15 minutes is
-              # three missed runs. The hourly files (quota share, Claude auth expiry, the
-              # capability gauge) are the
+              # three missed runs. The hourly files (quota share, Claude auth expiry, credential
+              # expiry, the capability gauge) are the
               # exception: their age has 6600s taken off, so the same 900 threshold means
               # three missed hourly runs.
               expr: >-
-                (time() - node_textfile_mtime_seconds{file!~".*(claude_quota_share|claude_auth_expiry|lifekit_capability)\\.prom"})
+                (time() - node_textfile_mtime_seconds{file!~".*(quota_share|auth_expiry|credential_expiry|lifekit_capability)\\.prom"})
                 or
-                (time() - node_textfile_mtime_seconds{file=~".*(claude_quota_share|claude_auth_expiry|lifekit_capability)\\.prom"} - 6600)
+                (time() - node_textfile_mtime_seconds{
+                file=~".*(quota_share|auth_expiry|credential_expiry|lifekit_capability)\\.prom"}
+                - 6600)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -1648,6 +1650,126 @@ groups:
             wrapper's "setup token unavailable" line in the gateway log and
             fix the SOPS mount, the gateway age key or the value.
             docs/secrets-runbook.md, "Claude service token".
+
+      - uid: credential-expiring
+        title: A host credential's sign-in ends within 7 days
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Days until each dated credential ends (issue 1011): each declared
+              # Claude home's `claude auth status --json` loginExpiresAt (the
+              # earlier of a login's two end dates) and each enabled cswap slot's.
+              # The admin login that runs firstmate and every worker is one of
+              # them, and nothing else dates it. Exported hourly by
+              # lifekit-credential-expiry.timer
+              # (scripts/credential-expiry/credential_expiry.py).
+              expr: >-
+                (min by (credential, home, slot)
+                (lifekit_credential_expiry_timestamp_seconds) - time())
+                / 86400
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: lt, params: [7]}
+        # No series is not "fine": a credential whose date could not be read
+        # has none, and credential-expiry-unknown says so; a gauge that stopped
+        # is textfile-collector-stale's job.
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.credential }} {{ $labels.home }} {{ $labels.slot }}
+            ends in {{ printf "%.1f" $values.B.Value }} days
+          description: >-
+            The {{ $labels.credential }} sign-in of {{ $labels.home }}
+            {{ $labels.slot }} ends in {{ printf "%.1f" $values.B.Value }} days
+            (negative: already ended). A Claude `/login` ends on a hard date
+            and using it does not extend it: sign in again as that user
+            (`claude auth login`), and for the admin account run `cswap add`
+            after. Check with `claude auth status --json | jq .loginExpiresAt`
+            (a date, no token). docs/secrets-runbook.md, "Login expiry monitor".
+
+      - uid: credential-expiry-unknown
+        title: A host credential's end date cannot be read
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # 1 per credential whose end date was not read on the last pass
+              # (issue 1011): a Claude home signed out or on a token with no
+              # login end (known 0), or a command that did not answer with JSON
+              # (source_up 0, so none of its credentials is known). Unknown is
+              # never "fine": without this the 7-day rule is silent for it.
+              expr: >-
+                (1 - lifekit_credential_expiry_known)
+                or
+                (1 - label_replace(lifekit_credential_source_up,
+                "credential", "$1", "source", "(.*)"))
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        # Three hourly passes, so one failed pass does not page; a gauge that
+        # stopped is textfile-collector-stale's job, and the failing unit is
+        # host-unit-down-or-failed's.
+        noDataState: OK
+        execErrState: Error
+        for: 3h
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            Cannot read when {{ $labels.credential }} {{ $labels.home }}
+            {{ $labels.slot }} ends
+          description: >-
+            For three hours `lifekit-credential-expiry.service` could not read
+            the end date of {{ $labels.credential }} {{ $labels.home }}
+            {{ $labels.slot }}, so the 7-day rule cannot see it. Run
+            `sudo systemctl start lifekit-credential-expiry.service` and read
+            `journalctl -u lifekit-credential-expiry.service`; a home that is
+            signed out needs `claude auth login` as its user, or its
+            `--home` removed from the unit if it is not meant to be signed in.
+            docs/secrets-runbook.md, "Login expiry monitor".
 
       - uid: ledger-finance-drift
         title: Ledger finance drift

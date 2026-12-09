@@ -1,0 +1,25 @@
+# Data contract: credential-expiry
+
+Reads from, writes to and never touches, per host unit beside it, in the words of the
+vault's Data flow table (store, path, format). `scripts/lint/actor-contracts.py` fails when the
+unit file grants or names a write this file does not declare (docs/runbook.md, "Actor data
+contracts"). Network peers, the Docker API and repo code are not stores and are named in prose.
+
+## lifekit-credential-expiry.service
+
+Runs `claude auth status --json` as each declared Claude home's user and `cswap list --json` as
+the admin account, through `setpriv`; both print the sign-in end date and no token, and only
+`loginExpiresAt`, `accounts[].number`, `accounts[].disabled` are read. `cswap list` keeps a usage
+cache and lock under its own state directory (a cache and not a store; the sandbox grants it).
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| gauges | `/var/lib/node_exporter/textfile` | prom text | credential_expiry.py (credential_expiry.prom; the sandbox grants the directory) |
+
+### Never touches
+
+| Store | Path |
+| --- | --- |
+| vault | `/srv/memory` |

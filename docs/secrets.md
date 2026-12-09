@@ -252,7 +252,7 @@ file appears in one of the two inventory tables.
 | devclaw's delivery secrets (`CLAUDE_CODE_OAUTH_TOKEN`, `GH_TOKEN`, `NODE_AUTH_TOKEN`) | GitHub Actions secrets of the devclaw repo; its deploy writes them | `gh secret set` in that repo |
 | lifekit-dashboard's env (`/srv/dashboard/.env`) | that repo's deploy owns it; it carries a pair of `OPENCLAW_GATEWAY_TOKEN` and of `RELAY_EDGE_PROOF` | that repo |
 | XUI (`/etc/xui/.env`) | not lifekit; ruled out 2026-09-16 | its own backup |
-| The admin account's own tool logins (Claude Code, `gh`) | personal operator tooling | re-login |
+| The admin account's own tool logins (Claude Code, `gh`) | personal operator tooling; the Claude login's end date is watched (`docs/secrets-runbook.md` "Login expiry monitor") | re-login |
 
 ## Boundary rule, for the next secret
 
