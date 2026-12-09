@@ -1145,7 +1145,7 @@ def test_platform_config_is_not_applied_while_the_gateway_never_listens(env):
 YT_PAYLOAD = b"#!/usr/bin/env python3\nprint('yt-dlp stub')\n"
 
 
-def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None):
+def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None):
     """Run the post_up phase against a scratch repo; return (result, failures, state).
 
     The scratch repo carries the real skills, the real reconciler and
@@ -1153,7 +1153,8 @@ def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None):
     network), with youtube-transcript's yt-dlp fetch served from a local file
     holding YT_PAYLOAD and pinned to `yt_sha` (YT_PAYLOAD's sum by default). It
     also carries the real shared persona block installer and its blocks, or
-    `blocks` as the installer's body. The gateway state dir holds a stale copy
+    `blocks` as the installer's body, and `doc_door` as the doc-door job
+    script's body. The gateway state dir holds a stale copy
     of the skill and an openclaw.json.
     """
     bin_dir = Path(env["PATH"].split(":")[0])
@@ -1198,6 +1199,8 @@ def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None):
     ):
         (fake / "scripts" / name).write_text("#!/bin/sh\nexit 0\n")
         (fake / "scripts" / name).chmod(0o755)
+    if doc_door is not None:
+        stub(fake / "scripts/ensure-doc-door.sh", doc_door)
     state = tmp_path / "gw-state"
     (state / "skills/youtube-transcript").mkdir(parents=True, exist_ok=True)
     (state / "skills/youtube-transcript/SKILL.md").write_text("stale\n")
@@ -1244,16 +1247,33 @@ def test_post_up_installs_the_declared_youtube_transcript_skill_into_the_shared_
     assert (state / "openclaw.json").read_text() == '{"agents": {"entries": {}}}\n'
 
 
-def test_post_up_installs_the_skills_before_the_health_checks():
-    # So doctor sees the current skills.
-    text = OPENCLAW.read_text()
-    post_up = text[text.index("openclaw_phase_post_up() {") :]
-    assert post_up.index("scripts/ensure-skills.sh") < post_up.index("doctor ||")
-    # The learnclaw contract makes its workspace first; the doc-door job needs door.py.
+def test_post_up_installs_the_skills_before_the_doc_door_job_and_the_health_checks(
+    env, tmp_path
+):
+    # The doc-door job's gate needs door.py in the reader's workspace, and
+    # doctor must see the current skills.
+    (tmp_path / "gw-state/agents/reader/workspace").mkdir(parents=True)
+    door = "$OPENCLAW_CONFIG_DIR/agents/reader/workspace/skills/doc-door/door.py"
+    r, _, _ = post_up_ytt(
+        env,
+        tmp_path,
+        doc_door=f'#!/bin/sh\ntest -f "{door}" && echo "doc-door job: door.py present" '
+        '>> "$DOCKER_CALL_LOG"\nexit 0\n',
+    )
+    # The scratch box runs no gateway, so doc-door's setup steps report a
+    # failure; its files are copied first, and the phase goes on.
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    # The learnclaw contract makes its workspace before the skills go in.
     assert (
-        post_up.index("scripts/ensure-learnclaw.sh")
-        < post_up.index("scripts/ensure-skills.sh")
-        < post_up.index("scripts/ensure-doc-door.sh")
+        out.index("learnclaw contract ->")
+        < out.index("declared skills ->")
+        < out.index("doc-door job ->")
+        < out.index("openclaw doctor")
+    )
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
+    assert calls.index("doc-door job: door.py present") < calls.index(
+        "openclaw-cli doctor"
     )
 
 

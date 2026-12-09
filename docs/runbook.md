@@ -2329,8 +2329,9 @@ nothing runs ("The fleet store" below).
 - **Skill:** `skills/job-queue` (`jobq.py`, stdlib only, plus `drain-gate.js` and a short
   `SKILL.md`), installed by the deploy into the gateway's shared skills directory
   (`/srv/openclaw/config/skills/job-queue`, `~/.openclaw/skills/job-queue` in the container) by
-  `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`, whose probe runs the
-  shipped gate); the drain cron row is `job-queue-drain` in `scripts/cron/manifest.yaml`. A change
+  `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`); the drain cron row is
+  `job-queue-drain` in `scripts/cron/manifest.yaml`, and the cron declarations check
+  (`scripts/check-cron-declarations.sh`) compares that row's gate with the shipped one. A change
   to either triggers the OpenClaw phases.
 - **Jobs:** one private JSON file per job, `<kind>-<key>.json` (mode 0600) in
   `~/.life-state/job-queue/` in the gateway, i.e. `/var/lib/lifekit/job-queue/` on the host
