@@ -213,7 +213,7 @@ def host(docker, tmp_path):
         json.dumps({"schema": "p16-openclaw.v1", "tools": {"read": {"class": "A"}}})
     )
     bin_dir = Path(docker.env["PATH"].split(":", 1)[0])
-    for name, body in (("curl", "exit 22"), ("sha256sum", "exit 0")):
+    for name, body in (("curl", "exit 22"),):
         stub = bin_dir / name
         stub.write_text(f"#!/bin/sh\n{body}\n")
         stub.chmod(0o755)
