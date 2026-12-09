@@ -3761,6 +3761,7 @@ def test_intake_spool_is_the_door_s_held_hand_offs(homes):
 
 
 def test_how_it_works_links_each_owner_page_the_vault_has(homes):
+    # Issue 836: the Monday loop entry is gone, even when the vault has its page.
     vps = status_home(homes.tmp, "fm-vps", [])
     plans = vault(homes.tmp)
     (plans / "system" / "workflows").mkdir(parents=True)
@@ -3772,7 +3773,6 @@ def test_how_it_works_links_each_owner_page_the_vault_has(homes):
     assert [(w["id"], w["url"]) for w in page["how_it_works"]] == [
         ("intake", f"{blob}/intake.md"),
         ("queue-to-merge", None),
-        ("monday-loop", f"{blob}/monday-loop.md"),
     ]
     assert page["follow_ups"] == ["owner page for a task from queue to merge"]
 
@@ -4643,16 +4643,23 @@ def test_a_stalled_record_carries_its_owner_and_a_fresh_one_carries_null(homes):
     assert tops["parked"]["stalled"] is None if "parked" in tops else True
 
 
-def test_a_queued_record_stalls_on_its_creation_date(homes):
+def test_an_in_flight_record_stalls_on_its_creation_date_a_queued_one_never(homes):
+    # Issue 836: a queued record has no worker to write a status line.
     vps = status_home(
-        homes.tmp, "fm-vps", [task("old", created="2027-01-10"), task("new")]
+        homes.tmp,
+        "fm-vps",
+        [
+            task("old", state="in_flight", created="2027-01-10"),
+            task("new", state="in_flight"),
+            task("waiting", created="2027-01-10"),
+        ],
     )
     assert homes.run(vps).returncode == 0
     page = status(homes)
-    top = {t["id"]: t["stalled"] for t in page["queue"]["top"]}
-    assert top["new"] is None
-    assert top["old"]["owner"] == "firstmate"
-    assert top["old"]["since"] == NOW - 5 * DAY - 8 * 3600
+    got = {r["id"]: r["stalled"] for r in page["records"]}
+    assert got["new"] is None and got["waiting"] is None
+    assert got["old"]["owner"] == "firstmate"
+    assert got["old"]["since"] == NOW - 5 * DAY - 8 * 3600
     assert stalled_ids(page)["firstmate"] == ["old"]
 
 
@@ -4965,6 +4972,33 @@ def test_a_broken_mark_file_posts_no_problems_line(homes):
     page = status(homes)
     assert page["problems"] is None
     assert any("problems-seen.json" in e for e in page["errors"])
+
+
+def test_a_queued_record_is_never_silent_and_stale_marks_are_pruned(homes):
+    # Issue 836: a queued record has no worker to write a status line, so it is
+    # never a `no-status-line` row; its old mark goes on the next run. An
+    # in-flight one still counts.
+    old = "2027-01-01"
+    vps = status_home(
+        homes.tmp,
+        "fm-vps",
+        [
+            task("waiting", state="queued", repo="o/alpha", created=old),
+            task("silent", state="in_flight", repo="o/alpha", created=old),
+        ],
+    )
+    (homes.tmp / "state").mkdir(exist_ok=True)
+    seen = homes.tmp / "state/problems-seen.json"
+    seen.write_text(
+        json.dumps({"backlog:fm-vps:waiting": {"first_seen": NOW - 16 * DAY}})
+    )
+    assert homes.run(vps).returncode == 0
+    page = status(homes)
+    rows = [i for g in page["stalled"] for i in g["items"]]
+    assert [(r["id"], r["reason"]) for r in rows] == [("silent", "no-status-line")]
+    assert {r["id"]: r["stalled"] for r in page["records"]}["waiting"] is None
+    assert [p["id"] for p in page["problems"]["shown"]] == ["silent"]
+    assert set(json.loads(seen.read_text())) == {"backlog:fm-vps:silent"}
 
 
 # --- the retired side-hustle section -------------------------------------------
@@ -8152,11 +8186,12 @@ def test_stalled_counts_only_the_items_the_build_row_counts(homes):
         [
             task(
                 "linked",
+                state="in_flight",
                 repo="o/alpha",
                 created="2026-12-01",
                 links="https://github.com/o/alpha/issues/7",
             ),
-            task("bare", repo="o/alpha", created="2026-12-01"),
+            task("bare", state="in_flight", repo="o/alpha", created="2026-12-01"),
         ],
         [gh_issue(7, 2 * DAY, ["bug"])],
         [],

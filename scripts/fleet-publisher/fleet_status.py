@@ -187,7 +187,6 @@ WORKFLOWS = (
         "A task from queue to merge",
         "system/workflows/queue-to-merge.md",
     ),
-    ("monday-loop", "The Monday loop", "system/workflows/monday-loop.md"),
 )
 # Repo spellings whose vault project is not their own name; FLEET_PLAN_MAP adds
 # to and overrides these.
@@ -1069,14 +1068,16 @@ def backlog_stalls(
     cfg: dict[str, Any],
     now: int,
 ) -> list[dict[str, Any]]:
-    """Queued or in-flight records with no status line (or, for one that has
-    none yet, no creation) inside the threshold. Held and done records keep
-    their own buckets. Marks each record's `stalled` and returns the rows."""
+    """In-flight records with no status line (or, for one that has none yet,
+    no creation) inside the threshold. A queued record has no worker to write
+    a status line, so its wait is the queue's (the summary's `queue_runway`),
+    never a silent row; held and done records keep their own buckets. Marks
+    each record's `stalled` and returns the rows."""
     threshold = cfg["backlog"]["hours"] * 3600
     paths = dict(homes)
     rows = []
     for rec in records:
-        if rec["state"] not in ("queued", "in_flight") or rec["home_id"] not in paths:
+        if rec["state"] != "in_flight" or rec["home_id"] not in paths:
             continue
         created = parse_time(f"{rec['created']}T00:00:00Z") if rec["created"] else None
         seen = [
