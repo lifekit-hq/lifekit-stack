@@ -355,7 +355,7 @@ and writes `credential_expiry.prom` for node-exporter:
 
 | Series | Labels | Meaning |
 | --- | --- | --- |
-| `lifekit_credential_expiry_timestamp_seconds` | `credential`, `home`, `slot` | When the sign-in ends; `credential` is `claude-login` (one per declared home, `slot=""`) or `cswap-slot`. A slot cswap holds out of rotation shows no date and is skipped; a disabled slot that shows one is watched like the rest. |
+| `lifekit_credential_expiry_timestamp_seconds` | `credential`, `home`, `slot` | When the sign-in ends; `credential` is `claude-login` (one per declared home, `slot=""`) or `cswap-slot`, or the declared-date `setup-token` below. A slot cswap holds out of rotation shows no date and is skipped; a disabled slot that shows one is watched like the rest. |
 | `lifekit_credential_expiry_known` | the same | 1 a date was read, 0 not (signed out, a token with no login end, an enabled slot without a date) |
 | `lifekit_credential_source_up` | `source`, `home` | 1 the command answered with JSON, 0 not (missing binary, unreadable home, timeout) |
 
@@ -364,10 +364,10 @@ The declared homes are the `--home` arguments in
 `lifekit`, `fmcrew`; the cswap user is the admin account). A new account is a
 reviewed edit there.
 
-Two Grafana rules, both `warning` through notify-relay
-(`docs/message-format.md`):
+Three Grafana rules, all `warning` through notify-relay
+(`docs/message-format.md`); the third is under "Declared-date credentials":
 
-- `credential-expiring`: any dated credential less than 7 days away (negative:
+- `credential-expiring`: any dated login or cswap slot less than 7 days away (negative:
   already ended). Renew a Claude login as its user with `claude auth login`
   (`/login`); for the admin account run `cswap add` after, and check with
   `claude auth status --json | jq .loginExpiresAt`.
@@ -378,8 +378,28 @@ Two Grafana rules, both `warning` through notify-relay
 
 The gateway's own credentials stay with `claude_auth_expiry.py` and its rules
 (above); a later generic exporter takes both over by adding sources to this
-one (fixed dates for credentials no command can date, the gateway's
-`openclaw models status`).
+one (the gateway's `openclaw models status`).
+
+**Declared-date credentials.** A credential no command can date has its end
+date declared in the repo, in `scripts/credential-expiry/fixed-dates.json`: its
+`credential` and `home` labels, `expires` (a day, 00:00 UTC), `set` (the day it
+was issued) and `source` (where the date came from). The file holds dates and
+a sentence, never a token, and the exporter reads nothing else. The one entry is
+the devclaw setup token: `CLAUDE_CODE_OAUTH_TOKEN`, a one-year
+`claude setup-token` held as a GitHub Actions secret of `lifekit-hq/devclaw`
+(`devclaw/credentials.py:65`), set 2026-08-23, so declared to end 2027-08-23.
+It exports as `credential="setup-token"`, `home="lifekit-hq/devclaw"`,
+`slot=""` beside the login series, and `lifekit_credential_source_up
+{source="fixed-dates",home="declared"}` is 1 while the file parses and every
+entry has all five fields; otherwise it is 0 and `credential-expiry-unknown`
+fires (3 hours). `setup-token-expiring` (`warning`) fires 30 days ahead, so a
+renewal PR cycle fits; the 7-day `credential-expiring` rule leaves it out
+because renewing a setup token is not `claude auth login`.
+
+Renewing the token is the owner's (`claude setup-token`, then
+`gh secret set CLAUDE_CODE_OAUTH_TOKEN -R lifekit-hq/devclaw`); the alert then
+stays until a PR moves `expires` and `set` in the file and the install below
+has run.
 
 **Install (operator, after merge; the deploy does not install host units):**
 
@@ -392,8 +412,11 @@ curl -s 'http://127.0.0.1:9090/api/v1/query?query=lifekit_credential_expiry_time
 
 After the next scrape the last line must show the `denys` login end date as epoch seconds
 (`date -u -d @<value>` is the date `claude auth status --json | jq
-.loginExpiresAt` prints). A `source_up 0` or `known 0` line names a home to sign
-in again or drop; the unit fails (`host-unit-down-or-failed`) while one exists.
+.loginExpiresAt` prints) and the `setup-token` line the declared date
+(`curl -s 'http://127.0.0.1:9090/api/v1/query?query=lifekit_credential_expiry_timestamp_seconds{credential="setup-token"}'`
+shows 1818979200; `date -u -d @<value>` prints 2027-08-23). A `source_up 0` or
+`known 0` line names a home to sign in again or drop, or a declared entry to
+fix; the unit fails (`host-unit-down-or-failed`) while one exists.
 
 ## Rebuild: a fresh box from the repo plus the master key
 

@@ -1,0 +1,11 @@
+{
+  "credentials": [
+    {
+      "credential": "setup-token",
+      "home": "lifekit-hq/devclaw",
+      "expires": "2027-08-23",
+      "set": "2026-08-23",
+      "source": "CLAUDE_CODE_OAUTH_TOKEN, a GitHub Actions secret of lifekit-hq/devclaw, set 2026-08-23 (the secret's updated_at, no value read); a Pro/Max `claude setup-token` lasts one year (devclaw/credentials.py:65), so it ends on or before 2027-08-23. No command can date it: renew it, then change expires and set here by PR (docs/secrets-runbook.md, 'Login expiry monitor')."
+    }
+  ]
+}

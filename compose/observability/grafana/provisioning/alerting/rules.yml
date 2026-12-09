@@ -1664,12 +1664,14 @@ groups:
               # Claude home's `claude auth status --json` loginExpiresAt (the
               # earlier of a login's two end dates) and each enabled cswap slot's.
               # The admin login that runs firstmate and every worker is one of
-              # them, and nothing else dates it. Exported hourly by
+              # them, and nothing else dates it. A declared-date setup token is
+              # not a login and has its own 30-day rule below. Exported hourly by
               # lifekit-credential-expiry.timer
               # (scripts/credential-expiry/credential_expiry.py).
               expr: >-
                 (min by (credential, home, slot)
-                (lifekit_credential_expiry_timestamp_seconds) - time())
+                (lifekit_credential_expiry_timestamp_seconds{credential!="setup-token"})
+                - time())
                 / 86400
               instant: true
               intervalMs: 1000
@@ -1770,6 +1772,69 @@ groups:
             signed out needs `claude auth login` as its user, or its
             `--home` removed from the unit if it is not meant to be signed in.
             docs/secrets-runbook.md, "Login expiry monitor".
+
+      - uid: setup-token-expiring
+        title: A declared-date setup token ends within 30 days
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Days until each setup token whose end date no command can read
+              # ends (issue 1012): today the devclaw repo's
+              # CLAUDE_CODE_OAUTH_TOKEN, a one-year `claude setup-token` held as
+              # a GitHub Actions secret. The date is declared in the repo
+              # (scripts/credential-expiry/fixed-dates.json, with the day it was
+              # set and its source), and lifekit-credential-expiry.timer exports
+              # it beside the login dates. A year-long token gets 30 days so a
+              # renewal PR cycle fits.
+              expr: >-
+                (min by (credential, home, slot)
+                (lifekit_credential_expiry_timestamp_seconds{credential="setup-token"})
+                - time())
+                / 86400
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: lt, params: [30]}
+        # No series is not "fine": a declared-dates file that cannot be read
+        # has none, and credential-expiry-unknown says so; a gauge that stopped
+        # is textfile-collector-stale's job.
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.credential }} {{ $labels.home }} ends in
+            {{ printf "%.1f" $values.B.Value }} days
+          description: >-
+            The {{ $labels.credential }} of {{ $labels.home }} ends in
+            {{ printf "%.1f" $values.B.Value }} days by the date declared in
+            `scripts/credential-expiry/fixed-dates.json` (negative: already
+            ended). Renew it with `claude setup-token` and set it again as the
+            repo's `CLAUDE_CODE_OAUTH_TOKEN` Actions secret, then change
+            `expires` and `set` in that file by PR and run the install
+            (`docs/secrets-runbook.md`, "Login expiry monitor"); the alert
+            stays until the new date is installed.
 
       - uid: ledger-finance-drift
         title: Ledger finance drift

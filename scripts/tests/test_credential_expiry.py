@@ -1,11 +1,14 @@
-"""Issue 1011: the host credential-expiry gauge and its two Grafana rules.
+"""Issues 1011 and 1012: the host credential-expiry gauge and its Grafana rules.
 
 credential_expiry.py runs against fake `claude` and `cswap` binaries that print
 canned status JSON, a token-shaped value included, to prove that only the end
 dates are read and nothing the commands print is exported or logged. The rules
 are evaluated by promtool over the exporter's own textfile output: a login 6
 days out fires, 8 days out does not, and a source that did not answer is
-"unknown" (its own rule fires), never "fine".
+"unknown" (its own rule fires), never "fine". Issue 1012 adds credentials no
+command can date: their end date is declared in the repo
+(`fixed-dates.json`), exported beside the logins, and the setup-token rule
+fires 30 days ahead (29 days out fires, 31 does not).
 """
 
 from __future__ import annotations
@@ -16,8 +19,9 @@ import os
 import re
 import shlex
 import stat
+import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,6 +33,7 @@ import test_alert_rules as alerts
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/credential-expiry/credential_expiry.py"
 UNIT = REPO / "scripts/credential-expiry/lifekit-credential-expiry.service"
+FIXED = REPO / "scripts/credential-expiry/fixed-dates.json"
 SECRET = "sk-ant-oat01-fake-test-value"
 DAY_S = 86400
 # promtool evaluates at 5m = 300s after epoch 0.
@@ -267,6 +272,8 @@ def test_the_unit_runs_the_root_owned_copy_for_the_three_declared_homes(
     ]
     args = argv[2:]
     args[args.index("--textfile") + 1] = str(tmp_path / "textfile")
+    # The installed copy is the repo's declaration.
+    args[args.index("--fixed-dates") + 1] = str(FIXED)
     fake_binaries(
         tmp_path,
         json.dumps(status(AT + 8 * DAY_S)),
@@ -284,6 +291,9 @@ def test_the_unit_runs_the_root_owned_copy_for_the_three_declared_homes(
             in prom
         )
     assert 'lifekit_credential_source_up{source="cswap-list",home="denys"} 1' in prom
+    assert (
+        'lifekit_credential_source_up{source="fixed-dates",home="declared"} 1' in prom
+    )
 
 
 def test_the_unit_keeps_the_capabilities_the_root_write_and_the_user_drop_need():
@@ -407,3 +417,154 @@ def test_prometheus_keeps_the_three_gauge_names_and_drops_other_textfile_names()
     for name in (ce.EXPIRY, ce.KNOWN, ce.SOURCE_UP):
         assert re.fullmatch(keep["regex"], f";;{name}"), name
     assert not re.fullmatch(keep["regex"], ";;lifekit_credential_expiry_unlisted")
+
+
+# ── declared-date credentials (issue 1012) ────────────────────────────────────
+
+SETUP_TOKEN = alerts.RULES["setup-token-expiring"]
+
+
+def declared(days_out: int, **override) -> dict:
+    """A declared-dates fixture whose one entry ends `days_out` days after AT."""
+    entry = {
+        "credential": "setup-token",
+        "home": "lifekit-hq/devclaw",
+        "expires": (
+            datetime.fromtimestamp(AT, UTC) + timedelta(days=days_out)
+        ).strftime("%Y-%m-%d"),
+        "set": "1969-12-01",
+        "source": "a fixture",
+    }
+    return {"credentials": [{**entry, **override}]}
+
+
+def test_a_declared_date_is_exported_with_its_labels_and_read_as_known():
+    text = ce.render_prom(ce.fixed_samples(declared(29, expires="1970-01-30")))
+    assert (
+        'lifekit_credential_expiry_timestamp_seconds{credential="setup-token",'
+        'home="lifekit-hq/devclaw",slot=""} 2505600'
+    ) in text
+    assert (
+        'lifekit_credential_expiry_known{credential="setup-token",'
+        'home="lifekit-hq/devclaw",slot=""} 1'
+    ) in text
+    assert (
+        'lifekit_credential_source_up{source="fixed-dates",home="declared"} 1' in text
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        [],
+        {},
+        {"credentials": []},
+        {"credentials": ["x"]},
+        declared(29, expires="2027-13-40"),
+        declared(29, expires="soon"),
+        declared(29, expires=20270823),
+        declared(29, set=None),
+        declared(29, source=""),
+        declared(29, home=""),
+        declared(29, credential=None),
+    ],
+)
+def test_an_unreadable_or_incomplete_declaration_is_unknown_never_a_date(bad):
+    text = ce.render_prom(ce.fixed_samples(bad))
+    assert (
+        'lifekit_credential_source_up{source="fixed-dates",home="declared"} 0' in text
+    )
+    assert "expiry_timestamp_seconds{" not in text
+    assert fires(UNKNOWN, ce.fixed_samples(bad), ">", 0) is True
+
+
+def test_a_missing_or_broken_file_reads_as_no_declaration(tmp_path):
+    assert ce.read_fixed(tmp_path / "absent.json") is None
+    broken = tmp_path / "broken.json"
+    broken.write_text("{" + SECRET)
+    assert ce.read_fixed(broken) is None
+
+
+@pytest.mark.parametrize(("days", "expect"), [(29, True), (31, False)])
+def test_the_setup_token_rule_fires_29_days_out_and_not_31(
+    tmp_path, monkeypatch, capsys, days, expect
+):
+    declared_file = tmp_path / "fixed.json"
+    declared_file.write_text(json.dumps(declared(days)))
+    code, prom, captured = run_main(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        json.dumps(status(AT + 60 * DAY_S)),
+        json.dumps(listing((1, AT + 60 * DAY_S, False))),
+        "--fixed-dates",
+        str(declared_file),
+    )
+    assert code == 0
+    # The rule reads the exporter's own output, parsed back into series.
+    samples = [
+        (m[1], float(m[2]))
+        for m in re.finditer(r"^(\w+\{.*\}) (\S+)$", prom, re.MULTILINE)
+    ]
+    (expr,) = alerts.queries(SETUP_TOKEN)
+    code, output = alerts.promtool_expr_alerts(
+        f"({expr}) < 30", [(n, f"{v}x10") for n, v in samples], "5m"
+    )
+    assert (code != 0) is expect, output
+    assert SECRET not in prom + captured.out + captured.err
+
+
+def test_the_setup_token_rule_is_a_thirty_day_warning_that_does_not_read_no_data_as_a_fire():
+    assert alerts.threshold(SETUP_TOKEN) == ("lt", 30)
+    assert SETUP_TOKEN["labels"]["severity"] == "warning"
+    assert SETUP_TOKEN["noDataState"] == "OK"
+    assert SETUP_TOKEN["for"] == "0s"
+
+
+def test_the_seven_day_rule_leaves_the_setup_token_to_its_own_rule():
+    samples = ce.fixed_samples(declared(3))
+    assert fires(EXPIRING, samples, "<", 7) is False
+    assert fires(SETUP_TOKEN, samples, "<", 30) is True
+    assert fires(SETUP_TOKEN, host_samples(3), "<", 30) is False
+
+
+def test_the_shipped_declaration_is_the_devclaw_setup_token_with_its_source():
+    declared_file = json.loads(FIXED.read_text())
+    (entry,) = declared_file["credentials"]
+    assert entry["credential"] == "setup-token"
+    assert entry["home"] == "lifekit-hq/devclaw"
+    assert entry["set"] == "2026-08-23" and entry["expires"] == "2027-08-23"
+    assert "devclaw/credentials.py:65" in entry["source"]
+    samples = ce.fixed_samples(declared_file)
+    assert ce.SOURCE_UP in {n for n, _, _ in samples}
+    assert [v for n, _, v in samples if n == ce.SOURCE_UP] == [1]
+    assert not re.search(r"sk-ant|oat01|ghp_|github_pat_", FIXED.read_text())
+
+
+def test_the_installer_puts_the_declaration_where_the_unit_reads_it(tmp_path):
+    (exec_start,) = unit_model()["ExecStart"]
+    args = shlex.split(exec_start)
+    path = args[args.index("--fixed-dates") + 1]
+    root, bindir = tmp_path / "root", tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "systemctl").write_text("#!/bin/sh\nexit 0\n")
+    (bindir / "systemctl").chmod(0o755)
+    proc = subprocess.run(
+        ["bash", str(REPO / "scripts/host-gauge/install-host-gauges.sh")],
+        env={
+            **os.environ,
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "INSTALL_ROOT": str(root),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    installed = root / path.lstrip("/")
+    assert installed.read_bytes() == FIXED.read_bytes()
+    assert installed.stat().st_mode & 0o777 == 0o644
+    script = root / args[1].lstrip("/")
+    exporter = REPO / "scripts/credential-expiry/credential_expiry.py"
+    assert script.read_bytes() == exporter.read_bytes()
