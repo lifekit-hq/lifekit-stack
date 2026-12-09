@@ -4913,7 +4913,7 @@ through notify-relay, then one a day while it stays. The notice helper
 is re-run (the full VPS set). Check the live counts after the next run:
 
 ```bash
-jq '.status_page.queue_truth | {read, reason, rows: (.rows | {read, reason, count}), issues: (.issues | {read, reason, count})}' /var/lib/lifekit-fleet/home-summary.json
+jq '.status_page.queue_truth | {read, reason, note, rows: (.rows | {read, reason, count}), issues: (.issues | {read, reason, count})}' /var/lib/lifekit-fleet/home-summary.json
 ```
 
 The same run writes `/var/lib/lifekit-fleet/screen-changes.json` and the images

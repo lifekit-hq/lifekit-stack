@@ -120,13 +120,29 @@ def test_a_zero_count_stops_the_clock_and_a_new_run_waits_a_full_day(world):
 
 
 def test_an_unread_side_leaves_its_clock_as_it_was(world):
-    world.run(NOW, side(1))
+    world.run(NOW, side(1, [ROW]))
     _, state = world.run(NOW + 3600, side(None))
     assert state["rows_since"] == NOW  # unread is never a zero
-    world.run(NOW + DAY, side(None))
-    assert len(world.envelopes()) == 1  # nor a day more of offenders
+    _, state = world.run(NOW + DAY, side(None))
+    assert world.envelopes() == []  # nor a day more of offenders
+    assert state == {"rows_since": NOW, "issues_since": None, "notified": None}
     _, state = world.run(NOW + 2 * DAY, side(None), side(None))
-    assert state["rows_since"] == NOW
+    assert state["rows_since"] == NOW and world.envelopes() == []
+    # The first run that reads the side again, past the day, sends the notice.
+    _, state = world.run(NOW + 2 * DAY + 60, side(1, [ROW]))
+    [env] = world.envelopes()
+    assert state["notified"] == NOW + 2 * DAY + 60
+    assert (
+        "1 queued build rows with no ready issue and no hold for 2 days"
+        in env["headline"]
+    )
+    assert "- fm-vps/t-1 (o/alpha#1): not-open" in env["detail"]
+
+
+def test_no_notice_while_the_side_whose_day_has_run_is_unread(world):
+    world.run(NOW, side(1, [ROW]))
+    world.run(NOW + DAY, side(None), side(1, [ISSUE]))
+    assert world.envelopes() == []
 
 
 def test_a_refused_notice_fails_keeps_the_clock_and_retries(world, capsys):

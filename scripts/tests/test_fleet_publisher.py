@@ -8989,6 +8989,70 @@ def test_queue_truth_checks_repos_only_old_done_rows_name(homes):
     assert [p["github"] for p in page["projects"]] == ["o/alpha"]
 
 
+def test_an_unreadable_repo_only_old_done_rows_name_is_noted_and_backed_off(homes):
+    records = [
+        task("good", repo="o/alpha", title="alpha#3"),
+        task(
+            "done-beta",
+            state="done",
+            repo="o/beta",
+            closed="2027-01-01",
+            title="beta#7",
+        ),
+    ]
+    vps, env = shape_world(homes, records, [ready_issue(3), ready_issue(7)])
+    log = homes.tmp / "gh.log"
+    stub(
+        homes.tmp / "gh",
+        f'echo "$*" >> {log}\n'
+        'case "$*" in *o/beta*) exit 1;; esac\n'
+        'if [ "$1" = issue ]; then cat ' + str(homes.tmp / "gh-issues.json") + "\n"
+        "else echo '[]'; fi\n",
+    )
+    env["FLEET_PR_TTL"] = "600"
+    assert homes.run(vps, **env).returncode == 0
+    truth = status(homes)["queue_truth"]
+    # o/beta (issues disabled, say) never reads; o/alpha is still checked.
+    assert truth["read"] is True
+    assert truth["rows"]["count"] == 0
+    got = {o["issue"]: o["reason"] for o in truth["issues"]["offenders"]}
+    assert got == {"o/alpha#7": "no-row"}
+    assert "issues not read for o/beta" in truth["note"]
+    assert "o/beta" not in (truth["rows"]["reason"] or "")
+    assert log.read_text().count("o/beta") == 1
+    # Within FLEET_PR_TTL the failed repo is not asked again.
+    assert homes.run(vps, **env, FLEET_NOW=str(NOW + 60)).returncode == 0
+    assert log.read_text().count("o/beta") == 1
+    assert homes.run(vps, **env, FLEET_NOW=str(NOW + 600)).returncode == 0
+    assert log.read_text().count("o/beta") == 2
+
+
+def test_a_queued_row_naming_an_unread_old_repo_leaves_the_rows_side_unread(homes):
+    records = [
+        task("good", repo="o/alpha", title="alpha#3"),
+        task("odd", repo="o/alpha", links="https://github.com/o/beta/issues/7"),
+        task(
+            "done-beta",
+            state="done",
+            repo="o/beta",
+            closed="2027-01-01",
+            title="beta#7",
+        ),
+    ]
+    vps, env = shape_world(homes, records, [ready_issue(3)])
+    stub(
+        homes.tmp / "gh",
+        'case "$*" in *o/beta*) exit 1;; esac\n'
+        'if [ "$1" = issue ]; then cat ' + str(homes.tmp / "gh-issues.json") + "\n"
+        "else echo '[]'; fi\n",
+    )
+    assert homes.run(vps, **env).returncode == 0
+    truth = status(homes)["queue_truth"]
+    assert truth["rows"]["read"] is False
+    assert truth["rows"]["reason"] == "issues not read for o/beta"
+    assert truth["issues"]["read"] is True
+
+
 def test_queue_truth_is_unread_when_a_home_backlog_is_unreadable(homes):
     vps, env = queue_truth_world(homes)
     stub(vps / "bin/fm-tasks-axi.sh", "exit 2\n")

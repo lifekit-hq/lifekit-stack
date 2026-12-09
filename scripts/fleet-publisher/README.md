@@ -949,7 +949,11 @@ read: every home's backlog (done rows of any age included) and the open issues,
 with their labels, of each registered project and of each repo only a done row
 older than the 7-day window names (refreshed after the projects' own, in the
 same 15 s budget). It writes nothing to either. A repo no backlog row of any age
-names in any home is not checked; `note` says so.
+names in any home is not checked; `note` says so. Nor are the ready issues of a
+repo only old done rows name whose issues could not be read (issues disabled, a
+deleted repo): `note` names it, the sides stay read, and its refresh is not
+tried again for `FLEET_PR_TTL` (a queued row naming one of its issues leaves
+`rows` unread).
 
 ```json
 {"read": true, "reason": null, "ready_label": "ready",
@@ -981,7 +985,8 @@ names in any home is not checked; `note` says so.
   `/usr/local/bin/lifekit-fleet-queue-truth-alert.py`, `FLEET_QUEUE_TRUTH_ALERT`
   overrides) runs after each publish. It keeps a clock per side in
   `STATE_DIR/queue-truth-alert.json`: a count above zero starts it, a zero
-  stops it, an unread side leaves it. Once a clock has run a day it sends one
+  stops it, an unread side leaves it. Once a clock has run a day, on a run
+  that reads its side above zero, it sends one
   `wait` envelope (`source` `fleet`, `subject` `queue-truth`, the offenders by
   row id or issue) through notify-relay with `docker exec`, then again each day
   while a count stays above zero. `FLEET_NOTIFY_DOCKER` overrides the docker

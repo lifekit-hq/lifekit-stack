@@ -14,7 +14,8 @@ the epoch its count was first seen above zero, and when the last notice went.
   side unread        the clock is left as it was: an unread source is never a
                      zero, and never a day more of offenders either
 
-Once a clock has run DAY seconds, one `wait` envelope goes through notify-relay
+Once a clock has run DAY seconds and its side was read this run with a count
+above zero, one `wait` envelope goes through notify-relay
 (docs/message-format.md), then again each DAY while any clock still runs. When
 both clocks stop, the next run of offenders waits a full day again.
 
@@ -77,6 +78,7 @@ def step(
     """The next state, and the sides whose count has been above zero for a day
     when a notice is due (empty: no notice)."""
     since = {s: state.get(f"{s}_since") for s in SIDES}
+    above = []
     for side in SIDES:
         got = (section or {}).get(side)
         if not isinstance(got, dict) or got.get("read") is not True:
@@ -84,12 +86,13 @@ def step(
         count = got.get("count")
         if isinstance(count, int) and count > 0:
             since[side] = since[side] if isinstance(since[side], int) else now
+            above.append(side)
         else:
             since[side] = None
     notified = state.get("notified")
     if all(v is None for v in since.values()):
         notified = None
-    due = [s for s in SIDES if isinstance(since[s], int) and now - since[s] >= DAY]
+    due = [s for s in above if now - since[s] >= DAY]
     if due and isinstance(notified, int) and now - notified < DAY:
         due = []
     nxt = {f"{s}_since": since[s] for s in SIDES} | {"notified": notified}
