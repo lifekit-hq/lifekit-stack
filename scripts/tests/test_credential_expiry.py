@@ -46,9 +46,7 @@ ce = load()
 
 
 def iso(epoch: float) -> str:
-    return (
-        datetime.fromtimestamp(epoch, UTC).isoformat().replace("+00:00", "Z")
-    )
+    return datetime.fromtimestamp(epoch, UTC).isoformat().replace("+00:00", "Z")
 
 
 def status(epoch: float | None) -> dict:
