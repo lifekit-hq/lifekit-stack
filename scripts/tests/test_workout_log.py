@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 import skill_install
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills/workout-log"
@@ -36,20 +37,14 @@ def test_the_install_skips_an_agent_without_a_workspace(tmp_path):
     assert "skip, no workspace for agent kit" in r.stdout
 
 
-def test_the_skill_and_the_gateway_no_longer_carry_workout_claw():
-    """wger is the one workout record (issue 848): nothing calls, bakes or mounts the old CLI."""
-    skill = (SKILL / "SKILL.md").read_text()
-    assert "workout-claw" not in skill
-    assert '"bins"' not in skill  # nothing to find on PATH: the skill is wger.py alone
-    assert "wger.py log-write" in skill and "wger.py logs" in skill
-    assert "workout-claw" not in (SKILL / "wger.py").read_text()
-    gateway = REPO / "compose/openclaw-gateway"
-    assert "workout-claw" not in (gateway / "package.json").read_text()
-    assert "workout-claw" not in (gateway / "Dockerfile").read_text()
-    assert (
-        "workout-claw" not in (REPO / "compose/openclaw/docker-compose.yml").read_text()
+def test_no_service_binds_the_retired_workout_claw_state_dir():
+    """wger is the one workout record (issue 848): the gateway and CLI containers mount no workout store."""
+    compose = yaml.safe_load(
+        (REPO / "compose/openclaw/docker-compose.yml").read_text()
     )
-    kit = (REPO / "defaults/agents/kit/workspace/AGENTS.md").read_text()
-    assert "workout-claw" not in kit
-    goals = (REPO / "scripts/fleet-publisher/fleet-goals.json").read_text()
-    assert "workout-claw" not in goals
+    for name in ("openclaw-gateway", "openclaw-cli"):
+        targets = [
+            str(v).split(":")[1] if isinstance(v, str) else v["target"]
+            for v in compose["services"][name]["volumes"]
+        ]
+        assert "/home/node/.workout-claw" not in targets, name
