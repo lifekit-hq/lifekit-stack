@@ -244,7 +244,7 @@ def test_an_installer_that_exits_0_without_stamping_did_not_install(box):
     # reported installed, and the closing block says it did not complete.
     repo, stamps, head, env, tmp_path = box
     (repo / "scripts/ensure-good.sh").write_text(
-        "#!/usr/bin/env bash\necho good >> \"$RAN\"\n"
+        '#!/usr/bin/env bash\necho good >> "$RAN"\n'
         "echo 'good: no workspace, skipping'\nexit 0\n"
         f"{STAMP} good\n"
     )
