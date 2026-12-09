@@ -7092,7 +7092,7 @@ the last 30 days and its rule.
   31-day one. Once the deploy is green, on the VPS:
   `docker compose -p compose --env-file /srv/lifekit-secrets/stack.env -f /srv/lifekit-stack/compose/docker-compose.yml up -d --force-recreate loki otel-collector`,
   then check `curl -s http://127.0.0.1:3100/config | grep -A4 retention_stream` shows
-  the `grafana-dashboard-opens` selector at `31d`, and, after opening a dashboard,
+  the `grafana-dashboard-opens` selector at 31 days (`4w3d`), and, after opening a dashboard,
   `curl -s -G http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={service_name="grafana-dashboard-opens"}'`
   returns its line.
 - **The lint.** `python3 scripts/lint/metrics-census.py` (pre-commit, and CI's
