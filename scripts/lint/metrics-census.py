@@ -2,13 +2,16 @@
 """Metrics census: every exporter, textfile gauge and dashboard panel has a named reader.
 
 The census is `docs/metrics-census.md` (issue #802, 2026-11-30: "gather only what we
-need"). It holds three generated tables between `<!-- census:... -->` markers:
+need"). It holds four generated tables between `<!-- census:... -->` markers:
 
-  sources  one row per Prometheus scrape job and per node-exporter textfile gauge (one
-           `.prom` file): samples exposed, series kept after relabelling, series a reader
-           names, the readers, and a verdict (keep, trim, drop) with its reason.
-  names    one row per metric name a reader names: its source, series and readers.
-  panels   one row per provisioned Grafana dashboard panel, with what points at it.
+  sources     one row per Prometheus scrape job and per node-exporter textfile gauge
+              (one `.prom` file): samples exposed, series kept after relabelling, series
+              a reader names, the readers, and a verdict (keep, trim, drop) with its
+              reason.
+  names       one row per metric name a reader names: its source, series and readers.
+  panels      one row per provisioned Grafana dashboard panel, with what points at it.
+  dashboards  one row per provisioned dashboard: its opens in the last 30 days and the
+              rule that applies to it (30-day, exempt, or trial until a date) with why.
 
 Readers come from the provisioning files and the repo, never typed by hand:
 
@@ -18,8 +21,8 @@ Readers come from the provisioning files and the repo, never typed by hand:
   script:<path>      a repo script that queries Prometheus (`/api/v1/query`, tests excluded):
                      the names in its code's string literals, read as PromQL (comments
                      and docstrings do not count; this script reads Grafana's request
-                     counter for dashboard opens: one 30-day count for all of Grafana,
-                     since Grafana's `handler` label carries no dashboard uid)
+                     counter for the dashboard opens that came before the per-dashboard
+                     log in Loki, see "Dashboard opens" below)
   runbook:<heading>  a docs/runbook.md section (panels' `Pointed at by` only)
 
 A metric name counts as read when one of those names it (a histogram's `_bucket`, `_sum`
@@ -36,6 +39,16 @@ scrape_* series for the target-down alert and the platform contract). Every trim
 a series carrying exported_job or exported_instance: the platform contract's `labels`
 item reads those from stored series.
 
+Dashboard opens: the rule is that a dashboard nobody opened in 30 days is removed from
+provisioning. Grafana logs every request (router logging), and the OTel collector moves
+each dashboard fetch (GET /api/dashboards/uid/<uid>, status 200: one per view, whether a
+page load, an in-app click or an iframe) to its own Loki stream, service_name
+grafana-dashboard-opens, kept 31 days. `--live` counts that stream per uid over the last
+30 days. For the part of the window before the stream's first line (the log started
+less than 30 days ago, or nothing was opened for a while), only Grafana's box-wide
+request counter has the opens: the stamp line records that count as unattributed. While
+it is zero, a zero in the dashboards table is a zero for the whole 30 days.
+
 Modes:
   default (CI lint, pre-commit)  static checks, no network. Exit 1 when
       - a scrape job or a textfile gauge the repo writes has no sources row, or a row
@@ -50,13 +63,20 @@ Modes:
         does not survive its job's metric_relabel_configs, or a job's keep-list keeps a
         name no names row lists,
       - a provisioned panel has no panels row, or its `Pointed at by` is empty,
-      - a reader a row cites does not exist.
+      - a reader a row cites does not exist,
+      - a provisioned dashboard has no dashboards row, or a row names one that is not
+        provisioned, its rule is not `30-day`, `exempt` or `trial until <date>`, an
+        exempt or trial row has no reason, or a trial ended on or before the census
+        date,
+      - a dashboard under the 30-day rule had zero opens and the stamp has no
+        unattributed opens: it is removed from provisioning in that PR.
   --live  regenerate the tables from Prometheus (`--prometheus`, default
-      http://127.0.0.1:9090) and the textfile directory (`--textfile-dir`, default
-      /var/lib/node_exporter/textfile), keeping each row's verdict and reason and each
-      panel's runbook pointers. Prints the document, or rewrites it with --write. A new
-      source gets verdict `?`, which the lint fails until someone sets one. Run monthly
-      by .github/workflows/metrics-census.yml.
+      http://127.0.0.1:9090), Loki (`--loki`, default http://127.0.0.1:3100) and the
+      textfile directory (`--textfile-dir`, default /var/lib/node_exporter/textfile),
+      keeping each row's verdict and reason, each panel's runbook pointers and each
+      dashboard's rule and reason. Prints the document, or rewrites it with --write. A
+      new source gets verdict `?` and a new dashboard rule `?`, which the lint fails
+      until someone sets them. Run monthly by .github/workflows/metrics-census.yml.
 """
 
 from __future__ import annotations
@@ -65,6 +85,7 @@ import argparse
 import ast
 import datetime as dt
 import json
+import math
 import re
 import sys
 import urllib.parse
@@ -110,19 +131,32 @@ TOKEN = re.compile(r"[0-9][0-9a-zA-Z_.:+-]*|[a-zA-Z_:][a-zA-Z0-9_:]*")
 BEGIN = "<!-- census:{} begin (generated by scripts/lint/metrics-census.py --live) -->"
 END = "<!-- census:{} end -->"
 STAMP = re.compile(
-    r"Generated \d{4}-\d{2}-\d{2}: \d+ series in Prometheus, \d+ Grafana dashboard "
-    r"opens in the last 30 days\."
+    r"Generated (?P<date>\d{4}-\d{2}-\d{2}): \d+ series in Prometheus\. Dashboard "
+    r"opens in the last 30 days are counted per dashboard from "
+    r"(?P<since>\d{4}-\d{2}-\d{2}); (?P<before>\d+) opens? before then (?:is|are) "
+    r"not attributed to one\."
 )
-# The census's own evidence for the 30-day rule: Grafana dashboard page loads and
-# dashboard API fetches. The census script is that series' reader, so the trim keeps it.
-# The count covers all of Grafana: the `handler` label is the route pattern and carries
-# no dashboard uid. Above zero, the monthly census PR checks each dashboard by hand
-# (Grafana's per-dashboard view or the router log) before the zero-opens rule removes
-# any; a per-dashboard evidence source is a follow-up, filed separately.
-OPENS = (
-    "sum(increase(grafana_http_request_duration_seconds_count"
-    '{handler=~"/d/.*|/api/dashboards/uid/:uid"}[30d]))'
+WINDOW = 30 * 86400  # the 30-day rule, in seconds
+# The census's evidence for the 30-day rule (see the module docstring). Each dashboard
+# view fetches GET /api/dashboards/uid/<uid> once; the collector moves that request line
+# to this stream (compose/observability/otel-collector/otel-collector-config.yml), which
+# Loki keeps 31 days (loki-config.yml retention_stream).
+OPENS_LOG = '{service_name="grafana-dashboard-opens"}'
+OPENS_BY_DASHBOARD = (
+    f"sum by (uid) (count_over_time({OPENS_LOG} "
+    "| regexp `path=/api/dashboards/uid/(?P<uid>[^/ ]+) ` [30d]))"
 )
+# The same requests, counted box-wide by Grafana (`handler` is the route pattern, no
+# uid): the opens before the stream's first line. The census script is this series'
+# reader, so the grafana job's trim keeps it.
+OPENS_COUNTER = (
+    "grafana_http_request_duration_seconds_count"
+    '{handler="/api/dashboards/uid/:uid", method="GET", status_code="200"}'
+)
+# Prometheus's scrape interval for the grafana job (prometheus.yml's global one).
+SCRAPE_INTERVAL = 15
+RULES = ("30-day", "exempt")
+TRIAL = re.compile(r"trial until (\d{4}-\d{2}-\d{2})")
 
 
 # ---------------------------------------------------------------------------
@@ -244,6 +278,15 @@ def panels() -> list[Panel]:
     return out
 
 
+def dashboards() -> dict[str, str]:
+    """Provisioned dashboard uid -> title."""
+    out = {}
+    for path in sorted(DASHBOARDS.glob("*.json")):
+        d = json.loads(path.read_text())
+        out[d["uid"]] = d.get("title", d["uid"])
+    return out
+
+
 def panel_readers() -> list[Reader]:
     return [Reader(f"panel:{p.id}", p.names) for p in panels() if p.names]
 
@@ -305,7 +348,7 @@ def script_readers(known: set[str]) -> list[Reader]:
 
 
 def census_reader() -> Reader:
-    return Reader("script:scripts/lint/metrics-census.py", promql_names(OPENS))
+    return Reader("script:scripts/lint/metrics-census.py", promql_names(OPENS_COUNTER))
 
 
 def static_readers() -> list[Reader]:
@@ -468,10 +511,20 @@ class PanelRow:
     pointed: str
 
 
+@dataclass
+class DashboardRow:
+    uid: str
+    title: str
+    opens: str
+    rule: str
+    why: str
+
+
 HEADS = {
     "sources": "| Source | Kind | Exposed | Kept | Read | Readers | Verdict | Why |",
     "names": "| Metric | Source | Series | Readers |",
     "panels": "| Panel | Dashboard | Title | Reads | Pointed at by |",
+    "dashboards": "| Dashboard | Title | Opens | Rule | Why |",
 }
 
 
@@ -503,6 +556,12 @@ def read_names(text: str) -> list[NameRow]:
 
 def read_panels(text: str) -> dict[str, PanelRow]:
     return {_id(c[0]): PanelRow(_id(c[0]), *c[1:]) for c in _section(text, "panels")}
+
+
+def read_dashboards(text: str) -> dict[str, DashboardRow]:
+    return {
+        _id(c[0]): DashboardRow(_id(c[0]), *c[1:]) for c in _section(text, "dashboards")
+    }
 
 
 def _refs(cell: str) -> list[str]:
@@ -631,7 +690,56 @@ def lint(text: str) -> list[str]:
         elif not _refs(prow.pointed):
             errors.append(f"panel `{pid}`: nothing points at it")
 
+    errors += lint_dashboards(text)
     errors += lint_refs(text)
+    return errors
+
+
+def lint_dashboards(text: str) -> list[str]:
+    """Every provisioned dashboard has a row and a rule; the 30-day rule removes one
+    with zero opens once no open in the window is unattributed."""
+    stamp = STAMP.search(text)
+    if not stamp:
+        return [
+            "the stamp line (`Generated <date>: ... not attributed to one.`) is "
+            "missing or malformed: run --live"
+        ]
+    date, before = stamp["date"], int(stamp["before"])
+    errors = []
+    rows = read_dashboards(text)
+    provisioned = dashboards()
+    for uid in sorted(set(provisioned) - set(rows)):
+        errors.append(
+            f"dashboard `{uid}` has no dashboards row (run --live, or add it by hand "
+            "with Opens `-` and a rule)"
+        )
+    for uid, row in rows.items():
+        where = f"dashboards row `{uid}`"
+        if uid not in provisioned:
+            errors.append(f"{where}: no such provisioned dashboard (stale row)")
+            continue
+        trial = TRIAL.fullmatch(row.rule)
+        if row.rule not in RULES and not trial:
+            errors.append(
+                f"{where}: rule `{row.rule}` is not 30-day, exempt or "
+                "trial until <YYYY-MM-DD>"
+            )
+            continue
+        if row.rule != "30-day" and not row.why.strip():
+            errors.append(f"{where}: {row.rule} with no reason")
+        if not (row.opens.isdigit() or row.opens == "-"):
+            errors.append(f"{where}: opens `{row.opens}` is not a count or `-`")
+        if trial and trial[1] <= date:
+            errors.append(
+                f"{where}: the trial ended on {trial[1]} (this census is {date}): set "
+                "the rule to `30-day`"
+            )
+        if row.rule == "30-day" and row.opens == "0" and before == 0:
+            errors.append(
+                f"dashboard `{uid}` had no open in the 30 days to {date}: remove it "
+                "from provisioning, with its dashboards and panels rows (the 30-day "
+                'rule, docs/runbook.md "Metrics census")'
+            )
     return errors
 
 
@@ -663,13 +771,79 @@ def lint_refs(text: str) -> list[str]:
 # live regeneration
 
 
-def prom_query(base: str, query: str) -> list[dict]:
-    url = f"{base.rstrip('/')}/api/v1/query?" + urllib.parse.urlencode({"query": query})
+def prom_query(base: str, query: str, at: float | None = None) -> list[dict]:
+    params = {"query": query} if at is None else {"query": query, "time": str(at)}
+    url = f"{base.rstrip('/')}/api/v1/query?" + urllib.parse.urlencode(params)
     with urllib.request.urlopen(url, timeout=30) as resp:  # noqa: S310 (fixed base)
         body = json.load(resp)
     if body.get("status") != "success":
         raise SystemExit(f"metrics-census: query failed: {query}: {body}")
     return body["data"]["result"]
+
+
+def loki_get(base: str, path: str, params: dict[str, str]) -> dict:
+    url = f"{base.rstrip('/')}{path}?" + urllib.parse.urlencode(params)
+    with urllib.request.urlopen(url, timeout=120) as resp:  # noqa: S310 (fixed base)
+        body = json.load(resp)
+    if body.get("status") != "success":
+        raise SystemExit(f"metrics-census: Loki query failed: {params}: {body}")
+    return body["data"]
+
+
+def gap_opens_query(rng: int, off: int) -> str:
+    """Grafana's box-wide dashboard opens in the `rng` seconds that end `off` seconds
+    before the evaluation time. `increase` misses the first open of a series that is
+    new in the span (Grafana creates it at its first such request after a start) or
+    back after going stale across a restart, even at its old value, so each series
+    also adds its largest value where it was absent one scrape earlier. Not exact:
+    a series that appears more than once in the span adds one appearance (a lower
+    bound), and a scrape outage can overcount. What the lint needs holds: above zero
+    whenever an open came in the span, unless Grafana restarted and served it between
+    two scrapes at the old process's value."""
+    fresh = f"{OPENS_COUNTER} unless {OPENS_COUNTER} offset {SCRAPE_INTERVAL}s"
+    return (
+        f"(sum(increase({OPENS_COUNTER}[{rng}s] offset {off}s)) or vector(0)) + "
+        f"(sum(max_over_time(({fresh})[{rng}s:{SCRAPE_INTERVAL // 3}s] offset {off}s))"
+        " or vector(0))"
+    )
+
+
+def dashboard_opens(
+    loki: str, prom: str, now: float
+) -> tuple[dict[str, int], float, int]:
+    """Opens per dashboard uid in the 30 days to `now` from the Loki stream; the time
+    the stream's evidence starts in that window (its first line, else `now`); and the
+    opens before that time, which only Grafana's box-wide counter saw."""
+    start = now - WINDOW
+
+    def ns(t: float) -> str:
+        return str(int(t * 1e9))
+
+    first = loki_get(
+        loki,
+        "/loki/api/v1/query_range",
+        {
+            "query": OPENS_LOG,
+            "start": ns(start),
+            "end": ns(now),
+            "limit": "1",
+            "direction": "forward",
+        },
+    )["result"]
+    stamps = [int(v[0]) / 1e9 for s in first for v in s["values"]]
+    since = max(start, min(stamps)) if stamps else now
+    counts: dict[str, int] = {}
+    for r in loki_get(
+        loki, "/loki/api/v1/query", {"query": OPENS_BY_DASHBOARD, "time": ns(now)}
+    )["result"]:
+        uid = r["metric"].get("uid", "")
+        counts[uid] = counts.get(uid, 0) + round(float(r["value"][1]))
+    before = 0
+    if since - start >= 1:
+        query = gap_opens_query(int(since - start), int(now - since) + 1)
+        total = sum(float(r["value"][1]) for r in prom_query(prom, query, now))
+        before = math.ceil(total) if total > 0 else 0
+    return counts, since, before
 
 
 def _samples(path: Path) -> list[str]:
@@ -692,7 +866,12 @@ def textfile_names(directory: Path) -> dict[str, dict[str, int]]:
     return out
 
 
-def live(base: str, textfile_dir: Path, old_text: str) -> str:
+def live(
+    base: str,
+    textfile_dir: Path,
+    old_text: str,
+    loki: str = "http://127.0.0.1:3100",
+) -> str:
     series: dict[tuple[str, str], int] = {}
     for r in prom_query(base, 'count by (__name__, job)({__name__=~".+"})'):
         m = r["metric"]
@@ -790,14 +969,38 @@ def live(base: str, textfile_dir: Path, old_text: str) -> str:
         reads = _cite(sorted(p.names)) or "(alert list)"
         prows.append([f"`{p.id}`", p.dashboard, p.title, reads, _cite(refs)])
 
+    # dashboards: opens from the Loki stream, the rule and reason kept by hand
+    now = dt.datetime.now(dt.timezone.utc)
+    counts, since, before = dashboard_opens(loki, base, now.timestamp())
+    old_dash = read_dashboards(old_text)
+    drows = []
+    for uid, title in dashboards().items():
+        prev = old_dash.get(uid)
+        drows.append(
+            [
+                f"`{uid}`",
+                title,
+                str(counts.get(uid, 0)),
+                prev.rule if prev else "?",
+                prev.why if prev else "",
+            ]
+        )
+
     total = sum(series.values())
-    opens = sum(round(float(r["value"][1])) for r in prom_query(base, OPENS))
     text = old_text
-    for name, rows in (("sources", srows), ("names", nrows), ("panels", prows)):
+    for name, rows in (
+        ("sources", srows),
+        ("names", nrows),
+        ("panels", prows),
+        ("dashboards", drows),
+    ):
         text = replace_section(text, name, render(name, rows))
+    day = dt.datetime.fromtimestamp(since, dt.timezone.utc).date().isoformat()
     stamp = (
-        f"Generated {dt.date.today().isoformat()}: {total} series in Prometheus, "
-        f"{opens} Grafana dashboard opens in the last 30 days."
+        f"Generated {now.date().isoformat()}: {total} series in Prometheus. Dashboard "
+        f"opens in the last 30 days are counted per dashboard from {day}; {before} "
+        + ("open before then is" if before == 1 else "opens before then are")
+        + " not attributed to one."
     )
     return STAMP.sub(stamp, text)
 
@@ -807,6 +1010,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--prometheus", default="http://127.0.0.1:9090")
+    ap.add_argument("--loki", default="http://127.0.0.1:3100")
     ap.add_argument(
         "--textfile-dir", type=Path, default=Path("/var/lib/node_exporter/textfile")
     )
@@ -815,7 +1019,7 @@ def main(argv: list[str] | None = None) -> int:
     text = args.census.read_text() if args.census.exists() else ""
 
     if args.live:
-        new = live(args.prometheus, args.textfile_dir, text)
+        new = live(args.prometheus, args.textfile_dir, text, args.loki)
         if args.write:
             args.census.write_text(new)
         else:

@@ -61,6 +61,28 @@ receivers:
         if: 'resource["service.name"] == nil'
         field: resource["service.name"]
         value: docker
+      # Grafana dashboard opens (docs/metrics-census.md "Dashboard opens"). With
+      # router logging on (GF_SERVER_ROUTER_LOGGING), Grafana logs every request.
+      # Every dashboard view (a page load, an in-app click, an iframe) fetches
+      # GET /api/dashboards/uid/<uid> once: that line of the Grafana container
+      # (compose-grafana-1, its name in compose project `compose`) moves to its
+      # own stream,
+      # service_name grafana-dashboard-opens, which Loki keeps 31 days for the
+      # monthly census. The other lines router logging adds (status 200 or 304
+      # at level info, which Grafana does not log without it) are dropped, so
+      # the Grafana stream holds what it held before. The pattern is Grafana
+      # 11's request line (pkg/middleware/loggermw); a Grafana upgrade that
+      # changes the line or the dashboard fetch route updates it here.
+      - type: add
+        if: >-
+          resource["service.name"] == "compose-grafana-1" and body matches
+          "^logger=context .* level=info msg=\"Request Completed\" method=GET path=/api/dashboards/uid/[^/ ]+ status=200 "
+        field: resource["service.name"]
+        value: grafana-dashboard-opens
+      - type: filter
+        expr: >-
+          resource["service.name"] == "compose-grafana-1" and body matches
+          "^logger=context .* level=info msg=\"Request Completed\" .*status=(200|304) "
 
 processors:
   # Claude Code exports delta counters by default; the prometheus exporter

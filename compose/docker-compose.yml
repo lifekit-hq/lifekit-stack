@@ -342,6 +342,11 @@ services:
       GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
       GF_AUTH_DISABLE_LOGIN_FORM: ${GRAFANA_OIDC_ONLY:-false}
       GF_AUTH_OAUTH_AUTO_LOGIN: ${GRAFANA_OIDC_ONLY:-false}
+      # Log every request, not only the failed ones: the collector keeps each
+      # dashboard open (GET /api/dashboards/uid/<uid>) as its own 31-day Loki
+      # stream for the metrics census and drops the rest of what this adds
+      # (docs/metrics-census.md "Dashboard opens").
+      GF_SERVER_ROUTER_LOGGING: "true"
       TZ: ${OPENCLAW_TZ:-UTC}
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"

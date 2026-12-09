@@ -10,10 +10,10 @@
 # ruling (the native export replaces the transcript parser only after the two
 # agree for a week). Its trial runs from 2026-12-07 to the next monthly census,
 # 2027-01-01, where the zero-opens rule applies again: unless it has been opened
-# by then, it is removed with its feeds (docs/metrics-census.md). The census's
-# opens count covers all of Grafana (Grafana's handler label carries no dashboard
-# uid): when it is above zero, the census PR checks this dashboard by hand
-# (Grafana's per-dashboard view or the router log) before removing it.
+# by then, it is removed with its feeds (docs/metrics-census.md). The census
+# counts each dashboard's opens from Grafana's request log in Loki
+# (docs/metrics-census.md "Dashboard opens"), and its lint names a dashboard to
+# remove; a new dashboard here needs a row in that table.
 # Grafana deletes a provisioned dashboard whose file or provider is gone at its
 # next start.
 apiVersion: 1
