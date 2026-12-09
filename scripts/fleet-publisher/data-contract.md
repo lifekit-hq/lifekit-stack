@@ -32,7 +32,8 @@ Reads the agents' sessions over `docker exec` in the gateway.
 Also reads, with no Data flow row: `<home>/state/secondmate-summary-cache`,
 `<home>/data/secondmates.md`, `<home>/data/fleet-metrics`, `/var/lib/lifekit/deploy-state.json`,
 and the PC summary over `fm-on.sh`. Reaches the gateway's intake, job queue, doc door and
-agent databases over `docker exec`, and GitHub and Prometheus over the network.
+agent databases over `docker exec`, and GitHub and Prometheus over the network. Runs the
+fleet-policy command's read-only `register --json` for the decision measures.
 
 ### Reads
 

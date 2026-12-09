@@ -48,6 +48,10 @@
 #                           "python3 /usr/local/bin/lifekit-fleet-devclaw.py"
 #                           (devclaw_items.py, installed here: devclaw's own
 #                           read-only `devclaw tasks --json` in its container).
+#   FLEET_MEASURES_CMD      prints the decision measures; unset, the default below
+#                           (decision_measures.py, installed here: fleet-policy's
+#                           read-only `register --json` for this week and last;
+#                           empty: not read).
 #   FLEET_SCOUT_STATE       the scout's state dir; on the VPS
 #                           /home/denys/.local/state/lifekit-scout.
 #   FLEET_SCOUT_JUDGE       the firstmate home that judges the scout (its
@@ -121,7 +125,8 @@ done
 KIT_HELD_CMD+=" --seen /var/lib/lifekit-fleet/kit-held-seen.json"
 FLEET_KIT_HELD_CMD="${FLEET_KIT_HELD_CMD-$KIT_HELD_CMD}"
 FLEET_A2A_CMD="${FLEET_A2A_CMD-python3 /usr/local/bin/lifekit-fleet-a2a.py --cache /var/lib/lifekit-fleet/a2a-threads.json}"
-for name in FLEET_FINANCE_CMD FLEET_A2A_CMD FLEET_DEVCLAW_CMD FLEET_KIT_HELD_CMD; do
+FLEET_MEASURES_CMD="${FLEET_MEASURES_CMD-python3 /usr/local/bin/lifekit-fleet-measures.py}"
+for name in FLEET_FINANCE_CMD FLEET_A2A_CMD FLEET_DEVCLAW_CMD FLEET_KIT_HELD_CMD FLEET_MEASURES_CMD; do
   value="${!name:-}"
   [[ -n "$value" ]] || continue
   [[ "$value" =~ ^/?[A-Za-z0-9._/=:,\ -]+$ ]] || {
@@ -215,6 +220,8 @@ install -m 755 "$HERE/queue_runway.py" "$INSTALL_ROOT/usr/local/bin/lifekit-flee
 install -m 755 "$HERE/finance_items.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-finance.py"
 # The devclaw items command (FLEET_DEVCLAW_CMD), devclaw's read-only export.
 install -m 755 "$HERE/devclaw_items.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-devclaw.py"
+# The decision measures command (FLEET_MEASURES_CMD), read-only through fleet-policy.
+install -m 755 "$HERE/decision_measures.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-measures.py"
 # The call board helper (FLEET_LAVISH_AXI), found the same way.
 install -m 755 "$HERE/call_boards.py" "$INSTALL_ROOT/usr/local/bin/lifekit-fleet-boards.py"
 # The A2A threads command (FLEET_A2A_CMD), read-only through the openclaw CLI.

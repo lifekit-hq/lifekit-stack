@@ -73,6 +73,8 @@ FLEET_A2A_CMD (prints the open A2A threads as JSON, a2a_threads.py; unset:
 intentionally unread),
 FLEET_FINANCE_CMD (prints finance's open items as JSON; unset: not read),
 FLEET_DEVCLAW_CMD (prints `devclaw tasks --json`; unset: not read),
+FLEET_MEASURES_CMD (prints the decision measures as JSON, decision_measures.py;
+unset: decision_measures is `read: false`),
 FLEET_NEEDS_YOU_LEDGER (Kit's needs-you/open.json; unset: not read),
 FLEET_SCOUT_STATE (the scout's state dir, `candidates/<date>.txt` inside; unset:
 the scout is not read),
@@ -2178,6 +2180,24 @@ def devclaw_read(
         and e.get("store") == "devclaw"
     ]
     return entries, {"read": True, "reason": None}
+
+
+def decision_measures(errors: list[str]) -> dict[str, Any]:
+    """The owner's decision measures from FLEET_MEASURES_CMD, a command printing
+    one JSON object (decision_measures.py: this week and last week from
+    fleet-policy's `register --json`, with the target and its date), published
+    as given. Unset, or a command that fails or prints anything but an object,
+    the key is `{read: false, reason}`: a missing source is never a zero."""
+    argv = shlex.split(os.environ.get("FLEET_MEASURES_CMD") or "")
+    if not argv:
+        return {"read": False, "reason": "FLEET_MEASURES_CMD is not set"}
+    try:
+        doc = json.loads(run(argv, timeout=30))
+        assert isinstance(doc, dict) and isinstance(doc.get("read"), bool)
+    except (OSError, ValueError, AssertionError, subprocess.SubprocessError) as exc:
+        errors.append(f"decision measures unreadable ({exc.__class__.__name__})")
+        return {"read": False, "reason": "decision measures unreadable"}
+    return doc
 
 
 def devclaw_items(entries: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -5224,6 +5244,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "pipeline": queues,
         "goal_outcomes": goals,
         "goal_sources": goal_sources,
+        "decision_measures": decision_measures(errors),
         "follow_ups": [
             f"owner page for {h['title'].lower()}" for h in how if not h["url"]
         ],
