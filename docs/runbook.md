@@ -4811,7 +4811,8 @@ when set and non-empty, so a re-install without them drops the line. The excepti
 `FLEET_KIT_HELD_CMD`, which defaults to the installed check
 (`/usr/local/libexec/kit-held/kit_held.py check --notes /srv/memory/agents/kit/memory`, a
 `--home` per `FM_HOMES` entry in order, `--seen /var/lib/lifekit-fleet/kit-held-seen.json`;
-`FLEET_KIT_HELD_CMD=` turns it off), and the ledger, which defaults to Kit's
+`FLEET_KIT_HELD_CMD=` turns it off), `FLEET_MEASURES_CMD`, which defaults to the installed
+decision-measures reader (README "Decision measures"; `FLEET_MEASURES_CMD=` turns it off), and the ledger, which defaults to Kit's
 (`/srv/openclaw/config/agents/kit/workspace/needs-you/open.json`, bound read-only
 into the unit because Kit's workspace is not the admin account's to read, so
 `/srv/openclaw/config` stays 0700; `FLEET_NEEDS_YOU_LEDGER=` turns it off). On the VPS pass

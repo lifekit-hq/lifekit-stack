@@ -351,6 +351,7 @@ links it (issue 940).
 | `items[]`, `item_sources` | One record per open finance item, needs-you decision, doc-door document, devclaw goal or task and unrouted ask or promise, with the item envelope (see "Queue items"), and each source's `{read, reason}` |
 | `pipeline[]` | One row per item type x stage of decision 0019's six-stage model, in stage order (see "Pipeline view"): `{id, type, stage, owner, stores, count, oldest_age_s, threshold_s, read, reason, stalled}` |
 | `goal_outcomes[]`, `goal_sources` | Per ranked goal of the goals page, what landed in the last 7 days in the owner's terms (see "Goal outcomes"): `{goal, outcomes[], landed_count, since}`, and each outcome source's `{read, reason}`; both `null` when the goal map could not be read |
+| `decision_measures` | The owner's decision measures for this week and the last completed one, with the target and its date (see "Decision measures"); `{read: false, reason}` when the source is not read |
 | `delivered[]` | The 3-line outcomes of accepted decisions whose items are all closed (see "Delivered decisions"), or `null` when the mark file could not be read |
 | `follow_ups[]` | The owner pages still to be written |
 | `errors[]` | One line per source that could not be read this run |
@@ -883,6 +884,58 @@ what landed in the last 7 days in the owner's terms, not PR titles.
 - **Sources.** `goal_sources` is `{page, pr, clip, finance, jobq}`, each `{read, reason}` (`page`: whether the goals page was read for the rank).
 - **Schema.** Still `fleet-status-page.v1`: both keys are new optional keys. The
   dashboard's rendering is its own issue.
+
+## Decision measures (`status_page.decision_measures`)
+
+Decision 0017's three measures, so the page shows whether the owner is being
+asked less: calls that reached them (target under 10 a week by 2026-12-21), how
+often they picked the recommendation, and their reversals (each one a
+calibration miss). `decision_measures.py` (beside the script; installed as
+`/usr/local/bin/lifekit-fleet-measures.py`, the unit's `FLEET_MEASURES_CMD`)
+prints the object and `fleet_status.py` publishes it as given. It is read-only:
+it runs fleet-policy's `register --json` (`fleet-register.v1`, the `numbers`
+of docs/register.md there) twice, `--week current` for this week and no
+`--week` for the last completed one, without `--out`, so fleet-policy writes
+nothing. The command is `FLEET_POLICY_BIN` (default
+`~/.local/bin/fleet-policy` of the admin account the unit runs as). fleet-policy's
+`register --json` is the only source: it has no separate measures output.
+
+```json
+{"read": true, "reason": null, "source": "fleet-policy register --json",
+ "target": {"measure": "reached_him", "under_per_week": 10, "by": "2026-12-21", "decision": "0017"},
+ "this_week": {"read": true, "reason": null, "week": "2026-W50", "from": "2026-12-07",
+               "to": "2026-12-13", "complete": false, "recorded": true,
+               "reached_him": 7, "reached_him_by_actor": {"agent": 1, "lifekit-vps": 6},
+               "reached_him_by_home": {"fm-vps": 7}, "answered": 4,
+               "picked_recommendation": 3, "recommendation_pick_rate": 0.75, "reversals": 1},
+ "last_week": {"read": false, "reason": "fleet-policy register unreadable (TimeoutExpired)"}}
+```
+
+- **Counts.** `reached_him` is the distinct calls filed in the week, split by who
+  filed them (`reached_him_by_actor`) and where from (`reached_him_by_home`).
+  `answered` are the answers whose recommendation is known and
+  `picked_recommendation` those that took it, `recommendation_pick_rate` their
+  share. `reversals` are the owner's reversals dated in the week. A week whose
+  `complete` is false is "so far". Only these counts are published, never an
+  item, subject or answer.
+- **Missing is not zero.** A week whose read fails (no fleet-policy, a failing
+  or slow command, output that is not a `fleet-register.v1` document) is
+  `{read: false, reason}` with no counts. A week no decision record reaches back
+  to is `read: true, recorded: false` with every count `null`, as fleet-policy
+  gives it. A count that is not a non-negative integer is `null`. The top-level
+  `read` is true only when both weeks were read, and `reason` names the unread
+  ones.
+- **The target.** `target` is decision 0017's, kept in `decision_measures.py`:
+  `reached_him` under 10 a week by 2026-12-21.
+- **Unset or failing.** With `FLEET_MEASURES_CMD` unset the key is
+  `{read: false, reason: "FLEET_MEASURES_CMD is not set"}`; a command that fails
+  or prints anything but a JSON object gives `{read: false, reason}` and an
+  `errors[]` line. The rest of the page still publishes.
+- **Wiring.** The installer carries `FLEET_MEASURES_CMD` into the unit,
+  defaulting to `python3 /usr/local/bin/lifekit-fleet-measures.py` (set but
+  empty: not read).
+- **Schema.** Still `fleet-status-page.v1`: `decision_measures` is a new optional
+  key. The dashboard's rendering is its own issue.
 
 ## Delivered decisions (`status_page.delivered`)
 

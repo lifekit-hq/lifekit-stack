@@ -2113,6 +2113,7 @@ def test_installer_renders_units_and_enables_the_timer(tmp_path):
         " --notes /srv/memory/agents/kit/memory --home /srv/fleet-home"
         " --home /srv/main-home"
         ' --seen /var/lib/lifekit-fleet/kit-held-seen.json"'
+        ' "FLEET_MEASURES_CMD=python3 /usr/local/bin/lifekit-fleet-measures.py"'
     )
     assert service["Service"]["Type"] == "oneshot"
     assert "__" not in (units / "lifekit-fleet-publisher.service").read_text()
@@ -2204,6 +2205,7 @@ ITEM_SOURCES = (
     "FLEET_A2A_CMD",
     "FLEET_SCOUT_STATE",
     "FLEET_DEVCLAW_CMD",
+    "FLEET_MEASURES_CMD",
     "FLEET_SCOUT_JUDGE",
     "FLEET_KIT_HELD_CMD",
     "FLEET_UNROUTED_STATE",
@@ -2230,6 +2232,7 @@ def run_installer(tmp_path, **env):
         "FLEET_NEEDS_YOU_LEDGER": "",
         "FLEET_KIT_HELD_CMD": "",
         "FLEET_A2A_CMD": "",
+        "FLEET_MEASURES_CMD": "",
         "TAILSCALE": "false",
         **env,
     }
@@ -2436,6 +2439,25 @@ def test_installer_carries_every_item_source_into_the_unit(tmp_path):
     assert boards.read_text() == (DIR / "call_boards.py").read_text()
 
 
+def test_installer_defaults_the_measures_command_to_the_installed_helper(tmp_path):
+    result = run_installer(
+        tmp_path, FM_HOMES="/srv/fleet-home", FLEET_MEASURES_CMD=None
+    )
+    assert result.returncode == 0, result.stderr
+    assert installed_env(tmp_path).endswith(
+        ' "FLEET_MEASURES_CMD=python3 /usr/local/bin/lifekit-fleet-measures.py"'
+    )
+    helper = tmp_path / "root/usr/local/bin/lifekit-fleet-measures.py"
+    assert os.access(helper, os.X_OK)
+    assert helper.read_text() == (DIR / "decision_measures.py").read_text()
+
+
+def test_installer_carries_no_measures_command_when_set_empty(tmp_path):
+    result = run_installer(tmp_path, FM_HOMES="/srv/fleet-home", FLEET_MEASURES_CMD="")
+    assert result.returncode == 0, result.stderr
+    assert "FLEET_MEASURES_CMD" not in installed_env(tmp_path)
+
+
 def test_installer_defaults_the_a2a_command_to_the_installed_threads_reader(tmp_path):
     result = run_installer(tmp_path, FM_HOMES="/srv/fleet-home", FLEET_A2A_CMD=None)
     assert result.returncode == 0, result.stderr
@@ -2492,6 +2514,7 @@ def test_installer_defaults_the_kit_held_command_from_the_homes(tmp_path):
         ("FLEET_DEVCLAW_CMD", "docker exec x sh -c 'devclaw tasks'"),
         ("FLEET_DEVCLAW_CMD", "devclaw tasks --json; rm x"),
         ("FLEET_KIT_HELD_CMD", "kit_held.py check --notes $HOME"),
+        ("FLEET_MEASURES_CMD", "measures.py; rm x"),
         ("FLEET_FINANCE_OWNER", "owner"),
         ("FLEET_FINANCE_OWNER", "0b8f6a52-3c1d-4e7a-9f20-5d6c7b8a9e01 x"),
         ("FLEET_FINANCE_OWNER", "0b8f6a523c1d4e7a9f205d6c7b8a9e01"),
@@ -8701,3 +8724,88 @@ def test_a_runway_holding_a_credential_is_not_published(homes):
     assert result.returncode == 0, result.stderr
     assert "looks like it holds a credential" in result.stderr
     assert homes.published()["queue_runway"] is None
+
+
+MEASURES_HELPER = DIR / "decision_measures.py"
+
+
+def measures_world(homes, this_reached, last_reached):
+    """A fake fleet-policy answering `register --json` (fleet-register.v1), and
+    the env that runs the real decision_measures.py against it as the
+    publisher's FLEET_MEASURES_CMD."""
+    fake = homes.tmp / "fleet-policy"
+    fake.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "cur = 'current' in sys.argv\n"
+        "print(json.dumps({'schema': 'fleet-register.v1', 'numbers': {\n"
+        "  'week': '2026-W50' if cur else '2026-W49',\n"
+        "  'from': '2026-12-07' if cur else '2026-11-30',\n"
+        "  'to': '2026-12-13' if cur else '2026-12-06',\n"
+        "  'complete': not cur, 'recorded': True,\n"
+        f"  'reached_him': {this_reached} if cur else {last_reached},\n"
+        "  'reached_him_by_actor': {'agent': 1}, 'reached_him_by_home': {'fm-vps': 1},\n"
+        "  'answered': 4, 'picked_recommendation': 3,\n"
+        "  'recommendation_pick_rate': 0.75, 'reversals': 1}}))\n"
+    )
+    fake.chmod(0o755)
+    return {
+        "FLEET_NOW": str(NOW),
+        "FLEET_POLICY_BIN": str(fake),
+        "FLEET_MEASURES_CMD": f"python3 {MEASURES_HELPER}",
+    }
+
+
+def test_an_unset_measures_source_is_read_false_not_zero(homes):
+    assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
+    page = status(homes)
+    assert page["schema"] == "fleet-status-page.v1"
+    assert page["decision_measures"] == {
+        "read": False,
+        "reason": "FLEET_MEASURES_CMD is not set",
+    }
+    assert page["errors"] == []
+
+
+def test_the_page_carries_the_decision_measures_of_both_weeks(homes):
+    env = measures_world(homes, this_reached=7, last_reached=82)
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    measures = page["decision_measures"]
+    assert measures["read"] is True
+    assert measures["target"]["under_per_week"] == 10
+    assert measures["target"]["by"] == "2026-12-21"
+    assert measures["this_week"]["week"] == "2026-W50"
+    assert measures["this_week"]["reached_him"] == 7
+    assert measures["last_week"]["week"] == "2026-W49"
+    assert measures["last_week"]["reached_him"] == 82
+    assert measures["last_week"]["recommendation_pick_rate"] == 0.75
+    assert measures["last_week"]["reversals"] == 1
+    assert measures["last_week"]["reached_him_by_actor"] == {"agent": 1}
+    assert page["errors"] == []
+
+
+def test_a_missing_fleet_policy_publishes_read_false_weeks(homes):
+    env = measures_world(homes, 7, 82)
+    env["FLEET_POLICY_BIN"] = str(homes.tmp / "nowhere")
+    assert homes.run(side_home(homes), **env).returncode == 0
+    measures = status(homes)["decision_measures"]
+    assert measures["read"] is False
+    assert measures["this_week"]["read"] is False
+    assert "reached_him" not in measures["this_week"]
+
+
+def test_a_failing_measures_command_is_read_false_with_an_error(homes):
+    env = {"FLEET_NOW": str(NOW), "FLEET_MEASURES_CMD": "false"}
+    assert homes.run(side_home(homes), **env).returncode == 0
+    page = status(homes)
+    assert page["decision_measures"] == {
+        "read": False,
+        "reason": "decision measures unreadable",
+    }
+    assert page["errors"] == ["decision measures unreadable (CalledProcessError)"]
+    feed = homes.tmp / "not-an-object.json"
+    feed.write_text("[]")
+    env["FLEET_MEASURES_CMD"] = f"cat {feed}"
+    assert homes.run(side_home(homes), **env).returncode == 0
+    assert status(homes)["decision_measures"]["read"] is False
