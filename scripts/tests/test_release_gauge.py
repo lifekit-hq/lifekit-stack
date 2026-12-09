@@ -417,7 +417,7 @@ def test_the_steps_file_names_the_exact_installer_command_per_component(
     tmp_path, stack
 ):
     # Issue 844: a root install-*.sh is a host step with the env it requires;
-    # an ensure-*.sh is run by the deploy's own phases; no installer is unknown.
+    # no installer is unknown.
     world(stack)
     stack.commit(
         T1 + 120,
@@ -445,12 +445,15 @@ def test_the_steps_file_names_the_exact_installer_command_per_component(
     assert "no script stamps d" in by_name["d"]["command"]
 
 
-def test_ensure_installers_are_deploy_steps_not_host_steps(tmp_path, stack):
+def test_installers_the_deploy_runs_are_deploy_steps_not_host_steps(tmp_path, stack):
+    # Issue 845: the kind is deploy-installs.txt's (installers that need no
+    # root), not the script's name.
     world(stack)
     stack.commit(
         T1 + 120,
         **{
-            "scripts__b__ensure-b.sh": 'bash "$(dirname "$0")/lib/install-stamp.sh" b\n'
+            "scripts__b__ensure-b.sh": 'bash "$(dirname "$0")/lib/install-stamp.sh" b\n',
+            "scripts__release-gauge__deploy-installs.txt": "# order\nb\n",
         },
     )
     head = stack.git("rev-parse", "HEAD")
@@ -487,6 +490,46 @@ def test_user_skills_is_a_host_step_run_as_the_admin_account_without_sudo(
         "command": "as the admin account: bash "
         "/srv/lifekit-stack/scripts/claude-home/install-user-skills.sh",
     }
+
+
+def test_an_ensure_installer_the_deploy_does_not_list_is_a_host_step(tmp_path, stack):
+    world(stack)
+    stack.commit(
+        T1 + 120,
+        **{
+            "scripts__b__ensure-b.sh": 'bash "$(dirname "$0")/lib/install-stamp.sh" b\n'
+        },
+    )
+    head = stack.git("rev-parse", "HEAD")
+    for c in "acd":
+        stack.stamp(c, head)
+    steps = tmp_path / "steps.json"
+    behind_report(tmp_path, stack, expect=1, steps=steps)
+    (step,) = json.loads(steps.read_text())
+    assert step["kind"] == "host"
+
+
+def test_yt_tunnel_is_a_host_step_run_as_the_admin_account_with_its_host(
+    tmp_path, stack
+):
+    # Its units are the admin account's user units; sudo would put them in /root.
+    stack.commit(
+        T0 + 10,
+        **{
+            "scripts__release-gauge__components.txt": "yt-tunnel scripts/yt-tunnel\n",
+            "scripts__yt-tunnel__install-yt-tunnel.sh": (
+                'bash "$(dirname "${BASH_SOURCE[0]}")/../lib/install-stamp.sh" yt-tunnel\n'
+            ),
+        },
+    )
+    steps = tmp_path / "steps.json"
+    behind_report(tmp_path, stack, expect=1, steps=steps)
+    (step,) = json.loads(steps.read_text())
+    assert step["kind"] == "host"
+    assert step["command"] == (
+        'as the admin account: YT_TUNNEL_HOST="<YT_TUNNEL_HOST>" bash '
+        "/srv/lifekit-stack/scripts/yt-tunnel/install-yt-tunnel.sh"
+    )
 
 
 def test_every_real_component_has_a_known_installer():

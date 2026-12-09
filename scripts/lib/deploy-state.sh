@@ -5,9 +5,10 @@
 # A deploy ends in one of three states:
 #   ok               every assertion passed and no host installer is pending
 #   needs-host-step  everything the deploy owns passed, but a host installer
-#                    (a root `install-*.sh`) has not run since its component
-#                    changed on main or was never stamped; the deploy cannot run
-#                    it, so it lists the exact commands and ends exit 0
+#                    has not run since its component changed on main or was
+#                    never stamped: a root `install-*.sh` the deploy cannot run,
+#                    or a no-root one that did not complete in this deploy
+#                    (issue 845); it lists the exact commands and ends exit 0
 #   failed           a post-deploy assertion failed, or the deploy died mid-way
 #
 # deploy_state_write <state> [<steps.json> [<failure> ...]] records it, atomically, in

@@ -666,6 +666,22 @@ else
   fail_later "ledger persona: install failed (output above); the live persona is not the pinned one"
 fi
 
+# ─── Host components the deploy installs: a merge is an install ─────────────
+#
+# scripts/release-gauge/deploy-install.sh runs the install mode of every host
+# component whose installer needs no root (scripts/release-gauge/
+# deploy-installs.txt, in that order) and that is behind main or unstamped;
+# each installer stamps the commit it installed. An installer that fails, or
+# exits 0 without stamping (a skip), stops that component only: its output is
+# shown and the installed host components report below lists it as a host
+# step, so it never fails the deploy (issue 845). It
+# runs before the cron declarations check because several of these installers
+# converge cron rows.
+say "host components the deploy installs (no root)"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" ENV_FILE="${ENV_FILE}" \
+  bash "${REPO_DIR}/scripts/release-gauge/deploy-install.sh" "${REPO_DIR}" \
+  || warn "host components: not every no-root installer ran clean (output above); the report below lists what is left"
+
 # ─── Cron declarations: every declared job matches what runs live ──────────
 #
 # scripts/check-cron-declarations.sh runs scripts/cron/reconcile.py --check
@@ -813,19 +829,19 @@ fi
 
 # ─── Installed host components: the "needs host step" state ────────────────
 #
-# Host components (fleet publisher, kit-relay, release gauge, intake-shape,
-# ...) are installed by root installers the deploy cannot run; each stamps
-# /var/lib/lifekit/installed/<component> with the commit it installed. This
-# prints one "behind main" line per component whose owned paths
-# (scripts/release-gauge/components.txt) changed on main after its stamp, and
-# lists the unstamped ones, so a merged-but-never-installed component is never
-# silent (issue 734). Same reading as the lifekit_installed.prom gauge. It never
-# installs. A component whose installer is a root `install-*.sh` is a host
-# step: the deploy prints its exact command, and when nothing else failed it
-# ends in the distinct "needs host step" state (exit 0, the fleet page shows a
-# stalled row) rather than failed (issue 844). A component whose installer is
-# an `ensure-*.sh` is one this deploy's own OpenClaw phases run: it is listed
-# with its command and stays report-only here, as before.
+# Every host component stamps /var/lib/lifekit/installed/<component> with the
+# commit it installed. This prints one "behind main" line per component whose
+# owned paths (scripts/release-gauge/components.txt) changed on main after its
+# stamp, and lists the unstamped ones, so a merged-but-never-installed
+# component is never silent (issue 734). Same reading as the
+# lifekit_installed.prom gauge. It never installs: the step above already ran
+# every installer that needs no root, so whatever is left is a host step - a
+# root `install-*.sh` (or one run as the admin account) the deploy cannot run,
+# or a no-root installer that did not complete above (issue 845). It prints them as one
+# batched block with their exact commands, to run on the host in one release
+# per merge wave, and when nothing else failed the deploy ends in the distinct
+# "needs host step" state (exit 0, the fleet page shows a stalled row) rather
+# than failed (issue 844).
 say "installed host components (host fact, report-only)"
 INSTALLED_STATUS=0
 INSTALLED_STEPS="$(mktemp)"
@@ -844,17 +860,30 @@ try:
     steps = json.load(open(sys.argv[1]))
 except (OSError, ValueError):
     steps = []
-for kind, heading in (("host", "host step"), ("deploy", "run by the deploy's OpenClaw phases")):
+why = {"behind": "behind main", "unstamped": "no install stamp"}
+how = {
+    "host": "",
+    "deploy": "; its installer did not complete in this deploy (failed or skipped, output above): fix that, then as the deploy account",
+    "unknown": "",
+}
+if steps:
+    print(
+        "  needs host step: run these on the host, in one release for this merge wave"
+        ' (docs/runbook.md "Deploy ends needs host step"):',
+        file=sys.stderr,
+    )
+for kind in ("host", "deploy", "unknown"):
     for step in steps:
         if step["kind"] == kind:
-            print(f"  {heading}: {step['component']} ({step['why']}): {step['command']}", file=sys.stderr)
-print(sum(1 for step in steps if step["kind"] == "host"))
+            print(f"    # {step['component']}: {why.get(step['why'], step['why'])}{how[kind]}", file=sys.stderr)
+            print(f"    {step['command']}", file=sys.stderr)
+print(len(steps))
 PY
     )" || HOST_STEPS=0
     if [[ "${HOST_STEPS}" != 0 ]]; then
-      printf '\033[1;33m◆ installed host components: %s need a host step (commands above, docs/runbook.md "Deploy ends needs host step"); with no other assertion failed, the deploy ends in that state, not failed\033[0m\n' "${HOST_STEPS}" >&2
+      printf '\033[1;33m◆ installed host components: %s need a host step (block above); with no other assertion failed, the deploy ends in that state, not failed\033[0m\n' "${HOST_STEPS}" >&2
     else
-      printf '\033[1;33m◆ installed host components: behind or unstamped, none a host step; the deploy phases that own them install them (commands above)\033[0m\n' >&2
+      warn "installed host components: behind or unstamped, but their installer commands could not be read (lines above)"
     fi
     ;;
 esac

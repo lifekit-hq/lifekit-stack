@@ -1,0 +1,50 @@
+# The host components the deploy installs itself (issue 845), in the order it
+# runs their installers.
+#
+# One component per line, a name from components.txt. Its installer is the one
+# script that stamps it (`lib/install-stamp.sh <component>`), found the same way
+# installed-behind.sh finds it. A component belongs here only when that
+# installer needs no root and installs for the deploy account (lifekit): no
+# `$EUID` root check, no sudo, nothing under /etc, and no other account's home.
+# That is decided in the PR that adds the component, from its installer's own
+# commands. Every component in components.txt not listed here is a host step
+# the deploy prints and never runs (a root `install-*.sh`, or user-skills and
+# yt-tunnel, which install into the admin account's own home): this list and
+# its complement in components.txt are the whole split.
+#
+# After the reset, deploy.sh runs deploy-install.sh: every listed component that
+# is behind main or unstamped is installed, in this order, before the installed
+# host components report reads the stamps again. The order follows the deploy's
+# OpenClaw phases (plugin files, shared skills, agents, persona blocks), then
+# the cron rows: secondmate-relay before today-brief-fleet (the brief runs its
+# relay.sh), reader-agent before needs-you-digest (the digest checks the
+# reader), and kit-cron-models last so it pins every Kit row the others edit.
+
+# The deploy account's Claude Code home and the workspace pointers
+claude-home
+workspace-pointers
+
+# Gateway plugins, shared skills and agent workspaces (deploy-openclaw.sh order)
+video-drop-door
+fleet-gate
+intake-door
+youtube-transcript
+job-queue
+video-eval
+needs-you
+reader-agent
+needs-you-digest
+doc-door
+learnclaw
+dev-problem-block
+answer-shape
+secondmate-relay
+workout-log
+
+# Cron rows declared from the repo
+finance-pulse
+today-brief-fleet
+leetcode-daily
+goal-checkin-solved
+learnclaw-morning
+kit-cron-models

@@ -102,7 +102,7 @@ cd {repo}
 def test_only_host_steps_pending_ends_complete_in_needs_host_step(tmp_path):
     proc, state, repo = run_end(tmp_path, [HOST, DEPLOY_STEP], status=1)
     assert proc.returncode == 0, proc.stderr
-    assert "deploy complete - needs host step (1 installer(s)" in proc.stdout
+    assert "deploy complete - needs host step (2 installer(s)" in proc.stdout
     assert HOST["command"] in proc.stderr  # the exact command is in the log
     assert "::warning title=Deploy needs host step::" in proc.stdout
     doc = json.loads(state.read_text())
@@ -126,11 +126,14 @@ def test_a_current_install_ends_ok(tmp_path):
     assert json.loads(state.read_text())["state"] == "ok"
 
 
-def test_deploy_phase_installers_alone_are_not_a_host_step(tmp_path):
+def test_a_no_root_installer_left_behind_is_a_host_step(tmp_path):
+    # Issue 845: the deploy already ran every no-root installer, so one still
+    # behind did not complete there; it ends in needs-host-step, never failed.
     proc, state, _ = run_end(tmp_path, [DEPLOY_STEP], status=1)
     assert proc.returncode == 0, proc.stderr
-    assert json.loads(state.read_text())["state"] == "ok"
-    assert "none a host step" in proc.stderr
+    assert json.loads(state.read_text())["state"] == "needs-host-step"
+    assert "its installer did not complete in this deploy" in proc.stderr
+    assert DEPLOY_STEP["command"] in proc.stderr
 
 
 def test_an_unreadable_stamp_read_is_not_a_host_step(tmp_path):

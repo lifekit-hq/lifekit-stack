@@ -3821,9 +3821,9 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   never `mirror unreadable`), `mirror newest session <date>, never synced` only when the file is absent;
   `mirror unreadable` stands in for the first part only when the mirror holds no session file. The weekly
   count line (#620) went with its writer: the 07:10 `learnclaw-weekcount` job was declared but never created
-  live, and issue 840 dropped both ("Retired cron rows"). The live row keeps the four-line prompt until the
-  operator re-applies `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh` (the same
-  step as #920). Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
+  live, and issue 840 dropped both ("Retired cron rows"). The live row keeps the four-line prompt until
+  `ensure-learnclaw-morning.sh` re-applies it: the deploy runs it while the component is behind main
+  ("Deploy ends needs host step"), or by hand `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh`. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
 - **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`) and the vault page `domains/learning/learning.md`, and nothing
   else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
@@ -5474,7 +5474,10 @@ runs straight from the checkout, which goes live with the deploy.
 
 A new component is a line in `components.txt` and the stamp call in its installer;
 `scripts/tests/test_release_gauge.py` fails when an installer stamps a name the file does not
-list. To clear a behind component, run its installer (its section here names it); to see them:
+list. When its installer needs no root, it is also a line in `deploy-installs.txt` (next
+section), decided in the PR from the installer's own commands; every component not listed there
+is a host step. To clear a behind component, run its installer (its
+section here names it); to see them:
 
 ```bash
 grep -v ' 0$' /var/lib/node_exporter/textfile/lifekit_installed.prom
@@ -5485,40 +5488,65 @@ Every deploy prints the same reading in its log (step "installed host components
 `scripts/release-gauge/installed-behind.sh` runs the collector's `installed` section (`--only
 installed`, no GitHub read) against the deploy checkout and prints one `✗ <component>: behind main since <time>
 (installed <commit>)` line per behind component, then one line listing the components with no
-usable stamp. The deploy never installs and never fails on it; what it does with the reading is
-the next section.
+usable stamp. That step never installs and never fails the deploy; what the deploy installs
+before it, and what it does with the reading, are the next section.
 
 ### Deploy ends needs host step
 
-A host component is installed by a root `install-*.sh` the deploy account cannot run, so a merge to
-`main` leaves it behind (or unstamped) until an operator runs the installer. Before issue 844 that
-only printed red lines in a log nobody read, and the same step sat next to real failures. Now the
-"installed host components" step also asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the
-exact installer command of every behind or unstamped component. The installer is the script that
-calls `lib/install-stamp.sh <component>`; its `kind` is `host` for an `install-*.sh` (printed as
-`sudo <required env> bash /srv/lifekit-stack/<path>`, the env being the `${VAR:?}` the script
-requires; `fleet-publisher` takes `FM_HOMES`; `user-skills` installs into the running account's
-own `~/.claude`, so it prints `as the admin account: bash /srv/lifekit-stack/<path>` and no sudo,
-since sudo would install into `/root`), `deploy` for an `ensure-*.sh` the deploy's own
-OpenClaw phases run, `unknown` when no script stamps it (a manifest bug,
-`test_every_real_component_has_a_known_installer`). The deploy then ends in one of three states,
-written to `/var/lib/lifekit/deploy-state.json` (`scripts/lib/deploy-state.sh`):
+A merge is an install (issue 845). After the reset, the step "host components the deploy installs
+(no root)" runs `scripts/release-gauge/deploy-install.sh`: it asks `installed-behind.sh` which
+components are behind main or unstamped, and runs the installer of each one listed in
+`scripts/release-gauge/deploy-installs.txt` - the components whose installer needs no root - in
+that file's order, as the deploy account, with no arguments (the install mode), stdin closed and a
+600 s timeout each (`DEPLOY_INSTALL_TIMEOUT`). Each installer stamps the commit it installed. A
+current component is not run. An installer that fails (or times out), or exits 0 without stamping
+the checkout's HEAD (a skip: no gateway, no workspace, a refused cron update; logged as `ran but
+did not stamp`), stops that component only: its output is in the log, indented under
+`→ installing <component>`, the others still run, its stamp stays as it was, and the deploy goes
+on. The step runs after the OpenClaw phases and the
+ledger persona, before the cron declarations check, since several of these installers converge
+cron rows.
+
+The split is the declared list: `deploy-installs.txt` names the components the deploy installs,
+and every other component in `components.txt` is a host step. Which list a component goes in is
+decided in the PR that adds it, from its installer's own commands - a `$EUID` root check, a `sudo`
+call, a write under `/etc` or into another account's home makes it a host step:
+
+| Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
+| --- | --- | --- |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `youtube-transcript`, `job-queue`, `video-eval`, `needs-you`, `reader-agent`, `needs-you-digest`, `doc-door`, `learnclaw`, `dev-problem-block`, `answer-shape`, `secondmate-relay`, `workout-log`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `alert-inbox`, `config-sync`, `fleet-publisher`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `ops-door-escalate`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+
+Whatever is still behind or unstamped after that is a host step. The "installed host components"
+step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
+The installer is the script that calls `lib/install-stamp.sh <component>`; its `kind` is `deploy`
+for one listed in `deploy-installs.txt` (printed as `bash /srv/lifekit-stack/<path>`: its installer
+did not complete in this deploy - it failed or skipped - so fix the cause shown above it, then run
+it as the deploy account), `host`
+for every other one (printed as `sudo <required env> bash /srv/lifekit-stack/<path>`, the env being
+the `${VAR:?}` the script requires; `fleet-publisher` takes `FM_HOMES`; `user-skills` and
+`yt-tunnel` install into the running account's own home, so they print `as the admin account:
+...` and no sudo, since sudo would install into `/root`), `unknown` when no script stamps it (a
+manifest bug, `test_every_real_component_has_a_known_installer`). The log prints them as one
+batched block, root steps first, each under a `# <component>: <why>` line, to run on the host in
+one release per merge wave. The deploy then ends in one of three states, written to
+`/var/lib/lifekit/deploy-state.json` (`scripts/lib/deploy-state.sh`):
 
 | State | When | Exit | Fleet page |
 | --- | --- | --- | --- |
-| `ok` | every assertion passed and no `host` step is pending | 0 | no row |
-| `needs-host-step` | every assertion passed; at least one `host` step is pending | 0 (CI shows a `Deploy needs host step` warning annotation) | `deploy` stalled row, `needs-host-step`, owner `ops`, after `deploy.hours` (1) |
+| `ok` | every assertion passed and no host step is pending | 0 | no row |
+| `needs-host-step` | every assertion passed; at least one host step is pending (a root or admin-account installer, or a no-root one that did not complete) | 0 (CI shows a `Deploy needs host step` warning annotation) | `deploy` stalled row, `needs-host-step`, owner `ops`, after `deploy.hours` (1) |
 | `failed` | a queued assertion failed (`DEPLOY_FAILURES`) or the deploy died mid-way | 1 | `deploy` stalled row, `deploy-failed` |
 
-Only the host installers are downgraded: every other assertion (smoke turns, platform contract,
-doc door, cron declarations, ...) stays a hard failure, and a failure with host steps pending is
-`failed`. A `needs-host-step` deploy is complete, so it advances the OpenClaw last-deployed ref.
-The state file is rewritten by the next deploy, which clears the row; the row reads
-`deploy: <components> needs host step`.
+Only the installers are downgraded: every other assertion (smoke turns, platform contract, doc
+door, cron declarations, ...) stays a hard failure, and a failure with host steps pending is
+`failed`. An `ensure-*.sh` the OpenClaw phases run and that fails there is still such a failure;
+the install step retries it and lists it if it fails again. A `needs-host-step` deploy is complete,
+so it advances the OpenClaw last-deployed ref. The state file is rewritten by the next deploy,
+which clears the row; the row reads `deploy: <components> needs host step`.
 
 To clear the state, run the commands the deploy printed (they are in the log under "installed host
-components", and in `steps` of the state file) as the admin account, with the placeholders filled in,
-then wait for the next deploy or re-run it:
+components", and in `steps` of the state file) with the placeholders filled in, then wait for the
+next deploy or re-run it:
 
 ```bash
 python3 -m json.tool /var/lib/lifekit/deploy-state.json   # state, commit, steps[].command

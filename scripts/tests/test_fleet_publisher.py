@@ -5570,13 +5570,14 @@ HOST_STEPS = [
 
 
 def test_a_deploy_waiting_on_a_host_step_is_a_stalled_row_not_a_failure(homes):
-    # Issue 844: everything the deploy owns passed; a root installer is left.
+    # Issue 844: everything the deploy owns passed; a root installer is left,
+    # and (issue 845) a no-root one that did not complete in that deploy.
     env = deploy_state(homes, "needs-host-step", HOST_STEPS)
     assert homes.run(side_home(homes), **env).returncode == 0
     page = status(homes)
     (row,) = deploy_rows(page)
     assert row["id"] == "needs-host-step" and row["reason"] == "needs-host-step"
-    assert row["title"] == "deploy: fleet-publisher, host-gauges"
+    assert row["title"] == "deploy: doc-door, fleet-publisher, host-gauges"
     assert row["since"] == NOW - 2 * 3600 and row["threshold"] == 3600
     (group,) = [g for g in page["stalled"] if row in g["items"]]
     assert group["owner"] == "ops"
@@ -5586,7 +5587,7 @@ def test_a_deploy_waiting_on_a_host_step_is_a_stalled_row_not_a_failure(homes):
         "state": "needs-host-step",
     }
     labels = [p["label"] for p in page["problems"]["shown"]]
-    assert "deploy: fleet-publisher, host-gauges needs host step" in labels
+    assert "deploy: doc-door, fleet-publisher, host-gauges needs host step" in labels
 
 
 def test_a_failed_deploy_is_its_own_stalled_reason(homes):
