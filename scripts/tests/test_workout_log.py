@@ -8,6 +8,7 @@ data or the gateway.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import skill_install
@@ -44,7 +45,9 @@ def test_no_service_binds_the_retired_workout_claw_state_dir():
     )
     for name in ("openclaw-gateway", "openclaw-cli"):
         targets = [
-            str(v).split(":")[1] if isinstance(v, str) else v["target"]
+            re.sub(r"\$\{[^}]*\}", "", v).split(":")[1]
+            if isinstance(v, str)
+            else v["target"]
             for v in compose["services"][name]["volumes"]
         ]
         assert "/home/node/.workout-claw" not in targets, name
