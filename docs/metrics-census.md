@@ -113,9 +113,10 @@ and `increase` misses that first open. The number is not exact: a series that co
 back more than once adds only one appearance (an undercount), and a scrape outage reads
 as a restart (an overcount). Only zero versus above zero decides anything, and it reads
 zero when an open happened only if Grafana restarted and served it between two scrapes,
-at the old process's value. The 2026-12-07 census predates the stream:
-its box-wide count was zero, so each dashboard's opens were zero too. A zero in the table decides only while that
-count is zero; above zero, the dashboard stays until a census where it is.
+at the old process's value. The 2026-12-07 census predates the stream: its box-wide
+count was zero, so each dashboard's opens were zero too. A zero in the table decides
+only while the stamp's unattributed count is zero; above zero, the dashboard stays
+until a census where it is.
 
 Opens is the count in the 30 days to the stamp's date (`-` for a row added by hand
 before its first `--live`). Rule, kept by hand: `30-day`, `exempt`, or `trial until
