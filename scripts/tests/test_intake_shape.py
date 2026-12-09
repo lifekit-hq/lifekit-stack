@@ -46,6 +46,9 @@ if a[0] == "hold":
         "holds": old.get("holds", 0) + 1,
     }}
     json.dump(d, open(s, "w"))
+if a[0] == "answer":
+    d[a[1]].update(state="closed", decision=open(a[3]).read().strip())
+    json.dump(d, open(s, "w"))
 """
 TASKS = """#!{py}
 import json, os, sys
@@ -203,6 +206,14 @@ class Env:
     def gh(self) -> dict:
         p = self.state / "gh.json"
         return json.loads(p.read_text()) if p.exists() else {"issues": [], "labels": []}
+
+    def seed_issue(self, body: str, repo: str = "lifekit-hq/lifekit-stack") -> str:
+        """An issue filed by someone else (follow-through, by hand) before the step looked."""
+        d = self.gh()
+        url = f"https://github.com/{repo}/issues/{1000 + len(d['issues'])}"
+        d["issues"].append({"url": url, "body": body, "title": "filed elsewhere"})
+        (self.state / "gh.json").write_text(json.dumps(d))
+        return url
 
     def log(self, name: str) -> list[dict]:
         p = self.state / name
@@ -727,6 +738,135 @@ def test_matrix_settled_approve_files_the_proposed_shape(env):
     assert "Decision: matrix auto-answered" in issue["body"]
     assert "Owner repo: lifekit-hq/lifekit-stack" in issue["body"]
     assert "- port the rubric" in issue["body"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "File it in lifekit-hq/lifekit-stack",
+        "file it in lifekit-stack",
+        "  FILE IT IN LIFEKIT-HQ/LIFEKIT-STACK. ",
+        "Captain answered this call through dashboard.\nTask: shape-abc\n"
+        "Answer: File it in lifekit-hq/lifekit-stack",
+    ],
+)
+def test_an_option_label_answer_files_in_that_repo(env, text):
+    answered(env, text, project="goal 1; nothing named")
+    assert env.run("answer") == 0
+    [issue] = env.gh()["issues"]
+    assert issue["url"] == "https://github.com/lifekit-hq/lifekit-stack/issues/1"
+    assert "Owner repo: lifekit-hq/lifekit-stack" in issue["body"]
+    assert "Decision: owner ruled" in issue["body"]
+    assert env.rows()[0]["status"] == "handed-off"
+
+
+def test_an_option_label_picks_the_named_repo_not_the_proposed_one(env):
+    answered(env, "file it in clip")
+    assert env.run("answer") == 0
+    [issue] = env.gh()["issues"]
+    assert issue["url"] == "https://github.com/lifekit-hq/clip/issues/1"
+
+
+def test_file_it_as_proposed_and_file_nothing_labels(env):
+    answered(env, "File it as proposed")
+    assert env.run("answer") == 0
+    assert len(env.gh()["issues"]) == 1
+    answered(env, "File nothing", key="def")
+    assert env.run("answer") == 0
+    assert len(env.gh()["issues"]) == 1
+    assert {r["status"] for r in env.rows() if r.key == "def"} == {"dropped"}
+
+
+@pytest.mark.parametrize(
+    "text", ["file it in nowhere", "file it in somewhere/else", "file it in"]
+)
+def test_a_label_naming_no_registered_repo_is_still_unreadable(env, text):
+    answered(env, text)
+    assert env.run("answer") == 1
+    assert env.gh()["issues"] == []
+    assert env.hub()["shape-abc"]["state"] == "open"
+
+
+# ------------------------------------------ an issue already filed for the link
+
+
+def test_a_link_already_filed_opens_no_call_and_links_the_row(matrix):
+    env = matrix
+    url = env.seed_issue("Source: https://youtu.be/abc\n\n## Done when\n- x\n")
+    env.index(row("abc"))
+    assert env.run() == 0
+    assert env.hub() == {}
+    assert env.log("calls.jsonl") == [] and env.log("self-calls.jsonl") == []
+    assert [i["url"] for i in env.gh()["issues"]] == [url]
+    [r] = env.rows()
+    assert (r["status"], r["ref"]) == ("handed-off", url)
+
+
+def test_a_closed_issue_for_the_link_counts_and_a_held_row_opens_no_call(env):
+    # The default fake table holds every row; the filed issue spares the owner the call.
+    url = env.seed_issue("see https://youtu.be/abc.")
+    env.index(row("abc"))
+    assert env.run() == 0
+    assert env.hub() == {} and env.log("calls.jsonl") == []
+    assert env.rows()[0]["ref"] == url
+
+
+def test_an_unfiled_link_still_opens_its_call_and_a_longer_link_is_not_the_same(env):
+    env.seed_issue("see https://youtu.be/abcdef and https://example.com/other")
+    env.index(row("abc"))
+    assert env.run() == 0
+    assert list(env.hub()) == ["shape-abc"]
+    [r] = env.rows()
+    assert (r["status"], r["ref"]) == ("shaping", "shape-abc")
+    assert len(env.gh()["issues"]) == 1
+
+
+def test_a_filed_link_is_found_in_any_registered_repo(matrix):
+    env = matrix
+    url = env.seed_issue("https://youtu.be/abc", repo="lifekit-hq/clip")
+    env.index(row("abc"))
+    assert env.run() == 0
+    assert env.rows()[0]["ref"] == url
+    assert env.hub() == {}
+
+
+def test_a_call_opened_before_the_issue_existed_is_closed_not_re_held(env):
+    env.index(row("abc"))
+    assert env.run() == 0
+    assert env.hub()["shape-abc"]["state"] == "open"
+    url = env.seed_issue("Follow-through: https://youtu.be/abc\n")
+    assert env.run() == 0
+    item = env.hub()["shape-abc"]
+    assert item["state"] == "closed" and url in item["decision"]
+    assert item["holds"] == 1
+    [r] = env.rows()
+    assert (r["status"], r["ref"]) == ("handed-off", url)
+    assert len(env.gh()["issues"]) == 1
+    assert env.run() == 0
+    assert env.hub()["shape-abc"]["holds"] == 1
+
+
+def test_an_answered_call_unreadable_to_the_parser_links_the_issue_instead_of_re_holding(
+    env,
+):
+    answered(env, "let me think about it")
+    url = env.seed_issue("https://youtu.be/abc")
+    assert env.run("answer") == 0
+    assert env.hub()["shape-abc"]["holds"] == 1
+    assert len(env.gh()["issues"]) == 1
+    assert env.rows()[0]["ref"] == url
+
+
+def test_the_steps_own_issue_is_not_a_filed_link(matrix, monkeypatch):
+    env = matrix
+    env.index(row("abc", rubric="v7"))
+    assert env.run() == 0
+    [first] = env.gh()["issues"]
+    assert "intake-shape: shape-abc" in first["body"]
+    env.append(row("abc", rubric="v8"))
+    assert env.run() == 0
+    assert len(env.gh()["issues"]) == 1
+    assert {r["ref"] for r in env.rows()} == {first["url"]}
 
 
 def test_answer_overrides_repo_class_and_done_when(env):
