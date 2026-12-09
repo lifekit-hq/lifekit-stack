@@ -1070,9 +1070,12 @@ if args[0] == "ps":
     sys.exit(0)
 cmd = args[args.index("openclaw") + 1:]
 data = json.loads(state.read_text())
-if cmd[:2] == ["config", "get"]:  # ensure-reader-agent.sh --check: no reader agent here
+if cmd[:2] == ["config", "get"]:  # agents reconcile.py --check reader: no reader agent here
     print("Config path not found: " + cmd[2], file=sys.stderr)
     sys.exit(1)
+if cmd[:2] == ["agents", "list"]:  # the same check's roster: no agent here
+    print("[]")
+    sys.exit(0)
 if cmd[:2] == ["models", "status"]:  # every agent carries the api-key profile
     print(json.dumps({"auth": {"oauth": {"profiles": [{"profileId": "anthropic:api-key"}]}}}))
     sys.exit(0)
@@ -1123,16 +1126,20 @@ def run_digest(tmp_path, jobs, row_override=None, env=None):
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     write_exec(bindir / "docker", FAKE_CRON_DOCKER)
+    run_env = {
+        **os.environ,
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        # the reader check reads agent workspaces here, never the live state dir
+        "OPENCLAW_CONFIG_DIR": str(tmp_path / "openclaw"),
+        "FAKE_STATE": str(state),
+        "NEEDS_YOU_ALERT_CHAT": "12345",
+        "FAKE_ROW_OVERRIDE": json.dumps(row_override or {}),
+        **(env or {}),
+    }
+    run_env.pop("DOCKER", None)
     result = subprocess.run(
         ["bash", str(DIGEST)],
-        env={
-            **os.environ,
-            "PATH": f"{bindir}:{os.environ['PATH']}",
-            "FAKE_STATE": str(state),
-            "NEEDS_YOU_ALERT_CHAT": "12345",
-            "FAKE_ROW_OVERRIDE": json.dumps(row_override or {}),
-            **(env or {}),
-        },
+        env=run_env,
         capture_output=True,
         text=True,
         check=False,

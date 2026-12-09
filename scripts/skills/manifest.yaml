@@ -165,7 +165,7 @@ skills:
           - 0.1.9
 
   # learnclaw's skills (docs/runbook.md, "learnclaw (the learning loop)"); its
-  # contract is scripts/ensure-learnclaw.sh.
+  # contract is its row in scripts/agents/manifest.yaml.
   - name: learning-record
     agent: learnclaw
     source: workspace

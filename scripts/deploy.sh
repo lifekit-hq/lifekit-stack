@@ -715,6 +715,23 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
   bash "${REPO_DIR}/scripts/check-skill-declarations.sh" \
   || fail_later "skill declarations: a skill does not match scripts/skills/manifest.yaml (table above); run bash scripts/ensure-skills.sh, apply the printed allowlist patch, or fix the manifest per docs/runbook.md \"Skill declarations check\""
 
+# ─── Agent declarations: every declared agent is live as declared ──────────
+#
+# scripts/check-agent-declarations.sh runs scripts/agents/reconcile.py --check
+# (writes nothing): one line per agent scripts/agents/manifest.yaml declares -
+# its live entry (workspace, model, the keys its defaults/agents/<id>/agent.json
+# ships), its repo-owned workspace files, its exec allowlist and bindings - and
+# one for agent-to-agent (the allow list never reaches the reader). It runs on
+# every deploy, path gate or not: an entry can change by hand. The OpenClaw
+# phase installs the repo's part first (scripts/ensure-agents.sh) when its paths
+# changed; drift left after that, or a check that could not run, goes red after
+# the rest of the deploy like the checks above (docs/runbook.md, "Agent
+# declarations check").
+say "agent declarations: declared agents match live"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
+  bash "${REPO_DIR}/scripts/check-agent-declarations.sh" \
+  || fail_later "agent declarations: an agent does not match scripts/agents/manifest.yaml (table above); run bash scripts/ensure-agents.sh, re-apply the agent's defaults/agents/<id>/agent.json, or fix the manifest per docs/runbook.md \"Agent declarations check\""
+
 # ─── Fleet-gate relay key: the gateway can file its P16 stops ───────────────
 #
 # The gateway mounts ${LIFEKIT_SECRETS_DIR}/oc-relay at /run/lifekit/oc-relay,

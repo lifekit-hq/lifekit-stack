@@ -1,9 +1,11 @@
-"""The reader agent: the shipped entry (defaults/agents/reader/agent.json), its
-convergence script (scripts/ensure-reader-agent.sh) and the two crons that run as it.
+"""The two crons that run as the reader agent (scripts/ensure-doc-door.sh and
+scripts/ensure-needs-you-digest.sh), which move onto it only once
+`scripts/agents/reconcile.py --check reader` passes. The reader's own row (cap,
+workspace contract, exec allowlist, agent-to-agent) is test_agents_reconcile.py.
 
-The script talks to the gateway only through `docker exec <gateway> openclaw ...`, so
-the tests put a stateful fake `docker` first on PATH. The tool cap itself is proved on
-a real claude-cli turn by scripts/reader-canary (test_reader_canary.py).
+The scripts talk to the gateway only through `docker exec <gateway> openclaw ...`,
+so the tests put a stateful fake `docker` first on PATH. The tool cap itself is
+proved on a real claude-cli turn by scripts/reader-canary (test_reader_canary.py).
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-ENSURE = REPO / "scripts/ensure-reader-agent.sh"
+RECONCILE = REPO / "scripts/agents/reconcile.py"
 SHIPPED = json.loads((REPO / "defaults/agents/reader/agent.json").read_text())
 ENTRY = SHIPPED["agents"]["entries"]["reader"]
 POLICY_MODEL = json.loads(
@@ -179,8 +181,10 @@ elif cmd[:2] == ["config", "patch"]:
     save("entries", entries)
 elif cmd[:2] == ["agents", "list"]:
     rows = [{"id": "main", "bindings": 0}]
-    if load("entry") is not None:
-        rows.append({"id": "reader", "bindings": load("bindings", 0)})
+    entry = load("entry")
+    if entry is not None:
+        rows.append({"id": "reader", "workspace": entry.get("workspace"),
+                     "model": entry.get("model"), "bindings": load("bindings", 0)})
     print(json.dumps(rows))
 elif cmd[:3] == ["approvals", "allowlist", "add"]:
     assert cmd[3:5] == ["--agent", "reader"], cmd
@@ -258,6 +262,7 @@ def make_box(tmp_path, repo=REPO):
         "FAKE_STATE": str(state),
         "OPENCLAW_CONFIG_DIR": str(conf),
     }
+    env.pop("DOCKER", None)  # the fake above, never the real docker
 
     class Box:
         def put(self, name, value):
@@ -266,8 +271,16 @@ def make_box(tmp_path, repo=REPO):
         def get(self, name):
             return json.loads((state / f"{name}.json").read_text())
 
-        def run(self, *args):
-            return self.script("ensure-reader-agent.sh", *args)
+        def run(self):
+            # The deploy installs the declared agents (scripts/ensure-agents.sh)
+            # before the reader's crons; only the reader is live here.
+            return subprocess.run(
+                ["python3", str(RECONCILE), "apply", "--no-check"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
 
         # The deploy installs the declared doc-door skill (scripts/ensure-skills.sh)
         # before ensure-doc-door.sh runs; model that for whichever agent the job
@@ -310,409 +323,6 @@ def make_box(tmp_path, repo=REPO):
     return Box()
 
 
-def test_without_the_entry_nothing_is_installed_and_check_says_so(box):
-    done = box.run()
-    assert done.returncode == 0 and "no 'reader' agent" in done.stderr
-    assert not box.workspace.exists()
-    assert box.run("--check").returncode == 3
-
-
-def test_a_valid_but_unset_entry_is_an_absent_reader(box):
-    box.put("unset_phrase", True)
-    done = box.run()
-    assert done.returncode == 0 and "no 'reader' agent" in done.stderr
-    assert not box.workspace.exists()
-    assert box.run("--check").returncode == 3
-
-
-def test_a_valid_but_unset_agent_to_agent_key_is_disabled(box):
-    box.put("entry", ENTRY)
-    box.put("a2a_unset", True)
-    box.put("unset_phrase", True)
-    for args in ((), ("--check",)):
-        done = box.run(*args)
-        assert done.returncode == 0, (args, done.stderr)
-
-
-def test_a_shipped_entry_converges_and_is_then_check_clean(box):
-    box.put("entry", ENTRY)
-    done = box.run()
-    assert done.returncode == 0, done.stderr
-    for name in ("AGENTS.md", "SOUL.md", "IDENTITY.md", "skills/README.md"):
-        assert (box.workspace / name).read_text() == (
-            REPO / "defaults/agents/reader/workspace" / name
-        ).read_text()
-    assert box.get("allow") == [DOOR]
-    again = box.run()
-    assert again.returncode == 0 and box.get("allow") == [DOOR]
-    assert box.run("--check").returncode == 0
-
-
-def test_check_installs_nothing_and_needs_the_allowlist(box):
-    box.put("entry", ENTRY)
-    done = box.run("--check")
-    assert done.returncode == 1 and "exec allowlist" in done.stderr
-    assert not box.workspace.exists()
-
-
-@pytest.mark.parametrize(
-    "mutate, needle",
-    [
-        (lambda e: e["tools"]["deny"].remove("google-workspace__send_*"), "tools.deny"),
-        (lambda e: e["tools"]["allow"].append("group:web"), "tools.allow"),
-        (lambda e: e["tools"].update(profile="coding"), "tools.profile"),
-        (lambda e: e["tools"]["exec"].update(mode="full"), "tools.exec.mode"),
-        (lambda e: e["sandbox"].update(mode="all"), "sandbox.mode"),
-    ],
-)
-def test_a_live_entry_that_is_not_the_shipped_cap_is_refused(box, mutate, needle):
-    live = copy.deepcopy(ENTRY)
-    mutate(live)
-    box.put("entry", live)
-    done = box.run()
-    assert done.returncode == 1 and "refusing" in done.stderr and needle in done.stderr
-    assert not box.workspace.exists()
-
-
-def test_a_channel_binding_is_refused(box):
-    box.put("entry", ENTRY)
-    box.put("bindings", 1)
-    done = box.run()
-    assert done.returncode == 1 and "channel binding" in done.stderr
-
-
-# The owner's rule (2026-11-25, #683): every agent can message Kit and no other agent,
-# Kit keeps its exchange with each of them, and the reader stays
-# unreachable. The agents that run today, by name: the oracle the derived list and the
-# converged sends are held to.
-ALLOW = ["career", "finance", "kit", "learnclaw"]
-SEND = {"kit": ["*"], "finance": ["kit"], "learnclaw": ["kit"], "career": ["kit"]}
-LIVE = {
-    i: {"workspace": f"/w/{i}", "tools": {"agentToAgent": {"send": s}}}
-    for i, s in SEND.items()
-}
-
-
-def a2a_repo(tmp_path):
-    """A copy of the pieces the script derives the allow list from, to add agents to."""
-    repo = tmp_path / "repo"
-    (repo / "scripts/ledger-persona").mkdir(parents=True)
-    shutil.copy(ENSURE, repo / "scripts/ensure-reader-agent.sh")
-    shutil.copy(
-        REPO / "scripts/ledger-persona/ledger-persona.py",
-        repo / "scripts/ledger-persona/ledger-persona.py",
-    )
-    shutil.copytree(REPO / "defaults/agents", repo / "defaults/agents")
-    # Not a git checkout, so the install stamp (test_release_gauge.py covers it)
-    # is a no-op here.
-    (repo / "scripts/lib").mkdir()
-    (repo / "scripts/lib/install-stamp.sh").write_text("exit 0\n")
-    shutil.copy(
-        REPO / "scripts/lib/openclaw-gateway.sh",
-        repo / "scripts/lib/openclaw-gateway.sh",
-    )
-    return repo
-
-
-def add_agent(repo, agent, send=None):
-    (repo / f"defaults/agents/{agent}/workspace").mkdir(parents=True)
-    if send is not None:
-        entry = {"tools": {"agentToAgent": {"send": send}}}
-        (repo / f"defaults/agents/{agent}/agent.json").write_text(
-            json.dumps({"agents": {"entries": {agent: entry}}})
-        )
-
-
-def patches(box):
-    return [c for c in box.calls() if c[:2] == ["config", "patch"]]
-
-
-def sends(box):
-    return {
-        i: e["tools"]["agentToAgent"].get("send")
-        for i, e in box.get("entries").items()
-        if "agentToAgent" in e.get("tools", {})
-    }
-
-
-def test_agent_to_agent_on_with_no_allow_list_converges_to_the_users_only(box):
-    # enabled with no allow list reaches every agent: the script narrows it, then passes
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    done = box.run()
-    assert done.returncode == 0, done.stderr
-    assert box.get("a2a_allow") == ALLOW
-
-
-def test_every_running_agent_reaches_kit_and_only_kit(box):
-    # the live entries as they were before #683: no per-agent send
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    box.put("a2a_allow", ["kit", "finance"])
-    live = {i: {"workspace": f"/w/{i}"} for i in SEND}
-    box.put("entries", live)
-    done = box.run()
-    assert done.returncode == 0, done.stderr
-    allow = box.get("a2a_allow")
-    assert allow == ALLOW and "reader" not in allow
-    got = sends(box)
-    assert {i: got[i] for i in SEND} == SEND
-    assert box.get("entries")["kit"]["workspace"] == "/w/kit"
-    for agent in ("learnclaw", "career"):
-        assert not {"finance", "reader", "*"} & set(got[agent])
-    # Ledger is reached by Kit alone
-    assert [i for i, s in got.items() if {"finance", "*"} & set(s)] == ["kit"]
-    assert box.run("--check").returncode == 0
-
-
-def test_a_new_agent_definition_joins_the_allow_list(tmp_path):
-    repo = a2a_repo(tmp_path)
-    add_agent(repo, "workout", ["kit"])
-    box = make_box(tmp_path, repo)
-    box.put("entry", ENTRY)
-    box.put("allow", [DOOR])
-    box.put("a2a", True)
-    box.put("a2a_allow", ALLOW)
-    box.put("entries", {**LIVE, "workout": {"workspace": "/w/workout"}})
-    done = box.run("--check")
-    assert done.returncode == 1
-    assert "differs from the agents the repo defines" in done.stderr
-    done = box.run()
-    assert done.returncode == 0, done.stderr
-    assert box.get("a2a_allow") == sorted([*ALLOW, "workout"])
-    assert sends(box)["workout"] == ["kit"]
-    assert box.run("--check").returncode == 0
-
-
-def test_a_new_agent_definition_without_a_send_list_is_refused(tmp_path):
-    repo = a2a_repo(tmp_path)
-    add_agent(repo, "workout")
-    box = make_box(tmp_path, repo)
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    done = box.run()
-    assert done.returncode == 1
-    assert (
-        "defaults/agents/workout/agent.json ships no tools.agentToAgent.send"
-        in done.stderr
-    )
-    assert patches(box) == []
-
-
-def test_an_isolated_agent_definition_stays_out_of_the_allow_list(tmp_path):
-    repo = a2a_repo(tmp_path)
-    add_agent(repo, "vault", [])
-    box = make_box(tmp_path, repo)
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    assert box.run().returncode == 0
-    assert box.get("a2a_allow") == ALLOW
-
-
-@pytest.mark.parametrize("live", [["*"], ["kit", "finance"], None])
-def test_check_refuses_a_send_list_wider_than_the_shipped_one(box, live):
-    box.put("entry", ENTRY)
-    box.put("allow", [DOOR])
-    box.put("a2a", True)
-    box.put("a2a_allow", ALLOW)
-    career = {"workspace": "/w/career"}
-    if live is not None:
-        career["tools"] = {"agentToAgent": {"send": live}}
-    box.put("entries", {**LIVE, "career": career})
-    done = box.run("--check")
-    assert done.returncode == 1
-    assert "agents.entries.career.tools.agentToAgent.send" in done.stderr
-    assert patches(box) == []
-    assert box.run().returncode == 0
-    (patch,) = patches(box)
-    assert patch[-1] == {
-        "agents": {
-            "entries": {"career": {"tools": {"agentToAgent": {"send": ["kit"]}}}}
-        }
-    }
-    assert sends(box)["career"] == ["kit"]
-    assert box.get("entries")["career"]["workspace"] == "/w/career"
-
-
-def test_an_agent_not_installed_here_gets_no_entry(box):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    box.put("entries", {"kit": {"workspace": "/w/kit"}})
-    assert box.run().returncode == 0
-    assert sorted(box.get("entries")) == ["kit"] and sends(box) == {"kit": ["*"]}
-
-
-def test_the_reader_never_joins_the_allow_list(tmp_path):
-    # even with its definition present and Ledger's installer pointed at it
-    repo = a2a_repo(tmp_path)
-    ledger = repo / "scripts/ledger-persona/ledger-persona.py"
-    ledger.write_text(
-        ledger.read_text().replace(
-            "/agents/finance/workspace", "/agents/reader/workspace"
-        )
-    )
-    box = make_box(tmp_path, repo)
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    done = box.run()
-    assert done.returncode == 0 or "exec allowlist" in done.stderr, done.stderr
-    assert "reader" not in box.get("a2a_allow") and box.get("a2a_allow")
-
-
-def test_a_missing_ledger_id_fails_closed(tmp_path):
-    repo = a2a_repo(tmp_path)
-    ledger = repo / "scripts/ledger-persona/ledger-persona.py"
-    ledger.write_text(ledger.read_text().replace("DEFAULT_WORKSPACE = ", "OTHER = "))
-    box = make_box(tmp_path, repo)
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    done = box.run()
-    assert done.returncode == 1 and "Ledger's agent id" in done.stderr
-    assert patches(box) == []
-
-
-@pytest.mark.parametrize("allow", [["kit", "finance"], [*ALLOW, "ghost"]])
-def test_check_refuses_an_allow_list_that_differs_from_the_defined_agents(box, allow):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    box.put("a2a_allow", allow)
-    done = box.run("--check")
-    assert (
-        done.returncode == 1
-        and "differs from the agents the repo defines" in done.stderr
-    )
-    assert patches(box) == []
-    done = box.run()
-    assert done.returncode == 0 or "exec allowlist" in done.stderr, done.stderr
-    assert box.get("a2a_allow") == ALLOW
-
-
-def test_agent_to_agent_on_with_no_allow_list_is_refused_by_check(box):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    done = box.run("--check")
-    assert done.returncode == 1 and "no allow list" in done.stderr
-    assert "reachable by other agents" in done.stderr and patches(box) == []
-
-
-def test_agent_to_agent_on_with_an_empty_allow_list_is_refused_by_check(box):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    box.put("a2a_allow", [])
-    done = box.run("--check")
-    assert done.returncode == 1 and "no allow list" in done.stderr
-
-
-@pytest.mark.parametrize("allow", [["kit", "reader"], ["*"], ["kit", "rea*"]])
-def test_an_allow_list_that_reaches_the_reader_is_refused_by_check(box, allow):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    box.put("a2a_allow", allow)
-    done = box.run("--check")
-    assert done.returncode == 1 and "reaches the reader" in done.stderr
-    assert patches(box) == []
-
-
-def test_converge_removes_the_reader_from_the_allow_list(box):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    box.put("a2a_allow", ["kit", "finance", "reader"])
-    assert box.run().returncode == 0
-    assert box.get("a2a_allow") == ALLOW
-
-
-def test_an_allow_list_that_excludes_the_reader_passes_and_is_left_alone(box):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    box.put("a2a_allow", list(reversed(ALLOW)))
-    for args in ((), ("--check",)):
-        done = box.run(*args)
-        assert done.returncode == 0 or "exec allowlist" in done.stderr, done.stderr
-        assert "allow list" not in done.stderr
-    assert patches(box) == []
-
-
-def test_disabled_agent_to_agent_passes_and_is_not_turned_on(box):
-    box.put("entry", ENTRY)
-    box.put("a2a", False)
-    done = box.run()
-    assert done.returncode == 0, done.stderr
-    assert patches(box) == [] and box.get("a2a") is not True
-
-
-def test_the_allow_list_converge_is_idempotent(box):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    assert box.run().returncode == 0
-    assert len(patches(box)) == 1
-    again = box.run()
-    assert again.returncode == 0, again.stderr
-    assert len(patches(box)) == 1 and box.get("a2a_allow") == ALLOW
-
-
-def test_agent_to_agent_enabled_is_read_through_log_noise(box):
-    box.put("entry", ENTRY)
-    box.put("a2a_noise", True)
-    box.put("a2a", True)
-    done = box.run("--check")
-    assert done.returncode == 1 and "agentToAgent" in done.stderr
-    box.put("a2a", False)
-    assert box.run().returncode == 0
-
-
-def test_the_allow_list_is_read_through_log_noise(box):
-    box.put("entry", ENTRY)
-    box.put("a2a", True)
-    box.put("a2a_allow_noise", True)
-    box.put("a2a_allow", list(reversed(ALLOW)))
-    for args in ((), ("--check",)):
-        done = box.run(*args)
-        assert done.returncode == 0 or "exec allowlist" in done.stderr, done.stderr
-        assert "allow list" not in done.stderr
-    assert patches(box) == []
-    box.put("a2a_allow", ["kit", "reader"])
-    done = box.run("--check")
-    assert done.returncode == 1 and "reaches the reader" in done.stderr
-
-
-def test_an_unset_agent_to_agent_key_is_disabled(box):
-    box.put("entry", ENTRY)
-    box.put("a2a_unset", True)
-    for args in ((), ("--check",)):
-        done = box.run(*args)
-        assert done.returncode == 0, (args, done.stderr)
-    assert box.workspace.exists()
-
-
-def test_a_failed_agent_to_agent_read_is_an_error(box):
-    box.put("entry", ENTRY)
-    box.put("a2a_fail", True)
-    for args in ((), ("--check",)):
-        done = box.run(*args)
-        assert done.returncode == 1, args
-        assert "could not read tools.agentToAgent.enabled" in done.stderr
-        assert "gateway closed" in done.stderr
-    assert not box.workspace.exists()
-
-
-def test_a_failed_config_read_is_an_error_not_an_absent_reader(box):
-    box.put("entry", ENTRY)
-    box.put("get_fail", True)
-    for args in ((), ("--check",)):
-        done = box.run(*args)
-        assert done.returncode == 1, args
-        assert "could not read agents.entries.reader" in done.stderr
-        assert "gateway closed" in done.stderr
-    assert not box.workspace.exists()
-
-
-def test_an_extra_allowlisted_command_is_refused(box):
-    box.put("entry", ENTRY)
-    box.put("allow", [DOOR, "/usr/bin/python3"])
-    done = box.run()
-    assert done.returncode == 1 and "exec allowlist" in done.stderr
-
-
 def test_the_door_job_stays_put_until_the_reader_is_installed(box):
     done = box.script("ensure-doc-door.sh")
     assert done.returncode == 0, done.stderr
@@ -723,7 +333,7 @@ def test_the_door_job_stays_put_until_the_reader_is_installed(box):
     live["tools"]["deny"] = []
     box.put("entry", live)
     done = box.script("ensure-doc-door.sh")
-    assert done.returncode == 1 and "refusing" in done.stderr
+    assert done.returncode == 1 and "tools.deny" in done.stdout
     assert box.calls() == []
 
 
@@ -739,7 +349,9 @@ def test_a_transient_read_failure_never_moves_the_jobs_to_kit(box):
     )
     for name in ("ensure-needs-you-digest.sh", "ensure-doc-door.sh"):
         done = box.script(name)
-        assert done.returncode == 1, name
+        # 3: the reader check could not run, never "not installed" (5)
+        assert done.returncode == 3, (name, done.stdout, done.stderr)
+        assert "gateway closed" in done.stderr
     assert box.calls() == []
     assert box.job("needs-you-mail-reader")["agentId"] == "reader"
 

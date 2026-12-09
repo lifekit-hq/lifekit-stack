@@ -41,8 +41,8 @@
 # SOUL.md or has a marker problem; each such block is named on stdout.
 # The deploy runs it for every workspace and then runs --check
 # (deploy-openclaw.sh, post-up phase); either failing fails the deploy.
-# ensure-learnclaw.sh also runs it for learnclaw after it rewrites that
-# SOUL.md from git.
+# scripts/ensure-agents.sh also runs it for an agent whose SOUL.md it rewrites
+# from git (learnclaw; the reader has no door and gets no block).
 #
 # Re-running converges. A workspace with no SOUL.md, or whose SOUL.md has a
 # lone or reversed marker, is left untouched and reported, and the exit code

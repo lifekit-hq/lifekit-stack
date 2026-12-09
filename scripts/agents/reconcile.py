@@ -1,0 +1,723 @@
+#!/usr/bin/env python3
+"""Reconcile the OpenClaw agents with scripts/agents/manifest.yaml (issues 842, 913).
+
+    reconcile.py --check [<agent> ...]
+                                   compare every declared agent (or the named
+                                   ones) with its live entry, workspace and exec
+                                   allowlist, and agent-to-agent; writes nothing
+    reconcile.py apply [--no-check]
+                                   install the repo-owned workspace files and
+                                   dirs (of an agent with a live entry or a
+                                   workspace), converge agent-to-agent,
+                                   allowlist the declared exec paths (only on
+                                   an entry that is the declared cap), then
+                                   check (unless --no-check)
+    reconcile.py --list            print "<agent>\t<workspace>\t<model>\t<tools>\t<enabled>"
+                                   per declared row, with no gateway
+
+--check prints one line per declared agent and one for agent-to-agent, then a
+summary line. Exit codes: 0 everything agrees; 1 drift (an entry that is
+missing, retired but live, or differs from its row or its tools file; a
+workspace file that differs from git; an exec allowlist that is not exactly the
+declared one; a binding on an unbound agent; an agent-to-agent allow list or
+send that differs from the declarations); 2 bad usage or a bad manifest; 3 the
+check could not run (no gateway, two matched, a read failed; apply then
+writes nothing when two matched); 5 (with agent names only) a
+named agent has no live entry, so it is not installed on this box: callers that
+move a job onto it (scripts/ensure-doc-door.sh) leave the job where it is.
+apply exits 4 when an install step failed (what it could install stays
+installed), else as --check.
+
+The entries are read with `openclaw config get agents.entries --json`, the
+roster with `openclaw agents list --json --bindings` and the exec allowlists
+with `openclaw approvals get --json`, inside the gateway container that
+scripts/lib/openclaw-gateway.sh picks. An entry is host state: apply writes
+only each live agent's tools.agentToAgent.send and the global
+tools.agentToAgent.allow. Workspace files are compared and written on the host,
+under OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
+
+deploy.sh runs --check on every deploy (scripts/check-agent-declarations.sh);
+the deploy's OpenClaw phase runs `apply --no-check` first, through
+scripts/ensure-agents.sh, which stamps the install (docs/runbook.md, "Agent
+declarations check").
+
+Environment: OPENCLAW_CONFIG_DIR (default /srv/openclaw/config), DOCKER (the
+docker binary), AGENTS_MANIFEST (another manifest, for tests).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+MANIFEST = Path(
+    os.environ.get("AGENTS_MANIFEST") or REPO / "scripts/agents/manifest.yaml"
+)
+DEFS = REPO / "defaults/agents"
+CONTAINER_STATE = "/home/node/.openclaw"
+RUNBOOK = 'docs/runbook.md, "Agent declarations check"'
+CONTRACT_MODE = "0644"
+NOT_INSTALLED = 5
+
+ROW_KEYS = {
+    "name",
+    "enabled",
+    "workspace",
+    "model",
+    "tools",
+    "contract",
+    "dirs",
+    "exec_allowlist",
+    "unbound",
+}
+REQUIRED = {"name", "enabled", "workspace", "model", "tools"}
+# Identity text in a tools file: shipped for the operator patch, not compared.
+NOT_COMPARED = {"name", "description"}
+NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
+MODE = re.compile(r"0[0-7]{3}")
+# The only failures of `config get` that mean "not set" (OpenClaw 2026.11.4+);
+# any other failure is an error, never an absent entry.
+ABSENT = re.compile(r"not found|valid but unset", re.I)
+# The shared persona blocks scripts/ensure-dev-problem-block.sh splices into a
+# SOUL.md: not part of the git contract.
+BLOCK = re.compile(
+    r"<!-- lifekit:([a-z0-9-]+):begin -->.*?<!-- lifekit:\1:end -->", re.S
+)
+
+
+class Unavailable(Exception):
+    """The check cannot run: exit 3."""
+
+
+class GatewayRefused(Unavailable):
+    """The gateway lookup refused (e.g. two matching containers): apply stops too."""
+
+
+class BadManifest(Exception):
+    """The manifest is wrong: exit 2."""
+
+
+# --- the manifest -----------------------------------------------------------
+
+
+def _relpath(where: str, p) -> str:
+    if not isinstance(p, str) or not p or p.startswith("/") or ".." in p.split("/"):
+        raise BadManifest(f"{where}: {p!r} is not a relative path")
+    return p
+
+
+def shipped(tools: dict, name: str) -> dict:
+    """The entry a tools file ships for agent name."""
+    entry = ((tools.get("agents") or {}).get("entries") or {}).get(name)
+    return entry if isinstance(entry, dict) else {}
+
+
+def send_of(entry: dict):
+    return ((entry.get("tools") or {}).get("agentToAgent") or {}).get("send")
+
+
+def _check_row(path: Path, row) -> dict:
+    name = row.get("name") if isinstance(row, dict) else None
+    if not isinstance(name, str) or not NAME.fullmatch(name):
+        raise BadManifest(f"{path}: an agent has no valid name ({name!r})")
+    where = f"{path}: {name}"
+    if unknown := set(row) - ROW_KEYS:
+        raise BadManifest(f"{where}: unknown keys {sorted(unknown)}")
+    if missing := REQUIRED - set(row):
+        raise BadManifest(f"{where}: missing {sorted(missing)}")
+    if not isinstance(row["enabled"], bool):
+        raise BadManifest(f"{where}: enabled wants true or false")
+    for key in ("workspace", "model"):
+        if not isinstance(row[key], str) or not row[key]:
+            raise BadManifest(f"{where}: {key} wants a string")
+    if not row["workspace"].startswith(CONTAINER_STATE + "/"):
+        raise BadManifest(f"{where}: workspace wants a path under {CONTAINER_STATE}/")
+    _relpath(where, row["workspace"][len(CONTAINER_STATE) + 1 :])
+    want_tools = f"defaults/agents/{name}/agent.json"
+    if row["tools"] != want_tools:
+        raise BadManifest(f"{where}: tools wants {want_tools}")
+    try:
+        tools = json.loads((REPO / row["tools"]).read_text())
+    except (OSError, ValueError) as e:
+        raise BadManifest(f"{where}: cannot read {row['tools']}: {e}") from e
+    entry = shipped(tools, name) if isinstance(tools, dict) else {}
+    if not entry:
+        raise BadManifest(f"{where}: {row['tools']} ships no agents.entries.{name}")
+    send = send_of(entry)
+    if not isinstance(send, list) or not all(isinstance(s, str) for s in send):
+        raise BadManifest(
+            f"{where}: {row['tools']} ships no tools.agentToAgent.send list; "
+            "every agent states whom it may message"
+        )
+    for key in ("workspace", "model"):
+        if key in entry and entry[key] != row[key]:
+            raise BadManifest(
+                f"{where}: {row['tools']} ships {key} {entry[key]!r}, the row {row[key]!r}"
+            )
+    contract = row.get("contract") or []
+    if not isinstance(contract, list):
+        raise BadManifest(f"{where}: contract wants a list of files")
+    for f in contract:
+        if not (DEFS / name / "workspace" / _relpath(where, f)).is_file():
+            raise BadManifest(
+                f"{where}: {f} is not in defaults/agents/{name}/workspace/"
+            )
+    dirs = row.get("dirs") or {}
+    if not isinstance(dirs, dict):
+        raise BadManifest(f"{where}: dirs wants {{<dir>: <mode>}}")
+    for d, mode in dirs.items():
+        _relpath(where, d)
+        if not MODE.fullmatch(str(mode)):
+            raise BadManifest(f"{where}: {d}: mode {mode!r}, want a string like 0750")
+    allow = row.get("exec_allowlist")
+    if allow is not None and (
+        not isinstance(allow, list)
+        or not allow
+        or not all(isinstance(p, str) and p.startswith("/") for p in allow)
+    ):
+        raise BadManifest(f"{where}: exec_allowlist wants a list of absolute paths")
+    if "unbound" in row and not isinstance(row["unbound"], bool):
+        raise BadManifest(f"{where}: unbound wants true or false")
+    return {**row, "entry": entry}
+
+
+def load_manifest(path: Path = MANIFEST) -> list[dict]:
+    try:
+        data = yaml.safe_load(path.read_text())
+    except (OSError, yaml.YAMLError) as e:
+        raise BadManifest(f"cannot read {path}: {e}") from e
+    if not isinstance(data, dict) or not isinstance(data.get("agents"), list):
+        raise BadManifest(f"{path}: want a mapping with an agents list")
+    rows, seen = [], set()
+    for raw in data["agents"]:
+        row = _check_row(path, raw)
+        if row["name"] in seen:
+            raise BadManifest(f"{path}: {row['name']} is declared twice")
+        seen.add(row["name"])
+        rows.append(row)
+    # An agent definition in git is a declared agent: a new one cannot sit
+    # outside agent-to-agent unnoticed.
+    defined = {f.parent.name for f in DEFS.glob("*/agent.json")}
+    if undeclared := defined - seen:
+        raise BadManifest(
+            f"{path}: defaults/agents/{{{','.join(sorted(undeclared))}}}/agent.json "
+            "has no row: declare the agent here"
+        )
+    return rows
+
+
+def a2a_allow(rows: list[dict]) -> list[str]:
+    """The global allow list: every enabled agent that may message someone."""
+    return sorted(r["name"] for r in rows if r["enabled"] and send_of(r["entry"]))
+
+
+def isolated(rows: list[dict]) -> list[str]:
+    """The agents nothing may reach: they ship send []."""
+    return sorted(r["name"] for r in rows if send_of(r["entry"]) == [])
+
+
+# --- where an agent lives ---------------------------------------------------
+
+
+def state_dir() -> Path:
+    return Path(os.environ.get("OPENCLAW_CONFIG_DIR") or "/srv/openclaw/config")
+
+
+def host_workspace(row: dict) -> Path:
+    return state_dir() / row["workspace"][len(CONTAINER_STATE) + 1 :]
+
+
+def mode_of(path: Path) -> str:
+    return f"0{path.stat().st_mode & 0o777:o}"
+
+
+def without_blocks(text: str) -> str:
+    return BLOCK.sub("", text).rstrip()
+
+
+def contract_same(have: Path, src: Path) -> bool:
+    """The live file is the git one; in SOUL.md, its shared persona blocks aside."""
+    if have.name == "SOUL.md":
+        return without_blocks(have.read_text(encoding="utf-8")) == without_blocks(
+            src.read_text(encoding="utf-8")
+        )
+    return have.read_bytes() == src.read_bytes()
+
+
+def file_drift(row: dict) -> list[str]:
+    ws = host_workspace(row)
+    if not ws.is_dir():
+        return [f"no workspace at {ws}"]
+    drift = []
+    for f in row.get("contract") or []:
+        have, src = ws / f, DEFS / row["name"] / "workspace" / f
+        if not have.is_file():
+            drift.append(f"{f} missing")
+        elif not contract_same(have, src):
+            drift.append(f"{f} differs from git")
+        elif mode_of(have) != CONTRACT_MODE:
+            drift.append(f"{f} mode {mode_of(have)}, want {CONTRACT_MODE}")
+    for d, mode in (row.get("dirs") or {}).items():
+        have = ws / d
+        if not have.is_dir():
+            drift.append(f"{d}/ missing")
+        elif mode_of(have) != mode:
+            drift.append(f"{d}/ mode {mode_of(have)}, want {mode}")
+    return drift
+
+
+# --- the gateway ------------------------------------------------------------
+
+
+def docker() -> str:
+    return os.environ.get("DOCKER", "docker")
+
+
+def gateway_id() -> str:
+    lib = REPO / "scripts/lib/openclaw-gateway.sh"
+    r = subprocess.run(
+        ["bash", "-c", 'source "$1" && openclaw_gateway_id', "_", str(lib)],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        raise GatewayRefused(
+            r.stderr.strip() or "cannot pick the openclaw-gateway container"
+        )
+    if not r.stdout.strip():
+        raise Unavailable("no openclaw-gateway container is running")
+    return r.stdout.strip()
+
+
+def gw_exec(
+    gw: str, argv: list[str], stdin: str | None = None, timeout: int = 180
+) -> subprocess.CompletedProcess:
+    cmd = [docker(), "exec", *(["-i"] if stdin is not None else []), gw, *argv]
+    return subprocess.run(
+        cmd, input=stdin, capture_output=True, text=True, timeout=timeout
+    )
+
+
+def pick_json(out: str, kind: type, key: str | None = None):
+    """The first JSON value of kind (carrying key): the CLI may print log lines too."""
+    dec = json.JSONDecoder()
+    for i, ch in enumerate(out):
+        if ch not in "{[":
+            continue
+        try:
+            obj, _ = dec.raw_decode(out, i)
+        except ValueError:
+            continue
+        if isinstance(obj, kind) and (key is None or key in obj):
+            return obj
+    return None
+
+
+def config_get(gw: str, path: str, kind: type):
+    """The live value at path, None when unset; Unavailable when the read fails."""
+    try:
+        r = gw_exec(gw, ["openclaw", "config", "get", path, "--json"])
+    except subprocess.TimeoutExpired as e:
+        raise Unavailable(f"reading {path} timed out") from e
+    out = r.stdout + r.stderr
+    if r.returncode != 0:
+        if ABSENT.search(out):
+            return None
+        raise Unavailable(f"could not read {path}: {out.strip()[-200:]}")
+    if kind is bool:
+        return r.stdout.strip().strip('"').lower().endswith("true")
+    value = pick_json(r.stdout, kind)
+    if value is None:
+        raise Unavailable(f"could not read {path}: {out.strip()[-200:]}")
+    return value
+
+
+class Live:
+    """What the gateway holds, read once."""
+
+    def __init__(self, gw: str):
+        self.gw = gw
+        self.entries = config_get(gw, "agents.entries", dict) or {}
+        self.a2a_on = bool(config_get(gw, "tools.agentToAgent.enabled", bool))
+        self.allow = config_get(gw, "tools.agentToAgent.allow", list)
+        try:
+            r = gw_exec(gw, ["openclaw", "agents", "list", "--json", "--bindings"])
+        except subprocess.TimeoutExpired as e:
+            raise Unavailable("the agents list timed out") from e
+        roster = pick_json(r.stdout, list) if r.returncode == 0 else None
+        if roster is None:
+            why = (r.stderr.strip() or r.stdout.strip())[-200:]
+            raise Unavailable(f"no agents list (exit {r.returncode}: {why})")
+        self.roster = {a["id"]: a for a in roster if isinstance(a, dict) and "id" in a}
+        self._approvals = None
+
+    def exec_allowlist(self, agent: str) -> list[str]:
+        if self._approvals is None:
+            try:
+                r = gw_exec(self.gw, ["openclaw", "approvals", "get", "--json"])
+            except subprocess.TimeoutExpired as e:
+                raise Unavailable("the approvals read timed out") from e
+            got = pick_json(r.stdout, dict, "file") if r.returncode == 0 else None
+            if got is None:
+                raise Unavailable(f"no approvals (exit {r.returncode})")
+            self._approvals = got.get("file") or {}
+        rows = ((self._approvals.get("agents") or {}).get(agent) or {}).get(
+            "allowlist"
+        ) or []
+        return sorted(str(r.get("pattern")) for r in rows if isinstance(r, dict))
+
+
+# --- the check --------------------------------------------------------------
+
+
+def _norm(v):
+    return sorted(v, key=json.dumps) if isinstance(v, list) else v
+
+
+def entry_drift(want: dict, live: dict, at: str = "") -> list[str]:
+    """Each key the tools file ships that live does not hold the same."""
+    drift = []
+    for k, w in want.items():
+        if not at and k in NOT_COMPARED | {"workspace", "model"}:
+            continue
+        h = live.get(k) if isinstance(live, dict) else None
+        if isinstance(w, dict):
+            drift += entry_drift(w, h if isinstance(h, dict) else {}, f"{at}{k}.")
+        elif _norm(w) != _norm(h):
+            drift.append(f"{at}{k}={json.dumps(h)}, shipped {json.dumps(w)}")
+    return drift
+
+
+def model_of(entry: dict):
+    m = entry.get("model")
+    return m.get("primary") if isinstance(m, dict) else m
+
+
+def cap_drift(row: dict, live: Live) -> list[str]:
+    """How a live entry's tool cap and bindings differ from the declared ones:
+    apply grants a declared exec command only when this is empty."""
+    name, entry = row["name"], live.entries[row["name"]]
+    drift = entry_drift(row["entry"], entry)
+    if (
+        "allow" in (row["entry"].get("tools") or {})
+        and (entry.get("tools") or {}).get("profile") is not None
+    ):
+        drift.append("tools.profile is set: the cap is allow + deny, with no profile")
+    listed = live.roster.get(name)
+    if row.get("unbound") and listed and listed.get("bindings"):
+        drift.append(
+            f"{listed['bindings']} channel binding(s), want none "
+            f"(openclaw agents unbind --agent {name} --all)"
+        )
+    return drift
+
+
+def agent_drift(row: dict, live: Live) -> tuple[list[str], bool]:
+    """Drift for one row, and whether its entry is live."""
+    name, entry = row["name"], live.entries.get(row["name"])
+    if not row["enabled"]:
+        if entry is not None or name in live.roster:
+            return [f"retired, but live: openclaw agents delete {name}"], True
+        return [], False
+    if not isinstance(entry, dict):
+        return [
+            f"no live entry: apply {row['tools']} (operator step, {RUNBOOK})"
+        ], False
+    drift = []
+    listed = live.roster.get(name)
+    if listed is None:
+        drift.append("in the config but not in `openclaw agents list`")
+    elif listed.get("workspace") != row["workspace"]:
+        drift.append(
+            f"workspace {listed.get('workspace')!r}, want {row['workspace']!r}"
+        )
+    if model_of(entry) != row["model"]:
+        drift.append(f"model {model_of(entry)!r}, want {row['model']!r}")
+    drift += cap_drift(row, live)
+    if "exec_allowlist" in row:
+        have, want = live.exec_allowlist(name), sorted(row["exec_allowlist"])
+        if have != want:
+            extra = [p for p in have if p not in want]
+            drift.append(
+                f"exec allowlist {have}, want exactly {want}"
+                + (
+                    f" (openclaw approvals allowlist remove --agent {name} <pattern> "
+                    f"for {', '.join(extra)})"
+                    if extra
+                    else ""
+                )
+            )
+    drift += file_drift(row)
+    return drift, True
+
+
+def a2a_drift(rows: list[dict], live: Live) -> list[str]:
+    if not live.a2a_on:
+        return []
+    allow, want = live.allow, a2a_allow(rows)
+    if not isinstance(allow, list) or not allow:
+        return [
+            "tools.agentToAgent.enabled is true with no allow list: every agent "
+            f"is reachable; want {want}"
+        ]
+    shut = isolated(rows)
+    if any(a in shut or a == "*" or a.endswith("*") for a in allow):
+        return [f"tools.agentToAgent.allow {allow} reaches {', '.join(shut)}"]
+    if sorted(allow) != want:
+        return [f"tools.agentToAgent.allow {sorted(allow)}, want {want}"]
+    return []
+
+
+def check(
+    rows: list[dict], live: Live, every: list[dict]
+) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Table lines for rows, and those with no live entry; agent-to-agent is
+    about every declared agent, whichever rows are checked."""
+    lines, absent = [], []
+    for row in rows:
+        drift, installed = agent_drift(row, live)
+        if row["enabled"] and not installed:
+            absent.append(row["name"])
+        ok = "live, as declared" if row["enabled"] else "retired"
+        lines.append((row["name"], "drift" if drift else "ok", "; ".join(drift) or ok))
+    drift = a2a_drift(every, live)
+    ok = (
+        f"allow {a2a_allow(every)}"
+        if live.a2a_on
+        else "off: no agent can message another"
+    )
+    lines.append(("agent-to-agent", "drift" if drift else "ok", "; ".join(drift) or ok))
+    return lines, absent
+
+
+def print_table(lines: list[tuple[str, str, str]]) -> int:
+    for name, state, detail in lines:
+        print(f"{name:<16} {state:<6} {detail}")
+    bad = sum(1 for _, state, _ in lines if state != "ok")
+    if bad:
+        print(
+            f"{bad} agent declaration(s) do not match live (scripts/agents/manifest.yaml)"
+        )
+        return 1
+    print(f"all {len(lines)} agent declarations match live")
+    return 0
+
+
+def cmd_check(all_rows: list[dict], names: list[str] | None = None) -> int:
+    rows = all_rows
+    if names:
+        known = {r["name"]: r for r in all_rows}
+        if unknown := [n for n in names if n not in known]:
+            print(f"not declared: {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        rows = [known[n] for n in names]
+    live = Live(gateway_id())
+    lines, absent = check(rows, live, all_rows)
+    rc = print_table(lines)
+    if names and absent:
+        print(f"not installed on this box: {', '.join(absent)} ({RUNBOOK})")
+        return NOT_INSTALLED
+    return rc
+
+
+# --- apply ------------------------------------------------------------------
+
+
+def write_file(dest: Path, data: bytes, mode: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, int(mode, 8))
+        os.replace(tmp, dest)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def install_files(row: dict) -> list[str]:
+    """Write the contract files and dirs into the workspace; the failures."""
+    ws, name, changed, failed = host_workspace(row), row["name"], [], []
+    for f in row.get("contract") or []:
+        have, src = ws / f, DEFS / name / "workspace" / f
+        if have.is_file() and contract_same(have, src):
+            if mode_of(have) != CONTRACT_MODE:
+                os.chmod(have, int(CONTRACT_MODE, 8))
+                changed.append(f"{f} mode")
+            continue
+        write_file(have, src.read_bytes(), CONTRACT_MODE)
+        changed.append(f)
+    for d, mode in (row.get("dirs") or {}).items():
+        have = ws / d
+        if not have.is_dir() or mode_of(have) != mode:
+            have.mkdir(parents=True, exist_ok=True)
+            os.chmod(have, int(mode, 8))
+            changed.append(f"{d}/")
+    if "SOUL.md" in changed:
+        # The copy just replaced SOUL.md: put the shared persona blocks back.
+        r = subprocess.run(
+            ["bash", str(REPO / "scripts/ensure-dev-problem-block.sh"), name],
+            capture_output=True,
+            text=True,
+        )
+        print("\n".join(f"  {ln}" for ln in (r.stdout + r.stderr).strip().splitlines()))
+        if r.returncode != 0:
+            failed.append("shared persona blocks not restored into SOUL.md (above)")
+    print(
+        f"{name} -> {ws}: "
+        + (f"updated {', '.join(changed)}" if changed else "in place")
+    )
+    return failed
+
+
+def a2a_patch(rows: list[dict], live: Live) -> dict:
+    """The config patch for each live agent's send and, when on, the allow list."""
+    patch = {}
+    sends = {
+        r["name"]: send_of(r["entry"])
+        for r in rows
+        if r["enabled"]
+        and isinstance(live.entries.get(r["name"]), dict)
+        and _norm(send_of(live.entries[r["name"]])) != _norm(send_of(r["entry"]))
+    }
+    if sends:
+        patch["agents"] = {
+            "entries": {
+                n: {"tools": {"agentToAgent": {"send": s}}} for n, s in sends.items()
+            }
+        }
+    want = a2a_allow(rows)
+    if live.a2a_on and (not isinstance(live.allow, list) or sorted(live.allow) != want):
+        patch["tools"] = {"agentToAgent": {"allow": want}}
+    return patch
+
+
+def gateway_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
+    failed = []
+    # Agent-to-agent first: a send it converges is then no reason to refuse below.
+    if patch := a2a_patch(rows, live):
+        r = gw_exec(
+            gw, ["openclaw", "config", "patch", "--stdin"], stdin=json.dumps(patch)
+        )
+        if r.returncode != 0:
+            failed.append(
+                "agent-to-agent: config patch failed: "
+                + (r.stderr.strip() or r.stdout.strip())[-200:]
+            )
+        else:
+            print(f"agent-to-agent converged: {json.dumps(patch)}")
+            for n, e in (patch.get("agents") or {}).get("entries", {}).items():
+                live.entries[n].setdefault("tools", {})["agentToAgent"] = {
+                    **((live.entries[n].get("tools") or {}).get("agentToAgent") or {}),
+                    **e["tools"]["agentToAgent"],
+                }
+    for row in rows:
+        if not row["enabled"] or not row.get("exec_allowlist"):
+            continue
+        if not isinstance(live.entries.get(row["name"]), dict):
+            print(
+                f"{row['name']}: no live entry, nothing to allowlist "
+                f"(apply {row['tools']}: {RUNBOOK})"
+            )
+            continue
+        if wide := cap_drift(row, live):
+            # A command is granted only to the declared cap: never to a wider entry.
+            failed.append(
+                f"{row['name']}: refusing to allowlist its exec command, the live "
+                f"entry is not the declared one ({'; '.join(wide)})"
+            )
+            continue
+        for path in row["exec_allowlist"]:
+            argv = ["openclaw", "approvals", "allowlist", "add", "--agent", row["name"]]
+            if gw_exec(gw, [*argv, path]).returncode != 0:
+                failed.append(f"{row['name']}: exec allowlist add {path} failed")
+    return failed
+
+
+def cmd_apply(rows: list[dict], run_check: bool = True) -> int:
+    if not state_dir().is_dir():
+        print(f"no gateway state dir at {state_dir()}", file=sys.stderr)
+        return 4
+    failed, gw, live = [], None, None
+    try:
+        gw = gateway_id()
+        live = Live(gw)
+    except GatewayRefused:
+        raise  # two gateways match: touch nothing
+    except (Unavailable, subprocess.TimeoutExpired) as e:
+        # No gateway yet still installs the files of agents with a workspace.
+        failed.append(f"gateway (live entries, exec allowlists, agent-to-agent): {e}")
+    for row in rows:
+        if not row["enabled"] or not (row.get("contract") or row.get("dirs")):
+            continue
+        # A live entry gets its workspace made; with neither, the agent is not here.
+        entry = live is not None and isinstance(live.entries.get(row["name"]), dict)
+        if not entry and not host_workspace(row).is_dir():
+            print(
+                f"{row['name']}: skip, no live entry and no workspace at {host_workspace(row)}"
+            )
+            continue
+        try:
+            failed += [f"{row['name']}: {e}" for e in install_files(row)]
+        except OSError as e:
+            failed.append(f"{row['name']}: install: {e}")
+    if live is not None:
+        try:
+            failed += gateway_steps(rows, gw, live)
+        except (Unavailable, subprocess.TimeoutExpired) as e:
+            failed.append(f"gateway steps (exec allowlists, agent-to-agent): {e}")
+    for f in failed:
+        print(f"FAILED {f}", file=sys.stderr)
+    if failed:
+        return 4
+    if not run_check:
+        return 0
+    print("--- check after apply")
+    return cmd_check(rows)
+
+
+def cmd_list(rows: list[dict]) -> int:
+    for row in rows:
+        enabled = "enabled" if row["enabled"] else "retired"
+        print(
+            f"{row['name']}\t{row['workspace']}\t{row['model']}\t{row['tools']}\t{enabled}"
+        )
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["--check"] and all(NAME.fullmatch(a) for a in argv[1:]):
+        mode = lambda rows: cmd_check(rows, argv[1:])  # noqa: E731
+    else:
+        mode = {
+            ("apply",): cmd_apply,
+            ("apply", "--no-check"): lambda rows: cmd_apply(rows, run_check=False),
+            ("--list",): cmd_list,
+        }.get(tuple(argv))
+    if mode is None:
+        print(
+            "usage: reconcile.py --check [<agent> ...] | apply [--no-check] | --list",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        return mode(load_manifest())
+    except BadManifest as e:
+        print(f"manifest: {e}", file=sys.stderr)
+        return 2
+    except Unavailable as e:
+        print(f"cannot reconcile the agents: {e}", file=sys.stderr)
+        return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -148,17 +148,18 @@ GATEWAY="$(openclaw_gateway_id)" || cron_check_fail "cannot pick the openclaw-ga
 JOB_NAME=needs-you-digest
 AGENT=kit
 # The mail reader job runs as the reader agent once the operator has applied it
-# (ensure-reader-agent.sh --check passes: shipped cap live, no bindings, exec
-# allowlist = the door script); until then, as kit, as before. READER_AGENT=kit
-# is also the rollback: re-run this script with it set.
+# (scripts/agents/reconcile.py --check reader passes: shipped cap live, no
+# bindings, exec allowlist = the door script); until then (exit 5, no live
+# reader entry), as kit, as before. READER_AGENT=kit is also the rollback:
+# re-run this script with it set.
 READER_AGENT="${NEEDS_YOU_READER_AGENT:-}"
 if [ -z "$READER_AGENT" ]; then
   rc=0
-  "$(cd "$(dirname "$0")" && pwd)/ensure-reader-agent.sh" --check || rc=$?
+  python3 "$(cd "$(dirname "$0")" && pwd)/agents/reconcile.py" --check reader || rc=$?
   case "$rc" in
     0) READER_AGENT=reader ;;
-    3) READER_AGENT=kit; echo "reader agent not installed: the mail reader job stays on kit (docs/runbook.md, \"Reader agent\")" ;;
-    *) [ "$CRON_CHECK" = 0 ] || cron_check_fail "ensure-reader-agent.sh --check failed (exit $rc): the agent this job belongs on is unknown"; exit "$rc" ;;
+    5) READER_AGENT=kit; echo "reader agent not installed: the mail reader job stays on kit (docs/runbook.md, \"Reader agent\")" ;;
+    *) [ "$CRON_CHECK" = 0 ] || cron_check_fail "agents reconcile.py --check reader failed (exit $rc): the agent this job belongs on is unknown"; exit "$rc" ;;
   esac
 fi
 SESSION_KEY="agent:${AGENT}:main"

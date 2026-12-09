@@ -153,6 +153,13 @@ echo "skill-declarations" >> "$DOCKER_CALL_LOG"
 exit "${SKILL_SWEEP_EXIT:-0}"
 """
 
+# Stands in for scripts/check-agent-declarations.sh: logs, then exits with
+# AGENT_SWEEP_EXIT (default 0, every agent matches its declaration).
+AGENT_SWEEP_SH = """#!/bin/sh
+echo "agent-declarations" >> "$DOCKER_CALL_LOG"
+exit "${AGENT_SWEEP_EXIT:-0}"
+"""
+
 # Stands in for scripts/ledger-persona/ledger-persona.py: logs the command it
 # was given and exits with $LEDGER_<COMMAND>_EXIT (default 0).
 LEDGER_PERSONA_PY = """import os, sys
@@ -320,6 +327,7 @@ def full_deploy(
     stub(fake / "scripts/render-heartbeat.sh", LOGGING_SH % "render-heartbeat")
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
     stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
+    stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/ops-door/install-ops-door.sh", "#!/bin/sh\nexit 0\n")
@@ -494,6 +502,17 @@ def test_skill_declaration_drift_fails_the_deploy_after_the_rest_ran(
     assert "builder-gc" in trace and "tmp-scratch" in trace
     assert (r.returncode == 0) is ok, r.stdout + r.stderr
     assert ("skill declarations:" in r.stderr) is not ok
+
+
+@pytest.mark.parametrize(("sweep_exit", "ok"), [(0, True), (1, False), (3, False)])
+def test_agent_declaration_drift_fails_the_deploy_after_the_rest_ran(
+    env, tmp_path, sweep_exit, ok
+):
+    r, trace, _ = full_deploy({**env, "AGENT_SWEEP_EXIT": str(sweep_exit)}, tmp_path)
+    assert trace.count("agent-declarations") == 1
+    assert "builder-gc" in trace and "tmp-scratch" in trace
+    assert (r.returncode == 0) is ok, r.stdout + r.stderr
+    assert ("agent declarations:" in r.stderr) is not ok
 
 
 @pytest.mark.parametrize("installed", [True, False])
@@ -1176,7 +1195,6 @@ def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None):
     (fake / "scripts/skills/manifest.yaml").write_text(yaml.safe_dump({"skills": rows}))
     for name in (
         "ensure-skills.sh",
-        "ensure-learnclaw.sh",
         "ensure-dev-problem-block.sh",
     ):
         shutil.copy(REPO / "scripts" / name, fake / "scripts" / name)
@@ -1190,11 +1208,11 @@ def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None):
     # The scratch repo is no git checkout; the stamp has its own tests.
     stub(fake / "scripts/lib/install-stamp.sh", "#!/bin/sh\nexit 0\n")
     # The doc-door script drives the gateway container; its own tests cover it.
-    # So does the reader agent's (its own tests: test_reader_agent.py), and the
-    # intake door's (test_intake_door.py).
+    # So do the declared agents' (their own tests: test_agents_reconcile.py),
+    # and the intake door's (test_intake_door.py).
     for name in (
         "ensure-doc-door.sh",
-        "ensure-reader-agent.sh",
+        "ensure-agents.sh",
         "ensure-intake-door.sh",
     ):
         (fake / "scripts" / name).write_text("#!/bin/sh\nexit 0\n")
@@ -1264,9 +1282,9 @@ def test_post_up_installs_the_skills_before_the_doc_door_job_and_the_health_chec
     # failure; its files are copied first, and the phase goes on.
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
-    # The learnclaw contract makes its workspace before the skills go in.
+    # The declared agents (their workspaces) go in before the skills.
     assert (
-        out.index("learnclaw contract ->")
+        out.index("declared agents ->")
         < out.index("declared skills ->")
         < out.index("doc-door job ->")
         < out.index("openclaw doctor")
@@ -1594,9 +1612,11 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("skills/video-eval/rubric.md", True),
         ("skills/job-queue/jobq.py", True),
         ("scripts/ensure-video-drop-door.sh", True),
-        ("scripts/ensure-learnclaw.sh", True),
+        ("scripts/ensure-agents.sh", True),
+        ("scripts/agents/manifest.yaml", True),
+        ("scripts/agents/reconcile.py", True),
+        ("scripts/check-agent-declarations.sh", False),
         ("scripts/ensure-doc-door.sh", True),
-        ("scripts/ensure-reader-agent.sh", True),
         ("defaults/agents/reader/agent.json", True),
         ("scripts/reader-canary/run.sh", False),
         ("scripts/ensure-fleet-gate.sh", True),
@@ -1766,6 +1786,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/render-heartbeat.sh", LOGGING_SH % "render-heartbeat")
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
     stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
+    stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/ops-door/install-ops-door.sh", "#!/bin/sh\nexit 0\n")

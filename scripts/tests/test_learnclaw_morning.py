@@ -329,24 +329,13 @@ def test_the_copy_step_mirrors_the_record_and_removes_what_the_pc_dropped(tmp_pa
     assert oct((mirror / "chats/a.json").stat().st_mode & 0o777) == "0o640"
 
 
-def test_ensure_learnclaw_creates_the_workspace_copy_dir(tmp_path):
-    ws = tmp_path / "state/agents/learnclaw/workspace"
-    ws.mkdir(parents=True)
-    r = subprocess.run(
-        ["bash", str(REPO / "scripts/ensure-learnclaw.sh")],
-        env={
-            **os.environ,
-            "OPENCLAW_CONFIG_DIR": str(tmp_path / "state"),
-            "LIFEKIT_INSTALLED_DIR": str(tmp_path / "stamps"),
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert r.returncode == 0, r.stderr
-    mirror = ws / "learnharness-mirror"
-    assert mirror.is_dir()
-    assert oct(mirror.stat().st_mode & 0o777) == "0o750"
+def test_learnclaws_row_declares_the_copy_dir_the_sync_writes():
+    """scripts/agents/reconcile.py makes it (test_agents_reconcile.py); the row
+    must name the same dir, 0750, under the workspace the morning job reads."""
+    rows = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())["agents"]
+    row = next(r for r in rows if r["name"] == "learnclaw")
+    assert row["dirs"] == {"learnharness-mirror": "0750"}
+    assert MIRROR == row["workspace"] + "/learnharness-mirror"
 
 
 # --- #691: .synced-at tells a stale copy (PC off) from a fresh one ---
