@@ -1036,8 +1036,9 @@ def post(env: dict) -> None:
 
 
 def archive_paths(paths: list[str]) -> list[Path]:
-    """Absolute, existing, not / and not nested in one another (tar would
-    store a nested path twice)."""
+    """Absolute, existing, not a symlink (tar would store only the link while
+    a delete of `link/` takes its target), not / and not nested in one
+    another (tar would store a nested path twice)."""
     out: list[Path] = []
     for raw in paths:
         p = Path(os.path.abspath(raw))
@@ -1045,6 +1046,10 @@ def archive_paths(paths: list[str]) -> list[Path]:
             raise Failed("refusing to archive /")
         if not os.path.lexists(p):
             raise Failed(f"{p} does not exist")
+        if p.is_symlink():
+            raise Failed(
+                f"{p} is a symlink; name the real path ({os.path.realpath(p)})"
+            )
         for q in out:
             if p == q or q in p.parents or p in q.parents:
                 raise Failed(f"{p} and {q} overlap")
@@ -1092,7 +1097,7 @@ def disk_listing(paths: list[Path]) -> tuple[list[str], int]:
 
     for top in paths:
         add(top)
-        if top.is_symlink() or not top.is_dir():
+        if not top.is_dir():
             continue
         for root, dirs, names in os.walk(top, onerror=fail):
             for n in dirs + names:  # a symlink to a dir is in dirs, not walked

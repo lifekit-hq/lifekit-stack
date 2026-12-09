@@ -8513,7 +8513,8 @@ sudo RCLONE="$(grep -oP '^Environment=RCLONE=\K\S+' /etc/systemd/system/lifekit-
   python3 /srv/lifekit-stack/scripts/offbox-backup/offbox_backup.py archive <label> <path>...
 ```
 
-It tars the paths (full host paths in the members, symlinks not followed) with
+It tars the paths (full host paths in the members, symlinks inside them not
+followed; a path that is itself a symlink is refused - name the real path) with
 zstd, encrypts to the same recipients as the nightly set, and uploads
 `lifekit/retired/<UTC stamp>-<label>/<label>.tar.zst.age` plus a `MANIFEST.json`
 (the paths, the ciphertext's sha256, the file and entry counts, a digest of the

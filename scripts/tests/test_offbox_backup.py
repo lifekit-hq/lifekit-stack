@@ -740,9 +740,12 @@ def test_archive_not_configured_is_one_line_and_exit_1(box, dead, missing):
         (["old-thing", "{root}/dead/nope"], "does not exist"),
         (["old-thing", "{tree}", "{tree}/sub"], "overlap"),
         (["old-thing", "/"], "refusing to archive /"),
+        (["old-thing", "{root}/dead/alias"], "is a symlink"),
+        (["old-thing", "{root}/dead/alias/"], "is a symlink"),
     ],
 )
 def test_archive_refuses_bad_input_before_any_upload(box, dead, args, reason):
+    (box.root / "dead/alias").symlink_to(dead[0])
     args = [a.format(tree=dead[0], root=box.root) for a in args]
     res = box.run("archive", *args)
     assert res.returncode == 1
