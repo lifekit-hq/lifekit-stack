@@ -25,6 +25,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 OPENCLAW = REPO / "scripts/deploy-openclaw.sh"
@@ -143,6 +144,13 @@ echo "%s" >> "$DOCKER_CALL_LOG"
 CRON_SWEEP_SH = """#!/bin/sh
 echo "cron-declarations" >> "$DOCKER_CALL_LOG"
 exit "${CRON_SWEEP_EXIT:-0}"
+"""
+
+# Stands in for scripts/check-skill-declarations.sh: logs, then exits with
+# SKILL_SWEEP_EXIT (default 0, every skill matches its declaration).
+SKILL_SWEEP_SH = """#!/bin/sh
+echo "skill-declarations" >> "$DOCKER_CALL_LOG"
+exit "${SKILL_SWEEP_EXIT:-0}"
 """
 
 # Stands in for scripts/ledger-persona/ledger-persona.py: logs the command it
@@ -311,6 +319,7 @@ def full_deploy(
     stub(fake / "scripts/deploy-grafana-oidc.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/render-heartbeat.sh", LOGGING_SH % "render-heartbeat")
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
+    stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/ops-door/install-ops-door.sh", "#!/bin/sh\nexit 0\n")
@@ -474,6 +483,17 @@ def test_cron_declaration_drift_fails_the_deploy_after_the_rest_ran(
     assert "builder-gc" in trace and "tmp-scratch" in trace
     assert (r.returncode == 0) is ok, r.stdout + r.stderr
     assert ("cron declarations:" in r.stderr) is not ok
+
+
+@pytest.mark.parametrize(("sweep_exit", "ok"), [(0, True), (1, False), (3, False)])
+def test_skill_declaration_drift_fails_the_deploy_after_the_rest_ran(
+    env, tmp_path, sweep_exit, ok
+):
+    r, trace, _ = full_deploy({**env, "SKILL_SWEEP_EXIT": str(sweep_exit)}, tmp_path)
+    assert trace.count("skill-declarations") == 1
+    assert "builder-gc" in trace and "tmp-scratch" in trace
+    assert (r.returncode == 0) is ok, r.stdout + r.stderr
+    assert ("skill declarations:" in r.stderr) is not ok
 
 
 @pytest.mark.parametrize("installed", [True, False])
@@ -1125,40 +1145,37 @@ def test_platform_config_is_not_applied_while_the_gateway_never_listens(env):
 YT_PAYLOAD = b"#!/usr/bin/env python3\nprint('yt-dlp stub')\n"
 
 
-def post_up_ytt(env, tmp_path, ensure=None, curl_fail=False, blocks=None):
+def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None):
     """Run the post_up phase against a scratch repo; return (result, failures, state).
 
-    The scratch repo carries the real skill and the real ensure script with its
-    yt-dlp pin moved to YT_PAYLOAD's sum (curl, on PATH, serves that payload),
-    or `ensure` as the script body instead. It also carries the real shared
-    persona block installer and its blocks, or `blocks` as the installer's body.
-    The gateway state dir holds a stale copy of the skill and an openclaw.json.
+    The scratch repo carries the real skills, the real reconciler and
+    ensure-skills.sh, and the real manifest minus its upstream rows (the
+    network), with youtube-transcript's yt-dlp fetch served from a local file
+    holding YT_PAYLOAD and pinned to `yt_sha` (YT_PAYLOAD's sum by default). It
+    also carries the real shared persona block installer and its blocks, or
+    `blocks` as the installer's body, and `doc_door` as the doc-door job
+    script's body. The gateway state dir holds a stale copy
+    of the skill and an openclaw.json.
     """
     bin_dir = Path(env["PATH"].split(":")[0])
     stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
     payload = tmp_path / "yt-payload"
-    payload.write_bytes(YT_PAYLOAD)
-    stub(
-        bin_dir / "curl",
-        '#!/bin/sh\necho "curl $*" >> "$DOCKER_CALL_LOG"\n'
-        '[ -z "$CURL_FAIL" ] || exit 22\n'
-        'while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done\n'
-        f'cp "{payload}" "$out"\n',
-    )
+    if not payload.exists():
+        payload.write_bytes(YT_PAYLOAD)
     fake = tmp_path / "ytt-repo"
-    shutil.copytree(
-        REPO / "skills/youtube-transcript",
-        fake / "skills/youtube-transcript",
-        dirs_exist_ok=True,
-    )
-    for skill in ("video-eval", "job-queue"):
-        shutil.copytree(
-            REPO / "skills" / skill, fake / "skills" / skill, dirs_exist_ok=True
-        )
-    (fake / "scripts").mkdir(parents=True, exist_ok=True)
+    shutil.copytree(REPO / "skills", fake / "skills", dirs_exist_ok=True)
+    (fake / "scripts/skills").mkdir(parents=True, exist_ok=True)
+    shutil.copy(REPO / "scripts/skills/reconcile.py", fake / "scripts/skills")
+    rows = yaml.safe_load((REPO / "scripts/skills/manifest.yaml").read_text())["skills"]
+    rows = [r for r in rows if "upstream" not in r]
+    for r in rows:
+        if r["name"] == "youtube-transcript":
+            (fetch,) = r["fetch"]
+            fetch["url"] = payload.as_uri()
+            fetch["sha256"] = yt_sha or hashlib.sha256(YT_PAYLOAD).hexdigest()
+    (fake / "scripts/skills/manifest.yaml").write_text(yaml.safe_dump({"skills": rows}))
     for name in (
-        "ensure-video-eval.sh",
-        "ensure-job-queue.sh",
+        "ensure-skills.sh",
         "ensure-learnclaw.sh",
         "ensure-dev-problem-block.sh",
     ):
@@ -1174,24 +1191,16 @@ def post_up_ytt(env, tmp_path, ensure=None, curl_fail=False, blocks=None):
     stub(fake / "scripts/lib/install-stamp.sh", "#!/bin/sh\nexit 0\n")
     # The doc-door script drives the gateway container; its own tests cover it.
     # So does the reader agent's (its own tests: test_reader_agent.py), and the
-    # intake door's (test_intake_door.py), and the needs-you skill's
-    # (test_needs_you.py).
+    # intake door's (test_intake_door.py).
     for name in (
         "ensure-doc-door.sh",
-        "ensure-needs-you.sh",
         "ensure-reader-agent.sh",
         "ensure-intake-door.sh",
     ):
         (fake / "scripts" / name).write_text("#!/bin/sh\nexit 0\n")
         (fake / "scripts" / name).chmod(0o755)
-    script = fake / "scripts/ensure-youtube-transcript.sh"
-    if ensure is None:
-        text = (REPO / "scripts/ensure-youtube-transcript.sh").read_text()
-        pin = next(ln for ln in text.splitlines() if ln.startswith("YT_DLP_SHA256="))
-        ensure = text.replace(
-            pin, f'YT_DLP_SHA256="{hashlib.sha256(YT_PAYLOAD).hexdigest()}"'
-        )
-    stub(script, ensure)
+    if doc_door is not None:
+        stub(fake / "scripts/ensure-doc-door.sh", doc_door)
     state = tmp_path / "gw-state"
     (state / "skills/youtube-transcript").mkdir(parents=True, exist_ok=True)
     (state / "skills/youtube-transcript/SKILL.md").write_text("stale\n")
@@ -1209,7 +1218,6 @@ printf 'failure: %s\\n' "${{DEPLOY_FAILURES[@]}}"
             **env,
             "REPO_DIR": str(fake),
             "OPENCLAW_CONFIG_DIR": str(state),
-            "CURL_FAIL": "1" if curl_fail else "",
         },
         capture_output=True,
         text=True,
@@ -1223,7 +1231,7 @@ printf 'failure: %s\\n' "${{DEPLOY_FAILURES[@]}}"
     return r, failures, state
 
 
-def test_post_up_installs_the_repo_youtube_transcript_skill_into_the_shared_dir(
+def test_post_up_installs_the_declared_youtube_transcript_skill_into_the_shared_dir(
     env, tmp_path
 ):
     r, failures, state = post_up_ytt(env, tmp_path)
@@ -1235,21 +1243,44 @@ def test_post_up_installs_the_repo_youtube_transcript_skill_into_the_shared_dir(
             REPO / "skills/youtube-transcript" / f
         ).read_bytes()
     assert (dest / "yt-dlp").read_bytes() == YT_PAYLOAD
-    # The deploy only reads allowlists; openclaw.json stays as it was.
+    # The deploy never writes an allowlist; openclaw.json stays as it was.
     assert (state / "openclaw.json").read_text() == '{"agents": {"entries": {}}}\n'
-    assert "no running openclaw-gateway container; allowlists not checked" in r.stdout
-    # Installed before the health checks, so doctor sees the current skill.
-    calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
-    curl = next(i for i, c in enumerate(calls) if c.startswith("curl "))
-    doctor = next(i for i, c in enumerate(calls) if c.endswith("openclaw-cli doctor"))
-    assert curl < doctor
+
+
+def test_post_up_installs_the_skills_before_the_doc_door_job_and_the_health_checks(
+    env, tmp_path
+):
+    # The doc-door job's gate needs door.py in the reader's workspace, and
+    # doctor must see the current skills.
+    (tmp_path / "gw-state/agents/reader/workspace").mkdir(parents=True)
+    door = "$OPENCLAW_CONFIG_DIR/agents/reader/workspace/skills/doc-door/door.py"
+    r, _, _ = post_up_ytt(
+        env,
+        tmp_path,
+        doc_door=f'#!/bin/sh\ntest -f "{door}" && echo "doc-door job: door.py present" '
+        '>> "$DOCKER_CALL_LOG"\nexit 0\n',
+    )
+    # The scratch box runs no gateway, so doc-door's setup steps report a
+    # failure; its files are copied first, and the phase goes on.
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    # The learnclaw contract makes its workspace before the skills go in.
+    assert (
+        out.index("learnclaw contract ->")
+        < out.index("declared skills ->")
+        < out.index("doc-door job ->")
+        < out.index("openclaw doctor")
+    )
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
+    assert calls.index("doc-door job: door.py present") < calls.index(
+        "openclaw-cli doctor"
+    )
 
 
 def test_post_up_installs_the_video_eval_skill_into_kits_workspace(env, tmp_path):
     kit = tmp_path / "gw-state/agents/kit/workspace"
-    (kit / "skills/reel-claim-check").mkdir(parents=True)
+    kit.mkdir(parents=True)
     (kit / "SOUL.md").write_text("# SOUL.md - Kit\n")
-    (kit / "skills/reel-claim-check/reel.py").write_text("old\n")
     r, failures, _ = post_up_ytt(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert failures == []
@@ -1257,10 +1288,9 @@ def test_post_up_installs_the_video_eval_skill_into_kits_workspace(env, tmp_path
         assert (kit / "skills/video-eval" / f).read_bytes() == (
             REPO / "skills/video-eval" / f
         ).read_bytes()
-    assert not (kit / "skills/reel-claim-check").exists()  # the skill it replaced
 
 
-def test_post_up_installs_the_shared_job_queue_before_its_first_consumer(env, tmp_path):
+def test_post_up_installs_the_shared_job_queue(env, tmp_path):
     r, failures, state = post_up_ytt(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert failures == []
@@ -1268,36 +1298,33 @@ def test_post_up_installs_the_shared_job_queue_before_its_first_consumer(env, tm
         assert (state / "skills/job-queue" / f).read_bytes() == (
             REPO / "skills/job-queue" / f
         ).read_bytes()
-    out = r.stdout
-    assert out.index("job queue installed") < out.index("video-eval skill ->")
 
 
-def test_post_up_skips_the_video_eval_skill_on_a_box_without_kit(env, tmp_path):
+def test_post_up_skips_kits_skills_on_a_box_without_kit(env, tmp_path):
     r, failures, state = post_up_ytt(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert failures == []
-    assert "no workspace for agent 'kit'" in r.stdout
+    assert "video-eval: skip, no workspace for agent kit" in r.stdout
     assert not (state / "agents").exists()
 
 
 def test_post_up_youtube_transcript_install_converges_without_a_download(env, tmp_path):
     post_up_ytt(env, tmp_path)
-    r, failures, _ = post_up_ytt(env, tmp_path, curl_fail=True)
+    (tmp_path / "yt-payload").unlink()  # a second download would fail
+    (tmp_path / "yt-payload").write_bytes(b"not yt-dlp")
+    r, failures, state = post_up_ytt(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert failures == []
-    assert "already in place" in r.stdout
-    calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
-    assert len([c for c in calls if c.startswith("curl ")]) == 1
+    assert (state / "skills/youtube-transcript/yt-dlp").read_bytes() == YT_PAYLOAD
 
 
-def test_post_up_youtube_transcript_failure_fails_the_deploy_but_not_the_phase(
+def test_post_up_skill_install_failure_fails_the_deploy_but_not_the_phase(
     env, tmp_path
 ):
-    # A download that fails the pinned checksum (the real pin, the stub payload).
-    real = (REPO / "scripts/ensure-youtube-transcript.sh").read_text()
-    r, failures, state = post_up_ytt(env, tmp_path, ensure=real)
+    # A download that fails the pinned checksum.
+    r, failures, state = post_up_ytt(env, tmp_path, yt_sha="0" * 64)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert failures == ["youtube-transcript skill install failed (output above)"]
+    assert failures == ["skill install failed (output above)"]
     assert not (state / "skills/youtube-transcript/yt-dlp").exists()
     # The rest of post_up still ran.
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
@@ -1326,9 +1353,7 @@ def test_post_up_installs_the_shared_persona_blocks_then_checks_them(env, tmp_pa
     assert out.count("agent 'kit': receipts block unchanged") == 1
     assert out.index("block installed") < out.index("block unchanged")
     # After the agent installs that rewrite a SOUL.md, before the health checks.
-    assert out.index("learnclaw contract and skill ->") < out.index(
-        "shared persona blocks ->"
-    )
+    assert out.index("declared skills ->") < out.index("shared persona blocks ->")
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
     assert "openclaw-cli doctor" in calls
 
@@ -1561,11 +1586,12 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("scripts/deploy-openclaw.sh", True),
         ("scripts/deploy-trusted-proxies.sh", True),
         ("scripts/memory-audit/run.sh", True),
-        ("scripts/ensure-youtube-transcript.sh", True),
-        ("scripts/ensure-video-eval.sh", True),
+        ("scripts/ensure-skills.sh", True),
+        ("scripts/skills/manifest.yaml", True),
+        ("scripts/skills/reconcile.py", True),
+        ("scripts/check-skill-declarations.sh", False),
         ("skills/video-eval/video.py", True),
         ("skills/video-eval/rubric.md", True),
-        ("scripts/ensure-job-queue.sh", True),
         ("skills/job-queue/jobq.py", True),
         ("scripts/ensure-video-drop-door.sh", True),
         ("scripts/ensure-learnclaw.sh", True),
@@ -1739,6 +1765,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/deploy-grafana-oidc.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/render-heartbeat.sh", LOGGING_SH % "render-heartbeat")
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
+    stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/ops-door/install-ops-door.sh", "#!/bin/sh\nexit 0\n")

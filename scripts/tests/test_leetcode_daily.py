@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import skill_install
 
 REPO = Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills/leetcode-daily"
@@ -699,26 +700,9 @@ def test_the_checkin_dry_run_edits_nothing_and_a_missing_row_is_an_error(tmp_pat
 def test_the_install_puts_the_skill_in_the_workspace(tmp_path):
     ws = tmp_path / "state/agents/learnclaw/workspace"
     ws.mkdir(parents=True)
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    for name, body in (
-        ("docker", "#!/bin/sh\nexit 0\n"),
-        ("curl", "#!/bin/sh\nexit 22\n"),
-    ):
-        (bindir / name).write_text(body)
-        (bindir / name).chmod(0o755)
-    r = subprocess.run(
-        ["bash", str(REPO / "scripts/ensure-learnclaw.sh")],
-        env={
-            **os.environ,
-            "PATH": f"{bindir}:{os.environ['PATH']}",
-            "OPENCLAW_CONFIG_DIR": str(tmp_path / "state"),
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert r.returncode == 0, r.stderr
+    for name in ("leetcode-daily", "learning-record"):
+        r = skill_install.install(tmp_path, name, tmp_path / "state")
+        assert r.returncode == 0, r.stderr
     for f in ("SKILL.md", "problems.json", "daily.py"):
         assert (ws / "skills/leetcode-daily" / f).read_bytes() == (
             SKILL / f
@@ -726,3 +710,7 @@ def test_the_install_puts_the_skill_in_the_workspace(tmp_path):
     assert os.access(ws / "skills/leetcode-daily/daily.py", os.X_OK)
     # It sits next to learning-record, where daily.py finds record.py.
     assert (ws / "skills/learning-record/record.py").is_file()
+    agents = {
+        skill_install.row(n)["agent"] for n in ("leetcode-daily", "learning-record")
+    }
+    assert agents == {"learnclaw"}

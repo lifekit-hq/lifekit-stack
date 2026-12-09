@@ -1,0 +1,202 @@
+# The OpenClaw skills the repo declares (issue 842, stage 2 of 3; issue 912).
+#
+# A skill is files in the gateway state dir plus whether an agent sees it. This
+# file is their one declaration, and scripts/skills/reconcile.py is the one
+# reconciler:
+#   reconcile.py --check   read-only; deploy.sh runs it on every deploy and goes
+#                          red on drift
+#   reconcile.py apply     installs the declared files (and fetches, upstream
+#                          copies, setup), then checks; the deploy's OpenClaw
+#                          phase runs it through scripts/ensure-skills.sh
+#   reconcile.py --list    the declared rows, with no gateway
+#
+# Which skills an agent sees is its allowlist, agents.entries.<id>.skills: host
+# state, an operator patch. The reconciler never writes it; --check reports a
+# declared skill the agent cannot see, and prints the patch that would fix it.
+#
+# Field reference:
+#   name      the skill's name, its directory under skills/ (unique)
+#   agent     the agent that sees it, or a list of agents
+#   source    workspace: <state>/agents/<agent>/workspace/skills/<name>, one
+#             copy per agent; managed: <state>/skills/<name>, one shared copy
+#   enabled   true: the agent sees it (on its allowlist, not disabled, every
+#             requirement met); false: installed, but the agent must not see it
+#   files     {<file under skills/<name>>: <mode>}, copied byte for byte
+#   fetch     [{file, url, sha256, mode}]: a pinned download beside the files
+#   upstream  {url, prefix, commit, files: {<path>: <sha256>}}: the skill is a
+#             pinned upstream tarball's directory, installed unedited; prefix
+#             is that directory inside the tarball, and a .commit file records
+#             the commit installed
+#   setup     [{why, run, optional}]: argv run in the gateway after the files,
+#             on apply only; a failure fails the apply unless optional
+#   probe     [{why, run, if_exists}]: a read-only argv run in the gateway on
+#             --check (and after apply); a non-zero exit is drift. With
+#             if_exists, it runs only when that path exists in the gateway.
+#
+# In run and if_exists, {skill} is the skill's directory in the gateway and
+# {workspace} the agent's workspace there. Modes are strings ("0644").
+#
+# Bump a pin (yt-dlp, the learnharness commit) by editing it here and merging:
+# the deploy fetches the new one, checks its sum, and keeps the old copy on a
+# mismatch.
+
+skills:
+  # Kit's needs-you ledger writer (docs/runbook.md, "Kit's needs-you decisions
+  # and the daily digest"). The probe reads the ledger back, the file the fleet
+  # publisher reads; it never writes it.
+  - name: needs-you
+    agent: kit
+    source: workspace
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      needs_you.py: "0755"
+    probe:
+      - why: kit's needs-you ledger reads back (needs_you.py list)
+        run: [python3, "{skill}/needs_you.py", list]
+        if_exists: "{workspace}/needs-you"
+
+  # The gateway half of the Kit relay (docs/runbook.md, "Kit's second-mate relay").
+  - name: secondmate-relay
+    agent: kit
+    source: workspace
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      relay.sh: "0755"
+      needs-you-digest.mjs: "0644"
+
+  # Kit's workout log and wger client (docs/runbook.md, "Kit's workout log").
+  # Its wger token is the apiKey SecretRef in platform.patch.json.
+  - name: workout-log
+    agent: kit
+    source: workspace
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      wger.py: "0755"
+
+  # Video evaluation (docs/runbook.md, "Video evaluation"): queues on job-queue
+  # and imports youtube-transcript's media.py, both below.
+  - name: video-eval
+    agent: kit
+    source: workspace
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      video.py: "0755"
+      rubric.md: "0644"
+
+  # Captions through the PC (docs/runbook.md, "YouTube transcripts through the
+  # PC"), with the pinned yt-dlp zipapp beside it. The sum is the release's
+  # SHA2-256SUMS line for yt-dlp.
+  - name: youtube-transcript
+    agent: [kit, career, finance]
+    source: managed
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      transcript.py: "0755"
+      media.py: "0644"
+    fetch:
+      - file: yt-dlp
+        url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp
+        sha256: 1fa6733c37ea6fb51c99ad8fe785e7b7e5f3246c9b980230329d4fb72ed8d4d6
+        mode: "0755"
+
+  # The shared job queue (docs/runbook.md, "Shared job queue"). Its drain row,
+  # which runs drain-gate.js, is in scripts/cron/manifest.yaml.
+  - name: job-queue
+    agent: kit
+    source: managed
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      jobq.py: "0755"
+      drain-gate.js: "0644"
+
+  # The document door (docs/runbook.md, "Document door"), in the reader's
+  # workspace. Its row and gate are scripts/ensure-doc-door.sh and
+  # scripts/cron/manifest.yaml. MarkItDown is pinned in the job's own venv in the
+  # state dir (mode 700); rclone, pinned in drive_upload.py, is an optional
+  # add-on whose failure leaves the report copies off.
+  - name: doc-door
+    agent: reader
+    source: workspace
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      door.py: "0755"
+      drive_upload.py: "0755"
+    setup:
+      - why: MarkItDown 0.1.9 in the door's own venv
+        run:
+          - sh
+          - -c
+          - |
+            set -e
+            install -d -m 700 "$1" "$1/documents" "$1/reports"
+            have="$("$1/venv/bin/pip" show markitdown 2>/dev/null | sed -n "s/^Version: //p")"
+            if [ "$have" = "$2" ]; then
+              echo "markitdown $2 already in place"
+            else
+              python3 -m venv "$1/venv"
+              "$1/venv/bin/pip" install --quiet --no-cache-dir "markitdown[pdf,docx,xlsx,pptx]==$2"
+              echo "markitdown $2 installed"
+            fi
+          - sh
+          - /home/node/.life-state/doc-door
+          - 0.1.9
+      - why: rclone for the report copies in Drive
+        run: [python3, "{skill}/drive_upload.py", install-rclone]
+        optional: true
+      - why: the report copies' consent
+        run: [python3, "{skill}/drive_upload.py", status]
+        optional: true
+    probe:
+      - why: MarkItDown 0.1.9 in the door's venv
+        run:
+          - sh
+          - -c
+          - >-
+            test "$("$1/venv/bin/pip" show markitdown 2>/dev/null | sed -n "s/^Version: //p")" = "$2"
+          - sh
+          - /home/node/.life-state/doc-door
+          - 0.1.9
+
+  # learnclaw's skills (docs/runbook.md, "learnclaw (the learning loop)"); its
+  # contract is scripts/ensure-learnclaw.sh.
+  - name: learning-record
+    agent: learnclaw
+    source: workspace
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      record.py: "0755"
+
+  - name: leetcode-daily
+    agent: learnclaw
+    source: workspace
+    enabled: true
+    files:
+      SKILL.md: "0644"
+      problems.json: "0644"
+      daily.py: "0755"
+
+  # LearnHarness's own agent skill, adopted as it is (2026-11-09): fetched at a
+  # pinned commit (v0.5.0) and checked file by file, never vendored or edited.
+  - name: learnharness
+    agent: learnclaw
+    source: workspace
+    enabled: true
+    upstream:
+      url: https://codeload.github.com/amosblomqvist/learnharness/tar.gz/713377f366771e3e4730e6acd1bc290e0ebc6d6e
+      prefix: learnharness-713377f366771e3e4730e6acd1bc290e0ebc6d6e/skills/learnharness
+      commit: 713377f366771e3e4730e6acd1bc290e0ebc6d6e
+      files:
+        LICENSE: 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
+        SKILL.md: 0f29a1a5bd9c6f629d76ec442c78799b9d95a83a0322c3a84e71c2c442df09bb
+        references/data-format.md: b34f020e9cca38950548c9e21e8cdf86df35d781154bcf2942fe3e323553d926
+        scripts/_data.py: fb4abe3f3e99133a9f5a6e28a0733437d1ec37b5e92ba8413102911145cd2883
+        scripts/graph.py: 95d05acebef77764a215439a95b39b1bc0a81d2595c67349d90053e548e236ed
+        scripts/sessions.py: 864368dfde5a8c7550ebf80ec77671d9f159f80c0859b248cce20fe799b95dc7

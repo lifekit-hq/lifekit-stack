@@ -45,7 +45,8 @@
 #                      model ({{cron_model}}, or it with @anthropic:api-key);
 #                      a row naming no agent counts as the first one
 #
-# Skills (stage 2) and agents (stage 3) follow in their own issues.
+# Skills (stage 2) are scripts/skills/manifest.yaml; agents (stage 3) follow in
+# their own issue.
 
 rules:
   delivery_channels: [telegram]
@@ -100,7 +101,8 @@ jobs:
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
   # Runs as the reader agent (docs/runbook.md, "Reader agent"); deploy's
-  # ensure-doc-door.sh installs the skill and the gate and sets the same row.
+  # ensure-doc-door.sh installs the gate and sets the same row; the skill is
+  # declared in scripts/skills/manifest.yaml.
   - name: doc-door
     agent: reader
     enabled: true

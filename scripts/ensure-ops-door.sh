@@ -32,7 +32,7 @@ probe='fetch("http://127.0.0.1:8097/ready").then((r) => process.exit(r.ok ? 0 : 
 deadline=$((SECONDS + WAIT))
 until docker exec "$CONTAINER" node -e "$probe" >/dev/null 2>&1; do
   if (( SECONDS >= deadline )); then
-    echo "ops-door: /ready did not answer 200 within ${WAIT}s - the queue script (skills/job-queue, installed by scripts/ensure-job-queue.sh) or the store directory (/var/lib/lifekit/job-queue) is missing or not writable by the container; see docs/runbook.md \"Ops door\"" >&2
+    echo "ops-door: /ready did not answer 200 within ${WAIT}s - the queue script (skills/job-queue, installed by scripts/ensure-skills.sh) or the store directory (/var/lib/lifekit/job-queue) is missing or not writable by the container; see docs/runbook.md \"Ops door\"" >&2
     exit 1
   fi
   sleep 2

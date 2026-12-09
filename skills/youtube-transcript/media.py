@@ -3,8 +3,8 @@ check of the egress through the owner's PC, YouTube captions, .vtt to text,
 the pinned yt-dlp and its downloads, and ffmpeg plus whisper for audio.
 
 It lives in the youtube-transcript skill beside the pinned yt-dlp, so
-scripts/ensure-youtube-transcript.sh installs both into the gateway's shared
-skills directory: transcript.py imports it from beside itself, video.py from
+scripts/ensure-skills.sh installs both into the gateway's shared skills
+directory (scripts/skills/manifest.yaml): transcript.py imports it from beside itself, video.py from
 there. Stdlib only. The proxy is always the caller's: the youtube-transcript
 skill's tunnel (YT_TRANSCRIPT_PROXY), or the job queue's egress.
 
@@ -97,7 +97,7 @@ def yt_dlp_cmd() -> list[str]:
     explicit = os.environ.get("YT_DLP")
     if explicit:
         return [explicit]
-    # The pinned yt-dlp ensure-youtube-transcript.sh installs: one pin to bump.
+    # The pinned yt-dlp the skill manifest fetches: one pin to bump.
     for candidate in (
         Path(__file__).resolve().parent / "yt-dlp",
         Path.home() / ".openclaw" / "skills" / "youtube-transcript" / "yt-dlp",

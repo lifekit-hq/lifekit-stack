@@ -84,7 +84,7 @@ class Box:
             self.env["CRON_MANIFEST"] = str(path)
         else:
             # The drain's gate ships with its skill, which the deploy installs
-            # (ensure-job-queue.sh) before the cron rows are reconciled.
+            # (scripts/ensure-skills.sh) before the cron rows are reconciled.
             gate = self.state / "skills/job-queue/drain-gate.js"
             gate.parent.mkdir(parents=True)
             gate.write_text((REPO / "skills/job-queue/drain-gate.js").read_text())

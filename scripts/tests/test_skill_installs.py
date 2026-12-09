@@ -1,6 +1,7 @@
-"""Every skills/<dir> is installed by some script, and its vault paths exist.
+"""Every skills/<dir> is declared for install, and its vault paths exist.
 
-Install = a scripts/ensure-*.sh or scripts/deploy-openclaw.sh names `skills/<dir>`.
+Declared = a row of scripts/skills/manifest.yaml names it (scripts/ensure-skills.sh
+installs every row; issue 912).
 Vault paths = `~/memory/<path>` mentions in a skill's files, resolved against the vault
 copy on the host (`/srv/memory`, or `$LIFEKIT_VAULT_COPY`); skipped when no copy is there.
 """
@@ -12,6 +13,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 # Documented as not installed by the stack (skills/README.md, docs/runbook.md "not on Kit's path").
@@ -20,18 +22,12 @@ VAULT_REF = re.compile(r"~/memory/([A-Za-z0-9_][A-Za-z0-9_./-]*[A-Za-z0-9_])")
 TEXT = {".md", ".py", ".sh", ".js", ".mjs", ".yaml", ".yml", ".json"}
 
 
-def uninstalled(skills: Path, scripts: Path) -> list[str]:
-    text = "".join(
-        p.read_text()
-        for p in [*scripts.glob("ensure-*.sh"), scripts / "deploy-openclaw.sh"]
-        if p.exists()
-    )
+def uninstalled(skills: Path, manifest: Path) -> list[str]:
+    declared = {row["name"] for row in yaml.safe_load(manifest.read_text())["skills"]}
     return sorted(
         d.name
         for d in skills.iterdir()
-        if d.is_dir()
-        and d.name not in NOT_INSTALLED_OK
-        and f"skills/{d.name}" not in text
+        if d.is_dir() and d.name not in NOT_INSTALLED_OK and d.name not in declared
     )
 
 
@@ -47,41 +43,41 @@ def missing_vault_paths(skills: Path, vault: Path) -> list[str]:
 
 
 def test_blocked_case_uninstalled_skill_and_dangling_vault_path(tmp_path):
-    skills, scripts, vault = (
+    skills, manifest, vault = (
         tmp_path / "skills",
-        tmp_path / "scripts",
+        tmp_path / "manifest.yaml",
         tmp_path / "vault",
     )
-    for d in (skills / "wired", skills / "orphan", scripts, vault / "system"):
+    for d in (skills / "wired", skills / "orphan", vault / "system"):
         d.mkdir(parents=True)
-    (scripts / "ensure-wired.sh").write_text("install skills/wired\n")
+    manifest.write_text("skills:\n  - name: wired\n")
     (skills / "wired/SKILL.md").write_text(
         "reads ~/memory/system/gone.md and ~/memory/system/ok.md\n"
     )
     (vault / "system/ok.md").write_text("x")
-    assert uninstalled(skills, scripts) == ["orphan"]
+    assert uninstalled(skills, manifest) == ["orphan"]
     assert missing_vault_paths(skills, vault) == [
         "wired/SKILL.md: ~/memory/system/gone.md"
     ]
 
 
 def test_allowed_case_synthetic(tmp_path):
-    skills, scripts, vault = (
+    skills, manifest, vault = (
         tmp_path / "skills",
-        tmp_path / "scripts",
+        tmp_path / "manifest.yaml",
         tmp_path / "vault",
     )
-    for d in (skills / "wired", scripts, vault / "system"):
+    for d in (skills / "wired", vault / "system"):
         d.mkdir(parents=True)
-    (scripts / "ensure-wired.sh").write_text("install skills/wired\n")
+    manifest.write_text("skills:\n  - name: wired\n")
     (skills / "wired/SKILL.md").write_text("reads ~/memory/system/ok.md\n")
     (vault / "system/ok.md").write_text("x")
-    assert uninstalled(skills, scripts) == []
+    assert uninstalled(skills, manifest) == []
     assert missing_vault_paths(skills, vault) == []
 
 
 def test_every_skill_in_the_repo_is_installed():
-    assert uninstalled(REPO / "skills", REPO / "scripts") == []
+    assert uninstalled(REPO / "skills", REPO / "scripts/skills/manifest.yaml") == []
 
 
 # Issue 918 moved the learning page into its own directory; the vault move is the

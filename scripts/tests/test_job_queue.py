@@ -1,4 +1,4 @@
-"""The shared job queue, its drain gate and its ensure script (docs/runbook.md,
+"""The shared job queue, its drain gate and its install (docs/runbook.md,
 "Shared job queue").
 
 The egress is a fake SOCKS5 or HTTP proxy on loopback, so nothing here leaves
@@ -23,10 +23,10 @@ import time
 from pathlib import Path
 
 import pytest
+import skill_install
 
 REPO = Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills/job-queue"
-ENSURE = REPO / "scripts/ensure-job-queue.sh"
 
 _SPEC = importlib.util.spec_from_file_location("jobq", SKILL / "jobq.py")
 jobq = importlib.util.module_from_spec(_SPEC)
@@ -918,76 +918,45 @@ def test_the_gate_fires_only_on_a_ready_job_and_throws_on_anything_odd(out, want
     assert (json.loads(r.stdout) if r.stdout.startswith("{") else r.stdout) == want
 
 
-# --- the ensure script ---------------------------------------------------------------------------
-
-DOCKER = """#!/bin/sh
-case "$1" in
-  ps) [ -n "$GATEWAY" ] && echo "$GATEWAY" ;;
-  exec)
-    case "$*" in
-      *"cron list"*) echo '{"jobs":[]}' ;;
-      *node*) cat >/dev/null; printf %s "$CRON_ROW" ;;
-    esac ;;
-esac
-exit 0
-"""
+# --- the install (a row of scripts/skills/manifest.yaml, issue 912) ------------------------------
 
 
-def _ensure(tmp_path, *, gateway="", row="missing"):
+def _install(tmp_path):
     state = tmp_path / "state"
-    bindir = tmp_path / "dbin"
-    bindir.mkdir(exist_ok=True)
-    (bindir / "docker").write_text(DOCKER)
-    (bindir / "docker").chmod(0o755)
-    r = subprocess.run(
-        ["bash", str(ENSURE)],
-        env={
-            **os.environ,
-            "PATH": f"{bindir}:{os.environ['PATH']}",
-            "OPENCLAW_CONFIG_DIR": str(state),
-            "GATEWAY": gateway,
-            "CRON_ROW": row,
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return r, state / "skills/job-queue"
+    state.mkdir(exist_ok=True)
+    return skill_install.install(
+        tmp_path, "job-queue", state
+    ), state / "skills/job-queue"
 
 
-def test_ensure_installs_the_queue_into_the_shared_skills_dir(tmp_path):
-    r, dest = _ensure(tmp_path)
+def test_the_declared_queue_installs_into_the_shared_skills_dir(tmp_path):
+    r, dest = _install(tmp_path)
     assert r.returncode == 0, r.stderr
     for name in ("SKILL.md", "jobq.py", "drain-gate.js"):
         assert (dest / name).read_bytes() == (SKILL / name).read_bytes()
     assert os.access(dest / "jobq.py", os.X_OK)
-    assert "drain cron not checked" in r.stdout
 
 
-def test_ensure_converges_on_a_rerun(tmp_path):
-    _, dest = _ensure(tmp_path)
+def test_the_install_converges_on_a_rerun(tmp_path):
+    _, dest = _install(tmp_path)
     (dest / "drain-gate.js").write_text("stale\n")
-    r, dest = _ensure(tmp_path)
+    r, dest = _install(tmp_path)
     assert r.returncode == 0
     assert (dest / "drain-gate.js").read_bytes() == (
         SKILL / "drain-gate.js"
     ).read_bytes()
 
 
-@pytest.mark.parametrize(
-    "row,said",
-    [
-        ("missing", "'job-queue-drain' is not set up - nothing drains the queue"),
-        ("enabled same", "'job-queue-drain' is enabled and runs the shipped gate"),
-        ("enabled differs", "runs a gate that DIFFERS from drain-gate.js"),
-        ("disabled same", "'job-queue-drain' is disabled - nothing drains the queue"),
-        ("", "could not read the gateway's cron list"),
-    ],
-)
-def test_ensure_reports_the_drain_row_without_touching_it(tmp_path, row, said):
-    r, _ = _ensure(tmp_path, gateway="abc123", row=row or "unknown")
-    assert r.returncode == 0, r.stderr
-    assert said in r.stdout
+def test_the_drain_row_is_declared_in_the_cron_manifest():
+    yaml = pytest.importorskip("yaml")
+    rows = yaml.safe_load((REPO / "scripts/cron/manifest.yaml").read_text())["jobs"]
+    (row,) = [r for r in rows if r["name"] == "job-queue-drain"]
+    assert row["enabled"] is True
+    assert row["trigger"]["source"] == "skills/job-queue/drain-gate.js"
+    assert (
+        row["trigger"]["script"]
+        == "/home/node/.openclaw/skills/job-queue/drain-gate.js"
+    )
 
 
 def test_the_skill_frontmatter_parses():

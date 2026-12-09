@@ -40,8 +40,8 @@
 # pings the owner on any send.
 #
 # The ledger and fleet reads are not done by the model: the digest turn runs
-# skills/secondmate-relay/needs-you-digest.mjs (installed by
-# ensure-secondmate-relay.sh) and writes the message from its compact output.
+# skills/secondmate-relay/needs-you-digest.mjs (declared in
+# scripts/skills/manifest.yaml, installed by ensure-skills.sh) and writes the message from its compact output.
 #
 # Why a script and not config: cron jobs live in the gateway's SQLite state,
 # not in openclaw.json — same split as the other ensure-*.sh scripts. This
@@ -296,7 +296,7 @@ fi
 # fires the reader only when mail arrived in its window (or the check could not
 # say), so an empty window costs no model turn (docs/runbook.md, "Gates for the
 # scheduled mail jobs"). door.py is the doc-door skill's, installed in the reader
-# agent's workspace by ensure-doc-door.sh; with the reader not installed, or the
+# agent's workspace by ensure-skills.sh; with the reader not installed, or the
 # skill not there yet, the job stays ungated and the digest prompt is unchanged.
 READER_GATED=0
 if [ "$READER_AGENT" = reader ] \
@@ -304,7 +304,7 @@ if [ "$READER_AGENT" = reader ] \
   READER_GATED=1
   [ "$CRON_CHECK" = 1 ] || install -D -m 0644 "$gate_src" "$gate_dest/mail.js"
 else
-  echo "mail reader gate not installed: needs the reader agent and its doc-door skill (run ensure-doc-door.sh); the reader job runs every tick"
+  echo "mail reader gate not installed: needs the reader agent and its doc-door skill (run ensure-skills.sh); the reader job runs every tick"
 fi
 
 # 1. The mail reader: look it up, create it when absent, converge it.

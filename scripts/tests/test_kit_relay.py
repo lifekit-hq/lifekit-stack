@@ -20,13 +20,13 @@ import time
 from pathlib import Path
 
 import pytest
+import skill_install
 
 REPO = Path(__file__).resolve().parents[2]
 RELAY_DIR = REPO / "scripts/kit-relay"
 INSTALLER = RELAY_DIR / "install-kit-relay.sh"
 CLIENT = REPO / "skills/secondmate-relay/relay.sh"
 SKILL_MD = REPO / "skills/secondmate-relay/SKILL.md"
-ENSURE = REPO / "scripts/ensure-secondmate-relay.sh"
 COMPOSE = REPO / "compose/openclaw/docker-compose.yml"
 CONF = "/run/lifekit/kit-relay/ssh_config"
 
@@ -999,39 +999,13 @@ def test_client_through_the_forced_command_sends_once(relay, tmp_path):
 # ─── the skill and its wiring ────────────────────────────────────────────────
 
 
-FAKE_DOCKER = """#!/bin/sh
-case "$1" in
-  ps) [ -n "$FAKE_GATEWAY" ] && echo "$FAKE_GATEWAY" ;;
-  exec) printf '%s' "$FAKE_LISTED" ;;
-esac
-exit 0
-"""
-
-
-def run_ensure(tmp_path, gateway="", listed=""):
-    bindir = tmp_path / "bin"
-    bindir.mkdir(exist_ok=True)
-    write_exec(bindir / "docker", FAKE_DOCKER)
-    return subprocess.run(
-        ["bash", str(ENSURE)],
-        env={
-            **os.environ,
-            "PATH": f"{bindir}:{os.environ['PATH']}",
-            "OPENCLAW_CONFIG_DIR": str(tmp_path / "config"),
-            "FAKE_GATEWAY": gateway,
-            "FAKE_LISTED": listed,
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-def test_ensure_installs_the_skill_into_kits_workspace(tmp_path):
+def test_the_declared_skill_installs_into_kits_workspace(tmp_path):
     workspace = tmp_path / "config/agents/kit/workspace"
     workspace.mkdir(parents=True)
     for _ in range(2):  # converges on re-run
-        result = run_ensure(tmp_path)
+        result = skill_install.install(
+            tmp_path, "secondmate-relay", tmp_path / "config"
+        )
         assert result.returncode == 0, result.stderr
     dest = workspace / "skills/secondmate-relay"
     assert (dest / "SKILL.md").read_bytes() == SKILL_MD.read_bytes()
@@ -1040,20 +1014,36 @@ def test_ensure_installs_the_skill_into_kits_workspace(tmp_path):
     assert (dest / digest.name).read_bytes() == digest.read_bytes()
     assert (dest / "SKILL.md").stat().st_mode & 0o777 == 0o644
     assert (dest / "relay.sh").stat().st_mode & 0o777 == 0o755
-    assert "allowlist not checked" in result.stdout
 
 
-def test_ensure_reports_a_missing_allowlist_entry(tmp_path):
+def test_the_check_reports_a_missing_allowlist_entry(tmp_path):
     (tmp_path / "config/agents/kit/workspace").mkdir(parents=True)
-    result = run_ensure(tmp_path, gateway="abc123", listed="no")
-    assert result.returncode == 0, result.stderr
-    assert "NOT on agent 'kit''s skills list" in result.stdout
+    assert (
+        skill_install.install(
+            tmp_path, "secondmate-relay", tmp_path / "config"
+        ).returncode
+        == 0
+    )
+    config = tmp_path / "openclaw.json"
+    config.write_text(
+        json.dumps({"agents": {"entries": {"kit": {"skills": ["github"]}}}})
+    )
+    result = skill_install.install(
+        tmp_path,
+        "secondmate-relay",
+        tmp_path / "config",
+        mode=("--check",),
+        FAKE_CONFIG=str(config),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "not on agent kit's skills allowlist" in result.stdout
 
 
-def test_ensure_needs_the_agent_workspace(tmp_path):
-    result = run_ensure(tmp_path)
-    assert result.returncode == 1
-    assert "no workspace for agent 'kit'" in result.stderr
+def test_the_install_skips_a_box_without_kit(tmp_path):
+    (tmp_path / "config").mkdir()
+    result = skill_install.install(tmp_path, "secondmate-relay", tmp_path / "config")
+    assert result.returncode == 0
+    assert "skip, no workspace for agent kit" in result.stdout
 
 
 def test_skill_frontmatter_names_its_folder_and_gates_on_ssh_and_curl():

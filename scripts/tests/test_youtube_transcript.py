@@ -1,5 +1,5 @@
 """The youtube-transcript skill, its allow-list SOCKS relay, the tunnel units
-and the ensure script (docs/runbook.md, "YouTube transcripts through the PC").
+and its install (docs/runbook.md, "YouTube transcripts through the PC").
 The caption helpers it runs on are media.py's, tested in test_media.py.
 
 yt-dlp is replaced by a stub that writes the caption files a real run would,
@@ -13,7 +13,6 @@ import hashlib
 import importlib.util
 import os
 import shlex
-import shutil
 import socket
 import socketserver
 import subprocess
@@ -21,13 +20,13 @@ import sys
 from pathlib import Path
 
 import pytest
+import skill_install
 from fakeserver import serve, stop
 
 REPO = Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills/youtube-transcript"
 INSTALLER = REPO / "scripts/yt-tunnel/install-yt-tunnel.sh"
 RELAY = REPO / "scripts/yt-tunnel/yt-relay.py"
-ENSURE = REPO / "scripts/ensure-youtube-transcript.sh"
 
 sys.path.insert(0, str(SKILL))  # transcript.py imports media.py from beside it
 _SPEC = importlib.util.spec_from_file_location("transcript", SKILL / "transcript.py")
@@ -778,102 +777,72 @@ def test_installer_refuses_bad_ports_and_a_missing_host():
     assert r.returncode == 1 and "YT_TUNNEL_HOST" in r.stderr
 
 
-# --- the ensure script -------------------------------------------------------
+# --- the install (a row of scripts/skills/manifest.yaml, issue 912) ---------
 
 PAYLOAD = b"#!/usr/bin/env python3\nprint('a pretend yt-dlp')\n"
 
 
+def test_the_manifest_pins_a_ytdlp_release_by_sha():
+    (fetch,) = skill_install.row("youtube-transcript")["fetch"]
+    assert fetch["file"] == "yt-dlp" and fetch["mode"] == "0755"
+    assert fetch["url"].startswith(
+        "https://github.com/yt-dlp/yt-dlp/releases/download/"
+    )
+    assert len(str(fetch["sha256"])) == 64
+
+
 @pytest.fixture
-def ensure(tmp_path):
-    """A repo copy whose pinned yt-dlp sha is PAYLOAD's, a stub curl that
-    serves PAYLOAD (or fails), and a stub docker so no gateway is consulted."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+def install(tmp_path):
+    """The real row with its yt-dlp fetch served from a local file."""
     payload = tmp_path / "payload"
     payload.write_bytes(PAYLOAD)
-    curl_log = tmp_path / "curl.log"
-    (bin_dir / "curl").write_text(
-        "#!/bin/sh\n"
-        'echo "$@" >> "$CURL_LOG"\n'
-        '[ -z "$CURL_FAIL" ] || exit 22\n'
-        'while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done\n'
-        'cp "$CURL_PAYLOAD" "$out"\n'
-    )
-    (bin_dir / "docker").write_text("#!/bin/sh\nexit 1\n")
-    for f in bin_dir.iterdir():
-        f.chmod(0o755)
     state = tmp_path / "state"
     state.mkdir()
 
-    def make_repo(matching_pin: bool) -> Path:
-        repo = tmp_path / ("repo-pinned" if matching_pin else "repo-real")
-        (repo / "scripts/lib").mkdir(parents=True)
-        shutil.copy(
-            REPO / "scripts/lib/openclaw-gateway.sh",
-            repo / "scripts/lib/openclaw-gateway.sh",
-        )
-        shutil.copytree(SKILL, repo / "skills/youtube-transcript")
-        text = ENSURE.read_text()
-        if matching_pin:
-            old = next(
-                ln for ln in text.splitlines() if ln.startswith("YT_DLP_SHA256=")
-            )
-            text = text.replace(
-                old, f'YT_DLP_SHA256="{hashlib.sha256(PAYLOAD).hexdigest()}"'
-            )
-        (repo / "scripts/ensure-youtube-transcript.sh").write_text(text)
-        return repo / "scripts/ensure-youtube-transcript.sh"
-
-    def run_script(script: Path, curl_fail: bool = False):
-        env = {
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "OPENCLAW_CONFIG_DIR": str(state),
-            "CURL_LOG": str(curl_log),
-            "CURL_PAYLOAD": str(payload),
+    def run(sha: str = hashlib.sha256(PAYLOAD).hexdigest()):
+        fetch = {
+            "file": "yt-dlp",
+            "url": payload.as_uri(),
+            "sha256": sha,
+            "mode": "0755",
         }
-        if curl_fail:
-            env["CURL_FAIL"] = "1"
-        r = subprocess.run(
-            ["bash", str(script)], capture_output=True, text=True, env=env
+        return skill_install.install(
+            tmp_path,
+            "youtube-transcript",
+            state,
+            keep_fetch=True,
+            patch={"fetch": [fetch]},
         )
-        calls = curl_log.read_text().splitlines() if curl_log.exists() else []
-        return r, calls
 
-    run_script.make_repo = make_repo
-    run_script.dest = state / "skills/youtube-transcript"
-    return run_script
+    run.payload = payload
+    run.dest = state / "skills/youtube-transcript"
+    return run
 
 
-def test_ensure_refuses_a_download_that_fails_the_pinned_checksum(ensure):
-    r, calls = ensure(ensure.make_repo(matching_pin=False))
-    assert r.returncode != 0
-    assert len(calls) == 1 and "releases/download/" in calls[0]
-    assert not (ensure.dest / "yt-dlp").exists()
+def test_the_install_refuses_a_download_that_fails_the_pinned_checksum(install):
+    r = install(sha="0" * 64)
+    assert r.returncode == 4
+    assert "FAILED youtube-transcript: fetch yt-dlp" in r.stderr
+    assert not (install.dest / "yt-dlp").exists()
 
 
-def test_ensure_installs_a_verified_ytdlp_and_the_skill_then_converges(ensure):
-    script = ensure.make_repo(matching_pin=True)
-    r, calls = ensure(script)
+def test_the_install_puts_a_verified_ytdlp_and_the_skill_then_converges(install):
+    r = install()
     assert r.returncode == 0, r.stderr
-    assert len(calls) == 1
-    ytdlp = ensure.dest / "yt-dlp"
+    ytdlp = install.dest / "yt-dlp"
     assert ytdlp.read_bytes() == PAYLOAD and os.access(ytdlp, os.X_OK)
     for f in ("SKILL.md", "transcript.py", "media.py"):
-        assert (ensure.dest / f).read_bytes() == (SKILL / f).read_bytes()
-    assert os.access(ensure.dest / "transcript.py", os.X_OK)
+        assert (install.dest / f).read_bytes() == (SKILL / f).read_bytes()
+    assert os.access(install.dest / "transcript.py", os.X_OK)
 
-    r, calls = ensure(script, curl_fail=True)  # nothing to download the second time
+    install.payload.unlink()  # nothing to download the second time
+    r = install()
     assert r.returncode == 0, r.stderr
-    assert "already in place" in r.stdout
-    assert len(calls) == 1  # still only the first run's download
 
 
-def test_ensure_replaces_a_tampered_ytdlp(ensure):
-    script = ensure.make_repo(matching_pin=True)
-    ensure(script)
-    (ensure.dest / "yt-dlp").write_bytes(b"tampered")
-    r, calls = ensure(script)
+def test_the_install_replaces_a_tampered_ytdlp(install):
+    install()
+    (install.dest / "yt-dlp").write_bytes(b"tampered")
+    r = install()
     assert r.returncode == 0, r.stderr
-    assert len(calls) == 2
-    assert (ensure.dest / "yt-dlp").read_bytes() == PAYLOAD
+    assert (install.dest / "yt-dlp").read_bytes() == PAYLOAD
