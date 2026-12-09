@@ -3814,9 +3814,9 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   never `mirror unreadable`), `mirror newest session <date>, never synced` only when the file is absent;
   `mirror unreadable` stands in for the first part only when the mirror holds no session file. The weekly
   count line (#620) went with its writer: the 07:10 `learnclaw-weekcount` job was declared but never created
-  live, and issue 840 dropped both ("Retired cron rows"). The live row keeps the four-line prompt until the
-  operator re-applies `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh` (the same
-  step as #920). Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
+  live, and issue 840 dropped both ("Retired cron rows"). The live row keeps the four-line prompt until
+  `ensure-learnclaw-morning.sh` re-applies it: the deploy runs it while the component is behind main
+  ("Deploy ends needs host step"), or by hand `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh`. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
 - **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`) and the vault page `domains/learning/learning.md`, and nothing
   else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
