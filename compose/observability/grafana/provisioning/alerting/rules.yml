@@ -2639,9 +2639,10 @@ groups:
   # The weekly-release.yml job in each lifekit-hq repo merges the pending
   # Release Please PR only once its checks pass; a failing or missing check
   # ends the run red with nothing merged, on a GitHub-hosted runner the box
-  # never hears from. scripts/release-gauge reads each repo's latest Weekly
-  # Release run and pending PR through the admin account's gh login every
-  # 5 minutes and writes weekly_release_blocked through the textfile collector.
+  # never hears from. The release section of scripts/host-gauge/lifekit-gauges.sh
+  # reads each repo's latest Weekly Release run and pending PR through the admin
+  # account's gh login every 5 minutes and writes weekly_release_blocked through
+  # the textfile collector.
   - orgId: 1
     name: releases
     folder: lifekit

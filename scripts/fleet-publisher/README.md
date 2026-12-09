@@ -525,7 +525,7 @@ line), never a guess.
   `FLEET_KIT_HELD_CMD=`), or with no `kit_held` block, the source is `read: false`. Setup: docs/runbook.md,
   "Held items become shaping items".
 - **Installed components** (issue 689) are an optional `installed` block too. The
-  source is the release gauge's `lifekit_installed.prom` (`FLEET_INSTALLED_PROM`,
+  source is the gauge collector's `lifekit_installed.prom` (`FLEET_INSTALLED_PROM`,
   default `lifekit_installed.prom` in the publisher's textfile directory; `docs/runbook.md` "Installed components behind main"): a
   component reading 1 whose oldest uninstalled change is older than
   `behind_hours` is a row. A component with no stamp yet (-1) has no commit to age: the
