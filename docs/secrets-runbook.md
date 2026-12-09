@@ -120,7 +120,8 @@ yearly review above, first 2027-09-19).
    prints 1 (`DEVCLAW_BOT_TOKEN`, the master-file one).
 6. Purge (below); see "Rotation on migration" (above) for the accepted-debt
    record on this cutover's telegram-bot and mcp-bearer values.
-7. Captain: offline copies of both private keys in KeePassXC; Tailscale
+7. Captain: offline copy of the captain private key in KeePassXC (the gateway key's copy
+   is not verified, see "Accepted debt"); Tailscale
    admin console -> Machines -> `lifekit-vps` -> Disable key expiry.
 
 ## Purge: residue that still carries values
@@ -340,7 +341,8 @@ was before the move, and each agent's own profile takes precedence over it.
 ## Rebuild: a fresh box from the repo plus the master key
 
 Inputs: this repo, the captain age key from KeePassXC, the gateway age key
-from KeePassXC (or mint a new one - step 2b), and the usual bootstrap
+if an offline copy exists (not verified, see "Accepted debt"; otherwise mint
+a new one - step 2b), and the usual bootstrap
 inputs (`scripts/bootstrap-vps.sh` header).
 
 1. `sudo TAILSCALE_AUTH_KEY=... TAILSCALE_HOSTNAME=lifekit-vps ./scripts/bootstrap-vps.sh`
@@ -348,7 +350,7 @@ inputs (`scripts/bootstrap-vps.sh` header).
 2. Keys.
    - a. Captain: `install -d -m 0700 ~/.config/sops/age && install -m 0600 /dev/stdin ~/.config/sops/age/keys.txt`
      with the key pasted from KeePassXC.
-   - b. Gateway: either paste the saved key with
+   - b. Gateway: either paste a saved copy, if one exists, with
      `sudo install -o lifekit -g lifekit -m 0400 /dev/stdin /srv/lifekit-secrets/gateway/lifekit-gateway.agekey`,
      or mint a new one with `sudo bash scripts/secrets/init-gateway-key.sh`
      and follow the "gateway age key" row above (re-key, merge).
@@ -374,10 +376,14 @@ five ids the platform patch carries with the scratch gateway key.
 
 ## Accepted debt
 
-- The gateway age key has no offline copy - accepted by the captain
-  2026-09-29; owner: captain; if it is lost, re-mint it with
-  `init-gateway-key.sh` and re-encrypt the gateway file with the captain
-  key; revisit at the first key rotation.
+- Whether the gateway age key has an offline copy is **not verified**. The
+  cutover step and the "gateway age key" row say to copy it to KeePassXC; this
+  repo cannot show that anyone did. Owner: captain. The check that settles it:
+  look for a gateway-key entry in the KeePassXC database on the PC (never
+  open or print the key to do it), then replace this bullet with the answer.
+  Either way, if the key is lost, re-mint it with `init-gateway-key.sh` and
+  re-encrypt the gateway file with the captain key; revisit at the first key
+  rotation.
 
 ## Follow-ups (not in this ship)
 
