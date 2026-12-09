@@ -227,12 +227,15 @@ def fake(tmp_path, monkeypatch):
         stored[("up", job)] = 1
     exposed = {"app": 40, "quiet": 9, "node-exporter": 12, "grafana": 30}
 
-    # the Loki stream: (time, uid) per dashboard open; Grafana's box-wide counter:
-    # the opens before the stream's first line
+    # the Loki stream: (time, uid) per dashboard open; Grafana's box-wide counter
+    # over the span before the stream's first line: what Prometheus's `increase`
+    # reads there, and the highest value of a series created inside the span
     now = time.time()
     opens = [(now - 3 * 86400, "box"), (now - 86400, "box"), (now - 3600, "gone")]
-    counter = {"before": 0.0}
+    counter = {"before": 0.0, "created": 0.0}
     gap_queries: list[str] = []
+    gap_times: list[float | None] = []
+    loki_times: list[float] = []
 
     def loki_get(base, path, params):
         assert base == "http://loki"
@@ -248,6 +251,7 @@ def fake(tmp_path, monkeypatch):
             }
         assert path == "/loki/api/v1/query" and params["query"] == mc.OPENS_BY_DASHBOARD
         at = int(params["time"]) / 1e9
+        loki_times.append(at)
         counts: dict[str, int] = {}
         for t, uid in opens:
             if at - mc.WINDOW <= t <= at:
@@ -260,7 +264,14 @@ def fake(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mc, "loki_get", loki_get)
 
-    def prom_query(base, query):
+    counter_sel = re.escape(mc.OPENS_COUNTER)
+    gap = re.compile(
+        rf"\(sum\(increase\({counter_sel}\[(\d+)s\] offset (\d+)s\)\) "
+        rf"or vector\(0\)\) \+ \(sum\(max_over_time\({counter_sel}\[(\d+)s\] "
+        rf"offset (\d+)s\) unless {counter_sel} offset (\d+)s\) or vector\(0\)\)"
+    )
+
+    def prom_query(base, query, at=None):
         if query.startswith("count by (__name__, job)"):
             return [
                 {"metric": {"__name__": n, "job": j}, "value": [0, str(c)]}
@@ -270,9 +281,16 @@ def fake(tmp_path, monkeypatch):
             return [
                 {"metric": {"job": j}, "value": [0, str(c)]} for j, c in exposed.items()
             ]
-        if query.startswith(f"sum(increase({mc.OPENS_COUNTER}["):
+        m = gap.fullmatch(query)
+        if m:
+            rng, off, rng2, off2, start_off = map(int, m.groups())
+            # both terms read the same span, and the series that are new in it
+            # are the ones absent at its start
+            assert (rng, off) == (rng2, off2) and start_off == off + rng
             gap_queries.append(query)
-            return [{"metric": {}, "value": [0, str(counter["before"])]}]
+            gap_times.append(at)
+            total = counter["before"] + counter["created"]
+            return [{"metric": {}, "value": [at, str(total)]}]
         raise AssertionError(query)
 
     monkeypatch.setattr(mc, "prom_query", prom_query)
@@ -288,6 +306,8 @@ def fake(tmp_path, monkeypatch):
         "opens": opens,
         "counter": counter,
         "gap_queries": gap_queries,
+        "gap_times": gap_times,
+        "loki_times": loki_times,
     }
 
 
@@ -393,6 +413,24 @@ def test_zero_opens_do_not_decide_while_opens_are_unattributed(fake):
     assert mc.lint(text) == []
     fake["counter"]["before"] = 0.6
     assert "; 1 open before then is not attributed" in _census(fake)
+
+
+def test_gap_counts_a_counter_series_created_inside_it(fake):
+    # Grafana restarted before the window and served one dashboard before the
+    # stream began: its counter series first appears at 1, which `increase` reads
+    # as 0 and only the series' own value shows
+    first = fake["opens"][0][0]
+    fake["counter"]["created"] = 1.0
+    text = _census(fake)
+    assert "; 1 open before then is not attributed" in text
+    assert mc.lint(text) == []
+    # the span is evaluated at the census time, not whenever Prometheus answers,
+    # so it ends where the stream's evidence begins
+    assert fake["gap_times"] == [pytest.approx(fake["loki_times"][-1], abs=1e-6)]
+    rng = int(re.search(r"\[(\d+)s\]", fake["gap_queries"][0]).group(1))
+    off = int(re.search(r"offset (\d+)s", fake["gap_queries"][0]).group(1))
+    assert fake["gap_times"][0] - off < first <= fake["gap_times"][0] - off + 1
+    assert rng == int(first - (fake["gap_times"][0] - mc.WINDOW))
 
 
 def test_dashboard_rows_must_match_the_provisioning(fake):

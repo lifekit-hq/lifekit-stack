@@ -106,9 +106,11 @@ before compression even at 100 opens a day); no new service.
 Grafana's request counter has the same opens box-wide (its `handler` label is the
 route pattern, no uid). The stamp at the top counts the ones in the 30-day window that
 came before the stream's first line in that window (all 30 days when the stream is
-empty), rounded up from Prometheus's `increase`, which can overcount but reads zero
-only when the counter did not move. The 2026-12-07 census predates the stream: its box-wide count was zero, so
-each dashboard's opens were zero too. A zero in the table decides only while that
+empty), rounded up from Prometheus's `increase` plus the highest value of each series
+that first appears inside that span (Grafana creates the series at its first such
+request after a start, and `increase` misses that first open). It can overcount but
+reads zero only when no open happened. The 2026-12-07 census predates the stream:
+its box-wide count was zero, so each dashboard's opens were zero too. A zero in the table decides only while that
 count is zero; above zero, the dashboard stays until a census where it is.
 
 Opens is the count in the 30 days to the stamp's date (`-` for a row added by hand

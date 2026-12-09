@@ -769,8 +769,9 @@ def lint_refs(text: str) -> list[str]:
 # live regeneration
 
 
-def prom_query(base: str, query: str) -> list[dict]:
-    url = f"{base.rstrip('/')}/api/v1/query?" + urllib.parse.urlencode({"query": query})
+def prom_query(base: str, query: str, at: float | None = None) -> list[dict]:
+    params = {"query": query} if at is None else {"query": query, "time": str(at)}
+    url = f"{base.rstrip('/')}/api/v1/query?" + urllib.parse.urlencode(params)
     with urllib.request.urlopen(url, timeout=30) as resp:  # noqa: S310 (fixed base)
         body = json.load(resp)
     if body.get("status") != "success":
@@ -819,11 +820,14 @@ def dashboard_opens(
         counts[uid] = counts.get(uid, 0) + round(float(r["value"][1]))
     before = 0
     if since - start >= 1:
+        rng, off = int(since - start), int(now - since) + 1
+        window = f"[{rng}s] offset {off}s"
         query = (
-            f"sum(increase({OPENS_COUNTER}[{int(since - start)}s] "
-            f"offset {int(now - since) + 1}s))"
+            f"(sum(increase({OPENS_COUNTER}{window})) or vector(0)) + "
+            f"(sum(max_over_time({OPENS_COUNTER}{window}) "
+            f"unless {OPENS_COUNTER} offset {off + rng}s) or vector(0))"
         )
-        total = sum(float(r["value"][1]) for r in prom_query(prom, query))
+        total = sum(float(r["value"][1]) for r in prom_query(prom, query, now))
         before = math.ceil(total) if total > 0 else 0
     return counts, since, before
 
