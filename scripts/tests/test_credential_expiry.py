@@ -19,6 +19,7 @@ import os
 import re
 import shlex
 import stat
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -541,11 +542,29 @@ def test_the_shipped_declaration_is_the_devclaw_setup_token_with_its_source():
     assert not re.search(r"sk-ant|oat01|ghp_|github_pat_", FIXED.read_text())
 
 
-def test_the_unit_and_the_installer_carry_the_declaration_to_the_root_owned_copy():
+def test_the_installer_puts_the_declaration_where_the_unit_reads_it(tmp_path):
     (exec_start,) = unit_model()["ExecStart"]
     args = shlex.split(exec_start)
     path = args[args.index("--fixed-dates") + 1]
-    assert path == "/usr/local/lib/lifekit/credential-fixed-dates.json"
-    installer = (REPO / "scripts/host-gauge/install-host-gauges.sh").read_text()
-    assert "credential-expiry/fixed-dates.json" in installer
-    assert "$LIB_DIR/credential-fixed-dates.json" in installer
+    root, bindir = tmp_path / "root", tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "systemctl").write_text("#!/bin/sh\nexit 0\n")
+    (bindir / "systemctl").chmod(0o755)
+    proc = subprocess.run(
+        ["bash", str(REPO / "scripts/host-gauge/install-host-gauges.sh")],
+        env={
+            **os.environ,
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "INSTALL_ROOT": str(root),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    installed = root / path.lstrip("/")
+    assert installed.read_bytes() == FIXED.read_bytes()
+    assert installed.stat().st_mode & 0o777 == 0o644
+    script = root / args[1].lstrip("/")
+    exporter = REPO / "scripts/credential-expiry/credential_expiry.py"
+    assert script.read_bytes() == exporter.read_bytes()
