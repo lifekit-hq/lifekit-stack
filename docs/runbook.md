@@ -3421,7 +3421,7 @@ The page edit stays a proposal in the report.
   700): `state.json` (one record per attachment content hash, so a re-sent file and a re-run are
   no-ops), `documents/` (the file and its converted text, a reading cache, never cited),
   `reports/`, and `venv/` (the job's own MarkItDown, pinned in the doc-door row of `scripts/skills/manifest.yaml`; bump
-  the version there to upgrade).
+  the version in both its setup step and its probe to upgrade).
 - **Fail-closed:** the job's tool allow-list is exactly `exec`, it runs as the `reader` agent and it delivers nothing; the
   script exits 1 if the live row differs. A failed run alerts the owner through the `default`
   Telegram account, like the needs-you digest.
