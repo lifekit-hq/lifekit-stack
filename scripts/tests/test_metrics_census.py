@@ -7,7 +7,12 @@ textfile series is credited to the gauge whose writer names it; and on a
 synthetic repo, `--live` regeneration plus hand-set verdicts lints clean, while a
 new job with no row, a keep-list name no reader uses, a reader of a dropped name,
 a verdict that disagrees with the relabelling, a panel nothing points at and a
-cited reader that does not exist each fail. Prometheus is a fake; no network.
+cited reader that does not exist each fail. Dashboard opens: `--live` counts each
+dashboard's opens from the Loki stream and the opens before its first line from
+Grafana's box-wide counter, and keeps the hand-set rule; a dashboard under the
+30-day rule with zero opens fails only while no open is unattributed, and a missing,
+stale or unruled row, an exempt or trial with no reason and an ended trial fail.
+Prometheus and Loki are fakes; no network.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ import importlib.util
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -156,7 +162,8 @@ BOX = {
 CENSUS = """\
 # Census
 
-Generated 2026-01-01: 0 series in Prometheus, 0 Grafana dashboard opens in the last 30 days.
+Generated 2026-01-01: 0 series in Prometheus. Dashboard opens in the last 30 days are \
+counted per dashboard from 2026-01-01; 0 opens before then are not attributed to one.
 
 {blocks}
 """
@@ -220,6 +227,39 @@ def fake(tmp_path, monkeypatch):
         stored[("up", job)] = 1
     exposed = {"app": 40, "quiet": 9, "node-exporter": 12, "grafana": 30}
 
+    # the Loki stream: (time, uid) per dashboard open; Grafana's box-wide counter:
+    # the opens before the stream's first line
+    now = time.time()
+    opens = [(now - 3 * 86400, "box"), (now - 86400, "box"), (now - 3600, "gone")]
+    counter = {"before": 0.0}
+    gap_queries: list[str] = []
+
+    def loki_get(base, path, params):
+        assert base == "http://loki"
+        if path == "/loki/api/v1/query_range":
+            assert params["query"] == mc.OPENS_LOG and params["direction"] == "forward"
+            lo, hi = int(params["start"]) / 1e9, int(params["end"]) / 1e9
+            inside = sorted(t for t, _ in opens if lo <= t <= hi)[:1]
+            return {
+                "result": [
+                    {"stream": {}, "values": [[str(int(t * 1e9)), "line"]]}
+                    for t in inside
+                ]
+            }
+        assert path == "/loki/api/v1/query" and params["query"] == mc.OPENS_BY_DASHBOARD
+        at = int(params["time"]) / 1e9
+        counts: dict[str, int] = {}
+        for t, uid in opens:
+            if at - mc.WINDOW <= t <= at:
+                counts[uid] = counts.get(uid, 0) + 1
+        return {
+            "result": [
+                {"metric": {"uid": u}, "value": [at, str(c)]} for u, c in counts.items()
+            ]
+        }
+
+    monkeypatch.setattr(mc, "loki_get", loki_get)
+
     def prom_query(base, query):
         if query.startswith("count by (__name__, job)"):
             return [
@@ -230,20 +270,24 @@ def fake(tmp_path, monkeypatch):
             return [
                 {"metric": {"job": j}, "value": [0, str(c)]} for j, c in exposed.items()
             ]
-        if query == mc.OPENS:
-            return [{"metric": {}, "value": [0, "3"]}]
+        if query.startswith(f"sum(increase({mc.OPENS_COUNTER}["):
+            gap_queries.append(query)
+            return [{"metric": {}, "value": [0, str(counter["before"])]}]
         raise AssertionError(query)
 
     monkeypatch.setattr(mc, "prom_query", prom_query)
     blocks = "\n\n".join(
         f"{mc.BEGIN.format(n)}\n{mc.END.format(n)}"
-        for n in ("sources", "names", "panels")
+        for n in ("sources", "names", "panels", "dashboards")
     )
     return {
         "root": tmp_path,
         "textfile": textfile,
         "skeleton": CENSUS.format(blocks=blocks),
         "stored": stored,
+        "opens": opens,
+        "counter": counter,
+        "gap_queries": gap_queries,
     }
 
 
@@ -257,26 +301,42 @@ VERDICTS = {
 
 
 def _filled(text: str) -> str:
-    """Set every row's verdict and reason, and point the alert list at the runbook."""
+    """Set every row's verdict and reason and the box dashboard's rule, and point the
+    alert list at the runbook."""
     out = []
     for line in text.splitlines():
         m = re.match(r"\| `([^`]+)` \|", line)
         if m and m.group(1) in VERDICTS and line.endswith("| ? |  |"):
             line = line[: -len("| ? |  |")] + f"| {VERDICTS[m.group(1)]} | because |"
+        if m and m.group(1) == "box" and line.endswith("| ? |  |"):
+            line = line[: -len("| ? |  |")] + "| 30-day |  |"
         if line.startswith("| `box#2` |"):
             line = line[: -len(" |")] + "`runbook:Census` |"
         out.append(line)
     return "\n".join(out) + "\n"
 
 
+def _live(fake, text: str) -> str:
+    return mc.live("http://prom", fake["textfile"], text, "http://loki")
+
+
 def _census(fake) -> str:
-    return _filled(mc.live("http://prom", fake["textfile"], fake["skeleton"]))
+    return _filled(_live(fake, fake["skeleton"]))
+
+
+def _day(t: float) -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(t))
 
 
 def test_live_regeneration_then_verdicts_lint_clean(fake):
     text = _census(fake)
     assert mc.lint(text) == []
-    assert "Generated " in text and ": 11 series in Prometheus, 3 Grafana" in text
+    assert ": 11 series in Prometheus. Dashboard opens" in text
+    first = fake["opens"][0][0]
+    assert (
+        f"counted per dashboard from {_day(first)}; 0 opens before then are not "
+        "attributed to one." in text
+    )
     names = {n.name: n for n in mc.read_names(text)}
     # a conditional series absent from Prometheus is credited to its writer's gauge
     assert names["g_cond"].source == "g.prom" and names["g_cond"].series == "0"
@@ -289,9 +349,92 @@ def test_live_regeneration_then_verdicts_lint_clean(fake):
     # a script is credited with the PromQL it sends, not a name in its docstring
     assert "`script:scripts/reader.py`" in names["a_read"].readers
     assert "script:scripts/poller.py" not in text
-    # a second run keeps the verdicts and the runbook pointer
-    again = mc.live("http://prom", fake["textfile"], text)
+    # opens per provisioned dashboard; an open of an unprovisioned uid has no row
+    assert mc.read_dashboards(text)["box"].opens == "2"
+    assert set(mc.read_dashboards(text)) == {"box"}
+    # the gap before the stream's first line went to Grafana's box-wide counter
+    assert len(fake["gap_queries"]) == 1
+    # a second run keeps the verdicts, the runbook pointer and the dashboard rule
+    again = _live(fake, text.replace("| 30-day |  |", "| exempt | the box's own |"))
+    assert mc.read_dashboards(again)["box"].rule == "exempt"
+    assert mc.read_dashboards(again)["box"].why == "the box's own"
     assert mc.lint(again) == []
+
+
+def _box_rule(text: str, rule: str, why: str = "") -> str:
+    return re.sub(r"(\| `box` \| Box \| [^|]+ \|).*", rf"\1 {rule} | {why} |", text)
+
+
+def test_unopened_dashboard_fails_under_the_30_day_rule(fake):
+    fake["opens"][:] = [(time.time() - 3600, "gone")]
+    text = _census(fake)
+    assert mc.read_dashboards(text)["box"].opens == "0"
+    assert any(
+        "dashboard `box` had no open in the 30 days to" in e
+        and "remove it from provisioning" in e
+        for e in mc.lint(text)
+    )
+    # exempt (with its reason) keeps it
+    assert mc.lint(_box_rule(text, "exempt", "the box's own")) == []
+
+
+def test_zero_opens_do_not_decide_while_opens_are_unattributed(fake):
+    # the stream is empty: the whole window goes to the box-wide counter, which
+    # saw opens it cannot attribute to a dashboard
+    fake["opens"][:] = []
+    fake["counter"]["before"] = 1.4
+    text = _census(fake)
+    assert (
+        f"counted per dashboard from {_day(time.time())}; 2 opens before then are"
+        in text
+    )
+    assert "[2592000s] offset 1s" in fake["gap_queries"][0]
+    assert mc.read_dashboards(text)["box"].opens == "0"
+    assert mc.lint(text) == []
+    fake["counter"]["before"] = 0.6
+    assert "; 1 open before then is not attributed" in _census(fake)
+
+
+def test_dashboard_rows_must_match_the_provisioning(fake):
+    text = _census(fake)
+    (mc.DASHBOARDS / "new.json").write_text(json.dumps({"uid": "new", "panels": []}))
+    assert any("dashboard `new` has no dashboards row" in e for e in mc.lint(text))
+    (mc.DASHBOARDS / "new.json").unlink()
+    (mc.DASHBOARDS / "box.json").unlink()
+    assert any(
+        "dashboards row `box`: no such provisioned dashboard" in e
+        for e in mc.lint(text)
+    )
+
+
+def test_dashboard_rule_must_be_set_and_reasoned(fake):
+    unset = _live(fake, fake["skeleton"])
+    assert any("rule `?` is not 30-day, exempt or trial" in e for e in mc.lint(unset))
+    text = _census(fake)
+    assert any(
+        "dashboards row `box`: exempt with no reason" in e
+        for e in mc.lint(_box_rule(text, "exempt"))
+    )
+    assert any(
+        "trial until 2999-01-01 with no reason" in e
+        for e in mc.lint(_box_rule(text, "trial until 2999-01-01"))
+    )
+    assert mc.lint(_box_rule(text, "trial until 2999-01-01", "reworked")) == []
+
+
+def test_ended_trial_fails(fake):
+    text = _box_rule(_census(fake), "trial until 2026-01-01", "reworked")
+    date = mc.STAMP.search(text)["date"]
+    assert any(
+        f"the trial ended on 2026-01-01 (this census is {date})" in e
+        for e in mc.lint(text)
+    )
+
+
+def test_malformed_stamp_fails(fake):
+    text = _census(fake)
+    broken = mc.STAMP.sub("Generated sometime.", text)
+    assert any("the stamp line" in e for e in mc.lint(broken))
 
 
 def _rewrite(path: Path, old: str, new: str) -> None:
@@ -364,7 +507,7 @@ def test_trim_that_hides_exported_job_fails(fake):
 
 
 def test_unset_verdict_fails(fake):
-    text = mc.live("http://prom", fake["textfile"], fake["skeleton"])
+    text = _live(fake, fake["skeleton"])
     assert any("verdict `?` is not keep/trim/drop" in e for e in mc.lint(text))
 
 
@@ -387,7 +530,7 @@ def test_dropped_source_keeps_its_row_after_the_job_goes(fake):
     start = yml.index("  - job_name: quiet")
     end = yml.index("  - job_name: node-exporter")
     mc.PROM_YML.write_text(yml[:start] + yml[end:])
-    again = mc.live("http://prom", fake["textfile"], text)
+    again = _live(fake, text)
     assert "quiet" in mc.read_sources(again)
     assert mc.lint(again) == []
 
@@ -422,7 +565,7 @@ def test_script_only_name_keeps_its_row_while_its_target_is_down(fake):
     # the monthly run fires while the app target is restarting: Prometheus has no
     # a_journal right now, but the script still sends that PromQL
     del fake["stored"][("a_journal", "app")]
-    again = mc.live("http://prom", fake["textfile"], text)
+    again = _live(fake, text)
     row = {n.name: n for n in mc.read_names(again)}["a_journal"]
     assert (row.source, row.series) == ("app", "0")
     assert "`script:scripts/journal.py`" in row.readers

@@ -1,4 +1,5 @@
-# Loki single-binary, filesystem storage (FR-005). ~7d retention enforced by the compactor plus a
+# Loki single-binary, filesystem storage (FR-005). ~7d retention (31d for the dashboard-opens
+# stream) enforced by the compactor plus a
 # per-stream ingestion cap so log volume can't take down the VPS (SC-004).
 auth_enabled: false
 
@@ -32,6 +33,14 @@ limits_config:
   # 7 days: the readers are two 2-minute alert queries and the runbook's
   # crash forensics, all inside a week (docs/metrics-census.md, issue #802).
   retention_period: 168h        # 7 days
+  # Except the Grafana dashboard opens the collector routes to their own stream
+  # (otel-collector-config.yml): the monthly census counts each dashboard's opens
+  # over 30 days (docs/metrics-census.md "Dashboard opens"), so that stream keeps
+  # 31. One short line per open.
+  retention_stream:
+    - selector: '{service_name="grafana-dashboard-opens"}'
+      priority: 1
+      period: 744h              # 31 days
   reject_old_samples: true
   reject_old_samples_max_age: 168h
   ingestion_rate_mb: 8

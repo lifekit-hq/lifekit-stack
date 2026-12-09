@@ -1,10 +1,11 @@
 name: Metrics census
 
-# Regenerates docs/metrics-census.md from the live Prometheus and the node-exporter
-# textfile directory once a month and opens a PR with the result (docs/runbook.md
-# "Metrics census"). The PR's lint fails while a new source has verdict `?`: set the
-# verdict and reason in the PR, or drop the source. Self-hosted: Prometheus listens on
-# the VPS loopback only.
+# Regenerates docs/metrics-census.md from the live Prometheus, Loki (dashboard opens)
+# and the node-exporter textfile directory once a month and opens a PR with the result
+# (docs/runbook.md "Metrics census"). The PR's lint fails while a new source has
+# verdict `?`, a dashboard has rule `?` or its trial ended, or a dashboard under the
+# 30-day rule had no open: set the verdict or rule and reason in the PR, or drop the
+# source or dashboard. Self-hosted: Prometheus and Loki listen on the VPS loopback only.
 #
 # The steps act as the release bot app, not GITHUB_TOKEN, so the PR gets its CI like
 # any other contributor's (#176).
@@ -67,8 +68,9 @@ jobs:
             {
               echo "Monthly regeneration of docs/metrics-census.md (docs/runbook.md \"Metrics census\")."
               echo
-              echo "A source or panel with no reader is trimmed or dropped in this PR before merge;"
-              echo "a new source has verdict \`?\` until someone sets it."
+              echo "A source or panel with no reader is trimmed or dropped in this PR before merge,"
+              echo "and so is a dashboard nobody opened in 30 days; a new source has verdict \`?\`"
+              echo "and a new dashboard rule \`?\` until someone sets it."
               echo
               echo "## Validation"
               echo

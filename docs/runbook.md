@@ -7065,8 +7065,9 @@ once at start (`docs/secrets.md`).
 Every series Prometheus keeps and every panel on the Box dashboard has a named
 reader, or it goes (issue #802). The record is [`docs/metrics-census.md`](metrics-census.md):
 one row per scrape job and per node-exporter textfile gauge (series exposed, kept and
-read, its readers, a keep/trim/drop verdict), one per metric name a reader uses, and
-one per dashboard panel with what points at it.
+read, its readers, a keep/trim/drop verdict), one per metric name a reader uses, one
+per dashboard panel with what points at it, and one per dashboard with its opens in
+the last 30 days and its rule.
 
 - **The trim.** Each job in `compose/observability/prometheus/prometheus.yml` has
   `metric_relabel_configs` that keep the read names (keep-list on `__name__`) or, when
@@ -7084,25 +7085,37 @@ one per dashboard panel with what points at it.
   `docker compose -p compose --env-file /srv/lifekit-secrets/stack.env -f /srv/lifekit-stack/compose/docker-compose.yml up -d --force-recreate loki`,
   then check `curl -s http://127.0.0.1:3100/config | grep retention_period` shows 7
   days (`1w`), not 14.
+- **Dashboard opens after the merge (issue #908).** The merge deploy recreates
+  Grafana with router logging on (its environment changed), but not Loki or the OTel
+  collector, whose configs are bind mounts. Until both are recreated, the collector
+  ships every new request line to Grafana's own 7-day stream and no open reaches the
+  31-day one. Once the deploy is green, on the VPS:
+  `docker compose -p compose --env-file /srv/lifekit-secrets/stack.env -f /srv/lifekit-stack/compose/docker-compose.yml up -d --force-recreate loki otel-collector`,
+  then check `curl -s http://127.0.0.1:3100/config | grep -A4 retention_stream` shows
+  the `grafana-dashboard-opens` selector at `31d`, and, after opening a dashboard,
+  `curl -s -G http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={service_name="grafana-dashboard-opens"}'`
+  returns its line.
 - **The lint.** `python3 scripts/lint/metrics-census.py` (pre-commit, and CI's
   `data-flow` job) fails when a job or a repo textfile gauge has no row, a verdict
   disagrees with the job's relabelling, an alert, recording rule, panel or the census
-  script itself reads a name with no names row, or one its job drops at scrape, or a
-  panel has nothing pointing at it.
+  script itself reads a name with no names row, or one its job drops at scrape, a
+  panel has nothing pointing at it, or a dashboard's row breaks the 30-day rule
+  (below).
 - **A new reader.** To alert or chart on a name that is dropped today, add it to its
   job's keep-list (or turn the job's `*unread` into a keep-list), then run
   `python3 scripts/lint/metrics-census.py --live --write` on the box and set the row's
   verdict. A new exporter lands with its keep-list and its row in the same PR.
 - **Monthly.** `.github/workflows/metrics-census.yml` (self-hosted, the 1st of each
   month, or `gh workflow run metrics-census.yml`) runs `--live --write` and opens a PR
-  as the release bot. The stamp line records the series count and the Grafana
-  dashboard opens in the last 30 days (the census script reads Grafana's request
-  counter for that). The opens count covers all of Grafana: Grafana's `handler` label
-  carries no dashboard uid. At zero, every dashboard is removed from provisioning in
-  that PR; above zero, the PR checks each dashboard by hand (Grafana's per-dashboard
-  view or the router log) and removes the ones with no open. That includes the Claude
-  Code dashboard's trial end at the 2027-01-01 census. A per-dashboard evidence source
-  is a follow-up, filed separately.
+  as the release bot. The stamp line records the series count; the dashboards table
+  records each dashboard's opens in the last 30 days, counted in Loki's
+  `grafana-dashboard-opens` stream (`docs/metrics-census.md` "Dashboard opens": the
+  source and its cost). The PR's lint names each dashboard under the 30-day rule with
+  no open, and the PR removes it from provisioning with its panels and the series only
+  it reads; a trial that ended fails the lint until its rule is set. The Claude Code
+  dashboard's trial ends at the 2027-01-01 census: set its rule to `30-day`, and the
+  lint decides it from its opens. While the stamp counts opens before the stream's
+  first line (box-wide only), a zero does not decide, and the dashboard stays a month.
 - **The Box dashboard.** Its "Series in Prometheus" panel shows the series stored, the
   samples the targets expose before relabelling, and the series stored before the
   census trim (26,594 on 2026-12-07, `count({__name__=~".+"})` that day), so a creeping count is seen. Its Alerts row lists every
@@ -7114,7 +7127,9 @@ one per dashboard panel with what points at it.
 The OTel collector tails every container's Docker json-file log (read-only) and
 ships it to Loki's OTLP endpoint, so a container's last stdout/stderr lines
 survive the container being recreated. Retention is Loki's 7 days (the metrics
-census, `docs/metrics-census.md`); only lines
+census, `docs/metrics-census.md`), and 31 days for the Grafana dashboard opens the
+collector moves to their own stream (see "Metrics census"; it also drops Grafana's
+other successful request lines, which router logging adds); only lines
 written after the collector started are captured (`start_at: end`).
 
 Each line's `service_name` label is its container's name, so a service's logs
