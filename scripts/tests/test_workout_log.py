@@ -40,9 +40,7 @@ def test_the_install_skips_an_agent_without_a_workspace(tmp_path):
 
 def test_no_service_binds_the_retired_workout_claw_state_dir():
     """wger is the one workout record (issue 848): the gateway and CLI containers mount no workout store."""
-    compose = yaml.safe_load(
-        (REPO / "compose/openclaw/docker-compose.yml").read_text()
-    )
+    compose = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
     for name in ("openclaw-gateway", "openclaw-cli"):
         targets = [
             re.sub(r"\$\{[^}]*\}", "", v).split(":")[1]
