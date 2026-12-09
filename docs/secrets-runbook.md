@@ -355,7 +355,7 @@ and writes `credential_expiry.prom` for node-exporter:
 
 | Series | Labels | Meaning |
 | --- | --- | --- |
-| `lifekit_credential_expiry_timestamp_seconds` | `credential`, `home`, `slot` | When the sign-in ends; `credential` is `claude-login` (one per declared home, `slot=""`) or `cswap-slot`. A slot cswap holds out of rotation shows no date and is skipped; a disabled slot that shows one is watched like the rest. |
+| `lifekit_credential_expiry_timestamp_seconds` | `credential`, `home`, `slot` | When the sign-in ends; `credential` is `claude-login` (one per declared home, `slot=""`) or `cswap-slot`, or the declared-date `setup-token` below. A slot cswap holds out of rotation shows no date and is skipped; a disabled slot that shows one is watched like the rest. |
 | `lifekit_credential_expiry_known` | the same | 1 a date was read, 0 not (signed out, a token with no login end, an enabled slot without a date) |
 | `lifekit_credential_source_up` | `source`, `home` | 1 the command answered with JSON, 0 not (missing binary, unreadable home, timeout) |
 
@@ -364,10 +364,10 @@ The declared homes are the `--home` arguments in
 `lifekit`, `fmcrew`; the cswap user is the admin account). A new account is a
 reviewed edit there.
 
-Two Grafana rules, both `warning` through notify-relay
-(`docs/message-format.md`):
+Three Grafana rules, all `warning` through notify-relay
+(`docs/message-format.md`); the third is under "Declared-date credentials":
 
-- `credential-expiring`: any dated credential less than 7 days away (negative:
+- `credential-expiring`: any dated login or cswap slot less than 7 days away (negative:
   already ended). Renew a Claude login as its user with `claude auth login`
   (`/login`); for the admin account run `cswap add` after, and check with
   `claude auth status --json | jq .loginExpiresAt`.
