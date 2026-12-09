@@ -6,10 +6,11 @@
 # installed-behind.sh finds it. A component belongs here only when that
 # installer needs no root and installs for the deploy account (lifekit): no
 # `$EUID` root check, no sudo, nothing under /etc, and no other account's home.
-# Every component not listed is a host step the deploy prints and never runs
-# (a root `install-*.sh`, or user-skills and yt-tunnel, which install into the
-# admin account's own home). scripts/tests/test_deploy_install.py checks both
-# sides against each installer's own commands.
+# That is decided in the PR that adds the component, from its installer's own
+# commands. Every component in components.txt not listed here is a host step
+# the deploy prints and never runs (a root `install-*.sh`, or user-skills and
+# yt-tunnel, which install into the admin account's own home): this list and
+# its complement in components.txt are the whole split.
 #
 # After the reset, deploy.sh runs deploy-install.sh: every listed component that
 # is behind main or unstamped is installed, in this order, before the installed

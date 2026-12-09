@@ -128,11 +128,11 @@ def test_a_current_install_ends_ok(tmp_path):
 
 def test_a_no_root_installer_left_behind_is_a_host_step(tmp_path):
     # Issue 845: the deploy already ran every no-root installer, so one still
-    # behind failed there; it ends in needs-host-step, never failed.
+    # behind did not complete there; it ends in needs-host-step, never failed.
     proc, state, _ = run_end(tmp_path, [DEPLOY_STEP], status=1)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(state.read_text())["state"] == "needs-host-step"
-    assert "its install failed in this deploy" in proc.stderr
+    assert "its installer did not complete in this deploy" in proc.stderr
     assert DEPLOY_STEP["command"] in proc.stderr
 
 

@@ -3349,7 +3349,7 @@ def deploy_stalls(
     if state == "ok" or now - at < window:
         return [], source
     # Every step left is one the deploy could not install (issue 845): a root
-    # installer, or a no-root one whose install failed in that deploy.
+    # installer, or a no-root one that did not complete in that deploy.
     components = sorted(
         str(step["component"])
         for step in steps

@@ -671,9 +671,10 @@ fi
 # scripts/release-gauge/deploy-install.sh runs the install mode of every host
 # component whose installer needs no root (scripts/release-gauge/
 # deploy-installs.txt, in that order) and that is behind main or unstamped;
-# each installer stamps the commit it installed. A failing installer stops that
-# component only: its output is shown and the installed host components report
-# below lists it as a host step, so it never fails the deploy (issue 845). It
+# each installer stamps the commit it installed. An installer that fails, or
+# exits 0 without stamping (a skip), stops that component only: its output is
+# shown and the installed host components report below lists it as a host
+# step, so it never fails the deploy (issue 845). It
 # runs before the cron declarations check because several of these installers
 # converge cron rows.
 say "host components the deploy installs (no root)"
@@ -819,7 +820,7 @@ fi
 # lifekit_installed.prom gauge. It never installs: the step above already ran
 # every installer that needs no root, so whatever is left is a host step - a
 # root `install-*.sh` (or one run as the admin account) the deploy cannot run,
-# or a no-root installer that failed above (issue 845). It prints them as one
+# or a no-root installer that did not complete above (issue 845). It prints them as one
 # batched block with their exact commands, to run on the host in one release
 # per merge wave, and when nothing else failed the deploy ends in the distinct
 # "needs host step" state (exit 0, the fleet page shows a stalled row) rather
@@ -845,7 +846,7 @@ except (OSError, ValueError):
 why = {"behind": "behind main", "unstamped": "no install stamp"}
 how = {
     "host": "",
-    "deploy": "; its install failed in this deploy (output above): fix that, then as the deploy account",
+    "deploy": "; its installer did not complete in this deploy (failed or skipped, output above): fix that, then as the deploy account",
     "unknown": "",
 }
 if steps:

@@ -7,7 +7,7 @@
 #   needs-host-step  everything the deploy owns passed, but a host installer
 #                    has not run since its component changed on main or was
 #                    never stamped: a root `install-*.sh` the deploy cannot run,
-#                    or a no-root one whose install failed in this deploy
+#                    or a no-root one that did not complete in this deploy
 #                    (issue 845); it lists the exact commands and ends exit 0
 #   failed           a post-deploy assertion failed, or the deploy died mid-way
 #

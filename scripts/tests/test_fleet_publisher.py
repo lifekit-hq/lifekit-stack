@@ -5571,7 +5571,7 @@ HOST_STEPS = [
 
 def test_a_deploy_waiting_on_a_host_step_is_a_stalled_row_not_a_failure(homes):
     # Issue 844: everything the deploy owns passed; a root installer is left,
-    # and (issue 845) a no-root one whose install failed in that deploy.
+    # and (issue 845) a no-root one that did not complete in that deploy.
     env = deploy_state(homes, "needs-host-step", HOST_STEPS)
     assert homes.run(side_home(homes), **env).returncode == 0
     page = status(homes)

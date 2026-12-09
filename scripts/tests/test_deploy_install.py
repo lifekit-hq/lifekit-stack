@@ -4,9 +4,9 @@ scripts/release-gauge/deploy-installs.txt lists, in order, the components whose
 installer needs no root; deploy.sh runs scripts/release-gauge/deploy-install.sh
 after the reset, which installs each of them that is behind main or unstamped,
 then the installed host components report lists what is left as one batched
-"needs host step" block. The real repo's split is checked against each
-installer's own commands; the deploy path runs against stub installers in a
-scratch checkout, through the real installed-behind.sh, release gauge and
+"needs host step" block. The real repo's split is read through
+installed-behind.sh, its consumer; the deploy path runs against stub installers
+in a scratch checkout, through the real installed-behind.sh, release gauge and
 install-stamp.sh, and the deploy.sh blocks cut out by their marker comments
 (as in test_deploy_state.py).
 """
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -49,60 +48,40 @@ def rows(path: Path) -> list[str]:
     ]
 
 
-def installer_of(component: str) -> Path:
-    pattern = re.compile(
-        rf'lib/install-stamp\.sh"? +"?{re.escape(component)}"?([ ;)|&]|$)', re.M
-    )
-    found = sorted(
-        p
-        for p in (REPO / "scripts").rglob("*.sh")
-        if "scripts/lib/" not in str(p) and pattern.search(p.read_text())
-    )
-    assert found, component
-    return found[0]
-
-
-def needs_root(script: Path) -> bool:
-    """An installer needs root when its own code (comments aside) checks for
-    root, calls sudo or writes under /etc."""
-    code = "\n".join(
-        line
-        for line in script.read_text().splitlines()
-        if not line.lstrip().startswith("#")
-    )
-    return bool(re.search(r"\$EUID|\bsudo\b|/etc/", code))
-
-
 # --- the split of the real components ------------------------------------------
 
 
-def test_the_deploy_installs_only_known_components_once_each():
+def test_every_real_component_is_a_deploy_install_or_a_host_step(tmp_path):
+    # With no stamps every component is due, so installed-behind.sh classifies
+    # each one: `deploy` exactly for the deploy-installs.txt lines, `host` for
+    # the rest of components.txt, never `unknown`.
     listed = rows(GAUGE / "deploy-installs.txt")
     assert len(listed) == len(set(listed))
-    assert set(listed) <= set(rows(GAUGE / "components.txt"))
-
-
-def test_every_component_the_deploy_installs_has_an_installer_without_root():
-    for component in rows(GAUGE / "deploy-installs.txt"):
-        script = installer_of(component)
-        assert not needs_root(script), f"{component}: {script.relative_to(REPO)}"
-        assert component not in ADMIN_ACCOUNT
-
-
-def test_every_other_component_is_a_root_or_admin_account_host_step():
-    deploy = set(rows(GAUGE / "deploy-installs.txt"))
-    for component in set(rows(GAUGE / "components.txt")) - deploy:
-        script = installer_of(component)
-        assert (
-            component in ADMIN_ACCOUNT or needs_root(script)
-        ), f"{component} ({script.relative_to(REPO)}) needs no root: list it in deploy-installs.txt"
-
-
-def test_every_ensure_installer_is_one_the_deploy_installs():
-    deploy = set(rows(GAUGE / "deploy-installs.txt"))
-    for component in rows(GAUGE / "components.txt"):
-        if installer_of(component).name.startswith("ensure-"):
-            assert component in deploy, component
+    steps = tmp_path / "steps.json"
+    nogh = tmp_path / "nogh"
+    nogh.mkdir()
+    (nogh / "gh").write_text("#!/bin/sh\nexit 99\n")
+    (nogh / "gh").chmod(0o755)
+    (tmp_path / "installed").mkdir()
+    proc = subprocess.run(
+        ["bash", str(GAUGE / "installed-behind.sh"), str(REPO)],
+        env={
+            **os.environ,
+            "PATH": f"{nogh}:{os.environ['PATH']}",
+            "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
+            "RELEASE_STACK_REF": "HEAD",
+            "INSTALLED_STEPS_FILE": str(steps),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    kinds = {step["component"]: step["kind"] for step in json.loads(steps.read_text())}
+    assert set(kinds) == set(rows(GAUGE / "components.txt"))
+    assert {c for c, k in kinds.items() if k == "deploy"} == set(listed)
+    assert set(kinds.values()) == {"deploy", "host"}
+    assert ADMIN_ACCOUNT <= {c for c, k in kinds.items() if k == "host"}
 
 
 # --- the deploy path against stub installers -------------------------------------
@@ -244,8 +223,8 @@ def test_the_deploy_installs_no_root_components_lists_root_and_failed_ones(box):
     root_cmd = 'sudo ROOT_TOKEN="<ROOT_TOKEN>" bash /srv/lifekit-stack/scripts/root/install-root.sh'
     assert f"    # root: no install stamp\n    {root_cmd}" in block
     assert (
-        "    # bad: no install stamp; its install failed in this deploy (output above):"
-        " fix that, then as the deploy account\n"
+        "    # bad: no install stamp; its installer did not complete in this deploy"
+        " (failed or skipped, output above): fix that, then as the deploy account\n"
         "    bash /srv/lifekit-stack/scripts/ensure-bad.sh"
     ) in block
     assert block.index("# root:") < block.index("# bad:")  # root steps first
@@ -258,6 +237,37 @@ def test_the_deploy_installs_no_root_components_lists_root_and_failed_ones(box):
         ("root", "host"),
         ("bad", "deploy"),
     }
+
+
+def test_an_installer_that_exits_0_without_stamping_did_not_install(box):
+    # A skip (no gateway, no workspace) exits 0 and writes no stamp: it is not
+    # reported installed, and the closing block says it did not complete.
+    repo, stamps, head, env, tmp_path = box
+    (repo / "scripts/ensure-good.sh").write_text(
+        "#!/usr/bin/env bash\necho good >> \"$RAN\"\n"
+        "echo 'good: no workspace, skipping'\nexit 0\n"
+        f"{STAMP} good\n"
+    )
+    git(repo, "commit", "-qam", "skip")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    proc = run_deploy_end(box)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "good" in (tmp_path / "ran").read_text().splitlines()
+    assert "    good: no workspace, skipping" in proc.stdout
+    assert "✓ good installed" not in proc.stdout
+    assert (
+        "✗ good: its installer ran but did not stamp (skipped, see output above)"
+        in proc.stderr
+    )
+    assert not (stamps / "good").exists()
+    block = proc.stderr[proc.stderr.index("needs host step: run these on the host") :]
+    assert (
+        "    # good: no install stamp; its installer did not complete in this deploy"
+        " (failed or skipped, output above)"
+    ) in block
+    doc = json.loads((tmp_path / "deploy-state.json").read_text())
+    assert doc["state"] == "needs-host-step"
+    assert ("good", "deploy") in {(s["component"], s["kind"]) for s in doc["steps"]}
 
 
 def test_a_deploy_with_only_no_root_components_due_ends_ok(box):
@@ -330,4 +340,5 @@ def test_a_hung_installer_is_killed_and_the_rest_still_run(box):
     assert proc.returncode == 1
     assert "(killed after 1s)" in proc.stdout
     assert "✗ bad: its installer failed (exit 124" in proc.stderr
+    assert "did not complete: bad" in proc.stderr
     assert (stamps / "good").exists() and not (stamps / "bad").exists()

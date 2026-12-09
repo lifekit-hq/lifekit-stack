@@ -5408,8 +5408,8 @@ runs straight from the checkout, which goes live with the deploy.
 A new component is a line in `components.txt` and the stamp call in its installer;
 `scripts/tests/test_release_gauge.py` fails when an installer stamps a name the file does not
 list. When its installer needs no root, it is also a line in `deploy-installs.txt` (next
-section); `scripts/tests/test_deploy_install.py` fails when an installer that needs no root is
-missing there, or one that does is listed. To clear a behind component, run its installer (its
+section), decided in the PR from the installer's own commands; every component not listed there
+is a host step. To clear a behind component, run its installer (its
 section here names it); to see them:
 
 ```bash
@@ -5432,14 +5432,18 @@ components are behind main or unstamped, and runs the installer of each one list
 `scripts/release-gauge/deploy-installs.txt` - the components whose installer needs no root - in
 that file's order, as the deploy account, with no arguments (the install mode), stdin closed and a
 600 s timeout each (`DEPLOY_INSTALL_TIMEOUT`). Each installer stamps the commit it installed. A
-current component is not run. An installer that fails (or times out) stops that component only:
-its output is in the log, indented under `→ installing <component>`, the others still run, its
-stamp stays as it was, and the deploy goes on. The step runs after the OpenClaw phases and the
+current component is not run. An installer that fails (or times out), or exits 0 without stamping
+the checkout's HEAD (a skip: no gateway, no workspace, a refused cron update; logged as `ran but
+did not stamp`), stops that component only: its output is in the log, indented under
+`→ installing <component>`, the others still run, its stamp stays as it was, and the deploy goes
+on. The step runs after the OpenClaw phases and the
 ledger persona, before the cron declarations check, since several of these installers converge
 cron rows.
 
-Which installers need root is read from each installer's own code: a `$EUID` root check, a `sudo`
-call or a write under `/etc` (`test_deploy_install.py` checks the split):
+The split is the declared list: `deploy-installs.txt` names the components the deploy installs,
+and every other component in `components.txt` is a host step. Which list a component goes in is
+decided in the PR that adds it, from its installer's own commands - a `$EUID` root check, a `sudo`
+call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
@@ -5448,8 +5452,9 @@ call or a write under `/etc` (`test_deploy_install.py` checks the split):
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
 The installer is the script that calls `lib/install-stamp.sh <component>`; its `kind` is `deploy`
-for one listed in `deploy-installs.txt` (printed as `bash /srv/lifekit-stack/<path>`: its install
-failed in this deploy, so fix the cause shown above it, then run it as the deploy account), `host`
+for one listed in `deploy-installs.txt` (printed as `bash /srv/lifekit-stack/<path>`: its installer
+did not complete in this deploy - it failed or skipped - so fix the cause shown above it, then run
+it as the deploy account), `host`
 for every other one (printed as `sudo <required env> bash /srv/lifekit-stack/<path>`, the env being
 the `${VAR:?}` the script requires; `fleet-publisher` takes `FM_HOMES`; `user-skills` and
 `yt-tunnel` install into the running account's own home, so they print `as the admin account:
@@ -5462,7 +5467,7 @@ one release per merge wave. The deploy then ends in one of three states, written
 | State | When | Exit | Fleet page |
 | --- | --- | --- | --- |
 | `ok` | every assertion passed and no host step is pending | 0 | no row |
-| `needs-host-step` | every assertion passed; at least one host step is pending (a root or admin-account installer, or a no-root one that failed) | 0 (CI shows a `Deploy needs host step` warning annotation) | `deploy` stalled row, `needs-host-step`, owner `ops`, after `deploy.hours` (1) |
+| `needs-host-step` | every assertion passed; at least one host step is pending (a root or admin-account installer, or a no-root one that did not complete) | 0 (CI shows a `Deploy needs host step` warning annotation) | `deploy` stalled row, `needs-host-step`, owner `ops`, after `deploy.hours` (1) |
 | `failed` | a queued assertion failed (`DEPLOY_FAILURES`) or the deploy died mid-way | 1 | `deploy` stalled row, `deploy-failed` |
 
 Only the installers are downgraded: every other assertion (smoke turns, platform contract, doc
