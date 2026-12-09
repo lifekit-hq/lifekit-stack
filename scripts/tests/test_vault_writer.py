@@ -14,6 +14,11 @@ the one production gateway (refusing two), and its dry run reaches nothing.
 The installer renders the units, the turn's unit hides the docker socket and
 the user-manager bus and hands off to the owner-calls unit, and the pass's timer fires 20 minutes after
 the audit's on Sunday, London time.
+
+The date the scripts read is pinned through MODEL_PASS_TODAY for the whole
+test, never read from the wall clock: every test that reads it runs on two
+pinned dates a day apart, neither of them today, so a run that crosses
+00:00 UTC sees the same date its fixtures were written with.
 """
 
 from __future__ import annotations
@@ -34,12 +39,14 @@ HERE = REPO / "scripts/vault-writer"
 MODEL_PASS = HERE / "model_pass.py"
 KIT = HERE / "kit.py"
 PROMPT = HERE / "model-pass.md"
-TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+# Two pinned dates a day apart, so no test hangs on which day it is.
+PINNED = ["2001-02-03", "2001-02-04"]
 
-# The vault's bin/log.sh in brief: one dated line in the root log.md.
+# The vault's bin/log.sh in brief: one dated line in the root log.md, dated
+# with the pinned date as the scripts read it.
 LOG_SH = """#!/bin/sh
 [ "$1" = -k ] && { kind=$2; shift 2; }
-printf '## [%s] %s | %s\\n' "$(date -u +%F)" "$kind" "$*" >> "$VAULT/log.md"
+printf '## [%s] %s | %s\\n' "$MODEL_PASS_TODAY" "$kind" "$*" >> "$VAULT/log.md"
 """
 
 # A fake model turn: records what it saw, then does what FAKE_TURN says. Its
@@ -76,8 +83,14 @@ print(json.dumps({{"type": "result", "is_error": turn == "error",
 """
 
 
+@pytest.fixture(params=PINNED)
+def today(request, monkeypatch) -> str:
+    monkeypatch.setenv("MODEL_PASS_TODAY", request.param)
+    return request.param
+
+
 @pytest.fixture
-def vault(tmp_path, monkeypatch):
+def vault(tmp_path, monkeypatch, today):
     v = tmp_path / "memory"
     (v / "bin").mkdir(parents=True)
     (v / "audits").mkdir()
@@ -112,22 +125,24 @@ def seen(tmp_path: Path) -> dict | None:
 
 
 @pytest.mark.parametrize("date", ["2020-01-05", None])
-def test_a_stale_report_is_logged_as_skipped_without_a_turn(vault, tmp_path, date):
+def test_a_stale_report_is_logged_as_skipped_without_a_turn(
+    vault, tmp_path, today, date
+):
     if date:
         findings(vault, date)
     res = model_pass()
     assert res.returncode == 0, res.stdout + res.stderr
     why = date or "missing"
     assert (
-        f"## [{TODAY}] audit | skipped: audits/findings.json is stale ({why})"
+        f"## [{today}] audit | skipped: audits/findings.json is stale ({why})"
         in (vault / "log.md").read_text()
     )
     assert seen(tmp_path) is None
     assert not (vault / ".model-pass").exists()
 
 
-def test_a_fresh_report_runs_one_turn_as_memory_model(vault, tmp_path):
-    findings(vault, TODAY)
+def test_a_fresh_report_runs_one_turn_as_memory_model(vault, tmp_path, today):
+    findings(vault, today)
     res = model_pass()
     assert res.returncode == 0, res.stdout + res.stderr
     s = seen(tmp_path)
@@ -138,7 +153,7 @@ def test_a_fresh_report_runs_one_turn_as_memory_model(vault, tmp_path):
     assert s["placeholders"] is False
     assert not (vault / ".model-pass").exists()
     assert "summary" in res.stdout and "(cost 0.5 USD)" in res.stdout
-    assert f"## [{TODAY}] audit | model pass:" in (vault / "log.md").read_text()
+    assert f"## [{today}] audit | model pass:" in (vault / "log.md").read_text()
     assert json.loads((vault / "audits/m6-calls.json").read_text()) == []
 
 
@@ -151,8 +166,10 @@ def test_a_fresh_report_runs_one_turn_as_memory_model(vault, tmp_path):
         ("nocalls", "wrote no audits/m6-calls.json"),
     ],
 )
-def test_a_failed_turn_fails_the_unit_and_frees_the_lock(vault, tmp_path, turn, why):
-    findings(vault, TODAY)
+def test_a_failed_turn_fails_the_unit_and_frees_the_lock(
+    vault, tmp_path, today, turn, why
+):
+    findings(vault, today)
     res = model_pass(FAKE_TURN=turn)
     assert res.returncode == 1
     assert why in res.stdout
@@ -172,6 +189,18 @@ def runner():
     finally:
         sys.path.pop(0)
     return model_pass
+
+
+def test_unpinned_today_is_the_utc_date(monkeypatch):
+    # Production sets no MODEL_PASS_TODAY: the date is the wall clock's, in UTC.
+    model_pass = runner()
+    monkeypatch.delenv("MODEL_PASS_TODAY", raising=False)
+    before = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    got = model_pass.today()
+    after = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    assert got in (before, after)
+    monkeypatch.setenv("MODEL_PASS_TODAY", "2001-02-03")
+    assert model_pass.today() == "2001-02-03"
 
 
 def test_the_model_call_is_claude_code_with_file_and_shell_tools_only(monkeypatch):
@@ -335,7 +364,7 @@ def listed(key: str, kind: str = "call", **fields) -> dict:
 
 
 def relay(vault: Path, listed_calls: list, decided: list | None = None, **env):
-    findings(vault, TODAY)
+    findings(vault, os.environ["MODEL_PASS_TODAY"])
     (vault / "audits/m6-calls.json").write_text(json.dumps(listed_calls))
     if decided is not None:
         (vault / "audits/m6-decided.json").write_text(json.dumps(decided))

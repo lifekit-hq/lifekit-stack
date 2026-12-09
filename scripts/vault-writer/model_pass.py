@@ -49,7 +49,8 @@ turn's reply goes to the journal.
 Environment: MODEL_PASS_VAULT (default /srv/memory), MODEL_PASS_CLAUDE (the
 Claude Code binary, default `claude`), MODEL_PASS_MODEL (default sonnet),
 MODEL_PASS_CMD (an argv that replaces the whole model call, for tests),
-MODEL_PASS_TIMEOUT (seconds, default 1500; the unit allows 1800).
+MODEL_PASS_TIMEOUT (seconds, default 1500; the unit allows 1800),
+MODEL_PASS_TODAY (a YYYY-MM-DD that replaces today's UTC date, for tests).
 """
 
 from __future__ import annotations
@@ -86,7 +87,8 @@ def say(msg: str) -> None:
 
 
 def today() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    pinned = os.environ.get("MODEL_PASS_TODAY")
+    return pinned or datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
 def findings_date(vault: Path) -> str:
