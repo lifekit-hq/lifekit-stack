@@ -128,7 +128,7 @@ openclaw_ensure_google_creds_dirs() {
 openclaw_phase_prepare() {
 # ─── claw state: /srv/memory/state -> /var/lib/lifekit/state (one-time move) ─────
 #
-# The claw data stores (workout-claw, nutrition-claw, life-state) are runtime
+# The claw data stores (nutrition-claw, life-state) are runtime
 # state, not knowledge; the vault's README (2026-09-14) evicts them from the
 # tracked vault. The compose mounts now point at $LIFEKIT_STATE_DIR_HOST/state.
 # Move the existing data once, only when the new location is still empty, so a
@@ -136,7 +136,7 @@ openclaw_phase_prepare() {
 # separately, after this has run.
 STATE_DST="${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state"
 STATE_SRC="${LIFEKIT_LIFE_DIR:-/srv/memory}/state"
-for claw in workout-claw nutrition-claw life-state; do
+for claw in nutrition-claw life-state; do
   if [ -d "${STATE_SRC}/${claw}" ] && [ ! -e "${STATE_DST}/${claw}" ]; then
     say "claw state move: ${STATE_SRC}/${claw} -> ${STATE_DST}/${claw}"
     mkdir -p "${STATE_DST}"
@@ -838,10 +838,9 @@ say "intake door allow lists -> file_intake"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-door.sh" \
   || fail_later "intake door install failed (output above)"
 
-# ─── Skill CLIs (workout-claw, life-state) ───────────────────────────────────
+# ─── Skill CLIs (nutrition-claw, life-state) ───────────────────────────────────
 #
-# Nothing to install in this script: workout-claw is baked into the gateway
-# image from its npm pin; nutrition-claw and life-state are entrypoint-installed
+# Nothing to install in this script: nutrition-claw and life-state are entrypoint-installed
 # from host checkouts (see compose/openclaw-gateway/Dockerfile).
 # The health-claw MCP service no longer exists (removed in the v2 cutover);
 # health runs as Kit's workspace skills, not an MCP server.

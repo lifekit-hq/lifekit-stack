@@ -5,7 +5,6 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.332",
     "clawhub": "0.23.3",
-    "@steipete/summarize": "0.25.3",
-    "workout-claw": "0.4.0"
+    "@steipete/summarize": "0.25.3"
   }
 }

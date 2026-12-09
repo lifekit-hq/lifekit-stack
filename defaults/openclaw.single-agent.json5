@@ -30,7 +30,7 @@
 //        cp defaults/agents/kit/workspace/AGENTS.md /srv/openclaw/agents/kit/workspace/
 //        cp defaults/agents/kit/workspace/SOUL.md   /srv/openclaw/agents/kit/workspace/
 //   3. Install Kit's skills via the OpenClaw CLI (don't hand-copy SKILL.md files):
-//        openclaw skills install workout-claw
+//        openclaw skills install workout-log
 //        openclaw skills install life-state
 //        # …more as they come online
 //   4. Merge the bindings / mcp / tools blocks below into the openclaw.json

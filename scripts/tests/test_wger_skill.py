@@ -1129,7 +1129,9 @@ def test_log_write_more_sets_than_wger_holds_in_a_different_shape_still_fails(
     assert len(logs_on("2026-11-25")) == 2
 
 
-def test_log_write_never_runs_workout_claw(wger, tmp_path):
+def test_a_logged_session_reaches_wger_with_no_workout_claw_call(wger, tmp_path):
+    # wger is the one workout record (issue 848): a session lands in wger and the retired
+    # workout-claw CLI, even if one is still on PATH, is never run.
     marker = tmp_path / "ran"
     stub = tmp_path / "bin" / "workout-claw"
     stub.parent.mkdir()
@@ -1140,9 +1142,13 @@ def test_log_write_never_runs_workout_claw(wger, tmp_path):
         assert (
             wger("log-write", "squat 5x5@100kg", "--date", "2026-11-25").returncode == 0
         )
+        read_back = wger("logs", "--from", "2026-11-25", "--to", "2026-11-25")
     finally:
         os.environ["PATH"] = os.environ["PATH"].split(":", 1)[1]
-    assert not marker.exists()  # workout-claw stays the record, written by its own call
+    assert len(logs_on("2026-11-25")) == 5
+    assert read_back.returncode == 0
+    assert "2026-11-25" in read_back.stdout and "5,5,5,5,5@100kg" in read_back.stdout
+    assert not marker.exists()
 
 
 # --- the token paths ---------------------------------------------------------

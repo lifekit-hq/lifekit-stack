@@ -8,9 +8,11 @@ data or the gateway.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import skill_install
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills/workout-log"
@@ -34,3 +36,16 @@ def test_the_install_skips_an_agent_without_a_workspace(tmp_path):
     r = skill_install.install(tmp_path, "workout-log", tmp_path / "config")
     assert r.returncode == 0
     assert "skip, no workspace for agent kit" in r.stdout
+
+
+def test_no_service_binds_the_retired_workout_claw_state_dir():
+    """wger is the one workout record (issue 848): the gateway and CLI containers mount no workout store."""
+    compose = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
+    for name in ("openclaw-gateway", "openclaw-cli"):
+        targets = [
+            re.sub(r"\$\{[^}]*\}", "", v).split(":")[1]
+            if isinstance(v, str)
+            else v["target"]
+            for v in compose["services"][name]["volumes"]
+        ]
+        assert "/home/node/.workout-claw" not in targets, name

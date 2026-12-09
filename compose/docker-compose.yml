@@ -593,7 +593,7 @@ services:
       start_period: 10s
 
   # NOTE: the prior health-claw MCP wrapper service was removed in the v2
-  # cutover. workout-claw + life-state are now Kit's workspace skills (called
+  # cutover. life-state is now a Kit workspace skill (called
   # as bash by the single Kit agent), not an MCP-wrapped sibling container.
   # See architecture-openclaw-modular-monolith memory + docs/openclaw-agent-design.md.
 
