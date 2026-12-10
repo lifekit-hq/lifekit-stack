@@ -352,6 +352,7 @@ links it (issue 940).
 | `pipeline[]` | One row per item type x stage of decision 0019's six-stage model, in stage order (see "Pipeline view"): `{id, type, stage, owner, stores, count, oldest_age_s, threshold_s, read, reason, stalled}` |
 | `goal_outcomes[]`, `goal_sources` | Per ranked goal of the goals page, what landed in the last 7 days in the owner's terms (see "Goal outcomes"): `{goal, outcomes[], landed_count, since}`, and each outcome source's `{read, reason}`; both `null` when the goal map could not be read |
 | `decision_measures` | The owner's decision measures for this week and the last completed one, with the target and its date (see "Decision measures"); `{read: false, reason}` when the source is not read |
+| `queue_truth` | Whether the queue says what a worker can pick up (see "Queue truth"): `{read, reason, ready_label, note, rows, issues}`, each side `{read, reason, count, offenders[]}`, its count and offenders `null` when unread |
 | `delivered[]` | The 3-line outcomes of accepted decisions whose items are all closed (see "Delivered decisions"), or `null` when the mark file could not be read |
 | `follow_ups[]` | The owner pages still to be written |
 | `errors[]` | One line per source that could not be read this run |
@@ -475,7 +476,9 @@ line), never a guess.
 - **GitHub issues** come from `gh issue list -R <owner/name> --state open`
   (200 at most; a full page adds an `errors[]` line), read in the same per-repo
   refresh, TTL and 15 s budget as the open PR count and cached beside it in
-  `status-open-prs.json`; a failed refresh keeps the last issues. The body is
+  `status-open-prs.json`; a failed refresh keeps the last issues, but queue truth
+  and the Shape check count a list last read more than twice `FLEET_PR_TTL` ago
+  as not read. The body is
   read only for the door's `blocked-on:` line (`external_waits[]`) and is not
   cached.
 - **Jobs** come from `jobq.py list --json` in the gateway (`docker exec`, as
@@ -935,6 +938,61 @@ nothing. The command is `FLEET_POLICY_BIN` (default
   defaulting to `python3 /usr/local/bin/lifekit-fleet-measures.py` (set but
   empty: not read).
 - **Schema.** Still `fleet-status-page.v1`: `decision_measures` is a new optional
+  key. The dashboard's rendering is its own issue.
+
+## Queue truth (`status_page.queue_truth`)
+
+A queued build row should mean an open issue labelled ready that a worker can
+pick up, or carry its real wait as a hold; a ready issue should have a row
+(issue 1020). `fleet_status.py` checks both every run from what it already
+read: every home's backlog (done rows of any age included) and the open issues,
+with their labels, of each registered project and of each repo only a done row
+older than the 7-day window names (refreshed after the projects' own, in the
+same 15 s budget). It writes nothing to either. A repo no backlog row of any age
+names in any home is not checked; `note` says so. Nor are the ready issues of a
+repo only old done rows name whose issues could not be read (issues disabled, a
+deleted repo): `note` names it, the sides stay read, and its refresh is not
+tried again for `FLEET_PR_TTL` (a queued row naming one of its issues leaves
+`rows` unread).
+
+```json
+{"read": true, "reason": null, "ready_label": "ready",
+ "note": "a repo no backlog row of any age names in any home is not checked",
+ "rows": {"read": true, "reason": null, "count": 1, "offenders": [
+   {"id": "t-abc", "home_id": "fm-vps", "title": "alpha#12", "issue": "o/alpha#12",
+    "url": "https://github.com/o/alpha/issues/12", "reason": "not-ready"}]},
+ "issues": {"read": true, "reason": null, "count": 1, "offenders": [
+   {"issue": "o/alpha#14", "title": "Fix it", "url": "https://github.com/o/alpha/issues/14",
+    "reason": "row-done", "rows": ["fm-vps/t-old"]}]}}
+```
+
+- **Rows** (`rows`): every `queued` ship record with no hold (a held row carries
+  its wait and is never listed) whose issue is not open and labelled ready.
+  The row's issue is its first GitHub issue link, else the `<repo>#<n>` its
+  title starts with (the short repo name resolves through the projects table);
+  an issue named later in the title is prose. `reason` is `no-issue` (the row
+  names none), `unknown-repo` (its repo is no registered project), `not-open`
+  (closed, or not among the open issues) or `not-ready` (open, unlabelled).
+- **Issues** (`issues`): every open issue labelled `shape.ready_label`
+  (`ready`) of a registered project that no queued, held or in-flight row names
+  (`no-row`), or that only done rows name (`row-done`, listed in `rows`).
+- **Missing is not zero.** A side whose sources were not all read (a home's
+  backlog unreadable or at the 1000-row list limit, an issue list not read,
+  last read more than twice `FLEET_PR_TTL` ago or at the 200-issue limit,
+  `FLEET_GH` empty) is `read: false` with a `reason` and `count` and
+  `offenders` `null`. The top-level `read` is true only when both sides were.
+- **The notice.** `queue_truth_alert.py` (beside the script; installed as
+  `/usr/local/bin/lifekit-fleet-queue-truth-alert.py`, `FLEET_QUEUE_TRUTH_ALERT`
+  overrides) runs after each publish. It keeps a clock per side in
+  `STATE_DIR/queue-truth-alert.json`: a count above zero starts it, a zero
+  stops it, an unread side leaves it. Once a clock has run a day, on a run
+  that reads its side above zero, it sends one
+  `wait` envelope (`source` `fleet`, `subject` `queue-truth`, the offenders by
+  row id or issue) through notify-relay with `docker exec`, then again each day
+  while a count stays above zero. `FLEET_NOTIFY_DOCKER` overrides the docker
+  binary; empty, the clocks run and nothing is sent. A failure is logged and
+  retried next run, never fatal to the publish.
+- **Schema.** Still `fleet-status-page.v1`: `queue_truth` is a new optional
   key. The dashboard's rendering is its own issue.
 
 ## Delivered decisions (`status_page.delivered`)

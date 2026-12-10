@@ -95,6 +95,9 @@
 # buys (README "Queue runway"), from queue_runway.py beside this script
 # (FLEET_QUEUE_RUNWAY overrides; installed as lifekit-fleet-runway.py); null
 # when the helper fails, and an unusable input is a named unknown, never zero.
+# After the publish, queue_truth_alert.py (FLEET_QUEUE_TRUTH_ALERT overrides;
+# installed as lifekit-fleet-queue-truth-alert.py) warns through notify-relay
+# when a status_page.queue_truth count has been above zero for a day.
 # The dashboard never reads Lavish or fleet-home state. Writes TEXTFILE_DIR/fleet.prom:
 #   fleet_workers{state}                          active children by state, all homes
 #   fleet_decisions_open                          open captain decisions (aged ones too), all homes
@@ -1126,6 +1129,31 @@ mv -f "$summary_tmp" "$OUT_DIR/home-summary.json"
 mv -f "$prom_tmp" "$TEXTFILE_DIR/fleet.prom"
 core_done=1
 tick publish
+
+# Queue truth notice (README "Queue truth"): queue_truth_alert.py beside this
+# script (FLEET_QUEUE_TRUTH_ALERT overrides; installed as
+# lifekit-fleet-queue-truth-alert.py) keeps a clock per count of the summary's
+# status_page.queue_truth in STATE_DIR/queue-truth-alert.json and sends one
+# `wait` envelope through notify-relay once a count has been above zero for a
+# day, then again each day it stays so. A failure is logged, never fatal.
+notify_queue_truth() {
+  local helper="${FLEET_QUEUE_TRUTH_ALERT:-}" here
+  here="$(dirname "$(realpath "$0")")"
+  if [[ -z "$helper" ]]; then
+    for helper in "$here/queue_truth_alert.py" "$here/lifekit-fleet-queue-truth-alert.py" ""; do
+      [[ -z "$helper" || -r "$helper" ]] && break
+    done
+  fi
+  [[ -n "$helper" ]] || {
+    echo "fleet-publisher: no queue_truth_alert.py; the queue truth notice is off" >&2
+    return 0
+  }
+  timeout 150 python3 -I "$helper" --summary "$OUT_DIR/home-summary.json" \
+    --state "$STATE_DIR/queue-truth-alert.json" --now "$NOW" ||
+    echo "fleet-publisher: the queue truth notice failed" >&2
+}
+notify_queue_truth
+tick queue_truth
 
 # Daily metrics: the rows already published plus this run's, one per (date,
 # home), the later row winning, sorted by date. Nothing read this run leaves the

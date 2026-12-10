@@ -33,7 +33,9 @@ Also reads, with no Data flow row: `<home>/state/secondmate-summary-cache`,
 `<home>/data/secondmates.md`, `<home>/data/fleet-metrics`, `/var/lib/lifekit/deploy-state.json`,
 and the PC summary over `fm-on.sh`. Reaches the gateway's intake, job queue, doc door and
 agent databases over `docker exec`, and GitHub and Prometheus over the network. Runs the
-fleet-policy command's read-only `register --json` for the decision measures.
+fleet-policy command's read-only `register --json` for the decision measures. Posts the
+queue truth notice (lifekit-fleet-queue-truth-alert.py) to notify-relay over `docker exec`; its
+clocks are in the fleet-publisher-cache.
 
 ### Reads
 
