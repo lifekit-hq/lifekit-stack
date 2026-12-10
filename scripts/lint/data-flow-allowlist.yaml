@@ -38,8 +38,6 @@ stores:
     remove_by: 2027-02-26
 
 units:
-  - unit: scripts/alert-inbox/alert-inbox.service
-    remove_by: 2027-02-26
   - unit: scripts/fleet-publisher/lifekit-fleet-publisher.service
     remove_by: 2027-02-26
   - unit: scripts/identity-backup/lifekit-identity-backup.service
@@ -57,8 +55,6 @@ units:
   - unit: scripts/offbox-backup/lifekit-offbox-verify.service
     remove_by: 2027-02-26
   - unit: scripts/openclaw-auth/lifekit-openclaw-spend-guard.service
-    remove_by: 2027-02-26
-  - unit: scripts/ops-door/ops-door-escalate.service
     remove_by: 2027-02-26
   - unit: scripts/rotate/memory-rotate.service
     remove_by: 2027-02-26
@@ -95,11 +91,6 @@ rows:
       the vault's agents/kit/memory); needs a row (issue 801)
     remove_by: 2027-02-26
   # The host units' contracts (scripts/<dir>/data-contract.md), issue 801.
-  - store: alert-inbox-state
-    path: ~/.local/state/lifekit-alert-inbox
-    format: json
-    reason: alert-inbox's seen-alerts state
-    remove_by: 2027-02-26
   - store: kit-held
     path: ~/.local/state/lifekit-kit-held
     format: json

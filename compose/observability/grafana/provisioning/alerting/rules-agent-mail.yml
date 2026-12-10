@@ -4,9 +4,8 @@
 # pages the phone. Like every alert it also reaches the fleet store through the
 # ops-door webhook route (policies.yml.tmpl).
 #
-# Why a separate file: rules.yml is the Prometheus-query rule set that
-# scripts/alert-inbox/poll_alerts.py models and tests parse warning-free; this
-# is the one rule that reads logs (Loki), so it lives next to it.
+# Why a separate file: rules.yml is the Prometheus-query rule set; this rule
+# reads logs (Loki), so it lives next to it.
 #
 # `send_gmail_message` is the only write tool the server exposes
 # (compose/openclaw/docker-compose.yml google-workspace-mcp). The server logs

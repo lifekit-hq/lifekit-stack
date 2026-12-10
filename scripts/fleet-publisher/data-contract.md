@@ -51,7 +51,6 @@ clocks are in the fleet-publisher-cache.
 | gauges | `/var/lib/node_exporter/textfile/{claude_quota,lifekit_installed}.prom` | prom text |
 | fleet-policy | `~/.local/state/fleet-policy` | json, jsonl |
 | intake | `/var/lib/lifekit/intake/index.md` | md |
-| ops-door-spool | `/var/lib/lifekit/ops-door/escalations` | files |
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json |
 | clip-queue | `~/clip-data/queue` | dirs, json, jsonl |
 | vault | `/srv/memory` | md |

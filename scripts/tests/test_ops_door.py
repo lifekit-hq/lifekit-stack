@@ -1,7 +1,6 @@
 """Platform pieces of the ops door (issues #543, #827): the Grafana route, the
-compose service, the receiver's transport run against the real queue script, the
-ensure script, and (until the follow-up issue removes it) the host drain with a
-stub fleet-policy. The receiver's own lifecycle is tested by
+compose service, the receiver's transport run against the real queue script and the
+ensure script. The receiver's own lifecycle is tested by
 compose/ops-door/test (node:test)."""
 
 from __future__ import annotations
@@ -9,7 +8,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import stat
 import subprocess
 from pathlib import Path
 
@@ -18,7 +16,6 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 ALERTING = REPO / "compose/observability/grafana/provisioning/alerting"
-DRAIN = REPO / "scripts/ops-door/drain-escalations.py"
 ENSURE = REPO / "scripts/ensure-ops-door.sh"
 JOBQ = REPO / "skills/job-queue/jobq.py"
 STORE_JS = REPO / "compose/ops-door/store.js"
@@ -75,76 +72,6 @@ def test_compose_service_meets_the_policy_and_contract():
         v.endswith("/job-queue:/jobq-store") and "/var/lib/lifekit" in v for v in vols
     )
     assert any(v.endswith("/skills/job-queue:/opt/job-queue:ro") for v in vols)
-
-
-def fake_fleet_policy(tmp: Path, exit_code: int = 0) -> tuple[Path, Path]:
-    log = tmp / "calls.log"
-    bin_ = tmp / "fleet-policy"
-    bin_.write_text(
-        f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> {log}\nexit {exit_code}\n"
-    )
-    bin_.chmod(bin_.stat().st_mode | stat.S_IXUSR)
-    return bin_, log
-
-
-def spool_call(spool: Path, call_id: str) -> None:
-    (spool / f"{call_id}.json").write_text(
-        json.dumps(
-            {
-                "id": call_id,
-                "title": "Alert still repeating",
-                "question": "What next?",
-                "kind": "call",
-                "tier": 2,
-            }
-        )
-    )
-
-
-def drain(spool: Path, fp: Path) -> subprocess.CompletedProcess:
-    env = {**os.environ, "OPS_DOOR_SPOOL_DIR": str(spool), "FLEET_POLICY_BIN": str(fp)}
-    return subprocess.run(
-        ["python3", str(DRAIN)], env=env, capture_output=True, text=True, check=False
-    )
-
-
-def test_drain_files_one_decide_call_and_never_a_second(tmp_path):
-    fp, log = fake_fleet_policy(tmp_path)
-    spool = tmp_path / "spool"
-    spool.mkdir()
-    spool_call(spool, "ops-repeat-abc123-7")
-    assert drain(spool, fp).returncode == 0
-    assert drain(spool, fp).returncode == 0  # a second run finds nothing to do
-    calls = log.read_text().splitlines()
-    assert len(calls) == 1
-    assert calls[0].startswith(
-        "decide ops-repeat-abc123-7 --kind call --tier 2 --rec another-fix"
-    )
-    assert "--origin alertmanager" in calls[0]
-    assert (spool / "done/ops-repeat-abc123-7.json").exists()
-    assert not (spool / "ops-repeat-abc123-7.json").exists()
-
-
-def test_a_failed_decide_stays_spooled_for_the_next_run(tmp_path):
-    fp, log = fake_fleet_policy(tmp_path, exit_code=3)
-    spool = tmp_path / "spool"
-    spool.mkdir()
-    spool_call(spool, "ops-repeat-abc123-7")
-    result = drain(spool, fp)
-    assert result.returncode == 1
-    assert (spool / "ops-repeat-abc123-7.json").exists()
-    assert len(log.read_text().splitlines()) == 1
-
-
-def test_a_request_whose_id_does_not_match_its_file_is_refused(tmp_path):
-    fp, log = fake_fleet_policy(tmp_path)
-    spool = tmp_path / "spool"
-    spool.mkdir()
-    (spool / "ops-repeat-a-1.json").write_text(
-        json.dumps({"id": "other; rm -rf", "title": "t"})
-    )
-    assert drain(spool, fp).returncode == 1
-    assert not log.exists()
 
 
 def test_ensure_fails_loudly_when_there_is_no_receiver(tmp_path):

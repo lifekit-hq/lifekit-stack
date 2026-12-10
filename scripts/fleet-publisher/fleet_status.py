@@ -17,8 +17,6 @@ sections"). Everything is read from structured sources, never from prose:
   intake        the shared job queue's depth (`jobq.py depth` in the gateway)
   intake_spool  hand-offs the intake door holds for retry (its spool in the
                 gateway, read as `spool.mjs count` does): pending, oldest_epoch
-  ops_spool     Tier 2 calls the ops door has spooled for the host drainer
-                (FLEET_OPS_SPOOL_DIR): pending, oldest_epoch
   how_it_works  one owner page per workflow, linked only once it exists
   stalled       items whose state has not changed for their queue's threshold
                 (fleet-stalled.json beside this script): GitHub issues of the
@@ -67,8 +65,7 @@ project> ..." where the names differ), FLEET_INTAKE_CMD (overrides the gateway
 the stalled check and the items read, `jobq.py list --json`; empty skips them, unset skips them too when
 FLEET_INTAKE_CMD is set), FLEET_INTAKE_SPOOL_CMD (the same for the intake
 door's spool count; empty skips it, unset skips it too when FLEET_INTAKE_CMD is
-set), FLEET_OPS_SPOOL_DIR (the ops door's escalation spool on the host; unset or
-empty: not read),
+set),
 FLEET_A2A_CMD (prints the open A2A threads as JSON, a2a_threads.py; unset:
 intentionally unread),
 FLEET_FINANCE_CMD (prints finance's open items as JSON; unset: not read),
@@ -143,8 +140,6 @@ TITLE_CUT = 160
 STATUS_AT_RE = re.compile(r"\[at=(\d+)\]")
 STATUS_TAIL = 65536
 A2A_CLOSED = ("completed", "failed", "canceled", "rejected")
-# The id of an ops-door Tier 2 call (drain-escalations.py's own pattern).
-OPS_CALL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,120}$")
 STALLED_CONFIG = ("fleet-stalled.json", "lifekit-fleet-stalled.json")
 DECISIONS_CONFIG = ("fleet-decisions.json", "lifekit-fleet-decisions.json")
 DECISION_FILE_RE = re.compile(r"^(\d{4})-.+\.md$")
@@ -952,54 +947,6 @@ def spool_field(spool: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"pending": spool["pending"], "oldest_epoch": spool["oldest_epoch"]}
 
 
-def ops_spool_dir() -> Path | None:
-    value = os.environ.get("FLEET_OPS_SPOOL_DIR", "")
-    return Path(value) if value else None
-
-
-def ops_spool(errors: list[str]) -> dict[str, Any] | None:
-    """The ops door's escalation spool, read from the host directory the
-    receiver writes (`ops-repeat-<fingerprint>-<issue>.json`, one per Tier 2
-    call; drain-escalations.py moves a filed one to `done/`). `oldest` is the
-    longest-waiting call, its age the file's modification time. The drainer
-    keeps no attempt count, so `attempts` is null; the one reason a file shows
-    for not being filed is that the drainer would refuse it, as `malformed
-    request`. None when unset or the directory is missing, or (with an `errors`
-    line) when unreadable."""
-    spool = ops_spool_dir()
-    if spool is None or not spool.is_dir():  # unset, or the installer has not run
-        return None
-    try:
-        found = sorted(p for p in spool.glob("*.json") if p.is_file())
-        stamped = [(int(p.stat().st_mtime), p) for p in found]
-    except OSError as exc:
-        errors.append(f"ops spool unreadable ({exc.__class__.__name__})")
-        return None
-    stamped.sort(key=lambda t: (t[0], t[1].name))
-    oldest = None
-    if stamped:
-        path = stamped[0][1]
-        title, reason = path.stem, None
-        try:
-            call = json.loads(path.read_text())
-            assert call["id"] == path.stem and OPS_CALL_ID_RE.match(call["id"])
-            assert call["title"]
-            title = call["title"]
-        except (OSError, ValueError, KeyError, TypeError, AssertionError):
-            reason = "malformed request"
-        oldest = {
-            "key": path.stem,
-            "title": title,
-            "attempts": None,
-            "last_reason": reason,
-        }
-    return {
-        "pending": len(stamped),
-        "oldest_epoch": stamped[0][0] if stamped else None,
-        "oldest": oldest,
-    }
-
-
 # --- stalled ---------------------------------------------------------------------
 #
 # One mechanical check, no model: an item whose state has not changed for its
@@ -1052,7 +999,6 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
             ("inbox", ("hours",)),
             ("cron", ("failed_runs", "late_hours")),
             ("intake_spool", ("hours",)),
-            ("ops_spool", ("minutes",)),
         ):
             if key in cfg:  # optional: absent leaves that source unread
                 block = cfg[key]
@@ -3363,28 +3309,6 @@ def intake_spool_stalls(
     )
 
 
-def ops_spool_stalls(
-    cfg: dict[str, Any] | None, spool: dict[str, Any] | None, now: int
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The ops door's escalation spool is stalled once its oldest Tier 2 call
-    has waited `ops_spool.minutes` (the host drainer runs every minute)."""
-    if cfg is None or "ops_spool" not in cfg:
-        return [], {
-            "read": False,
-            "reason": "no ops_spool thresholds in fleet-stalled.json",
-        }
-    return spool_stall(
-        cfg,
-        "ops_spool",
-        "ops",
-        "ops",
-        spool,
-        "FLEET_OPS_SPOOL_DIR is not set or the spool is unreadable",
-        int(cfg["ops_spool"]["minutes"] * 60),
-        now,
-    )
-
-
 # --- the intake index (issue 740) ---------------------------------------------------
 #
 # The intake index (`index.md`, FLEET_INTAKE_INDEX) holds one row per judged item,
@@ -3750,7 +3674,6 @@ PROBLEM_SOURCE_KEY = {
     "note": "inbox",
     "cron": "cron",
     "intake-spool": "intake_spool",
-    "ops-spool": "ops_spool",
     "intake-index": "intake",
 }
 PROBLEM_PHRASE = {
@@ -4582,10 +4505,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         value = (cfg or {}).get(key, {}).get(field)
         return None if value is None else value * 3600
 
-    def minutes(key: str, field: str) -> float | None:
-        value = (cfg or {}).get(key, {}).get(field)
-        return None if value is None else value * 60
-
     known = known_issues(ctx)
 
     def hit(
@@ -4718,17 +4637,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             "intake_spool",
             threshold=hours("intake_spool", "hours"),
             stalled_source="intake-spool",
-        )
-    )
-    out.append(
-        from_source(
-            "ops-door-spool",
-            "Ops-door spool",
-            "capture",
-            "ops-door-spool",
-            "ops_spool",
-            threshold=minutes("ops_spool", "minutes"),
-            stalled_source="ops-spool",
         )
     )
     out.append(
@@ -4900,7 +4808,6 @@ PIPELINE_SOURCES = {
     "inbox": "ask",
     "unrouted": "ask",
     "intake-spool": "idea",
-    "ops-door-spool": "ops",
     "alerts": "alert",
     "scout": "scout",
     "intake-index": "idea",
@@ -4927,7 +4834,6 @@ OWNER_BLOCKS = {
     "unrouted": "unrouted",
     "intake-index": "intake",
     "intake-spool": "intake_spool",
-    "ops-door-spool": "ops_spool",
     "scout": "scout",
     "shape-clock": "shape",
     "kit-held": "kit_held",
@@ -5291,7 +5197,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             spool = intake_spool(spool_argv)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(f"intake spool unreadable ({exc.__class__.__name__})")
-    ops = ops_spool(errors)
     if cfg:
         found = backlog_stalls(records, homes, cfg, args.now)
         issues, github = issue_stalls(
@@ -5339,7 +5244,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         intake_spool_rows, intake_spool_source = intake_spool_stalls(
             cfg, spool, args.now
         )
-        ops_spool_rows, ops_spool_source = ops_spool_stalls(cfg, ops, args.now)
         intake_stall_rows, intake_stalled = intake_index_stalls(
             intake_rows, intake_source, cfg, args.now
         )
@@ -5364,7 +5268,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             + inbox_rows
             + cron_rows
             + intake_spool_rows
-            + ops_spool_rows
             + intake_stall_rows
         )
         stalled = stalled_section(stalled_rows, cfg["owners"])
@@ -5394,7 +5297,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "inbox": inbox_source,
             "cron": cron_source,
             "intake_spool": intake_spool_source,
-            "ops_spool": ops_spool_source,
             "intake": intake_stalled,
         }
     depth: dict[str, Any] | None = None
@@ -5496,7 +5398,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "queue": queue(records, args.daily, args.now),
         "intake": depth,
         "intake_spool": spool_field(spool),
-        "ops_spool": spool_field(ops),
         "how_it_works": how,
         "box_dashboard": box_dashboard(),
         "stalled": stalled,

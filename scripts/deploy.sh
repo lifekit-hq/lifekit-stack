@@ -609,22 +609,15 @@ if [[ "${EDGE_UP}" == 1 ]]; then edge_compose ps; fi
 # scripts/deploy-openclaw.sh, phase `smoke`.
 openclaw_phase smoke
 
-# ─── Ops door: receiver live, host timer reported ───────────────────────────
+# ─── Ops door: receiver live ────────────────────────────────────────────────
 #
 # scripts/ensure-ops-door.sh asserts the alert door of the fleet store is up,
 # ready (the queue script runs and the store directory takes writes) and
 # answers as the webhook receiver; a failure turns the deploy red like the
-# contract below (the containers are already up). The host timer that files
-# the retired Tier 2 escalations stays report-only until the follow-up issue
-# removes it (root-installed, same shape as the host facts further down).
+# contract below (the containers are already up).
 say "ops door: receiver live"
 bash "${REPO_DIR}/scripts/ensure-ops-door.sh" \
   || fail_later "ops door: the receiver is not live (output above); see docs/runbook.md \"Ops door\""
-OPS_DOOR_STATUS=0
-bash "${REPO_DIR}/scripts/ops-door/install-ops-door.sh" --check || OPS_DOOR_STATUS=$?
-if [[ "${OPS_DOOR_STATUS}" != 0 ]]; then
-  printf '\033[1;31m✗ ops door host timer: not converged (lines above); apply the root step in docs/runbook.md "Ops door"\033[0m\n' >&2
-fi
 
 # ─── Platform contract: running containers ──────────────────────────────────
 #
