@@ -1,4 +1,4 @@
-"""scripts/cron/reconcile.py and its deploy check (issues 842, 896, 889).
+"""scripts/cron/reconcile.py and its deploy check (issues 842, 896, 889, 899).
 
 `docker` is fake_cron_gateway.py: one gateway whose cron store is a JSON file and
 whose `cron add`/`edit`/`enable`/`disable`/`rm` store the flags the reconciler
@@ -462,19 +462,49 @@ def test_the_digest_announces_to_the_owner_on_telegram(tmp_path):
     assert table(box.run("--check"))["needs-you-digest"][0] == "ok"
 
 
-def test_the_drain_alerts_on_the_first_failed_run(tmp_path):
-    # Issue 889: the 30 s trigger clock cannot be raised, so the alert stays at
-    # 1 failed run: a real fault in the queue must still alert at once.
+def test_the_drain_alerts_after_three_failed_runs(tmp_path):
+    # Issues 889 and 899: the 30 s trigger clock cannot be raised, and under a
+    # loaded gateway one evaluation times out with nothing wrong in the queue.
+    # The alert fires after 3 failed runs in a row, the value the owner set
+    # live, so the deploy check must hold 3 and flag the old 1 as drift.
     box = Box(tmp_path, manifest=None)
     box.run("apply")
     drain = box.jobs()["job-queue-drain"]
-    assert drain["failureAlert"]["after"] == 1
+    assert drain["failureAlert"]["after"] == 3
     assert drain["payload"]["timeoutSeconds"] == 900
     assert drain["schedule"]["everyMs"] == 120000
     assert (
         drain["trigger"]["script"]
         == (REPO / "skills/job-queue/drain-gate.js").read_text()
     )
-    box.edit("job-queue-drain", failureAlert={**drain["failureAlert"], "after": 3})
-    state, detail = table(box.run("--check"))["job-queue-drain"]
-    assert state == "drift" and "failure" in detail
+    assert table(box.run(script=CHECK))["job-queue-drain"][0] == "ok"
+    box.edit("job-queue-drain", failureAlert={**drain["failureAlert"], "after": 1})
+    r = box.run(script=CHECK)
+    assert r.returncode == 1, r.stdout + r.stderr
+    state, detail = table(r)["job-queue-drain"]
+    assert state == "drift" and "after 1" in detail and "want after 3" in detail
+
+
+def test_no_command_row_runs_on_a_20_s_cap(tmp_path):
+    # Issue 899: workout-nudge, a command row on a 20 s timeout (retired by
+    # issue 840, still live until the operator step), delivered at 13 s on a
+    # gateway at load average 17.6 on 10 cores, then timed out and alerted;
+    # the retry finished in 4.6 s. Every declared command row keeps at least
+    # 60 s, three times that cap, and the deploy check holds it.
+    box = Box(tmp_path, manifest=None)
+    box.run("apply")
+    commands = {
+        name: job["payload"]
+        for name, job in box.jobs().items()
+        if job["payload"].get("kind") == "command"
+    }
+    assert set(commands) == {"leetcode-daily"}
+    assert {n: p["timeoutSeconds"] for n, p in commands.items()} == {
+        "leetcode-daily": 60
+    }
+    assert table(box.run(script=CHECK))["leetcode-daily"][0] == "ok"
+    box.edit(
+        "leetcode-daily", payload={**commands["leetcode-daily"], "timeoutSeconds": 20}
+    )
+    state, detail = table(box.run(script=CHECK))["leetcode-daily"]
+    assert state == "drift" and "timeoutSeconds differs" in detail

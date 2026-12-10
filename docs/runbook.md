@@ -2444,8 +2444,12 @@ nothing runs ("The fleet store" below).
   cannot be raised from the manifest or the installed schema: it is the gateway constant above
   (`--script-timeout-seconds` is the script payload's, not the trigger's). The nearest
   configurable timeout, the turn's `timeout_seconds`, is 900 s, already above the stall. The
-  failure alert stays at 1 failed run so a real fault alerts at once. The alert's text is the
-  gateway's, not this repo's; the run's error tells the two apart as above
+  failure alert fires after 3 failed runs in a row (lifekit-stack#899): the value set live on
+  2026-12-07, when the gateway container ran at load average 22.6 on 10 cores, so one slow
+  trigger evaluation does not page, while a fault that lasts alerts within 6 minutes. The
+  gateway cannot skip the alert for a run that delivered before it failed: its failure alert
+  has no such option (OpenClaw 2026.12.2), so the manifest does not declare one. The alert's
+  text is the gateway's, not this repo's; the run's error tells the two apart as above
   (`job-queue gate failed:` is a fault, `code mode timeout exceeded` is a slow gateway).
 
 The row is declared in `scripts/cron/manifest.yaml` (`job-queue-drain`), with its message,

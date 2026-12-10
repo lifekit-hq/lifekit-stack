@@ -186,10 +186,16 @@ jobs:
   # gateway (HEADLESS_TRIGGER_WALL_CLOCK_MS, OpenClaw 2026.11.9), not a cron
   # flag or a config key (--script-timeout-seconds is the script payload's,
   # not the trigger's). The nearest configurable timeout, the turn's
-  # timeout_seconds, is 900 s, already above the stall, so it stays. The alert
-  # stays at 1 so a real fault still alerts at once. The alert's own text is
-  # the gateway's, not this repo's; the run's error (`cron runs`) tells the two
-  # apart: a fault reads "job-queue gate failed: ..." (the repo's
+  # timeout_seconds, is 900 s, already above the stall, so it stays.
+  # Issue 899: the alert fires after 3 failed runs in a row, the value set live
+  # on 2026-12-07 (load average 22.6 on 10 cores in the gateway container), so
+  # one loaded-gateway trigger timeout does not page the owner; a fault that
+  # lasts still alerts within 6 minutes (3 runs, every 2 min). The gateway
+  # cannot skip the alert for a run that delivered before it failed: its
+  # failure alert has no such option (OpenClaw 2026.12.2: after, cooldownMs,
+  # includeSkipped, mode, channel, to, accountId, threadId). The alert's own
+  # text is the gateway's, not this repo's; the run's error (`cron runs`)
+  # tells the two apart: a fault reads "job-queue gate failed: ..." (the repo's
   # drain-gate.js), a timeout "code mode timeout exceeded" (the gateway).
   - name: job-queue-drain
     agent: kit
@@ -209,7 +215,7 @@ jobs:
       script: /home/node/.openclaw/skills/job-queue/drain-gate.js
       source: skills/job-queue/drain-gate.js
     delivery: {channel: telegram, account: default, to: owner}
-    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+    failure_alert: {after: 3, channel: telegram, account: default, to: owner}
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
