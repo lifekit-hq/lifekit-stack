@@ -307,6 +307,90 @@ def test_the_unit_keeps_the_capabilities_the_root_write_and_the_user_drop_need()
     assert model["NoNewPrivileges"] == ["yes"] and model["ProtectSystem"] == ["strict"]
 
 
+ADMIN = "/home/denys"
+TEXTFILE_DIR = "/var/lib/node_exporter/textfile"
+# Issue 1021: every path `cswap list --json` writes as the admin account, traced
+# at cswap 0.27.2 with a Python audit hook (open for write, unlink, mkdir, rename).
+# The flag is unlinked on every start, present or not; the log is appended on a
+# warning. `claude auth status --json` needs no write (it skips its version locks
+# when they are read-only).
+CSWAP_LIST_WRITES = (
+    f"{ADMIN}/.local/share/.claude-swap.migrating",
+    f"{ADMIN}/.local/share/claude-swap/cache/.usage.lock",
+    f"{ADMIN}/.local/share/claude-swap/cache/usage.json",
+    f"{ADMIN}/.local/share/claude-swap/claude-swap.log",
+)
+
+
+def mounts() -> dict[str, str]:
+    """The unit's sandbox as path -> ro, rw or tmpfs (private, never on disk)."""
+    model = unit_model()
+    out = {"/": "ro" if model["ProtectSystem"] == ["strict"] else "rw"}
+    if model.get("ProtectHome") == ["read-only"]:
+        out["/home"] = "ro"
+    if model.get("PrivateTmp") == ["yes"]:
+        out["/tmp"] = "tmpfs"
+    for key, kind in (
+        ("TemporaryFileSystem", "tmpfs"),
+        ("BindReadOnlyPaths", "ro"),
+        ("ReadWritePaths", "rw"),
+    ):
+        for value in model.get(key, []):
+            for path in value.split():
+                out[path.lstrip("-+").split(":")[0].rstrip("/")] = kind
+    return out
+
+
+def lands_on(path: str) -> str:
+    """What a write to path meets: the deepest mount at or above it."""
+    table = mounts()
+    best = max(
+        (m for m in table if m == "/" or path == m or path.startswith(m + "/")),
+        key=len,
+    )
+    return table[best]
+
+
+def test_every_path_cswap_list_writes_is_writable_in_the_unit():
+    for path in CSWAP_LIST_WRITES:
+        assert lands_on(path) in ("rw", "tmpfs"), path
+    # The flag lands on the private tmpfs, so no part of ~/.local/share outside
+    # cswap's own cache and log is granted on disk.
+    assert lands_on(CSWAP_LIST_WRITES[0]) == "tmpfs"
+    assert lands_on(f"{TEXTFILE_DIR}/credential_expiry.prom") == "rw"
+
+
+def test_the_unit_grants_on_disk_only_what_the_pass_writes():
+    granted = {p for p, kind in mounts().items() if kind == "rw"}
+    written = (f"{TEXTFILE_DIR}/credential_expiry.prom", *CSWAP_LIST_WRITES)
+    for grant in granted:
+        assert any(w == grant or w.startswith(grant + "/") for w in written), grant
+    assert granted == {
+        TEXTFILE_DIR,
+        f"{ADMIN}/.local/share/claude-swap/cache",
+        f"{ADMIN}/.local/share/claude-swap/claude-swap.log",
+    }
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{ADMIN}/.local/share/claude-swap/credentials/1.json",
+        f"{ADMIN}/.local/share/claude-swap/sequence.json",
+        f"{ADMIN}/.local/share/claude-swap/bin/cswap",
+        f"{ADMIN}/.local/share/claude/versions/1.0.0",
+        f"{ADMIN}/.claude/.credentials.json",
+        f"{ADMIN}/.claude.json",
+        f"{ADMIN}/.local/state/claude/locks/1.0.0.lock",
+        "/home/lifekit/.claude/.credentials.json",
+    ],
+)
+def test_logins_and_what_the_commands_run_from_stay_read_only(path):
+    # Read-only, not hidden: cswap's venv and Claude Code's versions are bound
+    # back over the tmpfs, and no login can be rotated from a pass.
+    assert lands_on(path) == "ro"
+
+
 def test_the_prom_replaces_the_old_one_readable_by_node_exporter_whatever_the_umask(
     tmp_path,
 ):
