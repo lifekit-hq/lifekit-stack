@@ -3379,7 +3379,12 @@ def test_a_stalled_gh_cannot_starve_the_other_sources(homes, monkeypatch):
     started = time.monotonic()
     fleet_status.open_prs({"o/a", "o/b", "o/c"}, cache, NOW, errors)
     assert time.monotonic() - started < 3
-    assert cache == {"o/c": {"count": 4, "as_of": NOW - 3600}}
+    # The kept count is never blanked; the failed slug gets only the marker
+    # that keeps a never-readable repo from being retried each minute.
+    assert cache == {
+        "o/c": {"count": 4, "as_of": NOW - 3600},
+        "o/a": {"failed_at": NOW},
+    }
     assert errors == [
         "open PRs of o/a unreadable (TimeoutExpired)",
         "open PRs not refreshed: the time budget ran out",
