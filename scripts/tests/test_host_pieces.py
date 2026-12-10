@@ -14,7 +14,6 @@ REPO = Path(__file__).resolve().parents[2]
 PRUNE = REPO / "scripts/media-prune/media-prune.sh"
 PIECES = {
     "media-prune": REPO / "scripts/media-prune",
-    "alert-inbox": REPO / "scripts/alert-inbox",
     "openclaw-config-sync": REPO / "scripts/sync",
     "lifekit-fleet-publisher": REPO / "scripts/fleet-publisher",
     "lifekit-identity-backup": REPO / "scripts/identity-backup",
@@ -75,12 +74,6 @@ def test_unit_files_and_installer_exist(name):
 def test_bootstrap_calls_installer(name):
     installer = next(PIECES[name].glob("install-*.sh")).name
     assert installer in (REPO / "scripts/bootstrap-vps.sh").read_text()
-
-
-def test_alert_inbox_unit_hardcodes_no_personal_paths():
-    unit = (REPO / "scripts/alert-inbox/alert-inbox.service").read_text()
-    assert "__ALERT_INBOX_USER__" in unit and "__REPO_DIR__" in unit
-    assert not re.search(r"/home/\w", unit)
 
 
 def test_fleet_publisher_unit_hardcodes_no_personal_paths():

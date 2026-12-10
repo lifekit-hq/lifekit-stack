@@ -246,14 +246,6 @@ sudo -u "$LIFEKIT_USER" env LIFEKIT_CLAUDE_HOME="/home/$LIFEKIT_USER/.claude" \
 say "Installing media-prune script + systemd units"
 LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/media-prune/install-media-prune.sh"
 
-# ─── alert-inbox timer ────────────────────────────────────────────────────────
-# Every 5 minutes, turns firing Grafana rule transitions into agent-inbox notes
-# (scripts/alert-inbox/README.md). Needs FM_INBOX_BIN (and FM_INBOX_HOME) in the
-# bootstrap environment; without them the installer skips and says so.
-
-say "Installing alert-inbox poller + systemd units"
-ADMIN_USER="$ADMIN_USER" bash "$REPO_DIR/scripts/alert-inbox/install-alert-inbox.sh"
-
 # ─── runtime-state rotation timer ─────────────────────────────────────────────
 # Monthly rotation of runtime state, no LLM: logrotate for the .jsonl logs and
 # deletion of OpenClaw agent trajectories older than 60 days

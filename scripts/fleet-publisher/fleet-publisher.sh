@@ -958,7 +958,6 @@ publish_status_page() {
     FLEET_INSTALLED_PROM="${FLEET_INSTALLED_PROM-$TEXTFILE_DIR/lifekit_installed.prom}" \
     FLEET_DEPLOY_STATE="${FLEET_DEPLOY_STATE-/var/lib/lifekit/deploy-state.json}" \
     FLEET_INTAKE_INDEX="${FLEET_INTAKE_INDEX-/var/lib/lifekit/intake/index.md}" \
-    FLEET_OPS_SPOOL_DIR="${FLEET_OPS_SPOOL_DIR-/var/lib/lifekit/ops-door/escalations}" \
     FLEET_LEARNHARNESS_SYNCED="${FLEET_LEARNHARNESS_SYNCED-/var/lib/lifekit/learnharness/data/.synced-at}" \
     timeout 50 python3 "$helper" "${args[@]}" \
     --now "$NOW" --state-dir "$STATE_DIR" \

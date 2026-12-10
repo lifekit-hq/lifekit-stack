@@ -2509,15 +2509,15 @@ ID=$(docker exec "$G" openclaw cron list --json \
     the next deploy. An open item is never pruned, whatever its type or age.
   - *Where it lives and how a producer reaches it.* The store is the one directory above,
     `/var/lib/lifekit/job-queue/` on the host (0700, the gateway's user), and `jobq.py` in the
-    gateway is its only writer: a producer never writes the files. One on the host (the alert
-    poller and the scout, which run as the admin account in the `docker` group) calls it through
+    gateway is its only writer: a producer never writes the files. One on the host (the scout,
+    which runs as the admin account in the `docker` group) calls it through
     the gateway (the ops door, the alert producer since lifekit-stack#827, runs the same installed
     script in its own container against the same directory, "Ops door"), resolved with `openclaw_gateway_id` (`scripts/lib/openclaw-gateway.sh`):
 
     ```bash
-    docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py enqueue alert <key> \
-      --origin alert-inbox --owner firstmate --class ops --acceptance "the alert is resolved"
-    docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py close alert-<key> completed "resolved"
+    docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py enqueue scout judge-<day> \
+      --origin scout-judge --owner firstmate --class ops --acceptance "judged.tsv holds a row dated <day>"
+    docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py close scout-judge-<day> completed "judged"
     ```
 
     One inside the gateway (Kit; `door.py`, the one command the reader agent may run) calls the
@@ -3463,7 +3463,7 @@ The page edit stays a proposal in the report.
   Drive is never reused: the cache is keyed by connector and parent. Each create logs
   `[create_drive_file]` / `[create_drive_folder]`; the `agent-drive-created` rule
   (`rules-agent-drive.yml`) raises a warning for it, not a page (only critical routes to the
-  phone), and `poll_alerts` does not read that file. Until the fleet account's one-time sign-in is in
+  phone). Until the fleet account's one-time sign-in is in
   (an owner step, `docs/google-mcp-setup.md`, "The fleet connector") every report stays
   `Drive: pending (...)`; filing before 2026-11-08 went to the owner's Drive through Kit's
   connector and those originals stay where they are.
@@ -4854,10 +4854,9 @@ Pending finance items are one more (`finance.hours`, 48, owner `finance`), read 
 `FLEET_FINANCE_CMD` by the same read as the queue items (README "Stalled items").
 Pending fm-inbox notes are one more (`inbox.hours`, 48, owner `firstmate`): each
 `FM_HOMES` home's `state/inbox/*.note`, needing no setting (README "Stalled items").
-The two door spools are one more each (issue 744): the intake door's gateway spool after
-`intake_spool.hours` (6) and the ops door's escalation spool after `ops_spool.minutes` (15), the oldest
-item of each as one row under `ops` with its attempts and last reason (`jq '.status_page | {intake_spool,
-ops_spool, stalled_sources}'` shows both; the unit's default `FLEET_OPS_SPOOL_DIR` needs no setting).
+The intake door's gateway spool is one more (issue 744): after `intake_spool.hours` (6), the oldest
+item as one row under `ops` with its attempts and last reason (`jq '.status_page | {intake_spool,
+stalled_sources}'` shows it).
 The LearnHarness record is one more (issue 691, `learnharness.hours`, 48, owner `ops`): learnharness-sync's
 `.synced-at` (`FLEET_LEARNHARNESS_SYNCED`, default `/var/lib/lifekit/learnharness/data/.synced-at`, needing no
 setting) older than that is one row, so a PC off for days or a pull that keeps failing shows on the page; the file
@@ -5628,7 +5627,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills` (every skill the manifest declares, under one stamp), `needs-you-digest`, `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `alert-inbox`, `config-sync`, `fleet-publisher`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `ops-door-escalate`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills` (every skill the manifest declares, under one stamp), `needs-you-digest`, `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `config-sync`, `fleet-publisher`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
@@ -8759,35 +8758,6 @@ bucket or its root (finance-sentry's backups live there). Drop the four
 `OFFBOX_BACKUP_R2_*` lines from the master file, not the token: finance-sentry
 still uses it.
 
-## Pull-based alert-to-inbox polling
-
-**Retiring.** Grafana's webhook now reaches the ops door, which writes the `alert` items
-("Ops door"), so this poller no longer sends the per-rule "alert firing" / "alert resolved"
-notes: the same alert would arrive twice. It still runs (until the follow-up issue removes it
-together with the `ops-door-escalate` timer, the spool and the alert half of the fm-inbox), still
-tracks each rule's state, and still notes a Prometheus or Loki outage, which Grafana cannot
-report about itself.
-
-`scripts/alert-inbox/poll_alerts.py` (see `scripts/alert-inbox/README.md`) reads the
-provisioned alert rules' own queries from `rules.yml` (PromQL) and `rules-agent-mail.yml`
-(LogQL) and evaluates them against Prometheus's and Loki's open, loopback-bound query
-APIs - no Grafana admin credentials, no new listener. State kept for a rule
-uid that is no longer provisioned is dropped on the next run.
-Installed by `bootstrap-vps.sh` as the `alert-inbox.timer` systemd unit (every
-5 minutes, as the admin account) when `FM_INBOX_BIN` / `FM_INBOX_HOME` are in
-the bootstrap environment; they are kept in `/etc/lifekit/alert-inbox.env`.
-On a live box, adopt or refresh it alone:
-
-```bash
-sudo FM_INBOX_BIN=/path/to/fm-inbox.sh FM_INBOX_HOME=/path/to/target/home \
-  bash /srv/lifekit-stack/scripts/alert-inbox/install-alert-inbox.sh
-# then delete the old crontab line so two pollers do not share the state file:
-crontab -e   # delete: */5 * * * * ... scripts/alert-inbox/poll_alerts.py ...
-```
-
-Logs go to the journal (`journalctl -u alert-inbox`). Does not touch Grafana contact
-points, policies, or credentials.
-
 ## Ops door
 
 The alert door of the fleet store (decision 0019, lifekit-stack#827, on #834). Grafana's
@@ -8869,15 +8839,23 @@ writable) turns the next deploy red and shows as a failing `ops-door` target. Lo
 with a trace id; `/metrics` carries `ops_door_events_total{outcome=...}`
 (`firing`, `repeat`, `reopened`, `resolved`, `ignored`, `malformed`, `errors`).
 
-**Until the follow-up lands.** The `ops-door-escalate` timer and its spool
-(`scripts/ops-door/`) are left installed and idle: the door no longer spools anything, so the
-timer finds nothing. `install-ops-door.sh --check` still reports on it. The poller above still
-runs, with no per-rule notes. The follow-up issue removes the poller, the escalator timer and
-spool, and the alert half of the fm-inbox.
-The fleet publisher still reads the spool directory (`FLEET_OPS_SPOOL_DIR`) for its
-`ops_spool` stalled row (a call waiting longer than `ops_spool.minutes` in
-`fleet-stalled.json`, owner `ops`); with nothing spooled it stays quiet, and it goes with the
-spool in the follow-up.
+**Retired alert paths (lifekit-stack#843).** The `alert-inbox` poller (its notes were the alert
+half of the fm-inbox) and the `ops-door-escalate` timer with its escalation spool are gone from
+the repo; Grafana's own `DatasourceError` alerts and the `grafana-rule-evaluation-failing` rule
+cover the Prometheus or Loki outage the poller used to note. A box that still has them retires
+them once (root), after a week of this path with no alert missed (every Grafana firing rule
+has an `alert` item):
+
+```bash
+sudo systemctl disable --now alert-inbox.timer ops-door-escalate.timer
+sudo rm -f /etc/systemd/system/alert-inbox.service /etc/systemd/system/alert-inbox.timer \
+  /etc/systemd/system/ops-door-escalate.service /etc/systemd/system/ops-door-escalate.timer \
+  /etc/lifekit/alert-inbox.env \
+  /var/lib/lifekit/installed/alert-inbox /var/lib/lifekit/installed/ops-door-escalate
+sudo rm -rf /var/lib/lifekit/ops-door
+sudo systemctl daemon-reload
+rm -rf ~/.local/state/lifekit-alert-inbox   # as the admin account, the poller's state
+```
 
 ## Alert remedies
 

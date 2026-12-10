@@ -22,7 +22,7 @@ _SPEC.loader.exec_module(jobq)
 
 DAY = 86400
 ENVELOPE = {
-    "origin": "alert-inbox",
+    "origin": "grafana",
     "owner": "firstmate",
     "class": "ops",
     "acceptance": "the alert is resolved",

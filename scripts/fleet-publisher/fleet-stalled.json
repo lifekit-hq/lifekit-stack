@@ -38,6 +38,5 @@
       "shape": {"hours": 48}
     }
   },
-  "intake_spool": {"hours": 6, "owner": "ops"},
-  "ops_spool": {"minutes": 15, "owner": "ops"}
+  "intake_spool": {"hours": 6, "owner": "ops"}
 }

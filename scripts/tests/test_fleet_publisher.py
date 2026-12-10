@@ -27,7 +27,6 @@ NO_LIVE_SOURCES = {
     "FLEET_SCREEN_REPOS": "",
     "FLEET_INTAKE_CMD": "",
     "FLEET_INTAKE_SPOOL_CMD": "",
-    "FLEET_OPS_SPOOL_DIR": "",
     "FLEET_VAULT": "/nonexistent",
     "FLEET_POLICY_DIR": "/nonexistent",
     "FLEET_SYSTEMCTL": "",
@@ -6011,7 +6010,7 @@ def test_a_stale_or_missing_cron_cache_leaves_the_source_unread(homes):
     assert page["stalled_sources"]["cron"]["read"] is False
 
 
-# --- the intake-door and ops-door spools stall when their oldest item waits (issue 744)
+# --- the intake-door spool stalls when its oldest item waits (issue 744)
 
 
 def spool_rows(page, source):
@@ -6488,100 +6487,6 @@ def test_the_gateway_reader_names_the_oldest_hand_off_and_matches_spool_count(tm
     empty = tmp_path / "none"
     got = run_reader(empty, tmp_path)
     assert (got["pending"], got["oldest_epoch"], got["oldest"]) == (0, None, None)
-
-
-def ops_spool_dir(homes, files=()):
-    """An ops-door escalation spool: (name, age in seconds, body or None)."""
-    spool = homes.tmp / "escalations"
-    spool.mkdir(exist_ok=True)
-    for name, age, body in files:
-        path = spool / name
-        path.write_text(
-            body
-            if body is not None
-            else json.dumps({"id": path.stem, "title": f"Alert {path.stem}"})
-        )
-        os.utime(path, (NOW - age, NOW - age))
-    return {"FLEET_OPS_SPOOL_DIR": str(spool)}
-
-
-def test_an_ops_call_waiting_past_its_minutes_is_a_stalled_row(homes):
-    env = ops_spool_dir(
-        homes,
-        [
-            ("ops-repeat-disk-12.json", 30 * 60, None),
-            ("ops-repeat-cpu-9.json", 60, None),
-        ],
-    )
-    done = Path(env["FLEET_OPS_SPOOL_DIR"]) / "done"
-    done.mkdir()
-    (done / "ops-repeat-old-1.json").write_text("{}")  # filed: not waiting
-    assert homes.run(side_home(homes), **env).returncode == 0
-    page = status(homes)
-    (row,) = spool_rows(page, "ops-spool")
-    assert row["id"] == "ops-repeat-disk-12"
-    assert row["title"] == "Alert ops-repeat-disk-12"
-    assert row["since"] == NOW - 30 * 60 and row["threshold"] == 15 * 60
-    assert row["attempts"] is None and row["last_reason"] is None
-    assert (row["kind"], row["stage"], row["store"], row["state"]) == (
-        "ops",
-        "capture",
-        "ops-door",
-        "spooled",
-    )
-    assert row["pending"] == 2
-    (group,) = [g for g in page["stalled"] if row in g["items"]]
-    assert group["owner"] == "ops"
-    assert page["ops_spool"] == {"pending": 2, "oldest_epoch": NOW - 30 * 60}
-    assert page["stalled_sources"]["ops_spool"] == {
-        "read": True,
-        "reason": None,
-        "open": 2,
-        "oldest": NOW - 30 * 60,
-    }
-    ops = pipeline_by_id(page)["ops:capture"]
-    assert ops["read"] is True and ops["count"] == 2
-    assert ops["threshold_s"] == 15 * 60 and ops["stalled"] == 1
-    assert ops["owner"] == "ops" and ops["stores"] == ["ops-door-spool"]
-
-
-def test_an_ops_call_the_drainer_would_refuse_says_so(homes):
-    env = ops_spool_dir(homes, [("ops-repeat-bad-3.json", 3600, "{not json")])
-    assert homes.run(side_home(homes), **env).returncode == 0
-    (row,) = spool_rows(status(homes), "ops-spool")
-    assert row["last_reason"] == "malformed request"
-    env = ops_spool_dir(
-        homes, [("ops-repeat-bad-3.json", 3600, '{"id": "other", "title": "t"}')]
-    )
-    assert homes.run(side_home(homes), **env).returncode == 0
-    (row,) = spool_rows(status(homes), "ops-spool")
-    assert row["last_reason"] == "malformed request"
-
-
-def test_a_fresh_or_empty_ops_spool_has_no_row(homes):
-    env = ops_spool_dir(homes, [("ops-repeat-cpu-9.json", 60, None)])
-    assert homes.run(side_home(homes), **env).returncode == 0
-    page = status(homes)
-    assert not spool_rows(page, "ops-spool")
-    assert page["stalled_sources"]["ops_spool"]["open"] == 1
-    (Path(env["FLEET_OPS_SPOOL_DIR"]) / "ops-repeat-cpu-9.json").unlink()
-    assert homes.run(side_home(homes), **env).returncode == 0
-    page = status(homes)
-    assert page["ops_spool"] == {"pending": 0, "oldest_epoch": None}
-    assert page["stalled_sources"]["ops_spool"]["open"] == 0
-
-
-def test_an_unset_or_missing_ops_spool_is_unread_not_empty(homes):
-    assert homes.run(side_home(homes)).returncode == 0
-    page = status(homes)
-    assert page["ops_spool"] is None
-    assert page["stalled_sources"]["ops_spool"]["read"] is False
-    missing = {"FLEET_OPS_SPOOL_DIR": str(homes.tmp / "no-such-spool")}
-    assert homes.run(side_home(homes), **missing).returncode == 0
-    page = status(homes)
-    assert page["ops_spool"] is None
-    assert page["stalled_sources"]["ops_spool"]["read"] is False
-    assert not spool_rows(page, "ops-spool")
 
 
 # --- the daily unrouted check (issue 687) ---------------------------------------
@@ -8105,7 +8010,6 @@ def test_an_unmapped_native_state_is_null_with_the_native_name_kept():
 PIPELINE_IDS = (
     "ask:capture",
     "idea:capture",
-    "ops:capture",
     "alert:capture",
     "scout:evaluate",
     "idea:evaluate",
@@ -8281,9 +8185,7 @@ def test_an_unread_row_says_why_with_null_numbers_never_zero(homes):
     assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
     got = pipeline_by_id(status(homes))
     unread = [q for q in got.values() if not q["read"]]
-    assert {"ops:capture", "idea:evaluate", "ops:deliver", "ask:learn"} <= {
-        q["id"] for q in unread
-    }
+    assert {"idea:evaluate", "ops:deliver", "ask:learn"} <= {q["id"] for q in unread}
     for q in unread:
         assert q["reason"], q["id"]
         assert q["count"] is None and q["oldest_age_s"] is None, q["id"]
@@ -8312,7 +8214,7 @@ def test_a_read_row_counts_and_ages_while_an_unread_one_stays_null(homes):
     assert fin["stores"] == ["finance-db"] and fin["owner"] == "finance"
     assert fin["count"] == 2 and fin["stalled"] == 2  # both past finance.hours
     assert fin["oldest_age_s"] == 5 * DAY + 8 * 3600  # 2027-01-10
-    bad = got["ops:capture"]
+    bad = got["idea:evaluate"]
     assert bad["read"] is False and bad["count"] is None
 
 
