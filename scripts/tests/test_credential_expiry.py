@@ -261,7 +261,7 @@ def unit_model() -> dict[str, list[str]]:
     return model
 
 
-def test_the_unit_runs_the_root_owned_copy_for_the_three_declared_homes(
+def test_the_unit_runs_the_root_owned_copy_for_the_declared_admin_home(
     tmp_path, monkeypatch, capsys
 ):
     (exec_start,) = unit_model()["ExecStart"]
@@ -285,11 +285,14 @@ def test_the_unit_runs_the_root_owned_copy_for_the_three_declared_homes(
     (tmp_path / "textfile").mkdir()
     assert ce.main(args) == 0
     prom = (tmp_path / "textfile" / "credential_expiry.prom").read_text()
-    for home in ("denys", "lifekit", "fmcrew"):
-        assert (
-            f'lifekit_credential_source_up{{source="claude-auth-status",home="{home}"}} 1'
-            in prom
-        )
+    # Issue 1021: the admin account is the one declared home. lifekit and fmcrew
+    # have no `claude` on the host, so declaring them failed every pass.
+    assert argv[argv.index("--home") + 1] == "denys" and argv.count("--home") == 1
+    assert (
+        'lifekit_credential_source_up{source="claude-auth-status",home="denys"} 1'
+        in prom
+    )
+    assert 'home="lifekit"' not in prom and 'home="fmcrew"' not in prom
     assert 'lifekit_credential_source_up{source="cswap-list",home="denys"} 1' in prom
     assert (
         'lifekit_credential_source_up{source="fixed-dates",home="declared"} 1' in prom
