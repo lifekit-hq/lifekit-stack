@@ -360,8 +360,10 @@ and writes `credential_expiry.prom` for node-exporter:
 | `lifekit_credential_source_up` | `source`, `home` | 1 the command answered with JSON, 0 not (missing binary, unreadable home, timeout) |
 
 The declared homes are the `--home` arguments in
-`scripts/credential-expiry/lifekit-credential-expiry.service` (`denys`,
-`lifekit`, `fmcrew`; the cswap user is the admin account). A new account is a
+`scripts/credential-expiry/lifekit-credential-expiry.service`: only `denys`,
+which is also the cswap user. The gateway's `lifekit` and the workers' `fmcrew`
+have no `claude` binary on this host, so they are not declared: a home whose
+command can never answer would fail every pass (issue 1021). A new account is a
 reviewed edit there.
 
 Three Grafana rules, all `warning` through notify-relay
