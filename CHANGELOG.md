@@ -18,6 +18,86 @@ below it is the manually maintained pre-release history (kept verbatim).
 
 ---
 
+## [0.1.17](https://github.com/lifekit-hq/lifekit-stack/compare/v0.1.16...v0.1.17) (2026-12-11)
+
+
+### Features
+
+* **agents:** declare OpenClaw agents in one manifest and reconcile them ([#992](https://github.com/lifekit-hq/lifekit-stack/issues/992)) ([96f1982](https://github.com/lifekit-hq/lifekit-stack/commit/96f198298dcbeb7605a8fed8652f6c73bfb22679))
+* **claude-home:** declare the user-scope skills at a pinned upstream commit ([#972](https://github.com/lifekit-hq/lifekit-stack/issues/972)) ([4823019](https://github.com/lifekit-hq/lifekit-stack/commit/48230193cc5cf713d014872a7cc00326d2b83748))
+* confine the learning record's vault bind and run write-contract smokes in the capability gauge ([#957](https://github.com/lifekit-hq/lifekit-stack/issues/957)) ([de1734a](https://github.com/lifekit-hq/lifekit-stack/commit/de1734a418c278c4b53a0ac331592d449c8eb35a))
+* **cron:** declare OpenClaw cron rows in one manifest and reconcile them ([#909](https://github.com/lifekit-hq/lifekit-stack/issues/909)) ([a00e219](https://github.com/lifekit-hq/lifekit-stack/commit/a00e21903008316ff6af5429b5475fc458ccf9b9))
+* **data-flow:** actor data contracts, a read-only vault in the gateway, and the contract lint ([#923](https://github.com/lifekit-hq/lifekit-stack/issues/923)) ([f0799a2](https://github.com/lifekit-hq/lifekit-stack/commit/f0799a2eb5b87b0063cbfe740dbaa793bef9077f))
+* **deploy:** install and check the shared persona blocks for every agent with a door ([#881](https://github.com/lifekit-hq/lifekit-stack/issues/881)) ([3537dc6](https://github.com/lifekit-hq/lifekit-stack/commit/3537dc6648a89fd1f15b589de90b5c86dbc65b06))
+* **deploy:** install every no-root host component after the reset and batch root ones as one host step ([#986](https://github.com/lifekit-hq/lifekit-stack/issues/986)) ([5e80e0e](https://github.com/lifekit-hq/lifekit-stack/commit/5e80e0e2463b5e539ac1f0a0eee14cccaadddc35))
+* **fleet-gate:** file P16 stops through the relay decide with the table's rows ([#888](https://github.com/lifekit-hq/lifekit-stack/issues/888)) ([c73ed71](https://github.com/lifekit-hq/lifekit-stack/commit/c73ed7141ec7a728d981e6045c2ae9d21053653f))
+* **fleet-publisher:** drop self_check and capacity, link the Grafana box dashboard ([#961](https://github.com/lifekit-hq/lifekit-stack/issues/961)) ([7774c01](https://github.com/lifekit-hq/lifekit-stack/commit/7774c0192d9297a8189d45f4106b54af1d4e1a93))
+* **fleet-publisher:** list externally blocked issues as external waits on the fleet page ([#898](https://github.com/lifekit-hq/lifekit-stack/issues/898)) ([47d6c09](https://github.com/lifekit-hq/lifekit-stack/commit/47d6c09a75fb965c5d933fcfbd744cb6a8ddc6b6))
+* **fleet-publisher:** publish an ask's optional detail text as ask.detail ([#946](https://github.com/lifekit-hq/lifekit-stack/issues/946)) ([3de46e2](https://github.com/lifekit-hq/lifekit-stack/commit/3de46e272f9438a28dcec98ca3655fd542173856)), closes [#936](https://github.com/lifekit-hq/lifekit-stack/issues/936)
+* **fleet-publisher:** publish the owner's decision measures as an optional status-page key ([#1010](https://github.com/lifekit-hq/lifekit-stack/issues/1010)) ([4c46835](https://github.com/lifekit-hq/lifekit-stack/commit/4c468350a01c524a05882df401e11246388209bb))
+* **fleet-publisher:** publish the queue runway, weekly quota against the open queue ([#969](https://github.com/lifekit-hq/lifekit-stack/issues/969)) ([b36f770](https://github.com/lifekit-hq/lifekit-stack/commit/b36f7704cf46a76d0ea06420f8bf2f8a07bdc678))
+* **fleet-publisher:** report queue rows and ready issues that disagree ([#1024](https://github.com/lifekit-hq/lifekit-stack/issues/1024)) ([ea9ec12](https://github.com/lifekit-hq/lifekit-stack/commit/ea9ec127b9b0707e861fc0b5dfafe688fb5e2cd0))
+* **fleet-publisher:** rotate the fleet ledgers monthly into a dated archive ([#904](https://github.com/lifekit-hq/lifekit-stack/issues/904)) ([4016b77](https://github.com/lifekit-hq/lifekit-stack/commit/4016b77470500141aa0d10a63228a9eed031badb))
+* **host-gauge:** sandbox lifekit-gauges.service and drop its data-flow allowlist entry ([#1001](https://github.com/lifekit-hq/lifekit-stack/issues/1001)) ([37d73c5](https://github.com/lifekit-hq/lifekit-stack/commit/37d73c5bac77b18f1ac51352ff9cea9f33372129))
+* **lint:** check firstmate workers' and devclaw sessions' data contracts from their repos ([#958](https://github.com/lifekit-hq/lifekit-stack/issues/958)) ([4aa4e11](https://github.com/lifekit-hq/lifekit-stack/commit/4aa4e11ba77a6ccba03dc7ba318d190c73d562e0))
+* **lint:** check the devclaw-session data contract from lifekit-hq/devclaw for real ([#975](https://github.com/lifekit-hq/lifekit-stack/issues/975)) ([44859e3](https://github.com/lifekit-hq/lifekit-stack/commit/44859e3ba8d88025f796e4cf06aff975924985a6)), closes [#919](https://github.com/lifekit-hq/lifekit-stack/issues/919)
+* **lint:** check the firstmate-worker data contract from dsdevq/fleet-policy for real ([#970](https://github.com/lifekit-hq/lifekit-stack/issues/970)) ([7882573](https://github.com/lifekit-hq/lifekit-stack/commit/7882573565b9c315bb6b0cab89c9324cfd433956)), closes [#960](https://github.com/lifekit-hq/lifekit-stack/issues/960)
+* **memory-audit:** file the vault pass's owner calls through the relay decide ([#887](https://github.com/lifekit-hq/lifekit-stack/issues/887)) ([224e1d8](https://github.com/lifekit-hq/lifekit-stack/commit/224e1d874dc8dae258f514afa789c22270df2ef3))
+* **observability:** count Grafana dashboard opens per dashboard for the metrics census ([#990](https://github.com/lifekit-hq/lifekit-stack/issues/990)) ([8f09d14](https://github.com/lifekit-hq/lifekit-stack/commit/8f09d14b3f2260d6ee257308fefd07b7e104171c))
+* **observability:** draw the memory budgets as Box dashboard thresholds and delete the weekly ops report ([#966](https://github.com/lifekit-hq/lifekit-stack/issues/966)) ([839808d](https://github.com/lifekit-hq/lifekit-stack/commit/839808ddc345ebff60d53069b7ba29a39037ae0a)), closes [#941](https://github.com/lifekit-hq/lifekit-stack/issues/941)
+* **observability:** metrics census, keeping only series and panels with a named reader ([#906](https://github.com/lifekit-hq/lifekit-stack/issues/906)) ([a149bfd](https://github.com/lifekit-hq/lifekit-stack/commit/a149bfd02fb838cf54002b94510a9138900d3bb1))
+* **observability:** name container logs in Loki and cap every container's json-file log ([#900](https://github.com/lifekit-hq/lifekit-stack/issues/900)) ([75905ad](https://github.com/lifekit-hq/lifekit-stack/commit/75905ad84527b801946a817f816dc64751f72eec))
+* **observability:** page on fleet decay - readiness, scout judge lag, stalled notes, day-long invalid summary ([#886](https://github.com/lifekit-hq/lifekit-stack/issues/886)) ([52f2a67](https://github.com/lifekit-hq/lifekit-stack/commit/52f2a67bc295062b1c467fe449d46d2840b487d3))
+* **observability:** take Claude Code's OTLP events into Loki and compare native with transcript share ([#901](https://github.com/lifekit-hq/lifekit-stack/issues/901)) ([27510b4](https://github.com/lifekit-hq/lifekit-stack/commit/27510b4dd5a75544350cf5bf50463af09a568bfc))
+* **offbox-backup:** archive any path off-box and verify its listing before it is deleted ([#983](https://github.com/lifekit-hq/lifekit-stack/issues/983)) ([d47d51c](https://github.com/lifekit-hq/lifekit-stack/commit/d47d51c8ddf2707a6c7a3fd6f5b2d50b8bafae5e))
+* **scripts:** add hourly capability gauge with box dashboard table ([#929](https://github.com/lifekit-hq/lifekit-stack/issues/929)) ([56a7b0e](https://github.com/lifekit-hq/lifekit-stack/commit/56a7b0ed96794d759ce27afb30314f1959b311f1))
+* **scripts:** alert 30 days ahead on the devclaw setup token's declared end date ([#1019](https://github.com/lifekit-hq/lifekit-stack/issues/1019)) ([9e8a443](https://github.com/lifekit-hq/lifekit-stack/commit/9e8a4435072e84d8d7c8a29e115a07b88c4f1f80))
+* **scripts:** one textfile collector for the host gauges and drop unread series ([#985](https://github.com/lifekit-hq/lifekit-stack/issues/985)) ([382bb99](https://github.com/lifekit-hq/lifekit-stack/commit/382bb99c62d755f34466d3ab9678817b636c1800))
+* **scripts:** watch the admin Claude login and cswap slot end dates ([#1017](https://github.com/lifekit-hq/lifekit-stack/issues/1017)) ([6c01266](https://github.com/lifekit-hq/lifekit-stack/commit/6c01266107c334885bd4bf7cb1830db32db1da1a))
+* **skills:** declare OpenClaw skills in one manifest and reconcile them ([#988](https://github.com/lifekit-hq/lifekit-stack/issues/988)) ([091a80e](https://github.com/lifekit-hq/lifekit-stack/commit/091a80ed6ca7bf4e8b76c85c633bf8f84c7ff81a))
+* **skills:** Kit runs the relay decide before any question to the owner ([#882](https://github.com/lifekit-hq/lifekit-stack/issues/882)) ([b355437](https://github.com/lifekit-hq/lifekit-stack/commit/b355437f10a08f1edb1014c5aba8b53394c5e7db))
+* **skills:** let learnclaw apply plan progress itself and ask the owner about scope changes ([#883](https://github.com/lifekit-hq/lifekit-stack/issues/883)) ([7bc97e1](https://github.com/lifekit-hq/lifekit-stack/commit/7bc97e1ff96acea7d62439c8e6140b099ff9f75e))
+* **vault-writer:** run the weekly vault model pass and doc-door log flush as host timers ([#955](https://github.com/lifekit-hq/lifekit-stack/issues/955)) ([4ead1c1](https://github.com/lifekit-hq/lifekit-stack/commit/4ead1c1150c67984e0f8ca2f51aa5c8a0e0ce175))
+* **workout-log:** make wger the one workout record and retire workout-claw ([#995](https://github.com/lifekit-hq/lifekit-stack/issues/995)) ([1e70849](https://github.com/lifekit-hq/lifekit-stack/commit/1e708499f07088774e3eb576b75bffa4e1529226))
+
+
+### Bug Fixes
+
+* **credential-expiry:** let cswap list run under the unit's sandbox ([#1022](https://github.com/lifekit-hq/lifekit-stack/issues/1022)) ([6d468f1](https://github.com/lifekit-hq/lifekit-stack/commit/6d468f1bedb11db436881acb4fead52da3451254)), closes [#1021](https://github.com/lifekit-hq/lifekit-stack/issues/1021)
+* **cron:** keep the job-queue-drain alert at 3 failed runs and pin command timeouts ([#1030](https://github.com/lifekit-hq/lifekit-stack/issues/1030)) ([f371226](https://github.com/lifekit-hq/lifekit-stack/commit/f37122682d1386380c246aa5b49790c364bf239d)), closes [#899](https://github.com/lifekit-hq/lifekit-stack/issues/899)
+* **cron:** retire workout-nudge, the six disabled rows and two never-created jobs ([#945](https://github.com/lifekit-hq/lifekit-stack/issues/945)) ([0b9031f](https://github.com/lifekit-hq/lifekit-stack/commit/0b9031f29b3ab7a86112d5dce272bcd2a8b4387f))
+* **deploy:** list the one skills component in deploy-installs, not six names nothing stamps ([#994](https://github.com/lifekit-hq/lifekit-stack/issues/994)) ([e891e25](https://github.com/lifekit-hq/lifekit-stack/commit/e891e253b1c60d28f1abbb01328e2800ccb19c4e))
+* **deploy:** provision the oc-relay key in one root step and fail the deploy while it is missing ([#910](https://github.com/lifekit-hq/lifekit-stack/issues/910)) ([f42a9bf](https://github.com/lifekit-hq/lifekit-stack/commit/f42a9bf2c471ea4988e1d29e6902bc3d8a549c97))
+* **fleet-publisher:** drop dead Monday loop and clip stats keys and stop queued records reading as silent ([#977](https://github.com/lifekit-hq/lifekit-stack/issues/977)) ([b2345df](https://github.com/lifekit-hq/lifekit-stack/commit/b2345dfd9737d3e065e7b35a290307b3af31fc0e))
+* **fleet-publisher:** list every queued item when the home summary cuts its queued list ([#892](https://github.com/lifekit-hq/lifekit-stack/issues/892)) ([fab2944](https://github.com/lifekit-hq/lifekit-stack/commit/fab29444e863b4ae6ebf1ff13e3370fc6c5e1222)), closes [#806](https://github.com/lifekit-hq/lifekit-stack/issues/806)
+* **fleet-publisher:** mark a private clip upload as private in goal outcomes ([#891](https://github.com/lifekit-hq/lifekit-stack/issues/891)) ([9a4ca78](https://github.com/lifekit-hq/lifekit-stack/commit/9a4ca785ec516fda7d9f3401f6db1d91336bccfc))
+* **intake-shape:** read option-label answers and link already-filed issues instead of opening calls ([#1007](https://github.com/lifekit-hq/lifekit-stack/issues/1007)) ([2b4e737](https://github.com/lifekit-hq/lifekit-stack/commit/2b4e737c9925bdb2df83fe9793bfb6dca98f55dc))
+* **learnharness-sync:** stamp successful pulls and report mirror freshness ([#916](https://github.com/lifekit-hq/lifekit-stack/issues/916)) ([298e8c9](https://github.com/lifekit-hq/lifekit-stack/commit/298e8c9f7e3e2853acd8f76a1ef22420ec71179c))
+* **openclaw:** cut the idle openclaw CLI calls the box makes ([#894](https://github.com/lifekit-hq/lifekit-stack/issues/894)) ([b6d8b2f](https://github.com/lifekit-hq/lifekit-stack/commit/b6d8b2ff3e2fa5c2b83e66bff22bf585ac5d627e))
+* remove the never-deployed study door and study-panel agent ([#937](https://github.com/lifekit-hq/lifekit-stack/issues/937)) ([e703f06](https://github.com/lifekit-hq/lifekit-stack/commit/e703f06cea161155c161253e1352c5118e6db4c1))
+* **scout:** wait out a killed scout-fetch run's lock in the tests ([#893](https://github.com/lifekit-hq/lifekit-stack/issues/893)) ([9343784](https://github.com/lifekit-hq/lifekit-stack/commit/934378485d5b4f0dc5bcd4b8af8b4c1872e01dd9)), closes [#777](https://github.com/lifekit-hq/lifekit-stack/issues/777)
+* **scripts:** declare only the admin home in the credential-expiry unit ([#1023](https://github.com/lifekit-hq/lifekit-stack/issues/1023)) ([ffa3a08](https://github.com/lifekit-hq/lifekit-stack/commit/ffa3a08603e493d7fac4b981b72fa097c1eb916e))
+* **scripts:** keep rollback images in the one nightly Docker prune and retire the weekly timer ([#944](https://github.com/lifekit-hq/lifekit-stack/issues/944)) ([deaada5](https://github.com/lifekit-hq/lifekit-stack/commit/deaada5ec016b93a50bacab7cc1f2948c8658463))
+* **scripts:** retire intake-to-vault, the hourly copy of accepted video reports into the vault ([#954](https://github.com/lifekit-hq/lifekit-stack/issues/954)) ([bf3773e](https://github.com/lifekit-hq/lifekit-stack/commit/bf3773e1f4ed3ef742cf86f38b15ef90b8618278))
+* **secrets:** inventory the secrets outside the two SOPS files and check compose interpolations against the inventory ([#932](https://github.com/lifekit-hq/lifekit-stack/issues/932)) ([a967234](https://github.com/lifekit-hq/lifekit-stack/commit/a9672346444f604fecdbbdcf61bd32eef705629b))
+* **tests:** drop the dead sha256sum stub from the gateway-script test host ([#996](https://github.com/lifekit-hq/lifekit-stack/issues/996)) ([96e5530](https://github.com/lifekit-hq/lifekit-stack/commit/96e5530e439c3a03c5e840fae1a3d1e9fc58af59))
+* **unrouted:** attach each cited receipt to the item it is cited for ([#885](https://github.com/lifekit-hq/lifekit-stack/issues/885)) ([143eeb2](https://github.com/lifekit-hq/lifekit-stack/commit/143eeb29a29be174186ef3d41e348b924930e9c0))
+* **vault-writer:** make the learning record read-only to the log flush and replay ReadOnlyPaths in its smoke ([#974](https://github.com/lifekit-hq/lifekit-stack/issues/974)) ([cab6e5e](https://github.com/lifekit-hq/lifekit-stack/commit/cab6e5e80271dc2476e0b940ef11ab6b30572916)), closes [#959](https://github.com/lifekit-hq/lifekit-stack/issues/959)
+* **vault-writer:** pin the date the model pass reads for the whole test so a run across UTC midnight passes ([#989](https://github.com/lifekit-hq/lifekit-stack/issues/989)) ([38cfbe1](https://github.com/lifekit-hq/lifekit-stack/commit/38cfbe1f86ae021870cb454f25edfd265fdc4af1)), closes [#981](https://github.com/lifekit-hq/lifekit-stack/issues/981)
+
+
+### Refactoring
+
+* **alerts:** remove the alert-inbox poller and the ops-door escalator ([#1028](https://github.com/lifekit-hq/lifekit-stack/issues/1028)) ([ebcb70e](https://github.com/lifekit-hq/lifekit-stack/commit/ebcb70e9e10f809a7d0be3ae39e035afb0c7b639)), closes [#843](https://github.com/lifekit-hq/lifekit-stack/issues/843)
+* **rotate:** retire rotate-state.py; delete old agent trajectories with one find line ([#965](https://github.com/lifekit-hq/lifekit-stack/issues/965)) ([61c7fa5](https://github.com/lifekit-hq/lifekit-stack/commit/61c7fa530edfca05011851ba974a117799f1c45c))
+
+
+### Documentation
+
+* **identity:** spike oauth2-proxy bearer-JWT identity for a Logto M2M token ([#952](https://github.com/lifekit-hq/lifekit-stack/issues/952)) ([103b80a](https://github.com/lifekit-hq/lifekit-stack/commit/103b80a7547842310d82be1e3eea0a91dfb34991))
+* **runbook:** re-run a cron job once after a Claude Code MCP-start failure ([#905](https://github.com/lifekit-hq/lifekit-stack/issues/905)) ([ac411fb](https://github.com/lifekit-hq/lifekit-stack/commit/ac411fb3112ed4d9859a9ebda8fd15ab4db966ac)), closes [#897](https://github.com/lifekit-hq/lifekit-stack/issues/897)
+* **secrets:** say the gateway age key's offline copy is not verified, in both docs ([#1016](https://github.com/lifekit-hq/lifekit-stack/issues/1016)) ([787d507](https://github.com/lifekit-hq/lifekit-stack/commit/787d507bcf89d9fe44364a0f54d230d33d87aa71))
+
 ## [0.1.16](https://github.com/lifekit-hq/lifekit-stack/compare/v0.1.15...v0.1.16) (2026-12-07)
 
 
