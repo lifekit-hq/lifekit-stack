@@ -845,11 +845,14 @@ image tag and compose env changed, recreates the gateway once.
 
 - `agents.defaults.bootstrapMaxChars: 24000` - Kit's and finance's `AGENTS.md` are over the 20,000
   default and were truncated in the system prompt.
-- `duckduckgo` in `plugins.allow` (`tools.web.search.provider` already names it; without the
-  allowlist entry it was disabled). `lossless-claw`, `codex` and `browser-automation` entries
-  are dropped (`null`): the last two were enabled but never in `plugins.allow`, so they never
-  loaded, and dropping keeps today's behaviour (`codex` stays out on purpose, see
-  `test_platform_patch.py`; `browser` is the allowed one). `plugins.slots.contextEngine` is
+- Web search is Claude Code's native `WebSearch`: no provider is pinned
+  (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
+  `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
+  native search. `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
+  entries are dropped (`null`): `codex` and `browser-automation` were enabled but never in
+  `plugins.allow`, so they never loaded, and dropping keeps today's behaviour (`codex` stays out
+  on purpose, see `test_platform_patch.py`; `browser` is the allowed one). A `duckduckgo` entry
+  left outside the allowlist would log a config warning. `plugins.slots.contextEngine` is
   dropped too: lossless-claw degraded to "legacy" on every turn because the `claude-cli` runtime
   host cannot assemble-before-prompt, compact or call the runtime LLM. The `claude-cli` boundary
   stays.
@@ -881,7 +884,7 @@ the new `modelPolicy.allow` lists only the 5.5 models. Steps 3 onward run after 
    `python3 scripts/cron/reconcile.py apply`, which declares each manifest row's model from the same
    place.
 3. Pin the plugin installs: `openclaw plugins install "@openclaw/diagnostics-prometheus@<core>" --force`
-   and the same for `@openclaw/duckduckgo-plugin` (the core version is `openclaw --version`); then
+   (the core version is `openclaw --version`); then
    `openclaw plugins inspect <id>` shows the exact version and `openclaw security audit` drops
    the unpinned-spec warning.
 4. Tool allow-list: run one verification turn first (`openclaw agent --agent kit -m "list your

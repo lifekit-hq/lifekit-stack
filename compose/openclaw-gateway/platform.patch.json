@@ -24,7 +24,6 @@
       "device-pair",
       "diagnostics-otel",
       "diagnostics-prometheus",
-      "duckduckgo",
       "document-extract",
       "file-transfer",
       "geolocation",
@@ -45,6 +44,7 @@
       "lossless-claw": null,
       "codex": null,
       "browser-automation": null,
+      "duckduckgo": null,
       "video-drop-door": {
         "enabled": true
       },
@@ -80,6 +80,11 @@
     }
   },
   "tools": {
+    "web": {
+      "search": {
+        "provider": null
+      }
+    },
     "codeMode": {
       "enabled": "auto",
       "executor": "quickjs"
