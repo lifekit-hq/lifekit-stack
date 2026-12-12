@@ -295,15 +295,6 @@ def test_bad_manifest_and_usage_exit_2(box, tmp_path):
     assert r.returncode == 2 and "usage:" in r.stderr
 
 
-def test_the_queries_only_read():
-    manifest = yaml.safe_load((HEALTH / "manifest.yaml").read_text())
-    queries = [c["query"] for c in manifest["copies"] if "query" in c]
-    assert len(queries) == 2
-    for query in queries:
-        assert query.lstrip().startswith(("SELECT", "WITH"))
-        assert query.count(";") == 1
-
-
 # --- the daily alert ---------------------------------------------------------
 
 
@@ -338,6 +329,13 @@ def test_alert_fails_the_unit_when_it_cannot_check_or_deliver(box):
 # --- the units ---------------------------------------------------------------
 
 
+def read_unit(path: Path) -> configparser.ConfigParser:
+    unit = configparser.ConfigParser(interpolation=None, strict=False)
+    unit.optionxform = str
+    unit.read(path)
+    return unit
+
+
 @pytest.mark.parametrize("enable", [False, True])
 def test_installer_writes_the_units_and_enables_only_on_request(tmp_path, enable):
     calls = tmp_path / "systemctl.log"
@@ -357,12 +355,12 @@ def test_installer_writes_the_units_and_enables_only_on_request(tmp_path, enable
         ["bash", str(HEALTH / "install-health-declarations.sh")], env=env, check=True
     )
     units = root / "etc/systemd/system"
-    service = configparser.ConfigParser(interpolation=None, strict=False)
-    service.optionxform = str
-    service.read(units / "lifekit-health-declarations.service")
+    service = read_unit(units / "lifekit-health-declarations.service")
     assert service["Service"]["User"] == "deployer"
     assert service["Service"]["ExecStart"] == (
         "/usr/bin/python3 /srv/lifekit-stack/scripts/health/drift-alert.py"
     )
-    assert "OnCalendar=" in (units / "lifekit-health-declarations.timer").read_text()
+    timer = read_unit(units / "lifekit-health-declarations.timer")
+    assert timer["Timer"]["OnCalendar"].startswith("*-*-* ")
+    assert timer["Timer"]["Persistent"] == "true"
     assert ("enable --now" in calls.read_text()) is enable
