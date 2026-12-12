@@ -340,6 +340,16 @@ LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/offbox-backup/install-offbo
 say "Installing Ledger persona drift check systemd units"
 LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/ledger-persona/install-ledger-persona-check.sh"
 
+# ─── Health declarations check timer ──────────────────────────────────────────
+# Daily, as the deploy account: every copy of a value on the vault health page
+# (nutrition-claw goals, wger plan and routine) still holds it, else one message
+# through notify-relay. Units are installed but the timer is left disabled:
+# enabling it is an operator step once the page declares the values; see
+# scripts/health/ and docs/runbook.md "Health declarations check".
+
+say "Installing health declarations check systemd units"
+LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/health/install-health-declarations.sh"
+
 # ─── GitHub Actions self-hosted runner ────────────────────────────────────────
 
 if [[ -n "$RUNNER_REG_TOKEN" ]]; then

@@ -1,0 +1,23 @@
+[Unit]
+Description=Alert when a copy of a vault health-page value has drifted
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The deploy account: it reads the vault and is in the docker group for the
+# read-only queries and the notify-relay post. The unit runs the checkout in
+# place, so a merge changes the next run with nothing to reinstall.
+# install-health-declarations.sh substitutes both placeholders.
+User=__LIFEKIT_USER__
+Group=__LIFEKIT_USER__
+ExecStart=/usr/bin/python3 __REPO_DIR__/scripts/health/drift-alert.py
+TimeoutStartSec=900
+# The check writes nothing: only the private /tmp is writable.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/tmp
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX

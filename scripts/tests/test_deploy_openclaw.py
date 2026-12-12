@@ -160,6 +160,13 @@ echo "agent-declarations" >> "$DOCKER_CALL_LOG"
 exit "${AGENT_SWEEP_EXIT:-0}"
 """
 
+# Stands in for scripts/check-health-declarations.sh: logs, then exits with
+# HEALTH_SWEEP_EXIT (default 0, every copy matches the health page).
+HEALTH_SWEEP_SH = """#!/bin/sh
+echo "health-declarations" >> "$DOCKER_CALL_LOG"
+exit "${HEALTH_SWEEP_EXIT:-0}"
+"""
+
 # Stands in for scripts/ledger-persona/ledger-persona.py: logs the command it
 # was given and exits with $LEDGER_<COMMAND>_EXIT (default 0).
 LEDGER_PERSONA_PY = """import os, sys
@@ -328,6 +335,7 @@ def full_deploy(
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
     stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
     stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
+    stub(fake / "scripts/check-health-declarations.sh", HEALTH_SWEEP_SH)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", oc_relay)
@@ -512,6 +520,17 @@ def test_agent_declaration_drift_fails_the_deploy_after_the_rest_ran(
     assert "builder-gc" in trace and "tmp-scratch" in trace
     assert (r.returncode == 0) is ok, r.stdout + r.stderr
     assert ("agent declarations:" in r.stderr) is not ok
+
+
+@pytest.mark.parametrize(("sweep_exit", "ok"), [(0, True), (1, False), (3, False)])
+def test_health_declaration_drift_fails_the_deploy_after_the_rest_ran(
+    env, tmp_path, sweep_exit, ok
+):
+    r, trace, _ = full_deploy({**env, "HEALTH_SWEEP_EXIT": str(sweep_exit)}, tmp_path)
+    assert trace.count("health-declarations") == 1
+    assert "builder-gc" in trace and "tmp-scratch" in trace
+    assert (r.returncode == 0) is ok, r.stdout + r.stderr
+    assert ("health declarations:" in r.stderr) is not ok
 
 
 @pytest.mark.parametrize("installed", [True, False])
@@ -1786,6 +1805,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
     stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
     stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
+    stub(fake / "scripts/check-health-declarations.sh", HEALTH_SWEEP_SH)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", "#!/bin/sh\nexit 0\n")
