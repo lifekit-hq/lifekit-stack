@@ -4080,6 +4080,8 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   the gateway answers `Unsupported channel: last`), and on a disabled row a `note`. `cron_model_agents`:
   every model-turn row on Kit runs on the cron model (`scripts/lib/cron-model.sh`); the gateway records the
   inference account on live rows itself, so `<cron model>@anthropic:api-key` counts as the cron model.
+  `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
+  `workout-claw`) is drift, enabled or not.
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
   adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
   payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never

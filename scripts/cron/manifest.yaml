@@ -44,6 +44,8 @@
 #   cron_model_agents  every model-turn row of these agents runs on the cron
 #                      model ({{cron_model}}, or it with @anthropic:api-key);
 #                      a row naming no agent counts as the first one
+#   retired_names      no row's message or argv names one of these retired
+#                      scripts or CLIs, on a disabled row too
 #
 # Skills (stage 2) are scripts/skills/manifest.yaml; agents (stage 3) follow in
 # their own issue.
@@ -51,6 +53,7 @@
 rules:
   delivery_channels: [telegram]
   cron_model_agents: [kit]
+  retired_names: [day-check.sh, nudge.sh, workout-claw]
 
 jobs:
   - name: learnclaw-morning

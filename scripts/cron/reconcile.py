@@ -505,6 +505,7 @@ def rule_findings(
     """(row name, state, detail, row) for each live row a store-wide rule flags."""
     out = []
     channels = rules.get("delivery_channels")
+    retired = rules.get("retired_names") or []
     agents = rules.get("cron_model_agents") or []
     for row in rows:
         name = row.get("name") or row.get("id")
@@ -530,6 +531,17 @@ def rule_findings(
                         )
                     )
         payload = row.get("payload") or {}
+        run = "\n".join(
+            str(x)
+            for x in [payload.get("message") or "", *(payload.get("argv") or [])]
+        )
+        # A whole name: "nudge.sh" is not part of "gym-nudge.sh".
+        named = [
+            n for n in retired if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", run)
+        ]
+        if named:
+            detail = f"names retired {', '.join(named)} (rule retired_names)"
+            out.append((name, "drift", detail, row))
         agent = (
             row.get("agentId") or row.get("agent") or (agents[0] if agents else None)
         )

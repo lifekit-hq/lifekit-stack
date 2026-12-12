@@ -343,6 +343,41 @@ def test_a_kit_row_off_the_cron_model_is_drift_and_apply_sets_it(tmp_path):
     assert "model" not in box.jobs()["other"]["payload"]
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"kind": "agentTurn", "message": "1. Run sh skills/workout-log/day-check.sh."},
+        {"kind": "agentTurn", "message": "Day check: workout-claw summary."},
+        {"kind": "command", "argv": ["sh", "/x/workout-log/nudge.sh"]},
+    ],
+)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_row_naming_a_retired_script_is_drift(tmp_path, payload, enabled):
+    repo = reconcile.load_manifest(REPO / "scripts/cron/manifest.yaml")
+    names = ", ".join(repo["rules"]["retired_names"])
+    box = Box(tmp_path, manifest=f"rules: {{retired_names: [{names}]}}\njobs: []\n")
+    box.add_raw(
+        {"id": "x1", "name": "hand-made", "enabled": enabled, "payload": payload}
+        | {"agentId": "reader"}
+    )
+    r = box.run("--check")
+    assert r.returncode == 1, r.stdout + r.stderr
+    state, detail = table(r)["hand-made (rule)"]
+    assert state == "drift" and "rule retired_names" in detail, r.stdout
+
+
+def test_a_longer_name_is_not_a_retired_one(tmp_path):
+    box = Box(tmp_path, manifest="rules: {retired_names: [nudge.sh]}\njobs: []\n")
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "gym",
+            "payload": {"kind": "command", "argv": ["sh", "gym-nudge.sh"]},
+        }
+    )
+    assert box.run("--check").returncode == 0
+
+
 # --- the check cannot run ---------------------------------------------------------
 
 
