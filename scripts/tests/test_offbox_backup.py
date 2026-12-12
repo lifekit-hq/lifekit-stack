@@ -152,6 +152,11 @@ def box(tmp_path):
     db.execute("insert into t values (42)")
     db.commit()
     db.close()
+    life = tmp_path / "lifekit"
+    for rel in ("nutrition-claw/meals.json", "life-state/2026-10-13.json"):
+        f = life / "state" / rel
+        f.parent.mkdir(parents=True)
+        f.write_text("{}")
     secret = tmp_path / "secret-key"
     secret.mkdir()
     (secret / "key").write_bytes(KEY_VALUE)
@@ -169,6 +174,7 @@ def box(tmp_path):
     env_file.write_text(
         f"OTHER_SECRET=dont-read-me\nOFFBOX_BACKUP_AGE_IDENTITY={IDENTITY}\n"
         f"OPENCLAW_CONFIG_DIR={state}\nOPENCLAW_AUTH_PROFILE_SECRET_DIR={secret}\n"
+        f"LIFEKIT_STATE_DIR_HOST={life}\n"
     )
     (tmp_path / "tmp").mkdir()
     env = {
@@ -216,6 +222,7 @@ def box(tmp_path):
             )
 
     Box.state, Box.secret, Box.env_file = state, secret, env_file
+    Box.life = life / "state"
     return Box()
 
 
@@ -236,6 +243,8 @@ def test_backup_writes_one_encrypted_set_with_a_manifest(box):
         "backstage.dump.age",
         "basket.dump.age",
         "wger.dump.age",
+        "nutrition-claw.tar.zst.age",
+        "life-state.tar.zst.age",
         "openclaw-secret-key.tar.age",
         "openclaw-sqlite.tar.zst.age",
         "openclaw-state.tar.zst.age",
@@ -321,6 +330,8 @@ def test_verify_passes_and_says_so(box):
     )  # backstage, basket, wger
     assert "same hash as the live key" in env["detail"]
     assert "1 databases pass quick_check" in env["detail"]
+    assert "nutrition-claw: 1 files restored, 1 expected" in env["detail"]
+    assert "life-state: 1 files restored, 1 expected" in env["detail"]
     assert KEY_VALUE.decode() not in json.dumps(env) + res.stdout
     assert not list((box.root / "tmp").iterdir()), "scratch left behind"
 
@@ -563,6 +574,38 @@ def test_verify_fails_a_basket_dump_that_does_not_restore(box):
     (env,) = box.posts()
     assert env["level"] == "act" and name in env["headline"]
     assert "the restored basket does not check out" in env["headline"]
+
+
+@pytest.mark.parametrize("store", ob.DIR_STORES)
+def test_verify_fails_a_directory_store_restored_without_its_files(box, store):
+    assert box.run("backup").returncode == 0
+    name = f"{store}.tar.zst.age"
+    obj = box.remote / "daily" / WEDNESDAY / name
+    empty = box.root / "empty.tar"
+    tarfile.open(empty, "w").close()
+    data = b"FAKEAGE\n" + empty.read_bytes()
+    obj.write_bytes(data)
+    manifest_path = obj.parent / "MANIFEST.json"
+    manifest = json.loads(manifest_path.read_text())
+    for o in manifest["objects"]:
+        if o["name"] == name:
+            o["bytes"], o["sha256"] = len(data), hashlib.sha256(data).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+    res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z")
+    assert res.returncode == 0, res.stderr
+    (env,) = box.posts()
+    assert env["level"] == "act"
+    assert f"the restored {store} does not check out" in env["headline"]
+    assert not list((box.root / "tmp").iterdir()), "scratch left behind"
+
+
+@pytest.mark.parametrize("store", ob.DIR_STORES)
+def test_a_missing_directory_store_fails_the_backup(box, store):
+    (box.life / store).rename(box.root / "moved")
+    res = box.run("backup")
+    assert res.returncode == 1
+    assert f"{store} is missing" in res.stderr
+    assert not (box.remote / "daily" / WEDNESDAY).exists()
 
 
 def test_a_noisy_failing_stage_fails_promptly(box):

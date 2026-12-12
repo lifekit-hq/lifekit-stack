@@ -17,6 +17,8 @@ store written.
 | --- | --- | --- |
 | identity-backups | `/srv/openclaw/backups/identity` | sql.gz |
 | openclaw-runtime | `/srv/openclaw/config/state` | sqlite, jsonl |
+| nutrition | `/var/lib/lifekit/state/nutrition-claw` | json, txt |
+| life-state | `/var/lib/lifekit/state/life-state` | json per day |
 
 ### Never touches
 
@@ -26,8 +28,9 @@ store written.
 
 ## lifekit-offbox-verify.service
 
-Restores the newest set from R2 into a private /tmp and compares the secret key's hash; the
-verdict goes to notify-relay over `docker exec`. No host store written.
+Restores the newest set from R2 into a private /tmp (SQLite copies, the nutrition and
+life-state files) and compares the secret key's hash; the verdict goes to notify-relay over
+`docker exec`. No host store written.
 
 ### Never touches
 
