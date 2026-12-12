@@ -239,13 +239,15 @@ def test_plugin_allowlist_keeps_what_the_stack_runs():
 
 def test_bundle_a_audit_keys():
     # lifekit-stack#530: the bootstrap limit that stops AGENTS.md truncation,
-    # the web-search plugin allowed, the broken lossless-claw slot removed,
-    # a stable hook session key, the reading door (re-enabled for learnclaw's
-    # daily problem, #594, on its own token), and every default model
-    # on 5.5 (Kit's Opus is a per-agent host-state setting, never a default).
+    # no web-search provider pinned (#1034: Claude native search), the broken
+    # lossless-claw slot removed, a stable hook session key, the reading door
+    # (re-enabled for learnclaw's daily problem, #594, on its own token), and
+    # every default model on 5.5 (Kit's Opus is a per-agent host-state setting,
+    # never a default).
     defaults = PATCH["agents"]["defaults"]
     assert defaults["bootstrapMaxChars"] == 24000
-    assert "duckduckgo" in PATCH["plugins"]["allow"]
+    assert PATCH["tools"]["web"]["search"]["provider"] is None
+    assert "duckduckgo" not in PATCH["plugins"]["allow"]
     assert PATCH["plugins"]["slots"] == {"contextEngine": None}
     for dropped in ("lossless-claw", "codex", "browser-automation"):
         assert PATCH["plugins"]["entries"][dropped] is None
