@@ -4,10 +4,11 @@
 # gateway lists under `openclaw mcp list`. OpenClaw reads this (via the
 # lifekit-router skill) to route user intents to the right MCP server.
 #
-# Health is not a module here: food and workouts run as Kit's workspace
-# skills (workout-log, life-state), called as bash by the Kit agent. The
-# health-claw MCP wrapper was removed in the v2 cutover, so nothing below
-# points at it.
+# Health is not a module here: the Kit agent runs it as bash. workout-log (a
+# skill) logs and reads gym sessions in wger, nutrition-claw (a CLI) logs food
+# and macros, and life-state (a CLI) keeps the daily mood, energy, soreness and
+# sleep check-in. The health-claw MCP wrapper was removed in the v2 cutover, so
+# nothing below points at it.
 #
 # Deploy: the OpenClaw "modules" phase of scripts/deploy-openclaw.sh copies
 # this to /srv/memory/system/modules.yaml on the VPS (the vault) so OpenClaw

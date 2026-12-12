@@ -296,10 +296,11 @@ services:
       # prefix (2026-06-20), so the in-container store was ephemeral and meal
       # logs vanished on every recreate. Host dir is the canonical claw store.
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/nutrition-claw:/home/node/.nutrition-claw
-      # life-state data store. The CLI hardcodes $HOME/.life/state
-      # (src/lib/storage.ts) with no env override; same persistence pattern as
-      # the other two claws. Without this mount, daily state written in the
-      # container vanished on every recreate (broken since 2026-05-27).
+      # life-state data store. The CLI defaults to $HOME/.life/state
+      # (lifekit-health life-state/src/lib/storage.ts; LIFE_STATE_DIR overrides
+      # it, unset here); same persistence pattern as nutrition-claw. Without
+      # this mount, daily state written in the container vanished on every
+      # recreate (broken since 2026-05-27).
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/life-state:/home/node/.life/state
     # No read_only: the entrypoint links the skill CLIs into the npm prefix
     # under /home/node, and agent tools (claude, npm) write caches
