@@ -4074,7 +4074,8 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   `drift` naming the fields, `error` for a name two live rows share) and one per store-wide rule finding,
   and exits 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest, 3 when it could not check (no
   gateway container, no owner chat id, an unreadable cron list). A row created by hand (`create: false`:
-  `ledger-pulse`, `goal-weekly-checkin`, `today-brief`) is checked only for the parts the repo owns.
+  `ledger-pulse`, `goal-weekly-checkin`, `today-brief`, `evening-plan-note`) is checked only for the parts
+  the repo owns.
 - The rules cover every live row, declared or not. `delivery_channels`: an enabled row that announces, or
   carries a failure alert, names a supported channel (`telegram`); `last` or no channel is drift (issue 896:
   the gateway answers `Unsupported channel: last`), and on a disabled row a `note`. `cron_model_agents`:

@@ -378,6 +378,60 @@ def test_a_longer_name_is_not_a_retired_one(tmp_path):
     assert box.run("--check").returncode == 0
 
 
+EVENING_NOTE = (
+    "Evening note.\n\nGather:\n"
+    "1. Day check: run `sh skills/workout-log/day-check.sh 1 2` (read-only).\n"
+    "2. Calendar: read it.\n\n"
+    'Note format: "## Day check" (the one line), "## Plan" (blocks).'
+)
+EVENING_NOTE_FIXED = (
+    "Evening note.\n\nGather:\n"
+    "2. Calendar: read it.\n\n"
+    'Note format: "## Plan" (blocks).'
+)
+
+
+def evening_box(tmp_path: Path, message: str) -> Box:
+    """The repo's evening-plan-note declaration alone, over one live row."""
+    repo = reconcile.load_manifest(REPO / "scripts/cron/manifest.yaml")
+    job = next(j for j in repo["jobs"] if j["name"] == "evening-plan-note")
+    box = Box(tmp_path, manifest=json.dumps({"rules": repo["rules"], "jobs": [job]}))
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "evening-plan-note",
+            "agentId": "reader",
+            "payload": {"kind": "agentTurn", "message": message},
+        }
+    )
+    return box
+
+
+def test_apply_removes_only_the_day_check_from_the_evening_note(tmp_path):
+    box = evening_box(tmp_path, EVENING_NOTE)
+    r = box.run("--check")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert table(r)["evening-plan-note"][0] == "drift"
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    payload = box.jobs()["evening-plan-note"]["payload"]
+    assert payload["message"] == EVENING_NOTE_FIXED
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        EVENING_NOTE.replace("1. Day check:", "1) Day check:"),
+        EVENING_NOTE + "\n1. Day check: again.",
+    ],
+)
+def test_an_evening_note_without_one_day_check_line_is_left_alone(tmp_path, message):
+    box = evening_box(tmp_path, message)
+    r = box.run("apply")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert box.writes() == []
+
+
 # --- the check cannot run ---------------------------------------------------------
 
 
@@ -436,7 +490,7 @@ def test_list_reads_no_gateway(tmp_path):
 # --- the repo's manifest ------------------------------------------------------------
 
 
-HAND_MADE = {"ledger-pulse", "goal-weekly-checkin", "today-brief"}
+HAND_MADE = {"ledger-pulse", "goal-weekly-checkin", "today-brief", "evening-plan-note"}
 
 
 def test_the_repo_manifest_lists_every_row_with_its_agent(tmp_path):

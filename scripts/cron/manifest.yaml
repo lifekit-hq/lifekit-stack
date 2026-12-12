@@ -23,8 +23,9 @@
 #                   timeout_seconds}, or for a row whose prompt is the owner's,
 #                   message_block (a marked block apply adds or replaces),
 #                   message_patch (texts the prompt must carry, and the edits
-#                   that put them there) and tools_include (tools the
-#                   allow-list must hold)
+#                   that put them there; an edit names its `old` text, or
+#                   with `line` a prefix that takes that whole line) and
+#                   tools_include (tools the allow-list must hold)
 #   delivery        none, or {channel, account, to}: announce, not best-effort
 #   failure_alert   {after, channel, account, to}: announce after N failures
 #   trigger         none, or {script, source, install}: the gate script path
@@ -278,3 +279,16 @@ jobs:
                   {{file:scripts/cron/messages/today-brief/problems.md}}\n\nMessage (Telegram"
               - old: "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
                 new: *fleet
+
+  # The owner's prompt: the repo owns only the removal of the retired day check
+  # (issue 1038): its step and its section in the note format. The step's line
+  # holds his targets, so the fix takes it by its prefix.
+  - name: evening-plan-note
+    create: false
+    turn:
+      message_patch:
+        forbid: [Day check, day-check.sh, workout-claw]
+        fixes:
+          - replace:
+              - {line: "1. Day check:", new: ""}
+              - {old: '"## Day check" (the one line), ', new: ""}

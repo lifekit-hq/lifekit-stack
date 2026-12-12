@@ -95,6 +95,13 @@ The repo owns one block of the owner's prompt: the week's LeetCode count, read w
 | --- | --- | --- |
 | learning-record | `/srv/memory/domains/learning/learning.md` | md table |
 
+## evening-plan-note
+
+Runs as: kit
+
+The repo owns one removal from the owner's prompt (the retired day check); it adds no
+read and no write. No store.
+
 ## today-brief
 
 Runs as: kit
