@@ -848,10 +848,11 @@ image tag and compose env changed, recreates the gateway once.
 - Web search is Claude Code's native `WebSearch`: no provider is pinned
   (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
   `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
-  native search. `lossless-claw`, `codex` and `browser-automation` entries
-  are dropped (`null`): the last two were enabled but never in `plugins.allow`, so they never
-  loaded, and dropping keeps today's behaviour (`codex` stays out on purpose, see
-  `test_platform_patch.py`; `browser` is the allowed one). `plugins.slots.contextEngine` is
+  native search. `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
+  entries are dropped (`null`): `codex` and `browser-automation` were enabled but never in
+  `plugins.allow`, so they never loaded, and dropping keeps today's behaviour (`codex` stays out
+  on purpose, see `test_platform_patch.py`; `browser` is the allowed one). A `duckduckgo` entry
+  left outside the allowlist would log a config warning. `plugins.slots.contextEngine` is
   dropped too: lossless-claw degraded to "legacy" on every turn because the `claude-cli` runtime
   host cannot assemble-before-prompt, compact or call the runtime LLM. The `claude-cli` boundary
   stays.
@@ -900,7 +901,7 @@ the new `modelPolicy.allow` lists only the 5.5 models. Steps 3 onward run after 
    trusted-proxy mode). `openclaw security audit` must show no critical finding.
 
 **Acceptance (48 h after):** no "truncating in injected context", no "[context-engine] ...
-degraded" in the gateway log; one real Kit turn where
+degraded" and no duckduckgo config warning in the gateway log; one real Kit turn where
 `web_search` returns results; `openclaw models status` shows the 5.5 models; `openclaw channels
 status` shows `reading` disabled (until the daily LeetCode problem's operator steps enable it again).
 

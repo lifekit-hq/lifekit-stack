@@ -249,7 +249,7 @@ def test_bundle_a_audit_keys():
     assert PATCH["tools"]["web"]["search"]["provider"] is None
     assert "duckduckgo" not in PATCH["plugins"]["allow"]
     assert PATCH["plugins"]["slots"] == {"contextEngine": None}
-    for dropped in ("lossless-claw", "codex", "browser-automation"):
+    for dropped in ("lossless-claw", "codex", "browser-automation", "duckduckgo"):
         assert PATCH["plugins"]["entries"][dropped] is None
     assert HOOKS["defaultSessionKey"]
     reading = PATCH["channels"]["telegram"]["accounts"]["reading"]
