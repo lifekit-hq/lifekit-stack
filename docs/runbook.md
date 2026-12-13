@@ -4086,8 +4086,8 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
   adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
   payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never
-  removes a row the manifest does not name, never creates a hand-made one, and leaves a channel finding on an
-  undeclared row to the operator.
+  removes a row the manifest does not name, never creates a hand-made one, and leaves a channel or
+  retired-name finding on an undeclared row to the operator.
 
 `scripts/check-cron-declarations.sh` runs the check; the deploy runs it on every deploy, path gate or not,
 and fails the deploy at the end on any non-zero exit. It never changes a row itself: a red deploy here
@@ -4098,8 +4098,10 @@ means git and live disagree, and the fix is a decision, not a retry.
   done.
 - **Live is the intended design**: change the manifest in a PR so it declares what runs.
 - **The job is retired**: `openclaw cron rm <id>`, and delete its manifest entry in the same PR.
-- **An undeclared row fails a rule**: fix it by hand (`openclaw cron edit <id> --channel telegram ...`), or
-  disable or remove it.
+- **An undeclared row fails `delivery_channels`**: fix it by hand (`openclaw cron edit <id> --channel
+  telegram ...`), or disable or remove it.
+- **An undeclared row fails `retired_names`**: edit its message or argv by hand (`openclaw cron edit <id>
+  ...`), or remove it; disabling does not clear the finding.
 
 Read-only, any time: `bash /srv/lifekit-stack/scripts/check-cron-declarations.sh`. The old per-row
 `scripts/ensure-*.sh --check` scripts stay until this check is clean on the box; the deploy still runs
