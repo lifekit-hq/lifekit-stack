@@ -68,9 +68,10 @@ copies:
        ORDER BY start DESC, creation_date DESC
        LIMIT 1;
     fix: >-
-      put the page's targets into the plan.json Kit keeps, then ask Kit to run the
-      workout-log skill's `wger.py nutrition <plan.json>` (a goal the page does not
-      declare is cleared in the wger app)
+      put the page's targets into the plan.json Kit keeps, with its `name` set to the
+      name of the plan wger currently shows (the one with the latest start), then ask
+      Kit to run the workout-log skill's `wger.py nutrition <plan.json>` (a goal the
+      page does not declare is cleared in the wger app)
 
   # The active routine, as the workout-log skill picks it: the latest start among
   # those whose dates cover today, templates excluded. Rest days hold nothing.
