@@ -4262,11 +4262,16 @@ nutrition:            # any of these keys; a key left out means no copy may set 
   fiber_g: <n>
   sugar_g: <n>
   sat_fat_g: <n>
-gym:                  # the gym days, Mon..Sun, each with its exercises
+gym:                  # optional; the gym days, Mon..Sun, each with its exercises
   <Day>:
     - <exercise name as wger spells it, in English>
 ```
 ````
+
+`nutrition:` is required, `gym:` is optional. A block with no `gym:` key skips the gym check: the
+wger routine is not read, its line says `skipped: the page declares no gym`, and whatever routine
+wger holds is not drift. A `gym:` key that is there but empty or of the wrong shape cannot be
+checked (exit 3).
 
 `scripts/health/manifest.yaml` names every copy and how to read it, and
 `scripts/health/reconcile.py --check` compares each with the block. It writes nothing.
