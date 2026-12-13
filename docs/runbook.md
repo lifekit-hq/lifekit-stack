@@ -8341,9 +8341,8 @@ Restoring from such a mirror is step 3 of
 - `/srv/openclaw/workspace/` — workspace skills (recoverable from this repo, but having a local copy is faster)
 - `/srv/openclaw/backups/identity/` — nightly dumps of the identity provider's database (users, sign-in settings, OIDC clients and signing keys; [Identity provider (Logto)](#identity-provider-logto) has the restore)
 
-On the maintainer's box the OpenClaw state, the secret key and the identity
-dumps go off-box nightly, encrypted, with the backstage, basket and wger databases:
-[Off-box backup (R2)](#off-box-backup-r2). Snapshot the rest via your
+On the maintainer's box several stores also go off-box nightly, encrypted;
+[Off-box backup (R2)](#off-box-backup-r2) lists which. Snapshot the rest via your
 provider's backups or rsync to another box.
 
 ### Memory-vault sync

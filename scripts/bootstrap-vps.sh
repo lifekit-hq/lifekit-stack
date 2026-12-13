@@ -318,9 +318,8 @@ say "Installing identity backup script + systemd units"
 LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/identity-backup/install-identity-backup.sh"
 
 # ─── Off-box backup timers ────────────────────────────────────────────────────
-# Nightly, as the deploy account: the identity dumps, a backstage pg_dump, the
-# OpenClaw secret key and runtime state, age-encrypted to the captain's key and
-# streamed to Cloudflare R2; a monthly restore check reports through
+# Nightly, as the deploy account: one backup set, age-encrypted to the captain's
+# key and streamed to Cloudflare R2; a monthly restore check reports through
 # notify-relay. age and zstd come from apt; rclone is a pinned,
 # sha256-checked download from rclone.org. Both log "not configured" and exit 0
 # until the OFFBOX_BACKUP_* values are in the env file; see
