@@ -2,11 +2,11 @@
 # check-health-declarations.sh - does every copy of a health-page value still
 # hold the value? (issue 1039)
 #
-# The vault health page declares the numeric targets, gym days and exercise
-# names in one fenced block, scripts/health/manifest.yaml names the copies, and
-# scripts/health/reconcile.py compares them: this runs its --check, which writes
-# nothing, prints one line per copy (field names and the fixing command, never a
-# value) and exits non-zero on any drift or when the check could not run.
+# The vault health page declares the values in one fenced block,
+# scripts/health/manifest.yaml names the copies, and scripts/health/reconcile.py
+# compares them: this runs its --check, which writes nothing, prints one line per
+# copy (field names and the fixing command, never a value) and exits non-zero on
+# any drift or when the check could not run.
 # deploy.sh runs it on every deploy and fails the deploy on a non-zero exit.
 # scripts/health/drift-alert.py runs the same check daily.
 #

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """One declared-and-live check for every copy of a health-page value (issue 1039).
 
-The vault health page holds one fenced block with the numeric targets, the gym
-days and the exercise names as wger spells them. manifest.yaml beside this file
-names every copy of those values and how to read it. --check compares each copy
-with the block and writes nothing.
+The vault health page holds one fenced block that declares the values.
+manifest.yaml beside this file names every copy of those values and how to read
+it. --check compares each copy with the block and writes nothing.
 
 This repo is public and deploy logs with it, so the output names copies, fields
 and the fixing command and NEVER a value: no number, gym day or exercise name,
