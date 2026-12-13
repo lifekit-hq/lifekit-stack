@@ -16,8 +16,9 @@ cooldown so upstream's own hotfix cycle has landed. The loop:
 3. The main-push deploy job runs `scripts/deploy.sh`: builds the new image,
    and because the version changed: tags the running image as
    `lifekit-openclaw:prev` (the [one-rollback rule](#the-one-rollback-rule)),
-   stops the gateway, writes a config-only backup to
-   `/srv/openclaw/config/backups/`, runs
+   stops the gateway, writes a config-only archive
+   (`openclaw-config-<old>-to-<new>-<stamp>.tar.gz`) to `/srv/openclaw/config/`,
+   which holds `openclaw.json` alone and is not a rollback point, runs
    `doctor --fix --non-interactive` with the new image against the live
    state (config rewrite, SQLite migrations, official-plugin re-pin), then
    recreates the gateway and runs `openclaw doctor`, `health`,
@@ -60,10 +61,13 @@ versions are pinned, not their transitive trees. The entrypoint installs
 only remain as a fallback when a command is missing. The other skill CLIs
 (`nutrition-claw`, `life-state`) stay entrypoint-installed (host checkouts).
 
-Before a jump across several months of releases, take a full verified state
-backup first (the migrations are one-way; an older gateway cannot read the
-migrated state, so the image tags alone do not roll back). Roughly 6 GB
-compressed, 20+ minutes, the gateway can stay up:
+Before any bump that migrates databases, take a full verified state backup,
+right before merging it: the migrations are one-way and an older gateway cannot
+read the migrated state, so the image tags alone do not roll back, and the
+deploy's own config-only archive does not either. A bump migrates databases when
+`OPENCLAW_STATE_SCHEMA_VERSION` or `OPENCLAW_AGENT_SCHEMA_VERSION` (upstream
+`src/state`) differs between the two release tags; if you have not checked,
+assume it does. Roughly 6 GB compressed, 20+ minutes, the gateway can stay up:
 
 ```bash
 ssh <your-vps-tailscale-name>
@@ -4047,22 +4051,92 @@ running image cannot be pinned, the deploy accepts an existing `:prev` only if
 it reports the running version; otherwise it stops before touching the gateway.
 Rebuild that version from its commit and tag it `:prev` to unblock it.
 
-If the new version misbehaves after the deploy checks passed:
+If the new version misbehaves after the deploy checks passed, and the bump did
+not migrate databases (otherwise use the restore below):
 
 ```bash
 ssh <your-vps-tailscale-name>
-cd /srv/lifekit-stack/compose/openclaw
-docker tag lifekit-openclaw:prev  lifekit-openclaw:local
-docker compose -p openclaw --env-file /srv/lifekit-secrets/stack.env -f docker-compose.yml \
-  up -d --no-build --force-recreate openclaw-gateway
+# compose as the deploy runs it: trusted-proxy.yml joins when openclaw.json asks
+oc() {
+  local dir=/srv/lifekit-stack/compose/openclaw
+  local files=(-f "$dir/docker-compose.yml")
+  sudo grep -Eq "[\"']?mode[\"']?[[:space:]]*:[[:space:]]*[\"']trusted-proxy[\"']" /srv/openclaw/config/openclaw.json &&
+    files+=(-f "$dir/trusted-proxy.yml")
+  sudo docker compose -p openclaw --env-file /srv/lifekit-secrets/stack.env "${files[@]}" "$@"
+}
+sudo docker tag lifekit-openclaw:prev lifekit-openclaw:local
+oc up -d --no-build --force-recreate openclaw-gateway
 ```
 
-Then revert the bump PR on `main` (below), or the next CI deploy rebuilds the
-bad version over your rollback. This only works when the bump did not migrate
-state. When it did (the deploy log shows "migrating state"), the old gateway
-cannot read the migrated state dir: restore the full pre-upgrade backup
-(`openclaw backup restore`, or untar the archive over `/srv/openclaw/config`
-with the gateway stopped) before starting the `:prev` image.
+`oc` adds `-f trusted-proxy.yml` when `gateway.auth.mode` is `trusted-proxy`;
+without that overlay the gateway refuses to start in that mode. Then revert the
+bump PR on `main`, or the next CI deploy rebuilds the bad version over your
+rollback.
+
+### Restore after a migrating bump
+
+The old gateway cannot read migrated databases, so put the full pre-upgrade
+backup back first. Do not merge the revert, or anything else, until this is
+done: a deploy in between runs `doctor --fix` on whatever state is there.
+The restore rolls back approvals and delivery/dedupe state too, and drops
+everything written after the backup. These steps follow the upstream backup
+docs and have not been rehearsed on this host. Define `oc` as above, check free
+disk, then:
+
+```bash
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+restore=/srv/openclaw/backups/restore-$ts
+old=/srv/openclaw/config.before-restore-$ts
+
+# 1. extract into a fresh directory (the gateway can still be up)
+sudo docker run --rm --entrypoint openclaw -e HOME=/home/node \
+  -v /srv/openclaw/backups:/backups lifekit-openclaw:prev \
+  backup restore /backups/<archive>.tar.gz --target /backups/restore-$ts
+state=$(sudo python3 -I - "$restore" <<'PY'
+import glob, json, sys
+[manifest] = glob.glob(sys.argv[1] + "/*/manifest.json")
+[asset] = [a for a in json.load(open(manifest))["assets"] if a["kind"] == "state"]
+print(sys.argv[1] + "/" + asset["archivePath"])
+PY
+)
+
+# 2. stop the gateway, 3. keep the old config aside, 4. move the restored state in
+sudo test -f "$state/openclaw.json" &&
+  oc --profile cli stop openclaw-cli openclaw-gateway &&
+  sudo mv /srv/openclaw/config "$old" &&
+  sudo mv "$state" /srv/openclaw/config
+
+# 5. copy back the workspaces the archive left out (--no-include-workspace)
+sudo bash -c 'cd "$1" && find . -name node_modules -prune -o \
+    -type d \( -name workspace -o -name "workspace-*" \) -prune -print0 |
+  while IFS= read -r -d "" d; do
+    mkdir -p "$2/$d" && cp -a --update=none "$d/." "$2/$d/"
+  done' _ "$old" /srv/openclaw/config
+sudo chown -R 1000:1000 /srv/openclaw/config
+```
+
+If step 2 did not stop the gateway, there is no `$state/openclaw.json`: fix the
+extraction before going on. A workspace under another name (`agents.*.workspace`
+in `openclaw.json`) needs the same copy by hand, and any other `assets` entry in
+`manifest.json` goes back to its `sourcePath`. `/srv/openclaw/workspace` is a
+separate mount and stays where it is.
+
+Then start the old image. The archive carries no plugin `node_modules`, so
+reinstall each official plugin that `plugins list` shows, at the old version:
+
+```bash
+sudo docker tag lifekit-openclaw:prev lifekit-openclaw:local
+oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway doctor
+oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway plugins list
+oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
+  plugins install "@openclaw/<id>@<old-version>" --force
+oc up -d --no-build --force-recreate openclaw-gateway
+sudo -u lifekit bash /srv/lifekit-stack/scripts/upgrade-smoke/openclaw.sh \
+  --expect-version <old-version>
+```
+
+Revert the bump PR on `main` once the smoke check passes. Keep `$old` until the
+restored gateway has proven itself.
 
 ## Cron declarations check
 
