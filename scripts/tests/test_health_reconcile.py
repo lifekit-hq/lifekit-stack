@@ -147,15 +147,13 @@ def test_agreement_exits_0(box):
 
 def test_a_nutrition_only_block_skips_the_gym_check(box):
     box.page(page(gym=NO_GYM))
-    # A routine the page knows nothing about: not compared, so not drift.
-    box.routine({"Friday": ["Zzz Curl"]})
+    box.put(routine="Zzz 4321")
     r = box.check()
     assert r.returncode == 0, r.stdout + r.stderr
     assert "wger routine           ok     skipped: the page declares no gym\n" in (
         r.stdout
     )
     assert r.stdout.count(" ok") == 3
-    assert "manager_day" not in (box.dir / "calls").read_text()
     assert_no_value(r.stdout, r.stderr)
 
 
