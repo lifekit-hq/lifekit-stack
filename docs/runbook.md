@@ -2293,7 +2293,7 @@ was retired (decision D3a, issue 840; "Retired cron rows").
   to delete.
 
 Operator steps, once per host, after the PR has deployed (the deploy rebuilt and
-recreated the gateway with the baked CLI). Run as lifekit on the VPS:
+recreated the gateway). Run as lifekit on the VPS:
 
 ```bash
 G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
