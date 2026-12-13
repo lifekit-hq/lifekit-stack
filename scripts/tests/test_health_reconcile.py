@@ -48,8 +48,12 @@ esac
 """
 
 
+NO_GYM = object()
+
+
 def page(nutrition=TARGETS, gym=GYM) -> str:
-    block = yaml.safe_dump({"nutrition": nutrition, "gym": gym}, sort_keys=False)
+    doc = {"nutrition": nutrition} | ({} if gym is NO_GYM else {"gym": gym})
+    block = yaml.safe_dump(doc, sort_keys=False)
     return f"# Health\n\nProse.\n\n```yaml health-declared\n{block}```\n\nMore.\n"
 
 
@@ -139,6 +143,27 @@ def test_agreement_exits_0(box):
     assert [line.split()[-1] for line in r.stdout.splitlines()] == ["ok"] * 3
     assert r.stderr == ""
     assert_no_value(r.stdout)
+
+
+def test_a_nutrition_only_block_skips_the_gym_check(box):
+    box.page(page(gym=NO_GYM))
+    box.put(routine="Zzz 4321")
+    r = box.check()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "wger routine           ok     skipped: the page declares no gym\n" in (
+        r.stdout
+    )
+    assert r.stdout.count(" ok") == 3
+    assert_no_value(r.stdout, r.stderr)
+
+
+def test_a_nutrition_only_block_still_reports_nutrition_drift(box):
+    box.page(page(gym=NO_GYM))
+    box.goals(TARGETS | {"protein_g": 4322})
+    r = box.check()
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "nutrition-claw goals   drift  protein_g differs\n" in r.stdout
+    assert_no_value(r.stdout, r.stderr)
 
 
 def test_one_changed_nutrition_claw_goal_exits_1_naming_that_field(box):
@@ -267,8 +292,20 @@ def test_drift_wins_over_a_copy_that_cannot_be_read(box):
         page(nutrition={"Zzz": 4321}),
         page(gym={"Tue": "Zzz Press"}),
         page(gym={"Zzz": ["Zzz Press"]}),
+        page(gym="Zzz Press"),
+        page(gym=None),
     ],
-    ids=["no block", "two blocks", "yaml", "not a number", "key", "list", "day"],
+    ids=[
+        "no block",
+        "two blocks",
+        "yaml",
+        "not a number",
+        "key",
+        "list",
+        "day",
+        "gym type",
+        "empty gym",
+    ],
 )
 def test_an_unusable_page_exits_3_without_quoting_it(box, text):
     box.page(text)

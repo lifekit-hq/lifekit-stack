@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """One declared-and-live check for every copy of a health-page value (issue 1039).
 
-The vault health page holds one fenced block with the numeric targets, the gym
-days and the exercise names as wger spells them. manifest.yaml beside this file
-names every copy of those values and how to read it. --check compares each copy
-with the block and writes nothing.
+The vault health page holds one fenced block that declares the values.
+manifest.yaml beside this file names every copy of those values and how to read
+it. --check compares each copy with the block and writes nothing.
 
 This repo is public and deploy logs with it, so the output names copies, fields
 and the fixing command and NEVER a value: no number, gym day or exercise name,
@@ -93,7 +92,8 @@ def is_number(value: object) -> bool:
 
 def load_declaration(manifest: dict) -> dict:
     """The one fenced block of the health page: {"nutrition": {key: number},
-    "gym": {weekday: [exercise name]}}."""
+    "gym": {weekday: [exercise name]} or None}. `gym` is optional: None when the
+    block has no such key."""
     vault = Path(os.environ.get("LIFEKIT_LIFE_DIR") or "/srv/memory")
     page = vault / manifest["source"]["page"]
     fence = manifest["source"]["fence"]
@@ -126,7 +126,8 @@ def load_declaration(manifest: dict) -> dict:
         raise Unavailable(
             f"the {fence} block needs `nutrition:` with numbers under {', '.join(keys)}"
         )
-    if not (
+    # A key that is there must be usable: only a missing one skips the gym copies.
+    if "gym" in doc and not (
         isinstance(gym, dict)
         and gym
         and set(gym) <= set(WEEKDAYS)
@@ -316,6 +317,9 @@ def weekday(day_name: str) -> str | None:
 
 
 def check_wger_routine(manifest: dict, copy: dict, declared: dict):
+    gym = declared["gym"]
+    if gym is None:
+        return "skipped: the page declares no gym"
     routine = wger_query(manifest, copy["query"])
     if routine is None:
         return None
@@ -332,7 +336,6 @@ def check_wger_routine(manifest: dict, copy: dict, declared: dict):
         raise Unavailable(
             "the wger routine query answered an unexpected shape"
         ) from None
-    gym = declared["gym"]
     drift = []
     if unnamed:
         drift.append("days: a training day names no weekday")
@@ -371,6 +374,9 @@ def check(manifest: dict, declared: dict) -> int:
             continue
         if result is None:
             print(f"{copy['name']:<22} ok     no such copy here")
+            continue
+        if isinstance(result, str):
+            print(f"{copy['name']:<22} ok     {result}")
             continue
         drift, fix = result
         if not drift:
