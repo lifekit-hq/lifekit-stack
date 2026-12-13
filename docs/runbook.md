@@ -4100,34 +4100,41 @@ print(sys.argv[1] + "/" + asset["archivePath"])
 PY
 )
 
-# 2. stop the gateway, 3. keep the old config aside, 4. move the restored state in
+# 2. note the installed plugins, while their packages are still in place
+oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway plugins list
+
+# 3. stop the gateway, keep the old config aside, move the restored state in
 sudo test -f "$state/openclaw.json" &&
   oc --profile cli stop openclaw-cli openclaw-gateway &&
   sudo mv /srv/openclaw/config "$old" &&
   sudo mv "$state" /srv/openclaw/config
 
-# 5. copy back the workspaces the archive left out (--no-include-workspace)
+# 4. copy back the workspaces the archive left out (--no-include-workspace)
 sudo bash -c 'cd "$1" && find . -name node_modules -prune -o \
     -type d \( -name workspace -o -name "workspace-*" \) -prune -print0 |
   while IFS= read -r -d "" d; do
     mkdir -p "$2/$d" && cp -a --update=none "$d/." "$2/$d/"
   done' _ "$old" /srv/openclaw/config
 sudo chown -R 1000:1000 /srv/openclaw/config
+
+# 5. ops-door bind-mounts a directory under config: restart it off the old one
+sudo docker restart "$(sudo docker ps -aq --filter label=com.docker.compose.project=compose \
+  --filter label=com.docker.compose.service=ops-door)"
 ```
 
-If step 2 did not stop the gateway, there is no `$state/openclaw.json`: fix the
+If step 3 did not stop the gateway, there is no `$state/openclaw.json`: fix the
 extraction before going on. A workspace under another name (`agents.*.workspace`
 in `openclaw.json`) needs the same copy by hand, and any other `assets` entry in
 `manifest.json` goes back to its `sourcePath`. `/srv/openclaw/workspace` is a
 separate mount and stays where it is.
 
-Then start the old image. The archive carries no plugin `node_modules`, so
-reinstall each official plugin that `plugins list` shows, at the old version:
+Then start the old image. The archive carries neither `npm/`, where official
+plugins are installed, nor any plugin `node_modules`, so reinstall each official
+plugin noted in step 2, at the old version:
 
 ```bash
 sudo docker tag lifekit-openclaw:prev lifekit-openclaw:local
 oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway doctor
-oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway plugins list
 oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
   plugins install "@openclaw/<id>@<old-version>" --force
 oc up -d --no-build --force-recreate openclaw-gateway
