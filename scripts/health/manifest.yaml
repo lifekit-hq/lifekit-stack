@@ -1,0 +1,108 @@
+# Every copy of a value the vault health page holds, and how to read it (issue
+# 1039). scripts/health/reconcile.py --check compares each copy with the page's
+# one fenced block; values live only on that page, never here.
+#
+# source  page: the vault health page. fence: the word on the opening line of
+#         the one block that declares the values (```yaml health-declared).
+#         Its format: docs/runbook.md "Health declarations check".
+# copies  one row per copy, read with `reader`:
+#   nutrition-claw  `command`, run in the gateway container
+#   wger-goals      `query`, one JSON object of the current nutrition plan's goals
+#   wger-routine    `query`, the current routine's training days as JSON
+# wger    where the two queries run; a box with no container of that compose
+#         project has no wger copy.
+# fields  <field of the copy>: <key under `nutrition:` in the block>
+# fix     printed for a copy that drifted; never holds a value
+#
+# The queries run in the wger database container in a read-only session (the API
+# token exists only inside a skill run). Table and column names are those of
+# wger 2.7.0; after a wger bump that renames one, the check exits 3.
+
+source:
+  # Under the vault: ${LIFEKIT_LIFE_DIR:-/srv/memory}.
+  page: domains/health.md
+  fence: health-declared
+
+wger:
+  project: wger
+  service: db
+  database: wger
+  user: wger
+
+copies:
+  - name: nutrition-claw goals
+    reader: nutrition-claw
+    command: [nutrition-claw, goals, get]
+    fields:
+      calories_kcal: calories_kcal
+      protein_g: protein_g
+      carbs_g: carbs_g
+      fiber_g: fiber_g
+      sugar_g: sugar_g
+      fat_g: fat_g
+      sat_fat_g: sat_fat_g
+    fix: ask Kit, or in the gateway container
+
+  # The current plan: the latest start among those whose dates cover today and
+  # that hold at least one goal. A logging-only plan holds no copy of a target.
+  - name: wger nutrition plan
+    reader: wger-goals
+    fields:
+      goal_energy: calories_kcal
+      goal_protein: protein_g
+      goal_carbohydrates: carbs_g
+      goal_fat: fat_g
+      goal_fiber: fiber_g
+    query: |
+      SELECT json_build_object(
+               'goal_energy', goal_energy,
+               'goal_protein', goal_protein,
+               'goal_carbohydrates', goal_carbohydrates,
+               'goal_fat', goal_fat,
+               'goal_fiber', goal_fiber)
+        FROM nutrition_nutritionplan
+       WHERE start <= CURRENT_DATE
+         AND ("end" IS NULL OR "end" >= CURRENT_DATE)
+         AND COALESCE(goal_energy, goal_protein, goal_carbohydrates,
+                      goal_fat, goal_fiber) IS NOT NULL
+       ORDER BY start DESC, creation_date DESC
+       LIMIT 1;
+    fix: >-
+      put the page's targets into the plan.json Kit keeps, with its `name` set to the
+      name of the plan wger currently shows (the one with the latest start), then ask
+      Kit to run the workout-log skill's `wger.py nutrition <plan.json>` (a goal the
+      page does not declare is cleared in the wger app)
+
+  # The active routine, as the workout-log skill picks it: the latest start among
+  # those whose dates cover today, templates excluded. Rest days hold nothing.
+  - name: wger routine
+    reader: wger-routine
+    query: |
+      WITH routine AS (
+        SELECT id
+          FROM manager_routine
+         WHERE start <= CURRENT_DATE AND "end" >= CURRENT_DATE
+           AND NOT is_template
+         ORDER BY start DESC, created DESC
+         LIMIT 1
+      )
+      SELECT json_build_object('days', COALESCE((
+               SELECT json_agg(json_build_object(
+                        'name', d.name,
+                        'exercises', COALESCE((
+                          SELECT json_agg(COALESCE(t.name, '') ORDER BY s."order", e."order")
+                            FROM manager_slot s
+                            JOIN manager_slotentry e ON e.slot_id = s.id
+                            LEFT JOIN exercises_translation t
+                              ON t.exercise_id = e.exercise_id
+                             AND t.language_id = (
+                                   SELECT id FROM core_language WHERE short_name = 'en')
+                           WHERE s.day_id = d.id), '[]'::json))
+                        ORDER BY d."order")
+                 FROM manager_day d
+                WHERE d.routine_id = routine.id AND NOT d.is_rest), '[]'::json))
+        FROM routine;
+    fix: >-
+      put the page's days and exercises into the routines/gym.json Kit keeps, then ask
+      Kit to run the workout-log skill's `wger.py routine routines/gym.json --replace`
+      (`--name <new name>` instead when the routine has workout logs)

@@ -16,6 +16,7 @@ PIECES = {
     "media-prune": REPO / "scripts/media-prune",
     "openclaw-config-sync": REPO / "scripts/sync",
     "lifekit-fleet-publisher": REPO / "scripts/fleet-publisher",
+    "lifekit-health-declarations": REPO / "scripts/health",
     "lifekit-identity-backup": REPO / "scripts/identity-backup",
     "lifekit-ledger-persona-check": REPO / "scripts/ledger-persona",
     "lifekit-offbox-backup": REPO / "scripts/offbox-backup",

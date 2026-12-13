@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the health declarations check daily
+
+[Timer]
+OnCalendar=*-*-* 07:25:00
+Persistent=true
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

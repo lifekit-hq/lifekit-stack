@@ -725,6 +725,19 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
   bash "${REPO_DIR}/scripts/check-agent-declarations.sh" \
   || fail_later "agent declarations: an agent does not match scripts/agents/manifest.yaml (table above); run bash scripts/ensure-agents.sh, re-apply the agent's defaults/agents/<id>/agent.json, or fix the manifest per docs/runbook.md \"Agent declarations check\""
 
+# ─── Health declarations: every copy of a health-page value holds it ───────
+#
+# scripts/check-health-declarations.sh runs scripts/health/reconcile.py --check
+# (writes nothing): one line per copy scripts/health/manifest.yaml declares
+# (nutrition-claw goals, the wger plan and routine), compared with the block on
+# the vault health page. It prints field names and the fix, never a value: this
+# log is public. A page edit triggers no deploy, so a daily timer runs the same
+# check. Drift, or a check that could not run, goes red after the rest of the
+# deploy like the checks above (docs/runbook.md, "Health declarations check").
+say "health declarations: copies of health-page values match the page"
+bash "${REPO_DIR}/scripts/check-health-declarations.sh" \
+  || fail_later "health declarations: a copy does not match the block on the vault health page (lines above); run the printed fix, or correct the block per docs/runbook.md \"Health declarations check\""
+
 # ─── Fleet-gate relay key: the gateway can file its P16 stops ───────────────
 #
 # The gateway mounts ${LIFEKIT_SECRETS_DIR}/oc-relay at /run/lifekit/oc-relay,

@@ -4241,6 +4241,69 @@ exit. A red deploy here means git and live disagree:
 A new agent is a row plus `defaults/agents/<id>/agent.json` (with its `send`);
 `scripts/tests/test_agents_reconcile.py` fails on a definition no row declares.
 
+## Health declarations check
+
+The vault health page holds the numeric targets, the gym days and the exercise names; other systems
+hold copies (issue 1039). One fenced block on the page declares the values, and they live nowhere
+in this repo:
+
+````markdown
+```yaml health-declared
+nutrition:            # any of these keys; a key left out means no copy may set it
+  calories_kcal: <n>
+  protein_g: <n>
+  carbs_g: <n>
+  fat_g: <n>
+  fiber_g: <n>
+  sugar_g: <n>
+  sat_fat_g: <n>
+gym:                  # the gym days, Mon..Sun, each with its exercises
+  <Day>:
+    - <exercise name as wger spells it, in English>
+```
+````
+
+`scripts/health/manifest.yaml` names every copy and how to read it, and
+`scripts/health/reconcile.py --check` compares each with the block. It writes nothing.
+
+| Copy | Read from | Compared |
+| --- | --- | --- |
+| nutrition-claw goals | `nutrition-claw goals get` in the gateway | every goal against `nutrition:`; no goals at all is drift |
+| wger nutrition plan | the wger database, read-only session | the goals of the current plan (latest start whose dates cover today, with at least one goal): energy, protein, carbohydrates, fat, fiber; no such plan agrees |
+| wger routine | the wger database, read-only session | the current routine (latest start whose dates cover today, templates excluded): the weekdays its training day names start with, and each day's exercises in any order; no such routine agrees |
+
+It prints one line per copy, naming the copy and the fields, and the command that fixes a drifted
+one. It never prints a value, a gym day or an exercise name, since deploy logs of a public repo are
+public: a routine day that differs is named by its position under `gym:`. Exit 0 when all agree,
+1 on drift, 2 on bad usage or a bad manifest, 3 when something could not be read (the page or its
+block, the gateway, the wger database). A box with no `wger` compose project has no wger copy.
+
+Two callers run it. `deploy.sh` runs `scripts/check-health-declarations.sh` on every deploy and
+fails the deploy at the end on any non-zero exit. A page edit triggers no deploy, so
+`lifekit-health-declarations.timer` runs `scripts/health/drift-alert.py` daily: silent on
+agreement, one notify-relay message on drift (again each day until fixed), and a failed unit
+(the "host systemd unit is down or failed" rule) when the check cannot run or the message is
+refused.
+
+A red deploy or a message means the page and a copy disagree: run the printed fix if the page is
+right, or edit the block if the copy is. A new copy of a value is a row in the manifest.
+
+**Turning it on**, once: add the block to the health page, bring each copy in line, then
+
+```bash
+bash /srv/lifekit-stack/scripts/check-health-declarations.sh    # as lifekit; exit 0
+sudo ENABLE=1 bash /srv/lifekit-stack/scripts/health/install-health-declarations.sh
+```
+
+Until the block is on the page the check exits 3, so the deploy is red.
+
+**Try it without touching live data:** `LIFEKIT_LIFE_DIR=<dir>` reads `<dir>/domains/health.md`
+instead of the vault, so a scratch copy of the page with one number changed makes the check exit 1
+naming that field.
+
+**Undo the timer:** `sudo systemctl disable --now lifekit-health-declarations.timer && sudo rm
+/etc/systemd/system/lifekit-health-declarations.{service,timer} && sudo systemctl daemon-reload`.
+
 ## Path-gated OpenClaw deploys
 
 A push to `main` always deploys the platform (observability, notify-relay, the
@@ -5634,7 +5697,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills` (every skill the manifest declares, under one stamp), `needs-you-digest`, `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `config-sync`, `fleet-publisher`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills` (every skill the manifest declares, under one stamp), `needs-you-digest`, `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
