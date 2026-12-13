@@ -117,6 +117,11 @@ MCP_UNRESOLVED = {
     "path": "mcp.servers.devclaw",
     "requirement": "getaddrinfo ENOTFOUND devclaw-mcp",
 }
+# The same failure as newer releases word it (the 2026.12.6 rehearsal).
+MCP_UNRESOLVED_PROBE = {
+    **MCP_UNRESOLVED,
+    "requirement": "Version negotiation probe failed: getaddrinfo ENOTFOUND devclaw-mcp",
+}
 CLAUDE_LOGGED_OUT = {
     "checkId": "core/doctor/claude-cli",
     "severity": "warning",
@@ -504,6 +509,15 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
         # Runtime tool schemas failing for a reason other than resolution.
         {**MCP_UNRESOLVED, "requirement": "tool schema invalid"},
         {**MCP_UNRESOLVED, "path": "tools.allow"},
+        # The probe prefix tolerates only the resolver error behind it.
+        {
+            **MCP_UNRESOLVED,
+            "requirement": "Version negotiation probe failed: connect ECONNREFUSED",
+        },
+        {
+            **MCP_UNRESOLVED,
+            "requirement": "Other probe failed: getaddrinfo ENOTFOUND devclaw-mcp",
+        },
         # Machine-client auth tolerated only at its exact requirement and path.
         {**MACHINE_AUTH, "requirement": "machine-client-auth-extra"},
         {**MACHINE_AUTH, "path": "gateway.auth.token"},
@@ -535,6 +549,16 @@ def test_near_misses_of_tolerated_classes_stay_red(rig, finding):
     out = run(rig)
     assert out.returncode != 0
     assert f"untolerated finding ids: {finding['checkId']}" in out.stdout
+
+
+def test_probe_prefixed_resolution_error_is_tolerated_alone(rig):
+    unrelated = {"checkId": "config.schema.rejected", "severity": "error"}
+    lint = {"findings": [MCP_UNRESOLVED_PROBE, unrelated]}
+    (rig["state"] / "lint.json").write_text(json.dumps(lint))
+    out = run(rig)
+    assert out.returncode != 0
+    assert "mcp_resolution=1" in out.stdout
+    assert "untolerated finding ids: config.schema.rejected\n" in out.stdout
 
 
 def lint_calls(rig):
