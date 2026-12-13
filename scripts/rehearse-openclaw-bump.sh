@@ -322,8 +322,10 @@ import json, re, sys
 TOLERATED = {
     # The rehearsal container is not on the compose network, so MCP servers
     # cannot be resolved by service name and expose no tools to validate.
+    # Newer releases prefix the same resolver error with the MCP probe step.
     "mcp_resolution": ("core/doctor/runtime-tool-schemas",
-                       {"path": r"mcp\.servers\.", "requirement": r"getaddrinfo ENOTFOUND "}),
+                       {"path": r"mcp\.servers\.",
+                        "requirement": r"(?:Version negotiation probe failed: )?getaddrinfo ENOTFOUND "}),
     # The rehearsal mounts no Claude CLI credentials (the gateway gets them
     # from the lifekit account's ~/.claude bind, which is not copied).
     "claude_auth": ("core/doctor/claude-cli", {}),
