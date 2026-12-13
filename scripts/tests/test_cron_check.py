@@ -451,6 +451,7 @@ HAND_MADE_ROWS = (
             "NO_REPLY.",
         },
     ),
+    ("evening-plan-note", {"kind": "agentTurn", "message": "Evening note."}),
 )
 
 PLANNING_REMINDER = """

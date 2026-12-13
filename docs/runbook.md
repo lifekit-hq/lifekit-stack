@@ -4074,17 +4074,20 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   `drift` naming the fields, `error` for a name two live rows share) and one per store-wide rule finding,
   and exits 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest, 3 when it could not check (no
   gateway container, no owner chat id, an unreadable cron list). A row created by hand (`create: false`:
-  `ledger-pulse`, `goal-weekly-checkin`, `today-brief`) is checked only for the parts the repo owns.
+  `ledger-pulse`, `goal-weekly-checkin`, `today-brief`, `evening-plan-note`) is checked only for the parts
+  the repo owns.
 - The rules cover every live row, declared or not. `delivery_channels`: an enabled row that announces, or
   carries a failure alert, names a supported channel (`telegram`); `last` or no channel is drift (issue 896:
   the gateway answers `Unsupported channel: last`), and on a disabled row a `note`. `cron_model_agents`:
   every model-turn row on Kit runs on the cron model (`scripts/lib/cron-model.sh`); the gateway records the
   inference account on live rows itself, so `<cron model>@anthropic:api-key` counts as the cron model.
+  `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
+  `workout-claw`) is drift, enabled or not.
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
   adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
   payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never
-  removes a row the manifest does not name, never creates a hand-made one, and leaves a channel finding on an
-  undeclared row to the operator.
+  removes a row the manifest does not name, never creates a hand-made one, and leaves a channel or
+  retired-name finding on an undeclared row to the operator.
 
 `scripts/check-cron-declarations.sh` runs the check; the deploy runs it on every deploy, path gate or not,
 and fails the deploy at the end on any non-zero exit. It never changes a row itself: a red deploy here
@@ -4095,8 +4098,10 @@ means git and live disagree, and the fix is a decision, not a retry.
   done.
 - **Live is the intended design**: change the manifest in a PR so it declares what runs.
 - **The job is retired**: `openclaw cron rm <id>`, and delete its manifest entry in the same PR.
-- **An undeclared row fails a rule**: fix it by hand (`openclaw cron edit <id> --channel telegram ...`), or
-  disable or remove it.
+- **An undeclared row fails `delivery_channels`**: fix it by hand (`openclaw cron edit <id> --channel
+  telegram ...`), or disable or remove it.
+- **An undeclared row fails `retired_names`**: edit its message or argv by hand (`openclaw cron edit <id>
+  ...`), or remove it; disabling does not clear the finding.
 
 Read-only, any time: `bash /srv/lifekit-stack/scripts/check-cron-declarations.sh`. The old per-row
 `scripts/ensure-*.sh --check` scripts stay until this check is clean on the box; the deploy still runs

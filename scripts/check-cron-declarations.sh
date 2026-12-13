@@ -5,12 +5,11 @@
 # Cron rows live in the gateway's store, not in git. scripts/cron/manifest.yaml
 # declares them, and scripts/cron/reconcile.py compares them: this runs its
 # --check, which writes nothing, prints one table line per declared row and per
-# store-wide rule finding (an enabled row announcing on an unsupported channel
-# such as "last", a Kit row off the cron model), and exits non-zero on any
-# drift or when the check could not run. deploy.sh runs it on every deploy and
-# fails the deploy on a non-zero exit, so a declared job that is missing,
-# paused, on another agent, carrying another prompt or routed to an unsupported
-# channel is a red deploy, not prose in the runbook.
+# store-wide rule finding (scripts/cron/manifest.yaml "rules"), and exits
+# non-zero on any drift or when the check could not run. deploy.sh runs it on
+# every deploy and fails the deploy on a non-zero exit, so a declared job that is
+# missing, paused, on another agent, carrying another prompt or routed to an
+# unsupported channel is a red deploy, not prose in the runbook.
 #
 # The fix for a drift line is `python3 scripts/cron/reconcile.py apply` (as
 # lifekit, from /srv/lifekit-stack), or a change to the manifest when the live

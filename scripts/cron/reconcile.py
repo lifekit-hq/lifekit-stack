@@ -257,6 +257,18 @@ def model_ok(declared: str, live: str | None, ctx: dict) -> bool:
     return live == declared
 
 
+def patch_pair(msg: str, edit: dict, ctx: dict) -> tuple[str, str]:
+    """(old, new) for one edit of a fix. `line: <prefix>` takes the whole line
+    that starts with it, so a line holding the owner's values is never quoted
+    in git; no such line, or two, leaves the prefix, which the count refuses."""
+    new = text(edit["new"], ctx)
+    if "line" not in edit:
+        return text(edit["old"], ctx), new
+    prefix = text(edit["line"], ctx)
+    found = [ln for ln in msg.splitlines(keepends=True) if ln.startswith(prefix)]
+    return (found[0], new) if len(found) == 1 else ("\0" + prefix, new)
+
+
 def patch_message(msg: str, spec: dict, ctx: dict) -> tuple[str | None, str]:
     """(the message carrying the declared texts, "") or (None, why it cannot)."""
 
@@ -270,7 +282,7 @@ def patch_message(msg: str, spec: dict, ctx: dict) -> tuple[str | None, str]:
     for fix in spec.get("fixes", []):
         if any(text(u, ctx) in msg for u in fix.get("unless", [])):
             continue
-        pairs = [(text(r["old"], ctx), text(r["new"], ctx)) for r in fix["replace"]]
+        pairs = [patch_pair(msg, r, ctx) for r in fix["replace"]]
         if all(msg.count(old) == 1 for old, _ in pairs):
             for old, new in pairs:
                 msg = msg.replace(old, new, 1)
@@ -505,6 +517,7 @@ def rule_findings(
     """(row name, state, detail, row) for each live row a store-wide rule flags."""
     out = []
     channels = rules.get("delivery_channels")
+    retired = rules.get("retired_names") or []
     agents = rules.get("cron_model_agents") or []
     for row in rows:
         name = row.get("name") or row.get("id")
@@ -530,6 +543,16 @@ def rule_findings(
                         )
                     )
         payload = row.get("payload") or {}
+        run = "\n".join(
+            str(x) for x in [payload.get("message") or "", *(payload.get("argv") or [])]
+        )
+        # A whole name: "nudge.sh" is not part of "gym-nudge.sh".
+        named = [
+            n for n in retired if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", run)
+        ]
+        if named:
+            detail = f"names retired {', '.join(named)} (rule retired_names)"
+            out.append((name, "drift", detail, row))
         agent = (
             row.get("agentId") or row.get("agent") or (agents[0] if agents else None)
         )
