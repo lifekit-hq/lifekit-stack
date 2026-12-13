@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Nightly encrypted off-box backup to Cloudflare R2, and its monthly restore check.
 
-Six stores have no copy off this disk (docs/runbook.md "Off-box backup (R2)"):
+Eight stores have no copy off this disk (docs/runbook.md "Off-box backup (R2)"):
 the identity provider's nightly dumps, the backstage, basket and wger databases, the
+nutrition-claw and life-state directories under the runtime-state dir, the
 OpenClaw auth-profile secret key, and the OpenClaw runtime state. One run streams each
 one through `age` to the captain's key (plus the on-box restore-check key when
 it is configured) and `rclone rcat`s the ciphertext to R2 as one set:
@@ -12,15 +13,18 @@ it is configured) and `rclone rcat`s the ciphertext to R2 as one set:
     backstage.dump.age           pg_dump -Fc of compose project backstage's db
     basket.dump.age              pg_dump -Fc of compose project basket's db
     wger.dump.age                pg_dump -Fc of compose project wger's db
+    nutrition-claw.tar.zst.age   the nutrition store's directory
+    life-state.tar.zst.age       the life-state store's directory
     openclaw-secret-key.tar.age  tar of the secret-key directory
     openclaw-sqlite.tar.zst.age  consistent copies of the state's *.sqlite
     openclaw-state.tar.zst.age   the state dir minus caches, logs, archives
     MANIFEST.json                written last: a set without one is incomplete
 
 Plaintext never lands on disk except the SQLite copies, taken with SQLite's
-backup API into a 0700 scratch directory under the unit's private /tmp and
-removed before the run ends. The secret key goes tar -> age through a pipe.
-No value read from the env file is ever printed.
+backup API, and what verify extracts to check it, both in a 0700 scratch
+directory under the unit's private /tmp and removed before the run ends. The
+secret key goes tar -> age through a pipe. No value read from the env file is
+ever printed.
 
   backup    one set, then retention: newest 7 daily and 4 weekly complete
             sets are kept, older and incomplete ones are deleted. Any failed
@@ -29,7 +33,8 @@ No value read from the env file is ever printed.
   verify    fetch the newest complete set, check every object against the
             manifest's sha256, decrypt it with the on-box key, and prove it
             restores: pg_restore --list on the backstage, basket and wger dumps, the
-            dump-complete footer on the identity dump, a tar listing of the
+            dump-complete footer on the identity dump, the nutrition-claw and
+            life-state files extracted and counted, a tar listing of the
             state, PRAGMA quick_check on every SQLite copy, and the secret key
             compared with the live one by hash only. The verdict goes to the owner through
             notify-relay (`good` or `act`); exit 1 only when it cannot be sent.
@@ -61,6 +66,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import fnmatch
+import functools
 import gzip
 import hashlib
 import json
@@ -86,7 +92,11 @@ R2_KEYS = (
     "OFFBOX_BACKUP_R2_SECRET_ACCESS_KEY",
 )
 IDENTITY_KEY = "OFFBOX_BACKUP_AGE_IDENTITY"
-SETTING_KEYS = ("OPENCLAW_CONFIG_DIR", "OPENCLAW_AUTH_PROFILE_SECRET_DIR")
+SETTING_KEYS = (
+    "OPENCLAW_CONFIG_DIR",
+    "OPENCLAW_AUTH_PROFILE_SECRET_DIR",
+    "LIFEKIT_STATE_DIR_HOST",
+)
 STACK_ENV = "/srv/lifekit-secrets/stack.env"
 # The bucket is finance-sentry's, shared with the same key pair (captain's
 # call, 2026-10-14). finance-sentry writes, lists and prunes only daily/ and
@@ -202,6 +212,9 @@ class Config:
         self.state_dir = Path(env.get("OPENCLAW_CONFIG_DIR") or "/srv/openclaw/config")
         self.secret_dir = Path(
             env.get("OPENCLAW_AUTH_PROFILE_SECRET_DIR") or "/srv/openclaw/secret-key"
+        )
+        self.lifekit_state_dir = Path(
+            env.get("LIFEKIT_STATE_DIR_HOST") or "/var/lib/lifekit"
         )
         self.identity_dir = Path(
             environ.get("OFFBOX_BACKUP_IDENTITY_DIR", "/srv/openclaw/backups/identity")
@@ -481,6 +494,21 @@ PG_STORES = (
 )
 
 
+# Kit's data directories under <runtime-state dir>/state, each archived whole
+# as `<store>.tar.zst.age`.
+DIR_STORES = ("nutrition-claw", "life-state")
+
+
+def file_names(d: Path) -> set[str]:
+    """The regular files under d, relative to it; symlinks not counted."""
+    return {
+        p.relative_to(d).as_posix()
+        for root, _, files in os.walk(d)
+        for p in (Path(root) / f for f in files)
+        if p.is_file() and not p.is_symlink()
+    }
+
+
 def find_container(project: str, service: str, running: bool = True) -> str:
     args = [DOCKER, "ps", "-q"] if running else [DOCKER, "ps", "-aq"]
     res = subprocess.run(
@@ -582,6 +610,22 @@ def stores(cfg: Config, scratch: Path) -> tuple[list[dict], list[dict]]:
         else:
             skipped.append({"store": store, "reason": "not deployed"})
 
+    for store in DIR_STORES:
+        d = cfg.lifekit_state_dir / "state" / store
+        if not d.is_dir():
+            raise Failed(f"{d} is missing")
+        out.append(
+            {
+                "name": f"{store}.tar.zst.age",
+                "store": store,
+                "kind": "tar",
+                "dir": d,
+                "zstd": True,
+                "source": str(d),
+                "files": file_names(d),
+            }
+        )
+
     if not cfg.secret_dir.is_dir():
         raise Failed(f"{cfg.secret_dir} is missing")
     out.append(
@@ -654,13 +698,18 @@ def upload(cfg: Config, source: dict, recipients, path: str) -> dict:
     err = rc_err.text()
     if rc.wait() != 0:
         raise Failed(f"upload of {source['name']} failed: {err}")
-    return {
+    obj = {
         "name": source["name"],
         "store": source["store"],
         "source": source["source"],
         "bytes": n,
         "sha256": sha,
     }
+    if "files" in source:
+        # there before the tar and still there after it, so the archive holds
+        # it; a count only, the manifest is not encrypted
+        obj["files"] = len(source["files"] & file_names(source["dir"]))
+    return obj
 
 
 def put_manifest(cfg: Config, dest: str, manifest: dict) -> None:
@@ -894,6 +943,22 @@ def check_state(cfg: Config, plain, scratch: Path) -> str | None:
     return None
 
 
+def check_dir(want: int, cfg: Config, plain, scratch: Path) -> str | None:
+    """Extract the archive and count the files the manifest says it holds."""
+    out = scratch / "dir"
+    out.mkdir(mode=0o700)
+    try:
+        procs = spawn([[ZSTD, "-dc"], [TAR, "-x", "-C", str(out)]], plain)
+        procs[-1].stdout.read()
+        finish(procs, {})
+        n = len(file_names(out))
+        if n >= want:
+            return f"{n} files restored, {want} expected"
+        return None
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+
+
 def check_sqlite(cfg: Config, plain, scratch: Path) -> str | None:
     out = scratch / "sqlite"
     out.mkdir(mode=0o700)
@@ -924,7 +989,11 @@ CHECKS = {
 
 
 def check_object(cfg: Config, where: str, obj: dict, scratch: Path) -> str:
-    check = CHECKS.get(obj["store"])
+    store = obj["store"]
+    if store in DIR_STORES:
+        check = functools.partial(check_dir, obj["files"])
+    else:
+        check = CHECKS.get(store)
     if check is None:
         raise Failed(f"{obj['name']}: no restore check for store {obj['store']}")
     dec = Decrypt(cfg, f"{where}/{obj['name']}", obj)

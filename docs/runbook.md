@@ -8341,9 +8341,8 @@ Restoring from such a mirror is step 3 of
 - `/srv/openclaw/workspace/` — workspace skills (recoverable from this repo, but having a local copy is faster)
 - `/srv/openclaw/backups/identity/` — nightly dumps of the identity provider's database (users, sign-in settings, OIDC clients and signing keys; [Identity provider (Logto)](#identity-provider-logto) has the restore)
 
-On the maintainer's box the OpenClaw state, the secret key and the identity
-dumps go off-box nightly, encrypted, with the backstage, basket and wger databases:
-[Off-box backup (R2)](#off-box-backup-r2). Snapshot the rest via your
+On the maintainer's box several stores also go off-box nightly, encrypted;
+[Off-box backup (R2)](#off-box-backup-r2) lists which. Snapshot the rest via your
 provider's backups or rsync to another box.
 
 ### Memory-vault sync
@@ -8557,7 +8556,7 @@ a description changes what every session loads.
 ### Off-box backup (R2)
 
 Everything above lives on the box's one disk. `lifekit-offbox-backup.timer`
-copies the six stores that had no other copy to Cloudflare R2 each night,
+copies the eight stores that had no other copy to Cloudflare R2 each night,
 encrypted with `age` before they leave the box, and
 `lifekit-offbox-verify.timer` proves once a month that the newest copy
 restores. Both run `scripts/offbox-backup/offbox_backup.py` from the checkout
@@ -8574,6 +8573,8 @@ Sunday's run goes to `lifekit/weekly/`:
 | `backstage.dump.age` | backstage's Postgres | `pg_dump -Fc` through `docker exec` into compose project `backstage`'s `backstage-db`; skipped (and recorded) where backstage is not deployed |
 | `wger.dump.age` | wger's Postgres (accounts, routines, logged sets) | `pg_dump -Fc` through `docker exec` into compose project `wger`'s `db`; skipped (and recorded) where wger is not deployed |
 | `basket.dump.age` | basket's Postgres (the shared list, passkey accounts) | `pg_dump -Fc` through `docker exec` into compose project `basket`'s `db`; skipped (and recorded) where basket is not deployed |
+| `nutrition-claw.tar.zst.age` | `/var/lib/lifekit/state/nutrition-claw/` (Kit's meal log) | tar + zstd of the whole directory |
+| `life-state.tar.zst.age` | `/var/lib/lifekit/state/life-state/` (Kit's daily state) | tar + zstd of the whole directory |
 | `openclaw-secret-key.tar.age` | `/srv/openclaw/secret-key/` | tar piped into `age`: the key never touches disk in plaintext |
 | `openclaw-sqlite.tar.zst.age` | the state's `*.sqlite` databases | copied with SQLite's backup API (consistent while the gateway writes) into the unit's private `/tmp`, removed after |
 | `openclaw-state.tar.zst.age` | `/srv/openclaw/config/` | tar + zstd, minus the exclusions below |
@@ -8671,7 +8672,8 @@ set (it fails when that is older than 48 hours), checks each ciphertext
 against the manifest's sha256, decrypts with the on-box key and proves each
 store restores: the gzip and the `pg_dumpall` footer of the identity dump,
 `pg_restore --list` on the backstage, basket and wger dumps, each in a throwaway
-`--network none` container, a tar listing of the state with `openclaw.json` in it, `PRAGMA
+`--network none` container, the nutrition-claw and life-state archives extracted
+and their files counted against the manifest, a tar listing of the state with `openclaw.json` in it, `PRAGMA
 quick_check` on every SQLite copy, and the secret key against the live one by
 hash only. The verdict goes to the owner through notify-relay: `good` with one
 line per store, or `act` naming what failed. A verdict the relay refuses fails
@@ -8715,6 +8717,17 @@ K=~/.config/sops/age/keys.txt
   age -d -i $K set/basket.dump.age | docker exec -i basket-db \
     sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner'
   docker start basket-app
+  ```
+
+- Nutrition and life-state, with the gateway stopped (`/var/lib/lifekit` is
+  `LIFEKIT_STATE_DIR_HOST` when that is set). `sudo tar` keeps the archived
+  ownership, which the gateway needs to write them:
+
+  ```bash
+  for s in nutrition-claw life-state; do
+    sudo install -d /var/lib/lifekit/state/$s
+    age -d -i $K set/$s.tar.zst.age | zstd -dc | sudo tar -x --numeric-owner -C /var/lib/lifekit/state/$s
+  done
   ```
 
 - Secret key, before the gateway starts:
@@ -9118,8 +9131,9 @@ git fetch origin
 git reset --hard origin/main
 # OR rsync from a snapshot.
 
-# 4. Restore /srv/openclaw/secret-key/, the OpenClaw state, the identity dump
-#    and the backstage, basket and wger databases from the newest R2 set ("Off-box backup (R2)"
+# 4. Restore /srv/openclaw/secret-key/, the OpenClaw state, the identity dump,
+#    the nutrition-claw and life-state directories and the backstage, basket and
+#    wger databases from the newest R2 set ("Off-box backup (R2)"
 #    above, restoring by hand). Without the secret key, you re-pair every channel.
 ```
 
