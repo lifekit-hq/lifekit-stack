@@ -6,6 +6,9 @@
 # a candidates file and sends ONE note to firstmate's inbox (count + path). No
 # new items: no file, no note, no model call. See scripts/scout/README.md.
 #
+# The last SHARE_DAYS days of candidates are also copied to SCOUT_SHARE_DIR,
+# which the OpenClaw gateway mounts, for Kit's weekly ai-brief (issue 1077).
+#
 # A feed seen for the first time (not yet in the lens database: a new lens or
 # a source just added to one) is caught up before the normal fetch, so its back
 # catalogue is recorded as seen instead of reaching the judge as a backlog.
@@ -21,6 +24,8 @@
 #   FM_INBOX_HOME   FM_HOME handed to fm-inbox.sh
 #   SCOUT_LENS_DIR  lens pages            (default /srv/memory/system/scout)
 #   SCOUT_STATE_DIR state + candidates    (default ~/.local/state/lifekit-scout)
+#   SCOUT_SHARE_DIR the copy Kit reads    (default /var/lib/lifekit/state/scout-candidates;
+#                   the deploy creates it, scripts/deploy-openclaw.sh)
 #   FEED2EXEC       the feed2exec binary  (default feed2exec)
 #   SCOUT_DATE      override the UTC date (tests)
 
@@ -38,6 +43,8 @@ STATE="${SCOUT_STATE_DIR:-$HOME/.local/state/lifekit-scout}"
 FEED2EXEC="${FEED2EXEC:-feed2exec}"
 TODAY="${SCOUT_DATE:-$(date -u +%F)}"
 LENS_CAP=60  # the judge's triage cap; the rest go to candidates/<date>.overflow
+SHARE="${SCOUT_SHARE_DIR:-/var/lib/lifekit/state/scout-candidates}"
+SHARE_DAYS=14
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 CAND="$STATE/candidates"
 
@@ -175,6 +182,37 @@ done
 
 ((CATCHUP)) && { echo "scout-fetch: catch-up done, nothing sent"; exit 0; }
 
+# Copy each day's candidates into SHARE and drop copies older than SHARE_DAYS.
+# Only <date>.txt files: overflow, re-offer files and markers stay here. A copy
+# is renamed into place, so a reader never sees half a file.
+share_candidates() {
+  local cutoff f day failed=0
+  if [[ ! -d "$SHARE" ]]; then
+    echo "scout-fetch: no $SHARE; candidates not copied for Kit (scripts/deploy-openclaw.sh creates it)" >&2
+    return 0
+  fi
+  cutoff="$(date -u -d "$TODAY -$((SHARE_DAYS - 1)) days" +%F)" || return 1
+  for f in "$CAND"/????-??-??.txt; do
+    [[ -f "$f" ]] || continue
+    day="$(basename "$f" .txt)"
+    [[ "$day" < "$cutoff" ]] && continue
+    cmp -s "$f" "$SHARE/$day.txt" && continue
+    if ! { cp "$f" "$SHARE/.$day.tmp" && chmod 644 "$SHARE/.$day.tmp" && mv -f "$SHARE/.$day.tmp" "$SHARE/$day.txt"; }; then
+      echo "scout-fetch: cannot copy $f to $SHARE" >&2
+      failed=1
+    fi
+  done
+  for f in "$SHARE"/????-??-??.txt; do
+    [[ -f "$f" && "$(basename "$f" .txt)" < "$cutoff" ]] || continue
+    rm -f "$f" || failed=1
+  done
+  return "$failed"
+}
+
+# A failed copy turns the run red but never holds the note back.
+status=0
+share_candidates || status=1
+
 # Send one note per candidates file not yet announced: today's, plus any whose
 # note failed on an earlier day. The request id carries the file's line count, so
 # a retry of the same content is a no-op but a later same-day run is announced.
@@ -191,4 +229,4 @@ for f in "$CAND"/*.txt; do
     exit 1
   fi
 done
-exit 0
+exit "$status"

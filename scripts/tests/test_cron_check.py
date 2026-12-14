@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_cron_reconcile as rc  # noqa: E402
 import test_finance_pulse as fp  # noqa: E402
+import test_ai_brief as ab  # noqa: E402
 import test_learnclaw_morning as lm  # noqa: E402
 import test_leetcode_daily as lc  # noqa: E402
 import test_reader_agent as ra  # noqa: E402
@@ -64,6 +65,7 @@ def assert_agrees(r: subprocess.CompletedProcess, job: str) -> None:
 
 FULL = [
     # (module, script, job name, env for the fake box)
+    (ab, SCRIPTS / "ensure-ai-brief.sh", "ai-brief", {}),
     (lm, SCRIPTS / "ensure-learnclaw-morning.sh", "learnclaw-morning", {}),
     (lc, SCRIPTS / "ensure-leetcode-daily.sh", "leetcode-daily", {}),
 ]
@@ -353,6 +355,7 @@ def test_goal_checkin_check(tmp_path):
 # each script's `cron add --name` and declared job names when the manifest was
 # written (issue 842): the migration must keep every one of them.
 SCRIPT_ROWS = {
+    "ai-brief": "ensure-ai-brief.sh",
     "doc-door": "ensure-doc-door.sh",
     "ledger-pulse": "ensure-finance-pulse.sh",
     "goal-weekly-checkin": "ensure-goal-checkin-solved.sh",

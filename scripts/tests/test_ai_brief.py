@@ -1,0 +1,118 @@
+"""ensure-ai-brief.sh declares Kit's Monday 08:30 AI brief (issue 1077).
+
+`docker` is test_learnclaw_morning's stub: it applies the script's `cron add` and
+`cron edit` flags to a state file, so the row asserted here is what the script
+wrote. The manifest entry is the oracle: reconcile.py --check compares the live
+row with it on every deploy.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import yaml
+
+import test_learnclaw_morning as lm
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts/ensure-ai-brief.sh"
+MESSAGE = REPO / "scripts/cron/messages/ai-brief.md"
+
+
+def fake_box(tmp_path, jobs, env_extra=None):
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"jobs": jobs}))
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    (tmp_path / "scout-candidates").mkdir(exist_ok=True)
+    docker = bindir / "docker"
+    docker.write_text(lm.FAKE_DOCKER)
+    docker.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "FAKE_STATE": str(state),
+        "ENV_FILE": str(tmp_path / "absent.env"),
+        "AI_BRIEF_CHAT": "424242",
+        "SCOUT_SHARE_DIR": str(tmp_path / "scout-candidates"),
+        "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
+        **(env_extra or {}),
+    }
+    return state, env
+
+
+def run_script(env, *args):
+    return subprocess.run(
+        ["bash", str(SCRIPT), *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def declared():
+    manifest = yaml.safe_load((REPO / "scripts/cron/manifest.yaml").read_text())
+    (job,) = [j for j in manifest["jobs"] if j["name"] == "ai-brief"]
+    return job
+
+
+def test_the_row_is_the_one_the_manifest_declares(tmp_path):
+    state, env = fake_box(tmp_path, [])
+    r = run_script(env)
+    assert r.returncode == 0, r.stderr
+    (job,) = json.loads(state.read_text())["jobs"]
+    want, turn = declared(), declared()["turn"]
+    assert job["agentId"] == want["agent"] == "kit"
+    assert job["description"] == want["description"]
+    assert job["schedule"] == {"expr": "30 8 * * 1", "tz": "Europe/Dublin"}
+    assert job["schedule"]["expr"] == want["schedule"]["cron"]
+    assert job["sessionTarget"] == want["session"]
+    p = job["payload"]
+    assert p["message"] == MESSAGE.read_text().rstrip("\n")
+    assert p["model"] == "anthropic/claude-sonnet-5-5"
+    assert p["toolsAllow"] == turn["tools"]
+    assert job["delivery"] == {
+        "mode": "announce",
+        "channel": "telegram",
+        "accountId": "default",
+        "to": "424242",
+    }
+    calls = [
+        json.loads(ln) for ln in (tmp_path / "calls.jsonl").read_text().splitlines()
+    ]
+    (add,) = [c for c in calls if c[:2] == ["cron", "add"]]
+    (edit,) = [c for c in calls if c[:2] == ["cron", "edit"]]
+    assert "--light-context" in add and "--light-context" in edit
+    assert edit[edit.index("--failure-alert-after") + 1] == "1"
+    assert edit[edit.index("--failure-alert-to") + 1] == "424242"
+
+
+def test_the_brief_reads_the_directory_the_fetch_copies_into(tmp_path):
+    """The fetch's host directory is the one mounted where the emitted prompt reads."""
+    state, env = fake_box(tmp_path, [])
+    assert run_script(env).returncode == 0
+    (job,) = json.loads(state.read_text())["jobs"]
+    (read_dir,) = set(
+        re.findall(r"(/\S+)/<YYYY-MM-DD>\.txt", job["payload"]["message"])
+    )
+    compose = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
+    mounts = {}
+    for entry in compose["services"]["openclaw-gateway"]["volumes"]:
+        spec = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", entry)
+        source, target, *mode = spec.split(":")
+        mounts[target] = (source, mode)
+    assert mounts[read_dir] == ("/var/lib/lifekit/state/scout-candidates", ["ro"])
+
+
+def test_without_the_shared_directory_nothing_is_installed_or_stamped(tmp_path):
+    state, env = fake_box(tmp_path, [])
+    Path(env["SCOUT_SHARE_DIR"]).rmdir()
+    r = run_script(env)
+    assert r.returncode != 0 and env["SCOUT_SHARE_DIR"] in r.stderr
+    assert json.loads(state.read_text())["jobs"] == []
+    assert not Path(env["LIFEKIT_INSTALLED_DIR"]).exists()

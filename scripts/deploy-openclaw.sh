@@ -145,6 +145,16 @@ for claw in nutrition-claw life-state; do
   fi
 done
 
+# The scout's candidates for Kit's ai-brief, and their mountpoint in Kit's
+# workspace, created before the gateway's `up` so Docker does not create them as
+# root. Setgid and group-writable: the scout user (in the lifekit group) writes
+# the files, the gateway (lifekit) reads them.
+mkdir -p "${STATE_DST}/scout-candidates"
+chmod 2775 "${STATE_DST}/scout-candidates"
+if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
+  mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scout-candidates"
+fi
+
 # ─── memory-audit: sync cron assets to the gateway workspace ─────────────────
 #
 # The weekly `memory_vault_audit` cron runs INSIDE the gateway container from

@@ -6,6 +6,18 @@ the manifest gives no agent names it in a `Runs as:` line. Store names and paths
 the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 (docs/runbook.md, "Actor data contracts"). A section with no table reads and writes no store.
 
+## ai-brief
+
+Opens each pick's link with web_fetch (network); sends nothing but its reply.
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| scout | `/var/lib/lifekit/state/scout-candidates` | txt |
+| vault | `/srv/memory/domains/career.md` | md |
+| vault | `/srv/memory/system/goals.md` | md |
+
 ## learnclaw-morning
 
 ### Reads

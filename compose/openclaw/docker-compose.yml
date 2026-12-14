@@ -275,6 +275,11 @@ services:
       # in the vault").
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/agents/kit/memory:/home/node/.openclaw/agents/kit/workspace/memory
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}:/home/node/.life-state
+      # Kit's weekly ai-brief reads the scout's candidates here. The deploy
+      # creates the host directory (scripts/deploy-openclaw.sh). How far Kit's
+      # `read` tool reaches is checked on the host (docs/runbook.md "Weekly AI
+      # brief").
+      - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/scout-candidates:/home/node/.openclaw/agents/kit/workspace/scout-candidates:ro
       # Claude CLI home, used by the claude-cli runtime (the agents run
       # agentRuntime.id "claude-cli" in subscription mode; api mode moves the
       # anthropic/* models to "openclaw", scripts/openclaw-auth/auth-mode.sh,

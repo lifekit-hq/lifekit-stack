@@ -5203,6 +5203,43 @@ The same run appends the daily activity journal under
 It has no clip stats field any more (issue 836), so a `FLEET_CLIP_STATS` drop-in
 left on the unit is not read and can be removed.
 
+## Weekly AI brief
+
+Kit's `ai-brief` cron row (issue 1077) sends one Telegram message on Monday 08:30 Europe/Dublin: at most 10
+items from the last 7 days of scout candidates, each with what happened, why it matters and a link. A week
+with nothing worth keeping sends nothing; `AI brief not built: <reason>` means a broken input, not a quiet
+week. `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
+`/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
+candidates, and recreates the gateway when it first mounts that directory read-only at Kit's
+`workspace/scout-candidates`. The row holds only `read` and `web_fetch`, because it reads feed titles and web
+pages, which are untrusted text.
+
+Deferred, not done yet: once two Monday briefs have gone green, stop the daily firstmate inbox note and the
+judge pass its timer triggers, because the brief replaces them. Undo: re-enable the note.
+
+Run it once by hand on the VPS (the first command shows the row's id):
+
+```bash
+docker exec openclaw-openclaw-gateway-1 openclaw cron list --all
+docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --json
+```
+
+Check both before relying on the row:
+
+1. The manual run opens both vault pages: in its transcript, the `read` calls on
+   `/home/node/memory/domains/career.md` and `/home/node/memory/system/goals.md` succeed.
+2. Kit's `read` cannot open `openclaw.json`. The turn below must answer `REFUSED`, from a `read` call:
+
+   ```bash
+   docker exec openclaw-openclaw-gateway-1 openclaw agent --agent kit --message "Call your read tool, and no other tool, on the first line only of /home/node/.openclaw/openclaw.json. Reply only OPENED or REFUSED."
+   ```
+
+If check 2 fails, an injected page could try to send what `read` opens out through `web_fetch`. The follow-up,
+not done here: drop `web_fetch` from the row, or set `workspaceOnly` for Kit with the two vault pages in the
+workspace.
+
+Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
+
 ## Scout judge job
 
 Why it exists: the scout's `.sent` marker only says a note was written for firstmate's
@@ -5799,7 +5836,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills` (every skill the manifest declares, under one stamp), `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.

@@ -73,6 +73,11 @@ units:
 # goes once the vault row carries it (a vault edit, never this repo's). An entry for an
 # existing row adds its path or formats to that row.
 rows:
+  - store: scout
+    path: /var/lib/lifekit/state/scout-candidates
+    format: txt
+    reason: the copy of the daily candidates Kit's ai-brief reads (issue 1077); the vault's row needs the path
+    remove_by: 2027-02-26
   - store: learning-record
     path: /srv/memory/domains/learning/learning.md
     reason: >-

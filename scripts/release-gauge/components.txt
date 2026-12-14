@@ -52,6 +52,7 @@ finance-pulse scripts/ensure-finance-pulse.sh scripts/finance-pulse-gate scripts
 fleet-gate scripts/ensure-fleet-gate.sh compose/openclaw-gateway/plugins/fleet-gate
 goal-checkin-solved scripts/ensure-goal-checkin-solved.sh
 intake-door scripts/ensure-intake-door.sh compose/openclaw-gateway/plugins/intake-door defaults/agents
+ai-brief scripts/ensure-ai-brief.sh scripts/cron/messages/ai-brief.md
 kit-cron-models scripts/ensure-kit-cron-models.sh
 learnclaw-morning scripts/ensure-learnclaw-morning.sh
 leetcode-daily scripts/ensure-leetcode-daily.sh

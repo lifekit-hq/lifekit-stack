@@ -179,6 +179,7 @@ GATEWAY_SCRIPTS = [
     ["scripts/check-agent-declarations.sh"],
     ["scripts/check-skill-declarations.sh"],
     ["scripts/ensure-agents.sh"],
+    ["scripts/ensure-ai-brief.sh"],
     ["scripts/ensure-doc-door.sh"],
     ["scripts/ensure-finance-pulse.sh"],
     ["scripts/ensure-fleet-gate.sh"],
@@ -225,7 +226,9 @@ def host(docker, tmp_path):
         "P16_OPENCLAW_TABLE": str(table),
         "DOC_DOOR_AGENT": "kit",
         "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
+        "SCOUT_SHARE_DIR": str(tmp_path / "scout-candidates"),
     }
+    (tmp_path / "scout-candidates").mkdir()
     return docker
 
 

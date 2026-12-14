@@ -10,7 +10,9 @@ feed gets only its fair share of the per-lens cap beside small ones; a feed
 reached while empty is not caught up again when it first publishes; a lens page
 that cannot be fed to feed2exec safely is skipped and reported once (not every day);
 `scout: off` and non-lens pages are ignored; `--catchup` records items as seen
-and sends nothing; a failed note is retried instead of lost; the installer puts
+and sends nothing; a failed note is retried instead of lost; the last 14 days
+of candidates are copied to the directory Kit reads, whether or not the note
+goes out; the installer puts
 down the units without enabling the timer. feed2exec and fm-inbox.sh are stubs;
 the lens pages' feeds are local files or a local HTTP server; one test runs the
 real feed2exec (with scout_echo) over a local feed file.
@@ -124,7 +126,8 @@ class Env:
         self.state = tmp / "state"
         self.stub = tmp / "stub"
         self.feeds = tmp / "feeds"
-        for d in (self.lenses, self.stub, self.state, self.feeds):
+        self.share = tmp / "share"
+        for d in (self.lenses, self.stub, self.state, self.feeds, self.share):
             d.mkdir()
         self.stub_state = tmp / "stubstate"
         self.stub_state.mkdir()
@@ -153,6 +156,7 @@ class Env:
             **os.environ,
             "SCOUT_LENS_DIR": str(self.lenses),
             "SCOUT_STATE_DIR": str(self.state),
+            "SCOUT_SHARE_DIR": str(self.share),
             "FEED2EXEC": str(self.stub / "feed2exec"),
             "FM_INBOX_BIN": str(self.stub / "fm-inbox.sh"),
             "FM_INBOX_HOME": "/fm/home",
@@ -218,6 +222,70 @@ def test_a_new_lens_is_caught_up_silently_then_new_items_sent_once(tmp_path):
     assert r.returncode == 0, r.stderr
     assert len(e.notes()) == 1  # quiet: nothing new, nothing sent
     assert e.candidates() == lines
+
+
+def shared(e: Env) -> list[str]:
+    return sorted(p.name for p in e.share.iterdir())
+
+
+def test_the_last_14_days_of_candidates_are_shared_and_older_copies_dropped(
+    tmp_path,
+):
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    cand = e.state / "candidates"
+    for name in ("2026-11-02", "2026-11-03", "2026-11-10"):
+        (cand / f"{name}.txt").write_text(f"{name}\n")
+        (cand / f"{name}.sent").write_text("")
+    (cand / "2026-11-10.overflow").write_text("cut\n")
+    (e.share / "2026-10-30.txt").write_text("stale\n")
+    r = e.run(F2E_GROW="1")
+    assert r.returncode == 0, r.stderr
+    # 11-03 is the 14th day counted from 11-16; only dated candidates are copied
+    assert shared(e) == ["2026-11-03.txt", "2026-11-10.txt", "2026-11-16.txt"]
+    today = (cand / "2026-11-16.txt").read_text()
+    assert (e.share / "2026-11-16.txt").read_text() == today
+    assert (e.share / "2026-11-16.txt").stat().st_mode & 0o777 == 0o644
+    # a later same-day run appends, and the copy follows
+    r = e.run(F2E_GROW="2")
+    assert r.returncode == 0, r.stderr
+    grown = (cand / "2026-11-16.txt").read_text()
+    assert grown != today
+    assert (e.share / "2026-11-16.txt").read_text() == grown
+
+
+def test_a_failed_note_does_not_hold_the_shared_copy_back(tmp_path):
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    r = e.run(F2E_GROW="1", NOTE_FAIL="1")
+    assert r.returncode == 1
+    assert shared(e) == ["2026-11-16.txt"]
+
+
+def test_a_copy_that_fails_turns_the_run_red_but_the_note_still_goes_out(tmp_path):
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.share.chmod(0o500)
+    try:
+        r = e.run(F2E_GROW="1")
+    finally:
+        e.share.chmod(0o700)
+    assert r.returncode == 1 and "cannot copy" in r.stderr
+    assert len(e.notes()) == 1
+
+
+def test_without_the_shared_directory_the_fetch_still_runs(tmp_path):
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.share.rmdir()
+    r = e.run(F2E_GROW="1")
+    assert r.returncode == 0, r.stderr
+    assert "not copied for Kit" in r.stderr
+    assert len(e.notes()) == 1 and not e.share.exists()
 
 
 def test_a_source_added_to_a_lens_is_caught_up_and_the_others_still_offered(
