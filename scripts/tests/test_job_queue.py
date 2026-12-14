@@ -136,11 +136,11 @@ def _add(key="AAA111", now=1000.0, **kw):
 # --- adding ---------------------------------------------------------------------
 
 
-def test_add_keeps_one_private_database(q):
+def test_add_keeps_one_private_file_per_job(q):
     assert _add() == (True, 1)
     assert stat.S_IMODE(q.stat().st_mode) == 0o700
     files = sorted(p.name for p in q.iterdir())
-    assert files == [".lock", "jobq.db"]
+    assert files == [".lock", "reel-AAA111.json"]
     for name in files:
         assert stat.S_IMODE((q / name).stat().st_mode) == 0o600
     job = jobq.get("reel-AAA111")
@@ -1023,7 +1023,7 @@ def test_enqueue_with_the_envelope_stores_every_field_and_prints_the_receipt(q):
         "state": "submitted",
     }
     assert jobq.get("reel-AAA111")["envelope"] == ENVELOPE
-    assert stat.S_IMODE((q / "jobq.db").stat().st_mode) == 0o600
+    assert stat.S_IMODE((q / "reel-AAA111.json").stat().st_mode) == 0o600
 
 
 def test_enqueue_takes_the_receipt_url_from_the_door(q):
@@ -1071,7 +1071,7 @@ def test_a_repeat_while_it_waits_adds_a_count_and_the_latest_occurrence(q):
         job["latest"]["origin"] == "kit" and job["latest"]["thread"] == "intake-again"
     )
     assert job["envelope"] == ENVELOPE  # the first occurrence's envelope stays
-    assert len(jobq._jobs(q)) == 1
+    assert len(list(q.glob("*.json"))) == 1
 
 
 def test_a_repeat_of_a_running_job_reports_it_working(q):
@@ -1508,123 +1508,3 @@ def test_only_one_launcher_runs_and_it_leaves_when_its_code_changes(q, tmp_path)
     os.utime(copy, (time.time() + 5, time.time() + 5))  # a deploy installed new code
     assert first.wait(timeout=10) == 0
     assert "no launcher is running" in jobq.launcher_status()
-
-
-# --- the events table and the move from JSON files --------------------------------
-
-
-def _history(jid: str) -> list[tuple]:
-    r = _cli("history", jid, "--json", env={**os.environ})
-    assert r.returncode == 0, r.stderr
-    got = json.loads(r.stdout)
-    assert (got["schema"], got["id"]) == ("jobq-history.v1", jid)
-    return [(e["from"], e["state"], e["attempts"]) for e in got["events"]]
-
-
-def test_history_has_one_row_per_state_change_and_outlives_the_job(q):
-    jid = "reel-AAA111"
-    _add()
-    _add(now=1001.0)  # a repeat changes no state
-    jobq.claim(jid, now=1002.0)
-    jobq.release(jid)
-    jobq.claim(jid, now=1003.0)
-    jobq.retry(jid, "boom", now=1004.0)
-    jobq.claim(jid, now=1005.0)
-    jobq.claim(jid, now=1005.0 + 31 * 60)  # taken again after its lease
-    jobq.finish(jid, "Reel: x", now=4000.0)
-    _add(now=4001.0)  # queued again
-    assert jobq.drop(jid) is True
-    assert _history(jid) == [
-        (None, "submitted", 0),
-        ("submitted", "working", 1),
-        ("working", "submitted", 0),
-        ("submitted", "working", 1),
-        ("working", "submitted", 1),
-        ("submitted", "working", 2),
-        ("working", "working", 3),
-        ("working", "completed", 3),
-        ("completed", "submitted", 0),
-        ("submitted", "dropped", 0),
-    ]
-    events = jobq.history(jid)["events"]
-    assert [events[0]["at"], events[1]["at"], events[7]["at"]] == [
-        1000.0,
-        1002.0,
-        4000.0,
-    ]
-    assert "example" not in json.dumps(events)  # no label, result or payload
-    assert _cli("history", "reel-NOPE", "--json", env={**os.environ}).returncode == 1
-
-
-def test_history_covers_a_record_only_item_and_its_pruning(q):
-    envelope = {**ENVELOPE, "class": "ops"}
-    jobq.add(
-        "alert", "disk", owner="o", handler=[], probe="", envelope=envelope, now=1000.0
-    )
-    jobq.claim_record("alert-disk", 1001.0)
-    jobq.close_record("alert-disk", "failed", now=1002.0)
-    jobq.listing(now=1002.0 + 15 * 86400)
-    assert [s for _, s, _ in _history("alert-disk")] == [
-        "submitted",
-        "working",
-        "failed",
-        "pruned",
-    ]
-
-
-def _json_store(src: Path) -> list[str]:
-    """A directory as the old store left it: a file a job, a run's output."""
-    src.mkdir(mode=0o700, exist_ok=True)
-    jobs = [
-        {"status": "queued", "attempts": 0},
-        {"status": "running", "attempts": 1, "claimed_at": 1001.0,
-         "run": {"ran_at": 1002.0, "exit": 0, "unread": True}},
-        {"status": "done", "attempts": 1, "finished_at": time.time()},
-    ]  # fmt: skip
-    for n, job in enumerate(jobs):
-        job.update(
-            id=f"video-file-{n}", kind="video", key=f"file-{n}", owner="video-eval",
-            handler=HANDLER, probe="", payload={}, label="", quiet=False,
-            queued_at=1000.0 + n,
-        )  # fmt: skip
-        (src / f"{job['id']}.json").write_text(json.dumps(job))
-    (src / "video-file-1.out").write_text("material\n")
-    (src / ".launcher").write_text("{}")
-    return [job["id"] for job in jobs]
-
-
-@pytest.mark.parametrize("in_place", [True, False])
-def test_import_json_moves_every_item_once(q, tmp_path, in_place):
-    src = q if in_place else tmp_path / "old"
-    jids = _json_store(src)
-    env = {**os.environ}
-    r = _cli("import-json", str(src), env=env)
-    assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == {"imported": len(jids), "skipped": []}
-    assert len(jobq.envelopes()["jobs"]) == len(jids)
-    assert list(src.glob("*.json")) == []
-    assert jobq.output("video-file-1") == "material"  # its waiting output came too
-    assert _history("video-file-2") == [(None, "completed", 1)]
-    before = jobq._jobs(q)
-    again = _cli("import-json", str(src), env=env)
-    assert json.loads(again.stdout) == {"imported": 0, "skipped": []}
-    assert jobq._jobs(q) == before
-    assert _history("video-file-2") == [(None, "completed", 1)]
-
-
-def test_import_json_leaves_what_it_cannot_take(q, tmp_path):
-    src = tmp_path / "old"
-    jids = _json_store(src)
-    (src / "reel-BAD.json").write_text("{not json")
-    jobq.add("video", "file-0", owner="o", handler=HANDLER, probe="", now=2000.0)
-    r = _cli("import-json", str(src), env={**os.environ})
-    assert r.returncode == 1
-    assert json.loads(r.stdout) == {
-        "imported": len(jids) - 1,
-        "skipped": ["reel-BAD.json", f"{jids[0]}.json"],
-    }
-    assert jobq.get(jids[0])["queued_at"] == 2000.0  # the database's row stays
-    assert (src / f"{jids[0]}.json").exists()
-    assert (
-        _cli("import-json", str(tmp_path / "none"), env={**os.environ}).returncode == 1
-    )

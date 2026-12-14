@@ -22,12 +22,6 @@ python3 {baseDir}/jobq.py drop <id>
 
 Removes one job, only when the owner asks to cancel it. Never drop a job to "fix" the queue.
 
-```
-python3 {baseDir}/jobq.py history <id> --json
-```
-
-Every state change of one job, oldest first, also after it was dropped or pruned: when, from which state, to which, after how many attempts. `jobq.py import-json <dir>` is the operator's one-time move from the old JSON files; you do not call it.
-
 `jobq.py next` is the drain cron's check, and it starts each run (through `jobq.py launcher`, which the gateway runs); `jobq.py runner` is that run. None of them is for you. A drain turn's `Run exactly: ... jobq.py output <id>` prints a finished run's output once, for the skill that owns the job to answer.
 
 A script queues a job with `jobq.py enqueue <kind> <key> --skill S --handler JSON [--origin --owner --class --acceptance --fingerprint --thread]`; it prints the receipt `{"id","url","state"}`, and `jobq.py status <id>` prints it again later. A record-only item takes `--type` and `--stage` and no `--skill` or `--handler`, and is moved by `claim`, `finish` and `close`. You do not call these.

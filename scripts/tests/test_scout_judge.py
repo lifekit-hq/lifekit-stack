@@ -17,10 +17,8 @@ from __future__ import annotations
 
 import configparser
 import importlib.util
-import contextlib
 import json
 import os
-import sqlite3
 import re
 import shutil
 import subprocess
@@ -136,12 +134,10 @@ class Box:
 
     def expire_lease(self, day: str) -> None:
         """Age the day's claim past the lease (jobq's shortest lease is a minute)."""
-        jid = f"scout-judge-{day}"
-        with contextlib.closing(sqlite3.connect(self.jobq_dir / "jobq.db")) as db, db:
-            (raw,) = db.execute("SELECT job FROM items WHERE id = ?", (jid,)).fetchone()
-            job = json.loads(raw)
-            job["claimed_at"] -= 3600
-            db.execute("UPDATE items SET job = ? WHERE id = ?", (json.dumps(job), jid))
+        f = self.jobq_dir / f"scout-judge-{day}.json"
+        job = json.loads(f.read_text())
+        job["claimed_at"] -= 3600
+        f.write_text(json.dumps(job))
 
     def item(self, day: str) -> dict:
         out = subprocess.run(

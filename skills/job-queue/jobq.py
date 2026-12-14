@@ -11,9 +11,6 @@
     jobq.py ages        each job's state and times (no label or result), as JSON:
                         the publisher's older read, before `list --json`
     jobq.py drop <id>   remove one job
-    jobq.py history <id> --json  one job's state changes, oldest first, as JSON
-    jobq.py import-json <dir>  move the JSON items of the old store (one file a
-                        job) into the database, once
     jobq.py enqueue <kind> <key> ...  queue a job from a script, print its receipt
     jobq.py status <id> the receipt of one job, as it stands now
     jobq.py claim <id>  take a record-only item: submitted -> working, on a lease
@@ -51,11 +48,9 @@ compose/openclaw/docker-compose.yml): a socks5h:// or http:// proxy URL, or
 the job's probe host can be reached; the handlers send their downloads
 through it. Nothing here or in a handler knows it is a PC.
 
-Jobs are rows of one SQLite file, jobq.db, in a private directory (JOBQ_DIR,
-default ~/.life-state/job-queue, mode 0700, files 0600), one per <kind>-<key>,
-so a second add of the same key while it waits is "already queued". Every state
-change appends an `events` row in the same transaction, and the events stay when
-the job is dropped or pruned (skills/job-queue/data-contract.md). A job is
+Jobs are JSON files in a private directory (JOBQ_DIR, default
+~/.life-state/job-queue, mode 0700, files 0600), one per <kind>-<key>, so a
+second add of the same key while it waits is "already queued". A job is
 queued -> running -> done | failed; a run counts an attempt, and after
 JOBQ_MAX_ATTEMPTS (default 3) failures it is failed, which the handler
 reports to the owner once. The run is a detached runner process, bounded by
@@ -118,15 +113,12 @@ import json
 import os
 import re
 import shlex
-import shutil
 import signal
 import socket
-import sqlite3
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import NamedTuple
 from urllib.parse import urlparse
 
 DEFAULT_EGRESS = "socks5h://host.docker.internal:18081"
@@ -142,22 +134,6 @@ KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
 HOST = re.compile(r"[A-Za-z0-9.-]{1,253}")
 
 QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
-DB = "jobq.db"
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, job TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS events (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    item TEXT NOT NULL,
-    at REAL NOT NULL,
-    was TEXT,
-    state TEXT NOT NULL,
-    attempts INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS events_item ON events (item, seq);
-"""
-# A job whose any of these moved has changed state: a claim taken again after its
-# lease keeps the status and moves the other two.
-STATE_KEYS = ("status", "claimed_at", "attempts")
 LOCK = ".lock"
 LAUNCHER = ".launcher"  # the running launcher's {pid, start}
 LAUNCH_GRACE = 120  # seconds a launcher has to start a requested runner
@@ -231,102 +207,20 @@ def locked():
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-class _Ref(NamedTuple):
-    """One job's row in a queue directory's database."""
-
-    d: Path
-    jid: str
-
-
-def _path(d: Path, jid: str) -> _Ref:
+def _path(d: Path, jid: str) -> Path:
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}-[A-Za-z0-9_-]{1,64}", jid):
         raise ValueError(f"bad job id: {jid!r}")
-    return _Ref(d, jid)
+    return d / f"{jid}.json"
 
 
-@contextlib.contextmanager
-def _db(d: Path):
-    """The database, open for one transaction. A database error is raised as an
-    OSError, as a failed file write was."""
-    path = d / DB
-    try:
-        if not path.exists():  # private from the start; its journal copies the mode
-            os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
-        with contextlib.closing(sqlite3.connect(path, timeout=10)) as con:
-            con.executescript(SCHEMA)
-            with con:
-                yield con
-    except sqlite3.Error as e:
-        raise OSError(f"{path}: {e}") from e
-
-
-def _row(con: sqlite3.Connection, jid: str) -> dict | None:
-    row = con.execute("SELECT job FROM items WHERE id = ?", (jid,)).fetchone()
-    return None if row is None else json.loads(row[0])
-
-
-def _event(
-    con: sqlite3.Connection,
-    jid: str,
-    at: float,
-    was: str | None,
-    state: str,
-    attempts: int,
-) -> None:
-    con.execute(
-        "INSERT INTO events (item, at, was, state, attempts) VALUES (?, ?, ?, ?, ?)",
-        (jid, at, was, state, attempts),
-    )
-
-
-def _changed_at(job: dict, old: dict | None) -> float:
-    """When the change being written happened, by the job's own times where it
-    has one: a return to the queue (a retry, a release) has none."""
-    if job["status"] == RUNNING:
-        at = job.get("claimed_at")
-    elif job["status"] in (DONE, FAILED):
-        at = job.get("finished_at")
-    elif old is None or old["status"] in (DONE, FAILED):
-        at = job.get("queued_at")
-    else:
-        at = None
-    return time.time() if at is None else at
-
-
-def _load(p: _Ref | Path) -> dict | None:
-    """A job by its ref, or the launcher's file by its path."""
-    if isinstance(p, _Ref):
-        if not (p.d / DB).exists():
-            return None
-        with _db(p.d) as con:
-            return _row(con, p.jid)
+def _load(p: Path) -> dict | None:
     try:
         return json.loads(p.read_text())
     except (OSError, ValueError):
         return None
 
 
-def _save(p: _Ref | Path, job: dict, at: float | None = None) -> None:
-    """Write a job and, in the same transaction, the event of its state change;
-    or write the launcher's file."""
-    if isinstance(p, _Ref):
-        with _db(p.d) as con:
-            old = _row(con, p.jid)
-            con.execute(
-                "INSERT INTO items (id, job) VALUES (?, ?) "
-                "ON CONFLICT (id) DO UPDATE SET job = excluded.job",
-                (p.jid, json.dumps(job, sort_keys=True)),
-            )
-            if old is None or any(old.get(k) != job.get(k) for k in STATE_KEYS):
-                _event(
-                    con,
-                    p.jid,
-                    _changed_at(job, old) if at is None else at,
-                    old and old["status"],
-                    job["status"],
-                    job["attempts"],
-                )
-        return
+def _save(p: Path, job: dict) -> None:
     tmp = p.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -334,25 +228,13 @@ def _save(p: _Ref | Path, job: dict, at: float | None = None) -> None:
     os.replace(tmp, p)
 
 
-def _remove(d: Path, jid: str, how: str, now: float) -> bool:
-    """Delete a job, noting how it left ("dropped", "pruned"). Its events stay."""
-    if not (d / DB).exists():
-        return False
-    with _db(d) as con:
-        job = _row(con, jid)
-        if job is None:
-            return False
-        con.execute("DELETE FROM items WHERE id = ?", (jid,))
-        _event(con, jid, now, job["status"], how, job["attempts"])
-    return True
-
-
-def _jobs(d: Path) -> list[tuple[_Ref, dict]]:
-    if not (d / DB).exists():
-        return []
-    with _db(d) as con:
-        rows = con.execute("SELECT id, job FROM items ORDER BY id").fetchall()
-    return [(_Ref(d, jid), json.loads(job)) for jid, job in rows]
+def _jobs(d: Path) -> list[tuple[Path, dict]]:
+    out = []
+    for p in sorted(d.glob("*.json")):
+        job = _load(p)
+        if job is not None:
+            out.append((p, job))
+    return out
 
 
 def _out(d: Path, jid: str) -> Path:
@@ -435,9 +317,9 @@ def _expired(job: dict, now: float) -> bool:
 
 
 def _prune(d: Path, now: float) -> None:
-    for _, job in _jobs(d):
+    for p, job in _jobs(d):
         if _expired(job, now):
-            _remove(d, job["id"], "pruned", now)
+            p.unlink(missing_ok=True)
             _out(d, job["id"]).unlink(missing_ok=True)
             _err(d, job["id"]).unlink(missing_ok=True)
 
@@ -1003,7 +885,7 @@ def retry(jid: str, error: str, now: float | None = None) -> bool:
         job.update(last_error=error[:500])
         if not final:
             job.update(status=QUEUED)
-            _save(p, job, now)
+            _save(p, job)
     if final:
         _finish(jid, FAILED, error, now)
     return final
@@ -1273,8 +1155,8 @@ def depth(now: float | None = None) -> dict:
     """How many jobs wait, run, and finished in the last 24 h: counts only, no
     job id, label or result, so the fleet publisher can show them anywhere. A
     record-only item is no job the queue runs, so it is not counted.
-    Read-only: it takes no lock and prunes nothing (each job is written in one
-    transaction, so a read never sees half of one)."""
+    Read-only: it takes no lock and prunes nothing (each job file is replaced
+    whole, so a read never sees half of one)."""
     now = time.time() if now is None else now
     jobs = _runs(root())
 
@@ -1386,66 +1268,12 @@ def envelopes(now: float | None = None) -> dict:
 
 def drop(jid: str) -> bool:
     with locked() as d:
-        _path(d, jid)  # refuses a bad id before it names a file
-        existed = _remove(d, jid, "dropped", time.time())
+        p = _path(d, jid)
+        existed = p.exists()
+        p.unlink(missing_ok=True)
         _out(d, jid).unlink(missing_ok=True)
         _err(d, jid).unlink(missing_ok=True)
     return existed
-
-
-def history(jid: str) -> dict:
-    """The job's state changes, oldest first, in the receipt's state names;
-    "dropped" and "pruned" say it left the store. No label, result or payload."""
-    d = root()
-    _path(d, jid)
-    rows = []
-    if (d / DB).exists():
-        with _db(d) as con:
-            rows = con.execute(
-                "SELECT at, was, state, attempts FROM events "
-                "WHERE item = ? ORDER BY seq",
-                (jid,),
-            ).fetchall()
-    events = [
-        {
-            "at": at,
-            "from": STATE_NAMES.get(was, was),
-            "state": STATE_NAMES.get(state, state),
-            "attempts": attempts,
-        }
-        for at, was, state, attempts in rows
-    ]
-    return {"schema": "jobq-history.v1", "id": jid, "events": events}
-
-
-def import_json(src: Path) -> dict:
-    """Move the items of the old store, one JSON file a job in `src`, into the
-    database, with a run's waiting output and stderr. A file is removed once its
-    row is written, so a second run imports nothing. One that is not a job, or
-    names a job the database already holds, stays where it is and is named."""
-    if not src.is_dir():
-        raise ValueError(f"no directory {src}")
-    imported, skipped = 0, []
-    with locked() as d:
-        for f in sorted(src.glob("*.json")):
-            jid, job = f.stem, _load(f)
-            is_job = (
-                isinstance(job, dict)
-                and job.get("id") == jid
-                and job.get("status") in STATE_NAMES
-                and {"kind", "owner", "queued_at", "attempts"} <= job.keys()
-            )
-            if not is_job or _load(_path(d, jid)) is not None:
-                skipped.append(f.name)
-                continue
-            if src.resolve() != d.resolve():
-                for side in (_out(src, jid), _err(src, jid)):
-                    if side.exists():
-                        shutil.move(side, d / side.name)
-            _save(_path(d, jid), job, time.time())
-            f.unlink()
-            imported += 1
-    return {"imported": imported, "skipped": skipped}
 
 
 def _enqueue(argv: list[str]) -> int:
@@ -1559,14 +1387,6 @@ def main(argv: list[str]) -> int:
         if cmd == "drop" and len(argv) == 3:
             print(f"dropped {argv[2]}" if drop(argv[2]) else f"no job {argv[2]}")
             return 0
-        if cmd == "history" and argv[3:] == ["--json"]:
-            got = history(argv[2])
-            print(json.dumps(got) if got["events"] else f"no job {argv[2]}")
-            return 0 if got["events"] else 1
-        if cmd == "import-json" and len(argv) == 3:
-            got = import_json(Path(argv[2]))
-            print(json.dumps(got))
-            return 1 if got["skipped"] else 0
     except (OSError, ValueError) as e:
         print(f"jobq failed: {e}", file=sys.stderr)
         return 1
@@ -1576,8 +1396,7 @@ def main(argv: list[str]) -> int:
         "         [--quiet] [--payload JSON] [--url U] [--origin O --owner W --class C\n"
         "         --acceptance A [--fingerprint F] [--thread T]] [--type T] [--stage S]\n"
         f"         (a record-only kind, {', '.join(RECORD_KINDS)}: no --skill or --handler)\n"
-        "       jobq.py claim <id> | finish <id> [result] | close <id> completed|failed [result]\n"
-        "       jobq.py history <id> --json | import-json <dir>",
+        "       jobq.py claim <id> | finish <id> [result] | close <id> completed|failed [result]",
         file=sys.stderr,
     )
     return 2

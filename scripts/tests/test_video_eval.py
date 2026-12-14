@@ -10,7 +10,6 @@ in a temporary directory with the "direct" egress unless a test sets another.
 
 from __future__ import annotations
 
-import contextlib
 import datetime
 import hashlib
 import importlib.util
@@ -19,7 +18,6 @@ import os
 import shlex
 import signal
 import socket
-import sqlite3
 import stat
 import subprocess
 import sys
@@ -240,17 +238,8 @@ class Box:
     def jid(link: str) -> str:
         return f"video-{video.parse_link(link).key}"
 
-    def jobs(self) -> dict[str, dict]:
-        """Every job in the queue's database, by id."""
-        db = self.queue / "jobq.db"
-        if not db.exists():
-            return {}
-        with contextlib.closing(sqlite3.connect(db)) as con:
-            rows = con.execute("SELECT id, job FROM items").fetchall()
-        return {jid: json.loads(job) for jid, job in rows}
-
     def job(self, jid: str) -> dict:
-        return self.jobs()[jid]
+        return json.loads((self.queue / f"{jid}.json").read_text())
 
     def index(self) -> list[dict]:
         return video.read_index(self.root)
@@ -464,7 +453,7 @@ def test_every_producer_files_the_same_typed_job(box, origin, quiet):
     assert job["handler"][1:] == [str((SKILL / "video.py").resolve()), "run"]
     assert job["payload"]["origin"] == origin
     assert job["payload"]["mode"] == "claim-check"
-    assert stat.S_IMODE((box.queue / "jobq.db").stat().st_mode) == 0o600
+    assert stat.S_IMODE((box.queue / f"video-ig-{CODE}.json").stat().st_mode) == 0o600
     assert box.log.read_text() == ""  # nothing fetched yet
 
 
@@ -1007,7 +996,7 @@ def test_an_idea_is_filed_directly_as_its_own_kind(box):
         "idea · dev-tooling · accept -> the agent fleet: try it on one job",
         f"report: {saved}",
     ]
-    assert box.jobs() == {}
+    assert not box.queue.exists() or not list(box.queue.glob("*.json"))
     assert box.log.read_text() == ""  # nothing fetched
 
 
@@ -1151,7 +1140,7 @@ def test_a_link_is_filed_directly_as_its_own_kind(box):
         "link · dev-tooling · accept -> the agent fleet: try it on one job",
         f"report: {saved}",
     ]
-    assert box.jobs() == {}
+    assert not box.queue.exists() or not list(box.queue.glob("*.json"))
     assert box.log.read_text() == ""  # nothing fetched
 
 
@@ -1294,7 +1283,7 @@ def test_a_text_note_is_filed_directly_under_its_texts_digest(box):
         "note · dev-tooling · accept -> the agent fleet: try it on one job",
         f"report: {saved}",
     ]
-    assert box.jobs() == {}
+    assert not box.queue.exists() or not list(box.queue.glob("*.json"))
     assert box.log.read_text() == ""  # nothing fetched
 
 
@@ -1502,7 +1491,7 @@ def test_a_repo_is_filed_directly_as_its_own_kind(box):
         "repo · dev-tooling · accept -> the agent fleet: try it on one job",
         f"report: {saved}",
     ]
-    assert box.jobs() == {}
+    assert not box.queue.exists() or not list(box.queue.glob("*.json"))
     assert box.log.read_text() == ""  # nothing fetched
 
 
@@ -2315,9 +2304,8 @@ def test_a_door_file_fills_origin_and_class_too(box, tmp_path):
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"x")
     assert box.cli("door-file", str(clip)).returncode == 0
-    ((jid, job),) = box.jobs().items()
-    assert jid.startswith("video-file-")
-    assert job["envelope"] == {"origin": "kit", "class": "life"}
+    (job,) = box.queue.glob("video-file-*.json")
+    assert json.loads(job.read_text())["envelope"] == {"origin": "kit", "class": "life"}
 
 
 def test_a_judged_video_enqueued_again_returns_its_report_as_completed(box):
@@ -2336,9 +2324,8 @@ def test_ingest_and_voice_take_the_envelope_too(box):
     r = box.cli("ingest", "clip.mp4", "--origin", "firstmate", *ENV_FLAGS, stdin=b"x")
     assert r.returncode == 0, r.stderr
     assert _receipt(r)["state"] == "submitted"
-    ((jid, job),) = box.jobs().items()
-    assert jid.startswith("video-file-")
-    assert job["envelope"]["thread"] == "scout-batch-7"
+    (job,) = box.queue.glob("video-file-*.json")
+    assert json.loads(job.read_text())["envelope"]["thread"] == "scout-batch-7"
 
 
 def test_an_idea_with_the_envelope_prints_the_receipt_and_keeps_the_envelope(box):
