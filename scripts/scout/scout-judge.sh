@@ -81,8 +81,6 @@ judge_day() {  # <day>
   [[ -n "$ONLY" ]] && n=0
   # Gave up after the retry; shown stalled; `scout-judge.sh <day>` reruns it.
   ((n >= MAX_TRIES)) && return 0
-  n=$((n + 1))
-  printf '%s\n' "$n" >"$tries"
 
   mkdir -p "$work"
   rm -f "$work/manifest.tsv" "$work/counts.txt"
@@ -105,6 +103,8 @@ judge_day() {  # <day>
   elif ((rc != 0)); then reason="judge exited $rc ($(tail -n1 "$STATE/judge/$day.log" | cut -c1-160))"
   else reason="judge left no manifest.tsv and counts.txt"; fi
   failed_days=$((failed_days + 1))
+  n=$((n + 1))
+  printf '%s\n' "$n" >"$tries"
   if ((n >= MAX_TRIES)); then
     echo "scout-judge: $day failed twice ($reason); giving up, the stalled rule shows it" >&2
   else

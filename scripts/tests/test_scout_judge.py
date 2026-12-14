@@ -20,6 +20,7 @@ import importlib.util
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -42,7 +43,7 @@ _SPEC.loader.exec_module(fleet_status)
 TODAY = "2026-12-03"
 
 # The judge under test: writes the files the real one does, or fails as told by
-# $STATE_DIR/mode (ok | fail | empty | slow); logs each call.
+# $STATE_DIR/mode (ok | fail | empty | slow | killed); logs each call.
 FAKE_JUDGE = r"""#!/usr/bin/env bash
 day="$1"; cands="$2"; work="$3"
 echo "$day $cands $work" >> "$STATE_DIR/judge-calls"
@@ -51,6 +52,7 @@ mode=ok
 case "$mode" in
   fail) echo "boom: model unavailable" >&2; exit 3 ;;
   slow) sleep 30 ;;
+  killed) read -r _ _ _ run _ < "/proc/$PPID/stat"; kill -KILL "$run"; exit 1 ;;
   empty) exit 0 ;;
 esac
 mkdir -p "$work/reports"
@@ -205,6 +207,20 @@ def test_a_failed_day_is_retried_once_then_given_up(box):
     # Given up: no further judge, still no row; the publisher's rule shows it.
     assert box.run().returncode == 0
     assert box.judge_calls() == ["2026-12-03"] * 2 and box.rows() == []
+
+
+def test_a_run_killed_mid_judge_does_not_use_up_the_retry(box):
+    box.announce("2026-12-03")
+    box.mode("fail")
+    assert box.run().returncode == 1
+    box.mode("killed")
+    assert box.run().returncode == -signal.SIGKILL
+    with (box.state / "judge/lock").open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # the orphaned judge has exited
+    box.mode("ok")
+    assert box.run().returncode == 0
+    assert box.judge_calls() == ["2026-12-03"] * 3
+    assert box.rows() == [["2026-12-03", "scout-judge", "judged 2"]]
 
 
 def test_a_retry_that_succeeds_writes_the_day(box):

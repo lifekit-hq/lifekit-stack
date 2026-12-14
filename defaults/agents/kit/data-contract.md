@@ -19,6 +19,7 @@ write; empty means the agent writes with its own tools.
 | nutrition | `/var/lib/lifekit/state/nutrition-claw` | json, txt |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day |
 | intake | `/var/lib/lifekit/intake` | md |
+| job-queue | `/var/lib/lifekit/job-queue` | jobq files |
 | leetcode-daily | `learnclaw skills/leetcode-daily/problems.json` | json |
 | wger | `wger-db-1 / wger` | postgres |
 
@@ -33,6 +34,7 @@ write; empty means the agent writes with its own tools.
 | nutrition | `/var/lib/lifekit/state/nutrition-claw` | json, txt | nutrition-claw |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day | life-state |
 | intake | `/var/lib/lifekit/intake` | md | skills/video-eval/video.py |
+| job-queue | `/var/lib/lifekit/job-queue` | jobq files | skills/job-queue/jobq.py |
 | wger | `wger-db-1 / wger` | postgres | skills/workout-log/wger.py |
 
 ### Never touches
