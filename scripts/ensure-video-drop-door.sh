@@ -4,7 +4,7 @@
 # extensions directory, and reload it in the running gateway when it changed.
 #
 # The plugin answers a bare YouTube or Instagram link, or a video file, sent
-# to kit on Telegram with the video-eval skill's queue receipt, before kit's
+# to kit on Telegram with the video-eval skill's retired reply, before kit's
 # model sees it (docs/runbook.md, "Video drop door"). platform.patch.json
 # allows and enables it; this script only carries its files.
 #

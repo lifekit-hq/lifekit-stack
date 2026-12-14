@@ -12,7 +12,7 @@ stdout is the transcript, or one line starting "transcript unavailable - ".
 That line is a normal answer, not a failure: exit 0. Exit 1 is an unexpected
 yt-dlp failure (reason on stderr), exit 2 a usage error.
 
-The fetch is media.py's (beside this file, shared with the video-eval skill):
+The fetch is media.py's (beside this file):
 human captions first, else the auto-generated original-language track of the
 language spoken, else English's, never YouTube's machine translations. The
 transcript says which language it is.

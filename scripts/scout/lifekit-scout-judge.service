@@ -1,14 +1,14 @@
 [Unit]
-Description=Judge every announced scout day on the day (claim per day in the job queue)
-After=network-online.target docker.service
+Description=Judge every announced scout day on the day (one run at a time, one retry per day)
+After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-# The operator account: it reaches the gateway (docker group, the job queue's
-# only writer), owns the judging firstmate home and the scout state, and has
-# Claude Code logged in. install-scout.sh substitutes the placeholders and writes
-# the environment file (FM_INBOX_BIN, FM_INBOX_HOME) that the fetch unit shares.
+# The operator account: it owns the judging firstmate home and the scout state,
+# and has Claude Code logged in. install-scout.sh substitutes the placeholders and
+# writes the environment file (FM_INBOX_BIN, FM_INBOX_HOME) that the fetch unit
+# shares.
 User=__SCOUT_USER__
 EnvironmentFile=-/etc/lifekit/scout.env
 Environment="PATH=__UNIT_PATH__" "SCOUT_CLAUDE=__CLAUDE_BIN__"

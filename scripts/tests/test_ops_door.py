@@ -1,5 +1,5 @@
-"""Platform pieces of the ops door (issues #543, #827): the Grafana route, the
-compose service, the receiver's transport run against the real queue script and the
+"""Platform pieces of the ops door (issues #543, #827): no Grafana route or contact
+point sends to it (issue 1086), the compose service, the receiver's transport run against the real queue script and the
 ensure script. The receiver's own lifecycle is tested by
 compose/ops-door/test (node:test)."""
 
@@ -21,32 +21,26 @@ JOBQ = REPO / "skills/job-queue/jobq.py"
 STORE_JS = REPO / "compose/ops-door/store.js"
 
 
-def test_every_alert_also_reaches_the_door_and_telegram_is_unchanged():
+def routed_receivers(route):
+    yield route["receiver"]
+    for child in route.get("routes", []):
+        yield from routed_receivers(child)
+
+
+def test_no_policy_route_sends_to_the_door():
     doc = yaml.safe_load(
         (ALERTING / "policies.yml.tmpl").read_text().replace("__HEARTBEAT_ROUTES__", "")
     )
-    routes = doc["policies"][0]["routes"]
-    door = next(r for r in routes if r["receiver"] == "ops-door")
-    assert door["continue"] is True
-    assert "object_matchers" not in door  # any severity
-    # Telegram: critical pages, everything else stays muted, and both come after the door.
-    tg = [r for r in routes if r["receiver"] == "telegram-lifekit"]
-    assert [r.get("object_matchers") for r in tg] == [
-        [["severity", "=", "critical"]],
-        None,
-    ]
-    assert routes.index(door) < routes.index(tg[0])
+    receivers = [r for root in doc["policies"] for r in routed_receivers(root)]
+    assert "telegram-lifekit" in receivers
+    assert "ops-door" not in receivers
 
 
-def test_contact_point_posts_to_the_receiver():
-    text = (ALERTING / "contact-points.yml.tmpl").read_text()
-    points = yaml.safe_load(text)["contactPoints"]
-    door = next(p for p in points if p["name"] == "ops-door")
-    (receiver,) = door["receivers"]
-    assert receiver["type"] == "webhook"
-    assert receiver["settings"]["url"] == "http://ops-door:8097/alerts"
-    assert receiver["disableResolveMessage"] is False
-    assert any(p["name"] == "telegram-lifekit" for p in points)
+def test_the_door_contact_point_is_deleted_and_not_declared():
+    doc = yaml.safe_load((ALERTING / "contact-points.yml.tmpl").read_text())
+    assert "ops-door" in [p["uid"] for p in doc["deleteContactPoints"]]
+    declared = [r["uid"] for p in doc["contactPoints"] for r in p["receivers"]]
+    assert "ops-door" not in declared
 
 
 def test_compose_service_meets_the_policy_and_contract():

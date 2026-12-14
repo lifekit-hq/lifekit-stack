@@ -52,7 +52,6 @@ the whole `<home>/state`, which the inbox note's wake queue and request records 
 | scout-judgments | `<home>/data/scout` | tsv, md | scout-judge.sh |
 | fm-inbox | `<home>/state/inbox/*.note` | note files | fm-inbox.sh note |
 | fm-home-state | `<home>/state` | files | fm-inbox.sh note (the wake queue and request records beside the inbox) |
-| job-queue | `/var/lib/lifekit/job-queue` | jobq files | jobq.py over `docker exec` |
 
 ### Never touches
 

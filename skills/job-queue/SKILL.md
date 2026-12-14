@@ -1,12 +1,12 @@
 ---
 name: job-queue
-description: See or clear the jobs waiting for the owner's egress (today the PC), such as queued video evaluations. Use when the owner asks what is waiting, queued or pending for the PC, or asks to cancel a queued job.
+description: See or clear the jobs left on the shared job queue. Use when the owner asks what is waiting, queued or pending for the PC, or asks to cancel a queued job.
 metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
 # Job queue
 
-Some fetches cannot leave this server, so a skill queues them and they run when the egress answers (today: when the owner's PC is on). One shared queue holds them all; each job belongs to the skill that queued it, and that skill's rules shape its reply. The drain cron row is retired, so nothing runs a queued job now. You never run a job by hand.
+The shared queue held fetches that cannot leave this server until the owner's PC was on. Its drain and video intake are retired, so nothing adds or runs a job now; what is listed is left over. You never run a job by hand.
 
 ## Run
 
@@ -28,6 +28,6 @@ python3 {baseDir}/jobq.py history <id> --json
 
 Every state change of one job, oldest first, also after it was dropped or pruned: when, from which state, to which, after how many attempts. `jobq.py import-json <dir>` is the operator's one-time move from the old JSON files; you do not call it.
 
-`jobq.py next` starts each run (through `jobq.py launcher`, which the gateway runs); `jobq.py runner` is that run. None of them is for you. A drain turn's `Run exactly: ... jobq.py output <id>` prints a finished run's output once, for the skill that owns the job to answer.
+`jobq.py next`, `launcher` and `runner` start runs; with the drain retired nothing calls them, and none of them is for you.
 
-A script queues a job with `jobq.py enqueue <kind> <key> --skill S --handler JSON [--origin --owner --class --acceptance --fingerprint --thread]`; it prints the receipt `{"id","url","state"}`, and `jobq.py status <id>` prints it again later. A record-only item takes `--type` and `--stage` and no `--skill` or `--handler`, and is moved by `claim`, `finish` and `close`. You do not call these.
+`jobq.py enqueue <kind> <key> --skill S --handler JSON [--origin --owner --class --acceptance --fingerprint --thread]`; it prints the receipt `{"id","url","state"}`, and `jobq.py status <id>` prints it again later. A record-only item takes `--type` and `--stage` and no `--skill` or `--handler`, and is moved by `claim`, `finish` and `close`. You do not call these.

@@ -12,7 +12,7 @@ The directory (0700, files 0600):
 | File | Holds |
 | --- | --- |
 | `jobq.db` | SQLite: `items` and `events` |
-| `<job id>.out`, `<job id>.err` | a run's output until a drain turn reads it, and the runner's stderr |
+| `<job id>.out`, `<job id>.err` | a run's output until `jobq.py output` reads it, and the runner's stderr |
 | `.lock` | the lock every change takes |
 | `.launcher`, `.launcher.err` | the launcher's process and its errors |
 

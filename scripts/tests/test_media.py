@@ -1,16 +1,15 @@
-"""The media code the youtube-transcript and video-eval skills share
+"""The media code of the youtube-transcript skill
 (skills/youtube-transcript/media.py): captions, .vtt to text, the pinned
 yt-dlp and its downloads, ffmpeg and whisper.
 
-The skills' own suites run it end to end through their CLIs
-(test_youtube_transcript.py, test_video_eval.py); this one covers its helpers
+The skill's own suite runs it end to end through its CLI
+(test_youtube_transcript.py); this one covers its helpers
 and the tool calls directly. yt-dlp, ffmpeg and whisper are stubs that log
 their argv, so nothing here touches the network or needs the models.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -103,23 +102,6 @@ def tools(tmp_path, monkeypatch):
     tools.calls = calls
     tools.work = work
     return tools
-
-
-# --- both skills, one module --------------------------------------------------------
-
-
-def test_video_eval_imports_the_module_the_youtube_transcript_skill_ships():
-    spec = importlib.util.spec_from_file_location(
-        "video_for_media", REPO / "skills/video-eval/video.py"
-    )
-    video = importlib.util.module_from_spec(spec)
-    sys.modules["video_for_media"] = video  # dataclasses looks its module up here
-    try:
-        spec.loader.exec_module(video)
-        loaded = video.media()
-    finally:
-        sys.modules.pop("video_for_media", None)
-    assert Path(loaded.__file__).resolve() == SKILL / "media.py"
 
 
 # --- captions -------------------------------------------------------------------------

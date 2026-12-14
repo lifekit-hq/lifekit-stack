@@ -1340,7 +1340,7 @@ def test_post_up_installs_the_shared_job_queue(env, tmp_path):
     r, failures, state = post_up_ytt(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert failures == []
-    for f in ("SKILL.md", "jobq.py", "drain-gate.js"):
+    for f in ("SKILL.md", "jobq.py"):
         assert (state / "skills/job-queue" / f).read_bytes() == (
             REPO / "skills/job-queue" / f
         ).read_bytes()

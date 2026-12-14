@@ -174,7 +174,7 @@ def test_lenient_mode_reads_docker_down_as_no_gateway_but_still_refuses_two(dock
 GATEWAY_SCRIPTS = [
     ["scripts/ledger-drift/lifekit-ledger-drift.sh"],
     ["scripts/capability-gauge/lifekit-capability-gauge.sh"],
-    ["scripts/video-eval.sh", "status", "video-x"],
+    ["scripts/video-eval.sh", "index"],
     ["scripts/openclaw-auth/auth-mode.sh", "status"],
     ["scripts/check-agent-declarations.sh"],
     ["scripts/check-skill-declarations.sh"],

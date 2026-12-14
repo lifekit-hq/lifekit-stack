@@ -1,12 +1,11 @@
 """The scout judge job (scripts/scout/scout-judge.sh, lifekit-stack#794).
 
 What this file pins: every announced candidates day with no judged record is
-judged by the timer job itself, not by a note a busy mate may read; each day is
-taken by one claim in the job queue (the real jobq.py, a private JOBQ_DIR), so a
-held day is skipped and a judged day is never judged twice; a catch-up run writes
-one `judged.tsv` line per day judged, each dated that day; a day that fails keeps
-its claim and is tried once more after the lease, a second failure closes it
-failed and leaves it unjudged, which the fleet publisher's own rule then shows
+judged by the timer job itself, not by a note a busy mate may read; runs take
+turns under one lock and a judged day is never judged twice; a catch-up run writes
+one `judged.tsv` line per day judged, each dated that day; a day that fails is
+tried once more by the next run, a second failure gives it up and leaves it
+unjudged, which the fleet publisher's own rule then shows
 stalled; a day outside the window, never announced, or already judged by a row or
 a digest is left alone; the default judge hands the brief and the day's paths to
 a headless Claude Code run; the installer lays the judge units down without
@@ -16,13 +15,12 @@ enabling them. The judge, fm-inbox.sh and claude are stubs.
 from __future__ import annotations
 
 import configparser
+import fcntl
 import importlib.util
-import contextlib
-import json
 import os
-import sqlite3
 import re
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -35,7 +33,6 @@ JUDGE = DIR / "scout-judge.sh"
 RUN = DIR / "judge-run.sh"
 INSTALLER = DIR / "install-scout.sh"
 TIMER = DIR / "lifekit-scout-judge.timer"
-JOBQ = REPO / "skills/job-queue/jobq.py"
 
 _SPEC = importlib.util.spec_from_file_location(
     "fleet_status", REPO / "scripts/fleet-publisher/fleet_status.py"
@@ -46,7 +43,7 @@ _SPEC.loader.exec_module(fleet_status)
 TODAY = "2026-12-03"
 
 # The judge under test: writes the files the real one does, or fails as told by
-# $STATE_DIR/mode (ok | fail | empty | slow); logs each call.
+# $STATE_DIR/mode (ok | fail | empty | slow | killed); logs each call.
 FAKE_JUDGE = r"""#!/usr/bin/env bash
 day="$1"; cands="$2"; work="$3"
 echo "$day $cands $work" >> "$STATE_DIR/judge-calls"
@@ -55,6 +52,7 @@ mode=ok
 case "$mode" in
   fail) echo "boom: model unavailable" >&2; exit 3 ;;
   slow) sleep 30 ;;
+  killed) read -r _ _ _ run _ < "/proc/$PPID/stat"; kill -KILL "$run"; exit 1 ;;
   empty) exit 0 ;;
 esac
 mkdir -p "$work/reports"
@@ -76,7 +74,6 @@ class Box:
         self.cand = self.state / "candidates"
         self.home = tmp / "fm"
         self.record = self.home / "data/scout"
-        self.jobq_dir = tmp / "jobq"
         self.cand.mkdir(parents=True)
         self.record.mkdir(parents=True)
         self.calls = tmp / "judge-calls"
@@ -109,8 +106,6 @@ class Box:
             "STATE_DIR": str(self.tmp),
             "SCOUT_STATE_DIR": str(self.state),
             "SCOUT_JUDGE_HOME": str(self.home),
-            "SCOUT_JOBQ": f"python3 {JOBQ}",
-            "JOBQ_DIR": str(self.jobq_dir),
             "SCOUT_JUDGE_CMD": str(self.tmp / "judge"),
             "FM_INBOX_BIN": str(self.tmp / "fm-inbox.sh"),
             "FM_INBOX_HOME": str(self.home),
@@ -134,23 +129,9 @@ class Box:
             [ln.split("\t") for ln in f.read_text().splitlines()] if f.exists() else []
         )
 
-    def expire_lease(self, day: str) -> None:
-        """Age the day's claim past the lease (jobq's shortest lease is a minute)."""
-        jid = f"scout-judge-{day}"
-        with contextlib.closing(sqlite3.connect(self.jobq_dir / "jobq.db")) as db, db:
-            (raw,) = db.execute("SELECT job FROM items WHERE id = ?", (jid,)).fetchone()
-            job = json.loads(raw)
-            job["claimed_at"] -= 3600
-            db.execute("UPDATE items SET job = ? WHERE id = ?", (json.dumps(job), jid))
-
-    def item(self, day: str) -> dict:
-        out = subprocess.run(
-            ["python3", str(JOBQ), "status", f"scout-judge-{day}"],
-            env={**os.environ, "JOBQ_DIR": str(self.jobq_dir)},
-            capture_output=True,
-            text=True,
-        ).stdout
-        return json.loads(out)
+    def tries(self, day: str) -> str | None:
+        f = self.state / "judge" / f"{day}.tries"
+        return f.read_text().strip() if f.exists() else None
 
 
 @pytest.fixture
@@ -158,14 +139,14 @@ def box(tmp_path):
     return Box(tmp_path)
 
 
-def test_an_announced_unjudged_day_is_judged_and_claimed(box):
+def test_an_announced_unjudged_day_is_judged(box):
     box.announce("2026-12-03")
     r = box.run()
     assert r.returncode == 0, r.stderr
     assert box.judge_calls() == ["2026-12-03"]
     assert box.rows() == [["2026-12-03", "scout-judge", "judged 2"]]
     assert (box.record / "work/2026-12-03/manifest.tsv").is_file()
-    assert box.item("2026-12-03")["state"] == "completed"
+    assert box.tries("2026-12-03") is None
     # The picks are handed to firstmate to file, once, with a stable request id.
     note = (box.tmp / "inbox-calls").read_text()
     assert "--request-id scout-judged-2026-12-03" in note and "2 picks" in note
@@ -190,7 +171,6 @@ def test_a_catch_up_run_writes_one_line_per_day_judged(box):
     ]
     for day in ("2026-11-30", "2026-12-01", "2026-12-03"):
         assert (box.record / f"work/{day}").is_dir()
-        assert box.item(day)["state"] == "completed"
 
 
 def test_days_already_judged_unannounced_or_out_of_the_window_are_left_alone(box):
@@ -203,41 +183,44 @@ def test_days_already_judged_unannounced_or_out_of_the_window_are_left_alone(box
     assert box.run("--bad").returncode == 2
 
 
-def test_a_held_claim_skips_the_day(box):
+def test_a_run_while_another_holds_the_lock_does_nothing(box):
     box.announce("2026-12-03")
-    env = {**os.environ, "JOBQ_DIR": str(box.jobq_dir)}
-    for cmd in (
-        ["enqueue", "scout", "judge-2026-12-03", "--origin", "x", "--owner", "firstmate",
-         "--class", "ops", "--acceptance", "a"],
-        ["claim", "scout-judge-2026-12-03"],
-    ):  # fmt: skip
-        subprocess.run(
-            ["python3", str(JOBQ), *cmd], env=env, check=True, capture_output=True
-        )
-    r = box.run()
-    assert r.returncode == 0 and "held" in r.stderr
+    (box.state / "judge").mkdir()
+    with (box.state / "judge/lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        r = box.run()
+    assert r.returncode == 0 and "holds the lock" in r.stderr
     assert box.judge_calls() == [] and box.rows() == []
 
 
-def test_a_failed_day_is_retried_once_after_the_lease_then_given_up(box):
+def test_a_failed_day_is_retried_once_then_given_up(box):
     box.announce("2026-12-03")
     box.mode("fail")
     r = box.run()
-    assert r.returncode == 1 and "retrying" in r.stderr
+    assert r.returncode == 1 and "retries" in r.stderr
     assert box.rows() == [] and box.judge_calls() == ["2026-12-03"]
-    assert box.item("2026-12-03")["state"] == "working"
-    # The claim's lease still holds: the next firing leaves the day alone.
-    assert box.run().returncode == 0
-    assert box.judge_calls() == ["2026-12-03"]
-    # Past the lease the one retry runs; it fails too and the item is closed.
-    box.expire_lease("2026-12-03")
+    # The one retry runs; it fails too and the day is given up.
     r = box.run()
     assert r.returncode == 1 and "failed twice" in r.stderr
     assert box.judge_calls() == ["2026-12-03"] * 2
-    assert box.item("2026-12-03")["state"] == "failed"
+    assert box.tries("2026-12-03") == "2"
     # Given up: no further judge, still no row; the publisher's rule shows it.
     assert box.run().returncode == 0
     assert box.judge_calls() == ["2026-12-03"] * 2 and box.rows() == []
+
+
+def test_a_run_killed_mid_judge_does_not_use_up_the_retry(box):
+    box.announce("2026-12-03")
+    box.mode("fail")
+    assert box.run().returncode == 1
+    box.mode("killed")
+    assert box.run().returncode == -signal.SIGKILL
+    with (box.state / "judge/lock").open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # the orphaned judge has exited
+    box.mode("ok")
+    assert box.run().returncode == 0
+    assert box.judge_calls() == ["2026-12-03"] * 3
+    assert box.rows() == [["2026-12-03", "scout-judge", "judged 2"]]
 
 
 def test_a_retry_that_succeeds_writes_the_day(box):
@@ -245,23 +228,20 @@ def test_a_retry_that_succeeds_writes_the_day(box):
     box.mode("fail")
     assert box.run().returncode == 1
     box.mode("ok")
-    box.expire_lease("2026-12-03")
     assert box.run().returncode == 0
     assert box.rows() == [["2026-12-03", "scout-judge", "judged 2"]]
-    assert box.item("2026-12-03")["state"] == "completed"
+    assert box.tries("2026-12-03") is None
 
 
 def test_a_given_up_day_can_be_rerun_by_hand(box):
     box.announce("2026-12-03")
     box.mode("fail")
     box.run()
-    box.expire_lease("2026-12-03")
     box.run()
-    assert box.item("2026-12-03")["state"] == "failed"
+    assert box.tries("2026-12-03") == "2"
     box.mode("ok")
     assert box.run("2026-12-03").returncode == 0
     assert box.rows() == [["2026-12-03", "scout-judge", "judged 2"]]
-    assert box.item("2026-12-03")["state"] == "completed"
 
 
 def test_one_failed_day_does_not_stop_the_others(box):
@@ -277,7 +257,7 @@ def test_one_failed_day_does_not_stop_the_others(box):
     r = box.run()
     assert r.returncode == 1
     assert [row[0] for row in box.rows()] == ["2026-12-03"]
-    assert box.item("2026-12-01")["state"] == "working"
+    assert box.tries("2026-12-01") == "1"
 
 
 def test_a_judge_that_leaves_no_files_or_hangs_is_a_failed_day(box):
@@ -286,7 +266,6 @@ def test_a_judge_that_leaves_no_files_or_hangs_is_a_failed_day(box):
     r = box.run()
     assert r.returncode == 1 and "no manifest.tsv" in r.stderr and box.rows() == []
     box.mode("slow")
-    box.expire_lease("2026-12-03")
     r = box.run("2026-12-03", SCOUT_JUDGE_TIMEOUT="1")
     assert r.returncode == 1 and "timed out" in r.stderr and box.rows() == []
 
@@ -321,16 +300,6 @@ def test_the_publishers_stalled_rule_clears_once_the_job_has_judged(box):
     finally:
         for k, v in old.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-
-
-def test_without_a_gateway_no_claim_is_made_and_the_run_fails(box, tmp_path):
-    box.announce("2026-12-03")
-    docker = tmp_path / "docker"
-    docker.write_text("#!/usr/bin/env bash\nexit 0\n")  # docker ps: no container
-    docker.chmod(0o755)
-    r = box.run(SCOUT_JOBQ="", DOCKER=str(docker))
-    assert r.returncode == 1 and "gateway is not running" in r.stderr
-    assert box.judge_calls() == []
 
 
 def test_needs_a_judging_home_and_a_day_shaped_argument(box):

@@ -2345,14 +2345,13 @@ its one-time claw state move), and `/srv/workout-claw`, if still on the host, ca
 
 ### Shared job queue
 
-Work that needs an egress the server lacks waits on one shared, typed queue and runs on its
-own when the egress answers. Today the egress is the owner's PC (the yt-tunnel relay, "YouTube
-transcripts through the PC"), so the owner can send work while the PC is off and get each
-answer once it is on. Video evaluations are its first kind ("Video evaluation").
-The same store is the fleet store of decision 0019: it also holds record-only items, which
-nothing runs ("The fleet store" below).
+The queue is retired: its drain (lifekit-stack#1078) and video intake, its first kind
+(lifekit-stack#1086), are gone, and nothing in this stack adds or runs a job. The script and
+its store stay, for the jobs already there and because the fleet status page reads them. The
+same store is the fleet store of decision 0019: it also holds record-only items ("The fleet
+store" below).
 
-- **Skill:** `skills/job-queue` (`jobq.py`, stdlib only, plus `drain-gate.js` and a short
+- **Skill:** `skills/job-queue` (`jobq.py`, stdlib only, and a short
   `SKILL.md`), installed by the deploy into the gateway's shared skills directory
   (`/srv/openclaw/config/skills/job-queue`, `~/.openclaw/skills/job-queue` in the container) by
   `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`). A change to either
@@ -2363,26 +2362,17 @@ nothing runs ("The fleet store" below).
   appends an `events` row, kept when the job is dropped or pruned:
   `jobq.py history <job id> --json` prints them. Jobs from before the database (one
   `<job id>.json` file each) are moved in once with `jobq.py import-json <that directory>`; until
-  then the queue does not see them. A job is keyed by its kind and key (a reel's shortcode, say), so the same reel
-  sent twice is one job; it names the handler command the queue runs, the host its egress pre-check
+  then the queue does not see them. A job is keyed by its kind and key, so the same item
+  added twice is one job; it names the handler command the queue runs, the host its egress pre-check
   connects to (none for a file already here), its payload and a one-line label. Finished jobs are pruned after 14 days
   (`JOBQ_KEEP_DAYS`, or the item type's own setting, "The fleet store"). Nothing about a job's result beyond its first line is kept here, except a
-  finished run's output (`<job id>.out`, 0600) until a drain turn reads it. A run that dies is
+  finished run's unread output (`<job id>.out`, 0600). A run that dies is
   never silent: the job records the run's exit status (`run.exit`; a signal reads
   `killed by SIGKILL`) and its last stderr lines in `last_error`, a runner told to stop
   (SIGTERM/SIGHUP/SIGINT) records that and kills its handler, and the runner's own stderr is kept in
   `<job id>.err` (0600). When the queue gives up on a job whose runs never recorded an end, the
   job's `result` carries that last error, or says the runner was gone with its stderr.
-- **Reading a killed run** (lifekit-stack#676): `run` in the job is the runner's own
-  record. `via` says who started it (`launcher`, or `gate` when no launcher was running);
-  `stage` is how far it got (`runner started`, `handler running`, `handler ended`) and
-  `alive_at` its last sign of life (once a minute), so `alive_at - runner_at` is how long it
-  lived. A runner told to stop adds `signal`, `ran_for` (seconds) and a `last_error` of the form
-  `the runner was stopped by SIGTERM at stage 'handler running' after 4m10s`. One with `stage`
-  but no `ran_at` was killed outright (SIGKILL, the OOM killer, a gateway restart). One with no
-  `stage` died before its first step: under `via: gate` that is the exec tool's cleanup below.
-  A `run` holding only `requested_at` is waiting for the launcher; after 120 s it counts as a
-  failed attempt, and the last attempt gives up as `no launcher started its runner`. No `jobq.py`
+- **Reading a job's record** (a run's `run` and `last_error`, lifekit-stack#676): no `jobq.py`
   command prints the whole job; read it from the database, read-only:
 
   ```bash
@@ -2391,10 +2381,8 @@ nothing runs ("The fleet store" below).
 - **Egress, configured in one place:** `LIFEKIT_EGRESS_PROXY` in
   `/srv/lifekit-secrets/stack.env`, passed to the gateway by `compose/openclaw/docker-compose.yml`.
   Unset or empty is the PC relay, `socks5h://host.docker.internal:18081`; it takes any
-  `socks5h://` or `http://` proxy URL, or `direct`. The queue's readiness pre-check and every
-  handler's downloads use that one value, so a later server-side drainer (yt-dlp through a
-  rented proxy, say) is a value change, not a code change. Changing it recreates the gateway on
-  the next deploy.
+  `socks5h://` or `http://` proxy URL, or `direct`. `jobq.py` reads it; with no job running,
+  nothing downloads through it. Changing it recreates the gateway on the next deploy.
 - **Drain: none.** The `job-queue-drain` cron row is retired (lifekit-stack#1078), so nothing
   runs a queued job: it stays `queued` until it is dropped. `reconcile.py apply` never removes a
   row, so the live one is the operator's, once, as `lifekit` on the VPS:
@@ -2411,19 +2399,10 @@ nothing runs ("The fleet store" below).
   prints one item envelope per job, with no label, result or payload: what its stalled
   check and its jobq items read, a queued job naming what it waits on; `ages` is the older
   states-and-times read).
-  Do not run `jobq.py next` by hand while the egress answers: it starts the next job, and each
-  `next` that hands out a run's output counts as an offer, the third unread one giving it up.
+  Do not run `jobq.py next` by hand: it starts the next job.
 - **Drop a job:** `docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py drop <job id>`
-  (the id `list` prints, e.g. `video-ig-<shortcode>`). Kit does this only when the owner asks.
-- **A new kind** (the YouTube transcript move is the first follow-up): the skill calls
-  `jobq.add(kind, key, owner=..., handler=[...], probe=<host>, payload=..., label=...)` and,
-  in its `run <job id>` handler, `running` (None unless the queue's runner started it), then
-  `finish`, `retry` or `release`, downloading through `egress_proxy()`, and prints what the
-  drain turn answers from (`NO_REPLY` for nothing); `skills/video-eval/video.py` is the
-  worked example. A job that
-  needs no egress (a file already on the host) passes `probe=""`, and one whose producer polls
-  instead of hearing an answer passes `quiet=True`. The queue
-  stays as it is.
+  (the id `list` prints). Kit does this only when the owner asks. A job left queued by video
+  intake is `video-ig-…`, `video-yt-…` or `video-file-…`; nothing will run it.
 - **The fleet store: type, stage, record-only items** (lifekit-stack#834, decision 0019).
   - *Type and stage.* `enqueue --type` takes `idea`, `ask`, `alert`, `scout`, `needs-you` or
     `doc` (mail and documents are both `doc`); `--stage` takes `Capture`, `Evaluate`, `Shape`,
@@ -2433,7 +2412,7 @@ nothing runs ("The fleet store" below).
     both.
   - *Record-only kinds.* A kind in `RECORD_KINDS` (`jobq.py`; today one per type, under the
     type's own name) takes no `--skill`, `--handler`, `--probe` or `--quiet` and needs the
-    envelope. The drain gate and the launcher never start such an item, it holds no job back,
+    envelope. Nothing ever runs such an item, it holds no job back,
     `depth` does not count it, and `list --json` shows it waiting on `claim`. Whoever works it
     moves it: `claim <id>` (submitted to working; another claim is refused for
     `JOBQ_LEASE_MINUTES`, 30), `finish <id> [result]` (a claimed one to completed) and
@@ -2445,59 +2424,32 @@ nothing runs ("The fleet store" below).
     `_SCOUT`, `_NEEDS_YOU`, `_DOC`), else `JOBQ_KEEP_DAYS`, 14 when neither is set. Set them in `/srv/lifekit-secrets/stack.env`;
     `compose/openclaw/docker-compose.yml` passes them to the gateway, so a change recreates it on
     the next deploy. An open item is never pruned, whatever its type or age.
-  - *Where it lives and how a producer reaches it.* The store is the one directory above,
-    `/var/lib/lifekit/job-queue/` on the host (0700, the gateway's user), and `jobq.py` in the
-    gateway is its only writer: a producer never writes the store. One on the host (the scout,
-    which runs as the admin account in the `docker` group) calls it through
-    the gateway (the ops door, the alert producer since lifekit-stack#827, runs the same installed
-    script in its own container against the same directory, "Ops door"), resolved with `openclaw_gateway_id` (`scripts/lib/openclaw-gateway.sh`):
-
-    ```bash
-    docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py enqueue scout judge-<day> \
-      --origin scout-judge --owner firstmate --class ops --acceptance "judged.tsv holds a row dated <day>"
-    docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py close scout-judge-<day> completed "judged"
-    ```
-
-    One inside the gateway (Kit; `door.py`, the one command the reader agent may run) calls the
-    same script with no `docker exec`. With the gateway down the call fails and the producer
-    keeps the item and tries again; nothing is queued on the side.
-- **Rollback:** `docker exec "$G" openclaw cron rm "$ID"`, revert the PR, then on the host
-  `rm -r /srv/openclaw/config/skills/job-queue /var/lib/lifekit/job-queue` (the second drops
-  every waiting job).
+  - *Where it lives.* The store is the one directory above, `/var/lib/lifekit/job-queue/` on
+    the host (0700, the gateway's user), and `jobq.py` is its only writer, run in the gateway
+    and, against the same directory, in the ops door's container ("Ops door"). No producer in
+    this stack writes to it since lifekit-stack#1086: the video doors, the scout judge's claim
+    and Grafana's alert notices to the ops door were the last.
 
 ### Video evaluation
 
-One intake judge for videos the owner sends, asking adoption first: should we adopt what the
-video shows (a tool, practice or pattern) into how we already work. It reports what the item
-is, what it claims and how that holds, what in it we could adopt for the owner's standing
-goals, what adopting it takes, and a verdict (`adopt`, `accept`, `park` or `drop`, with a
-reason code for a drop) with a confidence line; a build is only a separately named follow-up,
-considered when nothing adoptable exists. The owner sends Kit a YouTube or Instagram link (or a
-video file) in Telegram; firstmate files the same typed job from the host with `scripts/video-eval.sh`; a scout can file it with origin `scout`.
-Every item is one job on the shared job queue ("Shared job queue"), one Claude pass against one
-versioned rubric, one report and one index row. Free: no API key, no cookies, no login, no paid
-transcription. It replaced the Instagram reel claim check, which is now its `claim-check` mode.
-A bare link or a video file the owner sends Kit is queued by the drop door before Kit's model
-sees the message ("Video drop door"); a link inside prose still reaches Kit, which queues it.
+One intake judge for what the owner might adopt - a link or an article, a repo or a tool, a
+text or voice note, or a scout's idea - asking adoption first: should we adopt what the item
+shows (a tool, practice or pattern) into how we already work. It reports what the item is,
+what it claims and how that holds, what in it we could adopt for the owner's standing goals,
+what adopting it takes, and a verdict (`adopt`, `accept`, `park` or `drop`, with a reason code
+for a drop) with a confidence line; a build is only a separately named follow-up, considered
+when nothing adoptable exists. Its producer reads and judges the item, and `video.py` checks
+the report against one versioned rubric, keeps it and appends one index row.
 
-- **Skill:** `skills/video-eval` (`SKILL.md`, `video.py`, stdlib only, and `rubric.md`; needs
-  the `job-queue` skill and the youtube-transcript skill's yt-dlp and `media.py`, the media
-  code both skills share: captions, `.vtt` to text, the yt-dlp downloads and whisper).
-  `video.py <link>` keeps only the reel's shortcode or the YouTube video id and queues it (job
-  `video-ig-<shortcode>` or `video-yt-<id>`; a video file is `video-file-<content hash>`). The
-  URL is rebuilt from that id, so nothing else in a link reaches yt-dlp. `video.py run <job id>`
-  is the queue's handler, run by the queue, never by kit:
-  - **YouTube:** the captions first, with the youtube-transcript skill's own captions code.
-    Without captions, the audio is downloaded and transcribed like a reel's. Videos over 15
-    minutes (`VIDEO_MAX_SECONDS`) are not transcribed and answer `unavailable - too long ...`.
-  - **Reel:** a share link is resolved through the egress, then the audio is downloaded with
-    the pinned yt-dlp (`--proxy` set to the egress, 100 MB cap). `ffmpeg` and the image's
-    `whisper` (model `base`) turn it into the transcript.
-  - **A file already on the host:** no egress.
+**Video intake is retired** (lifekit-stack#1086): a YouTube or Instagram video link, or a
+video file, is answered `video intake is retired: nothing was queued, and no verdict will
+follow`. Nothing is queued, fetched or transcribed. Kit's drop door answers a bare link or a
+file before the model sees it ("Video drop door"); a link inside prose reaches Kit, whose
+skill prints the same reply. Reports and rows from videos judged earlier are kept.
 
-  It prints the material, the rubric's path and version, the mode and the owner's goals, and
-  leaves the job running. The next drain turn reads that (`jobq.py output <job id>`), and the
-  judge (kit's turn) writes the report and files it with `video.py report <job id>`.
+- **Skill:** `skills/video-eval` (`SKILL.md`, `video.py`, stdlib only, and `rubric.md`). It
+  uses the `job-queue` skill's `jobq.py` only for the envelope and receipt shapes, never its
+  store.
 - **The rubric:** `skills/video-eval/rubric.md`.
   - Its front matter is machine-read: the categories (`persona`, `channels`, `finance`,
     `dev-tooling`, `home`, `other`), the verdicts, the drop reason codes, the four tests, the
@@ -2507,25 +2459,23 @@ sees the message ("Video drop door"); a link inside prose still reaches Kit, whi
     `accept` needs all four passed. Since v8 they run on each adoptable part (`take` or `skip`
     under "Useful for the goals"), and the verdict is the best part worth taking; a drop needs
     that no part is.
-  - The mode is `claim-check` (each factual claim checked against sources) for a reel, a file
-    or `--check`, and `standard` for a YouTube video.
-  - `report` refuses a report off the rubric with exit 3 and the reasons, and the job stays
-    running for a fixed one. A report over the cap is cut, section by section, never the
-    verdict, with a `[cut to fit ...]` marker. Every report and index row carries the rubric
-    version.
+  - The mode is `claim-check` (each factual claim checked against sources) for an idea or
+    `--check`, and `standard` otherwise.
+  - A report off the rubric is refused with exit 3 and the reasons. A report over the cap is
+    cut, section by section, never the verdict, with a `[cut to fit ...]` marker. Every report
+    and index row carries the rubric version.
   - A change to a list, the tests or the template ships with a `version:` bump, so a new
     version judges an item again.
-- **Origin routes the reply only:** the judge never sees who sent an item. A `kit` item's
-  answer is Kit's message to the owner, at most three lines: the title; `video · <category> ·
+- **Origin** (`kit`, `firstmate` or `scout`) is recorded with the item; the judge never takes
+  it into account. The answer is at most three lines: the title; `<kind> · <category> ·
   <verdict (reason) | accept -> project | park until date>: <next step or why>`; and
-  `report: <path>`. A `firstmate` or `scout` item says nothing (`NO_REPLY`, and its queue job
-  is `quiet`, so even a give-up says nothing) and its producer polls `status`.
-- **Dedupe across sources:** before a fresh judgment the index is searched for the same item.
-  At enqueue the match is by normalized URL (tracking parameters, `www.` and case dropped);
-  once fetched, by normalized title (generic titles such as "Video by <account>" never match).
-  A repeat answers with the earlier verdict, date and reason and is not judged again; one
-  matched by title from another source gets a `drop`/`duplicate` row pointing at the earlier
-  report. A note (kind `note`) is matched by its source alone, never by title.
+  `report: <path>`.
+- **Dedupe across sources:** before a fresh row the index is searched for the same item, by
+  normalized URL (tracking parameters, `www.` and case dropped) or normalized title (generic
+  titles never match). A repeat answers with the earlier verdict, date and reason and is not
+  judged again; one matched by title from another source gets a `drop`/`duplicate` row
+  pointing at the earlier report. A note (kind `note`) is matched by its source alone, never
+  by title.
 - **Private path and retention:** everything lives in `~/.life-state/intake/` in the gateway,
   i.e. `/var/lib/lifekit/intake/` on the host (mode 0700, files 0600):
   - `index.md` is the index: one markdown table row per item, columns `date`, `kind`,
@@ -2534,31 +2484,28 @@ sees the message ("Video drop door"); a link inside prose still reaches Kit, whi
     `O_APPEND` write per row; the intake shape step only adds its `status`/`ref` cells to a row,
     in place under the same lock) and the index is idempotent per source URL and rubric version. It is the
     shared store any producer reads.
-  - `reports/<key>.v<rubric version>.md` holds the reports, kept for good.
-  - `transcripts/<key>.txt` holds the transcripts, and `inbox/` the backfilled files waiting
-    for their run. Both are deleted after 14 days (`VIDEO_RETENTION_DAYS`) by the next run,
-    and an inbox file as soon as its run used it.
+  - `reports/` holds the reports, kept for good.
+  - `transcripts/` and `inbox/` hold only what video intake left there; the next filing deletes
+    files older than 14 days (`VIDEO_RETENTION_DAYS`).
   - The owner's ranked standing goals are not kept here: the judge reads the `## ` headings of
-    the vault's goals page (`~/memory/system/goals.md` in the gateway, the `/srv/memory` mount;
-    `GOALS_PAGE` overrides), live at every run. Without the page the judge says so under
-    Confidence.
+    the vault's goals page (`~/memory/system/goals.md` in the gateway, the `/srv/memory` mount),
+    live at every judgment. Without the page the judge says so under Confidence.
 
-  None of it is served, in git or in the openclaw-config mirror. The transcript is also kit's
-  tool output, so it sits in kit's session history, which the encrypted off-box backup covers;
-  Kit must not copy it elsewhere (the skill says so).
+  None of it is served, in git or in the openclaw-config mirror. Kit's session history may hold
+  what it judged, which the encrypted off-box backup covers; Kit must not copy a report
+  elsewhere (the skill says so).
 - **Install:** the deploy. The OpenClaw post-up phase runs `scripts/ensure-skills.sh`, which
   installs the job queue and copies this skill into kit's workspace (a box with no kit workspace
   skips). The skill check then reports, read-only, whether kit's allowlist names the skill and
-  whether the gateway finds it eligible (a missing `ffmpeg` or `whisper` is named). A change to
-  `skills/video-eval/` or to the skill manifest triggers the OpenClaw phases; a failed install
-  turns the deploy red. `scripts/video-eval.sh` is the host side and runs from the
-  checkout.
+  whether the gateway finds it eligible. A change to `skills/video-eval/` or to the skill
+  manifest triggers the OpenClaw phases; a failed install turns the deploy red.
+  `scripts/video-eval.sh` is the host side and runs from the checkout.
 
-Operator steps, once per host, after the PR has deployed. Run as lifekit on the VPS:
+Operator steps, once per host, after the skill is first deployed. Run as lifekit on the VPS:
 
 1. Kit's skill allowlist (the deploy's skill check reports `not on agent kit's skills allowlist`
-   until it is done; skip it when kit has no skills list). It swaps the retired skill for
-   this one:
+   until it is done; skip it when kit has no skills list). It swaps the retired reel claim
+   check for this one:
 
 ```bash
 G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
@@ -2571,44 +2518,20 @@ rm /tmp/kit-skills.patch.json
 
 2. The goals: nothing to write. The judge reads the headings of the vault's goals page through
    the gateway's `/srv/memory` mount; a goal changes for the judge when it changes in the vault.
-3. **Kit's `AGENTS.md`** is live host state: replace the reel line with one that a YouTube or
-   Instagram link the owner wants judged, or a video file, goes to the `video-eval` skill.
+3. **Kit's `AGENTS.md`** is live host state: a line that sends a video link or a video file
+   the owner wants judged to the `video-eval` skill still works (the skill answers that intake
+   is retired).
 4. The old transcripts: `rm -r /var/lib/lifekit/reel-claim-check` on the host. Nothing prunes
    them any more.
-5. Reels queued under the retired skill: each `reel-<shortcode>` job in the queue stores the
-   old `reel.py` handler, which no longer exists, so nothing would run it and the drain would
-   give up on it with a failure message. Right after the deploy list them, drop each, and
-   send the links again through `scripts/video-eval.sh enqueue <link>`:
-   `docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py list`, then
-   `... jobq.py drop reel-<shortcode>` for each `reel-*` row that is not `done` or `failed`.
 
 From the host (firstmate, or the operator; any account in the `docker` group). Origin is
 `firstmate` unless `VIDEO_EVAL_ORIGIN` says otherwise (`idea` ignores it: always `scout`):
 
-- **Enqueue:** `scripts/video-eval.sh enqueue <link> [--check]` prints `video queued - job
-  <job id> ...`, `video already queued ...`, or, for an item judged before, its earlier
-  verdict.
-- **Backfill files already downloaded** (no download again; a `reel-<shortcode>.<ext>` is that
-  reel, a `yt-<id>.<lang>.vtt` that YouTube video read from its captions, anything else a
-  video file):
-  `scripts/video-eval.sh backfill /path/reel-<shortcode>.mp4 /path/yt-<id>.en.vtt`.
-  Each file's line says what was queued. The files are judged one per drain turn, with no
-  egress needed: the gate skips a link job waiting for the PC and offers the oldest job whose
-  egress answers.
-- **Re-run a failed job:** send it again, the same way it came: `scripts/video-eval.sh
-  backfill <file>` for a backfilled file, else `scripts/video-eval.sh enqueue <link>`. A
-  `failed` job is queued afresh (attempt 0); a `queued` or `running` one is left as it is.
-- **Completion signal:** `scripts/video-eval.sh status <job id>`. Its first line is `queued -
-  attempt N` or `running - attempt N` while waiting. When finished it is `done` or `failed`,
-  followed by the result. A judged job's result is the three-line answer, its last line
-  `report: /var/lib/lifekit/intake/reports/<key>.v<N>.md`. An unavailable video is `done` with
-  the `unavailable - ...` line.
-- **Read:** `scripts/video-eval.sh report <job id>` prints the report;
-  `scripts/video-eval.sh index` prints the index.
+- **Read:** `scripts/video-eval.sh index` prints the index; each row names its report file.
 - **File a judged idea** (the ideas scout; always filed as origin `scout`):
   `scripts/video-eval.sh idea <report file>` (or the report on stdin) checks the report against
   the rubric, with the idea's `Claim:` and primary `Source:` lines, and files it at once: no
-  job, no fetch. A `Source:` link over 160 characters is rejected, not cut. It prints the three
+  fetch. A `Source:` link over 160 characters is rejected, not cut. It prints the three
   lines, or the earlier verdict when that source or title was judged before; exit 3 lists what
   does not follow the rubric. The report is kept in
   `/var/lib/lifekit/intake/reports/ideas/`.
@@ -2616,19 +2539,15 @@ From the host (firstmate, or the operator; any account in the `docker` group). O
   producer): `scripts/video-eval.sh link <report file> [--check]` (or the report on stdin)
   files it the same way as an idea, under `VIDEO_EVAL_ORIGIN`, with the item's own link as its
   `Source:` line. It is stamped `standard`, or `claim-check` with `--check`; a YouTube or
-  Instagram video link is rejected (queue it with `enqueue`). The report is kept in
+  Instagram video link is rejected. The report is kept in
   `/var/lib/lifekit/intake/reports/links/`.
 - **File a judged text note** (the owner's own note, read and judged by its producer):
   `scripts/video-eval.sh note <report file> [--check]` (or the report on stdin) files it the
   same way as a link, under `VIDEO_EVAL_ORIGIN`, with the note's text as its `Note:` line; it is
   recorded and matched under that text's digest (`note:<digest>`), so the same note sent again
-  answers with its earlier verdict. A `Note:` over 4096 characters is rejected.
-- **Queue a voice note** (an audio file: `.ogg`, `.oga`, `.opus`, `.m4a`, `.mp3`, `.wav`):
-  `scripts/video-eval.sh voice <file> [--check]` queues it like a backfilled video file - no
-  egress, the same local whisper, judged on the next drain turn - but it is judged and indexed
-  as kind `note`. It prints `note queued - job video-file-<digest>`; follow it with `status`.
-  Both kinds of note are stamped `standard`, or `claim-check` with `--check`, and their reports
-  are kept in `/var/lib/lifekit/intake/reports/notes/`.
+  answers with its earlier verdict. A `Note:` over 4096 characters is rejected. A voice note
+  is filed the same way, from its transcript. The report is kept in
+  `/var/lib/lifekit/intake/reports/notes/`.
 - **File a judged repo or tool** (a code repository or a tool's own page, read and judged by its
   producer): `scripts/video-eval.sh repo <report file> [--check]` (or the report on stdin)
   files it the same way as a link, under `VIDEO_EVAL_ORIGIN`, with the repo's link (else the
@@ -2639,44 +2558,24 @@ From the host (firstmate, or the operator; any account in the `docker` group). O
 Then:
 
 - **Verify:**
-  - Send Kit a public YouTube link. It answers `video queued` at once, and with the PC on the
-    three-line answer arrives within a few minutes. Then `scripts/video-eval.sh index` shows
-    its row, and its report has a `Rubric: video-eval v8 (standard)` line.
-  - `scripts/video-eval.sh enqueue <the same link>` answers `already judged`.
-  - A made-up reel link ends as an `unavailable` line, which proves the yt-dlp and the route
-    to Instagram.
-  - With the PC off a link job stays `queued - attempt 0`.
-- **Delete an item's private files early:** `rm` its files under
-  `/var/lib/lifekit/intake/transcripts/` and `reports/` on the host, and run
-  `jobq.py drop video-<key>` for its queue entry. The index row stays (append-only), and so do
+  - Send Kit a public YouTube link: it answers that video intake is retired, and
+    `jobq.py list` ("Shared job queue") shows no new job.
+  - `scripts/video-eval.sh index` prints the index.
+- **Delete an item's private files early:** `rm` its report under
+  `/var/lib/lifekit/intake/reports/` on the host (and, for a video judged earlier, its file
+  under `transcripts/`). The index row stays (append-only), and so do
   the copy in kit's session history and its backup until those rotate. An item accepted while
   the hourly vault filing ran (retired in issue 939) may also have a vault source page
   `sources/<date>-video-<key>-<rubric>.md`: delete that page and its log line in the vault too.
-- **yt-dlp stops working on Instagram or YouTube:** bump the yt-dlp `fetch` pin (url and sha256)
-  in `scripts/skills/manifest.yaml`; the next deploy installs it and this skill picks it
-  up.
-- **Rollback:**
-  1. Revert the PR. The deploy then reinstalls the reel claim check; check the reel skill's
-     section in the reverted runbook for its steps.
-  2. Remove `video-eval` from kit's workspace `skills/` on the host.
-  3. Re-apply kit's old skills list (the patch above, with `reel-claim-check` in place of
-     `video-eval`).
-  4. Drop any waiting `video-*` jobs (`jobq.py drop`).
-
-  Keep `/var/lib/lifekit/intake/` for the record, or delete it if the reports are not wanted.
-- **Follow-up, out of scope here:** move the youtube-transcript skill's own fetches onto the
-  queue, so a transcript asked while the PC is off waits instead of failing.
+`/var/lib/lifekit/intake/` holds the only copy of the reports and the index.
 
 ### Video drop door
 
-The owner's Telegram chat with Kit has a door in front of the model, so queueing a video is
+The owner's Telegram chat with Kit has a door in front of the model, so answering a video is
 software, not a model turn. A message whose whole trimmed text is one YouTube or Instagram link,
-or that carries one video file, is queued for video evaluation and answered at once with one
-line: `video queued: youtube video <id> - position 2 of 3; the verdict comes here once judged`
-(`video already queued: ...` when it waits already; the earlier verdict when it was judged
-before). No verdict follows while the queue has no drain ("Shared job queue"): the job stays
-queued. Everything else, a link inside
-prose included, reaches Kit's model unchanged.
+or that carries one video file, is answered at once with `video intake is retired: nothing was
+queued, and no verdict will follow` ("Video evaluation"). Nothing is queued. Everything else, a
+link inside prose included, reaches Kit's model unchanged.
 
 - **Seam:** the `video-drop-door` gateway plugin
   (`compose/openclaw-gateway/plugins/video-drop-door`), a `before_dispatch` hook. A hook that
@@ -2685,33 +2584,26 @@ prose included, reaches Kit's model unchanged.
   message just before, notes the one `video/*` file's saved path under
   `~/.openclaw/media/inbound/` for it. No parallel Telegram poller.
 - **Who it opens for:** Telegram, account `default`, agent `kit`, a direct (non-group) chat
-  whose id equals `LIFEKIT_TELEGRAM_CHAT` from the env file (passed into the gateway). The
-  drain announces to that chat, which is what makes "same chat" hold. With the variable empty
-  the door stays shut and Kit gets every message, as before.
+  whose id equals `LIFEKIT_TELEGRAM_CHAT` from the env file (passed into the gateway). With the
+  variable empty the door stays shut and Kit gets every message.
 - **Deterministic and untrusted-safe:** the plugin runs
   `python3 <kit workspace>/skills/video-eval/video.py door <text>` or `door-file <path>` with
   `execFile` (no shell, the message one argument, 45s cap). `door` takes only printable ASCII
   with no spaces, an http(s) scheme, no user or password, the default port, and a link
-  `parse_link` reads to a reel shortcode or YouTube id, so the URL is rebuilt from that id.
-  `door-file` takes only a regular file (not a symlink) with a media suffix, within the 200 MB
-  ingest cap, and keeps a private copy like `ingest`. Exit 0 is the receipt, exit 2 "not for
+  `parse_link` reads to a reel shortcode or YouTube id. `door-file` takes only a regular file
+  (not a symlink) with a media suffix, and never reads it. Exit 0 is the reply, exit 2 "not for
   the door"; a `video failed: ...` line is sent as the answer, and any other failure, a timeout
   or a missing script lets the message through to Kit.
-- **Position:** `jobq.py`'s `position()`: the running job first, then oldest first. A link
-  waiting for the PC can be passed by a file, so it is the queue's order, not a promise.
-- **Caveats:** a video file is queued whatever its caption says. A Telegram GIF arrives as an
-  mp4 and is queued like a video. The receipt does not depend on any model, so it keeps working
-  when the gateway's model credits end; the verdict does, because the drain hands the job to a
-  Kit turn, until a later item moves the judge off the gateway.
+- **Caveats:** a video file is answered so whatever its caption says, and so is a Telegram GIF,
+  which arrives as an mp4. The reply does not depend on any model.
 - **Install:** the deploy. The configure phase runs `scripts/ensure-video-drop-door.sh`, which
   copies the plugin to `/srv/openclaw/config/extensions/video-drop-door` (0644, owned by the
   deploy account, which the gateway's loader requires) before `platform.patch.json` allows and
   enables `video-drop-door`. On first enable the patch's restart hint recreates the gateway;
   later changes to the plugin are applied with `openclaw plugins reload video-drop-door`. No
-  operator step: `LIFEKIT_TELEGRAM_CHAT` is already in the env file, and the first deploy
-  recreates the gateway for the new variable.
-- **Verify:** send Kit a bare YouTube link: the one-line receipt arrives within seconds and
-  `jobq.py list` shows the job; send the same link inside a sentence: Kit answers as before.
+  operator step: `LIFEKIT_TELEGRAM_CHAT` is already in the env file.
+- **Verify:** send Kit a bare YouTube link: the retired reply arrives within seconds; send the
+  same link inside a sentence: Kit's model answers.
   `docker exec "$G" openclaw plugins inspect video-drop-door` shows it loaded with its two
   hooks.
 - **Turn it off:** remove `video-drop-door` from `plugins.allow` and its entry in
@@ -2792,7 +2684,6 @@ restated here. This section is only where this repo enforces it.
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
 | Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job (required for a record-only kind), plus `--type` and `--stage`; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`, with `type` and `stage` when the item has them; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
-| Video intake, jobs | `scripts/video-eval.sh enqueue` (also `backfill`'s `ingest` and `voice` through `video.py`) | the same flags after the link; origin is `VIDEO_EVAL_ORIGIN` | the usual line, then the receipt line; `url` is `video-eval.sh status <id>`, or the report when the item was judged before | the item's normalized link |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
 | Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |
 | Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file and optional home: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh replies <home>` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |
@@ -2802,20 +2693,18 @@ Rules this repo adds on top of the entry:
 
 - **Optional as a whole, strict once started.** A door with no envelope flag behaves as it
   always did, and prints no receipt, so existing callers keep their output. With any envelope
-  flag it refuses (exit 2 for video intake, 64 for the relay, 1 for `jobq.py`) an item missing
+  flag it refuses (exit 2 for direct filing, 64 for the relay, 1 for `jobq.py`) an item missing
   `origin`, `owner`, `class` or `acceptance`, or one with a class outside `dev ops finance
   life unclear`, before anything is filed. The fingerprint and the thread default to the
   item's own (its link or id; for the relay the thread defaults to the body's digest and the
   fingerprint is always the thread).
-- **The Telegram drop door fills its own.** `door` and `door-file` store `origin: kit` and
-  `class: life` on the job and print the same one-line receipt as before.
 - **State names** map from the queue's own: queued is `submitted`, running `working`, done
   `completed`, failed `failed`. The other four A2A names are not produced by these doors.
 - **Reopening a relay thread.** The note body of a repeat is not stored: the host's
   request-id replay returns the first note's id. What the second mate does with a thread that
   was already answered is its own store's rule, not this repo's.
 
-Verify: `jobq.py enqueue` with no envelope flag still queues (the drop door's shape), and with
+Verify: `jobq.py enqueue` with no envelope flag still queues, and with
 all of them prints the receipt and `jobq.py list` shows the job; the same call again prints the
 same receipt. `relay.sh note <file> --origin kit --owner firstmate --class dev --acceptance
 "<done when>" --thread <id>` twice prints the same note id, the second time with
@@ -3420,7 +3309,7 @@ The page edit stays a proposal in the report.
   `doc_door.open_hours` (24) of `fleet-stalled.json` stalled under `life`
   (`scripts/fleet-publisher/README.md`, "Queue items").
 - **Not a queue job:** a mailbox scan and a MarkItDown conversion fit one cron tick. If either
-  proves slow, move conversion to the shared job queue then.
+  proves slow, revisit that then.
 - **Files handed to an agent in chat** (the second source) and a Drive `Inbox` folder (the third)
   are not built; the video drop door's plugin shape is the model for the first.
 
@@ -5168,12 +5057,10 @@ inbox (`scout-fetch.sh`, after the note); it is not a claim. Judging waited for 
 read that note and dispatch a judge, so announced days stayed unjudged while the inbox sat
 unread (issue 794). `lifekit-scout-judge.timer` runs `scripts/scout/scout-judge.sh` hourly at
 :40 Europe/London: for each announced day of the last 7 with no `judged.tsv` row and no
-`digest/<day>.md` in the judging home, it claims the job-queue item `scout-judge-<day>`
-(record-only kind `scout`, the 0019 pull rule: one atomic mark), runs the judge for that day
-alone, appends one line `<day>  scout-judge  judged <n>` to the judging home's
-`data/scout/judged.tsv` (the record "Fleet publisher" reads), and finishes the item. The
-claims go through the OpenClaw gateway (`docker exec ... jobq.py`), so a run while the
-gateway is down fails without claiming and the next hour retries.
+`digest/<day>.md` in the judging home, it runs the judge for that day alone and appends one
+line `<day>  scout-judge  judged <n>` to the judging home's `data/scout/judged.tsv` (the record
+"Fleet publisher" reads). One lock per scout state keeps two runs apart; the job needs neither
+the gateway nor the job queue.
 
 **Install (operator).** The installer lays the units down and enables nothing:
 
@@ -5187,16 +5074,16 @@ sudo systemctl enable --now lifekit-scout-judge.timer
 find it. The run of the install shows `scout: installed` and, when a path is missing, the
 reason the judge units were skipped.
 
-**A day that fails.** The claim stays held for the lease (`JOBQ_LEASE_MINUTES`, 30); the
-first run after it retries once. A second failure closes the item `failed` and leaves the
-day unjudged, so "Fleet publisher" shows it stalled after `scout.judge_hours` (24). Read why in
-`~/.local/state/lifekit-scout/judge/<day>.log`; once fixed, `scout-judge.sh <day>` (as the
-scout user, with the scout env file sourced) reruns that day even after it was given up.
+**A day that fails.** The next run retries it once. After a second failure the day is given up
+(`~/.local/state/lifekit-scout/judge/<day>.tries` says so) and stays unjudged, so "Fleet
+publisher" shows it stalled after `scout.judge_hours` (24). Read why in `judge/<day>.log` beside
+that file; once fixed, `scout-judge.sh <day>` (as the scout user, with the scout env file
+sourced) reruns that day even after it was given up.
 
 **Proof (issue 794).** Seven consecutive announced days judged on the day: compare
 `~/.local/state/lifekit-scout/candidates/<day>.sent` with the judging home's
-`data/scout/judged.tsv` row for that day, and `jobq status scout-judge-<day>` shows the
-claim (`completed`). The unit's journal (`journalctl -u lifekit-scout-judge`) has each run.
+`data/scout/judged.tsv` row for that day. The unit's journal (`journalctl -u
+lifekit-scout-judge`) has each run.
 
 ## Reply pusher
 
@@ -5674,7 +5561,7 @@ rewriting the file, so *textfile metrics are stale* reports it (about 20 minutes
 of a blocked release reading as healthy; the journal names the failed section.
 
 The *Weekly Release stopped without merging* alert (`weekly-release-not-merged`, `rules.yml`)
-fires warning per repo while the gauge reads 1 (muted off the phone; it reaches the fleet store through the ops door); the message names the repo, the release PR and the
+fires warning per repo while the gauge reads 1 (muted off the phone; it shows in Grafana); the message names the repo, the release PR and the
 run. Fix the PR's checks (the run log names the cause), then
 `gh workflow run weekly-release.yml -R <owner/repo>`; the alert resolves once a run succeeds or the
 PR is merged. The default notification policy repeats a still-firing alert every 4h.
@@ -8071,9 +7958,7 @@ went stale while finance-sentry moved on; they were cleaned up by hand twice.
   `ledger_finance_drift_file{area,path}` (1 per hit; a clean check writes the file
   with no series) into the textfile directory (`ledger_finance_drift.prom`). The *Ledger finance drift* rule
   (`ledger-finance-drift`, `rules.yml`) fires warning per file, which the
-  notification policy mutes off the owner's phone, and reaches an agent through
-  the ops door (Grafana's webhook, one `alert` item per fingerprint in the
-  fleet store - "Ops door"). A run that cannot finish leaves the file untouched, so *host
+  notification policy mutes off the owner's phone, so it shows in Grafana. A run that cannot finish leaves the file untouched, so *host
   systemd unit is down or failed* and then *textfile metrics are stale* report
   it instead.
 
@@ -8327,8 +8212,9 @@ No API key, no cookies, no paid service, nothing installed on the PC, and `-N` r
 command there.
 
 - **Allow-list:** the relay takes SOCKS5 no-auth CONNECT with a domain-name address only,
-  and only for `youtube.com`, `googlevideo.com`, `ytimg.com` or, for the queued video evaluations
-  ("Video evaluation"), `instagram.com`, `cdninstagram.com` and `fbcdn.net`, or a
+  and only for `youtube.com`, `googlevideo.com`, `ytimg.com`,
+  `instagram.com`, `cdninstagram.com` and `fbcdn.net` (the last three served video
+  evaluation's fetches, retired in lifekit-stack#1086), or a
   subdomain of one of them (label-boundary match, case-insensitive). Everything else (other
   names, lookalikes such as `evilyoutube.com` or `youtube.com.evil.com`, IPv4/IPv6 address
   types, IP literals sent as names) gets SOCKS reply `0x02` and a log line in `journalctl --user -u yt-relay`.
@@ -8880,19 +8766,15 @@ still uses it.
 
 ## Ops door
 
-The alert door of the fleet store (decision 0019, lifekit-stack#827, on #834). Grafana's
-webhook contact point `ops-door`
-(`compose/observability/grafana/provisioning/alerting/contact-points.yml.tmpl`)
-POSTs every alert notice, firing and resolved, any severity, to the `ops-door` compose service
-(`compose/ops-door/`, `:8097`, internal-only, 128m), which writes one `alert` item per
-fingerprint into the fleet store ("The fleet store" under the job queue). This is the one
-path from Grafana to an agent; it replaces the plan to file a GitHub issue per alert (and the
-GitHub token that needed, #785). The envelope on each item and the receipt in each reply
-(`{id, url, state}`) are the build-standards entry "Envelope and receipt at every door"
-(vault, 2026-11-16); the receiver enforces it where the item is made and this section does
-not restate it. The route in `policies.yml.tmpl` is `continue: true`, so Telegram delivery
-for critical alerts is unchanged, and it sits after the external-heartbeat route, so the
-dead-man alert is never recorded.
+The alert door of the fleet store (decision 0019, lifekit-stack#827, on #834): the
+`ops-door` compose service (`compose/ops-door/`, `:8097`, internal-only, 128m) writes one
+`alert` item per fingerprint of the alert notices POSTed to it into the fleet store ("The fleet
+store" under the job queue). Since lifekit-stack#1086 no Grafana route or contact point sends to
+the door, so no alert becomes a fleet-store item; warning alerts are visible only in Grafana.
+The service stays deployed until a later change removes it. The envelope on each item and the
+receipt in each reply (`{id, url, state}`) are the build-standards entry "Envelope and receipt
+at every door" (vault, 2026-11-16); the receiver enforces it where the item is made and this
+section does not restate it.
 
 What it does, per alert fingerprint (alert name plus identifying labels;
 `severity` and `grafana_folder` are left out so a re-grading does not fork an
@@ -8934,27 +8816,8 @@ receiver live" until the store directory and the script are in place.
    they were ever set. The deploy's check is `scripts/ensure-ops-door.sh`: `/ready` is 200
    (the script runs and the store directory takes writes) and `POST /alerts` accepts an empty
    notice and refuses a malformed one.
-2. Check it by hand with one test alert through the same path Grafana uses (from the host,
-   as the admin account; `G` is the gateway, resolved with `openclaw_gateway_id`, and
-   the payload below is a notice for a made-up alert name):
 
-   ```bash
-   docker exec compose-ops-door-1 node -e '
-   fetch("http://127.0.0.1:8097/alerts", {method: "POST", body: JSON.stringify({alerts: [{
-     status: "firing", labels: {alertname: "ops-door-install-check", severity: "warning"},
-     annotations: {summary: "install check"}}]})}).then(async r => console.log(r.status, await r.text()))'
-   docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py list --json | grep ops-door-install-check
-   ```
-
-   The item shows with type `alert`, owner `firstmate`, class `ops` and the acceptance line,
-   and on the fleet page (the dashboard's fleet view) among the open items. Close it the
-   way a resolve does: the same `fetch` with `status: "resolved"`, or
-   `jobq.py close alert-<id> completed "install check"`.
-3. Grafana reads provisioning at startup; the deploy's provisioning reload picks up the
-   contact point and route on the next deploy.
-
-`curl`-style notices go to `POST /alerts` from inside the compose network with an
-Alertmanager payload. `/ready` going red (the queue script or the directory missing or not
+`/ready` going red (the queue script or the directory missing or not
 writable) turns the next deploy red and shows as a failing `ops-door` target. Logs are JSON
 with a trace id; `/metrics` carries `ops_door_events_total{outcome=...}`
 (`firing`, `repeat`, `reopened`, `resolved`, `ignored`, `malformed`, `errors`).
@@ -8963,8 +8826,7 @@ with a trace id; `/metrics` carries `ops_door_events_total{outcome=...}`
 half of the fm-inbox) and the `ops-door-escalate` timer with its escalation spool are gone from
 the repo; Grafana's own `DatasourceError` alerts and the `grafana-rule-evaluation-failing` rule
 cover the Prometheus or Loki outage the poller used to note. A box that still has them retires
-them once (root), after a week of this path with no alert missed (every Grafana firing rule
-has an `alert` item):
+them once (root):
 
 ```bash
 sudo systemctl disable --now alert-inbox.timer ops-door-escalate.timer
@@ -8979,7 +8841,7 @@ rm -rf ~/.local/state/lifekit-alert-inbox   # as the admin account, the poller's
 
 ## Alert remedies
 
-What the agent that receives an `alert` item ("Ops door", above) may do about each
+What an agent working an alert may do about each
 provisioned rule without asking, and when it reports up. Every row may always
 run read-only diagnosis — the rule's own description commands, `docker
 logs/inspect/stats`, `journalctl`, `systemctl status` — at no cost.
@@ -9078,7 +8940,7 @@ job re-runs early only for errors its transient classifier matches (rate limit, 
 network, timeout, server error), that classifier has no config key or `cron` flag, and this
 message matches none of them (checked against OpenClaw 2026.12.2, the pinned image, and the
 same code in 2026.12.4 and 2026.12.6-beta.2). Left alone, the occurrence is lost until the
-next scheduled run (leetcode-daily on 2026-12-07). So the agent that receives the alert item
+next scheduled run (leetcode-daily on 2026-12-07). So the agent working the alert
 re-runs the job once, as the row says; a second MCP-start failure for the same occurrence is
 not re-run again but reported, since a repeat means the server is failing to start, not a
 one-off. Command payloads start no Claude Code process and cannot fail this way.

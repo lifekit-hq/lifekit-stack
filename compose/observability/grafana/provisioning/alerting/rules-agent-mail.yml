@@ -1,8 +1,7 @@
 # Provisioned alert rule: an agent sent an email through the google-workspace
 # MCP. Same routing as rules.yml (policies.yml -> Telegram, critical only).
 # This one is critical on purpose: Gmail is meant to be read-only, so a send
-# pages the phone. Like every alert it also reaches the fleet store through the
-# ops-door webhook route (policies.yml.tmpl).
+# pages the phone.
 #
 # Why a separate file: rules.yml is the Prometheus-query rule set; this rule
 # reads logs (Loki), so it lives next to it.

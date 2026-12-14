@@ -8,6 +8,12 @@
 # environment (compose maps DEVCLAW_BOT_TOKEN, falling back to the main bot).
 apiVersion: 1
 
+# File provisioning only adds and updates; a contact point dropped from
+# `contactPoints` stays loaded until it is named here. Keep retired uids listed.
+deleteContactPoints:
+  - orgId: 1
+    uid: ops-door  # retired with the job queue's producers, issue 1086
+
 contactPoints:
   - orgId: 1
     name: telegram-lifekit
@@ -49,22 +55,4 @@ contactPoints:
             🟢 <b>grafana</b> · <b>{{ if .Labels.name }}{{ .Labels.name | html }}{{ else if .Labels.exported_job }}{{ .Labels.exported_job | html }}{{ else if .Labels.repo }}{{ .Labels.repo | html }}{{ else if and (eq .Labels.alertname "scrape target is down") .Labels.job }}{{ .Labels.job | html }}{{ else }}{{ .Labels.alertname | html }}{{ end }}</b> — resolved
             {{ end -}}
             {{ end }}
-        disableResolveMessage: false
-
-  # The alert door of the fleet store (docs/runbook.md "Ops door"): every alert,
-  # whatever its severity, also reaches ops-door, which writes one `alert` item
-  # per alert fingerprint (a repeat adds a count, a resolve closes it). It is
-  # the one path from Grafana to an agent, and a second recipient beside
-  # Telegram (policies.yml.tmpl routes it with `continue`), never instead of
-  # it. Firing and resolved notices both go (`disableResolveMessage: false`),
-  # as the close of an item rides on the resolved one. The body is Grafana's
-  # Alertmanager-compatible webhook payload.
-  - orgId: 1
-    name: ops-door
-    receivers:
-      - uid: ops-door
-        type: webhook
-        settings:
-          url: http://ops-door:8097/alerts
-          httpMethod: POST
         disableResolveMessage: false

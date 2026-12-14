@@ -186,9 +186,9 @@ services:
       # of a cgroup OOM kill. The heap's growth itself is not fixed here.
       NODE_OPTIONS: --max-old-space-size=3072
       # The shared job queue's egress (skills/job-queue/jobq.py, docs/runbook.md
-      # "Shared job queue"): the proxy queued downloads go out through, a
-      # socks5h:// or http:// URL or "direct". Empty means the default, the PC
-      # relay at socks5h://host.docker.internal:18081.
+      # "Shared job queue"): jobq.py reads it, a socks5h:// or http:// URL or
+      # "direct". Empty means the default, the PC relay at
+      # socks5h://host.docker.internal:18081.
       LIFEKIT_EGRESS_PROXY: ${LIFEKIT_EGRESS_PROXY:-}
       # Days the queue keeps a finished item of each type (runbook, same
       # section). Empty means 14.
@@ -198,10 +198,9 @@ services:
       JOBQ_KEEP_DAYS_SCOUT: ${JOBQ_KEEP_DAYS_SCOUT:-}
       JOBQ_KEEP_DAYS_NEEDS_YOU: ${JOBQ_KEEP_DAYS_NEEDS_YOU:-}
       JOBQ_KEEP_DAYS_DOC: ${JOBQ_KEEP_DAYS_DOC:-}
-      # The owner's chat, where the job-queue drain announces kit's verdicts:
-      # the video drop door (plugins/video-drop-door, docs/runbook.md "Video
-      # drop door") opens only for a message from this chat, so a verdict
-      # always returns to the chat that sent the video. Empty keeps it shut.
+      # The owner's chat: the video drop door (plugins/video-drop-door,
+      # docs/runbook.md "Video drop door") opens only for a message from this
+      # chat. Empty keeps it shut.
       LIFEKIT_TELEGRAM_CHAT: ${LIFEKIT_TELEGRAM_CHAT:-}
       PATH: /home/node/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       TZ: ${OPENCLAW_TZ:-UTC}
@@ -357,21 +356,6 @@ services:
         if ! command -v life-state >/dev/null 2>&1; then
           npm install -g /home/node/.openclaw/agents/kit/workspace/skills/life-state 2>&1 | tail -3 | jlog
         fi
-        # The shared job queue's launcher (docs/runbook.md, "Shared job
-        # queue"): it starts each queued run outside the exec tool's process
-        # tree, whose cleanup kills every process an exec leaves behind
-        # (lifekit-stack#676). The loop restarts it when it exits, which it
-        # does when a deploy installs a new jobq.py. Its output is not JSON,
-        # so it writes none: errors go to .launcher.err in the queue dir.
-        (
-          while :; do
-            if [ -f /home/node/.openclaw/skills/job-queue/jobq.py ]; then
-              python3 /home/node/.openclaw/skills/job-queue/jobq.py launcher \
-                </dev/null >/dev/null 2>&1
-            fi
-            sleep 2
-          done
-        ) &
         # A browser profile lock left by the previous container names its
         # hostname (or a pid since reused), and OpenClaw then refuses to start
         # the browser (lifekit-stack#1035). No browser runs yet, so any lock

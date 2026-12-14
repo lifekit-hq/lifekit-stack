@@ -1,12 +1,12 @@
-"""The media code the youtube-transcript and video-eval skills share: the SOCKS
+"""The media code of the youtube-transcript skill: the SOCKS
 check of the egress through the owner's PC, YouTube captions, .vtt to text,
 the pinned yt-dlp and its downloads, and ffmpeg plus whisper for audio.
 
 It lives in the youtube-transcript skill beside the pinned yt-dlp, so
 scripts/ensure-skills.sh installs both into the gateway's shared skills
-directory (scripts/skills/manifest.yaml): transcript.py imports it from beside itself, video.py from
-there. Stdlib only. The proxy is always the caller's: the youtube-transcript
-skill's tunnel (YT_TRANSCRIPT_PROXY), or the job queue's egress.
+directory (scripts/skills/manifest.yaml): transcript.py imports it from beside itself.
+Stdlib only. The proxy is always the caller's: the youtube-transcript
+skill's tunnel (YT_TRANSCRIPT_PROXY).
 
 Env: YT_DLP                yt-dlp to run (default: yt-dlp beside this file,
                            else the shared skills directory's, else PATH)
