@@ -217,13 +217,13 @@ say "lifekit Claude Code home (vault harness)"
 bash "${REPO_DIR}/scripts/claude-home/install-claude-home.sh" \
   || warn "claude home: install-claude-home.sh failed (lines above)"
 
-# ─── OpenClaw workspace memory files: vault pointers ─────────────────────────
+# ─── OpenClaw workspace memory files: vault pointer and profile ──────────────
 #
-# scripts/workspace-pointers/install-workspace-pointers.sh rewrites MEMORY.md
-# and USER.md in the kit, career, finance and learnclaw workspaces to the
-# pointers in defaults/workspace-pointers/: the vault is the one memory store. A
-# run with nothing to change prints nothing.
-say "OpenClaw workspace memory files (vault pointers)"
+# scripts/workspace-pointers/install-workspace-pointers.sh rewrites MEMORY.md to
+# the pointer in defaults/workspace-pointers/ (the vault is the one memory store)
+# and USER.md to the text of the vault's profile page (domains/profile.md,
+# frontmatter stripped). A run with nothing to change prints nothing.
+say "OpenClaw workspace memory files (vault pointer and profile)"
 bash "${REPO_DIR}/scripts/workspace-pointers/install-workspace-pointers.sh" \
   || warn "workspace pointers: install-workspace-pointers.sh failed (lines above)"
 
@@ -726,6 +726,18 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
 say "health declarations: copies of health-page values match the page"
 bash "${REPO_DIR}/scripts/check-health-declarations.sh" \
   || fail_later "health declarations: a copy does not match the block on the vault health page (lines above); run the printed fix, or correct the block per docs/runbook.md \"Health declarations check\""
+
+# ─── Persona layers: AGENTS.md and SOUL.md hold rules only ──────────────────
+#
+# scripts/check-persona-layers.py reads every agent workspace's AGENTS.md and
+# SOUL.md (writes nothing) for a date, a state word, a personal identifier from
+# the vault profile page, and a size of 8 KB or more. It prints file, line and
+# kind, never the match: this log is public. A violation, or a check that could
+# not run, goes red after the rest of the deploy like the checks above
+# (docs/runbook.md, "Persona layer check").
+say "persona layers: AGENTS.md and SOUL.md hold rules only"
+python3 "${REPO_DIR}/scripts/check-persona-layers.py" \
+  || fail_later "persona layers: a workspace AGENTS.md or SOUL.md is not rules-only (lines above); move the fact to the vault, per docs/runbook.md \"Persona layer check\""
 
 # ─── Fleet-gate relay key: the gateway can file its P16 stops ───────────────
 #
