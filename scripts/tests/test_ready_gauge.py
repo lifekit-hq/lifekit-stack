@@ -66,17 +66,17 @@ def container(cid, project, service, *, running=True, ip="172.18.0.5", **labels)
     }
 
 
-def ops_door(running=True, cid="a1"):
+def notify_relay(running=True, cid="a1"):
     return container(
         cid,
         "compose",
-        "ops-door",
+        "notify-relay",
         running=running,
-        **{"lifekit.contract.ready": "/ready", "lifekit.contract.port": "8097"},
+        **{"lifekit.contract.ready": "/ready", "lifekit.contract.port": "8090"},
     )
 
 
-OPS_READY = "http://172.18.0.5:8097/ready"
+RELAY_READY = "http://172.18.0.5:8090/ready"
 
 
 @pytest.fixture
@@ -122,35 +122,35 @@ def box(tmp_path):
     return run, gauges, calls, state, out
 
 
-OPS = 'lifekit_ready{project="compose",service="ops-door"}'
+RELAY = 'lifekit_ready{project="compose",service="notify-relay"}'
 
 
 def test_ready_answer_reads_1(box):
     run, gauges, calls, *_ = box
-    run([ops_door()], {OPS_READY: "200 application/json"})
-    assert gauges() == {OPS: "1"}
+    run([notify_relay()], {RELAY_READY: "200 application/json"})
+    assert gauges() == {RELAY: "1"}
     (call,) = calls()
-    assert call.endswith(OPS_READY) and "--max-time 4" in call
+    assert call.endswith(RELAY_READY) and "--max-time 4" in call
 
 
 @pytest.mark.parametrize(
     "answer",
     [
-        "503 application/json",  # the 2026-11-28 ops door: up, not ready
+        "503 application/json",  # up, not ready (seen 2026-11-28)
         "200 text/html; charset=utf-8",  # a login page is not readiness
         None,  # nothing answered
     ],
 )
 def test_not_ready_answer_reads_0(box, answer):
     run, gauges, *_ = box
-    run([ops_door()], {OPS_READY: answer} if answer else {})
-    assert gauges() == {OPS: "0"}
+    run([notify_relay()], {RELAY_READY: answer} if answer else {})
+    assert gauges() == {RELAY: "0"}
 
 
 def test_stopped_container_reads_0_without_a_probe(box):
     run, gauges, calls, *_ = box
-    run([ops_door(running=False)], {OPS_READY: "200 application/json"})
-    assert gauges() == {OPS: "0"}
+    run([notify_relay(running=False)], {RELAY_READY: "200 application/json"})
+    assert gauges() == {RELAY: "0"}
     assert calls() == []
 
 
@@ -166,9 +166,9 @@ def test_skips_edge_paths_one_offs_and_non_compose_containers(box):
             "lifekit.contract.ready.via": "edge",
         },
     )
-    oneoff = ops_door(cid="c1")
+    oneoff = notify_relay(cid="c1")
     oneoff["Config"]["Labels"]["com.docker.compose.oneoff"] = "True"
-    loose = ops_door(cid="d1")
+    loose = notify_relay(cid="d1")
     del loose["Config"]["Labels"]["com.docker.compose.project.working_dir"]
     run([edge, oneoff, loose])
     assert gauges() == {}
@@ -177,14 +177,14 @@ def test_skips_edge_paths_one_offs_and_non_compose_containers(box):
 
 def test_one_ready_replica_makes_the_service_ready(box):
     run, gauges, *_ = box
-    other = ops_door(cid="a2")
+    other = notify_relay(cid="a2")
     other["NetworkSettings"]["Networks"]["n"]["IPAddress"] = "172.18.0.6"
     run(
-        [ops_door(), other, container("e1", "compose", "notify-relay")],
-        {"http://172.18.0.6:8097/ready": "204 "},
+        [notify_relay(), other, container("e1", "compose", "grafana")],
+        {"http://172.18.0.6:8090/ready": "204 "},
     )
-    # notify-relay without the ready label is not declared, so not listed.
-    assert gauges() == {OPS: "1"}
+    # grafana without the ready label is not declared, so not listed.
+    assert gauges() == {RELAY: "1"}
 
 
 def test_no_declared_service_writes_an_empty_gauge(box):
@@ -195,11 +195,11 @@ def test_no_declared_service_writes_an_empty_gauge(box):
 
 def test_docker_failure_keeps_the_previous_file(box):
     run, gauges, _, state, out = box
-    run([ops_door()], {OPS_READY: "200 application/json"})
+    run([notify_relay()], {RELAY_READY: "200 application/json"})
     (state / "_broken").write_text("")
-    proc = run([ops_door()], expect=1)
+    proc = run([notify_relay()], expect=1)
     assert "docker ps failed" in proc.stderr
-    assert gauges() == {OPS: "1"}
+    assert gauges() == {RELAY: "1"}
     assert [p.name for p in out.iterdir()] == ["lifekit_ready.prom"]
 
 
@@ -228,14 +228,14 @@ def test_units_run_the_installed_script_every_5_minutes_as_the_admin():
     assert os.access(SCRIPT, os.X_OK)
 
 
-def test_ops_door_declares_the_ready_path_the_probe_reads():
+def test_notify_relay_declares_the_ready_path_the_probe_reads():
     # The probe reads labels, so the label must be on the service it is for.
     yaml = pytest.importorskip("yaml")
     compose = (REPO / "compose/docker-compose.yml").read_text()
     services = yaml.safe_load(compose)["services"]
-    labels = services["ops-door"]["labels"]
+    labels = services["notify-relay"]["labels"]
     labels = (
         labels if isinstance(labels, dict) else dict(x.split("=", 1) for x in labels)
     )
     assert labels["lifekit.contract.ready"] == "/ready"
-    assert labels["lifekit.contract.port"] == "8097"
+    assert labels["lifekit.contract.port"] == "8090"

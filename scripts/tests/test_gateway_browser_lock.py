@@ -6,6 +6,7 @@ the CLIs it would install faked so nothing is fetched.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -49,7 +50,7 @@ def test_gateway_start_clears_stale_browser_locks(tmp_path: Path) -> None:
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "OPENCLAW_STATE_DIR": str(state),
     }
-    # Its own session: the entrypoint leaves the job-queue launcher loop behind.
+    # Its own session, so that anything the entrypoint leaves behind dies with it.
     proc = subprocess.Popen(
         [shell, flag, script, argv0, "true"],
         env=env,
@@ -59,7 +60,8 @@ def test_gateway_start_clears_stale_browser_locks(tmp_path: Path) -> None:
     try:
         assert proc.wait(timeout=30) == 0
     finally:
-        os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):  # nothing left behind
+            os.killpg(proc.pid, signal.SIGKILL)
 
     for profile in profiles:
         assert sorted(p.name for p in profile.iterdir()) == ["Local State"]

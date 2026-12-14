@@ -1,4 +1,4 @@
-"""The shared job queue, its drain gate and its install (docs/runbook.md,
+"""The shared job queue and its install (docs/runbook.md,
 "Shared job queue").
 
 The egress is a fake SOCKS5 or HTTP proxy on loopback, so nothing here leaves
@@ -862,62 +862,6 @@ def test_open_connection_reports_a_refusal(proxy):
     assert e.value.refused and "0x02" in str(e.value)
 
 
-# --- the drain gate ----------------------------------------------------------------------------
-
-GATE_RUNNER = r"""
-const fs = require("fs");
-const src = fs.readFileSync(process.argv[1], "utf8");
-const out = process.argv[2];
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const exec = async ({ command }) => {
-  process.stderr.write(command + "\n");
-  if (out === "REJECT") throw new Error("spawn failed");
-  return { aggregated: out };
-};
-new AsyncFunction("exec", src)(exec).then(
-  (r) => process.stdout.write(JSON.stringify(r)),
-  (e) => { process.stdout.write("THROW " + e.message); },
-);
-"""
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-@pytest.mark.parametrize(
-    "out,want",
-    [
-        ("JOBQ idle\n", {"fire": False}),
-        ("JOBQ wait\n", {"fire": False}),
-        (
-            "JOBQ ready\nJob a\nRun exactly: x\n",
-            {"fire": True, "message": "Job a\nRun exactly: x"},
-        ),
-        ("JOBQ ready\n", "THROW job-queue gate failed: jobq.py next: JOBQ ready"),
-        (
-            "jobq failed: boom\n",
-            "THROW job-queue gate failed: jobq.py next: jobq failed: boom",
-        ),
-        ("", "THROW job-queue gate failed: jobq.py next: no output"),
-        (
-            "REJECT",
-            "THROW job-queue gate failed: could not run jobq.py next: spawn failed",
-        ),
-    ],
-)
-def test_the_gate_fires_only_on_a_ready_job_and_throws_on_anything_odd(out, want):
-    # Every fault names the gate, so an alert tells it from a slow gateway's
-    # "code mode timeout exceeded" (docs/runbook.md, "Shared job queue").
-    r = subprocess.run(
-        ["node", "-e", GATE_RUNNER, str(SKILL / "drain-gate.js"), out],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert (
-        r.stderr.strip() == "python3 /home/node/.openclaw/skills/job-queue/jobq.py next"
-    )
-    assert (json.loads(r.stdout) if r.stdout.startswith("{") else r.stdout) == want
-
-
 # --- the install (a row of scripts/skills/manifest.yaml, issue 912) ------------------------------
 
 
@@ -932,19 +876,17 @@ def _install(tmp_path):
 def test_the_declared_queue_installs_into_the_shared_skills_dir(tmp_path):
     r, dest = _install(tmp_path)
     assert r.returncode == 0, r.stderr
-    for name in ("SKILL.md", "jobq.py", "drain-gate.js"):
+    for name in ("SKILL.md", "jobq.py"):
         assert (dest / name).read_bytes() == (SKILL / name).read_bytes()
     assert os.access(dest / "jobq.py", os.X_OK)
 
 
 def test_the_install_converges_on_a_rerun(tmp_path):
     _, dest = _install(tmp_path)
-    (dest / "drain-gate.js").write_text("stale\n")
+    (dest / "jobq.py").write_text("stale\n")
     r, dest = _install(tmp_path)
     assert r.returncode == 0
-    assert (dest / "drain-gate.js").read_bytes() == (
-        SKILL / "drain-gate.js"
-    ).read_bytes()
+    assert (dest / "jobq.py").read_bytes() == (SKILL / "jobq.py").read_bytes()
 
 
 def test_the_skill_frontmatter_parses():

@@ -1,11 +1,10 @@
 // video-drop-door - Kit's Telegram drop door for videos, in front of the model.
 //
-// A message to Kit in the owner's chat whose whole text is one YouTube or
-// Instagram link, or that carries one video file, is queued for evaluation by
-// the video-eval skill's script and answered with its one-line receipt; Kit's
-// model never sees it. The verdict comes back the way every kit item's does:
-// the job-queue drain turn announces it to the owner's chat. Everything else
-// goes to the model unchanged (docs/runbook.md, "Video drop door").
+// Video intake is retired. A message to Kit in the owner's chat whose whole text
+// is one YouTube or Instagram link, or that carries one video file, is answered
+// with the video-eval script's one-line retired reply; Kit's model never sees
+// it and nothing is queued. Everything else goes to the model unchanged
+// (docs/runbook.md, "Video drop door").
 //
 // No model and no shell decide anything here: `video.py door` matches the text
 // strictly and `video.py door-file` checks the file, both run with execFile and
@@ -21,7 +20,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 
 const AGENT = "kit";
-const ACCOUNT = "default"; // the account the job-queue drain announces on
+const ACCOUNT = "default"; // the account of the owner's chat with kit
 const STATE = process.env.OPENCLAW_STATE_DIR || "/home/node/.openclaw";
 const VIDEO_PY = path.join(STATE, "agents", AGENT, "workspace", "skills", "video-eval", "video.py");
 const MEDIA_ROOT = path.join(STATE, "media", "inbound") + path.sep;
@@ -108,7 +107,7 @@ async function onBeforeDispatch(event, ctx) {
 export default {
   id: "video-drop-door",
   name: "Video drop door",
-  description: "Queues a bare video link or video file sent to Kit, before the model",
+  description: "Answers a bare video link or video file sent to Kit with the retired reply, before the model",
   register(api) {
     api.on("message_received", onMessageReceived);
     api.on("before_dispatch", onBeforeDispatch, { timeoutMs: RUN_MS + 15_000 });

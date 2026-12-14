@@ -4,7 +4,7 @@
 The plugin is loaded in node with a fake plugin API and drives a fake video.py
 that logs its argv, so these tests pin which messages reach the door, that the
 message travels as one argument with no shell, and that every doubt falls
-through to the model. The door's matcher and receipt are video.py's, tested in
+through to the model. The door's matcher and reply are video.py's, tested in
 test_video_eval.py.
 """
 
@@ -28,22 +28,22 @@ PATCH = json.loads((REPO / "compose/openclaw-gateway/platform.patch.json").read_
 CHAT = "424242"
 LINK = "https://youtu.be/bQPU6UJ4iCw"
 
-# Answers like video.py's door: a receipt for a link it takes, exit 2 for
+# Answers like video.py's door: the retired reply for a link it takes, exit 2 for
 # anything else, "video failed:" or a crash on the links named so.
 FAKE_VIDEO_PY = r"""
 import json, os, sys
 open(os.environ["DOOR_LOG"], "a").write(json.dumps(sys.argv[1:]) + "\n")
 cmd, arg = sys.argv[1], sys.argv[2]
 if cmd == "door-file":
-    print(f"video queued: video file {os.path.basename(arg)} - position 1 of 1")
+    print(f"video intake is retired: {os.path.basename(arg)}")
 elif arg.endswith("/failing"):
-    sys.stderr.write("video failed: the queue is full\n")
+    sys.stderr.write("video failed: the disk is full\n")
     sys.exit(1)
 elif arg.endswith("/crashing"):
     sys.stderr.write("Traceback (most recent call last):\n")
     sys.exit(1)
 elif arg.startswith("https://youtu.be/"):
-    print("video queued: youtube video x - position 1 of 1\n")
+    print("video intake is retired: nothing was queued, and no verdict will follow\n")
 else:
     sys.exit(2)
 """
@@ -138,7 +138,10 @@ def test_a_bare_link_from_the_owner_to_kit_gets_the_scripts_receipt(state):
     out, calls = _play(
         state, [_text(f"  {LINK}\n")], [_text(LINK, conversationId=f"telegram:{CHAT}")]
     )
-    want = {"handled": True, "text": "video queued: youtube video x - position 1 of 1"}
+    want = {
+        "handled": True,
+        "text": "video intake is retired: nothing was queued, and no verdict will follow",
+    }
     assert out["results"] == [[want], [want]]
     assert calls == [["door", LINK], ["door", LINK]]
     assert (
@@ -184,7 +187,7 @@ def test_a_failure_the_script_explains_is_answered_and_a_crash_falls_through(sta
         state, [_text("https://youtu.be/failing")], [_text("https://youtu.be/crashing")]
     )
     assert out["results"] == [
-        [{"handled": True, "text": "video failed: the queue is full"}],
+        [{"handled": True, "text": "video failed: the disk is full"}],
         [None],
     ]
 
@@ -198,7 +201,7 @@ def test_a_link_the_script_refuses_goes_to_the_model(state):
 
 
 @needs_node
-def test_a_video_file_from_the_owner_is_queued_whatever_the_caption(state):
+def test_a_video_file_from_the_owner_is_answered_whatever_the_caption(state):
     saved = state / "media/inbound/abc.mp4"
     out, calls = _play(
         state,
@@ -208,7 +211,7 @@ def test_a_video_file_from_the_owner_is_queued_whatever_the_caption(state):
     )
     want = {
         "handled": True,
-        "text": "video queued: video file abc.mp4 - position 1 of 1",
+        "text": "video intake is retired: abc.mp4",
     }
     assert out["results"] == [[None, want], [None, want], [None, want, None]]
     assert calls == [["door-file", str(saved)]] * 3

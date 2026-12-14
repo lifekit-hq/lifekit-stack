@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The shared job queue: work that waits for an egress to the outside world.
 
-    jobq.py next        the drain gate's check (drain-gate.js): start a job, or
+    jobq.py next        the drain's check (retired, nothing calls it): start a job, or
                         hand an agent turn one that has run?
     jobq.py output <id> what the job's run printed, for the turn that answers it
     jobq.py list        what is waiting, running, and recently finished
@@ -22,8 +22,8 @@
                         claimed or not
     jobq.py runner <id> the run itself, started by the launcher (or `next`),
                         never by hand
-    jobq.py launcher    the long-lived process that starts runs, run by the
-                        gateway's entrypoint, never by hand
+    jobq.py launcher    the long-lived process that starts runs (nothing runs
+                        it now), never by hand
     jobq.py launcher-status  whether a launcher is running
 
 Some fetches cannot leave from this server (Instagram and YouTube refuse its
@@ -65,7 +65,7 @@ turn reads it. The gate's command cannot start it: the exec tool runs each
 command under a child-subreaper anchor that, when the command ends, kills
 every process the command left behind, however detached (OpenClaw 2026.11.9;
 lifekit-stack#676). So `next` only claims the job and asks the launcher, a
-long-lived `jobq.py launcher` the gateway's entrypoint starts outside every
+long-lived `jobq.py launcher` started outside every
 exec, to start the runner; with no launcher running (a host, a test) `next`
 starts it itself. A runner records how far it got as it goes (run.stage,
 run.alive_at), and however it ends, its signal, stage and run time, so a run
