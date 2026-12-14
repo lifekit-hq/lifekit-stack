@@ -488,8 +488,8 @@ gates only ask `door.py` in the reader agent's workspace (`scripts/doc-door-gate
 scan when a document waits for its report, a Drive filing or report copy is pending, or the search shows a message
 the scan has not seen; `mail-check` wakes the reader when the reader's own search window has mail. Both also wake on a search that
 fails or an answer they cannot read, so a fault never silences the job. A skipped reader tick would make the digest read "the mail
-read has not run": `mail-check` stamps its last empty check, and the digest prompt (when the reader is gated) runs
-`door.py mail-idle` before it adds a "mail unavailable" line, treating a stamp under 60 minutes old as "No new mail." The deploy installs
+read has not run": `mail-check` stamps its last empty check for `door.py mail-idle` to print, but the digest prompt does not read
+it, so gating the reader also needs that idle rule added to the prompt. The deploy installs
 `scan.js` (`ensure-doc-door.sh`); `mail.js` becomes the reader row's trigger only when `scripts/cron/manifest.yaml` moves that row to the
 reader agent ("Inference accounts" under the needs-you digest), with its install entry; until then the row runs every tick, ungated. Check one idle and one busy tick: `openclaw cron run <id> --expect-final --json`. **Undo:**
 `openclaw cron edit <id> --clear-trigger`, and revert the script change.
@@ -1561,7 +1561,7 @@ MCP_AUTHORIZATION_RETIRED`, issue 770). So the mail reader runs on Kit's `anthro
 account until the reader agent carries an `anthropic:api-key` profile (`openclaw models status
 --agent reader --json`), and then on the reader's. Until then `scripts/cron/manifest.yaml`
 declares the row on Kit, ungated; moving it is a manifest change (agent `reader`, the `mail.js`
-gate as trigger). Giving the reader the profile is the offline profile step in
+gate as trigger, and the idle rule in the digest prompt). Giving the reader the profile is the offline profile step in
 "OpenClaw auth mode (API key or subscription)", a separate follow-up. The reconciler's `--check`
 reports a row not pinned to that account as drift on its model.
 
@@ -1569,8 +1569,7 @@ reports a row not pinned to that account as drift on its model.
 (as `lifekit`, from `/srv/lifekit-stack`) converges them; its `--check`, run by every
 deploy, reports a reader row that allows any tool beyond those two, is bound to a session
 or has a delivery, and a digest whose allow-list is not exactly `read,exec,process`.
-The digest is an agent
-turn pinned to kit's main session (`--session session:agent:kit:main`): the turn runs
+The digest is an agent turn pinned to kit's main session (`--session session:agent:kit:main`): the turn runs
 in that conversation and its reply is a message there. Since issue 896,
 `scripts/cron/manifest.yaml` also declares an explicit announce route for it, channel
 `telegram`, account `default`, to the owner chat (`LIFEKIT_TELEGRAM_CHAT`), so the
