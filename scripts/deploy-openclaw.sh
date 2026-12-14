@@ -246,8 +246,8 @@ openclaw_phase_build() {
 # (config rewrite, SQLite migrations, official-plugin re-pin to the new core)
 # and a second pass is a no-op. It must run with the old Gateway stopped.
 # Gated on an actual version change so ordinary deploys keep zero downtime.
-# The config-only backup is seconds; a full `backup create` of the state dir
-# is the manual step before a multi-month jump (docs/runbook.md).
+# The config-only backup is seconds and no rollback point; the full state
+# backup is a manual step (docs/runbook.md "Updating OpenClaw").
 
 # Pin the image the gateway runs BEFORE the build. Under the containerd image
 # store (`docker info`: io.containerd.snapshotter.v1) an image id stays
