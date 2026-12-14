@@ -109,8 +109,8 @@ into the image or loaded via `plugins.load.paths` loads untrusted and silently g
   [lifekit-hq/.github](https://github.com/lifekit-hq/.github) applies. Extra house rule for this
   repo: personal-AI discussions touch personal data — treat details others share in issues with
   discretion.
-- lifekit-vps is production: no daemon restart, no data or volume deletion, no pruning outside the weekly timer.
-- Green PRs merge themselves; a red PR never merges without Denys's explicit waiver.
+- lifekit-vps is production: no daemon restart, no data or volume deletion, no pruning outside the installed prune timer.
+- Green PRs merge themselves; a red PR never merges without Denys's explicit waiver. The exception is the release PR, merged by the Weekly Release workflow on Mondays.
 
 ## Maintaining this file
 
