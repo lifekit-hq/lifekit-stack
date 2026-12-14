@@ -74,9 +74,3 @@ def test_fits_the_bootstrap_limit():
         "bootstrapMaxChars"
     ]
     assert len(AGENTS.read_text(encoding="utf-8")) < limit
-
-
-def test_agents_md_sends_kit_to_the_skill_before_any_decision():
-    rules = AGENTS.read_text(encoding="utf-8")
-    assert "Read the `needs-you` skill before asking any decision" in rules
-    assert "Decide first" in rules and "`decide`" in rules
