@@ -2383,7 +2383,12 @@ nothing runs ("The fleet store" below).
   but no `ran_at` was killed outright (SIGKILL, the OOM killer, a gateway restart). One with no
   `stage` died before its first step: under `via: gate` that is the exec tool's cleanup below.
   A `run` holding only `requested_at` is waiting for the launcher; after 120 s it counts as a
-  failed attempt, and the last attempt gives up as `no launcher started its runner`.
+  failed attempt, and the last attempt gives up as `no launcher started its runner`. No `jobq.py`
+  command prints the whole job; read it from the database, read-only:
+
+  ```bash
+  docker exec <gateway> python3 -c 'import sqlite3, sys; db = sqlite3.connect("file:/home/node/.life-state/job-queue/jobq.db?mode=ro", uri=True); print(db.execute("SELECT job FROM items WHERE id = ?", sys.argv[1:]).fetchone()[0])' <job id>
+  ```
 - **Egress, configured in one place:** `LIFEKIT_EGRESS_PROXY` in
   `/srv/lifekit-secrets/stack.env`, passed to the gateway by `compose/openclaw/docker-compose.yml`.
   Unset or empty is the PC relay, `socks5h://host.docker.internal:18081`; it takes any
