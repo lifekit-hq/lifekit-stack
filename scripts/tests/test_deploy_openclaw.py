@@ -1022,6 +1022,16 @@ source {OPENCLAW}
     )
 
 
+def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
+    workspace = tmp_path / "no-config/agents/kit/workspace"
+    workspace.mkdir(parents=True)
+    r = run_phases(env, ["prepare"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    share = tmp_path / "state/state/scout-candidates"
+    assert share.stat().st_mode & 0o7777 == 0o2775
+    assert (workspace / "scout-candidates").is_dir()
+
+
 def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path):
     # post_up waits 30s for Telegram; the stub makes it instant.
     stub(Path(env["PATH"].split(":")[0]) / "sleep", "#!/bin/sh\nexit 0\n")

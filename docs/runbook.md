@@ -5208,10 +5208,14 @@ left on the unit is not read and can be removed.
 Kit's `ai-brief` cron row (issue 1077) sends one Telegram message on Monday 08:30 Europe/Dublin: at most 10
 items from the last 7 days of scout candidates, each with what happened, why it matters and a link. A week
 with nothing worth keeping sends nothing; `AI brief not built: <reason>` means a broken input, not a quiet
-week. `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it) and creates
+week. `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
 `/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
-candidates for it. The row holds `exec` (the `read` tool does not reach `~/.life-state`) while it reads feed
-titles and web pages, which are untrusted text.
+candidates, and recreates the gateway when it first mounts that directory read-only at Kit's
+`workspace/scout-candidates`. The row holds only `read` and `web_fetch`, because it reads feed titles and web
+pages, which are untrusted text.
+
+Deferred, not done yet: once two Monday briefs have gone green, stop the daily firstmate inbox note and the
+judge pass its timer triggers, because the brief replaces them. Undo: re-enable the note.
 
 Run it once by hand on the VPS (the first command shows the row's id):
 
@@ -5220,7 +5224,7 @@ docker exec openclaw-openclaw-gateway-1 openclaw cron list --all
 docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --json
 ```
 
-Undo: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
+Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
 
 ## Scout judge job
 

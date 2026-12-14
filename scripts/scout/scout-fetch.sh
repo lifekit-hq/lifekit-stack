@@ -25,7 +25,7 @@
 #   SCOUT_LENS_DIR  lens pages            (default /srv/memory/system/scout)
 #   SCOUT_STATE_DIR state + candidates    (default ~/.local/state/lifekit-scout)
 #   SCOUT_SHARE_DIR the copy Kit reads    (default /var/lib/lifekit/state/scout-candidates;
-#                   scripts/ensure-ai-brief.sh creates it)
+#                   the deploy creates it, scripts/deploy-openclaw.sh)
 #   FEED2EXEC       the feed2exec binary  (default feed2exec)
 #   SCOUT_DATE      override the UTC date (tests)
 
@@ -188,7 +188,7 @@ done
 share_candidates() {
   local cutoff f day failed=0
   if [[ ! -d "$SHARE" ]]; then
-    echo "scout-fetch: no $SHARE; candidates not copied for Kit (scripts/ensure-ai-brief.sh creates it)" >&2
+    echo "scout-fetch: no $SHARE; candidates not copied for Kit (scripts/deploy-openclaw.sh creates it)" >&2
     return 0
   fi
   cutoff="$(date -u -d "$TODAY -$((SHARE_DAYS - 1)) days" +%F)" || return 1

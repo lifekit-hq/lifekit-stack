@@ -228,6 +228,7 @@ def host(docker, tmp_path):
         "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
         "SCOUT_SHARE_DIR": str(tmp_path / "scout-candidates"),
     }
+    (tmp_path / "scout-candidates").mkdir()
     return docker
 
 

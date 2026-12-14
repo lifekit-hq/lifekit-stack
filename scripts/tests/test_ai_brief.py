@@ -28,6 +28,7 @@ def fake_box(tmp_path, jobs, env_extra=None):
     state.write_text(json.dumps({"jobs": jobs}))
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
+    (tmp_path / "scout-candidates").mkdir(exist_ok=True)
     docker = bindir / "docker"
     docker.write_text(lm.FAKE_DOCKER)
     docker.chmod(0o755)
@@ -92,21 +93,26 @@ def test_the_row_is_the_one_the_manifest_declares(tmp_path):
 
 
 def test_the_brief_reads_the_directory_the_fetch_copies_into(tmp_path):
-    """Host path, gateway mount and prompt are three files that must agree."""
-    pattern = r"SCOUT_SHARE_DIR:-(/var/lib/lifekit/[\w/-]+)\}"
-    (fetch,) = re.findall(pattern, (REPO / "scripts/scout/scout-fetch.sh").read_text())
-    (ensure,) = re.findall(pattern, SCRIPT.read_text())
-    assert fetch == ensure
-    compose = (REPO / "compose/openclaw/docker-compose.yml").read_text()
-    assert "-/var/lib/lifekit}:/home/node/.life-state\n" in compose
-    seen = fetch.replace("/var/lib/lifekit", "/home/node/.life-state")
-    assert f"ls {seen}'" in MESSAGE.read_text()
-
-
-def test_the_shared_directory_is_created_group_writable(tmp_path):
-    _, env = fake_box(tmp_path, [])
-    share = Path(env["SCOUT_SHARE_DIR"])
-    assert run_script(env, "--check").returncode == 1  # the row is missing
-    assert not share.exists()  # --check writes nothing
+    """The fetch's host directory is the one mounted where the emitted prompt reads."""
+    state, env = fake_box(tmp_path, [])
     assert run_script(env).returncode == 0
-    assert share.stat().st_mode & 0o7777 == 0o2775
+    (job,) = json.loads(state.read_text())["jobs"]
+    (read_dir,) = set(
+        re.findall(r"(/\S+)/<YYYY-MM-DD>\.txt", job["payload"]["message"])
+    )
+    compose = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
+    mounts = {}
+    for entry in compose["services"]["openclaw-gateway"]["volumes"]:
+        spec = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", entry)
+        source, target, *mode = spec.split(":")
+        mounts[target] = (source, mode)
+    assert mounts[read_dir] == ("/var/lib/lifekit/state/scout-candidates", ["ro"])
+
+
+def test_without_the_shared_directory_nothing_is_installed_or_stamped(tmp_path):
+    state, env = fake_box(tmp_path, [])
+    Path(env["SCOUT_SHARE_DIR"]).rmdir()
+    r = run_script(env)
+    assert r.returncode != 0 and env["SCOUT_SHARE_DIR"] in r.stderr
+    assert json.loads(state.read_text())["jobs"] == []
+    assert not Path(env["LIFEKIT_INSTALLED_DIR"]).exists()

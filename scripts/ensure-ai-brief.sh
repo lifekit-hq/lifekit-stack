@@ -7,13 +7,12 @@
 # is sent. The prompt is scripts/cron/messages/ai-brief.md.
 #
 # The candidates reach the gateway through /var/lib/lifekit/state/scout-candidates
-# (scripts/scout/scout-fetch.sh copies them; the gateway mounts /var/lib/lifekit).
-# This script creates that directory, group-writable, because the scout user
-# cannot create it itself.
+# (scripts/scout/scout-fetch.sh copies them; the gateway mounts that directory
+# read-only into Kit's workspace). The deploy creates it
+# (scripts/deploy-openclaw.sh); without it this script installs nothing.
 #
-# Tools: read (the vault pages), exec (the read tool does not reach
-# ~/.life-state, #611, so the candidates are listed and printed with it) and
-# web_fetch (each pick is opened before it is kept).
+# Tools: read (the candidates and the vault pages) and web_fetch (each pick is
+# opened before it is kept).
 #
 # Why a script and not config: cron jobs live in the gateway's SQLite state,
 # not in openclaw.json — same split as the other ensure-*.sh scripts. This
@@ -47,7 +46,7 @@ MODEL="${AI_BRIEF_MODEL:-$(cron_model)}"
 JOB_NAME=ai-brief
 AGENT=kit
 ACCOUNT=default
-JOB_TOOLS="read,exec,web_fetch"
+JOB_TOOLS="read,web_fetch"
 CRON_EXPR="30 8 * * 1"
 CRON_TZ=Europe/Dublin
 SHARE="${SCOUT_SHARE_DIR:-/var/lib/lifekit/state/scout-candidates}"
@@ -62,15 +61,8 @@ if [ -z "$CHAT" ]; then
   cron_check_fail "no owner chat id: set AI_BRIEF_CHAT, or LIFEKIT_TELEGRAM_CHAT in $ENV_FILE."
 fi
 
-# Setgid and group-writable: the scout user (in the lifekit group) writes the
-# files, the gateway (lifekit) reads them.
-if [ "$CRON_CHECK" = 0 ]; then
-  if [ -d "$SHARE" ] || [ -w "$(dirname "$SHARE")" ]; then
-    mkdir -p "$SHARE"
-    chmod 2775 "$SHARE"
-  else
-    echo "warning: cannot create $SHARE as $(id -un); run this as lifekit, or the brief has no candidates" >&2
-  fi
+if [ "$CRON_CHECK" = 0 ] && [ ! -d "$SHARE" ]; then
+  cron_check_fail "no $SHARE: the deploy creates it (scripts/deploy-openclaw.sh), and the brief has no candidates without it"
 fi
 
 GATEWAY="$(openclaw_gateway_id)" || cron_check_fail "cannot pick the openclaw-gateway container"

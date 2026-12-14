@@ -71,7 +71,7 @@ jobs:
     turn:
       message: {file: scripts/cron/messages/ai-brief.md}
       model: "{{cron_model}}"
-      tools: [read, exec, web_fetch]
+      tools: [read, web_fetch]
       light_context: true
       timeout_seconds: 900
     delivery: {channel: telegram, account: default, to: owner}

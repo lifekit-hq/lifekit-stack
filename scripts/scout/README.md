@@ -62,11 +62,12 @@ runs clean, so a later breakage is reported again). Other lenses still run.
 
 Every normal run also copies the `candidates/<date>.txt` files of the last 14
 days to `SCOUT_SHARE_DIR` (default `/var/lib/lifekit/state/scout-candidates`,
-which the OpenClaw gateway mounts) and removes older copies. Kit's `ai-brief`
+which the OpenClaw gateway mounts read-only into Kit's workspace) and removes
+older copies. Kit's `ai-brief`
 cron row (Monday 08:30, `scripts/ensure-ai-brief.sh`, prompt
-`scripts/cron/messages/ai-brief.md`) reads the last 7 of them. That script
-creates the directory, because the scout user cannot; until it exists the run
-prints a warning and goes on. A copy that fails makes the run exit 1 after the
+`scripts/cron/messages/ai-brief.md`) reads the last 7 of them. The deploy
+creates the directory (`scripts/deploy-openclaw.sh`), because the scout user
+cannot; until it exists the run prints a warning and goes on. A copy that fails makes the run exit 1 after the
 note is sent.
 
 ## Order and cap
