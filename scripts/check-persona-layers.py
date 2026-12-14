@@ -4,9 +4,9 @@
 The memory layers (the vault README's "Memory layers") keep rules, profile,
 knowledge and state apart. An agent's AGENTS.md and SOUL.md are the rules layer,
 so each must be under LIMIT bytes and carry no date, no state word and no
-personal identifier. The identifiers are read from the vault's profile page at
-run time (the words of the owner's name and place, the handles, any email
-address), so none is written in this repository.
+personal identifier. Any email address is one. The others are read from the
+vault's profile page at run time (the words of the owner's name and place, and
+the handles), so none is written in this repository.
 
 A file named in ALLOWED_OVERSIZE only warns while it is still over the limit.
 
@@ -54,7 +54,7 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 def identifiers(profile: str) -> set[str]:
     """What names the owner on the profile page."""
-    found = set(EMAIL.findall(profile))
+    found: set[str] = set()
     for line in profile.splitlines():
         label, _, value = line.partition(":**")
         if label.endswith("**Name"):
@@ -73,7 +73,7 @@ def violations(text: str, personal: re.Pattern[str]) -> list[str]:
     for number, line in enumerate(text.splitlines(), 1):
         if DATE.search(line):
             found.append(f"line {number}: date")
-        if personal.search(line):
+        if personal.search(line) or EMAIL.search(line):
             found.append(f"line {number}: personal identifier")
         if word := STATE_WORD.search(line):
             found.append(f'line {number}: state word "{word.group(0).lower()}"')
