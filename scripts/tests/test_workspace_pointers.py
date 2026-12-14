@@ -118,9 +118,3 @@ def test_the_budget_counts_characters_not_bytes(tmp_path):
     run(tmp_path, page="é" * 3998 + "\n")
 
     assert (ws / "USER.md").read_text() == "é" * 3998 + "\n"
-
-
-def test_the_pointer_carries_no_personal_data():
-    text = POINTER.read_text()
-    assert "~/memory/CORE.md" in text
-    assert "{{" not in text

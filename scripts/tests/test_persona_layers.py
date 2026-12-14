@@ -80,6 +80,7 @@ def test_rules_only_files_pass(tmp_path):
         ("use `TZ=Etc/Freedonia`", "personal identifier"),
         ("push to sam-handle/repo", "personal identifier"),
         ("mail sam@example.org", "personal identifier"),
+        ("Mail someone.else@example.com first.", "personal identifier"),
     ],
 )
 def test_each_kind_fails_and_the_match_is_not_printed(tmp_path, line, kind):
