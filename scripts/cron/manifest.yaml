@@ -142,7 +142,7 @@ jobs:
     description: >-
       Reads the new mail with the two Gmail read tools only and keeps its
       summary in run history for the needs-you digest; delivers nothing.
-      Declared by scripts/ensure-needs-you-digest.sh (source: lifekit-stack).
+      Declared by scripts/cron/manifest.yaml (source: lifekit-stack).
     schedule: {cron: "45 8,16 * * *", tz: Europe/Dublin, exact: true}
     session: isolated
     turn:

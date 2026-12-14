@@ -1,6 +1,6 @@
 """The script that keeps model turns out of kit's needs-you digest:
 skills/secondmate-relay/needs-you-digest.mjs (the digest's precomputed reads),
-and the digest's model pin in scripts/ensure-needs-you-digest.sh.
+and the digest's prompt in scripts/cron/messages/needs-you-digest.md.
 
 relay.sh is a stub; nothing touches live data or the gateway.
 """
@@ -18,7 +18,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 DIGEST = REPO / "skills/secondmate-relay/needs-you-digest.mjs"
-ENSURE_DIGEST = REPO / "scripts/ensure-needs-you-digest.sh"
+DIGEST_PROMPT = REPO / "scripts/cron/messages/needs-you-digest.md"
 
 
 # --- needs-you-digest.mjs ---------------------------------------------------
@@ -134,6 +134,6 @@ def test_digest_reports_a_missing_ledger_a_bad_ledger_and_a_failed_status(tmp_pa
 
 
 def test_the_digest_prompt_no_longer_gathers_the_ledger_by_hand():
-    text = ENSURE_DIGEST.read_text()
+    text = DIGEST_PROMPT.read_text()
     assert "Read needs-you/open.json" not in text
     assert "relay.sh status' and read the fleet JSON" not in text

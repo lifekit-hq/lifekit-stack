@@ -55,7 +55,6 @@ intake-door scripts/ensure-intake-door.sh compose/openclaw-gateway/plugins/intak
 kit-cron-models scripts/ensure-kit-cron-models.sh
 learnclaw-morning scripts/ensure-learnclaw-morning.sh
 leetcode-daily scripts/ensure-leetcode-daily.sh
-needs-you-digest scripts/ensure-needs-you-digest.sh scripts/doc-door-gate/mail.js
 skills scripts/ensure-skills.sh scripts/skills skills/needs-you skills/secondmate-relay skills/workout-log skills/video-eval skills/youtube-transcript skills/job-queue skills/doc-door skills/learning-record skills/leetcode-daily
 today-brief-fleet scripts/ensure-today-brief-fleet.sh
 video-drop-door scripts/ensure-video-drop-door.sh compose/openclaw-gateway/plugins/video-drop-door

@@ -18,8 +18,7 @@
 # OpenClaw phases (plugin files, shared skills, agents, persona blocks), then
 # the cron rows: skills (every declared skill, secondmate-relay among them, under
 # the one `skills` stamp) before today-brief-fleet (the brief runs its
-# relay.sh), agents before needs-you-digest (the digest checks the
-# reader), and kit-cron-models last so it pins every Kit row the others edit.
+# relay.sh), and kit-cron-models last so it pins every Kit row the others edit.
 
 # The deploy account's Claude Code home and the workspace pointers
 claude-home
@@ -31,7 +30,6 @@ fleet-gate
 intake-door
 agents
 skills
-needs-you-digest
 doc-door
 dev-problem-block
 answer-shape

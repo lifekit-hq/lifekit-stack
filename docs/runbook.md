@@ -1569,14 +1569,12 @@ reports a row not pinned to that account as drift on its model.
 (as `lifekit`, from `/srv/lifekit-stack`) converges them; its `--check`, run by every
 deploy, reports a reader row that allows any tool beyond those two, is bound to a session
 or has a delivery, and a digest whose allow-list is not exactly `read,exec,process`.
-Do not run `scripts/ensure-needs-you-digest.sh` for either row: it predates the
-manifest and resets the digest to no delivery, undoing issue 896. The digest is an agent
+The digest is an agent
 turn pinned to kit's main session (`--session session:agent:kit:main`): the turn runs
 in that conversation and its reply is a message there. Since issue 896,
 `scripts/cron/manifest.yaml` also declares an explicit announce route for it, channel
 `telegram`, account `default`, to the owner chat (`LIFEKIT_TELEGRAM_CHAT`), so the
-reply reaches Telegram and a run's delivery status can read `delivered`; that route
-supersedes the script's no-delivery converge and fail-closed check. (Until issue
+reply reaches Telegram and a run's delivery status can read `delivered`. (Until issue
 751 it was a `current` job with announce delivery and no channel, whose default
 channel `last` resolved through the main session's remembered route; a stored literal
 `last` route failed every run with `Unsupported channel: last`. The explicit channel
@@ -5707,7 +5705,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills` (every skill the manifest declares, under one stamp), `needs-you-digest`, `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills` (every skill the manifest declares, under one stamp), `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.

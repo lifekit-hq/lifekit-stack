@@ -46,6 +46,8 @@ PATTERNS: dict[str, str] = {
 def declared_payloads() -> dict[str, str]:
     """Label -> the text of each declared cron payload (comments stripped)."""
     out = {str(CHECKLIST.relative_to(REPO)): CHECKLIST.read_text()}
+    for message in sorted((REPO / "scripts/cron/messages").glob("*.md")):
+        out[str(message.relative_to(REPO))] = message.read_text()
     for script in sorted((REPO / "scripts").glob("ensure-*.sh")):
         text = script.read_text()
         if not re.search(r"openclaw\s+cron\s+(?:add|edit)\b", text):
@@ -84,7 +86,8 @@ def test_the_declared_payloads_are_all_found():
     found = set(declared_payloads())
     for expected in (
         "scripts/finance-pulse.md",
-        "scripts/ensure-needs-you-digest.sh",
+        "scripts/cron/messages/needs-you-digest.md",
+        "scripts/cron/messages/needs-you-mail-reader.md",
         "scripts/ensure-today-brief-fleet.sh",
     ):
         assert (

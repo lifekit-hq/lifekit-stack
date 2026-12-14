@@ -187,7 +187,6 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-kit-cron-models.sh"],
     ["scripts/ensure-learnclaw-morning.sh"],
     ["scripts/ensure-leetcode-daily.sh"],
-    ["scripts/ensure-needs-you-digest.sh"],
     ["scripts/ensure-skills.sh"],
     ["scripts/ensure-today-brief-fleet.sh"],
     ["scripts/ensure-video-drop-door.sh"],
