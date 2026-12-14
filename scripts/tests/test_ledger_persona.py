@@ -183,6 +183,13 @@ def test_owner_facts_and_pointers_pass(source, ws):
     assert r.returncode == 0 and "in sync" in r.stdout
 
 
+def test_the_profile_page_in_user_md_is_not_scanned(source, ws):
+    args = installed(source, ws)
+    (ws / "USER.md").write_text("# Profile\n\nBuilds DevClaw; used Plaid before.\n")
+    r = run("check", *args)
+    assert r.returncode == 0 and "stale:" not in r.stdout
+
+
 def test_stale_lines_come_before_the_diff(source, ws):
     (ws / "AGENTS.md").write_text("hand edited\n")
     (ws / "skills/project-context").mkdir(parents=True)
