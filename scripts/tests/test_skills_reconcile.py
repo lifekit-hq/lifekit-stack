@@ -559,7 +559,10 @@ def test_every_repo_skill_file_is_declared():
         shipped = {
             str(p.relative_to(src))
             for p in src.rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts and p.name != "README.md"
+            if p.is_file()
+            and "__pycache__" not in p.parts
+            # run on the host, never installed into the gateway
+            and p.name not in ("README.md", "install-jobq-host.sh")
         }
         assert set(row["files"]) == shipped, row["name"]
 

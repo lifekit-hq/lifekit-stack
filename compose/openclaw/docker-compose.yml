@@ -190,6 +190,9 @@ services:
       # socks5h:// or http:// URL or "direct". Empty means the default, the PC
       # relay at socks5h://host.docker.internal:18081.
       LIFEKIT_EGRESS_PROXY: ${LIFEKIT_EGRESS_PROXY:-}
+      # The queue's directory, at the path the host's `jobq` uses (the volume
+      # below), so both name one file.
+      JOBQ_DIR: /var/lib/lifekit/job-queue
       # Days the queue keeps a finished item of each type (runbook, same
       # section). Empty means 14.
       JOBQ_KEEP_DAYS_IDEA: ${JOBQ_KEEP_DAYS_IDEA:-}
@@ -275,6 +278,9 @@ services:
       # in the vault").
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/agents/kit/memory:/home/node/.openclaw/agents/kit/workspace/memory
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}:/home/node/.life-state
+      # The shared job queue, shared with the host's lifekit group (bootstrap-vps.sh;
+      # the gateway runs in it).
+      - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/job-queue:/var/lib/lifekit/job-queue
       # Claude CLI home, used by the claude-cli runtime (the agents run
       # agentRuntime.id "claude-cli" in subscription mode; api mode moves the
       # anthropic/* models to "openclaw", scripts/openclaw-auth/auth-mode.sh,

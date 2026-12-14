@@ -52,8 +52,9 @@ the job's probe host can be reached; the handlers send their downloads
 through it. Nothing here or in a handler knows it is a PC.
 
 Jobs are rows of one SQLite file, jobq.db, in a private directory (JOBQ_DIR,
-default ~/.life-state/job-queue, mode 0700, files 0600), one per <kind>-<key>,
-so a second add of the same key while it waits is "already queued". Every state
+default ~/.life-state/job-queue, mode 0700, files 0600; a directory its group may
+write is shared with that group, keeps its mode and holds 0660 files), one per
+<kind>-<key>, so a second add of the same key while it waits is "already queued". Every state
 change appends an `events` row in the same transaction, and the events stay when
 the job is dropped or pruned (skills/job-queue/data-contract.md). A job is
 queued -> running -> done | failed; a run counts an attempt, and after
@@ -122,6 +123,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -209,8 +211,21 @@ def egress_proxy() -> str | None:
 def root() -> Path:
     d = Path(os.environ.get("JOBQ_DIR") or Path.home() / ".life-state" / "job-queue")
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
-    d.chmod(0o700)
+    if not d.stat().st_mode & stat.S_IWGRP:  # a shared one is the host's to set
+        d.chmod(0o700)
     return d
+
+
+def _open(path: Path, flags: int) -> int:
+    """Open a queue file for writing, creating it if missing: 0660 in a
+    directory shared with its group (the host and the gateway run as two users),
+    else 0600, whatever the umask. Another user's file keeps its mode."""
+    mode = 0o660 if path.parent.stat().st_mode & stat.S_IWGRP else 0o600
+    fd = os.open(path, flags | os.O_WRONLY | os.O_CREAT, mode)
+    st = os.fstat(fd)
+    if st.st_uid == os.geteuid() and stat.S_IMODE(st.st_mode) != mode:
+        os.fchmod(fd, mode)
+    return fd
 
 
 def job_id(kind: str, key: str) -> str:
@@ -222,8 +237,7 @@ def job_id(kind: str, key: str) -> str:
 @contextlib.contextmanager
 def locked():
     d = root()
-    with open(d / LOCK, "a") as f:
-        os.chmod(f.fileno(), 0o600)
+    with os.fdopen(_open(d / LOCK, os.O_APPEND), "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         try:
             yield d
@@ -250,8 +264,8 @@ def _db(d: Path):
     OSError, as a failed file write was."""
     path = d / DB
     try:
-        if not path.exists():  # private from the start; its journal copies the mode
-            os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
+        if not path.exists():  # its mode from the start; the journal copies it
+            os.close(_open(path, 0))
         with contextlib.closing(sqlite3.connect(path, timeout=10)) as con:
             con.executescript(SCHEMA)
             with con:
@@ -328,7 +342,7 @@ def _save(p: _Ref | Path, job: dict, at: float | None = None) -> None:
                 )
         return
     tmp = p.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = _open(tmp, os.O_TRUNC)
     with os.fdopen(fd, "w") as f:
         json.dump(job, f, indent=1, sort_keys=True)
     os.replace(tmp, p)
@@ -727,7 +741,7 @@ def _spawn(d: Path, jid: str, now: float) -> dict:
     so a kill of its starter's process group leaves it be. That is not enough
     under an exec tool's anchor, which kills what its command leaves behind:
     the launcher starts it there (`launcher`)."""
-    fd = os.open(_err(d, jid), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = _open(_err(d, jid), os.O_TRUNC)
     with os.fdopen(fd, "wb") as err:  # the runner's crash, not a closed stream
         p = subprocess.Popen(
             [sys.executable, str(Path(__file__).resolve()), "runner", jid],
@@ -787,7 +801,7 @@ def launcher(poll: float = LAUNCHER_POLL) -> int:
         if _launcher_alive(d):
             return 0
         _save(d / LAUNCHER, {"pid": os.getpid(), "start": _proc_start(os.getpid())})
-    fd = os.open(d / f"{LAUNCHER}.err", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    fd = _open(d / f"{LAUNCHER}.err", os.O_APPEND)
     os.dup2(fd, 2)
     os.close(fd)
     while True:
@@ -889,7 +903,7 @@ def run_handler(jid: str) -> None:
                 return
             job["run"].update(stage=stage, runner_at=began, alive_at=began)
             _save(p, job)
-        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = _open(out, os.O_TRUNC)
         with os.fdopen(fd, "wb") as f:
             proc = subprocess.Popen(
                 [*job["handler"], jid],

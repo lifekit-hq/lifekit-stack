@@ -7,7 +7,7 @@ format). It is the store's one writer; every other actor calls it.
 | --- | --- | --- | --- |
 | job-queue | `/var/lib/lifekit/job-queue` | jobq files | jobq.py |
 
-The directory (0700, files 0600):
+The directory (0700, files 0600; 2770 and 0660 where the host shares it with the `lifekit` group):
 
 | File | Holds |
 | --- | --- |

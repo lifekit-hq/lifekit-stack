@@ -133,6 +133,14 @@ install -d -o "$LIFEKIT_USER" -g "$LIFEKIT_USER" -m 0750 \
   /var/lib/lifekit/tasks \
   /var/lib/lifekit/.curator-proposed
 
+# The shared job queue (skills/job-queue): the gateway and the host's `jobq`
+# write one database, so the lifekit group may write it. setgid keeps a file
+# either side creates in that group. The files are made as their owner, never as
+# root, because group members can write the directory.
+install -d -o "$LIFEKIT_USER" -g "$LIFEKIT_USER" -m 2770 /var/lib/lifekit/job-queue
+sudo -u "$LIFEKIT_USER" touch /var/lib/lifekit/job-queue/jobq.db /var/lib/lifekit/job-queue/.lock
+sudo -u "$LIFEKIT_USER" chmod 0660 /var/lib/lifekit/job-queue/jobq.db /var/lib/lifekit/job-queue/.lock
+
 # ─── Clone the stack repo ─────────────────────────────────────────────────────
 
 if [[ -d "$REPO_DIR/.git" ]]; then
@@ -151,6 +159,13 @@ fi
 
 say "Adding $ADMIN_USER to the $LIFEKIT_USER group"
 ADMIN_USER="$ADMIN_USER" LIFEKIT_GROUP="$LIFEKIT_USER" bash "$REPO_DIR/scripts/admin-group/ensure-admin-group.sh"
+
+# ─── jobq on the host ─────────────────────────────────────────────────────────
+# `jobq` in /usr/local/bin runs the checkout's jobq.py on the gateway's queue.
+# The admin account reaches it through the lifekit group above.
+
+say "Installing the jobq command"
+bash "$REPO_DIR/skills/job-queue/install-jobq-host.sh"
 
 # ─── Host firewall (nftables) ─────────────────────────────────────────────────
 # One nftables table, inet lifekit, loaded at boot by lifekit-firewall.service
