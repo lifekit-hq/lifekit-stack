@@ -8000,13 +8000,14 @@ changes a file the agent reads on its next session and restarts nothing.
 finance-sentry's framework primer (served by its MCP server) is Ledger's only
 big-picture source, so `check` also fails when a retired copy is back in the
 workspace: a `RETIRED_PATHS` entry (`skills/project-context`,
-`repos/finance-sentry`) exists, or a line of `MEMORY.md`, `USER.md` or `SOUL.md`
+`repos/finance-sentry`) exists, or a line of `MEMORY.md` or `SOUL.md`
 matches a `STALE_MARKERS` pattern (the old stack, Plaid, DevClaw, the wiki
 tools, the old repo location, the Kit relay). Each hit prints as a `stale:`
-line before the `AGENTS.md` diff. `SOUL.md` holds Ledger's own text, and
-`MEMORY.md` and `USER.md` are vault pointers that carry no facts, so the three
-are scanned for known markers, never compared with canonical text: only a
-reintroduced copy alerts. A new retired copy is a new entry in either list.
+line before the `AGENTS.md` diff. `SOUL.md` holds Ledger's own text and
+`MEMORY.md` is a vault pointer that carries no facts, so both are scanned for
+known markers, never compared with canonical text: only a reintroduced copy
+alerts. `USER.md` is not scanned: it is the vault's profile page, which the
+deploy writes. A new retired copy is a new entry in either list.
 
 A deploy overwrites a live edit of `AGENTS.md` (the old file is kept as
 `AGENTS.md.pre-persona-install`), so fold any live-only change worth keeping into

@@ -64,9 +64,9 @@ RETIRED_PATHS = {
     "repos/finance-sentry": "retired repo clone; Ledger reads the server "
     "through MCP and sends build asks through the kit-relay note",
 }
-# Ledger's own memory and the owner's facts: pointers to the primer are fine,
-# a restated big picture is not. Daily notes under memory/ are not scanned.
-SCANNED_FILES = ("MEMORY.md", "USER.md", "SOUL.md")
+# Ledger's memory and persona text: pointers to the primer are fine, a restated
+# big picture is not. Daily notes under memory/ are not scanned.
+SCANNED_FILES = ("MEMORY.md", "SOUL.md")
 STACK = "finance-sentry stack detail, the primer owns it"
 SHARED_BLOCK = re.compile(
     r"<!-- lifekit:(dev-problems|receipts):begin -->.*?<!-- lifekit:\1:end -->", re.S
