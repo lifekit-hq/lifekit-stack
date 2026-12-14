@@ -76,13 +76,13 @@ into the image or loaded via `plugins.load.paths` loads untrusted and silently g
   `gh issue develop <n>`.
 - **Commits / PR titles**: conventional commits — release-please parses them into the CHANGELOG.
   Scope = area: `fix(deploy): …`, `feat(skills): …`, `feat(memory-audit): …`.
-- **PRs**: body says what + why and carries a **Validation** section; squash-merge, CI green first.
+- **PRs**: body says what + why and carries a **Validation** section; squash-merge.
 - **Issues**: imperative title, no priority prefix — priority lives in the `P1`/`P2` label. P1
   issues carry traceability → acceptance criteria → shape; P2/P3 stay one-liners until promoted.
 - **Milestones**: `M<n> — <outcome>`, named for the outcome, never a date.
 - **Releases**: release-please maintains the release PR (version + CHANGELOG); the Weekly Release
   workflow merges it Mondays 08:00 UTC (or dispatch manually for "release now").
-- Main is protected in spirit: all changes land via squash-merged PR, CI green first.
+- Main is protected in spirit: all changes land via squash-merged PR.
 - Only `README.md` and `CLAUDE.md` belong at the repo root — durable docs go to `docs/`
   (tool-managed files are the exception: `CHANGELOG.md` + `version.txt` are release-please's,
   `LICENSE` stays, dotfiles/tool configs are fine).
@@ -109,6 +109,8 @@ into the image or loaded via `plugins.load.paths` loads untrusted and silently g
   [lifekit-hq/.github](https://github.com/lifekit-hq/.github) applies. Extra house rule for this
   repo: personal-AI discussions touch personal data — treat details others share in issues with
   discretion.
+- lifekit-vps is production: no daemon restart, no data or volume deletion, no pruning outside the installed prune timer.
+- Green PRs merge themselves; a red PR never merges without Denys's explicit waiver. The exceptions are the release PR, merged by the Weekly Release workflow on Mondays, and Dependabot bumps, which a human merges (`.github/dependabot.yml`).
 
 ## Maintaining this file
 
