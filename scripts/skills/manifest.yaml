@@ -114,6 +114,7 @@ skills:
       SKILL.md: "0644"
       jobq.py: "0755"
       drain-gate.js: "0644"
+      data-contract.md: "0644"
 
   # The document door (docs/runbook.md, "Document door"), in the reader's
   # workspace. Its row and gate are scripts/ensure-doc-door.sh and

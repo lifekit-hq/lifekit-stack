@@ -2358,9 +2358,13 @@ nothing runs ("The fleet store" below).
   `job-queue-drain` in `scripts/cron/manifest.yaml`, and the cron declarations check
   (`scripts/check-cron-declarations.sh`) compares that row's gate with the shipped one. A change
   to either triggers the OpenClaw phases.
-- **Jobs:** one private JSON file per job, `<kind>-<key>.json` (mode 0600) in
-  `~/.life-state/job-queue/` in the gateway, i.e. `/var/lib/lifekit/job-queue/` on the host
-  (mode 0700). A job is keyed by its kind and key (a reel's shortcode, say), so the same reel
+- **Jobs:** one row per job, id `<kind>-<key>`, in one private SQLite file, `jobq.db` (mode
+  0600) in `~/.life-state/job-queue/` in the gateway, i.e. `/var/lib/lifekit/job-queue/` on the
+  host (mode 0700); what it holds is `skills/job-queue/data-contract.md`. Every state change
+  appends an `events` row, kept when the job is dropped or pruned:
+  `jobq.py history <job id> --json` prints them. Jobs from before the database (one
+  `<job id>.json` file each) are moved in once with `jobq.py import-json <that directory>`; until
+  then the queue does not see them. A job is keyed by its kind and key (a reel's shortcode, say), so the same reel
   sent twice is one job; it names the handler command the queue runs, the host its egress pre-check
   connects to (none for a file already here), its payload and a one-line label. Finished jobs are pruned after 14 days
   (`JOBQ_KEEP_DAYS`, or the item type's own setting, "The fleet store"). Nothing about a job's result beyond its first line is kept here, except a
@@ -2370,7 +2374,7 @@ nothing runs ("The fleet store" below).
   (SIGTERM/SIGHUP/SIGINT) records that and kills its handler, and the runner's own stderr is kept in
   `<job id>.err` (0600). When the queue gives up on a job whose runs never recorded an end, the
   job's `result` carries that last error, or says the runner was gone with its stderr.
-- **Reading a killed run** (lifekit-stack#676): `run` in the job file is the runner's own
+- **Reading a killed run** (lifekit-stack#676): `run` in the job is the runner's own
   record. `via` says who started it (`launcher`, or `gate` when no launcher was running);
   `stage` is how far it got (`runner started`, `handler running`, `handler ended`) and
   `alive_at` its last sign of life (once a minute), so `alive_at - runner_at` is how long it
@@ -2516,7 +2520,7 @@ ID=$(docker exec "$G" openclaw cron list --json \
     the next deploy. An open item is never pruned, whatever its type or age.
   - *Where it lives and how a producer reaches it.* The store is the one directory above,
     `/var/lib/lifekit/job-queue/` on the host (0700, the gateway's user), and `jobq.py` in the
-    gateway is its only writer: a producer never writes the files. One on the host (the scout,
+    gateway is its only writer: a producer never writes the store. One on the host (the scout,
     which runs as the admin account in the `docker` group) calls it through
     the gateway (the ops door, the alert producer since lifekit-stack#827, runs the same installed
     script in its own container against the same directory, "Ops door"), resolved with `openclaw_gateway_id` (`scripts/lib/openclaw-gateway.sh`):
@@ -2860,7 +2864,7 @@ restated here. This section is only where this repo enforces it.
 
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
-| Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job file (required for a record-only kind), plus `--type` and `--stage`; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`, with `type` and `stage` when the item has them; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
+| Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job (required for a record-only kind), plus `--type` and `--stage`; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`, with `type` and `stage` when the item has them; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
 | Video intake, jobs | `scripts/video-eval.sh enqueue` (also `backfill`'s `ingest` and `voice` through `video.py`) | the same flags after the link; origin is `VIDEO_EVAL_ORIGIN` | the usual line, then the receipt line; `url` is `video-eval.sh status <id>`, or the report when the item was judged before | the item's normalized link |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
 | Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |
