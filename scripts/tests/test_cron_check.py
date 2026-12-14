@@ -390,6 +390,8 @@ RETIRED_ROWS = (
     # Issue 917: the weekly vault model pass runs from a host timer
     # (scripts/vault-writer); the operator removes its paused live row.
     "memory-vault-cleanup",
+    # Issue 1078: only the shared job queue's drain cron row is retired.
+    "job-queue-drain",
 )
 
 # The seven retired rows the gateway held before the operator step, with their

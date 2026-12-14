@@ -29,13 +29,14 @@
 Some fetches cannot leave from this server (Instagram and YouTube refuse its
 IP), so they go out through an egress: today the owner's PC, reached by the
 yt-tunnel relay. A skill that needs one adds a job here and answers the owner
-at once; a cron row on kit (job-queue-drain, docs/runbook.md "Shared job
-queue") runs its gate every few minutes, and when the egress answers and
-nothing else is running, the gate starts one job: the queue runs the handler
-command the producing skill stored, on its own, for as long as it takes. Once
-the handler has ended, the gate hands kit one turn to answer from what it
-printed, as the owning skill's rules say. So a backlog gathered while the PC
-was off drains, one job and one owner message at a time, once it is on. The
+at once. Nothing runs the gate now: kit's drain cron row is retired
+(docs/runbook.md "Shared job queue"). The queue's side of a drain: when a gate
+run finds the egress answering and nothing else running, it starts one job, and
+the queue runs the handler command the producing skill stored, on its own, for
+as long as it takes. Once the handler has ended, the gate hands kit one turn to
+answer from what it printed, as the owning skill's rules say. So under a
+scheduled gate a backlog gathered while the PC was off drains, one job and one
+owner message at a time, once it is on. The
 queue knows no kinds: a producer brings its own handler and owner skill, and
 the handler reports back with running / finish / retry / release. The agent
 never runs a handler: an agent turn is bounded (its tool calls time out, the

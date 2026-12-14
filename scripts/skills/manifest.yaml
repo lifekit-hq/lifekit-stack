@@ -104,8 +104,8 @@ skills:
         sha256: 1fa6733c37ea6fb51c99ad8fe785e7b7e5f3246c9b980230329d4fb72ed8d4d6
         mode: "0755"
 
-  # The shared job queue (docs/runbook.md, "Shared job queue"). Its drain row,
-  # which runs drain-gate.js, is in scripts/cron/manifest.yaml.
+  # The shared job queue (docs/runbook.md, "Shared job queue"). Its drain cron
+  # row is retired, so nothing runs drain-gate.js.
   - name: job-queue
     agent: kit
     source: managed

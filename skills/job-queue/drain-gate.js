@@ -1,5 +1,5 @@
-// The job-queue drain gate: the trigger script of kit's job-queue-drain cron
-// row (docs/runbook.md, "Shared job queue"). It only asks the queue; the queue
+// The job-queue drain gate: a cron trigger script that no declared row uses now
+// (docs/runbook.md, "Shared job queue"). It only asks the queue; the queue
 // owns every decision, so this stays the same when kinds or the egress change.
 // A ready job fires one agent turn with the job's run instructions appended;
 // an idle queue or an egress that does not answer fires nothing and leaves no

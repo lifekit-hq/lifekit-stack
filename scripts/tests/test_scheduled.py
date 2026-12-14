@@ -495,7 +495,7 @@ def test_the_manifest_lists_every_repo_timer_and_declared_row():
     assert prune["script"] == "scripts/media-prune/media-prune.timer"
     names = {c["name"]: c["script"] for c in doc["cron"]}
     assert set(names.values()) == {"scripts/cron/manifest.yaml"}
-    assert {"ledger-pulse", "needs-you-mail-reader", "job-queue-drain"} <= set(names)
+    assert {"ledger-pulse", "needs-you-mail-reader", "needs-you-digest"} <= set(names)
     agents = {c["name"]: c["agent"] for c in doc["cron"]}
     assert agents["doc-door"] == "reader"
     assert agents["needs-you-digest"] == "kit"
