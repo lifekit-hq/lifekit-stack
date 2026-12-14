@@ -5836,7 +5836,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh`: `video-drop-door`, `fleet-gate`, `intake-door`, `agents`, `skills` (every skill the manifest declares, under one stamp), `doc-door`, `dev-problem-block`, `answer-shape`, `finance-pulse`, `today-brief-fleet`, `leetcode-daily`, `goal-checkin-solved`, `learnclaw-morning`, `kit-cron-models` | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
