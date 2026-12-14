@@ -21,6 +21,7 @@ Fetches feeds with feed2exec (network).
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
 | scout | `~/.local/state/lifekit-scout` | txt, sqlite | scout-fetch.sh |
+| scout | `/var/lib/lifekit/state/scout-candidates` | txt | scout-fetch.sh |
 | fm-inbox | `<home>/state/inbox/*.note` | note files | fm-inbox.sh note |
 
 ### Never touches

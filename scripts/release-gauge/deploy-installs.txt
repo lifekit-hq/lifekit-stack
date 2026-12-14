@@ -40,4 +40,5 @@ today-brief-fleet
 leetcode-daily
 goal-checkin-solved
 learnclaw-morning
+ai-brief
 kit-cron-models

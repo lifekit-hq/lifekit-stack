@@ -57,6 +57,26 @@ rules:
   retired_names: [day-check.sh, nudge.sh, workout-claw]
 
 jobs:
+  - name: ai-brief
+    agent: kit
+    enabled: true
+    display_name: Weekly AI brief
+    description: >-
+      Monday 08:30: at most 10 items from the last 7 days of scout candidates,
+      judged against the career and goals pages, each opened at its source,
+      with what happened, why it matters and a link; an empty week sends
+      nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack).
+    schedule: {cron: "30 8 * * 1", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/ai-brief.md}
+      model: "{{cron_model}}"
+      tools: [read, exec, web_fetch]
+      light_context: true
+      timeout_seconds: 900
+    delivery: {channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
   - name: learnclaw-morning
     agent: learnclaw
     enabled: true
