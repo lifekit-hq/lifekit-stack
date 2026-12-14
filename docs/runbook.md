@@ -1463,10 +1463,10 @@ as `lifekit` on every deploy, which writes over whatever is there:
 | `MEMORY.md` | kit, career, finance, learnclaw | `defaults/workspace-pointers/MEMORY.md`: a pointer to `~/memory/CORE.md`, no facts |
 | `USER.md` | kit, career, finance, learnclaw, reader | the vault page `domains/profile.md`, frontmatter stripped |
 
-OpenClaw truncates `USER.md` at 4000 characters, so a profile page over that,
-missing or empty leaves the files as they are and the step warns. A hand edit, or
-a fact an agent wrote into either file, is rewritten at the next deploy; a durable
-fact goes to its owning vault page. Dreaming, which would promote notes into
+OpenClaw truncates `USER.md` at 4000 characters, so a profile page of 4000 or
+more, missing or with no text leaves every `USER.md` as it is and the step warns.
+A hand edit, or a fact an agent wrote into either file, is rewritten at the next
+deploy; a durable fact goes to its owning vault page. Dreaming, which would promote notes into
 `MEMORY.md`, is off (see [Dreaming off](#dreaming-off-pluginsentriesmemory-coreconfigdreamingenabled)).
 A page edit triggers no deploy: the next one carries it.
 
@@ -2080,19 +2080,10 @@ and the status read is an HTTP GET Kit could always make.
   calendar, mail or PR sections. The step also prints the one-line "Problems: ..." from
   `status_page.problems` (up to three oldest stalled items with owner and age in days, fleet
   publisher README "Problems"), and nothing when there are none.
-- **Kit's `AGENTS.md`** is live host state (`/srv/openclaw/config/agents/kit/workspace/`),
-  merged by hand like the "Needs you" section. Five lines move with this: the
-  host-work line says host work goes to firstmate through the captain inbox, "the main
-  home (`firstmate`)"; the Tools table's dashboard row reads `lifekit-dashboard:8080`
-  (not the old loopback port `127.0.0.1:18790`); the plain-chat answer line also takes
-  `<n> <letter>` for entry `<n>` of the numbered list Kit last sent; the digest
-  line says it posts "Nothing needs you today." when nothing is open and no mail
-  needs you, not `NO_REPLY`; and the Google Workspace section's line that Kit never calls
-  `start_google_auth` and, on a sign-in failure, says so once and points at
-  `docs/google-mcp-setup.md` (since #728 that failure is an H3 call instead, "Kit decides
-  before it asks"). The relay-only door (no `gh issue create` for build asks)
-  is three more lines in the live file: the "Autonomous dev work" bullet, the `ask_user`
-  `answered` bullet and the "Never edit another agent's instructions" rule.
+- **Kit's `AGENTS.md`** is live host state, installed by hand
+  ([Persona layer check](#persona-layer-check)). The relay-only door (no `gh issue
+  create` for build asks) is its "Dev work" section; the answer and digest rules are
+  in the `needs-you` skill, which the deploy installs.
 - **Handoff to the PC:** Kit's "Anything else" section hands a request that needs a
   logged-in site, a purchase or booking, or the desktop to firstmate, which runs it in
   the browser on the owner's PC while it is on; the VPS does only login-free work. Kit
@@ -2100,11 +2091,9 @@ and the status read is an HTTP GET Kit could always make.
   with the note id. It does not hand off what it can do itself or what it is merely
   unsure about, and only the owner's own message triggers it: the relay's cron and
   heartbeat ban stays. `skills/lifekit-router` is not on Kit's path. **Operator step:**
-  as `lifekit`, paste the "Anything else" section of
-  `defaults/agents/kit/workspace/AGENTS.md` over the same section of the live
-  `/srv/openclaw/config/agents/kit/workspace/AGENTS.md` (paste the section, not the
-  whole file: the live file has drifted from the template; no restart, Kit reads it on
-  its next session), then re-run the Deploy line below for the widened `SKILL.md`.
+  install Kit's `AGENTS.md` ([Persona layer check](#persona-layer-check); no restart,
+  Kit reads it on its next session), then re-run the Deploy line below for the widened
+  `SKILL.md`.
 - **Deploy:** `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh`
   (copies `SKILL.md` and `relay.sh` with the other declared skills; no gateway restart). Verify from inside the gateway:
   `docker exec "$G" sh "$S" status | head -c 200`, and one `note <file> firstmate`
@@ -4246,7 +4235,8 @@ cuts it. After that merges, bump the ledger-persona `PIN` and remove the entry.
 
 It prints agent, file, line and kind, never the matched date or identifier, since
 deploy logs of a public repo are public. It also fails when it cannot read the
-profile page or finds no workspace file. Run it by hand (as `lifekit`):
+profile page, finds no identifier on it or finds no workspace file. Run it by hand
+(as `lifekit`):
 
 ```bash
 python3 /srv/lifekit-stack/scripts/check-persona-layers.py
