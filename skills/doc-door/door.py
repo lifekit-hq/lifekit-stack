@@ -959,7 +959,7 @@ def mail_check() -> int:
     Idle only when the reader's own search answers with no messages; a message, an
     error or a reply of an unknown shape wakes the reader, which then runs as it
     always did. An idle answer is stamped in MAIL_IDLE: it leaves no run history,
-    and the digest reads the stamp (mail-idle) instead of "the mail read has not run".
+    so mail-idle prints the stamp for a digest to read in its place.
     """
     at = datetime.now(timezone.utc)
     try:

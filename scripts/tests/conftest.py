@@ -15,6 +15,8 @@ import os
 import shutil
 import tempfile
 
+import pytest
+
 _STAMPS = tempfile.mkdtemp(prefix="lifekit-installed-")
 
 
@@ -24,3 +26,13 @@ def pytest_configure(config):
 
 def pytest_unconfigure(config):
     shutil.rmtree(_STAMPS, ignore_errors=True)
+
+
+@pytest.fixture
+def cron_rows(tmp_path):
+    """Name -> the row `reconcile.py apply` creates from the repo manifest."""
+    import test_cron_reconcile as rc
+
+    box = rc.Box(tmp_path, manifest=None)
+    box.run("apply")
+    return box.jobs()

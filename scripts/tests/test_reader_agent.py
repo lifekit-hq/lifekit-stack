@@ -1,9 +1,8 @@
-"""The two crons that run as the reader agent (scripts/ensure-doc-door.sh and
-scripts/ensure-needs-you-digest.sh), which move onto it only once
-`scripts/agents/reconcile.py --check reader` passes. The reader's own row (cap,
+"""The cron that runs as the reader agent (scripts/ensure-doc-door.sh), which
+moves onto it only once `scripts/agents/reconcile.py --check reader` passes. The reader's own row (cap,
 workspace contract, exec allowlist, agent-to-agent) is test_agents_reconcile.py.
 
-The scripts talk to the gateway only through `docker exec <gateway> openclaw ...`,
+The script talks to the gateway only through `docker exec <gateway> openclaw ...`,
 so the tests put a stateful fake `docker` first on PATH. The tool cap itself is
 proved on a real claude-cli turn by scripts/reader-canary (test_reader_canary.py).
 """
@@ -299,7 +298,6 @@ def make_box(tmp_path, repo=REPO):
                 env={
                     **env,
                     "DOC_DOOR_ALERT_CHAT": "1",
-                    "NEEDS_YOU_ALERT_CHAT": "1",
                     **extra_env,
                 },
                 capture_output=True,
@@ -343,17 +341,15 @@ def test_a_transient_read_failure_never_moves_the_jobs_to_kit(box):
     box.put(
         "jobs",
         [
-            {"id": "job1", "name": "needs-you-mail-reader", "agentId": "reader"},
-            {"id": "job2", "name": "needs-you-digest", "agentId": "kit"},
+            {"id": "job1", "name": "doc-door", "agentId": "reader"},
         ],
     )
-    for name in ("ensure-needs-you-digest.sh", "ensure-doc-door.sh"):
-        done = box.script(name)
-        # 3: the reader check could not run, never "not installed" (5)
-        assert done.returncode == 3, (name, done.stdout, done.stderr)
-        assert "gateway closed" in done.stderr
+    done = box.script("ensure-doc-door.sh")
+    # 3: the reader check could not run, never "not installed" (5)
+    assert done.returncode == 3, (done.stdout, done.stderr)
+    assert "gateway closed" in done.stderr
     assert box.calls() == []
-    assert box.job("needs-you-mail-reader")["agentId"] == "reader"
+    assert box.job("doc-door")["agentId"] == "reader"
 
 
 def test_the_door_job_is_declared_as_the_reader_running_the_allowlisted_door(box):
@@ -445,82 +441,16 @@ def test_a_door_row_that_stays_on_another_agent_is_refused(box):
     assert "agentId='kit', want 'reader'" in done.stderr
 
 
-def test_the_mail_reader_moves_to_the_reader_and_the_digest_stays_on_kit(box):
-    box.put("entry", ENTRY)
-    assert box.run().returncode == 0
-    done = box.script("ensure-needs-you-digest.sh")
-    assert done.returncode == 0, done.stderr
-    edits = {c[2]: c for c in box.calls() if c[:2] == ["cron", "edit"]}
-    reader, digest = box.job("needs-you-mail-reader"), box.job("needs-you-digest")
-    assert reader["agentId"] == "reader" and digest["agentId"] == "kit"
-    assert edits[reader["id"]][edits[reader["id"]].index("--agent") + 1] == "reader"
-    assert set(reader["payload"]["toolsAllow"]) == {
-        "google-workspace__search_gmail_messages",
-        "google-workspace__get_gmail_messages_content_batch",
-    }
-    assert reader["delivery"] == {"mode": "none"}
-
-
-def test_the_digest_is_pinned_to_kits_main_session_with_no_delivery(box):
-    # issue 751: announce resolved "last" through the main session's stored route
-    box.put("entry", ENTRY)
-    assert box.run().returncode == 0
-    box.put("jobs", [{"id": "digest1", "name": "needs-you-digest", "agentId": "kit"}])
-    row = box.get("jobs")[0]
-    row |= {"sessionTarget": "current", "sessionKey": "agent:kit:main"}
-    box.put("jobs", [row])
-    done = box.script("ensure-needs-you-digest.sh")
-    assert done.returncode == 0, done.stderr
-    (edit,) = [c for c in box.calls() if c[:3] == ["cron", "edit", "digest1"]]
-    assert edit[edit.index("--session") + 1] == "session:agent:kit:main"
-    assert "--no-deliver" in edit and "--announce" not in edit
-    assert "--session-key" not in edit and "--clear-session-key" in edit
-    digest = box.job("needs-you-digest")
-    assert digest["sessionTarget"] == "session:agent:kit:main"
-    assert "sessionKey" not in digest
-    assert digest["delivery"] == {"mode": "none"}
-
-
-def test_a_digest_row_that_could_announce_is_refused(box):
-    box.put("entry", ENTRY)
-    assert box.run().returncode == 0
-    done = box.script("ensure-needs-you-digest.sh")
-    assert done.returncode == 0, done.stderr
-    rows = box.get("jobs")
-    for row in rows:
-        if row["name"] == "needs-you-digest":
-            row["delivery"] = {"mode": "announce", "channel": "last"}
-    box.put("jobs", rows)
-    check = box.script("ensure-needs-you-digest.sh", "--check")
-    assert check.returncode == 1
-    assert "delivery.mode='announce', want none" in check.stderr
-    assert "delivery.channel is set" in check.stderr
-
-
-def test_a_mail_reader_row_on_another_agent_is_refused(box):
-    box.put("entry", ENTRY)
-    assert box.run().returncode == 0
-    box.put("jobs", [{"id": "job1", "name": "needs-you-mail-reader", "agentId": "kit"}])
-    box.put("stuck_agent", True)
-    done = box.script("ensure-needs-you-digest.sh")
-    assert done.returncode == 1
-    assert "agentId='kit', want 'reader'" in done.stderr
-    assert not [c for c in box.calls() if c[:2] == ["cron", "add"]]
-
-
 def test_every_declared_job_runs_on_the_policy_model(box):
     box.put("entry", ENTRY)
     assert box.run().returncode == 0
-    for name in ("ensure-doc-door.sh", "ensure-needs-you-digest.sh"):
-        done = box.script(name)
-        assert done.returncode == 0, done.stderr
+    done = box.script("ensure-doc-door.sh")
+    assert done.returncode == 0, done.stderr
     declared = [c for c in box.calls() if c[:2] in (["cron", "add"], ["cron", "edit"])]
-    assert len(declared) >= 6  # an add and an edit each for door, reader, digest
+    assert len(declared) >= 2  # an add and an edit
     for call in declared:
-        # the needs-you rows name their inference account explicitly (issue 770)
-        assert call[call.index("--model") + 1].partition("@")[0] == POLICY_MODEL, call
-    for name in ("doc-door", "needs-you-mail-reader", "needs-you-digest"):
-        assert box.job(name)["payload"]["model"].partition("@")[0] == POLICY_MODEL
+        assert call[call.index("--model") + 1] == POLICY_MODEL, call
+    assert box.job("doc-door")["payload"]["model"] == POLICY_MODEL
 
 
 def test_the_doc_door_gate_is_set_for_the_reader_and_cleared_on_the_kit_rollback(box):
@@ -540,123 +470,3 @@ def test_the_doc_door_gate_is_set_for_the_reader_and_cleared_on_the_kit_rollback
     assert "--clear-trigger" in edit and "--trigger-script" not in edit
     row = box.job("doc-door")
     assert row["agentId"] == "kit" and "trigger" not in row
-
-
-# --- issue 770: the reader carries no key profile ------------------------------------
-
-KEY = "anthropic:api-key"
-SETUP_TOKEN = "anthropic:setup-token"
-
-
-def live_before_770(box, reader_profiles):
-    """The host after #751: both rows on kit, bound to kit's api-key account with
-    the bare model (the gateway lists no account for it), the digest still on the
-    old announce shape, and the reader agent installed."""
-    box.put("entry", ENTRY)
-    assert box.run().returncode == 0
-    box.put("profiles", {"reader": reader_profiles})
-    rows = [
-        {
-            "id": "old-reader",
-            "name": "needs-you-mail-reader",
-            "agentId": "kit",
-            "inferenceBinding": KEY,
-            "sessionTarget": "isolated",
-            "delivery": {"mode": "none", "channel": "last"},
-            "payload": {"model": POLICY_MODEL},
-        },
-        {
-            "id": "digest1",
-            "name": "needs-you-digest",
-            "agentId": "kit",
-            "inferenceBinding": KEY,
-            "sessionTarget": "current",
-            "sessionKey": "agent:kit:main",
-            "delivery": {"mode": "announce", "channel": "last"},
-            "payload": {"model": POLICY_MODEL},
-        },
-    ]
-    box.put("jobs", rows)
-
-
-def test_both_rows_converge_when_the_reader_carries_no_key_profile(box):
-    # the gateway refuses to move the reader row to the reader
-    # (MCP_AUTHORIZATION_RETIRED)
-    live_before_770(box, [SETUP_TOKEN])
-    done = box.script("ensure-needs-you-digest.sh")
-    assert done.returncode == 0, done.stderr
-    assert "the mail reader job stays on kit" in done.stdout
-    # the reader row is the same row, on kit's account, never added again or moved
-    assert not [c for c in box.calls() if c[:2] == ["cron", "add"]]
-    reader, digest = box.job("needs-you-mail-reader"), box.job("needs-you-digest")
-    assert reader["id"] == "old-reader" and reader["agentId"] == "kit"
-    assert reader["payload"]["model"] == f"{POLICY_MODEL}@{KEY}"
-    assert reader["delivery"] == {"mode": "none"}
-    # the digest converges to the new shape on kit's account and reads that row
-    assert digest["id"] == "digest1" and digest["agentId"] == "kit"
-    assert digest["payload"]["model"] == f"{POLICY_MODEL}@{KEY}"
-    assert digest["sessionTarget"] == "session:agent:kit:main"
-    assert "sessionKey" not in digest and digest["delivery"] == {"mode": "none"}
-    assert "openclaw cron runs old-reader " in digest["payload"]["message"]
-    check = box.script("ensure-needs-you-digest.sh", "--check")
-    assert check.returncode == 0, check.stderr
-    assert "ok: cron 'needs-you-mail-reader' (old-reader)" in check.stdout
-
-
-def test_the_mail_reader_moves_to_the_reader_once_it_carries_the_key_profile(box):
-    live_before_770(box, [SETUP_TOKEN])
-    assert box.script("ensure-needs-you-digest.sh").returncode == 0
-    box.put("profiles", {"reader": [SETUP_TOKEN, KEY]})
-    # until the next converge the deploy check reports the row still on kit
-    check = box.script("ensure-needs-you-digest.sh", "--check")
-    assert check.returncode == 1
-    assert "agentId='kit', want 'reader'" in check.stderr
-    done = box.script("ensure-needs-you-digest.sh")
-    assert done.returncode == 0, done.stderr
-    assert not [c for c in box.calls() if c[:2] == ["cron", "add"]]
-    reader = box.job("needs-you-mail-reader")
-    assert reader["id"] == "old-reader" and reader["agentId"] == "reader"
-    assert reader["payload"]["model"] == f"{POLICY_MODEL}@{KEY}"
-    assert box.script("ensure-needs-you-digest.sh", "--check").returncode == 0
-
-
-@pytest.mark.parametrize("name", ["needs-you-mail-reader", "needs-you-digest"])
-def test_check_rejects_a_row_that_names_no_account(box, name):
-    # a bare model names no account on the live row, so --check cannot tell
-    # whether its agent carries the one the row runs on
-    live_before_770(box, [SETUP_TOKEN])
-    assert box.script("ensure-needs-you-digest.sh").returncode == 0
-    rows = box.get("jobs")
-    for row in rows:
-        if row["name"] == name:
-            row["payload"]["model"] = POLICY_MODEL
-    box.put("jobs", rows)
-    check = box.script("ensure-needs-you-digest.sh", "--check")
-    assert check.returncode == 1
-    assert (
-        f"payload.model='{POLICY_MODEL}', want '{POLICY_MODEL}@{KEY}'" in check.stderr
-    )
-
-
-@pytest.mark.parametrize(
-    "reader_profiles,lost,name",
-    [
-        (
-            [SETUP_TOKEN],
-            {"reader": [SETUP_TOKEN], "kit": [SETUP_TOKEN]},
-            "needs-you-mail-reader",
-        ),
-        ([KEY], {"kit": [SETUP_TOKEN]}, "needs-you-digest"),
-    ],
-)
-def test_check_rejects_a_row_on_an_account_its_agent_does_not_carry(
-    box, reader_profiles, lost, name
-):
-    live_before_770(box, reader_profiles)
-    assert box.script("ensure-needs-you-digest.sh").returncode == 0
-    assert box.script("ensure-needs-you-digest.sh", "--check").returncode == 0
-    box.put("profiles", lost)
-    check = box.script("ensure-needs-you-digest.sh", "--check")
-    assert check.returncode == 1
-    assert f"refusing: {name} runs on inference account {KEY}" in check.stderr
-    assert "which agent 'kit' does not carry" in check.stderr

@@ -1054,238 +1054,39 @@ def test_skill_frontmatter_names_its_folder_and_gates_on_ssh_and_curl():
     assert meta["metadata"]["openclaw"]["requires"]["bins"] == ["ssh", "curl"]
 
 
-DIGEST = REPO / "scripts/ensure-needs-you-digest.sh"
-READER = "needs-you-mail-reader"
-READER_TOOLS = {
-    "google-workspace__search_gmail_messages",
-    "google-workspace__get_gmail_messages_content_batch",
-}
-
-FAKE_CRON_DOCKER = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
-state = pathlib.Path(os.environ["FAKE_STATE"])
-args = sys.argv[1:]
-if args[0] == "ps":
-    print("gw123")
-    sys.exit(0)
-cmd = args[args.index("openclaw") + 1:]
-data = json.loads(state.read_text())
-if cmd[:2] == ["config", "get"]:  # agents reconcile.py --check reader: no reader agent here
-    print("Config path not found: " + cmd[2], file=sys.stderr)
-    sys.exit(1)
-if cmd[:2] == ["agents", "list"]:  # the same check's roster: no agent here
-    print("[]")
-    sys.exit(0)
-if cmd[:2] == ["models", "status"]:  # every agent carries the api-key profile
-    print(json.dumps({"auth": {"oauth": {"profiles": [{"profileId": "anthropic:api-key"}]}}}))
-    sys.exit(0)
-if cmd[:2] == ["cron", "list"]:
-    print(json.dumps(data))
-    sys.exit(0)
-if cmd[:2] == ["cron", "enable"]:  # re-enables a paused row; a no-op on these rows
-    sys.exit(0)
-with (state.parent / "calls.jsonl").open("a") as f:
-    f.write(json.dumps(cmd) + "\n")
-if cmd[:2] == ["cron", "add"]:
-    name = cmd[cmd.index("--name") + 1]
-    data["jobs"].append({"id": "reader1" if name == "needs-you-mail-reader" else "job1", "name": name})
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "edit"]:
-    # what the live row reads back as after the edit
-    for job in data["jobs"]:
-        if job["id"] == cmd[2]:
-            job["delivery"] = {"mode": "none" if "--no-deliver" in cmd else "announce"}
-            job["agentId"] = cmd[cmd.index("--agent") + 1]
-            job["sessionTarget"] = cmd[cmd.index("--session") + 1]
-            if "--session-key" in cmd:
-                job["sessionKey"] = cmd[cmd.index("--session-key") + 1]
-            if "--tools" in cmd:
-                job["payload"] = {"toolsAllow": cmd[cmd.index("--tools") + 1].split(",")}
-                if "--model" in cmd:
-                    job["payload"]["model"] = cmd[cmd.index("--model") + 1]
-            if "--message" in cmd:
-                job.setdefault("payload", {})["message"] = cmd[cmd.index("--message") + 1]
-            if "--cron" in cmd:
-                job["schedule"] = {"expr": cmd[cmd.index("--cron") + 1], "tz": cmd[cmd.index("--tz") + 1]}
-            job.update(json.loads(os.environ.get("FAKE_ROW_OVERRIDE", "{}")).get(job["id"], {}))
-    state.write_text(json.dumps(data))
-else:
-    sys.exit("unexpected: " + " ".join(cmd))
-"""
-
-BOTH_ROWS = [
-    {"id": "reader1", "name": READER},
-    {"id": "job1", "name": "needs-you-digest"},
-]
-
-
-def run_digest(tmp_path, jobs, row_override=None, env=None):
-    state = tmp_path / "state.json"
-    if not state.exists():
-        state.write_text(json.dumps({"jobs": jobs}))
-    bindir = tmp_path / "bin"
-    bindir.mkdir(exist_ok=True)
-    write_exec(bindir / "docker", FAKE_CRON_DOCKER)
-    run_env = {
-        **os.environ,
-        "PATH": f"{bindir}:{os.environ['PATH']}",
-        # the reader check reads agent workspaces here, never the live state dir
-        "OPENCLAW_CONFIG_DIR": str(tmp_path / "openclaw"),
-        "FAKE_STATE": str(state),
-        "NEEDS_YOU_ALERT_CHAT": "12345",
-        "FAKE_ROW_OVERRIDE": json.dumps(row_override or {}),
-        **(env or {}),
-    }
-    run_env.pop("DOCKER", None)
-    result = subprocess.run(
-        ["bash", str(DIGEST)],
-        env=run_env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    calls = tmp_path / "calls.jsonl"
-    argvs = (
-        [json.loads(line) for line in calls.read_text().splitlines()]
-        if calls.exists()
-        else []
-    )
-    return result, argvs
-
-
-def message_of(argv):
-    return argv[argv.index("--message") + 1]
-
-
-def tools_of(argv):
-    return set(argv[argv.index("--tools") + 1].split(","))
-
-
-def edit_of(calls, job_id):
-    (edit,) = [c for c in calls if c[:3] == ["cron", "edit", job_id]]
-    return edit
-
-
-def test_digest_converges_an_existing_row_with_the_fleet_read(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    assert [c[:3] for c in calls] == [
-        ["cron", "edit", "reader1"],
-        ["cron", "edit", "job1"],
-    ]
-    message = message_of(edit_of(calls, "job1"))
+def test_digest_prompt_runs_the_digest_script_and_reads_the_reader(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
     digest_cmd = (
         "node /home/node/.openclaw/agents/kit/workspace/skills/"
         "secondmate-relay/needs-you-digest.mjs "
         "/home/node/.openclaw/agents/kit/workspace/needs-you/open.json"
     )
-    assert digest_cmd in message
+    assert digest_cmd in digest
     # the ledger and fleet reads are the script's; the prompt names no relay verb
-    assert not re.findall(r"relay\.sh (\w+)", message)
-    assert "NO_REPLY" not in message
-    assert "the first line is the date" in message
+    assert not re.findall(r"relay\.sh (\w+)", digest)
+    assert "NO_REPLY" not in digest
+    assert "the first line is the date" in digest
+    # the digest reads the reader's latest run by its id, never Gmail itself
+    reader_id = cron_rows["needs-you-mail-reader"]["id"]
+    assert f"openclaw cron runs {reader_id} --limit 1" in digest
+    assert "mail unavailable:" in digest
+    assert "gmail_" not in digest.lower()
 
 
-def test_digest_refuses_a_row_whose_delivery_could_reach_telegram(tmp_path):
-    for override in (
-        {"delivery": {"mode": "announce", "channel": "telegram", "to": "1"}},
-        # the pre-751 shape: announce through the remembered "last" route
-        {"delivery": {"mode": "announce"}},
-        {"delivery": {"mode": "none", "channel": "telegram"}},
-        {"sessionTarget": "current"},
-        {"sessionTarget": "session:agent:kit:telegram:direct:1"},
-        {"sessionKey": "agent:kit:telegram:direct:1"},
-        {"sessionKey": "agent:kit:main:telegram:direct:1"},
-    ):
-        sub = tmp_path / str(len(list(tmp_path.iterdir())))
-        sub.mkdir()
-        result, _ = run_digest(sub, BOTH_ROWS, row_override={"job1": override})
-        assert result.returncode != 0
-        assert "could route outside the chat" in result.stderr
-
-
-def test_digest_accepts_the_in_chat_row_and_says_so(tmp_path):
-    result, _ = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    assert "verified in-chat only" in result.stdout
-
-
-def test_digest_runs_twice_a_day_in_one_row(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    edit = edit_of(calls, "job1")
-    assert edit[edit.index("--cron") + 1] == "0 9,17 * * *"
-    assert edit[edit.index("--tz") + 1] == "Europe/Dublin"
-
-
-def test_mail_reader_runs_before_each_digest_in_an_isolated_silent_session(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    edit = edit_of(calls, "reader1")
-    # 15 minutes before the 09:00 and 17:00 digest runs, not staggered
-    assert edit[edit.index("--cron") + 1] == "45 8,16 * * *"
-    assert edit[edit.index("--tz") + 1] == "Europe/Dublin"
-    assert "--exact" in edit
-    assert edit[edit.index("--session") + 1] == "isolated"
-    assert "--session-key" not in edit
-    # nothing is delivered: the summary only reaches the digest through run history
-    assert "--no-deliver" in edit
-    assert "--announce" not in edit
-
-
-def test_mail_reader_allowlist_is_only_the_two_gmail_read_tools(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    tools = tools_of(edit_of(calls, "reader1"))
-    assert tools == READER_TOOLS
-    for forbidden in (
-        "*",
-        "exec",
-        "process",
-        "write",
-        "edit",
-        "apply_patch",
-        "ask_user",
-        "sessions_send",
-        "sessions_spawn",
-        "message",
-        "group:plugins",
-        "bundle-mcp",
-        "google-workspace__*",
-    ):
-        assert forbidden not in tools
-    # no Gmail write tool, and no other google-workspace tool
-    assert not any(
-        verb in tool for tool in tools for verb in ("send", "draft", "modify", "manage")
-    )
-    message = message_of(edit_of(calls, "reader1"))
-    assert "search_gmail_messages" in message
-    assert "get_gmail_messages_content_batch" in message
-    assert "page_size" in message
+def test_reader_prompt_only_reads_mail(cron_rows):
+    reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
+    assert "search_gmail_messages" in reader
+    assert "get_gmail_messages_content_batch" in reader
+    assert "page_size" in reader
     # the server exposes one write tool (send_gmail_message): send and draft
     # are named as forbidden in the prompt of the only run that has Gmail
-    assert "never send_gmail_message or draft_gmail_message" in message
-    assert "relay.sh" not in message
+    assert "never send_gmail_message or draft_gmail_message" in reader
+    assert "relay.sh" not in reader
 
 
-def test_digest_prompt_no_longer_names_gmail_tools_and_reads_the_reader(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    edit = edit_of(calls, "job1")
-    message = message_of(edit)
-    assert "gmail_" not in message.lower()
-    # the digest reads the reader's latest run by its id
-    assert "openclaw cron runs reader1 --limit 1" in message
-    assert "mail unavailable:" in message
-    # and its own runtime allow-list has no Gmail, ask_user, send or message tool
-    assert tools_of(edit) == {"read", "exec", "process"}
-
-
-def test_digest_and_reader_prompts_share_the_reply_markers(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    reader = message_of(edit_of(calls, "reader1"))
-    digest = message_of(edit_of(calls, "job1"))
+def test_digest_and_reader_prompts_share_the_reply_markers(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
+    reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
     start, end = "<<<MAIL-SECTION", "MAIL-SECTION>>>"
     assert reader.count(start) == 1 and reader.count(end) == 1
     assert "under 1500 characters" in reader
@@ -1298,157 +1099,18 @@ def test_digest_and_reader_prompts_share_the_reply_markers(tmp_path):
     assert "text between the markers, trimmed, is not 'No new mail.'" in digest
 
 
-def test_digest_refuses_a_reader_row_with_more_than_the_gmail_read_tools(tmp_path):
-    for override in (
-        {"payload": {"toolsAllow": ["*"]}},
-        {"payload": {"toolsAllow": sorted(READER_TOOLS) + ["exec"]}},
-        {"payload": {}},
-        {"delivery": {"mode": "announce"}},
-        {"sessionKey": "agent:kit:main"},
-    ):
-        sub = tmp_path / str(len(list(tmp_path.iterdir())))
-        sub.mkdir()
-        result, calls = run_digest(sub, BOTH_ROWS, row_override={"reader1": override})
-        assert result.returncode != 0
-        assert "the mail reader could do more than read mail" in result.stderr
-        # the digest is never pointed at a reader that failed the check
-        assert not [c for c in calls if c[:3] == ["cron", "edit", "job1"]]
-
-
-def agent_of(argv):
-    return argv[argv.index("--agent") + 1]
-
-
-def test_the_mail_reader_stays_on_kit_until_the_reader_agent_is_installed(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    assert "reader agent not installed" in result.stdout
-    assert agent_of(edit_of(calls, "reader1")) == "kit"
-    assert agent_of(edit_of(calls, "job1")) == "kit"
-
-
-def test_the_mail_reader_moves_to_the_reader_and_the_digest_stays_on_kit(tmp_path):
-    result, calls = run_digest(
-        tmp_path, BOTH_ROWS, env={"NEEDS_YOU_READER_AGENT": "reader"}
-    )
-    assert result.returncode == 0, result.stderr
-    reader = edit_of(calls, "reader1")
-    assert agent_of(reader) == "reader" and tools_of(reader) == READER_TOOLS
-    digest = edit_of(calls, "job1")
-    assert agent_of(digest) == "kit"
-    assert "agent:reader" in result.stdout
-
-
-def test_digest_refuses_a_reader_row_that_runs_as_another_agent(tmp_path):
-    result, _ = run_digest(
-        tmp_path,
-        BOTH_ROWS,
-        row_override={"reader1": {"agentId": "kit"}},
-        env={"NEEDS_YOU_READER_AGENT": "reader"},
-    )
-    assert result.returncode != 0
-    assert "agentId='kit', want 'reader'" in result.stderr
-
-
-def test_digest_refuses_a_row_with_a_wider_tool_list(tmp_path):
-    result, _ = run_digest(
-        tmp_path, BOTH_ROWS, row_override={"job1": {"payload": {"toolsAllow": ["*"]}}}
-    )
-    assert result.returncode != 0
-    assert "needs-you-digest payload.toolsAllow" in result.stderr
-
-
-def test_digest_runs_on_sonnet_and_refuses_a_row_on_another_model(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    for verb in ("edit",):
-        digest_edit = [c for c in calls if c[:3] == ["cron", verb, "job1"]][0]
-        assert (
-            digest_edit[digest_edit.index("--model") + 1]
-            # pinned to its inference account (issue 770)
-            == "anthropic/claude-sonnet-5-5@anthropic:api-key"
-        )
-    sub = tmp_path / "other"
-    sub.mkdir()
-    result, _ = run_digest(
-        sub,
-        BOTH_ROWS,
-        row_override={
-            "job1": {
-                "payload": {"toolsAllow": ["read", "exec", "process"], "model": "opus"}
-            }
-        },
-    )
-    assert result.returncode != 0
-    assert "needs-you-digest payload.model" in result.stderr
-
-
-def test_digest_all_clear_line_yields_to_mail_that_needs_the_owner(tmp_path):
-    result, calls = run_digest(tmp_path, BOTH_ROWS)
-    assert result.returncode == 0, result.stderr
-    message = message_of(edit_of(calls, "job1"))
+def test_digest_all_clear_line_yields_to_mail_that_needs_the_owner(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
     all_clear = "'Nothing needs you today.'"
-    assert message.count(all_clear) == 1
-    at = message.index(all_clear)
+    assert digest.count(all_clear) == 1
+    at = digest.index(all_clear)
     # the delivered rule that introduces the all-clear line, up to its end
-    start = message.rindex(". ", 0, at) + 2
-    rule = message[start : message.index(". No preamble", at)]
+    start = digest.rindex(". ", 0, at) + 2
+    rule = digest[start : digest.index(". No preamble", at)]
     # it yields to the Mail section: an empty ledger and fleet with mail that
     # needs a reply never prints the line above the Mail line
     assert "mail section lists a message that needs you" in rule
     assert "line is left out" in rule
-
-
-def test_digest_creates_missing_rows_with_the_same_messages(tmp_path):
-    result, calls = run_digest(tmp_path, [])
-    assert result.returncode == 0, result.stderr
-    reader_add, reader_edit, add, edit = calls
-    assert reader_add[:2] == ["cron", "add"]
-    assert reader_add[reader_add.index("--name") + 1] == READER
-    assert tools_of(reader_add) == READER_TOOLS
-    assert "--no-deliver" in reader_add
-    assert reader_edit[:3] == ["cron", "edit", "reader1"]
-    assert message_of(reader_add) == message_of(reader_edit)
-    assert add[:2] == ["cron", "add"]
-    assert add[add.index("--name") + 1] == "needs-you-digest"
-    assert tools_of(add) == {"read", "exec", "process"}
-    assert edit[:3] == ["cron", "edit", "job1"]
-    assert message_of(add) == message_of(edit)
-    assert not re.findall(r"relay\.sh (\w+)", message_of(add))
-    assert "needs-you-digest.mjs" in message_of(add)
-
-
-def test_digest_row_description_and_verify_hint_keep_their_quoted_phrase(tmp_path):
-    result, calls = run_digest(tmp_path, [])
-    assert result.returncode == 0, result.stderr
-    for add in (c for c in calls if c[:2] == ["cron", "add"]):
-        assert add[add.index("--description") + 1].endswith(
-            "Declared by scripts/ensure-needs-you-digest.sh (source: lifekit-stack)."
-        )
-        # every argument is a flag or the value of the flag before it: no stray words
-        switches = {
-            "--announce",
-            "--json",
-            "--exact",
-            "--light-context",
-            "--no-deliver",
-        }
-        stray = [
-            arg
-            for prev, arg in zip(add[2:], add[3:], strict=False)
-            if not arg.startswith("--")
-            and (prev in switches or not prev.startswith("--"))
-        ]
-        assert stray == []
-    add = calls[2]
-    assert add[add.index("--description") + 1].endswith(
-        'says "Nothing needs you today." when none are. '
-        "Declared by scripts/ensure-needs-you-digest.sh (source: lifekit-stack)."
-    )
-    assert (
-        'posts "Nothing needs you today." while the ledger and the fleet'
-        in result.stdout
-    )
 
 
 def test_gateway_mounts_the_relay_key_read_only_and_names_the_host():

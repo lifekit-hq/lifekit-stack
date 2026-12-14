@@ -144,7 +144,7 @@ def test_a_bad_argument_is_a_usage_error_not_drift(tmp_path):
     assert r.returncode == 2 and "usage:" in r.stderr
 
 
-# --- the reader's two declarations: doc-door and the needs-you mail pair ------------
+# --- the reader's declaration: doc-door ----------------------------------------------
 
 
 @pytest.fixture
@@ -159,7 +159,6 @@ def reader_box(tmp_path):
     "script,job",
     [
         ("ensure-doc-door.sh", "doc-door"),
-        ("ensure-needs-you-digest.sh", "needs-you-digest"),
     ],
 )
 def test_the_reader_jobs_check_drift_then_agreement(reader_box, script, job):
@@ -184,27 +183,10 @@ def test_a_doc_door_row_left_on_kit_is_drift(reader_box):
     assert_drift(r, "agentId='kit', want 'reader'")
 
 
-def test_a_mail_reader_without_its_gate_is_drift(reader_box):
-    # the gate needs door.py in the reader's workspace, which ensure-doc-door.sh installs
-    assert reader_box.script("ensure-doc-door.sh").returncode == 0
-    assert reader_box.script("ensure-needs-you-digest.sh").returncode == 0
-    assert_agrees(
-        reader_box.script("ensure-needs-you-digest.sh", "--check"), "needs-you-digest"
-    )
-    jobs = reader_box.get("jobs")
-    (row,) = [j for j in jobs if j["name"] == "needs-you-mail-reader"]
-    row.pop("trigger", None)
-    reader_box.put("jobs", jobs)
-    r = reader_box.script("ensure-needs-you-digest.sh", "--check")
-    assert_drift(r, "trigger is not the mail.js gate")
-
-
 @pytest.mark.parametrize(
     "script,row,job",
     [
         ("ensure-doc-door.sh", "doc-door", "doc-door"),
-        ("ensure-needs-you-digest.sh", "needs-you-mail-reader", "needs-you-digest"),
-        ("ensure-needs-you-digest.sh", "needs-you-digest", "needs-you-digest"),
     ],
 )
 def test_a_reader_row_on_the_model_with_its_account_agrees(
@@ -234,8 +216,6 @@ def test_a_reader_row_on_the_model_with_its_account_agrees(
     "script,row",
     [
         ("ensure-doc-door.sh", "doc-door"),
-        ("ensure-needs-you-digest.sh", "needs-you-mail-reader"),
-        ("ensure-needs-you-digest.sh", "needs-you-digest"),
     ],
 )
 def test_a_hand_moved_reader_row_schedule_is_drift(
@@ -248,16 +228,6 @@ def test_a_hand_moved_reader_row_schedule_is_drift(
     live["schedule"][field] = value
     reader_box.put("jobs", jobs)
     assert_drift(reader_box.script(script, "--check"), needle)
-
-
-def test_the_digest_without_an_owner_chat_id_cannot_check(reader_box, tmp_path):
-    env_file = tmp_path / "no-chat.env"
-    env_file.write_text("SOMETHING_ELSE=1\n")
-    no_chat = {"NEEDS_YOU_ALERT_CHAT": "", "ENV_FILE": str(env_file)}
-    r = reader_box.script("ensure-needs-you-digest.sh", "--check", **no_chat)
-    assert r.returncode == 3, (r.stdout, r.stderr)
-    assert "no owner chat id for the failure alert" in r.stderr
-    assert reader_box.script("ensure-needs-you-digest.sh", **no_chat).returncode == 1
 
 
 def test_a_refused_door_edit_is_still_drift_under_check(reader_box):
@@ -388,8 +358,6 @@ SCRIPT_ROWS = {
     "goal-weekly-checkin": "ensure-goal-checkin-solved.sh",
     "learnclaw-morning": "ensure-learnclaw-morning.sh",
     "leetcode-daily": "ensure-leetcode-daily.sh",
-    "needs-you-digest": "ensure-needs-you-digest.sh",
-    "needs-you-mail-reader": "ensure-needs-you-digest.sh",
     "today-brief": "ensure-today-brief-fleet.sh",
 }
 

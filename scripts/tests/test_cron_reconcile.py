@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 RECONCILE = REPO / "scripts/cron/reconcile.py"
@@ -523,6 +524,57 @@ def test_the_repo_manifest_applies_to_an_empty_store(tmp_path):
     # hand-made rows' too.
     assert (box.state / "gates/doc-door/scan.js").is_file()
     assert (box.state / "gates/ledger-pulse/gate.js").is_file()
+
+
+def test_both_needs_you_rows_are_created_on_an_empty_store(tmp_path):
+    box = Box(tmp_path, manifest=None)
+    r = box.run("apply")
+    jobs = box.jobs()
+    reader, digest = jobs["needs-you-mail-reader"], jobs["needs-you-digest"]
+    owner_route = {"channel": "telegram", "accountId": "default", "to": OWNER}
+    assert reader["delivery"] == {"mode": "none"}
+    assert "failureAlert" not in reader  # none declared
+    assert digest["delivery"] == {
+        "mode": "announce",
+        **owner_route,
+        "bestEffort": False,
+    }
+    assert digest["failureAlert"] == {"after": 1, "mode": "announce", **owner_route}
+    assert set(reader["payload"]["toolsAllow"]) == {
+        "google-workspace__search_gmail_messages",
+        "google-workspace__get_gmail_messages_content_batch",
+    }
+    assert set(digest["payload"]["toolsAllow"]) == {"read", "exec", "process"}
+    # the digest reads the reader row this run created
+    assert (
+        f"openclaw cron runs {reader['id']} --limit 1" in digest["payload"]["message"]
+    )
+    t = table(subprocess.CompletedProcess([], 0, r.stdout.split("after apply")[1], ""))
+    assert t["needs-you-mail-reader"][0] == t["needs-you-digest"][0] == "ok"
+
+
+def test_a_mail_gate_declared_on_the_reader_row_is_held_to_mail_js(tmp_path):
+    # The repo declares the row ungated until it moves to the reader agent. With
+    # that move declared, a live gate that is not the repo's mail.js is drift.
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "needs-you-mail-reader"]
+    path = "gates/needs-you-mail/mail.js"
+    source = "scripts/doc-door-gate/mail.js"
+    row["agent"] = "reader"
+    row["trigger"] = {
+        "script": f"/home/node/.openclaw/{path}",
+        "source": source,
+        "install": [{"source": source, "path": path}],
+    }
+    box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
+    box.converged()
+    gate = (REPO / source).read_text()
+    assert box.jobs()[row["name"]]["trigger"] == {"script": gate}
+    box.edit(row["name"], trigger={"script": "// an older mail.js"})
+    r = box.run("--check")
+    assert table(r)[row["name"]][0] == "drift", r.stdout
+    box.run("apply")
+    assert box.jobs()[row["name"]]["trigger"] == {"script": gate}
 
 
 def test_the_digest_announces_to_the_owner_on_telegram(tmp_path):
