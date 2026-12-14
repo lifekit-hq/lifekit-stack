@@ -2425,9 +2425,10 @@ store" below).
     `compose/openclaw/docker-compose.yml` passes them to the gateway, so a change recreates it on
     the next deploy. An open item is never pruned, whatever its type or age.
   - *Where it lives.* The store is the one directory above, `/var/lib/lifekit/job-queue/` on
-    the host (0700, the gateway's user), and `jobq.py` in the gateway is its only writer. No
-    producer in this stack writes to it since lifekit-stack#1086: the video doors, the scout
-    judge's claim and the ops door were the last.
+    the host (0700, the gateway's user), and `jobq.py` is its only writer, run in the gateway
+    and, against the same directory, in the ops door's container ("Ops door"). No producer in
+    this stack writes to it since lifekit-stack#1086: the video doors, the scout judge's claim
+    and Grafana's alert notices to the ops door were the last.
 
 ### Video evaluation
 
@@ -3930,6 +3931,10 @@ sudo bash -c 'cd "$1" && find . -name node_modules -prune -o \
     mkdir -p "$2/$d" && cp -a --update=none "$d/." "$2/$d/"
   done' _ "$old" /srv/openclaw/config
 sudo chown -R 1000:1000 /srv/openclaw/config
+
+# 4. ops-door bind-mounts a directory under config: restart it off the old one
+sudo docker restart "$(sudo docker ps -aq --filter label=com.docker.compose.project=compose \
+  --filter label=com.docker.compose.service=ops-door)"
 ```
 
 Step 2 stops at its first failure: do not go on unless it printed the plugin
@@ -5435,7 +5440,7 @@ minutes from `lifekit-ready-gauge.timer` as the admin account and writes
 `lifekit.contract.ready.via: edge` paths skipped, as in
 `scripts/platform-contract.py`) it GETs the path on the container's address and
 port and reads 1 for a 2xx that is not HTML. The Docker healthcheck may probe a
-different path (notify-relay's is `/health`), which is why the container rules
+different path (ops-door's is `/health`), which is why the container rules
 alone missed a 503 `/ready`. A stopped container also fires
 `container-stopped-or-vanished`; the two resolve together. If `docker` errors
 the script exits nonzero without rewriting the file and *textfile metrics are
@@ -5572,7 +5577,8 @@ with `scripts/lib/install-stamp.sh <component>`, which writes
 `/var/lib/lifekit/installed/<component>` as `{"commit": "<checkout HEAD>", "at": "<UTC>"}`.
 A `--check`, `--print` or dry run, a skip (no gateway, no agent), a subset run (agent
 arguments, `--files`) and a failed install write none, so the stamp only moves on a real install; a re-run at the same commit leaves it (and its
-`at`, the first install of that commit) as it was.
+`at`, the first install of that commit) as it was. `ensure-ops-door.sh` only checks, so it has
+no stamp.
 
 The collector's `installed` section reads `scripts/release-gauge/components.txt` at `origin/main` of the deploy
 checkout (`/srv/lifekit-stack`; `RELEASE_STACK_REPO`, `RELEASE_STACK_REF` and
@@ -8760,21 +8766,61 @@ still uses it.
 
 ## Ops door
 
-Retired (lifekit-stack#1086): the `ops-door` compose service turned Grafana's alert notices
-into `alert` items on the job queue, and the queue is retired. Its service, contact point,
-route and scrape job are gone. Grafana's notification policy is unchanged otherwise: critical
-alerts page Telegram and every other alert shows in Grafana only. `alert` items already in the
-store stay there.
+The alert door of the fleet store (decision 0019, lifekit-stack#827, on #834): the
+`ops-door` compose service (`compose/ops-door/`, `:8097`, internal-only, 128m) writes one
+`alert` item per fingerprint of the alert notices POSTed to it into the fleet store ("The fleet
+store" under the job queue). Since lifekit-stack#1086 no Grafana route or contact point sends to
+the door, so no alert becomes a fleet-store item; warning alerts are visible only in Grafana.
+The service stays deployed until a later change removes it. The envelope on each item and the
+receipt in each reply (`{id, url, state}`) are the build-standards entry "Envelope and receipt
+at every door" (vault, 2026-11-16); the receiver enforces it where the item is made and this
+section does not restate it.
 
-**Host steps, once, after the merge has deployed** (the deploy does not remove a dropped
-service's container):
+What it does, per alert fingerprint (alert name plus identifying labels;
+`severity` and `grafana_folder` are left out so a re-grading does not fork an
+incident). The item id is `alert-<12 hex of the fingerprint>`:
 
-```bash
-docker rm -f compose-ops-door-1
-```
+- **First firing** opens the item: origin `grafana`, owner `firstmate` (`OPS_DOOR_OWNER`),
+  class `ops`, the readable fingerprint, thread `ops-door:<id>`, and an acceptance line that
+  carries the severity and the runbook line (the alert's `runbook_url` annotation, else
+  "Alert remedies" below). The severity, runbook, summary, description and labels are also
+  kept in the item's label and payload; `jobq.py list --json` shows the envelope only, which
+  is why the acceptance carries them.
+- **A repeat** on the open item adds a count (`repeats`) and the latest occurrence, in the
+  store; the receiver keeps no state of its own, so a restart loses nothing.
+- **A resolve** closes the open item as `completed`. A resolve with no open item (a restart
+  of Grafana, a notice that arrived twice) is ignored.
+- **A firing after a close** reopens the item (`reopens`), the same fingerprint.
+- **A malformed payload** (no alerts list, an alert with no name or an unknown status) is
+  refused whole with 400, before any alert in it is applied; Grafana's retry cannot fix it,
+  so it shows as `ops_door_events_total{outcome="malformed"}`. A store failure is 502, which
+  Grafana retries.
 
-The deploy's Grafana reload deletes the `ops-door` contact point (`deleteContactPoints` in
-`contact-points.yml.tmpl`); check it is gone under Alerting, Contact points.
+The door runs the installed queue script (`skills/job-queue`, mounted read-only at
+`/opt/job-queue`) against the store directory (`/var/lib/lifekit/job-queue`, mounted
+read-write at `/jobq-store`); the container's `node` user is uid 1000, the gateway's user, so
+the 0700 directory is its own. `jobq.py` stays the only writer and takes its own lock. The
+door holds no credential.
+
+**Host steps (once, in this order).** The queue's own install comes first
+(`scripts/ensure-skills.sh`, run by the deploy); the deploy goes red at "ops door:
+receiver live" until the store directory and the script are in place.
+
+0. The deploy creates the store directory (`/var/lib/lifekit/job-queue`, the `lifekit`
+   account's uid 1000, mode 0700, matching `jobq.py`'s own `mkdir`) before `compose up`, so a
+   fresh install does not leave Docker to create it root-owned; nothing to do by hand. It
+   does the same for the script's mount source, `<gateway config dir>/skills/job-queue` (0755).
+1. Merge; the deploy rebuilds and recreates `ops-door` (python3 is in the image now) and
+   reloads Grafana's provisioning. Nothing is minted or placed: delete
+   `OPS_DOOR_GITHUB_TOKEN` and `OPS_DOOR_*` threshold/spool lines from the master file if
+   they were ever set. The deploy's check is `scripts/ensure-ops-door.sh`: `/ready` is 200
+   (the script runs and the store directory takes writes) and `POST /alerts` accepts an empty
+   notice and refuses a malformed one.
+
+`/ready` going red (the queue script or the directory missing or not
+writable) turns the next deploy red and shows as a failing `ops-door` target. Logs are JSON
+with a trace id; `/metrics` carries `ops_door_events_total{outcome=...}`
+(`firing`, `repeat`, `reopened`, `resolved`, `ignored`, `malformed`, `errors`).
 
 **Retired alert paths (lifekit-stack#843).** The `alert-inbox` poller (its notes were the alert
 half of the fm-inbox) and the `ops-door-escalate` timer with its escalation spool are gone from

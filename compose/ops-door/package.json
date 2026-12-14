@@ -1,0 +1,9 @@
+{
+  "name": "ops-door",
+  "private": true,
+  "type": "module",
+  "description": "Alertmanager/Grafana webhook receiver that writes and closes alert items in the fleet store. No dependencies.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

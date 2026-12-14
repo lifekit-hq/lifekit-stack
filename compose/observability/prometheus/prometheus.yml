@@ -100,6 +100,13 @@ scrape_configs:
         regex: "[^;].*|;[^;].*|;;(?:\
           notify_relay_telegram_sends_total)"
 
+  # ops-door's notice counters (platform contract). `default` network.
+  - job_name: ops-door
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['ops-door:8097']
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
+
   # learn-mcp's request and tool-call counters (platform contract). Its own
   # project, reached over lifekit-shared. file_sd, not static: the service is
   # off until its token is placed, and a static target for an absent service

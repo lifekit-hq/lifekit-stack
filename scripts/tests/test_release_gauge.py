@@ -558,6 +558,7 @@ def test_the_report_fails_distinctly_when_the_stamps_cannot_be_read(tmp_path, st
 # --- the stamp and who writes it ------------------------------------------------
 
 STAMP = REPO / "scripts/lib/install-stamp.sh"
+NOT_DEPLOYING = {"ensure-ops-door.sh"}  # checks the ops door; installs nothing
 STAMP_CALL = re.compile(r"lib/install-stamp\.sh\"? ([a-z0-9-]+)")
 
 
@@ -568,7 +569,7 @@ def installers():
             *REPO.glob("scripts/ensure-*.sh"),
             *REPO.glob("scripts/*/install-*.sh"),
         ]
-        if p != STAMP
+        if p.name not in NOT_DEPLOYING and p != STAMP
     )
 
 
