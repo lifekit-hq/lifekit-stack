@@ -4130,10 +4130,15 @@ separate mount and stays where it is.
 
 Then start the old image. The archive carries neither `npm/`, where official
 plugins are installed, nor any plugin `node_modules`, so reinstall each official
-plugin noted in step 2, at the old version:
+plugin noted in step 2, at the old version. The gateway is already stopped, as
+`--confirm` requires; run that line only if `recover-lock --json` reports
+`present`:
 
 ```bash
 sudo docker tag lifekit-openclaw:prev lifekit-openclaw:local
+oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway gateway recover-lock --json
+oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
+  gateway recover-lock --confirm "<confirmation>"
 oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway doctor
 oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
   plugins install "@openclaw/<id>@<old-version>" --force
