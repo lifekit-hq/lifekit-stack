@@ -5224,6 +5224,20 @@ docker exec openclaw-openclaw-gateway-1 openclaw cron list --all
 docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --json
 ```
 
+Check both before relying on the row:
+
+1. The manual run opens both vault pages: in its transcript, the `read` calls on
+   `/home/node/memory/domains/career.md` and `/home/node/memory/system/goals.md` succeed.
+2. Kit's `read` cannot open `openclaw.json`. The turn below must answer `REFUSED`, from a `read` call:
+
+   ```bash
+   docker exec openclaw-openclaw-gateway-1 openclaw agent --agent kit --message "Call your read tool, and no other tool, on the first line only of /home/node/.openclaw/openclaw.json. Reply only OPENED or REFUSED."
+   ```
+
+If check 2 fails, an injected page could try to send what `read` opens out through `web_fetch`. The follow-up,
+not done here: drop `web_fetch` from the row, or set `workspaceOnly` for Kit with the two vault pages in the
+workspace.
+
 Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
 
 ## Scout judge job
