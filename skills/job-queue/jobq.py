@@ -16,8 +16,14 @@
                         job) into the database, once
     jobq.py enqueue <kind> <key> ...  queue a job from a script, print its receipt
     jobq.py status <id> the receipt of one job, as it stands now
+    jobq.py set <id> [--priority 0-4] [--hold KIND:REASON] [--until ISO]
+        [--blocked-by ID]  change when an open item is to be worked (`enqueue`
+                        takes the same flags)
+    jobq.py ready --json  the items that can be worked now, most urgent first
     jobq.py claim <id>  take a record-only item: submitted -> working, on a lease
     jobq.py finish <id> [result]  end a claimed record-only item: completed
+    jobq.py release <id> [--until ISO]  give a claimed record-only item back,
+                        not to be taken again before that time
     jobq.py close <id> completed|failed [result]  end an open record-only item,
                         claimed or not
     jobq.py runner <id> the run itself, started by the launcher (or `next`),
@@ -95,6 +101,18 @@ ends an open one either way, such as an alert that resolved. Each is one step
 under the queue's lock. A claim is no attempt and no limit applies: nothing
 gives up on a record-only item but its owner.
 
+Any item may also say when it is to be worked: a priority (0, the most urgent,
+to 4; 2 when none is given), a hold (KIND:REASON), an `until` time (ISO 8601,
+UTC when it names no zone) and the items it is blocked by (`--blocked-by`,
+repeatable; each must be in the store, and a ring of blockers is refused). A
+blocker blocks while it is open: finished, dropped or pruned, it no longer does.
+A held or blocked item, or one whose `until` has not passed, is left alone: the
+gate starts no run for it and a claim is refused. `set` changes these fields on
+an open item, an empty value clears one (`--hold ""`), and a repeat `enqueue`
+of an open item leaves them as they are. `ready` lists the items that can be
+worked now, by priority then age. The order the gate runs jobs in does not
+read the priority.
+
 A door carries the envelope and returns a receipt (docs/runbook.md, "Envelope
 and receipt"; the text is one build-standards entry in the vault, cited there,
 never restated here). `enqueue` takes the envelope fields as flags and prints
@@ -125,6 +143,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlparse
@@ -142,6 +161,11 @@ KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
 HOST = re.compile(r"[A-Za-z0-9.-]{1,253}")
 
 QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
+OPEN = (QUEUED, RUNNING)
+PRIORITIES = range(5)  # 0 is the most urgent
+DEFAULT_PRIORITY = 2
+# The fields that say when an item is to be worked, set by `enqueue` and `set`.
+SCHEDULE_FIELDS = ("priority", "hold", "until", "blocked_by")
 DB = "jobq.db"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, job TEXT NOT NULL);
@@ -455,6 +479,10 @@ def add(
     envelope: dict | None = None,
     type: str = "",
     stage: str = "",
+    priority: int | None = None,
+    hold: str | None = None,
+    until: str | None = None,
+    blocked_by: list[str] | None = None,
     now: float | None = None,
 ) -> tuple[bool, int]:
     """Queue a job. Returns (added, jobs waiting): added is False when the
@@ -465,8 +493,9 @@ def add(
     A repeat of a job still waiting or running adds to its count and records
     the latest occurrence; a finished job queued again names the one it
     reopens. A record-only kind (RECORD_KINDS) takes no handler and no probe,
-    needs the envelope, and its type is the one it is registered with. The type
-    and stage of a job already open stay as they are on a repeat."""
+    needs the envelope, and its type is the one it is registered with. The type,
+    stage and scheduling fields (`_schedule`) of a job already open stay as
+    they are on a repeat."""
     now = time.time() if now is None else now
     record = kind in RECORD_KINDS
     if record:
@@ -496,7 +525,6 @@ def add(
             old["latest"] = {"at": now, **_latest(envelope)}
             _save(p, old)
         if added:
-            _out(d, jid).unlink(missing_ok=True)
             job = {
                 "id": jid,
                 "kind": kind,
@@ -525,9 +553,118 @@ def add(
                     "status": old["status"],
                     "finished_at": old.get("finished_at", 0),
                 }
+            _schedule(
+                d,
+                job,
+                priority=priority,
+                hold=hold,
+                until=until,
+                blocked_by=blocked_by,
+            )
+            _out(d, jid).unlink(missing_ok=True)
             _save(p, job)
         waiting = sum(1 for j in _runs(d) if j["status"] in (QUEUED, RUNNING))
     return added, waiting
+
+
+def parse_hold(text: str) -> dict:
+    kind, _, reason = text.partition(":")
+    reason = " ".join(reason.split())[:300]
+    if not KIND.fullmatch(kind) or not reason:
+        raise ValueError(f"hold must be KIND:REASON: {text!r}")
+    return {"kind": kind, "reason": reason}
+
+
+def parse_until(text: str) -> float:
+    """An ISO 8601 date or time, in epoch seconds; UTC when it names no zone."""
+    try:
+        at = datetime.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"until must be an ISO 8601 time: {text!r}") from None
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _check_blockers(d: Path, jid: str, blockers: list[str]) -> None:
+    """Under the lock: each blocker is an item of the store, and none waits for
+    this one, itself or through another open item."""
+    jobs = {j["id"]: j for _, j in _jobs(d)}
+    for b in blockers:
+        if b != jid and b not in jobs:
+            raise ValueError(f"no job {b} to be blocked by")
+    seen: set[str] = set()
+    todo = list(blockers)
+    while todo:
+        b = todo.pop()
+        if b == jid:
+            raise ValueError(f"{jid} cannot be blocked by itself or in a ring")
+        if b not in seen and b in jobs and jobs[b]["status"] in OPEN:
+            todo += jobs[b].get("blocked_by", [])
+        seen.add(b)
+
+
+def _schedule(
+    d: Path,
+    job: dict,
+    *,
+    priority: int | None = None,
+    hold: str | None = None,
+    until: str | None = None,
+    blocked_by: list[str] | None = None,
+) -> None:
+    """Under the lock: put the given scheduling fields on a job. None leaves a
+    field as it is; an empty value clears it."""
+    given: dict = {}
+    if priority is not None:
+        if priority not in PRIORITIES:
+            raise ValueError(f"priority must be 0 to 4, not {priority}")
+        given["priority"] = priority
+    if hold is not None:
+        given["hold"] = parse_hold(hold) if hold else None
+    if until is not None:
+        given["until"] = parse_until(until) if until else None
+    if blocked_by is not None:
+        blockers = list(dict.fromkeys(b for b in blocked_by if b))
+        _check_blockers(d, job["id"], blockers)
+        given["blocked_by"] = blockers or None
+    for k, v in given.items():
+        if v is None:
+            job.pop(k, None)
+        else:
+            job[k] = v
+
+
+def _priority(job: dict) -> int:
+    return job.get("priority", DEFAULT_PRIORITY)
+
+
+def _open_ids(jobs: list[dict]) -> set[str]:
+    return {j["id"] for j in jobs if j["status"] in OPEN}
+
+
+def _deferred(job: dict, open_ids: set[str], now: float) -> tuple[str, str] | None:
+    """What keeps an item from being worked now, as (waiting_on, one line): a
+    hold, an open blocker or an `until` still to come. None when nothing does."""
+    if hold := job.get("hold"):
+        return "hold", f"held: {hold['kind']}"
+    if blockers := [b for b in job.get("blocked_by", []) if b in open_ids]:
+        return "blocked", f"blocked by {', '.join(blockers)}"
+    if job.get("until", 0) > now:
+        at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(job["until"]))
+        return "until", f"waits until {at}"
+    return None
+
+
+def set_fields(jid: str, **fields) -> None:
+    """Change the scheduling fields (`_schedule`) of an open item."""
+    with locked() as d:
+        p = _path(d, jid)
+        job = _load(p)
+        if job is None:
+            raise ValueError(f"no job {jid}")
+        if job["status"] not in OPEN:
+            raise ValueError(f"{jid} is {STATE_NAMES[job['status']]}: not open")
+        _schedule(d, job, **fields)
+        _save(p, job)
 
 
 def _runs(d: Path) -> list[dict]:
@@ -613,11 +750,17 @@ def position(jid: str) -> tuple[int, int] | None:
 def _runnable(d: Path, now: float) -> list[dict]:
     """The jobs that may run, oldest first; none while another is running: one
     at a time, so a backlog never runs several downloads and transcriptions at
-    once."""
-    jobs = _runs(d)
+    once. A held or blocked job, or one before its `until`, may not run."""
+    everything = [j for _, j in _jobs(d)]
+    jobs = [j for j in everything if not j.get("record")]
     if any(j["status"] == RUNNING and not _stale(j, now) for j in jobs):
         return []
-    ready = [j for j in jobs if j["status"] == QUEUED or _stale(j, now)]
+    open_ids = _open_ids(everything)
+    ready = [
+        j
+        for j in jobs
+        if (j["status"] == QUEUED or _stale(j, now)) and not _deferred(j, open_ids, now)
+    ]
     return sorted(ready, key=lambda j: j["queued_at"])
 
 
@@ -672,12 +815,15 @@ def _load_record(d: Path, jid: str) -> dict:
 
 def claim_record(jid: str, now: float | None = None) -> dict:
     """Take a record-only item: submitted, or working past its lease, becomes
-    working. ValueError when another claim holds it or it is finished."""
+    working. ValueError when another claim holds it, it is finished, or it is
+    held, blocked or before its `until`."""
     now = time.time() if now is None else now
     with locked() as d:
         job = _load_record(d, jid)
         if job["status"] != QUEUED and not _stale(job, now):
             raise ValueError(f"{jid} is {STATE_NAMES[job['status']]}: not claimed")
+        if why := _deferred(job, _open_ids([j for _, j in _jobs(d)]), now):
+            raise ValueError(f"{jid} is not claimed, {why[1]}")
         job.update(status=RUNNING, claimed_at=now)
         _save(_path(d, jid), job)
         return job
@@ -710,6 +856,21 @@ def close_record(
     if to is None:
         raise ValueError("close takes completed or failed")
     _end_record(jid, (QUEUED, RUNNING), to, result, now)
+
+
+def release_record(jid: str, until: str = "", now: float | None = None) -> None:
+    """A claimed record-only item goes back to submitted, with `until` not to
+    be claimed again before that time."""
+    now = time.time() if now is None else now
+    at = parse_until(until) if until else None
+    with locked() as d:
+        job = _load_record(d, jid)
+        if job["status"] != RUNNING:
+            raise ValueError(f"{jid} is {STATE_NAMES[job['status']]}, not working")
+        if at is not None:
+            job["until"] = at
+        job.update(status=QUEUED, released_at=now)
+        _save(_path(d, jid), job, now)
 
 
 def running(jid: str) -> dict | None:
@@ -1323,14 +1484,18 @@ def _since(job: dict) -> float:
         return job.get("finished_at") or job["queued_at"]
     if job["status"] == RUNNING:
         return job.get("claimed_at") or job["queued_at"]
-    return max(job["queued_at"], (job.get("run") or {}).get("ran_at") or 0)
+    ran_at = (job.get("run") or {}).get("ran_at") or 0
+    return max(job["queued_at"], ran_at, job.get("released_at", 0))
 
 
-def _waiting(job: dict, others_running: bool) -> dict:
+def _waiting(job: dict, others_running: bool, open_ids: set[str], now: float) -> dict:
     """Why a queued job has not run yet: `waiting_on` names the thing it waits
     for, `waiting` says it in one line. A job with a probe host waits for the
     egress (by default the PC relay); one without waits for its turn; a
-    record-only item waits for whoever claims it."""
+    record-only item waits for whoever claims it. A held or blocked item, or
+    one before its `until`, waits for that first."""
+    if why := _deferred(job, open_ids, now):
+        return {"waiting_on": why[0], "waiting": why[1]}
     if job.get("record"):
         return {"waiting_on": "claim", "waiting": "waits to be claimed"}
     if job["probe"]:
@@ -1344,6 +1509,33 @@ def _waiting(job: dict, others_running: bool) -> dict:
     return {"waiting_on": "turn", "waiting": "runs at the next drain"}
 
 
+def _envelope(j: dict, others_running: bool, open_ids: set[str], now: float) -> dict:
+    env = j.get("envelope") or {}
+    item = {
+        "id": f"jobq:{j['id']}",
+        "store": "jobq",
+        "ref": j["id"],
+        "kind": j["kind"],
+        "stage": j["status"],
+        "state": STATE_NAMES.get(j["status"], j["status"]),
+        "since": _since(j),
+        "queued_at": j["queued_at"],
+        "finished_at": j.get("finished_at"),
+        "attempts": j["attempts"],
+        "owner": env.get("owner") or j["owner"],
+        **_pipeline(j),
+        **{k: j[k] for k in SCHEDULE_FIELDS if k in j},
+    }
+    if j.get("stage"):
+        item["status"] = j["status"]
+    for k in ("origin", "class", "fingerprint", "acceptance", "thread"):
+        if env.get(k):
+            item[k] = env[k]
+    if j["status"] == QUEUED:
+        item.update(_waiting(j, others_running, open_ids, now))
+    return item
+
+
 def envelopes(now: float | None = None) -> dict:
     """One item envelope per job (decision 0019's item record): `id` is
     `jobq:<job id>`, `store` jobq and `ref` the job id; `stage` the queue's own
@@ -1351,37 +1543,40 @@ def envelopes(now: float | None = None) -> dict:
     envelope fields the job carries (`origin`, `owner`, `class`, `fingerprint`,
     `acceptance`, `thread`). An item with a type gives it, and one with a
     pipeline stage gives that as `stage` and the queue's own state as `status`. `owner` is the envelope's, else the skill that
-    answers the job. A queued job says what it waits on. Never the job's label,
-    result or payload. Read-only, like `depth`: the claim stays `next`'s move."""
+    answers the job. It gives the scheduling fields it has (`priority`, `hold`,
+    `until`, `blocked_by`). A queued job says what it waits on. Never the job's
+    label, result or payload. Read-only, like `depth`: the claim stays `next`'s
+    move."""
     now = time.time() if now is None else now
     jobs = [j for _, j in _jobs(root()) if not _expired(j, now)]
     others_running = any(j["status"] == RUNNING and not j.get("record") for j in jobs)
-    out = []
-    for j in sorted(jobs, key=lambda j: j["queued_at"]):
-        env = j.get("envelope") or {}
-        item = {
-            "id": f"jobq:{j['id']}",
-            "store": "jobq",
-            "ref": j["id"],
-            "kind": j["kind"],
-            "stage": j["status"],
-            "state": STATE_NAMES.get(j["status"], j["status"]),
-            "since": _since(j),
-            "queued_at": j["queued_at"],
-            "finished_at": j.get("finished_at"),
-            "attempts": j["attempts"],
-            "owner": env.get("owner") or j["owner"],
-            **_pipeline(j),
-        }
-        if j.get("stage"):
-            item["status"] = j["status"]
-        for k in ("origin", "class", "fingerprint", "acceptance", "thread"):
-            if env.get(k):
-                item[k] = env[k]
-        if j["status"] == QUEUED:
-            item.update(_waiting(j, others_running))
-        out.append(item)
+    open_ids = _open_ids(jobs)
+    out = [
+        _envelope(j, others_running, open_ids, now)
+        for j in sorted(jobs, key=lambda j: j["queued_at"])
+    ]
     return {"schema": "jobq-list.v1", "max_attempts": max_attempts(), "jobs": out}
+
+
+def ready(now: float | None = None) -> dict:
+    """The envelopes of the items that can be worked now, by priority then age:
+    open, not held, not blocked, their `until` passed, and submitted or working
+    past their lease. Each gives its priority. Read-only, like `depth`."""
+    now = time.time() if now is None else now
+    jobs = [j for _, j in _jobs(root())]
+    others_running = any(j["status"] == RUNNING and not j.get("record") for j in jobs)
+    open_ids = _open_ids(jobs)
+    takeable = [
+        j
+        for j in jobs
+        if (j["status"] == QUEUED or _stale(j, now)) and not _deferred(j, open_ids, now)
+    ]
+    takeable.sort(key=lambda j: (_priority(j), j["queued_at"]))
+    out = [
+        {**_envelope(j, others_running, open_ids, now), "priority": _priority(j)}
+        for j in takeable
+    ]
+    return {"schema": "jobq-ready.v1", "jobs": out}
 
 
 def drop(jid: str) -> bool:
@@ -1448,6 +1643,42 @@ def import_json(src: Path) -> dict:
     return {"imported": imported, "skipped": skipped}
 
 
+def _schedule_flags(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--priority", type=int, choices=PRIORITIES)
+    ap.add_argument("--hold", help="KIND:REASON")
+    ap.add_argument("--until", help="an ISO 8601 time")
+    ap.add_argument("--blocked-by", action="append", help="an item id; repeatable")
+
+
+def _set(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="jobq.py set", exit_on_error=False)
+    ap.add_argument("jid")
+    _schedule_flags(ap)
+    try:
+        a = ap.parse_args(argv)
+    except argparse.ArgumentError as e:
+        raise ValueError(f"set: {e}") from e
+    given = {f: getattr(a, f) for f in SCHEDULE_FIELDS if getattr(a, f) is not None}
+    if not given:
+        raise ValueError("set: nothing to set")
+    set_fields(a.jid, **given)
+    print(json.dumps(job_receipt(a.jid), separators=(",", ":")))
+    return 0
+
+
+def _release(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="jobq.py release", exit_on_error=False)
+    ap.add_argument("jid")
+    ap.add_argument("--until", default="", help="an ISO 8601 time")
+    try:
+        a = ap.parse_args(argv)
+    except argparse.ArgumentError as e:
+        raise ValueError(f"release: {e}") from e
+    release_record(a.jid, a.until)
+    print(json.dumps(job_receipt(a.jid), separators=(",", ":")))
+    return 0
+
+
 def _enqueue(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="jobq.py enqueue", exit_on_error=False)
     ap.add_argument("kind")
@@ -1463,6 +1694,7 @@ def _enqueue(argv: list[str]) -> int:
     ap.add_argument("--stage", default="", choices=("", *STAGES))
     for f in ENVELOPE_FIELDS:
         ap.add_argument(f"--{f}", default=None)
+    _schedule_flags(ap)
     try:
         a = ap.parse_args(argv)
         record = a.kind in RECORD_KINDS
@@ -1501,6 +1733,7 @@ def _enqueue(argv: list[str]) -> int:
         envelope=envelope,
         type=a.type,
         stage=a.stage,
+        **{f: getattr(a, f) for f in SCHEDULE_FIELDS},
     )
     print(json.dumps(job_receipt(jid, a.url), separators=(",", ":")))
     return 0
@@ -1548,6 +1781,13 @@ def main(argv: list[str]) -> int:
             return 0
         if cmd == "enqueue":
             return _enqueue(argv[2:])
+        if cmd == "set":
+            return _set(argv[2:])
+        if cmd == "release":
+            return _release(argv[2:])
+        if cmd == "ready" and argv[2:] == ["--json"]:
+            print(json.dumps(ready()))
+            return 0
         if cmd == "status" and len(argv) == 3:
             r = job_receipt(argv[2])
             print(json.dumps(r, separators=(",", ":")) if r else f"no job {argv[2]}")
@@ -1576,6 +1816,9 @@ def main(argv: list[str]) -> int:
         "         [--quiet] [--payload JSON] [--url U] [--origin O --owner W --class C\n"
         "         --acceptance A [--fingerprint F] [--thread T]] [--type T] [--stage S]\n"
         f"         (a record-only kind, {', '.join(RECORD_KINDS)}: no --skill or --handler)\n"
+        "         [--priority 0-4] [--hold KIND:REASON] [--until ISO] [--blocked-by ID]\n"
+        "       jobq.py set <id> [--priority N] [--hold H] [--until ISO] [--blocked-by ID]\n"
+        "       jobq.py ready --json | release <id> [--until ISO]\n"
         "       jobq.py claim <id> | finish <id> [result] | close <id> completed|failed [result]\n"
         "       jobq.py history <id> --json | import-json <dir>",
         file=sys.stderr,

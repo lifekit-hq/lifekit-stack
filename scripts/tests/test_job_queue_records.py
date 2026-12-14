@@ -30,6 +30,8 @@ ENVELOPE = {
     "thread": "alert-disk",
 }
 FLAGS = [a for k, v in ENVELOPE.items() for a in (f"--{k}", v)]
+T = "2999-01-01T12:00:00Z"
+T_EPOCH = 32472187200.0
 
 
 @pytest.fixture
@@ -249,6 +251,172 @@ def test_a_repeat_counts_on_the_open_item_and_reopens_a_closed_one(q):
     assert _record(now=1300.0)[0] is True
     job = jobq.get("alert-disk")
     assert (job["status"], job["reopens"]["finished_at"]) == ("queued", 1200.0)
+
+
+# --- priority, hold, until, blocked-by and ready ------------------------------------
+
+
+def _ready(now=2000.0):
+    return [i["ref"] for i in jobq.ready(now)["jobs"]]
+
+
+def test_enqueue_and_set_take_the_scheduling_fields_and_set_clears_them(q):
+    _record(key="first")
+    flags = ["--priority", "0", "--hold", "captain:wants  a look", "--until", T]
+    got = _receipt(
+        "enqueue", "alert", "disk", *FLAGS, *flags, "--blocked-by", "alert-first"
+    )
+    assert set(got) == {"id", "url", "state", "type", "stage"}
+    row = _listed()["alert-disk"]
+    assert (row["priority"], row["until"]) == (0, T_EPOCH)
+    assert row["hold"] == {"kind": "captain", "reason": "wants a look"}
+    assert row["blocked_by"] == ["alert-first"]
+    assert (row["waiting_on"], row["waiting"]) == ("hold", "held: captain")
+
+    _receipt("set", "alert-disk", "--priority", "4", "--hold", "")
+    row = _listed()["alert-disk"]
+    assert (row["priority"], row["waiting_on"]) == (4, "blocked")
+    assert "hold" not in row
+    _receipt("set", "alert-disk", "--blocked-by", "")
+    assert _listed()["alert-disk"]["waiting_on"] == "until"
+    _receipt("set", "alert-disk", "--until", "")
+    row = _listed()["alert-disk"]
+    assert row["waiting_on"] == "claim"
+    assert not {"hold", "until", "blocked_by"} & set(row)
+
+
+def test_a_repeat_leaves_the_scheduling_fields_of_an_open_item(q):
+    _record(priority=1)
+    _record(priority=3, hold="captain:later")
+    job = jobq.get("alert-disk")
+    assert (job["priority"], job.get("hold")) == (1, None)
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--priority", "5"],
+        ["--priority", "high"],
+        ["--hold", "captain"],
+        ["--hold", ":why"],
+        ["--until", "tomorrow"],
+        ["--blocked-by", "alert-none"],
+        ["--blocked-by", "alert-disk"],
+    ],
+)
+def test_a_bad_scheduling_value_is_refused_and_changes_nothing(q, flags):
+    assert _cli("enqueue", "alert", "disk", *FLAGS, *flags).returncode == 1
+    assert jobq.get("alert-disk") is None
+    _record()
+    before = jobq.get("alert-disk")
+    assert _cli("set", "alert-disk", *flags).returncode == 1
+    assert jobq.get("alert-disk") == before
+
+
+def test_set_needs_an_open_item_and_something_to_set(q):
+    assert _cli("set", "alert-disk", "--priority", "1").returncode == 1
+    _record()
+    assert _cli("set", "alert-disk").returncode == 1
+    jobq.close_record("alert-disk", "completed")
+    assert _cli("set", "alert-disk", "--priority", "1").returncode == 1
+
+
+def test_a_ring_of_blockers_is_refused(q):
+    for key in "abc":
+        _record(key=key)
+    jobq.set_fields("alert-b", blocked_by=["alert-a"])
+    jobq.set_fields("alert-c", blocked_by=["alert-b"])
+    with pytest.raises(ValueError, match="ring"):
+        jobq.set_fields("alert-a", blocked_by=["alert-c"])
+    jobq.close_record("alert-b", "completed")  # a finished item blocks nothing
+    jobq.set_fields("alert-a", blocked_by=["alert-c"])
+
+
+def test_ready_lists_what_can_be_worked_by_priority_then_age(q):
+    _record(key="old", now=100.0)  # no priority: 2
+    _record(key="new", now=300.0, priority=2)
+    _record(key="urgent", now=400.0, priority=0)
+    _record(key="low", now=50.0, priority=4)
+    _run_job(now=200.0, priority=1)
+    _record(key="held", priority=0, hold="captain:why")
+    _record(key="later", priority=0, until=T)
+    _record(key="blocked", priority=0, blocked_by=["alert-old"])
+    _record(key="done", priority=0)
+    jobq.close_record("alert-done", "completed")
+    _record(key="taken", priority=0)
+    jobq.claim_record("alert-taken")
+    got = json.loads(_cli("ready", "--json").stdout)
+    assert got["schema"] == "jobq-ready.v1"
+    assert [(i["ref"], i["priority"]) for i in got["jobs"]] == [
+        ("alert-urgent", 0),
+        ("video-AAA", 1),
+        ("alert-old", 2),
+        ("alert-new", 2),
+        ("alert-low", 4),
+    ]
+
+
+@pytest.mark.parametrize("how", ["finish", "drop"])
+def test_an_item_is_ready_once_every_blocker_is_gone(q, how):
+    _record(key="a")
+    _record(key="b")
+    flags = ["--blocked-by", "alert-a", "--blocked-by", "alert-b"]
+    _receipt("enqueue", "alert", "disk", *FLAGS, *flags)
+    for key in "ab":
+        assert "alert-disk" not in _ready()
+        assert _cli("claim", "alert-disk").returncode == 1
+        if how == "drop":
+            jobq.drop(f"alert-{key}")
+        else:
+            jobq.close_record(f"alert-{key}", "completed")
+    assert "alert-disk" in _ready()
+
+
+def test_a_claim_past_its_lease_is_ready_again(q):
+    _record()
+    jobq.claim_record("alert-disk", 1000.0)
+    assert _ready(1000.0 + 30 * 60) == []
+    assert _ready(1001.0 + 30 * 60) == ["alert-disk"]
+
+
+@pytest.mark.parametrize(
+    "fields", [{"hold": "captain:why"}, {"until": T}, {"blocked_by": ["alert-x"]}]
+)
+def test_the_gate_starts_no_job_that_is_held_blocked_or_early(q, fields):
+    _record(key="x")
+    _run_job(**fields)
+    assert jobq.next_job(2000.0) == ("idle", "")
+    assert jobq.claim("video-AAA", 2000.0) is None
+    assert jobq.get("video-AAA")["attempts"] == 0
+
+
+def test_release_returns_a_claimed_item_at_its_time(q):
+    _record()
+    _receipt("claim", "alert-disk")
+    assert _receipt("release", "alert-disk", "--until", T)["state"] == "submitted"
+    assert jobq.get("alert-disk")["until"] == T_EPOCH
+    assert _cli("claim", "alert-disk").returncode == 1
+    assert _ready(T_EPOCH - 1) == []
+    assert _ready(T_EPOCH) == ["alert-disk"]
+    assert jobq.claim_record("alert-disk", T_EPOCH)["status"] == "running"
+    last = jobq.history("alert-disk")["events"][-2]
+    assert (last["from"], last["state"]) == ("working", "submitted")
+
+
+def test_release_with_no_time_returns_the_item_at_once(q):
+    _record()
+    jobq.claim_record("alert-disk", 1000.0)
+    jobq.release_record("alert-disk", now=1500.0)
+    assert _ready(1500.0) == ["alert-disk"]
+    assert _listed()["alert-disk"]["since"] == 1500.0
+
+
+def test_release_takes_only_a_claimed_record_only_item(q):
+    _record()
+    _run_job()
+    for jid in ("alert-disk", "video-AAA", "alert-none"):
+        assert _cli("release", jid, "--until", T).returncode == 1
+    assert "until" not in jobq.get("alert-disk")
 
 
 # --- retention per type -------------------------------------------------------------
