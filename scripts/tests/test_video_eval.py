@@ -972,6 +972,7 @@ def test_a_video_link_gets_the_retired_reply_and_creates_no_job(box, args):
     r = box.cli(*args)
     assert r.returncode == 0, r.stderr
     assert r.stdout == f"{video.RETIRED}\n"
+    assert "video intake is retired" in r.stdout
     _nothing_queued_or_stored(box)
 
 
@@ -982,6 +983,7 @@ def test_a_video_file_gets_the_retired_reply_and_is_left_alone(box, tmp_path, cm
     r = box.cli(*cmd, str(clip))
     assert r.returncode == 0, r.stderr
     assert r.stdout == f"{video.RETIRED}\n"
+    assert "video intake is retired" in r.stdout
     assert clip.read_bytes() == b"some video"
     _nothing_queued_or_stored(box)
 

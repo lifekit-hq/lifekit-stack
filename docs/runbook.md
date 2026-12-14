@@ -3929,7 +3929,8 @@ sudo bash -c 'cd "$1" && find . -name node_modules -prune -o \
   while IFS= read -r -d "" d; do
     mkdir -p "$2/$d" && cp -a --update=none "$d/." "$2/$d/"
   done' _ "$old" /srv/openclaw/config
-sudo chown -R 1000:1000 /srv/openclaw/config```
+sudo chown -R 1000:1000 /srv/openclaw/config
+```
 
 Step 2 stops at its first failure: do not go on unless it printed the plugin
 list and `$old` exists (without `$state/openclaw.json`, fix the extraction).
