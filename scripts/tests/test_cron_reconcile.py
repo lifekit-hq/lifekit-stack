@@ -83,12 +83,6 @@ class Box:
             path = tmp_path / "manifest.yaml"
             path.write_text(manifest)
             self.env["CRON_MANIFEST"] = str(path)
-        else:
-            # The drain's gate ships with its skill, which the deploy installs
-            # (scripts/ensure-skills.sh) before the cron rows are reconciled.
-            gate = self.state / "skills/job-queue/drain-gate.js"
-            gate.parent.mkdir(parents=True)
-            gate.write_text((REPO / "skills/job-queue/drain-gate.js").read_text())
 
     def run(self, *args: str, script: Path = RECONCILE, **env: str):
         cmd = (
@@ -601,29 +595,6 @@ def test_the_digest_announces_to_the_owner_on_telegram(tmp_path):
     box.run("apply")
     assert box.jobs()["needs-you-digest"]["delivery"] == digest["delivery"]
     assert table(box.run("--check"))["needs-you-digest"][0] == "ok"
-
-
-def test_the_drain_alerts_after_three_failed_runs(tmp_path):
-    # Issues 889 and 899: the 30 s trigger clock cannot be raised, and under a
-    # loaded gateway one evaluation times out with nothing wrong in the queue.
-    # The alert fires after 3 failed runs in a row, the value the owner set
-    # live, so the deploy check must hold 3 and flag the old 1 as drift.
-    box = Box(tmp_path, manifest=None)
-    box.run("apply")
-    drain = box.jobs()["job-queue-drain"]
-    assert drain["failureAlert"]["after"] == 3
-    assert drain["payload"]["timeoutSeconds"] == 900
-    assert drain["schedule"]["everyMs"] == 120000
-    assert (
-        drain["trigger"]["script"]
-        == (REPO / "skills/job-queue/drain-gate.js").read_text()
-    )
-    assert table(box.run(script=CHECK))["job-queue-drain"][0] == "ok"
-    box.edit("job-queue-drain", failureAlert={**drain["failureAlert"], "after": 1})
-    r = box.run(script=CHECK)
-    assert r.returncode == 1, r.stdout + r.stderr
-    state, detail = table(r)["job-queue-drain"]
-    assert state == "drift" and "after 1" in detail and "want after 3" in detail
 
 
 def test_no_command_row_runs_on_a_20_s_cap(tmp_path):

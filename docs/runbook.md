@@ -459,7 +459,7 @@ no model turn (the token-cost audit, `docs/token-cost-audit.md`: about 0.44 USD 
 `FINANCE_SENTRY_MCP_TOKEN`, and acknowledges or records nothing. It wakes the agent when the run starts at
 or before 09:22 Europe/Dublin (the checklist's coverage-memo step, and the Sunday weekly digest), when any
 companion event is pending, or when an account provider's last good sync is over 24h old; otherwise the
-row fires nothing and leaves no run history, like `job-queue-drain`. A fault (finance-sentry down, token
+row fires nothing and leaves no run history. A fault (finance-sentry down, token
 refused) throws, so the row shows the error and its failure alert fires. What the agent does on a run is
 unchanged: the checklist is still its whole task list. `scripts/ensure-finance-pulse.sh` installs the two
 gate files to `/srv/openclaw/config/gates/ledger-pulse/` and sets the row's `--trigger-script`, only when
@@ -485,7 +485,7 @@ them as `lifekit` with `python3 scripts/cron/reconcile.py apply` (`--check` firs
 every Kit row. No heartbeat runs (2026.11.9 retired the key;
 the finance pulse is the gated `ledger-pulse` row above), so it makes no model call.
 
-**Gates for the scheduled mail jobs.** Like `ledger-pulse` and `job-queue-drain`, the doc-door scan and the needs-you mail
+**Gates for the scheduled mail jobs.** Like `ledger-pulse`, the doc-door scan and the needs-you mail
 reader are gated by a trigger script, so a tick with nothing to do starts no model turn and leaves no run history. Both
 gates only ask `door.py` in the reader agent's workspace (`scripts/doc-door-gate/scan.js` runs `door.py check`,
 `mail.js` runs `door.py mail-check`; each is one read-only mail search, nothing filed, converted or reported). `check` wakes the
@@ -2355,10 +2355,8 @@ nothing runs ("The fleet store" below).
 - **Skill:** `skills/job-queue` (`jobq.py`, stdlib only, plus `drain-gate.js` and a short
   `SKILL.md`), installed by the deploy into the gateway's shared skills directory
   (`/srv/openclaw/config/skills/job-queue`, `~/.openclaw/skills/job-queue` in the container) by
-  `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`); the drain cron row is
-  `job-queue-drain` in `scripts/cron/manifest.yaml`, and the cron declarations check
-  (`scripts/check-cron-declarations.sh`) compares that row's gate with the shipped one. A change
-  to either triggers the OpenClaw phases.
+  `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`). A change to either
+  triggers the OpenClaw phases.
 - **Jobs:** one row per job, id `<kind>-<key>`, in one private SQLite file, `jobq.db` (mode
   0600) in `~/.life-state/job-queue/` in the gateway, i.e. `/var/lib/lifekit/job-queue/` on the
   host (mode 0700); what it holds is `skills/job-queue/data-contract.md`. Every state change
@@ -2397,91 +2395,17 @@ nothing runs ("The fleet store" below).
   handler's downloads use that one value, so a later server-side drainer (yt-dlp through a
   rented proxy, say) is a value change, not a code change. Changing it recreates the gateway on
   the next deploy.
-- **Drain:** one cron row on kit, `job-queue-drain`, every 2 minutes. Its trigger script
-  (`drain-gate.js`, stored in the cron row) runs `jobq.py next`. When a job can run, `next`
-  claims it and asks the launcher to start it, and wakes no agent: the run belongs to the queue,
-  not to a turn, so neither a tool's timeout nor a turn ending can kill it mid-run (a long fetch
-  or transcription on a busy host once outlived the agent's exec timeout and never reported
-  back). The launcher (`jobq.py launcher`) is a long-lived process the gateway's entrypoint
-  starts outside every exec, in a loop that restarts it when it exits; it starts the runner
-  (`jobq.py runner`) within a second and leaves when a deploy installs a new `jobq.py`, so the
-  loop picks the new code up. `next` cannot start the runner itself: since OpenClaw 2026.11.9 the
-  exec tool runs each command under a child-subreaper anchor that kills every process the
-  command left behind, however detached, the moment it ends (lifekit-stack#676). With no
-  launcher running (by hand on a host, in tests) `next` still starts it, as `via: gate`.
-  `docker exec <gateway> python3 /home/node/.openclaw/skills/job-queue/jobq.py launcher-status`
-  says whether one runs; its own errors go to `.launcher.err` in the queue directory. The
-  runner keeps what the handler printed.
-  Only a run that printed an answer wakes the agent: the next drain turn gets one appended
-  instruction (`Run exactly: python3 .../jobq.py output <job id>`), which prints that output
-  once, and the owning skill says how to answer. Nothing queued, a job already running, or no
-  queued job whose egress answers a real CONNECT to its host all skip the turn with no run
-  history. A job with no probe host (a file already on the server) needs no egress, so a link
-  waiting for the PC never holds it back. Jobs run one at a time, the oldest one whose egress
-  answers first; a run's output is handed to a turn before the next job starts.
-- **Exactly one answer per job, bounded:** a run that fails while the egress answers counts an
-  attempt and is retried quietly (`NO_REPLY`); the third failure (`JOBQ_MAX_ATTEMPTS`) is the
-  one failure message. A run that fails because the egress went away mid-run gives its attempt
-  back and waits. A run is bounded by `JOBQ_RUN_MINUTES` (90); one that ran over, crashed, or
-  whose runner died (a gateway restart) is taken up again on the next drain, and given up
-  with one message once those runs reach the attempt limit. A run's output that 3 drain turns
-  in a row did not read is given up with one message too, and one read by a turn that then
-  neither filed nor released the job is taken up again after 30 minutes
-  (`JOBQ_LEASE_MINUTES`).
-- **The gate's time limit, and what a failed drain row means** (lifekit-stack#711): OpenClaw
-  gives each trigger evaluation a fixed 30 s, counted from the start of the evaluation. That 30 s
-  covers the gateway's own setup, starting the exec, and `jobq.py next`. It is a constant in
-  the gateway (`HEADLESS_TRIGGER_WALL_CLOCK_MS`, OpenClaw 2026.11.9), not a config key or a cron
-  flag, so it cannot be raised from here. Measured over 2026-11-20 to 2026-11-27 (5,056
-  evaluations, from the gateway's `openclaw.exec` trace spans): `jobq.py next` took p50 0.14 s,
-  p90 1.4 s and p99 3.0 s (p50 1.3 s while a job waited on the PC egress probe). From the due
-  time to the end of that exec took p50 0.4 s, p90 3.5 s and p99 9.2 s. That span also counts
-  scheduler delay, which is not on the 30 s clock. All three timeouts in that week were the
-  gateway, not the queue: its main thread stalled for 8 to 28 s at a time (`main-thread stall`
-  in `docker logs`, next to `memory pressure: level=critical`), and the 30 s ran out before the
-  exec started (`spawn failed: ... cron trigger evaluation timed out`). Nothing ran in the queue,
-  and OpenClaw retries a timed-out row after a 30 s backoff, not a full cadence later.
-  How to read the row's error (`cron runs "$ID"`):
-  `cron trigger evaluation failed (timeout): code mode timeout exceeded` means the gateway was
-  slow and nothing failed. Act only if it repeats run after run. An error that contains
-  `job-queue gate failed:` is a real fault in the queue, and its text says which. To re-measure,
-  list the gate's exec spans (the command is 58 characters long) with each one's start and
-  duration. The due times are the row's `schedule.anchorMs` plus a multiple of 120 s:
-  `docker exec compose-tempo-1 wget -qO- "http://localhost:3200/api/search?q=%7Bname%3D%22openclaw.exec%22%20%26%26%20span.openclaw.exec.command_length%3D58%7D&start=$(( $(date +%s) - 21600 ))&end=$(date +%s)&limit=1000&spss=1"`.
-  That query covers the last 6 hours; step `start` and `end` back for older ones.
+- **Drain: none.** The `job-queue-drain` cron row is retired (lifekit-stack#1078), so nothing
+  runs a queued job: it stays `queued` until it is dropped. `reconcile.py apply` never removes a
+  row, so the live one is the operator's, once, as `lifekit` on the VPS:
 
-- **The row's timeout and failure alert** (lifekit-stack#889). Over 2026-11-07 to 2026-12-07
-  the gate took 0.25 s (p50) to 5.65 s (p99) on an idle queue; the alert came from an
-  evaluation that timed out at 32.97 s (2026-12-07 19:01:07 UTC, about 5 minutes after a
-  gateway restart at 18:55:58), with nothing failing in the queue. The 30 s trigger wall clock
-  cannot be raised from the manifest or the installed schema: it is the gateway constant above
-  (`--script-timeout-seconds` is the script payload's, not the trigger's). The nearest
-  configurable timeout, the turn's `timeout_seconds`, is 900 s, already above the stall. The
-  failure alert fires after 3 failed runs in a row (lifekit-stack#899): the value set live on
-  2026-12-07, when the gateway container ran at load average 22.6 on 10 cores, so one slow
-  trigger evaluation does not page, while a fault that lasts alerts within 6 minutes. The
-  gateway cannot skip the alert for a run that delivered before it failed: its failure alert
-  has no such option (OpenClaw 2026.12.2), so the manifest does not declare one. The alert's
-  text is the gateway's, not this repo's; the run's error tells the two apart as above
-  (`job-queue gate failed:` is a fault, `code mode timeout exceeded` is a slow gateway).
-
-The row is declared in `scripts/cron/manifest.yaml` (`job-queue-drain`), with its message,
-timeout, delivery to the owner's chat and failure alert. Set it up, or converge it after a
-change, as lifekit on the VPS (a deploy run shows `cron: 'job-queue-drain' is not set up` and a
-red cron declarations check until it is done):
-
-```bash
-cd /srv/lifekit-stack && python3 scripts/cron/reconcile.py --check   # writes nothing; drift lines name the fields
-python3 scripts/cron/reconcile.py apply                               # adds or edits the declared rows, then checks again
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
-ID=$(docker exec "$G" openclaw cron list --json \
-  | docker exec -i "$G" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write((j.jobs||j).find(x=>x.name==="job-queue-drain").id)})')
-```
-
-- **A changed gate:** the row stores the script, so when a deploy reports the gate `DIFFERS`
-  (or the cron declarations check reports `trigger` drift), re-apply it:
-  `python3 scripts/cron/reconcile.py apply`.
+  ```bash
+  G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
+    --filter label=com.docker.compose.service=openclaw-gateway)
+  ID=$(docker exec "$G" openclaw cron list --all --json \
+    | docker exec -i "$G" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write((j.jobs||j).find(x=>x.name==="job-queue-drain").id)})')
+  docker exec "$G" openclaw cron rm "$ID"
+  ```
 - **What is waiting:** `docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py list`
   (`depth` prints the counts only, as JSON: what the fleet status page shows; `list --json`
   prints one item envelope per job, with no label, result or payload: what its stalled
@@ -2491,9 +2415,6 @@ ID=$(docker exec "$G" openclaw cron list --json \
   `next` that hands out a run's output counts as an offer, the third unread one giving it up.
 - **Drop a job:** `docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py drop <job id>`
   (the id `list` prints, e.g. `video-ig-<shortcode>`). Kit does this only when the owner asks.
-- **Verify:** `docker exec "$G" openclaw cron run "$ID" --due` with nothing queued, or with the
-  PC off, runs nothing (`docker exec "$G" openclaw cron runs "$ID"` shows no new run). With a
-  job queued and the PC on it runs the job and the answer reaches the owner's chat.
 - **A new kind** (the YouTube transcript move is the first follow-up): the skill calls
   `jobq.add(kind, key, owner=..., handler=[...], probe=<host>, payload=..., label=...)` and,
   in its `run <job id>` handler, `running` (None unless the queue's runner started it), then
@@ -2501,8 +2422,8 @@ ID=$(docker exec "$G" openclaw cron list --json \
   drain turn answers from (`NO_REPLY` for nothing); `skills/video-eval/video.py` is the
   worked example. A job that
   needs no egress (a file already on the host) passes `probe=""`, and one whose producer polls
-  instead of hearing an answer passes `quiet=True`. The queue,
-  the gate and the cron row stay as they are.
+  instead of hearing an answer passes `quiet=True`. The queue
+  stays as it is.
 - **The fleet store: type, stage, record-only items** (lifekit-stack#834, decision 0019).
   - *Type and stage.* `enqueue --type` takes `idea`, `ask`, `alert`, `scout`, `needs-you` or
     `doc` (mail and documents are both `doc`); `--stage` takes `Capture`, `Evaluate`, `Shape`,
@@ -2753,8 +2674,8 @@ software, not a model turn. A message whose whole trimmed text is one YouTube or
 or that carries one video file, is queued for video evaluation and answered at once with one
 line: `video queued: youtube video <id> - position 2 of 3; the verdict comes here once judged`
 (`video already queued: ...` when it waits already; the earlier verdict when it was judged
-before). The verdict returns to the same chat by the existing path: the `job-queue-drain` turn
-announces it on the `default` account to `LIFEKIT_TELEGRAM_CHAT`. Everything else, a link inside
+before). No verdict follows while the queue has no drain ("Shared job queue"): the job stays
+queued. Everything else, a link inside
 prose included, reaches Kit's model unchanged.
 
 - **Seam:** the `video-drop-door` gateway plugin

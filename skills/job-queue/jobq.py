@@ -29,9 +29,9 @@
 Some fetches cannot leave from this server (Instagram and YouTube refuse its
 IP), so they go out through an egress: today the owner's PC, reached by the
 yt-tunnel relay. A skill that needs one adds a job here and answers the owner
-at once; a cron row on kit (job-queue-drain, docs/runbook.md "Shared job
-queue") runs its gate every few minutes, and when the egress answers and
-nothing else is running, the gate starts one job: the queue runs the handler
+at once. Nothing runs the gate now: kit's drain cron row is retired
+(docs/runbook.md "Shared job queue"). The queue's side of a drain is: a gate
+run finds the egress answering and nothing else running, the gate starts one job: the queue runs the handler
 command the producing skill stored, on its own, for as long as it takes. Once
 the handler has ended, the gate hands kit one turn to answer from what it
 printed, as the owning skill's rules say. So a backlog gathered while the PC

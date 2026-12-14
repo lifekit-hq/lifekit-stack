@@ -70,20 +70,6 @@ Reads mail through two Gmail read tools; its summary stays in the row's run hist
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json |
 | openclaw-runtime | `/srv/openclaw/config/state` | sqlite |
 
-## job-queue-drain
-
-### Reads
-
-| Store | Path | Format |
-| --- | --- | --- |
-| job-queue | `/var/lib/lifekit/job-queue` | jobq files |
-
-### Writes
-
-| Store | Path | Format | Writer |
-| --- | --- | --- | --- |
-| job-queue | `/var/lib/lifekit/job-queue` | jobq files | skills/job-queue/jobq.py |
-
 ## ledger-pulse
 
 Runs as: finance

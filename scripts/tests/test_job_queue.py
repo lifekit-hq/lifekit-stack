@@ -947,18 +947,6 @@ def test_the_install_converges_on_a_rerun(tmp_path):
     ).read_bytes()
 
 
-def test_the_drain_row_is_declared_in_the_cron_manifest():
-    yaml = pytest.importorskip("yaml")
-    rows = yaml.safe_load((REPO / "scripts/cron/manifest.yaml").read_text())["jobs"]
-    (row,) = [r for r in rows if r["name"] == "job-queue-drain"]
-    assert row["enabled"] is True
-    assert row["trigger"]["source"] == "skills/job-queue/drain-gate.js"
-    assert (
-        row["trigger"]["script"]
-        == "/home/node/.openclaw/skills/job-queue/drain-gate.js"
-    )
-
-
 def test_the_skill_frontmatter_parses():
     yaml = pytest.importorskip("yaml")
     meta = yaml.safe_load((SKILL / "SKILL.md").read_text().split("---")[1])
