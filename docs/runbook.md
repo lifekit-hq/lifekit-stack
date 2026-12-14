@@ -2147,8 +2147,8 @@ not a notification channel and adds no rule.
   that reached the owner is drafted by firstmate in the vault, not produced by this repo.
 
 The deploy installs the block ("The deploy installs it" above). The one operator step, once per
-host as `lifekit` (the live `AGENTS.md` is host state): paste the revised devclaw line of
-`defaults/agents/kit/workspace/AGENTS.md` into the live kit `AGENTS.md`. Ledger's own persona
+host: install Kit's `AGENTS.md`, whose "Dev work" section carries the devclaw rule
+([Persona layer check](#persona-layer-check)). Ledger's own persona
 still tells it to hand build work to Kit with `sessions_send`; that line moves to this route by a finance-sentry `agent/ledger` change and a
 `PIN` bump. **Verify:** `grep -c 'lifekit:dev-problems:begin' /srv/openclaw/config/agents/*/workspace/SOUL.md`
 prints 1 for each agent with a door and 0 for the reader. **Rollback:**
@@ -8073,11 +8073,10 @@ rm /etc/systemd/system/lifekit-ledger-persona-check.{service,timer} && sudo
 systemctl daemon-reload`, and remove the installer call from `bootstrap-vps.sh` in
 the same PR so a re-bootstrap does not bring it back. Nothing else holds state.
 
-**Kit's rule reaches the live Kit workspace by hand**, like every
-`defaults/agents/*/workspace/` change (docs/openclaw-agent-design.md): merge the
-new "Never edit another agent's instructions" hard rule into
-`/srv/openclaw/config/agents/kit/workspace/AGENTS.md` as `lifekit`. No restart;
-Kit reads it on its next session.
+**Kit's rule reaches the live Kit workspace by hand**: it is one of the hard
+rules in Kit's `AGENTS.md`, installed per
+[Persona layer check](#persona-layer-check). No restart; Kit reads it on its next
+session.
 
 ### Ledger finance drift
 
