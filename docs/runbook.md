@@ -8624,29 +8624,6 @@ The vault rotates its own pages (its `bin/rotate.sh`, from the weekly
 vault audit, `lifekit-vault-audit.timer`); nothing here edits `/srv/memory`. The closed
 proposals archive the old `rotate-extras.py` did is the vault's job too.
 
-**Morning-brief inputs.** `inbox.md`, `inbox-archive.md` and `topics.yaml`
-live in `/var/lib/lifekit/morning-brief/` (`~/.life-state/morning-brief/` in
-the gateway), not in the vault. `scripts/vault-state-moves.sh`, run by every
-deploy, seeds each missing file once from the vault's copy, or from the
-generic template in `defaults/morning-brief/` when the vault has none, and
-never overwrites. The same script moves the retired ops-agent's run dumps and
-`.seen` markers from the vault's `projects/ops-agent/` to
-`/var/lib/lifekit/ops-agent/`, verbatim; a marker the vault still tracks waits
-until the vault untracks it, and `plan.md` / `log.md` stay in the vault.
-
-Kit's `morning_brief` cron reads `topics.yaml` (not the inbox) and is host
-state, so pointing it at the new file is an operator step (once, as `lifekit`;
-it prints nothing of the message):
-
-```bash
-docker exec openclaw-openclaw-gateway-1 sh -c '
-  job=$(openclaw cron list --all --json | jq -c ".jobs[] | select(.name == \"morning_brief\")")
-  id=$(printf %s "$job" | jq -r .id)
-  msg=$(printf %s "$job" | jq -r .payload.message)
-  new=$(printf %s "$msg" | sed "s|~/memory/topics.yaml|~/.life-state/morning-brief/topics.yaml|g")
-  if [ "$new" != "$msg" ]; then openclaw cron edit "$id" --message "$new" >/dev/null && echo repointed; else echo unchanged; fi'
-```
-
 ### lifekit Claude Code home
 
 `/home/lifekit/.claude` is the gateway's `~/.claude`, so every Claude Code

@@ -21,9 +21,6 @@ stores:
   - store: bind:/srv/openclaw/workspace
     reason: the shared OpenClaw workspace; needs a row
     remove_by: 2027-02-26
-  - store: bind:/var/lib/lifekit/morning-brief
-    reason: legacy store (no writer since 2026-09-14); retire it and drop it from install-memory-rotate.sh
-    remove_by: 2027-02-26
   - store: volume:compose_otel_filelog_state
     reason: otel-collector filelog offsets; needs a row (observability)
     remove_by: 2027-02-26

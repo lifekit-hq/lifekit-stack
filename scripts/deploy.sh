@@ -207,17 +207,6 @@ if [ ! -d "${OPENCLAW_CONFIG_DIR}/skills/job-queue" ]; then
   install -d -m 0755 "${OPENCLAW_CONFIG_DIR}/skills/job-queue"
 fi
 
-# ─── Runtime state out of the vault ──────────────────────────────────────────
-#
-# scripts/vault-state-moves.sh seeds the morning brief's inputs into
-# ${STATE_DIR}/morning-brief/ and moves the retired ops-agent's run dumps from
-# the vault to ${STATE_DIR}/ops-agent/. Never overwrites, never deletes, so it
-# runs on every deploy; an entry it had to leave in place prints and turns
-# nothing red.
-say "runtime state out of the vault (morning brief, ops-agent dumps)"
-bash "${REPO_DIR}/scripts/vault-state-moves.sh" \
-  || warn "vault state moves: some entries were left in place (lines above)"
-
 # ─── lifekit Claude Code home ─────────────────────────────────────────────────
 #
 # scripts/claude-home/install-claude-home.sh merges the vault harness into this
