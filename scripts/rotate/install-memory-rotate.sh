@@ -44,7 +44,7 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 install -d -o "$LIFEKIT_USER" -g "$LIFEKIT_USER" -m 750 \
-  /var/lib/lifekit/rotation /var/lib/lifekit/morning-brief
+  /var/lib/lifekit/rotation
 install -m 755 "$HERE/memory-rotate.sh" "$BIN"
 install -m 644 "$HERE/memory-rotate.service" "$UNIT_DIR/memory-rotate.service"
 install -m 644 "$HERE/memory-rotate.timer" "$UNIT_DIR/memory-rotate.timer"
