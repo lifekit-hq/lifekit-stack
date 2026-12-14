@@ -3,7 +3,8 @@
 Long-term memory lives in the vault, `~/memory/`: one memory store for every
 agent and tool. This file holds no facts, and every deploy rewrites it.
 
-- Who the owner is and how to work with them: read `~/memory/CORE.md` first.
+- How to work with the owner: read `~/memory/CORE.md` first. Who they are:
+  `USER.md`, the vault's profile page.
 - Where a fact lives: `~/memory/index.md`. A fact many pages restate has one
   owning page, listed in `~/memory/bin/subjects.txt` (the career target, for
   example, is on `~/memory/domains/career.md`).

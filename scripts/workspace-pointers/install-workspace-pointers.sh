@@ -1,35 +1,69 @@
 #!/usr/bin/env bash
 # install-workspace-pointers.sh — converge each listed OpenClaw agent's
-# workspace MEMORY.md and USER.md on the vault pointers in
-# defaults/workspace-pointers/. The vault is the one memory store; these two
-# upstream bootstrap files stay (OpenClaw loads them) but hold no facts.
+# workspace MEMORY.md and USER.md on the vault's memory layers. MEMORY.md is the
+# pointer in defaults/workspace-pointers/: the vault is the one memory store.
+# USER.md is the profile layer: the text of the vault page domains/profile.md,
+# frontmatter stripped. OpenClaw loads both as bootstrap files.
 #
-# No backup is kept: the openclaw-config mirror's git history holds every
-# version mirrored before the files became pointers. An agent joins AGENTS
-# only once the facts in its two files are confirmed in the vault.
+# No backup is kept: the text is the vault page's, and the openclaw-config
+# mirror's git history holds every version mirrored before. An agent joins
+# MEMORY_AGENTS only once the facts in its MEMORY.md are confirmed in the vault.
 #
 # Runs as the account that owns the workspaces (lifekit): deploy.sh runs it on
-# every deploy, so a hand edit or an agent-written fact is rewritten. Idempotent;
-# it prints one line per file it changed.
+# every deploy, so a hand edit or an agent-written fact is rewritten, and an edit
+# to the profile page lands with the next deploy. Idempotent; it prints one line
+# per file it changed.
 #
-# Env overrides (tests): LIFEKIT_AGENTS_DIR (default /srv/openclaw/config/agents).
+# A profile page that is missing, empty or not under USER_LIMIT characters
+# leaves every USER.md as it is and exits 1.
+#
+# Env overrides (tests): LIFEKIT_AGENTS_DIR (default /srv/openclaw/config/agents),
+# LIFEKIT_LIFE_DIR (the vault, default /srv/memory).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${HERE}/../../defaults/workspace-pointers"
 AGENTS_DIR="${LIFEKIT_AGENTS_DIR:-/srv/openclaw/config/agents}"
-AGENTS=(kit career finance learnclaw)
+PROFILE="${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/profile.md"
+MEMORY_AGENTS=(kit career finance learnclaw)
+USER_AGENTS=(kit career finance learnclaw reader)
+# OpenClaw's character budget for USER.md.
+USER_LIMIT=4000
 
-for agent in "${AGENTS[@]}"; do
-  ws="${AGENTS_DIR}/${agent}/workspace"
-  [[ -d "${ws}" ]] || continue
-  for f in MEMORY.md USER.md; do
-    cmp -s "${SRC}/${f}" "${ws}/${f}" && continue
-    install -m 644 "${SRC}/${f}" "${ws}/.${f}.tmp"
-    mv -f "${ws}/.${f}.tmp" "${ws}/${f}"
-    echo "workspace pointers: wrote ${ws}/${f}"
-  done
+converge() { # $1 = source file, $2 = agent, $3 = file name
+  local ws="${AGENTS_DIR}/$2/workspace"
+  [[ -d "${ws}" ]] || return 0
+  cmp -s "$1" "${ws}/$3" && return 0
+  install -m 644 "$1" "${ws}/.$3.tmp"
+  mv -f "${ws}/.$3.tmp" "${ws}/$3"
+  echo "workspace pointers: wrote ${ws}/$3"
+}
+
+for agent in "${MEMORY_AGENTS[@]}"; do
+  converge "${SRC}/MEMORY.md" "${agent}" MEMORY.md
+done
+
+# The page without its frontmatter and the blank lines that follow it.
+user="$(mktemp)"
+trap 'rm -f "${user}"' EXIT
+if [[ -r "${PROFILE}" ]]; then
+  awk 'NR == 1 && $0 == "---" { front = 1; next }
+       front { if ($0 == "---") front = 0; next }
+       !body && $0 == "" { next }
+       { body = 1; print }' "${PROFILE}" >"${user}"
+fi
+chars="$(LC_ALL=C.UTF-8 wc -m <"${user}")"
+if ((chars == 0)); then
+  echo "workspace pointers: ${PROFILE} is missing, unreadable or has no text; USER.md left as it is" >&2
+  exit 1
+fi
+if ((chars >= USER_LIMIT)); then
+  echo "workspace pointers: ${PROFILE} is ${chars} characters, USER.md must stay under ${USER_LIMIT}; USER.md left as it is" >&2
+  exit 1
+fi
+for agent in "${USER_AGENTS[@]}"; do
+  converge "${user}" "${agent}" USER.md
 done
 
 # Record the installed commit (issue 689; the release gauge reads it).
-bash "$(dirname "${BASH_SOURCE[0]}")/../lib/install-stamp.sh" workspace-pointers
+bash "${HERE}/../lib/install-stamp.sh" workspace-pointers

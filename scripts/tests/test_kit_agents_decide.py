@@ -1,9 +1,10 @@
-"""Kit's AGENTS.md default runs the relay's `decide` before any question to the
-owner (lifekit-stack#728): a self or ruled verdict is acted on, only a filed call
-is asked, and every confirm line cites its decision-matrix row.
+"""Kit runs the relay's `decide` before any question to the owner
+(lifekit-stack#728): a self or ruled verdict is acted on, only a filed call is
+asked, and every confirm line cites its decision-matrix row. The rule is in the
+AGENTS.md default, the procedure in the `needs-you` skill it points to.
 
-The checks read the repo default only; the live copy is host state, merged by
-the operator step in docs/runbook.md ("Kit decides before it asks").
+The checks read the repo copies only; the live AGENTS.md is host state (the
+operator step in docs/runbook.md, "Persona layer check").
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 AGENTS = REPO / "defaults/agents/kit/workspace/AGENTS.md"
+SKILL = REPO / "skills/needs-you/SKILL.md"
 KIT_DECIDE = REPO / "scripts/kit-relay/kit_decide.py"
 NEEDS_YOU = REPO / "skills/needs-you/needs_you.py"
 PLATFORM_PATCH = REPO / "compose/openclaw-gateway/platform.patch.json"
@@ -34,7 +36,7 @@ def load(name: str, path: Path):
 
 
 def text() -> str:
-    return AGENTS.read_text(encoding="utf-8")
+    return AGENTS.read_text(encoding="utf-8") + SKILL.read_text(encoding="utf-8")
 
 
 def envelopes() -> list[dict]:
@@ -71,4 +73,10 @@ def test_fits_the_bootstrap_limit():
     limit = json.loads(PLATFORM_PATCH.read_text())["agents"]["defaults"][
         "bootstrapMaxChars"
     ]
-    assert len(text()) < limit
+    assert len(AGENTS.read_text(encoding="utf-8")) < limit
+
+
+def test_agents_md_sends_kit_to_the_skill_before_any_decision():
+    rules = AGENTS.read_text(encoding="utf-8")
+    assert "Read the `needs-you` skill before asking any decision" in rules
+    assert "Decide first" in rules and "`decide`" in rules

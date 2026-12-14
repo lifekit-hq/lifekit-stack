@@ -11,8 +11,8 @@ LIVE_AGENTS_DIR=/srv/openclaw/config/agents
 
 # Workspace top-level files we mirror per agent.
 # Daily notes under workspace/memory/ stay agent-local (.gitignore excludes them).
-# MEMORY.md and USER.md are not mirrored: they are pointers to the vault, the
-# one memory store (docs/runbook.md "Workspace memory files are pointers").
+# MEMORY.md and USER.md are not mirrored: the deploy writes them from the vault,
+# the one memory store (docs/runbook.md "Workspace memory and profile files").
 WORKSPACE_FILES=(AGENTS.md SOUL.md IDENTITY.md TOOLS.md HEARTBEAT.md BOOTSTRAP.md)
 # Agents whose workspaces we sync.
 AGENTS=(kit career finance learnclaw)

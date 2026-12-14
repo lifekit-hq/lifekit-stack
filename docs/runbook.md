@@ -325,7 +325,7 @@ stays incremental.
 memory-core's dreaming is an upstream feature, on by default, that promotes
 agent notes into the workspace `MEMORY.md` on a managed weekly cron ("Memory
 Dreaming Promotion"). The vault is the one memory store, and `MEMORY.md` holds
-a pointer to it (see [Workspace memory files are pointers](#workspace-memory-files-are-pointers)),
+a pointer to it (see [Workspace memory and profile files](#workspace-memory-and-profile-files)),
 so the platform file sets `enabled: false`. The key is under `plugins.entries`,
 so applying it recreates the gateway, and the restart's cron reconcile removes
 the managed promotion job (the gateway's `docs/concepts/dreaming.md`: disabling
@@ -1380,7 +1380,7 @@ What the mounts leave out:
 - **`MEMORY.md` stays at the workspace root, not mounted.** A single-file bind
   does not survive a write that replaces the file by rename. It holds a
   pointer to the vault, not facts (see
-  [Workspace memory files are pointers](#workspace-memory-files-are-pointers)).
+  [Workspace memory and profile files](#workspace-memory-and-profile-files)).
 - **`dreaming/` and `.dreams/` are not copied.** They are memory-core dreaming
   output. Dreaming is off (the platform file, see
   [Dreaming off](#dreaming-off-pluginsentriesmemory-coreconfigdreamingenabled)),
@@ -1451,18 +1451,24 @@ while the mounts were live stay in the vault, under `agents/<id>/memory/`.
 - `docker exec openclaw-openclaw-gateway-1 openclaw doctor` is clean.
 - `docker exec openclaw-openclaw-gateway-1 node -e "fetch('http://127.0.0.1:18789/healthz').then((r)=>r.text()).then(console.log)"` prints `{"ok":true,...}` (the host port exists only in token mode).
 
-### Workspace memory files are pointers
+### Workspace memory and profile files
 
 `MEMORY.md` and `USER.md` are upstream OpenClaw bootstrap files: the gateway
-loads them into each agent's startup context. The vault is the one memory
-store, so in the kit, career, finance and learnclaw workspaces both files hold
-a pointer to `~/memory/CORE.md` and no facts. `deploy.sh` runs
-`scripts/workspace-pointers/install-workspace-pointers.sh` as `lifekit` on
-every deploy, which writes `defaults/workspace-pointers/{MEMORY,USER}.md` over
-whatever is there. A hand edit, or a fact an agent wrote into either file, is
-rewritten at the next deploy; a durable fact goes to its owning vault page.
-Dreaming, which would promote notes into `MEMORY.md`, is off (see
-[Dreaming off](#dreaming-off-pluginsentriesmemory-coreconfigdreamingenabled)).
+loads them into each agent's startup context. The vault is the one memory store,
+so `deploy.sh` runs `scripts/workspace-pointers/install-workspace-pointers.sh`
+as `lifekit` on every deploy, which writes over whatever is there:
+
+| File | Workspaces | Holds |
+| --- | --- | --- |
+| `MEMORY.md` | kit, career, finance, learnclaw | `defaults/workspace-pointers/MEMORY.md`: a pointer to `~/memory/CORE.md`, no facts |
+| `USER.md` | kit, career, finance, learnclaw, reader | the vault page `domains/profile.md`, frontmatter stripped |
+
+OpenClaw truncates `USER.md` at 4000 characters, so a profile page over that,
+missing or empty leaves the files as they are and the step warns. A hand edit, or
+a fact an agent wrote into either file, is rewritten at the next deploy; a durable
+fact goes to its owning vault page. Dreaming, which would promote notes into
+`MEMORY.md`, is off (see [Dreaming off](#dreaming-off-pluginsentriesmemory-coreconfigdreamingenabled)).
+A page edit triggers no deploy: the next one carries it.
 
 From 2026.11.10 `openclaw doctor` lists a curated file whose recorded memory
 provenance is untrusted (`core/doctor/memory-provenance`). The record
@@ -1470,16 +1476,16 @@ certifies one file hash, the installer's rewrite makes it stale, and an agent
 edit after that rewrite records the file untrusted for good; upstream
 openclaw#206005 ("a stale record is the same as no record") is in no stable
 release as of 2026.12.2. The bump rehearsal tolerates the finding for these
-four agents' root `MEMORY.md` and `USER.md` only (`pointer_provenance` in
-`scripts/rehearse-openclaw-bump.sh`): the files hold no facts and the deploy
-rewrites them from the repo, so the quarantine guards nothing. Any other file
+root `MEMORY.md` and `USER.md` of these agents only (`pointer_provenance` in
+`scripts/rehearse-openclaw-bump.sh`): the deploy rewrites them from the repo and
+the vault, so the quarantine guards nothing. Any other file
 or agent stays red. Drop the entry once a stable release carries the fix.
 
 No backup is kept in the workspace: the openclaw-config mirror's git history
 holds every version mirrored before the switch, and the mirror no longer
 carries either file (see [openclaw-config mirror](#openclaw-config-mirror)).
-An agent is added to the script's `AGENTS` list only once the facts in its
-two files are confirmed in the vault.
+An agent is added to the script's `MEMORY_AGENTS` or `USER_AGENTS` list only once
+the facts in that file are confirmed in the vault.
 
 **Rollback:** revert the change and let the merge redeploy; the step stops
 running. To restore one agent's earlier files, take them from the mirror's
@@ -1499,18 +1505,17 @@ refusal prints `"ok": false` and writes nothing; `open` refuses an id that is op
 into kit's workspace from its row in `scripts/skills/manifest.yaml`, whose probe reads the ledger back
 (`needs_you.py list`, the file the fleet publisher reads); kit's skill allowlist is
 host state, so the skill check reports it and prints the patch ("Skill declarations check"). After the merge that carries this, the operator
-step is to merge the "Needs you" section of `defaults/agents/kit/workspace/AGENTS.md`
-into the live kit `AGENTS.md` (the live file is host state; the repo copy is the
-default, and #728 edits the same section, so merge by hand), add `needs-you` to
-kit's `skills` allowlist, and check the fleet page's needs-you queue lists the
+step is to install kit's `AGENTS.md` ([Persona layer check](#persona-layer-check)),
+add `needs-you` to kit's `skills` allowlist, and check the fleet page's needs-you queue lists the
 open entries; the mail reader below never writes it (its run has no file tool),
 so an empty ledger with both crons green is a quiet ledger, not a broken one. The
 fleet publisher reads it into the dashboard's queue items (`store=needs-you`,
 scripts/fleet-publisher README "Queue items"). Kit asks each recorded decision (a filed call; a ruled
 or self verdict is acted on, not asked: "Kit decides before it asks") with `ask_user` in its main
 Control UI / WebChat session (`agent:kit:main`), which shows as a card with buttons.
-An answer closes the entry. The contract is kit's `AGENTS.md`, section "Needs you"
-(`defaults/agents/kit/workspace/`). `ask_user` exists only in primary sessions, never
+An answer closes the entry. The contract is the `needs-you` skill
+(`skills/needs-you/SKILL.md`), which kit's `AGENTS.md` section "Needs you" sends
+Kit to before any decision. `ask_user` exists only in primary sessions, never
 in subagent or ACP runs. So a decision that comes up in a Telegram DM, an A2A ask or a
 subagent is recorded, then handed to the main session with `sessions_send`.
 
@@ -1615,10 +1620,10 @@ Operator steps, once per host. None of them restarts the gateway:
      --params '{"sessionKey":"agent:kit:main"}' --json | grep -c '"ask_user"'   # >= 1
    ```
 
-2. **Merge the "Needs you" section into kit's live `AGENTS.md`**
-   (`/srv/openclaw/config/agents/kit/workspace/AGENTS.md`). Also merge the changed
-   A2A-intake line that records the go in the ledger. The live file has drifted from
-   the template, so paste the section in rather than copying the whole file over it.
+2. **Install kit's `AGENTS.md`**
+   (`/srv/openclaw/config/agents/kit/workspace/AGENTS.md`), whose "Needs you" section
+   sends Kit to the `needs-you` skill. The live file is host state and may have
+   drifted from the template: [Persona layer check](#persona-layer-check).
 
 3. **Declare the digest and its mail reader:**
    `cd /srv/lifekit-stack && python3 scripts/cron/reconcile.py apply` (as lifekit). The
@@ -2716,7 +2721,7 @@ A held item is one the owner asks Kit to keep for later ("tomorrow", "on my go")
 names a task for firstmate or another owner, it is filed at the moment Kit holds it as a
 **shaping item**: a captain-held task (`fm-captain-hold.sh hold`, the primitive the intake
 shape step uses) on the home's Calls page. It never waits only in a daily note, which no
-script reads (lifekit-stack#684; vault decision 0019, gap G1). The persona rule is rule 8 of
+script reads (lifekit-stack#684; vault decision 0019, gap G1). The persona rule is rule 7 of
 the shared receipts block (`defaults/agents/shared/receipts.md`); the line format is the
 daily-note template in Kit's `AGENTS.md` ("Daily notes").
 
@@ -2845,22 +2850,16 @@ tail -n 1 ~/.local/state/fleet-policy/p16.jsonl
 **Rollback:** re-install without `FLEET_POLICY`; decide then exits 78 and the other verbs
 are unchanged.
 
-**Kit decides before it asks** (lifekit-stack#728). Kit's `AGENTS.md`, "Needs you",
-"Decide first": before any question to the owner that is a decision, Kit runs
+**Kit decides before it asks** (lifekit-stack#728). The `needs-you` skill, "Decide
+first": before any question to the owner that is a decision, Kit runs
 `relay.sh decide`; a `recorded` (self) or `refused-ruled` verdict is acted on and logged in
 the daily note, and only a `filed` call is asked with `ask_user`, quoting the call id and its
 rows (the ledger entry takes the call id). Its confirm lines cite rows: a message to another
 person or a deletion is H1, sharing outside the fleet H4, a Google sign-in failure a call with
 `--boundary H3`; scheduling on his own calendar (M2) and dispatching agreed work (M4) are not
-asked. **Operator step** (as `lifekit`; the live file is host state and has drifted, so paste
-sections, not the file): paste these parts of `defaults/agents/kit/workspace/AGENTS.md` over
-the same parts of `/srv/openclaw/config/agents/kit/workspace/AGENTS.md` - step 6 of "Logging
-food", the "Google Workspace" section, the "Needs you" section down to "**The digest**", and
-the "No blanket confirms" hard rule in place of the live "Confirm sensitive actions" line
-(the live one also names dispatching async dev tasks). No restart; Kit reads it next session.
-Verify: `grep -c 'relay.sh decide' /srv/openclaw/config/agents/kit/workspace/AGENTS.md`
-prints `1` or more and `grep -c 'Confirm sensitive actions'` on the same file prints `0`;
-after Kit's first real ask, `grep '"actor": *"kit"' ~/.local/state/fleet-policy/p16.jsonl |
+asked. The skill lands by deploy; Kit's `AGENTS.md` sends it there and is installed by hand
+([Persona layer check](#persona-layer-check)). Verify: after Kit's first real ask,
+`grep '"actor": *"kit"' ~/.local/state/fleet-policy/p16.jsonl |
 tail -n 1` (the admin account) shows that call with its `rows`.
 
 ### Daily unrouted check
@@ -4220,6 +4219,54 @@ naming that field.
 
 **Undo the timer:** `sudo systemctl disable --now lifekit-health-declarations.timer && sudo rm
 /etc/systemd/system/lifekit-health-declarations.{service,timer} && sudo systemctl daemon-reload`.
+
+## Persona layer check
+
+The vault keeps rules, profile, knowledge and state apart (vault README, "Memory
+layers"). An agent's `AGENTS.md` and `SOUL.md` are the rules layer; the profile
+reaches the agent as `USER.md` ([Workspace memory and profile files](#workspace-memory-and-profile-files)),
+knowledge lives on vault pages and state is read live.
+
+`deploy.sh` runs `scripts/check-persona-layers.py` on every deploy, over every
+`/srv/openclaw/config/agents/*/workspace/{AGENTS,SOUL}.md`. It writes nothing and
+fails the deploy at the end on any of:
+
+| Violation | Meaning |
+| --- | --- |
+| size | the file is 8192 bytes or more |
+| date | an ISO date or a written-out day or month and year |
+| state word | retired, revived, deprecated, decommissioned, currently, temporarily, as of, for now, no longer, at the moment |
+| personal identifier | a word of the owner's name or place, a handle (as listed on the profile page) or any email address |
+
+One file is allowlisted (`ALLOWED_OVERSIZE` in the script): Ledger's
+`finance/AGENTS.md` prints its violations as warnings and does not fail the deploy
+while it is still 8192 bytes or more, until
+[finance-sentry#1609](https://github.com/lifekit-hq/finance-sentry/issues/1609)
+cuts it. After that merges, bump the ledger-persona `PIN` and remove the entry.
+
+It prints agent, file, line and kind, never the matched date or identifier, since
+deploy logs of a public repo are public. It also fails when it cannot read the
+profile page or finds no workspace file. Run it by hand (as `lifekit`):
+
+```bash
+python3 /srv/lifekit-stack/scripts/check-persona-layers.py
+```
+
+To fix a violation, move the fact to the vault page that owns it (or drop it if it
+is read live), keep the rule, and keep the old file under another name (for
+example `AGENTS.md.bak-layers`). Where the file comes from decides where the edit
+goes:
+
+- learnclaw and the reader, the shared SOUL blocks, and skills: the repo; the
+  deploy installs them.
+- Kit and career: host state. Back up the live file, merge any rule that only the
+  live file has into the repo default (`defaults/agents/<id>/workspace/`), then
+  install it as `lifekit`. `scripts/ensure-answer-shape.sh` only adds a missing
+  "Answer shape" section, so a live `SOUL.md` that already has one is edited by
+  hand.
+- Ledger's `AGENTS.md`: composed from finance-sentry `agent/ledger`
+  ([Ledger persona from finance-sentry](#ledger-persona-from-finance-sentry)), so
+  the change is a finance-sentry PR and a `PIN` bump.
 
 ## Path-gated OpenClaw deploys
 
@@ -7837,8 +7884,8 @@ persona over OpenClaw's `bootstrapMaxChars` (20,000 characters), because the
 agent would load it truncated; `--allow-oversize` overrides. The pin must be
 at or past finance-sentry's trim under that limit (#968; the composition is about
 19,800 characters at the 2026-11-17 pin, it was about 23,300 before the trim). Only `AGENTS.md` is
-written: `MEMORY.md` and `USER.md` are vault pointers set by their own deploy
-step (see [Workspace memory files are pointers](#workspace-memory-files-are-pointers)),
+written: `MEMORY.md` and `USER.md` come from the vault by their own deploy
+step (see [Workspace memory and profile files](#workspace-memory-and-profile-files)),
 and the other workspace files stay host state. `install`
 changes a file the agent reads on its next session and restarts nothing.
 
@@ -8431,8 +8478,8 @@ sudo systemctl start memory-sync.service && systemctl show memory-sync.service -
 `openclaw-config-sync.timer` as `lifekit` every 15 minutes. It copies the live
 `openclaw.json` and each listed agent's top-level workspace files into the
 `/srv/openclaw-config` clone, and commits and pushes when anything changed.
-`MEMORY.md` and `USER.md` are not mirrored: they are vault pointers (see
-[Workspace memory files are pointers](#workspace-memory-files-are-pointers)).
+`MEMORY.md` and `USER.md` are not mirrored: they come from the vault (see
+[Workspace memory and profile files](#workspace-memory-and-profile-files)).
 Each run also `git rm`s any mirrored copy of either file, retired agents'
 included. That is a no-op once the first run after the change has pushed;
 the git history keeps the earlier versions.
