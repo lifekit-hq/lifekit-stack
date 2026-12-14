@@ -7,8 +7,8 @@
 # so every Opus token is money. A cron job with no payload.model of
 # its own inherits that, at ~2.5x the allowance per token, for turns that
 # never needed it (today brief, evening plan note, Sunday review, vault
-# cleanup, job-queue drain). Cron rows live in the gateway store, not the
-# config file, so the pin is a `cron edit --model` per row.
+# cleanup). Cron rows live in the gateway store, not the config file, so the
+# pin is a `cron edit --model` per row.
 #
 # Usage, on the VPS host as lifekit, from the repo checkout:
 #   scripts/ensure-kit-cron-models.sh           # pin every unpinned Kit job
