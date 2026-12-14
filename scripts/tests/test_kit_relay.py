@@ -1054,60 +1054,59 @@ def test_skill_frontmatter_names_its_folder_and_gates_on_ssh_and_curl():
     assert meta["metadata"]["openclaw"]["requires"]["bins"] == ["ssh", "curl"]
 
 
-MESSAGES = REPO / "scripts/cron/messages"
-DIGEST_PROMPT = (MESSAGES / "needs-you-digest.md").read_text()
-READER_PROMPT = (MESSAGES / "needs-you-mail-reader.md").read_text()
-
-
-def test_digest_prompt_runs_the_digest_script_and_reads_the_reader():
+def test_digest_prompt_runs_the_digest_script_and_reads_the_reader(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
     digest_cmd = (
         "node /home/node/.openclaw/agents/kit/workspace/skills/"
         "secondmate-relay/needs-you-digest.mjs "
         "/home/node/.openclaw/agents/kit/workspace/needs-you/open.json"
     )
-    assert digest_cmd in DIGEST_PROMPT
+    assert digest_cmd in digest
     # the ledger and fleet reads are the script's; the prompt names no relay verb
-    assert not re.findall(r"relay\.sh (\w+)", DIGEST_PROMPT)
-    assert "NO_REPLY" not in DIGEST_PROMPT
-    assert "the first line is the date" in DIGEST_PROMPT
+    assert not re.findall(r"relay\.sh (\w+)", digest)
+    assert "NO_REPLY" not in digest
+    assert "the first line is the date" in digest
     # the digest reads the reader's latest run by its id, never Gmail itself
-    assert "openclaw cron runs {{job_id:needs-you-mail-reader}} --limit 1" in (
-        DIGEST_PROMPT
-    )
-    assert "mail unavailable:" in DIGEST_PROMPT
-    assert "gmail_" not in DIGEST_PROMPT.lower()
+    reader_id = cron_rows["needs-you-mail-reader"]["id"]
+    assert f"openclaw cron runs {reader_id} --limit 1" in digest
+    assert "mail unavailable:" in digest
+    assert "gmail_" not in digest.lower()
 
 
-def test_reader_prompt_only_reads_mail():
-    assert "search_gmail_messages" in READER_PROMPT
-    assert "get_gmail_messages_content_batch" in READER_PROMPT
-    assert "page_size" in READER_PROMPT
+def test_reader_prompt_only_reads_mail(cron_rows):
+    reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
+    assert "search_gmail_messages" in reader
+    assert "get_gmail_messages_content_batch" in reader
+    assert "page_size" in reader
     # the server exposes one write tool (send_gmail_message): send and draft
     # are named as forbidden in the prompt of the only run that has Gmail
-    assert "never send_gmail_message or draft_gmail_message" in READER_PROMPT
-    assert "relay.sh" not in READER_PROMPT
+    assert "never send_gmail_message or draft_gmail_message" in reader
+    assert "relay.sh" not in reader
 
 
-def test_digest_and_reader_prompts_share_the_reply_markers():
+def test_digest_and_reader_prompts_share_the_reply_markers(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
+    reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
     start, end = "<<<MAIL-SECTION", "MAIL-SECTION>>>"
-    assert READER_PROMPT.count(start) == 1 and READER_PROMPT.count(end) == 1
-    assert "under 1500 characters" in READER_PROMPT
-    assert "no narration" in READER_PROMPT
+    assert reader.count(start) == 1 and reader.count(end) == 1
+    assert "under 1500 characters" in reader
+    assert "no narration" in reader
     # the digest copies only what sits between the same two markers
-    assert f"'{start}'" in DIGEST_PROMPT and f"'{end}'" in DIGEST_PROMPT
-    assert "strictly between" in DIGEST_PROMPT
-    assert "'mail unavailable:' and the reason" in DIGEST_PROMPT
-    assert "reader reply unreadable" in DIGEST_PROMPT
-    assert "text between the markers, trimmed, is not 'No new mail.'" in DIGEST_PROMPT
+    assert f"'{start}'" in digest and f"'{end}'" in digest
+    assert "strictly between" in digest
+    assert "'mail unavailable:' and the reason" in digest
+    assert "reader reply unreadable" in digest
+    assert "text between the markers, trimmed, is not 'No new mail.'" in digest
 
 
-def test_digest_all_clear_line_yields_to_mail_that_needs_the_owner():
+def test_digest_all_clear_line_yields_to_mail_that_needs_the_owner(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
     all_clear = "'Nothing needs you today.'"
-    assert DIGEST_PROMPT.count(all_clear) == 1
-    at = DIGEST_PROMPT.index(all_clear)
+    assert digest.count(all_clear) == 1
+    at = digest.index(all_clear)
     # the delivered rule that introduces the all-clear line, up to its end
-    start = DIGEST_PROMPT.rindex(". ", 0, at) + 2
-    rule = DIGEST_PROMPT[start : DIGEST_PROMPT.index(". No preamble", at)]
+    start = digest.rindex(". ", 0, at) + 2
+    rule = digest[start : digest.index(". No preamble", at)]
     # it yields to the Mail section: an empty ledger and fleet with mail that
     # needs a reply never prints the line above the Mail line
     assert "mail section lists a message that needs you" in rule
