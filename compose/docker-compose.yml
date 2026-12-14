@@ -20,9 +20,8 @@
 #    mount, loopback-bound, scraped by prometheus alongside the other targets.
 #   people-serve         — (profile `people`, off by default) the people tool as a JSON API
 #                           for the dashboard's People page; docs/runbook.md "People serve".
-#   ops-door             — the alert door of the fleet store: Grafana's webhook contact point writes
-#    one `alert` item per fingerprint in the fleet store (docs/runbook.md "Ops door").
-#    Internal-only on :8097.
+#   ops-door             — the alert door of the fleet store, with nothing sending to it
+#    (docs/runbook.md "Ops door"). Internal-only on :8097.
 #   notify-relay         — the one renderer of owner notifications: a JSON envelope on
 #    /notify (docs/message-format.md), or devclaw's legacy /devclaw + /text POSTs,
 #    becomes Telegram HTML sent via the Bot API. Internal-only on :8090.
@@ -481,11 +480,9 @@ services:
 
   ops-door:
     <<: *policy
-    # The alert door of the fleet store (docs/runbook.md "Ops door"): Grafana's
-    # webhook contact point POSTs firing/resolved notices here and each alert
-    # fingerprint becomes one `alert` item in the store (a repeat adds a count,
-    # a resolve closes it). Internal-only on :8097, `default` network (Grafana
-    # is in this project; no cross-project caller). The store is the gateway's
+    # The alert door of the fleet store (docs/runbook.md "Ops door"), with
+    # nothing sending to it. Internal-only on :8097, `default` network (no
+    # cross-project caller). The store is the gateway's
     # job-queue directory and jobq.py, its one writer, is the installed skill:
     # both are bind-mounted (the container runs as uid 1000, the gateway's
     # user, so the 0700 directory is its own), and the script runs here under
