@@ -3946,9 +3946,14 @@ separate mount and stays where it is.
 
 Then start the old image. The archive carries neither `npm/`, where official
 plugins are installed, nor any plugin `node_modules`, so reinstall each official
-plugin noted in step 2, at the old version. The gateway is already stopped, as
-`--confirm` requires; run that line only if `recover-lock --json` reports
-`present`:
+plugin noted in step 2, at the old version.
+
+`backup create` does not carry the gateway's ownership record, even with the
+gateway running: it deletes the lease rows from its state database snapshot and
+leaves out the lock files under `tmp/` (read in the 2026.12.2 source). So expect
+`recover-lock --json` to report `present: false`; it stays as a check before
+`doctor`. Run the `--confirm` line only if it reports `present: true`. The
+gateway is already stopped, as `--confirm` requires:
 
 ```bash
 sudo docker tag lifekit-openclaw:prev lifekit-openclaw:local
