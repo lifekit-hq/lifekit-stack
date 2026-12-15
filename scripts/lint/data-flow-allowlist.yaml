@@ -111,13 +111,6 @@ rows:
       the vault's decision matrix, a read-only file mount in Kit's workspace for its persona
       (issue 1096); the vault's row names only /srv/memory
     remove_by: 2027-02-26
-  - store: learning-record
-    path: /srv/memory/domains/learning/learning.md
-    reason: >-
-      the learning page moved into its own directory, the one read-write vault bind in
-      the gateway and learn-mcp (issue 918); the vault's Data flow row still names
-      domains/learning.md until the vault moves the page
-    remove_by: 2027-02-26
   - store: agent-notes
     path: /srv/openclaw/config/agents/{career,finance,learnclaw}/workspace/memory
     format: md
