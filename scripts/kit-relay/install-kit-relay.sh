@@ -15,7 +15,7 @@
 #   sudo FM_HOME=... TASKS_AXI=/abs/path/to/tasks-axi bash .../install-kit-relay.sh
 #     TASKS_AXI is optional: pinning it turns on Kit's hold verb (a held item
 #     filed as a shaping item, lifekit-stack#684) and installs its helper,
-#     scripts/kit-held/kit_held.py with the intake_shape.py it imports, root-owned
+#     scripts/kit-held/kit_held.py with the captain_hold.py it imports, root-owned
 #     under /usr/local/libexec/kit-held/. Without it hold is refused (exit 78).
 #
 #   sudo FM_HOME=... TASKS_AXI=... FLEET_POLICY=/abs/path/to/fleet-policy bash .../install-kit-relay.sh
@@ -115,7 +115,7 @@ fi
 install -d -o root -g root -m 0755 "$(dirname "$DEST")"
 if [[ -n "$HELD_BIN" ]]; then
   install -d -o root -g root -m 0755 "$HELD_DIR"
-  install -o root -g root -m 0644 "$HERE/../intake-shape/intake_shape.py" "$HELD_DIR/intake_shape.py"
+  install -o root -g root -m 0644 "$HERE/../kit-held/captain_hold.py" "$HELD_DIR/captain_hold.py"
   install -o root -g root -m 0755 "$HERE/../kit-held/kit_held.py" "$HELD_BIN"
 fi
 if [[ -n "$DECIDE_BIN" ]]; then

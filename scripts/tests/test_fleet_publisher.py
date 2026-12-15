@@ -6222,7 +6222,7 @@ def test_a_row_with_a_status_a_drop_or_an_older_judging_is_not_an_open_item(home
     )
 
 
-def test_the_three_rules_mark_a_pending_a_due_recheck_and_an_unshaped_row(homes):
+def test_the_rules_mark_a_pending_and_a_due_recheck_and_never_an_accepted_row(homes):
     env = intake_index_env(
         homes,
         index_row(day(5), "https://v/pending", "", title="Never judged"),
@@ -6238,28 +6238,21 @@ def test_the_three_rules_mark_a_pending_a_due_recheck_and_an_unshaped_row(homes)
     assert set(rows) == {
         "https://v/pending@r1",
         "https://v/due@r1",
-        "https://v/orphan@r1",
     }
-    pending, due, orphan = (
-        rows["https://v/pending@r1"],
-        rows["https://v/due@r1"],
-        rows["https://v/orphan@r1"],
-    )
+    pending, due = rows["https://v/pending@r1"], rows["https://v/due@r1"]
     assert pending["reason"] == "evaluate-pending" and pending["stage"] == "capture"
     assert pending["since"] == NOW - 5 * DAY - 8 * 3600
     assert pending["threshold"] == 48 * 3600
     assert due["reason"] == "recheck-due" and due["stage"] == "evaluate"
     assert due["since"] == NOW - 2 * DAY - 8 * 3600  # from the recheck date
     assert due["threshold"] == 0
-    assert orphan["reason"] == "not-shaped" and orphan["stage"] == "shape"
-    assert orphan["since"] == NOW - 60 * DAY - 8 * 3600
     for row in rows.values():
         assert (row["kind"], row["store"], row["source"]) == (
             "idea",
             "intake-index",
             "intake-index",
         )
-    assert due["state"] == "parked" and orphan["state"] == "accepted"
+    assert due["state"] == "parked"
     (group,) = [g for g in page["stalled"] if pending in g["items"]]
     assert group["owner"] == "firstmate"
     src = page["stalled_sources"]["intake"]
@@ -6271,15 +6264,14 @@ def test_the_three_rules_mark_a_pending_a_due_recheck_and_an_unshaped_row(homes)
     assert "Never judged waiting to be evaluated" in labels
 
 
-def test_an_accepted_row_older_than_the_shaper_cutoff_still_stalls_without_a_status(
-    homes,
-):
-    # The shaper opens only rows dated on or after `.shape-since`; the earlier
-    # accept/adopt rows never get a status, and this rule is how they show.
+def test_an_accepted_row_with_no_status_never_stalls_it_has_no_rule(homes):
+    # The shaper is retired: nothing gives an accept/adopt row a status, so no
+    # rule marks one as stalled however old it is.
     env = intake_index_env(homes, index_row(day(45), "https://v/early", "adopt"))
     assert homes.run(side_home(homes), **env).returncode == 0
-    (row,) = spool_rows(status(homes), "intake-index")
-    assert row["reason"] == "not-shaped"
+    page = status(homes)
+    assert not spool_rows(page, "intake-index")
+    assert page["stalled_sources"]["intake"]["stages"]["shape"]["open"] == 1
 
 
 def test_the_index_rows_are_pipeline_rows_by_kind_and_stage_with_their_threshold(
@@ -6295,9 +6287,9 @@ def test_the_index_rows_are_pipeline_rows_by_kind_and_stage_with_their_threshold
     assert homes.run(side_home(homes), **env).returncode == 0
     got = pipeline_by_id(status(homes))
     shape = got["idea:shape"]
-    assert shape["read"] is True and shape["count"] == 2 and shape["stalled"] == 1
-    assert shape["threshold_s"] == 48 * 3600 and shape["owner"] == "firstmate"
-    assert shape["stores"] == ["intake-index"]
+    assert shape["read"] is True and shape["count"] == 2
+    assert shape["stalled"] is None and shape["threshold_s"] is None  # no rule
+    assert shape["owner"] == "firstmate" and shape["stores"] == ["intake-index"]
     evaluate = got["idea:evaluate"]
     assert evaluate["read"] is True and evaluate["count"] == 1
     assert evaluate["stalled"] == 1 and evaluate["threshold_s"] == 0
@@ -6349,7 +6341,6 @@ def test_the_intake_thresholds_are_keyed_by_kind_and_stage_and_follow_the_config
     assert cfg["intake"]["idea"] == {
         "capture": {"hours": 48},
         "evaluate": {"recheck_grace_hours": 0},
-        "shape": {"hours": 48},
     }
     env = intake_index_env(
         homes,
@@ -6359,13 +6350,12 @@ def test_the_intake_thresholds_are_keyed_by_kind_and_stage_and_follow_the_config
     )
     cfg["intake"]["idea"]["capture"]["hours"] = 24 * 30
     cfg["intake"]["idea"]["evaluate"]["recheck_grace_hours"] = 24 * 10
-    del cfg["intake"]["idea"]["shape"]
     path = homes.tmp / "stalled.json"
     path.write_text(json.dumps(cfg))
     env["FLEET_STALLED_CONFIG"] = str(path)
     assert homes.run(side_home(homes), **env).returncode == 0
     page = status(homes)
-    assert not spool_rows(page, "intake-index")  # none of the three is over its rule
+    assert not spool_rows(page, "intake-index")  # neither is over its rule
     got = pipeline_by_id(page)
     assert got["idea:shape"]["count"] == 1 and got["idea:shape"]["threshold_s"] is None
     assert got["idea:shape"]["stalled"] is None  # no rule, so nothing is counted

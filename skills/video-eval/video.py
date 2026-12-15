@@ -29,8 +29,8 @@ sending it again judges it again.
 
 Everything is kept on this host in a private directory (INTAKE_DIR, default
 ~/.life-state/intake, mode 0700): reports/ and index.md for good (index.md is
-appended to by this script; the intake shape step only adds its two trailing
-status/ref cells to a row, in place under the same lock). What is left in
+appended to by this script; the two trailing status/ref cells a row may
+carry were written in place under the same lock by the retired intake shape step). What is left in
 transcripts/ and inbox/ from before video intake was retired is deleted after
 VIDEO_RETENTION_DAYS (default 14) days, at the next filing.
 
@@ -147,7 +147,8 @@ INDEX_COLUMNS = (
     "rubric",
     "report",
 )
-# Written only by scripts/intake-shape: `shaping <item>` / `handed-off <issue url>`.
+# Trailing cells of rows the retired intake shape step marked: `shaping <item>` /
+# `handed-off <issue url>`; still read, never written.
 SHAPE_MARKS = ("status", "ref")
 INDEX_HEAD = (
     "# Intake index\n\n"

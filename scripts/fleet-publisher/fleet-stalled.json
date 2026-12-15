@@ -34,8 +34,7 @@
     "owner": "firstmate",
     "idea": {
       "capture": {"hours": 48},
-      "evaluate": {"recheck_grace_hours": 0},
-      "shape": {"hours": 48}
+      "evaluate": {"recheck_grace_hours": 0}
     }
   },
   "intake_spool": {"hours": 6, "owner": "ops"}
