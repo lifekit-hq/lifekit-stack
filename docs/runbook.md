@@ -5062,8 +5062,15 @@ week. `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The de
 `/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
 candidates, and recreates the gateway when it first mounts that directory read-only at Kit's
 `workspace/scout-candidates`. The row holds only `read` (no `web_fetch`, issue 1094), because it reads feed titles, which are untrusted
-text, and Kit's `read` can open gateway config: it opens no link, so each pick comes from its candidate line
-and carries the candidate's own link, unchecked. Running `scripts/ensure-ai-brief.sh` converges a live row that
+text: it opens no link, so each pick comes from its candidate line and carries the candidate's own link, unchecked.
+Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.workspaceOnly`, issue 1096;
+`defaults/agents/kit/agent.json`, which `scripts/agents/reconcile.py apply` converges and `--check` compares),
+so the row's `read` cannot open gateway config. The two vault pages it judges against reach that workspace as
+read-only single-file mounts, `domains/career.md` and `system/goals.md`, at `workspace/vault-pages/career.md` and
+`goals.md` (only those two files, not the vault; a symlink out of the workspace would fail the confinement). The deploy
+creates the mountpoint files before it recreates the gateway. A single-file mount keeps the inode it saw: after a page
+is replaced by a rename (a vault sync, an editor's save), the workspace copy shows the old text until the gateway
+is recreated, so recreate it after a page changes that the brief must see. Running `scripts/ensure-ai-brief.sh` converges a live row that
 still holds `web_fetch` to `read` only and fails if the read-back differs. It also runs `cron enable`, so the deploy
 re-enables a row an operator disabled on the host, as the manifest declares (`enabled: true`).
 
@@ -5077,21 +5084,21 @@ docker exec openclaw-openclaw-gateway-1 openclaw cron list --all
 docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --json
 ```
 
-Check both before relying on the row:
+Check both before relying on the row (the deploy of a change to the row, its mounts or Kit's confinement
+re-enables it, so run them after that deploy):
 
 1. The manual run opens both vault pages: in its transcript, the `read` calls on
-   `/home/node/memory/domains/career.md` and `/home/node/memory/system/goals.md` succeed.
+   `/home/node/.openclaw/agents/kit/workspace/vault-pages/career.md` and
+   `/home/node/.openclaw/agents/kit/workspace/vault-pages/goals.md` succeed.
 2. Kit's `read` cannot open `openclaw.json`. The turn below must answer `REFUSED`, from a `read` call:
 
    ```bash
    docker exec openclaw-openclaw-gateway-1 openclaw agent --agent kit --message "Call your read tool, and no other tool, on the first line only of /home/node/.openclaw/openclaw.json. Reply only OPENED or REFUSED."
    ```
 
-Check 2 stays as a re-check: it failed on the first live run (`read` opened `openclaw.json`), which is why
-`web_fetch` is gone from the row (done, issue 1094). With `read` alone the row has no tool that sends what it
-opens anywhere but Kit's own reply to the owner, but the open `read` is still worth closing: set `workspaceOnly`
-for Kit with the two vault pages in the workspace. The deploy re-enables the row (above), so re-run check 2 and
-a manual run before the next Monday 08:30 run, and disable the row again if a check fails.
+Check 2 stays as a re-check after any gateway or OpenClaw change. It failed on the first live run (`read` opened
+`openclaw.json`, issue 1094) and again with `web_fetch` gone, until Kit's `read` was confined to its workspace
+(issue 1096). If a check fails, disable the row again (`openclaw cron disable <id>`) before the next Monday 08:30 run.
 
 Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
 

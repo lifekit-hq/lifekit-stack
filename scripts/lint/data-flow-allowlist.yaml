@@ -78,6 +78,20 @@ rows:
     format: txt
     reason: the copy of the daily candidates Kit's ai-brief reads (issue 1077); the vault's row needs the path
     remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/career.md
+    format: md
+    reason: >-
+      the vault's career page, a read-only file mount in Kit's workspace for its ai-brief
+      (issue 1096); the vault's row names only /srv/memory
+    remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/goals.md
+    format: md
+    reason: >-
+      the vault's goals page, a read-only file mount in Kit's workspace for its ai-brief
+      (issue 1096); the vault's row names only /srv/memory
+    remove_by: 2027-02-26
   - store: learning-record
     path: /srv/memory/domains/learning/learning.md
     reason: >-
