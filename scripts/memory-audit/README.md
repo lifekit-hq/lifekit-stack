@@ -14,14 +14,14 @@ is removed; a change under this directory triggers an OpenClaw deploy (see `docs
 "Path-gated OpenClaw deploys").
 
 **The audit logic is not here.** Since 2026-09-14 it lives in the vault itself -
-`~/memory/bin/` (`lint.sh`, `index.sh`, `rotate.sh`, `contradictions.sh`, `audit.sh`;
+`~/memory/bin/` (`lint.sh`, `index.sh`, `rotate.sh`, `report.sh`;
 POSIX sh + awk, `jq` optional) - so the same scripts run as Claude Code hooks on the PC,
 on demand in any session, and here weekly. Vault policy is encoded once, next to the
 pages it governs; see the vault `README.md` "Harness" section.
 
 `memory-vault-audit.sh` only locates the vault (`$MEMORY_VAULT`; the unit sets `/srv/memory`,
 the default `/home/node/memory` is the gateway's mount for the cron), runs
-`bin/audit.sh --rotate --log`, checks that a fresh `audits/latest.md` was written
+`bin/rotate.sh --apply`, `bin/index.sh` and `bin/report.sh --log` in that order, checks that a fresh `audits/latest.md` was written
 (delivery-required guard: a silent no-op is a failure), and prints the one-line summary. The
 report and `log.md` line are committed + pushed by the host `memory-sync.timer`.
 

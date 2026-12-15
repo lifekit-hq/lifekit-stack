@@ -216,11 +216,14 @@ def test_a_missing_relay_container_fails_the_unit(tmp_path):
     assert not (state / "envelope.json").exists()
 
 
-def make_vault(tmp_path: Path, audit_body: str) -> Path:
+def make_vault(tmp_path: Path, report_body: str) -> Path:
     vault = tmp_path / "vault"
     (vault / "bin").mkdir(parents=True)
     (vault / "audits").mkdir()
-    (vault / "bin/audit.sh").write_text(audit_body)
+    # rotate.sh and index.sh succeed silently; report_body is the lint report step
+    for step in ("rotate.sh", "index.sh"):
+        (vault / "bin" / step).write_text("exit 0\n")
+    (vault / "bin/report.sh").write_text(report_body)
     return vault
 
 
@@ -273,11 +276,26 @@ def test_the_wrapper_reports_the_audits_last_stderr_line_on_failure(tmp_path):
     vault = make_vault(tmp_path, "echo 'lint exploded' >&2\nexit 3\n")
     result, scratch = run_wrapper(vault, tmp_path)
     assert result.returncode == 1
-    assert "AUDIT FAIL: bin/audit.sh errored: lint exploded" in result.stdout
+    assert "AUDIT FAIL: bin/report.sh errored: lint exploded" in result.stdout
     assert list(scratch.iterdir()) == []
 
 
 def test_the_wrapper_fails_without_the_vault_harness(tmp_path):
     result, _ = run_wrapper(tmp_path / "nowhere", tmp_path)
     assert result.returncode == 1
-    assert "audit.sh not found" in result.stdout
+    assert "rotate.sh not found" in result.stdout
+
+
+def test_the_wrapper_applies_rotation_before_the_report(tmp_path):
+    # rotate.sh --apply is the weekly rotation (README Rule 3); the report reads what it left
+    vault = make_vault(
+        tmp_path,
+        'printf \'# Vault audit - 2026-11-01\\n\' > "$(dirname "$0")/../audits/latest.md"\n'
+        'echo "audit | 0 high"\n',
+    )
+    (vault / "bin/rotate.sh").write_text(
+        'echo "$*" > "$(dirname "$0")/../rotated-with"\n'
+    )
+    result, _ = run_wrapper(vault, tmp_path)
+    assert result.returncode == 0, result.stdout
+    assert (vault / "rotated-with").read_text() == "--apply\n"

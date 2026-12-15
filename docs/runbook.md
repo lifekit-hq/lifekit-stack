@@ -1035,7 +1035,7 @@ its ticks while the pass holds `/srv/memory/.model-pass` (an hour at most); so d
 intake-to-vault and the log flush. It never edits `sources/`, `PLAN.md`, `audits/`
 or generated blocks; such a finding becomes an M6 call.
 
-The audit rotates (`bin/audit.sh --rotate`) before this pass runs, so M4 reads
+The audit rotates (`bin/rotate.sh --apply`) before this pass runs, so M4 reads
 entries rotation has already moved rather than distilling before the move. That
 loses nothing once the vault's rotation moves logs verbatim; running M4 before the
 move needs the audit to report due rotations without applying them, a vault
@@ -1105,7 +1105,7 @@ first:
 
 ```bash
 COPY=$(mktemp -d)/memory && cp -a /srv/memory "$COPY"
-sh "$COPY/bin/audit.sh" --rotate --log
+sh "$COPY/bin/rotate.sh" --apply && sh "$COPY/bin/index.sh" && sh "$COPY/bin/report.sh" --log
 MODEL_PASS_VAULT="$COPY" python3 /srv/lifekit-stack/scripts/vault-writer/model_pass.py; echo "exit $?"
 KIT_DRY_RUN="${COPY%/memory}/kit" MODEL_PASS_VAULT="$COPY" \
   python3 /srv/lifekit-stack/scripts/vault-writer/model_pass.py relay; echo "exit $?"
