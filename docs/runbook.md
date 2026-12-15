@@ -2351,13 +2351,9 @@ store" below).
   (`/srv/openclaw/config/skills/job-queue`, `~/.openclaw/skills/job-queue` in the container) by
   `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`). A change to either
   triggers the OpenClaw phases.
-- **Jobs:** one row per job, id `<kind>-<key>`, in one private SQLite file, `jobq.db` (mode
-  0600) in `~/.life-state/job-queue/` in the gateway, i.e. `/var/lib/lifekit/job-queue/` on the
-  host (mode 0700); what it holds is `skills/job-queue/data-contract.md`. Every state change
-  appends an `events` row, kept when the job is dropped or pruned:
-  `jobq.py history <job id> --json` prints them. Jobs from before the database (one
-  `<job id>.json` file each) are moved in once with `jobq.py import-json <that directory>`; until
-  then the queue does not see them. A job is keyed by its kind and key, so the same item
+- **Jobs:** one private JSON file per job, `<kind>-<key>.json` (mode 0600) in
+  `~/.life-state/job-queue/` in the gateway, i.e. `/var/lib/lifekit/job-queue/` on the host
+  (mode 0700). A job is keyed by its kind and key (a reel's shortcode, say), so the same item
   added twice is one job; it names the handler command the queue runs, the host its egress pre-check
   connects to (none for a file already here), its payload and a one-line label. Finished jobs are pruned after 14 days
   (`JOBQ_KEEP_DAYS`, or the item type's own setting, "The fleet store"). Nothing about a job's result beyond its first line is kept here, except a
@@ -2368,11 +2364,7 @@ store" below).
   `<job id>.err` (0600). When the queue gives up on a job whose runs never recorded an end, the
   job's `result` carries that last error, or says the runner was gone with its stderr.
 - **Reading a job's record** (a run's `run` and `last_error`, lifekit-stack#676): no `jobq.py`
-  command prints the whole job; read it from the database, read-only:
-
-  ```bash
-  docker exec <gateway> python3 -c 'import sqlite3, sys; db = sqlite3.connect("file:/home/node/.life-state/job-queue/jobq.db?mode=ro", uri=True); print(db.execute("SELECT job FROM items WHERE id = ?", sys.argv[1:]).fetchone()[0])' <job id>
-  ```
+  command prints the whole job; read its file, `<job id>.json`, in the queue's directory.
 - **Egress, configured in one place:** `LIFEKIT_EGRESS_PROXY` in
   `/srv/lifekit-secrets/stack.env`, passed to the gateway by `compose/openclaw/docker-compose.yml`.
   Unset or empty is the PC relay, `socks5h://host.docker.internal:18081`; it takes any
@@ -2678,7 +2670,7 @@ restated here. This section is only where this repo enforces it.
 
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
-| Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job (required for a record-only kind), plus `--type` and `--stage`; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`, with `type` and `stage` when the item has them; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
+| Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job file (required for a record-only kind), plus `--type` and `--stage`; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`, with `type` and `stage` when the item has them; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
 | Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |
 | Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file and optional home: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh replies <home>` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |

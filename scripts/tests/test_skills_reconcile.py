@@ -44,7 +44,6 @@ skills:
     files:
       SKILL.md: "0644"
       jobq.py: "0755"
-      data-contract.md: "0644"
 """
 
 
@@ -124,7 +123,7 @@ def test_apply_installs_every_declared_copy_and_the_check_agrees(tmp_path):
     ).read_bytes()
     assert mode(nd / "needs_you.py") == "0755" and mode(nd / "SKILL.md") == "0644"
     jq = box.state / "skills/job-queue"
-    assert mode(jq / "jobq.py") == "0755" and mode(jq / "data-contract.md") == "0644"
+    assert mode(jq / "jobq.py") == "0755" and mode(jq / "SKILL.md") == "0644"
     assert not box.ws("career", "needs-you").exists()
     assert "all 4 skill declarations match live" in r.stdout
     for line in (
