@@ -4254,6 +4254,10 @@ goes:
   install it as `lifekit`. `scripts/ensure-answer-shape.sh` only adds a missing
   "Answer shape" section, so a live `SOUL.md` that already has one is edited by
   hand.
+- Ledger's `SOUL.md` (`finance/SOUL.md`): host state with no repo default, and
+  the allowlist entry for `finance/AGENTS.md` does not cover it. Back up the live
+  file and edit it by hand. Leave the text between the shared-block marker lines
+  alone: it comes from the repo.
 - Ledger's `AGENTS.md`: composed from finance-sentry `agent/ledger`
   ([Ledger persona from finance-sentry](#ledger-persona-from-finance-sentry)), so
   the change is a finance-sentry PR and a `PIN` bump.
