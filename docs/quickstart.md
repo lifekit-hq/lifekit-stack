@@ -14,28 +14,20 @@ You'll need:
 4. **Anthropic auth** — either:
    - A working [Claude CLI](https://docs.claude.com/claude-code) login on your laptop (preferred — no API key needed), or
    - An Anthropic API key.
-5. **A laptop with [`pipx`](https://pipx.pypa.io/) installed.**
 
 Optional but recommended:
 
 - A domain name — not needed in v0.x (long-polling is the default), but if you ever want webhook mode it's required.
 - OpenAI API key — only if you want Codex CLI integration for autonomous code builds.
 
-## Step 1 — Install the wizard
-
-```bash
-pipx install lifekit
-lifekit --version    # should print 0.1.0 or newer
-```
-
-## Step 2 — Clone the template
+## Step 1 — Clone the template
 
 ```bash
 git clone https://github.com/lifekit-hq/lifekit-stack.git
 cd lifekit-stack
 ```
 
-## Step 3 — Run the wizard
+## Step 2 — Run the wizard
 
 ```bash
 lifekit init-stack
@@ -55,7 +47,7 @@ The wizard will:
 
 If anything fails, the wizard surfaces the error and tells you what to try next.
 
-## Step 4 — First message
+## Step 3 — First message
 
 Open your chat client, find your bot, and say hello. The bot should respond. Try:
 
@@ -63,7 +55,7 @@ Open your chat client, find your bot, and say hello. The bot should respond. Try
 - `Hi Kit, what's on my calendar today?` — if you wired calendar.
 - `Log: I went for a 5km run` — capture into `queue.jsonl`.
 
-## Step 5 — Mount `~/.life/` on your laptop (optional but recommended)
+## Step 4 — Mount `~/.life/` on your laptop (optional but recommended)
 
 If you want to read/edit your knowledge layer from your laptop:
 

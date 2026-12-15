@@ -133,20 +133,15 @@ Before you start the wizard, have these ready:
 - **Anthropic auth.** Either an active Claude CLI login (`claude login`) or an API key.
 - **Optional:** OpenAI API key (for Codex CLI integration), provider keys for finance skills (Plaid, Monobank, IBKR, Binance).
 
-You'll also need [`pipx`](https://pipx.pypa.io/) on your laptop to install the `lifekit` CLI.
-
 ## Quickstart
 
-The high-level flow: install the CLI, clone this template, run the wizard. The wizard handles the rest end-to-end. Full walkthrough (with the tested-stack copy-paste commands) lives in [`docs/quickstart.md`](./docs/quickstart.md).
+The high-level flow: clone this template, run the wizard. The wizard handles the rest end-to-end. Full walkthrough (with the tested-stack copy-paste commands) lives in [`docs/quickstart.md`](./docs/quickstart.md).
 
 ### Reference walkthrough
 
 The exact commands the maintainer runs against the reference deployment:
 
 ```bash
-# Install the lifekit CLI (one-time)
-pipx install lifekit
-
 # Clone this template
 git clone https://github.com/lifekit-hq/lifekit-stack.git
 cd lifekit-stack
