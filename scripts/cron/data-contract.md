@@ -8,7 +8,7 @@ the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 
 ## ai-brief
 
-Opens each pick's link with web_fetch (network); sends nothing but its reply.
+Holds read only, no web_fetch (issue 1094): opens no link and makes no network call; sends nothing but its reply.
 
 ### Reads
 

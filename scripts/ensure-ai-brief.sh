@@ -2,7 +2,7 @@
 # ensure-ai-brief.sh — idempotently declare Kit's weekly AI brief (issue 1077):
 # one scheduled agent turn, Monday 08:30 Europe/Dublin, that reads the last 7
 # days of scout candidates, keeps at most 10 judged against the vault's career
-# and goals pages, opens each at its source and sends them as one Telegram
+# and goals pages and sends them, with the candidates' own links, as one Telegram
 # message on Kit's `default` account. An empty week replies NO_REPLY, so nothing
 # is sent. The prompt is scripts/cron/messages/ai-brief.md.
 #
@@ -11,8 +11,10 @@
 # read-only into Kit's workspace). The deploy creates it
 # (scripts/deploy-openclaw.sh); without it this script installs nothing.
 #
-# Tools: read (the candidates and the vault pages) and web_fetch (each pick is
-# opened before it is kept).
+# Tools: read only (the candidates and the vault pages). No web_fetch: Kit's read
+# can open gateway config (issue 1094), so the row must hold no way to send what
+# it reads out. An existing live row that still holds web_fetch is converged to
+# read only by the `cron edit --tools` below, and the read-back refuses any other set.
 #
 # Why a script and not config: cron jobs live in the gateway's SQLite state,
 # not in openclaw.json — same split as the other ensure-*.sh scripts. This
@@ -46,7 +48,7 @@ MODEL="${AI_BRIEF_MODEL:-$(cron_model)}"
 JOB_NAME=ai-brief
 AGENT=kit
 ACCOUNT=default
-JOB_TOOLS="read,web_fetch"
+JOB_TOOLS="read"
 CRON_EXPR="30 8 * * 1"
 CRON_TZ=Europe/Dublin
 SHARE="${SCOUT_SHARE_DIR:-/var/lib/lifekit/state/scout-candidates}"
@@ -70,7 +72,7 @@ GATEWAY="$(openclaw_gateway_id)" || cron_check_fail "cannot pick the openclaw-ga
 
 MESSAGE="$(cat "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cron/messages/ai-brief.md")"
 
-DESCRIPTION="Monday 08:30: at most 10 items from the last 7 days of scout candidates, judged against the career and goals pages, each opened at its source, with what happened, why it matters and a link; an empty week sends nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack)."
+DESCRIPTION="Monday 08:30: at most 10 items from the last 7 days of scout candidates, judged against the career and goals pages, with what happened, why it matters and the candidate's own link (no page is opened); an empty week sends nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack)."
 
 # pick_json: first JSON object carrying the key (the CLI may interleave log lines).
 pick_json() {
