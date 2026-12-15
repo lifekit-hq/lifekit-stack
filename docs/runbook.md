@@ -5088,10 +5088,10 @@ Check both before relying on the row:
    ```
 
 Check 2 stays as a re-check: it failed on the first live run (`read` opened `openclaw.json`), which is why
-`web_fetch` is gone from the row (done, issue 1094). With `read` alone nothing in the row can send what it opens
-out, but the open `read` is still worth closing: set `workspaceOnly` for Kit with the two vault pages in the
-workspace. After the deploy, re-run check 2 and a manual run before the next Monday 08:30 run; with `web_fetch`
-gone the row can no longer send what `read` opens out, and the owner can disable the row again if a check fails.
+`web_fetch` is gone from the row (done, issue 1094). With `read` alone the row has no tool that sends what it
+opens anywhere but Kit's own reply to the owner, but the open `read` is still worth closing: set `workspaceOnly`
+for Kit with the two vault pages in the workspace. The deploy re-enables the row (above), so re-run check 2 and
+a manual run before the next Monday 08:30 run, and disable the row again if a check fails.
 
 Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
 
