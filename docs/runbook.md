@@ -5068,7 +5068,7 @@ Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.w
 so the row's `read` cannot open gateway config. The vault pages Kit reads reach that workspace as read-only
 single-file mounts at `workspace/vault-pages/`: `career.md` and `goals.md` (`domains/career.md`, `system/goals.md`; the
 two the brief judges against) and `CORE.md`, `health.md` and `decision-matrix.md` (`CORE.md`, `domains/health.md`,
-`system/decision-matrix.md`; the three Kit's persona and its needs-you skill name, as `vault-pages/<file>`, so a
+`system/decision-matrix.md`; the three Kit's persona, its needs-you skill and its `video-eval` skill (`goals.md`) name, as `vault-pages/<file>`, so a
 confined Kit keeps its vault reads). Only those five files, not the vault, and no directory (a symlink out of the
 workspace would fail the confinement; the rest of the vault `CORE.md` points at is not reachable by Kit's file tools).
 Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
@@ -5089,7 +5089,7 @@ docker exec openclaw-openclaw-gateway-1 openclaw cron list --all
 docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --json
 ```
 
-Check all three before relying on the row (the deploy of a change to the row, its mounts or Kit's confinement
+Check all four before relying on the row (the deploy of a change to the row, its mounts or Kit's confinement
 re-enables it, so run them after that deploy):
 
 1. The manual run opens both vault pages: in its transcript, the `read` calls on
@@ -5102,6 +5102,9 @@ re-enables it, so run them after that deploy):
    ```
 
 3. A Kit chat reads `vault-pages/CORE.md` without a refusal (ask Kit to read it and quote its first line).
+4. A Kit chat asked for the full report of an item `video-eval` judged earlier still sends the file its index row
+   names from `~/.life-state/intake/reports`. That directory is outside Kit's workspace, so if the send is
+   refused under the confinement, report it: it needs its own mount or tool, not a wider `workspaceOnly`.
 
 Check 2 stays as a re-check after any gateway or OpenClaw change. It failed on the first live run (`read` opened
 `openclaw.json`, issue 1094) and again with `web_fetch` gone, until Kit's `read` was confined to its workspace

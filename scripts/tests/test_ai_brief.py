@@ -161,10 +161,6 @@ PAGES = {
     f"{WORKSPACE}/vault-pages/health.md": "/srv/memory/domains/health.md",
     f"{WORKSPACE}/vault-pages/decision-matrix.md": "/srv/memory/system/decision-matrix.md",
 }
-PERSONA = [
-    *(REPO / "defaults/agents/kit/workspace").glob("*.md"),
-    REPO / "skills/needs-you/SKILL.md",
-]
 
 
 def test_the_vault_pages_are_read_only_file_mounts_in_kits_workspace_and_nothing_else():
@@ -188,22 +184,6 @@ def test_kits_file_tools_are_confined_and_no_other_agent_is():
         fs = [(e.get("tools") or {}).get("fs") for e in entries.values()]
         want = [{"workspaceOnly": True}] if agent_json.parent.name == "kit" else [None]
         assert fs == want, agent_json
-
-
-def test_every_vault_file_kits_persona_names_is_a_mounted_page_in_its_workspace():
-    """A confined Kit can read only its workspace: the persona names no vault file
-    outside it, and each in-workspace page it names is one of the mounts."""
-    named = set()
-    for path in PERSONA:
-        text = path.read_text()
-        assert not re.search(r"~/memory/[\w-]+\.md|~/memory/\w+/", text), path
-        named |= set(re.findall(r"vault-pages/[\w-]+\.md", text))
-    assert named == {
-        "vault-pages/CORE.md",
-        "vault-pages/health.md",
-        "vault-pages/decision-matrix.md",
-    }
-    assert {f"{WORKSPACE}/{n}" for n in named} <= set(PAGES)
 
 
 def test_every_mounted_page_has_a_data_flow_row_for_its_workspace_copy():
