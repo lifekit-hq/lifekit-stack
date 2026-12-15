@@ -3118,8 +3118,8 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   the `finance` row) whose definition ships a non-empty `send`, so never the reader. So learnclaw
   and career cannot reach Ledger, and only Kit reaches Ledger.
   `scripts/agents/reconcile.py` derives the list and the sends on every deploy and converges
-  them with `openclaw config patch` (the allow list, and only the `send` key of each agent that
-  has a live entry; an agent not installed on the box gets no entry), so a new agent (a row plus
+  them with `openclaw config patch` (the allow list, the `send` key of each agent that
+  has a live entry and Kit's `tools.fs.workspaceOnly`; an agent not installed on the box gets no entry), so a new agent (a row plus
   its `defaults/agents/<id>/agent.json` with its `send`) joins without a code change; a
   definition with no `send` list, or one with no row, is refused, and `--check` fails when the
   live list or any live send differs ("Agent declarations check"). OpenClaw (2026.11.4 schema) has no one-way rule: the requester and the target
@@ -4107,7 +4107,7 @@ creates no agent and deletes none.
   for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
-  `tools.agentToAgent.send` for the others); a channel binding on an `unbound` agent; an exec
+  `tools.agentToAgent.send` for the others, plus Kit's `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
   extra one); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
