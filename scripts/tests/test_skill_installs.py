@@ -23,9 +23,7 @@ TEXT = {".md", ".py", ".sh", ".js", ".mjs", ".yaml", ".yml", ".json"}
 def uninstalled(skills: Path, manifest: Path) -> list[str]:
     declared = {row["name"] for row in yaml.safe_load(manifest.read_text())["skills"]}
     return sorted(
-        d.name
-        for d in skills.iterdir()
-        if d.is_dir() and d.name not in declared
+        d.name for d in skills.iterdir() if d.is_dir() and d.name not in declared
     )
 
 
