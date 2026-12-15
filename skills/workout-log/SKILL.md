@@ -21,7 +21,7 @@ A voice note reaches you as its transcript. Treat it exactly like a typed line.
 3. Read it back: `wger.py logs --from <same date> --to <same date>`. The `log-write` output is not the read-back.
 4. Reply in one line, from the read-back: `Logged <date>: <name> <sets>, <name> <sets>.` Write each exercise's sets as the read-back lists them (`8,8,6@60kg`; `3x10@bw` reads `10,10,10@bw`). Weights are stored as typed (kg or lb); keep the unit the read-back shows.
 
-When `log-write` exits non-zero, show its error line and say which exercise was not written (the others are); do not retry, delete or re-log anything. A line that says they trained but names no exercise ("done", "did it", "gym done") is not a log line for this skill. If your workspace instructions define a planned-session flow for it, follow that; otherwise ask what they did.
+When `log-write` exits non-zero, show its error line and say which exercise was not written (the others are); do not retry, delete or re-log anything. A line that says they trained but names no exercise ("done", "did it", "gym done") is not a log line for this skill. Ask what they did.
 
 ## Correct a session
 Only for a session you logged in this conversation and only on their words: for each exercise to change, `wger.py log-delete <YYYY-MM-DD> <exercise> --dry-run`, then without `--dry-run`, then `log-write` the corrected line and read it back as above.

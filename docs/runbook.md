@@ -2306,8 +2306,8 @@ docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
 - **Kit's `AGENTS.md`** is live host state, installed by hand
   ([Persona layer check](#persona-layer-check)): its "Which tool" table points
   typed or spoken session lines and "what did I do last <lift>" at the `workout-log`
-  skill. A planned-session flow the live file already has (a "done" reply that logs the
-  day's plan) is a live-only rule to merge into the repo default; the skill defers to it.
+  skill. There is no planned-session flow: a line that names no exercise ("done", "gym
+  done") is not a log line, and the skill asks what they did.
 - **Verify:** send kit one session line and check the one-line confirm matches
   `wger.py logs --from <date> --to <date>` (run in the gateway), and that the session is in the
   wger app. The gateway has no `workout-claw` binary and no `.workout-claw` mount:
