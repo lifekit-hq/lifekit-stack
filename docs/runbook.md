@@ -5064,8 +5064,8 @@ candidates, and recreates the gateway when it first mounts that directory read-o
 `workspace/scout-candidates`. The row holds only `read` (no `web_fetch`, issue 1094), because it reads feed titles, which are untrusted
 text, and Kit's `read` can open gateway config: it opens no link, so each pick comes from its candidate line
 and carries the candidate's own link, unchecked. Running `scripts/ensure-ai-brief.sh` converges a live row that
-still holds `web_fetch` to `read` only and fails if the read-back differs. It also runs `cron enable`, so a row
-an operator disabled comes back enabled, as the manifest declares (`enabled: true`).
+still holds `web_fetch` to `read` only and fails if the read-back differs. It also runs `cron enable`, so the deploy
+re-enables a row an operator disabled on the host, as the manifest declares (`enabled: true`).
 
 Deferred, not done yet: once two Monday briefs have gone green, stop the daily firstmate inbox note and the
 judge pass its timer triggers, because the brief replaces them. Undo: re-enable the note.
@@ -5090,7 +5090,8 @@ Check both before relying on the row:
 Check 2 stays as a re-check: it failed on the first live run (`read` opened `openclaw.json`), which is why
 `web_fetch` is gone from the row (done, issue 1094). With `read` alone nothing in the row can send what it opens
 out, but the open `read` is still worth closing: set `workspaceOnly` for Kit with the two vault pages in the
-workspace. Re-enable a disabled row only after check 2 and a manual run are re-checked.
+workspace. After the deploy, re-run check 2 and a manual run before the next Monday 08:30 run; with `web_fetch`
+gone the row can no longer send what `read` opens out, and the owner can disable the row again if a check fails.
 
 Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
 

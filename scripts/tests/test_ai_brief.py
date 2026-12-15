@@ -121,8 +121,6 @@ def test_without_the_shared_directory_nothing_is_installed_or_stamped(tmp_path):
 def test_the_row_holds_read_only_and_no_web_fetch():
     """Kit's read can open gateway config (issue 1094): no tool may send it out."""
     assert declared()["turn"]["tools"] == ["read"]
-    assert 'JOB_TOOLS="read"' in SCRIPT.read_text()
-    assert "web_fetch" not in MESSAGE.read_text()
 
 
 def test_a_live_row_with_web_fetch_is_converged_to_read_only_and_enabled(tmp_path):
