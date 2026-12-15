@@ -4228,12 +4228,6 @@ fails the deploy at the end on any of:
 | state word | retired, revived, deprecated, decommissioned, currently, temporarily, as of, for now, no longer, at the moment |
 | personal identifier | a word of the owner's name or place, a handle (as listed on the profile page) or any email address |
 
-One file is allowlisted (`ALLOWED_OVERSIZE` in the script): Ledger's
-`finance/AGENTS.md` prints its violations as warnings and does not fail the deploy
-while it is still 8192 bytes or more, until
-[finance-sentry#1609](https://github.com/lifekit-hq/finance-sentry/issues/1609)
-cuts it. After that merges, bump the ledger-persona `PIN` and remove the entry.
-
 It prints agent, file, line and kind, never the matched date or identifier, since
 deploy logs of a public repo are public. It also fails when it cannot read the
 profile page, finds no identifier on it or finds no workspace file. Run it by hand
@@ -4255,10 +4249,9 @@ goes:
   install it as `lifekit`. `scripts/ensure-answer-shape.sh` only adds a missing
   "Answer shape" section, so a live `SOUL.md` that already has one is edited by
   hand.
-- Ledger's `SOUL.md` (`finance/SOUL.md`): host state with no repo default, and
-  the allowlist entry for `finance/AGENTS.md` does not cover it. Back up the live
-  file and edit it by hand. Leave the text between the shared-block marker lines
-  alone: it comes from the repo.
+- Ledger's `SOUL.md` (`finance/SOUL.md`): host state with no repo default. Back up
+  the live file and edit it by hand. Leave the text between the shared-block marker
+  lines alone: it comes from the repo.
 - Ledger's `AGENTS.md`: composed from finance-sentry `agent/ledger`
   ([Ledger persona from finance-sentry](#ledger-persona-from-finance-sentry)), so
   the change is a finance-sentry PR and a `PIN` bump.
