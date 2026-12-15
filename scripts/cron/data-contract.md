@@ -8,15 +8,15 @@ the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 
 ## ai-brief
 
-Holds read only, no web_fetch (issue 1094): opens no link and makes no network call; sends nothing but its reply.
+Holds read only, no web_fetch (issue 1094): opens no link and makes no network call; sends nothing but its reply. Kit's file tools stay in its workspace (issue 1096), so the two vault pages are read-only file mounts of the vault's pages there.
 
 ### Reads
 
 | Store | Path | Format |
 | --- | --- | --- |
 | scout | `/var/lib/lifekit/state/scout-candidates` | txt |
-| vault | `/srv/memory/domains/career.md` | md |
-| vault | `/srv/memory/system/goals.md` | md |
+| vault | `/srv/openclaw/config/agents/kit/workspace/vault-pages/career.md` | md |
+| vault | `/srv/openclaw/config/agents/kit/workspace/vault-pages/goals.md` | md |
 
 ## learnclaw-morning
 

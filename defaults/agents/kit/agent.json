@@ -3,7 +3,8 @@
     "entries": {
       "kit": {
         "tools": {
-          "agentToAgent": { "send": ["*"] }
+          "agentToAgent": { "send": ["*"] },
+          "fs": { "workspaceOnly": true }
         }
       }
     }

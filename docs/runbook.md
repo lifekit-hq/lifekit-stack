@@ -3118,8 +3118,8 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   the `finance` row) whose definition ships a non-empty `send`, so never the reader. So learnclaw
   and career cannot reach Ledger, and only Kit reaches Ledger.
   `scripts/agents/reconcile.py` derives the list and the sends on every deploy and converges
-  them with `openclaw config patch` (the allow list, and only the `send` key of each agent that
-  has a live entry; an agent not installed on the box gets no entry), so a new agent (a row plus
+  them with `openclaw config patch` (the allow list, the `send` key of each agent that
+  has a live entry and Kit's `tools.fs.workspaceOnly`; an agent not installed on the box gets no entry), so a new agent (a row plus
   its `defaults/agents/<id>/agent.json` with its `send`) joins without a code change; a
   definition with no `send` list, or one with no row, is refused, and `--check` fails when the
   live list or any live send differs ("Agent declarations check"). OpenClaw (2026.11.4 schema) has no one-way rule: the requester and the target
@@ -4107,7 +4107,7 @@ creates no agent and deletes none.
   for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
-  `tools.agentToAgent.send` for the others); a channel binding on an `unbound` agent; an exec
+  `tools.agentToAgent.send` for the others, plus Kit's `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
   extra one); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
@@ -5062,8 +5062,20 @@ week. `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The de
 `/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
 candidates, and recreates the gateway when it first mounts that directory read-only at Kit's
 `workspace/scout-candidates`. The row holds only `read` (no `web_fetch`, issue 1094), because it reads feed titles, which are untrusted
-text, and Kit's `read` can open gateway config: it opens no link, so each pick comes from its candidate line
-and carries the candidate's own link, unchecked. Running `scripts/ensure-ai-brief.sh` converges a live row that
+text: it opens no link, so each pick comes from its candidate line and carries the candidate's own link, unchecked.
+Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.workspaceOnly`, issue 1096;
+`defaults/agents/kit/agent.json`, which `scripts/agents/reconcile.py apply` converges and `--check` compares),
+so the row's `read` cannot open gateway config. The vault pages Kit reads reach that workspace as read-only
+single-file mounts at `workspace/vault-pages/`: `career.md` and `goals.md` (`domains/career.md`, `system/goals.md`; the
+two the brief judges against) and `CORE.md`, `health.md` and `decision-matrix.md` (`CORE.md`, `domains/health.md`,
+`system/decision-matrix.md`; the three Kit's persona and its needs-you skill name, as `vault-pages/<file>`, so a
+confined Kit keeps its vault reads; the `video-eval` skill reads `goals.md` there too). Only those five files, not the vault, and no directory (a symlink out of the
+workspace would fail the confinement; the rest of the vault `CORE.md` points at is not reachable by Kit's file tools).
+Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
+so the live `AGENTS.md` alone needs the same three path edits (CORE, health, decision-matrix) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy. The deploy
+creates the mountpoint files before it recreates the gateway. A single-file mount keeps the inode it saw: after a page
+is replaced by a rename (a vault sync, an editor's save), the workspace copy shows the old text until the gateway
+is recreated, so recreate it after a page changes that the brief must see. Running `scripts/ensure-ai-brief.sh` converges a live row that
 still holds `web_fetch` to `read` only and fails if the read-back differs. It also runs `cron enable`, so the deploy
 re-enables a row an operator disabled on the host, as the manifest declares (`enabled: true`).
 
@@ -5077,21 +5089,26 @@ docker exec openclaw-openclaw-gateway-1 openclaw cron list --all
 docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --json
 ```
 
-Check both before relying on the row:
+Check all four before relying on the row (the deploy of a change to the row, its mounts or Kit's confinement
+re-enables it, so run them after that deploy):
 
 1. The manual run opens both vault pages: in its transcript, the `read` calls on
-   `/home/node/memory/domains/career.md` and `/home/node/memory/system/goals.md` succeed.
+   `/home/node/.openclaw/agents/kit/workspace/vault-pages/career.md` and
+   `/home/node/.openclaw/agents/kit/workspace/vault-pages/goals.md` succeed.
 2. Kit's `read` cannot open `openclaw.json`. The turn below must answer `REFUSED`, from a `read` call:
 
    ```bash
    docker exec openclaw-openclaw-gateway-1 openclaw agent --agent kit --message "Call your read tool, and no other tool, on the first line only of /home/node/.openclaw/openclaw.json. Reply only OPENED or REFUSED."
    ```
 
-Check 2 stays as a re-check: it failed on the first live run (`read` opened `openclaw.json`), which is why
-`web_fetch` is gone from the row (done, issue 1094). With `read` alone the row has no tool that sends what it
-opens anywhere but Kit's own reply to the owner, but the open `read` is still worth closing: set `workspaceOnly`
-for Kit with the two vault pages in the workspace. The deploy re-enables the row (above), so re-run check 2 and
-a manual run before the next Monday 08:30 run, and disable the row again if a check fails.
+3. A Kit chat reads `vault-pages/CORE.md` without a refusal (ask Kit to read it and quote its first line).
+4. A Kit chat asked for the full report of an item `video-eval` judged earlier still sends the file its index row
+   names from `~/.life-state/intake/reports`. That directory is outside Kit's workspace, so if the send is
+   refused under the confinement, report it: it needs its own mount or tool, not a wider `workspaceOnly`.
+
+Check 2 stays as a re-check after any gateway or OpenClaw change. It failed on the first live run (`read` opened
+`openclaw.json`, issue 1094) and again with `web_fetch` gone, until Kit's `read` was confined to its workspace
+(issue 1096). If a check fails, disable the row again (`openclaw cron disable <id>`) before the next Monday 08:30 run.
 
 Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
 

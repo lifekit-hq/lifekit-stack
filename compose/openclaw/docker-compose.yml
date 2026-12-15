@@ -279,6 +279,21 @@ services:
       # `read` tool reaches is checked on the host (docs/runbook.md "Weekly AI
       # brief").
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/scout-candidates:/home/node/.openclaw/agents/kit/workspace/scout-candidates:ro
+      # The vault pages Kit reads, as read-only file mounts inside Kit's
+      # workspace: Kit's file tools are confined to that workspace
+      # (tools.fs.workspaceOnly, defaults/agents/kit/agent.json), and a symlink
+      # out of it does not pass that check, so a mount is the lever. The two its
+      # ai-brief judges against (career, goals) and the three its persona and
+      # needs-you skill name (CORE, health, decision-matrix). Only these files,
+      # not the vault. The deploy creates the mountpoint
+      # files (scripts/deploy-openclaw.sh). A single-file bind keeps the inode it
+      # saw: a page replaced by rename shows its old text until the gateway is
+      # recreated (docs/runbook.md "Weekly AI brief").
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/career.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/career.md:ro
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/system/goals.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/goals.md:ro
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/CORE.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/CORE.md:ro
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/health.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/health.md:ro
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/system/decision-matrix.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/decision-matrix.md:ro
       # Claude CLI home, used by the claude-cli runtime (the agents run
       # agentRuntime.id "claude-cli" in subscription mode; api mode moves the
       # anthropic/* models to "openclaw", scripts/openclaw-auth/auth-mode.sh,

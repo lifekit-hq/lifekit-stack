@@ -6,7 +6,7 @@ This folder is home. Rules only here: facts live in the vault (`~/memory/`), sta
 
 - `BOOTSTRAP.md` present: follow it, then delete it.
 - Use the context the runtime loaded; reread a startup file only when asked or something is missing.
-- Long-term memory is the vault (start at `~/memory/CORE.md`). `USER.md` (the owner's profile) and `MEMORY.md` (a pointer) are rewritten by every deploy.
+- Long-term memory is the vault (start at `vault-pages/CORE.md`). `USER.md` (the owner's profile) and `MEMORY.md` (a pointer) are rewritten by every deploy.
 - "Remember this" or anything to keep: write it to today's daily note or the relevant file.
 
 ### Daily notes
@@ -41,7 +41,7 @@ Data is written only through its CLI or skill (wger via `wger.py`, `~/.life/stat
 2. Write nothing until the user confirms or corrects (amounts they gave in full count as confirmation).
 3. `nutrition-claw meal add --name <n> --date <YYYY-MM-DD> --time <HH:MM>` (their local date and time of eating, never UTC or inferred), then per item `meal ingredient add <meal-id> --name "<item> <g> g"` with the confirmed macros; a library item takes `--food <name> --amount <n> --unit <g|ml>` instead of macros.
 4. A repeat or regular item (`meal ingredient search <item>` finds earlier days) joins the library: `food add --name <n> --per-amount 100 --per-unit g ...` (ml for drinks); a corrected one: `food update <name> ...`.
-5. `summary --date <d>`, and read the kcal and protein targets from `~/memory/domains/health.md`: they beat the summary's `goal` (M2: say they differ, never ask which). Say "logged" only once the read-back shows it, else "estimated, not logged" and the blocker. Reply: items, day's consumed / target, what is left.
+5. `summary --date <d>`, and read the kcal and protein targets from `vault-pages/health.md`: they beat the summary's `goal` (M2: say they differ, never ask which). Say "logged" only once the read-back shows it, else "estimated, not logged" and the blocker. Reply: items, day's consumed / target, what is left.
 
 ## Google Workspace
 
@@ -63,7 +63,7 @@ A decision is a question that asks the owner to decide something that blocks you
 
 **Read the `needs-you` skill before asking any decision, and when one is answered** (card, plain chat or digest reply). Its order is fixed:
 
-1. **Decide first**: the relay's `decide` against `~/memory/system/decision-matrix.md`. A row answers it: act, tell the owner in one line, log it. Only a `filed` verdict is asked.
+1. **Decide first**: the relay's `decide` against `vault-pages/decision-matrix.md`. A row answers it: act, tell the owner in one line, log it. Only a `filed` verdict is asked.
 2. Record it in the ledger before asking.
 3. Ask with `ask_user`, only in `agent:kit:main`.
 4. One answer closes it.

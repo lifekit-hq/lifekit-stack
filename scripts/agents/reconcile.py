@@ -32,8 +32,9 @@ The entries are read with `openclaw config get agents.entries --json`, the
 roster with `openclaw agents list --json --bindings` and the exec allowlists
 with `openclaw approvals get --json`, inside the gateway container that
 scripts/lib/openclaw-gateway.sh picks. An entry is host state: apply writes
-only each live agent's tools.agentToAgent.send and the global
-tools.agentToAgent.allow. Workspace files are compared and written on the host,
+only each live agent's tools.agentToAgent.send, the global
+tools.agentToAgent.allow and tools.fs.workspaceOnly of an agent whose tools file
+ships it (Kit). Workspace files are compared and written on the host,
 under OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
 
 deploy.sh runs --check on every deploy (scripts/check-agent-declarations.sh);
@@ -122,6 +123,10 @@ def shipped(tools: dict, name: str) -> dict:
 
 def send_of(entry: dict):
     return ((entry.get("tools") or {}).get("agentToAgent") or {}).get("send")
+
+
+def fs_only_of(entry: dict):
+    return ((entry.get("tools") or {}).get("fs") or {}).get("workspaceOnly")
 
 
 def _check_row(path: Path, row) -> dict:
@@ -580,7 +585,9 @@ def install_files(row: dict) -> list[str]:
 
 
 def a2a_patch(rows: list[dict], live: Live) -> dict:
-    """The config patch for each live agent's send and, when on, the allow list."""
+    """The config patch for each live agent's send and, when on, the allow list;
+    also tools.fs.workspaceOnly for an agent whose tools file ships it (Kit's
+    file tools stay in its workspace, issue 1096)."""
     patch = {}
     sends = {
         r["name"]: send_of(r["entry"])
@@ -595,6 +602,21 @@ def a2a_patch(rows: list[dict], live: Live) -> dict:
                 n: {"tools": {"agentToAgent": {"send": s}}} for n, s in sends.items()
             }
         }
+    for r in rows:
+        want_fs = fs_only_of(r["entry"])
+        live_entry = live.entries.get(r["name"])
+        if (
+            r["enabled"]
+            and want_fs is not None
+            and isinstance(live_entry, dict)
+            and fs_only_of(live_entry) != want_fs
+        ):
+            tools = (
+                patch.setdefault("agents", {"entries": {}})["entries"]
+                .setdefault(r["name"], {})
+                .setdefault("tools", {})
+            )
+            tools["fs"] = {"workspaceOnly": want_fs}
     want = a2a_allow(rows)
     if live.a2a_on and (not isinstance(live.allow, list) or sorted(live.allow) != want):
         patch["tools"] = {"agentToAgent": {"allow": want}}
@@ -614,12 +636,11 @@ def gateway_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
                 + (r.stderr.strip() or r.stdout.strip())[-200:]
             )
         else:
-            print(f"agent-to-agent converged: {json.dumps(patch)}")
+            print(f"agent-to-agent / fs converged: {json.dumps(patch)}")
             for n, e in (patch.get("agents") or {}).get("entries", {}).items():
-                live.entries[n].setdefault("tools", {})["agentToAgent"] = {
-                    **((live.entries[n].get("tools") or {}).get("agentToAgent") or {}),
-                    **e["tools"]["agentToAgent"],
-                }
+                tools = live.entries[n].setdefault("tools", {})
+                for key, val in e["tools"].items():
+                    tools[key] = {**(tools.get(key) or {}), **val}
     for row in rows:
         if not row["enabled"] or not row.get("exec_allowlist"):
             continue

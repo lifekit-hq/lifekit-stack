@@ -141,3 +141,56 @@ def test_a_live_row_with_web_fetch_is_converged_to_read_only_and_enabled(tmp_pat
     (job,) = json.loads(state.read_text())["jobs"]
     assert job["payload"]["toolsAllow"] == ["read"]
     assert job["enabled"] is True  # the manifest declares enabled: true
+
+
+def gateway_mounts(service):
+    compose = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
+    out = {}
+    for entry in compose["services"][service]["volumes"]:
+        spec = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", entry)
+        source, target, *mode = spec.split(":")
+        out[target] = (source, mode)
+    return out
+
+
+WORKSPACE = "/home/node/.openclaw/agents/kit/workspace"
+PAGES = {
+    f"{WORKSPACE}/vault-pages/career.md": "/srv/memory/domains/career.md",
+    f"{WORKSPACE}/vault-pages/goals.md": "/srv/memory/system/goals.md",
+    f"{WORKSPACE}/vault-pages/CORE.md": "/srv/memory/CORE.md",
+    f"{WORKSPACE}/vault-pages/health.md": "/srv/memory/domains/health.md",
+    f"{WORKSPACE}/vault-pages/decision-matrix.md": "/srv/memory/system/decision-matrix.md",
+}
+
+
+def test_the_vault_pages_are_read_only_file_mounts_in_kits_workspace_and_nothing_else():
+    """Issue 1096: Kit's file tools stay in its workspace, so the pages are mounted in."""
+    gateway = gateway_mounts("openclaw-gateway")
+    for target, source in PAGES.items():
+        assert gateway[target] == (source, ["ro"])
+        assert target.endswith(".md") and source.endswith(".md")  # files, no directory
+    vault_pages = [t for t in gateway if t.startswith(f"{WORKSPACE}/vault-pages")]
+    assert sorted(vault_pages) == sorted(PAGES)
+    # Only the gateway carries them; no other service of the project got them.
+    compose = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
+    for name in compose["services"]:
+        if name != "openclaw-gateway":
+            assert not [t for t in gateway_mounts(name) if "vault-pages" in t], name
+
+
+def test_kits_file_tools_are_confined_and_no_other_agent_is():
+    for agent_json in (REPO / "defaults/agents").glob("*/agent.json"):
+        entries = json.loads(agent_json.read_text())["agents"]["entries"]
+        fs = [(e.get("tools") or {}).get("fs") for e in entries.values()]
+        want = [{"workspaceOnly": True}] if agent_json.parent.name == "kit" else [None]
+        assert fs == want, agent_json
+
+
+def test_every_mounted_page_has_a_data_flow_row_for_its_workspace_copy():
+    allow = yaml.safe_load(
+        (REPO / "scripts/lint/data-flow-allowlist.yaml").read_text()
+    )["rows"]
+    rows = {r["path"] for r in allow if r.get("store") == "vault" and "path" in r}
+    for target in PAGES:
+        host = target.replace("/home/node/.openclaw", "/srv/openclaw/config")
+        assert host in rows

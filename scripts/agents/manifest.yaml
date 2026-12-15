@@ -12,7 +12,8 @@
 #   reconcile.py --list    the declared rows, with no gateway
 #
 # The entry itself is host state: apply never creates, edits or deletes one
-# beyond the agent-to-agent keys below. Creating an agent is an operator step
+# beyond the agent-to-agent keys below and tools.fs.workspaceOnly of an agent whose
+# tools file ships it (Kit, issue 1096). Creating an agent is an operator step
 # (`openclaw config patch` with its tools file, docs/runbook.md "Agent
 # declarations check"); retiring one is `openclaw agents delete <id>`.
 #
