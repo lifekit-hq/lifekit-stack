@@ -259,6 +259,15 @@ docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper' 
   login is left to expire. Fix the wrapper's source as above; its
   `setup token unavailable (...)` line in the gateway log says which part.
 
+**Timer install and the retired home check.** `lifekit-claude-auth-expiry.timer`
+is installed by `scripts/host-gauge/install-host-gauges.sh`, the same installer
+as the other host gauges; a re-run updates it. A home cron check that filed a
+captain call about the shared host login (`~/bin/fm-claude-login-expiry.sh`,
+issue 841) is retired: the `credential-expiring` rule (issue 1011, "Login expiry
+monitor" below) already watches that login. On lifekit-vps, retiring it means
+removing its cron line (`crontab -l`, then drop the line and `crontab -`) and
+moving the script out of `~/bin`, as the admin account, with no root step.
+
 **Current token:** created 2026-09-30, expires **2027-09-30**. The Grafana
 rule `claude-oauth-token-expiring` fires 30 days before the expiry. That date
 is the rotation date: it is written in two places, the rule's epoch and the
