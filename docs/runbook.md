@@ -5065,9 +5065,14 @@ candidates, and recreates the gateway when it first mounts that directory read-o
 text: it opens no link, so each pick comes from its candidate line and carries the candidate's own link, unchecked.
 Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.workspaceOnly`, issue 1096;
 `defaults/agents/kit/agent.json`, which `scripts/agents/reconcile.py apply` converges and `--check` compares),
-so the row's `read` cannot open gateway config. The two vault pages it judges against reach that workspace as
-read-only single-file mounts, `domains/career.md` and `system/goals.md`, at `workspace/vault-pages/career.md` and
-`goals.md` (only those two files, not the vault; a symlink out of the workspace would fail the confinement). The deploy
+so the row's `read` cannot open gateway config. The vault pages Kit reads reach that workspace as read-only
+single-file mounts at `workspace/vault-pages/`: `career.md` and `goals.md` (`domains/career.md`, `system/goals.md`; the
+two the brief judges against) and `CORE.md`, `health.md` and `decision-matrix.md` (`CORE.md`, `domains/health.md`,
+`system/decision-matrix.md`; the three Kit's persona and its needs-you skill name, as `vault-pages/<file>`, so a
+confined Kit keeps its vault reads). Only those five files, not the vault, and no directory (a symlink out of the
+workspace would fail the confinement; the rest of the vault `CORE.md` points at is not reachable by Kit's file tools).
+Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
+so the live `AGENTS.md` and the needs-you skill need the same three path edits by hand. The deploy
 creates the mountpoint files before it recreates the gateway. A single-file mount keeps the inode it saw: after a page
 is replaced by a rename (a vault sync, an editor's save), the workspace copy shows the old text until the gateway
 is recreated, so recreate it after a page changes that the brief must see. Running `scripts/ensure-ai-brief.sh` converges a live row that
@@ -5084,7 +5089,7 @@ docker exec openclaw-openclaw-gateway-1 openclaw cron list --all
 docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --json
 ```
 
-Check both before relying on the row (the deploy of a change to the row, its mounts or Kit's confinement
+Check all three before relying on the row (the deploy of a change to the row, its mounts or Kit's confinement
 re-enables it, so run them after that deploy):
 
 1. The manual run opens both vault pages: in its transcript, the `read` calls on
@@ -5095,6 +5100,8 @@ re-enables it, so run them after that deploy):
    ```bash
    docker exec openclaw-openclaw-gateway-1 openclaw agent --agent kit --message "Call your read tool, and no other tool, on the first line only of /home/node/.openclaw/openclaw.json. Reply only OPENED or REFUSED."
    ```
+
+3. A Kit chat reads `vault-pages/CORE.md` without a refusal (ask Kit to read it and quote its first line).
 
 Check 2 stays as a re-check after any gateway or OpenClaw change. It failed on the first live run (`read` opened
 `openclaw.json`, issue 1094) and again with `web_fetch` gone, until Kit's `read` was confined to its workspace

@@ -1049,9 +1049,15 @@ def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
     share = tmp_path / "state/state/scout-candidates"
     assert share.stat().st_mode & 0o7777 == 0o2775
     assert (workspace / "scout-candidates").is_dir()
-    # The two vault pages Kit's workspace mounts read-only: file mountpoints,
+    # The vault pages Kit's workspace mounts read-only: file mountpoints,
     # so Docker does not create them as root-owned directories (issue 1096).
-    for page in ("career.md", "goals.md"):
+    for page in (
+        "career.md",
+        "goals.md",
+        "CORE.md",
+        "health.md",
+        "decision-matrix.md",
+    ):
         assert (workspace / "vault-pages" / page).is_file()
 
 

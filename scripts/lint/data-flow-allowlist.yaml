@@ -92,6 +92,27 @@ rows:
       the vault's goals page, a read-only file mount in Kit's workspace for its ai-brief
       (issue 1096); the vault's row names only /srv/memory
     remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/CORE.md
+    format: md
+    reason: >-
+      the vault's core page, a read-only file mount in Kit's workspace for its persona
+      (issue 1096); the vault's row names only /srv/memory
+    remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/health.md
+    format: md
+    reason: >-
+      the vault's health page, a read-only file mount in Kit's workspace for its persona
+      (issue 1096); the vault's row names only /srv/memory
+    remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/decision-matrix.md
+    format: md
+    reason: >-
+      the vault's decision matrix, a read-only file mount in Kit's workspace for its persona
+      (issue 1096); the vault's row names only /srv/memory
+    remove_by: 2027-02-26
   - store: learning-record
     path: /srv/memory/domains/learning/learning.md
     reason: >-

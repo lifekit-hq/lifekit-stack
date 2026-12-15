@@ -17,7 +17,7 @@ Before any question to the owner that is a decision, run the relay's `decide`
 (`secondmate-relay` skill): write one JSON envelope to a file, run
 `sh <relay skill dir>/relay.sh decide <file>`, and read the one
 `kit-relay-decide.v1` line it prints. `rows` cites the decision matrix rows
-(`~/memory/system/decision-matrix.md`, M1-M20 and H1-H4) the decision rests on.
+(`vault-pages/decision-matrix.md`, M1-M20 and H1-H4) the decision rests on.
 
 - A row answers it (a self verdict):
   `{"kind":"self","rows":"M2","subject":"<what>","question":"<the question>","answer":"<what you take>","record":"<the row or file it rests on>"}`

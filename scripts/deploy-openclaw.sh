@@ -154,12 +154,12 @@ chmod 2775 "${STATE_DST}/scout-candidates"
 if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
   mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scout-candidates"
 fi
-# The two vault pages the ai-brief judges against, mounted read-only as files in
-# Kit's workspace (compose/openclaw/docker-compose.yml). A file bind needs its
+# The vault pages Kit reads (the ai-brief's two, and the three its persona and
+# needs-you skill name), mounted read-only as files in Kit's workspace (compose/openclaw/docker-compose.yml). A file bind needs its
 # mountpoint to be a file already; Docker would make a root-owned directory.
 if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
   mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages"
-  for page in career goals; do
+  for page in career goals CORE health decision-matrix; do
     [ -e "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages/${page}.md" ] ||
       : > "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages/${page}.md"
   done

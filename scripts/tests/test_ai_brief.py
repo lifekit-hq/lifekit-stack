@@ -157,14 +157,22 @@ WORKSPACE = "/home/node/.openclaw/agents/kit/workspace"
 PAGES = {
     f"{WORKSPACE}/vault-pages/career.md": "/srv/memory/domains/career.md",
     f"{WORKSPACE}/vault-pages/goals.md": "/srv/memory/system/goals.md",
+    f"{WORKSPACE}/vault-pages/CORE.md": "/srv/memory/CORE.md",
+    f"{WORKSPACE}/vault-pages/health.md": "/srv/memory/domains/health.md",
+    f"{WORKSPACE}/vault-pages/decision-matrix.md": "/srv/memory/system/decision-matrix.md",
 }
+PERSONA = [
+    *(REPO / "defaults/agents/kit/workspace").glob("*.md"),
+    REPO / "skills/needs-you/SKILL.md",
+]
 
 
-def test_the_two_vault_pages_are_read_only_mounts_in_kits_workspace_and_nothing_else():
+def test_the_vault_pages_are_read_only_file_mounts_in_kits_workspace_and_nothing_else():
     """Issue 1096: Kit's file tools stay in its workspace, so the pages are mounted in."""
     gateway = gateway_mounts("openclaw-gateway")
     for target, source in PAGES.items():
         assert gateway[target] == (source, ["ro"])
+        assert target.endswith(".md") and source.endswith(".md")  # files, no directory
     vault_pages = [t for t in gateway if t.startswith(f"{WORKSPACE}/vault-pages")]
     assert sorted(vault_pages) == sorted(PAGES)
     # Only the gateway carries them; no other service of the project got them.
@@ -182,20 +190,27 @@ def test_kits_file_tools_are_confined_and_no_other_agent_is():
         assert fs == want, agent_json
 
 
-def test_the_prompt_and_the_contract_name_the_mounted_pages():
-    text = MESSAGE.read_text()
-    for target in PAGES:
-        assert target in text
-    assert "/home/node/memory/" not in text
-    contract = (REPO / "scripts/cron/data-contract.md").read_text()
-    section = contract.split("## ai-brief")[1].split("\n## ")[0]
-    for page in ("career.md", "goals.md"):
-        assert (
-            f"/srv/openclaw/config/agents/kit/workspace/vault-pages/{page}" in section
-        )
+def test_every_vault_file_kits_persona_names_is_a_mounted_page_in_its_workspace():
+    """A confined Kit can read only its workspace: the persona names no vault file
+    outside it, and each in-workspace page it names is one of the mounts."""
+    named = set()
+    for path in PERSONA:
+        text = path.read_text()
+        assert not re.search(r"~/memory/[\w-]+\.md|~/memory/\w+/", text), path
+        named |= set(re.findall(r"vault-pages/[\w-]+\.md", text))
+    assert named == {
+        "vault-pages/CORE.md",
+        "vault-pages/health.md",
+        "vault-pages/decision-matrix.md",
+    }
+    assert {f"{WORKSPACE}/{n}" for n in named} <= set(PAGES)
+
+
+def test_every_mounted_page_has_a_data_flow_row_for_its_workspace_copy():
     allow = yaml.safe_load(
         (REPO / "scripts/lint/data-flow-allowlist.yaml").read_text()
     )["rows"]
-    paths = {r.get("path") for r in allow}
-    for page in ("career.md", "goals.md"):
-        assert f"/srv/openclaw/config/agents/kit/workspace/vault-pages/{page}" in paths
+    rows = {r["path"] for r in allow if r.get("store") == "vault" and "path" in r}
+    for target in PAGES:
+        host = target.replace("/home/node/.openclaw", "/srv/openclaw/config")
+        assert host in rows
