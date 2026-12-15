@@ -2705,8 +2705,8 @@ def issue_in_shape(issue: dict[str, Any], cfg: dict[str, Any]) -> bool:
 
 def record_in_shape(rec: dict[str, Any], cfg: dict[str, Any]) -> bool:
     """A backlog record is in Shape while it is a captain-held shaping item: the
-    intake shape step's `shape-<key>` (an accepted idea) or Kit's held item
-    `held-<fingerprint>` (lifekit-stack#684). Answering it releases the hold or
+    retired intake shape step's `shape-<key>` (an accepted idea) or Kit's held
+    item `held-<fingerprint>` (lifekit-stack#684). Answering it releases the hold or
     closes it, and it leaves Shape."""
     hold = rec.get("hold") or {}
     return (
@@ -3453,13 +3453,12 @@ def intake_index_stalls(
     cfg: dict[str, Any] | None,
     now: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The three index rules, keyed by kind and stage in `intake.idea`: a row
-    with no verdict for `capture.hours` (`evaluate-pending`, from its date), a
-    parked row whose `recheck` date passed `evaluate.recheck_grace_hours` ago
-    (`recheck-due`, from the recheck date), and an `accept` or `adopt` row with
-    no `status` for `shape.hours` (`not-shaped`, from its date: it counts rows
-    from before the shaper's `.shape-since` too). The source's `open` and
-    `oldest` count every open row, stalled or not, with the same per stage."""
+    """The index rules, keyed by kind and stage in `intake.idea`: a row with no
+    verdict for `capture.hours` (`evaluate-pending`, from its date) and a parked
+    row whose `recheck` date passed `evaluate.recheck_grace_hours` ago
+    (`recheck-due`, from the recheck date). An `accept` or `adopt` row has no
+    rule shipped (the shape step is retired). The source's `open` and `oldest`
+    count every open row, stalled or not, with the same per stage."""
     if cfg is None or "intake" not in cfg:
         return [], {
             "read": False,

@@ -20,7 +20,7 @@ look (lifekit-stack#684, gap G1 of vault decision 0019). Two verbs:
             <the held item, in Kit's words>
 
           It opens a SHAPING ITEM: a captain-held task (fm-captain-hold.sh
-          hold, the same primitive scripts/intake-shape uses) shown on the
+          hold, the primitive scripts/kit-held/captain_hold.py wraps) shown on the
           Calls page, id `held-<fingerprint>`, its reason carrying the
           envelope. A repeat of the same fingerprint while the item is open
           adds a count to its title (`(seen Nx)`); a repeat of an answered
@@ -81,12 +81,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# Installed side by side with intake_shape.py; in the repo it is a sibling dir.
-for p in (HERE, HERE.parent / "intake-shape"):
-    if (p / "intake_shape.py").is_file():
-        sys.path.insert(0, str(p))
-        break
-from intake_shape import Hub, item_id, one_line, slug  # noqa: E402
+# Installed side by side with captain_hold.py, and a sibling in the repo.
+sys.path.insert(0, str(HERE))
+from captain_hold import Hub, item_id, one_line, slug  # noqa: E402
 
 FIELDS = ("origin", "owner", "class", "fingerprint", "acceptance", "thread")
 CLASSES = ("dev", "ops", "finance", "life", "unclear")

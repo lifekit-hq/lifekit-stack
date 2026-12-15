@@ -98,7 +98,7 @@ def test_bootstrap_hands_the_fleet_home_list_to_the_installer():
 # video-eval reports into the vault). Every installer installs units from the
 # shipped unit files under scripts/ (the set actor-contracts.py and the unit
 # gauge read); the live timer is retired by a host step, not by bootstrap.
-RETIRED_UNITS = ("lifekit-intake-to-vault",)
+RETIRED_UNITS = ("lifekit-intake-to-vault", "lifekit-intake-shape")
 
 
 def _shipped_units():

@@ -39,8 +39,6 @@ units:
     remove_by: 2027-02-26
   - unit: scripts/identity-backup/lifekit-identity-backup.service
     remove_by: 2027-02-26
-  - unit: scripts/intake-shape/lifekit-intake-shape.service
-    remove_by: 2027-02-26
   - unit: scripts/ledger-drift/lifekit-ledger-drift.service
     remove_by: 2027-02-26
   - unit: scripts/ledger-persona/lifekit-ledger-persona-check.service
@@ -177,10 +175,6 @@ rows:
     path: <home>/data/<task>/.lavish/board.html
     format: html
     reason: the call board the fleet publisher renders when FLEET_LAVISH_AXI is set
-    remove_by: 2027-02-26
-  - store: intake
-    format: txt
-    reason: intake-shape's .shape-since stamp
     remove_by: 2027-02-26
   - store: learnharness-copy
     path: /var/lib/lifekit/learnharness

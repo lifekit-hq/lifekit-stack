@@ -62,7 +62,7 @@ ADMIN_HOME="$(getent passwd "$ADMIN_USER" | cut -d: -f6 || true)"
 }
 
 # A system unit's PATH has neither the node toolchain nor ~/.local/bin: resolve
-# each tool as the admin account, as the intake shape installer does.
+# each tool as the admin account, as the fleet publisher installer does.
 lookup() {
   local tool="$1" found=""
   if [[ -n "$INSTALL_ROOT" && "$SU" == su ]]; then

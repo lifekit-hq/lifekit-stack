@@ -73,7 +73,7 @@ the model's answer; default `claude -p ...` with UNROUTED_CLAUDE, default
 stdin and prints the door's receipt; default `docker exec` into the gateway),
 UNROUTED_CHATS_CMD (argv that prints chats.mjs lines for SINCE_MS/UNTIL_MS in
 its environment; default `docker exec` into the gateway), TASKS_AXI (for the
-hub check, as intake_shape.py).
+hub check, as captain_hold.py).
 
 Exit: 0 done; 1 a part failed (the chats unreadable, a model call or a filing
 failed: the state file still records what was found, with `errors`); 64 bad
@@ -100,11 +100,12 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-for p in (HERE, HERE.parent / "intake-shape"):
-    if (p / "intake_shape.py").is_file():
+# Installed side by side with captain_hold.py; in the repo it lives in kit-held.
+for p in (HERE, HERE.parent / "kit-held"):
+    if (p / "captain_hold.py").is_file():
         sys.path.insert(0, str(p))
         break
-from intake_shape import Hub, one_line  # noqa: E402
+from captain_hold import Hub, one_line  # noqa: E402
 
 SCHEMA = "lifekit-unrouted.v1"
 DEFAULT_STATE = "/var/lib/lifekit-fleet/unrouted"

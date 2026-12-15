@@ -2468,8 +2468,8 @@ skill prints the same reply. Reports and rows from videos judged earlier are kep
   - `index.md` is the index: one markdown table row per item, columns `date`, `kind`,
     `origin`, `category`, `source`, `title`, `gist`, `verdict`, `reason`, `project`,
     `recheck`, `next step or why`, `rubric` and `report`. Rows are appended (one locked
-    `O_APPEND` write per row; the intake shape step only adds its `status`/`ref` cells to a row,
-    in place under the same lock) and the index is idempotent per source URL and rubric version. It is the
+    `O_APPEND` write per row; rows the retired intake shape step marked carry `status`/`ref`
+    cells) and the index is idempotent per source URL and rubric version. It is the
     shared store any producer reads.
   - `reports/` holds the reports, kept for good.
   - `transcripts/` and `inbox/` hold only what video intake left there; the next filing deletes
@@ -2744,7 +2744,7 @@ daily-note template in Kit's `AGENTS.md` ("Daily notes").
    ```
    Without `TASKS_AXI` the verb answers exit 78, "hold is not installed", so every later
    re-install of kit-relay passes the same `TASKS_AXI`. Re-run it after a change to
-   `kit_held.py` or `intake_shape.py`: the installed copies are root-owned.
+   `kit_held.py` or `captain_hold.py`: the installed copies are root-owned.
 2. Point the fleet publisher at the check: re-install it ("Fleet publisher", **Install**).
    The installer defaults `FLEET_KIT_HELD_CMD` to the root-owned copy step 1 installs,
    `/usr/local/libexec/kit-held/kit_held.py check --notes /srv/memory/agents/kit/memory`
@@ -2883,8 +2883,8 @@ and never messages the owner.
   A lookup that errors, or a receipt file that cannot be read (a missing one is fine), counts
   as a receipt and is listed in the run's `errors`. The unit reads the intake index through
   the admin account's ACL, which the gateway's `video.py` clears on every run, so it carries
-  the same root `ExecStartPre=+/usr/bin/setfacl` as the intake shape step ("Intake shape
-  step") and re-applies that ACL before every run.
+  the same root `ExecStartPre=+/usr/bin/setfacl` the retired intake shape unit had
+  and re-applies that ACL before every run.
 - **Filing.** Each unrouted item goes through the intake door's `file()` in the gateway
   (project `fleet`, owner `firstmate`, class `unclear`, fingerprint
   `unrouted-<agent>-<day>-<hash>`). `fleet` files into a public repo, so the item is
@@ -5294,143 +5294,26 @@ Notes already forwarded stay in the captain inbox like any other note; acknowled
 them there. `[forwarded: ...]` markers in `inbox.md` are inert and age out through the normal
 30-day rotation.
 
-## Intake shape step
-
-The gate between an accepted idea and a build hand-off (the intake store keeps the evidence;
-this decides what happens next). `scripts/intake-shape/intake_shape.py sweep`, run every 10
-minutes by `lifekit-intake-shape.timer` (as the admin account, which owns the firstmate home,
-has `gh` logged in and can write `/var/lib/lifekit/intake`), does two things with no model turn:
-
-1. **Open.** Every intake row whose verdict is `adopt` or `accept` (both route the same way:
-   `adopt` is "take it as it is", still shaped before anything is built) is first answered
-   from the decision matrix (decision 0017) through `fleet-policy`. The proposed shape is the
-   owner repo (the registered project the `Project:` cell names; only when the cell names no
-   project, e.g. `goal 1; ...`, the one registered project the next step and the judge's report
-   name - a cell naming an unregistered project finds none), class `dev`, and the done-when from its
-   next step. When the matrix answers (row M4, agreed work, plus the rows
-   `fleet-policy classify github.issue-open` gives for the repo), the step records it with
-   `fleet-policy decide <item> --kind self` (a line in `self-calls.jsonl` and `p16.jsonl`)
-   and files the issue at once with `Decision: matrix auto-answered` and a `Matrix:` line
-   naming the rows; the row becomes `handed-off <issue url>` and the owner sees nothing. Only
-   the three reasons in decision 0017 reach the owner, placed by `fleet-policy decide <item>
-   --kind call`: a **boundary** (H2, a clause of the report's `## Cost of adoption` names money
-   no negation right before it governs, as in `no paid plan`), a **row
-   conflict** (M2 vs M4: a repeat of an item the owner dropped), or **no row** (no registered
-   project or no done-when, or the P16 table does not answer the step). That makes a
-   **shaping item**: a captain-held task `shape-<key>` shown on the Calls page, whose reason
-   is the one `decide` gave, then the proposed shape and the options (`approve`/`drop`, or
-   `file-<project>` per registered project when no repo was found). A refused `decide` holds
-   and files nothing; the next sweep retries. A repeat of a source whose newest answer filed an
-   issue joins that issue when the matrix answers it (no second issue). A repeat that arrives
-   while an earlier item's answer is still unprocessed waits, unmarked, for the next sweep. One item per source: a repeat (the
-   same source judged again) adds `(seen Nx)` to the open item's title; a repeat of an
-   answered item opens `shape-<key>-2` whose reason names the earlier one. The row gets
-   `shaping <item>` in two trailing cells, `status` and `ref`. Only rows dated on or after a
-   cutoff open items, so the ideas accepted before the step existed are never asked about: the
-   first run records its UTC date in `.shape-since` in the intake directory, and
-   `intake_shape.py open --since YYYY-MM-DD` sets it (as the admin account). The next id and
-   the "repeat of" reference come from the intake rows, since the hub archives closed items.
-   Before opening an item the step looks in every registered repo for an open or closed issue
-   whose body carries the row's intake link (its `source`); the step's own `intake-shape:`
-   issues do not count. When one exists the row becomes `handed-off <that issue>` and no call is
-   opened. The same check runs on every `shaping` item at the answer step: a call opened before
-   the issue existed is closed (its record says "Already filed as <url>") and its rows are
-   linked, never re-held.
-2. **Answer.** When the owner's answer is recorded on the item, the step files ONE issue in the
-   owning repo (a registered project from `INTAKE_SHAPE_REPOS`) with a `## Done when` section,
-   `Owner repo:`, `Class:` and `Decision: owner ruled` (or `matrix auto-answered` when the
-   answer starts `matrix:`), and sets the `ready` label in that same `gh issue create`.
-   **Only this step sets `ready`**, and only on a body that has all four: the body is checked
-   before the create, so an issue without a done-when is never filed labelled. An issue a
-   stopped run already created (found by its marker) is labelled only after it is read back
-   and still has all four. The row becomes
-   `handed-off <issue url>`; from then on the issue owns the item and the hub keeps the
-   reference. Answer `approve` to file as proposed, `drop` to file nothing (or type the option
-   label as shown: `File it as proposed`, `File nothing`, `File it in <owner/repo>`; case and
-   the repo's owner prefix are ignored), or send `repo:` / `class:` / `done when:` lines to
-   change the proposal. A dashboard answer (an
-   option id on the `Answer:` line) reads the same way, and the newest recorded answer on
-   the item counts. A closed item the decision
-   matrix settled (its record opens "Captain answered this call through matrix settlement")
-   is read from its `matrix:` line, else its `Answer:` line, by the same rules and counts as
-   `matrix auto-answered`. An answer that cannot be
-   filed (unreadable, no registered repo, a failed check) is logged once and does not end the
-   item: the same item is reopened under its hold with the reason in its text, the rows stay
-   `shaping`, and the step waits for the owner's next answer on it.
-
-The same shape is the issue template `.github/ISSUE_TEMPLATE/shaped-work.md` for filing by
-hand; other registered projects copy it. The devclaw side (refusing a goal on an issue without
-`ready`) is separate.
-
-**Install (root step under the host-change rule, run with `sudo` by `denys`).** The gateway's
-`video.py` chmods the intake directory and its lock on every run, which clears the ACL mask,
-so a one-off `setfacl` does not last. The installed unit carries a root
-`ExecStartPre=+/usr/bin/setfacl -R -m u:<admin>:rwX,m::rwX,d:u:<admin>:rwX,d:m::rwX` that
-re-applies the ACL (access and default) on `/var/lib/lifekit/intake` before every sweep, so
-the install needs no manual `setfacl`; the installer renders the admin account into it
-(`ADMIN_USER`, default `denys`):
-
-```bash
-sudo INTAKE_SHAPE_FM_HOME=/home/denys/fm-vps \
-  INTAKE_SHAPE_REPOS="lifekit-stack=lifekit-hq/lifekit-stack" \
-  bash /srv/lifekit-stack/scripts/intake-shape/install-intake-shape.sh
-```
-
-Optional `TASKS_AXI=<absolute path of tasks-axi>` and `FLEET_POLICY=<absolute path of
-fleet-policy>` (add them to the `sudo` line): the unit gets `TASKS_AXI=`, a `PATH` that starts
-with that tool's directory, and `INTAKE_SHAPE_FLEET_POLICY=`. Unset, the installer looks each
-tool up as the admin account (login shell, then an interactive one for a node version
-manager) and refuses to install when it finds none. **Reinstall** after a change to the tool's
-location, or to fix a unit installed without it: re-run the command above (it is idempotent;
-it rewrites the unit and reloads systemd), then `sudo systemctl start lifekit-intake-shape.service`
-and read `journalctl -u lifekit-intake-shape.service -n 20`.
-
-> **Any root-installed unit that calls firstmate tools** (`tasks-axi`, `fm-captain-hold.sh`
-> and the like) runs from systemd with a PATH that has no node version manager's bin
-> directory, so the installer must write the tool's absolute path (`TASKS_AXI=`) and a `PATH=`
-> starting with its directory into the unit, as the fleet publisher and intake shape installers
-> do. A unit that skips this fails at run time, not at install.
-
-Only rows dated from the install day on open items; to include earlier ones, run
-`intake_shape.py open --since YYYY-MM-DD` once.
+## Intake rows on the fleet page
 
 **Intake rows on the fleet page (issue 740).** The fleet publisher reads the index
 (`FLEET_INTAKE_INDEX`, default `/var/lib/lifekit/intake/index.md`, through the admin
-account's ACL above) and publishes each open row as an `idea` item with store `intake-index`:
+account's ACL) and publishes each open row as an `idea` item with store `intake-index`:
 Capture (no verdict yet), Evaluate (`park`, until its `recheck` date) or Shape (`accept` or
-`adopt` with no `status`; a `shaping` row is the shaping item's, a `handed-off` one the
-issue's). The `intake` block of `fleet-stalled.json`, keyed by kind and stage, holds three
-rules: `evaluate-pending` (`idea.capture.hours`), `recheck-due` (a parked row's recheck date
-passed `idea.evaluate.recheck_grace_hours` ago) and `not-shaped` (`idea.shape.hours` with no
-`status`, which also catches rows dated before `.shape-since`). A `not-shaped` row means the
-shaper never saw the row; clear it once as the admin account, with the unit's environment
-(`systemctl show -p Environment lifekit-intake-shape.service`):
-
-```bash
-python3 /usr/local/libexec/lifekit-intake-shape/intake_shape.py open --since <date of the oldest not-shaped row>
-```
-
-`--since` sets `.shape-since`, so later rows are not skipped either. A `recheck-due` row is the
+`adopt` with no `status`). The shape step that gave such a row a status is retired: it has no
+stalled rule, and an accepted row stays in Shape on the page until it is judged again. The
+`intake` block of `fleet-stalled.json`, keyed by kind and stage, holds two rules:
+`evaluate-pending` (`idea.capture.hours`) and `recheck-due` (a parked row's recheck date
+passed `idea.evaluate.recheck_grace_hours` ago). A `recheck-due` row is the
 signal that the recheck is owed: nothing re-judges a parked item on its own, and the row
 leaves the page when the item is judged again under a newer rubric (the index only grows,
 and the newest row of a source is the one that counts).
 
-**Reading a failure.** Exit 1: an unreadable intake index, lock or `.shape-since` (a one-line
-`intake-shape: <intake dir>: <error>` in the journal - never a silent empty run); otherwise the journal names the item and why (the hold or `gh` refused,
-an issue failed the label check, an answer the step cannot read, a `shaping` row whose hub
-item is gone - the answer was lost with it, so re-ask by hand and mark the row; an answer that cannot be filed is not a failure state, the item is reopened and waits). Every step is checked first,
-so the next run completes a half-done one and files nothing twice: the issue carries a hidden
-`intake-shape: <item>` marker the step searches before creating. Exit 2: no firstmate home, `tasks-axi not found` or `fleet-policy not found` (one journal line for the whole run: reinstall with `TASKS_AXI` / `FLEET_POLICY`, see above). A `fleet-policy decide ... exit 2: decide: refused: ...` line names the item the matrix step refused; nothing was held or filed for it.
-
-**Undo:**
-
-```bash
-sudo systemctl disable --now lifekit-intake-shape.timer
-sudo rm /etc/systemd/system/lifekit-intake-shape.{service,timer} && sudo systemctl daemon-reload
-sudo rm -r /usr/local/libexec/lifekit-intake-shape
-```
-
-Filed issues and index marks stay.
+> **Any root-installed unit that calls firstmate tools** (`tasks-axi`, `fm-captain-hold.sh`
+> and the like) runs from systemd with a PATH that has no node version manager's bin
+> directory, so the installer must write the tool's absolute path (`TASKS_AXI=`) and a `PATH=`
+> starting with its directory into the unit, as the fleet publisher installer does. A unit
+> that skips this fails at run time, not at install.
 
 ## Host unit gauge
 
@@ -5698,7 +5581,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `intake-shape`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
