@@ -1,8 +1,7 @@
 # modules.yaml — lifekit-stack routing manifest
 #
 # Describes each MCP module wired in this stack: exactly the servers the live
-# gateway lists under `openclaw mcp list`. OpenClaw reads this (via the
-# lifekit-router skill) to route user intents to the right MCP server.
+# gateway lists under `openclaw mcp list`.
 #
 # Health is not a module here: the Kit agent runs it as bash. workout-log (a
 # skill) logs and reads gym sessions in wger, nutrition-claw (a CLI) logs food

@@ -2090,7 +2090,7 @@ and the status read is an HTTP GET Kit could always make.
   says it is handing off, sends `task: <his words verbatim>` to `firstmate` and replies
   with the note id. It does not hand off what it can do itself or what it is merely
   unsure about, and only the owner's own message triggers it: the relay's cron and
-  heartbeat ban stays. `skills/lifekit-router` is not on Kit's path. **Operator step:**
+  heartbeat ban stays. **Operator step:**
   install Kit's `AGENTS.md` ([Persona layer check](#persona-layer-check); no restart,
   Kit reads it on its next session), then re-run the Deploy line below for the widened
   `SKILL.md`.

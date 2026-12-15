@@ -541,11 +541,7 @@ def test_the_repo_manifest_loads_and_declares_every_skill_dir():
     assert r.returncode == 0, r.stderr
     rows = [ln.split("\t") for ln in r.stdout.splitlines()]
     names = {row[0] for row in rows} - {"learnharness"}  # upstream's, not in skills/
-    assert names == {
-        d.name
-        for d in (REPO / "skills").iterdir()
-        if d.is_dir() and d.name != "lifekit-router"
-    }
+    assert names == {d.name for d in (REPO / "skills").iterdir() if d.is_dir()}
 
 
 def test_every_repo_skill_file_is_declared():

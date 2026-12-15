@@ -16,8 +16,6 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-# Documented as not installed by the stack (skills/README.md, docs/runbook.md "not on Kit's path").
-NOT_INSTALLED_OK = {"lifekit-router"}
 VAULT_REF = re.compile(r"~/memory/([A-Za-z0-9_][A-Za-z0-9_./-]*[A-Za-z0-9_])")
 TEXT = {".md", ".py", ".sh", ".js", ".mjs", ".yaml", ".yml", ".json"}
 
@@ -27,7 +25,7 @@ def uninstalled(skills: Path, manifest: Path) -> list[str]:
     return sorted(
         d.name
         for d in skills.iterdir()
-        if d.is_dir() and d.name not in NOT_INSTALLED_OK and d.name not in declared
+        if d.is_dir() and d.name not in declared
     )
 
 
