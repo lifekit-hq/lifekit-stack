@@ -149,7 +149,9 @@ sudo rm -v /srv/lifekit-stack/compose/.env /srv/lifekit-stack/compose/.env.bak*
 # stale finance-sentry plaintext env (still the env file of finance-sentry-postgres:
 # recreate that container from finance-sentry's deploy first)
 # sudo rm -v /srv/finance-sentry/docker/.env
-# the devclaw env backup and the no-mistakes evidence env files
+# the devclaw env backups (pre-devclaw-token copies of /srv/devclaw/.env; the
+# live file is not matched by the glob) and the no-mistakes evidence env files
+sudo rm -v /srv/devclaw/.env.bak-*
 sudo rm -v /home/lifekit/devclaw.env.bak-*
 rm -v ~/.no-mistakes/evidence/*/api-*.env
 # stale root Claude login, unused GH secret
