@@ -491,6 +491,15 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
     assert "untolerated finding ids: -" in out.stdout
 
 
+def test_provenance_is_tolerated_for_the_readers_user_md(rig):
+    path = "/home/node/.openclaw/agents/reader/workspace/USER.md"
+    lint = {"findings": [{**POINTER_PROVENANCE, "path": path}]}
+    (rig["state"] / "lint.json").write_text(json.dumps(lint))
+    out = run(rig)
+    assert out.returncode == 0, out.stderr
+    assert "pointer_provenance=1" in out.stdout
+
+
 @pytest.mark.parametrize(
     "finding",
     [
@@ -527,7 +536,7 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
         {**READER_EXEC, "requirement": "doctor.exec_approvals_require_cwd_renewal"},
         # Any other browser finding stays red.
         {**LEGACY_RELAY, "message": "Browser readiness: no Chrome found."},
-        # Provenance is tolerated for the four pointer agents' root files only.
+        # Provenance is tolerated only for the files the pointer step writes.
         {
             **POINTER_PROVENANCE,
             "path": "/home/node/.openclaw/agents/reader/workspace/MEMORY.md",

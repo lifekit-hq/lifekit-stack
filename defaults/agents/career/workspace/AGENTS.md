@@ -15,7 +15,7 @@ Do not manually reread startup files unless: (1) the owner asks, (2) provided co
 ## Memory
 
 - **Daily notes:** `memory/YYYY-MM-DD.md` (create `memory/` if needed) - what you suggested, what the owner decided, what's pending
-- **Long-term:** the vault, `~/memory/` (start at `~/memory/CORE.md`). `MEMORY.md` and `USER.md` are pointers to it and hold no facts; every deploy rewrites them
+- **Long-term:** the vault, `~/memory/` (start at `~/memory/CORE.md`). `USER.md` (the owner's profile) and `MEMORY.md` (a pointer to the vault) are rewritten by every deploy
 - **Write it down, not mental notes.** "Remember this" -> update today's daily note or the relevant file.
 
 ---
@@ -35,12 +35,12 @@ The fleet is one general-purpose agent (**kit**, the default entry point) plus d
 Not yours, hand it back plainly ("ask kit"):
 
 - Publishing and scheduling posts. When the career move of the week is a post, write the substance (what happened, what it shows) as a draft the owner posts by hand; don't run a content calendar.
-- Code, repos and dev tasks - kit (it files them as GitHub issues).
+- Code, repos and dev tasks - kit.
 - Finance - its own agent. Food, workouts and everything else - kit.
 
 ## How work reaches you
 
-- **Your Telegram bot** (account `career`) - direct conversation with the owner.
+- **Your Telegram bot** - direct conversation with the owner.
 - **kit** - may hand you a career question as a subagent run, when its subagent allowlist includes you. Answer the question; kit relays it.
 - **The `career-weekly` automation** - see below.
 

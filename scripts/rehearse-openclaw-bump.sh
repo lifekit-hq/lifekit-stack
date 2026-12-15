@@ -363,13 +363,12 @@ TOLERATED = {
     # the stored record stale, and until upstream openclaw#206005 ("a stale
     # record is the same as no record", in no stable release as of 2026.12.2)
     # an agent edit after that rewrite records the file untrusted for good.
-    # Tolerated only for the pointer files of the four agents the installer
-    # owns: they hold no facts (the vault is the one store), and the deploy
-    # rewrites them from the repo, so the quarantine guards nothing. Any other
-    # file or agent stays red. Drop this entry once a stable release carries
-    # the upstream fix.
+    # Tolerated only for the files the installer owns: the deploy rewrites them
+    # from the repo and the vault (the one store), so the quarantine guards
+    # nothing. Any other file or agent stays red. Drop this entry once a stable
+    # release carries the upstream fix.
     "pointer_provenance": ("core/doctor/memory-provenance",
-                           {"path": r"^/home/node/\.openclaw/agents/(kit|career|finance|learnclaw)/workspace/(MEMORY|USER)\.md$"}),
+                           {"path": r"^/home/node/\.openclaw/agents/((kit|career|finance|learnclaw)/workspace/(MEMORY|USER)|reader/workspace/USER)\.md$"}),
 }
 OK = {"info", "ok", "pass", "passed", "debug"}
 try:
