@@ -847,8 +847,8 @@ image tag and compose env changed, recreates the gateway once.
 
 **In git (`platform.patch.json`, compose, Dockerfile):**
 
-- `agents.defaults.bootstrapMaxChars: 24000` - Kit's and finance's `AGENTS.md` are over the 20,000
-  default and were truncated in the system prompt.
+- `agents.defaults.bootstrapMaxChars: 24000` - Kit's and finance's `AGENTS.md` were over the 20,000
+  default and truncated in the system prompt.
 - Web search is Claude Code's native `WebSearch`: no provider is pinned
   (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
   `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
@@ -2303,10 +2303,11 @@ docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/kit-skills.pa
 docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
 ```
 
-- **Kit's `AGENTS.md`** is live host state, merged by hand: its workout routing points
+- **Kit's `AGENTS.md`** is live host state, installed by hand
+  ([Persona layer check](#persona-layer-check)): its "Which tool" table points
   typed or spoken session lines and "what did I do last <lift>" at the `workout-log`
-  skill. A planned-session flow the workspace already has (a "done" reply that logs the
-  day's plan) stays; the skill defers to it.
+  skill. A planned-session flow the live file already has (a "done" reply that logs the
+  day's plan) is a live-only rule to merge into the repo default; the skill defers to it.
 - **Verify:** send kit one session line and check the one-line confirm matches
   `wger.py logs --from <date> --to <date>` (run in the gateway), and that the session is in the
   wger app. The gateway has no `workout-claw` binary and no `.workout-claw` mount:
@@ -3530,8 +3531,8 @@ docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-allow.patch.json
 rm /tmp/learnclaw.patch.json /tmp/kit-allow.patch.json
 ```
 
-5. Kit's live `AGENTS.md`: hand-merge the "Learning" section from
-   `defaults/agents/kit/workspace/AGENTS.md` (kit's contract is copied by hand).
+5. Install Kit's `AGENTS.md`, whose "Learning" section sends learning questions to
+   learnclaw ([Persona layer check](#persona-layer-check)).
 6. **Rehearsal:** one run that appends one row the vault lint accepts. Use a row the page already
    states as fact, for example the open topic with no artefact yet and status `in progress`:
    `docker exec "$G" openclaw agent --agent learnclaw --message "Record this row: <the owner's
