@@ -7734,12 +7734,12 @@ through `gh api` on the contents API with gh's existing login; no secret is
 added), joins them with a `---` rule, and writes the result to the finance
 agent's workspace `AGENTS.md`. Bump the pin by a PR that edits `PIN`.
 
-Ledger runs the thesis review loop, but thesis writes are the owner's:
-finance-sentry emits `ThesisReviewDue` and `CandidateReviewDue` companion events, the
-pulse (`scripts/finance-pulse.md`, step 1) hands them to the persona's review loop, and
-Ledger reads the thesis and its evidence, then either runs the thesis monitor, records
-a 'no change' verdict, or proposes the revision through P2 (the owner confirms there).
-Ledger does not write a thesis itself. It never promotes a candidate itself either:
+Ledger runs the thesis review loop: finance-sentry emits `ThesisReviewDue` and
+`CandidateReviewDue` companion events, and the pulse (`scripts/finance-pulse.md`, step 1)
+hands them to the persona's review loop. Under the pinned rulebook thesis writes are
+the owner's: Ledger reads theses and proposes a revision through P2 (the owner confirms
+there). The pulse prompt's step 1 does not match this yet: it still tells Ledger to
+`save_thesis` a review-loop revision itself. Ledger never promotes a candidate itself:
 promotion is the owner's, filed as a proposal through P2. A thesis revision that
 comes from a coverage memo or news (step 7) is proposed through P2 the same way; Ledger
 does not ask the owner in a chat message to confirm either. Only candidates and the
