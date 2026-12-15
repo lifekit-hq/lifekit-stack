@@ -116,3 +116,30 @@ def test_without_the_shared_directory_nothing_is_installed_or_stamped(tmp_path):
     assert r.returncode != 0 and env["SCOUT_SHARE_DIR"] in r.stderr
     assert json.loads(state.read_text())["jobs"] == []
     assert not Path(env["LIFEKIT_INSTALLED_DIR"]).exists()
+
+
+def test_the_row_holds_read_only_and_no_web_fetch():
+    """Kit's read can open gateway config (issue 1094): no tool may send it out."""
+    assert declared()["turn"]["tools"] == ["read"]
+    assert 'JOB_TOOLS="read"' in SCRIPT.read_text()
+    assert "web_fetch" not in MESSAGE.read_text()
+
+
+def test_a_live_row_with_web_fetch_is_converged_to_read_only_and_enabled(tmp_path):
+    old = {
+        "id": "ab1",
+        "name": "ai-brief",
+        "agentId": "kit",
+        "enabled": False,
+        "payload": {
+            "kind": "agentTurn",
+            "message": "old",
+            "toolsAllow": ["read", "web_fetch"],
+        },
+    }
+    state, env = fake_box(tmp_path, [old])
+    r = run_script(env)
+    assert r.returncode == 0, r.stderr
+    (job,) = json.loads(state.read_text())["jobs"]
+    assert job["payload"]["toolsAllow"] == ["read"]
+    assert job["enabled"] is True  # the manifest declares enabled: true

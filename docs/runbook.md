@@ -5061,8 +5061,11 @@ with nothing worth keeping sends nothing; `AI brief not built: <reason>` means a
 week. `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
 `/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
 candidates, and recreates the gateway when it first mounts that directory read-only at Kit's
-`workspace/scout-candidates`. The row holds only `read` and `web_fetch`, because it reads feed titles and web
-pages, which are untrusted text.
+`workspace/scout-candidates`. The row holds only `read` (no `web_fetch`, issue 1094), because it reads feed titles, which are untrusted
+text, and Kit's `read` can open gateway config: it opens no link, so each pick comes from its candidate line
+and carries the candidate's own link, unchecked. Running `scripts/ensure-ai-brief.sh` converges a live row that
+still holds `web_fetch` to `read` only and fails if the read-back differs. It also runs `cron enable`, so a row
+an operator disabled comes back enabled, as the manifest declares (`enabled: true`).
 
 Deferred, not done yet: once two Monday briefs have gone green, stop the daily firstmate inbox note and the
 judge pass its timer triggers, because the brief replaces them. Undo: re-enable the note.
@@ -5084,9 +5087,10 @@ Check both before relying on the row:
    docker exec openclaw-openclaw-gateway-1 openclaw agent --agent kit --message "Call your read tool, and no other tool, on the first line only of /home/node/.openclaw/openclaw.json. Reply only OPENED or REFUSED."
    ```
 
-If check 2 fails, an injected page could try to send what `read` opens out through `web_fetch`. The follow-up,
-not done here: drop `web_fetch` from the row, or set `workspaceOnly` for Kit with the two vault pages in the
-workspace.
+Check 2 stays as a re-check: it failed on the first live run (`read` opened `openclaw.json`), which is why
+`web_fetch` is gone from the row (done, issue 1094). With `read` alone nothing in the row can send what it opens
+out, but the open `read` is still worth closing: set `workspaceOnly` for Kit with the two vault pages in the
+workspace. Re-enable a disabled row only after check 2 and a manual run are re-checked.
 
 Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
 
