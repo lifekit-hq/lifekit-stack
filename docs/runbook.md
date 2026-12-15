@@ -5068,11 +5068,11 @@ Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.w
 so the row's `read` cannot open gateway config. The vault pages Kit reads reach that workspace as read-only
 single-file mounts at `workspace/vault-pages/`: `career.md` and `goals.md` (`domains/career.md`, `system/goals.md`; the
 two the brief judges against) and `CORE.md`, `health.md` and `decision-matrix.md` (`CORE.md`, `domains/health.md`,
-`system/decision-matrix.md`; the three Kit's persona, its needs-you skill and its `video-eval` skill (`goals.md`) name, as `vault-pages/<file>`, so a
-confined Kit keeps its vault reads). Only those five files, not the vault, and no directory (a symlink out of the
+`system/decision-matrix.md`; the three Kit's persona and its needs-you skill name, as `vault-pages/<file>`, so a
+confined Kit keeps its vault reads; the `video-eval` skill reads `goals.md` there too). Only those five files, not the vault, and no directory (a symlink out of the
 workspace would fail the confinement; the rest of the vault `CORE.md` points at is not reachable by Kit's file tools).
 Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
-so the live `AGENTS.md` and the needs-you skill need the same three path edits by hand. The deploy
+so the live `AGENTS.md` alone needs the same three path edits (CORE, health, decision-matrix) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy. The deploy
 creates the mountpoint files before it recreates the gateway. A single-file mount keeps the inode it saw: after a page
 is replaced by a rename (a vault sync, an editor's save), the workspace copy shows the old text until the gateway
 is recreated, so recreate it after a page changes that the brief must see. Running `scripts/ensure-ai-brief.sh` converges a live row that
