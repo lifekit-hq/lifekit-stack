@@ -8,8 +8,6 @@ personal identifier. Any email address is one. The others are read from the
 vault's profile page at run time (the words of the owner's name and place, and
 the handles), so none is written in this repository.
 
-A file named in ALLOWED_OVERSIZE only warns while it is still over the limit.
-
 It reads only. It prints one line per violation with the file, the line and the
 kind, and never the matched date or identifier: the deploy log is public.
 Without a readable profile page or without any workspace file it fails, rather
@@ -28,13 +26,6 @@ from pathlib import Path
 
 FILES = ("AGENTS.md", "SOUL.md")
 LIMIT = 8192  # bytes; a file must be under it
-# agent/FILE whose violations only warn while the file is still LIMIT or more.
-ALLOWED_OVERSIZE = {
-    # Ledger's AGENTS.md is composed from finance-sentry. Remove this entry once
-    # https://github.com/lifekit-hq/finance-sentry/issues/1609 (cut Ledger's
-    # AGENTS.md) is merged and the ledger-persona PIN is bumped past it.
-    "finance/AGENTS.md",
-}
 MONTH = (
     r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|"
     r"Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
@@ -101,25 +92,17 @@ def main() -> int:
     if not paths:
         print(f"persona layers: no workspace file under {agents}", file=sys.stderr)
         return 1
-    failed = warned = 0
+    failed = 0
     for path in paths:
         label = f"{path.parent.parent.name}/{path.name}"
-        allowed = False
         try:
-            text = path.read_text(encoding="utf-8")
-            found = violations(text, personal)
-            allowed = label in ALLOWED_OVERSIZE and len(text.encode()) >= LIMIT
+            found = violations(path.read_text(encoding="utf-8"), personal)
         except (OSError, UnicodeDecodeError) as err:
             found = [f"unreadable: {type(err).__name__}"]
-        warned += bool(found) and allowed
-        failed += bool(found) and not allowed
-        mark = "warning (allowlisted): " if allowed else ""
+        failed += bool(found)
         for violation in found:
-            print(f"persona layers: {mark}{label}: {violation}")
-    print(
-        f"persona layers: {len(paths)} files checked, {failed} with violations, "
-        f"{warned} allowlisted with warnings"
-    )
+            print(f"persona layers: {label}: {violation}")
+    print(f"persona layers: {len(paths)} files checked, {failed} with violations")
     return 1 if failed else 0
 
 

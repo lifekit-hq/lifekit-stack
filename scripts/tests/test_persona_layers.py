@@ -105,39 +105,14 @@ def test_a_file_must_be_under_8_kb(tmp_path, size, code):
     assert ("kit/AGENTS.md: size 8192 bytes" in res.stdout) is bool(code)
 
 
-OVERSIZE = "Ask Sam, revived 2030-01-02.\n" + "x" * 8192
-
-
-def test_ledgers_oversize_agents_md_warns_and_does_not_fail(tmp_path):
-    persona(tmp_path, "finance", "AGENTS.md", OVERSIZE)
+def test_ledgers_agents_md_over_8_kb_fails_like_any_other(tmp_path):
+    persona(tmp_path, "finance", "AGENTS.md", "x" * 8193)
 
     res = run(tmp_path)
 
-    assert res.returncode == 0, res.stdout + res.stderr
-    for kind in ("size", "line 1: date", "line 1: personal identifier"):
-        assert f"warning (allowlisted): finance/AGENTS.md: {kind}" in res.stdout
-    assert "0 with violations, 1 allowlisted with warnings" in res.stdout
-
-
-@pytest.mark.parametrize(
-    ("agent", "name", "text"),
-    [
-        ("kit", "AGENTS.md", OVERSIZE),
-        ("finance", "SOUL.md", OVERSIZE),
-        # Cut under the limit, Ledger's file is held to the rules again.
-        ("finance", "AGENTS.md", "Ask Sam.\n"),
-    ],
-)
-def test_any_other_violation_still_fails_beside_ledgers_warning(
-    tmp_path, agent, name, text
-):
-    persona(tmp_path, "finance", "AGENTS.md", OVERSIZE)
-    persona(tmp_path, agent, name, text)
-
-    res = run(tmp_path)
-
-    assert res.returncode == 1, res.stdout
-    assert f"persona layers: {agent}/{name}: " in res.stdout
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "persona layers: finance/AGENTS.md: size 8193 bytes" in res.stdout
+    assert "1 files checked, 1 with violations" in res.stdout
 
 
 def test_every_workspace_is_read_and_other_files_are_not(tmp_path):
