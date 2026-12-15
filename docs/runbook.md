@@ -7734,13 +7734,16 @@ through `gh api` on the contents API with gh's existing login; no secret is
 added), joins them with a `---` rule, and writes the result to the finance
 agent's workspace `AGENTS.md`. Bump the pin by a PR that edits `PIN`.
 
-Ledger runs the thesis loop itself: finance-sentry emits `ThesisReviewDue` and
-`CandidateReviewDue` companion events, the pulse (`scripts/finance-pulse.md`, step 1)
-hands them to the persona's review loop, and Ledger's service token writes theses
-(audited) for those review-loop revisions. Ledger never promotes a candidate itself:
+Ledger runs the thesis review loop, but thesis writes are the owner's:
+finance-sentry emits `ThesisReviewDue` and `CandidateReviewDue` companion events, the
+pulse (`scripts/finance-pulse.md`, step 1) hands them to the persona's review loop, and
+Ledger reads the thesis and its evidence, then either runs the thesis monitor, records
+a 'no change' verdict, or proposes the revision through P2 (the owner confirms there).
+Ledger does not write a thesis itself. It never promotes a candidate itself either:
 promotion is the owner's, filed as a proposal through P2. A thesis revision that
 comes from a coverage memo or news (step 7) is proposed through P2 the same way; Ledger
-does not ask the owner in a chat message to confirm either. Step 7 reads
+does not ask the owner in a chat message to confirm either. Only candidates and the
+watchlist are Ledger's own writes, with no confirm step. Step 7 reads
 `list_coverage` and new memos once a day, on the first run (the 09:20 slot, same
 gate as the Sunday digest), and stays silent when nothing changed.
 
@@ -7906,7 +7909,7 @@ bash /srv/lifekit-stack/scripts/ledger-drift/lifekit-ledger-drift.sh; echo "exit
 ```
 
 When it alerts: read the file. Anything still true goes into finance-sentry as
-a proposal for Ledger to act on (a thesis or candidate is Ledger's own write, not an owner confirm); then retire the file by hand (the check never
+a proposal for Ledger to act on (Ledger proposes a thesis revision for the owner to confirm; only candidates and the watchlist are Ledger's own writes); then retire the file by hand (the check never
 does). A legitimate new workspace file is a PR that adds it to
 `WORKSPACE_ALLOW`. The alert resolves on the next run after the file is gone.
 
