@@ -61,6 +61,13 @@ jobs:
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r requirements.txt
 
+      # scripts/tests/test_otel_collector_deltas.py runs the committed collector
+      # config in the pinned image and skips when the image is absent.
+      - name: Pull the otel-collector image
+        run: >-
+          docker pull "$(python -c 'import yaml;
+          print(yaml.safe_load(open("compose/docker-compose.yml"))["services"]["otel-collector"]["image"])')"
+
       # --durations lists the slowest tests, the input for trimming or
       # splitting the suite later.
       - name: Run
