@@ -171,7 +171,7 @@ file); rotating that token means recreating `prometheus` too. Check it with
 `logging.consoleStyle`, `diagnostics.otel`, the `diagnostics-prometheus` and
 `diagnostics-otel` plugin enables, memory-core dreaming off, `gateway.auth.rateLimit`, `memory.search`
 (`enabled` + `extraPaths`), `tools.codeMode`, the inbound
-`hooks` block (with `defaultSessionKey`), `session.maintenance`, the bootstrap limit, the 5.5 default models and the
+`hooks` block (with `defaultSessionKey`), `session.maintenance`, `browser.noSandbox`, the bootstrap limit, the 5.5 default models and the
 reading Telegram door (learnclaw's own bot) - live in
 `compose/openclaw-gateway/platform.patch.json`. On every OpenClaw deploy (see
 [Path-gated OpenClaw deploys](#path-gated-openclaw-deploys)) `deploy.sh`
@@ -202,6 +202,17 @@ runtime default) and merge; the deploy applies it. Because objects merge, a
 deleted block does not remove the live key - also run
 `openclaw config unset tools.codeMode` in the gateway container, or use the
 `"node"` edit instead.
+
+`browser.noSandbox` is `true` because of the container, not a preference. The
+gateway's browser tool (`openclaw browser`, the capability gauge's `browser-vps`
+row) launches the Chromium the gateway image installs from Debian
+(`/usr/bin/chromium`, which OpenClaw finds without `browser.executablePath`).
+The gateway drops every capability and runs under Docker's default seccomp
+profile, so Chromium cannot create the user namespace its sandbox needs and
+exits at launch unless OpenClaw passes `--no-sandbox`. The container itself is
+the boundary. **Undo:** none on its own: without the key the browser tool stops
+working. Drop it only together with a container policy that lets Chromium
+sandbox itself.
 
 `session.maintenance` is authored as
 `{ "mode": "enforce", "resetArchiveRetention": "14d", "pruneAfter": "365d" }`
