@@ -148,7 +148,8 @@ Kit searches the web with Claude Code's own `WebSearch`, with no OpenClaw search
 and Kit's file tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw
 2026.12.2 removes every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined
 agent's turns, so Kit had no web search; 2026.12.13 and upstream main do the same, and upstream's
-sandbox exception (openclaw/openclaw#223818) does not cover workspace-only agents.
+sandbox exception (openclaw/openclaw#223818) does not cover workspace-only agents (asked in
+openclaw/openclaw#224733).
 `compose/openclaw-gateway/keep-native-websearch.py` edits the built code in the image so a confined
 turn keeps `WebSearch` alone. Restricted senders, delegated runs and turns with a tool cap (the
 ai-brief row's `read`) still keep none, and OpenClaw's own filter still drops `WebSearch` where the

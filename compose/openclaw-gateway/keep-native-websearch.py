@@ -9,7 +9,7 @@ runs on Anthropic's side and opens no file, so keeping it leaves the
 workspace confinement of OpenClaw's file tools as it was. Agent and Workflow
 stay dropped. Upstream made the same exception for sandboxed chats
 (openclaw/openclaw#223818), not for workspace-only ones; this patch exists
-until it does.
+until it does (asked in openclaw/openclaw#224733).
 
 Usage: keep-native-websearch.py <OpenClaw dist dir>
 
