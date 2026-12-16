@@ -48,7 +48,12 @@ firstmate checkout. Only `claude-code.sh` calls a model, and it makes one call.
 
 ## openclaw.sh: OpenClaw
 
-Run as any account in the `docker` group. Takes about 80 s, most of it `doctor --json`.
+Run as any account in the `docker` group. Takes several minutes, nearly all of
+it bare `doctor --json`. Measured on 2026-12-16 on the reference VPS while other
+builds loaded it: that command used about 205 s of CPU and took 199 to 322 s.
+Every other command is bounded by `SMOKE_TIMEOUT` (default 180 s). Doctor has
+its own bound, `SMOKE_DOCTOR_TIMEOUT` (default 900 s). A doctor stopped by its
+bound prints nothing, and the check reads that as `doctor-unreadable`.
 Every command runs inside the running gateway container (found by its compose
 labels, as `scripts/deploy-openclaw.sh` does) with `docker exec`.
 
@@ -60,7 +65,7 @@ labels, as `scripts/deploy-openclaw.sh` does) with `docker exec`.
 | Plugins loaded, model and child runtimes usable, every enabled channel account connected | `openclaw health --json` | `plugin-errors`, `plugins-unavailable`, `model-runtime-degraded`, `child-runtime-unavailable`, `channels-down` |
 | No plugin-compat drift from the upgrade | `openclaw doctor --post-upgrade --json`: any finding fails | `post-upgrade-findings` |
 | Every configured MCP server is reachable from the gateway | `openclaw mcp status --json` for the configured set, then a fetch of each server's URL from inside the gateway (any HTTP answer below 500) | `mcp-status-unreadable`, `mcp-probe:<server,...>` |
-| No error-class doctor finding | bare `openclaw doctor --json` (OpenClaw's read-only advisory set): `error`/`critical`/`high`/`fatal` fails | `doctor:<checkId,...>` |
+| No error-class doctor finding | bare `openclaw doctor --json` (OpenClaw's read-only advisory set): `error`/`critical`/`high`/`fatal` fails | `doctor:<checkId,...>`, `doctor-unreadable` |
 
 The check makes no model call. Doctor warnings are tolerated, because the live
 install has standing ones, such as the by-design `lan` bind. A single MCP server

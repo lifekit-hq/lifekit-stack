@@ -21,7 +21,8 @@ Usage: openclaw.sh [--expect-version <version>]
 Environment: OPENCLAW_GATEWAY (container name; default: found by its compose
 labels), OPENCLAW_HEALTHZ (a URL to curl from the host instead of probing
 /healthz inside the gateway container; the host port exists only in token
-mode), SMOKE_TIMEOUT (seconds per command, default 180).
+mode), SMOKE_TIMEOUT (seconds per command, default 180), SMOKE_DOCTOR_TIMEOUT
+(seconds for the full `doctor --json` check set, default 900).
 USAGE
 }
 
@@ -36,6 +37,12 @@ done
 
 HEALTHZ="${OPENCLAW_HEALTHZ:-}"
 TIMEOUT="${SMOKE_TIMEOUT:-180}"
+# Bare `doctor --json` runs every advisory check and prints only at the end.
+# On the reference VPS it used about 205 s of CPU and took 199-322 s of wall
+# time while other builds loaded the box, so the per-command bound killed it
+# before it printed and the check read `doctor-unreadable`. Its own bound sits
+# near three times the slowest measured run and still stops a hung doctor.
+DOCTOR_TIMEOUT="${SMOKE_DOCTOR_TIMEOUT:-900}"
 START="$(date +%s)"
 RED=()
 VERSION="unknown" CHANNELS="-" MCP="-" DOCTOR_ERRORS="-"
@@ -49,7 +56,12 @@ summary() {
   ((${#RED[@]} == 0))
 }
 
-gw() { timeout "${TIMEOUT}" docker exec "${GW}" openclaw "$@" </dev/null 2>/dev/null; }
+gw_within() {
+  local limit="$1"
+  shift
+  timeout "${limit}" docker exec "${GW}" openclaw "$@" </dev/null 2>/dev/null
+}
+gw() { gw_within "${TIMEOUT}" "$@"; }
 
 # json_check <python body> reads stdin as JSON into `d` and prints the body's
 # result; an unparseable document prints PARSE_ERROR.
@@ -188,7 +200,7 @@ fi
 # Bare `doctor --json` is OpenClaw's advisory read-only health check set. The
 # live install carries standing warnings (the by-design `lan` bind among them),
 # so only error-class findings are red; their check ids name them.
-out="$(gw doctor --json | json_check '
+out="$(gw_within "${DOCTOR_TIMEOUT}" doctor --json | json_check '
 import re
 if not isinstance(d.get("findings"), list): print("PARSE_ERROR"); sys.exit()
 bad = sorted({re.sub(r"[^A-Za-z0-9_./-]", "?", str(f.get("checkId") or "unknown"))[:80]
