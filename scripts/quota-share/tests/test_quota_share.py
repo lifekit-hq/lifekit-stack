@@ -169,6 +169,33 @@ class AttributeTests(unittest.TestCase):
         self.assertEqual(weighted, {"firstmate": 100.0, "devclaw": 50.0})
         self.assertEqual(notes, [])
 
+    def test_crew_session_counts_as_crew_not_firstmate(self):
+        home = quota_share.Path.home()
+        consumers = self._consumers()
+        consumers["crew"] = {"share": None, "match": ["crew:*"]}
+        crew = [
+            quota_share.Session(
+                cwd=str(home / "worktrees" / "task-1"),
+                model="claude-sonnet-5",
+                weight=70.0,
+            )
+        ]
+        weighted, notes = quota_share.attribute(consumers, [], [], {}, crew)
+        self.assertEqual(weighted, {"crew": 70.0})
+        self.assertEqual(notes, [])
+
+    def test_crew_pattern_does_not_claim_home_sessions(self):
+        home = quota_share.Path.home()
+        consumers = {"crew": {"share": None, "match": ["crew:*"]}}
+        local = [
+            quota_share.Session(
+                cwd=str(home / "firstmate"), model="claude-sonnet-5", weight=100.0
+            )
+        ]
+        weighted, notes = quota_share.attribute(consumers, local, [], {})
+        self.assertEqual(weighted, {})
+        self.assertTrue(any("did not match" in n for n in notes))
+
     def test_unmatched_session_is_noted_not_dropped_silently(self):
         local = [
             quota_share.Session(
