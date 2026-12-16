@@ -45,7 +45,15 @@ else
     SOPS_AGE_KEY_FILE="$(getent passwd "$SUDO_USER" | cut -d: -f6)/.config/sops/age/keys.txt"
   fi
   export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-/root/.config/sops/age/keys.txt}"
+  if [[ ! -r "$SOPS_AGE_KEY_FILE" ]]; then
+    echo "no operator age key at $SOPS_AGE_KEY_FILE (restore the captain's from KeePassXC, or point SOPS_AGE_KEY_FILE at firstmate's)." >&2
+    exit 1
+  fi
+  # sudo resets PATH, and sops may exist only in the operator's ~/.local/bin.
   SOPS="${SOPS:-$(command -v sops || true)}"
+  if [[ -z "$SOPS" && -n "${SUDO_USER:-}" ]]; then
+    SOPS="$(getent passwd "$SUDO_USER" | cut -d: -f6)/.local/bin/sops"
+  fi
   [[ -x "$SOPS" ]] || { echo "sops not found; pass GITHUB_APP_KEY_FILE instead." >&2; exit 1; }
   "$SOPS" --decrypt --input-type dotenv --output-type dotenv secrets/lifekit.env.sops \
     | sed -n 's/^GITHUB_APP_PRIVATE_KEY=//p' | base64 -d > "$stage/app-key.pem"

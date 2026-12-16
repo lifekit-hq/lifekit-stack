@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import http.server
+import importlib.util
 import json
 import os
 import re
@@ -252,11 +253,13 @@ def test_a_malformed_consumer_is_refused_before_any_request(
 
 
 def test_the_shipped_consumers_file_is_valid_and_read_only():
-    consumers = json.loads((DIR / "consumers.json").read_text())["consumers"]
+    spec = importlib.util.spec_from_file_location("github_app_mint", MINT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    consumers = module.load_consumers(DIR / "consumers.json")
     assert consumers, "ship at least the gateway consumer"
     for c in consumers:
         assert set(c["permissions"].values()) == {"read"}, c["name"]
-        assert re.fullmatch(r"[a-z][a-z0-9-]{0,39}", c["name"])
 
 
 # --- installer and units ---------------------------------------------------------
@@ -300,7 +303,8 @@ def test_the_installer_places_key_ids_units_and_a_timer_faster_than_the_token_li
     assert (root / "usr/local/libexec/lifekit-github-app/mint.py").exists()
     timer = (root / "etc/systemd/system/lifekit-github-app-mint.timer").read_text()
     minutes = int(re.search(r"OnUnitActiveSec=(\d+)min", timer).group(1))
-    assert minutes < 60, "an installation token lives 60 minutes"
+    # Three ticks inside the 60-minute token life: one failed run leaves a valid token.
+    assert minutes <= 20
     log = (tmp_path / "systemctl.log").read_text()
     assert "enable --now lifekit-github-app-mint.timer" in log
     assert "start lifekit-github-app-mint.service" in log
@@ -346,3 +350,38 @@ def test_the_render_keeps_the_app_key_out_of_the_stack_env(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert (out / "stack.env").read_text() == "KEEP_ME=yes\n"
+
+
+def test_the_installer_takes_the_key_from_the_master_file_with_the_operators_sops(
+    tmp_path, keypair
+):
+    # sops is reachable only in the invoking user's ~/.local/bin, as under sudo.
+    home = tmp_path / "operator"
+    bindir = home / ".local/bin"
+    bindir.mkdir(parents=True)
+    encoded = base64.b64encode(keypair[0].read_bytes()).decode()
+    sops = bindir / "sops"
+    sops.write_text(
+        f"#!/bin/sh\nprintf '%s\\n' OTHER=x GITHUB_APP_PRIVATE_KEY={encoded}\n"
+    )
+    sops.chmod(0o755)
+    path = tmp_path / "path"
+    path.mkdir()
+    getent = path / "getent"
+    getent.write_text(f"#!/bin/sh\necho 'operator:x:1000:1000::{home}:/bin/sh'\n")
+    getent.chmod(0o755)
+    agekey = home / ".config/sops/age/keys.txt"
+    agekey.parent.mkdir(parents=True)
+    agekey.write_text("unused\n")
+    result, root = install(
+        tmp_path,
+        keypair,
+        GITHUB_APP_KEY_FILE=None,
+        SOPS=None,
+        SOPS_AGE_KEY_FILE=None,
+        SUDO_USER="operator",
+        PATH=f"{path}:/usr/bin:/bin",
+    )
+    assert result.returncode == 0, result.stderr
+    installed = root / "srv/lifekit-secrets/github-app/app-key.pem"
+    assert installed.read_bytes() == keypair[0].read_bytes()

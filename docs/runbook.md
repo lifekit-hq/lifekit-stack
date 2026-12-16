@@ -5230,11 +5230,11 @@ answers an authorized caller) or be removed through the platform patch.
 ## GitHub App tokens
 
 One GitHub App is the box's GitHub issuer (issue 934). `scripts/github-app/` is the
-minting step: every 45 minutes `lifekit-github-app-mint.timer` starts a root oneshot
+minting step: every 15 minutes `lifekit-github-app-mint.timer` starts a root oneshot
 that signs a JWT with the App key and asks GitHub for one installation token per
 consumer in `consumers.json`, each limited to that consumer's repositories and
-permissions. Tokens live 60 minutes; the 45-minute cadence means a reader always finds
-one with at least 15 minutes left. Each lands in
+permissions. Tokens live 60 minutes, so a consumer keeps a valid token through up to
+two failed runs in a row; a longer outage leaves it with an expired one. Each lands in
 `/srv/lifekit-secrets/github-app/tokens/<consumer>.token`, replaced atomically, with the
 owner, group and mode its `consumers.json` entry gives (the gateway's is root:lifekit
 0440). A consumer reads the file on each use and never caches it. No personal token is

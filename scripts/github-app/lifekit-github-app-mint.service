@@ -9,8 +9,6 @@ Type=oneshot
 # consumer's group. It runs the root-owned copies the installer put in
 # /usr/local/libexec, never code from the deploy checkout (issue 918).
 ExecStart=/usr/bin/python3 /usr/local/libexec/lifekit-github-app/mint.py --state /srv/lifekit-secrets/github-app --consumers /usr/local/libexec/lifekit-github-app/consumers.json
-# Exit 78 (not configured) is an operator step missing, not a failure to retry.
-SuccessExitStatus=78
 TimeoutStartSec=2min
 UMask=0077
 NoNewPrivileges=yes

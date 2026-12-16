@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Mint downscoped GitHub App installation tokens, one file per consumer.
 
-The box's single GitHub issuer (docs/secrets.md, "The GitHub App key"): the
-App private key signs a short-lived JWT, and for each consumer in the
+The box's single GitHub issuer (the `GITHUB_APP_PRIVATE_KEY` row in
+docs/secrets.md; docs/runbook.md, "GitHub App tokens"): the App private key signs a short-lived JWT, and for each consumer in the
 consumers file GitHub answers with an installation token limited to that
 consumer's repositories and permissions. Each token lands in
 <state>/tokens/<consumer>.token, replaced atomically so a reader never sees a

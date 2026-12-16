@@ -1,11 +1,12 @@
 [Unit]
 Description=Refresh the GitHub App consumer tokens
 
-# An installation token lives 60 minutes. Refreshing every 45 leaves each
-# reader a token with at least 15 minutes left, which an hourly cadence cannot.
+# An installation token lives 60 minutes and a failed run is not retried before
+# the next tick. At 15 minutes, a consumer keeps a valid token through up to
+# two failed runs in a row.
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=45min
+OnUnitActiveSec=15min
 AccuracySec=30s
 
 [Install]
