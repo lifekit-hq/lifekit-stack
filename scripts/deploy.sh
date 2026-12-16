@@ -738,9 +738,10 @@ bash "${REPO_DIR}/scripts/oc-relay/install-oc-relay.sh" --check \
 
 # ─── Docker builder cache cap + log opts: host fact the repo owns, report-only
 #
-# scripts/docker-builder-gc.sh carries the cap (builder.gc in daemon.json) and
-# the containers' log opts (log-opts), but this account cannot apply them:
-# dockerd reads both at startup only and the deploy has no sudo, so writing
+# scripts/docker-builder-gc.sh carries the cap (builder.gc in daemon.json),
+# the containers' log opts (log-opts) and the network address pools
+# (default-address-pools), but this account cannot apply them:
+# dockerd reads all three at startup only and the deploy has no sudo, so writing
 # the file and restarting the daemon is a scheduled operator step (the
 # script's own notice). What the deploy can do is stop the record from lying:
 # read the policy the running daemon enforces, and every running container's
@@ -752,8 +753,8 @@ CAP_STATUS=0
 bash "${REPO_DIR}/scripts/docker-builder-gc.sh" --check || CAP_STATUS=$?
 case "${CAP_STATUS}" in
   0) ;;
-  2) warn "docker builder cache cap: could not read the live GC policy or the containers' log opts, undetermined (output above)" ;;
-  *) printf '\033[1;31m✗ docker builder cache cap: the running daemon or containers do not match the repository daemon.json (cap + live-restore + log opts); apply it with the operator sequence in docs/runbook.md "Applying the Docker builder cache cap"\033[0m\n' >&2 ;;
+  2) warn "docker builder cache cap: could not read the live GC policy, address pools or the containers' log opts, undetermined (output above)" ;;
+  *) printf '\033[1;31m✗ docker builder cache cap: the running daemon or containers do not match the repository daemon.json (cap + live-restore + log opts + address pools); apply it with the operator sequence in docs/runbook.md "Applying the Docker builder cache cap"\033[0m\n' >&2 ;;
 esac
 
 # ─── /tmp scratch policy: host fact the repo owns, report-only ──────────────

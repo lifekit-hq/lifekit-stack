@@ -4433,26 +4433,29 @@ when it recreates, so the deploy that first adds it stops the old gateway with
 
 `scripts/docker-builder-gc.sh` owns the repository's half of
 `/etc/docker/daemon.json`: `builder.gc` (reserved and max used space at 50GB,
-which dockerd reads as 50 GiB), `live-restore: true`, and `log-opts`
+which dockerd reads as 50 GiB), `live-restore: true`, `log-opts`
 (`tag: {{.Name}}`, `max-size: 50m`, `max-file: 3`: every container's json-file
 log capped at ~150 MB and named in Loki, see
-[Container console logs in Loki](#container-console-logs-in-loki)). `deploy.sh` runs it
-with `--check` after every `up` and prints a red, report-only line while the
-running daemon's ceiling is not that cap, live-restore is off, the file is
-missing or lacks the log opts, or a running json-file container lacks them
-(named in the output; a yellow "undetermined" line when it cannot read the
-live policy at all) - the deploy account has no sudo and dockerd reads
-`builder.*` and `log-opts` at startup only, so the deploy can see the drift but
-never close it. Closing it is one operator sequence as `denys`, in this order:
+[Container console logs in Loki](#container-console-logs-in-loki)), and
+`default-address-pools` (see [Network address pools](#network-address-pools)
+below). `deploy.sh` runs it with `--check` after every `up` and prints a red,
+report-only line while the running daemon's ceiling is not that cap,
+live-restore is off, its address pools are not the repository's, the file is
+missing or lacks the log opts or the pools, or a running json-file container
+lacks the log opts (named in the output; a yellow "undetermined" line when it
+cannot read the live policy at all) - the deploy account has no sudo and
+dockerd reads `builder.*`, `log-opts` and `default-address-pools` at startup
+only, so the deploy can see the drift but never close it. Closing it is one
+operator sequence as `denys`, in this order:
 
 ```bash
 sudo bash /srv/lifekit-stack/scripts/docker-builder-gc.sh    # writes the file only
 sudo systemctl reload docker                                  # SIGHUP: picks up live-restore, nothing else
 docker info --format '{{.LiveRestoreEnabled}}'                # must print true - do not go on until it does
-sudo systemctl restart docker                                 # applies the cap + log opts; running containers stay up
+sudo systemctl restart docker                                 # applies the cap, log opts and pools; running containers stay up
 bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --log-opts-live  # exit 0: a new container gets the log opts
 gh workflow run ci.yml --ref main -R lifekit-hq/lifekit-stack # full deploy, recreates this repo's containers; wait for it
-bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check  # exit 0: Max Used Space 50GiB, live-restore true, log opts everywhere
+bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check  # exit 0: Max Used Space 50GiB, live-restore true, /24 pools, log opts everywhere
 ```
 
 Log opts apply at container creation only. After the restart, the next full
@@ -4499,6 +4502,33 @@ dind's child containerd, which exited and still left the container running).
 A `defaultKeepStorage`-only setting would have reported `Reserved Space:
 50GiB` next to `Max Used Space: 375.3GiB` - a record that looks applied while
 capping nothing, which is exactly what `--check` compares the ceiling for.
+
+### Network address pools
+
+With no `default-address-pools`, dockerd gives every new network a whole /16
+from 172.17.0.0-172.31.0.0 or a /20 from 192.168.0.0/16: 31 networks in all,
+the default bridge included. When they are used up, creating a network fails
+with `all predefined address pools have been fully subnetted`, which stops a
+deploy that adds a network and any new compose project. On 2026-12-16 the box
+had 30 of the 31 in use, 8 of them empty scratch networks from validation runs
+(removed by hand that day; no container referenced them).
+
+The repository's pools keep exactly those ranges, so anything that trusts
+container addresses by range (such as the oc-relay key's `from="172.16.0.0/12"`)
+still matches, and cut them into /24s: 254 addresses per network and 4,096
+networks. Networks that exist keep their subnets until they are recreated, and
+new ones are placed around them. `docker info --format
+'{{json .DefaultAddressPools}}'` prints the pools the running daemon uses
+(`null` before the restart).
+
+A reload does not apply the pools; only the restart in the sequence above
+does. Rehearsed on 2026-12-16 in a throwaway `docker:29.8.2-dind` (the box's
+engine): after a SIGHUP `docker info` still showed no pools and the next
+network took a /16; after the restart, with live-restore on, a container on an
+old /16 network kept its pid, start time and address, the existing networks
+kept their subnets, and 40 of 40 new networks got /24s with no overlap among
+the 68 networks. Before the change the same daemon failed on its 30th network
+with the error above.
 
 ## Scheduled Docker image and build-cache prune
 
