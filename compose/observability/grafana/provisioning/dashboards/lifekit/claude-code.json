@@ -19,7 +19,7 @@
       "id": 2,
       "title": "Imputed share of the account's used quota (native)",
       "type": "bargauge",
-      "description": "Measured share x the account's used percent (100 - claude_quota_percent_remaining). The share divides by the consumers that export OTel only - today firstmate alone (the two VPS homes), so its bar reads the whole used percent - while claude_quota_share_percent on the right divides by firstmate + devclaw + openclaw. The bars are not comparable; compare firstmate's absolute weighted 7-day units instead (docs/runbook.md \"Claude Code OpenTelemetry\", step 5).",
+      "description": "Measured share x the account's used percent (100 - claude_quota_percent_remaining). The share divides by the consumers that export OTel only (firstmate, and crew once tagged), while claude_quota_share_percent on the right divides by every consumer the transcript parser measures. The bars are not comparable; compare firstmate's absolute weighted 7-day units instead (docs/runbook.md \"Claude Code OpenTelemetry\", step 5).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -109,7 +109,7 @@
       "id": 1,
       "title": "Share of weighted 7-day usage by consumer",
       "type": "bargauge",
-      "description": "Same weights as scripts/quota-share: input + 5*output + 1.25*cacheCreation + 0.1*cacheRead, x5/3 Opus/Fable, x1/3 Haiku. Share of the consumers that export OTel only - today firstmate alone, so it reads 100% - not of firstmate + devclaw + openclaw as in the transcript-derived panel (the captain's PC is measured by neither). The numerator, before the division, is each consumer's absolute weighted 7-day units.",
+      "description": "Same weights as scripts/quota-share: input + 5*output + 1.25*cacheCreation + 0.1*cacheRead, x5/3 Opus/Fable, x1/3 Haiku. Share of the consumers that export OTel only (firstmate, and crew once tagged), not of every consumer the transcript parser measures, as in the transcript-derived panel (the captain's PC is measured by neither). The numerator, before the division, is each consumer's absolute weighted 7-day units.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
