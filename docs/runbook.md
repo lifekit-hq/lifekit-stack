@@ -295,6 +295,15 @@ resolves the template from its own environment, which
 (`mcp probe` needs the gateway stopped since 2026.11.4; `scripts/upgrade-smoke/openclaw.sh`
 fetches each server's URL from the gateway instead).
 
+**While `devclaw-mcp` is stopped on purpose:** run
+`openclaw mcp configure devclaw --disable` in the gateway container. It sets
+only `mcp.servers.devclaw.enabled` to false, and the gateway applies it by hot
+reload. Left enabled, the stopped server turns every deploy's upgrade smoke red
+twice: `mcp-probe:devclaw` fails, and doctor reports
+`core/doctor/runtime-tool-schemas` because the server's tools cannot load. The
+smoke and doctor both skip a disabled server. Run
+`openclaw mcp configure devclaw --enable` there when `devclaw-mcp` starts again.
+
 **Undo:** run `openclaw mcp unset devclaw` in the gateway container, then
 remove the `DEVCLAW_MCP_TOKEN` line from the gateway's `environment` in
 `compose/openclaw/docker-compose.yml` and redeploy. The edge keeps reading the
