@@ -167,6 +167,25 @@ def test_nginx_off_the_gateway_network_is_blocked(real):
     assert "nginx: must join wger-gateway" in gate.check(real)
 
 
+# A deploy that recreated web went red on "container wger-nginx-1 is
+# unhealthy": nginx's healthcheck goes through web, so it had turned unhealthy
+# while the new web started, and `up --wait` fails at once on that state.
+@pytest.mark.parametrize(
+    "depends_on",
+    [
+        {"web": {"condition": "service_healthy"}},
+        {"web": {"condition": "service_healthy", "restart": False}},
+        {},
+    ],
+)
+def test_nginx_that_does_not_restart_with_web_is_blocked(real, depends_on):
+    real["services"]["nginx"]["depends_on"] = depends_on
+    assert (
+        "nginx: depends_on web must set restart: true "
+        "(a recreated web leaves it unhealthy and fails up --wait)"
+    ) in gate.check(real)
+
+
 @pytest.mark.parametrize("declared", [None, {}, {"external": False}])
 def test_a_gateway_network_that_is_not_external_is_blocked(real, declared):
     if declared is None:

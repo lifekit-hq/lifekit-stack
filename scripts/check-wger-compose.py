@@ -16,6 +16,9 @@ stdin) and fails (exit 1, one line per problem) when:
   - the PowerSync sync service (`powersync`) is missing, is not on the internal
     `powersync` network it shares with nginx (only those two may be on it), is on
     `default` (it has no business with egress), or `db` lacks `wal_level=logical`;
+  - `nginx` does not depend on `web` with `restart: true`: its healthcheck goes
+    through web, so without the restart a deploy that recreates web fails
+    `up --wait` on the unhealthy state nginx reached while web was starting;
   - with --require-secrets (deploy.sh passes it once WGER_SECRET_KEY is in the
     env file, i.e. wger is meant to be up): `web` has an empty SECRET_KEY,
     DJANGO_DB_PASSWORD, JWT_PRIVATE_KEY or JWT_PUBLIC_KEY, or the PowerSync
@@ -112,6 +115,15 @@ def check(config: dict, require_secrets: bool = False) -> list[str]:
     if "wal_level=logical" not in command:
         problems.append(
             "db: command must set wal_level=logical (PowerSync replication)"
+        )
+
+    upstream = ((services.get(GATEWAY_SERVICE) or {}).get("depends_on") or {}).get(
+        "web"
+    ) or {}
+    if upstream.get("restart") is not True:
+        problems.append(
+            f"{GATEWAY_SERVICE}: depends_on web must set restart: true "
+            "(a recreated web leaves it unhealthy and fails up --wait)"
         )
 
     gateway = (config.get("networks") or {}).get(GATEWAY_NETWORK)
