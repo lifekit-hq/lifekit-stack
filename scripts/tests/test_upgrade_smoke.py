@@ -37,7 +37,7 @@ case "$args" in
   *" health --json "*) cat "$STUB_DIR/health.json" ;;
   *" doctor --post-upgrade --json "*) cat "$STUB_DIR/post-upgrade.json" ;;
   *" mcp status --json "*) cat "$STUB_DIR/mcp.json"; exit "${STUB_MCP_RC:-0}" ;;
-  *" doctor --json "*) cat "$STUB_DIR/doctor.json" ;;
+  *" doctor --json "*) sleep "${STUB_DOCTOR_SECONDS:-0}"; cat "$STUB_DIR/doctor.json" ;;
   *) echo "unexpected exec: $*" >&2; exit 99 ;;
 esac
 """
@@ -250,6 +250,22 @@ def test_openclaw_never_fixes_restarts_or_recreates(rig):
     joined = "\n".join(calls)
     for forbidden in ("--fix", "--repair", "restart", "config patch", " agent "):
         assert forbidden not in joined
+
+
+def test_openclaw_gives_doctor_its_own_longer_timeout(rig):
+    # Deploys on the reference VPS ended red with doctor-unreadable while a
+    # clean bare doctor took 199 s on the loaded box: the 180 s per-command
+    # bound killed it before it printed. Doctor is bounded on its own.
+    rc, line = smoke(
+        rig, "openclaw", SMOKE_TIMEOUT=2, SMOKE_DOCTOR_TIMEOUT=30, STUB_DOCTOR_SECONDS=4
+    )
+    assert rc == 0, line
+    assert "doctor-errors=0" in line
+    rc, line = smoke(
+        rig, "openclaw", SMOKE_TIMEOUT=30, SMOKE_DOCTOR_TIMEOUT=1, STUB_DOCTOR_SECONDS=4
+    )
+    assert rc == 1, line
+    assert line.endswith(" red=doctor-unreadable")
 
 
 def test_openclaw_mcp_check_needs_no_offline_state_ownership(rig):
