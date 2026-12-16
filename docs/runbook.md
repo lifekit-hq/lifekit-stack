@@ -1967,7 +1967,7 @@ second script:
   to the admin account's `authorized_keys` unless that key is already there. The gateway
   sees the files at once through its read-only mount; no restart.
 
-  Verify with `docker exec "$G" ssh -F /run/lifekit/oc-relay/ssh_config relay 'note oc-smoke-<day>' <<< 'relay smoke test - ignore'`
+  Verify with `docker exec -i "$G" ssh -F /run/lifekit/oc-relay/ssh_config relay 'note oc-smoke-<day>' <<< 'relay smoke test - ignore'`
   (outcome `created`; answer and ack it from the second mate's home afterwards), and
   `... relay 'note kit-x' </dev/null` is refused, exit 64.
 - **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/oc-relay`
