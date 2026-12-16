@@ -4487,8 +4487,46 @@ prints which services are waiting (`--log-opts-live` exits 1), so no deploy
 recreates for nothing; once every container carries the tag it is a no-op.
 Containers of projects deployed from other repositories (finance-sentry,
 devclaw, the dashboard) and plain `docker run` containers are named by
-`--check` until they are recreated from their own repo or by hand
-(`docker compose -p <project> -f <its compose file> up -d --force-recreate`).
+`--check` until something recreates them. Their own deploy recreates a
+container only when its compose config changes, so a database whose config
+never changes keeps its old log config. Do not recreate one by hand from its
+compose files: they read variables only that project's deploy job sets, and
+without them compose either refuses to start the project or starts the service
+with blank values, a database password among them. Instead, as `denys` (the
+docker group is enough, no sudo), recreate each container from its own saved
+settings:
+
+```bash
+python3 /srv/lifekit-stack/scripts/docker-log-opts-recreate.py --dry-run <container>...  # builds and compares a clone, stops nothing
+python3 /srv/lifekit-stack/scripts/docker-log-opts-recreate.py <container>...            # a few seconds of downtime each
+bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check                             # the containers line no longer names them
+```
+
+`docker-log-opts-recreate.py` creates a clone under a temporary name from the
+container's own settings, labels, networks, aliases and volumes. It mounts an
+anonymous volume by name, so the data comes along. It goes on only if the
+clone differs from the old container in nothing but the log keys the daemon
+added; the project's own log settings, such as a smaller `max-size`, stay.
+It then stops the old container, starts the clone under the old name, waits
+for its health check and removes the old container without its volumes. If
+the clone does not come up, it puts the old container back. It refuses a
+container started with `--rm`, one whose image tag has moved since it was
+created, and one sharing a network namespace. The clone keeps the compose labels and config
+hash, so the project's next deploy treats it as its own container and leaves
+it alone unless the project's config changed. A leftover that nothing uses can
+be stopped instead (`docker stop`), since `--check` reads only running
+containers. Do not remove a stopped container that holds an anonymous volume:
+the nightly `docker volume prune` then deletes its data.
+
+Rehearsed on 2026-12-16 in a throwaway `docker:29.8.2-dind` daemon, restarted
+onto the log opts with live-restore, as in the sequence above. A compose
+Postgres (named volume, its own `max-size`, a host port and network aliases),
+a compose service on two networks and a plain Postgres on an anonymous volume
+were recreated. Rows written before the recreate were still there, the
+anonymous volume was the same one, Postgres logged a clean shutdown, the
+aliases resolved, and `docker compose up -d` afterwards reported both compose
+containers `Running`, with no recreate. A clone whose health check failed was
+rolled back to the old container, which kept its id.
 
 `bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check` is read-only and
 can be run at any later time to confirm the cap still holds.

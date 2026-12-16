@@ -42,7 +42,8 @@
 # options win over these defaults key by key (same json-file driver), so
 # compose services get the tag too. Log opts apply at container creation only:
 # after the restart below, deploy.sh recreates its own projects' containers
-# that predate them; other projects on the box need their own recreate.
+# that predate them; another project's containers are recreated from their
+# own saved settings by scripts/docker-log-opts-recreate.py.
 #
 # Address pools: with no default-address-pools, dockerd hands every new
 # network a whole /16 from 172.17-31.0.0 or a /20 from 192.168.0.0/16 - 31
@@ -308,7 +309,8 @@ schedule them deliberately and run them by hand, in this order (docs/runbook.md)
     systemctl restart docker                             # applies the cap, log opts and pools; containers stay up
 
 Then a full deploy recreates this repository's containers with the log opts;
-other projects on the box recreate from their own repos. After that:
+scripts/docker-log-opts-recreate.py recreates the other containers --check
+names (docs/runbook.md). After that:
 
     bash scripts/docker-builder-gc.sh --check            # exit 0; Max Used Space at the cap, not 375.3GiB, and the /24 pools live
 
