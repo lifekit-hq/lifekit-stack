@@ -1,0 +1,24 @@
+[Unit]
+Description=Mint downscoped GitHub App installation tokens, one file per consumer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root, because app-key.pem is root-only and each token file is chowned to its
+# consumer's group. It runs the root-owned copies the installer put in
+# /usr/local/libexec, never code from the deploy checkout (issue 918).
+ExecStart=/usr/bin/python3 /usr/local/libexec/lifekit-github-app/mint.py --state /srv/lifekit-secrets/github-app --consumers /usr/local/libexec/lifekit-github-app/consumers.json
+# Exit 78 (not configured) is an operator step missing, not a failure to retry.
+SuccessExitStatus=78
+TimeoutStartSec=2min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
+ReadWritePaths=/srv/lifekit-secrets/github-app
