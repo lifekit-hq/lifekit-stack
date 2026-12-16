@@ -9253,9 +9253,23 @@ follow-up).
    ```
 
    The first is the native figure (the numerator of "Share of weighted 7-day
-   usage by consumer"), the second the transcript parser's. Native also counts
-   admin-account sessions outside quota-share's `firstmate` globs (the parser
-   lists those as unmatched in its `notes`), so it may run slightly higher.
+   usage by consumer"), the second the transcript parser's. They count different
+   sessions, so they agree only when each side covers the same ones:
+   - Native counts every Claude Code session on the admin account that exports
+     with `consumer=firstmate`: the two home mains and their secondaries (with
+     `fm_home`), worker sessions in their own worktrees (no `fm_home`), and the
+     Infinitary app's crew sessions (no `fm_home`), whose transcripts live in
+     `~/.claude-infinitary-<account>/projects`. A session that started before the
+     env change exports nothing until it restarts, so a home main that has not
+     restarted since then adds nothing.
+   - The parser counts sessions in the `~/.claude/projects` of the account it
+     runs as, whose working directory matches the `firstmate` globs in
+     `scripts/quota-share/quota-shares.json` (the two home directories,
+     `~/.treehouse/*`, `~/.no-mistakes/worktrees/*`). It never reads the crew
+     folder, so crew sessions appear in neither its totals nor its `notes`.
+   So until the crew sessions get a consumer of their own (or the parser reads
+   their folder) and the home mains restart, native runs higher than the parser
+   by the crew usage, and the two cannot agree.
    Only when the two agree each day for a week: retire the firstmate part of
    the gauge and `scripts/quota-share` in a separate change (devclaw and
    OpenClaw keep the parser until their sessions export).
