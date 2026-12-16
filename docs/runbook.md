@@ -8437,12 +8437,16 @@ bootstrap through `sudo -u lifekit`:
 
 - `settings.json` gets `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` (the provider
   memory store is off; the vault is the one store) and two SessionStart hooks:
-  the vault's `bin/session-context.sh` and `~/.claude/hooks/vault-core.sh`,
-  which injects `~/memory/CORE.md`. Both are silent where there is no vault.
-  It is a merge: other keys and other hooks stay as they are.
-- `hooks/vault-core.sh` and `CLAUDE.md`, the vault pointer, come from
-  `defaults/claude-home/`. The `CLAUDE.md` it replaces the first time is kept
-  once as `CLAUDE.md.pre-vault-pointer`. A deploy rewrites hand edits to either.
+  `~/.claude/hooks/session-context.sh`, which prints the parked state of the
+  project a session opens in, and `~/.claude/hooks/vault-core.sh`, which
+  injects `~/memory/CORE.md`. Both are silent where there is no vault. The
+  vault's own `bin/session-context.sh` is no longer wired; an entry an earlier
+  install wrote for it is removed. It is a merge: other keys and other hooks
+  stay as they are.
+- `hooks/session-context.sh`, `hooks/vault-core.sh` and `CLAUDE.md`, the vault
+  pointer, come from `defaults/claude-home/`. The `CLAUDE.md` it replaces the
+  first time is kept once as `CLAUDE.md.pre-vault-pointer`. A deploy rewrites
+  hand edits to any of them.
 
 Inside the OpenClaw image the switch is also locked: the image bakes
 `/etc/claude-code/managed-settings.json` (root-owned, from
