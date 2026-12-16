@@ -149,6 +149,15 @@
       "utilityModel": ""
     }
   },
+  "models": {
+    "providers": {
+      "openai": {
+        "agentRuntime": {
+          "id": "openclaw"
+        }
+      }
+    }
+  },
   "hooks": {
     "enabled": true,
     "path": "${OPENCLAW_HOOK_PATH}",

@@ -237,6 +237,17 @@ def test_plugin_allowlist_keeps_what_the_stack_runs():
     assert not UNROUTED_PROVIDERS & set(allow)
 
 
+def test_openai_is_pinned_off_the_codex_runtime():
+    # A provider runtime naming codex makes the gateway auto-enable the codex
+    # plugin that plugins.allow leaves out ("codex agent runtime configured"),
+    # and every model-runtime publication (secrets reload, models.list, each
+    # agent turn) then copies codex's ~3,800-file package tree on the main
+    # thread: 20-47 s stalls that timed out the deploy's secrets reload, smoke
+    # turn and gateway scrape. Omitted, OpenAI on its official endpoint defaults
+    # to the codex harness, so the runtime is pinned to openclaw, not deleted.
+    assert PATCH["models"]["providers"]["openai"]["agentRuntime"] == {"id": "openclaw"}
+
+
 def test_bundle_a_audit_keys():
     # lifekit-stack#530: the bootstrap limit that stops AGENTS.md truncation,
     # no web-search provider pinned (#1034: Claude native search), the broken
