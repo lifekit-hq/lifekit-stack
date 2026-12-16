@@ -9169,10 +9169,10 @@ The "Claude Code usage" dashboard
 (`compose/observability/grafana/provisioning/dashboards/lifekit/claude-code.json`)
 puts native (left) and transcript-derived (`claude_quota_share_percent`, right)
 side by side on its top row, but the two bars divide by different consumer
-sets: the native share divides by the consumers that export OTel only (today
-firstmate alone, the two VPS homes, so its bar reads the account's whole used
-percent), the transcript share by firstmate + devclaw + openclaw. Their bars do
-not match and are not compared; only firstmate is, as weighted units.
+sets: the native share divides by the consumers that export OTel only
+(firstmate, and `crew` once step 3's crew tag is set), the transcript share by
+every consumer the parser measures. Their bars do not match and are not
+compared; only firstmate is, as weighted units.
 
 Path: Claude Code (host) -> `127.0.0.1:4318` (otel-collector, loopback bind).
 Metrics -> `metrics` pipeline (`deltatocumulative`) -> `prometheus` exporter
@@ -9240,6 +9240,28 @@ follow-up).
    their own worktrees) carry `consumer` without `fm_home`. Container
    sessions (OpenClaw, devclaw) do not export; the transcript parser stays
    their only measure.
+
+   Tag the Infinitary app's crew sessions `consumer=crew`, in the `env` block of
+   each `~/.claude-infinitary-<account>/.claude.json` of the admin account. The
+   app starts them with `CLAUDE_CONFIG_DIR` set to that directory and with every
+   settings source off, so no `settings.json` in it is read; it copies the
+   user-scope `OTEL_*` values of step 2 into their environment, and Claude Code
+   lays the `env` of the config directory's `.claude.json` over that. Run as the
+   admin account, and again after the app signs in to another Claude account
+   (a new directory):
+
+   ```bash
+   (umask 077
+   for f in ~/.claude-infinitary-*/.claude.json; do
+     [ -f "$f" ] || continue
+     jq '.env.OTEL_RESOURCE_ATTRIBUTES = "consumer=crew"' "$f" > "$f.new" && mv "$f.new" "$f"
+     echo "$f $(jq -r .env.OTEL_RESOURCE_ATTRIBUTES "$f")"
+   done)
+   ```
+
+   It prints `consumer=crew` for each directory. Crew sessions already running
+   keep `consumer=firstmate` until they end. To undo, run it with
+   `del(.env.OTEL_RESOURCE_ATTRIBUTES)` as the jq filter.
 4. After the sessions restart and do some work, confirm:
 
    ```bash
@@ -9247,7 +9269,9 @@ follow-up).
    curl -s -G 'http://127.0.0.1:3100/loki/api/v1/query_range' --data-urlencode 'query={service_name="claude-code"}' --data-urlencode 'limit=5' | jq '.data.result | length'
    ```
 
-   The first lists both metric names for each home; the second is non-zero.
+   The first lists both metric names for each home; the second is non-zero. After
+   a crew session started since the tag has made a request, the second with
+   `query={service_name="claude-code"} | consumer="crew"` is non-zero too.
    If a metric name differs, fix the expressions in `claude-code.json`. In
    Grafana Explore (Loki), `{service_name="claude-code"} | fm_home="<home>"`
    shows one home's events; `event_name` (e.g. `api_request`, `tool_result`)
@@ -9265,18 +9289,16 @@ follow-up).
 
    The first is the native figure (the numerator of "Share of weighted 7-day
    usage by consumer"), the second the transcript parser's. They count the
-   same sessions only once the Infinitary app's crew sessions carry their own
-   consumer (`consumer=crew`); until then the two disagree, and step 5 cannot
-   pass:
+   same sessions only while the Infinitary app's crew sessions carry their own
+   consumer (`consumer=crew`, step 3); a week that includes crew sessions
+   exported as `consumer=firstmate` cannot pass:
    - Native counts every Claude Code session on the admin account that exports
      with `consumer=firstmate`: the two home mains and their secondaries (with
      `fm_home`), worker sessions in their own worktrees (no `fm_home`), and the
-     Infinitary app's crew sessions, whose transcripts live in
-     `~/.claude-infinitary-<account>/projects`. Crew sessions export as
-     `consumer=firstmate` today; the tag change to `consumer=crew` is made in the
-     app's launch environment, outside this repository. A session that started
-     before the env change exports nothing until it restarts, so a home main that
-     has not restarted since then adds nothing.
+     Infinitary app's crew sessions from any config directory that lacks step 3's
+     crew tag (their transcripts live in `~/.claude-infinitary-<account>/projects`).
+     A session that started before the env change exports nothing until it
+     restarts, so a home main that has not restarted since then adds nothing.
    - The parser counts sessions in the `~/.claude/projects` of the account it
      runs as, whose working directory matches the `firstmate` globs in
      `scripts/quota-share/quota-shares.json` (the two home directories,
