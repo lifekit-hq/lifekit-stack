@@ -19,7 +19,11 @@ import pytest
 yaml = pytest.importorskip("yaml")
 
 CI = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
-STEP = next(s for s in yaml.safe_load(CI.read_text())["jobs"]["deploy"]["steps"] if s.get("name") == "Deploy")
+STEP = next(
+    s
+    for s in yaml.safe_load(CI.read_text())["jobs"]["deploy"]["steps"]
+    if s.get("name") == "Deploy"
+)
 CLONE = "/srv/lifekit-stack"
 
 ADDRESS = "jane.doe+ops@mail.example.com"
@@ -38,7 +42,7 @@ DOCTOR_LINE = (
 PROVENANCE_LINE = (
     '{"time":"2026-12-16T14:11:44.317+00:00","level":"info","message":"- Agent \\"kit\\": MEMORY.md is '
     "excluded from automatic context: its memory provenance is untrusted. Last recorded tracked write: "
-    f'2026-10-14T18:34:52.845Z, session agent:kit:telegram:direct:{CHAT_ID}. The record names only the '
+    f"2026-10-14T18:34:52.845Z, session agent:kit:telegram:direct:{CHAT_ID}. The record names only the "
     'latest tracked write, not necessarily the write that quarantined the file."}'
 )
 
@@ -53,20 +57,32 @@ def run_step(tmp_path, *, stdout_lines=(), stderr_lines=(), code=0):
     (clone / "scripts/deploy.sh").write_text(
         f'cat "{tmp_path}/out.txt"\ncat "{tmp_path}/err.txt" >&2\nexit {code}\n'
     )
-    assert STEP["run"].count(CLONE) == 1, "the Deploy step no longer cds into the VPS clone"
+    assert (
+        STEP["run"].count(CLONE) == 1
+    ), "the Deploy step no longer cds into the VPS clone"
     script = tmp_path / "step.sh"
     script.write_text(STEP["run"].replace(CLONE, str(clone)))
-    return subprocess.run(["bash", "-e", str(script)], capture_output=True, text=True, timeout=30)
+    return subprocess.run(
+        ["bash", "-e", str(script)], capture_output=True, text=True, timeout=30
+    )
 
 
 def test_profile_address_and_chat_id_are_masked_on_both_streams(tmp_path):
-    result = run_step(tmp_path, stdout_lines=[AUDIT_LINE], stderr_lines=[DOCTOR_LINE, PROVENANCE_LINE])
+    result = run_step(
+        tmp_path, stdout_lines=[AUDIT_LINE], stderr_lines=[DOCTOR_LINE, PROVENANCE_LINE]
+    )
 
     log = result.stdout + result.stderr
     assert ADDRESS not in log
     assert CHAT_ID not in log
-    assert "/home/node/.openclaw/state/openclaw.sqlite:profiles.openai:<email> OAuth credentials" in log
-    assert "- Auth profile openai:<email> is expired [refresh_failed]. (stores: Shared)" in log
+    assert (
+        "/home/node/.openclaw/state/openclaw.sqlite:profiles.openai:<email> OAuth credentials"
+        in log
+    )
+    assert (
+        "- Auth profile openai:<email> is expired [refresh_failed]. (stores: Shared)"
+        in log
+    )
     assert "session agent:kit:telegram:direct:<id>. The record" in log
 
 
