@@ -9268,7 +9268,8 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
      "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
      "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318",
      "OTEL_METRICS_INCLUDE_SESSION_ID": "false",
-     "OTEL_RESOURCE_ATTRIBUTES": "consumer=firstmate"
+     "OTEL_RESOURCE_ATTRIBUTES": "consumer=firstmate",
+     "OTEL_LOGS_EXPORT_INTERVAL": "30000"
    }' ~/.claude/settings.json > ~/.claude/settings.json.new \
      && mv ~/.claude/settings.json.new ~/.claude/settings.json
    ```
@@ -9276,6 +9277,20 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
    Leave `OTEL_LOG_USER_PROMPTS` and `OTEL_LOG_TOOL_DETAILS` unset: prompt text
    and tool arguments are then never exported (events keep a prompt's length
    and a tool's name).
+
+   `OTEL_LOGS_EXPORT_INTERVAL=30000` is a workaround, not a tuning choice. The
+   Infinitary app's loopback relay on `127.0.0.1` stalls at each minute turn and
+   closes Claude Code's log connection with a batch unread; Claude Code drops
+   that batch without a retry, so Loki misses events (the `event_sequence` numbers
+   jump). Claude Code's default is 5 s; in a reproduction of the relay, a 30 s
+   interval lost no batches. The cost: events reach Loki and the app up
+   to 30 s late, and a session killed mid-interval loses up to 30 s of events.
+   Remove the key once the relay's keep-alive is fixed. Infinitary's crew
+   sessions take their `OTEL_*` values from this block, so the key reaches them
+   too. Check: after a new crew session has made a request, its events in Loki
+   arrive about 30 s apart, and its `event_sequence` values have no jumps after
+   the first dozen (a process's first numbers can skip for reasons the relay
+   does not explain).
 3. Tag each fleet home, in that home's untracked `.claude/settings.local.json`
    (it overrides the user-scope value for sessions started in the home, so it
    repeats `consumer`). `<home>` is the home directory's name (`firstmate`,
