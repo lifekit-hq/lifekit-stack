@@ -9,6 +9,9 @@ them on the server and keep one cited report per document (SKILL.md).
     door.py report <doc id> --title T --folder F --page P --proposal X --fact L...
                                           the same report as arguments, one line each
     door.py status                        counts per state, one line each
+    door.py usage [--days N]              documents taken in, reports filed and
+                                          reports read in the last N days
+                                          (default 30), and the totals
     door.py list --json                   one item envelope per open document,
                                           as JSON (the fleet page's read: title
                                           only, never the document or its mail)
@@ -692,6 +695,7 @@ def flush_logs(state: dict) -> int:
                 env={**os.environ, "VAULT": str(VAULT)},
             )
             rec["logged"] = True
+            rec.setdefault("logged_at", _now())
         except Exception as exc:  # noqa: BLE001 - retried on the next flush
             left += 1
             err = getattr(exc, "stderr", "") or str(exc)
@@ -827,6 +831,49 @@ def status() -> int:
     for rec in load_state()["docs"].values():
         counts[rec["status"]] = counts.get(rec["status"], 0) + 1
     print(" ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "no documents yet")
+    return 0
+
+
+def _now() -> int:
+    return int(datetime.now(timezone.utc).timestamp())
+
+
+def filed_at(doc_id: str) -> int | None:
+    """When the report was filed: the report file's modification time, written
+    only by report."""
+    try:
+        return int((HOME / "reports" / f"{doc_id}.md").stat().st_mtime)
+    except OSError:
+        return None
+
+
+def usage(days: int) -> int:
+    """Counts for the 30-day check of whether the door earns its own repo (repo map
+    row C7). "Read" is the vault log line the host appends per report: the door's
+    read-out, not the owner opening a report, which nothing here records."""
+    state = load_state()
+    docs = state["docs"]
+    since = _now() - days * 86400
+    taken = sum(
+        1 for d, r in docs.items() if (t := taken_in(d, r)) is not None and t >= since
+    )
+    filed = sum(
+        1
+        for d, r in docs.items()
+        if r["status"] == "reported" and (f := filed_at(d)) is not None and f >= since
+    )
+    read = sum(1 for r in docs.values() if (r.get("logged_at") or 0) >= since)
+    day = datetime.fromtimestamp(since, timezone.utc).date().isoformat()
+    print(
+        f"since {day} ({days} days): documents taken in {taken}, "
+        f"reports filed {filed}, reports read {read}"
+    )
+    reported = sum(1 for r in docs.values() if r["status"] == "reported")
+    logged = sum(1 for r in docs.values() if r.get("logged"))
+    print(
+        f"all time: documents {len(docs)}, reports filed {reported}, "
+        f"reports read {logged}"
+    )
     return 0
 
 
@@ -1014,6 +1061,9 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "status":
         return status()
+    if cmd == "usage" and rest[:1] in ([], ["--days"]) and len(rest) in (0, 2):
+        opt = dict(zip(rest[::2], rest[1::2], strict=False))
+        return usage(int(opt.get("--days", 30)))
     if cmd == "list" and rest == ["--json"]:
         print(json.dumps(list_open()))
         return 0
