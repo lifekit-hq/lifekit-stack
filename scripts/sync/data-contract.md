@@ -27,20 +27,3 @@ The vault's git writer: commits, rebases and pushes it to GitHub, and keeps its
 | Store | Path |
 | --- | --- |
 | openclaw-runtime | `/srv/openclaw/config/state` |
-
-## openclaw-config-sync.service
-
-Reads the gateway's live config (`/srv/openclaw/config/openclaw.json`) and the agents' workspace
-persona files (no Data flow row) and mirrors them to the private config repo (network).
-
-### Writes
-
-| Store | Path | Format | Writer |
-| --- | --- | --- | --- |
-| openclaw-config-mirror | `/srv/openclaw-config` | md, json | openclaw-config-sync.sh (git) |
-
-### Never touches
-
-| Store | Path |
-| --- | --- |
-| vault | `/srv/memory` |

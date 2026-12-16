@@ -167,9 +167,9 @@ section_unit() {
   local runner_glob='actions.runner.*.service'
   local -a fixed_units=(tailscaled.service docker.service containerd.service cron.service unattended-upgrades.service)
   local timer_glob='lifekit-*.timer'
-  # Timers outside the lifekit-* naming: the vault sync, the openclaw-config sync
-  # and the vault rotation, named before the convention and kept for continuity.
-  local -a fixed_timers=(memory-sync.timer openclaw-config-sync.timer memory-rotate.timer)
+  # Timers outside the lifekit-* naming: the vault sync and the vault rotation,
+  # named before the convention and kept for continuity.
+  local -a fixed_timers=(memory-sync.timer memory-rotate.timer)
   # Path units handled like timers: the .path unit is the one that must stay
   # active, its oneshot service is idle between runs and only its Result counts.
   local -a fixed_paths=(lifekit-reply-pusher.path)

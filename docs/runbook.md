@@ -836,8 +836,7 @@ Not on any list:
   cron prompts, and their workspace directories stay where they are.
 - `video-frames`: no skill by that name is installed.
 
-The [openclaw-config mirror](#openclaw-config-mirror) picks up the live lists
-on its next run.
+The off-box backup carries the live lists on its next nightly run.
 
 ### OpenClaw audit bundle A (2026-11, lifekit-stack#530)
 
@@ -1481,9 +1480,7 @@ root `MEMORY.md` and `USER.md` of these agents only (`pointer_provenance` in
 the vault, so the quarantine guards nothing. Any other file
 or agent stays red. Drop the entry once a stable release carries the fix.
 
-No backup is kept in the workspace: the openclaw-config mirror's git history
-holds every version mirrored before the switch, and the mirror no longer
-carries either file (see [openclaw-config mirror](#openclaw-config-mirror)).
+No backup is kept in the workspace: the git history of the retired `lifekit-hq/openclaw-config` repo holds every version mirrored before the switch, and that mirror no longer carries either file (see [Retired openclaw-config mirror](#retired-openclaw-config-mirror)).
 An agent is added to the script's `MEMORY_AGENTS` or `USER_AGENTS` list only once
 the facts in that file are confirmed in the vault.
 
@@ -2478,7 +2475,7 @@ skill prints the same reply. Reports and rows from videos judged earlier are kep
     the vault's goals page (`~/memory/system/goals.md` in the gateway, the `/srv/memory` mount),
     live at every judgment. Without the page the judge says so under Confidence.
 
-  None of it is served, in git or in the openclaw-config mirror. Kit's session history may hold
+  None of it is served, in git or in the retired openclaw-config mirror. Kit's session history may hold
   what it judged, which the encrypted off-box backup covers; Kit must not copy a report
   elsewhere (the skill says so).
 - **Install:** the deploy. The OpenClaw post-up phase runs `scripts/ensure-skills.sh`, which
@@ -3483,7 +3480,7 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
   contract into the learnclaw workspace (its row in `scripts/agents/manifest.yaml`, "Agent
   declarations check"), then `scripts/ensure-skills.sh`, which installs the three
   declared skills; the skill check reports, read-only, whether each is on the agent's skill
-  allowlist ("Skill declarations check"). A box without the workspace or the agent skips with a note. `install-workspace-pointers.sh` and the openclaw-config mirror include learnclaw too.
+  allowlist ("Skill declarations check"). A box without the workspace or the agent skips with a note. `install-workspace-pointers.sh` includes learnclaw too.
 - **How it is invoked:**
   - The owner's own chat with learnclaw: the OpenClaw Control UI, or the `reading` Telegram bot once
     enabled. These are the only routes that record a row, since a row holds the owner's own words.
@@ -3752,8 +3749,7 @@ The 2026-11-15 "Answer shape (every reply)" rule (answer first, 75-word budget, 
 sentences, one idea per sentence) is in Kit, Career, Learnclaw and Ledger. The same block, with Kit's
 wording and numbered points, now also goes into the reader seed
 (`defaults/agents/reader/workspace/SOUL.md`) and into the live `SOUL.md` of `health`, `learning` and
-`social`, which live on the host only (mirrored to `lifekit-hq/openclaw-config` as
-`agents/<name>/workspace/SOUL.md` by `openclaw-config-sync`, see "openclaw-config mirror").
+`social`, which live on the host only (the off-box backup carries them with the state).
 
 `scripts/ensure-answer-shape.sh` reads the block from Kit's seed (so the wording cannot drift) and
 inserts it into each persona's live `SOUL.md` only when the "## Answer shape (every reply)" heading is
@@ -3771,12 +3767,7 @@ scripts/ensure-answer-shape.sh --dry-run   # per persona: would insert / already
 scripts/ensure-answer-shape.sh             # health learning social reader
 ```
 
-**Verify:** a second run prints "already present" for every persona that exists. Then confirm the
-sync mirrored it: start `openclaw-config-sync.service` (or wait up to 15 minutes for the timer), then
-`git -C /srv/openclaw-config log -1 --stat` shows an `auto: lifekit-vps openclaw sync` commit touching
-the changed `agents/<name>/workspace/SOUL.md` files, and
-`grep -c 'Answer shape (every reply)' /srv/openclaw-config/agents/<name>/workspace/SOUL.md` prints 1
-for each. **Undo:** delete the inserted section (heading through its tenth point) from the live
+**Verify:** a second run prints "already present" for every persona that exists. Then confirm the live files: `grep -c 'Answer shape (every reply)' /srv/openclaw/config/agents/<name>/workspace/SOUL.md` prints 1 for each. **Undo:** delete the inserted section (heading through its tenth point) from the live
 `SOUL.md`; the script puts it back on the next run, so stop running it.
 
 ### Light context on `today-brief` and `ledger-opportunity`
@@ -5321,9 +5312,8 @@ The `unit` section of `scripts/host-gauge/lifekit-gauges.sh` writes
 `host_unit_active{unit}` and `host_unit_failed{unit}` every 5 minutes ("Host
 textfile gauges") into the textfile directory (`host_unit.prom`). Units: every `actions.runner.*`
 service, `tailscaled`, `docker`, `containerd`, `cron`, `unattended-upgrades`,
-the service of every `lifekit-*.timer`, the services of three timers named
-before that convention (`memory-sync`, `openclaw-config-sync` and
-`memory-rotate`), and `lifekit-reply-pusher` (a `.path` unit, not a timer). For a
+the service of every `lifekit-*.timer`, the services of two timers named
+before that convention (`memory-sync` and `memory-rotate`), and `lifekit-reply-pusher` (a `.path` unit, not a timer). For a
 timer or the path unit, `active` tracks the
 `.timer`/`.path` (its oneshot service is inactive between runs by design) and `failed`
 is the service's last `Result` not being `success`. A unit not installed on
@@ -5581,7 +5571,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `config-sync`, `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
@@ -8359,27 +8349,23 @@ sudo bash /srv/lifekit-stack/scripts/sync/install-memory-sync.sh
 sudo systemctl start memory-sync.service && systemctl show memory-sync.service -p Result
 ```
 
-### openclaw-config mirror
+### Retired openclaw-config mirror
 
-`scripts/sync/openclaw-config-sync.sh`, installed as
-`/usr/local/bin/openclaw-config-sync.sh`, runs from
-`openclaw-config-sync.timer` as `lifekit` every 15 minutes. It copies the live
-`openclaw.json` and each listed agent's top-level workspace files into the
-`/srv/openclaw-config` clone, and commits and pushes when anything changed.
-`MEMORY.md` and `USER.md` are not mirrored: they come from the vault (see
-[Workspace memory and profile files](#workspace-memory-and-profile-files)).
-Each run also `git rm`s any mirrored copy of either file, retired agents'
-included. That is a no-op once the first run after the change has pushed;
-the git history keeps the earlier versions.
+The `lifekit-hq/openclaw-config` mirror, a 15-minute copy of `openclaw.json` and the
+agents' top-level workspace files, is retired. The off-box backup's `openclaw-state`
+set carries both, and `verify` checks that the state holds `openclaw.json` and agent
+workspace files. The repo's git history stays readable after it is archived.
 
-**Operator step (live install):** the installer writes `/usr/local/bin` and
-`/etc/systemd/system`, so a merge does not install it (the deploy only reports
-drift). Run on the box, as the admin account:
+**Operator step (live box, as the admin account, after this merges):** the repo no longer
+installs the timer, so remove it from the box:
 
 ```bash
-sudo bash /srv/lifekit-stack/scripts/sync/install-config-sync.sh
-sudo systemctl start openclaw-config-sync.service && systemctl show openclaw-config-sync.service -p Result
+sudo systemctl disable --now openclaw-config-sync.timer
+sudo rm -f /etc/systemd/system/openclaw-config-sync.service /etc/systemd/system/openclaw-config-sync.timer /usr/local/bin/openclaw-config-sync.sh
+sudo systemctl daemon-reload
 ```
+
+The `/srv/openclaw-config` clone is left in place; removing it is the captain's call.
 
 ### Runtime-state rotation
 
@@ -8599,7 +8585,7 @@ against the manifest's sha256, decrypts with the on-box key and proves each
 store restores: the gzip and the `pg_dumpall` footer of the identity dump,
 `pg_restore --list` on the backstage, basket and wger dumps, each in a throwaway
 `--network none` container, the nutrition-claw and life-state archives extracted
-and their files counted against the manifest, a tar listing of the state with `openclaw.json` in it, `PRAGMA
+and their files counted against the manifest, a tar listing of the state with `openclaw.json` and agent workspace files in it, `PRAGMA
 quick_check` on every SQLite copy, and the secret key against the live one by
 hash only. The verdict goes to the owner through notify-relay: `good` with one
 line per store, or `act` naming what failed. A verdict the relay refuses fails

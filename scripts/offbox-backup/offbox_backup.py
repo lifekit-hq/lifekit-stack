@@ -35,7 +35,7 @@ ever printed.
             restores: pg_restore --list on the backstage, basket and wger dumps, the
             dump-complete footer on the identity dump, the nutrition-claw and
             life-state files extracted and counted, a tar listing of the
-            state, PRAGMA quick_check on every SQLite copy, and the secret key
+            state that holds openclaw.json and agent workspace files, PRAGMA quick_check on every SQLite copy, and the secret key
             compared with the live one by hash only. The verdict goes to the owner through
             notify-relay (`good` or `act`); exit 1 only when it cannot be sent.
   estimate  produce every store without encrypting or uploading and print the
@@ -934,13 +934,24 @@ def check_secret_key(cfg: Config, plain, scratch: Path) -> str | None:
     return None
 
 
+WORKSPACE_FILE = re.compile(r"\./agents/[^/]+/workspace/[^/]+")
+
+
 def check_state(cfg: Config, plain, scratch: Path) -> str | None:
     procs = spawn([[ZSTD, "-dc"], [TAR, "-t"]], plain)
     members = procs[-1].stdout.read().decode(errors="replace").splitlines()
     finish(procs, {})
-    if "./openclaw.json" in members:
-        return f"{len(members)} archive members, openclaw.json present"
-    return None
+    if "./openclaw.json" not in members:
+        return None
+    # The live config and the agents' workspace files are what the mirror
+    # carried before it was retired; a restore must still show them.
+    workspace = [m for m in members if WORKSPACE_FILE.fullmatch(m)]
+    if not workspace:
+        return None
+    return (
+        f"{len(members)} archive members, openclaw.json and "
+        f"{len(workspace)} agent workspace files present"
+    )
 
 
 def check_dir(want: int, cfg: Config, plain, scratch: Path) -> str | None:
