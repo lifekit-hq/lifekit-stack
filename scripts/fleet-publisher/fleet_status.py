@@ -14,13 +14,12 @@ sections"). Everything is read from structured sources, never from prose:
                 (cached), plan links
   queue         the open queued records, and the 7-day throughput from the
                 fleet-metrics daily rows
-  intake        the shared job queue's depth (`jobq.py depth` in the gateway)
   intake_spool  hand-offs the intake door holds for retry (its spool in the
                 gateway, read as `spool.mjs count` does): pending, oldest_epoch
   how_it_works  one owner page per workflow, linked only once it exists
   stalled       items whose state has not changed for their queue's threshold
                 (fleet-stalled.json beside this script): GitHub issues of the
-                registered projects, backlog items, jobq jobs, A2A threads,
+                registered projects, backlog items, A2A threads,
                 devclaw goals and tasks, items left in the Shape stage
                 (shaping items, owner-ask issues without `ready`) past
                 `shape.days`, and the intake index's open rows (waiting to be
@@ -33,16 +32,14 @@ sections"). Everything is read from structured sources, never from prose:
                 stalled
   items         one record per open finance item (FLEET_FINANCE_CMD), per
                 needs-you decision (Kit's ledger), per open intake-index row
-                (FLEET_INTAKE_INDEX), per waiting or running job
-                (`jobq.py list --json` in the gateway), per open doc-door
-                document (`door.py list --json` in the gateway) and per open
-                devclaw goal or task (FLEET_DEVCLAW_CMD), each with the item
-                envelope (owner, class, store, ref, and acceptance when the
-                source has one)
+                (FLEET_INTAKE_INDEX), per open doc-door document (`door.py list --json`
+                in the gateway) and per open devclaw goal or task
+                (FLEET_DEVCLAW_CMD), each with the item envelope (owner, class,
+                store, ref, and acceptance when the source has one)
   goal_outcomes per goal of the vault goals page (fleet-goals.json maps
                 repos, stores and classes to goals), in its rank order, what
                 landed in the last 7 days: merged PRs (home ledgers) by their
-                issue's Done when, finished jobs' acceptance, published clips,
+                issue's Done when, published clips,
                 finance decisions; `landed_count: 0` when nothing did
   problems      the three oldest stalled items by first-seen age, one brief line
   external_waits the open issues of the registered projects whose fix waits on
@@ -61,9 +58,7 @@ wrapper finds it and node), CREDENTIAL_RE (a record whose text matches it is
 withheld), FLEET_GH (default gh; empty skips open PRs), FLEET_PR_TTL (seconds,
 default 600), FLEET_VAULT (default /srv/memory), FLEET_PLAN_MAP ("<repo>=<vault
 project> ..." where the names differ), FLEET_INTAKE_CMD (overrides the gateway
-`docker exec`; empty skips intake), FLEET_JOBS_CMD (the same for the job envelopes
-the stalled check and the items read, `jobq.py list --json`; empty skips them, unset skips them too when
-FLEET_INTAKE_CMD is set), FLEET_INTAKE_SPOOL_CMD (the same for the intake
+`docker exec`; empty skips intake), FLEET_INTAKE_SPOOL_CMD (the same for the intake
 door's spool count; empty skips it, unset skips it too when FLEET_INTAKE_CMD is
 set),
 FLEET_A2A_CMD (prints the open A2A threads as JSON, a2a_threads.py; unset:
@@ -171,7 +166,6 @@ GATEWAY_LABELS = (
     "label=com.docker.compose.project.working_dir="
     + os.environ.get("OPENCLAW_GATEWAY_WORKDIR", "/srv/lifekit-stack/compose/openclaw"),
 )
-GATEWAY_JOBQ = "/home/node/.openclaw/skills/job-queue/jobq.py"
 # doc-door runs as the reader agent (scripts/ensure-doc-door.sh); its state is the
 # gateway's ~/.life-state/doc-door, readable only inside the container.
 GATEWAY_DOOR = "/home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.py"
@@ -850,25 +844,9 @@ def gateway() -> str:
     return found[0]
 
 
-def intake() -> dict[str, Any]:
-    cmd = os.environ.get("FLEET_INTAKE_CMD")
-    if cmd is None:
-        argv = ["docker", "exec", gateway(), "python3", GATEWAY_JOBQ, "depth"]
-    else:
-        argv = shlex.split(cmd)
-    doc = json.loads(run(argv, timeout=15))
-    keys = ("waiting", "running", "done_24h", "failed_24h")
-    if not isinstance(doc, dict) or not all(
-        isinstance(doc.get(k), int) and doc[k] >= 0 for k in keys
-    ):
-        raise ValueError("not a jobq depth document")
-    return {k: doc[k] for k in keys}
-
-
 def spool_cmd() -> list[str] | None:
     """FLEET_INTAKE_SPOOL_CMD as argv; [] for the gateway default; None to skip.
-    Unset, it is the default only while FLEET_INTAKE_CMD is unset too, as for
-    the job envelopes."""
+    Unset, it is the default only while FLEET_INTAKE_CMD is unset too."""
     cmd = os.environ.get("FLEET_INTAKE_SPOOL_CMD")
     if cmd is None:
         return [] if "FLEET_INTAKE_CMD" not in os.environ else None
@@ -969,11 +947,10 @@ def stalled_config(errors: list[str]) -> dict[str, Any] | None:
         cfg = json.loads(path.read_text())
         owners = cfg["owners"]
         github, backlog = cfg["github"], cfg["backlog"]
-        jobq, a2a = cfg["jobq"], cfg["a2a"]
+        a2a = cfg["a2a"]
         numbers = (
             github["days"],
             backlog["hours"],
-            jobq["waiting_hours"],
             a2a["idle_hours"],
         )
         assert isinstance(owners, list) and owners
@@ -1153,146 +1130,6 @@ def issue_stalls(
     else:
         source = {"read": True, "reason": None}
     return rows, source
-
-
-def jobs_cmd() -> list[str] | None:
-    """FLEET_JOBS_CMD as argv; [] for the gateway default; None to skip. Unset, it
-    is the default only while FLEET_INTAKE_CMD is unset too: an overridden intake
-    command means the gateway is not the source here."""
-    cmd = os.environ.get("FLEET_JOBS_CMD")
-    if cmd is None:
-        return [] if "FLEET_INTAKE_CMD" not in os.environ else None
-    return shlex.split(cmd) or None
-
-
-def read_jobs(errors: list[str]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """The job queue's item envelopes, `jobq.py list --json` in the gateway
-    (one per job: ids, states, times and the envelope, never a label, result or
-    payload), read once for both the stalled check and the items. Returns (the
-    document, the source's `{read, reason}`)."""
-    argv = jobs_cmd()
-    if argv is None:
-        return None, {"read": False, "reason": "job queue skipped"}
-    try:
-        if not argv:
-            argv = [
-                "docker",
-                "exec",
-                gateway(),
-                "python3",
-                GATEWAY_JOBQ,
-                "list",
-                "--json",
-            ]
-        doc = json.loads(run(argv, timeout=15))
-        assert isinstance(doc["jobs"], list) and isinstance(doc["max_attempts"], int)
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        AssertionError,
-        subprocess.SubprocessError,
-    ) as exc:
-        errors.append(f"job queue unreadable ({exc.__class__.__name__})")
-        return None, {"read": False, "reason": "job queue unreadable"}
-    return doc, {"read": True, "reason": None}
-
-
-def job_native(job: Any) -> str | None:
-    """A listed job's own id in the queue (`ref`), or None for a malformed one."""
-    if not isinstance(job, dict) or job.get("store") != "jobq":
-        return None
-    ref = job.get("ref")
-    if not isinstance(ref, str) or not ref or job.get("id") != f"jobq:{ref}":
-        return None
-    return ref
-
-
-def job_status(job: dict[str, Any]) -> Any:
-    """The queue's own state of a listed job: `status` for an item whose `stage`
-    is its pipeline stage (0019), else `stage` itself."""
-    return job.get("status", job.get("stage"))
-
-
-def job_stalls(
-    cfg: dict[str, Any], now: int, doc: dict[str, Any]
-) -> list[dict[str, Any]]:
-    """Jobs whose attempts are used up, or that have waited past the threshold."""
-    jobs, limit = doc["jobs"], doc["max_attempts"]
-    threshold = cfg["jobq"]["waiting_hours"] * 3600
-    owners = cfg["owners"]
-    rows = []
-    for job in jobs:
-        native = job_native(job)
-        if native is None:
-            continue
-        status, attempts = job_status(job), job.get("attempts")
-        queued, finished = job.get("queued_at"), job.get("finished_at")
-        if not all(isinstance(n, (int, float)) for n in (attempts, queued)):
-            continue
-        klass = job.get("class")
-        owner = klass if klass in owners and klass != "unclear" else "firstmate"
-        if status in ("queued", "failed") and attempts >= limit:
-            since, reason, cut = finished or queued, "attempts-exhausted", 0
-        elif status == "queued" and now - queued >= threshold:
-            since, reason, cut = queued, "waiting", threshold
-        else:
-            continue
-        rows.append(
-            {
-                "source": "job",
-                "id": native,
-                "home_id": None,
-                "title": one_line(job.get("kind"), TITLE_CUT),
-                "url": None,
-                "reason": reason,
-                "since": int(since),
-                "threshold": int(cut),
-                "owner": owner,
-            }
-        )
-    return rows
-
-
-JOB_OPEN = ("queued", "running")
-JOB_CLASSES = ("dev", "ops", "finance", "life", "unclear")
-JOB_ITEM_KEYS = ("type", "waiting_on", "waiting")
-
-
-def job_items(doc: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """One item per job still waiting or running, from the queue's own envelopes:
-    a job carries its envelope's owner and class when it has one (else the skill
-    that answers it, and `unclear`), its stage (the pipeline stage it carries,
-    else the queue's own), its type when it has one, its A2A state, and for a
-    queued job what it waits on (the egress, today the PC relay, or its turn)."""
-    items = []
-    for job in (doc or {}).get("jobs", []):
-        native = job_native(job)
-        if native is None or job_status(job) not in JOB_OPEN:
-            continue
-        owner = job.get("owner") if isinstance(job.get("owner"), str) else ""
-        klass = job.get("class") if job.get("class") in JOB_CLASSES else "unclear"
-        item = envelope_item(
-            {"owner": owner or "unclear", "class": klass, "store": "jobq"},
-            "jobq",
-            one_line(job.get("kind"), TITLE_CUT) or "job",
-            native,
-            title=native,
-            since=job.get("since"),
-            acceptance=job.get("acceptance"),
-            origin=job.get("origin"),
-            state=job.get("state"),
-            fingerprint=job.get("fingerprint"),
-            thread=job.get("thread"),
-            stage=job.get("stage"),
-            profile=job.get("profile"),
-        )
-        for key in JOB_ITEM_KEYS:
-            if line := one_line(job.get(key), TITLE_CUT):
-                item[key] = line
-        items.append(item)
-    return items
 
 
 def thread_stalls(
@@ -1743,8 +1580,7 @@ NATIVE_A2A = {
         "cancelled": "canceled",
     },
 }
-# The flow profile (0019) each source's items belong to, with its version. jobq
-# serves several flows, so its items carry a profile only when the job names one.
+# The flow profile (0019) each source's items belong to, with its version.
 PROFILE_VERSION = "1"
 SOURCE_PROFILES = {
     "finance": "finance",
@@ -3655,7 +3491,6 @@ PROBLEM_TITLE_CUT = 50
 PROBLEM_SOURCE_KEY = {
     "backlog": "backlog",
     "issue": "github",
-    "job": "jobq",
     "thread": "a2a",
     "clip": "clip",
     "scout": "scout",
@@ -4104,30 +3939,6 @@ def goal_finance_outcomes(
     return out
 
 
-def goal_item_outcomes(
-    doc: dict[str, Any] | None,
-    store_goal: dict[str, str],
-    class_goal: dict[str, str],
-    since: int,
-    now: int,
-) -> list[tuple[str, dict[str, Any]]]:
-    """(goal, outcome) per job the queue finished in the window that carries an
-    acceptance line (the line is the text): mapped by its store, else its class."""
-    out = []
-    for job in (doc or {}).get("jobs", []):
-        native = job_native(job)
-        if native is None or job_status(job) != "done":
-            continue
-        if job.get("state") not in (None, "completed"):
-            continue
-        text = one_line(job.get("acceptance"), GOAL_TEXT_CUT)
-        at = parse_time(job.get("finished_at"))
-        goal = store_goal.get("jobq") or class_goal.get(str(job.get("class")))
-        if text and goal and at is not None and since <= at <= now:
-            out.append((goal, {"text": text, "kind": "item", "ref": native, "at": at}))
-    return out
-
-
 def goal_outcomes(
     cfg: dict[str, Any] | None,
     vault: Path,
@@ -4140,7 +3951,7 @@ def goal_outcomes(
     errors: list[str],
 ) -> tuple[list[dict[str, Any]] | None, dict[str, Any] | None]:
     """Per ranked goal, what landed in the last `days` in the owner's terms:
-    merged PRs whose issue carries a Done when, finished jobs' acceptance lines,
+    merged PRs whose issue carries a Done when,
     published clips and finance decisions, mapped to a goal by the goal map.
     Every goal gets an entry, `landed_count: 0` when nothing landed; an
     outcome that looks like it holds a credential is withheld. Returns
@@ -4153,7 +3964,6 @@ def goal_outcomes(
     goals = ranked_goals(cfg, vault, errors, page_source)
     repo_goal = {r.lower(): g["goal"] for g in cfg["goals"] for r in g.get("repos", [])}
     store_goal = {s: g["goal"] for g in cfg["goals"] for s in g.get("stores", [])}
-    class_goal = {c: g["goal"] for g in cfg["goals"] for c in g.get("classes", [])}
     found: list[tuple[str, dict[str, Any]]] = []
     merges = ledger_merges(homes, since, errors)
     prs, pr_source = goal_pr_outcomes(
@@ -4166,7 +3976,6 @@ def goal_outcomes(
         found += [
             (goal, o) for o in goal_finance_outcomes(sources["finance"], since, now)
         ]
-    found += goal_item_outcomes(sources["jobq"], store_goal, class_goal, since, now)
     safe = [(name, o) for name, o in found if not withheld(o, pattern)]
     if len(safe) < len(found):
         errors.append(
@@ -4195,7 +4004,6 @@ def goal_outcomes(
         if sources["clip"] is not None
         else {"read": False, "reason": "no clip events.jsonl"},
         "finance": sources["finance_source"],
-        "jobq": sources["jobq_source"],
     }
 
 
@@ -4720,17 +4528,6 @@ def queue_summary(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         )
     )
     out.append(
-        from_items(
-            "jobq",
-            "Job queue",
-            "build",
-            "jobq",
-            "jobq",
-            threshold=None if cfg is None else cfg["jobq"]["waiting_hours"] * 3600,
-            stalled_source="job",
-        )
-    )
-    out.append(
         from_source(
             "a2a",
             "A2A threads",
@@ -4818,7 +4615,6 @@ PIPELINE_SOURCES = {
     "backlog": "build",
     "devclaw-goals": "build",
     "clip-pending": "clip",
-    "jobq": "ops",
     "a2a": "ask",
     "clip-buffer": "clip",
     "doc-door": "doc",
@@ -4851,7 +4647,6 @@ OWNER_BLOCKS = {
 ALERT_STALLS = {
     ("unrouted", "no-run"),
     ("unrouted", "gap"),
-    ("job", "attempts-exhausted"),
     ("clip", "no-post"),
     ("clip", "buffer-short"),
     ("clip", "failed-old"),
@@ -4990,7 +4785,7 @@ def alert_row(ctx: dict[str, Any], of: Any) -> dict[str, Any]:
         return of(*args, read=False, reason=NO_THRESHOLDS)
     unread = [
         f"{key}: {sources[key].get('reason') or 'source not read'}"
-        for key in ("unrouted", "jobq", "clip")
+        for key in ("unrouted", "clip")
         if not sources[key].get("read")
     ]
     if unread:
@@ -5180,7 +4975,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     rows, old_projects = projects(records, homes, pr_cache, args.now, errors, old_done)
     stalled, sources, stalled_rows = None, None, None
     cfg = stalled_config(errors)
-    job_doc, jobq = read_jobs(errors)
     clip_section, clip_rows, clip_source, clip_checked = clip_queue(cfg, args.now)
     door_entries, door_source = doc_door_read(errors)
     needs_entries, needs_source = needs_you_read(errors)
@@ -5201,7 +4995,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         issues, github = issue_stalls(
             {r["github"] for r in rows if r["github"]}, pr_cache, cfg, args.now
         )
-        jobs = job_stalls(cfg, args.now, job_doc) if job_doc else []
         threads, a2a = thread_stalls(cfg, args.now, errors)
         scout_rows, scout_source = scout_stalls(cfg, args.now)
         judge_rows, judge_source = scout_judge_stalls(cfg, args.now)
@@ -5249,7 +5042,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         stalled_rows = (
             found
             + issues
-            + jobs
             + threads
             + clip_rows
             + scout_rows
@@ -5278,7 +5070,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                 else "a home's backlog is unreadable",
             },
             "github": github,
-            "jobq": jobq,
             "a2a": a2a,
             "clip": clip_source,
             "scout": scout_source,
@@ -5298,12 +5089,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "intake_spool": intake_spool_source,
             "intake": intake_stalled,
         }
-    depth: dict[str, Any] | None = None
-    if os.environ.get("FLEET_INTAKE_CMD") != "":
-        try:
-            depth = intake()
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            errors.append(f"intake depth unreadable ({exc.__class__.__name__})")
     vault = Path(os.environ.get("FLEET_VAULT") or "/srv/memory")
     how = []
     for wid, title, page in WORKFLOWS:
@@ -5342,16 +5127,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                 " they hold a credential"
             )
         items.extend(safe)
-    item_sources["jobq"] = jobq
-    got = job_items(job_doc)
-    counted.extend(got)
-    safe = [i for i in got if not withheld(i, pattern)]
-    if len(safe) < len(got):
-        errors.append(
-            f"{len(got) - len(safe)} jobq item(s) withheld: they look like"
-            " they hold a credential"
-        )
-    items.extend(safe)
     goal_cache = load_cache(state / "status-goal-prs.json")
     goals, goal_sources = goal_outcomes(
         goals_config(errors),
@@ -5361,8 +5136,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "clip": clip_event_rows(clip_dir() / CLIP_FILES[3]),
             "finance": finance_doc,
             "finance_source": finance_source,
-            "jobq": job_doc,
-            "jobq_source": jobq,
         },
         goal_cache,
         args.now,
@@ -5395,7 +5168,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "records": records,
         "projects": rows,
         "queue": queue(records, args.daily, args.now),
-        "intake": depth,
         "intake_spool": spool_field(spool),
         "how_it_works": how,
         "box_dashboard": box_dashboard(),

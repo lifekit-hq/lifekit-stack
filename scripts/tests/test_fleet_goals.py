@@ -137,8 +137,6 @@ def world(tmp_path, monkeypatch):
                 "clip": None,
                 "finance": None,
                 "finance_source": {"read": True, "reason": None},
-                "jobq": None,
-                "jobq_source": {"read": True, "reason": None},
                 **(sources or {}),
             }
             out, got = fleet_status.goal_outcomes(
@@ -405,7 +403,7 @@ def test_an_outcome_holding_a_credential_is_withheld_and_not_counted(world):
     ]
 
 
-def test_clips_finance_decisions_and_finished_jobs_are_outcomes(world):
+def test_clips_and_finance_decisions_are_outcomes(world):
     def iso(t):
         return fleet_status.dt.datetime.fromtimestamp(
             t, fleet_status.dt.UTC
@@ -454,39 +452,7 @@ def test_clips_finance_decisions_and_finished_jobs_are_outcomes(world):
         {"kind": "alert", "id": "a1", "title": "an open item", "since": NOW},
     ]
 
-    def job(ref, **f):
-        return {"id": f"jobq:{ref}", "store": "jobq", "ref": ref, **f}
-
-    jobs = {
-        "jobs": [
-            job(
-                "j1",
-                stage="done",
-                state="completed",
-                **{"class": "finance"},
-                acceptance="Taxes filed",
-                finished_at=NOW - 600,
-            ),
-            job(
-                "j2",
-                stage="done",
-                state="completed",
-                **{"class": "life"},
-                acceptance=None,
-                finished_at=NOW - 600,
-            ),
-            job(
-                "j3",
-                stage="done",
-                state="failed",
-                **{"class": "life"},
-                acceptance="Gave up",
-                finished_at=NOW - 600,
-            ),
-            job("j4", stage="running", **{"class": "life"}, acceptance="Not yet"),
-        ]
-    }
-    out, sources, errors = world.run({"clip": clip, "finance": finance, "jobq": jobs})
+    out, sources, errors = world.run({"clip": clip, "finance": finance})
     goals = by_goal(out)
     side = goals["Side projects"]
     assert side["landed_count"] == 3
@@ -506,13 +472,9 @@ def test_clips_finance_decisions_and_finished_jobs_are_outcomes(world):
         {"text": "mind clip published", "kind": "clip", "ref": "c2", "at": NOW - 7200},
     ]
     fin = goals["Finance"]
-    assert fin["landed_count"] == 2
+    assert fin["landed_count"] == 1
     kinds = [(o["kind"], o["text"]) for o in fin["outcomes"]]
-    assert kinds == [
-        ("item", "Taxes filed"),
-        ("finance", "CBRS: thesis promote confirmed"),
-    ]
-    assert fin["outcomes"][0]["ref"] == "j1"
+    assert kinds == [("finance", "CBRS: thesis promote confirmed")]
     assert sources["clip"] == {"read": True, "reason": None}
     assert errors == []
 

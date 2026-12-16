@@ -61,8 +61,8 @@ Envelope and receipt (docs/runbook.md, "Envelope and receipt"): `idea`, `link`,
 `idea`). With any of them given, a door refuses an item missing a field (exit 2)
 and prints the receipt `{id, url, state}` as one JSON line after its usual
 answer; the fields are kept beside the item's report. Without them nothing
-changes. Nothing here writes to the job queue: its module only checks the
-envelope and shapes the receipt.
+changes. Nothing here queues a job: the envelope is checked and kept beside the
+report, and the receipt is its record.
 
 Exit 1 is an unexpected failure (reason on stderr), 2 a usage error, 3 a
 report that does not follow the rubric.
@@ -775,11 +775,11 @@ def _direct_receipt(
     if not fields:
         return ""
     jid = _report_id(row)
-    env = jobq().make_envelope(
+    env = envelope(
         {**fields, "origin": origin}, default_fingerprint=url, default_thread=jid
     )
     _keep_envelope(root / row["report"], env, now, repeat)
-    r = jobq().receipt(jid, str(root / row["report"]), "done")
+    r = {"id": jid, "url": str(root / row["report"]), "state": "completed"}
     return "\n" + json.dumps(r, separators=(",", ":"))
 
 
@@ -940,21 +940,30 @@ def repeat_reply(row: dict) -> list[str]:
 # --- the envelope ----------------------------------------------------------------------
 
 
-def jobq():
-    """The job queue's module (skills/job-queue/jobq.py): JOBQ_LIB, else beside
-    this skill, else the gateway's shared skills directory. Only its envelope
-    and receipt shapes are used, never its store."""
-    for d in (
-        os.environ.get("JOBQ_LIB", ""),
-        Path(__file__).resolve().parent.parent / "job-queue",
-        Path.home() / ".openclaw" / "skills" / "job-queue",
-    ):
-        if d and (Path(d) / "jobq.py").is_file():
-            sys.path.insert(0, str(d))
-            import jobq as module
+ENVELOPE_CLASSES = ("dev", "ops", "finance", "life", "unclear")
+ENVELOPE_REQUIRED = ("origin", "owner", "class", "acceptance")
+ENVELOPE_FIELDS = (*ENVELOPE_REQUIRED, "fingerprint", "thread")
 
-            return module
-    raise FileNotFoundError(None, None, "the job-queue skill (jobq.py)")
+
+def envelope(
+    fields: dict, *, default_fingerprint: str = "", default_thread: str = ""
+) -> dict:
+    """The envelope from the fields a door was given, or ValueError naming what
+    a door refuses: a missing required field, a class or an unknown field
+    outside the list. The fingerprint and the thread, when a door gives none,
+    are the item's own."""
+    unknown = sorted(set(fields) - set(ENVELOPE_FIELDS))
+    if unknown:
+        raise ValueError(f"unknown envelope field: {', '.join(unknown)}")
+    env = {k: " ".join(str(fields.get(k) or "").split()) for k in ENVELOPE_FIELDS}
+    env["fingerprint"] = env["fingerprint"] or default_fingerprint
+    env["thread"] = env["thread"] or default_thread
+    missing = [k for k in ENVELOPE_REQUIRED if not env[k]]
+    if missing:
+        raise ValueError(f"envelope missing: {', '.join(missing)}")
+    if env["class"] not in ENVELOPE_CLASSES:
+        raise ValueError(f"envelope class must be one of {', '.join(ENVELOPE_CLASSES)}")
+    return env
 
 
 # --- the command line ---------------------------------------------------------------
@@ -993,7 +1002,7 @@ def main(argv: list[str]) -> int:
             # A door refuses an item missing a field, before it files anything.
             try:
                 env_origin = IDEA_ORIGIN if cmd == "idea" else origin
-                jobq().make_envelope(
+                envelope(
                     {**fields, "origin": env_origin},
                     default_fingerprint="-",
                     default_thread="-",
@@ -1039,7 +1048,7 @@ def main(argv: list[str]) -> int:
             return 2
         print(RETIRED)
         return 0
-    except FileNotFoundError as e:  # the report file or the job-queue skill
+    except FileNotFoundError as e:  # the report file
         print(f"video failed: {e.filename} is not there", file=sys.stderr)
         return 1
     except (OSError, ValueError) as e:

@@ -85,7 +85,6 @@ def box(tmp_path, monkeypatch):
     env = {
         **os.environ,
         "INTAKE_DIR": str(tmp_path / "intake"),
-        "JOBQ_DIR": str(tmp_path / "queue"),
     }
     env.pop("VIDEO_RUBRIC", None)
     monkeypatch.delenv("VIDEO_RUBRIC", raising=False)

@@ -1304,7 +1304,7 @@ def test_decay_rules_reach_telegram_and_repeat_no_sooner_than_4h():
     assert all(d["mute"] for d in sent if d["receiver"] == "telegram-lifekit")
 
 
-# A stopped or failing service: the probe reads 0 (a stopped ops-door included,
+# A stopped or failing service: the probe reads 0 (a stopped notify-relay included,
 # test_ready_gauge.py). Ready for an hour, then not.
 @pytest.mark.parametrize(
     ("values", "eval_time", "fires"),
@@ -1318,7 +1318,7 @@ def test_decay_rules_reach_telegram_and_repeat_no_sooner_than_4h():
     ],
 )
 def test_service_not_ready_fires_after_30_minutes(values, eval_time, fires):
-    series = 'lifekit_ready{project="compose",service="ops-door"}'
+    series = 'lifekit_ready{project="compose",service="notify-relay"}'
     assert decay_fires("service-not-ready", [(series, values)], eval_time) is fires
 
 

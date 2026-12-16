@@ -345,7 +345,6 @@ def full_deploy(
     stub(fake / "scripts/check-health-declarations.sh", HEALTH_SWEEP_SH)
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
-    stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", oc_relay)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
@@ -1365,16 +1364,6 @@ def test_post_up_installs_the_video_eval_skill_into_kits_workspace(env, tmp_path
         ).read_bytes()
 
 
-def test_post_up_installs_the_shared_job_queue(env, tmp_path):
-    r, failures, state = post_up_ytt(env, tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert failures == []
-    for f in ("SKILL.md", "jobq.py"):
-        assert (state / "skills/job-queue" / f).read_bytes() == (
-            REPO / "skills/job-queue" / f
-        ).read_bytes()
-
-
 def test_post_up_skips_kits_skills_on_a_box_without_kit(env, tmp_path):
     r, failures, state = post_up_ytt(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -1667,7 +1656,6 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("scripts/check-skill-declarations.sh", False),
         ("skills/video-eval/video.py", True),
         ("skills/video-eval/rubric.md", True),
-        ("skills/job-queue/jobq.py", True),
         ("scripts/ensure-video-drop-door.sh", True),
         ("scripts/ensure-agents.sh", True),
         ("scripts/agents/manifest.yaml", True),
@@ -1847,7 +1835,6 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/check-health-declarations.sh", HEALTH_SWEEP_SH)
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
-    stub(fake / "scripts/ensure-ops-door.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)

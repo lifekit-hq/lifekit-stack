@@ -856,7 +856,7 @@ prints the patch ("Skill declarations check").
       kit: {
         skills: [
           "github", "skill-vetter", "skill-creator", "secondmate-relay",
-          "openai-whisper", "youtube-transcript", "workout-log", "job-queue",
+          "openai-whisper", "youtube-transcript", "workout-log",
           "video-eval", "needs-you",
         ],
       },
@@ -2427,85 +2427,6 @@ echo "delete on: $(date -d "$D + 30 days" +%F)"   # note it in the follow-up iss
 The deploy no longer recreates the directory (`deploy-openclaw.sh` dropped `workout-claw` from
 its one-time claw state move), and `/srv/workout-claw`, if still on the host, can be removed.
 
-### Shared job queue
-
-The queue is retired: its drain (lifekit-stack#1078) and video intake, its first kind
-(lifekit-stack#1086), are gone, and nothing in this stack adds or runs a job. The script and
-its store stay, for the jobs already there and because the fleet status page reads them. The
-same store is the fleet store of decision 0019: it also holds record-only items ("The fleet
-store" below).
-
-- **Skill:** `skills/job-queue` (`jobq.py`, stdlib only, and a short
-  `SKILL.md`), installed by the deploy into the gateway's shared skills directory
-  (`/srv/openclaw/config/skills/job-queue`, `~/.openclaw/skills/job-queue` in the container) by
-  `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`). A change to either
-  triggers the OpenClaw phases.
-- **Jobs:** one private JSON file per job, `<kind>-<key>.json` (mode 0600) in
-  `~/.life-state/job-queue/` in the gateway, i.e. `/var/lib/lifekit/job-queue/` on the host
-  (mode 0700). A job is keyed by its kind and key (a reel's shortcode, say), so the same item
-  added twice is one job; it names the handler command the queue runs, the host its egress pre-check
-  connects to (none for a file already here), its payload and a one-line label. Finished jobs are pruned after 14 days
-  (`JOBQ_KEEP_DAYS`, or the item type's own setting, "The fleet store"). Nothing about a job's result beyond its first line is kept here, except a
-  finished run's unread output (`<job id>.out`, 0600). A run that dies is
-  never silent: the job records the run's exit status (`run.exit`; a signal reads
-  `killed by SIGKILL`) and its last stderr lines in `last_error`, a runner told to stop
-  (SIGTERM/SIGHUP/SIGINT) records that and kills its handler, and the runner's own stderr is kept in
-  `<job id>.err` (0600). When the queue gives up on a job whose runs never recorded an end, the
-  job's `result` carries that last error, or says the runner was gone with its stderr.
-- **Reading a job's record** (a run's `run` and `last_error`, lifekit-stack#676): no `jobq.py`
-  command prints the whole job; read its file, `<job id>.json`, in the queue's directory.
-- **Egress, configured in one place:** `LIFEKIT_EGRESS_PROXY` in
-  `/srv/lifekit-secrets/stack.env`, passed to the gateway by `compose/openclaw/docker-compose.yml`.
-  Unset or empty is the PC relay, `socks5h://host.docker.internal:18081`; it takes any
-  `socks5h://` or `http://` proxy URL, or `direct`. `jobq.py` reads it; with no job running,
-  nothing downloads through it. Changing it recreates the gateway on the next deploy.
-- **Drain: none.** The `job-queue-drain` cron row is retired (lifekit-stack#1078), so nothing
-  runs a queued job: it stays `queued` until it is dropped. `reconcile.py apply` never removes a
-  row, so the live one is the operator's, once, as `lifekit` on the VPS:
-
-  ```bash
-  G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-    --filter label=com.docker.compose.service=openclaw-gateway)
-  ID=$(docker exec "$G" openclaw cron list --all --json \
-    | docker exec -i "$G" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write((j.jobs||j).find(x=>x.name==="job-queue-drain").id)})')
-  docker exec "$G" openclaw cron rm "$ID"
-  ```
-- **What is waiting:** `docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py list`
-  (`depth` prints the counts only, as JSON: what the fleet status page shows; `list --json`
-  prints one item envelope per job, with no label, result or payload: what its stalled
-  check and its jobq items read, a queued job naming what it waits on; `ages` is the older
-  states-and-times read).
-  Do not run `jobq.py next` by hand: it starts the next job.
-- **Drop a job:** `docker exec "$G" python3 /home/node/.openclaw/skills/job-queue/jobq.py drop <job id>`
-  (the id `list` prints). Kit does this only when the owner asks. A job left queued by video
-  intake is `video-ig-…`, `video-yt-…` or `video-file-…`; nothing will run it.
-- **The fleet store: type, stage, record-only items** (lifekit-stack#834, decision 0019).
-  - *Type and stage.* `enqueue --type` takes `idea`, `ask`, `alert`, `scout`, `needs-you` or
-    `doc` (mail and documents are both `doc`); `--stage` takes `Capture`, `Evaluate`, `Shape`,
-    `Build`, `Deliver` or `Learn` (`Capture` when only a type is given). Both are in the receipt
-    and in `list --json`, where such an item's `stage` is the pipeline stage and `status` the
-    queue's own state; an item with neither lists as before. The fleet page's jobq items carry
-    both.
-  - *Record-only kinds.* A kind in `RECORD_KINDS` (`jobq.py`; today one per type, under the
-    type's own name) takes no `--skill`, `--handler`, `--probe` or `--quiet` and needs the
-    envelope. Nothing ever runs such an item, it holds no job back,
-    `depth` does not count it, and `list --json` shows it waiting on `claim`. Whoever works it
-    moves it: `claim <id>` (submitted to working; another claim is refused for
-    `JOBQ_LEASE_MINUTES`, 30), `finish <id> [result]` (a claimed one to completed) and
-    `close <id> completed|failed [result]` (an open one, claimed or not). Each is one step under
-    the queue's lock, prints the receipt, and exits 1 when refused. A claim past its lease can
-    be taken again and is never given up. A repeat `enqueue` of an open item adds to its count;
-    of a finished one it opens it again with `reopens`.
-  - *Retention.* A finished item is kept `JOBQ_KEEP_DAYS_<TYPE>` days (`_IDEA`, `_ASK`, `_ALERT`,
-    `_SCOUT`, `_NEEDS_YOU`, `_DOC`), else `JOBQ_KEEP_DAYS`, 14 when neither is set. Set them in `/srv/lifekit-secrets/stack.env`;
-    `compose/openclaw/docker-compose.yml` passes them to the gateway, so a change recreates it on
-    the next deploy. An open item is never pruned, whatever its type or age.
-  - *Where it lives.* The store is the one directory above, `/var/lib/lifekit/job-queue/` on
-    the host (0700, the gateway's user), and `jobq.py` is its only writer, run in the gateway
-    and, against the same directory, in the ops door's container ("Ops door"). No producer in
-    this stack writes to it since lifekit-stack#1086: the video doors, the scout judge's claim
-    and Grafana's alert notices to the ops door were the last.
-
 ### Video evaluation
 
 One intake judge for what the owner might adopt - a link or an article, a repo or a tool, a
@@ -2524,8 +2445,7 @@ file before the model sees it ("Video drop door"); a link inside prose reaches K
 skill prints the same reply. Reports and rows from videos judged earlier are kept.
 
 - **Skill:** `skills/video-eval` (`SKILL.md`, `video.py`, stdlib only, and `rubric.md`). It
-  uses the `job-queue` skill's `jobq.py` only for the envelope and receipt shapes, never its
-  store.
+  keeps the envelope and receipt shapes in `video.py` itself and has no store.
 - **The rubric:** `skills/video-eval/rubric.md`.
   - Its front matter is machine-read: the categories (`persona`, `channels`, `finance`,
     `dev-tooling`, `home`, `other`), the verdicts, the drop reason codes, the four tests, the
@@ -2571,7 +2491,7 @@ skill prints the same reply. Reports and rows from videos judged earlier are kep
   what it judged, which the encrypted off-box backup covers; Kit must not copy a report
   elsewhere (the skill says so).
 - **Install:** the deploy. The OpenClaw post-up phase runs `scripts/ensure-skills.sh`, which
-  installs the job queue and copies this skill into kit's workspace (a box with no kit workspace
+  copies this skill into kit's workspace (a box with no kit workspace
   skips). The skill check then reports, read-only, whether kit's allowlist names the skill and
   whether the gateway finds it eligible. A change to `skills/video-eval/` or to the skill
   manifest triggers the OpenClaw phases; a failed install turns the deploy red.
@@ -2586,7 +2506,7 @@ Operator steps, once per host, after the skill is first deployed. Run as lifekit
 ```bash
 G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
   --filter label=com.docker.compose.service=openclaw-gateway)
-docker exec "$G" node -e 'const c=require(process.env.OPENCLAW_CONFIG_PATH);let s=c.agents.entries.kit.skills;if(!Array.isArray(s))process.exit(1);s=s.filter(n=>n!=="reel-claim-check");for(const n of ["video-eval","job-queue"])if(!s.includes(n))s.push(n);process.stdout.write(JSON.stringify({agents:{entries:{kit:{skills:s}}}}))' > /tmp/kit-skills.patch.json
+docker exec "$G" node -e 'const c=require(process.env.OPENCLAW_CONFIG_PATH);let s=c.agents.entries.kit.skills;if(!Array.isArray(s))process.exit(1);s=s.filter(n=>n!=="reel-claim-check");for(const n of ["video-eval"])if(!s.includes(n))s.push(n);process.stdout.write(JSON.stringify({agents:{entries:{kit:{skills:s}}}}))' > /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
 rm /tmp/kit-skills.patch.json
@@ -2635,7 +2555,7 @@ Then:
 
 - **Verify:**
   - Send Kit a public YouTube link: it answers that video intake is retired, and
-    `jobq.py list` ("Shared job queue") shows no new job.
+    nothing is filed.
   - `scripts/video-eval.sh index` prints the index.
 - **Delete an item's private files early:** `rm` its report under
   `/var/lib/lifekit/intake/reports/` on the host (and, for a video judged earlier, its file
@@ -2759,7 +2679,6 @@ restated here. This section is only where this repo enforces it.
 
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
-| Job queue | `skills/job-queue/jobq.py enqueue` | flags `--origin --owner --class --acceptance [--fingerprint] [--thread]`, kept as `envelope` in the job file (required for a record-only kind), plus `--type` and `--stage`; the queue's own job owner is `--skill` | one JSON line `{"id","url","state"}`, with `type` and `stage` when the item has them; `url` is `--url` or `jobq.py status <id>` | the job id (kind and key); a repeat of a waiting or running job adds `repeats` and `latest`, a finished one queued again carries `reopens` |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
 | Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |
 | Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file and optional home: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh replies <home>` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |
@@ -2769,20 +2688,20 @@ Rules this repo adds on top of the entry:
 
 - **Optional as a whole, strict once started.** A door with no envelope flag behaves as it
   always did, and prints no receipt, so existing callers keep their output. With any envelope
-  flag it refuses (exit 2 for direct filing, 64 for the relay, 1 for `jobq.py`) an item missing
+  flag it refuses (exit 2 for direct filing, 64 for the relay) an item missing
   `origin`, `owner`, `class` or `acceptance`, or one with a class outside `dev ops finance
   life unclear`, before anything is filed. The fingerprint and the thread default to the
   item's own (its link or id; for the relay the thread defaults to the body's digest and the
   fingerprint is always the thread).
-- **State names** map from the queue's own: queued is `submitted`, running `working`, done
-  `completed`, failed `failed`. The other four A2A names are not produced by these doors.
+- **State names** are the A2A names. A video door returns `completed`, since an item is judged
+  when it is filed. The other five A2A names are not produced by these doors.
 - **Reopening a relay thread.** The note body of a repeat is not stored: the host's
   request-id replay returns the first note's id. What the second mate does with a thread that
   was already answered is its own store's rule, not this repo's.
 
-Verify: `jobq.py enqueue` with no envelope flag still queues, and with
-all of them prints the receipt and `jobq.py list` shows the job; the same call again prints the
-same receipt. `relay.sh note <file> --origin kit --owner firstmate --class dev --acceptance
+Verify: `video.py link <url>` with no envelope flag prints no receipt, and with
+`--origin kit --owner firstmate --class dev --acceptance "<done when>"` prints the receipt line;
+the same link again keeps one envelope and counts the repeat. `relay.sh note <file> --origin kit --owner firstmate --class dev --acceptance
 "<done when>" --thread <id>` twice prints the same note id, the second time with
 `"state":"working"`, and `relay.sh replies` shows one note.
 
@@ -4001,9 +3920,6 @@ sudo bash -c 'cd "$1" && find . -name node_modules -prune -o \
   done' _ "$old" /srv/openclaw/config
 sudo chown -R 1000:1000 /srv/openclaw/config
 
-# 4. ops-door bind-mounts a directory under config: restart it off the old one
-sudo docker restart "$(sudo docker ps -aq --filter label=com.docker.compose.project=compose \
-  --filter label=com.docker.compose.service=ops-door)"
 ```
 
 Step 2 stops at its first failure: do not go on unless it printed the plugin
@@ -4141,7 +4057,7 @@ declares every skill the repo ships, one row each (name, the agent or agents tha
 `workspace` or `managed`, `enabled`, the files and their modes, and any pinned download, pinned upstream
 copy, setup command or probe), and `scripts/skills/reconcile.py` is the one reconciler (issues 842, 912).
 It replaced the per-skill `ensure-needs-you.sh`, `ensure-secondmate-relay.sh`, `ensure-workout-log.sh`,
-`ensure-video-eval.sh`, `ensure-job-queue.sh` and `ensure-youtube-transcript.sh`, and the skill halves of
+`ensure-video-eval.sh`, `ensure-youtube-transcript.sh`, and the skill halves of
 `ensure-learnclaw.sh` (since replaced by the agents reconciler, "Agent declarations check") and
 `ensure-doc-door.sh`.
 
@@ -4872,9 +4788,7 @@ projects, queue, intake, how-it-works, the Grafana box dashboard link, delivered
 "Status page sections"), built by `fleet_status.py`, installed beside the script as
 `/usr/local/bin/lifekit-fleet-status.py`. That helper reads each home's backlog
 through its `bin/fm-tasks-axi.sh`, asks
-`gh` for open PRs (cached ten minutes in the publisher's state directory), and
-runs `jobq.py depth` in the gateway container (the admin account's `docker`
-group); a source it cannot read leaves a line in `status_page.errors`, never a
+`gh` for open PRs (cached ten minutes in the publisher's state directory); a source it cannot read leaves a line in `status_page.errors`, never a
 failed run. It also adds `scheduled`, one list of the box's scheduled work:
 each repo timer, each OpenClaw cron row and Kit's and Ledger's active standing
 intents, with owner, schedule, next and last run, last result and the declaring
@@ -4935,8 +4849,7 @@ own read-only `devclaw tasks --json` in its container, installed there too),
 `FLEET_SCOUT_STATE=/home/denys/.local/state/lifekit-scout` and
 `FLEET_SCOUT_JUDGE=<the scout note's FM_INBOX_HOME>` (from `/etc/lifekit/scout.env`) beside `FM_HOMES`.
 Unset, their `item_sources` entry says `read: false` and they add no items. The
-`jobq` items need no setting: they come from the stalled jobs' read (`jobq.py
-list --json` in the gateway, README "Jobs"). Open doc-door documents need no
+open doc-door documents need no
 setting either: they are read by `docker exec` into the gateway by default
 ("Document door").
 Clip and scout are two more stalled sources (`clip`, `scout` blocks of the same file:
@@ -5090,10 +5003,10 @@ sudo FM_HOMES="<fleet home> [<fleet home> ...]" \
 jq '.status_page | {items: [.items[].id], item_sources, stalled_sources, intake_spool, box_dashboard}' /var/lib/lifekit-fleet/home-summary.json
 ```
 
-After the next run, every `item_sources` entry (`finance`, `needs_you`, `jobq`,
+After the next run, every `item_sources` entry (`finance`, `needs_you`,
 `doc_door`, `devclaw`, `unrouted`) is `read: true` and `items` lists the open finance items,
-needs-you decisions, jobs, open documents, devclaw goals and tasks and unrouted asks and promises. Every
-`stalled_sources` entry is `read: true` (`a2a` once the timer's first fill has completed), and `intake_spool` is an object, not `null`. `jobq`, `doc_door`
+needs-you decisions, open documents, devclaw goals and tasks and unrouted asks and promises. Every
+`stalled_sources` entry is `read: true` (`a2a` once the timer's first fill has completed), and `intake_spool` is an object, not `null`. `doc_door`
 and the intake spool need no variable: they are read by `docker exec` into the
 production gateway, found by its compose labels plus `oneoff=False` and the deploy
 checkout's compose dir (as `scripts/lib/openclaw-gateway.sh`), so a canary or
@@ -5210,7 +5123,7 @@ unread (issue 794). `lifekit-scout-judge.timer` runs `scripts/scout/scout-judge.
 `digest/<day>.md` in the judging home, it runs the judge for that day alone and appends one
 line `<day>  scout-judge  judged <n>` to the judging home's `data/scout/judged.tsv` (the record
 "Fleet publisher" reads). One lock per scout state keeps two runs apart; the job needs neither
-the gateway nor the job queue.
+the gateway nor a queue.
 
 **Install (operator).** The installer lays the units down and enables nothing:
 
@@ -5472,7 +5385,7 @@ minutes from `lifekit-ready-gauge.timer` as the admin account and writes
 `lifekit.contract.ready.via: edge` paths skipped, as in
 `scripts/platform-contract.py`) it GETs the path on the container's address and
 port and reads 1 for a 2xx that is not HTML. The Docker healthcheck may probe a
-different path (ops-door's is `/health`), which is why the container rules
+different path (notify-relay's is `/health`), which is why the container rules
 alone missed a 503 `/ready`. A stopped container also fires
 `container-stopped-or-vanished`; the two resolve together. If `docker` errors
 the script exits nonzero without rewriting the file and *textfile metrics are
@@ -5609,8 +5522,7 @@ with `scripts/lib/install-stamp.sh <component>`, which writes
 `/var/lib/lifekit/installed/<component>` as `{"commit": "<checkout HEAD>", "at": "<UTC>"}`.
 A `--check`, `--print` or dry run, a skip (no gateway, no agent), a subset run (agent
 arguments, `--files`) and a failed install write none, so the stamp only moves on a real install; a re-run at the same commit leaves it (and its
-`at`, the first install of that commit) as it was. `ensure-ops-door.sh` only checks, so it has
-no stamp.
+`at`, the first install of that commit) as it was.
 
 The collector's `installed` section reads `scripts/release-gauge/components.txt` at `origin/main` of the deploy
 checkout (`/srv/lifekit-stack`; `RELEASE_STACK_REPO`, `RELEASE_STACK_REF` and
@@ -8301,7 +8213,6 @@ systemctl --user status yt-tunnel.service yt-relay.service
 `YT_TUNNEL_RELAY_PORT` / `YT_TUNNEL_RELAY_BIND` (18081, docker0) and `YT_TUNNEL_UNIT_DIR`
 override the defaults. The relay units run `yt-relay.py` from the checkout, so a deploy
 that changes it (its allow-list, say) needs `systemctl --user restart yt-relay.service`.
-The shared job queue's default egress is this relay ("Shared job queue").
 
 The deploy installs the skill: the OpenClaw post-up phase runs
 `scripts/ensure-skills.sh` (its row in `scripts/skills/manifest.yaml`), and a change to
@@ -8798,81 +8709,6 @@ keeps the sets until `lifekit/` is deleted:
 bucket or its root (finance-sentry's backups live there). Drop the four
 `OFFBOX_BACKUP_R2_*` lines from the master file, not the token: finance-sentry
 still uses it.
-
-## Ops door
-
-The alert door of the fleet store (decision 0019, lifekit-stack#827, on #834): the
-`ops-door` compose service (`compose/ops-door/`, `:8097`, internal-only, 128m) writes one
-`alert` item per fingerprint of the alert notices POSTed to it into the fleet store ("The fleet
-store" under the job queue). Since lifekit-stack#1086 no Grafana route or contact point sends to
-the door, so no alert becomes a fleet-store item; warning alerts are visible only in Grafana.
-The service stays deployed until a later change removes it. The envelope on each item and the
-receipt in each reply (`{id, url, state}`) are the build-standards entry "Envelope and receipt
-at every door" (vault, 2026-11-16); the receiver enforces it where the item is made and this
-section does not restate it.
-
-What it does, per alert fingerprint (alert name plus identifying labels;
-`severity` and `grafana_folder` are left out so a re-grading does not fork an
-incident). The item id is `alert-<12 hex of the fingerprint>`:
-
-- **First firing** opens the item: origin `grafana`, owner `firstmate` (`OPS_DOOR_OWNER`),
-  class `ops`, the readable fingerprint, thread `ops-door:<id>`, and an acceptance line that
-  carries the severity and the runbook line (the alert's `runbook_url` annotation, else
-  "Alert remedies" below). The severity, runbook, summary, description and labels are also
-  kept in the item's label and payload; `jobq.py list --json` shows the envelope only, which
-  is why the acceptance carries them.
-- **A repeat** on the open item adds a count (`repeats`) and the latest occurrence, in the
-  store; the receiver keeps no state of its own, so a restart loses nothing.
-- **A resolve** closes the open item as `completed`. A resolve with no open item (a restart
-  of Grafana, a notice that arrived twice) is ignored.
-- **A firing after a close** reopens the item (`reopens`), the same fingerprint.
-- **A malformed payload** (no alerts list, an alert with no name or an unknown status) is
-  refused whole with 400, before any alert in it is applied; Grafana's retry cannot fix it,
-  so it shows as `ops_door_events_total{outcome="malformed"}`. A store failure is 502, which
-  Grafana retries.
-
-The door runs the installed queue script (`skills/job-queue`, mounted read-only at
-`/opt/job-queue`) against the store directory (`/var/lib/lifekit/job-queue`, mounted
-read-write at `/jobq-store`); the container's `node` user is uid 1000, the gateway's user, so
-the 0700 directory is its own. `jobq.py` stays the only writer and takes its own lock. The
-door holds no credential.
-
-**Host steps (once, in this order).** The queue's own install comes first
-(`scripts/ensure-skills.sh`, run by the deploy); the deploy goes red at "ops door:
-receiver live" until the store directory and the script are in place.
-
-0. The deploy creates the store directory (`/var/lib/lifekit/job-queue`, the `lifekit`
-   account's uid 1000, mode 0700, matching `jobq.py`'s own `mkdir`) before `compose up`, so a
-   fresh install does not leave Docker to create it root-owned; nothing to do by hand. It
-   does the same for the script's mount source, `<gateway config dir>/skills/job-queue` (0755).
-1. Merge; the deploy rebuilds and recreates `ops-door` (python3 is in the image now) and
-   reloads Grafana's provisioning. Nothing is minted or placed: delete
-   `OPS_DOOR_GITHUB_TOKEN` and `OPS_DOOR_*` threshold/spool lines from the master file if
-   they were ever set. The deploy's check is `scripts/ensure-ops-door.sh`: `/ready` is 200
-   (the script runs and the store directory takes writes) and `POST /alerts` accepts an empty
-   notice and refuses a malformed one.
-
-`/ready` going red (the queue script or the directory missing or not
-writable) turns the next deploy red and shows as a failing `ops-door` target. Logs are JSON
-with a trace id; `/metrics` carries `ops_door_events_total{outcome=...}`
-(`firing`, `repeat`, `reopened`, `resolved`, `ignored`, `malformed`, `errors`).
-
-**Retired alert paths (lifekit-stack#843).** The `alert-inbox` poller (its notes were the alert
-half of the fm-inbox) and the `ops-door-escalate` timer with its escalation spool are gone from
-the repo; Grafana's own `DatasourceError` alerts and the `grafana-rule-evaluation-failing` rule
-cover the Prometheus or Loki outage the poller used to note. A box that still has them retires
-them once (root):
-
-```bash
-sudo systemctl disable --now alert-inbox.timer ops-door-escalate.timer
-sudo rm -f /etc/systemd/system/alert-inbox.service /etc/systemd/system/alert-inbox.timer \
-  /etc/systemd/system/ops-door-escalate.service /etc/systemd/system/ops-door-escalate.timer \
-  /etc/lifekit/alert-inbox.env \
-  /var/lib/lifekit/installed/alert-inbox /var/lib/lifekit/installed/ops-door-escalate
-sudo rm -rf /var/lib/lifekit/ops-door
-sudo systemctl daemon-reload
-rm -rf ~/.local/state/lifekit-alert-inbox   # as the admin account, the poller's state
-```
 
 ## Alert remedies
 

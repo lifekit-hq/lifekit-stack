@@ -933,7 +933,7 @@ publish_remote_home
 # The living status page's sections (README "Status page sections"): records,
 # projects, queue, intake, how-it-works and the box dashboard link, built by
 # fleet_status.py beside this script (FLEET_STATUS overrides it) from each
-# on-host home's backlog, gh, the job queue and the daily metrics. The PC is
+# on-host home's backlog, gh and the daily metrics. The PC is
 # never read here. A helper that fails or
 # overruns, or output that looks like a credential, publishes status_page as
 # null; it never stops the summary.
