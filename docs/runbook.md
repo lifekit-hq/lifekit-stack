@@ -4458,13 +4458,13 @@ devclaw, the dashboard) and plain `docker run` containers are named by
 `bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check` is read-only and
 can be run at any later time to confirm the cap still holds.
 
-Policy (issue 788): the 50GB cap is the policy, not a figure to lower. The
-cache is expected to sit near it (about 53.7 GB, since dockerd reads 50GB as
-50 GiB; `docker buildx du` reporting 55-58 GB for a while is normal) with most
-of it "reclaimable", because reclaimable only means no running build holds it.
-Do not report cache size as drift unless `--check` fails or the root disk
-passes 85 %. The nightly `lifekit-docker-prune` plus dockerd's own gc keep it
-there; a manual `docker builder prune --keep-storage 50GB` is not needed.
+The cap is the build-cache policy (issue #788). dockerd reads 50GB as 50 GiB
+(53.7 GB), and it is a garbage-collection threshold, not a quota: builds grow
+the cache past it until a GC pass runs, so a `docker buildx du` total above
+the cap is not drift by itself, and neither is a large "Reclaimable" figure,
+which counts every record no running build holds. A failing `--check` is the
+drift signal. `docker builder prune` without `--all` leaves records shared
+with images out of the pass, so it can free 0B while the total is over the cap.
 
 Why the order matters: `live-restore` is on dockerd's SIGHUP reload list and
 `builder.*` is not. A restart before live-restore reads `true` stops every
