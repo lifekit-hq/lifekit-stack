@@ -746,8 +746,8 @@ bash "${REPO_DIR}/scripts/oc-relay/install-oc-relay.sh" --check \
 # script's own notice). What the deploy can do is stop the record from lying:
 # read the policy the running daemon enforces, and every running container's
 # log opts, and print, in red, when they are not the repository's values (a
-# container of another project still needs its own recreate). Report-only,
-# like the census above - a host fact never turns the deploy red.
+# container of another project needs scripts/docker-log-opts-recreate.py).
+# Report-only, like the census above - a host fact never turns the deploy red.
 say "docker builder cache cap + log opts (host fact, report-only)"
 CAP_STATUS=0
 bash "${REPO_DIR}/scripts/docker-builder-gc.sh" --check || CAP_STATUS=$?
