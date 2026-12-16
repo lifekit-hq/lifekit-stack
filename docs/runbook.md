@@ -7329,8 +7329,17 @@ are pinned to exact versions; `scripts/check-wger-compose.py` fails the deploy
 before `up` if one is not, if the database or media leave their named volumes
 (`postgres_data`, `media`), if a port is not loopback-bound, if one of `web`'s four
 secrets or the PowerSync storage password is empty once wger is meant to be up, if
-`db` loses `wal_level=logical`, or if the network rules for Kit's route to wger or
-for PowerSync's network break ("Kit and wger", "PowerSync" below).
+`db` loses `wal_level=logical`, if nginx stops restarting with `web`, or if the network
+rules for Kit's route to wger or for PowerSync's network break ("Kit and wger",
+"PowerSync" below).
+
+**Deploys that recreate `web`.** nginx's healthcheck goes through `web`, so nginx
+depends on `web` with `restart: true`: compose stops nginx before it recreates
+`web` and starts it again once the new `web` is healthy, and `up --wait` then
+waits for nginx's fresh healthcheck. Without it, nginx turns unhealthy while
+`web` starts (about 105 s) and the deploy fails at once on that stale state.
+While a recreated `web` starts, all of wger answers nothing on 8480, `/ps/`,
+static and media included.
 
 **Setup.** The secrets (`WGER_SECRET_KEY`, `WGER_DB_PASSWORD`, the sign-in pair below and the PowerSync storage password, "PowerSync" below) are keys in the master
 file with inventory rows in `docs/secrets.md`, so the next deploy renders them into the

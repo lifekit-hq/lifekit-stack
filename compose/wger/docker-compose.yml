@@ -84,9 +84,17 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+    # restart: when `up` recreates web, compose stops nginx first and starts it
+    # again once the new web is healthy. The healthcheck above goes through web,
+    # so a still-running nginx turns unhealthy while web restarts (about 105 s on
+    # the reference box), and `up --wait` fails at once on that stale state even
+    # though the next check would pass. A fresh start also re-resolves `web` for
+    # the static upstream in nginx.conf. The cost: nginx (static, media, /ps/) is
+    # down too while a recreated web starts.
     depends_on:
       web:
         condition: service_healthy
+        restart: true
     read_only: true
     tmpfs:
       - /tmp
