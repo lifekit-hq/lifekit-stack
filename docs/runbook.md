@@ -142,6 +142,33 @@ cd /srv/lifekit-stack && git pull
 bash scripts/deploy.sh
 ```
 
+### Claude WebSearch on workspace-confined agents
+
+Kit searches the web with Claude Code's own `WebSearch`, with no OpenClaw search provider (#1034),
+and Kit's file tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw
+2026.12.2 removes every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined
+agent's turns, so Kit had no web search; 2026.12.13 and upstream main do the same, and upstream's
+sandbox exception (openclaw/openclaw#223818) does not cover workspace-only agents.
+`compose/openclaw-gateway/keep-native-websearch.py` edits the built code in the image so a confined
+turn keeps `WebSearch` alone. Restricted senders, delegated runs and turns with a tool cap (the
+ai-brief row's `read`) still keep none, and OpenClaw's own filter still drops `WebSearch` where the
+agent's policy denies `web_search`, search is off or an OpenClaw provider is set. Only Claude Code's
+tool list changes: OpenClaw's file tools stay confined.
+
+An OpenClaw bump that moved that code fails the image build with
+`keep-native-websearch: ... re-port or drop the patch for this OpenClaw version` (in the bump PR's
+rehearsal, or in the deploy). Then:
+
+1. If the new version keeps `WebSearch` on workspace-only turns, delete the script, its Dockerfile
+   step, `scripts/tests/test_keep_native_websearch.py` and its fixture.
+2. Otherwise re-port it: copy the new selection block from `dist/prepare.runtime-*.mjs` into
+   `scripts/tests/fixtures/`, update the script's `CONDITION` and `KEEP_WEBSEARCH`, and run the test.
+
+After a deploy that rebuilds the image, one Kit search on Telegram must show a `WebSearch` call
+in Kit's Claude Code transcript (`/home/node/.claude/projects/-home-node--openclaw-agents-kit-workspace/`
+in the gateway), and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open
+`openclaw.json`) must still answer `REFUSED`.
+
 ### The diagnostics-prometheus plugin
 
 `@openclaw/diagnostics-prometheus` is an official plugin installed into the
@@ -851,7 +878,8 @@ image tag and compose env changed, recreates the gateway once.
 - Web search is Claude Code's native `WebSearch`: no provider is pinned
   (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
   `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
-  native search. `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
+  native search. Kit keeps it under its workspace confinement only through an image patch
+  ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)). `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
   entries are dropped (`null`): `codex` and `browser-automation` were enabled but never in
   `plugins.allow`, so they never loaded, and dropping keeps today's behaviour (`codex` stays out
   on purpose, see `test_platform_patch.py`; `browser` is the allowed one). A `duckduckgo` entry
