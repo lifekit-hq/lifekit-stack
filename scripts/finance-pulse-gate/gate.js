@@ -1,7 +1,6 @@
 // The ledger-pulse gate: the trigger script of the `ledger-pulse` cron row
 // (docs/runbook.md, "The finance heartbeat, retired for an isolated cron job").
-// It only asks pulse_gate.py, which owns every decision, the way the
-// job-queue drain gate asks the queue. A run with nothing pending, no stale
+// It only asks pulse_gate.py, which owns every decision. A run with nothing pending, no stale
 // provider and outside the morning slot fires nothing and costs no model turn;
 // any other answer is a fault: throw, so the row shows the error.
 const res = await exec({

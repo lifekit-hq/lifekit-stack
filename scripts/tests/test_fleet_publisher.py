@@ -3179,12 +3179,6 @@ def test_more_than_one_gateway_is_refused_not_guessed(monkeypatch):
     monkeypatch.setattr(fleet_status, "run", lambda cmd, **_: "new1\nold2\n")
     with pytest.raises(OSError, match="more than one"):
         fleet_status.gateway()
-    errors = []
-    monkeypatch.delenv("FLEET_JOBS_CMD", raising=False)
-    monkeypatch.delenv("FLEET_INTAKE_CMD", raising=False)
-    doc, source = fleet_status.read_jobs(errors)
-    assert doc is None
-    assert source == {"read": False, "reason": "job queue unreadable"}
 
 
 LIST_COLUMNS = (
@@ -3746,25 +3740,6 @@ def test_queue_has_its_count_top_ten_and_seven_day_throughput(homes):
         "merged_prs": 5,
         "runs": 7,
     }
-
-
-def test_intake_is_the_job_queue_depth(homes):
-    vps = status_home(homes.tmp, "fm-vps", [])
-    depth = stub(
-        homes.tmp / "depth",
-        'echo \'{"schema":"jobq-depth.v1","waiting":3,"running":1,"done_24h":4,"failed_24h":0}\'\n',
-    )
-    assert homes.run(vps, FLEET_INTAKE_CMD=depth).returncode == 0
-    assert status(homes)["intake"] == {
-        "waiting": 3,
-        "running": 1,
-        "done_24h": 4,
-        "failed_24h": 0,
-    }
-    junk = stub(homes.tmp / "junk", "echo '{\"waiting\": -1}'\n")
-    assert homes.run(vps, FLEET_INTAKE_CMD=junk).returncode == 0
-    assert status(homes)["intake"] is None
-    assert status(homes)["errors"] == ["intake depth unreadable (ValueError)"]
 
 
 def test_intake_spool_is_the_door_s_held_hand_offs(homes):
@@ -4479,23 +4454,7 @@ def test_screen_changes_withholds_an_item_that_looks_like_a_credential(fleet):
 DAY = 86400
 
 
-def jobq_row(ref, stage, **fields):
-    """One job as `jobq.py list --json` prints it."""
-    states = {"queued": "submitted", "running": "working", "done": "completed"}
-    return {
-        "id": f"jobq:{ref}",
-        "store": "jobq",
-        "ref": ref,
-        "stage": stage,
-        "state": states.get(stage, stage),
-        "since": fields.get("queued_at"),
-        "finished_at": None,
-        "owner": "video-eval",
-        **fields,
-    }
-
-
-def stalled_world(homes, *, a2a=True, jobs=True, issues=True):
+def stalled_world(homes, *, a2a=True, issues=True):
     """The four sources of the done-when, plus what must stay quiet: a fresh
     item per queue and a held one. Returns the run's extra environment."""
     tmp = homes.tmp
@@ -4554,33 +4513,6 @@ def stalled_world(homes, *, a2a=True, jobs=True, issues=True):
         'if [ "$1" = issue ]; then cat ' + str(tmp / "gh-issues.json") + "\n"
         "else echo '[]'; fi\n",
     )
-    job = {"kind": "video", "attempts": 0, "queued_at": NOW - DAY // 2}
-    (tmp / "jobs.json").write_text(
-        json.dumps(
-            {
-                "schema": "jobq-list.v1",
-                "max_attempts": 3,
-                "jobs": [
-                    jobq_row(
-                        "spent",
-                        "failed",
-                        **{
-                            **job,
-                            "attempts": 3,
-                            "finished_at": NOW - 5000,
-                            "class": "life",
-                        },
-                    ),
-                    jobq_row(
-                        "waiting", "queued", **{**job, "queued_at": NOW - 2 * DAY}
-                    ),
-                    jobq_row("young", "queued", **{**job, "class": "life"}),
-                    jobq_row("last-try", "running", **{**job, "attempts": 3}),
-                    jobq_row("finished", "done", **{**job, "attempts": 1}),
-                ],
-            }
-        )
-    )
     (tmp / "threads.json").write_text(
         json.dumps(
             [
@@ -4607,7 +4539,6 @@ def stalled_world(homes, *, a2a=True, jobs=True, issues=True):
         )
     )
     env = {"FLEET_GH": str(gh), "FLEET_PR_TTL": "0"}
-    env["FLEET_JOBS_CMD"] = f"cat {tmp / 'jobs.json'}"
     env["FLEET_A2A_CMD"] = f"cat {tmp / 'threads.json'}"
     return vps, env
 
@@ -4636,10 +4567,10 @@ def test_every_queue_marks_its_aged_items_stalled_with_the_right_owner(homes):
         "dev": ["quiet"],
         "ops": ["o/alpha#1"],
         "finance": ["late"],
-        "life": ["spent"],
-        "firstmate": ["silent", "waiting"],
+        "life": [],
+        "firstmate": ["silent"],
     }
-    assert [g["count"] for g in page["stalled"]] == [1, 1, 1, 1, 2]
+    assert [g["count"] for g in page["stalled"]] == [1, 1, 1, 0, 1]
     # The held issue, the held record, the fresh and the finished never stall.
     flat = {i["id"]: i for g in page["stalled"] for i in g["items"]}
     assert flat["silent"]["reason"] == "no-status-line"
@@ -4647,8 +4578,6 @@ def test_every_queue_marks_its_aged_items_stalled_with_the_right_owner(homes):
     assert flat["silent"]["threshold"] == 48 * 3600
     assert flat["o/alpha#1"]["reason"] == "no-update"
     assert flat["o/alpha#1"]["threshold"] == 7 * DAY
-    assert flat["spent"]["reason"] == "attempts-exhausted"
-    assert flat["waiting"]["reason"] == "waiting"
     assert flat["late"]["reason"] == "past-deadline"
     assert flat["quiet"]["reason"] == "no-turn"
     assert page["stalled_sources"]["a2a"] == {
@@ -4699,7 +4628,6 @@ def test_a_threshold_in_config_changes_the_result_with_no_code_change(homes):
     cfg = json.loads((DIR / "fleet-stalled.json").read_text())
     cfg["github"]["days"] = 30
     cfg["backlog"]["hours"] = 24 * 30
-    cfg["jobq"]["waiting_hours"] = 24 * 30
     cfg["a2a"]["idle_hours"] = 24 * 30
     path = homes.tmp / "stalled.json"
     path.write_text(json.dumps(cfg))
@@ -4709,7 +4637,7 @@ def test_a_threshold_in_config_changes_the_result_with_no_code_change(homes):
         "dev": [],
         "ops": [],
         "finance": ["late"],
-        "life": ["spent"],
+        "life": [],
         "firstmate": [],
     }
 
@@ -4754,11 +4682,10 @@ def test_an_unreachable_a2a_source_is_said_not_guessed(homes):
 
 def test_a_failing_source_empties_only_its_own_rows(homes):
     vps, env = stalled_world(homes)
-    env["FLEET_JOBS_CMD"] = "false"
+    env["FLEET_A2A_CMD"] = "false"
     assert homes.run(vps, **env).returncode == 0
     page = status(homes)
-    assert page["stalled_sources"]["jobq"]["read"] is False
-    assert any("job queue unreadable" in e for e in page["errors"])
+    assert page["stalled_sources"]["a2a"]["read"] is False
     assert stalled_ids(page)["life"] == []
     assert stalled_ids(page)["ops"] == ["o/alpha#1"]
 
@@ -4908,91 +4835,38 @@ def test_four_problems_show_the_three_oldest_and_count_the_rest(homes):
     assert homes.run(vps, **env).returncode == 0
     seen = homes.tmp / "state/problems-seen.json"
     marks = json.loads(seen.read_text())
-    assert len(marks) == 6
+    assert len(marks) == 4
     # age the marks by hand: the first runs saw these days ago
-    for key, days in (("quiet", 9), ("spent", 7), ("o/alpha#1", 6), ("late", 2)):
+    for key, days in (("quiet", 9), ("o/alpha#1", 6), ("late", 2)):
         (hit,) = [k for k in marks if k.endswith(f":{key}")]
         marks[hit]["first_seen"] = NOW - days * DAY
     seen.write_text(json.dumps(marks))
     assert homes.run(vps, **env).returncode == 0
     problems = status(homes)["problems"]
-    assert problems["count"] == 6 and problems["more"] == 3
-    assert [p["id"] for p in problems["shown"]] == ["quiet", "spent", "o/alpha#1"]
-    assert [p["age_days"] for p in problems["shown"]] == [9, 7, 6]
-    assert [p["owner"] for p in problems["shown"]] == ["dev", "life", "ops"]
+    assert problems["count"] == 4 and problems["more"] == 1
+    assert [p["id"] for p in problems["shown"]] == ["quiet", "o/alpha#1", "late"]
+    assert [p["age_days"] for p in problems["shown"]] == [9, 6, 2]
+    assert [p["owner"] for p in problems["shown"]] == ["dev", "ops", "finance"]
     line = problems["line"]
     assert line.startswith("Problems: ") and "\n" not in line
-    assert line.endswith("; +3 more") and line.count("(") == 3
+    assert line.endswith("; +1 more") and line.count("(") == 3
 
 
-def test_exactly_four_problems_say_one_more(homes):
+def test_two_problems_show_both_and_say_no_more(homes):
     vps, env = stalled_world(homes, a2a=False)
     env = {k: v for k, v in env.items() if k != "FLEET_A2A_CMD"}
-    # without threads the world holds spent, waiting, silent, o/alpha#1
+    # without threads the world holds silent and o/alpha#1
     assert homes.run(vps, **env).returncode == 0
     problems = status(homes)["problems"]
-    assert problems["count"] == 4
-    assert len(problems["shown"]) == 3 and problems["more"] == 1
-    assert problems["line"].endswith("; +1 more")
+    assert problems["count"] == 2
+    assert len(problems["shown"]) == 2 and problems["more"] == 0
+    assert "more" not in problems["line"]
 
 
 def test_no_problems_means_no_problems_line(homes):
     vps = status_home(homes.tmp, "fm-vps", [task("fresh", created="2027-01-15")])
     assert homes.run(vps).returncode == 0
     assert status(homes)["problems"] is None
-
-
-def test_a_problem_ages_from_its_first_run_and_resets_only_when_it_clears(homes):
-    vps, env = stalled_world(homes)
-
-    def day(n):
-        return {**env, "FLEET_NOW": str(NOW + n * DAY)}
-
-    assert homes.run(vps, **day(0)).returncode == 0
-    assert status(homes)["problems"]["count"] == 6
-    assert homes.run(vps, **day(3)).returncode == 0
-    page = status(homes)
-    assert {p["age_days"] for p in page["problems"]["shown"]} == {3}
-    # the job clears: its mark is dropped; it returns as a new problem, age 0
-    (homes.tmp / "jobs.json").write_text(
-        json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []})
-    )
-    assert homes.run(vps, **day(4)).returncode == 0
-    assert "job:None:spent" not in json.loads(
-        (homes.tmp / "state/problems-seen.json").read_text()
-    )
-    (homes.tmp / "jobs.json").write_text(
-        json.dumps(
-            {
-                "schema": "jobq-list.v1",
-                "max_attempts": 3,
-                "jobs": [
-                    jobq_row(
-                        "spent",
-                        "failed",
-                        kind="video",
-                        attempts=3,
-                        finished_at=NOW,
-                        queued_at=NOW,
-                        **{"class": "life"},
-                    )
-                ],
-            }
-        )
-    )
-    assert homes.run(vps, **day(5)).returncode == 0
-    marks = json.loads((homes.tmp / "state/problems-seen.json").read_text())
-    assert marks["job:None:spent"]["first_seen"] == NOW + 5 * DAY
-    assert marks["thread:None:quiet"]["first_seen"] == NOW  # never cleared
-
-
-def test_an_unreadable_source_keeps_its_problems_aging(homes):
-    vps, env = stalled_world(homes)
-    assert homes.run(vps, **env).returncode == 0
-    bad = {**env, "FLEET_JOBS_CMD": "false", "FLEET_NOW": str(NOW + 2 * DAY)}
-    assert homes.run(vps, **bad).returncode == 0
-    marks = json.loads((homes.tmp / "state/problems-seen.json").read_text())
-    assert marks["job:None:spent"]["first_seen"] == NOW
 
 
 def test_a_broken_mark_file_posts_no_problems_line(homes):
@@ -7138,7 +7012,6 @@ def test_unset_item_sources_say_so_and_the_existing_page_is_unchanged(homes):
     assert page["item_sources"] == {
         "finance": {"read": False, "reason": "FLEET_FINANCE_CMD is not set"},
         "needs_you": {"read": False, "reason": "FLEET_NEEDS_YOU_LEDGER is not set"},
-        "jobq": {"read": False, "reason": "job queue skipped"},
         "doc_door": {"read": False, "reason": "doc-door skipped"},
         "devclaw": {"read": False, "reason": "FLEET_DEVCLAW_CMD is not set"},
         "unrouted": {"read": False, "reason": "FLEET_UNROUTED_STATE is not set"},
@@ -7189,151 +7062,6 @@ def test_a_broken_ledger_file_is_an_error(monkeypatch, tmp_path, text, error):
         {"read": False, "reason": "needs-you ledger unreadable"},
     )
     assert errors == [f"needs-you ledger unreadable ({error})"]
-
-
-def test_a_job_with_a_pipeline_stage_is_an_item_of_its_type_and_stage(homes):
-    """`stage` is then 0019's, and the queue's own state is `status`."""
-
-    def row(ref, status, **fields):
-        return jobq_row(
-            ref, "Capture", kind="alert", status=status, attempts=0, **fields
-        )
-
-    feed = homes.tmp / "jobs.json"
-    feed.write_text(
-        json.dumps(
-            {
-                "schema": "jobq-list.v1",
-                "max_attempts": 3,
-                "jobs": [
-                    row(
-                        "alert-old",
-                        "queued",
-                        type="alert",
-                        queued_at=NOW - 90 * DAY,
-                        waiting_on="claim",
-                    ),
-                    row("alert-held", "running", type="alert", queued_at=NOW - 90),
-                    row("alert-done", "done", type="alert", queued_at=NOW - 90),
-                ],
-            }
-        )
-    )
-    env = {"FLEET_NOW": str(NOW), "FLEET_JOBS_CMD": f"cat {feed}"}
-    assert homes.run(side_home(homes), **env).returncode == 0
-    page = status(homes)
-    got = items_by_id(page)
-    assert set(got) == {"jobq:alert-old", "jobq:alert-held"}
-    assert got["jobq:alert-old"]["waiting_on"] == "claim"
-    for item in got.values():
-        assert (item["type"], item["stage"]) == ("alert", "Capture")
-    rows = [i for g in page["stalled"] for i in g["items"] if i["source"] == "job"]
-    assert [(r["id"], r["reason"]) for r in rows] == [("alert-old", "waiting")]
-
-
-def test_waiting_and_running_jobs_are_items_with_their_envelope(homes):
-    feed = homes.tmp / "jobs.json"
-    envelope = {
-        "origin": "kit",
-        "owner": "kit",
-        "class": "life",
-        "fingerprint": "https://example/reel",
-        "acceptance": "the reel is judged",
-        "thread": "reel-AAA111",
-    }
-    feed.write_text(
-        json.dumps(
-            {
-                "schema": "jobq-list.v1",
-                "max_attempts": 3,
-                "jobs": [
-                    jobq_row(
-                        "reel-AAA111",
-                        "queued",
-                        kind="reel",
-                        queued_at=NOW - 3600,
-                        since=NOW - 600,
-                        attempts=1,
-                        waiting_on="egress",
-                        waiting="waits for the PC relay to reach www.instagram.com",
-                        **envelope,
-                    ),
-                    jobq_row(
-                        "video-file-B",
-                        "running",
-                        kind="video",
-                        queued_at=NOW - 60,
-                        since=NOW - 30,
-                        attempts=1,
-                    ),
-                    jobq_row(
-                        "video-done", "done", kind="video", queued_at=NOW, attempts=1
-                    ),
-                    {"id": "jobq:forged", "store": "jobq", "ref": "other"},
-                    "garbage",
-                ],
-            }
-        )
-    )
-    env = {"FLEET_NOW": str(NOW), "FLEET_JOBS_CMD": f"cat {feed}"}
-    assert homes.run(side_home(homes), **env).returncode == 0
-    page = status(homes)
-    assert page["item_sources"]["jobq"] == {"read": True, "reason": None}
-    got = items_by_id(page)
-    assert set(got) == {"jobq:reel-AAA111", "jobq:video-file-B"}
-    assert got["jobq:reel-AAA111"] == {
-        "id": "jobq:reel-AAA111",
-        "source": "jobq",
-        "kind": "reel",
-        "title": "reel-AAA111",
-        "owner": "kit",
-        "class": "life",
-        "store": "jobq",
-        "ref": "reel-AAA111",
-        "since": NOW - 600,
-        "acceptance": "the reel is judged",
-        "origin": "kit",
-        "stage": "queued",
-        "state": "submitted",
-        "fingerprint": "https://example/reel",
-        "thread": "reel-AAA111",
-        "profile": None,
-        "waiting_on": "egress",
-        "waiting": "waits for the PC relay to reach www.instagram.com",
-    }
-    # No envelope: the skill that answers it owns it, its class unclear.
-    run = got["jobq:video-file-B"]
-    assert (run["owner"], run["class"], run["stage"], run["state"]) == (
-        "video-eval",
-        "unclear",
-        "running",
-        "working",
-    )
-    assert run["acceptance"] is None and "waiting" not in run
-    assert page["errors"] == []
-
-
-def test_an_empty_or_broken_job_queue_publishes_no_job_items(homes):
-    feed = homes.tmp / "jobs.json"
-    feed.write_text(
-        json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []})
-    )
-    env = {"FLEET_NOW": str(NOW), "FLEET_JOBS_CMD": f"cat {feed}"}
-    assert homes.run(side_home(homes), **env).returncode == 0
-    page = status(homes)
-    assert page["items"] == []
-    assert page["item_sources"]["jobq"] == {"read": True, "reason": None}
-    assert (
-        homes.run(side_home(homes), **{**env, "FLEET_JOBS_CMD": "false"}).returncode
-        == 0
-    )
-    page = status(homes)
-    assert page["items"] == []
-    assert page["item_sources"]["jobq"] == {
-        "read": False,
-        "reason": "job queue unreadable",
-    }
-    assert any("job queue unreadable" in e for e in page["errors"])
 
 
 # --- doc-door: open documents through `door.py list --json` ------------------------
@@ -7489,8 +7217,8 @@ def test_devclaw_envelopes_are_items_as_given_and_stall_after_the_threshold(home
             devclaw_envelope(
                 "task-3", "2027-01-15T08:00:00Z", kind="task", state="pending"
             ),
-            {**devclaw_envelope("other", NOW), "store": "jobq"},  # not devclaw's
-            {**devclaw_envelope("x", NOW), "id": "jobq:x"},
+            {**devclaw_envelope("other", NOW), "store": "other"},  # not devclaw's
+            {**devclaw_envelope("x", NOW), "id": "other:x"},
             "garbage",
         ],
     )
@@ -7923,23 +7651,12 @@ def all_source_items():
     devclaw = [
         {"id": "devclaw:g1", "store": "devclaw", "ref": "o/r#1", "state": "blocked"}
     ]
-    job = {
-        "id": "jobq:j1",
-        "store": "jobq",
-        "ref": "j1",
-        "stage": "queued",
-        "state": "submitted",
-        "kind": "video",
-        "thread": "t-1",
-        "fingerprint": "fp-1",
-    }
     unrouted = {
         "items": [{"fingerprint": "u1", "agent": "kit", "day": "d", "filed": "R-9"}]
     }
     ledger = [{"kind": "alert", "id": 1, "title": "t"}]
     return (
-        fs.job_items({"jobs": [job]})
-        + fs.doc_door_items(door)
+        fs.doc_door_items(door)
         + fs.devclaw_items(devclaw)
         + fs.unrouted_items(unrouted)
         + fs.finance_items_from(ledger, {})[0]
@@ -7949,7 +7666,6 @@ def all_source_items():
 def test_every_item_carries_every_0019_record_field_null_when_absent():
     items = all_source_items()
     assert {i["source"] for i in items} == {
-        "jobq",
         "doc-door",
         "devclaw",
         "unrouted",
@@ -7966,10 +7682,6 @@ def test_every_item_carries_every_0019_record_field_null_when_absent():
 
 def test_item_fields_are_carried_through_and_native_states_mapped_to_a2a():
     got = {i["source"]: i for i in all_source_items()}
-    job = got["jobq"]
-    assert (job["stage"], job["state"], job["thread"]) == ("queued", "submitted", "t-1")
-    assert job["fingerprint"] == "fp-1" and job["profile"] is None
-    assert "native_state" not in job
     door = got["doc-door"]
     assert door["state"] == "working" and door["native_state"] == "drive-pending"
     assert door["fingerprint"] == "sha256:0"
@@ -8009,7 +7721,6 @@ PIPELINE_IDS = (
     "build:shape",
     "build:build",
     "clip:build",
-    "ops:build",
     "ask:build",
     "clip:deliver",
     "doc:deliver",
@@ -8282,12 +7993,11 @@ def test_a_row_owner_is_the_one_its_stalled_rules_are_configured_with(homes):
     assert homes.run(side_home(homes), FLEET_NOW=str(NOW)).returncode == 0
     got = pipeline_by_id(status(homes))
     # fleet-stalled.json: shape owner firstmate, installed ops, doc_door life,
-    # github default_owner dev, finance finance; jobq has no owner there
+    # github default_owner dev, finance finance
     assert got["build:shape"]["owner"] == "firstmate"
     assert got["build:deliver"]["owner"] == "ops"
     assert got["doc:deliver"]["owner"] == "life"
     assert got["build:build"]["owner"] == "dev"
-    assert got["ops:build"]["owner"] is None
     assert got["finance:evaluate"]["owner"] == "finance"
 
 
@@ -8302,80 +8012,6 @@ def test_a_row_owner_follows_the_config_and_is_null_when_its_stores_disagree(hom
     assert got["build:build"]["owner"] is None
 
 
-def test_a_dead_man_and_a_failed_job_are_alerts_not_queue_stalls(homes):
-    unrouted = unrouted_state(homes, NOW - 2 * DAY, [UNROUTED_ITEM])
-    jobs = homes.tmp / "jobs.json"
-    job = {"kind": "video", "attempts": 0, "queued_at": NOW - DAY // 2}
-    jobs.write_text(
-        json.dumps(
-            {
-                "schema": "jobq-list.v1",
-                "max_attempts": 3,
-                "jobs": [
-                    jobq_row(
-                        "spent",
-                        "failed",
-                        **{**job, "attempts": 3, "finished_at": NOW - 5000},
-                    ),
-                    jobq_row(
-                        "waiting", "queued", **{**job, "queued_at": NOW - 2 * DAY}
-                    ),
-                ],
-            }
-        )
-    )
-    env = {
-        **clip_world(homes, {n: clip_channel() for n in CLIP_LIVE}),
-        "FLEET_UNROUTED_STATE": str(unrouted),
-        "FLEET_JOBS_CMD": f"cat {jobs}",
-    }
-    assert homes.run(side_home(homes), **env).returncode == 0
-    page = status(homes)
-    got = pipeline_by_id(page)
-    # the late check and the spent job are stalled rows of the page ...
-    assert {(r["source"], r["id"]) for r in flat_stalled(page)} >= {
-        ("unrouted", "unrouted-check"),
-        ("job", "spent"),
-        ("job", "waiting"),
-    }
-    # ... counted in the alert row, never in the queue they were raised on
-    assert got["ops:build"]["count"] == 1 and got["ops:build"]["stalled"] == 1
-    assert got["ask:capture"]["count"] == 1 and got["ask:capture"]["stalled"] == 0
-    alerts = got["alert:capture"]
-    assert alerts["read"] is True and alerts["count"] == 2 and alerts["stalled"] == 2
-    assert alerts["oldest_age_s"] == 2 * DAY
-    for q in got.values():
-        if q["stalled"] is not None:
-            assert q["stalled"] <= q["count"], q["id"]
-
-
-def test_a_queued_job_at_its_attempt_limit_is_an_alert_not_a_build_item(homes):
-    jobs = homes.tmp / "jobs.json"
-    job = {"kind": "video", "attempts": 0, "queued_at": NOW - 600}
-    jobs.write_text(
-        json.dumps(
-            {
-                "schema": "jobq-list.v1",
-                "max_attempts": 3,
-                "jobs": [
-                    jobq_row("x", "queued", **{**job, "attempts": 3}),
-                    jobq_row("y", "queued", **job),
-                ],
-            }
-        )
-    )
-    env = {
-        **clip_world(homes, {n: clip_channel() for n in CLIP_LIVE}),
-        "FLEET_UNROUTED_STATE": str(unrouted_state(homes, NOW - 600, [])),
-        "FLEET_JOBS_CMD": f"cat {jobs}",
-    }
-    assert homes.run(side_home(homes), **env).returncode == 0
-    got = pipeline_by_id(status(homes))
-    assert got["ops:build"]["count"] == 1 and got["ops:build"]["stalled"] == 0
-    assert got["alert:capture"]["count"] == 1
-    assert got["alert:capture"]["stalled"] == 1
-
-
 def test_a_clip_channel_rule_is_an_alert_not_a_stalled_buffer_item(homes):
     channels = {
         n: clip_channel(buffer_waiting=0, last_post=clip_iso(3 * DAY))
@@ -8383,14 +8019,9 @@ def test_a_clip_channel_rule_is_an_alert_not_a_stalled_buffer_item(homes):
         else clip_channel()
         for n in CLIP_LIVE
     }
-    jobs = homes.tmp / "jobs.json"
-    jobs.write_text(
-        json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []})
-    )
     env = {
         **clip_world(homes, channels),
         "FLEET_UNROUTED_STATE": str(unrouted_state(homes, NOW - 600, [])),
-        "FLEET_JOBS_CMD": f"cat {jobs}",
     }
     assert homes.run(side_home(homes), **env).returncode == 0
     page = status(homes)
@@ -8408,17 +8039,12 @@ def test_a_clip_channel_rule_is_an_alert_not_a_stalled_buffer_item(homes):
 
 
 def test_the_alert_row_is_unread_when_a_source_of_its_alerts_is_unread(homes):
-    jobs = homes.tmp / "jobs.json"
-    jobs.write_text(
-        json.dumps({"schema": "jobq-list.v1", "max_attempts": 3, "jobs": []})
-    )
-    env = {"FLEET_NOW": str(NOW), "FLEET_JOBS_CMD": f"cat {jobs}"}
+    env = {"FLEET_NOW": str(NOW)}
     assert homes.run(side_home(homes), **env).returncode == 0
     alerts = pipeline_by_id(status(homes))["alert:capture"]
     assert alerts["read"] is False and alerts["count"] is None
     assert alerts["stalled"] is None
     assert alerts["reason"].startswith("unrouted: ")
-    assert "jobq" not in alerts["reason"]
 
 
 def test_a_source_read_as_empty_is_zero_and_read(homes):

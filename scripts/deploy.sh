@@ -200,12 +200,6 @@ if [ ! -d "${STATE_DIR}" ]; then
     "${STATE_DIR}/tasks" \
     "${STATE_DIR}/.curator-proposed"
 fi
-if [ ! -d "${STATE_DIR}/job-queue" ]; then
-  install -d -m 0700 "${STATE_DIR}/job-queue"
-fi
-if [ ! -d "${OPENCLAW_CONFIG_DIR}/skills/job-queue" ]; then
-  install -d -m 0755 "${OPENCLAW_CONFIG_DIR}/skills/job-queue"
-fi
 
 # ─── lifekit Claude Code home ─────────────────────────────────────────────────
 #
@@ -597,16 +591,6 @@ if [[ "${EDGE_UP}" == 1 ]]; then edge_compose ps; fi
 #
 # scripts/deploy-openclaw.sh, phase `smoke`.
 openclaw_phase smoke
-
-# ─── Ops door: receiver live ────────────────────────────────────────────────
-#
-# scripts/ensure-ops-door.sh asserts the alert door of the fleet store is up,
-# ready (the queue script runs and the store directory takes writes) and
-# answers as the webhook receiver; a failure turns the deploy red like the
-# contract below (the containers are already up).
-say "ops door: receiver live"
-bash "${REPO_DIR}/scripts/ensure-ops-door.sh" \
-  || fail_later "ops door: the receiver is not live (output above); see docs/runbook.md \"Ops door\""
 
 # ─── Platform contract: running containers ──────────────────────────────────
 #

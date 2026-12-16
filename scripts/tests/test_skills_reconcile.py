@@ -37,13 +37,13 @@ skills:
     files:
       SKILL.md: "0644"
       needs_you.py: "0755"
-  - name: job-queue
+  - name: video-eval
     agent: [kit, career]
     source: managed
     enabled: true
     files:
       SKILL.md: "0644"
-      jobq.py: "0755"
+      video.py: "0755"
 """
 
 
@@ -122,15 +122,15 @@ def test_apply_installs_every_declared_copy_and_the_check_agrees(tmp_path):
         REPO / "skills/needs-you/needs_you.py"
     ).read_bytes()
     assert mode(nd / "needs_you.py") == "0755" and mode(nd / "SKILL.md") == "0644"
-    jq = box.state / "skills/job-queue"
-    assert mode(jq / "jobq.py") == "0755" and mode(jq / "SKILL.md") == "0644"
+    jq = box.state / "skills/video-eval"
+    assert mode(jq / "video.py") == "0755" and mode(jq / "SKILL.md") == "0644"
     assert not box.ws("career", "needs-you").exists()
     assert "all 4 skill declarations match live" in r.stdout
     for line in (
         "needs-you @kit",
-        "job-queue (shared copy)",
-        "job-queue @kit",
-        "job-queue @career",
+        "video-eval (shared copy)",
+        "video-eval @kit",
+        "video-eval @career",
     ):
         assert line in r.stdout
 
@@ -151,12 +151,12 @@ def test_check_reports_file_drift_and_writes_nothing(tmp_path):
     box = Box(tmp_path)
     assert box.run("apply", "--no-check").returncode == 0
     (box.ws("kit", "needs-you") / "needs_you.py").write_text("# edited by hand\n")
-    (box.state / "skills/job-queue/jobq.py").chmod(0o644)
+    (box.state / "skills/video-eval/video.py").chmod(0o644)
     before = box.snapshot()
     r = box.run("--check")
     assert r.returncode == 1
     assert "needs_you.py differs from the repo" in r.stdout
-    assert "jobq.py mode 0644, want 0755" in r.stdout
+    assert "video.py mode 0644, want 0755" in r.stdout
     assert "2 skill declaration(s) do not match live" in r.stdout
     assert box.snapshot() == before
     # apply converges it again
@@ -182,21 +182,23 @@ def test_an_agent_without_a_workspace_is_skipped_by_apply_and_drift_for_the_chec
     r = box.run("--check")
     assert r.returncode == 1
     assert "no workspace for agent kit" in r.stdout
-    assert "no skills list for agent kit" in r.stdout  # job-queue @kit: unknown agent
+    assert "no skills list for agent kit" in r.stdout  # video-eval @kit: unknown agent
 
 
 def test_allowlist_drift_prints_the_whole_list_patch(tmp_path):
     box = Box(tmp_path)
-    box.allow(kit=["github", "job-queue"], career=["job-queue"])
+    box.allow(kit=["github", "video-eval"], career=["video-eval"])
     r = box.run("apply")
     assert r.returncode == 1
     assert (
         "needs-you @kit" in r.stdout
         and "not on agent kit's skills allowlist" in r.stdout
     )
-    assert "job-queue @kit" in r.stdout
+    assert "video-eval @kit" in r.stdout
     patch = {
-        "agents": {"entries": {"kit": {"skills": ["github", "job-queue", "needs-you"]}}}
+        "agents": {
+            "entries": {"kit": {"skills": ["github", "video-eval", "needs-you"]}}
+        }
     }
     assert json.dumps(patch) in r.stdout
     assert "openclaw config patch --stdin --dry-run" in r.stdout
@@ -204,21 +206,21 @@ def test_allowlist_drift_prints_the_whole_list_patch(tmp_path):
     # the reconciler never writes the allowlist
     assert json.loads(box.config.read_text())["agents"]["entries"]["kit"]["skills"] == [
         "github",
-        "job-queue",
+        "video-eval",
     ]
 
 
 def test_an_unset_allowlist_reads_as_a_hand_edit(tmp_path):
     box = Box(tmp_path)
     assert box.run("apply", "--no-check").returncode == 0
-    box.allow(career=["job-queue"])
+    box.allow(career=["video-eval"])
     # kit has no entry list now, career is fine: both see everything they need.
     assert box.run("--check").returncode == 0
     box.set_config({"agents": {"entries": {"kit": {"skills": []}, "career": {}}}})
     r = box.run("--check")
     assert r.returncode == 1
     assert (
-        '{"agents": {"entries": {"kit": {"skills": ["needs-you", "job-queue"]}}}}'
+        '{"agents": {"entries": {"kit": {"skills": ["needs-you", "video-eval"]}}}}'
         in r.stdout
     )
 
@@ -226,11 +228,11 @@ def test_an_unset_allowlist_reads_as_a_hand_edit(tmp_path):
 def test_a_shadowing_copy_disabled_entry_and_missing_bin_are_drift(tmp_path):
     box = Box(tmp_path)
     assert box.run("apply", "--no-check").returncode == 0
-    shadow = box.ws("career", "job-queue")
+    shadow = box.ws("career", "video-eval")
     shadow.mkdir(parents=True)
-    (shadow / "SKILL.md").write_text("---\nname: job-queue\n---\n")
+    (shadow / "SKILL.md").write_text("---\nname: video-eval\n---\n")
     box.set_config({"skills": {"entries": {"needs-you": {"enabled": False}}}})
-    r = box.run("--check", FAKE_INELIGIBLE="job-queue")
+    r = box.run("--check", FAKE_INELIGIBLE="video-eval")
     assert r.returncode == 1
     lines = {
         ln.split()[0] + " " + ln.split()[1]: ln
@@ -239,10 +241,10 @@ def test_a_shadowing_copy_disabled_entry_and_missing_bin_are_drift(tmp_path):
     }
     assert (
         "loaded from openclaw-workspace, want openclaw-managed"
-        in lines["job-queue @career"]
+        in lines["video-eval @career"]
     )
     assert "disabled (skills.entries.needs-you.enabled)" in lines["needs-you @kit"]
-    assert "not eligible (missing bins whisper)" in lines["job-queue @kit"]
+    assert "not eligible (missing bins whisper)" in lines["video-eval @kit"]
 
 
 def test_a_skill_declared_off_is_drift_while_an_agent_sees_it(tmp_path):
@@ -250,7 +252,7 @@ def test_a_skill_declared_off_is_drift_while_an_agent_sees_it(tmp_path):
     assert box.run("apply", "--no-check").returncode == 0
     r = box.run("--check")
     assert r.returncode == 1 and "agent kit sees it, want off" in r.stdout
-    box.allow(kit=["job-queue"], career=["job-queue"])
+    box.allow(kit=["video-eval"], career=["video-eval"])
     r = box.run("--check")
     assert r.returncode == 0, r.stdout
     assert "installed, off" in r.stdout
@@ -485,7 +487,7 @@ def test_no_gateway_is_exit_3_for_the_check_but_files_still_install(tmp_path):
             "declared twice",
         ),
         (
-            "skills:\n  - {name: job-queue, agent: kit, source: managed, enabled: true, files: {SKILL.md: '0644'}, probe: [{why: x, run: [ls, '{workspace}']}]}\n",
+            "skills:\n  - {name: video-eval, agent: kit, source: managed, enabled: true, files: {SKILL.md: '0644'}, probe: [{why: x, run: [ls, '{workspace}']}]}\n",
             "no {workspace}",
         ),
     ],
@@ -511,7 +513,7 @@ def test_the_check_wrapper_passes_exit_codes_through(tmp_path):
     assert r.returncode == 0
     assert r.stdout.splitlines() == [
         "needs-you\tkit\tworkspace\tenabled",
-        "job-queue\tkit,career\tmanaged\tenabled",
+        "video-eval\tkit,career\tmanaged\tenabled",
     ]
     assert box.run("--bogus", script=CHECK).returncode == 2
 

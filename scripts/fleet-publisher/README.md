@@ -338,12 +338,11 @@ links it (issue 940).
 | `records[].hold` | `null` unless held: `{kind, owner, until, reason}`. `owner` is `captain` (a captain call), `external` (an outside wait), else `firstmate` (parked, or a kind it does not know); `until` and `reason` are the restart condition |
 | `projects[]` | One row per project (see "One row per project"), then `name: "no project"` (`repo: null`) for records without one: `github` (owner/name), `in_flight`, `queued`, `held`, `held_external` (the held ones whose `hold.owner` is `external`: blocked on an outside party, shown as a state and never sent as a message), `last_landed` (`{id, home_id, title, closed, pr_url}` of the latest done record closed in the last 7 days, else `null`), `open_prs` and `open_prs_as_of` (epoch), `plan_url`. Busiest first, "no project" last |
 | `queue` | `count` (open queued records, all homes), `held`, `held_external` (as in `projects[]`), `top` (10: `id`, `home_id`, `title`, `repo`, `priority`, `blocked`, `stalled`), `throughput` (`{days: 7, from, to, days_with_data, merged_prs, runs}` over the 7 whole UTC days before today, from the daily metrics), from which the dashboard computes an ETA |
-| `intake` | The shared job queue's depth: `{waiting, running, done_24h, failed_24h}`, or `null` |
 | `intake_spool` | The intake door's held hand-offs: `{pending, oldest_epoch}` (`pending` = occurrences waiting for the retry, `oldest_epoch` = when the oldest was spooled, `null` when none is), or `null` |
 | `box_dashboard` | The page header's plain link to the Grafana box dashboard: `{title: "Box at a glance", link}`, `link` being `FLEET_GRAFANA_URL` (Grafana's root URL) plus `/d/lifekit-box`; `null` when `FLEET_GRAFANA_URL` is unset, empty or not `https://`. The installer sets it (below, "Box dashboard link") |
 | `how_it_works[]` | `{id, title, url}` for `intake` and `queue-to-merge`: the workflow's vault owner page (`system/workflows/<id>.md`), `url: null` when the vault lacks it |
 | `stalled[]` | The stalled items grouped by owner (see "Stalled items"): one group per configured owner, `{owner, count, items[]}`, or `null` when the thresholds could not be read |
-| `stalled_sources` | Per source (`backlog`, `github`, `jobq`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `learnharness`, `shape`, `doc_door`, `needs_you`, `finance`, `devclaw`, `inbox`, `cron`, `intake_spool`, `intake`): `{read, reason}` (`learnharness` adds `synced_at`, the epoch of the last pull that succeeded; `kit_held`, `unrouted`, `shape`, `doc_door`, `needs_you`, `finance`, `devclaw`, `inbox`, `cron`, `intake_spool` and `intake` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none, and `stalled` and `oldest_stalled`, the count and oldest `at` of the notes past `inbox.hours` (published as `fleet_stalled_items` / `fleet_stalled_oldest_age_seconds{source="note"}`) (`finance` and `intake_spool` add it too, the oldest item's epoch; `intake` adds `stages`, `open` and `oldest` per stage `capture`, `evaluate`, `shape`); `scout_judge` adds `announced`, every announced candidates day, and `lag_days`, the days since the oldest announced day newer than the newest judged day was announced, 0 when the judge is current even if older days stay unjudged (published as `fleet_scout_judge_lag_days`); `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
+| `stalled_sources` | Per source (`backlog`, `github`, `a2a`, `clip`, `scout`, `scout_judge`, `kit_held`, `unrouted`, `installed`, `learnharness`, `shape`, `doc_door`, `needs_you`, `finance`, `devclaw`, `inbox`, `cron`, `intake_spool`): `{read, reason}` (`learnharness` adds `synced_at`, the epoch of the last pull that succeeded; `kit_held`, `unrouted`, `shape`, `doc_door`, `needs_you`, `finance`, `devclaw`, `inbox`, `cron`, `intake_spool` and `intake` add `open`, every listed item, stalled or not; `inbox` adds `oldest` too, the oldest pending note's `at` as epoch seconds, `null` with none, and `stalled` and `oldest_stalled`, the count and oldest `at` of the notes past `inbox.hours` (published as `fleet_stalled_items` / `fleet_stalled_oldest_age_seconds{source="note"}`) (`finance` and `intake_spool` add it too, the oldest item's epoch; `intake` adds `stages`, `open` and `oldest` per stage `capture`, `evaluate`, `shape`); `scout_judge` adds `announced`, every announced candidates day, and `lag_days`, the days since the oldest announced day newer than the newest judged day was announced, 0 when the judge is current even if older days stay unjudged (published as `fleet_scout_judge_lag_days`); `unrouted` adds `ran_at`); `read: false` says why a source contributed nothing (for `clip`, why it read only in part), or `null` with `stalled` |
 | `problems` | The brief's Problems line (below): `{count, shown[], more, line}`, or `null` when there are none |
 | `external_waits[]` | The open issues of the registered projects whose fix waits on someone outside the fleet, oldest first: `{id` (`owner/repo#N`), `github`, `title`, `url`, `blocked_on` (who, from the `blocked-on:` line of the intake door's envelope block, `null` for a labelled one), `since` (the issue's creation, epoch)`}`. An issue is one when the door wrote that line (the agent passed `file_intake`'s `blocked_on`) or it carries a `github.external_labels` label (`blocked-external`). An externally blocked item is a state here, never a stalled row, a Shape row, a problem, a count in the `github-issues` pipeline row, or a message; `[]` when there are none |
 | `clip_queue` | One row per clip channel (see "Clip queue"): `{schema, channels[], egress, queue_run, unavailable[]}`, or `null` when there is no clip queue directory |
@@ -396,7 +395,7 @@ links it (issue 940).
   installer takes as given (set but empty: no link) or, unset, derives as
   `https://<the host's tailnet name>:3000` from `tailscale status --json`
   (`Self.DNSName`, Grafana's tailnet port); no name found, no link.
-- **Intake** runs `jobq.py depth` in the running `openclaw-gateway` container
+- **Intake spool** is read in the running `openclaw-gateway` container
   with `docker exec`. That is the production gateway, found as
   `scripts/lib/openclaw-gateway.sh` finds it: its compose labels plus
   `oneoff=False` and the deploy checkout's compose dir
@@ -434,7 +433,6 @@ line), never a guess.
 | --- | --- | --- | --- | --- |
 | GitHub issue of a registered project (a project whose backlog records name a GitHub repo) | open, no `held_labels` label, not in Shape (the Shape row ages those), not an external wait (`external_waits[]`), no update for 7 days | `github.days`, `github.held_labels`, `github.external_labels` | the issue's `updatedAt` | its `ops`/`dev`/`finance`/`life` label (or `class:<x>`), else `github.repo_owners[<owner/name>]`, else `github.default_owner` (`dev`) |
 | Firstmate backlog record | `in_flight`, no status line for 48 hours (a `queued` record has no worker to write one, so it is never a row: its wait is the queue's, issue 836; held and done keep their own buckets) | `backlog.hours` | the newer of the record's creation date and the last `[at=<epoch>]` in `<home>/state/<id>.status` | `firstmate` |
-| jobq job | attempts exhausted (`attempts` at the queue's `max_attempts`, `failed` or `queued`), or `queued` more than 24 hours | `jobq.waiting_hours` | finish time (exhausted) or `queued_at` | the envelope's `class` when it is an owner, else `firstmate` |
 | A2A thread | open and past its own `deadline`, or no turn for 24 hours | `a2a.idle_hours` | the `deadline`, or the last turn | the thread's `owner` when it is one, else `firstmate` |
 | Clip channel | `buffer_days` under `clip.buffer_floor_days` (1), or no post inside `clip.slot_window_hours` (30; a channel that never posted counts), or a source in `failed/` older than `clip.failed_hours` (72), in `running/` older than `clip.running_hours` (6), or the oldest `pending/` source older than `clip.pending_hours` (168) while the row's `waiting_on` is `none` (the egress is up or unknown; a down egress is its own wait), or a PC hand-off clip lists in `daily-check.json` as `handoffs_stalled` (running past clip's own `pc_handoff_hours`; no key here, the row's threshold is 0). Each rule is its own row (`id` `<channel>:<reason>` for the last four) and a rule whose key is missing is off | `clip.buffer_floor_days`, `clip.slot_window_hours`, `clip.failed_hours`, `clip.running_hours`, `clip.pending_hours` | the last post (or the slot, never posted), or the check time for a short buffer; the oldest source's file time for failed and running; its `added:` time for pending; the oldest hand-off's `running_at` (the check time when it has none or it is unreadable) | `clip.owner` (`firstmate`) |
 | Scout | no new candidates file for `scout.idle_hours` (96) | `scout.idle_hours` | the newest `candidates/*.txt` of `FLEET_SCOUT_STATE`, by modification time | `scout.owner` (`firstmate`) |
@@ -473,11 +471,6 @@ line), never a guess.
   as not read. The body is
   read only for the door's `blocked-on:` line (`external_waits[]`) and is not
   cached.
-- **Jobs** come from `jobq.py list --json` in the gateway (`docker exec`, as
-  intake), read once per run for both these rows and the jobq items (see "Queue
-  items"): one envelope per job, never a label, payload or result.
-  `FLEET_JOBS_CMD` replaces the command (empty skips); unset, it is skipped when
-  `FLEET_INTAKE_CMD` is set.
 - **A2A threads** come from `FLEET_A2A_CMD`, a command printing a JSON list of
   `{thread, owner, deadline, last_turn, state, title}` (times as epoch or ISO;
   a thread whose `state` is completed, failed, canceled or rejected is closed).
@@ -604,8 +597,7 @@ line), never a guess.
 ## Problems (`status_page.problems`)
 
 What is wrong today, computed mechanically from the stalled rows above (stalled
-backlog items, issues, jobs and threads; an exhausted job is the failed
-scheduled job). No new detector: red CI on a default branch is not read by the
+backlog items, issues and threads). No new detector: red CI on a default branch is not read by the
 publisher, so it is not a problem here until a source for it exists.
 
 - **Shape.** `count` (all problems), `shown` (the 3 oldest by first-seen, each
@@ -675,7 +667,6 @@ so the dashboard can link through. Read-only; no store is written.
 | --- | --- | --- | --- | --- |
 | `finance` | `FLEET_FINANCE_CMD`, a command printing a JSON list of `{kind, id, title, acceptance, url, since}` (`kind` one of `alert`, `companion-event`, `thesis-revision`, `recommendation`; the last three keys optional) | `finance` / `finance` | `finance-db` | `url`, else `<kind>/<id>` |
 | `needs-you` | `FLEET_NEEDS_YOU_LEDGER`, the path of Kit's `needs-you/open.json` (the installer's read-only bind, see "Wiring"; `kind` `decision`; a missing file is not read, reason `needs-you ledger missing`) | `kit` / `life` | `needs-you` | the entry `id` |
-| `jobq` | `jobq.py list --json` in the gateway, the same read as the stalled jobs (`FLEET_JOBS_CMD` replaces it); only jobs `queued` or `running`, `kind` the job's kind | the envelope's `owner` (else the skill that answers the job) / its `class` (else `unclear`) | `jobq` | the job id |
 | `doc-door` | `door.py list --json` in the gateway (`FLEET_DOC_DOOR_CMD` overrides; `kind` `document`, `title` the report's, `null` before one is filed) | the entry's `owner` (`reader`) / `life` | `doc-door` | the doc id |
 | `devclaw` | `FLEET_DEVCLAW_CMD`, a command printing devclaw's `devclaw tasks --json` (devclaw#1070): a JSON list of envelopes `{id, kind, store, ref, refs, stage, state, since, owner, class}`; an entry whose `id` is not `devclaw:<id>` or whose `store` is not `devclaw` is skipped | the envelope's `owner` / `class`, as given | `devclaw` | the envelope's `ref` |
 | `unrouted` | `FLEET_UNROUTED_STATE`, the daily unrouted check's `unrouted.json` (`kind` `unrouted`, `title` `<agent> <day>: <quote>`, `origin` the agent, `state` `filed <door receipt>` or `not filed`; the asks and promises of the last 7 days with no receipt; a missing file is not read) | `firstmate` / `unclear` | `unrouted` | the item's fingerprint |
@@ -692,7 +683,7 @@ so the dashboard can link through. Read-only; no store is written.
   the flow it belongs to (`finance`, `life`, `mail-doc`, `build`, `chat-ask`, each
   at version `1`; a job or devclaw envelope that names its own profile, as an
   object or `id@version`, wins, and one without a usable id and version is
-  `null`, never a guessed version; jobq items carry none otherwise). **Every item
+  `null`, never a guessed version). **Every item
   carries every one of those keys, `null` when its source does not hold it:** a
   record without one still publishes, never fails.
   A source's own state is mapped to its A2A name (doc-door `report-pending` ->
@@ -705,21 +696,13 @@ so the dashboard can link through. Read-only; no store is written.
   record carries the ledger entry's own `origin` (`main`, `telegram`, `a2a:<agent>`
   or `subagent`; `null` when the entry has none) and the `acceptance` line "The owner
   answers in Kit's chat", with its options when it has them.
-  A jobq record adds its `stage` (the pipeline stage the item carries, `Capture` to
-  `Learn`; else the queue's own, `queued` or `running`), its `type` when it has one
-  (`idea`, `ask`, `alert`, `scout`, `needs-you`, `doc`), its A2A `state`
-  (`submitted`, `working`), and `fingerprint` and `thread` when its envelope has them;
-  a queued one adds `waiting_on` (`egress`: its probe host must answer through the
-  egress, by default the PC relay; `turn`: it runs when no other job is running;
-  `claim`: a record-only item nobody has claimed) and
-  `waiting`, that reason in one line.
 - **devclaw items** publish the envelope's fields as given: `id` (already
   `devclaw:<id>`), `kind` (`goal`, `task`), `ref`, `refs` (every issue of a
   goal), `stage`, `state`, `owner` and `class`, with `since` turned into the
   page's epoch, plus `origin`, `acceptance`, `fingerprint`, `thread` and `profile` when the
   envelope has them. The export carries no issue text (the issue owns the item),
   so the `title` is the `ref`. The `state` is mapped to its A2A name as above.
-- **Sources.** `item_sources` is `{finance, needs_you, jobq, doc_door, devclaw, unrouted, intake_index}`, each `{read, reason}`
+- **Sources.** `item_sources` is `{finance, needs_you, doc_door, devclaw, unrouted, intake_index}`, each `{read, reason}`
   like `stalled_sources`: unset, the source is `read: false` and says so. An
   unreadable source adds an `errors[]` line; an item matching `CREDENTIAL_RE` is
   withheld and counted in `errors[]`.
@@ -792,15 +775,14 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
   counts only stalled rows of the row's own items, so it never exceeds `count`.
 - `owner` is the `owner` of the row's source in `fleet-stalled.json` (the GitHub
   block's `default_owner`), the same owner its stalled rows carry. It is null when
-  no store of the row has one there (jobq, A2A, the backlog) or when the
+  no store of the row has one there (A2A, the backlog) or when the
   stores name different owners.
 - **Alerts are their own row.** The stalled rows that are signals, not items of a
-  queue (the daily unrouted check's dead-man `no-run`, a job past its attempts,
+  queue (the daily unrouted check's dead-man `no-run`,
   a clip channel's own rules: `no-post`, `buffer-short`, `failed-old`,
   `running-stuck`), count in `alert:capture` (store `stalled-rules`; `stalled`
-  equals `count`), never in the row of the queue they were raised on, and a
-  queued job past its attempts is left out of `ops:build`'s count. The row is
-  read only when the unrouted check, the job queue and the clip queue all are.
+  equals `count`), never in the row of the queue they were raised on. The row is
+  read only when the unrouted check and the clip queue both are.
 - **Unread is never zero.** A row is `read: false` with a `reason` and null
   `count`, `oldest_age_s` and `stalled` when any counted store is unset,
   unreadable or has no adapter yet (a partial sum is never published as the
@@ -821,7 +803,6 @@ read, reason, stalled}`, in stage order, `id` being `<type>:<stage>`:
 | `build:shape` | `backlog-dispatch` (the Shape clock: records and issues with an owner ask, not `ready`) |
 | `build:build` | `gh` (open issues of registered projects, less those in Shape and the external waits), `backlog-dispatch` (queued and in-flight records linking no open issue), `devclaw` (goals and tasks with no ref to an open issue) |
 | `clip:build` | `clip-queue` sources in `pending/` (read only when every channel is) |
-| `ops:build` | `jobq` |
 | `ask:build` | `a2a` open threads |
 | `clip:deliver` | `clip-queue` buffer (`buffer_waiting`); no rule stalls a buffered clip, the channel rules are alerts |
 | `doc:deliver` | `doc-door` |
@@ -864,8 +845,6 @@ what landed in the last 7 days in the owner's terms, not PR titles.
     (the helper is bounded to 50 s); a merged PR's answer is cached in
     `status-goal-prs.json` until it leaves the window, so a backlog converges over a few runs while
     `goal_sources.pr` reads `read: false`.
-  - `item`: a job the queue finished in the window that carries an `acceptance`
-    line (the text), mapped by the `jobq` store, else its class.
   - `clip`: a clip the queue published in the window (`events.jsonl`), mapped by
     the `clip-queue` store; `ref` is its URL. The text is `<channel> clip
     published`, plus `, public <day>` when the upload is scheduled to go public
@@ -875,7 +854,7 @@ what landed in the last 7 days in the owner's terms, not PR titles.
     by the `finance-db` store; `ref` is `<kind>/<id>`.
 - **Withheld.** An outcome that matches `CREDENTIAL_RE` is left out and not
   counted, with one `errors[]` line; the rest of the page still publishes.
-- **Sources.** `goal_sources` is `{page, pr, clip, finance, jobq}`, each `{read, reason}` (`page`: whether the goals page was read for the rank).
+- **Sources.** `goal_sources` is `{page, pr, clip, finance}`, each `{read, reason}` (`page`: whether the goals page was read for the rank).
 - **Schema.** Still `fleet-status-page.v1`: both keys are new optional keys. The
   dashboard's rendering is its own issue.
 

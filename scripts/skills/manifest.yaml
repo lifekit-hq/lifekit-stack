@@ -78,7 +78,6 @@ skills:
 
   # Video evaluation (docs/runbook.md, "Video evaluation"): judges and files
   # links, notes, repos and ideas, and answers a video with the retired reply.
-  # It formats receipts with job-queue's jobq.py, below.
   - name: video-eval
     agent: kit
     source: workspace
@@ -104,16 +103,6 @@ skills:
         url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp
         sha256: 1fa6733c37ea6fb51c99ad8fe785e7b7e5f3246c9b980230329d4fb72ed8d4d6
         mode: "0755"
-
-  # The shared job queue (docs/runbook.md, "Shared job queue"). Its drain is
-  # retired, so nothing runs a queued job.
-  - name: job-queue
-    agent: kit
-    source: managed
-    enabled: true
-    files:
-      SKILL.md: "0644"
-      jobq.py: "0755"
 
   # The document door (docs/runbook.md, "Document door"), in the reader's
   # workspace. Its row and gate are scripts/ensure-doc-door.sh and
