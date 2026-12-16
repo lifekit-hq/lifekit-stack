@@ -4463,6 +4463,14 @@ devclaw, the dashboard) and plain `docker run` containers are named by
 `bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check` is read-only and
 can be run at any later time to confirm the cap still holds.
 
+The cap is the build-cache policy (issue #788). dockerd reads 50GB as 50 GiB
+(53.7 GB), and it is a garbage-collection threshold, not a quota: builds grow
+the cache past it until a GC pass runs, so a `docker buildx du` total above
+the cap is not drift by itself, and neither is a large "Reclaimable" figure,
+which counts every record no running build holds. A failing `--check` is the
+drift signal. `docker builder prune` without `--all` leaves records shared
+with images out of the pass, so it can free 0B while the total is over the cap.
+
 Why the order matters: `live-restore` is on dockerd's SIGHUP reload list and
 `builder.*` is not. A restart before live-restore reads `true` stops every
 container on the box (this stack's `restart: on-failure` services do not come
