@@ -199,7 +199,8 @@ file); rotating that token means recreating `prometheus` too. Check it with
 `logging.consoleStyle`, `diagnostics.otel`, the `diagnostics-prometheus` and
 `diagnostics-otel` plugin enables, memory-core dreaming off, `gateway.auth.rateLimit`, `memory.search`
 (`enabled` + `extraPaths`), `tools.codeMode`, the inbound
-`hooks` block (with `defaultSessionKey`), `session.maintenance`, `browser.noSandbox`, the bootstrap limit, the 5.5 default models and the
+`hooks` block (with `defaultSessionKey`), `session.maintenance`, `browser.noSandbox`, the bootstrap limit, the 5.5 default models,
+the openai provider's runtime pin (`models.providers.openai.agentRuntime`) and the
 reading Telegram door (learnclaw's own bot) - live in
 `compose/openclaw-gateway/platform.patch.json`. On every OpenClaw deploy (see
 [Path-gated OpenClaw deploys](#path-gated-openclaw-deploys)) `deploy.sh`
@@ -386,6 +387,18 @@ more than two dozen model-provider plugins that nothing here routes to.
   from the list changes the plugin set, so the deploy that ships it recreates
   the gateway. Add it back in the same PR that routes an agent to an
   `openai/*` model on that runtime.
+  Keeping it off the list is not enough on its own. A provider or model entry whose
+  `agentRuntime.id` is `codex` makes the gateway enable the plugin anyway: it logs
+  "auto-enabled plugins for this runtime ... codex agent runtime configured".
+  The live config carried `models.providers.openai.agentRuntime.id: "codex"`. While the
+  plugin is enabled this way, every model-runtime publication copies codex's
+  package tree (about 3,800 files) on the gateway's main thread. A secrets reload,
+  a `models.list` and each agent turn all publish. The copy blocked the main
+  thread for 20 to 47 s on a loaded box. That made `openclaw secrets reload`, the
+  deploy's smoke turn and the Prometheus scrape time out. The platform file
+  pins the provider to `openclaw`, because OpenAI on its official endpoint
+  defaults to the codex harness when the key is absent. Change both in the PR
+  that routes an agent to codex.
 - **The non-provider plugins the gateway already runs.** These include
   `telegram`, `memory-core`, both diagnostics exporters, `browser` and
   `github`.
