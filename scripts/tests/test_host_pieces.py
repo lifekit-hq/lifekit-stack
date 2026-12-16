@@ -14,7 +14,6 @@ REPO = Path(__file__).resolve().parents[2]
 PRUNE = REPO / "scripts/media-prune/media-prune.sh"
 PIECES = {
     "media-prune": REPO / "scripts/media-prune",
-    "openclaw-config-sync": REPO / "scripts/sync",
     "lifekit-fleet-publisher": REPO / "scripts/fleet-publisher",
     "lifekit-health-declarations": REPO / "scripts/health",
     "lifekit-identity-backup": REPO / "scripts/identity-backup",

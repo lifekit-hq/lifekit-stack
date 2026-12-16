@@ -57,8 +57,6 @@ units:
     remove_by: 2027-02-26
   - unit: scripts/sync/memory-sync.service
     remove_by: 2027-02-26
-  - unit: scripts/sync/openclaw-config-sync.service
-    remove_by: 2027-02-26
   - unit: scripts/vault-door/lifekit-vault-door-bridge.service
     remove_by: 2027-02-26
   - unit: scripts/yt-tunnel/yt-relay.service
@@ -143,11 +141,6 @@ rows:
     path: /srv/openclaw/config/agents/*/workspace/scout
     format: jsonl
     reason: an agent's scout rejected and source-health logs, rotated by memory-rotate
-    remove_by: 2027-02-26
-  - store: openclaw-config-mirror
-    path: /srv/openclaw-config
-    format: md, json
-    reason: the git checkout openclaw-config-sync mirrors the live config into
     remove_by: 2027-02-26
   - store: fm-home-state
     path: <home>/state

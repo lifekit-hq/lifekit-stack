@@ -814,18 +814,6 @@ if [[ "${MEMORY_SYNC_STATUS}" != 0 ]]; then
   printf '\033[1;31m✗ memory-vault sync: the box has not converged on the repository script and units; apply them with the root step in docs/runbook.md "Memory-vault sync"\033[0m\n' >&2
 fi
 
-# ─── openclaw-config mirror sync: host fact the repo owns, report-only ──────
-#
-# scripts/sync/install-config-sync.sh installs the 15-minute mirror of the
-# live OpenClaw config to the openclaw-config repo (script + units, root).
-# Same shape as the vault sync check above.
-say "openclaw-config mirror sync (host fact, report-only)"
-CONFIG_SYNC_STATUS=0
-bash "${REPO_DIR}/scripts/sync/install-config-sync.sh" --check || CONFIG_SYNC_STATUS=$?
-if [[ "${CONFIG_SYNC_STATUS}" != 0 ]]; then
-  printf '\033[1;31m✗ openclaw-config mirror sync: the box has not converged on the repository script and units; apply them with the root step in docs/runbook.md "openclaw-config mirror"\033[0m\n' >&2
-fi
-
 # ─── Runtime-state rotation: host fact the repo owns, report-only ───────────
 #
 # scripts/rotate/install-memory-rotate.sh installs the monthly memory-rotate

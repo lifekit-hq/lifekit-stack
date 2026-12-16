@@ -5,8 +5,8 @@
 # USER.md is the profile layer: the text of the vault page domains/profile.md,
 # frontmatter stripped. OpenClaw loads both as bootstrap files.
 #
-# No backup is kept: the text is the vault page's, and the openclaw-config
-# mirror's git history holds every version mirrored before. An agent joins
+# No backup is kept: the text is the vault page's, and the git history of the
+# retired lifekit-hq/openclaw-config repo holds every version mirrored before. An agent joins
 # MEMORY_AGENTS only once the facts in its MEMORY.md are confirmed in the vault.
 #
 # Runs as the account that owns the workspaces (lifekit): deploy.sh runs it on

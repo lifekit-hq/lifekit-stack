@@ -216,11 +216,6 @@ bash "$REPO_DIR/scripts/tmp-scratch-policy.sh"
 say "Configuring Docker image + build-cache prune timer"
 bash "$REPO_DIR/scripts/docker-prune-policy.sh"
 
-# ─── openclaw-config sync timer ───────────────────────────────────────────────
-
-say "Installing openclaw-config sync script + systemd units"
-bash "$REPO_DIR/scripts/sync/install-config-sync.sh"
-
 # ─── memory-vault sync timer ──────────────────────────────────────────────────
 # Every 15 minutes, commits the /srv/memory vault, rebases onto its GitHub
 # remote and pushes (scripts/sync/memory-sync.sh). Needs the vault clone and

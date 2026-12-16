@@ -141,10 +141,16 @@ def fake(tmp: Path, name: str, body: str) -> str:
 @pytest.fixture
 def box(tmp_path):
     state = tmp_path / "state"
-    for d in ("agents/kit/agent", "browser/b/user-data/Default/Cache", "logs"):
+    for d in (
+        "agents/kit/agent",
+        "agents/kit/workspace",
+        "browser/b/user-data/Default/Cache",
+        "logs",
+    ):
         (state / d).mkdir(parents=True)
     (state / "openclaw.json").write_text("{}")
     (state / "agents/kit/agent/notes.md").write_text("keep me")
+    (state / "agents/kit/workspace/SOUL.md").write_text("persona")
     (state / "browser/b/user-data/Default/Cache/blob").write_text("cache")
     (state / "logs/gateway.log").write_text("log")
     db = sqlite3.connect(state / "agents/kit/agent/openclaw-agent.sqlite")
@@ -267,6 +273,7 @@ def test_backup_writes_one_encrypted_set_with_a_manifest(box):
     tar_path.write_bytes(plain(set_dir / "openclaw-state.tar.zst.age"))
     members = tarfile.open(tar_path).getnames()
     assert "./openclaw.json" in members and "./agents/kit/agent/notes.md" in members
+    assert "./agents/kit/workspace/SOUL.md" in members
     assert not [m for m in members if "Cache" in m or "logs" in m or ".sqlite" in m]
     # the database travels as a backup-API copy in its own archive
     tar_path.write_bytes(plain(set_dir / "openclaw-sqlite.tar.zst.age"))
@@ -332,6 +339,7 @@ def test_verify_passes_and_says_so(box):
     assert "1 databases pass quick_check" in env["detail"]
     assert "nutrition-claw: 1 files restored, 1 expected" in env["detail"]
     assert "life-state: 1 files restored, 1 expected" in env["detail"]
+    assert "openclaw.json and 1 agent workspace files present" in env["detail"]
     assert KEY_VALUE.decode() not in json.dumps(env) + res.stdout
     assert not list((box.root / "tmp").iterdir()), "scratch left behind"
 
@@ -574,6 +582,29 @@ def test_verify_fails_a_basket_dump_that_does_not_restore(box):
     (env,) = box.posts()
     assert env["level"] == "act" and name in env["headline"]
     assert "the restored basket does not check out" in env["headline"]
+
+
+def test_verify_fails_a_state_restore_without_the_agent_workspaces(box):
+    assert box.run("backup").returncode == 0
+    name = "openclaw-state.tar.zst.age"
+    obj = box.remote / "daily" / WEDNESDAY / name
+    bare = box.root / "bare.tar"
+    with tarfile.open(bare, "w") as tar:
+        tar.add(box.root / "state" / "openclaw.json", arcname="./openclaw.json")
+    data = b"FAKEAGE\n" + bare.read_bytes()
+    obj.write_bytes(data)
+    manifest_path = obj.parent / "MANIFEST.json"
+    manifest = json.loads(manifest_path.read_text())
+    for o in manifest["objects"]:
+        if o["name"] == name:
+            o["bytes"], o["sha256"] = len(data), hashlib.sha256(data).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+    res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z")
+    assert res.returncode == 0, res.stderr
+    (env,) = box.posts()
+    assert env["level"] == "act"
+    assert "the restored openclaw-state does not check out" in env["headline"]
+    assert not list((box.root / "tmp").iterdir()), "scratch left behind"
 
 
 @pytest.mark.parametrize("store", ob.DIR_STORES)
