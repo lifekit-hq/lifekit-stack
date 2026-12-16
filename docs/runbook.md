@@ -5236,6 +5236,87 @@ inactive by design) and the service's result.
 lifekit-reply-pusher.service`. Nothing else depends on it; the mapping can stay (it only
 answers an authorized caller) or be removed through the platform patch.
 
+## GitHub App tokens
+
+One GitHub App is the box's GitHub issuer (issue 934). `scripts/github-app/` is the
+minting step: every 15 minutes `lifekit-github-app-mint.timer` starts a root oneshot
+that signs a JWT with the App key and asks GitHub for one installation token per
+consumer in `consumers.json`, each limited to that consumer's repositories and
+permissions. Tokens live 60 minutes, so a consumer keeps a valid token through up to
+two failed runs in a row; a longer outage leaves it with an expired one. Each lands in
+`/srv/lifekit-secrets/github-app/tokens/<consumer>.token`, replaced atomically, with the
+owner, group and mode its `consumers.json` entry gives (the gateway's is root:lifekit
+0440). A consumer reads the file on each use and never caches it. No personal token is
+involved, and the release App is a different App that is never used here.
+
+### First install (owner, then operator)
+
+Nothing in a deploy installs this; until these steps are done nothing runs.
+
+1. **Owner, in GitHub** (org owner of `lifekit-hq`): create a new GitHub App owned by the
+   org, webhook off, installable only on this account, with the permission set of the
+   issue 790 scout. A token can never exceed the App's own permissions, so every
+   permission in `consumers.json` must be granted here; the shipped `gateway` consumer
+   needs Contents, Issues and Pull requests read. Install it on the selected
+   repositories, `lifekit-stack` first. Note the **App ID** (the App's settings page) and
+   the **installation ID** (the number at the end of the installation's settings URL),
+   and generate a private key (a `.pem` download).
+2. **Operator, in a checkout:** put the key in the master file and move its row in
+   `docs/secrets.md` from "not set yet" to the master table, in one PR:
+   `base64 -w0 <download>.pem` gives the one-line value for
+   `GITHUB_APP_PRIVATE_KEY`, added with `scripts/secrets/edit.sh master`. Delete the
+   download afterwards. `render-stack-env.sh` drops this name, so nothing is rendered.
+3. **Operator, on the box**, after that PR has merged and deployed (root):
+
+   ```bash
+   sudo GITHUB_APP_ID=<app id> GITHUB_APP_INSTALLATION_ID=<installation id> \
+     bash /srv/lifekit-stack/scripts/github-app/install-github-app-mint.sh
+   ```
+
+   It decrypts the key with the invoking operator's age key, checks that openssl can
+   read it, installs the minter root-owned under `/usr/local/libexec/lifekit-github-app/`,
+   enables the timer and mints once.
+
+### Mint and check
+
+- Mint now: `sudo systemctl start lifekit-github-app-mint.service`, then
+  `journalctl -u lifekit-github-app-mint -n 20` shows `<consumer>: refreshed` per
+  consumer. A token is never logged. `GitHub answered 401` is the key or App id;
+  `404` the installation id; `422` a repository or permission the App does not have.
+  A consumer that fails keeps its previous file until that token expires.
+- Prove a token without printing it (lists the repositories it can reach):
+
+  ```bash
+  sudo cat /srv/lifekit-secrets/github-app/tokens/gateway.token \
+    | { read -r t; curl -fsS -K <(printf 'header = "Authorization: Bearer %s"\n' "$t") \
+        https://api.github.com/installation/repositories; } | jq -r '.repositories[].full_name'
+  ```
+
+- A new consumer, or a changed scope, is a reviewed edit of
+  `scripts/github-app/consumers.json`. After it merges, re-run the installer (step 3):
+  the unit reads the installed copy.
+
+### Rotate the key
+
+1. In the App's settings, **Generate a private key**. GitHub keeps the old key valid
+   beside it, so nothing breaks yet.
+2. Replace `GITHUB_APP_PRIVATE_KEY` with the base64 of the new `.pem`
+   (`scripts/secrets/edit.sh master`), merge, and wait for the deploy.
+3. Re-run step 3 of the first install, then confirm a clean mint.
+4. Only then delete the old key in the App's settings, and date the row in
+   `docs/secrets.md`.
+
+### Revoke
+
+- **The key leaked:** delete it in the App's settings. Nothing new can be minted from
+  it; tokens already minted end within the hour. Then rotate as above.
+- **Cut all access now:** suspend or uninstall the App's installation in the org's
+  settings, which revokes the outstanding tokens as well. On the box:
+  `sudo systemctl disable --now lifekit-github-app-mint.timer` and
+  `sudo rm -f /srv/lifekit-secrets/github-app/tokens/*.token`.
+- **One consumer only:** remove its entry from `consumers.json`, merge, re-run the
+  installer, and `sudo rm /srv/lifekit-secrets/github-app/tokens/<consumer>.token`.
+
 ## Vault door
 
 ChatGPT reads and writes the memory vault and nothing else (GitHub is the transport, no MCP

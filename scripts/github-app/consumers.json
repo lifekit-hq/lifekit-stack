@@ -1,0 +1,12 @@
+{
+  "consumers": [
+    {
+      "name": "gateway",
+      "repositories": ["lifekit-stack"],
+      "permissions": {"contents": "read", "issues": "read", "pull_requests": "read"},
+      "owner": "root",
+      "group": "lifekit",
+      "mode": "0440"
+    }
+  ]
+}

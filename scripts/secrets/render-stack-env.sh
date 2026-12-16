@@ -10,8 +10,9 @@
 # /srv/lifekit-secrets/stack.env as root:lifekit 0640 - readable by the deploy
 # account for `docker compose --env-file`, mounted into no container, and
 # outside the OpenClaw state dir. PARKED_* entries (secrets with no consumer,
-# docs/secrets.md) are dropped on the way: the rendered file carries only
-# what compose interpolates.
+# docs/secrets.md) and GITHUB_APP_PRIVATE_KEY (read only by the root-only
+# minting step, scripts/github-app/) are dropped on the way: the rendered file
+# carries only what compose interpolates.
 #
 # Re-run after every merged change to secrets/lifekit.env.sops, then
 # scripts/deploy.sh (or re-run the CI deploy) so the changed services are
@@ -56,6 +57,6 @@ fi
 
 install -d "${INSTALL_OWNER[@]}" -m 0750 "${SECRETS_DIR}"
 "${SOPS}" --decrypt --input-type dotenv --output-type dotenv "${MASTER}" \
-  | grep -v -E '^PARKED_' \
+  | grep -v -E '^(PARKED_|GITHUB_APP_PRIVATE_KEY=)' \
   | install "${INSTALL_OWNER[@]}" -m 0640 /dev/stdin "${OUT}"
 echo "render-stack-env: wrote ${OUT} ($(grep -c -E '^[A-Z]' "${OUT}") entries, mode 0640)"
