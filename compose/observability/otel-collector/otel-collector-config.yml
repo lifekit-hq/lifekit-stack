@@ -89,6 +89,24 @@ processors:
   # needs cumulative ones.
   deltatocumulative:
     max_stale: 24h
+  # deltatocumulative assumes one writer per stream: it drops a delta point
+  # that starts before the stream's first point (older-start) or whose time
+  # is not after the last point it added (out-of-order). Concurrent Claude
+  # Code processes with the same model and attributes write one stream, since
+  # OTEL_METRICS_INCLUDE_SESSION_ID=false keeps a session id off every
+  # Prometheus series, so a process's export that arrived after another
+  # process's later one was dropped. Stamping each delta point with its
+  # arrival time makes the collector that one writer, so every point is
+  # added. The stamp runs after batch, whose single
+  # goroutine hands points on one at a time: two arrivals cannot pass each
+  # other between the stamp and the add. Each point's own export interval is
+  # lost; nothing downstream reads it.
+  transform/delta_arrival:
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(time, Now()) where metric.aggregation_temporality == AGGREGATION_TEMPORALITY_DELTA
+          - set(start_time, time) where metric.aggregation_temporality == AGGREGATION_TEMPORALITY_DELTA
   memory_limiter:
     check_interval: 1s
     limit_mib: 192
@@ -123,7 +141,7 @@ service:
       exporters: [otlp]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, deltatocumulative, batch]
+      processors: [memory_limiter, batch, transform/delta_arrival, deltatocumulative]
       exporters: [prometheus]
     logs:
       # otlp: Claude Code's events (OTEL_LOGS_EXPORTER=otlp, docs/runbook.md

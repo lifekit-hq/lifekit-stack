@@ -9175,7 +9175,7 @@ percent), the transcript share by firstmate + devclaw + openclaw. Their bars do
 not match and are not compared; only firstmate is, as weighted units.
 
 Path: Claude Code (host) -> `127.0.0.1:4318` (otel-collector, loopback bind).
-Metrics -> `metrics` pipeline (`deltatocumulative`) -> `prometheus` exporter
+Metrics -> `metrics` pipeline (arrival-time stamp, `deltatocumulative`) -> `prometheus` exporter
 `:8889` -> Prometheus job `otel-collector-metrics` -> Grafana. Events
 (`OTEL_LOGS_EXPORTER=otlp`) -> `logs` pipeline (`otlp` receiver, next to
 `filelog/docker`) -> Loki. Resource attributes become metric labels (`consumer`,
@@ -9185,6 +9185,23 @@ quota-share's weights in PromQL (input + 5*output + 1.25*cacheCreation +
 cost by `fm_home`. The captain's PC is not measured, as in the script: the
 collector is loopback-only, so the PC needs its own path to 4318 first (a
 follow-up).
+
+Concurrent sessions: with `OTEL_METRICS_INCLUDE_SESSION_ID=false` (step 2),
+every Claude Code process on the same model writes the same delta stream, and
+`deltatocumulative` drops a point that arrives after another process's later
+one (out-of-order or older-start). The `metrics` pipeline therefore stamps each
+delta point with its arrival time first (`transform/delta_arrival`, after
+`batch`), which makes the collector the stream's one writer, so it adds every
+point. Keep the session id off: a session id would put a new series in
+Prometheus for every session, and `increase()` takes a new series' first value
+as its baseline, so each session's first export would go uncounted. The drop
+counters live only on the collector's own `/metrics` (Prometheus does not keep
+them); this prints nothing while it has dropped no point since it started:
+
+```bash
+ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' compose-otel-collector-1 | cut -d' ' -f1)"
+curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoints_dropped'
+```
 
 ### Operator steps
 
