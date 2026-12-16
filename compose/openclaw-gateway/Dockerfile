@@ -68,6 +68,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get update && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/*
 
+# Chromium for the gateway's own browser tool (`openclaw browser`, the
+# capability gauge's browser-vps row). OpenClaw finds /usr/bin/chromium on its
+# own, so no browser.executablePath is set. Debian's package rather than the
+# upstream `-browser` image or a Playwright download: about 130 MiB to fetch
+# where the `-browser` tag adds about 480 MiB compressed, and it comes from
+# Debian's security archive, so every rebuild of this layer (each FROM bump)
+# picks up Chromium's security releases. The container drops every
+# capability, so Chromium cannot set up its own sandbox: platform.patch.json
+# sets browser.noSandbox.
+RUN apt-get update && apt-get install -y --no-install-recommends chromium \
+    && rm -rf /var/lib/apt/lists/*
+
 # The life-state CLI stays entrypoint-installed on every
 # container start (compose/openclaw/docker-compose.yml): it is a host checkout
 # rsync'd under the workspace, not present in the build context, so there is
@@ -107,6 +119,15 @@ USER node
 
 # Fail the build if the node user cannot read the managed settings.
 RUN test -r /etc/claude-code/managed-settings.json
+
+# Fail the build if the node user cannot render a page with that Chromium, the
+# way OpenClaw launches it (headless, no sandbox): a missing shared library or
+# a dropped package fails here instead of at the first browser call. A data:
+# URL, so the check needs no network. The output is captured before the match
+# because `chromium | grep -q` under pipefail fails when grep exits first.
+RUN dom="$(chromium --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+        --dump-dom 'data:text/html,<p>lifekit-browser-check</p>' 2>/dev/null)" \
+    && grep -qF '<p>lifekit-browser-check</p>' <<<"${dom}"
 
 # Agent CLIs (claude-code, clawhub, summarize)
 # are npm-published, so unlike the other skill CLIs above they ARE baked into
