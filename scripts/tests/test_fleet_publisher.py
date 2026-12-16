@@ -4567,10 +4567,10 @@ def test_every_queue_marks_its_aged_items_stalled_with_the_right_owner(homes):
         "dev": ["quiet"],
         "ops": ["o/alpha#1"],
         "finance": ["late"],
-        "life": ["spent"],
-        "firstmate": ["silent", "waiting"],
+        "life": [],
+        "firstmate": ["silent"],
     }
-    assert [g["count"] for g in page["stalled"]] == [1, 1, 1, 1, 2]
+    assert [g["count"] for g in page["stalled"]] == [1, 1, 1, 0, 1]
     # The held issue, the held record, the fresh and the finished never stall.
     flat = {i["id"]: i for g in page["stalled"] for i in g["items"]}
     assert flat["silent"]["reason"] == "no-status-line"
@@ -4578,8 +4578,6 @@ def test_every_queue_marks_its_aged_items_stalled_with_the_right_owner(homes):
     assert flat["silent"]["threshold"] == 48 * 3600
     assert flat["o/alpha#1"]["reason"] == "no-update"
     assert flat["o/alpha#1"]["threshold"] == 7 * DAY
-    assert flat["spent"]["reason"] == "attempts-exhausted"
-    assert flat["waiting"]["reason"] == "waiting"
     assert flat["late"]["reason"] == "past-deadline"
     assert flat["quiet"]["reason"] == "no-turn"
     assert page["stalled_sources"]["a2a"] == {
@@ -4639,7 +4637,7 @@ def test_a_threshold_in_config_changes_the_result_with_no_code_change(homes):
         "dev": [],
         "ops": [],
         "finance": ["late"],
-        "life": ["spent"],
+        "life": [],
         "firstmate": [],
     }
 
@@ -4837,32 +4835,32 @@ def test_four_problems_show_the_three_oldest_and_count_the_rest(homes):
     assert homes.run(vps, **env).returncode == 0
     seen = homes.tmp / "state/problems-seen.json"
     marks = json.loads(seen.read_text())
-    assert len(marks) == 6
+    assert len(marks) == 4
     # age the marks by hand: the first runs saw these days ago
-    for key, days in (("quiet", 9), ("spent", 7), ("o/alpha#1", 6), ("late", 2)):
+    for key, days in (("quiet", 9), ("o/alpha#1", 6), ("late", 2)):
         (hit,) = [k for k in marks if k.endswith(f":{key}")]
         marks[hit]["first_seen"] = NOW - days * DAY
     seen.write_text(json.dumps(marks))
     assert homes.run(vps, **env).returncode == 0
     problems = status(homes)["problems"]
-    assert problems["count"] == 6 and problems["more"] == 3
-    assert [p["id"] for p in problems["shown"]] == ["quiet", "spent", "o/alpha#1"]
-    assert [p["age_days"] for p in problems["shown"]] == [9, 7, 6]
-    assert [p["owner"] for p in problems["shown"]] == ["dev", "life", "ops"]
+    assert problems["count"] == 4 and problems["more"] == 1
+    assert [p["id"] for p in problems["shown"]] == ["quiet", "o/alpha#1", "late"]
+    assert [p["age_days"] for p in problems["shown"]] == [9, 6, 2]
+    assert [p["owner"] for p in problems["shown"]] == ["dev", "ops", "finance"]
     line = problems["line"]
     assert line.startswith("Problems: ") and "\n" not in line
-    assert line.endswith("; +3 more") and line.count("(") == 3
+    assert line.endswith("; +1 more") and line.count("(") == 3
 
 
-def test_exactly_four_problems_say_one_more(homes):
+def test_two_problems_show_both_and_say_no_more(homes):
     vps, env = stalled_world(homes, a2a=False)
     env = {k: v for k, v in env.items() if k != "FLEET_A2A_CMD"}
-    # without threads the world holds spent, waiting, silent, o/alpha#1
+    # without threads the world holds silent and o/alpha#1
     assert homes.run(vps, **env).returncode == 0
     problems = status(homes)["problems"]
-    assert problems["count"] == 4
-    assert len(problems["shown"]) == 3 and problems["more"] == 1
-    assert problems["line"].endswith("; +1 more")
+    assert problems["count"] == 2
+    assert len(problems["shown"]) == 2 and problems["more"] == 0
+    assert "more" not in problems["line"]
 
 
 def test_no_problems_means_no_problems_line(homes):
@@ -7723,7 +7721,6 @@ PIPELINE_IDS = (
     "build:shape",
     "build:build",
     "clip:build",
-    "ops:build",
     "ask:build",
     "clip:deliver",
     "doc:deliver",
@@ -8001,7 +7998,6 @@ def test_a_row_owner_is_the_one_its_stalled_rules_are_configured_with(homes):
     assert got["build:deliver"]["owner"] == "ops"
     assert got["doc:deliver"]["owner"] == "life"
     assert got["build:build"]["owner"] == "dev"
-    assert got["ops:build"]["owner"] is None
     assert got["finance:evaluate"]["owner"] == "finance"
 
 
