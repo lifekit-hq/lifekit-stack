@@ -8957,7 +8957,7 @@ message tool among them, are behind that very server and the run ends in an erro
 nothing and a re-run cannot duplicate a message. The scheduler does not re-run it: a recurring
 job re-runs early only for errors its transient classifier matches (rate limit, overload,
 network, timeout, server error), that classifier has no config key or `cron` flag, and this
-message matches none of them (checked against OpenClaw 2026.12.2, the pinned image, and the
+message matches none of them (checked against OpenClaw 2026.12.2, and the
 same code in 2026.12.4 and 2026.12.6-beta.2). Left alone, the occurrence is lost until the
 next scheduled run (leetcode-daily on 2026-12-07). So the agent working the alert
 re-runs the job once, as the row says; a second MCP-start failure for the same occurrence is
