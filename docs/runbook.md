@@ -2328,8 +2328,10 @@ the one food record; the `nutrition-claw` CLI is no longer installed or called.
   `DJANGO_SETTINGS_MODULE` on the `web` service. The token's owner needs that permission: the
   superuser from `createsuperuser` has it. On a wger bump, check the endpoint still answers
   before merging: run the new image with that directory mounted and log one meal.
-- **Old meals.** `/var/lib/lifekit/state/nutrition-claw` stays on disk and in the off-box backup,
-  mounted read-only in the gateway. Nothing writes it.
+- **Old meals.** `/var/lib/lifekit/state/nutrition-claw` stays on disk and in the off-box backup.
+  It stays mounted writable, so between the deploy and the cutover below Kit keeps logging with
+  the old CLI; the import in step 4 brings those meals over too. After the cutover nothing
+  writes it.
 
 **Cutover, once, after the PR has deployed** (the deploy recreated wger's `web` and the gateway
 and installed the new `wger.py`). As lifekit on the VPS:
@@ -8539,7 +8541,7 @@ Sunday's run goes to `lifekit/weekly/`:
 | `backstage.dump.age` | backstage's Postgres | `pg_dump -Fc` through `docker exec` into compose project `backstage`'s `backstage-db`; skipped (and recorded) where backstage is not deployed |
 | `wger.dump.age` | wger's Postgres (accounts, routines, logged sets) | `pg_dump -Fc` through `docker exec` into compose project `wger`'s `db`; skipped (and recorded) where wger is not deployed |
 | `basket.dump.age` | basket's Postgres (the shared list, passkey accounts) | `pg_dump -Fc` through `docker exec` into compose project `basket`'s `db`; skipped (and recorded) where basket is not deployed |
-| `nutrition-claw.tar.zst.age` | `/var/lib/lifekit/state/nutrition-claw/` (Kit's meal log from before food moved to wger, read-only) | tar + zstd of the whole directory |
+| `nutrition-claw.tar.zst.age` | `/var/lib/lifekit/state/nutrition-claw/` (Kit's meal log from before food moved to wger) | tar + zstd of the whole directory |
 | `life-state.tar.zst.age` | `/var/lib/lifekit/state/life-state/` (Kit's daily state) | tar + zstd of the whole directory |
 | `openclaw-secret-key.tar.age` | `/srv/openclaw/secret-key/` | tar piped into `age`: the key never touches disk in plaintext |
 | `openclaw-sqlite.tar.zst.age` | the state's `*.sqlite` databases | copied with SQLite's backup API (consistent while the gateway writes) into the unit's private `/tmp`, removed after |

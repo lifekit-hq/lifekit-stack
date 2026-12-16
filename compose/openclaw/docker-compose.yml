@@ -310,9 +310,10 @@ services:
       - ${LIFEKIT_GH_CONFIG:-/home/lifekit/.config/gh}:/home/node/.config/gh
       # Host gitconfig (user.name/email) so commits land with the right author.
       - ${LIFEKIT_GITCONFIG:-/home/lifekit/.gitconfig}:/home/node/.gitconfig:ro
-      # Meals logged before food moved to wger. Read-only: `wger.py meals-import`
-      # reads it, nothing writes it (docs/runbook.md, "Kit's food log").
-      - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/nutrition-claw:/home/node/.nutrition-claw:ro
+      # Meals logged before food moved to wger, read by `wger.py meals-import`.
+      # Writable so a Kit whose persona is not cut over yet keeps logging
+      # (docs/runbook.md, "Kit's food log").
+      - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/nutrition-claw:/home/node/.nutrition-claw
       # life-state data store. The CLI defaults to $HOME/.life/state
       # (lifekit-health life-state/src/lib/storage.ts; LIFE_STATE_DIR overrides
       # it, unset here). Without
