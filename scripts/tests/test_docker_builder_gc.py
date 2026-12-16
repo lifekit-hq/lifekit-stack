@@ -1,15 +1,18 @@
-"""Behaviour of scripts/docker-builder-gc.sh's log opts, and the deploy's
-one-time recreate of containers that predate them
+"""Behaviour of scripts/docker-builder-gc.sh's log opts and address pools, and
+the deploy's one-time recreate of containers that predate the log opts
 (recreate_predating_log_opts in scripts/lib/deploy-common.sh).
 
 `docker` is a stub on PATH that answers from files the test writes: running
 container ids, their `docker inspect` JSON, and the log config a container
-created now would get. No test runs a real docker command; daemon.json is a
-temp path (DOCKER_DAEMON_JSON).
+created now would get. Its `docker info` reports the address pools in the
+daemon.json it was pointed at, the way dockerd reports them once restarted on
+that file, unless the test writes the pools a daemon still runs with. No test
+runs a real docker command; daemon.json is a temp path (DOCKER_DAEMON_JSON).
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import subprocess
@@ -37,7 +40,14 @@ GC Policy rule#1:
 DOCKER_STUB = """#!/bin/sh
 echo "docker $*" >> "$DOCKER_LOG"
 case "$1" in
-  info) echo "${LIVE_RESTORE:-true}" ;;
+  info)
+    case "$*" in
+      *DefaultAddressPools*)
+        if [ -f "$STATE/pools" ]; then cat "$STATE/pools"
+        else jq -c '[."default-address-pools"[]? | {Base: .base, Size: .size}] | if . == [] then null else . end' "$DOCKER_DAEMON_JSON"
+        fi ;;
+      *) echo "${LIVE_RESTORE:-true}" ;;
+    esac ;;
   buildx) [ -z "$BUILDX_FAIL" ] || { echo "buildx: boom" >&2; exit 1; }; cat "$STATE/buildx" ;;
   ps) cat "$STATE/ps" 2>/dev/null ;;
   create) [ -z "$CREATE_FAIL" ] || { echo "create: boom" >&2; exit 1; }; echo probe1 ;;
@@ -128,6 +138,43 @@ def test_apply_merges_log_opts_next_to_builder_gc_and_keeps_other_keys(box):
     again = box.run()
     assert again.returncode == 0
     assert "already configured" in again.stdout
+
+
+# Docker's built-in pools: 172.17.0.0/16 to 172.31.0.0/16 as one /16 each and
+# 192.168.0.0/16 in /20s - 31 networks, all lifekit-vps had on 2026-12-16 when
+# a new network failed with "all predefined address pools have been fully
+# subnetted".
+DOCKER_DEFAULT_RANGES = [ipaddress.ip_network(f"172.{i}.0.0/16") for i in range(17, 32)]
+DOCKER_DEFAULT_RANGES.append(ipaddress.ip_network("192.168.0.0/16"))
+
+
+def test_apply_writes_pools_over_dockers_default_ranges_in_24s(box):
+    box.daemon_json.parent.mkdir(parents=True)
+    box.daemon_json.write_text(json.dumps({"dns": ["1.1.1.1"]}))
+
+    result = box.run()
+
+    assert result.returncode == 0, result.stderr
+    pools = json.loads(box.daemon_json.read_text())["default-address-pools"]
+    bases = [ipaddress.ip_network(p["base"]) for p in pools]
+    # Same addresses as Docker's defaults, so whatever trusts container
+    # addresses by range keeps matching; only the network size changes.
+    assert list(ipaddress.collapse_addresses(bases)) == list(
+        ipaddress.collapse_addresses(DOCKER_DEFAULT_RANGES)
+    )
+    assert {p["size"] for p in pools} == {24}
+    assert sum(2 ** (24 - b.prefixlen) for b in bases) == 4096
+
+
+def test_check_fails_while_the_running_daemon_predates_the_pools(box):
+    box.run()
+    box.containers(container("a", opts=LOG_OPTS))
+    (Path(box.env["STATE"]) / "pools").write_text("null\n")
+
+    result = box.run("--check")
+
+    assert result.returncode == 1
+    assert "live daemon: default address pools = null" in result.stdout
 
 
 def test_check_passes_when_file_daemon_and_every_container_match(box):

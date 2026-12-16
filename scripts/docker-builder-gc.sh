@@ -3,9 +3,10 @@
 # cap BuildKit's on-box build cache via dockerd's own builder.gc policy (a size
 # ceiling; the age-based nightly prune in scripts/docker-prune-policy.sh is the
 # complement, not a substitute), keep containers running across the daemon
-# restart that applies it (live-restore), and give every container the same
-# json-file log opts (log-opts, below). Evidence: 179 GB of
-# BuildKit cache accumulated on lifekit-vps from on-box builds by five GitHub
+# restart that applies it (live-restore), give every container the same
+# json-file log opts (log-opts, below), and carve the address space new
+# networks come from into /24s (default-address-pools, below). Evidence: 179 GB
+# of BuildKit cache accumulated on lifekit-vps from on-box builds by five GitHub
 # Actions runners; /etc/docker/daemon.json didn't exist.
 #
 # Three modes:
@@ -13,9 +14,9 @@
 #              (root; bootstrap-vps.sh runs it)
 #   --check    read-only: compare what the running daemon enforces with the
 #              values below — the ceiling from `docker buildx inspect default`,
-#              live-restore from `docker info`, the log opts from every running
-#              json-file container (`docker inspect`) — and require the file
-#              itself to be present (a missing daemon.json is the most broken
+#              live-restore and the address pools from `docker info`, the log
+#              opts from every running json-file container (`docker inspect`) —
+#              and require the file itself to be present (a missing daemon.json is the most broken
 #              state, not a pass, and decides the verdict even when the live
 #              policy cannot be read). Exit 0 match, 1 mismatch, 2 undetermined
 #              (nothing definite known). deploy.sh runs it after `up`, as
@@ -42,6 +43,22 @@
 # compose services get the tag too. Log opts apply at container creation only:
 # after the restart below, deploy.sh recreates its own projects' containers
 # that predate them; other projects on the box need their own recreate.
+#
+# Address pools: with no default-address-pools, dockerd hands every new
+# network a whole /16 from 172.17-31.0.0 or a /20 from 192.168.0.0/16 - 31
+# networks in all, the default bridge included. On 2026-12-16 lifekit-vps held
+# 30 of them and a scratch compose project failed with "all predefined address
+# pools have been fully subnetted"; one more network would have stopped a
+# deploy too. ADDRESS_POOLS keeps exactly those ranges, so anything that
+# trusts Docker's addresses by range (the oc-relay key's from="172.16.0.0/12",
+# for one) still matches, and cuts them into /24s: 254 addresses per network,
+# far above any project on the box, and 4096 networks in all. Existing
+# networks keep their subnets and new ones are placed around them. Like the
+# log opts, the pools apply only after a restart: on SIGHUP dockerd leaves
+# them unchanged (rehearsed on 2026-12-16 in a throwaway docker:29.8.2-dind:
+# after the reload `docker info` still showed no pools and the next network
+# took a /16; after the restart a container on an old /16 network kept its
+# pid and address, and 40 of 40 new networks got non-overlapping /24s).
 #
 # Why 50GB (retuned from 20GB on 2026-09-20): with no daemon.json the ceiling is
 # BuildKit's disk-scaled default Max Used Space — 375.3 GiB on this 503 GB box —
@@ -71,23 +88,25 @@
 # back to 50 GiB. `docker buildx inspect default` prints the ceiling as the
 # "Max Used Space" of the last (All: true) rule — the field --check compares.
 #
-# Idempotent: merges builder.gc + live-restore + log-opts into any existing
-# daemon.json without touching unrelated keys (via `jq`; other log-opts keys
-# stay too), and no-ops (no write) if it's already at the desired value.
+# Idempotent: merges builder.gc + live-restore + log-opts + default-address-pools
+# into any existing daemon.json without touching unrelated keys (via `jq`; other
+# log-opts keys stay too; the pools list is replaced whole), and no-ops (no
+# write) if it's already at the desired value.
 #
 # IMPORTANT: writing this file does not apply it. dockerd only reads
-# builder.* and log-opts at startup (neither is on its SIGHUP reload list), so
-# applying them requires `systemctl restart docker`. Without live-restore that restart stops
-# EVERY container on the host — this stack's services run with
-# restart: on-failure and do not come back on their own, and the other
-# projects on the box (finance-sentry, devclaw, dashboard, xui) go
-# down with them. live-restore IS on the reload list, so the order that avoids
-# the outage is: write this file, `systemctl reload docker` (SIGHUP) and
+# builder.*, log-opts and default-address-pools at startup (none is on its
+# SIGHUP reload list), so applying them requires `systemctl restart docker`.
+# Without live-restore that restart stops EVERY container on the host — this
+# stack's services run with restart: on-failure and do not come back on their
+# own, and the other projects on the box (finance-sentry, devclaw, dashboard,
+# xui) go down with them. live-restore IS on the reload list, so the order that
+# avoids the outage is: write this file, `systemctl reload docker` (SIGHUP) and
 # confirm `docker info` shows live restore enabled, THEN `systemctl restart
-# docker` for the cap. That order was rehearsed on 2026-09-20 in a throwaway
-# docker:29.5.2-dind container and held. docs/runbook.md "Applying the Docker
-# builder cache cap" owns the operator sequence and the evidence behind it,
-# including which part is inferred rather than proven. This script never
+# docker` for the cap, log opts and pools. That order was rehearsed on
+# 2026-09-20 in a throwaway docker:29.5.2-dind container and held.
+# docs/runbook.md "Applying the Docker builder cache cap" owns the operator
+# sequence and the evidence behind it, including which part is inferred rather
+# than proven. This script never
 # reloads or restarts dockerd. The deploy account has no sudo, so deploy.sh
 # only checks (--check) and never writes.
 #
@@ -101,6 +120,9 @@ set -euo pipefail
 DEFAULT_CACHE_CAP=50GB
 # The json-file defaults every container gets at creation (see Log opts above).
 LOG_OPTS='{"tag":"{{.Name}}","max-size":"50m","max-file":"3"}'
+# Docker's built-in default ranges (172.17.0.0/16 to 172.31.0.0/16, and
+# 192.168.0.0/16) in /24s; see Address pools above.
+ADDRESS_POOLS='[{"base":"172.17.0.0/16","size":24},{"base":"172.18.0.0/15","size":24},{"base":"172.20.0.0/14","size":24},{"base":"172.24.0.0/13","size":24},{"base":"192.168.0.0/16","size":24}]'
 
 DAEMON_JSON="${DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}"
 CACHE_CAP="${DOCKER_BUILDER_CACHE_CAP:-${DEFAULT_CACHE_CAP}}"
@@ -156,11 +178,18 @@ log_opts_live() {
 
 check() {
   local inspect want live want_b live_b file_ok=1 lr undetermined="${UNDETERMINED}" stale log_ok=1
+  local pools pools_ok=1 pools_known=1
   if [[ -f "${DAEMON_JSON}" ]]; then
-    echo "  ${DAEMON_JSON}: builder.gc = $(jq -c '.builder.gc // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable), live-restore = $(jq -c '."live-restore" // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable), log-opts = $(jq -c '."log-opts" // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable)"
+    echo "  ${DAEMON_JSON}: builder.gc = $(jq -c '.builder.gc // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable), live-restore = $(jq -c '."live-restore" // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable), log-opts = $(jq -c '."log-opts" // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable), default-address-pools = $(jq -c '."default-address-pools" // "absent"' "${DAEMON_JSON}" 2>/dev/null || echo unreadable)"
     if ! jq -e --argjson opts "${LOG_OPTS}" '(."log-opts" // {}) as $c | $opts | to_entries | all($c[.key] == .value)' \
       "${DAEMON_JSON}" >/dev/null 2>&1; then
       echo "  ${DAEMON_JSON}: log-opts is not the repository value ${LOG_OPTS}"
+      file_ok=0
+      undetermined=1
+    fi
+    if ! jq -e --argjson want "${ADDRESS_POOLS}" '."default-address-pools" == $want' \
+      "${DAEMON_JSON}" >/dev/null 2>&1; then
+      echo "  ${DAEMON_JSON}: default-address-pools is not the repository value ${ADDRESS_POOLS}"
       file_ok=0
       undetermined=1
     fi
@@ -183,6 +212,21 @@ check() {
   fi
   lr="$(docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null || echo unknown)"
   echo "  live daemon: live-restore = ${lr}; repository value = true"
+  # docker info spells the keys Base and Size where daemon.json has base and
+  # size, and prints null for a daemon started without pools.
+  if pools="$(docker info --format '{{json .DefaultAddressPools}}' 2>/dev/null)"; then
+    if jq -e --argjson want "${ADDRESS_POOLS}" '[.[]? | {base: .Base, size: .Size}] == $want' \
+      <<<"${pools}" >/dev/null 2>&1; then
+      echo "  live daemon: default address pools = the repository value"
+    else
+      echo "  live daemon: default address pools = ${pools}; repository value = ${ADDRESS_POOLS}"
+      pools_ok=0
+      undetermined=1
+    fi
+  else
+    echo "  live daemon: could not read the default address pools"
+    pools_known=0
+  fi
   want="${CACHE_CAP}"
   if ! inspect="$(docker buildx inspect default 2>&1)"; then
     echo "  live daemon policy: \`docker buildx inspect default\` failed: ${inspect}"
@@ -206,8 +250,8 @@ check() {
   fi
   # buildx prints 2 decimals (46.57GiB, 47.5GiB), so allow 1% rounding.
   awk -v w="${want_b}" -v l="${live_b}" 'BEGIN { d = w - l; if (d < 0) d = -d; exit !(d <= w / 100) }' || return 1
-  [[ "${lr}" == "true" && "${file_ok}" == 1 ]] || return 1
-  [[ "${log_ok}" == 1 ]] || return "${undetermined}"
+  [[ "${lr}" == "true" && "${file_ok}" == 1 && "${pools_ok}" == 1 ]] || return 1
+  [[ "${log_ok}" == 1 && "${pools_known}" == 1 ]] || return "${undetermined}"
 }
 
 if [[ "${1:-}" == "--check" ]]; then
@@ -228,8 +272,9 @@ else
   existing="{}"
 fi
 
-merged="$(jq --arg cap "$CACHE_CAP" --argjson logopts "$LOG_OPTS" \
+merged="$(jq --arg cap "$CACHE_CAP" --argjson logopts "$LOG_OPTS" --argjson pools "$ADDRESS_POOLS" \
   '."live-restore" = true
+   | ."default-address-pools" = $pools
    | ."log-opts" = ((."log-opts" // {}) + $logopts)
    | .builder //= {} | .builder.gc //= {}
    | .builder.gc.enabled = true
@@ -239,7 +284,7 @@ merged="$(jq --arg cap "$CACHE_CAP" --argjson logopts "$LOG_OPTS" \
   <<<"$existing")"
 
 if [[ "$(jq -Sc . <<<"$existing")" == "$(jq -Sc . <<<"$merged")" ]]; then
-  say "Docker builder GC cap + live-restore + log-opts already configured in $DAEMON_JSON (cap=$CACHE_CAP), skipping"
+  say "Docker builder GC cap + live-restore + log-opts + address pools already configured in $DAEMON_JSON (cap=$CACHE_CAP), skipping"
   exit 0
 fi
 
@@ -251,21 +296,21 @@ chmod 644 "$tmp"
 mv "$tmp" "$DAEMON_JSON"
 trap - EXIT
 
-say "Wrote Docker builder GC cap (cap=$CACHE_CAP) + live-restore + log-opts to $DAEMON_JSON"
+say "Wrote Docker builder GC cap (cap=$CACHE_CAP) + live-restore + log-opts + address pools to $DAEMON_JSON"
 cat <<EOF
 
-NOTE: this only takes effect after dockerd re-reads its config, and the cap
-and the log opts need a restart. Do not run these here — schedule them deliberately and run
-them by hand, in this order (docs/runbook.md):
+NOTE: this only takes effect after dockerd re-reads its config, and the cap,
+the log opts and the address pools need a restart. Do not run these here —
+schedule them deliberately and run them by hand, in this order (docs/runbook.md):
 
     systemctl reload docker                              # SIGHUP: live-restore only
     docker info --format '{{.LiveRestoreEnabled}}'       # must print true before going on
-    systemctl restart docker                             # applies the cap + log opts; containers stay up
+    systemctl restart docker                             # applies the cap, log opts and pools; containers stay up
 
 Then a full deploy recreates this repository's containers with the log opts;
 other projects on the box recreate from their own repos. After that:
 
-    bash scripts/docker-builder-gc.sh --check            # exit 0; Max Used Space at the cap, not 375.3GiB
+    bash scripts/docker-builder-gc.sh --check            # exit 0; Max Used Space at the cap, not 375.3GiB, and the /24 pools live
 
 Restarting BEFORE live-restore reads true stops every container on the host.
 
