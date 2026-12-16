@@ -979,8 +979,8 @@ All run their code from the deploy checkout, so a merge is live on the next run;
 unit files are installed. All have `ProtectSystem=strict` with `/srv/memory` their one vault write
 path, and skip while `/srv/memory` has no clone.
 
-**The weekly model pass.** It succeeds the `memory-vault-cleanup` Kit cron, paused since issue
-801. It runs 20 minutes after the weekly vault audit (`scripts/memory-audit/`, "Weekly vault audit
+**The weekly model pass.** It succeeds the `memory-vault-cleanup` Kit cron, which was still enabled
+until the install step below removed it (live check 2026-12-15; the row had run on 13 Dec). It runs 20 minutes after the weekly vault audit (`scripts/memory-audit/`, "Weekly vault audit
 (host timer)" below) and does the vault design's model jobs, only on the findings that audit just
 wrote (`audits/findings.json`, plus the contradiction candidates and the Rotation section of
 `audits/latest.md`):
@@ -1090,7 +1090,7 @@ under an hour old. A line that fails stays pending for the next tick and fails t
 3. `sudo bash /srv/lifekit-stack/scripts/vault-writer/install-vault-writer.sh`. It finds Claude
    Code as the admin account (`CLAUDE_BIN` overrides), installs the five units and enables both
    timers.
-4. Remove the paused cron row: save it with `docker exec "$GW" openclaw cron list --all --json | jq
+4. Remove the cron row (it was enabled, not paused, on 2026-12-15): save it with `docker exec "$GW" openclaw cron list --all --json | jq
    -c '.jobs[] | select(.name == "memory-vault-cleanup")' > ~/cron-retired-917.jsonl`, then `docker
    exec "$GW" openclaw cron rm <id>` ("Retired cron rows (issue 840)" has the pattern). The manifest
    no longer declares it.
