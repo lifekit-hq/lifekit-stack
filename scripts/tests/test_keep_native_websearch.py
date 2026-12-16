@@ -25,7 +25,9 @@ REPO = Path(__file__).resolve().parents[2]
 PATCHER = REPO / "compose/openclaw-gateway/keep-native-websearch.py"
 FIXTURE = REPO / "scripts/tests/fixtures/openclaw-2026.12.2-managed-native-tools.mjs"
 
-needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+needs_node = pytest.mark.skipif(
+    shutil.which("node") is None, reason="node not installed"
+)
 
 # The block's free names: o = sender-restricted turn, s = delegated execution,
 # n and r = the policy and kept-tool results it assigns. The two helpers stand
@@ -54,7 +56,10 @@ READ_CAP = {"native": [], "openClaw": ["read"]}
 
 def run_patcher(dist: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(PATCHER), str(dist)], capture_output=True, text=True, check=False
+        [sys.executable, str(PATCHER), str(dist)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -70,7 +75,12 @@ def dist_tree(tmp_path: Path, block: str) -> Path:
 
 def launched_native_tools(block: str, **turn) -> list[str]:
     out = subprocess.run(
-        [shutil.which("node"), "-e", HARNESS.replace("%BLOCK%", block), json.dumps(turn)],
+        [
+            shutil.which("node"),
+            "-e",
+            HARNESS.replace("%BLOCK%", block),
+            json.dumps(turn),
+        ],
         capture_output=True,
         text=True,
         check=True,
