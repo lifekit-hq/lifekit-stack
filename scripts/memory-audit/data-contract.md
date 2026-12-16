@@ -7,7 +7,7 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## lifekit-vault-audit.service
 
-The audit logic is the vault's own `bin/audit.sh`. Its live data-flow discovery lists
+The audit logic is the vault's own `bin/rotate.sh`, `bin/index.sh` and `bin/report.sh`. Its live data-flow discovery lists
 `/var/lib/lifekit*`, `~/.local/state`, `~/clip-data` and each firstmate home's `state/` and
 `data/` (names only), and failures go to notify-relay over `docker exec`.
 
@@ -21,7 +21,7 @@ The audit logic is the vault's own `bin/audit.sh`. Its live data-flow discovery 
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| vault | `/srv/memory` | md | bin/audit.sh --rotate --log (audits/latest.md, its rotation and log) |
+| vault | `/srv/memory` | md | bin/rotate.sh --apply (rotation), bin/index.sh (index.md), bin/report.sh --log (audits/latest.md, audits/findings.json, log.md line) |
 
 ### Never touches
 

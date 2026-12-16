@@ -301,9 +301,10 @@ say "Installing vault door script + systemd units"
 ADMIN_USER="$ADMIN_USER" FM_HOME="${FM_HOME:-}" bash "$REPO_DIR/scripts/vault-door/install-vault-door.sh"
 
 # ─── Weekly vault audit ───────────────────────────────────────────────────────
-# Sunday 03:30 London, runs the vault's bin/audit.sh --rotate --log through
-# scripts/memory-audit/ and tells the owner through notify-relay. Replaces the
-# OpenClaw cron memory_vault_audit; skipped while there is no vault clone. See
+# Sunday 03:30 London, runs the vault's bin/rotate.sh --apply, bin/index.sh and
+# bin/report.sh --log through scripts/memory-audit/ and tells the owner through
+# notify-relay. Replaces the OpenClaw cron memory_vault_audit; skipped while
+# there is no vault clone. See
 # docs/runbook.md "Weekly vault audit (host timer)".
 
 say "Installing vault-audit systemd units"
