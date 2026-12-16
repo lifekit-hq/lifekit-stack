@@ -4276,6 +4276,25 @@ always on `workflow_dispatch` or a manual `bash scripts/deploy.sh`
   keep running as they are. A gateway that is down stays down until an OpenClaw
   deploy (dispatch CI or run `scripts/deploy.sh`).
 
+## Deploy log masking
+
+This repository is public, so the Deploy to VPS job log is too. The CI Deploy
+step (`.github/workflows/ci.yml`) pipes `deploy.sh`'s stdout and stderr through
+a `sed` that rewrites two kinds of personal identifier before a line reaches
+GitHub:
+
+- an email address becomes `<email>`. OpenClaw names an OAuth auth profile by
+  its account, so `openclaw secrets audit` and `openclaw doctor` print
+  `openai:<email>`;
+- a chat peer id after `:direct:`, `:group:`, `:channel:` or `:dm:` becomes
+  `<id>`, as in doctor's `agent:kit:telegram:direct:<id>`.
+
+To see a real value, run the command that printed it on the VPS, for example
+`docker exec openclaw-openclaw-gateway-1 openclaw secrets audit --allow-exec`;
+a manual `bash scripts/deploy.sh` there prints unmasked, to your own terminal.
+A new kind of identifier in deploy output gets its own `-e` rule in that step
+and a case in `scripts/tests/test_ci_deploy_log_mask.py`.
+
 ## Recurring openclaw CLI calls (idle CPU)
 
 Every `openclaw` CLI call on the box is a `docker exec <gateway> openclaw ...`.

@@ -244,9 +244,21 @@ jobs:
           # list and the gate: scripts/lib/openclaw-paths.sh, decided inside
           # deploy.sh). workflow_dispatch deploys everything.
           LIFEKIT_DEPLOY_OPENCLAW: ${{ github.event_name == 'push' && 'auto' || 'always' }}
+        # This repository is public, so this log is too. OpenClaw's secrets
+        # audit and doctor name an OAuth auth profile by its account email
+        # (`openai:<address>`), and doctor names a Telegram direct chat by the
+        # person's user id; the sed masks both before a line leaves the box
+        # (docs/runbook.md "Deploy log masking"). It lives in this step, not in
+        # scripts/, because the step starts before deploy.sh pulls the commit
+        # it deploys. An address's last label must be letters, so a version pin
+        # such as codex@2026.12.2 is not taken for one. The step's default shell
+        # has no pipefail, without which a failed deploy would end green.
         run: |
+          set -o pipefail
           cd /srv/lifekit-stack
-          bash scripts/deploy.sh
+          bash scripts/deploy.sh 2>&1 | sed -u -E \
+            -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/<email>/g' \
+            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g'
 
       - name: Smoke check
         if: steps.superseded.outputs.skip != 'true'
