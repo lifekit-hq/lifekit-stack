@@ -267,6 +267,11 @@ file appears in one of the two inventory tables.
    the named keys, at run time, held in memory (never `EnvironmentFile=` for
    the whole file, never a copy on disk, never in a log or a URL it prints),
    and its row names it as a consumer (the reply pusher is the one such unit).
+   The exception is a root host unit whose key must stay out of the
+   group-readable `stack.env`: the render drops the name, the unit's installer
+   decrypts it with an operator key into a root-only file (0600) under
+   `/srv/lifekit-secrets/`, a rotation re-runs that installer, and its row says
+   so (the GitHub App minting step, `GITHUB_APP_PRIVATE_KEY`).
 3. No consumer? `PARKED_` prefix, master, a row above, and a date by which it
    gets a consumer or is deleted.
 
