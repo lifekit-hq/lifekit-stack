@@ -30,7 +30,6 @@ def test_gateway_start_clears_stale_browser_locks(tmp_path: Path) -> None:
         "claude",
         "clawhub",
         "summarize",
-        "nutrition-claw",
         "life-state",
         "npm",
     ):

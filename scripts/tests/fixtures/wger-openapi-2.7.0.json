@@ -2310,6 +2310,599 @@
      }
     },
     "type": "object"
+   },
+   "PaginatedIngredientList": {
+    "type": "object",
+    "required": [
+     "count",
+     "results"
+    ],
+    "properties": {
+     "count": {
+      "type": "integer",
+      "example": 123
+     },
+     "next": {
+      "type": "string",
+      "nullable": true,
+      "format": "uri",
+      "example": "http://api.example.org/accounts/?offset=400&limit=100"
+     },
+     "previous": {
+      "type": "string",
+      "nullable": true,
+      "format": "uri",
+      "example": "http://api.example.org/accounts/?offset=200&limit=100"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Ingredient"
+      }
+     }
+    }
+   },
+   "PaginatedLogItemList": {
+    "type": "object",
+    "required": [
+     "count",
+     "results"
+    ],
+    "properties": {
+     "count": {
+      "type": "integer",
+      "example": 123
+     },
+     "next": {
+      "type": "string",
+      "nullable": true,
+      "format": "uri",
+      "example": "http://api.example.org/accounts/?offset=400&limit=100"
+     },
+     "previous": {
+      "type": "string",
+      "nullable": true,
+      "format": "uri",
+      "example": "http://api.example.org/accounts/?offset=200&limit=100"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/LogItem"
+      }
+     }
+    }
+   },
+   "LogItem": {
+    "type": "object",
+    "description": "LogItem serializer",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "plan": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Nutrition plan"
+     },
+     "meal": {
+      "type": "string",
+      "format": "uuid",
+      "nullable": true
+     },
+     "ingredient": {
+      "type": "integer"
+     },
+     "weight_unit": {
+      "type": "integer",
+      "nullable": true
+     },
+     "datetime": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Date and Time (Approx.)"
+     },
+     "amount": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,4}(?:\\.\\d{0,2})?$"
+     }
+    },
+    "required": [
+     "amount",
+     "ingredient",
+     "plan"
+    ]
+   },
+   "Ingredient": {
+    "type": "object",
+    "description": "Ingredient serializer",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "readOnly": true
+     },
+     "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "readOnly": true
+     },
+     "remote_id": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 200
+     },
+     "source_name": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 200
+     },
+     "source_url": {
+      "nullable": true,
+      "title": "Link",
+      "description": "Link to product",
+      "oneOf": [
+       {
+        "type": "string",
+        "format": "uri",
+        "maxLength": 200
+       },
+       {
+        "type": "string",
+        "maxLength": 0
+       }
+      ]
+     },
+     "code": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 200
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 3
+     },
+     "common_name": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 200
+     },
+     "brand": {
+      "type": "string",
+      "nullable": true,
+      "title": "Brand name of product",
+      "maxLength": 200
+     },
+     "created": {
+      "type": "string",
+      "format": "date-time",
+      "readOnly": true,
+      "title": "Date"
+     },
+     "last_update": {
+      "type": "string",
+      "format": "date-time",
+      "readOnly": true,
+      "title": "Date"
+     },
+     "last_imported": {
+      "type": "string",
+      "format": "date-time",
+      "readOnly": true,
+      "nullable": true,
+      "title": "Date"
+     },
+     "energy": {
+      "type": "integer",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "format": "int64",
+      "description": "In kcal per 100g"
+     },
+     "protein": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "carbohydrates": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "carbohydrates_sugar": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "title": "Sugar content in carbohydrates",
+      "description": "In g per 100g of product"
+     },
+     "fat": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "fat_saturated": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "title": "Saturated fat content in fats",
+      "description": "In g per 100g of product"
+     },
+     "fiber": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "description": "In g per 100g of product"
+     },
+     "sodium": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "description": "In g per 100g of product"
+     },
+     "is_vegan": {
+      "type": "boolean",
+      "nullable": true,
+      "title": "Vegan",
+      "description": "Whether the ingredient is suitable for a vegan diet"
+     },
+     "is_vegetarian": {
+      "type": "boolean",
+      "nullable": true,
+      "title": "Vegetarian",
+      "description": "Whether the ingredient is suitable for a vegetarian diet"
+     },
+     "weight_units": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/IngredientWeightUnit"
+      }
+     },
+     "nutriscore": {
+      "nullable": true,
+      "title": "Nutri-Score",
+      "description": "Nutri-Score grade from Open Food Facts\n\n* `a` - A\n* `b` - B\n* `c` - C\n* `d` - D\n* `e` - E",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/NutriscoreEnum"
+       },
+       {
+        "$ref": "#/components/schemas/BlankEnum"
+       },
+       {
+        "$ref": "#/components/schemas/NullEnum"
+       }
+      ]
+     },
+     "license": {
+      "type": "integer"
+     },
+     "license_title": {
+      "type": "string",
+      "title": "The original title of this object, if available",
+      "maxLength": 300
+     },
+     "license_object_url": {
+      "title": "Link to original object, if available",
+      "oneOf": [
+       {
+        "type": "string",
+        "format": "uri",
+        "maxLength": 200
+       },
+       {
+        "type": "string",
+        "maxLength": 0
+       }
+      ]
+     },
+     "license_author": {
+      "type": "string",
+      "title": "Author(s)",
+      "description": "If you are not the author, enter the name or source here.",
+      "maxLength": 3500
+     },
+     "license_author_url": {
+      "title": "Link to author profile, if available",
+      "oneOf": [
+       {
+        "type": "string",
+        "format": "uri",
+        "maxLength": 200
+       },
+       {
+        "type": "string",
+        "maxLength": 0
+       }
+      ]
+     },
+     "license_derivative_source_url": {
+      "title": "Link to the original source, if this is a derivative work",
+      "description": "Note that a derivative work is one which is not only based on a previous work, but which also contains sufficient new, creative content to entitle it to its own copyright.",
+      "oneOf": [
+       {
+        "type": "string",
+        "format": "uri",
+        "maxLength": 200
+       },
+       {
+        "type": "string",
+        "maxLength": 0
+       }
+      ]
+     },
+     "language": {
+      "type": "integer",
+      "readOnly": true
+     }
+    },
+    "required": [
+     "carbohydrates",
+     "created",
+     "energy",
+     "fat",
+     "id",
+     "language",
+     "last_imported",
+     "last_update",
+     "name",
+     "protein",
+     "uuid",
+     "weight_units"
+    ]
+   },
+   "BlankEnum": {
+    "enum": [
+     ""
+    ]
+   },
+   "LogItemRequest": {
+    "type": "object",
+    "description": "LogItem serializer",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "plan": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Nutrition plan"
+     },
+     "meal": {
+      "type": "string",
+      "format": "uuid",
+      "nullable": true
+     },
+     "ingredient": {
+      "type": "integer"
+     },
+     "weight_unit": {
+      "type": "integer",
+      "nullable": true
+     },
+     "datetime": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Date and Time (Approx.)"
+     },
+     "amount": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,4}(?:\\.\\d{0,2})?$"
+     }
+    },
+    "required": [
+     "amount",
+     "ingredient",
+     "plan"
+    ]
+   },
+   "LifekitIngredientRequest": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 200
+     },
+     "energy": {
+      "type": "integer",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "format": "int64",
+      "description": "In kcal per 100g"
+     },
+     "protein": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "carbohydrates": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "carbohydrates_sugar": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "title": "Sugar content in carbohydrates",
+      "description": "In g per 100g of product"
+     },
+     "fat": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "fat_saturated": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "title": "Saturated fat content in fats",
+      "description": "In g per 100g of product"
+     },
+     "fiber": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "description": "In g per 100g of product"
+     },
+     "sodium": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "description": "In g per 100g of product"
+     }
+    },
+    "required": [
+     "carbohydrates",
+     "energy",
+     "fat",
+     "name",
+     "protein"
+    ]
+   },
+   "LifekitIngredient": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "readOnly": true
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 3
+     },
+     "energy": {
+      "type": "integer",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "format": "int64",
+      "description": "In kcal per 100g"
+     },
+     "protein": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "carbohydrates": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "carbohydrates_sugar": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "title": "Sugar content in carbohydrates",
+      "description": "In g per 100g of product"
+     },
+     "fat": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "description": "In g per 100g of product"
+     },
+     "fat_saturated": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "title": "Saturated fat content in fats",
+      "description": "In g per 100g of product"
+     },
+     "fiber": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "description": "In g per 100g of product"
+     },
+     "sodium": {
+      "type": "string",
+      "format": "decimal",
+      "pattern": "^-?\\d{0,3}(?:\\.\\d{0,3})?$",
+      "nullable": true,
+      "description": "In g per 100g of product"
+     }
+    },
+    "required": [
+     "carbohydrates",
+     "energy",
+     "fat",
+     "id",
+     "name",
+     "protein"
+    ]
+   },
+   "NutriscoreEnum": {
+    "enum": [
+     "a",
+     "b",
+     "c",
+     "d",
+     "e"
+    ],
+    "type": "string",
+    "description": "* `a` - A\n* `b` - B\n* `c` - C\n* `d` - D\n* `e` - E"
+   },
+   "IngredientWeightUnit": {
+    "type": "object",
+    "description": "IngredientWeightUnit serializer",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "readOnly": true
+     },
+     "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "readOnly": true
+     },
+     "ingredient": {
+      "type": "integer",
+      "readOnly": true
+     },
+     "gram": {
+      "type": "integer",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "format": "int64",
+      "title": "Amount in grams"
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 200
+     }
+    },
+    "required": [
+     "gram",
+     "id",
+     "ingredient",
+     "name",
+     "uuid"
+    ]
    }
   }
  },
@@ -5271,7 +5864,717 @@
      "workoutsession"
     ]
    }
+  },
+  "/api/v2/nutritiondiary/": {
+   "get": {
+    "operationId": "nutritiondiary_list",
+    "description": "API endpoint for a meal log item",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "amount",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "datetime",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "datetime__date",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "datetime__gt",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "datetime__gte",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "datetime__lt",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "datetime__lte",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "ingredient",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "limit",
+      "required": false,
+      "in": "query",
+      "description": "Number of results to return per page.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "offset",
+      "required": false,
+      "in": "query",
+      "description": "The initial index from which to return the results.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "ordering",
+      "required": false,
+      "in": "query",
+      "description": "Which field to use when ordering the results.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "plan",
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "in": "query",
+      "name": "weight_unit",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "tags": [
+     "nutritiondiary"
+    ],
+    "security": [
+     {
+      "cookieAuth": []
+     },
+     {
+      "tokenAuth": []
+     },
+     {
+      "headlessJwtAuth": []
+     },
+     {
+      "oidcAuth": []
+     },
+     {
+      "jwtAuth": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PaginatedLogItemList"
+        }
+       }
+      },
+      "description": ""
+     }
+    }
+   },
+   "post": {
+    "operationId": "nutritiondiary_create",
+    "description": "API endpoint for a meal log item",
+    "tags": [
+     "nutritiondiary"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LogItemRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "cookieAuth": []
+     },
+     {
+      "tokenAuth": []
+     },
+     {
+      "headlessJwtAuth": []
+     },
+     {
+      "oidcAuth": []
+     },
+     {
+      "jwtAuth": []
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LogItem"
+        }
+       }
+      },
+      "description": ""
+     }
+    }
+   }
+  },
+  "/api/v2/nutritiondiary/{id}/": {
+   "delete": {
+    "operationId": "nutritiondiary_destroy",
+    "description": "API endpoint for a meal log item",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "description": "A UUID string identifying this log item.",
+      "required": true
+     }
+    ],
+    "tags": [
+     "nutritiondiary"
+    ],
+    "security": [
+     {
+      "cookieAuth": []
+     },
+     {
+      "tokenAuth": []
+     },
+     {
+      "headlessJwtAuth": []
+     },
+     {
+      "oidcAuth": []
+     },
+     {
+      "jwtAuth": []
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No response body"
+     }
+    }
+   }
+  },
+  "/api/v2/ingredient/": {
+   "get": {
+    "operationId": "ingredient_list",
+    "description": "API endpoint for ingredient objects. For a read-only endpoint with all\nthe information of an ingredient, see /api/v2/ingredientinfo/",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "carbohydrates",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carbohydrates_sugar",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "code",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "created",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "created__gt",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "created__lt",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "energy",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "fat",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "fat_saturated",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "fiber",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "id",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "id__gt",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "id__gte",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "id__in",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "integer"
+       }
+      },
+      "description": "Multiple values may be separated by commas.",
+      "explode": false,
+      "style": "form"
+     },
+     {
+      "in": "query",
+      "name": "id__lt",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "id__lte",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "is_vegan",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "is_vegetarian",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "language",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "language__code",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Filter by language code. Multiple values may be separated by commas. Unknown codes are ignored."
+     },
+     {
+      "in": "query",
+      "name": "language__in",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "integer"
+       }
+      },
+      "description": "Multiple values may be separated by commas.",
+      "explode": false,
+      "style": "form"
+     },
+     {
+      "in": "query",
+      "name": "last_imported",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "last_imported__gt",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "last_imported__lt",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "last_update",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "last_update__gt",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "last_update__lt",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "license",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "license_author",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "required": false,
+      "in": "query",
+      "description": "Number of results to return per page.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "name",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "name__search",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "nutriscore",
+      "schema": {
+       "type": "string",
+       "nullable": true,
+       "title": "Nutri-Score",
+       "enum": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+       ]
+      },
+      "description": "Nutri-Score grade from Open Food Facts\n\n* `a` - A\n* `b` - B\n* `c` - C\n* `d` - D\n* `e` - E"
+     },
+     {
+      "in": "query",
+      "name": "nutriscore__gt",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "nutriscore__gte",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "nutriscore__in",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "description": "Multiple values may be separated by commas.",
+      "explode": false,
+      "style": "form"
+     },
+     {
+      "in": "query",
+      "name": "nutriscore__lt",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "nutriscore__lte",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "offset",
+      "required": false,
+      "in": "query",
+      "description": "The initial index from which to return the results.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "ordering",
+      "required": false,
+      "in": "query",
+      "description": "Which field to use when ordering the results.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "protein",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sodium",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "source_name",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "uuid",
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "tags": [
+     "ingredient"
+    ],
+    "security": [
+     {
+      "cookieAuth": []
+     },
+     {
+      "tokenAuth": []
+     },
+     {
+      "headlessJwtAuth": []
+     },
+     {
+      "oidcAuth": []
+     },
+     {
+      "jwtAuth": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PaginatedIngredientList"
+        }
+       }
+      },
+      "description": ""
+     }
+    }
+   }
+  },
+  "/api/v2/ingredient/{id}/": {
+   "get": {
+    "operationId": "ingredient_retrieve",
+    "description": "API endpoint for ingredient objects. For a read-only endpoint with all\nthe information of an ingredient, see /api/v2/ingredientinfo/",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "schema": {
+       "type": "integer"
+      },
+      "description": "A unique integer value identifying this ingredient.",
+      "required": true
+     }
+    ],
+    "tags": [
+     "ingredient"
+    ],
+    "security": [
+     {
+      "cookieAuth": []
+     },
+     {
+      "tokenAuth": []
+     },
+     {
+      "headlessJwtAuth": []
+     },
+     {
+      "oidcAuth": []
+     },
+     {
+      "jwtAuth": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ingredient"
+        }
+       }
+      },
+      "description": ""
+     }
+    }
+   }
+  },
+  "/api/v2/lifekit-ingredient/": {
+   "post": {
+    "operationId": "lifekit_ingredient_create",
+    "tags": [
+     "lifekit-ingredient"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LifekitIngredientRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "tokenAuth": []
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LifekitIngredient"
+        }
+       }
+      },
+      "description": ""
+     }
+    }
+   }
   }
  },
- "x-fixture": "Subset of GET /api/v2/schema?format=json from the live wger 2.7.0 instance (read-only, 2026-11-23; nutritionplan, weightentry and the userprofile PATCH added 2026-11-25 from the same instance via `manage.py spectacular`): only the paths and schemas skills/workout-log/wger.py uses. Regenerate on a wger bump."
+ "x-fixture": "Subset of GET /api/v2/schema?format=json from the live wger 2.7.0 instance (read-only, 2026-11-23; nutritionplan, weightentry and the userprofile PATCH added 2026-11-25 from the same instance via `manage.py spectacular`): only the paths and schemas skills/workout-log/wger.py uses. nutritiondiary, ingredient and lifekit-ingredient added 2026-12-16 from a throwaway wger/server:2.7.0 running compose/wger/lifekit/. Regenerate on a wger bump."
 }

@@ -4,8 +4,8 @@
 # gateway lists under `openclaw mcp list`.
 #
 # Health is not a module here: the Kit agent runs it as bash. workout-log (a
-# skill) logs and reads gym sessions in wger, nutrition-claw (a CLI) logs food
-# and macros, and life-state (a CLI) keeps the daily mood, energy, soreness and
+# skill) logs and reads gym sessions and food (calories and macros) in wger, and
+# life-state (a CLI) keeps the daily mood, energy, soreness and
 # sleep check-in. The health-claw MCP wrapper was removed in the v2 cutover, so
 # nothing below points at it.
 #

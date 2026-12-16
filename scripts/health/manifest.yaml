@@ -6,12 +6,12 @@
 #         the one block that declares the values (```yaml health-declared).
 #         Its format: docs/runbook.md "Health declarations check".
 # copies  one row per copy, read with `reader`:
-#   nutrition-claw  `command`, run in the gateway container
 #   wger-goals      `query`, one JSON object of the current nutrition plan's goals
 #   wger-routine    `query`, the current routine's training days as JSON
 # wger    where the two queries run; a box with no container of that compose
 #         project has no wger copy.
 # fields  <field of the copy>: <key under `nutrition:` in the block>
+# page_only  keys the block may declare that no copy holds
 # fix     printed for a copy that drifted; never holds a value
 #
 # The queries run in the wger database container in a read-only session (the API
@@ -29,20 +29,10 @@ wger:
   database: wger
   user: wger
 
-copies:
-  - name: nutrition-claw goals
-    reader: nutrition-claw
-    command: [nutrition-claw, goals, get]
-    fields:
-      calories_kcal: calories_kcal
-      protein_g: protein_g
-      carbs_g: carbs_g
-      fiber_g: fiber_g
-      sugar_g: sugar_g
-      fat_g: fat_g
-      sat_fat_g: sat_fat_g
-    fix: ask Kit, or in the gateway container
+# wger's plan has no goal for these; Kit reads them from the page.
+page_only: [sugar_g, sat_fat_g]
 
+copies:
   # The current plan: the latest start among those whose dates cover today and
   # that hold at least one goal. A logging-only plan holds no copy of a target.
   - name: wger nutrition plan

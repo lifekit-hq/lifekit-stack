@@ -33,8 +33,7 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
-GATEWAY_LIB = HERE.parent / "lib" / "openclaw-gateway.sh"
-READERS = ("nutrition-claw", "wger-goals", "wger-routine")
+READERS = ("wger-goals", "wger-routine")
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 FULL_WEEKDAYS = tuple(
     f"{d}day" for d in ("mon", "tues", "wednes", "thurs", "fri", "satur", "sun")
@@ -70,7 +69,6 @@ def load_manifest(path: Path) -> dict:
             if reader not in READERS:
                 raise BadManifest(f"{name}: unknown reader {reader!r}")
             needs = {
-                "nutrition-claw": ("command", "fields", "fix"),
                 "wger-goals": ("query", "fields", "fix"),
                 "wger-routine": ("query", "fix"),
             }[reader]
@@ -83,7 +81,8 @@ def load_manifest(path: Path) -> dict:
 
 
 def target_keys(manifest: dict) -> set[str]:
-    return {key for c in manifest["copies"] for key in c.get("fields", {}).values()}
+    copied = {key for c in manifest["copies"] for key in c.get("fields", {}).values()}
+    return copied | set(manifest.get("page_only", ()))
 
 
 def is_number(value: object) -> bool:
@@ -164,28 +163,6 @@ def run(argv: list[str], what: str, stdin: str | None = None) -> str:
     return res.stdout
 
 
-def gateway_id() -> str:
-    res = subprocess.run(
-        [
-            "bash",
-            "-c",
-            'source "$1" && openclaw_gateway_id',
-            "gateway",
-            str(GATEWAY_LIB),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=EXEC_TIMEOUT,
-        check=False,
-    )
-    if res.returncode != 0:
-        # The helper's own message: container names, never a value.
-        raise Unavailable(res.stderr.strip() or "cannot find the gateway container")
-    if not res.stdout.strip():
-        raise Unavailable("no running OpenClaw gateway container")
-    return res.stdout.strip()
-
-
 def wger_query(manifest: dict, query: str) -> object:
     """The one JSON value the query returns, or None: no row, or no wger here."""
     wger = manifest["wger"]
@@ -261,42 +238,6 @@ def compare_goals(declared: dict, live: dict, fields: dict) -> list[tuple[str, s
     return out
 
 
-def nutrition_claw_fix(copy: dict, drift: list[tuple[str, str]], declared: dict) -> str:
-    command = copy["command"][0]
-    sets = [
-        f"--{f.replace('_', '-')} <{copy['fields'][f]} on the page>"
-        for f, why in drift
-        if why != "not on the page" and copy["fields"][f] in declared
-    ]
-    steps = [f"{command} goals set {' '.join(sets)}"] if sets else []
-    steps += [
-        f"{command} goals delete --nutrient {f.replace('_', '-')}"
-        for f, why in drift
-        if why == "not on the page"
-    ]
-    return f"{copy['fix']}: {'; '.join(steps)}"
-
-
-def check_nutrition_claw(manifest: dict, copy: dict, declared: dict):
-    out = run(
-        [docker(), "exec", gateway_id(), *copy["command"]],
-        "nutrition-claw goals get",
-    )
-    try:
-        goals = yaml.safe_load(out)["goals"]
-    except (yaml.YAMLError, KeyError, TypeError):
-        raise Unavailable("nutrition-claw goals get: unexpected output") from None
-    # No goals at all is a sentence in place of the mapping: every declared field
-    # is then missing, which is drift.
-    if isinstance(goals, str):
-        goals = {}
-    if not isinstance(goals, dict):
-        raise Unavailable("nutrition-claw goals get: unexpected output")
-    drift = compare_goals(declared["nutrition"], goals, copy["fields"])
-    fix = nutrition_claw_fix(copy, drift, declared["nutrition"]) if drift else ""
-    return [f"{f} {why}" for f, why in drift], fix
-
-
 def check_wger_goals(manifest: dict, copy: dict, declared: dict):
     plan = wger_query(manifest, copy["query"])
     if plan is None:
@@ -353,7 +294,6 @@ def check_wger_routine(manifest: dict, copy: dict, declared: dict):
 
 
 CHECKS = {
-    "nutrition-claw": check_nutrition_claw,
     "wger-goals": check_wger_goals,
     "wger-routine": check_wger_routine,
 }

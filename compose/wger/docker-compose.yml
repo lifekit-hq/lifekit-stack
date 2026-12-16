@@ -169,6 +169,10 @@ services:
       X_FORWARDED_PROTO_HEADER_SET: "True"
       TIME_ZONE: ${OPENCLAW_TZ:-UTC}
       TZ: ${OPENCLAW_TZ:-UTC}
+      # wger's settings plus the create-ingredient endpoint Kit logs food
+      # through (lifekit/lifekit_urls.py says why it exists).
+      DJANGO_SETTINGS_MODULE: lifekit_settings
+      PYTHONPATH: /home/wger/src:/home/wger/lifekit
     # Create (or re-sync the password of) PowerSync's storage role and schema
     # in wger's database before the app starts: idempotent, and the powersync
     # service waits for this container to be healthy. Then the image's own
@@ -177,6 +181,7 @@ services:
     volumes:
       - static:/home/wger/static
       - media:/home/wger/media
+      - ./lifekit:/home/wger/lifekit:ro
     expose:
       - "8000"
     stop_grace_period: 60s

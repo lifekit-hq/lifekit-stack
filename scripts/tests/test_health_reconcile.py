@@ -24,18 +24,17 @@ ALERT = HEALTH / "drift-alert.py"
 
 TARGETS = {"calories_kcal": 4321, "protein_g": 287, "fat_g": 93}
 GYM = {"Tue": ["Zzz Press", "Zzz Row"], "Sat": ["Zzz Hinge"]}
+TARGET_GOALS = {"goal_energy": 4321, "goal_protein": 287, "goal_fat": 93}
 VALUES = ["4321", "4322", "287", "93", "Zzz", "Tue", "Sat", "Friday"]
 
-# Answers from files in $FAKE: the gateway and wger container ids, what
-# `nutrition-claw goals get` prints, and what each of the two queries returns.
+# Answers from files in $FAKE: the wger container ids and what each of the two
+# queries returns.
 FAKE_DOCKER = """#!/bin/bash
 echo "$*" >> "$FAKE/calls"
 case "$*" in
   "ps -aq "*project=wger*) cat "$FAKE/wger_all" ;;
   "ps -q "*project=wger*) cat "$FAKE/wger_db" ;;
-  "ps -q "*project=openclaw*) cat "$FAKE/gateway" ;;
   "ps -q "*service=notify-relay*) echo relay ;;
-  "exec gw nutrition-claw goals get") cat "$FAKE/goals"; exit "$(cat "$FAKE/goals_exit")" ;;
   "exec -i -e PGOPTIONS=-c default_transaction_read_only=on db psql "*)
     sql="$(cat)"
     case "$sql" in
@@ -76,8 +75,7 @@ class Box:
         }
         self.env.pop("HEALTH_MANIFEST", None)
         self.page(page())
-        self.put(gateway="gw\n", wger_all="db\nweb\n", wger_db="db\n", goals_exit="0")
-        self.goals(TARGETS)
+        self.put(wger_all="db\nweb\n", wger_db="db\n")
         self.plan(goal_energy=4321, goal_protein=287, goal_fat=93)
         self.routine({"Tue - A": ["Zzz Row", "Zzz Press"], "Saturday": ["Zzz Hinge"]})
 
@@ -87,9 +85,6 @@ class Box:
 
     def page(self, text: str) -> None:
         (self.vault / "domains/health.md").write_text(text)
-
-    def goals(self, goals) -> None:
-        self.put(goals=yaml.safe_dump({"goals": goals}))
 
     def plan(self, **goals) -> None:
         row = dict.fromkeys(
@@ -140,7 +135,7 @@ def assert_no_value(*texts: str) -> None:
 def test_agreement_exits_0(box):
     r = box.check()
     assert r.returncode == 0, r.stdout + r.stderr
-    assert [line.split()[-1] for line in r.stdout.splitlines()] == ["ok"] * 3
+    assert [line.split()[-1] for line in r.stdout.splitlines()] == ["ok"] * 2
     assert r.stderr == ""
     assert_no_value(r.stdout)
 
@@ -153,40 +148,38 @@ def test_a_nutrition_only_block_skips_the_gym_check(box):
     assert "wger routine           ok     skipped: the page declares no gym\n" in (
         r.stdout
     )
-    assert r.stdout.count(" ok") == 3
+    assert r.stdout.count(" ok") == 2
     assert_no_value(r.stdout, r.stderr)
 
 
 def test_a_nutrition_only_block_still_reports_nutrition_drift(box):
     box.page(page(gym=NO_GYM))
-    box.goals(TARGETS | {"protein_g": 4322})
+    box.plan(goal_energy=4321, goal_protein=4322, goal_fat=93)
     r = box.check()
     assert r.returncode == 1, r.stdout + r.stderr
-    assert "nutrition-claw goals   drift  protein_g differs\n" in r.stdout
+    assert "wger nutrition plan    drift  goal_protein differs\n" in r.stdout
     assert_no_value(r.stdout, r.stderr)
 
 
-def test_one_changed_nutrition_claw_goal_exits_1_naming_that_field(box):
-    box.goals(TARGETS | {"calories_kcal": 4322})
+def test_a_target_no_copy_holds_is_accepted_on_the_page(box):
+    # Intent: the health page keeps its sugar and saturated-fat targets after the
+    # cutover to wger, whose plan has no goal for either.
+    box.page(page(nutrition=TARGETS | {"sugar_g": 4322, "sat_fat_g": 4322}))
     r = box.check()
-    assert r.returncode == 1, r.stdout + r.stderr
-    assert "nutrition-claw goals   drift  calories_kcal differs\n" in r.stdout
-    assert "nutrition-claw goals set --calories-kcal <" in r.stdout
-    assert "protein" not in r.stdout
+    assert r.returncode == 0, r.stdout + r.stderr
     assert_no_value(r.stdout, r.stderr)
 
 
 @pytest.mark.parametrize(
-    ("goals", "expected"),
+    ("plan", "expected"),
     [
-        ("not set — run: nutrition-claw configure", "calories_kcal not set"),
-        ({"calories_kcal": 4321, "fat_g": 93}, "protein_g not set"),
-        (TARGETS | {"sugar_g": 4322}, "goals delete --nutrient sugar-g"),
-        (TARGETS | {"fat_g": "93"}, "fat_g differs"),
+        ({"goal_energy": 4321, "goal_fat": 93}, "goal_protein not set"),
+        (TARGET_GOALS | {"goal_fiber": 4322}, "goal_fiber not on the page"),
+        (TARGET_GOALS | {"goal_fat": "93"}, "goal_fat differs"),
     ],
 )
-def test_nutrition_claw_drift(box, goals, expected):
-    box.goals(goals)
+def test_wger_plan_drift(box, plan, expected):
+    box.plan(**plan)
     r = box.check()
     assert r.returncode == 1, r.stdout + r.stderr
     assert expected in r.stdout
@@ -247,19 +240,11 @@ def test_a_copy_that_does_not_exist_agrees(box, files):
 @pytest.mark.parametrize(
     "files",
     [
-        {"gateway": ""},
-        {"gateway": "gw\ngw2\n"},
-        {"goals_exit": "1", "goals": "error: corrupt 4321"},
-        {"goals": "Zzz 4321: [unclosed"},
         {"wger_db": ""},
         {"plan": "Zzz 4321"},
         {"routine": '{"days": [{"Zzz": 4321}]}'},
     ],
     ids=[
-        "no gateway",
-        "two gateways",
-        "nutrition-claw fails",
-        "nutrition-claw output",
         "wger database stopped",
         "plan answer",
         "routine answer",
@@ -274,7 +259,7 @@ def test_a_copy_that_cannot_be_read_exits_3(box, files):
 
 
 def test_drift_wins_over_a_copy_that_cannot_be_read(box):
-    box.put(gateway="")
+    box.put(routine='{"days": [{"Zzz": 4321}]}')
     box.plan(goal_energy=4322)
     r = box.check()
     assert r.returncode == 1, r.stdout + r.stderr
@@ -342,23 +327,23 @@ def test_alert_is_silent_on_agreement(box):
 
 
 def test_alert_sends_one_message_on_drift(box):
-    box.goals(TARGETS | {"protein_g": 4322})
+    box.plan(**TARGET_GOALS | {"goal_protein": 4322})
     r = box.alert()
     assert r.returncode == 0, r.stdout + r.stderr
     [env] = box.posts()
     assert env["level"] == "act" and env["source"] == "host"
-    assert env["headline"] == "Health values drifted: nutrition-claw goals"
-    assert "protein_g differs" in env["detail"]
+    assert env["headline"] == "Health values drifted: wger nutrition plan"
+    assert "goal_protein differs" in env["detail"]
     assert len(env["action"]) <= 400
     assert_no_value(json.dumps(env), r.stdout, r.stderr)
 
 
 def test_alert_fails_the_unit_when_it_cannot_check_or_deliver(box):
-    box.put(gateway="")
+    box.put(wger_db="")
     r = box.alert()
     assert r.returncode == 1 and "exit 3" in r.stderr and box.posts() == []
-    box.put(gateway="gw\n")
-    box.goals(TARGETS | {"protein_g": 4322})
+    box.put(wger_db="db\n")
+    box.plan(**TARGET_GOALS | {"goal_protein": 4322})
     r = box.alert(RELAY_EXIT="1")
     assert r.returncode == 1 and "not delivered" in r.stderr
 

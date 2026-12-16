@@ -1,6 +1,6 @@
 ---
 name: workout-log
-description: Log a gym session from one typed or spoken line into wger and confirm it back in one line, or answer what the user last did on a lift. Also writes the user's gym routine, nutrition plan and profile into wger and reads wger's workout logs back. Use when the user reports sets, reps or weights ("bench press 8,8,6@60kg, squat 5x5@100kg"), sends a voice note about a session, corrects a session just logged, asks "what did I do last <lift>", or asks to put the routine into wger or what wger has logged.
+description: Log a gym session from one typed or spoken line into wger and confirm it back in one line, or answer what the user last did on a lift. Logs what the user ate into wger's food diary and reads a day's calories and macros back. Also writes the user's gym routine, nutrition plan and profile into wger and reads wger's workout logs back. Use when the user reports sets, reps or weights ("bench press 8,8,6@60kg, squat 5x5@100kg"), sends a voice note about a session, corrects a session just logged, asks "what did I do last <lift>", asks to put the routine into wger or what wger has logged, or says or shows what they ate or drank, or asks about calories, macros or protein eaten.
 metadata: { "openclaw": { "primaryEnv": "WGER_API_TOKEN" } }
 ---
 
@@ -39,6 +39,16 @@ wger (the workout manager on the box) holds the routine and every log, whether K
 - **Fill the app** (only when the user asks, except `log-write`, which is how a session is logged): `wger.py nutrition <plan.json> --dry-run` then without it (`{"name": "Cut 85 kg", "kcal": 2300, "protein": 190, "carbs": 220, "fat": 70}`, a plan with that name is updated, never duplicated); `wger.py profile --birthdate YYYY-MM-DD --height <cm> --weight <kg>` (any of the three, `--dry-run` first; the weight is added as today's entry or corrects today's). Take every number from the user or their health page, never invent one. All three are safe to run again. Exit 1 prints what to fix (an exercise wger does not know, sets that differ from what wger already holds): tell them, change nothing else. To take a wrong log back (only on their words): `wger.py log-delete <YYYY-MM-DD> <exercise> --dry-run`, then without it; it removes that exercise's wger logs for the day and the wger session they were in once it is empty (any other session stays), and says `nothing to remove` when run again.
 - `wger.py check` proves the base URL and the token (version, then an authenticated read).
 - Exit 2: the token is not wired. Exit 3: wger rejected it (revoked or wrong). Exit 4: wger is unreachable. For each, show the error line and stop; the fix is the operator's (docs/runbook.md, "Kit and wger").
+
+## Food
+wger's nutrition diary is the one food record. When to ask, what to show and what to reply is Kit's `AGENTS.md`, "Logging food"; these are the commands.
+
+- **Log a meal**: `wger.py meal-log '<items>' --date <YYYY-MM-DD> --time <HH:MM>`. `<items>` is a JSON list: `[{"name": "oats", "g": 60, "kcal": 228, "protein": 8, "carbs": 39, "fat": 4}]`, the numbers being for the grams eaten (optional `fiber`, `sugar`, `sat_fat`); `{"name": "oats", "g": 60}` alone takes the numbers wger already has for that name. One food is 1-1000 g. A bad item exits 1 and nothing of the meal is written.
+- **Run again**: the same meal prints `unchanged`; the same meal plus a forgotten food writes only that food; a meal that differs from what wger holds at that minute exits 1 and writes nothing.
+- **Read a day**: `wger.py meals --from <YYYY-MM-DD> [--to <YYYY-MM-DD>]`: one line per food, then each day's total. `no food logged` means wger has none for the range.
+- **Take back**: `wger.py meal-delete <YYYY-MM-DD> <HH:MM> --dry-run`, then without it; `--item "<name>"` removes one food of the meal. Only on the user's words.
+- **Known foods**: `wger.py foods [words]` lists the foods logged so far, per 100 g.
+- **Old nutrition-claw meals** (only when the operator or the user asks): `wger.py meals-import ~/.nutrition-claw --dry-run`, then without it. Safe to run again. It reads that directory and never writes it.
 
 ## Errors
 The exit codes above apply to every `wger.py` call: show the error line and stop.

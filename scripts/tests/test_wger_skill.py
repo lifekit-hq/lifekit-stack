@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -153,6 +154,45 @@ class FakeWger(BaseHTTPRequestHandler):
     profile: dict = {}
     logs: list[dict] = []
     sessions: list[dict] = []  # wger makes one per day when the first log of it lands
+    foods: list[dict] = []  # the ingredient table
+    diary: list[dict] = []
+
+    def _food_diary(self, method: str, path: str, query: dict, body: dict) -> bool:
+        """The ingredient and nutrition-diary endpoints; False when the path is neither."""
+        cls = type(self)
+        kind, _, rid = path.partition("/")
+        if path == "lifekit-ingredient" and method == "POST":
+            cls.next_id += 1
+            row = {**body, "id": cls.next_id}
+            cls.foods.append({**row, "source_name": "lifekit", "weight_units": []})
+            self._send(201, row)
+        elif kind == "ingredient" and method == "GET" and rid:
+            self._send(200, next(r for r in cls.foods if str(r["id"]) == rid))
+        elif path == "ingredient" and method == "GET":
+            rows = [
+                r for r in cls.foods if r["source_name"] == query.get("source_name")
+            ]
+            self._send(200, {"count": len(rows), "next": None, "results": rows})
+        elif path == "nutritiondiary" and method == "GET":
+            low = datetime.fromisoformat(query["datetime__gte"])
+            high = datetime.fromisoformat(query["datetime__lt"])
+            rows = [
+                r
+                for r in cls.diary
+                if low <= datetime.fromisoformat(r["datetime"]) < high
+            ]
+            self._send(200, {"count": len(rows), "next": None, "results": rows})
+        elif path == "nutritiondiary" and method == "POST":
+            cls.next_id += 1
+            row = {**body, "id": f"uuid-{cls.next_id}", "weight_unit": None}
+            cls.diary.append(row)
+            self._send(201, row)
+        elif kind == "nutritiondiary" and method == "DELETE" and rid:
+            cls.diary = [r for r in cls.diary if r["id"] != rid]
+            self._send(204, None)
+        else:
+            return False
+        return True
 
     def _send(self, code: int, body: object) -> None:
         raw = json.dumps(body).encode()
@@ -186,6 +226,8 @@ class FakeWger(BaseHTTPRequestHandler):
             return self._send(200, "2.7.0")
         if type(self).mode == "revoked" or auth != f"Token {TOKEN}":
             return self._send(401, {"detail": "Invalid token."})
+        if self._food_diary(method, path, query, body):
+            return None
         if path == "userprofile" and method == "PATCH":
             if type(self).fail_on == (path, 1):
                 return self._send(500, {"detail": "boom"})
@@ -272,6 +314,8 @@ class FakeWger(BaseHTTPRequestHandler):
                 return self._send(500, {"detail": "boom"})
             type(self).next_id += 1
             created = {**body, "id": type(self).next_id}
+            if path == "nutritionplan":  # a UUID in wger 2.7
+                created["id"] = f"plan-{type(self).next_id}"
             if path == "routine":
                 type(self).routines.append(created)
             if path in LISTS:
@@ -343,6 +387,7 @@ def wger():
     FakeWger.store = {}
     FakeWger.profile = {"username": "owner", "weight_unit": "kg", "height": None}
     FakeWger.sessions = []
+    FakeWger.foods, FakeWger.diary = [], []
     FakeWger.logs = [
         {
             "id": i,
@@ -359,7 +404,12 @@ def wger():
     base = f"http://127.0.0.1:{server.server_port}"
 
     def run(*args: str, token: str | None = TOKEN):
-        env = {"PATH": os.environ["PATH"], "WGER_BASE_URL": base}
+        # The gateway's zone: meals are logged and read back in local time.
+        env = {
+            "PATH": os.environ["PATH"],
+            "WGER_BASE_URL": base,
+            "TZ": "Europe/Dublin",
+        }
         if token is not None:
             env[TOKEN_ENV] = token
         return subprocess.run(
@@ -1478,3 +1528,356 @@ def test_log_delete_an_unknown_exercise_or_bad_date_fails_before_deleting(wger):
     assert r.returncode == 1 and "no wger exercise named" in r.stderr
     assert wger("log-delete", "25-11-2026", "biceps curl").returncode == 1
     assert len(logs_on("2026-11-25")) == 3
+
+
+# --- food diary --------------------------------------------------------------
+# Intent of everything below: Kit logs and reads meals in wger instead of nutrition-claw
+# (the ask that retires nutrition-claw), and the meals logged before that can be brought over.
+
+OATS = {
+    "name": "rolled oats",
+    "g": 60,
+    "kcal": 228,
+    "protein": 8,
+    "carbs": 39,
+    "fat": 4,
+}
+MILK = {"name": "whole milk", "g": 200, "kcal": 128, "protein": 7, "carbs": 9, "fat": 7}
+
+
+def meal(wger, items, day="2026-12-16", at="08:30", *extra):
+    return wger("meal-log", json.dumps(items), "--date", day, "--time", at, *extra)
+
+
+def test_a_meal_is_logged_per_food_and_read_back_with_the_days_total(wger):
+    res = meal(wger, [OATS, MILK])
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == "2026-12-16 08:30: 2 food(s) logged in wger\n"
+    assert [(f["name"], f["energy"], f["protein"]) for f in FakeWger.foods] == [
+        ("rolled oats", 380, "13.333"),
+        ("whole milk", 64, "3.500"),
+    ]
+    assert [r["amount"] for r in FakeWger.diary] == ["60", "200"]
+    res = wger("meals", "--from", "2026-12-16")
+    assert res.stdout.splitlines() == [
+        "2026-12-16 08:30  rolled oats 60 g - 228 kcal, 8 g protein",
+        "2026-12-16 08:30  whole milk 200 g - 128 kcal, 7 g protein",
+        "2026-12-16 total: 356 kcal, protein 15 g, carbs 48 g, fat 11 g",
+    ]
+
+
+def test_a_day_with_no_food_says_so(wger):
+    res = wger("meals", "--from", "2026-12-16")
+    assert (res.returncode, res.stdout) == (0, "no food logged in wger on 2026-12-16\n")
+
+
+def test_the_same_meal_sent_again_writes_nothing(wger):
+    assert meal(wger, [OATS, MILK]).returncode == 0
+    before = writes()
+    res = meal(wger, [OATS, MILK])
+    assert res.stdout == "2026-12-16 08:30: wger already has this meal, unchanged\n"
+    assert writes() == before
+
+
+def test_a_forgotten_food_is_added_by_sending_the_meal_whole(wger):
+    assert meal(wger, [OATS]).returncode == 0
+    res = meal(wger, [OATS, MILK])
+    assert res.stdout == "2026-12-16 08:30: 1 food(s) logged in wger\n"
+    assert len(FakeWger.diary) == 2
+
+
+def test_the_same_food_twice_in_one_meal_is_two_rows(wger):
+    assert meal(wger, [OATS]).returncode == 0
+    assert meal(wger, [OATS, OATS]).returncode == 0
+    assert [r["amount"] for r in FakeWger.diary] == ["60", "60"]
+    assert len(FakeWger.foods) == 1
+
+
+def test_a_meal_that_differs_from_what_wger_holds_at_that_minute_writes_nothing(wger):
+    assert meal(wger, [OATS, MILK]).returncode == 0
+    before = writes()
+    res = meal(
+        wger, [{**OATS, "g": 90, "kcal": 342, "protein": 12, "carbs": 58, "fat": 6}]
+    )
+    assert res.returncode == 1
+    assert "not all in this meal: nothing was written" in res.stderr
+    assert writes() == before
+
+
+@pytest.mark.parametrize(
+    ("bad", "needle"),
+    [
+        ({**MILK, "protein": 250}, "125 g per 100 g"),
+        ({**MILK, "g": 1500}, "1-1000 g"),
+        ({**MILK, "g": "a glass"}, "g must be a number"),
+        ({**MILK, "fat": -1}, "fat must be a number, 0 or more"),
+        ({"name": "whole milk", "g": 200, "kcal": 128}, "needs protein"),
+        ({"name": "whole milk", "g": 200}, "wger has no food named 'whole milk'"),
+        ({**MILK, "name": "ox"}, "3-200 characters"),
+    ],
+)
+def test_one_bad_food_leaves_no_half_meal(wger, bad, needle):
+    res = meal(wger, [OATS, bad])
+    assert res.returncode == 1
+    assert needle in res.stderr
+    assert writes() == []
+
+
+@pytest.mark.parametrize(
+    ("day", "at"),
+    [("16/12/2026", "08:30"), ("2026-12-16", "8am"), ("2026-12-16", "25:10")],
+)
+def test_a_bad_date_or_time_stops_before_any_call(wger, day, at):
+    res = meal(wger, [OATS], day, at)
+    assert res.returncode == 1
+    assert FakeWger.log == []
+
+
+def test_meal_log_dry_run_writes_nothing(wger):
+    res = meal(wger, [OATS], "2026-12-16", "08:30", "--dry-run")
+    assert (
+        res.stdout
+        == "dry-run: would log 1 food(s) at 2026-12-16 08:30: rolled oats 60 g\n"
+    )
+    assert writes() == []
+
+
+def test_a_known_food_needs_only_its_name_and_grams(wger):
+    assert meal(wger, [OATS]).returncode == 0
+    res = meal(wger, [{"name": "Rolled Oats", "g": 90}], "2026-12-17")
+    assert res.returncode == 0, res.stderr
+    assert len(FakeWger.foods) == 1
+    res = wger("meals", "--from", "2026-12-17")
+    assert "rolled oats 90 g - 342 kcal, 12 g protein" in res.stdout
+
+
+def test_a_corrected_food_is_a_new_row_and_past_days_keep_their_numbers(wger):
+    assert meal(wger, [OATS]).returncode == 0
+    assert meal(wger, [{**OATS, "kcal": 216}], "2026-12-17").returncode == 0
+    assert [f["energy"] for f in FakeWger.foods] == [380, 360]
+    assert "228 kcal" in wger("meals", "--from", "2026-12-16").stdout
+    assert meal(wger, [{"name": "rolled oats", "g": 100}], "2026-12-18").returncode == 0
+    assert "360 kcal" in wger("meals", "--from", "2026-12-18").stdout
+    res = wger("foods", "oats")
+    assert res.stdout == (
+        "rolled oats - per 100 g: 360 kcal, 13.333 g protein, 65 g carbs, 6.667 g fat\n"
+    )
+
+
+def test_foods_says_when_there_is_none(wger):
+    assert wger("foods").stdout == "wger has no foods yet\n"
+    assert meal(wger, [OATS]).returncode == 0
+    assert wger("foods", "salmon").stdout == "no such food in wger\n"
+
+
+@pytest.mark.parametrize(
+    ("day", "stored"),
+    [
+        ("2026-07-16", "2026-07-16T23:50:00+01:00"),
+        ("2026-12-16", "2026-12-16T23:50:00+00:00"),
+    ],
+    ids=["summer time", "winter time"],
+)
+def test_a_late_meal_belongs_to_the_local_day_it_was_eaten_on(wger, day, stored):
+    assert meal(wger, [MILK], day, "23:50").returncode == 0
+    assert [r["datetime"] for r in FakeWger.diary] == [stored]
+    assert f"{day} 23:50  whole milk" in wger("meals", "--from", day).stdout
+    after = day.replace("-16", "-17")
+    assert "no food logged" in wger("meals", "--from", after).stdout
+
+
+def test_a_row_wger_returns_in_utc_is_read_back_in_local_time(wger):
+    assert meal(wger, [MILK], "2026-07-17", "00:20").returncode == 0
+    FakeWger.diary[0]["datetime"] = "2026-07-16T23:20:00Z"
+    assert (
+        "2026-07-17 00:20  whole milk" in wger("meals", "--from", "2026-07-17").stdout
+    )
+
+
+def test_a_serving_logged_in_the_app_counts_its_grams(wger):
+    assert meal(wger, [MILK]).returncode == 0
+    FakeWger.foods[0]["weight_units"] = [{"id": 7, "gram": 250, "name": "glass"}]
+    FakeWger.diary[0] |= {"weight_unit": 7, "amount": "2.00"}
+    res = wger("meals", "--from", "2026-12-16")
+    assert "whole milk 500 g - 320 kcal" in res.stdout
+
+
+def test_food_goes_into_the_current_plan_with_targets(wger):
+    plans = [
+        {
+            "id": "old",
+            "description": "Bulk",
+            "start": "2026-01-01",
+            "end": "2026-06-30",
+            "goal_energy": 3000,
+        },
+        {
+            "id": "cut",
+            "description": "Cut",
+            "start": "2026-07-01",
+            "end": None,
+            "goal_energy": 2300,
+        },
+        {
+            "id": "diary",
+            "description": "Food diary",
+            "start": "2026-12-01",
+            "end": None,
+        },
+    ]
+    FakeWger.store["nutritionplan"] = plans
+    assert meal(wger, [OATS]).returncode == 0
+    assert meal(wger, [MILK], "2026-03-10").returncode == 0
+    assert [r["plan"] for r in FakeWger.diary] == ["cut", "old"]
+
+
+def test_with_no_plan_at_all_a_logging_only_one_is_made_once(wger):
+    assert meal(wger, [OATS]).returncode == 0
+    assert meal(wger, [MILK], "2026-12-17").returncode == 0
+    [plan] = FakeWger.store["nutritionplan"]
+    assert (plan["description"], plan["only_logging"]) == ("Food diary", True)
+    assert {r["plan"] for r in FakeWger.diary} == {plan["id"]}
+
+
+def test_meal_delete_takes_one_food_or_the_whole_meal(wger):
+    assert meal(wger, [OATS, MILK]).returncode == 0
+    assert meal(wger, [MILK], "2026-12-16", "13:05").returncode == 0
+    res = wger("meal-delete", "2026-12-16", "08:30", "--item", "whole milk")
+    assert res.stdout == "2026-12-16 08:30: removed 1 food(s): whole milk\n"
+    assert len(FakeWger.diary) == 2
+    res = wger("meal-delete", "2026-12-16", "08:30")
+    assert res.stdout == "2026-12-16 08:30: removed 1 food(s): rolled oats\n"
+    res = wger("meal-delete", "2026-12-16", "08:30")
+    assert res.stdout == "2026-12-16 08:30: nothing to remove\n"
+    assert [r["datetime"] for r in FakeWger.diary] == ["2026-12-16T13:05:00+00:00"]
+
+
+def test_meal_delete_dry_run_removes_nothing(wger):
+    assert meal(wger, [OATS]).returncode == 0
+    res = wger("meal-delete", "2026-12-16", "08:30", "--dry-run")
+    assert (
+        res.stdout == "dry-run: 2026-12-16 08:30: would remove 1 food(s): rolled oats\n"
+    )
+    assert len(FakeWger.diary) == 1
+
+
+@pytest.fixture
+def claw(tmp_path):
+    """A store in nutrition-claw's own layout: per-day logs whose ingredients hold the
+    numbers for the amount eaten, and a food library per amount and unit."""
+    (tmp_path / "logs").mkdir()
+    day = [
+        {
+            "id": "a1",
+            "name": "breakfast",
+            "time": "08:15",
+            "ingredients": [
+                {
+                    "name": "rolled oats 60 g",
+                    "calories_kcal": 228,
+                    "protein_g": 8,
+                    "carbs_g": 39,
+                    "fat_g": 4,
+                    "fiber_g": 6,
+                },
+                {
+                    "name": "~flat white",
+                    "calories_kcal": 120,
+                    "protein_g": 7,
+                    "carbs_g": 10,
+                    "fat_g": 6,
+                },
+            ],
+        },
+        {"id": "a2", "name": "empty", "time": "11:00", "ingredients": []},
+    ]
+    (tmp_path / "logs" / "2026-10-09.json").write_text(json.dumps(day))
+    (tmp_path / "foods.json").write_text(
+        json.dumps(
+            {
+                "whey": {
+                    "per_amount": 30,
+                    "per_unit": "g",
+                    "calories_kcal": 120,
+                    "protein_g": 24,
+                    "carbs_g": 3,
+                    "fat_g": 2,
+                },
+                "whole milk": {
+                    "per_amount": 1,
+                    "per_unit": "L",
+                    "calories_kcal": 640,
+                    "protein_g": 35,
+                    "carbs_g": 45,
+                    "fat_g": 35,
+                },
+            }
+        )
+    )
+    return str(tmp_path)
+
+
+def test_import_brings_over_meals_and_the_food_library(wger, claw):
+    res = wger("meals-import", claw)
+    assert res.returncode == 0, res.stderr
+    assert (
+        res.stdout.splitlines()[-1]
+        == "imported: 1 meal(s) checked or written, 2 food(s) added"
+    )
+    assert wger("meals", "--from", "2026-10-09").stdout.splitlines() == [
+        "2026-10-09 08:15  rolled oats 60 g - 228 kcal, 8 g protein",
+        "2026-10-09 08:15  ~flat white 100 g - 120 kcal, 7 g protein",
+        "2026-10-09 total: 348 kcal, protein 15 g, carbs 49 g, fat 10 g, fiber 6 g",
+    ]
+    foods = wger("foods").stdout.splitlines()
+    assert "whey - per 100 g: 400 kcal, 80 g protein, 10 g carbs, 6.667 g fat" in foods
+    assert (
+        "whole milk - per 100 g: 64 kcal, 3.5 g protein, 4.5 g carbs, 3.5 g fat"
+        in foods
+    )
+
+
+def test_import_run_again_writes_nothing(wger, claw):
+    assert wger("meals-import", claw).returncode == 0
+    before = writes()
+    res = wger("meals-import", claw)
+    assert res.returncode == 0, res.stderr
+    assert writes() == before
+
+
+def test_import_run_again_keeps_a_food_corrected_since(wger, claw):
+    assert wger("meals-import", claw).returncode == 0
+    fixed = {"name": "whey", "g": 100, "kcal": 380, "protein": 75, "carbs": 8, "fat": 5}
+    assert meal(wger, [fixed]).returncode == 0
+    assert wger("meals-import", claw).returncode == 0
+    assert "whey - per 100 g: 380 kcal" in wger("foods", "whey").stdout
+
+
+def test_import_dry_run_writes_nothing(wger, claw):
+    res = wger("meals-import", claw, "--dry-run")
+    assert res.returncode == 0, res.stderr
+    assert writes() == []
+
+
+def test_import_leaves_the_nutrition_claw_store_as_it_was(wger, claw):
+    def snapshot():
+        return {p: p.read_bytes() for p in Path(claw).rglob("*.json")}
+
+    before = snapshot()
+    assert wger("meals-import", claw).returncode == 0
+    assert snapshot() == before
+
+
+def test_import_names_a_food_it_could_not_bring_over_and_brings_the_rest(wger, claw):
+    path = Path(claw) / "foods.json"
+    foods = json.loads(path.read_text())
+    foods["mystery powder"] = {
+        "per_amount": 1,
+        "per_unit": "scoop",
+        "calories_kcal": 90,
+    }
+    path.write_text(json.dumps(foods))
+    res = wger("meals-import", claw)
+    assert res.returncode == 1
+    assert "skipped food 'mystery powder'" in res.stderr
+    assert "imported: 1 meal(s) checked or written, 2 food(s) added" in res.stdout

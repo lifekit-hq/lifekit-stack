@@ -310,14 +310,12 @@ services:
       - ${LIFEKIT_GH_CONFIG:-/home/lifekit/.config/gh}:/home/node/.config/gh
       # Host gitconfig (user.name/email) so commits land with the right author.
       - ${LIFEKIT_GITCONFIG:-/home/lifekit/.gitconfig}:/home/node/.gitconfig:ro
-      # nutrition-claw data store. The CLI hardcodes $HOME/.nutrition-claw.
-      # This mount was missing when the CLI was linked into the persisted npm
-      # prefix (2026-06-20), so the in-container store was ephemeral and meal
-      # logs vanished on every recreate. Host dir is the canonical claw store.
-      - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/nutrition-claw:/home/node/.nutrition-claw
+      # Meals logged before food moved to wger. Read-only: `wger.py meals-import`
+      # reads it, nothing writes it (docs/runbook.md, "Kit's food log").
+      - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/nutrition-claw:/home/node/.nutrition-claw:ro
       # life-state data store. The CLI defaults to $HOME/.life/state
       # (lifekit-health life-state/src/lib/storage.ts; LIFE_STATE_DIR overrides
-      # it, unset here); same persistence pattern as nutrition-claw. Without
+      # it, unset here). Without
       # this mount, daily state written in the container vanished on every
       # recreate (broken since 2026-05-27).
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/life-state:/home/node/.life/state
@@ -364,9 +362,6 @@ services:
         fi
         if ! command -v summarize >/dev/null 2>&1; then
           npm install -g @steipete/summarize 2>&1 | tail -3 | jlog
-        fi
-        if ! command -v nutrition-claw >/dev/null 2>&1; then
-          npm install -g /home/node/.openclaw/agents/kit/workspace/skills/nutrition-claw 2>&1 | tail -3 | jlog
         fi
         if ! command -v life-state >/dev/null 2>&1; then
           npm install -g /home/node/.openclaw/agents/kit/workspace/skills/life-state 2>&1 | tail -3 | jlog

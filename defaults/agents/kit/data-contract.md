@@ -31,7 +31,6 @@ write; empty means the agent writes with its own tools.
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json, jsonl | skills/needs-you/needs_you.py |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json | |
 | kit-routines | `kit/workspace/routines/{gym,wger-routine,meals}.json` | json | |
-| nutrition | `/var/lib/lifekit/state/nutrition-claw` | json, txt | nutrition-claw |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day | life-state |
 | intake | `/var/lib/lifekit/intake` | md | skills/video-eval/video.py |
 | job-queue | `/var/lib/lifekit/job-queue` | jobq files | skills/job-queue/jobq.py |

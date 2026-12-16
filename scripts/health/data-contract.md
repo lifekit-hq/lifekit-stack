@@ -7,8 +7,8 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## lifekit-health-declarations.service
 
-Reads the health page's declaration block, nutrition-claw's goals (in the gateway, over
-`docker exec`) and the wger database in a read-only session (over `docker exec`); alerts through
+Reads the health page's declaration block and the wger database in a read-only session (over
+`docker exec`); alerts through
 notify-relay over `docker exec`. No store written. `gym:` in the block is optional: without it the
 gym check is skipped, so the wger routine is not read or compared.
 

@@ -755,7 +755,7 @@ else:
 # ─── Skill native-deps install ───────────────────────────────────────────────
 #
 # Workspace skills are rsync'd from the laptop and may carry a package.json
-# with native deps (e.g. nutrition-claw uses `sharp`, which needs a
+# with native deps (such as `sharp`, which needs a
 # linux-arm64 build on the VPS). Running `npm install --omit=dev` inside the
 # gateway container — which now bakes python3/make/g++ — produces
 # the correct platform binaries. Source: see proposals/2026-05-19-vps-skill-wrappers.md.
@@ -858,10 +858,10 @@ say "intake door allow lists -> file_intake"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-door.sh" \
   || fail_later "intake door install failed (output above)"
 
-# ─── Skill CLIs (nutrition-claw, life-state) ───────────────────────────────────
+# ─── Skill CLIs (life-state) ───────────────────────────────────────────────────
 #
-# Nothing to install in this script: nutrition-claw and life-state are entrypoint-installed
-# from host checkouts (see compose/openclaw-gateway/Dockerfile).
+# Nothing to install in this script: life-state is entrypoint-installed
+# from a host checkout (see compose/openclaw-gateway/Dockerfile).
 # The health-claw MCP service no longer exists (removed in the v2 cutover);
 # health runs as Kit's workspace skills, not an MCP server.
 
