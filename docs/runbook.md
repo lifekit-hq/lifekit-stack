@@ -3278,6 +3278,11 @@ The page edit stays a proposal in the report.
 - **Report copies.** The accepted report itself is also copied into Drive, by rclone under a
   consent of its own that holds `drive.file` only ("Report copies in Drive (rclone)" below). Off
   until that consent is in; the fleet connector and Kit's connector are not involved.
+- **Usage count (repo map C7).** `door.py usage [--days N]` (default 30) prints the documents taken
+  in, the reports filed and the reports read in the window, then the totals. A report's filing time is
+  its report file's; "read" is the vault log line `log-flush` appends, which is the door's record, not
+  the owner opening a report. Reports logged before the command shipped have no read time, so they
+  count in the totals only: `docker exec "$GW" python3 /home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.py usage`.
 - **On the fleet page.** `door.py list --json` prints one item envelope per open document
   (`id` `doc-door:<doc id>`, `origin` `mail`, `owner` `reader`, `class` `life`, `fingerprint`,
   `acceptance`, `store` `doc-door`, `ref`, `state`, `since`, and the report's `title` once one is

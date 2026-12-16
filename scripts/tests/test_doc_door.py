@@ -793,3 +793,46 @@ def test_open_state_follows_what_the_door_still_has_to_do(
 def test_list_takes_only_the_json_form():
     with pytest.raises(SystemExit):
         door.main(["door.py", "list"])
+
+
+# Intent: repo map row C7 (iss-ls-1081) - count the reports the door files and reads
+# over 30 days before deciding whether it keeps its own repo.
+
+
+def test_usage_counts_documents_reports_filed_and_read_in_the_window(env, capsys):
+    run(["scan"])
+    d = doc_id()
+    run(["usage"])
+    assert (
+        "documents taken in 1, reports filed 0, reports read 0"
+        in capsys.readouterr().out
+    )
+    run(["report", d], GOOD)
+    run(["log-flush"])
+    capsys.readouterr()
+    run(["usage"])
+    out = capsys.readouterr().out
+    assert "documents taken in 1, reports filed 1, reports read 1" in out
+    assert "all time: documents 1, reports filed 1, reports read 1" in out
+
+
+def test_usage_leaves_out_what_fell_before_the_window(env, capsys):
+    run(["scan"])
+    d = doc_id()
+    run(["report", d], GOOD)
+    run(["log-flush"])
+    old = time.time() - 31 * 86400
+    os.utime(door.HOME / "reports" / f"{d}.md", (old, old))
+    state = door.load_state()
+    state["docs"][d]["logged_at"] = int(old)
+    door.save_state(state)
+    capsys.readouterr()
+    run(["usage"])
+    assert "reports filed 0, reports read 0" in capsys.readouterr().out.splitlines()[0]
+    run(["usage", "--days", "60"])
+    assert "reports filed 1, reports read 1" in capsys.readouterr().out.splitlines()[0]
+
+
+def test_usage_takes_only_the_days_option():
+    with pytest.raises(SystemExit):
+        door.main(["door.py", "usage", "--weeks", "4"])
