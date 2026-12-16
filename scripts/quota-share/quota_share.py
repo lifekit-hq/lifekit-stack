@@ -157,6 +157,20 @@ def local_sessions(since: datetime) -> list[Session]:
     return sessions
 
 
+def crew_sessions(since: datetime) -> list[Session]:
+    """Sessions the Infinitary app runs for its crew on this account. They
+    live in a config dir of their own (CLAUDE_CONFIG_DIR), not in
+    ~/.claude/projects, so local_sessions never sees them."""
+    seen: set[tuple[str, str]] = set()
+    sessions: list[Session] = []
+    for projects in sorted(Path.home().glob(".claude-infinitary-*/projects")):
+        if not projects.is_dir():
+            continue
+        for jsonl in projects.glob("*/*.jsonl"):
+            sessions.extend(parse_sessions(iter_jsonl_lines(jsonl), since, seen))
+    return sessions
+
+
 def gateway_sessions(since: datetime) -> tuple[list[Session], str | None]:
     """Returns (sessions, warning). warning is set when the gateway's
     session logs could not be read at all (not when they simply have no
@@ -252,7 +266,7 @@ def match_local(cwd: str, patterns: list[str]) -> bool:
     return any(
         fnmatch.fnmatch(cwd, expand_local_pattern(p))
         for p in patterns
-        if not p.startswith(("lifekit:", "metric:"))
+        if not p.startswith(("lifekit:", "metric:", "crew:"))
     )
 
 
@@ -261,6 +275,15 @@ def match_gateway(cwd: str, patterns: list[str]) -> bool:
         p[len("lifekit:") :] for p in patterns if p.startswith("lifekit:")
     ]
     return any(fnmatch.fnmatch(cwd, p) for p in gateway_patterns)
+
+
+def match_home_or_gateway(cwd: str, patterns: list[str]) -> bool:
+    return match_local(cwd, patterns) or match_gateway(cwd, patterns)
+
+
+def match_crew(cwd: str, patterns: list[str]) -> bool:
+    crew_patterns = [p[len("crew:") :] for p in patterns if p.startswith("crew:")]
+    return any(fnmatch.fnmatch(cwd, p) for p in crew_patterns)
 
 
 def metric_names(patterns: list[str]) -> list[str]:
@@ -283,6 +306,7 @@ def attribute(
     local: list[Session],
     gateway: list[Session],
     metrics: dict[str, float],
+    crew: list[Session] = (),
 ) -> tuple[dict[str, float], list[str]]:
     weighted: dict[str, float] = defaultdict(float)
     unmatched = 0.0
@@ -297,15 +321,19 @@ def attribute(
                 weighted[name] += metrics[metric_name]
                 metrics_claimed.add(metric_name)
 
-    for session in local + gateway:
+    # Crew sessions match only `crew:` patterns; the other sources keep their
+    # own `~/` and `lifekit:` globs, so a crew cwd never claims a home session.
+    tagged = [
+        *((session, match_home_or_gateway) for session in local + gateway),
+        *((session, match_crew) for session in crew),
+    ]
+    for session, matches in tagged:
         matched = None
         for name, cfg in consumers.items():
             patterns = cfg.get("match")
             if patterns == "residual" or not patterns:
                 continue
-            if match_local(session.cwd, patterns) or match_gateway(
-                session.cwd, patterns
-            ):
+            if matches(session.cwd, patterns):
                 matched = name
                 break
         if matched is None:
@@ -460,6 +488,7 @@ def main(argv: list[str] | None = None) -> int:
     since = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
     local = local_sessions(since)
     gateway, gateway_warning = gateway_sessions(since)
+    crew = crew_sessions(since)
 
     metrics: dict[str, float] = {}
     all_metric_names = {
@@ -477,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
         if metric_warning:
             warnings.append(metric_warning)
 
-    weighted, notes = attribute(consumers, local, gateway, metrics)
+    weighted, notes = attribute(consumers, local, gateway, metrics, crew)
     results = compute_results(consumers, weighted, window.get("percentUsed", 0))
 
     if args.json:
