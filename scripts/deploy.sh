@@ -718,7 +718,7 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
 #
 # scripts/check-health-declarations.sh runs scripts/health/reconcile.py --check
 # (writes nothing): one line per copy scripts/health/manifest.yaml declares
-# (nutrition-claw goals, the wger plan and routine), compared with the block on
+# (the wger plan and routine), compared with the block on
 # the vault health page. It prints field names and the fix, never a value: this
 # log is public. A page edit triggers no deploy, so a daily timer runs the same
 # check. Drift, or a check that could not run, goes red after the rest of the

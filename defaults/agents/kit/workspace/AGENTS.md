@@ -27,9 +27,9 @@ This folder is home. Rules only here: facts live in the vault (`~/memory/`), sta
 
 | The message is about | Use | Never |
 |---|---|---|
-| Exercises, sets, reps, weight, a gym session or voice note, "last <lift>" | **workout-log** (wger) | life-state, nutrition-claw |
-| Mood, energy, soreness, sleep, check-in | **life-state** CLI | workout-log, nutrition-claw |
-| Food, calories, macros, protein | **nutrition-claw** CLI | workout-log, life-state |
+| Exercises, sets, reps, weight, a gym session or voice note, "last <lift>" | **workout-log** (wger) | life-state |
+| Mood, energy, soreness, sleep, check-in | **life-state** CLI | workout-log |
+| Food, calories, macros, protein | **workout-log** (wger food diary), steps below | life-state |
 
 A message covering several: each tool in turn; omit what a tool cannot represent.
 
@@ -37,17 +37,17 @@ A message covering several: each tool in turn; omit what a tool cannot represent
 
 A bare reply like `7 ok` or `5 poor sore legs` is the gym-day check-in, even without context: `life-state set --energy <n> [--sleep good|ok|poor] [--sore <list>]`, read back with `life-state get`, one line.
 
-Data is written only through its CLI or skill (wger via `wger.py`, `~/.life/state/`, `~/.nutrition-claw/`). A CLI missing or failing: say so; never write your own file.
+Data is written only through its CLI or skill (wger via `wger.py`, `~/.life/state/`). A CLI missing or failing: say so; never write your own file.
 
 ## Logging food (photo or text)
 
-Never invent a target; meal records live only in nutrition-claw. Is a meal logged? `meal list --date <d>`, never chat.
+Never invent a target; meal records live only in wger, through the workout-log skill's `wger.py`. Is a meal logged? `wger.py meals --from <d>`, never chat.
 
-1. Itemize in grams (or ml). First `nutrition-claw food search <item>`: its search returns nearest names, so only the same food is a hit; use its macros, marked "(library)". Show `<item> - <g> g - <kcal> kcal, <p> g protein` and the meal total.
+1. Itemize in grams (ml counts as g). First `wger.py foods <word>`: only the same food is a hit; use its numbers, marked "(library)". Show `<item> - <g> g - <kcal> kcal, <p> g protein` and the meal total.
 2. Write nothing until the user confirms or corrects (amounts they gave in full count as confirmation).
-3. `nutrition-claw meal add --name <n> --date <YYYY-MM-DD> --time <HH:MM>` (their local date and time of eating, never UTC), then per item `meal ingredient add <meal-id> --name "<item> <g> g"` with the confirmed macros; a library item takes `--food <name> --amount <n> --unit <g|ml>` instead of macros. `--food` matches semantically: confirm the exact library name with `nutrition-claw food get <name>` first. An item outside the library with estimated macros gets `~` in its name.
-4. A repeat or regular item (`meal ingredient search <item>` finds earlier days) joins the library: `food add --name <n> --per-amount 100 --per-unit g ...` (ml for drinks); a corrected one: `food update <name> ...`. A product label (photo) or named product goes in per 100 g, exact; a replaced generic entry keeps its name.
-5. `summary --date <d>`, and read the kcal and protein targets from `vault-pages/health.md` (before judging a day or suggesting a meal too): they beat the summary's `goal` (M2: say they differ, never ask which). Say "logged" only once the read-back shows it, else "not logged" and the blocker. Reply, 3 lines at most: items, day's consumed / target, what is left. A correction: `meal ingredient update <meal-id> <index> ...` (or `delete`, re-add), then the same read-back.
+3. `wger.py meal-log '<items>' --date <YYYY-MM-DD> --time <HH:MM>` (their local date and time of eating, never UTC). `<items>` is a JSON list, one object per food: a library food as `{"name": "<its exact name>", "g": 60}`, any other as `{"name", "g", "kcal", "protein", "carbs", "fat"}` with the confirmed numbers for those grams (`fiber`, `sugar`, `sat_fat` when known). A food name carries no amount; estimated numbers get `~` before the name.
+4. Every food logged joins the library under its name. A product label (photo) or named product goes in with the label's numbers; a corrected food is logged under the same name with the right numbers, which become that name's numbers from then on.
+5. `wger.py meals --from <d>`, and read the kcal and protein targets from `vault-pages/health.md` (before judging a day or suggesting a meal too). Say "logged" only once the read-back shows it, else "not logged" and the blocker. Reply, 3 lines at most: items, day's consumed / target, what is left. A correction: `wger.py meal-delete <d> <HH:MM>` (`--item <name>` for one food), `meal-log` it again, then the same read-back. A food forgotten from a logged meal: send that meal whole again.
 
 ## Google Workspace
 

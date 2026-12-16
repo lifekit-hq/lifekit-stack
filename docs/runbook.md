@@ -58,8 +58,8 @@ The agent CLIs (`claude`, `clawhub`, `summarize`)
 are baked into the same image at the exact versions in `compose/openclaw-gateway/package.json`;
 Dependabot's npm ecosystem opens their bump PRs. Only those top-level
 versions are pinned, not their transitive trees. The entrypoint installs
-only remain as a fallback when a command is missing. The other skill CLIs
-(`nutrition-claw`, `life-state`) stay entrypoint-installed (host checkouts).
+only remain as a fallback when a command is missing. The other skill CLI
+(`life-state`) stays entrypoint-installed (a host checkout).
 
 Before any bump that migrates databases, take a full verified state backup,
 right before merging it: the migrations are one-way and an older gateway cannot
@@ -830,10 +830,10 @@ Not on any list:
 
 - `gh-issues`: it tells an agent to spawn fix agents and open PRs; builds go
   through the relay note instead.
-- `summarize`, `nutrition-claw`, `life-state`: their
-  `skills.entries` are disabled, so an allowlist name shows the model
-  nothing. The CLIs stay: Kit runs them by command from its persona and its
-  cron prompts, and their workspace directories stay where they are.
+- `summarize`, `life-state`: their `skills.entries` are disabled, so an
+  allowlist name shows the model nothing. The CLIs stay: Kit runs them by
+  command from its persona and its cron prompts, and their workspace
+  directories stay where they are.
 - `video-frames`: no skill by that name is installed.
 
 The off-box backup carries the live lists on its next nightly run.
@@ -2313,6 +2313,45 @@ docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
   prints nothing.
 - **Rollback:** re-apply kit's old skills list and remove the skill folder from kit's
   workspace. The image change rolls back with the image ("Rolling back OpenClaw").
+
+### Kit's food log
+
+Kit logs what the owner ate into wger's nutrition diary and reads a day back from it. wger is
+the one food record; the `nutrition-claw` CLI is no longer installed or called.
+
+- **Commands:** the same skill and token as the workout log. `wger.py meal-log`, `meals`,
+  `meal-delete` and `foods` (`skills/workout-log/SKILL.md`, "Food"); Kit's steps are in its
+  `AGENTS.md`, "Logging food". Times are local to the gateway's `TZ`.
+- **The one addition to wger.** A diary row needs a row of wger's ingredient table, and wger 2.7
+  serves that table read-only. `compose/wger/lifekit/` adds `POST /api/v2/lifekit-ingredient/`
+  (token auth, wger's own `add ingredient` permission, create only), loaded by
+  `DJANGO_SETTINGS_MODULE` on the `web` service. The token's owner needs that permission: the
+  superuser from `createsuperuser` has it. On a wger bump, check the endpoint still answers
+  before merging: run the new image with that directory mounted and log one meal.
+- **Old meals.** `/var/lib/lifekit/state/nutrition-claw` stays on disk and in the off-box backup.
+  It stays mounted writable, so between the deploy and the cutover below Kit keeps logging with
+  the old CLI; the import in step 4 brings those meals over too. After the cutover nothing
+  writes it.
+
+**Cutover, once, after the PR has deployed** (the deploy recreated wger's `web` and the gateway
+and installed the new `wger.py`). As lifekit on the VPS:
+
+1. Back up and replace Kit's live `AGENTS.md` sections "Which tool" and "Logging food" with the
+   ones in `defaults/agents/kit/workspace/AGENTS.md` (Kit's persona is hand-copied), and replace
+   any other `nutrition-claw` command in Kit's live workspace files and cron prompts with its
+   `wger.py` equivalent: `grep -rn nutrition-claw /srv/openclaw/config/agents/kit/workspace
+   --include='*.md' --include='*.json'` and `openclaw cron list` in the gateway find them.
+2. Move the skill folder out of Kit's workspace so Kit cannot discover it (kept, not deleted):
+   `mv /srv/openclaw/config/agents/kit/workspace/skills/nutrition-claw /srv/openclaw/config/agents/kit/nutrition-claw.retired`,
+   when that folder is there.
+3. In the vault, point the health page's and the system map's food rows at wger.
+4. Ask Kit: "Run the nutrition-claw meal import, dry run first, then for real." It runs
+   `wger.py meals-import ~/.nutrition-claw --dry-run`, then without the flag. It prints what it
+   brought over and names anything it skipped, and is safe to run again.
+
+**Verify:** tell Kit something you ate, confirm, and see it in the reply's read-back and in the
+wger app under Nutrition. **Rollback:** revert the PR, move the skill folder back and restore
+Kit's `AGENTS.md` backup. Meals logged in wger meanwhile stay in wger.
 
 **Retiring the workout-claw store (issue 848; operator step, after the PR has deployed and
 the gateway has been recreated without the mount).** The store
@@ -4139,6 +4178,7 @@ in this repo:
 ````markdown
 ```yaml health-declared
 nutrition:            # any of these keys; a key left out means no copy may set it
+                      # (sugar_g and sat_fat_g have no copy: Kit reads them here)
   calories_kcal: <n>
   protein_g: <n>
   carbs_g: <n>
@@ -4162,7 +4202,6 @@ checked (exit 3).
 
 | Copy | Read from | Compared |
 | --- | --- | --- |
-| nutrition-claw goals | `nutrition-claw goals get` in the gateway | every goal against `nutrition:`; no goals at all is drift |
 | wger nutrition plan | the wger database, read-only session | the goals of the current plan (latest start whose dates cover today, with at least one goal): energy, protein, carbohydrates, fat, fiber; no such plan agrees |
 | wger routine | the wger database, read-only session | the current routine (latest start whose dates cover today, templates excluded): the weekdays its training day names start with, and each day's exercises in any order; no such routine agrees |
 
@@ -4170,7 +4209,7 @@ It prints one line per copy, naming the copy and the fields, and the command tha
 one. It never prints a value, a gym day or an exercise name, since deploy logs of a public repo are
 public: a routine day that differs is named by its position under `gym:`. Exit 0 when all agree,
 1 on drift, 2 on bad usage or a bad manifest, 3 when something could not be read (the page or its
-block, the gateway, the wger database). A box with no `wger` compose project has no wger copy.
+block, the wger database). A box with no `wger` compose project has no wger copy.
 
 Two callers run it. `deploy.sh` runs `scripts/check-health-declarations.sh` on every deploy and
 fails the deploy at the end on any non-zero exit. A page edit triggers no deploy, so
@@ -8502,7 +8541,7 @@ Sunday's run goes to `lifekit/weekly/`:
 | `backstage.dump.age` | backstage's Postgres | `pg_dump -Fc` through `docker exec` into compose project `backstage`'s `backstage-db`; skipped (and recorded) where backstage is not deployed |
 | `wger.dump.age` | wger's Postgres (accounts, routines, logged sets) | `pg_dump -Fc` through `docker exec` into compose project `wger`'s `db`; skipped (and recorded) where wger is not deployed |
 | `basket.dump.age` | basket's Postgres (the shared list, passkey accounts) | `pg_dump -Fc` through `docker exec` into compose project `basket`'s `db`; skipped (and recorded) where basket is not deployed |
-| `nutrition-claw.tar.zst.age` | `/var/lib/lifekit/state/nutrition-claw/` (Kit's meal log) | tar + zstd of the whole directory |
+| `nutrition-claw.tar.zst.age` | `/var/lib/lifekit/state/nutrition-claw/` (Kit's meal log from before food moved to wger) | tar + zstd of the whole directory |
 | `life-state.tar.zst.age` | `/var/lib/lifekit/state/life-state/` (Kit's daily state) | tar + zstd of the whole directory |
 | `openclaw-secret-key.tar.age` | `/srv/openclaw/secret-key/` | tar piped into `age`: the key never touches disk in plaintext |
 | `openclaw-sqlite.tar.zst.age` | the state's `*.sqlite` databases | copied with SQLite's backup API (consistent while the gateway writes) into the unit's private `/tmp`, removed after |
@@ -8932,7 +8971,7 @@ Common causes:
 
 Symptom: a skill that worked on the laptop fails on the VPS with `command not
 found: life-state`, or `Error: Could not load the "sharp" module using the
-linux-arm64 runtime` (nutrition-claw and any other skill with native deps).
+linux-arm64 runtime` (any skill with native deps).
 
 Root cause: `rsync` from the laptop copies the skill source, but skips the
 platform-specific bits — `node_modules/` built for the wrong arch, or a CLI

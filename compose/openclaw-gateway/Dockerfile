@@ -68,8 +68,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get update && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/*
 
-# Skill CLIs nutrition-claw and life-state stay entrypoint-installed on every
-# container start (compose/openclaw/docker-compose.yml): they are host checkouts
+# The life-state CLI stays entrypoint-installed on every
+# container start (compose/openclaw/docker-compose.yml): it is a host checkout
 # rsync'd under the workspace, not present in the build context, so there is
 # nothing for the image to bake. This profile.d entry puts the persisted npm-global bin dir
 # on the login-shell PATH — Codex runs tool commands via `bash -lc` (login

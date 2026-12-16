@@ -8,6 +8,11 @@
   wger.py profile [--birthdate YYYY-MM-DD] [--height CM] [--weight KG] [--date YYYY-MM-DD] [--dry-run]
   wger.py log-write "<exercises>" [--date YYYY-MM-DD] [--dry-run]
   wger.py log-delete <YYYY-MM-DD> <exercise> [--dry-run]
+  wger.py meal-log '<items json>' --date YYYY-MM-DD --time HH:MM [--dry-run]
+  wger.py meals --from YYYY-MM-DD [--to YYYY-MM-DD]
+  wger.py meal-delete <YYYY-MM-DD> <HH:MM> [--item NAME] [--dry-run]
+  wger.py foods [words...]
+  wger.py meals-import <nutrition-claw dir> [--dry-run]
 
 `routine` writes Kit's routine definition (routines/gym.json, the file Kit keeps in its
 workspace) into wger as a routine: one wger day per program day, one slot per exercise, one
@@ -42,6 +47,14 @@ on_delete=CASCADE), so `--replace` refuses a routine that has any, before writin
 Field limits (25-character routine name, 20-character day name, 1-50 sets) and the payload
 shapes are wger 2.7's OpenAPI schema (scripts/tests/fixtures/wger-openapi-2.7.0.json).
 
+`meal-log` writes what was eaten as wger nutrition diary rows, one per food, all at the minute
+of the meal in the process's time zone; `meals` reads days back with their totals. An item is
+{"name", "g", "kcal", "protein", "carbs", "fat"} (optional "fiber", "sugar", "sat_fat"), the
+numbers being for the grams eaten, or {"name", "g"} for a food wger already has under that name.
+Sending a meal again writes only what is missing; a meal that no longer matches what wger holds
+at that minute writes nothing (`meal-delete` it first). `foods` lists the foods logged so far.
+`meals-import` copies a nutrition-claw store (its logs/ and foods.json) into wger, once or again.
+
 Environment (set by OpenClaw for the skill's run, never by hand):
     WGER_API_TOKEN  the wger token, injected from the gateway secrets file through the
                     skill's `apiKey` SecretRef (primaryEnv in SKILL.md). Sent only as
@@ -58,16 +71,19 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from decimal import ROUND_HALF_UP, Decimal
 
 DEFAULT_BASE = "http://wger-nginx-1:8080"
 LANGUAGE_EN = 2  # wger's language id for English
 UNIT_REPS, UNIT_KG = 1, 1
+TWO_PLACES = Decimal("0.01")
 # Field limits from wger 2.7's own OpenAPI schema (scripts/tests/fixtures/wger-openapi-2.7.0.json).
 ROUTINE_NAME_MAX, DAY_NAME_MAX, SETS_MAX, NUMBER_MAX = 25, 20, 50, 9999
 PLAN_NAME_MAX, INT_MAX = (
@@ -815,6 +831,453 @@ def cmd_profile(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- food diary --------------------------------------------------------------
+#
+# A logged food is a row of wger's nutrition diary (plan, ingredient, grams, datetime) and takes
+# its calories and macros from the ingredient, stored per 100 g. wger's own ingredient endpoint is
+# read-only, so new ones are created through FOOD_ENDPOINT, which compose/wger/lifekit/ adds.
+
+FOOD_ENDPOINT = "lifekit-ingredient/"
+FOOD_SOURCE = "lifekit"
+FALLBACK_PLAN = "Food diary"
+GRAMS_MIN, GRAMS_MAX = (
+    Decimal(1),
+    Decimal(1000),
+)  # wger's limits on a diary row's amount
+INGREDIENT_NAME_MIN, INGREDIENT_NAME_MAX = 3, 200
+NUTRIENTS = (  # key in an item, wger ingredient field, required
+    ("kcal", "energy", True),
+    ("protein", "protein", True),
+    ("carbs", "carbohydrates", True),
+    ("fat", "fat", True),
+    ("fiber", "fiber", False),
+    ("sugar", "carbohydrates_sugar", False),
+    ("sat_fat", "fat_saturated", False),
+)
+
+
+def as_decimal(value: object, what: str) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise Fail(f"{what} must be a number, got {value!r}", 1)
+    d = Decimal(str(value))
+    if not d.is_finite() or d < 0:
+        raise Fail(f"{what} must be a number, 0 or more, got {value!r}", 1)
+    return d
+
+
+def per_100(item: dict, grams: Decimal) -> dict:
+    """The ingredient fields for an item whose nutrients are given for the grams eaten."""
+    name = item["name"]
+    out: dict = {}
+    for key, field, required in NUTRIENTS:
+        if item.get(key) is None:
+            if required:
+                raise Fail(
+                    f"{name!r} needs {key} (or leave out all of kcal, protein, carbs and fat "
+                    "to use the food wger already has under that name)",
+                    1,
+                )
+            continue
+        value = as_decimal(item[key], f"{name!r}: {key}") * 100 / grams
+        if field == "energy":
+            out[field] = int(value.to_integral_value(ROUND_HALF_UP))
+            continue
+        value = value.quantize(Decimal("0.001"), ROUND_HALF_UP)
+        if value > 100:
+            raise Fail(
+                f"{name!r}: {key} comes to {value.normalize():f} g per 100 g, which cannot be: "
+                "check the grams and the numbers",
+                1,
+            )
+        out[field] = str(value)
+    return out
+
+
+def same_food(row: dict, name: str, values: dict) -> bool:
+    if row["name"].casefold() != name.casefold():
+        return False
+    for _, field, _required in NUTRIENTS:
+        have, want = row.get(field), values.get(field)
+        if (have is None) != (want is None):
+            return False
+        if have is not None and Decimal(str(have)) != Decimal(str(want)):
+            return False
+    return True
+
+
+def library(w: Wger) -> list[dict]:
+    """The foods written through FOOD_ENDPOINT, oldest first. A food whose numbers changed is a
+    new row under the same name, so the newest row of a name is the current one."""
+    rows = [
+        r
+        for r in w.pages("ingredient/", {"source_name": FOOD_SOURCE})
+        if r.get("source_name") == FOOD_SOURCE
+    ]
+    return sorted(rows, key=lambda r: r["id"])
+
+
+def parse_items(raw: str) -> list[dict]:
+    try:
+        items = json.loads(raw)
+    except json.JSONDecodeError as err:
+        raise Fail(f"the items are not valid JSON: {err}", 1) from None
+    if not isinstance(items, list) or not items:
+        raise Fail("the items must be a JSON list with at least one food", 1)
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            raise Fail('every item needs a "name"', 1)
+    return items
+
+
+def plan_food(item: dict, known: list[dict]) -> tuple[str, Decimal, dict]:
+    """(name, grams, ingredient fields) for one item, checked against wger's limits."""
+    name = " ".join(item["name"].split())
+    if not INGREDIENT_NAME_MIN <= len(name) <= INGREDIENT_NAME_MAX:
+        raise Fail(
+            f"{name!r}: wger takes a food name of {INGREDIENT_NAME_MIN}-{INGREDIENT_NAME_MAX} "
+            "characters",
+            1,
+        )
+    grams = as_decimal(item.get("g"), f"{name!r}: g").quantize(
+        TWO_PLACES, ROUND_HALF_UP
+    )
+    if not GRAMS_MIN <= grams <= GRAMS_MAX:
+        raise Fail(
+            f"{name!r}: wger takes {GRAMS_MIN}-{GRAMS_MAX} g in one row: split a bigger amount "
+            "into two items, fold a smaller one into another item",
+            1,
+        )
+    if any(item.get(k) is not None for k in ("kcal", "protein", "carbs", "fat")):
+        return name, grams, per_100(item, grams)
+    named = [r for r in known if r["name"].casefold() == name.casefold()]
+    if not named:
+        raise Fail(
+            f"wger has no food named {name!r}: check `wger.py foods`, or give its kcal, protein, "
+            "carbs and fat",
+            1,
+        )
+    row = named[-1]
+    values = {f: row[f] for _, f, _required in NUTRIENTS if row.get(f) is not None}
+    return row["name"], grams, values
+
+
+def ingredient_id(w: Wger, known: list[dict], name: str, values: dict) -> int:
+    for row in known:
+        if same_food(row, name, values):
+            return row["id"]
+    row = w.call("POST", FOOD_ENDPOINT, {"name": name, **values})
+    known.append({**row, "source_name": FOOD_SOURCE})  # type: ignore[dict-item]
+    return row["id"]  # type: ignore[index]
+
+
+def diary_plan(w: Wger, day: str) -> object:
+    """The plan a diary row of `day` goes into: the current plan with targets, so the app shows
+    the day against them; else any plan; else a logging-only one made for the purpose."""
+    plans = w.pages("nutritionplan/", {})
+    if not plans:
+        made = w.call(
+            "POST",
+            "nutritionplan/",
+            {"description": FALLBACK_PLAN, "start": day, "only_logging": True},
+        )
+        return made["id"]  # type: ignore[index]
+
+    def rank(p: dict) -> tuple:
+        start, end = str(p.get("start") or ""), p.get("end")
+        covers = start <= day and (not end or day <= str(end))
+        has_goals = any(p.get(f) is not None for f in GOAL_KEYS)
+        return covers, has_goals, start
+
+    return max(plans, key=rank)["id"]
+
+
+def meal_minute(day: str, clock: str) -> dt.datetime:
+    day = parse_date(day, "--date")
+    if not re.fullmatch(r"\d\d:\d\d", clock):
+        raise Fail("the time must be HH:MM", 1)
+    try:
+        # astimezone() on a naive value reads it in the process's zone: the gateway's TZ.
+        return dt.datetime.fromisoformat(f"{day}T{clock}").astimezone()
+    except ValueError:
+        raise Fail("the time must be HH:MM", 1) from None
+
+
+def diary_rows(w: Wger, start: dt.datetime, end: dt.datetime) -> list[dict]:
+    """The diary rows with start <= datetime < end, oldest first, each with its local minute
+    under `at`."""
+    rows = []
+    for r in w.pages(
+        "nutritiondiary/",
+        {"datetime__gte": start.isoformat(), "datetime__lt": end.isoformat()},
+    ):
+        at = dt.datetime.fromisoformat(r["datetime"])
+        if start <= at < end:
+            rows.append({**r, "at": at.astimezone().replace(second=0, microsecond=0)})
+    return sorted(rows, key=lambda r: (r["at"], str(r["id"])))
+
+
+def write_meal(
+    w: Wger, when: dt.datetime, foods: list[tuple], known: list[dict], dry_run: bool
+) -> str:
+    """Write one meal's foods at `when`; safe to repeat. Returns the line to print."""
+    label = when.strftime("%Y-%m-%d %H:%M")
+    held = diary_rows(w, when, when + dt.timedelta(minutes=1))
+    left = [(r["ingredient"], Decimal(str(r["amount"]))) for r in held]
+    missing = []
+    for name, grams, values in foods:
+        match = next(
+            (
+                (row["id"], grams)
+                for row in known
+                if same_food(row, name, values) and (row["id"], grams) in left
+            ),
+            None,
+        )
+        if match:
+            left.remove(match)
+        else:
+            missing.append((name, grams, values))
+    if left:
+        raise Fail(
+            f"wger already has {len(held)} food(s) at {label} that are not all in this meal: "
+            "nothing was written (to add to that meal send it whole; to change it, `meal-delete` "
+            "it first)",
+            1,
+        )
+    if not missing:
+        return f"{label}: wger already has this meal, unchanged"
+    if dry_run:
+        return f"dry-run: would log {len(missing)} food(s) at {label}: " + ", ".join(
+            f"{name} {fmt_num(grams)} g" for name, grams, _ in missing
+        )
+    plan = diary_plan(w, when.date().isoformat())
+    for name, grams, values in missing:
+        w.call(
+            "POST",
+            "nutritiondiary/",
+            {
+                "plan": plan,
+                "ingredient": ingredient_id(w, known, name, values),
+                "datetime": when.isoformat(),
+                "amount": dec(grams),
+            },
+        )
+    return f"{label}: {len(missing)} food(s) logged in wger"
+
+
+def cmd_meal_log(args: argparse.Namespace) -> int:
+    when = meal_minute(args.date, args.time)
+    items = parse_items(args.items)
+    w = client()
+    known = library(w)
+    # Every item is checked before the first write, so a bad one leaves no half meal behind.
+    foods = [plan_food(item, known) for item in items]
+    print(write_meal(w, when, foods, known, args.dry_run))
+    return 0
+
+
+def ingredient_info(w: Wger, ing: int, cache: dict[int, dict]) -> dict:
+    if ing not in cache:
+        row = w.call("GET", f"ingredient/{ing}/")
+        if not isinstance(row, dict) or "name" not in row:
+            raise Fail(f"wger answered an unexpected ingredient {ing}", 4)
+        cache[ing] = row
+    return cache[ing]
+
+
+def cmd_meals(args: argparse.Namespace) -> int:
+    first = parse_date(args.date_from, "--from")
+    last = parse_date(args.date_to, "--to") if args.date_to else first
+    if first > last:
+        raise Fail("--from is after --to", 1)
+    start = dt.datetime.fromisoformat(first).astimezone()
+    end = (dt.datetime.fromisoformat(last) + dt.timedelta(days=1)).astimezone()
+    w = client()
+    rows = diary_rows(w, start, end)
+    if not rows:
+        span = f"on {first}" if first == last else f"from {first} to {last}"
+        print(f"no food logged in wger {span}")
+        return 0
+    cache: dict[int, dict] = {}
+    days: dict[str, dict[str, Decimal]] = {}
+    for r in rows:
+        food = ingredient_info(w, r["ingredient"], cache)
+        grams = Decimal(str(r["amount"]))
+        if r.get("weight_unit") is not None:  # logged in the app as servings
+            unit = next(u for u in food["weight_units"] if u["id"] == r["weight_unit"])
+            grams *= Decimal(str(unit["gram"]))
+        eaten = {
+            key: Decimal(str(food[field])) * grams / 100
+            for key, field, _required in NUTRIENTS
+            if food.get(field) is not None
+        }
+        total = days.setdefault(r["at"].date().isoformat(), {})
+        for key, value in eaten.items():
+            total[key] = total.get(key, Decimal(0)) + value
+        print(
+            f"{r['at']:%Y-%m-%d %H:%M}  {food['name']} {fmt_num(grams)} g - "
+            f"{eaten.get('kcal', 0):.0f} kcal, {eaten.get('protein', 0):.0f} g protein"
+        )
+    for day, t in days.items():
+        line = f"{day} total: {t.get('kcal', 0):.0f} kcal"
+        for key, label, _ in NUTRIENTS[1:]:
+            if key in t:
+                line += f", {key.replace('_', ' ')} {t[key]:.0f} g"
+        print(line)
+    return 0
+
+
+def cmd_meal_delete(args: argparse.Namespace) -> int:
+    when = meal_minute(args.date, args.time)
+    label = when.strftime("%Y-%m-%d %H:%M")
+    w = client()
+    rows = diary_rows(w, when, when + dt.timedelta(minutes=1))
+    cache: dict[int, dict] = {}
+    if args.item:
+        wanted = " ".join(args.item.split()).casefold()
+        rows = [
+            r
+            for r in rows
+            if ingredient_info(w, r["ingredient"], cache)["name"].casefold() == wanted
+        ]
+    if not rows:
+        print(f"{label}: nothing to remove")
+        return 0
+    names = ", ".join(ingredient_info(w, r["ingredient"], cache)["name"] for r in rows)
+    if args.dry_run:
+        print(f"dry-run: {label}: would remove {len(rows)} food(s): {names}")
+        return 0
+    for r in rows:
+        w.call("DELETE", f"nutritiondiary/{r['id']}/")
+    print(f"{label}: removed {len(rows)} food(s): {names}")
+    return 0
+
+
+def cmd_foods(args: argparse.Namespace) -> int:
+    words = [x.casefold() for x in args.words]
+    current = {r["name"].casefold(): r for r in library(client())}
+    hits = [
+        r for key, r in sorted(current.items()) if all(word in key for word in words)
+    ]
+    if not hits:
+        print("no such food in wger" if words else "wger has no foods yet")
+    for r in hits:
+        print(
+            f"{r['name']} - per 100 g: {r['energy']} kcal, {fmt_num(r['protein'])} g protein, "
+            f"{fmt_num(r['carbohydrates'])} g carbs, {fmt_num(r['fat'])} g fat"
+        )
+    return 0
+
+
+# --- import from nutrition-claw ----------------------------------------------
+
+# nutrition-claw's units, in g or ml; wger counts a ml as a g.
+CLAW_UNITS = {
+    "g": "1", "kg": "1000", "oz": "28.3495", "lb": "453.592", "ml": "1", "L": "1000",
+    "fl_oz": "29.5735", "cup": "236.588", "tbsp": "14.7868", "tsp": "4.92892",
+}  # fmt: skip
+CLAW_KEYS = {  # nutrition-claw's field -> the item key
+    "calories_kcal": "kcal", "protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat",
+    "fiber_g": "fiber", "sugar_g": "sugar", "sat_fat_g": "sat_fat",
+}  # fmt: skip
+
+
+def claw_item(raw: dict, grams: float | None = None) -> dict:
+    """A nutrition-claw ingredient or library entry as a meal-log item. Its meal ingredients
+    carry their grams only at the end of the name ("oats 60 g"), and not always."""
+    name = " ".join(str(raw.get("name", "")).split())
+    if grams is None:
+        m = re.search(r"\s(\d+(?:\.\d+)?)\s*(?:g|ml)$", name)
+        if m and GRAMS_MIN <= Decimal(m[1]) <= GRAMS_MAX:
+            grams, name = float(m[1]), name[: m.start()]
+        else:
+            # No weight recorded: any weight that keeps each macro under 100 g per 100 g
+            # gives the same calories and macros for the row.
+            largest = max(
+                [float(raw.get(k) or 0) for k in CLAW_KEYS if k != "calories_kcal"]
+            )
+            grams = float(max(100, math.ceil(largest)))
+    item = {"name": name, "g": grams}
+    for theirs, ours in CLAW_KEYS.items():
+        if raw.get(theirs) is not None:
+            item[ours] = raw[theirs]
+    for key in ("kcal", "protein", "carbs", "fat"):
+        item.setdefault(key, 0)
+    return item
+
+
+def cmd_meals_import(args: argparse.Namespace) -> int:
+    root = args.dir
+    try:
+        with open(os.path.join(root, "foods.json"), encoding="utf-8") as fh:
+            foods = json.load(fh)
+        days = {}
+        for fn in sorted(os.listdir(os.path.join(root, "logs"))):
+            if re.fullmatch(r"\d{4}-\d\d-\d\d\.json", fn):
+                with open(os.path.join(root, "logs", fn), encoding="utf-8") as fh:
+                    days[fn[:10]] = json.load(fh)
+    except (OSError, json.JSONDecodeError) as err:
+        raise Fail(
+            f"cannot read the nutrition-claw store at {root}: {err}", 1
+        ) from None
+    w = client()
+    known = library(w)
+    before = list(known)
+    skipped: list[str] = []
+    meals = 0
+    for day, log in days.items():
+        # Two meals saved under one minute are one meal here: wger groups by time.
+        by_time: dict[str, list[dict]] = {}
+        for meal in log:
+            by_time.setdefault(meal["time"], []).extend(meal.get("ingredients") or [])
+        for clock, raws in by_time.items():
+            if not raws:
+                continue
+            try:
+                when = meal_minute(day, clock)
+                planned = [plan_food(claw_item(raw), known) for raw in raws]
+                line = write_meal(w, when, planned, known, args.dry_run)
+            except Fail as err:
+                if err.code != 1:
+                    raise
+                skipped.append(f"meal {day} {clock}: {err}")
+                continue
+            meals += 1
+            print(line)
+    # The library goes last: the newest row of a name is the one `meal-log` uses, and the
+    # library entry, not an old meal's numbers, is what that name should mean.
+    added = 0
+    for name, entry in foods.items():
+        try:
+            base = Decimal(str(entry["per_amount"])) * Decimal(
+                CLAW_UNITS[entry["per_unit"]]
+            )
+            item = claw_item({**entry, "name": name}, grams=100.0)
+            for key, _field, _required in NUTRIENTS:
+                if key in item:
+                    item[key] = float(Decimal(str(item[key])) * 100 / base)
+            clean, _grams, values = plan_food(item, known)
+        except (Fail, KeyError, ArithmeticError) as err:
+            skipped.append(f"food {name!r}: {err}")
+            continue
+        named = [r for r in known if r["name"].casefold() == clean.casefold()]
+        # A row from before this run is an earlier import's: adding it again would put the
+        # old numbers back over a correction made since.
+        if any(same_food(r, clean, values) for r in before):
+            continue
+        if named and same_food(named[-1], clean, values):
+            continue
+        added += 1
+        if not args.dry_run:
+            row = w.call("POST", FOOD_ENDPOINT, {"name": clean, **values})
+            known.append({**row, "source_name": FOOD_SOURCE})  # type: ignore[dict-item]
+    verb = "would import" if args.dry_run else "imported"
+    print(f"{verb}: {meals} meal(s) checked or written, {added} food(s) added")
+    for line in skipped:
+        print(f"wger: skipped {line}", file=sys.stderr)
+    return 1 if skipped else 0
+
+
 # --- log-write ---------------------------------------------------------------
 
 SESSION_PART = re.compile(
@@ -1058,6 +1521,29 @@ def main(argv: list[str] | None = None) -> int:
     )
     ld.add_argument("--dry-run", action="store_true")
     ld.set_defaults(fn=cmd_log_delete)
+    ml = sub.add_parser("meal-log")
+    ml.add_argument("items", help='JSON list, e.g. \'[{"name": "oats", "g": 60}]\'')
+    ml.add_argument("--date", required=True)
+    ml.add_argument("--time", required=True, help="HH:MM the food was eaten, local")
+    ml.add_argument("--dry-run", action="store_true")
+    ml.set_defaults(fn=cmd_meal_log)
+    ms = sub.add_parser("meals")
+    ms.add_argument("--from", dest="date_from", required=True)
+    ms.add_argument("--to", dest="date_to")
+    ms.set_defaults(fn=cmd_meals)
+    md = sub.add_parser("meal-delete")
+    md.add_argument("date")
+    md.add_argument("time")
+    md.add_argument("--item", help="only the food with this name")
+    md.add_argument("--dry-run", action="store_true")
+    md.set_defaults(fn=cmd_meal_delete)
+    fo = sub.add_parser("foods")
+    fo.add_argument("words", nargs="*")
+    fo.set_defaults(fn=cmd_foods)
+    mi = sub.add_parser("meals-import")
+    mi.add_argument("dir")
+    mi.add_argument("--dry-run", action="store_true")
+    mi.set_defaults(fn=cmd_meals_import)
     args = p.parse_args(argv)
     try:
         return args.fn(args)
