@@ -210,14 +210,11 @@ services:
       # Until the operator creates it, Docker creates it empty and the relay
       # simply fails to connect.
       - ${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/kit-relay:/run/lifekit/kit-relay:ro
-      # Gateway relay (docs/runbook.md, "openclaw sender (fleet-gate stops)"):
-      # the SSH key, pinned host key and ssh_config with which the intake-door
-      # plugin files every agent's intake item and the fleet-gate plugin files
-      # its P16 stops, through the same kit-relay forced command under its own
-      # `openclaw` sender (oc- request ids). Read-only and its own directory,
-      # like the Kit relay's. Until the operator creates it, Docker creates it
-      # empty: intake items wait in the door's spool, and a stop is still
-      # blocked but reports that filing it failed.
+      # The gateway's own relay key (docs/runbook.md, "openclaw sender"): the SSH
+      # key, pinned host key and ssh_config for the same kit-relay forced command
+      # under its `openclaw` sender (oc- request ids), for the intake door.
+      # Read-only and its own directory, like the Kit relay's. Until the operator
+      # creates it, Docker creates it empty.
       - ${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/oc-relay:/run/lifekit/oc-relay:ro
       # Document door report copies (docs/runbook.md, "Report copies in Drive
       # (rclone)"): the rclone config of the door's own OAuth consent, which holds
@@ -271,8 +268,8 @@ services:
       # workspace: Kit's file tools are confined to that workspace
       # (tools.fs.workspaceOnly, defaults/agents/kit/agent.json), and a symlink
       # out of it does not pass that check, so a mount is the lever. The two its
-      # ai-brief judges against (career, goals) and the three its persona and
-      # needs-you skill name (CORE, health, decision-matrix). Only these files,
+      # ai-brief judges against (career, goals) and the two its persona names
+      # (CORE, health). Only these files,
       # not the vault. The deploy creates the mountpoint
       # files (scripts/deploy-openclaw.sh). A single-file bind keeps the inode it
       # saw: a page replaced by rename shows its old text until the gateway is
@@ -281,7 +278,6 @@ services:
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/system/goals.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/goals.md:ro
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/CORE.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/CORE.md:ro
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/health.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/health.md:ro
-      - ${LIFEKIT_LIFE_DIR:-/srv/memory}/system/decision-matrix.md:/home/node/.openclaw/agents/kit/workspace/vault-pages/decision-matrix.md:ro
       # Claude CLI home, used by the claude-cli runtime (the agents run
       # agentRuntime.id "claude-cli" in subscription mode; api mode moves the
       # anthropic/* models to "openclaw", scripts/openclaw-auth/auth-mode.sh,

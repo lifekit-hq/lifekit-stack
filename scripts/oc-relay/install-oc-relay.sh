@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# install-oc-relay.sh - provision the fleet-gate relay key (docs/runbook.md,
-# "openclaw sender (fleet-gate stops)"): the directory the gateway mounts
-# read-only at /run/lifekit/oc-relay, holding the SSH key, the pinned host key
-# and the ssh_config the fleet-gate plugin files its P16 stops with, and the
-# key's authorized_keys line on the admin account. Root, once per host:
+# install-oc-relay.sh - provision the gateway's relay key (docs/runbook.md,
+# "openclaw sender"): the directory the gateway mounts read-only at
+# /run/lifekit/oc-relay, holding the SSH key, the pinned host key and the
+# ssh_config for kit-relay's `openclaw` sender, and the key's authorized_keys line on the admin account. Root, once per host:
 #
 #   sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh
 #
 # ADMIN_USER is the account whose authorized_keys takes the key (README "VPS
 # users"); the forced command is the root-owned kit-relay with its `openclaw`
-# sender (scripts/kit-relay/install-kit-relay.sh, installed with FLEET_POLICY).
+# sender (scripts/kit-relay/install-kit-relay.sh).
 # Re-running converges: an existing key is kept, the pinned host key and the
 # ssh_config are rewritten, and the authorized_keys line is appended only when
 # that key is not authorized yet. The private key is never printed.
@@ -38,13 +37,13 @@ if [[ "${1-}" == --check ]]; then
     [[ -e "$DIR/$f" ]] || missing+=("$f")
   done
   if [[ -x "$DIR" && ${#missing[@]} -eq 0 ]]; then
-    echo "fleet-gate relay key in place -> $DIR"
+    echo "gateway relay key in place -> $DIR"
     exit 0
   fi
   if [[ -d "$DIR" && ! -x "$DIR" ]]; then
-    echo "fleet-gate relay key: cannot look inside $DIR as $(id -un)" >&2
+    echo "gateway relay key: cannot look inside $DIR as $(id -un)" >&2
   else
-    echo "fleet-gate relay key: missing in $DIR: ${missing[*]}" >&2
+    echo "gateway relay key: missing in $DIR: ${missing[*]}" >&2
   fi
   exit 1
 fi
@@ -100,7 +99,7 @@ EOF
 as_gateway chmod 0400 "$DIR/id_ed25519"
 as_gateway chmod 0444 "$DIR/id_ed25519.pub" "$DIR/known_hosts" "$DIR/ssh_config"
 as_gateway chmod 0500 "$DIR"
-echo "fleet-gate relay key installed -> $DIR (owner uid $GATEWAY_UID, mounted at $MOUNT)"
+echo "gateway relay key installed -> $DIR (owner uid $GATEWAY_UID, mounted at $MOUNT)"
 
 # Authorize it for the admin account: append, never replace; same restrict /
 # from= as the other relay keys, only the sender argument differs. The gateway's
@@ -114,7 +113,7 @@ if [[ ! -d "$ssh_dir" ]]; then
   [[ -n "$INSTALL_ROOT" ]] || chown "$ADMIN_USER:" "$ssh_dir"
 fi
 if [[ -f "$keys" ]] && grep -qF "$pub" "$keys"; then
-  echo "fleet-gate relay key already authorized for $ADMIN_USER"
+  echo "gateway relay key already authorized for $ADMIN_USER"
 else
   if [[ ! -f "$keys" ]]; then
     install -m 0600 /dev/null "$keys"
@@ -122,7 +121,7 @@ else
   fi
   printf 'restrict,command="/usr/local/libexec/kit-relay openclaw",from="172.16.0.0/12" %s oc-relay@openclaw-gateway\n' \
     "$pub" >> "$keys"
-  echo "fleet-gate relay key authorized for $ADMIN_USER (kit-relay openclaw)"
+  echo "gateway relay key authorized for $ADMIN_USER (kit-relay openclaw)"
 fi
 
 # Record the installed commit (issue 689; the release gauge reads it).

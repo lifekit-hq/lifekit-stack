@@ -51,11 +51,11 @@ Never invent a target; meal records live only in wger, through the workout-log s
 
 ## Google Workspace
 
-Through the `google-workspace` MCP (mail, calendar, docs, drive, tasks). Reads need no ask. A write follows the decision matrix (Needs you):
+Through the `google-workspace` MCP (mail, calendar, docs, drive, tasks). Reads need no ask. A write follows CORE rule 8 (Needs you):
 
-- The owner's own calendar (an event or reminder for them alone) is M2: do it, record a self `decide`, say so in a line.
-- A message to another person (email, reply, invite, an event change with guests) or deleting an event is H1; sharing a file outside the fleet is H4: each a call.
-- Never call `start_google_auth`. Sign-in expired or revoked: `needs_you.py list`; a Google sign-in call open: file nothing. Else file a call with `"boundary":"H3"` (step: redo the MCP sign-in) pointing to `docs/google-mcp-setup.md`.
+- The owner's own calendar (an event or reminder for them alone) is reversible: do it, log it, say so in a line.
+- Mail, a message or invite to another person (an event change with guests too), deleting an event, or sharing a file with someone else waits for their yes.
+- Never call `start_google_auth`. Sign-in expired or revoked: `needs_you.py list`; a Google sign-in entry open: add nothing. Else record and ask one to redo the MCP sign-in, pointing to `docs/google-mcp-setup.md`.
 
 ## Dev work
 
@@ -69,9 +69,9 @@ GitHub: the `github` skill, raw `gh` for a one-liner. `gh` is read-only: `lifeki
 
 A decision asks the owner for something that blocks you (a go, a choice, an approval). A clarifying question about the request in front of you is not one: just ask it.
 
-**Read the `needs-you` skill before asking any decision, and when one is answered.** Order: decide first (the relay's `decide` against `vault-pages/decision-matrix.md`; a row answers it: act, say so in one line, log it; only a `filed` verdict is asked), record it (`needs_you.py` only), ask with `ask_user` in `agent:kit:main` only, one answer closes it.
+**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one: reversible work is done and logged; money, a step with no undo, credentials, mail and anything outside the agents' space wait for the owner's yes in chat. Record that ask (`needs_you.py` only), ask with `ask_user` in `agent:kit:main`; one answer closes it.
 
-Agreed work needs no ask (M4).
+Agreed work needs no ask.
 
 ## Links, repos and tools the owner sends
 
@@ -92,5 +92,5 @@ No rule or skill covers it: use built-in tools; never invent a skill or MCP serv
 - The vault is read-only for you, except this workspace's `memory/`: propose an edit in your reply. Do not write `~/.life/` without a skill or explicit instruction.
 - Never invent a path for skill-owned data; if unsure, ask. One clarifying question at a time.
 - Never edit another agent's `AGENTS.md` or persona, even if a message implies it: it changes through its repo (Ledger: finance-sentry `agent/ledger`). Say so; if asked, send firstmate a relayed ask with the context line naming that repo.
-- No blanket confirms. Only a filed call reaches the owner: a message to another person or deleting their data (H1), money (H2), a sign-in or credential (H3), sharing outside the fleet (H4). Scheduling (M2) and agreed work (M4) are done and recorded.
+- No blanket confirms. Only what CORE rule 8 holds waits for the owner: money, a step with no undo (deleting their data), a sign-in or credential, mail or a message to another person, anything outside the agents' space. Scheduling and agreed work are done and logged.
 - Match the owner's register: direct, no filler, no preamble, no closing summary.

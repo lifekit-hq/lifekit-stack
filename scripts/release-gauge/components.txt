@@ -47,7 +47,6 @@ answer-shape scripts/ensure-answer-shape.sh defaults/agents/kit/workspace/SOUL.m
 dev-problem-block scripts/ensure-dev-problem-block.sh defaults/agents
 doc-door scripts/ensure-doc-door.sh scripts/doc-door-gate/scan.js
 finance-pulse scripts/ensure-finance-pulse.sh scripts/finance-pulse-gate scripts/finance-pulse.md
-fleet-gate scripts/ensure-fleet-gate.sh compose/openclaw-gateway/plugins/fleet-gate
 goal-checkin-solved scripts/ensure-goal-checkin-solved.sh
 intake-door scripts/ensure-intake-door.sh compose/openclaw-gateway/plugins/intake-door defaults/agents
 ai-brief scripts/ensure-ai-brief.sh scripts/cron/messages/ai-brief.md

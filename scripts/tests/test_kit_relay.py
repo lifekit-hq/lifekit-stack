@@ -276,7 +276,6 @@ def test_repo_copy_refuses_to_run_unrendered(tmp_path):
 def test_installer_pins_the_launcher_and_no_home(relay):
     text = relay.script.read_text()
     assert f"readonly AXI_BIN='{relay.axi}'\n" in text
-    assert "readonly DECIDE_HOME=''\n" in text
     assert "__INFINITARY_AXI__" not in text
 
 
@@ -300,7 +299,17 @@ def test_installer_refuses_a_missing_launcher():
     assert result.stdout == ""
 
 
-@pytest.mark.parametrize("name", ["FM_HOME", "FM_HOME_ALT"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FM_HOME",
+        "FM_HOME_ALT",
+        "FLEET_POLICY",
+        "TASKS_AXI",
+        "DECIDE_HOME",
+        "DECIDE_HOME_ALT",
+    ],
+)
 def test_installer_refuses_the_retired_home_pins(relay, name, tmp_path):
     result = render(INFINITARY_AXI=str(relay.axi), **{name: str(tmp_path)})
     assert result.returncode == 1
@@ -528,6 +537,25 @@ def test_the_old_home_word_is_refused_with_what_to_do_instead(relay, cmd):
         "kit-relay: refused: notes go to the Infinitary Inbox and take no home word; "
         "drop the last word and send again\n"
     )
+    assert relay.calls() == []
+
+
+@pytest.mark.parametrize(
+    "sender, prefix",
+    [
+        ((), "kit-"),
+        (("dashboard",), "dash-"),
+        (("finance-sentry",), "fs-"),
+        (("openclaw",), "oc-"),
+        (("devclaw",), "dc-"),
+        (("expiry",), "exp-"),
+    ],
+)
+def test_no_key_can_decide(relay, sender, prefix):
+    """The owner's ask to retire decide with firstmate: it is no verb of any key."""
+    result = relay.run(f"decide {prefix}1", b'{"kind":"self"}', sender)
+    assert result.returncode == 64
+    assert result.stderr.decode() == "kit-relay: refused: unknown verb: decide\n"
     assert relay.calls() == []
 
 

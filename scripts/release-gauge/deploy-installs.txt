@@ -26,7 +26,6 @@ workspace-pointers
 
 # Gateway plugins, shared skills and agent workspaces (deploy-openclaw.sh order)
 video-drop-door
-fleet-gate
 intake-door
 agents
 skills

@@ -6,9 +6,9 @@ After=docker.service lifekit-vault-model-pass.service
 
 [Service]
 Type=oneshot
-# The admin account: its docker group reaches the gateway for the relay decide
-# and the needs-you ledger (kit.py), and it writes the vault through its ACL.
-# No model runs here: it sends the envelopes in audits/m6-calls.json and
+# The admin account: its docker group reaches the gateway for the needs-you
+# ledger (kit.py), and it writes the vault through its ACL.
+# No model runs here: it sends the calls in audits/m6-calls.json and
 # commits audits/m6-decided.json (docs/runbook.md "Vault writer (host timers)").
 User=__ADMIN_USER__
 Environment="MODEL_PASS_VAULT=/srv/memory"

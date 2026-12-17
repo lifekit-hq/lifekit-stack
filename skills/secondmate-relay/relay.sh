@@ -7,16 +7,10 @@
 #   relay.sh hold <item-file> ENVELOPE --fingerprint F --thread T
 #                                        send a held item that names a task for
 #                                        another owner, as a note with source kit-held
-#   relay.sh decide <envelope-file> [<home>]
-#                                        file a decision through fleet-policy: the
-#                                        file is one JSON envelope, sent unchanged;
-#                                        prints the host's verdict line
 #   relay.sh receipts [<cursor>]         notes sent from here, waiting or handled;
 #                                        the Inbox sends no replies
 #   relay.sh status                      the fleet summary JSON, unchanged
-# Only decide takes a <home> (fm-vps, the default, or firstmate); the host checks
-# it again against the homes it pins. The request id is derived from the body and
-# the UTC day, so a retry of the same text is a replay, never a second note.
+# The request id is derived from the body and the UTC day, so a retry of the same text is a replay, never a second note.
 #
 # ENVELOPE is --origin O --owner W --class C --acceptance A [--thread T]
 # [--fingerprint F] (class: dev | ops | finance | life | unclear). With any of
@@ -35,7 +29,7 @@
 set -eu
 CONF=/run/lifekit/kit-relay/ssh_config
 FLEET_URL=http://lifekit-dashboard:8080/api/fleet
-USAGE="usage: relay.sh note <body-file> [--origin O --owner W --class C --acceptance A [--thread T]] | hold <item-file> --origin O --owner W --class C --acceptance A --thread T --fingerprint F | decide <envelope-file> [fm-vps|firstmate] | receipts [<cursor>] | status"
+USAGE="usage: relay.sh note <body-file> [--origin O --owner W --class C --acceptance A [--thread T]] | hold <item-file> --origin O --owner W --class C --acceptance A --thread T --fingerprint F | receipts [<cursor>] | status"
 NO_HOME="relay.sh: notes go to the Infinitary Inbox and take no home word; leave it off"
 
 # Sends $2 as note $1 and prints the host's two lines, then the receipt: the id
@@ -53,14 +47,6 @@ send_with_receipt() {
     printf '{"id":"%s","url":"relay.sh receipts","state":"%s"}\n' "$nid" "$state"
   fi
   return "$st"
-}
-
-home_ok() {
-  case "$1" in
-    fm-vps | firstmate) return 0 ;;
-  esac
-  echo "relay.sh: unknown home: $1 (fm-vps | firstmate)" >&2
-  return 1
 }
 
 case "${1-}" in
@@ -167,16 +153,6 @@ case "${1-}" in
     st=0
     send_with_receipt "$rid" "$sent" || st=$?
     exit "$st"
-    ;;
-  decide)
-    { [ "$#" -eq 2 ] || [ "$#" -eq 3 ]; } || { echo "$USAGE" >&2; exit 64; }
-    [ -s "$2" ] || { echo "relay.sh: envelope file missing or empty" >&2; exit 64; }
-    home=${3-}
-    [ -z "$home" ] || home_ok "$home" || exit 64
-    # The same envelope the same UTC day is a replay: the host returns the
-    # first verdict and runs nothing twice.
-    rid="kit-dec-$(date -u +%Y%m%d)-$(sha256sum "$2" | cut -c1-16)"
-    exec ssh -F "$CONF" relay decide "$rid" ${home:+"$home"} <"$2"
     ;;
   receipts)
     [ "$#" -le 2 ] || { echo "$NO_HOME" >&2; exit 64; }

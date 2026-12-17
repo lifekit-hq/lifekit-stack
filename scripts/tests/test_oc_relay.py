@@ -1,6 +1,6 @@
-"""scripts/oc-relay/install-oc-relay.sh: the fleet-gate relay key (issue 813).
+"""scripts/oc-relay/install-oc-relay.sh: the gateway relay key (issue 813).
 
-The gateway's fleet-gate plugin files its P16 stops with
+The gateway's intake door files problems with
 `ssh -F /run/lifekit/oc-relay/ssh_config`; this installer provisions that
 directory and the key's authorized_keys line, and its --check is the deploy
 assertion that fails while the file is missing.

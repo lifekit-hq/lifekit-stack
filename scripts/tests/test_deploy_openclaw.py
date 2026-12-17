@@ -557,11 +557,11 @@ def test_a_persona_layer_violation_fails_the_deploy_after_the_rest_ran(
 
 
 @pytest.mark.parametrize("installed", [True, False])
-def test_every_deploy_fails_while_the_fleet_gate_relay_key_is_missing(
+def test_every_deploy_fails_while_the_gateway_relay_key_is_missing(
     env, tmp_path, installed
 ):
-    """Issue 813: the gateway's fleet-gate plugin read an ssh_config that was
-    never installed; the deploy now runs the installer's own --check."""
+    """Issue 813: the gateway mounted a relay ssh_config that was never
+    installed; the deploy runs the installer's own --check."""
     secrets = tmp_path / "lifekit-secrets"
     keydir = secrets / "oc-relay"
     keydir.mkdir(parents=True)  # what Docker leaves behind
@@ -576,7 +576,9 @@ def test_every_deploy_fails_while_the_fleet_gate_relay_key_is_missing(
     assert "builder-gc" in trace and "tmp-scratch" in trace
     assert (r.returncode == 0) is installed, r.stdout + r.stderr
     assert ("✓ deploy complete." in r.stdout) is installed
-    assert ("fleet-gate relay: the gateway cannot file" in r.stderr) is not installed
+    assert (
+        "gateway relay: the gateway cannot reach kit-relay" in r.stderr
+    ) is not installed
 
 
 def test_identity_oidc_network_is_created_before_the_platform_up(env, tmp_path):
@@ -1138,14 +1140,14 @@ def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
     assert (workspace / "scout-candidates").is_dir()
     # The vault pages Kit's workspace mounts read-only: file mountpoints,
     # so Docker does not create them as root-owned directories (issue 1096).
-    for page in (
+    pages = workspace / "vault-pages"
+    assert all(p.is_file() for p in pages.iterdir())
+    assert sorted(p.name for p in pages.iterdir()) == [
+        "CORE.md",
         "career.md",
         "goals.md",
-        "CORE.md",
         "health.md",
-        "decision-matrix.md",
-    ):
-        assert (workspace / "vault-pages" / page).is_file()
+    ]
 
 
 def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path):
@@ -1752,10 +1754,8 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("scripts/ensure-doc-door.sh", True),
         ("defaults/agents/reader/agent.json", True),
         ("scripts/reader-canary/run.sh", False),
-        ("scripts/ensure-fleet-gate.sh", True),
         ("scripts/ensure-dev-problem-block.sh", True),
         ("compose/openclaw-gateway/plugins/video-drop-door/index.js", True),
-        ("compose/openclaw-gateway/plugins/fleet-gate/index.js", True),
         ("compose/openclaw-gateway/plugins/intake-door/door.js", True),
         ("scripts/ensure-intake-door.sh", True),
         ("scripts/openclaw-smoke-verdict.py", True),

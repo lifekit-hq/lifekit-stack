@@ -1,7 +1,7 @@
 ---
 name: learning-record
-description: Read and append the artefact record on the vault's learning page, the one record of the learning loop. Use to answer "where was I / where am I" in learning (projections computed now from the record), to record an artefact the owner reports - started, applied, posted, grilled, done or dropped - as one new row, to move a topic on the In-progress or Solid list (decided and recorded, the owner vetoes), and to ask the owner about a focus-list, Backlog or track change. learnclaw only.
-metadata: { "openclaw": { "requires": { "bins": ["python3", "ssh"] } } }
+description: Read and append the artefact record on the vault's learning page, the one record of the learning loop. Use to answer "where was I / where am I" in learning (projections computed now from the record), to record an artefact the owner reports - started, applied, posted, grilled, done or dropped - as one new row, and to move a topic on the In-progress or Solid list (applied, the owner vetoes). learnclaw only.
+metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
 # Learning record
@@ -22,15 +22,13 @@ Only on the owner's words in this conversation: what they built, where it lives,
 4. Exit 1 means the vault lint refused the row and the page is back as it was: show the finding line and fix the cell it names (a `[[link]]` that resolves to nothing is the usual one). Exit 2 is a refused argument: fix it, or ask the owner for the one missing fact.
 
 ## Progress: In-progress and Solid
-The progress lists follow the agreed plan (the Roadmap, the LearnHarness session goals and the Fundamentals track on the page), so you decide them without asking the owner and record the decision; they veto later (rows M20 and M2: the fleet runs the agreed learning plan, decides, records, and the owner vetoes).
+The progress lists follow the agreed plan (the Roadmap, the LearnHarness session goals and the Fundamentals track on the page), so moving them is reversible work (CORE rule 8): you do it without asking, the dated line on the page is the log, and the owner vetoes later.
 1. A topic on the plan moves when the loop says so: the grilling finds a real gap (`--to in-progress`), the topic's artefact row is `done` (`--to solid`), or the owner vetoes an earlier move (back where it was, or `--to none`).
-2. `record.py progress --topic "..." --to in-progress|solid|none --why "<the step of the plan or the record row it follows>"`. It puts the topic's one line on that list (off the other), lints like `append`, then records the self decision through the relay. A topic not on the plan is a scope change: Scope below, not this.
-3. Exit 0 prints `applied: <line>` (or `unchanged: ...`) and the relay's verdict line, `"verdict":"recorded"`: say "Moved <topic> to <list>; recorded, you can veto it" and nothing more. Exit 1 is the lint, as for `append`. Exit 3 means the page changed but the decision is not recorded yet: show the relay's line and run the same command again once; it writes nothing twice and files the same decision.
+2. `record.py progress --topic "..." --to in-progress|solid|none --why "<the step of the plan or the record row it follows>"`. It puts the topic's one line on that list (off the other) and lints like `append`. A topic not on the plan is a scope change: Scope below, not this.
+3. Exit 0 prints `applied: <line>` (or `unchanged: ...`): say "Moved <topic> to <list>; you can veto it" and nothing more. Exit 1 is the lint, as for `append`.
 
 ## Scope: the focus list, Backlog and the track
-What to learn, in what order, and what goes on the Backlog are the owner's (row M17). You never write them, and a change is never a proposal in your reply: it is a call the owner answers on the Calls page.
-1. `record.py ask --part focus|backlog|track --change "<the edit, one line>" --why "<what made you raise it>" --checked "<what you looked at and what it showed>" [--checked ...] [--rec apply|keep]`. It writes nothing on the page.
-2. `"verdict":"filed"`: say "Asked: it waits on the Calls page" with the call's id. `refused-repeat`: the owner already answered; act on that answer. `refused-ruled`: a ruling answers it; say which. Any other failure: show the line verbatim; never retry it silently.
+What to learn, in what order, and what goes on the Backlog are the owner's. You never write them. When a change seems due, ask the owner in chat: the change in one line, what made you raise it, and what you recommend. There is no command for it.
 
 ## Everything else on the page
 The rest (Ownership, the Operating notes, the decisions) is read-only for you.

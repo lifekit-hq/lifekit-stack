@@ -182,7 +182,6 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-ai-brief.sh"],
     ["scripts/ensure-doc-door.sh"],
     ["scripts/ensure-finance-pulse.sh"],
-    ["scripts/ensure-fleet-gate.sh"],
     ["scripts/ensure-goal-checkin-solved.sh"],
     ["scripts/ensure-intake-door.sh"],
     ["scripts/ensure-kit-cron-models.sh"],
@@ -197,7 +196,7 @@ GATEWAY_SCRIPTS = [
 @pytest.fixture
 def host(docker, tmp_path):
     """A throwaway host for the scripts' pre-gateway steps: agent workspaces, an
-    owner chat id, a fleet-gate table and the doc-door skill, so each one
+    owner chat id and the doc-door skill, so each one
     reaches its gateway lookup without the network. Nothing here touches /srv or a real container."""
     config = tmp_path / "config"
     for agent in ("kit", "learnclaw", "reader"):
@@ -208,10 +207,6 @@ def host(docker, tmp_path):
     door.write_text("")
     env_file = tmp_path / "stack.env"
     env_file.write_text("LIFEKIT_TELEGRAM_CHAT=12345\n")
-    table = tmp_path / "p16-openclaw.json"
-    table.write_text(
-        json.dumps({"schema": "p16-openclaw.v1", "tools": {"read": {"class": "A"}}})
-    )
     bin_dir = Path(docker.env["PATH"].split(":", 1)[0])
     for name, body in (("curl", "exit 22"),):
         stub = bin_dir / name
@@ -223,7 +218,6 @@ def host(docker, tmp_path):
         "HOME": str(home),
         "OPENCLAW_CONFIG_DIR": str(config),
         "ENV_FILE": str(env_file),
-        "P16_OPENCLAW_TABLE": str(table),
         "DOC_DOOR_AGENT": "kit",
         "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
         "SCOUT_SHARE_DIR": str(tmp_path / "scout-candidates"),

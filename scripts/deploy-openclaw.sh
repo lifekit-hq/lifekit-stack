@@ -154,12 +154,12 @@ chmod 2775 "${STATE_DST}/scout-candidates"
 if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
   mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scout-candidates"
 fi
-# The vault pages Kit reads (the ai-brief's two, and the three its persona and
-# needs-you skill name), mounted read-only as files in Kit's workspace (compose/openclaw/docker-compose.yml). A file bind needs its
+# The vault pages Kit reads (the ai-brief's two, and the two its persona
+# names), mounted read-only as files in Kit's workspace (compose/openclaw/docker-compose.yml). A file bind needs its
 # mountpoint to be a file already; Docker would make a root-owned directory.
 if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
   mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages"
-  for page in career goals CORE health decision-matrix; do
+  for page in career goals CORE health; do
     [ -e "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages/${page}.md" ] ||
       : > "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages/${page}.md"
   done
@@ -480,24 +480,11 @@ say "video drop door plugin -> ${OPENCLAW_CONFIG_DIR}/extensions"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-drop-door.sh" \
   || fail_later "video drop door plugin install failed (output above)"
 
-# ─── fleet gate plugin ───────────────────────────────────────────────────────
-#
-# compose/openclaw-gateway/plugins/fleet-gate gates every agent tool call
-# against the P16 table fleet-policy renders (docs/runbook.md, "Fleet gate").
-# Installed before the platform patch for the same reason as the drop door: the
-# restart that patch asks for on first enable finds the files. The plugin
-# refuses to start without its table, so the script installs nothing (the
-# running plugin stays) and the deploy goes red until the table is on the host,
-# as it does for an invalid one.
-say "fleet gate plugin -> ${OPENCLAW_CONFIG_DIR}/extensions"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-fleet-gate.sh" \
-  || fail_later "fleet gate plugin install failed (output above)"
-
 # ─── intake door plugin files ────────────────────────────────────────────────
 #
 # compose/openclaw-gateway/plugins/intake-door (docs/runbook.md, "Intake door")
 # carries the `file_intake` tool every agent files through. Its files go in
-# before the platform patch for the same reason as the two above; its tool joins
+# before the platform patch for the same reason as the drop door's; its tool joins
 # the allow lists after the agent installs (below).
 say "intake door plugin files -> ${OPENCLAW_CONFIG_DIR}/extensions"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-door.sh" --files \

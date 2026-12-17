@@ -64,9 +64,6 @@ The only renderer of owner notifications. Producers `POST /notify` an envelope a
 **Decision**:
 A typed ask that needs the owner (`docs/decision-contract.md`, with options and a recommended one). Open ones live in Kit's needs-you ledger (`needs-you/open.json`) and are asked with `ask_user` in the OpenClaw app, not Telegram.
 
-**Fleet gate**:
-The permission-engine hook that stops an agent at an action the owner has ruled stop-and-file and files the request instead of letting the agent ask in chat.
-
 **Relay**:
 A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send.
 

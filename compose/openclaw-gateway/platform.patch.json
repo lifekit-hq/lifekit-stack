@@ -34,7 +34,6 @@
       "telegram",
       "web-readability",
       "video-drop-door",
-      "fleet-gate",
       "intake-door"
     ],
     "slots": {
@@ -48,9 +47,7 @@
       "video-drop-door": {
         "enabled": true
       },
-      "fleet-gate": {
-        "enabled": true
-      },
+      "fleet-gate": null,
       "intake-door": {
         "enabled": true
       },
