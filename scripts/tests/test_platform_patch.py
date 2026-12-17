@@ -289,7 +289,7 @@ def test_retired_devclaw_agent_wiring_is_gone():
     for service in ("openclaw-gateway", "openclaw-cli"):
         assert not [m for m in volumes(service) if "agents/devclaw" in m]
         env = compose_services()[service].get("environment", {})
-        allowed = {"DEVCLAW_MCP_TOKEN"} if service == "openclaw-gateway" else set()
+        allowed = set()
         assert not [k for k in env if k.startswith("DEVCLAW_") and k not in allowed]
 
 
