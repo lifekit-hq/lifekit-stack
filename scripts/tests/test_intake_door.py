@@ -1,30 +1,30 @@
 """The intake-door gateway plugin and its ensure script (docs/runbook.md,
-"Intake door"): every agent files through `file_intake`, a hand-off that fails
-lands in the spool, the retry files it once, and a repeat adds a count.
+"Intake door"): every agent files through `file_intake`, the item becomes one
+note in the Infinitary Inbox, a hand-off that fails lands in the spool and the
+retry files it.
 
-The plugin runs under node against a fake devclaw MCP server that answers like
-devclaw's `file_intake`: one issue per repo + fingerprint, a repeat bumps its
-count, an unknown project or a fingerprint outside `[a-z0-9._-]` is rejected,
-and it can be taken down. Like a
-stateful MCP streamable-HTTP server, it hands out a session id on `initialize`
-and answers a `tools/call` without that `Mcp-Session-Id` with HTTP 400, until
-a DELETE carrying that id ends the session; set `stateless` and it hands out
-none and takes calls without one.
+Intent: the owner's ask to replace the terminal firstmate with Infinitary; the
+door files to the Infinitary Inbox and keeps never refusing. The owner's ruling
+on a repeat: one new Inbox item per item per UTC day.
+
+The plugin runs under node. Its `ssh` is a stand-in for sshd's forced command:
+it sets SSH_ORIGINAL_COMMAND and execs the repo's rendered kit-relay as the
+`openclaw` sender, against test_kit_relay's stand-in infinitary-axi.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-import re
 import shutil
 import stat
 import subprocess
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import sys
 from pathlib import Path
 
 import pytest
-from fakeserver import serve, stop
+from test_kit_relay import Relay, write_exec
 
 REPO = Path(__file__).resolve().parents[2]
 PLUGIN = REPO / "compose/openclaw-gateway/plugins/intake-door"
@@ -33,162 +33,35 @@ PATCH = json.loads((REPO / "compose/openclaw-gateway/platform.patch.json").read_
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
-# The projects devclaw's intake knows: each repository owner, plus vault and fleet.
-PROJECTS = {
-    "devclaw": "lifekit-hq/devclaw",
-    "lifekit-stack": "lifekit-hq/lifekit-stack",
-    "lifekit-dashboard": "lifekit-hq/lifekit-dashboard",
-    "finance-sentry": "lifekit-hq/finance-sentry",
-    "lifekit-common": "lifekit-hq/lifekit-common",
-    "vault": "example/memory",
-    "fleet": "lifekit-hq/lifekit-stack",
-}
-
-
-class FakeDevclaw:
-    """devclaw's file_intake over MCP streamable HTTP (SSE answers)."""
-
-    def __init__(self):
-        self.down = False
-        self.stateless = False
-        self.projects = dict(PROJECTS)
-        self.sessions: dict[str, bool] = {}
-        self.opened = 0
-        self.deletes: list[str | None] = []
-        self.calls: list[dict] = []
-        self.issues: dict[tuple[str, str], dict] = {}
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_):
-                pass
-
-            def do_DELETE(self):
-                sid = self.headers.get("mcp-session-id")
-                fake.deletes.append(sid)
-                known = sid in fake.sessions
-                fake.sessions.pop(sid, None)
-                self.send_response(200 if known else 404)
-                self.end_headers()
-
-            def do_POST(self):
-                req = json.loads(self.rfile.read(int(self.headers["content-length"])))
-                if fake.down:
-                    self.send_response(503)
-                    self.end_headers()
-                    self.wfile.write(b"github unavailable")
-                    return
-                sid = self.headers.get("mcp-session-id")
-                if req.get("method") == "initialize":
-                    self.send_response(200)
-                    self.send_header("content-type", "application/json")
-                    if not fake.stateless:
-                        fake.opened += 1
-                        sid = f"s{fake.opened}"
-                        fake.sessions[sid] = False
-                        self.send_header("mcp-session-id", sid)
-                    self.end_headers()
-                    init = {"protocolVersion": "2025-03-26", "capabilities": {}}
-                    self.wfile.write(
-                        json.dumps(
-                            {"jsonrpc": "2.0", "id": req["id"], "result": init}
-                        ).encode()
-                    )
-                    return
-                if not fake.stateless and sid not in fake.sessions:
-                    self.send_response(400)
-                    self.end_headers()
-                    self.wfile.write(b"Bad Request: Missing session ID")
-                    return
-                if req.get("method") == "notifications/initialized":
-                    if sid:
-                        fake.sessions[sid] = True
-                    self.send_response(202)
-                    self.end_headers()
-                    return
-                if not fake.stateless and not fake.sessions[sid]:
-                    self.send_response(400)
-                    self.end_headers()
-                    self.wfile.write(b"Bad Request: session not initialized")
-                    return
-                args = req["params"]["arguments"]
-                fake.calls.append({"auth": self.headers.get("authorization"), **args})
-                result = {
-                    "content": [{"type": "text", "text": json.dumps(fake.file(args))}]
-                }
-                body = json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result})
-                self.send_response(200)
-                self.send_header("content-type", "text/event-stream")
-                self.end_headers()
-                self.wfile.write(f"event: message\ndata: {body}\n\n".encode())
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/mcp"
-        serve(self.server)
-
-    def file(self, a):
-        repo = self.projects.get(a["project_id"])
-        if repo is None:
-            reason = f"unknown project_id '{a['project_id']}'; valid projects: {', '.join(self.projects)}"
-            return {
-                "id": "",
-                "url": "",
-                "state": "rejected",
-                "grade": {"ok": False, "reason": reason},
-            }
-        if a["owner"] != a["project_id"] or a["class_"] != "dev" or not a["acceptance"]:
-            return {
-                "id": "",
-                "url": "",
-                "state": "rejected",
-                "grade": {"ok": False, "reason": "bad envelope"},
-            }
-        if a["fingerprint"] and not re.fullmatch(r"[a-z0-9._-]+", a["fingerprint"]):
-            return {
-                "id": "",
-                "url": "",
-                "state": "rejected",
-                "grade": {"ok": False, "reason": "fingerprint must match [a-z0-9._-]+"},
-            }
-        fp = a["fingerprint"] or a["title"].lower()
-        key = (repo, fp)
-        if key in self.issues:
-            self.issues[key]["count"] += 1
-            created = False
-        else:
-            self.issues[key] = {
-                "number": len(self.issues) + 1,
-                "count": 1,
-                "body": a["body"],
-            }
-            created = True
-        n = self.issues[key]["number"]
-        return {
-            "id": f"{repo}#{n}",
-            "url": f"https://github.com/{repo}/issues/{n}",
-            "state": "submitted" if created else "working",
-            "grade": {"ok": True, "reason": ""},
-            "number": n,
-            "count": self.issues[key]["count"],
-            "created": created,
-            "fingerprint": fp,
-        }
-
-    def close(self):
-        stop(self.server)
+CONF = "/run/lifekit/oc-relay/ssh_config"
+FORCED_SSH = f"""#!{sys.executable}
+import os, sys, time
+args = sys.argv[1:]
+assert args[:6] == ["-F", "{CONF}", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6"], args
+assert args[6] == "relay", args
+mode = os.environ.get("SSH_TEST_MODE")
+if mode == "unreachable":
+    print("ssh: connect to host host.docker.internal port 22: Connection refused", file=sys.stderr)
+    sys.exit(255)
+if mode == "hangs":
+    time.sleep(30)
+os.environ["SSH_ORIGINAL_COMMAND"] = " ".join(args[7:])
+os.execv(os.environ["KIT_RELAY_SCRIPT"], [os.environ["KIT_RELAY_SCRIPT"], "openclaw"])
+"""
 
 
 @pytest.fixture
-def devclaw():
-    fake = FakeDevclaw()
-    yield fake
-    fake.close()
+def relay(tmp_path):
+    r = Relay(tmp_path)
+    r.env["INTAKE_DOOR_SSH"] = str(write_exec(tmp_path / "forced-ssh", FORCED_SSH))
+    return r
 
 
 # Runs one step against door.js / the plugin; stdin = {op, ...}, stdout = JSON.
 RUNNER = r"""
 import { readFileSync } from "node:fs";
 const req = JSON.parse(readFileSync(0, "utf8"));
+if (req.now) Date.now = () => Date.parse(req.now);
 const door = await import(process.env.DOOR);
 let out;
 if (req.op === "file") out = await door.file(req.params, req.agent);
@@ -217,15 +90,16 @@ process.stdout.write(JSON.stringify(out));
 """
 
 
-def step(tmp_path, devclaw_url, op, **req):
+def step(relay, op, ssh_mode="", timeout_ms=20_000, **req):
+    tmp_path = Path(relay.env["HOME"])
     env = {
         **os.environ,
+        **relay.env,
         "DOOR": (PLUGIN / "door.js").as_uri(),
         "INDEX": (PLUGIN / "index.js").as_uri(),
-        "INTAKE_DOOR_DEVCLAW_URL": devclaw_url,
         "INTAKE_DOOR_SPOOL": str(tmp_path / "spool"),
-        "INTAKE_DOOR_TIMEOUT_MS": "3000",
-        "DEVCLAW_MCP_TOKEN": "test-token",
+        "INTAKE_DOOR_TIMEOUT_MS": str(timeout_ms),
+        "SSH_TEST_MODE": ssh_mode,
     }
     r = subprocess.run(
         [NODE, "--input-type=module", "-e", RUNNER],
@@ -252,103 +126,181 @@ def item(
     }
 
 
-def spooled(tmp_path):
-    d = tmp_path / "spool"
+def spool_dir(relay):
+    return Path(relay.env["HOME"]) / "spool"
+
+
+def spooled(relay):
+    d = spool_dir(relay)
     return sorted(p.name for p in d.glob("*.json")) if d.is_dir() else []
 
 
 @needs_node
-@pytest.mark.parametrize("project", sorted(PROJECTS))
-def test_an_agent_files_for_each_project(tmp_path, devclaw, project):
-    got = step(tmp_path, devclaw.url, "file", params=item(project), agent="learnclaw")
-    repo = PROJECTS[project]
-    assert (
-        got["id"] == f"{repo}#1"
-        and got["state"] == "submitted"
-        and got["spooled"] is False
+def test_a_filing_is_one_inbox_event_and_the_receipt_is_its_id(relay):
+    params = {
+        "project": "finance-sentry",
+        "title": "EDGAR full-text search answers 403 for the filings pull",
+        "body": "403 Forbidden from efts.sec.gov at 07:00 UTC",
+        "fingerprint": "edgar-403",
+        "blocked_on": "SEC EDGAR",
+        "envelope": {
+            "class": "dev",
+            "owner": "finance-sentry",
+            "acceptance": "the filings pull reads EDGAR",
+            "thread": "ledger/telegram/2026-12-17",
+        },
+    }
+    got = step(relay, "file", now="2026-12-17T07:00:00Z", params=params, agent="ledger")
+    (event,) = relay.events()
+    assert got == {"id": event["id"], "url": "", "state": "submitted", "spooled": False}
+    assert event["source"] == "openclaw"
+    # sha256("finance-sentry|edgar-403"), first 16 hex digits.
+    assert event["request_id"] == "oc-intake-09b6a66f30e0d96e-2026-12-17"
+    assert event["text"] == "\n".join(
+        [
+            "Filed through the lifekit intake door.",
+            "",
+            "project: finance-sentry",
+            "title: EDGAR full-text search answers 403 for the filings pull",
+            "blocked_on: SEC EDGAR",
+            "envelope:",
+            "  origin: ledger",
+            "  owner: finance-sentry",
+            "  class: dev",
+            "  acceptance: the filings pull reads EDGAR",
+            "  thread: ledger/telegram/2026-12-17",
+            "  fingerprint: edgar-403",
+            "body:",
+            "403 Forbidden from efts.sec.gov at 07:00 UTC",
+        ]
     )
-    call = devclaw.calls[0]
-    assert call["auth"] == "Bearer test-token"
-    assert (
-        call["project_id"] == project
-        and call["owner"] == project
-        and call["class_"] == "dev"
-    )
-    assert call["origin"] == "learnclaw" and call["fingerprint"] == "deploy-red"
-    # The filer's own envelope travels in the body.
-    assert "class: ops" in call["body"] and "acceptance: deploy green" in call["body"]
-    assert spooled(tmp_path) == []
+    assert spooled(relay) == []
 
 
 @needs_node
-def test_a_repeat_adds_a_count_not_a_second_item(tmp_path, devclaw):
-    first = step(
-        tmp_path, devclaw.url, "file", params=item("lifekit-stack"), agent="kit"
-    )
+def test_a_repeat_the_same_utc_day_answers_with_that_days_event(relay):
+    params = item("lifekit-stack")
+    first = step(relay, "file", now="2026-12-14T09:00:00Z", params=params, agent="kit")
+    relay.handle(first["id"])
     again = step(
-        tmp_path, devclaw.url, "file", params=item("lifekit-stack"), agent="finance"
+        relay, "file", now="2026-12-14T23:59:00Z", params=params, agent="finance"
     )
-    assert first["id"] == again["id"]
-    assert again["state"] == "working" and again["count"] == 2
-    assert len(devclaw.issues) == 1
+    assert again["id"] == first["id"] and again["state"] == "working"
+    assert len(relay.events()) == 1
 
 
 @needs_node
-def test_a_missing_envelope_is_filled_not_refused(tmp_path, devclaw):
-    got = step(
-        tmp_path,
-        devclaw.url,
-        "file",
-        params={"project": "vault", "title": "x"},
-        agent="career",
-    )
-    assert got["state"] == "submitted"
-    call = devclaw.calls[0]
-    assert call["acceptance"].startswith("unclear") and "class: unclear" in call["body"]
-    assert call["origin"] == "career"
+def test_a_problem_that_returns_on_a_later_day_is_a_new_event(relay):
+    params = item("lifekit-stack")
+    first = step(relay, "file", now="2026-12-14T09:00:00Z", params=params, agent="kit")
+    relay.handle(first["id"])
+    back = step(relay, "file", now="2026-12-18T00:01:00Z", params=params, agent="kit")
+    assert back["state"] == "submitted" and back["id"] != first["id"]
+    assert len(relay.events()) == 2
 
 
 @needs_node
-def test_a_refused_hand_off_lands_in_the_spool_and_the_retry_files_it_once(
-    tmp_path, devclaw
-):
-    devclaw.down = True
-    got = step(
-        tmp_path, devclaw.url, "file", params=item("finance-sentry"), agent="finance"
-    )
-    assert got["spooled"] is True and got["id"].startswith("spool:")
-    assert got["state"] == "submitted" and "HTTP 503" in got["reason"]
-    assert "never hand it to the owner" in got["next"]
-    assert len(spooled(tmp_path)) == 1
-    # A repeat while down is a second occurrence of the same item: counted.
-    again = step(
-        tmp_path, devclaw.url, "file", params=item("finance-sentry"), agent="kit"
-    )
-    assert again["id"] == got["id"] and again["state"] == "working"
-    assert step(tmp_path, devclaw.url, "count")["pending"] == 2
-
-    # Still down: the retry keeps both, counting the attempt.
-    out = step(tmp_path, devclaw.url, "retry")
-    assert out["filed"] == 0 and out["failed"] == 2
-    assert len(spooled(tmp_path)) == 2
-
-    devclaw.down = False
-    out = step(tmp_path, devclaw.url, "retry")
-    assert out["filed"] == 2 and out["failed"] == 0
-    assert spooled(tmp_path) == []
-    # One issue, the repeat a count on it.
-    assert list(devclaw.issues.values()) == [
-        devclaw.issues[("lifekit-hq/finance-sentry", "deploy-red")]
+def test_a_spooled_occurrence_is_filed_under_the_day_it_was_filed_on(relay):
+    params = item("lifekit-stack")
+    relay.set_mode("off")
+    step(relay, "file", now="2026-12-14T23:50:00Z", params=params, agent="kit")
+    later = step(relay, "file", now="2026-12-15T00:10:00Z", params=params, agent="kit")
+    # Another day's occurrence waiting is not a repeat of this one.
+    assert later["state"] == "submitted"
+    relay.set_mode("on")
+    assert step(relay, "retry", now="2026-12-17T08:00:00Z")["filed"] == 2
+    assert [e["request_id"][-10:] for e in relay.events()] == [
+        "2026-12-14",
+        "2026-12-15",
     ]
-    assert devclaw.issues[("lifekit-hq/finance-sentry", "deploy-red")]["count"] == 2
-    # A later repeat after the retry still counts onto the same issue.
-    later = step(
-        tmp_path, devclaw.url, "file", params=item("finance-sentry"), agent="kit"
+
+
+@needs_node
+def test_another_project_is_another_event(relay):
+    first = step(relay, "file", params=item("lifekit-stack"), agent="kit")
+    other = step(relay, "file", params=item("career"), agent="career")
+    assert other["state"] == "submitted" and other["id"] != first["id"]
+    assert len(relay.events()) == 2
+
+
+@needs_node
+def test_a_missing_envelope_is_filled_not_refused(relay):
+    got = step(relay, "file", params={"project": "vault", "title": "x"}, agent="career")
+    assert got["state"] == "submitted"
+    text = relay.events()[0]["text"]
+    assert "  origin: career\n  owner: vault\n  class: unclear\n" in text
+    assert "  acceptance: unclear: the filer gave no done-when" in text
+    assert "blocked_on" not in text
+
+
+@needs_node
+def test_a_body_over_the_relay_limit_is_cut_and_filed(relay):
+    # Two bytes a character, so the cut has to land on a character boundary.
+    params = {**item("lifekit-stack"), "body": "ї" * 40_000}
+    got = step(relay, "file", params=params, agent="kit")
+    assert got["spooled"] is False
+    text = relay.events()[0]["text"]
+    assert text.endswith("ї\n[cut: the rest is over the relay's note size]")
+    assert len(text.encode()) <= 32_000
+
+
+@needs_node
+def test_a_nul_in_the_evidence_does_not_hold_the_item_back(relay):
+    params = {**item("lifekit-stack"), "body": "before\x00after"}
+    assert step(relay, "file", params=params, agent="kit")["spooled"] is False
+    assert relay.events()[0]["text"].endswith("body:\nbeforeafter")
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("axi_mode", "why"),
+    [
+        ("closed", "Infinitary is not open"),
+        ("off", "infinitary-axi is off in Settings"),
+    ],
+)
+def test_a_closed_app_or_an_inbox_switched_off_spools_with_the_relay_reason(
+    relay, axi_mode, why
+):
+    relay.set_mode(axi_mode)
+    got = step(relay, "file", params=item("finance-sentry"), agent="finance")
+    assert got["spooled"] is True and got["id"].startswith("spool:")
+    assert got["state"] == "submitted" and why in got["reason"]
+    assert "never hand it to the owner" in got["next"]
+    assert len(spooled(relay)) == 1
+    assert relay.events() == []
+
+
+@needs_node
+def test_the_retry_files_what_waited_and_empties_the_spool(relay):
+    relay.set_mode("off")
+    params = item("finance-sentry")
+    got = step(
+        relay, "file", now="2026-12-17T09:00:00Z", params=params, agent="finance"
     )
-    assert later["state"] == "working" and later["count"] == 3
-    # Nothing left to file: a second retry is a no-op.
-    assert step(tmp_path, devclaw.url, "retry")["filed"] == 0
-    assert step(tmp_path, devclaw.url, "count") == {
+    again = step(relay, "file", now="2026-12-17T09:05:00Z", params=params, agent="kit")
+    assert again["id"] == got["id"] and again["state"] == "working"
+    assert step(relay, "count")["pending"] == 2
+
+    # Still off: the retry keeps both, counting the attempt.
+    out = step(relay, "retry")
+    assert out["filed"] == 0 and out["failed"] == 2
+    held = [json.loads((spool_dir(relay) / n).read_text()) for n in spooled(relay)]
+    assert [h["attempts"] for h in held] == [1, 1]
+
+    relay.set_mode("on")
+    out = step(relay, "retry")
+    assert out["filed"] == 2 and out["failed"] == 0
+    assert spooled(relay) == []
+    # One event: the oldest occurrence filed it, the repeat answered with it.
+    (event,) = relay.events()
+    assert "  origin: finance\n" in event["text"]
+    assert [(r["id"], r["state"]) for r in out["receipts"]] == [
+        (event["id"], "submitted"),
+        (event["id"], "working"),
+    ]
+    assert step(relay, "retry")["filed"] == 0
+    assert step(relay, "count") == {
         "schema": "intake-spool-count.v1",
         "pending": 0,
         "oldest_epoch": None,
@@ -356,80 +308,79 @@ def test_a_refused_hand_off_lands_in_the_spool_and_the_retry_files_it_once(
 
 
 @needs_node
-def test_an_unknown_project_stays_spooled_until_devclaw_knows_it(tmp_path, devclaw):
-    got = step(tmp_path, devclaw.url, "file", params=item("career"), agent="career")
-    assert got["spooled"] is True and "unknown project" in got["reason"]
-    # Still unknown: nothing is filed anywhere, and in particular not under fleet.
-    for _ in range(2):
-        out = step(tmp_path, devclaw.url, "retry")
-        assert out["filed"] == 0 and out["failed"] == 1
-    assert devclaw.issues == {}
-    assert {c["project_id"] for c in devclaw.calls} == {"career"}
-    assert step(tmp_path, devclaw.url, "count")["pending"] == 1
-    (held,) = (tmp_path / "spool").glob("*.json")
-    assert "unknown project_id 'career'" in json.loads(held.read_text())["last_reason"]
-
-    devclaw.projects["career"] = "example/career"
-    out = step(tmp_path, devclaw.url, "retry")
-    assert out["filed"] == 1 and out["failed"] == 0
-    assert list(devclaw.issues) == [("example/career", "deploy-red")]
-    assert devclaw.issues[("example/career", "deploy-red")]["count"] == 1
-    assert spooled(tmp_path) == []
-    assert step(tmp_path, devclaw.url, "retry")["filed"] == 0
-
-
-@needs_node
-def test_a_fingerprint_outside_the_set_is_fitted_and_filed_once(tmp_path, devclaw):
-    params = item("lifekit-stack", fp="  Deploy Red Gateway! ")
-    got = step(tmp_path, devclaw.url, "file", params=params, agent="kit")
-    assert got["spooled"] is False and got["state"] == "submitted"
-    assert devclaw.calls[0]["fingerprint"] == "deploy-red-gateway"
-    again = step(tmp_path, devclaw.url, "file", params=params, agent="kit")
-    assert again["id"] == got["id"] and again["count"] == 2
-    assert list(devclaw.issues) == [("lifekit-hq/lifekit-stack", "deploy-red-gateway")]
-    assert spooled(tmp_path) == []
-
-
-@needs_node
-def test_an_unreachable_devclaw_is_spooled_and_kept_through_failed_retries(tmp_path):
-    url = "http://127.0.0.1:9/mcp"  # nothing listens
-    got = step(tmp_path, url, "file", params=item("devclaw"), agent="kit")
-    assert got["spooled"] is True and "unreachable" in got["reason"]
-    for _ in range(8):
-        assert step(tmp_path, url, "retry")["failed"] == 1
-    c = step(tmp_path, url, "count")
-    assert set(c) == {"schema", "pending", "oldest_epoch"}
-    assert c["pending"] == 1 and isinstance(c["oldest_epoch"], int)
-    (held,) = (tmp_path / "spool").glob("*.json")
-    assert json.loads(held.read_text())["attempts"] == 8
+def test_a_report_spooled_by_the_devclaw_door_is_filed_to_the_inbox(relay):
+    # An occurrence exactly as the door wrote it while it still filed to devclaw.
+    spool_dir(relay).mkdir()
+    key = hashlib.sha256(b"fleet|ledger-pulse-timeout").hexdigest()[:16]
+    name = f"01797400000000-{key}-9c2e4d10.json"
+    (spool_dir(relay) / name).write_text(
+        json.dumps(
+            {
+                "schema": "intake-spool.v1",
+                "key": key,
+                "spooled_at": 1797400000000,
+                "attempts": 41,
+                "last_reason": "devclaw unreachable: ENOTFOUND",
+                "item": {
+                    "project": "fleet",
+                    "title": "ledger-pulse times out repeatedly",
+                    "body": "cron run exceeded its timeout",
+                    "fingerprint": "ledger-pulse-timeout",
+                    "blocked_on": "",
+                    "envelope": {
+                        "origin": "ledger",
+                        "owner": "",
+                        "class": "ops",
+                        "acceptance": "ledger-pulse finishes inside its timeout",
+                        "thread": "",
+                    },
+                },
+            }
+        )
+    )
+    assert step(relay, "retry")["filed"] == 1
+    assert spooled(relay) == []
+    (event,) = relay.events()
+    assert "title: ledger-pulse times out repeatedly\n" in event["text"]
+    # spooled_at 1797400000000 is 2026-12-16 05:46 UTC.
+    assert event["request_id"].endswith("-2026-12-16")
 
 
 @needs_node
-def test_the_door_completes_the_mcp_handshake_before_the_call(tmp_path, devclaw):
-    got = step(tmp_path, devclaw.url, "file", params=item("devclaw"), agent="kit")
-    assert got["spooled"] is False and got["id"] == "lifekit-hq/devclaw#1"
-    assert devclaw.opened == 1 and devclaw.deletes == ["s1"]
-    assert devclaw.sessions == {}
-    # Each call opens its own session and ends it, the spool retry included.
-    devclaw.down = True
-    step(tmp_path, devclaw.url, "file", params=item("vault"), agent="kit")
-    devclaw.down = False
-    assert step(tmp_path, devclaw.url, "retry")["filed"] == 1
-    assert devclaw.opened == 2 and devclaw.deletes == ["s1", "s2"]
-    assert devclaw.sessions == {}
+def test_an_unreachable_host_is_spooled_and_kept_through_failed_retries(relay):
+    got = step(
+        relay, "file", ssh_mode="unreachable", params=item("devclaw"), agent="kit"
+    )
+    assert got["spooled"] is True and "Connection refused" in got["reason"]
+    for _ in range(3):
+        assert step(relay, "retry", ssh_mode="unreachable")["failed"] == 1
+    (held,) = spool_dir(relay).glob("*.json")
+    assert json.loads(held.read_text())["attempts"] == 3
 
 
 @needs_node
-def test_the_door_files_through_a_stateless_server(tmp_path, devclaw):
-    devclaw.stateless = True
-    got = step(tmp_path, devclaw.url, "file", params=item("fleet"), agent="kit")
-    assert got["spooled"] is False and got["id"] == "lifekit-hq/lifekit-stack#1"
-    assert devclaw.sessions == {} and devclaw.deletes == []
+def test_a_relay_that_does_not_answer_is_spooled_at_the_timeout(relay):
+    got = step(
+        relay,
+        "file",
+        ssh_mode="hangs",
+        timeout_ms=500,
+        params=item("vault"),
+        agent="kit",
+    )
+    assert got["spooled"] is True and got["reason"] == "relay timed out after 500 ms"
 
 
 @needs_node
-def test_the_plugin_registers_the_tool_and_the_retry_service(tmp_path, devclaw):
-    got = step(tmp_path, devclaw.url, "plugin", params=item("vault"), agent="career")
+def test_an_answer_with_no_event_id_is_not_a_receipt(relay):
+    relay.set_mode("garbage")
+    got = step(relay, "file", params=item("vault"), agent="kit")
+    assert got["spooled"] is True and "unreadable answer" in got["reason"]
+
+
+@needs_node
+def test_the_plugin_registers_the_tool_and_the_retry_service(relay):
+    got = step(relay, "plugin", params=item("vault"), agent="career")
     assert got["name"] == "file_intake" and got["opts"] == {"name": "file_intake"}
     assert got["required"] == ["project", "title"]
     assert got["props"] == [
@@ -441,70 +392,17 @@ def test_the_plugin_registers_the_tool_and_the_retry_service(tmp_path, devclaw):
         "envelope",
     ]
     receipt = json.loads(got["result"]["content"][0]["text"])
-    assert (
-        receipt["id"] == "example/memory#1"
-        and got["result"]["details"]["receipt"] == receipt
-    )
-    assert devclaw.calls[0]["origin"] == "career"
+    assert receipt["id"] == relay.events()[0]["id"]
+    assert got["result"]["details"]["receipt"] == receipt
     assert got["service"] == "intake-spool-retry"
     assert got["scheduled"] == [{"id": "retry", "everyMs": 600000}]
 
 
 @needs_node
-@pytest.mark.parametrize(
-    ("agent", "project", "repo"),
-    [
-        ("ledger", "finance-sentry", "lifekit-hq/finance-sentry"),
-        ("kit", "lifekit-stack", "lifekit-hq/lifekit-stack"),
-    ],
-)
-def test_one_tool_call_files_an_out_of_domain_problem_in_the_owning_repo(
-    tmp_path, devclaw, agent, project, repo
-):
-    """Decision D5 (issue 820): an OpenClaw agent hands a dev-class problem to
-    the owning repo's queue with one `file_intake` call. The receipt is the
-    issue itself, nothing goes to the owner, and a fix that waits outside the
-    fleet is recorded in the envelope block the fleet page reads."""
-    params = {
-        "project": project,
-        "title": "EDGAR full-text search answers 403 for the filings pull",
-        "body": "403 Forbidden from efts.sec.gov at 07:00 UTC",
-        "fingerprint": "edgar-403",
-        "blocked_on": "SEC EDGAR",
-        "envelope": {"class": "dev", "acceptance": "the filings pull reads EDGAR"},
-    }
-    got = step(tmp_path, devclaw.url, "plugin", params=params, agent=agent)
-    receipt = json.loads(got["result"]["content"][0]["text"])
-    assert receipt["id"] == f"{repo}#1" and receipt["state"] == "submitted"
-    assert receipt["spooled"] is False
-    (call,) = devclaw.calls
-    assert call["project_id"] == project and call["origin"] == agent
-    block = call["body"].split("```intake-envelope\n", 1)[1].split("```", 1)[0]
-    assert "blocked-on: SEC EDGAR\n" in block
-    assert spooled(tmp_path) == []
-
-
-@needs_node
-def test_an_item_the_fleet_can_fix_carries_no_external_wait(tmp_path, devclaw):
-    step(tmp_path, devclaw.url, "file", params=item("lifekit-stack"), agent="kit")
-    assert "blocked-on:" not in devclaw.calls[0]["body"]
-
-
-@needs_node
-def test_a_spooled_external_wait_keeps_its_blocker_when_filed(tmp_path, devclaw):
-    devclaw.down = True
-    params = {**item("finance-sentry"), "blocked_on": "SEC EDGAR"}
-    assert step(tmp_path, devclaw.url, "file", params=params, agent="ledger")["spooled"]
-    devclaw.down = False
-    assert step(tmp_path, devclaw.url, "retry")["filed"] == 1
-    assert "blocked-on: SEC EDGAR" in devclaw.calls[-1]["body"]
-
-
-@needs_node
-def test_the_spool_cli_prints_the_count(tmp_path, devclaw):
-    devclaw.down = True
-    step(tmp_path, devclaw.url, "file", params=item("lifekit-common"), agent="kit")
-    env = {**os.environ, "INTAKE_DOOR_SPOOL": str(tmp_path / "spool")}
+def test_the_spool_cli_prints_the_count(relay):
+    relay.set_mode("off")
+    step(relay, "file", params=item("lifekit-common"), agent="kit")
+    env = {**os.environ, "INTAKE_DOOR_SPOOL": str(spool_dir(relay))}
     r = subprocess.run(
         [NODE, str(PLUGIN / "spool.mjs"), "count"],
         env=env,

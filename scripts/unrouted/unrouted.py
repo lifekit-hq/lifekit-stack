@@ -23,11 +23,10 @@ This job is the mechanical safety net behind it. Once a day it:
      did not cite for another item of the conversation (a promise linked to an
      ask of an earlier turn has that ask's turn); an id the agent showed in one
      turn's replies routes one piece of work, the item said first that claims
-     it; checked where it lives - a firstmate
-     task note (`<home>/state/inbox[/handled]/<id>.note`), a captain-held or
-     shaping item (`held-*`, `shape-*`, fm-captain-hold.sh in each home), an
-     intake spool receipt (`spool:<key>`), a GitHub issue or pull request (gh),
-     or a line of a receipt file (the intake index, Kit's held-item record);
+     it; checked where it lives - an Infinitary Inbox event (`ev-<12 hex>`,
+     read from `infinitary-axi receipts`), an intake spool receipt
+     (`spool:<key>`), a GitHub issue or pull request (gh), or a line of a
+     receipt file (the intake index);
   5. files each ask or promise with no receipt through the intake door
      (`file_intake` in the gateway, project `fleet`, redacted to the agent, the
      day and the thread - no chat words; one fingerprint and one filing per
@@ -39,8 +38,8 @@ This job is the mechanical safety net behind it. Once a day it:
      `unrouted` (FLEET_UNROUTED_STATE), the one place the quote is kept.
 
 It never sends a chat message and never writes an agent's memory: a false
-positive costs one line on the fleet page. A receipt it cannot check (gh or the
-hub erroring, a receipt file unreadable) counts as a receipt and is reported in
+positive costs one line on the fleet page. A receipt it cannot check (gh
+erroring, the Infinitary app closed or its Inbox off, a receipt file unreadable) counts as a receipt and is reported in
 `errors`.
 
 A day is processed once its chats were read and every extraction and filing of
@@ -57,7 +56,7 @@ the cut gaps of those days and the run's errors) and `filed.json` (fingerprint
 -> the door's receipt, so an item is filed once).
 
 Usage:
-  unrouted.py [--day YYYY-MM-DD] [--state DIR] [--home DIR ...] [--model M]
+  unrouted.py [--day YYYY-MM-DD] [--state DIR] [--model M]
               [--receipt-file FILE ...] [--chats FILE] [--no-file] [--now EPOCH]
   unrouted.py --check [--state DIR] [--hours H] [--now EPOCH]
 
@@ -72,8 +71,9 @@ the model's answer; default `claude -p ...` with UNROUTED_CLAUDE, default
 `claude`), UNROUTED_DOOR_CMD (argv that takes one file_intake item as JSON on
 stdin and prints the door's receipt; default `docker exec` into the gateway),
 UNROUTED_CHATS_CMD (argv that prints chats.mjs lines for SINCE_MS/UNTIL_MS in
-its environment; default `docker exec` into the gateway), TASKS_AXI (for the
-hub check, as captain_hold.py).
+its environment; default `docker exec` into the gateway), UNROUTED_AXI (the
+`infinitary-axi` command the Inbox receipts are read with; default
+`infinitary-axi` on PATH).
 
 Exit: 0 done; 1 a part failed (the chats unreadable, a model call or a filing
 failed: the state file still records what was found, with `errors`); 64 bad
@@ -100,12 +100,6 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-# Installed side by side with captain_hold.py; in the repo it lives in kit-held.
-for p in (HERE, HERE.parent / "kit-held"):
-    if (p / "captain_hold.py").is_file():
-        sys.path.insert(0, str(p))
-        break
-from captain_hold import Hub, one_line  # noqa: E402
 
 SCHEMA = "lifekit-unrouted.v1"
 DEFAULT_STATE = "/var/lib/lifekit-fleet/unrouted"
@@ -118,6 +112,7 @@ CHUNK_CHARS = 60_000
 QUOTE_CUT = 160
 MODEL_TIMEOUT = 600
 DOOR_TIMEOUT = 60
+AXI_TIMEOUT = 30
 GATEWAY_LABELS = (
     "label=com.docker.compose.project=openclaw",
     "label=com.docker.compose.service=openclaw-gateway",
@@ -132,9 +127,8 @@ DOOR_JS = (
 # Not conversations with the owner: scheduled runs and the deploy smoke turn.
 SKIP_SESSION_RE = re.compile(r":cron:|:explicit:deploy-smoke-")
 
-NOTE_RE = re.compile(r"\b[0-9]{10}-[A-Za-z0-9]{6}\b")
+EVENT_RE = re.compile(r"\bev-[0-9a-f]{12}\b")
 SPOOL_RE = re.compile(r"\bspool:[0-9a-f]{16}\b")
-HUB_RE = re.compile(r"\b(?:held|shape)-[a-z0-9][a-z0-9._-]*[a-z0-9]\b")
 ISSUE_URL_RE = re.compile(
     r"https://github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/(?:issues|pull)/([0-9]+)"
 )
@@ -146,7 +140,7 @@ SYSTEM_PROMPT = """You audit one chat between the owner and an AI agent for work
 Messages are numbered: [n] <time> <who>: <text>. <who> is `owner`, `agent` or `other`.
 
 List every item of these two kinds:
-- ask: the owner asks the agent (or the fleet: firstmate, devclaw, another agent) for work that outlives the turn - build, fix, change, file, research, remind, follow up, "do this", "every agent should ...". Leave out what the agent fully answered or did in its reply, chit-chat, and plain questions answered in place, but list an ask the agent filed, held or handed on instead of doing it.
+- ask: the owner asks the agent (or the fleet: the first mate, another agent) for work that outlives the turn - build, fix, change, file, research, remind, follow up, "do this", "every agent should ...". Leave out what the agent fully answered or did in its reply, chit-chat, and plain questions answered in place, but list an ask the agent filed, held or handed on instead of doing it.
 - promise: the agent commits to later work - "I will file ...", "saved for tomorrow", "added to tomorrow's task note", "goes out when you say go", "I'll look into it".
 
 One item per piece of work: when an agent promise answers an owner ask, give one item of kind `promise` with `about` set to the ask's message number.
@@ -157,9 +151,13 @@ For each item give:
 - msg: the number of the message where it was said
 - about: for a promise, the number of the owner message it answers, else null
 - quote: the shortest exact words from that message that say it (max 25 words)
-- receipt: the id the agent showed for this item as filed (an issue URL or repo#number, spool:<key>, held-<..>, shape-<..>, a task note id like 1700000000-AbCdEf), or null. Never an id the agent showed for another piece of work.
+- receipt: the id the agent showed for this item as filed (an issue URL or repo#number, spool:<key>, an Inbox event id like ev-1a2b3c4d5e6f), or null. Never an id the agent showed for another piece of work.
 
 Answer with one JSON object and nothing else: {"items": [...]}. No items: {"items": []}."""
+
+
+def one_line(text: str) -> str:
+    return " ".join(re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", text).split())
 
 
 def log(msg: str) -> None:
@@ -405,18 +403,43 @@ def parse_items(answer: str, lo: int, hi: int) -> list[dict[str, Any]]:
 # --- receipts ------------------------------------------------------------------
 
 
+def inbox_events() -> set[str]:
+    """The id of every event the Infinitary Inbox has recorded."""
+    axi = os.environ.get("UNROUTED_AXI") or "infinitary-axi"
+    events: set[str] = set()
+    after = 0
+    while True:
+        res = subprocess.run(
+            [axi, "receipts", "--after", str(after), "--json"],
+            capture_output=True,
+            text=True,
+            timeout=AXI_TIMEOUT,
+        )
+        if res.returncode != 0:
+            said = [x[7:] for x in res.stdout.splitlines() if x.startswith("error: ")]
+            raise OSError(said[0] if said else f"exit {res.returncode}")
+        page = json.loads(res.stdout)
+        events.update(str(r["event"]) for r in page["receipts"])
+        if not page["more"]:
+            return events
+        if page["cursor"] <= after:
+            raise ValueError("the Inbox cursor did not move")
+        after = page["cursor"]
+
+
 class Receipts:
     """Where a receipt id is looked up. `check(text)` answers for the first id
     found in the text: (verdict, id) with verdict `found`, `missing` or
     `unchecked` (the lookup failed; counted as a receipt), or (None, None)
     when the text names no receipt id at all."""
 
-    def __init__(self, homes: list[str], receipt_files: list[str], errors: list[str]):
-        self.homes = [h for h in homes if h]
+    def __init__(self, receipt_files: list[str], errors: list[str]):
         self.receipt_files = receipt_files
         self.errors = errors
         self.cache: dict[str, str] = {}
         self.unreadable: set[str] = set()
+        self.events: set[str] | None = None
+        self.inbox_failed = False
 
     def ids(self, text: str) -> list[str]:
         found: list[str] = []
@@ -424,7 +447,7 @@ class Receipts:
             found.append(f"{m.group(1)}#{m.group(2)}")
         for m in ISSUE_REF_RE.finditer(text):
             found.append(f"{m.group(1)}#{m.group(2)}")
-        for rx in (SPOOL_RE, NOTE_RE, HUB_RE):
+        for rx in (SPOOL_RE, EVENT_RE):
             found.extend(m.group(0) for m in rx.finditer(text))
         for m in SHORT_REF_RE.finditer(text):
             found.append(f"{m.group(1)}#{m.group(2)}")
@@ -476,24 +499,24 @@ class Receipts:
     def lookup_where_it_lives(self, rid: str) -> str:
         if rid.startswith("spool:"):
             return "found"  # the door's own receipt: the spool files it later
-        if NOTE_RE.fullmatch(rid):
-            for home in self.homes:
-                inbox = Path(home) / "state" / "inbox"
-                if (inbox / f"{rid}.note").exists() or (
-                    inbox / "handled" / f"{rid}.note"
-                ).exists():
-                    return "found"
-            return "missing"
-        if HUB_RE.fullmatch(rid):
-            failed = False
-            for home in self.homes:
+        if EVENT_RE.fullmatch(rid):
+            if self.events is None and not self.inbox_failed:
                 try:
-                    if Hub(home).state(rid) != "absent":
-                        return "found"
-                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-                    failed = True
-                    self.errors.append(f"hub check of {rid} failed: {exc}"[:200])
-            return "unchecked" if failed else "missing"
+                    self.events = inbox_events()
+                except (
+                    OSError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    subprocess.SubprocessError,
+                ) as exc:
+                    self.inbox_failed = True
+                    self.errors.append(
+                        f"Inbox receipts unreadable: {one_line(str(exc))[:200]}"
+                    )
+            if self.events is None:
+                return "unchecked"
+            return "found" if rid in self.events else "missing"
         repo, _, num = rid.rpartition("#")
         if "/" not in repo:
             return "unchecked"  # repo#N with no owner: trusted as shown
@@ -691,8 +714,9 @@ def door_argv() -> tuple[list[str], bool]:
 
 
 def door_item(item: dict[str, Any]) -> dict[str, Any]:
-    """The file_intake arguments, redacted: project `fleet` files into a public
-    repo, so no chat words leave the host. The title and body carry only the
+    """The file_intake arguments, redacted: a note's words are on a command line
+    every local account can read while it is sent, and then leave the agents'
+    store for the Infinitary Inbox. The title and body carry only the
     agent, the day and the thread; the quote stays in unrouted.json under the
     fingerprint. The thread names the agent, channel and day, never the session
     key, which carries the owner's chat id."""
@@ -852,7 +876,7 @@ def run(args: argparse.Namespace) -> int:
     # that fails starts from the day before its own.
     last = gap["to"] if gap else (marker or add_days(days[0], -1))
     errors = Errors()
-    receipts = Receipts(args.home, args.receipt_file, errors)
+    receipts = Receipts(args.receipt_file, errors)
     costs: list[float] = []
     dry_items: list[dict[str, Any]] = []
     total_convs = 0
@@ -977,7 +1001,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hours", type=float, default=DEAD_HOURS)
     ap.add_argument("--day", help="UTC day YYYY-MM-DD (default: yesterday)")
     ap.add_argument("--state", default=DEFAULT_STATE)
-    ap.add_argument("--home", action="append", default=[], help="a firstmate home")
     ap.add_argument("--receipt-file", action="append", default=[])
     ap.add_argument(
         "--model", default=os.environ.get("UNROUTED_MODEL") or DEFAULT_MODEL

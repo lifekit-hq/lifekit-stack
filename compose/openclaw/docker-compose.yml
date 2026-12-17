@@ -210,12 +210,14 @@ services:
       # Until the operator creates it, Docker creates it empty and the relay
       # simply fails to connect.
       - ${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/kit-relay:/run/lifekit/kit-relay:ro
-      # Fleet-gate relay (docs/runbook.md, "Fleet gate"): the SSH key, pinned
-      # host key and ssh_config the fleet-gate plugin files its P16 stops with,
-      # through the same kit-relay forced command under its own `openclaw`
-      # sender (oc- request ids). Read-only and its own directory, like the Kit
-      # relay's. Until the operator creates it, Docker creates it empty and a
-      # stop is still blocked but reports that filing it failed.
+      # Gateway relay (docs/runbook.md, "openclaw sender (fleet-gate stops)"):
+      # the SSH key, pinned host key and ssh_config with which the intake-door
+      # plugin files every agent's intake item and the fleet-gate plugin files
+      # its P16 stops, through the same kit-relay forced command under its own
+      # `openclaw` sender (oc- request ids). Read-only and its own directory,
+      # like the Kit relay's. Until the operator creates it, Docker creates it
+      # empty: intake items wait in the door's spool, and a stop is still
+      # blocked but reports that filing it failed.
       - ${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/oc-relay:/run/lifekit/oc-relay:ro
       # Document door report copies (docs/runbook.md, "Report copies in Drive
       # (rclone)"): the rclone config of the door's own OAuth consent, which holds

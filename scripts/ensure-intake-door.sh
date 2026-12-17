@@ -4,8 +4,8 @@
 # extensions directory, reload it when it changed, and put its `file_intake`
 # tool in every agent's tool allow list (docs/runbook.md, "Intake door").
 #
-# The plugin is the one intake door every agent files through: it hands the
-# item to devclaw's file_intake and, when that fails, holds it in the local
+# The plugin is the one intake door every agent files through: it sends the
+# item to the Infinitary Inbox and, when that fails, holds it in the local
 # spool it retries, so the door never refuses. platform.patch.json allows and
 # enables it; this script carries its files and its allow-list entries.
 #

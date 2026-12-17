@@ -1,9 +1,12 @@
 """Behaviour of scripts/unrouted (lifekit-stack#687): the daily check that every
 owner ask and agent promise in the agents' chats has a receipt.
 
+Intent: the owner's ask to replace the terminal firstmate with Infinitary; a
+receipt is checked against the Infinitary Inbox and GitHub.
+
 What this file pins: only the owner's own conversations are read (no cron run,
 no deploy smoke turn, no other sender); a receipt counts when it exists where it
-lives (a task note, a captain-held item, the intake spool, a receipt file) and
+lives (an Infinitary Inbox event, the intake spool, a receipt file) and
 a cited id that does not exist does not; a receipt attaches to its own item
 (lifekit-stack#759); each unrouted item is filed through
 the door once, with a thread that never carries the session key; the state
@@ -43,8 +46,33 @@ DAY_25 = DAY_24 + 86400
 # The three asks the issue names, by the UTC day and minute the owner said them.
 TARGETS = ("2026-11-24 15:57", "2026-11-25 22:11", "2026-11-25 22:12")
 
-HOLD = """#!/usr/bin/env bash
-case "$2" in held-dentist-booking) exit 0;; held-broken) exit 9;; *) exit 3;; esac
+# `infinitary-axi receipts --json`: pages of receipt lines after a cursor, two to
+# a page here; with FAKE_AXI_CLOSED set, the launcher's answer for a closed app.
+AXI = f"""#!{sys.executable}
+import json, os, sys
+if os.environ.get("FAKE_AXI_CLOSED"):
+    print("error: Infinitary is not open, so infinitary-axi cannot reach it")
+    print("code: NO_CHANNEL")
+    sys.exit(1)
+assert sys.argv[1] == "receipts" and sys.argv[2] == "--after" and sys.argv[4] == "--json"
+after = int(sys.argv[3])
+lines = [
+    ("ev-4be1a09c27d3", "recorded", "kit-20261124-0a1b2c3d4e5f6a7b", "kit"),
+    ("ev-4be1a09c27d3", "handled", "kit-20261124-0a1b2c3d4e5f6a7b", "kit"),
+    ("ev-7d20b5f8a614", "recorded", "dash-20261125-proposal", "dashboard"),
+    ("ev-9f03c6e1b852", "recorded", "oc-intake-5c1e9a7b3d2f4068", "openclaw"),
+]
+due = [(n, x) for n, x in enumerate(lines, 1) if n > after]
+page = due[:2]
+print(json.dumps({{
+    "receipts": [
+        {{"seq": n, "event": e, "state": s, "at": "2026-11-25T09:00:00.000Z",
+          "request_id": r, "source": src}}
+        for n, (e, s, r, src) in page
+    ],
+    "cursor": page[-1][0] if page else after,
+    "more": len(due) > len(page),
+}}))
 """
 DOOR = f"""#!{sys.executable}
 import json, os, sys
@@ -58,20 +86,16 @@ print(json.dumps({{"id": f"spool:{{n:016x}}", "url": "", "state": "spooled"}}))
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    home = tmp_path / "fm"
-    (home / "state/inbox/handled").mkdir(parents=True)
-    (home / "state/inbox/handled/1795000000-AbCdEf.note").write_text("note\n")
-    (home / "bin").mkdir()
-    hold = home / "bin/fm-captain-hold.sh"
-    hold.write_text(HOLD)
-    hold.chmod(0o755)
+    axi = tmp_path / "infinitary-axi"
+    axi.write_text(AXI)
+    axi.chmod(0o755)
+    monkeypatch.setenv("UNROUTED_AXI", str(axi))
     door = tmp_path / "door.py"
     door.write_text(DOOR)
     door.chmod(0o755)
     monkeypatch.setenv("UNROUTED_MODEL_CMD", f"{sys.executable} {FAKE_MODEL}")
     monkeypatch.setenv("UNROUTED_DOOR_CMD", str(door))
     monkeypatch.setenv("FAKE_DOOR_LOG", str(tmp_path / "door.log"))
-    monkeypatch.setenv("TASKS_AXI", "true")
 
     class Env:
         state = tmp_path / "state"
@@ -81,7 +105,7 @@ def env(tmp_path, monkeypatch):
             return unrouted.main(
                 [
                     "--chats", str(CHATS), "--state", str(self.state),
-                    "--home", str(home), "--now", str(now), *extra,
+                    "--now", str(now), *extra,
                 ]
             )  # fmt: skip
 
@@ -123,40 +147,47 @@ def test_a_receipt_in_the_turn_routes_the_ask(env, capsys):
     assert out["day"] == "2026-11-24" and out["conversations"] == 1
     (item,) = out["items"]
     assert minute(item["ask_at"]) == "2026-11-24 15:57"
-    assert item["routed"] and item["receipt"] == "1795000000-AbCdEf"
+    assert item["routed"] and item["receipt"] == "ev-4be1a09c27d3"
 
 
 def test_receipts_are_checked_where_they_live(env, capsys):
     out = dry(env, DAY_25, capsys)
     by_minute = {minute(i["ask_at"]): i for i in out["items"]}
-    assert by_minute["2026-11-25 22:20"]["routed"]  # held item exists
-    assert by_minute["2026-11-25 22:20"]["receipt"] == "held-dentist-booking"
-    renew = by_minute["2026-11-25 22:30"]  # cited note does not exist
-    assert not renew["routed"] and renew["receipt_cited"] == "1795999999-ZzZzZz"
+    # The event is on the receipts' second page.
+    assert by_minute["2026-11-25 22:20"]["routed"]
+    assert by_minute["2026-11-25 22:20"]["receipt"] == "ev-9f03c6e1b852"
+    renew = by_minute["2026-11-25 22:30"]  # the Inbox holds no such event
+    assert not renew["routed"] and renew["receipt_cited"] == "ev-000000000bad"
     for m in ("2026-11-25 22:09", "2026-11-25 22:11", "2026-11-25 22:12"):
         assert not by_minute[m]["routed"] and by_minute[m]["kind"] == "promise"
 
 
-def test_receipt_lookup_by_kind(tmp_path):
-    home = tmp_path / "fm"
-    (home / "state/inbox").mkdir(parents=True)
-    (home / "state/inbox/1795000001-Open01.note").write_text("")
-    (home / "bin").mkdir()
-    (home / "bin/fm-captain-hold.sh").write_text(HOLD)
-    (home / "bin/fm-captain-hold.sh").chmod(0o755)
+def test_receipt_lookup_by_kind(env, tmp_path):
     index = tmp_path / "index.md"
-    index.write_text("| shape-tax-form | accepted |\n")
+    index.write_text("| acme/x#77 | accepted |\n")
     errors: list[str] = []
-    r = unrouted.Receipts([str(home)], [str(index)], errors)
-    assert r.check("note 1795000001-Open01") == ("found", "1795000001-Open01")
-    assert r.check("note 1795000002-Gone02") == ("missing", "1795000002-Gone02")
+    r = unrouted.Receipts([str(index)], errors)
+    assert r.check("sent as ev-7d20b5f8a614") == ("found", "ev-7d20b5f8a614")
+    assert r.check("sent as ev-0123456789ab") == ("missing", "ev-0123456789ab")
     assert r.check("spool:0123456789abcdef") == ("found", "spool:0123456789abcdef")
-    assert r.check("see shape-tax-form") == ("found", "shape-tax-form")
-    assert r.check("held-nothing-here") == ("missing", "held-nothing-here")
+    assert r.check("see acme/x#77") == ("found", "acme/x#77")
     assert r.check("no receipt at all") == (None, None)
     assert errors == []
-    assert r.check("held-broken") == ("unchecked", "held-broken")
-    assert errors and "held-broken" in errors[0]
+
+
+def test_an_inbox_that_cannot_be_read_is_an_error_not_a_miss(env, monkeypatch):
+    """With the app closed no event id can be checked: each counts as a receipt,
+    so nothing that may already be filed is filed again, and the run says why
+    once. The three asks with no id at all are still filed."""
+    monkeypatch.setenv("FAKE_AXI_CLOSED", "1")
+    assert env.run(DAY_25) == 1
+    doc = env.doc()
+    assert doc["routed"] == 2 and len(env.filed()) == 3
+    assert "2026-11-25 22:30" not in {minute(i["ask_at"]) for i in doc["items"]}
+    assert doc["errors"] == [
+        "Inbox receipts unreadable: Infinitary is not open,"
+        " so infinitary-axi cannot reach it"
+    ]
 
 
 def test_an_unreadable_receipt_file_is_an_error_not_a_miss(env, tmp_path):
@@ -200,8 +231,8 @@ def test_unrouted_items_are_filed_once_without_the_session_key(env):
 
 
 def test_the_door_item_carries_no_chat_words(env):
-    """`fleet` files into a public repo: the filed item names the agent, the
-    day and the thread, and none of the words the chat said."""
+    """The filed item leaves the agents' store for the Inbox: it names the agent,
+    the day and the thread, and none of the words the chat said."""
     assert env.run(DAY_25) == 0
     texts = [
         json.loads(line)["text"]
@@ -1280,8 +1311,6 @@ def run_installer(tmp_path, **extra):
             "INSTALL_ROOT": str(root),
             "SYSTEMCTL": "true",
             "ADMIN_USER": "ops",
-            "UNROUTED_FM_HOMES": "/home/ops/fm /home/ops/fm-two",
-            "TASKS_AXI": "/home/ops/.nvm/bin/tasks-axi",
             "CLAUDE_BIN": "/home/ops/.local/bin/claude",
             **extra,
         },
@@ -1297,21 +1326,28 @@ def test_installer_renders_the_unit(tmp_path):
     unit = (root / "etc/systemd/system/lifekit-unrouted.service").read_text()
     assert "__" not in unit
     assert "User=ops" in unit
-    assert "--home /home/ops/fm --home /home/ops/fm-two" in unit
-    assert '"UNROUTED_CLAUDE=/home/ops/.local/bin/claude"' in unit
-    assert '"PATH=/home/ops/.nvm/bin:/home/ops/.local/bin:/usr/local/sbin' in unit
+    (start,) = [line for line in unit.splitlines() if line.startswith("ExecStart=")]
+    assert start == (
+        "ExecStart=/usr/bin/python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py"
+        " --state /var/lib/lifekit-fleet/unrouted"
+        " --receipt-file /var/lib/lifekit/intake/index.md"
+    )
+    (environment,) = [
+        line for line in unit.splitlines() if line.startswith("Environment=")
+    ]
+    assert environment == (
+        'Environment="PATH=/home/ops/.local/bin:/usr/local/sbin:/usr/local/bin:'
+        '/usr/sbin:/usr/bin:/sbin:/bin" "UNROUTED_CLAUDE=/home/ops/.local/bin/claude"'
+    )
     assert "ProtectSystem=strict" in unit
     (acl,) = [line for line in unit.splitlines() if line.startswith("ExecStartPre=")]
     assert acl.startswith("ExecStartPre=+/usr/bin/setfacl ")
     assert "u:ops:rwX" in acl and acl.endswith(" /var/lib/lifekit/intake")
-    assert "/srv/lifekit-stack/scripts/unrouted/unrouted.py" in unit
     assert (root / "etc/systemd/system/lifekit-unrouted.timer").is_file()
     assert (root / "var/lib/lifekit-fleet/unrouted").is_dir()
 
 
-def test_installer_skips_without_homes_and_needs_claude(tmp_path):
-    root, res = run_installer(tmp_path, UNROUTED_FM_HOMES="")
-    assert res.returncode == 0 and "skipping" in res.stderr
-    assert not (root / "etc/systemd/system/lifekit-unrouted.service").exists()
-    _, res = run_installer(tmp_path, CLAUDE_BIN="relative/claude")
+def test_installer_needs_claude(tmp_path):
+    root, res = run_installer(tmp_path, CLAUDE_BIN="relative/claude")
     assert res.returncode == 1 and "Claude Code not found" in res.stderr
+    assert not (root / "etc/systemd/system/lifekit-unrouted.service").exists()

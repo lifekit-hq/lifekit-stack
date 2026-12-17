@@ -3,7 +3,7 @@
 
 Nothing asked of you or promised by you lives only in chat or memory; it gets a receipt in the intake store in the turn it is said, on every turn (vault decisions 0019 G1 and 0018 C1).
 
-1. Anything the owner asks, anything you say you will do, any question for the owner: before replying, file it once with the decision 0016 envelope: `origin`, `owner` (who acts next), `class`, `fingerprint` (stable, so a repeat appends), `acceptance` (done-when), `thread`.
+1. Anything the owner asks, anything you say you will do, any question for the owner: before replying, file it once with the decision 0016 envelope: `origin`, `owner` (who acts next), `class`, `fingerprint` (stable: a repeat the same UTC day returns the same receipt, a later day's is a new Inbox item), `acceptance` (done-when), `thread`.
 2. Your reply shows the owner the receipt id, in the same turn.
 3. Never "save it for later" in memory, notes or context: only the intake store is seen later.
 4. Reversible work needs no second go from the owner (decision 0017 row M2): do it, or file and start it. Ask only for what cannot be undone (decision 0017 row H1: deleting data, messaging another person, a first public exposure), filed as its own receipt.
