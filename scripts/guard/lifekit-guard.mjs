@@ -2,7 +2,8 @@
 // lifekit-guard: a Claude Code PreToolUse hook that answers "ask" before a crewmate
 //   - deletes production data (docker volumes, files under the data roots),
 //   - changes the production host outside a deploy (stop/restart of production
-//     containers and units, reboot, mkfs, dd to a device, tailscale serve/funnel), or
+//     containers and units, reboot, mkfs, dd to a device, tailscale serve, funnel, down, logout,
+//     up and set, docker compose up), or
 //   - reads, copies or decodes a secret file.
 // Read-only commands answer nothing, so the call runs. It never answers deny or exits 2:
 // the captain's yes on Infinitary's consent card lets the exact call through, once.
@@ -291,6 +292,17 @@ function daemonOf(value) {
   return POLICY.dockerSockets.includes(path.posix.normalize(m[1])) ? 'local' : 'isolated';
 }
 
+// Words an option consumes, read like getopt: in a cluster such as -nu or -Eu the first letter that
+// takes an argument ends the cluster; the rest of the word is that argument (-uroot), and only a
+// letter at the end of the word takes the next word.
+function optionWords(opt, withArg) {
+  if (withArg.has(opt)) return 2;
+  if (!/^-[A-Za-z]{2,}$/.test(opt)) return 1;
+  const letters = [...opt.slice(1)];
+  const at = letters.findIndex((l) => withArg.has(`-${l}`));
+  return at === letters.length - 1 ? 2 : 1;
+}
+
 function stripWrappers(words, assignments) {
   let w = words.slice();
   for (;;) {
@@ -316,9 +328,7 @@ function stripWrappers(words, assignments) {
         }
         if (name === 'env' && /^[A-Za-z_]/.test(w[k].text)) { const [ek, ...ev] = w[k].text.split('='); assignments[ek] = ev.join('='); }
         const opt = w[k].text;
-        // A cluster such as -nu or -Eu takes the argument of its last letter.
-        const takes = withArg.has(opt) || (/^-[A-Za-z]{2,}$/.test(opt) && withArg.has(`-${opt.slice(-1)}`));
-        k += takes ? 2 : 1;
+        k += optionWords(opt, withArg);
       }
     }
     w = w.slice(k);
@@ -332,15 +342,15 @@ function judgeSegment(seg, ctx, v) {
   const daemon = assignments.DOCKER_HOST != null ? daemonOf(assignments.DOCKER_HOST) : ctx.daemon;
   const cwd = ctx.cwd;
 
-  // Redirections: a read from a secret path, or a bare redirect that truncates data.
+  // Redirections: a read from a secret path, or any `>` overwrite of data under a production root.
   for (const r of seg.redirs) {
     const p = r.op === '<<<' ? null : toPath(r.target, env, cwd);
     if (r.op === '<<<') seg.herestring = r.target.text;
     else if (r.op === '<') {
       const hit = p && secretHit(p, env); if (hit) v.add('secret', `reads secret path ${p} (${hit}) through a redirect`);
     } else if (p && ctx.hostRules && (r.op === '>' || r.op === '>|')) {
-      const root = env.dataRoots.find((d) => relate(p, d) === 'inside');
-      if (root) v.add('data', `overwrites ${p} under production data root ${root}`);
+      const root = underData(p, env);
+      if (root && relate(p, root) === 'inside') v.add('data', `overwrites ${p} under production data root ${root}`);
     }
   }
   if (!words.length) return;
@@ -482,33 +492,35 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules }) {
   }
 }
 
+// The production data root a path is under or above, unless it is a cache volume.
+function underData(p, env) {
+  const depth = env.volRoot.split('/').filter(Boolean).length;
+  const segs = p.split('/').filter(Boolean);
+  if (relate(p, env.volRoot) === 'inside' && segs.length > depth && POLICY.cacheVolumes.some((g) => fnmatch(g, segs[depth]))) return null;
+  for (const r of [...env.dataRoots, env.volRoot]) if (relate(p, r)) return r;
+  return null;
+}
+
 function judgePaths(cmd, args, texts, seg, env, cwd, v, hostRules) {
   const recursiveFlag = hasShort(args, 'rRa') || hasLong(args, '--recursive', '--archive', '--dereference-recursive');
 
   // Production data: rm -r, mv, truncation.
   const dataTargets = () => args.filter((a) => !a.text.startsWith('-')).map((a) => toPath(a, env, cwd)).filter(Boolean);
-  const inCache = (p) => relate(p, env.volRoot) === 'inside' && p.split('/').filter(Boolean).length > env.volRoot.split('/').filter(Boolean).length
-    && POLICY.cacheVolumes.some((g) => fnmatch(g, p.split('/').filter(Boolean)[env.volRoot.split('/').filter(Boolean).length]));
-  const underData = (p) => {
-    if (inCache(p)) return null;
-    for (const r of [...env.dataRoots, env.volRoot]) if (relate(p, r)) return r;
-    return null;
-  };
   if (!hostRules) { /* production data lives on the VPS, not on a PC */ } else if (cmd === 'rm' && recursiveFlag) {
-    for (const p of dataTargets()) { const r = underData(p); if (r) v.add('data', `rm -r ${p} deletes production data under ${r}`); }
+    for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add('data', `rm -r ${p} deletes production data under ${r}`); }
   } else if (cmd === 'mv') {
     const targetDir = texts.findIndex((t) => t === '-t' || t === '--target-directory');
     const srcs = dataTargets().slice(0, targetDir >= 0 ? undefined : -1);
-    for (const p of srcs) { const r = underData(p); if (r) v.add('data', `mv moves production data ${p} out of ${r}`); }
+    for (const p of srcs) { const r = underData(p, env); if (r) v.add('data', `mv moves production data ${p} out of ${r}`); }
   } else if (cmd === 'truncate' || cmd === 'shred' || cmd === 'unlink') {
-    for (const p of dataTargets()) { const r = underData(p); if (r) v.add('data', `${cmd} destroys production data ${p} under ${r}`); }
+    for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add('data', `${cmd} destroys production data ${p} under ${r}`); }
   } else if (cmd === 'dd') {
-    for (const a of args) { const m = /^of=(.+)$/.exec(a.text); const p = m && toPath({ text: m[1], dynamic: a.dynamic }, env, cwd); const r = p && underData(p); if (r) v.add('data', `dd overwrites ${p} under ${r}`); }
+    for (const a of args) { const m = /^of=(.+)$/.exec(a.text); const p = m && toPath({ text: m[1], dynamic: a.dynamic }, env, cwd); const r = p && underData(p, env); if (r) v.add('data', `dd overwrites ${p} under ${r}`); }
   } else if (cmd === 'tee' && !hasShort(args, 'a')) {
-    for (const p of dataTargets()) { const r = underData(p); if (r && relate(p, r) === 'inside') v.add('data', `tee overwrites ${p} under ${r}`); }
+    for (const p of dataTargets()) { const r = underData(p, env); if (r && relate(p, r) === 'inside') v.add('data', `tee overwrites ${p} under ${r}`); }
   } else if (cmd === 'find' && (texts.includes('-delete') || texts.includes('-exec') || texts.includes('-execdir'))) {
     const execRm = texts.some((t, k) => (t === '-exec' || t === '-execdir') && ['rm', 'shred', 'unlink'].includes(base(texts[k + 1] ?? '')));
-    if (texts.includes('-delete') || execRm) for (const p of dataTargets()) { const r = underData(p); if (r) v.add('data', `find -delete or -exec rm under ${p} deletes production data under ${r}`); }
+    if (texts.includes('-delete') || execRm) for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add('data', `find -delete or -exec rm under ${p} deletes production data under ${r}`); }
   }
 
   // Secrets: any argument that resolves into a secret path, unless the command only names it.

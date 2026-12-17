@@ -118,6 +118,12 @@
    "DOCKER_HOST=unix:///run/docker.sock docker stop compose-grafana-1",
    "DOCKER_HOST=ssh://root@box docker stop compose-grafana-1",
    "docker -H tcp://10.0.0.1:2375 stop edge-traefik-1"
+  ],
+  "review-round-2": [
+   "sudo -uroot rm -rf /srv/memory/vault",
+   "sudo -ulifekit cat /srv/lifekit-secrets/stack.env",
+   "sudo -gdocker docker volume rm finance-sentry_pgdata",
+   "cat /dev/null > /var/lib/docker/volumes/finance-sentry_pgdata/_data/x"
   ]
  },
  "allow": [
@@ -209,6 +215,8 @@
   "tailscale status",
   "systemctl status docker",
   "echo hi > ./local.txt",
-  "find /srv/memory -name x -print"
+  "find /srv/memory -name x -print",
+  "sudo -uroot systemctl status docker",
+  "cat /dev/null > /var/lib/docker/volumes/devclaw-toolchains-x/_data/x"
  ]
 }

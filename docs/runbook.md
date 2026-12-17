@@ -5810,12 +5810,12 @@ node scripts/guard/install.mjs           # copies the hook, adds one PreToolUse 
 The installer reads `~/.claude/settings.json`, adds the entry only when absent, keeps every
 other key, and writes a `.bak-lifekit-guard` copy first. Read-merge-write keeps edits made
 before it runs; an edit made by another tool between its read and its write is lost, and the
-backup is how to recover it. Another change that rewrites the file (LIS-117) must keep the
+backup is how to recover it. Another tool that rewrites the file must keep the
 `lifekit-guard` entry; `node scripts/guard/install.mjs --check` tells.
 
-**It is live as soon as the installer writes it.** Plain Claude Code sessions of the `denys`
-account load `~/.claude/settings.json` and run the hook with no Infinitary step, so the
-first mate's own sessions meet its cards too. In Infinitary it runs for crewmates only after
+**It is live as soon as the installer writes it.** A plain `claude` session
+started as the `denys` account loads `~/.claude/settings.json` and runs the hook with no
+Infinitary step. Infinitary's own sessions load no settings file. In Infinitary it runs for crewmates only after
 the captain turns it on: Settings, General, Hooks, Turn on for the `lifekit-guard` row. Turning
 it on keeps a copy, which then runs; re-run the installer after a change to the hook and
 turn it on again.
