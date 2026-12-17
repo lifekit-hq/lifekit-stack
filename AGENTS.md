@@ -110,7 +110,7 @@ into the image or loaded via `plugins.load.paths` loads untrusted and silently g
   repo: personal-AI discussions touch personal data — treat details others share in issues with
   discretion.
 - lifekit-vps is production: no daemon restart, no data or volume deletion, no pruning outside the installed prune timer.
-- Green PRs merge themselves; a red PR never merges without Denys's explicit waiver. The exceptions are the release PR, merged by the Weekly Release workflow on Mondays, and Dependabot bumps, which a human merges (`.github/dependabot.yml`).
+- Green PRs merge themselves, except a merge that changes secrets, credentials or sign-ins, or runs a destructive migration: it waits for Denys's click on the merge card. A red PR never merges without Denys's explicit waiver. The exceptions are the release PR, merged by the Weekly Release workflow on Mondays, and Dependabot bumps, which a human merges (`.github/dependabot.yml`).
 
 ## Maintaining this file
 
