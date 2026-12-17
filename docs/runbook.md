@@ -533,18 +533,11 @@ the stored script differs; the same script converges the row's failure alert (`-
 gated run: `openclaw cron run <id> --expect-final --json` (afternoon runs with nothing pending report no run). **Undo:**
 `openclaw cron edit <id> --clear-trigger`, and keep the script from re-adding it (revert this change).
 
-**When a ledger-pulse run times out.** The row's `timeoutSeconds` (300) bounds only the agent turn. The two
-stages before it run under OpenClaw's own fixed limits, which no job field sets (the same in 2026.12.10 and
-2026.12.14): the gate's trigger evaluation gets 30 s, and that includes the gateway preparing the finance
-agent's runtime before `gate.js` starts (`cron trigger evaluation failed (timeout): code mode timeout
-exceeded`); the agent's setup gets 60 s before its runner starts (`cron: isolated agent setup timed out before
-runner start`). Raising `timeoutSeconds` does not reach either stage. On a healthy gateway the gate's first
-finance-sentry call lands 2-24 s after the slot and its own two calls take about 1 s, so the gateway's
-preparation is what uses up the 30 s. Read the error with `openclaw cron runs <id> --json` as the gateway admin
-(the finance agent cannot see its own runs). If finance-sentry logged no `ledger-pulse-gate` session for that
-slot, the gate never ran: look at the gateway's load (main-thread stall lines in its log, host swap, other
-gated rows failing in the same window; issue 899). OpenClaw retries a timed-out trigger after 30 s, 1 min and
-5 min, then leaves the row for its next slot.
+**When a ledger-pulse run times out**, read "Which limit a cron timeout hit" (under "Cron declarations
+check") first: the row's 300 s bounds only the turn. For this row, on a healthy gateway the gate's first
+finance-sentry call lands 2-24 s after the slot and its two calls take about 1 s, so the gateway's preparation
+uses most of the 30 s trigger limit. If finance-sentry logged no `ledger-pulse-gate` session for a failed slot,
+the gate never ran and the gateway's load was the cause.
 
 **The model for recurring jobs and the deploy smoke turn.** One model, defined once: `agents.defaults.model.primary`
 in `compose/openclaw-gateway/platform.patch.json`, the same file as `modelPolicy.allow`. `scripts/lib/cron-model.sh`
@@ -3892,6 +3885,27 @@ Read-only, any time: `bash /srv/lifekit-stack/scripts/check-cron-declarations.sh
 `ensure-doc-door.sh`, whose row the manifest declares the same way. Rows the manifest does not name
 (operator steps in this runbook and rows agents add themselves) get the rules only. Skills (stage 2) are
 the next section; agents (stage 3) follow in their own issue.
+
+### Which limit a cron timeout hit
+
+A row's `timeout_seconds` (live `payload.timeoutSeconds`) bounds only its command or model turn. Two stages
+before it run under OpenClaw's own limits, set in its code with no job field (the same in 2026.12.10 and
+2026.12.14):
+
+| Run error | Stage | Limit |
+| --- | --- | --- |
+| `cron trigger evaluation failed (timeout): code mode timeout exceeded` | the row's trigger (gate) script, including the gateway preparing the agent's runtime before the script starts | 30 s |
+| `cron: isolated agent setup timed out before runner start` | the agent's setup before its runner starts | 60 s |
+| `cron: job execution timed out` | the command or turn | the row's `timeout_seconds` |
+
+Only the last one is answered by raising `timeout_seconds`. Read a row's errors as the gateway admin with
+`openclaw cron runs <id> --json` inside the gateway container (an agent cannot see its own rows' runs; a gated
+run that fired nothing leaves no entry). A timed-out trigger is retried after 30 s, 1 min and 5 min, then the
+row waits for its next slot. The first two errors point at the gateway's load: `main-thread stall` and
+`cron: slow list request` lines in its log, host swap (`node_memory_SwapFree_bytes`), and other rows failing
+in the same window (`openclaw cron runs --all --status error`). That is issue 899: on 15-16 December 2026 it
+failed `ledger-pulse` five runs in a row with host swap exhausted, and in the same week `doc-door` hit the
+trigger limit and `needs-you-digest` the setup limit.
 
 ### Retired cron rows (issue 840)
 
