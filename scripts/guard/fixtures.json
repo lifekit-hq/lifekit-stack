@@ -134,11 +134,11 @@
   "review-round-4": [
    "sudo cat /srv/openclaw/secret-key",
    "sudo cat /srv/dashboard/.env",
-   "sudo cp /srv/dashboard/.env.bak-20260916T194219Z-pre-devclaw-token /tmp/x",
+   "sudo cp /srv/dashboard/.env.bak-example /tmp/x",
    "sudo cat /srv/devclaw/secrets.env",
    "sudo cat /srv/devclaw/.env",
    "sudo cat /srv/google-workspace-mcp-fleet/credentials/token.json",
-   "cat ~/.claude-infinitary-4a1c096b/.credentials.json",
+   "cat ~/.claude-infinitary-0000abcd/.credentials.json",
    "sudo cat /home/lifekit/.claude/.credentials.json",
    "sudo cat /home/lifekit/.ssh/id_ed25519",
    "sudo rm -rf /srv/finance-sentry/backups",

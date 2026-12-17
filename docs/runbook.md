@@ -5784,8 +5784,9 @@ It asks on:
   `rg` or `grep -r` of a directory that holds one. Also under `sudo`.
 
 The hook does not judge whether code being installed or deployed is merged; it cannot tell
-from the command text. A `sudo` step on lifekit-vps already waits for the captain's yes
-(the standing direction on sudo and root steps), and that yes is where an install of
+from the command text. Running a deploy or install script is itself a root step, and under
+the standing direction on sudo and root steps it waits for the captain's yes, with or
+without a `sudo` prefix. Nothing mechanical stops it; that yes is where an install of
 unmerged code is stopped.
 
 Commands are split the way the shell splits them: `bash -c`, `eval`, `$(...)`, heredocs and
