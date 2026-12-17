@@ -186,8 +186,9 @@ consent, and Kit's config has none, so keeping the patch would risk every confin
 
 Kit's confined turns have no web search until the first stable release that carries upstream's fix,
 openclaw/openclaw#225087. Neither 2026.12.14 nor 2026.12.15-beta.3 carries it.
-That release is the next bump to take. The extended-stable rule above fires only on an extended-stable
-move, so a stable release carrying #225087 needs its own watch, kept by the maintainer.
+That release is the next bump to take. The extended-stable rule above fires only on an extended-stable move, so a stable release carrying #225087
+needs its own Infinitary automation rule on the same `release_published` trigger for openclaw/openclaw. It files
+a bump task when a stable release carries #225087. The first mate creates that rule after merge.
 Until then, a Kit search on Telegram shows no `WebSearch` call,
 and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open `openclaw.json`) must still
 answer `REFUSED`.
