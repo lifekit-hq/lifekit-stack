@@ -5312,9 +5312,8 @@ sudo LIFEKIT_USER=lifekit bash /srv/lifekit-stack/scripts/identity-backup/instal
 ```
 
 `LOGTO_DB_PASSWORD` is already in `secrets/lifekit.env.sops`. Only a rebuild
-from scratch creates it again, with `sops set --input-type dotenv
---output-type dotenv secrets/lifekit.env.sops '["LOGTO_DB_PASSWORD"]'
-"\"$(openssl rand -hex 32)\""` (captain's age key).
+from scratch creates it again: a `bring` of `openssl rand -hex 32` into Infinitary Secrets, then
+`--publish master LOGTO_DB_PASSWORD` ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)).
 
 Every deploy then prints a report-only "identity provider (host facts)"
 block (`scripts/deploy-identity.sh check`): each Serve port published
@@ -5521,8 +5520,8 @@ it with Logto's password verify endpoint, and records an id-only ledger entry
 with no undo. `ensure-app`
 creates a Traditional web app, or brings an existing one's URIs to the given
 lists. `set-redirects` replaces the list it is given and keeps the other.
-`--secret-file` writes the app's client secret to a new 0600 file for
-`sops set` to read (`"\"$(cat ~/<name>.secret)\""`), then `shred -u` it.
+`--secret-file` writes the app's client secret to a new 0600 file for a `bring` into
+Infinitary Secrets to read (`"reads":"value"`), then `shred -u` it.
 `set-sign-in-exp` changes only the fields given (logo,
 dark logo, favicon, dark favicon, colors, `--sign-in-identifiers`,
 `--sign-up-identifiers`); the image options take an http(s) URL or an inline
@@ -5603,6 +5602,11 @@ bash scripts/identity/fleet-agent.sh status    # what Logto holds; whether the s
 bash scripts/identity/fleet-agent.sh verify    # a token from the stored credentials; fails if any scope is missing
 ```
 
+After `issue`, `bring` `FLEET_AGENT_CLIENT_ID` and
+`FLEET_AGENT_CLIENT_SECRET` from that file into Infinitary Secrets (a source
+that runs `sops -d --input-type dotenv --output-type json` on it, `"reads":"json"`,
+`"replace"` the references), so the store holds what the file does.
+
 The client secret is created once by Logto and written only to the host
 secret store, `~/.config/firstmate/fleet-agent.env.sops` (0600, a SOPS dotenv
 with `FLEET_AGENT_CLIENT_ID`, `FLEET_AGENT_CLIENT_SECRET`,
@@ -5639,6 +5643,11 @@ fleet is the only holder, so nothing else changes:
 ```bash
 bash scripts/identity/fleet-agent.sh rotate && bash scripts/identity/fleet-agent.sh verify
 ```
+
+After `issue` or `rotate`, `bring` `FLEET_AGENT_CLIENT_ID` and
+`FLEET_AGENT_CLIENT_SECRET` from that file into Infinitary Secrets (a source
+that runs `sops -d --input-type dotenv --output-type json` on it, `"reads":"json"`,
+`"replace"` the references), so the store holds what the file does.
 
 **Revoke.** Two levels; both leave a token already issued valid until it
 expires, at most an hour (the resource's token lifetime):
@@ -6172,15 +6181,12 @@ Create application > Traditional web*.
 **Enable** (operator, captain's age key for the secret):
 
 ```bash
-# 1. Add the secret to the master file; nothing prints it:
-sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops \
-  '["GRAFANA_OIDC_CLIENT_SECRET"]' "\"$(cat ~/grafana.secret)\""
-shred -u ~/grafana.secret
-sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops \
-  '["GRAFANA_OIDC_CLIENT_ID"]' "\"<client id>\""
-sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops \
-  '["GRAFANA_OIDC_ENABLED"]' '"true"'
-# 2. Commit the file through a PR, then render and redeploy:
+# 1. Keep GRAFANA_OIDC_CLIENT_SECRET and GRAFANA_OIDC_CLIENT_ID in Infinitary
+#    Secrets (the owner types them on an `ask` card, or a `bring` reads the
+#    0600 file `--secret-file` wrote), then publish the three names, with
+#    GRAFANA_OIDC_ENABLED=true, to the master file with
+#    `scripts/set-secret.sh --publish master --add NAME...` ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)).
+# 2. Merge the PR, then render and redeploy:
 sudo bash scripts/secrets/render-stack-env.sh
 ```
 
@@ -6196,7 +6202,7 @@ to Logto and hides the form. The admin password still works against the API
 (`curl -u`) for a fix; the way back is unsetting `GRAFANA_OIDC_ONLY` and
 redeploying.
 
-**Rotating or moving.** A new client secret is `sops set` plus render and
+**Rotating or moving.** A new client secret is `ask --replace`, publish, render and
 redeploy. When the issuer moves (a public domain), register the application
 again against the new issuer and update `IDENTITY_ENDPOINT` / the redirect
 URI.
@@ -6264,20 +6270,13 @@ API](#logto-admin-through-the-management-api), or the admin console):
    The owner's Logto account also needs an email address (a member created
    as above has one): oauth2-proxy refuses a sign-in whose token carries
    none with a 500 on `/oauth2/callback`.
-3. **Secrets** (captain's age key). Add the client id, the client secret
-   and a new cookie secret to the master file; nothing prints them:
+3. **Secrets.** Keep the client id, the client secret and a new cookie secret
+   (a `bring` whose source runs `openssl rand -hex 16`) in Infinitary Secrets,
+   then publish them to the master file with
+   `scripts/set-secret.sh --publish master --add EDGE_OIDC_CLIENT_ID
+   EDGE_OIDC_CLIENT_SECRET EDGE_COOKIE_SECRET` ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)). Nothing prints them.
 
-   ```bash
-   sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops \
-     '["EDGE_OIDC_CLIENT_ID"]' "\"<client id>\""
-   sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops \
-     '["EDGE_OIDC_CLIENT_SECRET"]' "\"$(cat ~/gate.secret)\""
-   shred -u ~/gate.secret
-   sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops \
-     '["EDGE_COOKIE_SECRET"]' "\"$(openssl rand -hex 16)\""
-   ```
-
-   Commit the file through a PR; the three secrets' rows are already in the
+   Merge the PR; the three secrets' rows are already in the
    master inventory of `docs/secrets.md` (the inventory test requires a row
    for every secret in the file). After merge, render, then redeploy (CI `workflow_dispatch`, or
    `scripts/deploy.sh` as the deploy account):
@@ -6592,7 +6591,7 @@ internal routes work in token mode too. The restored `trustedProxies` holds
 the edge (the deploy keeps it there in token mode); without a saved file the
 rollback adds it back with the host's bridge address.
 
-**Rotating.** The password: `sops set` plus render, then a deploy (it
+**Rotating.** The password: `ask --replace`, publish, render, then a deploy (it
 recreates the gateway). The gateway token: also restart the edge's Traefik
 (`docker restart edge-traefik-1`), because it reads the token
 once at start (`docs/secrets.md`).
@@ -6773,10 +6772,10 @@ env file and brings the project up; until `WGER_SECRET_KEY` and `WGER_DB_PASSWOR
 present `deploy.sh` prints a warning and skips it. Values never in git. To rotate one, set a fresh value and redeploy (the
 database password also needs the role changed, see the inventory row):
 
-```bash
-openssl rand -hex 32 | scripts/set-secret.sh master WGER_SECRET_KEY
-openssl rand -hex 32 | scripts/set-secret.sh master WGER_DB_PASSWORD
-```
+Mint each with a `bring` whose source runs `openssl rand -hex 32`
+(`"reads":"value"`, `"replace"` its reference) so the value lands in Infinitary
+Secrets, then publish `WGER_SECRET_KEY` and `WGER_DB_PASSWORD` to the master
+file ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)).
 
 **App sign-in keys.** The mobile app signs in with a token (allauth headless
 JWT), signed with an RS256 keypair: `WGER_JWT_PRIVATE_KEY` and `WGER_JWT_PUBLIC_KEY`
@@ -6896,8 +6895,8 @@ redeploy). How it hangs together:
   network it shares with nginx only; no `default`, so no egress. Read-only root,
   `cap_drop: ALL`, the same memory and pid limits as the rest.
 - **Secret.** `WGER_POWERSYNC_STORAGE_PASSWORD` in the master file (inventory row in
-  `docs/secrets.md`; `openssl rand -hex 32 | scripts/set-secret.sh master
-  WGER_POWERSYNC_STORAGE_PASSWORD`). `check-wger-compose.py` fails the deploy while
+  `docs/secrets.md`; a new value is a `bring` of `openssl rand -hex 32` into Infinitary Secrets,
+  published with `--publish master --add WGER_POWERSYNC_STORAGE_PASSWORD`, see [`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)). `check-wger-compose.py` fails the deploy while
   it is empty.
 
 **Bring up.** Merge to `main`; the CI deploy does it all, with the secret in the
@@ -7007,14 +7006,15 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
   (`compose/openclaw-gateway/platform.patch.json`), which the deploy applies and compares on every run. The token exists only inside a skill run, so verify by asking Kit to run
   `wger.py check` once (version, then an authenticated profile read).
 - **Rotate** (on exposure, or after a revoke): mint a new token for the owner account and
-  pipe it straight in; the value is never printed or kept in a file.
+  bring it straight into Infinitary Secrets; the value is never printed or kept in a file.
+  The `bring` source runs
 
   ```bash
-  docker exec wger-web-1 python3 manage.py drf_create_token --reset <owner username> \
-    | grep -oE '[0-9a-f]{40}' | scripts/set-secret.sh gateway WGER_API_TOKEN
+  bash -c "docker exec wger-web-1 python3 manage.py drf_create_token --reset <owner username> | grep -oE '[0-9a-f]{40}'"
   ```
 
-  Merge the PR it opens; the deploy's `openclaw secrets reload` picks the value up, with
+  with `"reads":"value"` and `"replace"` its reference. Then publish `WGER_API_TOKEN`
+  to the gateway file and merge the PR ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)); the deploy's `openclaw secrets reload` picks the value up, with
   nothing to restart. Set the inventory row's "Last rotated" date in the same or the next PR.
 - **Replacing a routine.** `wger.py routine --replace` builds the new routine in full first,
   and deletes the old one only after that succeeded; a failed build deletes the half-built
@@ -7169,7 +7169,8 @@ and goes red on anything off its "Public Funnel allowlist" (below).
 **Apply (once, on the server).**
 
 1. Generate the token, from the admin account's own clone of this repo (not
-   `/srv/lifekit-stack`), with an operator age key:
+   `/srv/lifekit-stack`), with an operator age key (the crew's, as `SOPS_AGE_KEY`
+   in an approved run, or the captain's):
 
    ```bash
    bash scripts/learn-mcp/token.sh
@@ -7178,7 +7179,10 @@ and goes red on anything off its "Public Funnel allowlist" (below).
    It writes the token once to the owner-only file
    `~/.config/lifekit/learn-mcp.token` (mode 0600). It hands the token on stdin
    to `scripts/set-secret.sh master LEARN_MCP_TOKEN`, which opens the secrets
-   PR without merging it, and prints the token nowhere.
+   PR without merging it, and prints the token nowhere. Then `bring` the value
+   from that token file into Infinitary Secrets as `LEARN_MCP_TOKEN`
+   (`"reads":"value"`, `"trim":"newline"`, `"replace"` its reference), so the
+   store holds what the file does.
 2. After that PR merges, render the env and redeploy:
    `sudo bash scripts/secrets/render-stack-env.sh`, then re-run the CI deploy.
    Then `docker compose -p learn-mcp ps` should show the service healthy.
@@ -7558,13 +7562,10 @@ again if the gateway is not ready for it yet. Then re-run `auth-mode.sh api`, wh
 the profiles in place and goes on to the mode switch and the per-agent turns.
 Expect the assistants to be down for the length of that one-shot.
 
-**Putting a key in place (captain).** Create a Console key, then run one command
-from your PC (the operator key lives there): `scripts/set-secret.sh gateway
-ANTHROPIC_API_KEY`. It asks for the value with a hidden prompt (or reads it from
-stdin), swaps it into the SOPS file without any plaintext touching disk or argv,
-runs the secrets tests and opens the PR. The secrets
-tests fail until `docs/secrets.md` has the key's inventory row again, so add it to
-that PR, and merge it once CI is green. The OpenClaw
+**Putting a key in place (captain).** Create a Console key, then have the crew ask for it
+(`infinitary-secrets-axi ask`, or `ask --replace`) as `ANTHROPIC_API_KEY`: a card with a masked field. The crew then
+publishes it to the gateway file (`--publish gateway --add` for a new name)
+and opens the PR; the merge waits for your click ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)). The OpenClaw
 deploy after the merge runs `openclaw secrets reload`; then check it:
 
 ```bash

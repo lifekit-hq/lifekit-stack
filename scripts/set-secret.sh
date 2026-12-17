@@ -18,6 +18,7 @@
 #   12 a value has a line break            13 a NAME is not in the file
 #   14 SOPS_AGE_KEY does not open the file 15 re-encryption failed its read-back
 #   16 no such file in this folder         17 sops is not installed
+#   18 --names-to path already exists
 #   20 check: a value differs
 #
 # Without a flag it is the key-file mode, for an operator who has a key file
@@ -101,6 +102,9 @@ from_env() {
   local -A seen=()
   plain="$(sops -d --input-type dotenv --output-type dotenv "${file}" 2>/dev/null)" \
     || fail 14 "SOPS_AGE_KEY does not open ${file}"
+  # Infinitary hands an existing path to the script as a read-only private
+  # copy, where the names would never reach the caller.
+  [[ -z "${names_to}" || ! -e "${names_to}" ]] || fail 18 "${names_to} already exists; name a fresh path"
   [[ -z "${names_to}" ]] || : >"${names_to}"
   while IFS= read -r line; do
     name="${line%%=*}"

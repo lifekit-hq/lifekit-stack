@@ -39,6 +39,11 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ADMIN="${HERE}/logto-admin.py"
+# An approved run starts this script from a private copy with no sibling files;
+# the checkout is then the working folder.
+if [[ ! -f "${ADMIN}" && -f scripts/identity/logto-admin.py ]]; then
+  ADMIN="${PWD}/scripts/identity/logto-admin.py"
+fi
 APP="fleet-agent"
 M2M_SOPS="${FIRSTMATE_LOGTO_M2M_SOPS:-${HOME}/.config/firstmate/logto-m2m.env.sops}"
 STORE="${FLEET_AGENT_SOPS:-${HOME}/.config/firstmate/fleet-agent.env.sops}"

@@ -5,7 +5,7 @@
 #
 # Run on the server from the admin account, in that account's own clone of
 # this repo (not the deploy checkout /srv/lifekit-stack), with an operator age
-# key (the captain's, or firstmate's via SOPS_AGE_KEY_FILE) - the same
+# key (the captain's, or the crew's via SOPS_AGE_KEY_FILE) - the same
 # prerequisites as scripts/set-secret.sh, which does the SOPS half.
 #
 # It generates 32 random bytes as hex and, without printing them anywhere:
@@ -15,6 +15,8 @@
 #      connector's `Authorization: Bearer` header;
 #   2. hands them on stdin to scripts/set-secret.sh master LEARN_MCP_TOKEN,
 #      which re-encrypts secrets/lifekit.env.sops and opens a PR for the owner to merge.
+# The new value is also brought into Infinitary Secrets from the token file
+# (docs/runbook.md, learn-mcp), so the store stays the master.
 # The same command rotates: the old value stops working once the new one is
 # rendered and learn-mcp is recreated (the steps it prints last).
 # docs/runbook.md "learn-mcp (the study coach's connector)".

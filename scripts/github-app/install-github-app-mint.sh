@@ -46,7 +46,7 @@ else
   fi
   export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-/root/.config/sops/age/keys.txt}"
   if [[ ! -r "$SOPS_AGE_KEY_FILE" ]]; then
-    echo "no operator age key at $SOPS_AGE_KEY_FILE (restore the captain's from KeePassXC, or point SOPS_AGE_KEY_FILE at firstmate's)." >&2
+    echo "no operator age key at $SOPS_AGE_KEY_FILE (restore the captain's from KeePassXC, or point SOPS_AGE_KEY_FILE at a key file of the captain's)." >&2
     exit 1
   fi
   # sudo resets PATH, and sops may exist only in the operator's ~/.local/bin.

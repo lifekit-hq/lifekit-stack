@@ -459,6 +459,25 @@ def test_check_names_the_value_that_differs_by_one_character(box):
     assert "keep-m" not in p.stdout + p.stderr
 
 
+def test_check_refuses_a_names_path_that_already_exists(box):
+    """Intent: Infinitary hands an existing path to a run as a read-only copy,
+    so the names would be lost; the script refuses it with its own code."""
+    names = box.root / "differs.txt"
+    names.write_text("")
+    names.chmod(0o400)
+    p = from_env(
+        box,
+        "--check",
+        "gateway",
+        "--names-to",
+        str(names),
+        "ANTHROPIC_API_KEY",
+        ANTHROPIC_API_KEY=OLD,
+    )
+    assert p.returncode == 18, p.stderr
+    assert "already exists" in p.stderr
+
+
 def test_check_of_a_name_the_file_does_not_hold(box):
     p = from_env(box, "--check", "gateway", "WGER_API_TOKEN", WGER_API_TOKEN=VALUE)
     assert p.returncode == 13, p.stderr

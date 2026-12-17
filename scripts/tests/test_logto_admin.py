@@ -982,7 +982,7 @@ def fleet(logto, tmp_path):
     )
     store = tmp_path / "cfg" / "fleet-agent.env.sops"
 
-    def run(*args, **extra):
+    def run(*args, script=FLEET_SH, cwd=None, **extra):
         env = {
             **extra,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -994,8 +994,9 @@ def fleet(logto, tmp_path):
             "FLEET_RESOURCE": FLEET,
         }
         proc = subprocess.run(
-            ["bash", str(FLEET_SH), *args],
+            ["bash", str(script), *args],
             env=env,
+            cwd=cwd,
             capture_output=True,
             text=True,
             check=False,
@@ -1013,6 +1014,17 @@ def test_fleet_issue_runs_on_an_injected_age_key_with_no_key_file(fleet):
     so an approved run's SOPS_AGE_KEY must be enough (sops refuses a
     SOPS_AGE_KEY_FILE that does not exist, as the stand-in does)."""
     proc = fleet("issue", SOPS_AGE_KEY="stand-in-age-key")
+    assert proc.returncode == 0, proc.stderr
+    assert stored(fleet, "FLEET_AGENT_CLIENT_SECRET") == GATE_SECRET
+
+
+def test_fleet_issue_works_from_a_private_copy_of_the_script(fleet, tmp_path):
+    """Intent: an approved Infinitary Secrets run starts a script file from a
+    private copy with no sibling files; the checkout is the working folder."""
+    lone = tmp_path / "private" / "fleet-agent.sh"
+    lone.parent.mkdir()
+    lone.write_bytes(FLEET_SH.read_bytes())
+    proc = fleet("issue", script=lone, cwd=REPO, SOPS_AGE_KEY="stand-in-age-key")
     assert proc.returncode == 0, proc.stderr
     assert stored(fleet, "FLEET_AGENT_CLIENT_SECRET") == GATE_SECRET
 
