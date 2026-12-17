@@ -3,7 +3,7 @@
 claude-token-wrapper.py runs against a fake SOPS resolver and a fake Claude
 Code binary that reports only whether it got the token, never the value.
 claude_auth_expiry.py runs against a fake `docker` that answers the two status
-commands from canned JSON.
+commands from canned JSON and the grant refresh probes with one word.
 """
 
 from __future__ import annotations
@@ -195,7 +195,7 @@ def test_the_stored_login_is_exported_with_its_expiry():
     assert (expiry.METHOD, {"method": "claude.ai"}, 1) in samples
     assert (
         expiry.EXPIRY,
-        {"credential": "claude-code-login", "profile": ""},
+        {"credential": "claude-code-login", "home": "openclaw", "slot": ""},
         pytest.approx(1798586668.682),
     ) in samples
 
@@ -211,7 +211,11 @@ def test_only_anthropic_profiles_with_an_expiry_are_exported():
     assert samples == [
         (
             expiry.EXPIRY,
-            {"credential": "openclaw-profile", "profile": "anthropic:setup-token"},
+            {
+                "credential": "openclaw-profile",
+                "home": "openclaw",
+                "slot": "anthropic:setup-token",
+            },
             1821105477.021,
         )
     ]
@@ -229,16 +233,34 @@ def test_a_silent_source_is_reported_down():
 def test_render_keeps_full_precision():
     text = expiry.render_prom(expiry.profile_samples(MODELS))
     assert (
-        'lifekit_claude_credential_expiry_timestamp_seconds{credential="openclaw-profile",'
-        'profile="anthropic:setup-token"} 1821105477.021'
+        'lifekit_credential_expiry_timestamp_seconds{credential="openclaw-profile",'
+        'home="openclaw",slot="anthropic:setup-token"} 1821105477.021'
     ) in text
-    assert "# TYPE lifekit_claude_credential_expiry_timestamp_seconds gauge" in text
+    assert "# TYPE lifekit_credential_expiry_timestamp_seconds gauge" in text
+
+
+def test_names_shared_with_the_host_exporter_carry_its_help_text():
+    # node-exporter refuses one metric name with two help texts across textfiles.
+    host = load(
+        "credential_expiry", REPO / "scripts/credential-expiry/credential_expiry.py"
+    )
+    for name in (host.EXPIRY, host.SOURCE_UP):
+        assert expiry.HELP[name] == host.HELP[name]
 
 
 def fake_docker(
-    tmp_path: Path, status: str, models: str, status_code: int = 0, busy: int = 0
+    tmp_path: Path,
+    status: str,
+    models: str,
+    status_code: int = 0,
+    busy: int = 0,
+    kit: str = "ok",
+    fleet: str = "unset",
+    drive: str = "ok",
 ) -> Path:
-    """`docker` answering the two status commands; the first `busy` calls fail."""
+    """`docker` answering the two status commands and the grant probes; the first
+    `busy` calls fail. A probe is answered only when the probe's own source arrives
+    on stdin, in the container that holds that grant."""
     (tmp_path / "status.json").write_text(status)
     (tmp_path / "models.json").write_text(models)
     docker = tmp_path / "docker"
@@ -249,6 +271,11 @@ def fake_docker(
         'case "$*" in\n'
         f'  "exec gw claude auth status --json") cat {tmp_path}/status.json; exit {status_code} ;;\n'
         f'  "exec gw openclaw models status --json") cat {tmp_path}/models.json ;;\n'
+        '  "ps"*"service=google-workspace-mcp-fleet "*) echo fleet-id ;;\n'
+        '  "ps"*"service=google-workspace-mcp "*) echo kit-id ;;\n'
+        f'  "exec -i kit-id python3 - workspace") grep -q grant_type && echo {kit} ;;\n'
+        f'  "exec -i fleet-id python3 - workspace") grep -q grant_type && echo {fleet} ;;\n'
+        f'  "exec -i gw python3 - rclone") grep -q grant_type && echo {drive} ;;\n'
         "  *) exit 9 ;;\n"
         "esac\n"
     )
@@ -271,7 +298,67 @@ def run_pass(tmp_path: Path, docker: Path) -> tuple[int, str]:
 
 
 def calls(tmp_path: Path) -> list[str]:
-    return (tmp_path / "calls").read_text().splitlines()
+    """The gateway status reads, without the grant probes and their lookups."""
+    every = (tmp_path / "calls").read_text().splitlines()
+    return [c for c in every if not c.startswith(("ps ", "exec -i "))]
+
+
+# Intent: grants with no end date get a refresh test, and the fleet's Google
+# grant joins once it is set up.
+@pytest.mark.parametrize(
+    ("verdicts", "code", "present", "absent"),
+    [
+        (
+            {},
+            0,
+            [
+                'lifekit_credential_refresh_ok{credential="google-grant",home="kit",slot=""} 1',
+                'lifekit_credential_refresh_ok{credential="drive-uploader-grant",home="doc-door",slot=""} 1',
+            ],
+            ['home="fleet"'],
+        ),
+        (
+            {"fleet": "ok"},
+            0,
+            [
+                'lifekit_credential_refresh_ok{credential="google-grant",home="fleet",slot=""} 1'
+            ],
+            [],
+        ),
+        (
+            {"kit": "refused"},
+            0,
+            [
+                'lifekit_credential_refresh_ok{credential="google-grant",home="kit",slot=""} 0',
+                'lifekit_credential_source_up{source="grant-refresh",home="kit"} 1',
+            ],
+            [],
+        ),
+        (
+            {"drive": "unreachable"},
+            1,
+            ['lifekit_credential_source_up{source="grant-refresh",home="doc-door"} 0'],
+            ['credential="drive-uploader-grant"'],
+        ),
+        (
+            {"kit": "unset"},
+            1,
+            ['lifekit_credential_source_up{source="grant-refresh",home="kit"} 0'],
+            ['credential="google-grant",home="kit"'],
+        ),
+    ],
+    ids=["both-refresh", "fleet-set-up", "kit-refused", "no-verdict", "kit-gone"],
+)
+def test_each_grant_is_tested_in_the_container_that_holds_it(
+    tmp_path, no_retry_sleep, verdicts, code, present, absent
+):
+    docker = fake_docker(tmp_path, json.dumps(ON_TOKEN), json.dumps(MODELS), **verdicts)
+    got, text = run_pass(tmp_path, docker)
+    assert got == code
+    for line in present:
+        assert line in text.splitlines()
+    for part in absent:
+        assert part not in text
 
 
 def test_a_pass_writes_the_textfile(tmp_path, no_retry_sleep):
@@ -279,7 +366,7 @@ def test_a_pass_writes_the_textfile(tmp_path, no_retry_sleep):
     code, text = run_pass(tmp_path, docker)
     assert code == 0
     assert 'credential="claude-code-login"' in text
-    assert 'profile="anthropic:setup-token"' in text
+    assert 'slot="anthropic:setup-token"' in text
     assert 'lifekit_claude_auth_source_up{source="claude-auth-status"} 1' in text
     assert len(calls(tmp_path)) == 2
 

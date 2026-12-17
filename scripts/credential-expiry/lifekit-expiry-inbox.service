@@ -1,0 +1,19 @@
+[Unit]
+Description=Send credential expiry warnings to the Infinitary Inbox
+
+[Service]
+Type=oneshot
+# The admin account: it runs the Infinitary app, whose Inbox kit-relay sends to.
+# The code and the rules it reads are the deploy checkout's, so a merge is live
+# on the next pass (docs/secrets-runbook.md, "Credential expiry").
+User=__ADMIN_USER__
+ExecStart=/usr/bin/python3 /srv/lifekit-stack/scripts/credential-expiry/expiry_inbox.py
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# kit-relay keeps its sent ids and its lock under the sender's home.
+ReadWritePaths=__ADMIN_HOME__/.local/state/lifekit-kit-relay
+
+[Install]
+WantedBy=multi-user.target

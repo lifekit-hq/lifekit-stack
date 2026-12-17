@@ -302,24 +302,35 @@ def test_host_memory_pressure_message_lists_the_top_three_groups():
     assert set(re.findall(r"topk\(\d, ([\w:]+)\)", by_ref["G1"]["expr"])) == recorded
 
 
-def test_claude_token_expiry_rule_matches_the_documented_date():
-    # The yearly rotation moves both; a date changed in one place only would
-    # alert a year early or not at all.
-    from datetime import datetime, timezone
+def test_claude_token_declared_date_matches_the_documented_date():
+    # Intent: one declared-dates file holds CLAUDE_OAUTH_TOKEN's end date, and the
+    # yearly rotation moves it together with the inventory row; a date changed in
+    # one place only would alert a year early or not at all.
+    import json
 
-    rule = RULES["claude-oauth-token-expiring"]
-    (expr,) = queries(rule)
-    epoch = int(re.fullmatch(r"\(vector\((\d+)\) - time\(\)\) / 86400", expr)[1])
+    declared = json.loads(
+        (REPO / "scripts/credential-expiry/fixed-dates.json").read_text()
+    )
+    (entry,) = [
+        e for e in declared["credentials"] if e["home"] == "lifekit-stack/agents"
+    ]
     (row,) = [
         line
         for line in (REPO / "docs/secrets.md").read_text().splitlines()
         if line.startswith("| `CLAUDE_OAUTH_TOKEN` |")
     ]
-    (date,) = re.findall(r"Expires (\d{4}-\d{2}-\d{2})", row)
-    documented = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    assert epoch == int(documented.timestamp())
-    assert threshold(rule) == ("lt", 30)
-    assert rule["labels"]["severity"] == "warning"
+    assert re.findall(r"Expires (\d{4}-\d{2}-\d{2})", row) == [entry["expires"]]
+    assert entry["credential"] == "setup-token"
+
+
+def test_the_token_date_is_not_written_into_a_rule():
+    deleted = {r["uid"] for r in DOC["deleteRules"]}
+    for uid in ("claude-oauth-token-expiring", "claude-credential-expiring"):
+        assert uid not in RULES
+        assert uid in deleted
+    assert not [
+        uid for uid, r in RULES.items() if any("1822262400" in e for e in queries(r))
+    ]
 
 
 def group_memory_expr():
@@ -1125,15 +1136,6 @@ def exported_series(samples: list) -> list[tuple[str, float]]:
     return pairs
 
 
-def test_claude_credential_rule_alerts_a_week_ahead():
-    # Issue 781: alert a week before any gateway Claude credential expires.
-    rule = RULES["claude-credential-expiring"]
-    assert threshold(rule) == ("lt", 7)
-    assert rule["labels"]["severity"] == "warning"
-    # On the setup token there is no series at all; that must not alert.
-    assert rule["noDataState"] == "OK"
-
-
 DAY_S = 86400
 # promtool evaluates at 5m = 300s after epoch 0; the exporter reads ms epochs.
 AT = 300
@@ -1164,29 +1166,35 @@ ON_TOKEN = {"authMethod": "oauth_token", "loginExpiresAt": None}
 
 
 @pytest.mark.parametrize(
-    ("status", "models", "fires"),
+    ("status", "models", "week", "month"),
     [
-        (ON_TOKEN, profiles(), False),
-        (login(30), profiles(), False),
-        (login(6), profiles(), True),
-        (login(-AT / DAY_S), profiles(), True),
-        (ON_TOKEN, profiles(300, 2), True),
-        (ON_TOKEN, profiles(300, 8), False),
+        (ON_TOKEN, profiles(), False, False),
+        (login(30), profiles(), False, False),
+        (login(6), profiles(), True, False),
+        (login(-AT / DAY_S), profiles(), True, False),
+        (ON_TOKEN, profiles(300, 29), False, True),
+        (ON_TOKEN, profiles(300, 31), False, False),
+        (ON_TOKEN, profiles(300, 2), False, True),
     ],
 )
-def test_claude_credential_rule_fires_inside_seven_days(status, models, fires):
+def test_gateway_credentials_warn_30_days_ahead_for_tokens_and_7_for_logins(
+    status, models, week, month
+):
+    # Intent: warnings "30 days ahead for yearly tokens, 7 days for monthly
+    # sign-ins"; the gateway's dated credentials are in the same rule family.
     e = EXPIRY_EXPORTER
     series = exported_series(e.claude_samples(status) + e.profile_samples(models))
-    rule = RULES["claude-credential-expiring"]
-    (expr,) = queries(rule)
-    _, limit = threshold(rule)
-    code, output = promtool_expr_alerts(
-        f"({expr}) < {limit}", [(s, f"{v}x10") for s, v in series], "5m"
-    )
-    if fires:
-        assert code != 0 and "got:" in output, output
-    else:
-        assert code == 0, output
+    for uid, fires in (("credential-expiring", week), ("setup-token-expiring", month)):
+        rule = RULES[uid]
+        (expr,) = queries(rule)
+        _, limit = threshold(rule)
+        code, output = promtool_expr_alerts(
+            f"({expr}) < {limit}", [(s, f"{v}x10") for s, v in series], "5m"
+        )
+        if fires:
+            assert code != 0 and "got:" in output, (uid, output)
+        else:
+            assert code == 0, (uid, output)
 
 
 def test_claude_code_off_setup_token_rule_waits_ten_minutes():

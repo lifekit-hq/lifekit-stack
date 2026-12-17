@@ -1,5 +1,5 @@
 [Unit]
-Description=Export when the OpenClaw gateway's Claude credentials expire to node-exporter's textfile collector
+Description=Export when the OpenClaw gateway's Claude credentials expire, and whether its Google grants refresh
 After=docker.service
 Wants=docker.service
 
@@ -9,10 +9,10 @@ Type=oneshot
 # exec calls, and owner of the textfile directory. install-host-gauges.sh
 # substitutes the placeholder at install time.
 User=__ADMIN_USER__
-# Two gateway calls (claude auth status, openclaw models status), each up to
-# 3 attempts of 1 minute; a hung gateway must not run into the next hourly
-# pass.
-TimeoutStartSec=9min
+# Two gateway calls (claude auth status, openclaw models status) and three grant
+# refresh probes, each up to 3 attempts of 1 minute; a hung gateway must not run
+# into the next hourly pass.
+TimeoutStartSec=20min
 ExecStart=/usr/local/bin/lifekit-claude-auth-expiry.sh /var/lib/node_exporter/textfile
 NoNewPrivileges=yes
 PrivateTmp=yes

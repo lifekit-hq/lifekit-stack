@@ -15,17 +15,22 @@ dates). This exporter reads exactly that field and nothing else:
   (`disabled`) keeps no date, so it is skipped; one that is enabled but shows no
   date is "unknown".
 
+- `--infinitary USER`: Infinitary keeps each Claude account it is signed in to
+  in a Claude Code folder of its own, `~USER/.claude-infinitary-<account>`. Each
+  folder is dated with `claude auth status --json` under that
+  `CLAUDE_CONFIG_DIR` -> credential="infinitary-login", home=USER,
+  slot=<account>. `auth status` reads the saved sign-in and renews nothing, and
+  the unit mounts the folders read-only.
+
 - `--fixed-dates FILE` (issue 1012): credentials no command can date, each a
   date declared in the repo (`fixed-dates.json`, installed beside this script)
-  with the day it was set and where the date came from. The only one so far is
-  the devclaw setup token (credential="setup-token", home="lifekit-hq/devclaw",
-  slot=""), a one-year `claude setup-token` held as a GitHub Actions secret
-  that nothing can read back. The file carries a date and a source, never a
-  token; an entry missing either is not exported and the source reads down.
+  with the day it was set and where the date came from, such as the gateway's
+  one-year setup token. The file carries a date and a source, never a token; an
+  entry missing either is not exported and the source reads down.
 
-The output is the generic shape a later credential-expiry exporter (the
-gateway's `openclaw models status`) can absorb by adding sources: one gauge per
-credential, labelled {credential, home, slot}.
+The output is one gauge per credential, labelled {credential, home, slot}; the
+gateway's own dated credentials are exported under the same names by
+scripts/openclaw-auth/claude_auth_expiry.py.
 
   lifekit_credential_expiry_timestamp_seconds{credential,home,slot}  when it ends
   lifekit_credential_expiry_known{credential,home,slot}  1 a date was read, 0 not
@@ -42,7 +47,7 @@ Runs as root (a unit from scripts/credential-expiry), dropping to each user
 with `setpriv` to run that user's own `claude` and `cswap`; as any other user it
 can only run its own homes. Stdlib only. Installed by
 scripts/host-gauge/install-host-gauges.sh as lifekit-credential-expiry.timer
-(docs/secrets-runbook.md "Login expiry monitor").
+(docs/secrets-runbook.md "Credential expiry").
 """
 
 from __future__ import annotations
@@ -67,6 +72,9 @@ KNOWN = "lifekit_credential_expiry_known"
 SOURCE_UP = "lifekit_credential_source_up"
 CLAUDE_LOGIN = "claude-login"
 CSWAP_SLOT = "cswap-slot"
+INFINITARY_LOGIN = "infinitary-login"
+INFINITARY_PREFIX = ".claude-infinitary-"
+INFINITARY_SOURCE = "infinitary-auth-status"
 FIXED_SOURCE = "fixed-dates"
 FIXED_HOME = "declared"
 
@@ -115,6 +123,20 @@ def as_user(user: str, cmd: list[str], setpriv: str) -> list[str] | None:
     ]
 
 
+def infinitary_folders(user: str) -> dict[str, str]:
+    """account id -> Claude Code folder, for each account Infinitary keeps for user."""
+    try:
+        home = Path(pwd.getpwnam(user).pw_dir)
+        entries = sorted(home.iterdir())
+    except (KeyError, OSError):
+        return {}
+    return {
+        e.name[len(INFINITARY_PREFIX) :]: str(e)
+        for e in entries
+        if e.name.startswith(INFINITARY_PREFIX) and e.is_dir() and not e.is_symlink()
+    }
+
+
 def run_json(user: str, cmd: list[str], setpriv: str):
     """The command's JSON reply (a dict), or None when no attempt gave one.
 
@@ -153,6 +175,29 @@ def claude_login_samples(home: str, status: dict | None) -> list[Sample]:
     if expires is None:
         return [*out, (KNOWN, labels, 0)]
     return [*out, (EXPIRY, labels, expires), (KNOWN, labels, 1)]
+
+
+def infinitary_samples(user: str, statuses: dict[str, dict | None]) -> list[Sample]:
+    """Each Infinitary account folder's `claude auth status` reply -> samples.
+
+    No folder at all is a source that is down: it would otherwise drop the
+    sign-in Infinitary runs on out of the list in silence."""
+    if not statuses:
+        return [(SOURCE_UP, {"source": INFINITARY_SOURCE, "home": user}, 0)]
+    out: list[Sample] = []
+    for account, status in statuses.items():
+        source = {"source": INFINITARY_SOURCE, "home": f"{user}/{account}"}
+        if status is None:
+            out.append((SOURCE_UP, source, 0))
+            continue
+        out.append((SOURCE_UP, source, 1))
+        labels = {"credential": INFINITARY_LOGIN, "home": user, "slot": account}
+        expires = epoch_seconds(status.get("loginExpiresAt"))
+        if expires is None:
+            out.append((KNOWN, labels, 0))
+        else:
+            out += [(EXPIRY, labels, expires), (KNOWN, labels, 1)]
+    return out
 
 
 def cswap_samples(user: str, listing: dict | None) -> list[Sample]:
@@ -264,6 +309,7 @@ def collect(
     cswap_user: str | None,
     setpriv: str,
     fixed_dates: Path | None = None,
+    infinitary_user: str | None = None,
 ) -> list[Sample]:
     samples: list[Sample] = []
     for spec in homes:
@@ -273,6 +319,24 @@ def collect(
     if cswap_user:
         listing = run_json(cswap_user, ["cswap", "list", "--json"], setpriv)
         samples += cswap_samples(cswap_user, listing)
+    if infinitary_user:
+        samples += infinitary_samples(
+            infinitary_user,
+            {
+                account: run_json(
+                    infinitary_user,
+                    [
+                        f"CLAUDE_CONFIG_DIR={folder}",
+                        "claude",
+                        "auth",
+                        "status",
+                        "--json",
+                    ],
+                    setpriv,
+                )
+                for account, folder in infinitary_folders(infinitary_user).items()
+            },
+        )
     if fixed_dates:
         samples += fixed_samples(read_fixed(fixed_dates))
     return samples
@@ -294,13 +358,20 @@ def main(argv: list[str] | None = None) -> int:
         "--cswap-user", help="the account whose cswap slots to date (none: skip)"
     )
     parser.add_argument(
+        "--infinitary",
+        metavar="USER",
+        help="the account whose Infinitary Claude sign-ins to date (none: skip)",
+    )
+    parser.add_argument(
         "--fixed-dates",
         type=Path,
         help="JSON of credentials whose end date is declared in the repo (none: skip)",
     )
     parser.add_argument("--setpriv", default=os.environ.get("SETPRIV", "setpriv"))
     args = parser.parse_args(argv)
-    samples = collect(args.home, args.cswap_user, args.setpriv, args.fixed_dates)
+    samples = collect(
+        args.home, args.cswap_user, args.setpriv, args.fixed_dates, args.infinitary
+    )
     write_atomic(Path(args.textfile) / PROM_NAME, render_prom(samples))
     healthy = all(v for n, _, v in samples if n == SOURCE_UP) and all(
         v for n, _, v in samples if n == KNOWN
