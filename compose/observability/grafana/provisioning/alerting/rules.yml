@@ -5,9 +5,7 @@
 # Two groups. `box` is the ONE pipeline for every service on the box, read
 # from compose/container-exporter (the daemon's own facts) and from `up`:
 # a service does not have to export anything to be covered - it only has to
-# be a container. `devclaw-deadman` keeps devclaw's application-level rule
-# (a loop can be wedged while its process is healthy); "devclaw is down"
-# moved into the generic target-down rule.
+# be a container.
 #
 # Multi-series queries make one alert instance per label set, so every rule
 # names the container in its summary. noDataState is chosen per rule: a
@@ -24,6 +22,10 @@ deleteRules:
     uid: claude-credential-expiring  # folded into credential-expiring and setup-token-expiring
   - orgId: 1
     uid: devclaw-down  # folded into box/target-down, 2026-09-13
+  - orgId: 1
+    uid: devclaw-heartbeat-hung  # devclaw is retired; its loop is gone with the container
+  - orgId: 1
+    uid: devclaw-token-burn-high  # devclaw is retired; its token meter is gone with it
   - orgId: 1
     # Unfireable without a memory cap; container-oom-killed covers it, and
     # container-near-memory-cap is the capped-only successor.
@@ -106,7 +108,7 @@ groups:
             Prometheus has not scraped {{ $labels.job }} ({{ $labels.instance }})
             for 3 minutes. The process is dead, crash-looping past the compose
             restart budget, or unreachable on the compose network. `docker ps`
-            on the box; for devclaw `docker compose -p devclaw up -d` if the
+            on the box, and restart it from its compose project if the
             restart budget is spent.
 
       - uid: container-exited-abnormally
@@ -184,15 +186,15 @@ groups:
               # scrape is up: an exporter outage makes every series vanish at
               # once, and that is target-down's alarm, not twenty of these.
               expr: >-
-                ((1 - docker_container_running{project=~"compose|openclaw|docker|devclaw|dashboard|xui", service!="openclaw-cli"})
-                  * (1 - docker_container_restarting{project=~"compose|openclaw|docker|devclaw|dashboard|xui", service!="openclaw-cli"}))
+                ((1 - docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"})
+                  * (1 - docker_container_restarting{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"}))
                 or
                 label_replace(
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|docker|devclaw|dashboard|xui", service!="openclaw-cli"} offset 30m)
+                    docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"} offset 30m)
                   unless
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|docker|devclaw|dashboard|xui", service!="openclaw-cli"}),
+                    docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"}),
                   "name", "$1", "service", "(.*)")
                 and on() (max(up{job="containers"}) == 1)
               instant: true
@@ -819,7 +821,7 @@ groups:
 
       # The shared Claude account is a box-level resource like disk: one Max
       # subscription serves every consumer on the box (the operator's sessions,
-      # firstmate, devclaw, all OpenClaw agents), and every other guard only
+      # firstmate, all OpenClaw agents), and every other guard only
       # watches its own corner. scripts/host-gauge writes claude_quota_* from
       # `quota-axi --json` through node-exporter's textfile collector every
       # 5 minutes; the first two rules watch the weekly window itself, the third
@@ -873,7 +875,7 @@ groups:
             account has less of the week left than the week has time left.
             `quota-axi` on the box shows every window and the burn multiple;
             the brakes are `openclaw cron disable` for non-essential crons,
-            the firstmate quota wake, and devclaw's operator hold.
+            the firstmate quota wake, and the operator's own holds.
 
       - uid: claude-quota-nearly-exhausted
         title: Claude weekly quota is nearly exhausted
@@ -924,7 +926,7 @@ groups:
             away. Every consumer on the box shares this account; the next step
             is "You've hit your weekly limit" on every agent. Disable
             non-essential OpenClaw crons (`openclaw cron disable <id>`), pause
-            devclaw and firstmate launches, and spend the rest by hand.
+            firstmate launches, and spend the rest by hand.
 
       - uid: claude-quota-runway-short
         title: Claude quota will run out before the reset
