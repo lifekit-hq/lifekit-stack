@@ -155,7 +155,7 @@ def test_stdin_puts_value_in_place_and_never_leaks(box):
     # credentials or sign-ins waits for their click.
     assert "gh pr create" in box.log.read_text()
     assert "gh pr merge" not in box.log.read_text()
-    assert "The merge waits for the owner's click on the merge card." in p.stdout
+    assert "The merge waits for the owner's click." in p.stdout
     assert "openclaw secrets reload" in p.stdout and "auth-mode.sh probe" in p.stdout
     # the value is in the encrypted file on the new branch, and nowhere else
     branch = run(["git", "branch", "--show-current"], box.work).stdout.strip()

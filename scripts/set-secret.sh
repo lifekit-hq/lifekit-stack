@@ -111,7 +111,7 @@ cat <<EOF
 
 ${NAME} is in place on ${BRANCH}:
   ${PR_URL}
-The merge waits for the owner's click on the merge card.
+The merge waits for the owner's click.
 
 EOF
 if [[ "${CLASS}" == gateway ]]; then
