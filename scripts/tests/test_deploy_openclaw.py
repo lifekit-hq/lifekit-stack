@@ -587,32 +587,87 @@ def test_identity_oidc_network_is_created_before_the_platform_up(env, tmp_path):
     assert create < up
 
 
+class ComposeLoader(yaml.SafeLoader):
+    """SafeLoader that reads compose's merge tags (`!reset`, `!override`, as
+    in the trusted-proxy overlay) as the plain value they tag."""
+
+
+def _untagged(loader: yaml.SafeLoader, node: yaml.Node):
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+
+
+for _tag in ("!reset", "!override"):
+    ComposeLoader.add_constructor(_tag, _untagged)
+
+
+def external_networks(compose_file: Path) -> set[str]:
+    """The Docker names of the networks a compose file declares external."""
+    doc = yaml.load(compose_file.read_text(), Loader=ComposeLoader)
+    networks = (doc.get("networks") if isinstance(doc, dict) else None) or {}
+    return {
+        (spec or {}).get("name", key)
+        for key, spec in networks.items()
+        if (spec or {}).get("external")
+    }
+
+
+def test_every_external_network_in_compose_is_created_before_its_first_user(
+    env, tmp_path
+):
+    """No compose project creates a network it declares external, so its `up`
+    fails until something else has. lifekit-shared went missing that way once
+    the only project that created it was retired. This holds the whole class:
+    every network a compose file here declares external is created by the
+    deploy when missing, before the first `up`, and before `prepare` when the
+    OpenClaw project declares it (`prepare`'s onboard `run` joins the
+    gateway's networks)."""
+    declared: dict[str, list[str]] = {}
+    for compose_file in sorted(REPO.glob("compose/**/*.yml")):
+        for name in external_networks(compose_file):
+            declared.setdefault(name, []).append(str(compose_file.relative_to(REPO)))
+    # The discovery reads the files: an empty set would pass vacuously.
+    assert "lifekit-shared" in declared
+    gateway = external_networks(REPO / "compose/openclaw/docker-compose.yml")
+
+    r, trace, _ = full_deploy(
+        {**env, "MISSING_NETWORKS": " ".join(sorted(declared))}, tmp_path
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    first_up = next(i for i, line in enumerate(trace) if " up " in f" {line} ")
+    prepare = trace.index("openclaw:prepare")
+    for name, files in sorted(declared.items()):
+        created = [
+            i
+            for i, line in enumerate(trace)
+            if line.startswith("network create") and line.split()[-1] == name
+        ]
+        assert created, f"{name}, external in {files}, is never created by the deploy"
+        assert created[0] < first_up, f"{name} is created after the first up"
+        if name in gateway:
+            assert created[0] < prepare, f"{name} is created after prepare"
+
+
 @pytest.mark.parametrize("missing", [True, False])
-def test_lifekit_shared_network_is_created_when_missing_before_anything_joins_it(
+def test_lifekit_shared_network_is_a_plain_bridge_created_only_when_missing(
     env, tmp_path, missing
 ):
-    """The network's only creator was a compose project that has since been
-    retired, so on a rebuilt box every project declaring it external failed
-    at `up`. The deploy owns it: a plain bridge (not internal, no pinned
-    subnet, the live network's shape), created ahead of `prepare`, whose
-    onboard `run` already joins the gateway's networks, and left alone when
-    it exists."""
+    """The shape the network already has on the box: a bridge on Docker's
+    default address pool, neither internal nor on a pinned subnet. An existing
+    network is left alone."""
     r, trace, _ = full_deploy(
         {**env, "MISSING_NETWORKS": "lifekit-shared" if missing else ""}, tmp_path
     )
     assert r.returncode == 0, r.stdout + r.stderr
-    prepare = trace.index("openclaw:prepare")
-    assert trace.index("network inspect lifekit-shared") < prepare
     creates = [
-        i
-        for i, line in enumerate(trace)
+        line
+        for line in trace
         if line.startswith("network create") and "lifekit-shared" in line.split()
     ]
-    if missing:
-        assert [trace[i] for i in creates] == ["network create lifekit-shared"]
-        assert creates[0] < prepare
-    else:
-        assert creates == []
+    assert creates == (["network create lifekit-shared"] if missing else [])
 
 
 def test_wger_gateway_network_is_ensured_before_either_up(env, tmp_path):
