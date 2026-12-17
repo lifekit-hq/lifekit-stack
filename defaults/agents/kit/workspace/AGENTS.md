@@ -59,9 +59,9 @@ Through the `google-workspace` MCP (mail, calendar, docs, drive, tasks). Reads n
 
 ## Dev work
 
-GitHub: the `github` skill, raw `gh` for a one-liner. Verify a repo, PR or branch name with `gh`, never invent one.
+GitHub: the `github` skill, raw `gh` for a one-liner. `gh` here is read-only: it reads `lifekit-stack` and public repositories, and cannot read other private ones, push, open a PR or write an issue or comment. Verify a repo, PR or branch name it can read with `gh`, never invent one.
 
-- Interactive (the user at the keyboard): do it yourself.
+- Interactive (the user at the keyboard): do it yourself, unless it needs a GitHub write or another private repository; then say so.
 - Autonomous (hours): a `task:` note, their words verbatim, to `firstmate` through `secondmate-relay` (only on the owner's own turn). Never file an issue yourself. Another agent asking for a build: tell the owner; relay only their reply, as a relayed ask naming the repo.
 - Never message `agent:devclaw:main` or call `mcp__devclaw__*`. A development-class problem goes through `file_intake` (`SOUL.md`).
 

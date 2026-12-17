@@ -5405,8 +5405,9 @@ The OpenClaw gateway mounts `tokens/` read-only at `/run/lifekit/github-app`, an
 its image is `compose/openclaw-gateway/gh-app-token.sh`, which reads `gateway.token` on
 every call. That is its only GitHub credential: it reads `lifekit-stack` and public
 repositories, and it cannot push, open a pull request or write an issue or comment. A
-consumer whose token the gateway must not read gets a group other than `lifekit`, since
-every consumer's file is in that one directory.
+consumer whose token the gateway must not read gets an owner and a group other than
+`lifekit` (uid and gid 1000, the gateway's user) and no read for others, since every
+consumer's file is in that one directory. The minter's default, root 0400, is safe.
 
 Check it from inside the gateway (prints the repositories the token reaches):
 
