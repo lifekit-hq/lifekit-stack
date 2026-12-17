@@ -55,10 +55,21 @@ test('as a process: ask exits 0 with the ask JSON; a read-only call prints nothi
   assert.equal(quiet.stdout, '');
 });
 
-test('as a process: unreadable input lets the call run, never stops it', () => {
+test('as a process: unreadable input lets the call run (non-blocking exit 1) and says so on stderr', () => {
   const r = run('not json');
-  assert.equal(r.status, 0);
+  assert.equal(r.status, 1);
   assert.equal(r.stdout, '');
+  assert.match(r.stderr, /NOT GUARDING/);
+});
+
+test('on Denys-PC (win32) production rules stay quiet, secret reads and remote daemons still ask', () => {
+  const pc = (command) => evaluate({ tool_name: 'Bash', tool_input: { command }, cwd: '/home/denys/work' }, { home: HOME, platform: 'win32' });
+  for (const c of ['docker compose down', 'docker stop compose-grafana-1', 'docker volume rm foo', 'sudo systemctl restart docker', 'rm -rf /srv/memory/x', 'cat /dev/null > /srv/memory/x']) {
+    assert.deepEqual(pc(c), [], c);
+  }
+  for (const c of ['cat ~/.ssh/id_ed25519', 'DOCKER_HOST=ssh://root@box docker stop compose-grafana-1', 'docker -H tcp://h:2375 volume rm foo', 'docker exec c printenv']) {
+    assert.ok(pc(c).length, c);
+  }
 });
 
 import { register, COMMAND } from './install.mjs';

@@ -32,8 +32,10 @@ export const POLICY = {
     'getfacl', 'find', 'echo', 'printf', 'cd', 'pushd', 'fuser', 'ssh-add', 'ssh-keyscan', 'true', 'false', 'for', 'select', 'case'],
   // Commands that walk a whole directory, so a directory holding a secret counts.
   recursiveTools: ['tar', 'rsync', 'rg', 'zip', '7z', '7za'],
-  restartVerbs: ['stop', 'restart', 'disable', 'mask', 'try-restart', 'reload-or-restart', 'try-reload-or-restart'],
-  powerVerbs: ['reboot', 'poweroff', 'halt', 'kexec', 'soft-reboot'],
+  restartVerbs: ['stop', 'restart', 'disable', 'mask', 'try-restart', 'reload-or-restart', 'try-reload-or-restart', 'kill', 'isolate', 'rescue', 'emergency'],
+  powerVerbs: ['reboot', 'poweroff', 'halt', 'kexec', 'soft-reboot', 'suspend', 'hibernate', 'hybrid-sleep'],
+  // The local daemon's sockets; any other unix socket is a separate (throwaway) daemon.
+  dockerSockets: ['/var/run/docker.sock', '/run/docker.sock'],
 };
 
 const WRAPPERS_WITH_OPT_ARG = {
@@ -280,7 +282,16 @@ const flagsOf = (args) => args.filter((a) => a.text.startsWith('-')).map((a) => 
 const hasShort = (args, letters) => flagsOf(args).some((f) => !f.startsWith('--') && [...letters].some((l) => f.includes(l)));
 const hasLong = (args, ...names) => flagsOf(args).some((f) => names.some((n) => f === n || f.startsWith(`${n}=`)));
 
-function stripWrappers(words, assignments, isolated) {
+// Which Docker daemon a DOCKER_HOST or -H value names: the local one, another unix socket
+// (a throwaway daemon), or a remote ssh:// or tcp:// one, which is production-like.
+function daemonOf(value) {
+  if (!value) return 'local';
+  const m = /^unix:\/\/(\/.*)$/.exec(value);
+  if (!m) return 'remote';
+  return POLICY.dockerSockets.includes(path.posix.normalize(m[1])) ? 'local' : 'isolated';
+}
+
+function stripWrappers(words, assignments) {
   let w = words.slice();
   for (;;) {
     while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0].text)) {
@@ -304,19 +315,21 @@ function stripWrappers(words, assignments, isolated) {
           return { words: [], assignments };
         }
         if (name === 'env' && /^[A-Za-z_]/.test(w[k].text)) { const [ek, ...ev] = w[k].text.split('='); assignments[ek] = ev.join('='); }
-        k += withArg.has(w[k].text) ? 2 : 1;
+        const opt = w[k].text;
+        // A cluster such as -nu or -Eu takes the argument of its last letter.
+        const takes = withArg.has(opt) || (/^-[A-Za-z]{2,}$/.test(opt) && withArg.has(`-${opt.slice(-1)}`));
+        k += takes ? 2 : 1;
       }
     }
     w = w.slice(k);
   }
-  void isolated;
   return { words: w, assignments };
 }
 
 function judgeSegment(seg, ctx, v) {
   const { env } = ctx;
-  const { words, assignments } = stripWrappers(seg.words, { ...ctx.assignments }, ctx.isolated);
-  const isolated = ctx.isolated || (assignments.DOCKER_HOST ? !/^unix:\/\/\/var\/run\/docker\.sock$/.test(assignments.DOCKER_HOST) : false);
+  const { words, assignments } = stripWrappers(seg.words, { ...ctx.assignments });
+  const daemon = assignments.DOCKER_HOST != null ? daemonOf(assignments.DOCKER_HOST) : ctx.daemon;
   const cwd = ctx.cwd;
 
   // Redirections: a read from a secret path, or a bare redirect that truncates data.
@@ -325,9 +338,9 @@ function judgeSegment(seg, ctx, v) {
     if (r.op === '<<<') seg.herestring = r.target.text;
     else if (r.op === '<') {
       const hit = p && secretHit(p, env); if (hit) v.add('secret', `reads secret path ${p} (${hit}) through a redirect`);
-    } else if (p && (!words.length || words[0].text === ':') && (r.op === '>' || r.op === '>|')) {
+    } else if (p && ctx.hostRules && (r.op === '>' || r.op === '>|')) {
       const root = env.dataRoots.find((d) => relate(p, d) === 'inside');
-      if (root) v.add('data', `truncates ${p} under production data root ${root}`);
+      if (root) v.add('data', `overwrites ${p} under production data root ${root}`);
     }
   }
   if (!words.length) return;
@@ -358,14 +371,21 @@ function judgeSegment(seg, ctx, v) {
     if (script) judgeScript(script, ctx, v);
     return;
   }
-  if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') { if (!isolated) judgeDocker(cmd, args, env, cwd, v); }
+  if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules });
 
-  judgeHost(cmd, args, texts, env, cwd, v);
-  judgePaths(cmd, args, texts, seg, env, cwd, v);
+  judgeHost(cmd, args, texts, v, ctx.hostRules);
+  judgePaths(cmd, args, texts, seg, env, cwd, v, ctx.hostRules);
 }
 
-function judgeHost(cmd, args, texts, env, cwd, v) {
+function judgeHost(cmd, args, texts, v, hostRules) {
   const plain = texts.filter((t) => !t.startsWith('-'));
+  if (cmd === 'sops') {
+    const decode = texts.some((t) => ['-d', '--decrypt', 'decrypt', 'exec-env', 'exec-file', '--extract'].includes(t) || /^-[a-z]*d[a-z]*$/.test(t));
+    const files = plain.filter((t) => /(^|\/)secrets\/|\.sops(\.|$)|lifekit(-gateway)?\.env/.test(t));
+    if (decode && files.length) v.add('secret', `sops decodes ${files[0]}`);
+    return;
+  }
+  if (!hostRules) return;
   if (cmd === 'systemctl') {
     if (texts.includes('--user')) return;
     const verb = plain[0];
@@ -379,28 +399,45 @@ function judgeHost(cmd, args, texts, env, cwd, v) {
     v.add('host', `${cmd} formats a device`);
   } else if (cmd === 'dd' && texts.some((t) => /^of=\/dev\//.test(t))) {
     v.add('host', 'dd writes to a device');
-  } else if (cmd === 'tailscale' && ['serve', 'funnel'].includes(plain[0]) && !plain.includes('status')) {
-    v.add('host', `tailscale ${plain[0]} changes what the host exposes`);
-  } else if (cmd === 'sops') {
-    const decode = texts.some((t) => ['-d', '--decrypt', 'decrypt', 'exec-env', 'exec-file', '--extract'].includes(t) || /^-[a-z]*d[a-z]*$/.test(t));
-    const files = plain.filter((t) => /(^|\/)secrets\/|\.sops(\.|$)|lifekit(-gateway)?\.env/.test(t));
-    if (decode && files.length) v.add('secret', `sops decodes ${files[0]}`);
-  } else if (cmd === 'age' && texts.some((t) => t === '-d' || t === '--decrypt')) {
-    // the key file it names is judged as a path
+  } else if (cmd === 'tailscale' && ['serve', 'funnel', 'down', 'logout', 'up', 'set'].includes(plain[0]) && !plain.includes('status')) {
+    v.add('host', `tailscale ${plain[0]} changes the host's tailnet access`);
   }
-  void env; void cwd;
 }
 
-function judgeDocker(cmd, args, env, cwd, v) {
+// `docker exec C env`, `printenv`, or `sh -c 'env | ...'`: prints every secret the container holds.
+function execDumpsEnv(args, flavor) {
+  const withArg = new Set(['-e', '--env', '-u', '--user', '-w', '--workdir', '--env-file', '--index']);
+  const texts = args.map((a) => a.text);
+  const at = texts.findIndex((t) => t === 'exec');
+  const pos = [];
+  for (let i = at + 1; i < texts.length; i++) {
+    if (texts[i].startsWith('-')) { if (withArg.has(texts[i])) i++; } else pos.push(texts[i]);
+  }
+  void flavor;
+  const [, first, ...tail] = pos;
+  if (!first) return false;
+  const name = base(first);
+  if (name === 'printenv') return true;
+  if (name === 'env') return !tail.some((t) => !t.startsWith('-'));
+  if (SHELLS.has(name)) {
+    const ci = texts.findIndex((t) => /^-[a-z]*c$/.test(t));
+    return ci >= 0 && /(^|[;&|\s(`])(env|printenv)\s*($|[;&|>)`])/.test(texts[ci + 1] ?? '');
+  }
+  return false;
+}
+
+function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules }) {
   const texts = args.map((a) => a.text);
   const scratch = (n) => POLICY.scratchContainers.some((g) => fnmatch(g, n));
   // Global options before the subcommand.
-  let k = 0; let project = null;
+  let k = 0; let project = null; let flagDaemon = null;
   const globalWithArg = new Set(['-H', '--host', '-c', '--context', '--config', '-l', '--log-level', '-p', '--project-name', '-f', '--file', '--profile', '--env-file', '--project-directory']);
   const sub = [];
   while (k < texts.length) {
     const t = texts[k];
     if (t.startsWith('-')) {
+      if (t === '-H' || t === '--host') flagDaemon = daemonOf(texts[k + 1]); else if (t.startsWith('--host=')) flagDaemon = daemonOf(t.slice(7));
+      else if (t === '-c' || t === '--context' || t.startsWith('--context=')) flagDaemon = 'remote';
       if (t === '-p' || t === '--project-name') project = texts[k + 1]; else if (t.startsWith('--project-name=')) project = t.split('=')[1];
       k += globalWithArg.has(t) ? 2 : 1; continue;
     }
@@ -410,9 +447,19 @@ function judgeDocker(cmd, args, env, cwd, v) {
   const verbs = cmd === 'docker-compose' ? sub : (sub[0] === 'compose' ? sub.slice(1) : sub);
   const rest = (from) => args.filter((a) => !a.text.startsWith('-')).map((a) => a.text).slice(from);
 
+  const where = flagDaemon ?? daemon;
+  if (where === 'isolated') return;
+  const prod = where === 'remote' || hostRules;
+  const verb0 = isCompose ? verbs[0] : (verbs[0] === 'container' ? verbs[1] : verbs[0]);
+  if (verb0 === 'exec' && execDumpsEnv(args, isCompose ? 'compose' : 'docker')) v.add('secret', 'docker exec prints the container\'s environment, which holds its secrets');
+  if (['run', 'create'].includes(verb0)) {
+    // Handing a secret path (or a directory holding one) to a container is a read of it.
+    for (const a of args) for (const p of argPaths(a, env, cwd)) { const hit = secretHit(p, env, { recursive: true }); if (hit) v.add('secret', `mounts ${p}, which holds secret path ${hit}, into a container`); }
+  }
+  if (!prod) return;
   if (isCompose) {
-    if (['down', 'stop', 'restart', 'rm', 'kill'].includes(verbs[0]) && !(project && scratch(project))) {
-      v.add('host', `docker compose ${verbs[0]} stops containers of a compose project${project ? ` (${project})` : ''}`);
+    if (['up', 'down', 'stop', 'restart', 'rm', 'kill'].includes(verbs[0]) && !(project && scratch(project))) {
+      v.add('host', `docker compose ${verbs[0]} changes the containers of a compose project${project ? ` (${project})` : ''}`);
     }
     if (verbs[0] === 'down' && texts.some((t) => t === '-v' || t === '--volumes') && !(project && scratch(project))) v.add('data', 'docker compose down -v deletes the project\'s volumes');
     return;
@@ -433,13 +480,9 @@ function judgeDocker(cmd, args, env, cwd, v) {
     const dynamic = args.some((a) => a.dynamic);
     if (dynamic || !names.length || names.some((n) => !scratch(n))) v.add('host', `docker ${cverb} ${names.join(' ')}`.trim() + ' stops or removes a container');
   }
-  if (['run', 'create'].includes(cverb)) {
-    // Handing a secret path (or a directory holding one) to a container is a read of it.
-    for (const a of args) for (const p of argPaths(a, env, cwd)) { const hit = secretHit(p, env, { recursive: true }); if (hit) v.add('secret', `mounts ${p}, which holds secret path ${hit}, into a container`); }
-  }
 }
 
-function judgePaths(cmd, args, texts, seg, env, cwd, v) {
+function judgePaths(cmd, args, texts, seg, env, cwd, v, hostRules) {
   const recursiveFlag = hasShort(args, 'rRa') || hasLong(args, '--recursive', '--archive', '--dereference-recursive');
 
   // Production data: rm -r, mv, truncation.
@@ -451,7 +494,7 @@ function judgePaths(cmd, args, texts, seg, env, cwd, v) {
     for (const r of [...env.dataRoots, env.volRoot]) if (relate(p, r)) return r;
     return null;
   };
-  if (cmd === 'rm' && recursiveFlag) {
+  if (!hostRules) { /* production data lives on the VPS, not on a PC */ } else if (cmd === 'rm' && recursiveFlag) {
     for (const p of dataTargets()) { const r = underData(p); if (r) v.add('data', `rm -r ${p} deletes production data under ${r}`); }
   } else if (cmd === 'mv') {
     const targetDir = texts.findIndex((t) => t === '-t' || t === '--target-directory');
@@ -464,7 +507,8 @@ function judgePaths(cmd, args, texts, seg, env, cwd, v) {
   } else if (cmd === 'tee' && !hasShort(args, 'a')) {
     for (const p of dataTargets()) { const r = underData(p); if (r && relate(p, r) === 'inside') v.add('data', `tee overwrites ${p} under ${r}`); }
   } else if (cmd === 'find' && (texts.includes('-delete') || texts.includes('-exec') || texts.includes('-execdir'))) {
-    if (texts.includes('-delete')) for (const p of dataTargets()) { const r = underData(p); if (r) v.add('data', `find -delete under ${p} deletes production data under ${r}`); }
+    const execRm = texts.some((t, k) => (t === '-exec' || t === '-execdir') && ['rm', 'shred', 'unlink'].includes(base(texts[k + 1] ?? '')));
+    if (texts.includes('-delete') || execRm) for (const p of dataTargets()) { const r = underData(p); if (r) v.add('data', `find -delete or -exec rm under ${p} deletes production data under ${r}`); }
   }
 
   // Secrets: any argument that resolves into a secret path, unless the command only names it.
@@ -525,13 +569,13 @@ export function judgeText(text, ctx, v) {
 
 // ---------- hook entry ----------
 
-export function evaluate(input, { home = os.homedir() } = {}) {
+export function evaluate(input, { home = os.homedir(), platform = process.platform } = {}) {
   const tool = input.tool_name;
   const ti = input.tool_input ?? {};
   const cwd = input.cwd || process.cwd();
   const env = makeEnv(home, cwd);
   const v = new Verdict();
-  const ctx = { env, cwd: env.cwd, assignments: {}, isolated: Boolean(process.env.DOCKER_HOST) && !/^unix:\/\/\/var\/run\/docker\.sock$/.test(process.env.DOCKER_HOST), depth: 0 };
+  const ctx = { env, cwd: env.cwd, assignments: {}, daemon: daemonOf(process.env.DOCKER_HOST), hostRules: platform !== 'win32', depth: 0 };
   if (tool === 'Bash' && typeof ti.command === 'string') judgeText(ti.command, ctx, v);
   else if (tool === 'Read' || tool === 'NotebookRead') {
     const p = ti.file_path ?? ti.notebook_path;
@@ -557,10 +601,13 @@ export function answer(items) {
 async function main() {
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
+  // Exit 1 is non-blocking for Claude Code and Infinitary, and unlike exit 0 it carries the note
+  // to the crewmate, so a hook that has broken stops guarding in plain sight.
+  const failOpen = (why) => { process.stderr.write(`lifekit-guard: NOT GUARDING this call: ${why}\n`); process.exitCode = 1; };
   let input;
-  try { input = JSON.parse(raw); } catch { return; }
+  try { input = JSON.parse(raw); } catch (e) { return failOpen(`unreadable hook input (${e.message})`); }
   let out = null;
-  try { out = answer(evaluate(input)); } catch (e) { process.stderr.write(`lifekit-guard: ${e?.message ?? e}\n`); return; }
+  try { out = answer(evaluate(input)); } catch (e) { return failOpen(e?.message ?? String(e)); }
   if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 

@@ -215,6 +215,7 @@ jobs:
       && needs.lint.result == 'success'
       && needs.pytest.result == 'success'
       && needs.notify-relay-tests.result == 'success'
+      && needs.guard-tests.result == 'success'
       && needs.gitleaks-full.result == 'success'
       && needs.secrets-gateway-decrypt.result == 'success' }}
     runs-on: self-hosted

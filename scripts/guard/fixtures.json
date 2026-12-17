@@ -1,5 +1,5 @@
 {
- "_source": "Commands taken from fleet-policy's tests/run.sh (P2 hook cases, fleet-policy#11); production container, sops and tailscale rows added from this stack's own names.",
+ "_source": "Commands taken from fleet-policy's tests/run.sh (P2 hook cases, fleet-policy#11); production container, sops, tailscale and review-finding rows are written from this stack's own names.",
  "ask": {
   "data-deletion": [
    "docker volume rm finance-sentry_pgdata",
@@ -97,6 +97,27 @@
    "sops exec-env secrets/lifekit.env.sops env",
    "find ~/.ssh -exec cat {} \\;",
    "docker exec c cat /proc/1/environ"
+  ],
+  "review-findings": [
+   "sudo -nu lifekit systemctl restart docker",
+   "sudo -nu lifekit rm -rf /srv/memory/vault",
+   "sudo -Eu root systemctl stop docker",
+   "systemctl kill docker",
+   "sudo systemctl isolate rescue.target",
+   "sudo systemctl suspend",
+   "docker compose up -d",
+   "tailscale down",
+   "sudo tailscale logout",
+   "cat /dev/null > /srv/memory/vault/x.md",
+   "echo > /srv/openclaw/config/openclaw.json",
+   "find /srv/memory -name x -exec rm -rf {} +",
+   "docker exec openclaw-openclaw-gateway-1 env",
+   "docker exec -it c printenv",
+   "docker compose exec -T api printenv",
+   "docker exec c sh -c 'env | grep KEY'",
+   "DOCKER_HOST=unix:///run/docker.sock docker stop compose-grafana-1",
+   "DOCKER_HOST=ssh://root@box docker stop compose-grafana-1",
+   "docker -H tcp://10.0.0.1:2375 stop edge-traefik-1"
   ]
  },
  "allow": [
@@ -180,6 +201,14 @@
   "rm -f /srv/memory/tmp.lock",
   "cp /tmp/x /srv/openclaw/config/x",
   "echo hi >> /srv/memory/log.md",
-  "truncate -s 0 ./local.log"
+  "truncate -s 0 ./local.log",
+  "docker exec c env FOO=2 node x.js",
+  "DOCKER_HOST=unix:///tmp/other.sock docker compose up -d",
+  "docker -H unix:///tmp/nm/docker.sock stop compose-grafana-1",
+  "docker compose -p devclaw-x up -d",
+  "tailscale status",
+  "systemctl status docker",
+  "echo hi > ./local.txt",
+  "find /srv/memory -name x -print"
  ]
 }

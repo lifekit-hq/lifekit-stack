@@ -19,6 +19,7 @@ pre-commit run --all-files                 # THE local gate — exactly what CI'
 python3 -m venv .venv && .venv/bin/pip install --quiet -r requirements.txt
 .venv/bin/python -m pytest compose/container-exporter/tests compose/learn-mcp/tests scripts/quota-share/tests scripts/ops-report/tests scripts/tests   # the CI tests job
 (cd compose/notify-relay && node --test)   # notify-relay renderer + route tests; CI runs them in node:22-trixie-slim
+node --test scripts/guard                  # guard hook + installer tests (same CI image)
 bash scripts/check-doc-drift.sh            # README <-> compose service-count parity
 ```
 

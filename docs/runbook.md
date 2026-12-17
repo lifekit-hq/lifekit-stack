@@ -5762,13 +5762,17 @@ It asks on:
 
 - **Data deletion:** `docker volume rm|prune` outside the cache volumes
   (`devclaw-toolchains-*`, `*nuget*`, `*pnpm-store*`), `docker system prune --volumes`,
-  `docker compose down -v`, and `rm -r`, `mv`, `truncate`, `shred`, `find -delete` or a bare
+  `docker compose down -v`, and `rm -r`, `mv`, `truncate`, `shred`, `find -delete` or `-exec rm`, `tee` or a
   `>` redirect under `/var/lib/docker/volumes`, `/var/lib/lifekit`, `/srv/openclaw`,
   `/srv/memory`, `/srv/google-workspace-mcp` and `/srv/lifekit`.
-- **Host change:** `docker stop|restart|rm|kill` and `docker compose down|stop|restart|rm`
-  (unless the container or project is a throwaway: `devclaw-*`, `nm-*`, `tmp-*`, a
-  non-default `DOCKER_HOST`), `systemctl stop|restart|disable|mask`, `reboot`, `shutdown`,
-  `mkfs`, `dd of=/dev/...`, `tailscale serve` and `funnel`, and `sudo -i`.
+- **Host change:** `docker stop|restart|rm|kill` and `docker compose up|down|stop|restart|rm`
+  (unless the container or project is a throwaway: `devclaw-*`, `nm-*`, `tmp-*`, `*-scratch*`,
+  `*-rehearsal*`, `*-test-*`, or the daemon is another unix socket than `/var/run/docker.sock`
+  and `/run/docker.sock`), `systemctl stop|restart|disable|mask|kill|isolate|rescue|emergency|
+  suspend|hibernate`, `reboot`, `shutdown`, `mkfs`, `dd of=/dev/...`, `tailscale serve`,
+  `funnel`, `down`, `logout`, `up` and `set`, and `sudo -i`. `docker compose up` asks because
+  `compose/docker-compose.yml` has no `name:`: from any checkout it recreates the production
+  project. A `docker exec` that prints the container's environment (`env`, `printenv`) asks too.
 - **Secret read:** reading, copying or decoding `/srv/lifekit-secrets`, `~/.config/sops`,
   `~/.ssh` (not `*.pub`, `known_hosts`), `~/.config/lifekit`, `~/.claude/.credentials.json`,
   `/etc/shadow`, `/etc/gshadow`, `/root/.ssh`, `/proc/*/environ`; `sops -d` of the stack's
@@ -5791,7 +5795,10 @@ rule and has a Windows build, but it judges `Bash` calls only, so the `Read` and
 on `~/.ssh` stay open; it keeps no list of secret paths or data roots, so each would be a
 hand-written regex in a custom pack; it has no `~`, `$HOME` or `cd` tracking; and it is a
 compiled binary to install and keep current on two computers, one of them behind cmd.exe.
-The script is one dependency-free file that does all three.
+fleet-policy's own P2 hook (`~/.claude/settings.json`, `fleet-policy hook p2`) already covers
+most of this scope, so it was the first thing to reuse; it is not reused because it is a
+9,000-line Python tool in another project that the plan retires, and it only runs under the
+first mate's own home. The script is one dependency-free file in this repo that does all three.
 
 **Install on lifekit-vps** (as the `denys` account, from a checkout of this repo):
 
@@ -5801,18 +5808,34 @@ node scripts/guard/install.mjs           # copies the hook, adds one PreToolUse 
 ```
 
 The installer reads `~/.claude/settings.json`, adds the entry only when absent, keeps every
-other key, and writes a `.bak-lifekit-guard` copy first, so a concurrent edit of the file
-(another hook) merges instead of being overwritten. It does nothing in Infinitary until the
-captain turns it on: Settings, General, Hooks, Turn on for the `lifekit-guard` row. Turning it
-on keeps a copy, which then runs; re-run the installer after a change to the hook and turn
-it on again.
+other key, and writes a `.bak-lifekit-guard` copy first. Read-merge-write keeps edits made
+before it runs; an edit made by another tool between its read and its write is lost, and the
+backup is how to recover it. Another change that rewrites the file (LIS-117) must keep the
+`lifekit-guard` entry; `node scripts/guard/install.mjs --check` tells.
+
+**It is live as soon as the installer writes it.** Plain Claude Code sessions of the `denys`
+account load `~/.claude/settings.json` and run the hook with no Infinitary step, so the
+first mate's own sessions meet its cards too. In Infinitary it runs for crewmates only after
+the captain turns it on: Settings, General, Hooks, Turn on for the `lifekit-guard` row. Turning
+it on keeps a copy, which then runs; re-run the installer after a change to the hook and
+turn it on again.
+
+**Remove it.** Delete the `PreToolUse` group whose command is
+`node ~/.claude/hooks/lifekit-guard.mjs` from `~/.claude/settings.json` (the
+`.bak-lifekit-guard` copy holds the file as it was before the install), delete
+`~/.claude/hooks/lifekit-guard.mjs`, and turn the row off in Settings, General, Hooks.
+
+**When the hook itself breaks** (an exception, unreadable input) it lets the call run and exits
+1 with `lifekit-guard: NOT GUARDING this call: ...`, which the crewmate reads. Fix the hook
+when that line shows.
 
 **The PC.** Infinitary runs a hook on the computer that runs the crewmate, through
 `cmd.exe` on Windows, and a hook that cannot start stops every call there. The command is
 `node ~/.claude/hooks/lifekit-guard.mjs`: node is the only program it needs, the file
 names no shell syntax and reads home from `os.homedir()`. Check `where node` on the PC
 before turning the hook on there; a PC task that still runs after turning it on is the proof.
-The hook fails open on its own error or unreadable input (exit 0, a note on stderr).
+On Windows only the secret-read rules and remote-daemon docker rules apply: production data
+and units are on the VPS, not on the PC.
 
 ## Identity provider (Logto)
 
