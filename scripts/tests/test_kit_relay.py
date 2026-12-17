@@ -280,12 +280,23 @@ def test_installer_pins_the_launcher_and_no_home(relay):
     assert "__INFINITARY_AXI__" not in text
 
 
-@pytest.mark.parametrize(
-    "axi", ["relative/axi", "/tmp/it's", "/tmp/a|b", "/tmp/$(id)", "/nonexistent/axi"]
-)
-def test_installer_refuses_an_unsafe_or_missing_launcher(axi):
-    result = render(INFINITARY_AXI=axi)
+@pytest.mark.parametrize("name", ["relative/axi", "it's", "a|b", "$(id)"])
+def test_installer_refuses_an_unsafe_launcher_path(tmp_path, monkeypatch, name):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / name
+    path.parent.mkdir(exist_ok=True)
+    # Executable, so that only the path check can be what refuses it.
+    write_exec(path, FAKE_AXI)
+    result = render(INFINITARY_AXI=name if name.startswith("relative") else str(path))
     assert result.returncode == 1
+    assert "INFINITARY_AXI must be an absolute path of" in result.stderr
+    assert result.stdout == ""
+
+
+def test_installer_refuses_a_missing_launcher():
+    result = render(INFINITARY_AXI="/nonexistent/axi")
+    assert result.returncode == 1
+    assert "/nonexistent/axi is missing or not executable" in result.stderr
     assert result.stdout == ""
 
 
