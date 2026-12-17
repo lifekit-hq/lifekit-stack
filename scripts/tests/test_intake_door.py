@@ -14,6 +14,7 @@ it sets SSH_ORIGINAL_COMMAND and execs the repo's rendered kit-relay as the
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -310,12 +311,13 @@ def test_the_retry_files_what_waited_and_empties_the_spool(relay):
 def test_a_report_spooled_by_the_devclaw_door_is_filed_to_the_inbox(relay):
     # An occurrence exactly as the door wrote it while it still filed to devclaw.
     spool_dir(relay).mkdir()
-    name = "01797400000000-0f5ab2c4d6e8a1b3-9c2e4d10.json"
+    key = hashlib.sha256(b"fleet|ledger-pulse-timeout").hexdigest()[:16]
+    name = f"01797400000000-{key}-9c2e4d10.json"
     (spool_dir(relay) / name).write_text(
         json.dumps(
             {
                 "schema": "intake-spool.v1",
-                "key": "0f5ab2c4d6e8a1b3",
+                "key": key,
                 "spooled_at": 1797400000000,
                 "attempts": 41,
                 "last_reason": "devclaw unreachable: ENOTFOUND",
