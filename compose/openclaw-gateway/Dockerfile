@@ -191,18 +191,6 @@ RUN ln -sfn ../lib/node_modules/@anthropic-ai/claude-code/bin/lifekit-claude \
         /home/node/.npm-global/bin/claude \
     && claude --version 2>/dev/null | grep -q 'Claude Code'
 
-# Kit's web search is Claude Code's WebSearch (issue 1034), and Kit's file
-# tools are confined to its workspace (tools.fs.workspaceOnly, issue 1096).
-# This OpenClaw drops every kept Claude Code tool, WebSearch included, on a
-# confined agent's turns, so Kit had no web search. keep-native-websearch.py
-# edits the built code so a confined turn keeps WebSearch alone; it fails the
-# build when an OpenClaw bump moved that code, and the bump then re-ports or
-# drops it (docs/runbook.md "Claude WebSearch on workspace-confined agents").
-USER root
-COPY keep-native-websearch.py /tmp/keep-native-websearch.py
-RUN python3 /tmp/keep-native-websearch.py /app/dist && rm -f /tmp/keep-native-websearch.py
-USER node
-
 # `gh` reads its token from the read-only App token file on each call
 # (gh-app-token.sh, issue 935). The package's binary is diverted rather than
 # overwritten, so dpkg keeps owning it, and /usr/bin/gh itself is the wrapper,

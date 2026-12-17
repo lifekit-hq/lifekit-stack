@@ -30,9 +30,8 @@ is never a bump target.
 
 1. Pick the target: the newest tag on the channel that passes the rehearsal
    below. Read its release notes.
-2. Edit the `FROM` tag on a branch. If the release moved the code that
-   `keep-native-websearch.py` patches, the image build fails: see
-   [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
+2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 restores Kit's web
+   search: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
 3. Rehearse. `scripts/rehearse-openclaw-bump.sh` builds the image from the repo
    and runs `doctor --fix` on a copy of the live state; it must end green, and
    the live state is not touched. Then rerun the proof asks saved in the vault
@@ -177,35 +176,19 @@ bash scripts/deploy.sh
 
 ### Claude WebSearch on workspace-confined agents
 
-Kit searches the web with Claude Code's own `WebSearch`, with no OpenClaw search provider (#1034),
-and Kit's file tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw
-2026.12.2 removes every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined
-agent's turns, so Kit had no web search. 2026.12.14 keeps that drop and adds a sandboxed,
-exec-host or non-full-permission term to the same selection, which the patch leaves as it is.
-Upstream's fix for workspace-only agents is openclaw/openclaw#225087, merged to main on Dec 17;
-no release carries it yet (2026.12.14 and 2026.12.15-beta.3 do not), so this patch stays until one does.
-`compose/openclaw-gateway/keep-native-websearch.py` edits the built code in the image so a confined
-turn keeps `WebSearch` alone. Restricted senders, delegated runs, sandboxed, exec-host or
-non-full-permission turns and turns with a tool cap (the ai-brief row's `read`) still keep none, and
-OpenClaw's own filter still drops `WebSearch` where the
-agent's policy denies `web_search`, search is off or an OpenClaw provider is set. Only Claude Code's
-tool list changes: OpenClaw's file tools stay confined.
+Kit's web search is Claude Code's own `WebSearch`, with no OpenClaw search provider (#1034). Kit's file
+tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw 2026.12.2 removes
+every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined agent's turns, so Kit has
+no web search. The image carries no patch for this: the 2026.12.14 bump dropped
+`compose/openclaw-gateway/keep-native-websearch.py`. Its built code also refuses a confined
+claude-cli turn whose native tool list is only `WebSearch` unless the agent remembers native runtime
+consent, and Kit's config has none, so keeping the patch would risk every confined Kit turn.
 
-An OpenClaw bump that moved that code fails the image build with
-`keep-native-websearch: ... re-port or drop the patch for this OpenClaw version` (in the bump PR's
-rehearsal, or in the deploy). Then:
-
-1. If the new version keeps `WebSearch` on workspace-only turns, delete the script, its Dockerfile
-   step, `scripts/tests/test_keep_native_websearch.py` and its fixture.
-2. Otherwise re-port it: copy the selection block from each dist file that holds the marker
-   `resolveManagedNativeTools?.({config` (2026.12.14 has the main chunk and a worker chunk, each
-   with its own minified names) into `scripts/tests/fixtures/`, update the script's `CONDITION`
-   and `KEEP_WEBSEARCH`, and run the test.
-
-After a deploy that rebuilds the image, one Kit search on Telegram must show a `WebSearch` call
-in Kit's Claude Code transcript (`/home/node/.claude/projects/-home-node--openclaw-agents-kit-workspace/`
-in the gateway), and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open
-`openclaw.json`) must still answer `REFUSED`.
+Kit's confined turns have no web search until the first stable release that carries upstream's fix,
+openclaw/openclaw#225087. Neither 2026.12.14 nor 2026.12.15-beta.3 carries it.
+That release is the next bump to take. Until then, a Kit search on Telegram shows no `WebSearch` call,
+and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open `openclaw.json`) must still
+answer `REFUSED`.
 
 ### The diagnostics-prometheus plugin
 
@@ -944,7 +927,7 @@ image tag and compose env changed, recreates the gateway once.
 - Web search is Claude Code's native `WebSearch`: no provider is pinned
   (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
   `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
-  native search. Kit keeps it under its workspace confinement only through an image patch
+  native search. Kit has none under its workspace confinement until a stable carries openclaw/openclaw#225087
   ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)). `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
   entries are dropped (`null`): `codex` and `browser-automation` were enabled but never in
   `plugins.allow`, so they never loaded, and dropping keeps today's behaviour (`codex` stays out
