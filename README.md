@@ -174,7 +174,7 @@ The reference VPS has two service accounts with different responsibilities — k
 - **`denys`** — the human admin account. Has `NOPASSWD` sudo. Use this for any host-level change (systemd, `apt`, firewall, Netdata config).
 - **`lifekit`** — the deploy + automation account. Owns `/srv/lifekit-stack`, `/srv/life`, `/srv/openclaw/*`, the Claude CLI session under `/home/lifekit/.claude/`, and runs the **GitHub Actions self-hosted runner** that CI jobs in `.github/workflows/` dispatch to. No sudo.
 
-The compose bind-mounts (Claude session, `gh` config, `.gitconfig`) all resolve to `/home/lifekit/...` for this reason.
+The compose bind-mounts of the Claude session and `.gitconfig` resolve to `/home/lifekit/...` for this reason. The gateway gets no `gh` login: its GitHub access is a read-only App token (`docs/runbook.md` "GitHub App tokens").
 
 ## Dashboard access
 

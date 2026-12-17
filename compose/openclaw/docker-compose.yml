@@ -292,9 +292,13 @@ services:
       # (docs/secrets-runbook.md "Claude service token").
       - ${LIFEKIT_CLAUDE_HOME:-/home/lifekit/.claude}:/home/node/.claude
       - ${LIFEKIT_CLAUDE_JSON:-/home/lifekit/.claude.json}:/home/node/.claude.json
-      # gh CLI auth for the Phase 5.5 code-task skill — set up once on the
-      # host via `gh auth login` as lifekit user; container inherits the creds.
-      - ${LIFEKIT_GH_CONFIG:-/home/lifekit/.config/gh}:/home/node/.config/gh
+      # The only GitHub credential in this container (issue 935): the
+      # read-only App installation token the host's minter writes
+      # (docs/runbook.md, "GitHub App tokens"), read by the image's `gh`
+      # wrapper. The directory, not the file: the minter replaces the token by
+      # rename, and a single-file bind would keep the expired inode. No
+      # personal `gh` login is mounted.
+      - ${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/github-app/tokens:/run/lifekit/github-app:ro
       # Host gitconfig (user.name/email) so commits land with the right author.
       - ${LIFEKIT_GITCONFIG:-/home/lifekit/.gitconfig}:/home/node/.gitconfig:ro
       # Meals logged before food moved to wger, read by `wger.py meals-import`.

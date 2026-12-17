@@ -12,9 +12,6 @@ stores:
   - store: bind:/home/lifekit/.claude.json
     reason: the gateway's Claude Code settings file; needs a row
     remove_by: 2027-02-26
-  - store: bind:/home/lifekit/.config/gh
-    reason: the gateway's gh CLI config; needs a row, or a secrets exclusion if it only holds the token
-    remove_by: 2027-02-26
   - store: bind:/srv/openclaw/config/agents/learnclaw/workspace/learnharness-mirror
     reason: row learnharness-mirror exists but names a relative path; the row needs the absolute host path
     remove_by: 2027-02-26

@@ -5399,6 +5399,26 @@ Nothing in a deploy installs this; until these steps are done nothing runs.
   `scripts/github-app/consumers.json`. After it merges, re-run the installer (step 3):
   the unit reads the installed copy.
 
+### The gateway's token
+
+The OpenClaw gateway mounts `tokens/` read-only at `/run/lifekit/github-app`, and `gh` in
+its image is `compose/openclaw-gateway/gh-app-token.sh`, which reads `gateway.token` on
+every call. That is its only GitHub credential: it reads `lifekit-stack` and public
+repositories, and it cannot push, open a pull request or write an issue or comment. A
+consumer whose token the gateway must not read gets an owner and a group other than
+`lifekit` (uid and gid 1000, the gateway's user) and no read for others, since every
+consumer's file is in that one directory. The minter's default, root 0400, is safe.
+
+Check it from inside the gateway (prints the repositories the token reaches):
+
+```bash
+docker exec openclaw-openclaw-gateway-1 gh api /installation/repositories \
+  --jq '.repositories[].full_name'
+```
+
+`gh` asking for `gh auth login` means the file is missing: see "Mint and check" above.
+`HTTP 401` means the token expired, so the minter has failed for over an hour.
+
 ### Rotate the key
 
 1. In the App's settings, **Generate a private key**. GitHub keeps the old key valid
