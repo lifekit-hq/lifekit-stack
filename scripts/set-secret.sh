@@ -1,5 +1,27 @@
 #!/usr/bin/env bash
-# set-secret.sh - put one secret value in place, end to end, from the operator's PC.
+# set-secret.sh - write secret values into one of the two SOPS files.
+#
+# Publish and check, the crew's modes, run inside an approved Infinitary Secrets
+# run from the root of a checkout (docs/secrets-runbook.md, "Replacing a value"):
+#
+#   scripts/set-secret.sh --publish <master|gateway> [--add] <NAME>...
+#   scripts/set-secret.sh --check   <master|gateway> [--names-to <path>] <NAME>...
+#
+# The age key comes from SOPS_AGE_KEY and each value from the environment
+# variable of its NAME. --publish rewrites those entries of the file and does
+# nothing else (no git, no network); --add also appends a NAME the file does not
+# hold yet. --check writes nothing to the file and compares; --names-to writes
+# the names that differ, never a value, to <path>.
+# Such a run's output never reaches the caller, so the exit code is the answer:
+#   0 done (check: every value is equal)   2 usage
+#   10 no SOPS_AGE_KEY                     11 a NAME is unset or empty
+#   12 a value has a line break            13 a NAME is not in the file
+#   14 SOPS_AGE_KEY does not open the file 15 re-encryption failed its read-back
+#   16 no such file in this folder         17 sops is not installed
+#   20 check: a value differs
+#
+# Without a flag it is the key-file mode, for an operator who has a key file
+# (the captain, with the key from KeePassXC):
 #
 #   scripts/set-secret.sh gateway ANTHROPIC_API_KEY     # hidden prompt
 #   pbpaste | scripts/set-secret.sh gateway ANTHROPIC_API_KEY   # or stdin
@@ -24,10 +46,106 @@ set -euo pipefail
 set +x
 umask 077
 
+die() { echo "set-secret: $*" >&2; exit 1; }
+fail() {
+  local code="$1"
+  shift
+  echo "set-secret: $*" >&2
+  exit "${code}"
+}
+
+from_env() {
+  local mode="$1" add=0 names_to="" class="${2:-}" file name
+  shift 2 || fail 2 "usage: ${mode} <master|gateway> <NAME>..."
+  case "${class}" in
+    master)  file=secrets/lifekit.env.sops ;;
+    gateway) file=secrets/lifekit-gateway.env.sops ;;
+    *) fail 2 "the first argument is master or gateway" ;;
+  esac
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --add) [[ "${mode}" == --publish ]] || fail 2 "--add goes with --publish"; add=1; shift ;;
+      --names-to)
+        [[ "${mode}" == --check && -n "${2:-}" ]] || fail 2 "--names-to <path> goes with --check"
+        names_to="$2"; shift 2 ;;
+      *) break ;;
+    esac
+  done
+  [[ $# -gt 0 ]] || fail 2 "name at least one NAME"
+
+  [[ -n "${SOPS_AGE_KEY:-}" ]] || fail 10 "SOPS_AGE_KEY is not set"
+  local -A wanted=()
+  for name in "$@"; do
+    [[ "${name}" =~ ^[A-Z][A-Z0-9_]*$ && "${name}" != SOPS_* ]] || fail 2 "NAME must look like ANTHROPIC_API_KEY"
+    [[ -n "${!name:-}" ]] || fail 11 "${name} is unset or empty in the environment"
+    [[ "${!name}" != *$'\n'* && "${!name}" != *$'\r'* ]] || fail 12 "${name} has a line break"
+    wanted["${name}"]=1
+  done
+
+  # A script given to an approved run starts from a private copy, so the
+  # checkout is the working folder, never the folder of $0.
+  if [[ -n "${SET_SECRET_ROOT:-}" ]]; then cd "${SET_SECRET_ROOT}"; fi
+  [[ -s "${file}" && -f .sops.yaml ]] || fail 16 "no ${file} here; run from the root of the checkout"
+  PATH="${PATH}:${HOME:-}/.local/bin"
+  command -v sops >/dev/null 2>&1 || fail 17 "sops not on PATH"
+
+  # sops also tries the key file at its default location, so a wrong
+  # SOPS_AGE_KEY would pass wherever an operator's key file sits. An empty
+  # config home leaves the given key as the only one.
+  unset SOPS_AGE_KEY_FILE SOPS_AGE_KEY_CMD
+  SCRATCH="$(mktemp -d)"
+  trap 'rm -rf -- "${SCRATCH}"' EXIT
+  export XDG_CONFIG_HOME="${SCRATCH}"
+
+  local plain line new="" differs=0
+  local -A seen=()
+  plain="$(sops -d --input-type dotenv --output-type dotenv "${file}" 2>/dev/null)" \
+    || fail 14 "SOPS_AGE_KEY does not open ${file}"
+  [[ -z "${names_to}" ]] || : >"${names_to}"
+  while IFS= read -r line; do
+    name="${line%%=*}"
+    if [[ "${line}" == *=* && -n "${name}" && -n "${wanted[${name}]:-}" ]]; then
+      seen["${name}"]=1
+      if [[ "${mode}" == --publish ]]; then
+        line="${name}=${!name}"
+      elif [[ "${line}" != "${name}=${!name}" ]]; then
+        differs=1
+        [[ -z "${names_to}" ]] || printf '%s\n' "${name}" >>"${names_to}"
+      fi
+    fi
+    new+="${line}"$'\n'
+  done <<<"${plain}"
+  for name in "$@"; do
+    [[ -z "${seen[${name}]:-}" ]] || continue
+    [[ "${add}" -eq 1 ]] || fail 13 "${name} is not a key in ${file}"
+    new+="${name}=${!name}"$'\n'
+    seen["${name}"]=1
+  done
+
+  if [[ "${mode}" == --check ]]; then
+    [[ "${differs}" -eq 0 ]] || fail 20 "a value differs from ${file}"
+    echo "set-secret: every named value equals ${file}"
+    return
+  fi
+
+  local enc back
+  enc="$(printf '%s' "${new}" | sops -e --config .sops.yaml --filename-override "${file}" \
+    --input-type dotenv --output-type dotenv /dev/stdin)" || fail 15 "re-encryption failed; ${file} left untouched"
+  # Read back with the same key before writing: a file this key cannot open
+  # again, or that lost an entry, must not replace the current one.
+  back="$(printf '%s\n' "${enc}" | sops -d --input-type dotenv --output-type dotenv /dev/stdin 2>/dev/null)" \
+    || fail 15 "the re-encrypted file does not open with SOPS_AGE_KEY; ${file} left untouched"
+  [[ "${back}" == "${new%$'\n'}" ]] || fail 15 "the re-encrypted file reads back differently; ${file} left untouched"
+  printf '%s\n' "${enc}" >"${file}"
+  echo "set-secret: wrote $# value(s) into ${file}"
+}
+
+case "${1:-}" in
+  --publish|--check) from_env "$@"; exit ;;
+esac
+
 ROOT="${SET_SECRET_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "${ROOT}"
-
-die() { echo "set-secret: $*" >&2; exit 1; }
 
 # The body is one function, parsed whole before it runs: the branch switch below
 # can change or remove this file on disk, and bash must not read it again.

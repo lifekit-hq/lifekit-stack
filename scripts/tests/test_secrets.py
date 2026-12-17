@@ -121,7 +121,7 @@ def test_file_recipients_match_sops_yaml(boundary):
 def test_sops_yaml_boundaries():
     """Strict operator-set invariant (docs/secrets.md, "Two files, two keys"):
     the master file's recipients are exactly the operator set {captain,
-    firstmate}; the gateway file has that same operator set plus exactly one
+    crew}; the gateway file has that same operator set plus exactly one
     gateway-only identity, which is never a master recipient. So either
     operator can always edit either file, and a compromised gateway never
     reaches the master boundary.
@@ -135,7 +135,7 @@ def test_sops_yaml_boundaries():
         AGE_RE.match(a) for ages in rules.values() for a in ages
     ), "recipients must be age public keys"
     operators = rules["master"]
-    assert len(operators) == 2, "master: captain + firstmate, nothing else"
+    assert len(operators) == 2, "master: captain + crew, nothing else"
     assert (
         operators < rules["gateway"]
     ), "both operators must be able to edit the gateway file"

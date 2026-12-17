@@ -8,27 +8,25 @@
 #              per-repo key). On the box it is the admin account's
 #              ~/.config/sops/age/keys.txt (0600); an offline copy lives in
 #              the captain's KeePassXC. Never on a service account.
-#   firstmate - the operator's agent's own age key, so it runs operator
-#              steps (edit.sh, sops set, the render) without borrowing the
-#              captain's (captain's call, 2026-10-05: kept beside his key in
-#              its own file, his untouched). On the box it is the admin
-#              account's ~/.config/sops/age/firstmate.agekey (0600), minted
-#              with age-keygen straight to file and passed as
-#              SOPS_AGE_KEY_FILE. No offline copy: the captain is a
-#              recipient of every file, so a lost key is re-minted and he
-#              re-keys. Never on a service account.
+#   crew     - the agents' own age key, so they run operator steps (the
+#              publish run, the render) without borrowing the captain's.
+#              Minted as firstmate's key on 2026-10-05 and kept since in
+#              Infinitary Secrets on the box, which hands it to one approved
+#              run as SOPS_AGE_KEY. No other copy: the captain is a
+#              recipient of every file, so a lost key is re-minted and
+#              re-keyed with theirs. Never on a service account.
 #   gateway  - the OpenClaw gateway resolver's key, generated on the box by
 #              scripts/secrets/init-gateway-key.sh into
 #              /srv/lifekit-secrets/gateway/lifekit-gateway.agekey (0400,
 #              service account). It can open the gateway file and nothing
 #              else.
 #
-# The operators {captain, firstmate} are recipients of both files; the
+# The operators {captain, crew} are recipients of both files; the
 # gateway key is the one gateway-only identity, never in master:
-# secrets/lifekit.env.sops          master   captain + firstmate
-# secrets/lifekit-gateway.env.sops  gateway  captain + firstmate + gateway
+# secrets/lifekit.env.sops          master   captain + crew
+# secrets/lifekit-gateway.env.sops  gateway  captain + crew + gateway
 #
-# Editing: scripts/secrets/edit.sh <master|gateway>. Re-keying after a
+# Editing: docs/secrets-runbook.md "Replacing a value". Re-keying after a
 # recipient change: move 4 of docs/secrets-runbook.md, run with a key that
 # is already a recipient. sops 3.9.1's updatekeys ignores --input-type and
 # parses a .sops name as JSON, so it re-keys a .env-named copy under a

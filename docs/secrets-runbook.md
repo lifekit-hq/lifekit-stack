@@ -1,50 +1,104 @@
 # Secrets runbook: rotate, purge, rebuild
 
 Companion to [`docs/secrets.md`](./secrets.md) (the inventory and the
-boundary rule). Everything here is one of four moves: edit a SOPS file and
-merge, render the master file, reload the gateway, or re-key. Nothing is
+boundary rule). Infinitary Secrets on lifekit-vps holds the master values; the
+two SOPS files are the copy compose and the gateway read. Nothing is
 applied by hand to the running gateway: a merge deploys, the deploy resolves
 the gateway refs in a dry run before writing, and reloads them after.
 
-Tools: `sops` (pinned by `compose/openclaw-gateway/install-sops.sh`; the
-admin account also has its own), `age-keygen` for minting keys, `git`.
+Tools: `infinitary-secrets-axi` (in a crew task on lifekit-vps), `sops` (pinned
+by `compose/openclaw-gateway/install-sops.sh`; the admin account also has its
+own), `age-keygen` for minting keys, `git`.
 
-## Putting a key in place
+## Replacing a value
 
-One command from the operator's PC, for a value that already has a row in the
-inventory (a rotation):
+The same five steps for every value in either file, a renewal included. The
+owner does steps 2 and 5 and one approval press in step 3; the crew does the
+rest. `infinitary-secrets-axi list` gives each `<reference>`; the crew key is
+the reference of the secret that holds the age key.
+
+1. **Ask.** `infinitary-secrets-axi ask --replace <reference> --reason '<why>'
+   --id <id>` raises Infinitary's own card with one masked field. Add `--how`
+   when the owner has to create the new value somewhere first. A value the
+   crew can generate needs no typing: `infinitary-secrets-axi bring` with
+   `"source":{"run":["/usr/bin/openssl","rand","-hex","32"]}`, `"reads":"value"`,
+   `"trim":"newline"` and `"replace":"<reference>"`.
+2. **The owner types the new value** on that card, once.
+3. **Publish.** From the root of a clean checkout on a new branch:
+
+   ```bash
+   infinitary-secrets-axi inject \
+     --env '{"SOPS_AGE_KEY":"<crew key>","CLAUDE_OAUTH_TOKEN":"<reference>"}' \
+     --reason 'Write the new Claude token into the gateway file' --id <id> \
+     -- bash scripts/set-secret.sh --publish gateway CLAUDE_OAUTH_TOKEN
+   infinitary-secrets-axi status <id>      # after the owner's press
+   ```
+
+   Name several `NAME`s to write them in one run (the two `WGER_JWT_*` keys
+   always go together). `--add` also appends a name the file does not hold yet,
+   for a new secret.
+4. **Ship.** Update the inventory row ("Last rotated"), run
+   `.venv/bin/python -m pytest -q scripts/tests/test_secrets.py`, commit the
+   encrypted file and the row, open the pull request.
+5. **The owner merges it.** A merge that changes a secret waits for their click.
+
+After the merge, a gateway value needs nothing more: the deploy runs
+`openclaw secrets reload`. A master value is rendered and redeployed (move 2
+and 3 below), then whatever its row in "Rotation, one sequence per class" adds.
+
+An approved run shows the crew only its exit status. `set-secret.sh --publish`
+and `--check` answer with these:
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | written (`--check`: every named value equals the file) |
+| 2 | usage |
+| 10 | no `SOPS_AGE_KEY` in the run |
+| 11 | a named value is unset or empty |
+| 12 | a value has a line break |
+| 13 | a name is not in the file (a new secret: `--add`) |
+| 14 | the key in `SOPS_AGE_KEY` does not open the file |
+| 15 | the re-encrypted file failed its read-back; nothing was written |
+| 16 | the working folder is not the root of a checkout |
+| 17 | `sops` is not installed |
+| 20 | `--check`: a value differs (`--names-to <path>` writes which names) |
+
+**Are the store and a file in step?** `--check` compares without writing:
 
 ```bash
-scripts/set-secret.sh gateway ANTHROPIC_API_KEY    # <master|gateway> <NAME>; hidden prompt, or pipe the value on stdin
+infinitary-secrets-axi inject \
+  --env '{"SOPS_AGE_KEY":"<crew key>","KIT_BOT_TOKEN":"<reference>"}' \
+  --reason 'Compare the stored bot token with the gateway file' --id <id> \
+  -- bash scripts/set-secret.sh --check gateway --names-to /tmp/differs KIT_BOT_TOKEN
 ```
-
-It writes the value into the right SOPS file (no plaintext on disk, never in
-argv or output), runs `test_secrets.py`, commits on a branch, opens the PR and
-stops (merge it once CI is green), then prints what happens next: for the gateway file the
-deploy runs `openclaw secrets reload` (then check with
-`scripts/openclaw-auth/auth-mode.sh probe`); for the master file the deploy
-does not render it, so it lists the two manual steps (render, redeploy). It
-needs only bash, `sops`, `git` and `gh`. The per-class sequences are in the
-table below. `edit.sh` stays for
-adding a new name or changing several values at once.
 
 ## The four moves
 
-```bash
-# 1. edit values in place (an operator key; nothing plaintext touches disk);
-#    a single value: scripts/set-secret.sh does this, tests and PR included
-scripts/secrets/edit.sh master        # or: gateway
-.venv/bin/python -m pytest -q scripts/tests/test_secrets.py
-git commit -am "chore(secrets): rotate <NAME>"     # then PR, CI green, merge
+The table of classes below names these. Where it says `edit.sh master` or
+`edit.sh gateway`, the crew runs "Replacing a value" instead; `edit.sh` and
+`set-secret.sh` without a flag remain for someone holding a key file.
 
-# 2. render the master file (after a merged master change; admin account, sudo)
+```bash
+# 1. change a value: "Replacing a value" above. With a key file instead
+#    (the captain, or a rebuild):
+scripts/secrets/edit.sh master        # or: gateway
+scripts/set-secret.sh gateway ANTHROPIC_API_KEY    # one value: hidden prompt, tests, branch, PR
+
+# 2. render the master file, after the merge is on the box's checkout.
+#    Crew, from /srv/lifekit-stack, one approved run (only the install step
+#    uses sudo, and it never sees the key):
+infinitary-secrets-axi inject --env '{"SOPS_AGE_KEY":"<crew key>"}' \
+  --reason 'Render the merged master file' --id <id> \
+  -- bash scripts/secrets/render-stack-env.sh
+#    With a key file:
 sudo bash scripts/secrets/render-stack-env.sh      # -> /srv/lifekit-secrets/stack.env
 
 # 3. redeploy (recreates the services whose env changed, reloads gateway refs)
 gh workflow run ci.yml --ref main                  # or on the box: bash scripts/deploy.sh
 
 # 4. re-key a file after a recipient change in .sops.yaml (an operator key
-#    that is already a recipient). sops 3.9.1's updatekeys ignores
+#    that is already a recipient: SOPS_AGE_KEY in an approved run, or
+#    SOPS_AGE_KEY_FILE). sops 3.9.1's updatekeys ignores
 #    --input-type and parses a .sops name as JSON, so re-key a .env-named
 #    copy under a temporary config carrying the rule's exact recipients
 #    (comma-separated, copied from .sops.yaml), then copy it back
@@ -56,16 +110,9 @@ cp "$tmp/file.env" "$f" && rm -r "$tmp"
 .venv/bin/python -m pytest -q scripts/tests/test_secrets.py   # recipients match .sops.yaml
 ```
 
-Which operator key a move uses is `SOPS_AGE_KEY_FILE`; unset, every move
-uses the captain's `~/.config/sops/age/keys.txt`. Firstmate runs the same
-moves with its own key and never the captain's:
-
-| Move | With the firstmate key |
-| --- | --- |
-| 1. edit | `SOPS_AGE_KEY_FILE=~/.config/sops/age/firstmate.agekey scripts/secrets/edit.sh master` (`edit.sh` honours the variable); a single value: the same variable on `sops set --input-type dotenv --output-type dotenv` |
-| 2. render | `sudo SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/firstmate.agekey" bash scripts/secrets/render-stack-env.sh` (the script takes the variable before its `SUDO_USER` default) |
-| 3. redeploy | no key: the deploy reads the rendered env and the gateway key |
-| 4. re-key | move 4 with `SOPS_AGE_KEY_FILE=~/.config/sops/age/firstmate.agekey` on the `sops ... updatekeys` line; it only works once firstmate is already a recipient of that file, so adding firstmate as a recipient takes the captain key |
+With `SOPS_AGE_KEY` set, `set-secret.sh --publish`, `--check` and the render
+use that key and no key file. Without it, a move uses `SOPS_AGE_KEY_FILE`, or
+the captain's `~/.config/sops/age/keys.txt` when that is unset.
 
 ## Rotation, one sequence per class
 
@@ -73,7 +120,7 @@ moves with its own key and never the captain's:
 | --- | --- | --- |
 | **telegram-bot, gateway file** | `KIT_BOT_TOKEN`, `CAREER_BOT_TOKEN`, `FINANCE_BOT_TOKEN`, `LEARNING_BOT_TOKEN`, `SOCIAL_BOT_TOKEN` | BotFather `/revoke` for the bot, paste the new token with `edit.sh gateway`, merge. The deploy pulls the file and runs `openclaw secrets reload`; no recreate. Verify: `openclaw channels status`. |
 | **telegram-bot, master file** | `DEVCLAW_BOT_TOKEN` | BotFather `/revoke`, `edit.sh master`, merge, render, redeploy (recreates grafana, notify-relay). Verify: a Grafana test notification. |
-| **telegram-bot, reminder bot** | `REMINDER_BOT_TOKEN` | BotFather `/revoke`, then store the new token in one step, never printed or written to a file: `SOPS_AGE_KEY_FILE=~/.config/sops/age/firstmate.agekey sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops '["REMINDER_BOT_TOKEN"]' "$(python3 -c 'import json,getpass; print(json.dumps(getpass.getpass().strip()))')"` (it prompts for the token), merge, render, redeploy (recreates `reminder-bot-reminder-bot-1`, the env is read at start). Verify: its log shows polling (`docker logs --tail 20 reminder-bot-reminder-bot-1`) and `/status` answers in the bot's chat. |
+| **telegram-bot, reminder bot** | `REMINDER_BOT_TOKEN` | BotFather `/revoke`, then "Replacing a value" for `REMINDER_BOT_TOKEN` in the master file, merge, render, redeploy (recreates `reminder-bot-reminder-bot-1`, the env is read at start). Verify: its log shows polling (`docker logs --tail 20 reminder-bot-reminder-bot-1`) and `/status` answers in the bot's chat. |
 | **api-token** | `OPENCLAW_GATEWAY_TOKEN` | `openssl rand -hex 32` into `edit.sh master`, merge, render, redeploy (recreates the edge `traefik`, which matches it as the service clients' bearer). Then the pairs: finance-sentry `docker/secrets-edit.sh` (`OPENCLAW_GATEWAY_TOKEN`) and its deploy; lifekit-dashboard `/srv/dashboard/.env` and its deploy. Verify: the prometheus `openclaw` target is up, the dashboard loads. |
 | **api-token** | `OPENCLAW_HOOK_TOKEN`, `OPENCLAW_HOOK_PATH` | `edit.sh master` (token: `openssl rand -hex 32`; path: `/hooks-$(openssl rand -hex 8)`), merge, render, redeploy. Then finance-sentry's copy and its deploy. Never remove the token while hooks are enabled (the gateway refuses to start). |
 | **mcp-bearer** | `FINANCE_SENTRY_MCP_TOKEN` | not a generated string: mint a finance-sentry service token (HS256 JWT, `aud` mcp, `scope` mcp.service, the jti as the one `auth.McpServiceTokens` row, label `openclaw-ledger`, 365 days) signed with the MCP container's `Jwt__Secret`, the claims of finance-sentry's `IssueMcpServiceTokenCommand`. Then `scripts/set-secret.sh master FINANCE_SENTRY_MCP_TOKEN` (value on stdin), merge, `sudo bash scripts/secrets/render-stack-env.sh`, redeploy; then set `RevokedAt` on the old jti in finance-sentry's database. Verify: the gateway's live jti is the new one, a finance-agent turn calls an MCP tool, and the old token gets 401. |
@@ -84,14 +131,14 @@ moves with its own key and never the captain's:
 | **cookie-secret** | `EDGE_COOKIE_SECRET` | `openssl rand -hex 16` into `edit.sh master`, merge, render, redeploy (recreates `oauth2-proxy`). Every gate session ends; the next visit signs in again. |
 | **edge-proof** | `RELAY_EDGE_PROOF` | `openssl rand -hex 32` into `edit.sh master`, merge, render, redeploy (recreates the edge `traefik`, which reads it at start); then the same value as `RELAY_EDGE_PROOF` in the dashboard's `/srv/dashboard/.env` and a dashboard redeploy. Until both hold the same value the dashboard's relay endpoint refuses every note (a 503 while the dashboard has none, a 403 on a mismatch). Verify: the deploy's "sign-in gate (host facts)" block shows the proof set, and a note from the signed-in dashboard still lands. |
 | **storage-key** | `OFFBOX_BACKUP_R2_ACCESS_KEY_ID`, `OFFBOX_BACKUP_R2_SECRET_ACCESS_KEY` | the same R2 token as finance-sentry's `BACKUP_R2_ACCESS_KEY`/`BACKUP_R2_SECRET_KEY` (shared bucket, `lifekit/` prefix; `docs/runbook.md` "Off-box backup (R2)"), so a rotation is one change in both repos. Cloudflare dashboard, R2, Manage API tokens: a new token with the same scope ("Object Read & Write" on that bucket); the new values into finance-sentry `docker/.env.sops` and here, copied sops-to-sops (`sops decrypt --extract '["BACKUP_R2_ACCESS_KEY"]' <finance-sentry>/docker/.env.sops` piped through `json.dumps` into `sops set ... '["OFFBOX_BACKUP_R2_ACCESS_KEY_ID"]'`, likewise the secret), merge both, render, then delete the old token. No redeploy here: the host timer reads `stack.env` on each run. Verify: `sudo systemctl start lifekit-offbox-backup.service` and its journal. |
-| **age-identity** | `OFFBOX_BACKUP_AGE_IDENTITY` | the on-box key the monthly restore check decrypts with. Mint and store it in one step, never printed or written to a file: `SOPS_AGE_KEY_FILE=~/.config/sops/age/firstmate.agekey sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops '["OFFBOX_BACKUP_AGE_IDENTITY"]' "$(age-keygen 2>/dev/null \| grep '^AGE-SECRET-KEY-1' \| python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')"`; update the public half in the inventory row (`sops decrypt --extract ... \| age-keygen -y`), merge, render. Sets written before the change stay readable by the captain key only, so run a backup and then the restore check by hand right after. On compromise also treat every stored set as seen (it is the same data the box holds). |
+| **age-identity** | `OFFBOX_BACKUP_AGE_IDENTITY` | the on-box key the monthly restore check decrypts with. Mint it straight into Infinitary Secrets (a `bring` whose source runs `bash -c "age-keygen 2>/dev/null \| grep '^AGE-SECRET-KEY-1'"`, `"reads":"value"`, `"trim":"newline"`, `"replace"` its reference), publish it, update the public half in the inventory row (`age-keygen -y` on the value, in an approved run), merge, render. Sets written before the change stay readable by the captain key only, so run a backup and then the restore check by hand right after. On compromise also treat every stored set as seen (it is the same data the box holds). |
 | **api-token, gateway file** | `CLAUDE_OAUTH_TOKEN` | yearly, before it expires: "Claude service token" below. |
-| **api-token, gateway file** | `ANTHROPIC_API_KEY` (not held) | Console key with prepaid credit, for `api` mode only. The gateway file holds none: the last one answered 401 and was removed. To place one: new key in the Anthropic Console, `scripts/set-secret.sh gateway ANTHROPIC_API_KEY`, its inventory row back in `docs/secrets.md`, merge; the deploy runs `openclaw secrets reload`. Verify with "Claude service token" below; `auth-mode.sh api` adds each agent's profile and switches OpenClaw onto it. |
+| **api-token, gateway file** | `ANTHROPIC_API_KEY` (not held) | Console key with prepaid credit, for `api` mode only. The gateway file holds none: the last one answered 401 and was removed. To place one: new key in the Anthropic Console,  "Replacing a value", its inventory row back in `docs/secrets.md`, merge; the deploy runs `openclaw secrets reload`. Verify with "Claude service token" below; `auth-mode.sh api` adds each agent's profile and switches OpenClaw onto it. |
 | **admin-password** | `GRAFANA_ADMIN_PASSWORD` | `docker exec compose-grafana-1 grafana cli admin reset-admin-password '<new>'` (the env value is read at first boot only), then the same value with `edit.sh master`, merge, render, redeploy. Verify: `deploy.sh`'s provisioning reload succeeds. |
 | **db-password** | `LOGTO_DB_PASSWORD` | the env value sets the password on the first boot of an empty volume only, so change the role first: `openssl rand -hex 32`, then `docker exec identity-postgres-1 psql -U logto -d logto -c "ALTER ROLE logto PASSWORD '<new>'"`, then the same value with `edit.sh master`, merge, render, redeploy (recreates logto with the new `DB_URL`; it cannot open new connections in between). Verify: the deploy's identity step turns healthy. |
 | **parked** | `PARKED_BINANCE_API_KEY`, `PARKED_BINANCE_API_SECRET` | captain's call: rotate at Binance, `edit.sh master`. When a consumer appears, drop the prefix and move the row; if none by 2026-12-31, delete both. |
 | **gateway age key** | `/srv/lifekit-secrets/gateway/lifekit-gateway.agekey` | `sudo mv` the old key aside, `sudo bash scripts/secrets/init-gateway-key.sh` (prints the new recipient), replace the recipient in `.sops.yaml`, re-key `secrets/lifekit-gateway.env.sops` (move 4), merge (the deploy's dry run proves the new key opens the file), copy the new private key to KeePassXC, delete the old one. Yearly review: first 2027-09-19. |
-| **firstmate age key** | `~/.config/sops/age/firstmate.agekey` (admin account, 0600) | On compromise or loss, or yearly with the gateway key review. `age-keygen -o firstmate.agekey.new` (0600, the key straight to file, never printed; it prints the new recipient), replace the firstmate recipient in both rules of `.sops.yaml`, re-key both files (move 4) with a key that is still a recipient (the old firstmate key, or the captain's), merge, then move the new file into place and delete the old one. On compromise also rotate each file's data key (`sops -r -i --input-type dotenv --output-type dotenv secrets/<file>`) and treat every value the old key could open as seen. Revoking firstmate outright is the same, removing its recipient instead of replacing it. Rotating the firstmate key also means re-keying finance-sentry's `docker/.env.sops` (re-keyed to the firstmate recipient on 2026-10-05, governed by that repo's own `.sops.yaml`) and, once they exist, `~/.config/firstmate/logto-m2m.env.sops` and `~/.config/firstmate/fleet-agent.env.sops`. No offline copy: a lost key is re-minted and re-keyed with the captain key. |
+| **crew age key** | in Infinitary Secrets on lifekit-vps (first minted as `firstmate.agekey`) | On compromise or loss, or yearly with the gateway key review. Mint the new key straight into Infinitary Secrets (a `bring` whose source runs `age-keygen`, `"reads":"value"`, as a second secret beside the old one), read its recipient with `age-keygen -y` in an approved run, replace the crew recipient in both rules of `.sops.yaml`, re-key both files (move 4) with a key that is still a recipient (the old crew key in an approved run, or the captain's), merge, then have the owner Forget the old secret. On compromise also rotate each file's data key (`sops -r -i --input-type dotenv --output-type dotenv secrets/<file>`) and treat every value the old key could open as seen. Revoking the crew outright is the same, removing its recipient instead of replacing it. Rotating the crew key also means re-keying finance-sentry's `docker/.env.sops` (governed by that repo's own `.sops.yaml`) and the operator files in `~/.config/firstmate/`. No other copy: a lost key is re-minted and re-keyed with the captain key. |
 | **captain age key** | `~/.config/sops/age/keys.txt` | `age-keygen -o keys.new`, add its recipient to both rules in `.sops.yaml`, re-key both files (move 4) with the OLD key still present, merge, install the new key file (0600) and KeePassXC, then drop the old recipient with a second re-key and merge. finance-sentry's `docker/.env.sops` uses the same identity: re-key it in the same window. |
 
 Rotation on migration (all telegram-bot and mcp-bearer rows marked "at
@@ -327,7 +374,8 @@ the `CLAUDE_OAUTH_TOKEN` row in `docs/secrets.md`, and
 **Yearly rotation (captain):**
 
 1. `claude setup-token` (browser login; prints a one-year token).
-2. `scripts/secrets/edit.sh gateway`: replace the `CLAUDE_OAUTH_TOKEN` value.
+2. "Replacing a value" for `CLAUDE_OAUTH_TOKEN` in the gateway file: the token is typed
+   on the card, and the publish run writes it on a new branch.
 3. On the same branch, move the rotation date to the new expiry (today plus
    one year): `expires` and `set` in `scripts/credential-expiry/fixed-dates.json`,
    then "Expires" and "Last rotated" in the inventory row.
@@ -354,9 +402,9 @@ docker exec openclaw-openclaw-gateway-1 openclaw secrets audit --allow-exec
 back when it does not pass. `openclaw models status --probe` refuses to run
 while the gateway is up; `auth-mode.sh probe` is the live check that works.
 
-**Placing an API key (captain):** new key in the Anthropic Console,
-`scripts/set-secret.sh gateway ANTHROPIC_API_KEY`, its inventory row back in
-`docs/secrets.md`, merge (the OpenClaw deploy runs `openclaw secrets
+**Placing an API key:** new key in the Anthropic Console,
+"Replacing a value" for `ANTHROPIC_API_KEY` (with `--add`, since the file holds none),
+its inventory row back in `docs/secrets.md`, merge (the OpenClaw deploy runs `openclaw secrets
 reload`), then `auth-mode.sh probe` must say `ok` and `auth-mode.sh api`
 switches over. A top-up of the same key only needs `credit_usd` in
 `scripts/openclaw-auth/credit.json` raised by the amount.

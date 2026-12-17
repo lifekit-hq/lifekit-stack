@@ -5593,7 +5593,8 @@ token can carry them. An app accepts a token by checking issuer (Logto's
 The apps themselves are separate work: lifekit-dashboard#217,
 finance-sentry#1355 and basket#62.
 
-**Issue** (admin account, a checkout, firstmate's age key; re-running changes
+**Issue** (admin account, a checkout, the crew age key as `SOPS_AGE_KEY` in an
+approved Infinitary Secrets run; re-running changes
 nothing):
 
 ```bash
@@ -8099,10 +8100,8 @@ nothing alerts. The values and `OFFBOX_BACKUP_AGE_IDENTITY` are in the master
 file already (firstmate copied them sops-to-sops and minted the identity
 straight into it); on the live box, once:
 
-1. Render: `sudo bash scripts/secrets/render-stack-env.sh` (or with firstmate's
-   key: `sudo SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/firstmate.agekey" bash
-   scripts/secrets/render-stack-env.sh`). No redeploy: the timers read
-   `stack.env` on each run.
+1. Render: move 2 of `docs/secrets-runbook.md`, "The four moves". No redeploy:
+   the timers read `stack.env` on each run.
 2. Install the units (the deploy has no sudo; the installer also adds `age`
    and `zstd` from Debian and a pinned rclone from rclone.org, checked
    against its sha256, at `/usr/local/lib/lifekit-offbox/rclone-<version>`):

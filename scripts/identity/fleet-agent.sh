@@ -29,7 +29,9 @@
 #   FIRSTMATE_LOGTO_M2M_SOPS  default ~/.config/firstmate/logto-m2m.env.sops
 #   FLEET_AGENT_SOPS          default ~/.config/firstmate/fleet-agent.env.sops
 #   FLEET_RESOURCE            default https://fleet.lifekit.internal/api
-#   SOPS_AGE_KEY_FILE         default ~/.config/sops/age/firstmate.agekey
+#   SOPS_AGE_KEY              the age key itself, from an approved Infinitary
+#                             Secrets run; without it
+#   SOPS_AGE_KEY_FILE         a key file, default ~/.config/sops/age/firstmate.agekey
 #   LOGTO_ENDPOINT            default http://127.0.0.1:3001
 # Exit 0 done, 1 failure, 2 usage.
 
@@ -41,7 +43,10 @@ APP="fleet-agent"
 M2M_SOPS="${FIRSTMATE_LOGTO_M2M_SOPS:-${HOME}/.config/firstmate/logto-m2m.env.sops}"
 STORE="${FLEET_AGENT_SOPS:-${HOME}/.config/firstmate/fleet-agent.env.sops}"
 RESOURCE="${FLEET_RESOURCE:-https://fleet.lifekit.internal/api}"
-export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/firstmate.agekey}"
+# sops refuses a SOPS_AGE_KEY_FILE that does not exist, even beside SOPS_AGE_KEY.
+if [[ -z "${SOPS_AGE_KEY:-}" ]]; then
+  export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/firstmate.agekey}"
+fi
 
 # One scope per action class. Apps check the scope their endpoint needs.
 SCOPES=(
