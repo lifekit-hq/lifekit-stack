@@ -5521,7 +5521,7 @@ with no undo. `ensure-app`
 creates a Traditional web app, or brings an existing one's URIs to the given
 lists. `set-redirects` replaces the list it is given and keeps the other.
 `--secret-file` writes the app's client secret to a new 0600 file for a `bring` into
-Infinitary Secrets to read (`"reads":"value"`), then `shred -u` it.
+Infinitary Secrets to read (`"reads":"value"`, `"trim":"newline"`), then `shred -u` it.
 `set-sign-in-exp` changes only the fields given (logo,
 dark logo, favicon, dark favicon, colors, `--sign-in-identifiers`,
 `--sign-up-identifiers`); the image options take an http(s) URL or an inline
@@ -6775,7 +6775,7 @@ present `deploy.sh` prints a warning and skips it. Values never in git. To rotat
 database password also needs the role changed, see the inventory row):
 
 Mint each with a `bring` whose source runs `openssl rand -hex 32`
-(`"reads":"value"`, `"replace"` its reference) so the value lands in Infinitary
+(`"reads":"value"`, `"trim":"newline"`, `"replace"` its reference) so the value lands in Infinitary
 Secrets, then publish `WGER_SECRET_KEY` and `WGER_DB_PASSWORD` to the master
 file ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)).
 
@@ -7015,7 +7015,7 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
   bash -c "docker exec wger-web-1 python3 manage.py drf_create_token --reset <owner username> | grep -oE '[0-9a-f]{40}'"
   ```
 
-  with `"reads":"value"` and `"replace"` its reference. Then publish `WGER_API_TOKEN`
+  with `"reads":"value"`, `"trim":"newline"` and `"replace"` its reference. Then publish `WGER_API_TOKEN`
   to the gateway file and merge the PR ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)); the deploy's `openclaw secrets reload` picks the value up, with
   nothing to restart. Set the inventory row's "Last rotated" date in the same or the next PR.
 - **Replacing a routine.** `wger.py routine --replace` builds the new routine in full first,
@@ -7178,7 +7178,7 @@ and goes red on anything off its "Public Funnel allowlist" (below).
    ```
 
    The crew route needs no key file: `bring` `openssl rand -hex 32` as
-   `LEARN_MCP_TOKEN` (`"reads":"value"`, `"replace"` its reference); run
+   `LEARN_MCP_TOKEN` (`"reads":"value"`, `"trim":"newline"`, `"replace"` its reference); run
    `--publish master LEARN_MCP_TOKEN` in an approved run and ship the PR; then
    an approved run writes the 0600 token file from the value
    (`bash -c 'umask 077; printf %s "$LEARN_MCP_TOKEN" > ~/.config/lifekit/learn-mcp.token'`)
