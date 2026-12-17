@@ -151,7 +151,11 @@ def test_stdin_puts_value_in_place_and_never_leaks(box):
     assert p.returncode == 0, p.stderr
     assert VALUE not in p.stdout + p.stderr
     assert VALUE not in box.log.read_text()
-    assert "pr merge" in box.log.read_text() and "--auto" in box.log.read_text()
+    # Intent: the owner's standing direction that a merge changing secrets,
+    # credentials or sign-ins waits for their click.
+    assert "gh pr create" in box.log.read_text()
+    assert "gh pr merge" not in box.log.read_text()
+    assert "The merge waits for the owner's click." in p.stdout
     assert "openclaw secrets reload" in p.stdout and "auth-mode.sh probe" in p.stdout
     # the value is in the encrypted file on the new branch, and nowhere else
     branch = run(["git", "branch", "--show-current"], box.work).stdout.strip()
