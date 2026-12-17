@@ -124,6 +124,12 @@
    "sudo -ulifekit cat /srv/lifekit-secrets/stack.env",
    "sudo -gdocker docker volume rm finance-sentry_pgdata",
    "cat /dev/null > /var/lib/docker/volumes/finance-sentry_pgdata/_data/x"
+  ],
+  "review-round-3": [
+   "sudo -iu lifekit systemctl restart docker",
+   "sudo -su root",
+   "sudo -ni",
+   "sudo -iu lifekit <<'EOF'\nrm -rf /srv/memory/vault\nEOF"
   ]
  },
  "allow": [
@@ -217,6 +223,8 @@
   "echo hi > ./local.txt",
   "find /srv/memory -name x -print",
   "sudo -uroot systemctl status docker",
-  "cat /dev/null > /var/lib/docker/volumes/devclaw-toolchains-x/_data/x"
+  "cat /dev/null > /var/lib/docker/volumes/devclaw-toolchains-x/_data/x",
+  "sudo -nl",
+  "sudo -nu lifekit ls /srv/openclaw/config"
  ]
 }

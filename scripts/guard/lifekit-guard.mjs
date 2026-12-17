@@ -322,9 +322,12 @@ function stripWrappers(words, assignments) {
       k += 1; // the duration
     } else {
       while (k < w.length && (w[k].text.startsWith('-') || (name === 'env' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[k].text)))) {
-        if (name === 'sudo' && (w[k].text === '-i' || w[k].text === '-s' || w[k].text === '-l' || w[k].text === '-v' || w[k].text === '-V')) {
-          if (w[k].text === '-i' || w[k].text === '-s') return { words: [{ text: 'sudo-shell' }], assignments };
-          return { words: [], assignments };
+        if (name === 'sudo' && /^-[A-Za-z]+$/.test(w[k].text)) {
+          // Letters up to the first one that takes an argument are flags; the rest is its argument.
+          const letters = [...w[k].text.slice(1)];
+          const flags = letters.slice(0, letters.findIndex((l) => withArg.has(`-${l}`)) + 1 || undefined);
+          if (flags.some((l) => l === 'i' || l === 's')) return { words: [{ text: 'sudo-shell' }], assignments };
+          if (flags.some((l) => 'lvV'.includes(l))) return { words: [], assignments };
         }
         if (name === 'env' && /^[A-Za-z_]/.test(w[k].text)) { const [ek, ...ev] = w[k].text.split('='); assignments[ek] = ev.join('='); }
         const opt = w[k].text;
