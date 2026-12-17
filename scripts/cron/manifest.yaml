@@ -32,6 +32,10 @@
 #                   in the container, the repo file the stored script must
 #                   equal, and the files apply copies into the gateway state dir
 #
+# timeout_seconds bounds the command or turn only. A trigger's 30 s and an
+# agent's 60 s setup are OpenClaw's fixed limits that no field sets
+# (docs/runbook.md, "Which limit a cron timeout hit").
+#
 # Values: `to: owner` is the owner chat, LIFEKIT_TELEGRAM_CHAT in the env file
 # (never a chat id here). In texts, {{cron_model}} is the repo's cron model
 # (scripts/lib/cron-model.sh), {{file:<repo path>}} a file's text without its
