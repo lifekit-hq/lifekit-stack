@@ -13,8 +13,8 @@
 #                   finance-sentry) reach the gateway through it from
 #                   lifekit-shared. Another, :18894, is published on loopback
 #                   only and passes POST to the `firstmate-reply` hook, nothing
-#                   else: the host reply pusher's way in (docs/runbook.md
-#                   "Reply pusher").
+#                   else: the retired host reply pusher's way in, which
+#                   nothing calls now.
 #   oauth2-proxy  - a confidential OIDC client of Logto. It answers Traefik's
 #                   check from its session cookie, and on no session redirects
 #                   the browser to Logto and back. The cookie has no domain, so
@@ -92,9 +92,10 @@ services:
       - --entrypoints.devclaw.address=:18891
       - --entrypoints.openclaw.address=:18892
       - --entrypoints.openclaw-internal.address=:18893
-      # The reply pusher's way in: loopback-published, POST to one hook only
-      # (traefik/openclaw.yml). No forwardedHeaders trust, like the internal
-      # entrypoint: the pusher's own address is what the gateway attributes.
+      # Loopback-published, POST to one hook only (traefik/openclaw.yml); its
+      # caller, the reply pusher, is retired. No forwardedHeaders trust, like
+      # the internal entrypoint: the caller's own address is what the gateway
+      # attributes.
       - --entrypoints.openclaw-hook.address=:18894
       # learn-mcp's way in: loopback-published, /mcp only, to the learn-mcp
       # service (traefik/learn-mcp.yml). Tailscale Funnel's 443 path
@@ -144,7 +145,7 @@ services:
       # as a service identity (traefik/openclaw.yml); the gateway itself
       # stops accepting it in trusted-proxy mode.
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
-      # The hooks base path (non-guessable, a credential): the reply-pusher
+      # The hooks base path (non-guessable, a credential): the openclaw-hook
       # route matches `<path>/firstmate-reply` (traefik/openclaw.yml).
       OPENCLAW_HOOK_PATH: ${OPENCLAW_HOOK_PATH:-}
       TZ: ${OPENCLAW_TZ:-UTC}

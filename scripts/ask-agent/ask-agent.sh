@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ask-agent.sh <agent> "<question>" - ask a gateway agent a question over the
 # inbound hook. The agent answers firstmate with its relay skill, so the
-# answer arrives as an ordinary inbox note carrying the request id this script
-# prints. Nothing is queued: one POST, one id.
+# answer arrives as an ordinary Infinitary Inbox note carrying the request id
+# this script prints. Nothing is queued: one POST, one id.
 #
 # Configuration (environment; nothing is read from the repo):
 #   ASK_AGENT_HOOK_URL         full URL of the gateway's direct agent hook
@@ -10,7 +10,6 @@
 #   ASK_AGENT_HOOK_TOKEN_FILE  path of a file holding the hook token (required
 #                              unless ASK_AGENT_HOOK_TOKEN is set)
 #   ASK_AGENT_HOOK_TOKEN       the token itself, for callers that already hold it
-#   ASK_AGENT_RELAY_HOME       home name the answer note goes to (default firstmate)
 #   ASK_AGENT_CURL             curl binary (tests)
 #
 # The token is only ever passed to curl on stdin (a header config), never on a
@@ -19,7 +18,6 @@
 set -euo pipefail
 
 CURL="${ASK_AGENT_CURL:-curl}"
-RELAY_HOME="${ASK_AGENT_RELAY_HOME:-firstmate}"
 
 die() {
   echo "ask-agent: $*" >&2
@@ -35,7 +33,6 @@ case "$agent" in
   *) die "agent must be finance or kit (the hook's allowedAgentIds), got: $agent" 64 ;;
 esac
 [[ -n "${question//[[:space:]]/}" ]] || die "the question is empty" 64
-[[ "$RELAY_HOME" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || die "ASK_AGENT_RELAY_HOME must match [a-z0-9][a-z0-9-]*" 64
 
 url="${ASK_AGENT_HOOK_URL:-}"
 [[ -n "$url" ]] || die "ASK_AGENT_HOOK_URL is not set (the gateway's /hooks/agent URL); the operator provisions it" 78
@@ -51,7 +48,7 @@ fi
 
 req_id="ask-$(date +%s)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 
-message="Question from firstmate, request id ${req_id}. Answer it yourself from your own tools and knowledge; do not guess. Send the answer to firstmate, not to Telegram or any chat: write a relay note whose first line is 'ask ${req_id}' followed by the answer, and send it with relay.sh note <body file> ${RELAY_HOME} (secondmate-relay skill). Send nothing else and nothing to the owner. If you cannot answer, say so in that same note. Question: ${question}"
+message="Question from firstmate, request id ${req_id}. Answer it yourself from your own tools and knowledge; do not guess. Send the answer to firstmate, not to Telegram or any chat: write a relay note whose first line is 'ask ${req_id}' followed by the answer, and send it with relay.sh note <body file> (secondmate-relay skill). Send nothing else and nothing to the owner. If you cannot answer, say so in that same note. Question: ${question}"
 
 payload="$(jq -n --arg m "$message" --arg a "$agent" --arg n "firstmate-ask ${req_id}" \
   '{message: $m, name: $n, agentId: $a, deliver: false, wakeMode: "now", thinking: "low", timeoutSeconds: 300}')"

@@ -7,8 +7,7 @@ same fingerprint adds a count to the open item, and a repeat of an answered one
 opens a new item naming it; a reminder to Kit itself is refused and nothing is
 filed; a relay retry of the same request is a replay with no second count; the
 check lists the open fleet items of Kit's daily notes that have no shaping
-item; and the hold verb runs end to end from relay.sh through the kit-relay
-forced command. The firstmate home and tasks-axi are stubs; all fixtures are
+item. The firstmate home and tasks-axi are stubs; all fixtures are
 synthetic.
 """
 
@@ -26,8 +25,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/kit-held/kit_held.py"
-INSTALLER = REPO / "scripts/kit-relay/install-kit-relay.sh"
-CLIENT = REPO / "skills/secondmate-relay/relay.sh"
 
 HOLD = """#!{py}
 import json, os, sys
@@ -65,14 +62,6 @@ if a[0] == "show":
     print("  title: " + json.dumps(d[a[1]]["title"]))
 """
 
-FAKE_SSH_FORCED = """#!/usr/bin/env python3
-import os, sys
-args = sys.argv[1:]
-assert args[:3] == ["-F", "/run/lifekit/kit-relay/ssh_config", "relay"], args
-os.environ["SSH_ORIGINAL_COMMAND"] = " ".join(args[3:])
-os.execv(os.environ["KIT_RELAY_SCRIPT"], [os.environ["KIT_RELAY_SCRIPT"]])
-"""
-FAKE_LOGGER = "#!/bin/sh\nexit 0\n"
 FAKE_INBOX = "#!/bin/sh\nexit 0\n"
 
 ENVELOPE = {
@@ -454,132 +443,6 @@ def test_the_check_reads_only_recent_notes(hub, tmp_path):
     (notes / "2026-11-24.md").write_text("- [ ] for firstmate: a recent one\n")
     found = check(hub, notes, "--now", str(NOW))
     assert [f["title"] for f in found] == ["for firstmate: a recent one"]
-
-
-# ─── end to end: relay.sh hold through the kit-relay forced command ─────────
-
-
-def render(hub: Hub, **env: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["bash", str(INSTALLER), "--print"],
-        env={**os.environ, "FM_HOME": str(hub.home), **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-@pytest.fixture
-def relay(hub):
-    out = render(hub, TASKS_AXI=str(hub.tasks))
-    assert out.returncode == 0, out.stderr
-    pinned = "/usr/local/libexec/kit-held/kit_held.py"
-    assert f"readonly HELD_BIN='{pinned}'" in out.stdout
-    assert f"readonly TASKS_AXI_BIN='{hub.tasks}'" in out.stdout
-    script = write_exec(hub.tmp / "kit-relay", out.stdout.replace(pinned, str(SCRIPT)))
-    bindir = hub.tmp / "bin"
-    bindir.mkdir()
-    write_exec(bindir / "ssh", FAKE_SSH_FORCED)
-    write_exec(bindir / "logger", FAKE_LOGGER)
-    env = {
-        "PATH": f"{bindir}:{os.environ['PATH']}",
-        "HOME": str(hub.tmp),
-        "STUB_STATE": str(hub.state),
-        "KIT_RELAY_SCRIPT": str(script),
-    }
-
-    def run(*args: str, body: str = TEXT + "\n", script_path: Path | None = None):
-        f = hub.tmp / "held.txt"
-        f.write_text(body)
-        e = {**env, "KIT_RELAY_SCRIPT": str(script_path or script)}
-        return subprocess.run(
-            ["sh", str(CLIENT), "hold", str(f), *args],
-            env=e,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-    return run
-
-
-def flags(**over: str) -> list[str]:
-    out = []
-    for k, v in {**ENVELOPE, **over}.items():
-        if v is not None:
-            out += [f"--{k}", v]
-    return out
-
-
-def test_hold_files_the_item_through_the_relay(relay, hub):
-    r = relay(*flags())
-    assert r.returncode == 0, r.stderr
-    got = json.loads(r.stdout)
-    assert got["id"] == "held-coach-learnclaw-context" and got["state"] == "submitted"
-    assert hub.items()["held-coach-learnclaw-context"]["state"] == "open"
-    # The same text the same day is a replay: no second count.
-    again = json.loads(relay(*flags()).stdout)
-    assert again["state"] == "working" and again.get("replay") is True
-    assert "(seen" not in hub.items()["held-coach-learnclaw-context"]["title"]
-    # Other words, same fingerprint: one more count on the same item.
-    more = json.loads(relay(*flags(), body="Still want the coach context.\n").stdout)
-    assert more["count"] == 2 and more["id"] == got["id"]
-
-
-def test_hold_with_a_named_home_reaches_it(relay, hub):
-    r = relay("fm-vps", *flags())
-    assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout)["url"] == "calls:fm-vps/held-coach-learnclaw-context"
-
-
-def test_the_client_refuses_a_reminder_to_kit_before_any_send(relay, hub):
-    r = relay(*flags(owner="kit"))
-    assert r.returncode == 65
-    assert "reminder to Kit itself" in r.stderr
-    assert hub.items() == {}
-
-
-@pytest.mark.parametrize("field", ["fingerprint", "thread", "owner"])
-def test_the_client_needs_the_whole_envelope(relay, hub, field):
-    r = relay(*flags(**{field: None}))
-    assert r.returncode == 64
-    assert f"envelope missing: {field}" in r.stderr
-    assert hub.items() == {}
-
-
-def test_hold_is_refused_when_the_install_pinned_no_tasks_axi(relay, hub):
-    out = render(hub)
-    assert out.returncode == 0, out.stderr
-    plain = write_exec(hub.tmp / "kit-relay-plain", out.stdout)
-    r = relay(*flags(), script_path=plain)
-    assert r.returncode == 78
-    assert "hold is not installed" in r.stderr
-    assert hub.items() == {}
-
-
-def test_hold_is_kits_verb_only(hub):
-    out = render(hub, TASKS_AXI=str(hub.tasks))
-    script = write_exec(hub.tmp / "kit-relay", out.stdout)
-    r = subprocess.run(
-        [str(script), "dashboard"],
-        input=held(),
-        env={
-            "PATH": os.environ["PATH"],
-            "HOME": str(hub.tmp),
-            "SSH_ORIGINAL_COMMAND": "hold kit-held-abc-20261125",
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert r.returncode == 64
-    assert "hold is Kit's verb" in r.stderr
-
-
-def test_the_installer_refuses_a_relative_tasks_axi(hub):
-    out = render(hub, TASKS_AXI="tasks-axi")
-    assert out.returncode != 0
-    assert "TASKS_AXI must be an absolute path" in out.stderr
 
 
 def test_a_hub_that_answers_every_id_as_existing_fails_instead_of_looping(hub):

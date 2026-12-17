@@ -91,9 +91,11 @@ in the app.
 - `ask_user` returns `answered`: close the entry with the chosen value (or the
   free text) as `--answer`, then act on it, and carry it back to where it came
   from (an A2A ask gets the answer by `sessions_send` to the asking agent; a go
-  on a build ask, and any answer to a filed call, is relayed to firstmate as the
-  relay's relayed ask: the answer, then the context line with the card question,
-  which names the call id, and the repo).
+  on a build ask, and any answer to a filed call, is relayed to firstmate's
+  Infinitary Inbox as the relay's relayed ask: the answer, then the context line
+  with the card question, which names the call id, and the repo). A question
+  firstmate has for the owner is firstmate's own card in the Infinitary app,
+  never an entry here.
 - `no_answer`: leave the entry open. The next digest raises it again.
 - The owner answers in plain chat instead (e.g. `<id>: <choice>`, or
   `<n> <letter>` for entry `<n>` of the numbered list you last sent, taken as

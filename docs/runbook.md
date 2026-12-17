@@ -435,7 +435,7 @@ The same file turns on OpenClaw's inbound HTTP hooks for two callers and two
 agents:
 
 - `hooks`: enabled, `allowedAgentIds: ["finance", "kit"]` (the second is the
-  firstmate-reply mapping below; it also lets a token holder target kit
+  firstmate-reply mapping below, which nothing calls now; it also lets a token holder target kit
   through the direct `/hooks/agent` endpoint, which the token already lets
   them do for finance), caller-supplied session
   keys off, and two mappings. The first: `POST <hook path>/finance-sentry` runs the
@@ -446,8 +446,8 @@ agents:
   that `get_pending_companion_events` returns per event (one bare link per
   line, none for an event without one, never a built or guessed link), so the
   Telegram message is clickable into the app.
-  The second, `POST <hook path>/firstmate-reply`, is called by the reply
-  pusher (see "Reply pusher"): it runs kit in an isolated session with a
+  The second, `POST <hook path>/firstmate-reply`, was called by the retired reply
+  pusher and has no caller now: it runs kit in an isolated session with a
   template that interpolates `home` and `noteId` only, and delivers to the
   owner's Kit DM through an explicit `channel: "telegram"` and
   `to: ${OPENCLAW_KIT_CHAT}`. Kit's persistent main session has no last route
@@ -1733,60 +1733,82 @@ is re-run, see "Cron declarations check").
 can stay. Push delivery of these cards to a phone comes with the Control UI's
 HTTPS-origin setup, not with this job.
 
-### Kit's second-mate relay
+### Kit's relay to Infinitary
 
-Kit can send the owner's words to the VPS second mate's captain inbox (or, by home
-argument, the main firstmate's: "Kit as the owner's line to firstmate" below) and read
-the replies, over one SSH key whose only power is a forced command on the host. It is a
-pipe: kit copies the text into a file and runs one script; it never decides what to send.
+Kit sends the owner's words to firstmate, which runs in the Infinitary app on this box, over
+one SSH key whose only power is a forced command on the host. It is a pipe: Kit copies the
+text into a file and runs one script; it never decides what to send. Nothing comes back
+through it: firstmate's questions are cards in the Infinitary app, answered there.
 
 - **Host:** `scripts/kit-relay/kit-relay`, installed root-owned at
-  `/usr/local/libexec/kit-relay` by `scripts/kit-relay/install-kit-relay.sh`, which
-  pins the second mate's home (`FM_HOME`, the default) and optionally one more home
-  (`FM_HOME_ALT`, see "Home argument" below) into the installed copy. Verbs:
-  `note <kit-request-id> [<home>]` (body on stdin, 1 B to 32 KiB of UTF-8 without NUL, refused
-  whole otherwise, exit 65) and `receipts [<12-digit cursor>] [<home>]` (only the notes whose
-  request id starts with `kit-`, with their replies). A third verb, `hold <kit-held-id>
-  [<home>]`, is Kit's key only and files a held item as a shaping item when the install
-  pinned `TASKS_AXI` ("Held items become shaping items" below). A fourth, `decide <id>
-  [<home>]`, files a decision through `fleet-policy decide` for Kit's, the gateway's and
-  devclaw's keys ("Decisions through fleet-policy" below). Anything else exits 64. At most
-  30 new `kit-` notes per rolling hour (exit 75); a replay of an existing request id is
-  never limited. `fm-inbox.sh` runs under `env -i`, so nothing the client sends (SendEnv,
-  `FM_*_OVERRIDE`) reaches it. Each note and refusal is logged with tag `kit-relay`
-  (`journalctl -t kit-relay`).
+  `/usr/local/libexec/kit-relay` by `scripts/kit-relay/install-kit-relay.sh`, which pins the
+  `infinitary-axi` launcher (`INFINITARY_AXI`, default `/usr/bin/infinitary-axi`). Three verbs:
+  - `note <request-id>`, body on stdin (1 B to 32 KiB of UTF-8 without NUL, not only
+    whitespace, refused whole otherwise, exit 65). Runs
+    `infinitary-axi note --request-id <id> --source <sender> --json -- <words>` and prints
+    the received line, then `{"schema":"kit-relay-note.v1","outcome","id","announced"}`:
+    `id` is the Inbox event, `outcome` is `created` or `replay`, `announced` says whether an
+    automation rule is listening for it.
+  - `receipts [<12-digit cursor>]` reads `infinitary-axi receipts` and prints
+    `kit-relay-receipts.v1` with only this sender's request ids: `pending`, the newest 20
+    `handled`, and `replies`, which is always empty because the Inbox sends none.
+  - `decide <id> [<home>]` files a decision through `fleet-policy` ("Decisions through
+    fleet-policy" below), when the install pinned it.
+- **Refusals:** anything else exits 64, including the retired `hold` verb and a home word
+  on `note` or `receipts` (there is one Inbox). At most 30 new notes per sender per rolling
+  hour (exit 75); a replay is never limited. When the app is closed or its Inbox is off, the
+  verb exits 75 and keeps nothing, so the caller sends the same request id again later.
+  `infinitary-axi` runs under `env -i`, so nothing the client sends reaches it. Each note
+  and refusal is logged with tag `kit-relay` (`journalctl -t kit-relay`).
+- **Senders:** each authorized key names its sender in `command=`; nothing the client sends
+  picks it. The sender fixes the request-id prefix, the rate bucket, the Inbox `source` and
+  the `receipts` view:
+
+  | Key's `command=` argument | Request ids | Inbox `source` |
+  | --- | --- | --- |
+  | none (Kit) | `kit-*` | `kit`; `kit-held-*` is `kit-held` (held items, own bucket) |
+  | `dashboard` | `dash-*` | `dashboard` |
+  | `finance-sentry` | `fs-*` | `finance-sentry` |
+  | `openclaw` | `oc-*` | `openclaw` |
+  | `devclaw` | `dc-*` | `devclaw` |
+
 - **Key:** `/srv/lifekit-secrets/kit-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`), mounted read-only into the gateway at `/run/lifekit/kit-relay`. The
   authorized_keys line carries `restrict` (no PTY, forwarding or agent),
   `command=` and `from="172.16.0.0/12"` (the docker bridges only, so a copied key is
   useless off the box). The gateway reaches the host as `host.docker.internal`
   (`extra_hosts: host-gateway` in `compose/openclaw/docker-compose.yml`).
-- **Skill:** `skills/secondmate-relay` (`SKILL.md` + `relay.sh`), installed into kit's
+- **Skill:** `skills/secondmate-relay` (`SKILL.md` + `relay.sh`), installed into Kit's
   workspace by the deploy (`scripts/ensure-skills.sh`). The request id is
   `kit-<UTC yyyymmdd>-<sha256(body)[:16]>`, so a retry of the same text the same day is
   a replay of the same note, never a second one.
-- **Answering:** the second mate answers a `kit-` note with `fm-inbox.sh reply <id>`
-  (one reply per note) and then `drain --ack <id>`. Kit shows replies when asked, and
-  the reply pusher (see "Reply pusher") tells Kit at once when a `kit-` note is answered.
 
-The key reaches the second mate as the owner: any process in the gateway that can read
-it can send a note or file a held item. `from=`, the verbs, the rate limit, the `kit-`
-request ids and the log line bound that; they do not close it.
+The key reaches firstmate as the owner: any process in the gateway that can read it can
+send a note. `from=`, the verbs, the rate limit, the `kit-` request ids, the Inbox `source`
+and the log line bound that; they do not close it.
 
-Operator steps, once per host, after the PR that adds the mount has deployed. The
-deploy recreated the gateway with the mount, and Docker created
-`/srv/lifekit-secrets/kit-relay` empty and root-owned; step 2 resets it. Run as the admin
-account (`ADMIN_USER`, README "VPS users"), the account that owns the second mate's
-home and whose `authorized_keys` takes the key:
+The Inbox is off until the owner turns it on in the Infinitary app (Settings, Integrations),
+and it answers only while the app is running as the admin account (`ADMIN_USER`, the account
+whose `authorized_keys` holds these keys). Until both hold, every note exits 75.
+
+**Install or re-install** (operator step, root; re-run after a change to `kit-relay` or
+`kit_decide.py`). `--print` renders the same copy to stdout without root, to diff against
+the installed one first. Without `FLEET_POLICY` the `decide` verb exits 78; with it, the
+installer also needs `TASKS_AXI` and `DECIDE_HOME`, the home whose ledger decisions go to
+(and `DECIDE_HOME_ALT` for a second one). `FM_HOME` is no longer a setting and is refused.
+
+```bash
+sudo FLEET_POLICY=<absolute fleet-policy> TASKS_AXI=<absolute tasks-axi> \
+  DECIDE_HOME=<second-mate home> DECIDE_HOME_ALT=<main home> \
+  bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
+```
+
+**First key**, once per host, run as the admin account:
 
 ```bash
 ADMIN_USER=<admin account>
-FM_HOME=<the second mate's home, holding bin/fm-inbox.sh>
 
-# 1. The forced command, root-owned, with FM_HOME pinned into it.
-sudo FM_HOME="$FM_HOME" bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
-
-# 2. Key, pinned host key and client config, readable by the gateway's uid 1000.
+# 1. Key, pinned host key and client config, readable by the gateway's uid 1000.
 sudo install -d -o lifekit -g lifekit -m 0700 /srv/lifekit-secrets/kit-relay
 sudo -u lifekit ssh-keygen -t ed25519 -N '' -C kit-relay@openclaw-gateway \
   -f /srv/lifekit-secrets/kit-relay/id_ed25519
@@ -1813,16 +1835,16 @@ sudo chmod 0400 /srv/lifekit-secrets/kit-relay/id_ed25519
 sudo chmod 0444 /srv/lifekit-secrets/kit-relay/known_hosts /srv/lifekit-secrets/kit-relay/ssh_config
 sudo chmod 0500 /srv/lifekit-secrets/kit-relay
 
-# 3. Authorize it for the admin account (append, never replace).
+# 2. Authorize it for the admin account (append, never replace).
 printf 'restrict,command="/usr/local/libexec/kit-relay",from="172.16.0.0/12" %s\n' \
   "$(sudo cat /srv/lifekit-secrets/kit-relay/id_ed25519.pub)" >> ~/.ssh/authorized_keys
 
-# 4. The skill into kit's workspace (as lifekit; the deploy runs it too).
+# 3. The skill into Kit's workspace (as lifekit; the deploy runs it too).
 sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh
 
-# 5. Kit's skill allowlist. agents.entries.kit.skills replaces the defaults and a
+# 4. Kit's skill allowlist. agents.entries.kit.skills replaces the defaults and a
 #    config patch replaces arrays, so derive the whole list from the live file.
-#    Skip this step when step 4 reported kit as unfiltered (no skills list): every
+#    Skip this step when step 3 reported kit as unfiltered (no skills list): every
 #    skill is already allowed.
 G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
   --filter label=com.docker.compose.service=openclaw-gateway)
@@ -1831,58 +1853,49 @@ docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/kit-skills.pa
 docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
 ```
 
-The skill watcher picks up the new `SKILL.md`. If kit does not see it, force-recreate
+The skill watcher picks up the new `SKILL.md`. If Kit does not see it, force-recreate
 the gateway (`docker compose -p openclaw --env-file /srv/lifekit-secrets/stack.env -f
 docker-compose.yml up -d --force-recreate openclaw-gateway` in `compose/openclaw/`).
 
-**Verify** from inside the gateway, then answer the smoke note from the second mate's
-home (`fm-inbox.sh reply <id> …`, then `drain --ack <id>`) and check kit shows the reply:
+**Verify** from inside the gateway, with the app running and its Inbox on. The smoke note
+prints `"outcome":"created"` and shows as an event in the Infinitary Inbox:
 
 ```bash
 S=/home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh
-docker exec "$G" sh "$S" replies
 printf 'relay smoke test - ignore\n' > /tmp/s.txt && docker cp /tmp/s.txt "$G":/tmp/s.txt \
   && docker exec "$G" sh "$S" note /tmp/s.txt
+docker exec "$G" sh "$S" receipts
 docker exec "$G" ssh -F /run/lifekit/kit-relay/ssh_config relay 'id'   # refused, exit 64
 journalctl -t kit-relay --since -5min
 ```
 
-**Failures kit reports:** host or sshd down gives `ssh` exit 255 within
+**Failures Kit reports:** host or sshd down gives `ssh` exit 255 within
 `ConnectTimeout` and nothing is saved, so a retry of the same text is safe.
 `Permission denied (publickey)` (line removed, `from=` mismatch, key perms) and
 `Host key verification failed` (host key changed; update the pinned `known_hosts`) need
-the operator. fm-inbox exit 3 means saved but not announced; re-sending the same body
-(a same-day replay) re-announces it and never duplicates the note. Kit reports "Saved as
-note <id>, not yet announced." and re-sends only when the owner asks.
+the operator. Exit 75 is the app closed, the Inbox off or the hourly bucket; the stderr
+line says which.
 
 **Rollback:** delete the authorized_keys line, `sudo rm -r /srv/lifekit-secrets/kit-relay`
-and `/usr/local/libexec/kit-relay`, re-apply kit's old skills list, and remove the skill
-folder from kit's workspace. The mount and `extra_hosts` can stay: an empty directory
+and `/usr/local/libexec/kit-relay`, re-apply Kit's old skills list, and remove the skill
+folder from Kit's workspace. The mount and `extra_hosts` can stay: an empty directory
 gives the gateway nothing.
 
 #### Dashboard sender (proposal box)
 
-The dashboard can queue a `proposal:` or `task:` note for the second mate while Claude
-quota is exhausted (Kit shares that login, so its relay cannot run then). The same key
-also carries the owner's `answer <id>: …` and `confirm <id>` notes to the owning home's
-captain inbox ([`decision-contract.md`](./decision-contract.md), "Answering a decision").
-It is a second authorized key on the same root-owned forced command, not a second script:
+The dashboard can queue a `proposal:` or `task:` note for firstmate while Claude quota is
+exhausted (Kit shares that login, so its relay cannot run then). It is a second authorized
+key on the same root-owned forced command, not a second script. A note or `receipts` that
+names a home is refused (exit 64), which includes lifekit-dashboard's older
+answer-a-decision path ([`decision-contract.md`](./decision-contract.md), "Answering a
+decision").
 
-- **Sender:** the key's `command=` passes the sender as an argument,
-  `command="/usr/local/libexec/kit-relay dashboard"`; no argument is Kit's key. The
-  sender picks the request-id prefix (`dash-` instead of `kit-`), the rate bucket
-  (30 new `dash-` notes per rolling hour, counted apart from Kit's) and the `receipts`
-  view (only `dash-` notes and their replies). Nothing the client sends picks the
-  sender. Kit's key, prefix and bucket are unchanged.
 - **Key:** `/srv/lifekit-secrets/dashboard-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`, the same shape as `kit-relay/`), mounted read-only into the dashboard
-  container at `/run/lifekit/dashboard-relay` (the mount lives in lifekit-dashboard). The
-  body starts with `proposal:`, `task:`, `answer ` or `confirm `; the relay does not
-  interpret it.
-- **Operator step** (after the dashboard PR deploys; re-run step 1 above first so the
-  installed copy knows the sender, then repeat step 2 with `dashboard-relay` in place of
-  `kit-relay` and `-C dashboard-relay@dashboard`, and `IdentityFile` /
-  `UserKnownHostsFile` under `/run/lifekit/dashboard-relay/`). Authorize it:
+  container at `/run/lifekit/dashboard-relay` (the mount lives in lifekit-dashboard).
+- **Operator step** (once per host): repeat "First key" step 1 with `dashboard-relay` in
+  place of `kit-relay` and `-C dashboard-relay@dashboard`, and `IdentityFile` /
+  `UserKnownHostsFile` under `/run/lifekit/dashboard-relay/`. Authorize it:
 
   ```bash
   printf 'restrict,command="/usr/local/libexec/kit-relay dashboard",from="172.16.0.0/12" %s\n' \
@@ -1890,46 +1903,27 @@ It is a second authorized key on the same root-owned forced command, not a secon
   ```
 
 - **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/dashboard-relay`.
-  Kit's relay is untouched. The second mate answers a `dash-` note like a `kit-` one.
+  Kit's relay is untouched.
 
 #### finance-sentry sender (problem reports)
 
-finance-sentry's API saves a user's problem report and a Hangfire job forwards it to the
-second mate's inbox as `note fs-report-<id>`. It is a third authorized key on the same
-root-owned forced command, not a second script:
+finance-sentry's API saves a user's problem report and a Hangfire job forwards it as
+`note fs-report-<id>`; it keeps the report and retries on exit 75. It is a third authorized
+key on the same root-owned forced command.
 
-- **Sender:** the key's `command=` passes the sender as an argument,
-  `command="/usr/local/libexec/kit-relay finance-sentry"`. The sender picks the
-  request-id prefix (`fs-`), the rate bucket (30 new `fs-` notes per rolling hour, per home,
-  counted apart from Kit's and the dashboard's) and the `receipts` view
-  (only `fs-` notes and their replies). Body limits are unchanged: 1 B to 32 KiB of UTF-8
-  without NUL, refused whole otherwise (exit 65). Nothing the client sends picks the
-  sender; Kit's and the dashboard's keys, prefixes and buckets are unchanged. Each note
-  and refusal is logged with tag `kit-relay`.
 - **Key:** `/srv/lifekit-secrets/fs-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`, the same shape as `kit-relay/`), mounted read-only into finance-sentry's
   API container at `/run/lifekit/fs-relay` (the mount, `extra_hosts: host-gateway` and
   `openssh-client` live in finance-sentry). The body is the report text; the relay does
-  not interpret it. The relay has `receipts` only: it does not reply to the reporter.
-- **Operator step** (once per host; this PR adds nothing to a running container, and the
-  steps do nothing until finance-sentry's change has deployed and its Hangfire job
-  sends). Run as the admin account (`ADMIN_USER`, README "VPS users"), the account whose
-  `authorized_keys` takes the key. Step 1 must come first: an installed copy without the
-  `finance-sentry` arm exits 78 for this key.
+  not interpret it.
+- **Operator step** (once per host, after "Install or re-install"). Run as the admin
+  account (`ADMIN_USER`, README "VPS users"), the account whose `authorized_keys` takes
+  the key:
 
 ```bash
 ADMIN_USER=<admin account>
-FM_HOME=<the second mate's home, holding bin/fm-inbox.sh>
-FM_HOME_ALT=<the main home, only if the live install pins one; same as today>
 
-# 1. Reinstall the forced command (root). --print first to diff against the live copy;
-#    pass the same FM_HOME / FM_HOME_ALT (and TASKS_AXI, if pinned: "Held items become
-#    shaping items") the live copy was installed with.
-FM_HOME="$FM_HOME" FM_HOME_ALT="$FM_HOME_ALT" bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh --print \
-  | diff /usr/local/libexec/kit-relay - || true
-sudo FM_HOME="$FM_HOME" FM_HOME_ALT="$FM_HOME_ALT" bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
-
-# 2. Key, pinned host key and client config. The key is a per-box credential, never
+# 1. Key, pinned host key and client config. The key is a per-box credential, never
 #    committed (docs/secrets.md). It is generated as lifekit, then handed to the uid the
 #    API container runs as: `docker exec <finance-sentry api container> id -u`.
 API_UID=<uid the API container runs as>
@@ -1960,68 +1954,50 @@ sudo chmod 0400 /srv/lifekit-secrets/fs-relay/id_ed25519
 sudo chmod 0444 /srv/lifekit-secrets/fs-relay/known_hosts /srv/lifekit-secrets/fs-relay/ssh_config
 sudo chmod 0500 /srv/lifekit-secrets/fs-relay
 
-# 3. Authorize it for the admin account (append, never replace). The line is the
-#    template: same restrict / from= as Kit's and the dashboard's, only the argument differs.
+# 2. Authorize it for the admin account (append, never replace).
 printf 'restrict,command="/usr/local/libexec/kit-relay finance-sentry",from="172.16.0.0/12" %s\n' \
   "$(sudo cat /srv/lifekit-secrets/fs-relay/id_ed25519.pub)" >> ~/.ssh/authorized_keys
 ```
 
-  The block is flush-left so the heredoc terminator in step 2 sits at column 0. The `from=`
-  range is the docker bridges, so a copied key is useless off the box.
+  The block is flush-left so the heredoc terminator in step 1 sits at column 0.
 
-- **Verify one note end to end**, from inside finance-sentry's API container (or any ssh
-  with that key from a docker bridge address). `A` is the API container:
+- **Verify one note end to end**, from inside finance-sentry's API container. `A` is the
+  API container:
 
   ```bash
   A=<finance-sentry api container>
   printf 'relay smoke test - ignore\n' \
     | docker exec -i "$A" ssh -F /run/lifekit/fs-relay/ssh_config relay 'note fs-smoke-20261012'
-  # {"schema":"kit-relay-received.v1",...} then fm-inbox's JSON, outcome "created"
-  docker exec "$A" ssh -F /run/lifekit/fs-relay/ssh_config relay 'receipts'   # lists fs-smoke-20261012 as pending
+  docker exec "$A" ssh -F /run/lifekit/fs-relay/ssh_config relay 'receipts'   # lists fs-smoke-20261012
   docker exec "$A" ssh -F /run/lifekit/fs-relay/ssh_config relay 'note kit-x' </dev/null   # refused, exit 64
   journalctl -t kit-relay --since -5min   # the note, and the refusal
   ```
 
-  Then answer the smoke note from the second mate's home (`fm-inbox.sh reply <id> ...`,
-  then `drain --ack <id>`), so it does not stay in the inbox. Re-running the same
-  `note fs-smoke-...` is a replay of the same note, never a second one.
-
 - **Failures:** `Permission denied (publickey)` (line missing, `from=` mismatch, key perms)
-  and `Host key verification failed` need the operator; exit 78 `unknown sender` means
-  step 1 was not run; exit 75 is the hourly bucket; host or sshd down is `ssh` exit 255
-  and nothing was saved, so the same request id is safe to retry.
+  and `Host key verification failed` need the operator; exit 78 `unknown sender` means the
+  installed copy is older than the key's sender; exit 75 is retry later.
 - **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/fs-relay`.
-  The `finance-sentry` arm can stay in the installed copy (re-running step 1 without it is
-  not needed); Kit's and the dashboard's relays are untouched.
 
 #### openclaw sender (fleet-gate stops)
 
 The gateway's `fleet-gate` plugin files the P16 stops it blocks ("Fleet gate" below) as
 `decide oc-<day>-<hash>` ("Decisions through fleet-policy"), a Tier 2 call with actor
-`openclaw`. It is a fourth authorized key on the same root-owned forced command, not a
-second script:
+`openclaw`. It is a fourth authorized key on the same root-owned forced command; its
+`note oc-*` notes reach the Inbox with source `openclaw`.
 
-- **Sender:** the key's `command=` passes the sender as an argument,
-  `command="/usr/local/libexec/kit-relay openclaw"`. The sender picks the request-id
-  prefix (`oc-`), the rate bucket (30 new `oc-` notes, and apart from them 30 new `oc-`
-  decisions, per rolling hour, per home, counted apart from the other senders') and the
-  `receipts` view (only `oc-` notes and their
-  replies). Body limits are unchanged (1 B to 32 KiB of UTF-8 without NUL, exit 65).
-  `oc-` notes are fleet-internal, not a person's: the reply pusher routes only `kit-`
-  notes, so no reply is pushed to Telegram for one.
 - **Key:** `/srv/lifekit-secrets/oc-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`, the same shape as `kit-relay/`), mounted read-only into the gateway at
   `/run/lifekit/oc-relay` by `compose/openclaw/docker-compose.yml`. The plugin runs
   `ssh -F /run/lifekit/oc-relay/ssh_config relay decide oc-...` with the JSON envelope on
-  stdin; the relay must be installed with `FLEET_POLICY` ("Decisions through
-  fleet-policy", Install), else decide exits 78 and every stop says filing failed.
+  stdin; the relay must be installed with `FLEET_POLICY`, else decide exits 78 and every
+  stop says filing failed.
 - **Operator step** (once per host; nothing is filed until it is done, and a stop is still
   blocked meanwhile, with the reason saying filing failed, for example `Can't open user
   config file /run/lifekit/oc-relay/ssh_config`). The deploy cannot do it (no sudo, and the
   line goes into the admin account's `authorized_keys`), so every deploy goes red with
   `fleet-gate relay: the gateway cannot file its P16 stops` until it is done
-  (`install-oc-relay.sh --check`). The installed kit-relay needs the `openclaw` arm and
-  `FLEET_POLICY` first (else exit 78). Then one root command, re-runnable:
+  (`install-oc-relay.sh --check`). The installed kit-relay needs `FLEET_POLICY` first
+  (else exit 78). Then one root command, re-runnable:
 
   ```bash
   sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh
@@ -2037,88 +2013,39 @@ second script:
   sees the files at once through its read-only mount; no restart.
 
   Verify with `docker exec -i "$G" ssh -F /run/lifekit/oc-relay/ssh_config relay 'note oc-smoke-<day>' <<< 'relay smoke test - ignore'`
-  (outcome `created`; answer and ack it from the second mate's home afterwards), and
-  `... relay 'note kit-x' </dev/null` is refused, exit 64.
+  (outcome `created`), and `... relay 'note kit-x' </dev/null` is refused, exit 64.
 - **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/oc-relay`
   (every deploy then goes red again until the installer is re-run). The other relays are
   untouched.
 
-#### Home argument (answers for the main home)
+#### Kit as the owner's line to firstmate (status, tasks)
 
-Both verbs take an optional last word, the home the verb acts on, so a dashboard answer
-to a call owned by the main home lands in that home's inbox. Every sender's key and the
-same root-owned script serve it; there is no extra key.
+Kit's `secondmate-relay` skill is how the owner reaches firstmate without opening the app.
 
-- **Allowlist:** the installed copy pins at most two homes: `FM_HOME`, the default, and
-  an optional `FM_HOME_ALT`. A client names one by the **last part of its path**
-  (for example `fm-vps`, `firstmate`) and the script compares that string exactly against the two
-  pinned names. A path, `..`, a wrong case, a prefix, anything else exits 64 with
-  nothing read or written; the client's string is never turned into a path. With no
-  home word the default home is used and behaviour, including the log line, is as
-  before. Requests, the rate bucket (per prefix, per home) and receipts are those of
-  the home named. Naming a home appends ` home=<name>` to the log line.
-- **Wire:** `note dash-<id> firstmate`, `receipts firstmate`,
-  `receipts <12-digit cursor> firstmate`. The ssh_config and keys are unchanged.
-- **Install** (operator step, after the PR deploys; this is the only host change, and
-  `authorized_keys` stays as it is). Run as root; each home must hold `bin/fm-inbox.sh`
-  and their last path parts must differ. `--print` first, to diff against the installed
-  copy:
-
-  ```bash
-  sudo FM_HOME=<the second mate's home> FM_HOME_ALT=<the main home> \
-    bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
-  ```
-
-  Verify through the dashboard key from inside the dashboard container (or any ssh with
-  that key): `relay 'receipts firstmate'` returns the main home's receipts and
-  `relay 'receipts nowhere'` exits 64; `journalctl -t kit-relay --since -5min` shows both.
-- **Rollback:** re-run the installer without `FM_HOME_ALT`; a home word other than the
-  default's name is then refused.
-
-#### Kit as the owner's line to firstmate (status, tasks, answers)
-
-Kit's `secondmate-relay` skill is also how the owner reaches the main firstmate without
-a terminal. It adds no key, verb or host file: the home argument above is already there
-and the status read is an HTTP GET Kit could always make.
-
-- **Client** (`skills/secondmate-relay/relay.sh`): `note <body-file> [<home>]` and
-  `replies [<cursor>] [<home>]` take `fm-vps` (the default, unchanged when omitted) or
-  `firstmate`; any other word exits 64 before `ssh` runs (the host re-checks it).
-  `status` runs `curl -fsS -m 10 http://lifekit-dashboard:8080/api/fleet` and prints the
-  body unchanged; a curl failure is its exit code and stderr. The URL is the fleet
-  page's own data over the `lifekit-shared` network, so the skill gates on `curl` too.
-  `note` also takes the envelope flags and prints a receipt ("Envelope and receipt").
+- **Client** (`skills/secondmate-relay/relay.sh`): `note <body-file>`, `hold <item-file>`
+  (a note with a `kit-held-*` request id) and `receipts`, none with a home word, plus
+  `decide` and `status`. `status` runs
+  `curl -fsS -m 10 http://lifekit-dashboard:8080/api/fleet` and prints the body unchanged; a
+  curl failure is its exit code and stderr. The URL is the fleet page's own data over the
+  `lifekit-shared` network, so the skill gates on `curl` too. `note` also takes the envelope
+  flags and prints a receipt ("Envelope and receipt").
 - **Rules** (`SKILL.md`): status questions run `relay.sh status` and answer in one
   format: "Your call" (numbered, options when the record names them, no ids), "Your
   to-dos" (verb first), then a "Later" count line (parked, dated and blocked, counted from
   `queued` and never listed) and a "Fleet" line (`counts.queued_open`, which leaves out
   held items); only a view older than 30 minutes adds "Fleet view is partial", and
-  "+N not shown" appears only when `counts.decisions_open` really exceeds the list. Kit never calls `start_google_auth` (its link redirects to localhost and leaves
-  a pending sign-in); on a Google sign-in failure it says so once and points at
-  `docs/google-mcp-setup.md` steps 6-7. Tasks and proposals go to `firstmate` with the
-  `task:`/`proposal:` prefix; an ask another agent made of Kit, an answer to a Needs-you
-  card, or an edit to another agent's instructions is relayed only as his reply on his own
-  turn: `task: <his words verbatim>` plus one `> context: <the pending ask or card question>
-  (repo: <repo>)` line (the skill's "relayed ask"), and OpenClaw files no GitHub issue for
-  any ask; when his words answer a firstmate reply Kit showed, the same one context line
-  carries the thread anchor, `> context: re <note-id>: <the original ask, shortened>`
-  (folded with a pending ask's context when both apply, never a second line, and only on
-  his own turn): the new note goes to the home the shown reply came from (`firstmate` or
-  `fm-vps`) and points at the original `kit-` note, so that home reads that note and its
-  reply before answering, and its one-reply-per-note store is unchanged; an answer is
-  `answer <id>: <his words>` sent only on his explicit words, only for an id in `decisions_open` at send time, to that item's
-  `home_id`; Kit does not classify decisions or gate anything: under each firstmate
-  home's standing answer-note rule an ordinary decision closes on the answer, while a
-  decision that would authorize a merge or a destructive, irreversible or
-  security-sensitive action gets firstmate's reply saying what it will do and runs only
-  on a relayed `confirm <id>` (a records rule applied by firstmate, not enforced by the
-  relay, the host forced command or this repo); an id missing from a capped
-  `decisions_open` list is reported as "not in the shown list", not "not open"; a reply
-  cursor is passed only with the home it came from; nothing is sent from a cron, a
-  heartbeat or any turn but his own message (the PC handoff below is the one send he
-  does not spell out); a refused call is reported verbatim and not
-  retried, and an exit 3 ("saved, not yet announced") is
-  reported as such and re-sent only when he asks.
+  "+N not shown" appears only when `counts.decisions_open` really exceeds the list. Kit never
+  calls `start_google_auth` (its link redirects to localhost and leaves a pending sign-in);
+  on a Google sign-in failure it says so once and points at `docs/google-mcp-setup.md`
+  steps 6-7. Tasks and proposals keep their `task:`/`proposal:` prefix; an ask another agent
+  made of Kit, an answer to a Needs-you card, or an edit to another agent's instructions is
+  relayed only as his reply on his own turn: `task: <his words verbatim>` plus one
+  `> context: <the pending ask or card question> (repo: <repo>)` line (the skill's "relayed
+  ask"), and OpenClaw files no GitHub issue for any ask. A question firstmate has for the
+  owner is a card in the Infinitary app: Kit sends no `answer` or `confirm` note for it.
+  Nothing is sent from a cron, a heartbeat or any turn but his own message (the PC handoff
+  below is the one send he does not spell out); a refused call is reported verbatim and
+  not retried.
 - **Digest:** the 09:00 and 17:00 `needs-you-digest` (`scripts/cron/manifest.yaml`) also
   runs `relay.sh status` and posts the fleet part in that same format, under the date
   line, then the mail section `needs-you-mail-reader` wrote 15 minutes earlier, when
@@ -2147,25 +2074,20 @@ and the status read is an HTTP GET Kit could always make.
   `status_page.problems` (up to three oldest stalled items with owner and age in days, fleet
   publisher README "Problems"), and nothing when there are none.
 - **Kit's `AGENTS.md`** is live host state, installed by hand
-  ([Persona layer check](#persona-layer-check)). The relay-only door (no `gh issue
-  create` for build asks) is its "Dev work" section; the answer and digest rules are
-  in the `needs-you` skill, which the deploy installs.
+  ([Persona layer check](#persona-layer-check); no restart, Kit reads it on its next
+  session). The relay-only door (no `gh issue create` for build asks) is its "Dev work"
+  section; the answer and digest rules are in the `needs-you` skill, which the deploy
+  installs.
 - **Handoff to the PC:** Kit's "Anything else" section hands a request that needs a
-  logged-in site, a purchase or booking, or the desktop to firstmate, which runs it in
-  the browser on the owner's PC while it is on; the VPS does only login-free work. Kit
-  says it is handing off, sends `task: <his words verbatim>` to `firstmate` and replies
-  with the note id. It does not hand off what it can do itself or what it is merely
-  unsure about, and only the owner's own message triggers it: the relay's cron and
-  heartbeat ban stays. **Operator step:**
-  install Kit's `AGENTS.md` ([Persona layer check](#persona-layer-check); no restart,
-  Kit reads it on its next session), then re-run the Deploy line below for the widened
-  `SKILL.md`.
+  logged-in site, a purchase or booking, or the desktop to firstmate. Kit says it is
+  handing off, sends `task: <his words verbatim>` and replies with the relay's result line.
+  It does not hand off what it can do itself or what it is merely unsure about, and only
+  the owner's own message triggers it: the relay's cron and heartbeat ban stays.
 - **Deploy:** `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh`
-  (copies `SKILL.md` and `relay.sh` with the other declared skills; no gateway restart). Verify from inside the gateway:
-  `docker exec "$G" sh "$S" status | head -c 200`, and one `note <file> firstmate`
-  shows `home=firstmate` in `journalctl -t kit-relay`.
+  (copies `SKILL.md` and `relay.sh` with the other declared skills; no gateway restart).
+  Verify from inside the gateway: `docker exec "$G" sh "$S" status | head -c 200`.
 - **Rollback:** revert the skill and re-run `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh`. Notes already sent stay
-  in the inbox they were sent to.
+  in the Inbox.
 
 #### Development-class problems: file and carry on
 
@@ -2362,7 +2284,7 @@ G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
 # 1. The skill into kit's workspace (the deploy runs it too).
 bash /srv/lifekit-stack/scripts/ensure-skills.sh
 
-# 2. Kit's skill allowlist, derived from the live list as in "Kit's second-mate relay"
+# 2. Kit's skill allowlist, derived from the live list as in "Kit's relay to Infinitary"
 #    step 5. Skip it when kit has no skills list (unfiltered).
 docker exec "$G" node -e 'const c=require(process.env.OPENCLAW_CONFIG_PATH);const s=c.agents.entries.kit.skills;if(!Array.isArray(s))process.exit(1);if(!s.includes("workout-log"))s.push("workout-log");process.stdout.write(JSON.stringify({agents:{entries:{kit:{skills:s}}}}))' > /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/kit-skills.patch.json
@@ -2697,8 +2619,8 @@ restated here. This section is only where this repo enforces it.
 | --- | --- | --- | --- | --- |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
 | Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |
-| Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file and optional home: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh replies <home>` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |
-| Kit's held item | `skills/secondmate-relay/relay.sh hold` | all six flags required: `--origin --owner --class --fingerprint --acceptance --thread`; sent as a `---` block ahead of the item | one JSON line `{"id","url","state","count"}`; `url` is `calls:<home>/<item>` (the Calls page) | the `fingerprint`; a repeat counts on the open shaping item, one of an answered item opens `<id>-<n>` naming it ("Held items become shaping items") |
+| Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh receipts` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |
+| Kit's held item | `skills/secondmate-relay/relay.sh hold` | all six flags required: `--origin --owner --class --fingerprint --acceptance --thread`; sent as a `---` block ahead of the item, in a note with source `kit-held` | the same three lines as a note | none: the same text the same UTC day is a replay ("Held items") |
 
 Rules this repo adds on top of the entry:
 
@@ -2712,80 +2634,28 @@ Rules this repo adds on top of the entry:
 - **State names** are the A2A names. A video door returns `completed`, since an item is judged
   when it is filed. The other five A2A names are not produced by these doors.
 - **Reopening a relay thread.** The note body of a repeat is not stored: the host's
-  request-id replay returns the first note's id. What the second mate does with a thread that
-  was already answered is its own store's rule, not this repo's.
+  request-id replay returns the first note's id.
 
 Verify: `video.py link <url>` with no envelope flag prints no receipt, and with
 `--origin kit --owner firstmate --class dev --acceptance "<done when>"` prints the receipt line;
 the same link again keeps one envelope and counts the repeat. `relay.sh note <file> --origin kit --owner firstmate --class dev --acceptance
 "<done when>" --thread <id>` twice prints the same note id, the second time with
-`"state":"working"`, and `relay.sh replies` shows one note.
+`"state":"working"`, and `relay.sh receipts` shows one note.
 
-### Held items become shaping items
+### Held items
 
 A held item is one the owner asks Kit to keep for later ("tomorrow", "on my go"). When it
-names a task for firstmate or another owner, it is filed at the moment Kit holds it as a
-**shaping item**: a captain-held task (`fm-captain-hold.sh hold`, the primitive the intake
-shape step uses) on the home's Calls page. It never waits only in a daily note, which no
-script reads (lifekit-stack#684; vault decision 0019, gap G1). The persona rule is rule 7 of
-the shared receipts block (`defaults/agents/shared/receipts.md`); the line format is the
-daily-note template in Kit's `AGENTS.md` ("Daily notes").
+names a task for firstmate or another owner, Kit sends it the moment it holds it:
+`relay.sh hold <item-file> --origin --owner --class --fingerprint --acceptance --thread`
+(the `secondmate-relay` skill, "Hold"). It is an ordinary note with a `kit-held-*` request
+id, which the forced command files with source `kit-held` and its own rate bucket, so it
+never waits only in a daily note, which no script reads. A reminder to Kit itself (owner
+`kit`, `me`, `self`) is refused with exit 65 and stays in the note as a `for kit:` line.
 
-- **The door.** `relay.sh hold <item-file> [<home>] --origin --owner --class --fingerprint
-  --acceptance --thread` (the `secondmate-relay` skill, "Hold") pipes the envelope and the
-  item over Kit's relay key; the forced command's `hold` verb (Kit's key only, request ids
-  `kit-held-*`, the note rate limit) runs the root-owned
-  `/usr/local/libexec/kit-held/kit_held.py file` with nothing inherited but `FM_HOME`, the
-  pinned `TASKS_AXI` and a state dir in the relay account's
-  `~/.local/state/lifekit-kit-held/`.
-- **The item.** Id `held-<fingerprint>`, title `Held for <owner>: <text>`, reason the text
-  and the six envelope fields. The same fingerprint while it is open retitles it with
-  `(seen <n>x)` and files nothing new (receipt `working`); once the owner has answered it,
-  the next repeat opens `held-<fingerprint>-2` whose reason names the first. The same text
-  sent again the same UTC day is a replay: same receipt, no count. Each filing is kept in
-  `filed.json` of the state dir (per home: item base, fingerprint, chain length, filed date), since
-  the hub archives an answered item and then reads it as absent; the repeat chain and the
-  check both read it.
-- **A reminder to Kit itself** (owner `kit`, `me`, `self`) is refused with exit 65 by the
-  client and the host alike; it stays in the note as a `for kit:` line.
-- **The safety net.** `kit_held.py check --notes <Kit's memory dir> --home <home> [--home
-  <home>] --seen <state file>` lists the open lines of the last 7 days of daily notes (an
-  unchecked `- [ ]` line or a `Next:` line) that name a fleet task (`for <owner>:` with an
-  owner other than Kit, or a mention of firstmate, the second mate, devclaw, the fleet or a
-  `task:` note) and carry no `(shaping: <id>)` of an item in `filed.json` or in one of the
-  homes.
-  The fleet publisher reads it through `FLEET_KIT_HELD_CMD` and marks each one stalled after
-  `kit_held.hours` (24) of `fleet-stalled.json` (scripts/fleet-publisher/README.md, "Stalled
-  items").
-
-**Operator steps** (once, after the merge deploys):
-
-1. Re-install kit-relay with `tasks-axi` pinned, so the hold verb and its helper exist
-   (`--print` first to diff):
-   ```bash
-   sudo FM_HOME=<second-mate home> FM_HOME_ALT=<main home> TASKS_AXI=<absolute tasks-axi> \
-     bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
-   ```
-   Without `TASKS_AXI` the verb answers exit 78, "hold is not installed", so every later
-   re-install of kit-relay passes the same `TASKS_AXI`. Re-run it after a change to
-   `kit_held.py` or `captain_hold.py`: the installed copies are root-owned.
-2. Point the fleet publisher at the check: re-install it ("Fleet publisher", **Install**).
-   The installer defaults `FLEET_KIT_HELD_CMD` to the root-owned copy step 1 installs,
-   `/usr/local/libexec/kit-held/kit_held.py check --notes /srv/memory/agents/kit/memory`
-   with a `--home` per `FM_HOMES` entry and `--seen /var/lib/lifekit-fleet/kit-held-seen.json`,
-   so keep the main home first in `FM_HOMES`; pass `FLEET_KIT_HELD_CMD` only to override it
-   (`FLEET_KIT_HELD_CMD=` turns it off).
-   The unit's `TASKS_AXI` already reaches the check, and the unit runs as the admin
-   account, the relay's account too, so the check reads the same
-   `~/.local/state/lifekit-kit-held/filed.json` the hold verb writes. The main home leads
-   because Kit holds there (`relay.sh hold ... firstmate`). Turned off,
-   `stalled_sources.kit_held` says `read: false`.
-
-Verify: `relay.sh hold` with the six flags prints `"state":"submitted"` and the item shows
-on the Calls page; the same call again prints the same id with `"replay":true`; a reworded
-item with the same fingerprint prints `"count":2`. `--owner kit` prints the reminder refusal.
-After the re-install, `kit_held.py check` with the same arguments prints `[]` when every held
-fleet task carries its mark, and the fleet page's `stalled_sources.kit_held.read` is `true`.
+`scripts/kit-held/kit_held.py check`, which the fleet publisher runs through
+`FLEET_KIT_HELD_CMD` (scripts/fleet-publisher/README.md, "Stalled items"), predates the
+Inbox: it looks a `(shaping: <id>)` mark up in the firstmate homes, so it lists a held item
+sent to the Inbox as stalled after `kit_held.hours`. Its `file` command has no caller.
 
 ### Decisions through fleet-policy
 
@@ -2794,7 +2664,8 @@ container, the lifekit account and devclaw. The relay's `decide` verb runs it fo
 so Kit, learnclaw, the fleet-gate plugin and devclaw file a decision through the same
 decision-matrix rows as a worker on the box (lifekit-stack#727).
 
-- **Wire:** `decide <id> [<home>]` with one JSON envelope on stdin (1 B to 32 KiB, the
+- **Wire:** `decide <id> [<home>]` (`<home>` is the last path part of `DECIDE_HOME`, the
+  default, or `DECIDE_HOME_ALT`) with one JSON envelope on stdin (1 B to 32 KiB, the
   note limits). Keys: `kind` (`call` or `self`), `rows` (`"M4,M8"` or a list), one reason
   for a call - `boundary` with `step`, or `conflict`, or `no_row` - and `checked` (a string
   or a list), `subject`, `rec`, `options` (`{"<id>": "<label>"}`); optionally `class`
@@ -2824,17 +2695,9 @@ decision-matrix rows as a worker on the box (lifekit-stack#727).
   `kit-dec-<UTC day>-<sha256(envelope)[:16]>`, so the same envelope the same day is a
   replay.
 
-**Install** (operator step, once per host after the PR deploys; root, the same pins as
-before plus `FLEET_POLICY`, which needs `TASKS_AXI`):
-
-```bash
-sudo FM_HOME=<second-mate home> FM_HOME_ALT=<main home> TASKS_AXI=<absolute tasks-axi> \
-  FLEET_POLICY=<absolute fleet-policy> \
-  bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
-```
-
-Without `FLEET_POLICY` the verb exits 78, "decide is not installed", so every later
-re-install passes it. Re-run after a change to `kit_decide.py`.
+**Install:** "Kit's relay to Infinitary", **Install or re-install**, with `FLEET_POLICY`,
+`TASKS_AXI` and `DECIDE_HOME`. Without them the verb exits 78, "decide is not installed",
+so every re-install passes them.
 
 **devclaw's key** (when devclaw files through the relay): the same steps as the
 finance-sentry key with `devclaw-relay` for the directory and comment, mounted where
@@ -5251,94 +5114,6 @@ sourced) reruns that day even after it was given up.
 `data/scout/judged.tsv` row for that day. The unit's journal (`journalctl -u
 lifekit-scout-judge`) has each run.
 
-## Reply pusher
-
-When firstmate answers one of the owner's notes sent through Kit (a `kit-` request id),
-Kit says that reply in the owner's chat at once. `scripts/reply-pusher/` is the host
-unit behind it: `lifekit-reply-pusher.path` watches each pinned home's reply drop
-(`<home>/state/inbox/.replies`) and starts the oneshot `lifekit-reply-pusher.service`,
-which runs `reply_pusher.py`. The pusher reads a home only through
-`fm-inbox.sh receipts` (never inside the home), keeps its own cursor and an outbox under
-`/var/lib/lifekit-reply-pusher/<home>/`, and POSTs `<hook path>/firstmate-reply` with
-`{home, noteId, cursor}` - identifiers only, never a note or reply body - and
-`Idempotency-Key: <home>:<cursor>`. Kit's turn (the "Firstmate reply" paragraph of the
-`secondmate-relay` skill) reads the reply back with `relay.sh replies <home>` and says it.
-Only `kit-` replies push; `dash-`, `fs-`, `oc-`, `fleet-`, `term-`, any other prefix and no prefix are
-skipped (the cursor still moves past them).
-
-A failed POST keeps its outbox entry; the unit exits 1 and systemd retries it with a
-growing back-off (5 s up to 5 min, no start limit), so a gateway restart loses nothing and
-a retry carries the same key (the gateway answers a duplicate from its cache, no second
-turn). The gateway keeps no durable queue, which is why the pusher owns the outbox.
-Exit 78 (no cursor, or the two secrets missing or malformed) is not retried: run the
-installer, or fix `stack.env`.
-
-**Route.** The pusher POSTs to `REPLY_PUSHER_GATEWAY`, default `http://127.0.0.1:18894`:
-the edge's `openclaw-hook` entrypoint (`compose/edge/traefik/openclaw.yml`), bound to
-loopback. In trusted-proxy mode the gateway's own `127.0.0.1:18789` is not published and the
-edge's `:18892` puts every path behind the sign-in, so this route is the host's way in. It
-passes exactly one request shape, `POST <OPENCLAW_HOOK_PATH>/firstmate-reply`; any other
-method or path answers 404 from Traefik and never reaches the gateway. It strips the
-identity headers and adds none, so the hook token (checked by the gateway) is the only
-authentication. Traefik reads `OPENCLAW_HOOK_PATH` once at start from the rendered env
-file (slashes around the value are trimmed, as the pusher does), so a rotation of the
-path needs the edge recreated by the next deploy. To remove the route, delete the `openclaw-reply-hook` router, the
-`openclaw-hook` entrypoint and the `127.0.0.1:18894` port; the pusher then fails with a
-transport error and keeps its outbox. A quick check from the host (a 404 with no token,
-never a gateway page): `curl -si -X POST http://127.0.0.1:18894/nothing | head -1`.
-
-The pusher reads exactly two keys, `OPENCLAW_HOOK_TOKEN` and `OPENCLAW_HOOK_PATH`, from
-`/srv/lifekit-secrets/stack.env` on each run, held in memory only (secrets inventory rows,
-boundary rule). A rotation of the hook token or path therefore needs no pusher step; a push
-that lands between the render and the gateway recreate answers 401 and retries.
-
-**Install and cutover (operator step, never automatic).** The merge deploy lands the
-`firstmate-reply` mapping and `allowedAgentIds` through the platform patch; it does not
-install the units. On the VPS, as the admin account:
-
-```bash
-sudo FM_HOMES="<home> [<home> ...]" ADMIN_USER=<admin account> \
-  bash /srv/lifekit-stack/scripts/reply-pusher/install-reply-pusher.sh
-```
-
-The installer copies the script, renders the units for the pinned homes, **baselines each
-cursor at the home's newest existing reply (so no history replays)**, then enables the
-service (boot catch-up) and `--now` the path unit. `bootstrap-vps.sh` runs it when `FM_HOMES`
-(or `FM_HOME`) is set. Re-running is how a home is added or removed.
-
-Rehearse before trusting it:
-
-1. Send a synthetic note through Kit (the owner's own note, `kit-` id) and have the home
-   answer it with `fm-inbox.sh reply <id>`.
-2. `journalctl -u lifekit-reply-pusher -n 20` shows a clean run; no body, URL or token is
-   ever logged. `ls /var/lib/lifekit-reply-pusher/<home>/outbox` is empty and `cursor` has
-   advanced.
-3. An identifiers-only hook turn runs in an isolated Kit session and the owner's Kit DM gets one
-   message with the reply.
-4. **Check the delivery route.** The hook mapping runs kit in an isolated session and
-   delivers with an explicit `channel: "telegram"` and `to: ${OPENCLAW_KIT_CHAT}`, so it
-   no longer depends on a last route. (The owner's Telegram DM runs in its own per-peer
-   session, `session.dmScope = per-channel-peer`, which is why `agent:kit:main` never had
-   one: the earlier `channel: "last"` mapping ended in `Delivering to Telegram requires
-   target <chatId>`.) `OPENCLAW_KIT_CHAT` (a master setting) falls back to
-   `LIFEKIT_TELEGRAM_CHAT`, the owner's personal Telegram id, like `OPENCLAW_FINANCE_CHAT`,
-   so a host that already has that one needs no new setting; set `OPENCLAW_KIT_CHAT`
-   through the secrets runbook only to deliver to a different chat. While both are unset
-   or empty the deploy's dry run rejects the patch, the gateway keeps the old mapping and
-   the deploy ends red. Do not widen the mapping by hand.
-5. Retry check: with the gateway unreachable (a maintenance window, never a forced
-   restart for this), answer another note: `outbox/` keeps one entry and the unit retries;
-   once the gateway is back exactly one hook turn arrives.
-
-A stuck outbox shows as `lifekit-reply-pusher.service` failed: `systemctl status
-lifekit-reply-pusher` and the journal name the cause (`transport error`, an HTTP status, a
-home's `fm-inbox receipts` exit). The host unit gauge tracks the `.path` unit (the oneshot is
-inactive by design) and the service's result.
-
-**Rollback:** `sudo systemctl disable --now lifekit-reply-pusher.path
-lifekit-reply-pusher.service`. Nothing else depends on it; the mapping can stay (it only
-answers an authorized caller) or be removed through the platform patch.
-
 ## GitHub App tokens
 
 One GitHub App is the box's GitHub issuer (issue 934). `scripts/github-app/` is the
@@ -5534,10 +5309,10 @@ The `unit` section of `scripts/host-gauge/lifekit-gauges.sh` writes
 `host_unit_active{unit}` and `host_unit_failed{unit}` every 5 minutes ("Host
 textfile gauges") into the textfile directory (`host_unit.prom`). Units: every `actions.runner.*`
 service, `tailscaled`, `docker`, `containerd`, `cron`, `unattended-upgrades`,
-the service of every `lifekit-*.timer`, the services of two timers named
-before that convention (`memory-sync` and `memory-rotate`), and `lifekit-reply-pusher` (a `.path` unit, not a timer). For a
-timer or the path unit, `active` tracks the
-`.timer`/`.path` (its oneshot service is inactive between runs by design) and `failed`
+the service of every `lifekit-*.timer`, and the services of two timers named
+before that convention (`memory-sync` and `memory-rotate`). For a
+timer, `active` tracks the
+`.timer` (its oneshot service is inactive between runs by design) and `failed`
 is the service's last `Result` not being `success`. A unit not installed on
 the host is skipped, and so is one that is not enabled and not running unless it
 has failed. If `systemctl` itself errors the section fails without
@@ -5792,7 +5567,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `reply-pusher`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `fleet-publisher`, `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
@@ -8445,7 +8220,7 @@ checksum-verified yt-dlp zipapp beside it. The directory is a bind mount and yt-
 python (3.11 in the image), so no image rebuild and no container recreate is needed;
 the skill watcher picks up `SKILL.md`. The skill check prints each declared agent's allowlist state. An agent
 with a `skills` list needs the name added: derive the whole list from the live file, as
-in "Kit's second-mate relay" step 5 (`agents.entries.<id>.skills`, a config patch
+in "Kit's relay to Infinitary", First key step 4 (`agents.entries.<id>.skills`, a config patch
 replaces arrays). Bump yt-dlp by editing the `fetch` entry's `url` and `sha256` in the
 manifest row (the sum is the release's `SHA2-256SUMS` line for `yt-dlp`) and merging it;
 YouTube changes break old yt-dlp, so bump first when fetches start failing with

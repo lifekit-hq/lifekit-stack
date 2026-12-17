@@ -84,7 +84,8 @@ def test_posts_the_question_and_prints_the_request_id(gateway, tmp_path):
     body = call["body"]
     assert body["agentId"] == "finance" and body["deliver"] is False
     assert req in body["message"] and "what is the thing?" in body["message"]
-    assert "relay.sh note" in body["message"] and "firstmate" in body["message"]
+    # the relay takes no home word: the command the agent is told to run ends at the file
+    assert "relay.sh note <body file> (secondmate-relay skill)" in body["message"]
     assert TOKEN not in json.dumps(body)
     assert TOKEN not in r.stdout + r.stderr
 

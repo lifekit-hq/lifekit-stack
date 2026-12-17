@@ -1,20 +1,22 @@
 #!/bin/sh
 # relay.sh - Kit's client for the kit-relay forced command on the host, and a
 # read of the fleet status the dashboard serves.
-#   relay.sh note <body-file> [<home>] [ENVELOPE]
-#                                        send the file's bytes, unchanged
-#   relay.sh hold <item-file> [<home>] ENVELOPE --fingerprint F --thread T
-#                                        file a held item that names a fleet task
-#                                        as a shaping item on the Calls page
+#   relay.sh note <body-file> [ENVELOPE]
+#                                        send the file's bytes, unchanged, to the
+#                                        Infinitary Inbox
+#   relay.sh hold <item-file> ENVELOPE --fingerprint F --thread T
+#                                        send a held item that names a task for
+#                                        another owner, as a note with source kit-held
 #   relay.sh decide <envelope-file> [<home>]
 #                                        file a decision through fleet-policy: the
 #                                        file is one JSON envelope, sent unchanged;
 #                                        prints the host's verdict line
-#   relay.sh replies [<cursor>] [<home>] notes sent from here, with their replies
+#   relay.sh receipts [<cursor>]         notes sent from here, waiting or handled;
+#                                        the Inbox sends no replies
 #   relay.sh status                      the fleet summary JSON, unchanged
-# <home> is fm-vps (the default) or firstmate; the host checks it again against
-# the homes it pins. The request id is derived from the body and the UTC day, so
-# a retry of the same text is a replay, never a second note.
+# Only decide takes a <home> (fm-vps, the default, or firstmate); the host checks
+# it again against the homes it pins. The request id is derived from the body and
+# the UTC day, so a retry of the same text is a replay, never a second note.
 #
 # ENVELOPE is --origin O --owner W --class C --acceptance A [--thread T]
 # [--fingerprint F] (class: dev | ops | finance | life | unclear). With any of
@@ -25,16 +27,33 @@
 # submitted for a new note and working for a thread already open. The relay's
 # fingerprint is the thread. Docs: docs/runbook.md, "Envelope and receipt".
 #
-# hold takes the whole envelope, all six fields, and files the item the moment
-# Kit holds it instead of leaving it in a daily note (lifekit-stack#684). The
-# fingerprint names the item: the same fingerprint again counts a repeat on the
-# open shaping item. Owner kit (a reminder to Kit itself) is refused - that
-# stays in the note. The host prints the receipt {"id","url","state","count"}.
-# Docs: docs/runbook.md, "Held items become shaping items".
+# hold takes the whole envelope, all six fields, and sends the item the moment
+# Kit holds it instead of leaving it in a daily note (lifekit-stack#684). Owner
+# kit (a reminder to Kit itself) is refused - that stays in the daily note. It
+# prints the same three lines as an enveloped note. Docs: docs/runbook.md,
+# "Held items".
 set -eu
 CONF=/run/lifekit/kit-relay/ssh_config
 FLEET_URL=http://lifekit-dashboard:8080/api/fleet
-USAGE="usage: relay.sh note <body-file> [<home>] [--origin O --owner W --class C --acceptance A [--thread T]] | hold <item-file> [<home>] --origin O --owner W --class C --acceptance A --thread T --fingerprint F | decide <envelope-file> [<home>] | replies [<cursor>] [<home>] | status  (<home>: fm-vps | firstmate)"
+USAGE="usage: relay.sh note <body-file> [--origin O --owner W --class C --acceptance A [--thread T]] | hold <item-file> --origin O --owner W --class C --acceptance A --thread T --fingerprint F | decide <envelope-file> [fm-vps|firstmate] | receipts [<cursor>] | status"
+NO_HOME="relay.sh: notes go to the Infinitary Inbox and take no home word; leave it off"
+
+# Sends $2 as note $1 and prints the host's two lines, then the receipt: the id
+# the Inbox returned, in the A2A state names. A replay answers state working.
+send_with_receipt() {
+  st=0
+  out=$(ssh -F "$CONF" relay note "$1" <"$2") || st=$?
+  [ -z "$out" ] || printf '%s\n' "$out"
+  nid=$(printf '%s\n' "$out" | sed -n 's/.*"id": *"\([A-Za-z0-9._:-]*\)".*/\1/p' | tail -n 1)
+  if [ -n "$nid" ]; then
+    case "$out" in
+      *'"outcome":'*'"replay"'*) state=working ;;
+      *) state=submitted ;;
+    esac
+    printf '{"id":"%s","url":"relay.sh receipts","state":"%s"}\n' "$nid" "$state"
+  fi
+  return "$st"
+}
 
 home_ok() {
   case "$1" in
@@ -49,7 +68,7 @@ case "${1-}" in
     verb=$1
     shift
     env_origin='' env_owner='' env_class='' env_acceptance='' env_thread='' env_fp=''
-    enveloped='' pos=0 body='' home=''
+    enveloped='' pos=0 body=''
     while [ "$#" -gt 0 ]; do
       case "$1" in
         --origin | --owner | --class | --acceptance | --thread | --fingerprint)
@@ -75,15 +94,13 @@ case "${1-}" in
           pos=$((pos + 1))
           case "$pos" in
             1) body=$1 ;;
-            2) home=$1 ;;
-            *) echo "$USAGE" >&2; exit 64 ;;
+            *) echo "$NO_HOME" >&2; exit 64 ;;
           esac
           shift
           ;;
       esac
     done
     [ -s "$body" ] || { echo "relay.sh: body file missing or empty" >&2; exit 64; }
-    [ -z "$home" ] || home_ok "$home" || exit 64
     if [ "$verb" = hold ]; then
       missing=
       [ -n "$env_origin" ] || missing="$missing origin"
@@ -115,12 +132,12 @@ case "${1-}" in
       rid="kit-held-$(sha256sum "$sent" | cut -c1-16)-$(date -u +%Y%m%d)"
       # No exec: the EXIT trap removes the temp file.
       st=0
-      ssh -F "$CONF" relay hold "$rid" ${home:+"$home"} <"$sent" || st=$?
+      send_with_receipt "$rid" "$sent" || st=$?
       exit "$st"
     fi
     if [ -z "$enveloped" ]; then
       rid="kit-$(date -u +%Y%m%d)-$(sha256sum "$body" | cut -c1-16)"
-      exec ssh -F "$CONF" relay note "$rid" ${home:+"$home"} <"$body"
+      exec ssh -F "$CONF" relay note "$rid" <"$body"
     fi
     # A door refuses an item missing a field.
     missing=
@@ -148,18 +165,7 @@ case "${1-}" in
       cat "$body"
     } >"$sent"
     st=0
-    out=$(ssh -F "$CONF" relay note "$rid" ${home:+"$home"} <"$sent") || st=$?
-    [ -z "$out" ] || printf '%s\n' "$out"
-    # The receipt: the id the host returned, in the A2A state names. A thread
-    # already open answers with the first note's id and state working.
-    nid=$(printf '%s\n' "$out" | sed -n 's/.*"id": *"\([A-Za-z0-9._:-]*\)".*/\1/p' | tail -n 1)
-    if [ -n "$nid" ]; then
-      case "$out" in
-        *'"outcome":'*'"replay"'*) state=working ;;
-        *) state=submitted ;;
-      esac
-      printf '{"id":"%s","url":"relay.sh replies %s","state":"%s"}\n' "$nid" "${home:-fm-vps}" "$state"
-    fi
+    send_with_receipt "$rid" "$sent" || st=$?
     exit "$st"
     ;;
   decide)
@@ -172,22 +178,13 @@ case "${1-}" in
     rid="kit-dec-$(date -u +%Y%m%d)-$(sha256sum "$2" | cut -c1-16)"
     exec ssh -F "$CONF" relay decide "$rid" ${home:+"$home"} <"$2"
     ;;
-  replies)
-    [ "$#" -le 3 ] || { echo "$USAGE" >&2; exit 64; }
-    cursor=
-    home=
-    case "${2-}" in
-      '') ;;
-      *[!0-9]*) home=$2 ;;
-      *) cursor=$2 ;;
+  receipts)
+    [ "$#" -le 2 ] || { echo "$NO_HOME" >&2; exit 64; }
+    cursor=${2-}
+    case "$cursor" in
+      *[!0-9]*) echo "$NO_HOME" >&2; exit 64 ;;
     esac
-    if [ -n "$cursor" ]; then
-      home=${3-}
-    else
-      [ "$#" -le 2 ] || { echo "$USAGE" >&2; exit 64; }
-    fi
-    [ -z "$home" ] || home_ok "$home" || exit 64
-    exec ssh -F "$CONF" relay receipts ${cursor:+"$cursor"} ${home:+"$home"} </dev/null
+    exec ssh -F "$CONF" relay receipts ${cursor:+"$cursor"} </dev/null
     ;;
   status)
     [ "$#" -eq 1 ] || { echo "$USAGE" >&2; exit 64; }

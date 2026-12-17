@@ -32,7 +32,6 @@ memory-rotate scripts/rotate/install-memory-rotate.sh scripts/rotate/memory-rota
 memory-sync scripts/sync/install-memory-sync.sh scripts/sync/memory-sync.service scripts/sync/memory-sync.sh scripts/sync/memory-sync.timer
 oc-relay scripts/oc-relay/install-oc-relay.sh
 offbox-backup scripts/offbox-backup/install-offbox-backup.sh scripts/offbox-backup/lifekit-offbox-backup.service scripts/offbox-backup/lifekit-offbox-backup.timer scripts/offbox-backup/lifekit-offbox-verify.service scripts/offbox-backup/lifekit-offbox-verify.timer
-reply-pusher scripts/reply-pusher/install-reply-pusher.sh scripts/reply-pusher/reply_pusher.py scripts/reply-pusher/lifekit-reply-pusher.service scripts/reply-pusher/lifekit-reply-pusher.path
 runner-restart scripts/runner-restart
 scout scripts/scout/install-scout.sh scripts/scout/lifekit-scout.service scripts/scout/lifekit-scout.timer scripts/scout/lifekit-scout-judge.service scripts/scout/lifekit-scout-judge.timer scripts/scout/scout-judge.sh scripts/scout/judge-run.sh
 unrouted scripts/unrouted/install-unrouted.sh scripts/unrouted/lifekit-unrouted.service scripts/unrouted/lifekit-unrouted.timer

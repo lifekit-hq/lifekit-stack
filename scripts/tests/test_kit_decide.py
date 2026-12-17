@@ -1,8 +1,8 @@
 """kit-relay's decide verb (lifekit-stack#727): one JSON envelope on stdin, run
 as `fleet-policy decide` with the actor the key pins, the verdict printed back.
 
-kit-relay is rendered by install-kit-relay.sh --print with FLEET_POLICY and
-TASKS_AXI pinned, and the pinned helper path is pointed at the repo's
+kit-relay is rendered by install-kit-relay.sh --print with FLEET_POLICY,
+TASKS_AXI and DECIDE_HOME pinned, and the pinned helper path is pointed at the repo's
 kit_decide.py. fleet-policy is a stub that records its argv and environment and
 answers as the test's scenario file says, appending the p16.jsonl line the real
 one writes for that verdict. sshd is not started: SSH_ORIGINAL_COMMAND is set
@@ -28,7 +28,7 @@ CLIENT = REPO / "skills/secondmate-relay/relay.sh"
 PINNED_HELPER = "/usr/local/libexec/kit-decide/kit_decide.py"
 CONF = "/run/lifekit/kit-relay/ssh_config"
 
-FAKE_INBOX = "#!/bin/sh\nexit 0\n"
+FAKE_HOLD = "#!/bin/sh\nexit 0\n"
 
 # fleet-policy decide as the relay runs it. The scenario file in FM_HOME picks
 # the outcome; each verdict appends the p16.jsonl line the real CLI writes.
@@ -119,10 +119,10 @@ def write_exec(path: Path, text: str) -> Path:
     return path
 
 
-def render(home: Path, **env: str) -> subprocess.CompletedProcess:
+def render(**env: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["bash", str(INSTALLER), "--print"],
-        env={**os.environ, "FM_HOME": str(home), **env},
+        env={"PATH": os.environ["PATH"], "INFINITARY_AXI": "/bin/true", **env},
         capture_output=True,
         text=True,
         check=False,
@@ -134,13 +134,16 @@ class Box:
         self.tmp = tmp
         self.home = tmp / "fm-vps"
         (self.home / "bin").mkdir(parents=True)
-        write_exec(self.home / "bin/fm-inbox.sh", FAKE_INBOX)
-        write_exec(self.home / "bin/fm-captain-hold.sh", FAKE_INBOX)
+        write_exec(self.home / "bin/fm-captain-hold.sh", FAKE_HOLD)
         self.tools = tmp / "tools"
         self.tools.mkdir()
         self.tasks = write_exec(self.tools / "tasks-axi", "#!/bin/sh\nexit 0\n")
         self.fp = write_exec(self.tools / "fleet-policy", FAKE_FLEET_POLICY)
-        out = render(self.home, TASKS_AXI=str(self.tasks), FLEET_POLICY=str(self.fp))
+        out = render(
+            DECIDE_HOME=str(self.home),
+            TASKS_AXI=str(self.tasks),
+            FLEET_POLICY=str(self.fp),
+        )
         assert out.returncode == 0, out.stderr
         self.rendered = out.stdout
         assert f"readonly DECIDE_BIN='{PINNED_HELPER}'" in out.stdout
@@ -457,24 +460,14 @@ def test_rate_limit_never_blocks_a_replay_and_counts_only_recent_own_records(box
     assert box.run("decide kit-dec-new").returncode == 0
 
 
-def test_decide_is_refused_when_the_install_pinned_no_fleet_policy(box):
-    out = render(box.home, TASKS_AXI=str(box.tasks))
-    assert out.returncode == 0, out.stderr
-    script = write_exec(box.tmp / "kit-relay-nofp", out.stdout)
-    r = box.run("decide kit-dec-1", script=script)
-    assert r.returncode == 78
-    assert b"decide is not installed" in r.stderr
-
-
 def test_decide_on_the_main_home_uses_its_own_state_and_home(box, tmp_path):
     main = tmp_path / "firstmate"
     (main / "bin").mkdir(parents=True)
-    write_exec(main / "bin/fm-inbox.sh", FAKE_INBOX)
     out = render(
-        box.home,
+        DECIDE_HOME=str(box.home),
+        DECIDE_HOME_ALT=str(main),
         TASKS_AXI=str(box.tasks),
         FLEET_POLICY=str(box.fp),
-        FM_HOME_ALT=str(main),
     )
     script = write_exec(
         tmp_path / "kit-relay-two", out.stdout.replace(PINNED_HELPER, str(HELPER))
@@ -502,16 +495,25 @@ def test_decide_on_the_main_home_uses_its_own_state_and_home(box, tmp_path):
             "is missing or not executable",
         ),
         ({"FLEET_POLICY": "/bin/true"}, "FLEET_POLICY needs TASKS_AXI"),
+        (
+            {"FLEET_POLICY": "/bin/true", "TASKS_AXI": "tasks-axi"},
+            "TASKS_AXI must be an absolute path",
+        ),
+        (
+            {"FLEET_POLICY": "/bin/true", "TASKS_AXI": "/bin/true"},
+            "DECIDE_HOME",
+        ),
+        ({"TASKS_AXI": "/bin/true"}, "FLEET_POLICY"),
     ],
 )
 def test_installer_refuses_a_bad_fleet_policy_pin(box, env, reason):
-    out = render(box.home, **env)
+    out = render(**env)
     assert out.returncode != 0
     assert reason in out.stderr
 
 
 def test_installer_without_fleet_policy_installs_no_decide(box):
-    out = render(box.home)
+    out = render()
     assert out.returncode == 0, out.stderr
     script = write_exec(box.tmp / "kit-relay-bare", out.stdout)
     r = box.run("decide kit-dec-1", script=script)
