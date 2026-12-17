@@ -204,7 +204,7 @@ services:
       # must not be visible in any container.
       - ../../secrets:/run/lifekit/secrets:ro
       - ${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/gateway:/run/lifekit/gateway:ro
-      # Kit relay (docs/runbook.md, "Kit's second-mate relay"): the SSH key,
+      # Kit relay (docs/runbook.md, "Kit's relay to Infinitary"): the SSH key,
       # pinned host key and ssh_config that skills/secondmate-relay/relay.sh
       # uses to reach the host's kit-relay forced command. Read-only, its own
       # directory only, and outside the state mount, like the gateway key.

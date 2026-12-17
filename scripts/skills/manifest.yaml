@@ -56,7 +56,7 @@ skills:
         run: [python3, "{skill}/needs_you.py", list]
         if_exists: "{workspace}/needs-you"
 
-  # The gateway half of the Kit relay (docs/runbook.md, "Kit's second-mate relay").
+  # The gateway half of the Kit relay (docs/runbook.md, "Kit's relay to Infinitary").
   - name: secondmate-relay
     agent: kit
     source: workspace

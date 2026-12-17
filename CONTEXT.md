@@ -68,7 +68,7 @@ A typed ask that needs the owner (`docs/decision-contract.md`, with options and 
 The permission-engine hook that stops an agent at an action the owner has ruled stop-and-file and files the request instead of letting the agent ask in chat.
 
 **Relay**:
-A one-pipe forced-command bridge by which an agent passes the owner's words to the supervising firstmate's captain inbox and reads replies (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send.
+A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send.
 
 **Sign-in gate**:
 The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in front of the dashboard, the devclaw console and the OpenClaw dashboard, with Logto as the identity provider.
@@ -84,7 +84,7 @@ A provisioned Grafana rule in `compose/observability/grafana/provisioning/alerti
 - A **Door** takes an **Envelope** and returns a **Receipt**; repeats of the same **Fingerprint** count onto one record.
 - Producers reach the owner only through **notify-relay**; an owner-blocking ask becomes a **Decision** in Kit's needs-you ledger.
 - The **Platform half** of the OpenClaw config deploys on merge; the personal half is **Host state** shipped as operator steps.
-- A **Relay** carries the owner's words from **Kit** to the firstmate's captain inbox.
+- A **Relay** carries the owner's words from **Kit** to firstmate's Infinitary Inbox.
 
 ## Flagged ambiguities
 - "Contract" names three things: the **Platform contract** (`docs/platform-contract.md`), an agent's contract in git (`docs/openclaw-agent-design.md`, "A contract in git"), and the decision contract (`docs/decision-contract.md`).

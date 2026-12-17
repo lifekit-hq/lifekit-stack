@@ -3,56 +3,60 @@
 #
 # authorized_keys pins this script with command="..."; sshd runs it for every
 # connection that key opens and puts what the client asked for in
-# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly four verbs:
+# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly three verbs:
 #
-#   note <request-id> [<home>]     body on stdin, saved verbatim as one fm-inbox note
-#   receipts [<cursor>] [<home>]   fm-inbox receipts, reduced to the notes this key sent
-#   hold <request-id> [<home>]     Kit's key only: one held item (envelope + text)
-#                                  on stdin, filed as a shaping item on the home's
-#                                  Calls page by the pinned kit_held.py (#684)
-#   decide <request-id> [<home>]   Kit's, the gateway's and devclaw's keys: one JSON
-#                                  envelope on stdin, run as `fleet-policy decide`
-#                                  with the key's actor by the pinned kit_decide.py;
-#                                  prints the verdict (#727)
+#   note <request-id>            body on stdin, sent as one event to the Infinitary
+#                                Inbox (infinitary-axi note) with the key's sender
+#                                as its source; Kit's kit-held-* ids are held items
+#                                and go as source kit-held
+#   receipts [<cursor>]          infinitary-axi receipts, reduced to the notes this
+#                                key sent; the Inbox sends no replies
+#   decide <request-id> [<home>] Kit's, the gateway's and devclaw's keys: one JSON
+#                                envelope on stdin, run as `fleet-policy decide`
+#                                with the key's actor by the pinned kit_decide.py;
+#                                prints the verdict (#727)
 #
-# Everything else is refused (exit 64 usage, 65 body, 75 rate limit).
+# Everything else is refused (exit 64 usage, 65 body, 75 try again later). 75
+# covers the rate limit, the Infinitary app being closed and its Inbox being
+# switched off: the same request id is safe to send again, because the Inbox
+# records a request id once.
 #
-# <home> names which fm-inbox home the verb acts on. It is the basename of one
-# of the homes pinned below (the default home, plus at most one more that the
-# installer pins), matched exactly against that fixed list. No home means the
-# default home. A client never supplies a path: an unknown name, a path or a
-# traversal is refused (exit 64) before anything is read or written.
+# infinitary-axi takes a note's words as an argument only, so while a note is in
+# flight (up to AXI_TIMEOUT) they are on the command line, which every local
+# account can read in /proc.
+#
+# decide's <home> is the basename of one of the homes pinned below for it,
+# matched exactly; a client never supplies a path. note and receipts take no home.
 #
 # One script, five keys. authorized_keys names the sender as the command's
 # argument: no argument or "kit" is Kit's key (request ids kit-*); "dashboard"
 # is the dashboard's key (dash-*); "finance-sentry" is finance-sentry's key
-# (fs-*); "openclaw" is the gateway's fleet-gate plugin key (oc-*, the P16
-# stops it files for the owner; fleet-internal, not a person's note);
+# (fs-*); "openclaw" is the gateway's fleet-gate plugin key (oc-*);
 # "devclaw" is devclaw's key (dc-*). Each sender has its own request-id
-# prefix, rate bucket and receipts view, and decide's actor (kit, openclaw,
-# devclaw) comes from the sender; nothing in the client's input picks it.
+# prefix, source, rate bucket and receipts view, and decide's actor (kit,
+# openclaw, devclaw) comes from the sender; nothing in the client's input picks it.
 #
-# This is the repo copy: install-kit-relay.sh renders it with the homes
+# This is the repo copy: install-kit-relay.sh renders it with the paths
 # pinned below and installs it root-owned at
-# /usr/local/libexec/kit-relay (docs/runbook.md, "Kit's second-mate relay").
+# /usr/local/libexec/kit-relay (docs/runbook.md, "Kit's relay to Infinitary").
 set -euo pipefail
 umask 077
 
 # Pinned here, never taken from the caller's environment.
-readonly DEFAULT_HOME='__FM_HOME__'
-readonly ALT_HOME='__FM_HOME_ALT__'   # empty unless the installer pinned a second home
-# The hold verb's helper and the tasks-axi it drives; both empty unless the
-# installer pinned TASKS_AXI, and then hold is refused (exit 78).
-readonly HELD_BIN='__KIT_HELD__'
+readonly AXI_BIN='__INFINITARY_AXI__'
+# The decide verb's homes, helper and the two tools it runs; all empty unless the
+# installer pinned FLEET_POLICY, and then decide is refused (exit 78).
+readonly DECIDE_HOME='__DECIDE_HOME__'
+readonly DECIDE_HOME_ALT='__DECIDE_HOME_ALT__'   # empty unless a second home is pinned
 readonly TASKS_AXI_BIN='__TASKS_AXI__'
-# The decide verb's helper and the fleet-policy it runs; both empty unless the
-# installer pinned FLEET_POLICY (with TASKS_AXI), and then decide is refused (exit 78).
 readonly DECIDE_BIN='__KIT_DECIDE__'
 readonly FLEET_POLICY_BIN='__FLEET_POLICY__'
 readonly MAX_BYTES=32768        # refuse, never truncate
-readonly MAX_NOTES_PER_HOUR=30  # every note wakes the home's primary
+readonly MAX_NOTES_PER_HOUR=30  # every note wakes the first mate
+readonly AXI_TIMEOUT=15         # seconds; under the dashboard client's 20
+readonly RECEIPTS_DEADLINE=12   # seconds for all pages; plus the lock wait, under that 20
 
-case "$DEFAULT_HOME" in
+case "$AXI_BIN" in
   /*) ;;
   *) printf 'kit-relay: not installed; render it with install-kit-relay.sh\n' >&2; exit 78 ;;
 esac
@@ -60,18 +64,17 @@ esac
 # Who this connection is: set by the pinned command= argument, never by the client.
 # ACTOR is who `decide` files as; empty for a sender that may not decide.
 case "${1-kit}" in
-  kit) ID_PREFIX=kit- ACTOR=kit ;;
-  dashboard) ID_PREFIX=dash- ACTOR= ;;
-  finance-sentry) ID_PREFIX=fs- ACTOR= ;;
-  openclaw) ID_PREFIX=oc- ACTOR=openclaw ;;
-  devclaw) ID_PREFIX=dc- ACTOR=devclaw ;;
+  kit) SENDER=kit ID_PREFIX=kit- ACTOR=kit ;;
+  dashboard) SENDER=dashboard ID_PREFIX=dash- ACTOR= ;;
+  finance-sentry) SENDER=finance-sentry ID_PREFIX=fs- ACTOR= ;;
+  openclaw) SENDER=openclaw ID_PREFIX=oc- ACTOR=openclaw ;;
+  devclaw) SENDER=devclaw ID_PREFIX=dc- ACTOR=devclaw ;;
   *) printf 'kit-relay: unknown sender\n' >&2; exit 78 ;;
 esac
-readonly ID_PREFIX ACTOR
+readonly SENDER ID_PREFIX ACTOR
 
-# Set by resolve_home before any verb touches a home.
-FM_HOME=$DEFAULT_HOME
-HOME_LOG=
+readonly STATE="$HOME/.local/state/lifekit-kit-relay"
+readonly HOME_RETIRED='notes go to the Infinitary Inbox and take no home word; drop the last word and send again'
 
 say_log() { logger -t kit-relay -p auth.notice -- "$*" 2>/dev/null || true; }
 
@@ -81,34 +84,29 @@ refuse() {  # <exit> <reason>
   exit "$1"
 }
 
-# <home> -> FM_HOME. Exact match against the pinned homes' basenames; the
-# client's string is never turned into a path. No argument keeps the default
-# home and the log line unchanged.
+# <home> -> FM_HOME for decide. Exact match against the pinned homes' basenames;
+# the client's string is never turned into a path.
 resolve_home() {  # [<home>]
   if [ "$#" -eq 0 ]; then
-    FM_HOME=$DEFAULT_HOME
+    FM_HOME=$DECIDE_HOME
+    HOME_LOG=
   else
     [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || refuse 64 "unknown home"
-    if [ "$1" = "${DEFAULT_HOME##*/}" ]; then
-      FM_HOME=$DEFAULT_HOME
-    elif [ -n "$ALT_HOME" ] && [ "$1" = "${ALT_HOME##*/}" ]; then
-      FM_HOME=$ALT_HOME
+    if [ "$1" = "${DECIDE_HOME##*/}" ]; then
+      FM_HOME=$DECIDE_HOME
+    elif [ -n "$DECIDE_HOME_ALT" ] && [ "$1" = "${DECIDE_HOME_ALT##*/}" ]; then
+      FM_HOME=$DECIDE_HOME_ALT
     else
       refuse 64 "unknown home"
     fi
     HOME_LOG=" home=$1"
   fi
   readonly FM_HOME HOME_LOG
-  INBOX_BIN="$FM_HOME/bin/fm-inbox.sh"
-  readonly INBOX_BIN
 }
 
-# fm-inbox.sh with nothing inherited: no FM_*_OVERRIDE, no AWS_*, no LC_* from
-# the client's SendEnv.
-run_inbox() {
-  env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
-    FM_HOME="$FM_HOME" "$INBOX_BIN" "$@"
-}
+# The command finds the app's local door under $HOME. Nothing else is inherited:
+# no INFINITARY_* and no LC_* from the client's SendEnv.
+axi_env=(env -i "HOME=$HOME" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8)
 
 # stdin -> $tmp, $size, $sha: refused, never truncated, when it is empty, over
 # MAX_BYTES, holds a NUL or is not UTF-8.
@@ -130,89 +128,152 @@ case "$cmd" in
   *[!A-Za-z0-9._:\ -]*) refuse 64 "unexpected characters in command" ;;
 esac
 read -r -a words <<<"$cmd"
-[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> [<home>] | receipts [<cursor>] [<home>] | hold <request-id> [<home>] | decide <request-id> [<home>]"
+[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>] | decide <request-id> [<home>]"
 
 case "${words[0]}" in
   note)
-    { [ "${#words[@]}" -eq 2 ] || [ "${#words[@]}" -eq 3 ]; } \
-      || refuse 64 "usage: note <request-id> [<home>] (body on stdin)"
+    [ "${#words[@]}" -ne 3 ] || refuse 64 "$HOME_RETIRED"
+    [ "${#words[@]}" -eq 2 ] || refuse 64 "usage: note <request-id> (body on stdin)"
     rid=${words[1]}
     [[ $rid =~ ^${ID_PREFIX}[A-Za-z0-9._:-]{1,120}$ ]] \
       || refuse 64 "request id must match ${ID_PREFIX}[A-Za-z0-9._:-]{1,120}"
-    resolve_home "${words[@]:2}"
-    recent=$({ find "$FM_HOME/state/inbox/.requests" -maxdepth 1 -name "${ID_PREFIX}*" \
-      -mmin -60 2>/dev/null || true; } | wc -l)
-    if [ ! -e "$FM_HOME/state/inbox/.requests/$rid" ] && [ "$recent" -ge "$MAX_NOTES_PER_HOUR" ]; then
+    source=$SENDER
+    bucket=(-name "${ID_PREFIX}*")
+    if [ "$SENDER" = kit ]; then
+      # Held items keep a bucket of their own, apart from Kit's messages.
+      if [[ $rid == kit-held-* ]]; then
+        source=kit-held
+        bucket=(-name 'kit-held-*')
+      else
+        bucket+=(! -name 'kit-held-*')
+      fi
+    fi
+    read_body
+    grep -q '[^[:space:]]' "$tmp" || refuse 65 "body is only whitespace; nothing saved"
+    [ -x "$AXI_BIN" ] || refuse 75 "$AXI_BIN is missing; nothing sent"
+    sent_dir="$STATE/notes"
+    mkdir -p "$sent_dir"
+    # One sender at a time, so concurrent notes cannot pass the count together.
+    exec 9>"$sent_dir/.lock"
+    flock -w 20 9 || refuse 75 "another note is still being sent; nothing sent, try again"
+    recent=$(find "$sent_dir" -maxdepth 1 -type f "${bucket[@]}" -mmin -60 | wc -l)
+    if [ ! -e "$sent_dir/$rid" ] && [ "$recent" -ge "$MAX_NOTES_PER_HOUR" ]; then
       refuse 75 "rate limit: $recent notes in the last hour"
     fi
-    read_body
-    printf '{"schema":"kit-relay-received.v1","bytes":%d,"sha256":"%s"}\n' "$size" "$sha"
     status=0
-    run_inbox note --request-id "$rid" --json - <"$tmp" || status=$?
-    say_log "note rid=$rid bytes=$size sha256=$sha exit=$status$HOME_LOG"
-    exit "$status"
+    # `--` ends the flags: a body may start with a dash.
+    out=$("${axi_env[@]}" timeout -k 5 "$AXI_TIMEOUT" "$AXI_BIN" note --request-id "$rid" \
+      --source "$source" --json -- "$(cat "$tmp")" 9>&-) || status=$?
+    if [ "$status" -ne 0 ]; then
+      why=$(grep -m1 '^error:' <<<"$out" || true)
+      why=${why#error: }
+      say_log "note rid=$rid bytes=$size sha256=$sha axi_exit=$status"
+      if grep -qx 'code: VALIDATION_ERROR' <<<"$out"; then
+        refuse 65 "the Inbox refused the note: ${why:-no reason given}"
+      fi
+      if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+        why="Infinitary did not answer in ${AXI_TIMEOUT}s"
+      fi
+      refuse 75 "not confirmed by the Infinitary Inbox (${why:-exit $status}); send the same request id again later"
+    fi
+    # Nothing is printed or counted before the Inbox has answered with an event.
+    result=$(python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+json.dump({
+    "schema": "kit-relay-note.v1",
+    "outcome": "replay" if d.get("duplicate") else "created",
+    "id": d["event"],
+    "announced": d["listening"] > 0,
+}, sys.stdout, separators=(",", ":"))
+' <<<"$out" 2>/dev/null) \
+      || refuse 75 "unreadable answer from the Infinitary Inbox; send the same request id again later"
+    [ -e "$sent_dir/$rid" ] || : >"$sent_dir/$rid"
+    find "$sent_dir" -maxdepth 1 -type f -name '*-*' -mmin +1440 -delete || true
+    printf '{"schema":"kit-relay-received.v1","bytes":%d,"sha256":"%s"}\n%s\n' "$size" "$sha" "$result"
+    say_log "note rid=$rid source=$source bytes=$size sha256=$sha exit=0"
     ;;
   receipts)
-    after=()
     args=("${words[@]:1}")
     if [ "${#args[@]}" -ge 1 ] && [[ ${args[0]} =~ ^[0-9]+$ ]]; then
+      # The cursor once paged replies; the Inbox has none, so it only has to be one.
       [[ ${args[0]} =~ ^[0-9]{12}$ ]] || refuse 64 "cursor must be 12 digits"
-      after=(--after "${args[0]}")
       args=("${args[@]:1}")
     fi
-    [ "${#args[@]}" -le 1 ] || refuse 64 "usage: receipts [<cursor>] [<home>]"
-    resolve_home "${args[@]}"
-    out=$(run_inbox receipts "${after[@]}" --all-pending --all-handled --all-replies)
-    # Notes this key did not send stay on the box. Note and reply bodies pass
-    # through untouched; reply_cursor is the unfiltered one so the caller's
-    # cursor also moves past replies to other notes.
-    KIT_PREFIX=$ID_PREFIX python3 -c '
-import json, os, sys
-d = json.load(sys.stdin)
-p = os.environ["KIT_PREFIX"]
-mine = lambda n: (n.get("request_id") or "").startswith(p)
-pending = [n for n in d["pending"] if mine(n)]
-handled = [n for n in d["handled"] if mine(n)][:20]
-ids = {n["id"] for n in d["pending"] + d["handled"] if mine(n)}
+    [ "${#args[@]}" -ne 1 ] || refuse 64 "$HOME_RETIRED"
+    [ "${#args[@]}" -eq 0 ] || refuse 64 "usage: receipts [<cursor>]"
+    [ -x "$AXI_BIN" ] || refuse 75 "$AXI_BIN is missing"
+    seen_dir="$STATE/receipts"
+    mkdir -p "$seen_dir"
+    exec 9>"$seen_dir/.$SENDER.lock"
+    flock -w 5 9 || refuse 75 "another receipts read is still running; try again later"
+    status=0
+    out=$("${axi_env[@]}" python3 -I -c '
+import datetime, json, os, subprocess, sys, time
+axi, prefix, limit, kept = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+# The Inbox log is never trimmed, so each call resumes where the last one stopped,
+# including one that ran out of time. Deleting the app data restarts the log at
+# seq 1, so a page starts on the last line read, which must still be that event.
+try:
+    with open(kept) as f:
+        saved = json.load(f)
+    after, last, pending, done = saved["after"], saved["event"], saved["pending"], saved["handled"]
+except FileNotFoundError:
+    after, last, pending, done = 0, None, {}, []
+def keep():
+    with open(kept + ".tmp", "w") as f:
+        json.dump({"after": after, "event": last, "pending": pending, "handled": done}, f)
+    os.replace(kept + ".tmp", kept)
+deadline = time.monotonic() + limit
+while True:
+    try:
+        run = subprocess.run([axi, "receipts", "--after", str(max(after - 1, 0)), "--json"],
+                             stdout=subprocess.PIPE, text=True,
+                             timeout=max(deadline - time.monotonic(), 0.1))
+    except subprocess.TimeoutExpired:
+        sys.exit("Infinitary did not answer in %ds" % limit)
+    if run.returncode != 0:
+        errors = [l[7:] for l in run.stdout.splitlines() if l.startswith("error: ")]
+        sys.exit(errors[0] if errors else "exit %d" % run.returncode)
+    page = json.loads(run.stdout)
+    rows = page["receipts"]
+    if after:
+        if not rows or (rows[0]["seq"], rows[0]["event"]) != (after, last):
+            after, last, pending, done = 0, None, {}, []
+            continue
+        rows = rows[1:]
+    for r in rows:
+        last = r["event"]
+        if not r.get("request_id", "").startswith(prefix):
+            continue
+        if r["state"] == "recorded":
+            pending[r["event"]] = {"id": r["event"], "request_id": r["request_id"],
+                                   "source": r.get("source"), "at": r["at"]}
+        elif r["event"] in pending:
+            done.append({**pending.pop(r["event"]), "handled_at": r["at"]})
+    if page["more"] and page["cursor"] <= after:
+        sys.exit("the Inbox cursor did not move")
+    after = page["cursor"]
+    done = sorted(done, key=lambda n: n["handled_at"], reverse=True)[:20]
+    keep()
+    if not page["more"]:
+        break
 json.dump({
     "schema": "kit-relay-receipts.v1",
-    "source_schema": d["schema"],
-    "home": d["home"],
-    "generated": d["generated"],
-    "pending": pending,
-    "handled": handled,
-    "replies": [r for r in d["replies"] if r["id"] in ids],
-    "reply_cursor": d["reply_cursor"],
+    "source_schema": "infinitary-inbox-receipts",
+    "home": "infinitary",
+    "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "pending": list(pending.values()),
+    "handled": done,
+    "replies": [],
+    "reply_cursor": "%012d" % after,
 }, sys.stdout, ensure_ascii=False, separators=(",", ":"))
-sys.stdout.write("\n")
-' <<<"$out"
+' "$AXI_BIN" "$ID_PREFIX" "$RECEIPTS_DEADLINE" "$seen_dir/$SENDER.json" 2>&1 9>&-) || status=$?
+    [ "$status" -eq 0 ] || refuse 75 "receipts not read from the Infinitary Inbox (${out##*$'\n'}); try again later"
+    printf '%s\n' "$out"
     ;;
   hold)
-    [ "$ID_PREFIX" = kit- ] || refuse 64 "hold is Kit's verb"
-    { [ "${#words[@]}" -eq 2 ] || [ "${#words[@]}" -eq 3 ]; } \
-      || refuse 64 "usage: hold <request-id> [<home>] (held item on stdin)"
-    rid=${words[1]}
-    [[ $rid =~ ^kit-held-[A-Za-z0-9._:-]{1,111}$ ]] \
-      || refuse 64 "request id must match kit-held-[A-Za-z0-9._:-]{1,111}"
-    resolve_home "${words[@]:2}"
-    case "$HELD_BIN:$TASKS_AXI_BIN" in
-      /*:/*) ;;
-      *) refuse 78 "hold is not installed; reinstall kit-relay with TASKS_AXI pinned" ;;
-    esac
-    HELD_STATE="$HOME/.local/state/lifekit-kit-held"
-    recent=$({ find "$HELD_STATE/requests" -maxdepth 1 -name 'kit-held-*' \
-      -mmin -60 2>/dev/null || true; } | wc -l)
-    if [ ! -e "$HELD_STATE/requests/$rid" ] && [ "$recent" -ge "$MAX_NOTES_PER_HOUR" ]; then
-      refuse 75 "rate limit: $recent held items in the last hour"
-    fi
-    read_body
-    status=0
-    # Nothing inherited here either; kit_held.py puts tasks-axi's dir first on PATH.
-    env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
-      FM_HOME="$FM_HOME" TASKS_AXI="$TASKS_AXI_BIN" KIT_HELD_STATE="$HELD_STATE" \
-      python3 "$HELD_BIN" file --request-id "$rid" <"$tmp" || status=$?
-    say_log "hold rid=$rid bytes=$size sha256=$sha exit=$status$HOME_LOG"
-    exit "$status"
+    refuse 64 "hold is folded into note: send the held item as note kit-held-<id>"
     ;;
   decide)
     [ -n "$ACTOR" ] || refuse 64 "decide is not this key's verb"
@@ -223,12 +284,12 @@ sys.stdout.write("\n")
     if ! [[ $rid =~ ^${ID_PREFIX}[A-Za-z0-9._-]{1,120}$ ]] || [[ $rid == *..* ]]; then
       refuse 64 "request id must match ${ID_PREFIX}[A-Za-z0-9._-]{1,120}"
     fi
-    resolve_home "${words[@]:2}"
-    case "$DECIDE_BIN:$FLEET_POLICY_BIN:$TASKS_AXI_BIN" in
-      /*:/*:/*) ;;
-      *) refuse 78 "decide is not installed; reinstall kit-relay with FLEET_POLICY and TASKS_AXI pinned" ;;
+    case "$DECIDE_BIN:$FLEET_POLICY_BIN:$TASKS_AXI_BIN:$DECIDE_HOME" in
+      /*:/*:/*:/*) ;;
+      *) refuse 78 "decide is not installed; reinstall kit-relay with FLEET_POLICY, TASKS_AXI and DECIDE_HOME pinned" ;;
     esac
-    DECIDE_STATE="$HOME/.local/state/lifekit-kit-relay/decide/${FM_HOME##*/}"
+    resolve_home "${words[@]:2}"
+    DECIDE_STATE="$STATE/decide/${FM_HOME##*/}"
     recent=$({ find "$DECIDE_STATE" -maxdepth 1 -name "${ID_PREFIX}*.json" \
       -mmin -60 2>/dev/null || true; } | wc -l)
     if [ ! -e "$DECIDE_STATE/$rid.json" ] && [ "$recent" -ge "$MAX_NOTES_PER_HOUR" ]; then

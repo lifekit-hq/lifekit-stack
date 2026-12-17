@@ -42,8 +42,7 @@
 #                           check with --notes /srv/memory/agents/kit/memory,
 #                           a --home per FM_HOMES entry (in order) and --seen
 #                           /var/lib/lifekit-fleet/kit-held-seen.json; set but
-#                           empty, none (docs/runbook.md "Held items become
-#                           shaping items").
+#                           empty, none (docs/runbook.md "Held items").
 #   FLEET_DEVCLAW_CMD       the devclaw items command; on the VPS
 #                           "python3 /usr/local/bin/lifekit-fleet-devclaw.py"
 #                           (devclaw_items.py, installed here: devclaw's own

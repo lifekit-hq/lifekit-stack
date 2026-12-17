@@ -150,9 +150,9 @@ section_tmp() {
 # overrides the binary for tests).
 #
 #   host_unit_active{unit}  1 when the unit is active, else 0. For a watched
-#                           timer or path unit the unit is its service and
-#                           active tracks the .timer/.path (the oneshot service
-#                           is inactive between runs by design).
+#                           timer the unit is its service and active tracks the
+#                           .timer (the oneshot service is inactive between runs
+#                           by design).
 #   host_unit_failed{unit}  1 when the unit's state is failed or its last
 #                           Result is not success, else 0.
 #
@@ -170,9 +170,6 @@ section_unit() {
   # Timers outside the lifekit-* naming: the vault sync and the vault rotation,
   # named before the convention and kept for continuity.
   local -a fixed_timers=(memory-sync.timer memory-rotate.timer)
-  # Path units handled like timers: the .path unit is the one that must stay
-  # active, its oneshot service is idle between runs and only its Result counts.
-  local -a fixed_paths=(lifekit-reply-pusher.path)
   local -A seen=()
   local -a lines=() units timers
   local LOAD ACTIVE RESULT FILE_STATE u t timer svc runners globbed timer_active timer_file_state
@@ -227,7 +224,7 @@ section_unit() {
     emit "${u%.service}" "$ACTIVE" "$RESULT" "$FILE_STATE"
   done
 
-  timers=("${fixed_timers[@]}" "${fixed_paths[@]}")
+  timers=("${fixed_timers[@]}")
   globbed="$(list_installed "$timer_glob")"
   while IFS= read -r t; do [[ -n "$t" ]] && timers+=("$t"); done <<< "$globbed"
   for timer in "${timers[@]}"; do

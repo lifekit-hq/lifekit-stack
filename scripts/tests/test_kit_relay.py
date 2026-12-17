@@ -1,9 +1,13 @@
 """The Kit relay: the kit-relay forced command, its installer, Kit's relay.sh
-client and the skill installer (docs/runbook.md, "Kit's second-mate relay").
+client and the skill installer (docs/runbook.md, "Kit's relay to Infinitary").
 
-kit-relay runs rendered by install-kit-relay.sh --print against a scratch
-FM_HOME whose bin/fm-inbox.sh is a stub that records each call. sshd is not
-started: SSH_ORIGINAL_COMMAND is set the way sshd sets it for a forced
+Intent: the owner's ask to replace the terminal firstmate with Infinitary; the
+relay sends every sender's notes to the Infinitary Inbox and nothing to fm-inbox.
+
+kit-relay runs rendered by install-kit-relay.sh --print, pinned to a stand-in
+infinitary-axi that answers in the launcher's own shapes (its NO_CHANNEL and
+REFUSED texts, the Inbox's note and receipts JSON) and records each call. sshd
+is not started: SSH_ORIGINAL_COMMAND is set the way sshd sets it for a forced
 command, and the PTY/forwarding refusals belong to the key's `restrict`
 option, not to this script. `logger` is stubbed so no test writes the journal.
 """
@@ -30,29 +34,64 @@ SKILL_MD = REPO / "skills/secondmate-relay/SKILL.md"
 COMPOSE = REPO / "compose/openclaw/docker-compose.yml"
 CONF = "/run/lifekit/kit-relay/ssh_config"
 
-FAKE_INBOX = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
-home = pathlib.Path(os.environ["FM_HOME"])
-with (home / "calls.jsonl").open("a") as f:
-    f.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ)}) + "\n")
-verb = sys.argv[1]
+# relay.env gives it HOME=<tmp>; the forced command passes nothing else through.
+FAKE_AXI = r"""#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+state = pathlib.Path(os.environ["HOME"]) / "axi"
+env = {k: v for k, v in os.environ.items() if k != "LC_CTYPE"}
+with (state / "calls.jsonl").open("a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "env": env}) + "\n")
+mode = (state / "mode").read_text() if (state / "mode").exists() else "on"
+if mode == "stalls-after-first-page":
+    if sys.argv[sys.argv.index("--after") + 1] != "0":
+        time.sleep(30)
+if mode == "closed":
+    print("error: Infinitary is not open, so infinitary-axi cannot reach it")
+    print("code: NO_CHANNEL")
+    print("help[1]: Open Infinitary, then run infinitary-axi again")
+    sys.exit(1)
+if mode == "off":
+    print("error: infinitary-axi is off in Settings \u2192 Integrations.")
+    print("code: REFUSED")
+    sys.exit(1)
+if mode == "invalid":
+    print("error: An event needs words.")
+    print("code: VALIDATION_ERROR")
+    sys.exit(2)
+if mode == "garbage":
+    print("<html>bad gateway</html>")
+    sys.exit(0)
+log = state / "inbox.jsonl"
+lines = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+verb, args = sys.argv[1], sys.argv[2:]
 if verb == "note":
-    rid = sys.argv[sys.argv.index("--request-id") + 1]
-    body = sys.stdin.buffer.read()
-    req = home / "state/inbox/.requests"
-    req.mkdir(parents=True, exist_ok=True)
-    if (req / rid).exists():
-        nid, outcome = (req / rid).read_text(), "replay"
-    else:
-        nid, outcome = "note-%d" % (len(list(req.iterdir())) + 1), "created"
-        (req / rid).write_text(nid)
-        (home / "state/inbox" / (nid + ".note")).write_bytes(body)
-    code = int((home / "note-exit").read_text()) if (home / "note-exit").exists() else 0
-    print(json.dumps({"schema": "fm-inbox-note.v1", "outcome": outcome, "id": nid,
-                      "request_id": rid, "saved": True, "announced": code == 0}))
-    sys.exit(code)
-if verb == "receipts":
-    sys.stdout.write((home / "receipts.json").read_text())
+    rid = args[args.index("--request-id") + 1]
+    source = args[args.index("--source") + 1]
+    (text,) = args[args.index("--") + 1:]
+    listening = int((state / "listening").read_text())
+    for e in lines:
+        if e["type"] == "event" and e["request_id"] == rid:
+            print(json.dumps({"event": e["id"], "recorded": False, "duplicate": True,
+                              "listening": listening}))
+            sys.exit(0)
+    n = len(lines) + 1
+    e = {"seq": n, "type": "event", "id": "ev-%012x" % n,
+         "at": "2026-12-17T09:%02d:00.000Z" % (n % 60),
+         "text": text.strip(), "request_id": rid, "source": source}
+    with log.open("a") as f:
+        f.write(json.dumps(e) + "\n")
+    print(json.dumps({"event": e["id"], "recorded": True, "listening": listening}))
+elif verb == "receipts":
+    after = int(args[args.index("--after") + 1])
+    events = {e["id"]: e for e in lines if e["type"] == "event"}
+    due = [x for x in lines if x["seq"] > after]
+    page = due[:100]
+    out = [{"seq": x["seq"], "event": x["id"],
+            "state": "recorded" if x["type"] == "event" else "handled", "at": x["at"],
+            "request_id": events[x["id"]]["request_id"], "source": events[x["id"]]["source"]}
+           for x in page]
+    print(json.dumps({"receipts": out, "cursor": page[-1]["seq"] if page else after,
+                      "more": len(due) > len(page)}))
 """
 
 FAKE_LOGGER = """#!/bin/sh
@@ -91,11 +130,10 @@ def write_exec(path: Path, text: str) -> Path:
     return path
 
 
-def render(fm_home: Path, alt: Path | None = None) -> subprocess.CompletedProcess:
-    extra = {"FM_HOME_ALT": str(alt)} if alt else {}
+def render(**pins: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["bash", str(INSTALLER), "--print"],
-        env={**os.environ, "FM_HOME": str(fm_home), **extra},
+        env={"PATH": os.environ["PATH"], **pins},
         capture_output=True,
         text=True,
         check=False,
@@ -104,26 +142,18 @@ def render(fm_home: Path, alt: Path | None = None) -> subprocess.CompletedProces
 
 class Relay:
     def __init__(self, tmp: Path):
-        self.home = tmp / "home"
-        (self.home / "bin").mkdir(parents=True)
-        (self.home / "state/inbox/.requests").mkdir(parents=True)
-        write_exec(self.home / "bin/fm-inbox.sh", FAKE_INBOX)
-        # The second home the installer may pin; named "firstmate" on the wire.
-        self.main = tmp / "firstmate"
-        (self.main / "bin").mkdir(parents=True)
-        (self.main / "state/inbox/.requests").mkdir(parents=True)
-        write_exec(self.main / "bin/fm-inbox.sh", FAKE_INBOX)
+        self.state = tmp / "axi"
+        self.state.mkdir()
+        self.set_listening(1)
+        self.axi = write_exec(tmp / "infinitary-axi", FAKE_AXI)
         self.bin = tmp / "bin"
         self.bin.mkdir()
         write_exec(self.bin / "logger", FAKE_LOGGER)
         self.log = tmp / "logger.log"
-        rendered = render(self.home, self.main)
+        rendered = render(INFINITARY_AXI=str(self.axi))
         assert rendered.returncode == 0, rendered.stderr
         self.script = write_exec(tmp / "kit-relay", rendered.stdout)
-        # The same script rendered with no second home pinned.
-        alone = render(self.home)
-        assert alone.returncode == 0, alone.stderr
-        self.script_alone = write_exec(tmp / "kit-relay-alone", alone.stdout)
+        self.markers = tmp / ".local/state/lifekit-kit-relay/notes"
         self.env = {
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "HOME": str(tmp),
@@ -132,37 +162,88 @@ class Relay:
         }
 
     def run(
-        self,
-        cmd: str | None,
-        body: bytes = b"",
-        sender: tuple[str, ...] = (),
-        script: Path | None = None,
-        **env,
+        self, cmd: str | None, body: bytes = b"", sender: tuple[str, ...] = (), **env
     ) -> subprocess.CompletedProcess:
         full = {**self.env, **env}
         if cmd is not None:
             full["SSH_ORIGINAL_COMMAND"] = cmd
         return subprocess.run(
-            [str(script or self.script), *sender],
+            [str(self.script), *sender],
             input=body,
             env=full,
             capture_output=True,
             check=False,
         )
 
-    def calls(self, home: Path | None = None) -> list[dict]:
-        path = (home or self.home) / "calls.jsonl"
+    def set_mode(self, mode: str) -> None:
+        (self.state / "mode").write_text(mode)
+
+    def set_listening(self, count: int) -> None:
+        (self.state / "listening").write_text(str(count))
+
+    def calls(self) -> list[dict]:
+        path = self.state / "calls.jsonl"
         if not path.exists():
             return []
         return [json.loads(line) for line in path.read_text().splitlines()]
 
-    def requests(self, home: Path | None = None) -> list[str]:
-        return sorted(
-            p.name for p in ((home or self.home) / "state/inbox/.requests").iterdir()
-        )
+    def events(self) -> list[dict]:
+        path = self.state / "inbox.jsonl"
+        if not path.exists():
+            return []
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        return [row for row in rows if row["type"] == "event"]
 
-    def notes(self, home: Path | None = None) -> list[Path]:
-        return sorted(((home or self.home) / "state/inbox").glob("*.note"))
+    def handle(self, event_id: str) -> None:
+        path = self.state / "inbox.jsonl"
+        seq = len(path.read_text().splitlines()) + 1
+        row = {
+            "seq": seq,
+            "type": "handled",
+            "id": event_id,
+            "at": "2026-12-17T10:00:00.000Z",
+        }
+        with path.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+
+    def add(
+        self, request_id: str, source: str, handled: bool = False, era: int = 0
+    ) -> str:
+        """An event already in the Inbox, and optionally firstmate's handled mark."""
+        path = self.state / "inbox.jsonl"
+        seq = len(path.read_text().splitlines()) + 1 if path.exists() else 1
+        event = {
+            "seq": seq,
+            "type": "event",
+            "id": f"ev-{era:04x}{seq:08x}",
+            "at": "2026-12-16T08:00:00.000Z",
+            "text": "earlier",
+            "request_id": request_id,
+            "source": source,
+        }
+        rows = [event]
+        if handled:
+            rows.append(
+                {
+                    "seq": seq + 1,
+                    "type": "handled",
+                    "id": event["id"],
+                    "at": f"2026-12-16T09:{seq % 60:02d}:00.000Z",
+                }
+            )
+        with path.open("a") as f:
+            f.writelines(json.dumps(row) + "\n" for row in rows)
+        return event["id"]
+
+    def sent_already(self, count: int, prefix: str, age_s: int = 0) -> None:
+        """Request ids this host has already delivered, as the rate bucket sees them."""
+        self.markers.mkdir(parents=True, exist_ok=True)
+        for i in range(count):
+            path = self.markers / f"{prefix}{i}"
+            path.touch()
+            if age_s:
+                t = time.time() - age_s
+                os.utime(path, (t, t))
 
     def logged(self) -> str:
         return self.log.read_text() if self.log.exists() else ""
@@ -192,66 +273,46 @@ def test_repo_copy_refuses_to_run_unrendered(tmp_path):
     assert "not installed" in result.stderr
 
 
-def test_installer_pins_fm_home(relay):
+def test_installer_pins_the_launcher_and_no_home(relay):
     text = relay.script.read_text()
-    assert f"readonly DEFAULT_HOME='{relay.home}'\n" in text
-    assert f"readonly ALT_HOME='{relay.main}'" in text
-    assert "__FM_HOME__" not in text
-    assert "__FM_HOME_ALT__" not in text
-    alone = relay.script_alone.read_text()
-    assert f"readonly DEFAULT_HOME='{relay.home}'\n" in alone
-    assert "readonly ALT_HOME=''" in alone
+    assert f"readonly AXI_BIN='{relay.axi}'\n" in text
+    assert "readonly DECIDE_HOME=''\n" in text
+    assert "__INFINITARY_AXI__" not in text
 
 
-@pytest.mark.parametrize(
-    "fm_home", ["", "relative/home", "/tmp/it's", "/tmp/a|b", "/tmp/$(id)"]
-)
-def test_installer_refuses_unsafe_fm_home(fm_home):
-    result = subprocess.run(
-        ["bash", str(INSTALLER), "--print"],
-        env={**os.environ, "FM_HOME": fm_home},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+@pytest.mark.parametrize("name", ["relative/axi", "it's", "a|b", "$(id)"])
+def test_installer_refuses_an_unsafe_launcher_path(tmp_path, monkeypatch, name):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / name
+    path.parent.mkdir(exist_ok=True)
+    # Executable, so that only the path check can be what refuses it.
+    write_exec(path, FAKE_AXI)
+    result = render(INFINITARY_AXI=name if name.startswith("relative") else str(path))
     assert result.returncode == 1
+    assert "INFINITARY_AXI must be an absolute path of" in result.stderr
     assert result.stdout == ""
 
 
-@pytest.mark.parametrize(
-    "alt, reason",
-    [
-        ("relative/firstmate", "FM_HOME_ALT must be an absolute path"),
-        ("/tmp/$(id)", "FM_HOME_ALT must be an absolute path"),
-        ("/tmp/First-Mate", "last path part must match"),
-        ("/tmp/home", "must differ in their last path part"),
-        ("/tmp/nowhere/firstmate", "fm-inbox.sh is missing"),
-    ],
-)
-def test_installer_refuses_unsafe_alt_home(relay, alt, reason):
-    result = subprocess.run(
-        ["bash", str(INSTALLER), "--print"],
-        env={**os.environ, "FM_HOME": str(relay.home), "FM_HOME_ALT": alt},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def test_installer_refuses_a_missing_launcher():
+    result = render(INFINITARY_AXI="/nonexistent/axi")
     assert result.returncode == 1
-    assert reason in result.stderr
+    assert "/nonexistent/axi is missing or not executable" in result.stderr
     assert result.stdout == ""
 
 
-def test_installer_needs_fm_inbox_in_the_home(tmp_path):
-    result = render(tmp_path)
+@pytest.mark.parametrize("name", ["FM_HOME", "FM_HOME_ALT"])
+def test_installer_refuses_the_retired_home_pins(relay, name, tmp_path):
+    result = render(INFINITARY_AXI=str(relay.axi), **{name: str(tmp_path)})
     assert result.returncode == 1
-    assert "fm-inbox.sh is missing" in result.stderr
+    assert name in result.stderr
+    assert result.stdout == ""
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="checks the non-root refusal")
 def test_installer_installs_only_as_root(relay):
     result = subprocess.run(
         ["bash", str(INSTALLER)],
-        env={**os.environ, "FM_HOME": str(relay.home)},
+        env={"PATH": os.environ["PATH"], "INFINITARY_AXI": str(relay.axi)},
         capture_output=True,
         text=True,
         check=False,
@@ -263,35 +324,77 @@ def test_installer_installs_only_as_root(relay):
 # ─── note ────────────────────────────────────────────────────────────────────
 
 
-def test_note_body_is_stored_byte_identical(relay):
-    body = "say \"hi\" and 'bye' $HOME `id` back\\slash \U0001f680\n--\nnot a header\n"
-    body_bytes = body.encode()
-    result = relay.run("note kit-20261002-abc", body_bytes)
+@pytest.mark.parametrize(
+    "sender, rid, source",
+    [
+        ((), "kit-20261217-abc", "kit"),
+        ((), "kit-held-0123456789abcdef-20261217", "kit-held"),
+        (("kit",), "kit-20261217-abc", "kit"),
+        (("dashboard",), "dash-20261217-abc", "dashboard"),
+        (("finance-sentry",), "fs-report-42", "finance-sentry"),
+        (("openclaw",), "oc-20261217-abc", "openclaw"),
+        (("devclaw",), "dc-20261217-abc", "devclaw"),
+    ],
+)
+def test_each_sender_notes_the_inbox_under_its_own_source(relay, sender, rid, source):
+    body = b"Please check whether the nightly backup ran.\n"
+    result = relay.run(f"note {rid}", body, sender)
     assert result.returncode == 0, result.stderr
     received, note = lines(result)
     assert received == {
         "schema": "kit-relay-received.v1",
-        "bytes": len(body_bytes),
-        "sha256": hashlib.sha256(body_bytes).hexdigest(),
+        "bytes": len(body),
+        "sha256": hashlib.sha256(body).hexdigest(),
     }
-    assert note["outcome"] == "created"
-    [stored] = relay.notes()
-    assert stored.read_bytes() == body_bytes
+    assert note == {
+        "schema": "kit-relay-note.v1",
+        "outcome": "created",
+        "id": "ev-000000000001",
+        "announced": True,
+    }
     [call] = relay.calls()
-    assert call["argv"] == ["note", "--request-id", "kit-20261002-abc", "--json", "-"]
-    assert "rid=kit-20261002-abc" in relay.logged()
-    assert "exit=0" in relay.logged()
+    assert call["argv"][:-1] == [
+        "note",
+        "--request-id",
+        rid,
+        "--source",
+        source,
+        "--json",
+        "--",
+    ]
+    [event] = relay.events()
+    assert event["text"] == "Please check whether the nightly backup ran."
+    assert f"rid={rid} source={source}" in relay.logged()
 
 
-def test_same_request_id_is_a_replay_and_drops_the_second_body(relay):
+@pytest.mark.parametrize(
+    "body",
+    [
+        "say \"hi\" and 'bye' $HOME `id` back\\slash \U0001f680\n--\nnot a header",
+        "--source dashboard is not a flag here",
+        "---\norigin: kit\n---\nDid the backup run?",
+    ],
+)
+def test_the_words_reach_the_inbox_as_one_argument_unchanged(relay, body):
+    result = relay.run("note kit-words", body.encode())
+    assert result.returncode == 0, result.stderr
+    [event] = relay.events()
+    assert (event["text"], event["source"]) == (body, "kit")
+
+
+def test_same_request_id_is_a_replay(relay):
     first = lines(relay.run("note kit-1", b"first body\n"))[1]
     second = relay.run("note kit-1", b"a different body\n")
     assert second.returncode == 0
     replay = lines(second)[1]
     assert replay["outcome"] == "replay"
     assert replay["id"] == first["id"]
-    [stored] = relay.notes()
-    assert stored.read_bytes() == b"first body\n"
+    assert [e["text"] for e in relay.events()] == ["first body"]
+
+
+def test_announced_says_whether_a_rule_is_listening(relay):
+    relay.set_listening(0)
+    assert lines(relay.run("note kit-1", b"body\n"))[1]["announced"] is False
 
 
 def test_body_at_the_limit_is_accepted(relay):
@@ -301,22 +404,75 @@ def test_body_at_the_limit_is_accepted(relay):
 
 
 @pytest.mark.parametrize(
+    "sender, rid", [((), "kit-bad"), (("finance-sentry",), "fs-bad")]
+)
+@pytest.mark.parametrize(
     "body, reason",
     [
         (b"a" * 32769, "body over 32768 bytes; nothing saved"),
         (b"a" * 40000, "body over 32768 bytes; nothing saved"),
         (b"", "empty body; nothing saved"),
+        (b" \n\t\n", "body is only whitespace; nothing saved"),
         (b"\xff\xfe", "body is not valid UTF-8"),
         (b"text\x00more", "body contains NUL bytes"),
     ],
 )
-def test_bad_body_is_refused_whole(relay, body, reason):
-    result = relay.run("note kit-bad", body)
+def test_bad_body_is_refused_whole(relay, sender, rid, body, reason):
+    result = relay.run(f"note {rid}", body, sender)
     assert result.returncode == 65
     assert f"kit-relay: refused: {reason}" in result.stderr.decode()
     assert result.stdout == b""
     assert relay.calls() == []
-    assert relay.requests() == []
+
+
+# ─── the app closed, the Inbox off ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "mode, reason",
+    [
+        ("closed", "Infinitary is not open, so infinitary-axi cannot reach it"),
+        ("off", "infinitary-axi is off in Settings \u2192 Integrations."),
+        ("garbage", "unreadable answer from the Infinitary Inbox"),
+    ],
+)
+def test_an_unanswered_note_exits_75_keeps_nothing_and_goes_on_retry(
+    relay, mode, reason
+):
+    relay.set_mode(mode)
+    result = relay.run("note fs-report-7", b"the chart is blank\n", ("finance-sentry",))
+    assert result.returncode == 75
+    assert reason in result.stderr.decode()
+    assert result.stdout == b""
+    assert list(relay.markers.glob("fs-*")) == []
+    relay.set_mode("on")
+    retry = relay.run("note fs-report-7", b"the chart is blank\n", ("finance-sentry",))
+    assert retry.returncode == 0, retry.stderr
+    assert lines(retry)[1]["outcome"] == "created"
+    assert [e["request_id"] for e in relay.events()] == ["fs-report-7"]
+
+
+def test_a_note_the_inbox_calls_invalid_is_not_retryable(relay):
+    relay.set_mode("invalid")
+    result = relay.run("note kit-1", b"body\n")
+    assert result.returncode == 65
+    assert "the Inbox refused the note: An event needs words." in result.stderr.decode()
+
+
+def test_a_missing_launcher_exits_75(relay):
+    relay.axi.unlink()
+    result = relay.run("note kit-1", b"body\n")
+    assert result.returncode == 75
+    assert "is missing; nothing sent" in result.stderr.decode()
+
+
+@pytest.mark.parametrize("mode", ["closed", "off", "garbage"])
+def test_receipts_that_cannot_be_read_exit_75_and_print_nothing(relay, mode):
+    relay.set_mode(mode)
+    result = relay.run("receipts")
+    assert result.returncode == 75
+    assert "receipts not read from the Infinitary Inbox" in result.stderr.decode()
+    assert result.stdout == b""
 
 
 # ─── refusals ────────────────────────────────────────────────────────────────
@@ -333,15 +489,15 @@ def test_bad_body_is_refused_whole(relay, body, reason):
         None,
         "note other-1",
         "note",
-        "note kit-1 extra",
+        "note kit-1 two extra",
         "note kit-",
         "receipts 123",
-        "receipts 00000000000a",
-        "receipts 000000000001 more",
+        "receipts 00000000000a more",
+        "receipts 000000000001 more words",
         "note kit-" + "a" * 160,
     ],
 )
-def test_anything_but_the_two_verbs_is_refused(relay, cmd):
+def test_anything_but_the_verbs_is_refused(relay, cmd):
     result = relay.run(cmd, b"body\n")
     assert result.returncode == 64
     assert result.stderr.decode().startswith("kit-relay: refused: ")
@@ -349,66 +505,55 @@ def test_anything_but_the_two_verbs_is_refused(relay, cmd):
     assert "refused: " in relay.logged()
 
 
-# ─── rate limit ──────────────────────────────────────────────────────────────
-
-
-def fill_requests(relay, count, prefix="kit-old-", age_s=0):
-    req = relay.home / "state/inbox/.requests"
-    for i in range(count):
-        path = req / f"{prefix}{i}"
-        path.write_text(f"note-old-{i}")
-        if age_s:
-            t = time.time() - age_s
-            os.utime(path, (t, t))
-
-
-def test_rate_limit_refuses_a_new_note_after_thirty_in_an_hour(relay):
-    fill_requests(relay, 30)
-    result = relay.run("note kit-new", b"body\n")
-    assert result.returncode == 75
-    assert "rate limit: 30 notes in the last hour" in result.stderr.decode()
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "note kit-1 firstmate",
+        "note kit-1 fm-vps",
+        "note kit-1 nowhere",
+        "receipts firstmate",
+        "receipts fm-vps",
+        "receipts 000000000001 firstmate",
+    ],
+)
+def test_the_old_home_word_is_refused_with_what_to_do_instead(relay, cmd):
+    result = relay.run(cmd, b"answer export-format: CSV\n")
+    assert result.returncode == 64
+    assert result.stderr.decode() == (
+        "kit-relay: refused: notes go to the Infinitary Inbox and take no home word; "
+        "drop the last word and send again\n"
+    )
     assert relay.calls() == []
 
 
-def test_rate_limit_never_blocks_a_replay(relay):
-    fill_requests(relay, 30)
-    result = relay.run("note kit-old-3", b"body\n")
-    assert result.returncode == 0, result.stderr
-    note = lines(result)[1]
-    assert (note["outcome"], note["id"]) == ("replay", "note-old-3")
-
-
-def test_rate_limit_counts_only_recent_kit_notes(relay):
-    fill_requests(relay, 29)
-    fill_requests(relay, 10, prefix="kit-stale-", age_s=2 * 3600)
-    fill_requests(relay, 10, prefix="alert-")
-    assert relay.run("note kit-new", b"body\n").returncode == 0
-
-
-# ─── the dashboard sender ────────────────────────────────────────────────────
-
-DASH = ("dashboard",)
-
-
-def test_dashboard_note_uses_the_dash_prefix(relay):
-    result = relay.run("note dash-20261005-abc", b"proposal: add a thing\n", DASH)
-    assert result.returncode == 0, result.stderr
-    assert lines(result)[1]["outcome"] == "created"
-    assert relay.requests() == ["dash-20261005-abc"]
-    assert "rid=dash-20261005-abc" in relay.logged()
-
-
-def test_each_sender_refuses_the_others_prefix(relay):
-    dash = relay.run("note kit-1", b"body\n", DASH)
-    kit = relay.run("note dash-1", b"body\n")
-    assert dash.returncode == kit.returncode == 64
-    assert "must match dash-" in dash.stderr.decode()
-    assert "must match kit-" in kit.stderr.decode()
+@pytest.mark.parametrize("cmd", ["hold kit-held-abc", "hold kit-held-abc firstmate"])
+def test_the_hold_verb_points_at_note(relay, cmd):
+    result = relay.run(cmd, b"after the trip\n")
+    assert result.returncode == 64
+    assert "hold is folded into note: send the held item as note kit-held-<id>" in (
+        result.stderr.decode()
+    )
     assert relay.calls() == []
 
 
-def test_explicit_kit_argument_is_kits_key(relay):
-    assert relay.run("note kit-1", b"body\n", ("kit",)).returncode == 0
+@pytest.mark.parametrize(
+    ("sender", "rid", "must_match"),
+    [
+        ((), "dash-1", "kit-"),
+        ((), "fs-1", "kit-"),
+        ((), "oc-1", "kit-"),
+        (("dashboard",), "kit-1", "dash-"),
+        (("dashboard",), "kit-held-1", "dash-"),
+        (("finance-sentry",), "dash-1", "fs-"),
+        (("openclaw",), "fs-1", "oc-"),
+        (("devclaw",), "oc-1", "dc-"),
+    ],
+)
+def test_each_sender_refuses_the_others_prefix(relay, sender, rid, must_match):
+    result = relay.run(f"note {rid}", b"body\n", sender)
+    assert result.returncode == 64
+    assert f"must match {must_match}" in result.stderr.decode()
+    assert relay.calls() == []
 
 
 def test_unknown_sender_is_refused_before_anything_runs(relay):
@@ -418,370 +563,214 @@ def test_unknown_sender_is_refused_before_anything_runs(relay):
     assert relay.calls() == []
 
 
-def test_rate_buckets_are_separate(relay):
-    fill_requests(relay, 30, prefix="kit-old-")
-    assert relay.run("note dash-new", b"body\n", DASH).returncode == 0
-    fill_requests(relay, 30, prefix="dash-old-")
-    result = relay.run("note dash-new2", b"body\n", DASH)
-    assert result.returncode == 75
-    assert "rate limit: 31 notes" in result.stderr.decode()
-    assert relay.run("note dash-old-3", b"body\n", DASH).returncode == 0  # replay
-
-
-def test_receipts_are_filtered_to_the_senders_prefix(relay):
-    data = receipts_fixture()
-    data["pending"].append({"id": "p4", "request_id": "dash-a", "body": "d"})
-    data["handled"].append({"id": "hd", "request_id": "dash-h", "body": "d"})
-    data["replies"].append({"id": "hd", "at": "2026-10-05T00:00:00Z", "body": "ok"})
-    (relay.home / "receipts.json").write_text(json.dumps(data))
-    [out] = lines(relay.run("receipts", sender=DASH))
-    assert [n["id"] for n in out["pending"]] == ["p4"]
-    assert [n["id"] for n in out["handled"]] == ["hd"]
-    assert [r["id"] for r in out["replies"]] == ["hd"]
-    [kit] = lines(relay.run("receipts"))
-    assert [n["id"] for n in kit["pending"]] == ["p1"]
-    assert all(r["id"] != "hd" for r in kit["replies"])
-
-
-# ─── the finance-sentry sender ───────────────────────────────────────────────
-
-FS = ("finance-sentry",)
-
-
-def test_finance_sentry_note_uses_the_fs_prefix(relay):
-    result = relay.run("note fs-report-42", b"something broke\n", FS)
-    assert result.returncode == 0, result.stderr
-    assert lines(result)[1]["outcome"] == "created"
-    assert relay.requests() == ["fs-report-42"]
-    assert "rid=fs-report-42" in relay.logged()
+# ─── rate limit ──────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
-    ("sender", "rid", "must_match"),
+    "sender, prefix",
     [
-        (FS, "kit-1", "fs-"),
-        (FS, "dash-1", "fs-"),
-        ((), "fs-1", "kit-"),
-        (DASH, "fs-1", "dash-"),
+        ((), "kit-"),
+        ((), "kit-held-"),
+        (("dashboard",), "dash-"),
+        (("finance-sentry",), "fs-"),
+        (("openclaw",), "oc-"),
+        (("devclaw",), "dc-"),
     ],
 )
-def test_finance_sentry_and_the_other_senders_refuse_each_others_prefix(
-    relay, sender, rid, must_match
-):
-    result = relay.run(f"note {rid}", b"body\n", sender)
-    assert result.returncode == 64
-    assert f"must match {must_match}" in result.stderr.decode()
+def test_rate_limit_refuses_a_new_note_after_thirty_in_an_hour(relay, sender, prefix):
+    relay.sent_already(30, f"{prefix}old-")
+    result = relay.run(f"note {prefix}new", b"body\n", sender)
+    assert result.returncode == 75
+    assert "rate limit: 30 notes in the last hour" in result.stderr.decode()
     assert relay.calls() == []
 
 
-def test_finance_sentry_rate_bucket_is_its_own(relay):
-    fill_requests(relay, 30, prefix="kit-old-")
-    fill_requests(relay, 30, prefix="dash-old-")
-    assert relay.run("note fs-new", b"body\n", FS).returncode == 0
-    fill_requests(relay, 30, prefix="fs-old-")
-    result = relay.run("note fs-new2", b"body\n", FS)
-    assert result.returncode == 75
-    assert "rate limit: 31 notes" in result.stderr.decode()
-    assert relay.run("note fs-old-3", b"body\n", FS).returncode == 0  # replay
-    assert (
-        relay.run("note kit-new", b"body\n").returncode == 75
-    )  # kit's bucket is full too
-
-
-def test_finance_sentry_refuses_a_bad_body_whole(relay):
-    assert relay.run("note fs-empty", b"", FS).returncode == 65
-    assert relay.run("note fs-big", b"x" * 32769, FS).returncode == 65
-    assert relay.requests() == []
-
-
-def test_finance_sentry_receipts_show_only_fs_notes(relay):
-    data = receipts_fixture()
-    data["pending"].append({"id": "p5", "request_id": "fs-report-1", "body": "f"})
-    data["handled"].append({"id": "hf", "request_id": "fs-report-2", "body": "f"})
-    data["replies"].append({"id": "hf", "at": "2026-10-12T00:00:00Z", "body": "ok"})
-    (relay.home / "receipts.json").write_text(json.dumps(data))
-    [out] = lines(relay.run("receipts", sender=FS))
-    assert [n["id"] for n in out["pending"]] == [
-        "p3",
-        "p5",
-    ]  # p3: the fixture's fs- note
-    assert [n["id"] for n in out["handled"]] == ["hf"]
-    assert [r["id"] for r in out["replies"]] == ["hf"]
-    [kit] = lines(relay.run("receipts"))
-    assert all(
-        n["id"] not in ("p3", "p5", "hf") for n in kit["pending"] + kit["handled"]
-    )
-
-
-def test_finance_sentry_can_name_the_main_home(relay):
-    result = relay.run("note fs-report-9 firstmate", b"body\n", FS)
+def test_rate_limit_never_blocks_a_replay(relay):
+    relay.sent_already(30, "kit-old-")
+    relay.add("kit-old-3", "kit")
+    result = relay.run("note kit-old-3", b"body\n")
     assert result.returncode == 0, result.stderr
-    assert relay.requests(relay.main) == ["fs-report-9"]
-    assert relay.requests() == []
+    assert lines(result)[1]["outcome"] == "replay"
 
 
-# ─── the openclaw sender (fleet-gate P16 stops) ──────────────────────────────
+def test_a_delivered_note_counts_against_the_bucket(relay):
+    relay.sent_already(29, "kit-old-")
+    assert relay.run("note kit-thirtieth", b"body\n").returncode == 0
+    assert relay.run("note kit-over", b"body\n").returncode == 75
 
-OC = ("openclaw",)
 
-
-def test_openclaw_note_uses_the_oc_prefix(relay):
-    result = relay.run("note oc-20261108-abc", b"fleet-gate P16 stop\n", OC)
-    assert result.returncode == 0, result.stderr
-    assert lines(result)[1]["outcome"] == "created"
-    assert relay.requests() == ["oc-20261108-abc"]
-    assert "rid=oc-20261108-abc" in relay.logged()
+def test_rate_limit_counts_only_recent_notes(relay):
+    relay.sent_already(29, "kit-old-")
+    relay.sent_already(10, "kit-stale-", age_s=2 * 3600)
+    assert relay.run("note kit-new", b"body\n").returncode == 0
 
 
 @pytest.mark.parametrize(
-    ("sender", "rid", "must_match"),
+    "full, sender, rid",
     [
-        (OC, "kit-1", "oc-"),
-        (OC, "dash-1", "oc-"),
-        (OC, "fs-1", "oc-"),
-        ((), "oc-1", "kit-"),
-        (DASH, "oc-1", "dash-"),
-        (FS, "oc-1", "fs-"),
+        ("kit-old-", ("dashboard",), "dash-new"),
+        ("dash-old-", (), "kit-new"),
+        ("fs-old-", ("openclaw",), "oc-new"),
+        ("oc-old-", ("finance-sentry",), "fs-new"),
+        ("kit-held-old-", (), "kit-new"),
+        ("kit-old-", (), "kit-held-new"),
     ],
 )
-def test_openclaw_and_the_other_senders_refuse_each_others_prefix(
-    relay, sender, rid, must_match
-):
+def test_rate_buckets_are_separate(relay, full, sender, rid):
+    relay.sent_already(30, full)
     result = relay.run(f"note {rid}", b"body\n", sender)
-    assert result.returncode == 64
-    assert f"must match {must_match}" in result.stderr.decode()
-    assert relay.calls() == []
-
-
-def test_openclaw_rate_bucket_is_its_own(relay):
-    fill_requests(relay, 30, prefix="kit-old-")
-    fill_requests(relay, 30, prefix="fs-old-")
-    assert relay.run("note oc-new", b"body\n", OC).returncode == 0
-    fill_requests(relay, 30, prefix="oc-old-")
-    result = relay.run("note oc-new2", b"body\n", OC)
-    assert result.returncode == 75
-    assert relay.run("note oc-old-3", b"body\n", OC).returncode == 0  # replay
-
-
-def test_openclaw_refuses_a_bad_body_whole(relay):
-    assert relay.run("note oc-empty", b"", OC).returncode == 65
-    assert relay.run("note oc-big", b"x" * 32769, OC).returncode == 65
-    assert relay.requests() == []
-
-
-def test_openclaw_receipts_show_only_oc_notes(relay):
-    data = receipts_fixture()
-    data["pending"].append({"id": "p6", "request_id": "oc-1", "body": "o"})
-    data["handled"].append({"id": "ho", "request_id": "oc-2", "body": "o"})
-    data["replies"].append({"id": "ho", "at": "2026-11-08T00:00:00Z", "body": "ok"})
-    (relay.home / "receipts.json").write_text(json.dumps(data))
-    [out] = lines(relay.run("receipts", sender=OC))
-    assert [n["id"] for n in out["pending"]] == ["p6"]
-    assert [n["id"] for n in out["handled"]] == ["ho"]
-    assert [r["id"] for r in out["replies"]] == ["ho"]
-    [kit] = lines(relay.run("receipts"))
-    assert all(n["id"] not in ("p6", "ho") for n in kit["pending"] + kit["handled"])
-
-
-# ─── the home argument ───────────────────────────────────────────────────────
-
-
-def test_no_home_is_the_default_home(relay):
-    result = relay.run("note kit-1", b"body\n")
     assert result.returncode == 0, result.stderr
-    assert relay.requests() == ["kit-1"]
-    assert relay.requests(relay.main) == []
-    assert relay.calls(relay.main) == []
-    assert " home=" not in relay.logged()  # the log line is the one it always was
 
 
-def test_the_default_home_can_be_named(relay):
-    result = relay.run("note kit-1 home", b"body\n")
-    assert result.returncode == 0, result.stderr
-    assert relay.requests() == ["kit-1"]
-    assert relay.requests(relay.main) == []
-    assert "rid=kit-1 " in relay.logged() and " home=home" in relay.logged()
+# ─── environment ─────────────────────────────────────────────────────────────
 
 
-def test_the_main_home_gets_the_note_and_runs_with_its_own_fm_home(relay):
-    body = b"answer export-format: CSV\n"
-    result = relay.run("note dash-1 firstmate", body, DASH)
-    assert result.returncode == 0, result.stderr
-    assert relay.requests(relay.main) == ["dash-1"]
-    [stored] = relay.notes(relay.main)
-    assert stored.read_bytes() == body
-    assert relay.requests() == [] and relay.calls() == []
-    [call] = relay.calls(relay.main)
-    assert call["env"]["FM_HOME"] == str(relay.main)
-    assert set(call["env"]) == {"HOME", "PATH", "LANG", "FM_HOME"}
-    assert "home=firstmate" in relay.logged()
-
-
-def test_the_main_homes_rate_bucket_is_its_own(relay):
-    fill_requests(relay, 30)  # the default home is full
-    assert relay.run("note kit-new firstmate", b"body\n").returncode == 0
-    assert relay.run("note kit-new2", b"body\n").returncode == 75
-
-
-def test_receipts_read_the_named_home(relay):
-    default, main = receipts_fixture(), receipts_fixture()
-    default["home"], main["home"] = str(relay.home), str(relay.main)
-    main["pending"] = [{"id": "m1", "request_id": "kit-main", "body": "m"}]
-    (relay.home / "receipts.json").write_text(json.dumps(default))
-    (relay.main / "receipts.json").write_text(json.dumps(main))
-    [out] = lines(relay.run("receipts firstmate"))
-    assert (out["home"], [n["id"] for n in out["pending"]]) == (str(relay.main), ["m1"])
-    [out] = lines(relay.run("receipts 000000000001 firstmate"))
-    assert out["home"] == str(relay.main)
-    assert relay.calls(relay.main)[-1]["argv"][:3] == [
-        "receipts",
-        "--after",
-        "000000000001",
-    ]
-    assert relay.calls(relay.main)[-1]["env"]["FM_HOME"] == str(relay.main)
-    [out] = lines(relay.run("receipts"))
-    assert out["home"] == str(relay.home)
-
-
-@pytest.mark.parametrize(
-    "home",
-    [
-        "other",  # not in the allowlist
-        "FIRSTMATE",  # exact match only
-        "firstmat",  # no prefix matching
-        "firstmate2",
-        "firstmate-",
-        "..",  # traversal
-        "../firstmate",
-        "firstmate/../home",
-        "/tmp/firstmate",  # a path is never a home
-        "{main}",  # the main home's full path
-        "{default}",  # the default home's full path
-        "~",
-        "$HOME",
-        "firstmate;id",
-        "firstmate`id`",
-        "firstmate%00",
-        "fir\tstmate",
-        "-firstmate",
-        "a" * 80,
-    ],
-)
-@pytest.mark.parametrize("verb", ["note kit-bad", "receipts", "receipts 000000000001"])
-def test_an_unknown_or_hostile_home_is_refused_and_writes_nothing(relay, home, verb):
-    home = home.replace("{main}", str(relay.main)).replace("{default}", str(relay.home))
-    result = relay.run(f"{verb} {home}", b"body\n")
-    assert result.returncode == 64, result.stderr
-    assert result.stderr.decode().startswith("kit-relay: refused: ")
-    assert result.stdout == b""
-    for h in (relay.home, relay.main):
-        assert relay.calls(h) == []
-        assert relay.requests(h) == [] and relay.notes(h) == []
-
-
-def test_a_traversal_cannot_reach_a_home_that_is_not_pinned(relay, tmp_path):
-    other = tmp_path / "other"
-    (other / "bin").mkdir(parents=True)
-    write_exec(other / "bin/fm-inbox.sh", FAKE_INBOX)
-    for cmd in ("note kit-1 ../other", "note kit-1 other", f"note kit-1 {other}"):
-        assert relay.run(cmd, b"body\n").returncode == 64
-    assert relay.calls(other) == [] and not (other / "state").exists()
-
-
-def test_without_a_pinned_second_home_only_the_default_is_named(relay):
-    alone = relay.script_alone
-    assert relay.run("note kit-1 firstmate", b"body\n", script=alone).returncode == 64
-    assert relay.run("receipts firstmate", script=alone).returncode == 64
-    assert relay.calls(relay.main) == [] and relay.calls() == []
-    assert relay.run("note kit-1 home", b"body\n", script=alone).returncode == 0
-    assert relay.requests() == ["kit-1"]
-
-
-def test_too_many_words_are_still_refused(relay):
-    for cmd in (
-        "note kit-1 firstmate extra",
-        "receipts 000000000001 firstmate extra",
-        "receipts firstmate firstmate",
-        "receipts firstmate 000000000001",
-    ):
-        assert relay.run(cmd, b"body\n").returncode == 64, cmd
-    assert relay.calls() == [] and relay.calls(relay.main) == []
-
-
-# ─── environment and exit codes ──────────────────────────────────────────────
-
-
-def test_fm_inbox_gets_only_the_pinned_environment(relay):
+def test_the_launcher_gets_only_the_pinned_environment(relay):
     result = relay.run(
         "note kit-env",
         b"body\n",
-        FM_HOME="/tmp/evil",
-        FM_INBOX_OVERRIDE="/tmp/evil",
+        INFINITARY_DATA="/tmp/evil",
+        INFINITARY_AXI_KEY="/tmp/evil",
         LC_ALL="C",
         AWS_SECRET_ACCESS_KEY="x",
     )
     assert result.returncode == 0, result.stderr
     [call] = relay.calls()
-    assert set(call["env"]) == {"HOME", "PATH", "LANG", "FM_HOME"}
-    assert call["env"]["FM_HOME"] == str(relay.home)
-    assert call["env"]["LANG"] == "C.UTF-8"
-
-
-def test_saved_but_not_announced_exit_passes_through(relay):
-    (relay.home / "note-exit").write_text("3")
-    result = relay.run("note kit-wake", b"body\n")
-    assert result.returncode == 3
-    assert lines(result)[1]["announced"] is False
-    assert "exit=3" in relay.logged()
+    assert call["env"] == {
+        "HOME": relay.env["HOME"],
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+    }
 
 
 # ─── receipts ────────────────────────────────────────────────────────────────
 
 
-def receipts_fixture() -> dict:
-    def note(nid, rid):
-        return {"id": nid, "request_id": rid, "body": f"body of {nid}"}
-
-    return {
-        "schema": "fm-inbox-receipts.v1",
-        "home": "/srv/home",
-        "generated": "2026-10-02T16:51:13Z",
-        "pending": [note("p1", "kit-a"), note("p2", None), note("p3", "fs-x")],
-        "handled": [note(f"h{i}", f"kit-h{i}") for i in range(25)]
-        + [note("h-alert", "alert-1")],
-        "replies": [
-            {"id": "h0", "at": "2026-10-02T16:51:13Z", "body": 'Done: é "quoted"'},
-            {"id": "h-alert", "at": "2026-10-02T16:52:00Z", "body": "not for kit"},
-        ],
-        "reply_cursor": "000000000007",
-    }
-
-
-def test_receipts_show_only_kit_notes_and_their_replies(relay):
-    (relay.home / "receipts.json").write_text(json.dumps(receipts_fixture()))
+def test_receipts_keep_their_shape_with_no_replies(relay):
+    waiting = relay.add("kit-a", "kit")
+    done = relay.add("kit-b", "kit", handled=True)
     result = relay.run("receipts")
     assert result.returncode == 0, result.stderr
     [out] = lines(result)
-    assert out["schema"] == "kit-relay-receipts.v1"
-    assert out["source_schema"] == "fm-inbox-receipts.v1"
-    assert [n["id"] for n in out["pending"]] == ["p1"]
-    assert [n["id"] for n in out["handled"]] == [f"h{i}" for i in range(20)]
-    assert out["replies"] == [receipts_fixture()["replies"][0]]
-    assert out["reply_cursor"] == "000000000007"
-    [call] = relay.calls()
-    assert call["argv"] == [
-        "receipts",
-        "--all-pending",
-        "--all-handled",
-        "--all-replies",
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", out.pop("generated"))
+    at = "2026-12-16T08:00:00.000Z"
+    assert out == {
+        "schema": "kit-relay-receipts.v1",
+        "source_schema": "infinitary-inbox-receipts",
+        "home": "infinitary",
+        "pending": [{"id": waiting, "request_id": "kit-a", "source": "kit", "at": at}],
+        "handled": [
+            {
+                "id": done,
+                "request_id": "kit-b",
+                "source": "kit",
+                "at": at,
+                "handled_at": "2026-12-16T09:02:00.000Z",
+            }
+        ],
+        "replies": [],
+        "reply_cursor": "000000000003",
+    }
+
+
+@pytest.mark.parametrize(
+    "sender, own",
+    [
+        ((), ["kit-a", "kit-held-b"]),
+        (("dashboard",), ["dash-a"]),
+        (("finance-sentry",), ["fs-report-1"]),
+        (("openclaw",), ["oc-a"]),
+        (("devclaw",), ["dc-a"]),
+    ],
+)
+def test_receipts_are_filtered_to_the_senders_prefix(relay, sender, own):
+    for rid in ["kit-a", "kit-held-b", "dash-a", "fs-report-1", "oc-a", "dc-a"]:
+        relay.add(rid, "x")
+    relay.add("alert-1", "grafana", handled=True)
+    [out] = lines(relay.run("receipts", sender=sender))
+    assert [n["request_id"] for n in out["pending"]] == own
+    assert out["handled"] == []
+
+
+def test_receipts_read_every_page(relay):
+    for i in range(130):
+        relay.add(f"kit-n{i}", "kit")
+    [out] = lines(relay.run("receipts"))
+    assert len(out["pending"]) == 130
+    assert out["reply_cursor"] == "000000000130"
+    assert [c["argv"] for c in relay.calls()] == [
+        ["receipts", "--after", "0", "--json"],
+        ["receipts", "--after", "99", "--json"],
     ]
 
 
-def test_receipts_pass_the_cursor_through(relay):
-    (relay.home / "receipts.json").write_text(json.dumps(receipts_fixture()))
-    assert relay.run("receipts 000000000001").returncode == 0
-    [call] = relay.calls()
-    assert call["argv"][:3] == ["receipts", "--after", "000000000001"]
+def test_receipts_read_only_what_is_new_since_the_last_call(relay):
+    """Intent: review finding on this change - the Inbox log is never trimmed."""
+    first = relay.add("kit-a", "kit")
+    relay.add("kit-b", "kit")
+    relay.run("receipts")
+    relay.handle(first)
+    [out] = lines(relay.run("receipts"))
+    assert [n["request_id"] for n in out["pending"]] == ["kit-b"]
+    assert [(n["request_id"], n["handled_at"]) for n in out["handled"]] == [
+        ("kit-a", "2026-12-17T10:00:00.000Z")
+    ]
+    assert [c["argv"][2] for c in relay.calls()] == ["0", "1"]
+
+
+@pytest.mark.parametrize("new_notes", [1, 3], ids=["shorter-log", "as-long-a-log"])
+def test_receipts_start_over_when_the_inbox_log_was_deleted(relay, new_notes):
+    """Intent: review finding on this change - deleting the app's data restarts the log."""
+    relay.add("kit-old", "kit")
+    relay.add("kit-old-done", "kit", handled=True)
+    relay.run("receipts")
+    (relay.state / "inbox.jsonl").unlink()
+    fresh = [f"kit-new{i}" for i in range(new_notes)]
+    for rid in fresh:
+        relay.add(rid, "kit", era=1)
+    [out] = lines(relay.run("receipts"))
+    assert [n["request_id"] for n in out["pending"]] == fresh
+    assert out["handled"] == []
+    assert out["reply_cursor"] == f"{new_notes:012d}"
+
+
+def test_receipts_out_of_time_exit_75_and_the_next_call_resumes(relay):
+    """Intent: review finding on this change - callers give up after 20 s."""
+    for i in range(130):
+        relay.add(f"kit-n{i}", "kit")
+    text = relay.script.read_text()
+    relay.script.write_text(
+        text.replace("readonly RECEIPTS_DEADLINE=12 ", "readonly RECEIPTS_DEADLINE=3 ")
+    )
+    relay.set_mode("stalls-after-first-page")
+    started = time.monotonic()
+    result = relay.run("receipts")
+    assert time.monotonic() - started < 15
+    assert result.returncode == 75
+    assert "did not answer in 3s" in result.stderr.decode()
+    assert result.stdout == b""
+    relay.set_mode("on")
+    [out] = lines(relay.run("receipts"))
+    assert len(out["pending"]) == 130
+    assert relay.calls()[-1]["argv"] == ["receipts", "--after", "99", "--json"]
+
+
+def test_receipts_show_the_twenty_most_recently_handled(relay):
+    for i in range(25):
+        relay.add(f"kit-h{i}", "kit", handled=True)
+    [out] = lines(relay.run("receipts"))
+    stamps = sorted(
+        (f"2026-12-16T09:{(2 * i + 1) % 60:02d}:00.000Z" for i in range(25)),
+        reverse=True,
+    )
+    assert [n["handled_at"] for n in out["handled"]] == stamps[:20]
+
+
+def test_receipts_still_accept_a_cursor(relay):
+    relay.add("kit-a", "kit")
+    result = relay.run("receipts 000000000007")
+    assert result.returncode == 0, result.stderr
+    assert [n["request_id"] for n in lines(result)[0]["pending"]] == ["kit-a"]
 
 
 # ─── the client ──────────────────────────────────────────────────────────────
@@ -835,12 +824,12 @@ def test_client_note_derives_the_request_id_and_sends_the_bytes(
     assert sent == body
 
 
-def test_client_replies_with_and_without_cursor(recording_ssh):
-    result, argv, sent = recording_ssh("replies")
+def test_client_receipts_with_and_without_cursor(recording_ssh):
+    result, argv, sent = recording_ssh("receipts")
     assert result.returncode == 0
     assert argv == ["-F", CONF, "relay", "receipts"]
     assert sent == b""
-    _, argv, _ = recording_ssh("replies", "000000000003")
+    _, argv, _ = recording_ssh("receipts", "000000000003")
     assert argv == ["-F", CONF, "relay", "receipts", "000000000003"]
 
 
@@ -852,8 +841,8 @@ def test_client_replies_with_and_without_cursor(recording_ssh):
         ["note"],
         ["note", "/nonexistent"],
         ["status", "extra"],
-        ["replies", "000000000003", "firstmate", "extra"],
-        ["replies", "firstmate", "000000000003"],
+        ["replies"],
+        ["receipts", "000000000003", "extra"],
     ],
 )
 def test_client_refuses_bad_usage(recording_ssh, tmp_path, args):
@@ -869,57 +858,83 @@ def test_client_refuses_an_empty_body_file(recording_ssh, tmp_path):
     assert argv is None
 
 
-@pytest.mark.parametrize("home", ["fm-vps", "firstmate"])
-def test_client_note_names_an_allowlisted_home(recording_ssh, tmp_path, home):
-    body = b"task: look at the backup job\n"
-    (tmp_path / "body.txt").write_bytes(body)
-    result, argv, sent = recording_ssh("note", str(tmp_path / "body.txt"), home)
-    assert result.returncode == 0, result.stderr
-    assert argv[:4] == ["-F", CONF, "relay", "note"]
-    assert argv[4].startswith("kit-") and argv[5:] == [home]
-    assert sent == body
-
-
-def test_client_note_without_a_home_sends_no_home_argument(recording_ssh, tmp_path):
+@pytest.mark.parametrize("home", ["fm-vps", "firstmate", "nowhere"])
+def test_client_refuses_a_home_word_before_ssh_runs(recording_ssh, tmp_path, home):
     (tmp_path / "body.txt").write_bytes(b"x\n")
-    result, argv, _ = recording_ssh("note", str(tmp_path / "body.txt"))
-    assert result.returncode == 0
-    assert len(argv) == 5  # note <rid>, so the host keeps its default home
+    for args in (("note", str(tmp_path / "body.txt"), home), ("receipts", home)):
+        result, argv, _ = recording_ssh(*args)
+        assert result.returncode == 64, args
+        assert argv is None, args
+        assert "take no home word" in result.stderr
+
+
+def test_client_hold_is_a_kit_held_note(relay, tmp_path):
+    write_exec(relay.bin / "ssh", FAKE_SSH_FORCED)
+    item = tmp_path / "held.txt"
+    item.write_bytes(b"Book the dentist after the trip.\n")
+    result = subprocess.run(
+        [
+            "sh",
+            str(CLIENT),
+            "hold",
+            str(item),
+            "--origin",
+            "telegram 2026-12-17",
+            "--owner",
+            "firstmate",
+            "--class",
+            "life",
+            "--acceptance",
+            "the appointment is booked",
+            "--thread",
+            "dentist",
+            "--fingerprint",
+            "book-dentist",
+        ],
+        env=relay.env,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    out = lines(result)
+    assert out[2] == {
+        "id": "ev-000000000001",
+        "url": "relay.sh receipts",
+        "state": "submitted",
+    }
+    [event] = relay.events()
+    assert event["source"] == "kit-held"
+    assert re.fullmatch(r"kit-held-[0-9a-f]{16}-\d{8}", event["request_id"])
+    assert "fingerprint: book-dentist\n" in event["text"]
+    assert event["text"].endswith("Book the dentist after the trip.")
 
 
 @pytest.mark.parametrize(
-    "home",
+    "drop, owner, code, reason",
     [
-        "other",
-        "FIRSTMATE",
-        "firstmat",
-        "firstmate2",
-        "../firstmate",
-        "firstmate;id",
-        "/home/denys/firstmate",
-        "home",
+        ("--fingerprint", "firstmate", 64, "envelope missing: fingerprint"),
+        ("--thread", "firstmate", 64, "envelope missing: thread"),
+        (None, "kit", 65, "reminder to Kit itself"),
     ],
 )
-def test_client_refuses_a_home_outside_the_allowlist(recording_ssh, tmp_path, home):
-    (tmp_path / "body.txt").write_bytes(b"x\n")
-    result, argv, _ = recording_ssh("note", str(tmp_path / "body.txt"), home)
-    assert result.returncode == 64
-    assert argv is None  # ssh never ran
-    assert "unknown home" in result.stderr
-    for args in (("replies", home), ("replies", "000000000003", home)):
-        result, argv, _ = recording_ssh(*args)
-        assert result.returncode == 64, args
-        assert argv is None
-
-
-def test_client_replies_name_a_home_with_and_without_cursor(recording_ssh):
-    _, argv, sent = recording_ssh("replies", "firstmate")
-    assert argv == ["-F", CONF, "relay", "receipts", "firstmate"]
-    assert sent == b""
-    _, argv, _ = recording_ssh("replies", "000000000003", "firstmate")
-    assert argv == ["-F", CONF, "relay", "receipts", "000000000003", "firstmate"]
-    _, argv, _ = recording_ssh("replies", "000000000003", "fm-vps")
-    assert argv == ["-F", CONF, "relay", "receipts", "000000000003", "fm-vps"]
+def test_client_hold_refuses_before_any_send(
+    recording_ssh, tmp_path, drop, owner, code, reason
+):
+    (tmp_path / "held.txt").write_bytes(b"after the trip\n")
+    flags = {
+        "--origin": "telegram 2026-12-17",
+        "--owner": owner,
+        "--class": "life",
+        "--acceptance": "booked",
+        "--thread": "dentist",
+        "--fingerprint": "book-dentist",
+    }
+    flags.pop(drop, None)
+    args = [word for pair in flags.items() for word in pair]
+    result, argv, _ = recording_ssh("hold", str(tmp_path / "held.txt"), *args)
+    assert result.returncode == code
+    assert reason in result.stderr
+    assert argv is None
 
 
 @pytest.fixture
@@ -993,7 +1008,7 @@ def test_client_through_the_forced_command_sends_once(relay, tmp_path):
     assert created["outcome"] == "created"
     assert replay["outcome"] == "replay"
     assert replay["id"] == created["id"]
-    assert len(relay.notes()) == 1
+    assert len(relay.events()) == 1
 
 
 # ─── the skill and its wiring ────────────────────────────────────────────────
@@ -1162,18 +1177,18 @@ def test_an_enveloped_note_leads_with_the_envelope_and_prints_the_receipt(
     assert note["outcome"] == "created"
     assert out[2] == {
         "id": note["id"],
-        "url": "relay.sh replies fm-vps",
+        "url": "relay.sh receipts",
         "state": "submitted",
     }
-    (saved,) = relay.notes()
-    assert saved.read_text() == (
+    (saved,) = relay.events()
+    assert saved["text"] == (
         "---\n"
         "origin: kit\nowner: firstmate\nclass: dev\n"
         "fingerprint: backup-nightly\n"
         "acceptance: the nightly backup is confirmed\n"
         "thread: backup-nightly\n"
         "---\n"
-        "Did the nightly backup run?\n"
+        "Did the nightly backup run?"
     )
 
 
@@ -1188,8 +1203,7 @@ def test_a_second_note_on_the_same_thread_returns_the_first_receipt_working(
     assert second[2]["id"] == first[2]["id"]
     assert second[2]["state"] == "working"
     assert second[1]["outcome"] == "replay"
-    assert len(relay.notes()) == 1
-    assert len(relay.requests()) == 1
+    assert len(relay.events()) == 1
 
 
 def test_a_different_thread_is_a_second_note(relay, tmp_path):
@@ -1198,7 +1212,7 @@ def test_a_different_thread_is_a_second_note(relay, tmp_path):
     second = lines(_enveloped(relay, tmp_path, *other))
     assert second[2]["id"] != first[2]["id"]
     assert second[2]["state"] == "submitted"
-    assert len(relay.notes()) == 2
+    assert len(relay.events()) == 2
 
 
 def test_the_thread_defaults_to_the_bodys_digest(relay, tmp_path):
@@ -1207,13 +1221,7 @@ def test_the_thread_defaults_to_the_bodys_digest(relay, tmp_path):
     again = lines(_enveloped(relay, tmp_path, *no_thread))
     assert again[2]["id"] == first[2]["id"] and again[2]["state"] == "working"
     thread = hashlib.sha256(b"Did the nightly backup run?\n").hexdigest()[:16]
-    assert f"thread: kit-{thread}\n" in relay.notes()[0].read_text()
-
-
-def test_the_receipt_names_the_home_it_went_to(relay, tmp_path):
-    out = lines(_enveloped(relay, tmp_path, "firstmate", *ENVELOPE))
-    assert out[2]["url"] == "relay.sh replies firstmate"
-    assert len(relay.notes(relay.main)) == 1 and not relay.notes()
+    assert f"thread: kit-{thread}\n" in relay.events()[0]["text"]
 
 
 @pytest.mark.parametrize("field", ["--origin", "--owner", "--class", "--acceptance"])
@@ -1226,21 +1234,21 @@ def test_a_note_missing_an_envelope_field_is_refused_and_nothing_is_sent(
     r = _enveloped(relay, tmp_path, *args)
     assert r.returncode == 64
     assert f"envelope missing: {field[2:]}" in r.stderr.decode()
-    assert not relay.notes() and not relay.calls()
+    assert not relay.calls()
 
 
 def test_a_note_with_an_unknown_class_or_flag_is_refused(relay, tmp_path):
     bad = [*ENVELOPE[:5], "weather", *ENVELOPE[6:]]
     assert _enveloped(relay, tmp_path, *bad).returncode == 64
     assert _enveloped(relay, tmp_path, *ENVELOPE, "--priority", "high").returncode == 64
-    assert not relay.notes()
+    assert not relay.calls()
 
 
-def test_an_enveloped_note_not_yet_announced_still_gets_its_receipt(relay, tmp_path):
-    (relay.home / "note-exit").write_text("3")
+def test_an_enveloped_note_to_a_closed_app_exits_75_with_no_receipt(relay, tmp_path):
+    relay.set_mode("closed")
     r = _enveloped(relay, tmp_path, *ENVELOPE)
-    assert r.returncode == 3
-    assert lines(r)[2]["state"] == "submitted"
+    assert r.returncode == 75
+    assert r.stdout == b""
 
 
 def test_a_failed_send_prints_no_receipt(recording_ssh, tmp_path):
@@ -1255,4 +1263,4 @@ def test_a_note_without_the_envelope_is_unchanged(relay, tmp_path):
     assert r.returncode == 0, r.stderr
     out = lines(r)
     assert len(out) == 2 and out[1]["outcome"] == "created"
-    assert relay.notes()[0].read_bytes() == b"Did the nightly backup run?\n"
+    assert relay.events()[0]["text"] == "Did the nightly backup run?"
