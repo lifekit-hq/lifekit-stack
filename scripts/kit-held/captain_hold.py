@@ -3,9 +3,8 @@
 
 `Hub` wraps `fm-captain-hold.sh` and `tasks-axi` (every call a subprocess, so the
 home's own gates apply); `one_line`, `slug` and `item_id` are the small text
-helpers its callers build item ids and one-line reasons with. Shared by
-scripts/kit-held/kit_held.py (Kit's held items) and scripts/unrouted/unrouted.py
-(the hub check); installed beside kit_held.py by
+helpers its callers build item ids and one-line reasons with. Used by
+scripts/kit-held/kit_held.py (Kit's held items); installed beside it by
 scripts/kit-relay/install-kit-relay.sh. Not a command: nothing here runs on its own.
 """
 
