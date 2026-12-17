@@ -21,6 +21,10 @@
 # switched off: the same request id is safe to send again, because the Inbox
 # records a request id once.
 #
+# infinitary-axi takes a note's words as an argument only, so while a note is in
+# flight (up to AXI_TIMEOUT) they are on the command line, which every local
+# account can read in /proc.
+#
 # decide's <home> is the basename of one of the homes pinned below for it,
 # matched exactly; a client never supplies a path. note and receipts take no home.
 #

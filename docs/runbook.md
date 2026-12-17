@@ -1789,6 +1789,12 @@ The key reaches firstmate as the owner: any process in the gateway that can read
 send a note. `from=`, the verbs, the rate limit, the `kit-` request ids, the Inbox `source`
 and the log line bound that; they do not close it.
 
+A note's words are not private from the box's own accounts. `infinitary-axi note` takes them
+as an argument only, so they sit on the command line of `timeout`, the launcher and its `curl`
+for as long as the note is in flight (up to 15 s), and `/proc` here has no `hidepid`: any local
+account, the CI runner's included, can read them in `/proc/<pid>/cmdline`. This goes away once
+the command can read the words from stdin or a file and the relay uses that.
+
 The Inbox is off until the owner turns it on in the Infinitary app (Settings, Integrations),
 and it answers only while the app is running as the admin account (`ADMIN_USER`, the account
 whose `authorized_keys` holds these keys). Until both hold, every note exits 75.
