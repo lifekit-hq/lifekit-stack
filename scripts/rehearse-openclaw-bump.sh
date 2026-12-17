@@ -483,28 +483,47 @@ write_summary() {
   fi
 }
 
-# While the state database is under the gateway's offline sqlite maintenance,
-# the doctor's memory-provenance check cannot open it and reports "undergoing
-# offline maintenance" instead of a result. That is a race with a background
-# process, not a finding about the bump: wait it out, bounded, and never
-# tolerate it - a lint that still shows it after LINT_WAIT seconds is red.
+# A read-only open of the state database fails at once, instead of waiting,
+# while another process holds its transient sqlite-maintenance schema lease
+# (openclaw/openclaw#196718). In the rehearsal that holder is a helper process
+# of the same CLI run: the error names it "alive on this host", which OpenClaw
+# only says for a process in the caller's own container and pid namespace. The
+# doctor's memory-provenance check words it "undergoing offline maintenance";
+# on 2026.12.10 a config read words it "schema lock held by sqlite-maintenance
+# process", which the doctor reports as core/doctor/final-config-validation and
+# `config validate` as an invalid config. Neither is a finding about the bump:
+# re-run the lint and the validate until the message is gone, bounded, and
+# never tolerate it - a result that still shows it after LINT_WAIT seconds is
+# red with <step>-state-maintenance-timeout.
 LINT_WAIT="${LINT_WAIT:-600}"
 LINT_POLL="${LINT_POLL:-15}"
+STATE_LEASE_RACE='undergoing offline maintenance|schema lock held by sqlite-maintenance process'
 
-run_lint() {
-  local sfx="$1" cfg="$2" ws="$3" sec="$4" out start
+# run_past_state_lease <step> <stdout-file> <stderr-file> -- <command...>
+# Returns the last run's exit code; the step's stdout file is the last run's.
+run_past_state_lease() {
+  local step="$1" out="$2" err="$3" start rc
+  shift 4
   start="$(date +%s)"
   while :; do
-    LINT_RC=0
-    oc "${cfg}" "${ws}" "${sec}" "${sfx}" -- doctor --json >"${DEST}/lint.json" 2>"${DEST}/lint.err" || LINT_RC=$?
-    grep -q 'undergoing offline maintenance' "${DEST}/lint.json" || break
+    rc=0
+    "$@" >"${out}" 2>"${err}" || rc=$?
+    grep -qE "${STATE_LEASE_RACE}" "${out}" || break
     if (($(date +%s) - start >= LINT_WAIT)); then
-      RED+=("lint-state-maintenance-timeout")
+      RED+=("${step}-state-maintenance-timeout")
       break
     fi
-    say "doctor lint raced offline state maintenance; retrying in ${LINT_POLL}s (gives up after ${LINT_WAIT}s)"
+    say "${step} raced a state database maintenance lease; retrying in ${LINT_POLL}s (gives up after ${LINT_WAIT}s)"
     sleep "${LINT_POLL}"
   done
+  return "${rc}"
+}
+
+run_lint() {
+  local sfx="$1" cfg="$2" ws="$3" sec="$4" out
+  LINT_RC=0
+  run_past_state_lease lint "${DEST}/lint.json" "${DEST}/lint.err" -- \
+    oc "${cfg}" "${ws}" "${sec}" "${sfx}" -- doctor --json || LINT_RC=$?
   out="$(classify "${DEST}/lint.json")"
   if [[ "${out}" == PARSE_ERROR ]]; then
     RED+=("lint-unparseable")
@@ -597,8 +616,13 @@ else
 
   say "config validate on the migrated copy"
   VALIDATE_RC=0
-  oc_copy config validate --json >"${DEST}/config-validate.json" 2>"${DEST}/config-validate.err" || VALIDATE_RC=$?
-  ((VALIDATE_RC == 0)) || RED+=("config-invalid-exit-${VALIDATE_RC}")
+  run_past_state_lease validate "${DEST}/config-validate.json" "${DEST}/config-validate.err" -- \
+    oc_copy config validate --json || VALIDATE_RC=$?
+  # A validate that never got past the lease already named its timeout; it
+  # read no config, so it says nothing about the config being invalid.
+  if ((VALIDATE_RC != 0)) && ! grep -qE "${STATE_LEASE_RACE}" "${DEST}/config-validate.json"; then
+    RED+=("config-invalid-exit-${VALIDATE_RC}")
+  fi
 
   say "gateway must start on the migrated copy"
   START_RC=0

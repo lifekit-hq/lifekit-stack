@@ -125,13 +125,20 @@ file there fails the migration with ENOTDIR (the 2026-09-29 cleanup). On
 changed"), because a copy can't keep the archived registry's inode. The live
 record is intact, and 2026.9.6 reports this as an advisory warning.
 
-The doctor lint can race the gateway's offline sqlite maintenance on the copy:
-its memory-provenance check then cannot open the state database and reports
-"undergoing offline maintenance" (a `core/doctor/memory-provenance` finding at
-an agent workspace directory, not a file). That is a race, not a bump result, so
-the script re-runs the lint every `LINT_POLL` s (default 15) until the message is
-gone and goes red with `lint-state-maintenance-timeout` after `LINT_WAIT` s
-(default 600). The finding is never tolerated, by path or message.
+The doctor lint and `config validate` can race a transient sqlite-maintenance
+lease on the copy's state database, held by a helper process of the same CLI
+run (the error calls the holder "alive on this host", which OpenClaw says only
+for a process in the caller's own container). A read-only open then fails at
+once instead of waiting (openclaw/openclaw#196718). The memory-provenance check
+reports "undergoing offline maintenance" (a `core/doctor/memory-provenance`
+finding at an agent workspace directory, not a file); on 2026.12.10 a config
+read reports "schema lock held by sqlite-maintenance process", which the lint
+shows as `core/doctor/final-config-validation[valid-config]` at `<root>` and
+`config validate` as an invalid config. That is a race, not a bump result, so
+the script re-runs the lint or the validate every `LINT_POLL` s (default 15)
+until the message is gone, and goes red with `lint-state-maintenance-timeout`
+or `validate-state-maintenance-timeout` after `LINT_WAIT` s (default 600). The
+race is never tolerated, by path or message.
 
 Skill/vault/compose changes without an OpenClaw bump deploy the same way:
 merge to `main`, CI deploys. Direct on the VPS only when CI is down:

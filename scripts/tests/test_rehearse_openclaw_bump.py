@@ -67,7 +67,11 @@ case "$args" in
       echo '{"present":true,"holders":["holder 7 at host/pid-ns 1"],"confirmation":"fp-1234","command":"x"}'
     fi
     exit 0 ;;
-  *" config validate "*) exit "${STUB_VALIDATE_RC:-0}" ;;
+  *" config validate "*)
+    n=$(cat "$STUB_STATE/validate-calls" 2>/dev/null || echo 0); n=$((n + 1))
+    echo "$n" > "$STUB_STATE/validate-calls"
+    if [ "$n" -le "${STUB_VALIDATE_BUSY_CALLS:-0}" ]; then cat "$STUB_STATE/validate-busy.json"; exit 1; fi
+    exit "${STUB_VALIDATE_RC:-0}" ;;
   *" exec "*) exit "${STUB_HEALTH_RC:-0}" ;;
   *" --session-sqlite "*) exit "${STUB_SQLITE_RC:-0}" ;;
   *" doctor --json "*)
@@ -170,6 +174,34 @@ MAINTENANCE_RACE = {
     "undergoing offline maintenance by sqlite-maintenance process 4242, started "
     "2026-12-04T09:56:40Z; retry when it finishes.",
     "path": "/home/node/.openclaw/agents/kit/workspace",
+}
+# The same lease race as a config read words it (the 2026.12.10 rehearsals,
+# openclaw/openclaw#196718): the holder is a helper of the same CLI run.
+SCHEMA_LOCK_MESSAGE = (
+    "read failed at /home/node/.openclaw/openclaw.json: StateDatabaseAccessError: "
+    "OpenClaw state has a schema lock held by sqlite-maintenance process 57, started "
+    "2026-12-17T12:46:04.035Z; retry when it finishes. For update progress, run "
+    "`openclaw update status --json`. Database: /home/node/.openclaw/state/openclaw.sqlite. "
+    "holder 57 at d5a13d5839ac/pid-ns 4026534329, last renewed 0 s ago. "
+    "The holder 57 is alive on this host, stop it first."
+)
+SCHEMA_LOCK_RACE = {
+    "checkId": "core/doctor/final-config-validation",
+    "severity": "error",
+    "message": SCHEMA_LOCK_MESSAGE,
+    "path": "<root>",
+    "requirement": "valid-config",
+}
+# `config validate --json` (exit 1) on the same race.
+VALIDATE_SCHEMA_LOCK = {
+    "ok": False,
+    "error": {
+        "type": "cli_error",
+        "message": "OpenClaw config is invalid: ~/.openclaw/openclaw.json",
+    },
+    "valid": False,
+    "path": "/home/node/.openclaw/openclaw.json",
+    "issues": [{"path": "<root>", "message": SCHEMA_LOCK_MESSAGE}],
 }
 CLEAN_LINT = {
     "findings": [
@@ -574,10 +606,13 @@ def lint_calls(rig):
     return [c for c in docker_calls(rig) if " doctor --json" in f" {c} "]
 
 
-def test_lint_waits_out_offline_state_maintenance(rig):
-    (rig["state"] / "lint-busy.json").write_text(
-        json.dumps({"findings": [MAINTENANCE_RACE]})
-    )
+@pytest.mark.parametrize(
+    "race",
+    [MAINTENANCE_RACE, SCHEMA_LOCK_RACE],
+    ids=["offline-maintenance", "schema-lock"],
+)
+def test_lint_waits_out_offline_state_maintenance(rig, race):
+    (rig["state"] / "lint-busy.json").write_text(json.dumps({"findings": [race]}))
     out = run(
         rig,
         extra_env={
@@ -593,10 +628,16 @@ def test_lint_waits_out_offline_state_maintenance(rig):
     assert "pointer_provenance=1" in out.stdout  # the verdict is the third run's
 
 
-def test_lint_that_never_leaves_maintenance_is_red_after_the_wait(rig):
-    (rig["state"] / "lint-busy.json").write_text(
-        json.dumps({"findings": [MAINTENANCE_RACE]})
-    )
+@pytest.mark.parametrize(
+    ("race", "fid"),
+    [
+        (MAINTENANCE_RACE, "core/doctor/memory-provenance"),
+        (SCHEMA_LOCK_RACE, "core/doctor/final-config-validation[valid-config]"),
+    ],
+    ids=["offline-maintenance", "schema-lock"],
+)
+def test_lint_that_never_leaves_maintenance_is_red_after_the_wait(rig, race, fid):
+    (rig["state"] / "lint-busy.json").write_text(json.dumps({"findings": [race]}))
     out = run(
         rig,
         extra_env={
@@ -607,7 +648,7 @@ def test_lint_that_never_leaves_maintenance_is_red_after_the_wait(rig):
     )
     assert out.returncode == 1
     assert "lint-state-maintenance-timeout" in out.stdout
-    assert "untolerated finding ids: core/doctor/memory-provenance" in out.stdout
+    assert f"untolerated finding ids: {fid}" in out.stdout
     assert 2 <= len(lint_calls(rig)) <= 4  # bounded: it gave up, it did not spin
     assert rig["dest"].is_dir()  # the red copy is kept for inspection
 
@@ -724,10 +765,59 @@ def test_migrated_copy_is_validated_and_gateway_started_on_the_copy(rig):
     assert "config-validate=0 gateway-start=0" in r.stdout
 
 
+def validate_calls(rig):
+    return [c for c in calls(rig) if " config validate " in f" {c} "]
+
+
 def test_invalid_migrated_config_is_red(rig):
-    r = run(rig, extra_env={"STUB_VALIDATE_RC": "1", "PROBE_WAIT": "4"})
+    r = run(
+        rig,
+        extra_env={
+            "STUB_VALIDATE_RC": "1",
+            "PROBE_WAIT": "4",
+            "LINT_WAIT": "60",
+            "LINT_POLL": "1",
+        },
+    )
     assert r.returncode == 1
     assert "config-invalid-exit-1" in r.stdout
+    assert len(validate_calls(rig)) == 1  # a real rejection is not retried
+
+
+def test_validate_waits_out_the_schema_lock_race(rig):
+    (rig["state"] / "validate-busy.json").write_text(json.dumps(VALIDATE_SCHEMA_LOCK))
+    r = run(
+        rig,
+        extra_env={
+            "STUB_VALIDATE_BUSY_CALLS": "2",
+            "LINT_WAIT": "60",
+            "LINT_POLL": "1",
+            "PROBE_WAIT": "4",
+        },
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(validate_calls(rig)) == 3  # two raced runs, then the clean one
+    assert "validate raced a state database maintenance lease" in r.stderr
+    assert "config-validate=0" in r.stdout
+    assert "config-invalid" not in r.stdout
+
+
+def test_validate_that_never_leaves_the_schema_lock_is_red_after_the_wait(rig):
+    (rig["state"] / "validate-busy.json").write_text(json.dumps(VALIDATE_SCHEMA_LOCK))
+    r = run(
+        rig,
+        extra_env={
+            "STUB_VALIDATE_BUSY_CALLS": "999",
+            "LINT_WAIT": "2",
+            "LINT_POLL": "1",
+            "PROBE_WAIT": "4",
+        },
+    )
+    assert r.returncode == 1
+    assert "red because: validate-state-maintenance-timeout" in r.stdout
+    assert "config-invalid" not in r.stdout  # it never read the config
+    assert 2 <= len(validate_calls(rig)) <= 4  # bounded: it gave up, it did not spin
+    assert rig["dest"].is_dir()  # the red copy is kept for inspection
 
 
 def test_gateway_that_never_answers_is_red_and_container_removed(rig):
