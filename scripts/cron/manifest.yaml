@@ -205,6 +205,8 @@ jobs:
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
   # Successful pulse runs take 100-170 s: 300 s is about 1.75x the slowest.
+  # It bounds the turn only: the gate's 30 s and the agent setup's 60 s are
+  # OpenClaw's fixed limits (docs/runbook.md, "When a ledger-pulse run times out").
   - name: ledger-pulse
     create: false
     turn:

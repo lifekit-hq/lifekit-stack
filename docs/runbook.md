@@ -533,6 +533,19 @@ the stored script differs; the same script converges the row's failure alert (`-
 gated run: `openclaw cron run <id> --expect-final --json` (afternoon runs with nothing pending report no run). **Undo:**
 `openclaw cron edit <id> --clear-trigger`, and keep the script from re-adding it (revert this change).
 
+**When a ledger-pulse run times out.** The row's `timeoutSeconds` (300) bounds only the agent turn. The two
+stages before it run under OpenClaw's own fixed limits, which no job field sets (the same in 2026.12.10 and
+2026.12.14): the gate's trigger evaluation gets 30 s, and that includes the gateway preparing the finance
+agent's runtime before `gate.js` starts (`cron trigger evaluation failed (timeout): code mode timeout
+exceeded`); the agent's setup gets 60 s before its runner starts (`cron: isolated agent setup timed out before
+runner start`). Raising `timeoutSeconds` does not reach either stage. On a healthy gateway the gate's first
+finance-sentry call lands 2-24 s after the slot and its own two calls take about 1 s, so the gateway's
+preparation is what uses up the 30 s. Read the error with `openclaw cron runs <id> --json` as the gateway admin
+(the finance agent cannot see its own runs). If finance-sentry logged no `ledger-pulse-gate` session for that
+slot, the gate never ran: look at the gateway's load (main-thread stall lines in its log, host swap, other
+gated rows failing in the same window; issue 899). OpenClaw retries a timed-out trigger after 30 s, 1 min and
+5 min, then leaves the row for its next slot.
+
 **The model for recurring jobs and the deploy smoke turn.** One model, defined once: `agents.defaults.model.primary`
 in `compose/openclaw-gateway/platform.patch.json`, the same file as `modelPolicy.allow`. `scripts/lib/cron-model.sh`
 (`cron_model`) reads it and refuses a model that is not on the allow list. The deploy smoke turn
