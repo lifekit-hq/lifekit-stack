@@ -7829,7 +7829,7 @@ and goes red on anything off its "Public Funnel allowlist" (below).
    It writes the token once to the owner-only file
    `~/.config/lifekit/learn-mcp.token` (mode 0600). It hands the token on stdin
    to `scripts/set-secret.sh master LEARN_MCP_TOKEN`, which opens the secrets
-   PR with auto-merge, and prints the token nowhere.
+   PR without merging it, and prints the token nowhere.
 2. After that PR merges, render the env and redeploy:
    `sudo bash scripts/secrets/render-stack-env.sh`, then re-run the CI deploy.
    Then `docker compose -p learn-mcp ps` should show the service healthy.
@@ -8208,7 +8208,7 @@ Expect the assistants to be down for the length of that one-shot.
 from your PC (the operator key lives there): `scripts/set-secret.sh gateway
 ANTHROPIC_API_KEY`. It asks for the value with a hidden prompt (or reads it from
 stdin), swaps it into the SOPS file without any plaintext touching disk or argv,
-runs the secrets tests, opens the PR and enables merge on green. The OpenClaw
+runs the secrets tests and opens the PR; the merge waits for your click. The OpenClaw
 deploy after the merge runs `openclaw secrets reload`; then check it:
 
 ```bash

@@ -13,7 +13,9 @@
 # argument, so it is not used; instead the file is decrypted into a pipe,
 # the one line is swapped in bash memory, and the result is re-encrypted from
 # a pipe straight into the file. Then: the secrets tests, a branch, a commit,
-# a PR with auto-merge on green, and the next steps. Needs bash, sops, git, gh.
+# a PR, and the next steps. It stops at the open PR and never merges or arms
+# auto-merge: a merge that changes secrets waits for the owner's click.
+# Needs bash, sops, git, gh.
 #
 # Test hooks (not for operators): SET_SECRET_ROOT (repo root),
 # SET_SECRET_TEST_CMD (replaces the pytest run).
@@ -90,7 +92,7 @@ unset NEW VALUE
 printf '%s\n' "${ENC}" >"${FILE}"
 unset ENC
 
-# --- tests, commit, PR, auto-merge -------------------------------------------
+# --- tests, commit, PR -------------------------------------------------------
 if [[ -n "${SET_SECRET_TEST_CMD:-}" ]]; then
   bash -c "${SET_SECRET_TEST_CMD}"
 elif [[ -x .venv/bin/python ]]; then
@@ -105,12 +107,11 @@ git push --quiet -u origin "${BRANCH}"
 PR_URL="$(gh pr create --base main --head "${BRANCH}" \
   --title "chore(secrets): rotate ${NAME}" \
   --body "Rotates ${NAME} in ${FILE}. Only the encrypted file changes; the value is in no description, commit or log.")"
-gh pr merge "${PR_URL}" --auto --squash
-
 cat <<EOF
 
-${NAME} is in place on ${BRANCH}; merge is enabled for when CI is green:
+${NAME} is in place on ${BRANCH}:
   ${PR_URL}
+The merge waits for the owner's click on the merge card.
 
 EOF
 if [[ "${CLASS}" == gateway ]]; then

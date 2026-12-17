@@ -14,7 +14,7 @@
 #      the one place the owner copies the value from, into the claude.ai
 #      connector's `Authorization: Bearer` header;
 #   2. hands them on stdin to scripts/set-secret.sh master LEARN_MCP_TOKEN,
-#      which re-encrypts secrets/lifekit.env.sops and opens an auto-merging PR.
+#      which re-encrypts secrets/lifekit.env.sops and opens a PR for the owner to merge.
 # The same command rotates: the old value stops working once the new one is
 # rendered and learn-mcp is recreated (the steps it prints last).
 # docs/runbook.md "learn-mcp (the study coach's connector)".
