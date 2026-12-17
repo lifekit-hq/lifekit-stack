@@ -41,8 +41,8 @@ BK_MARK="$(mark bk)"
   --primary-color "${LK_LIGHT}" --dark-primary-color "${LK_DARK}" \
   --clear-terms-links
 
-# The sign-in gate fronts the lifekit dashboard with one
-# Logto client, so both show the lifekit mark.
+# The sign-in gate fronts the lifekit dashboard and OpenClaw's Control UI with
+# one Logto client, so both show the lifekit mark.
 "${ADMIN[@]}" set-app-sign-in-exp "${GATE_APP}" --if-exists --display-name "lifekit" \
   --logo-url "${LK_MARK}" --dark-logo-url "${LK_MARK}" \
   --primary-color "${LK_LIGHT}" --dark-primary-color "${LK_DARK}"

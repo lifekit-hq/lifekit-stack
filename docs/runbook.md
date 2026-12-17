@@ -6320,7 +6320,7 @@ browser: it must still send an unsigned-in visit to Logto and back.
 
 The Logto sign-in page shows each application's own mark and primary color:
 the lifekit mark in Indigo `#4f46e5` for the sign-in gate (the dashboard
-shares that one Logto client), the fs mark in Petrol `#175a6d` for
+and OpenClaw's Control UI share that one Logto client), the fs mark in Petrol `#175a6d` for
 finance-sentry's client, the bk mark in Violet `#7c3aed` for basket's client
 (no dark primary picked yet), the tenant default (lifekit mark, Indigo) for
 anything else. Logto's per-application sign-in experience carries the logo and color;
