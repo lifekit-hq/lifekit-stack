@@ -5751,6 +5751,69 @@ reboots too. Docker's and Tailscale's tables are untouched either way.
 `sudo bash scripts/host-firewall.sh` installs and reloads with no rollback;
 it is meant for the fresh box `bootstrap-vps.sh` sets up.
 
+## Guard hook (production and secret files)
+
+`scripts/guard/lifekit-guard.mjs` is a Claude Code `PreToolUse` hook. Before a crewmate
+deletes production data, changes the host outside a deploy or reads a secret file, it
+answers `ask`, so Infinitary raises a consent card for that exact call. It never answers
+`deny` or exits 2. A read-only command prints nothing and runs with no card.
+
+It asks on:
+
+- **Data deletion:** `docker volume rm|prune` outside the cache volumes
+  (`devclaw-toolchains-*`, `*nuget*`, `*pnpm-store*`), `docker system prune --volumes`,
+  `docker compose down -v`, and `rm -r`, `mv`, `truncate`, `shred`, `find -delete` or a bare
+  `>` redirect under `/var/lib/docker/volumes`, `/var/lib/lifekit`, `/srv/openclaw`,
+  `/srv/memory`, `/srv/google-workspace-mcp` and `/srv/lifekit`.
+- **Host change:** `docker stop|restart|rm|kill` and `docker compose down|stop|restart|rm`
+  (unless the container or project is a throwaway: `devclaw-*`, `nm-*`, `tmp-*`, a
+  non-default `DOCKER_HOST`), `systemctl stop|restart|disable|mask`, `reboot`, `shutdown`,
+  `mkfs`, `dd of=/dev/...`, `tailscale serve` and `funnel`, and `sudo -i`.
+- **Secret read:** reading, copying or decoding `/srv/lifekit-secrets`, `~/.config/sops`,
+  `~/.ssh` (not `*.pub`, `known_hosts`), `~/.config/lifekit`, `~/.claude/.credentials.json`,
+  `/etc/shadow`, `/etc/gshadow`, `/root/.ssh`, `/proc/*/environ`; `sops -d` of the stack's
+  `secrets/` files; the `Read` and `Grep` tools on those paths; a recursive `tar`, `rsync`,
+  `rg` or `grep -r` of a directory that holds one. Also under `sudo`.
+
+Commands are split the way the shell splits them: `bash -c`, `eval`, `$(...)`, heredocs and
+here-strings fed to a shell, and the commands an inline `python3 -c` or `node -e` script
+visibly runs. The lists are the `POLICY` object at the top of the script.
+
+**It stops mistakes, not a determined agent.** The crewmate account has passwordless sudo and
+the hook reads only the command text. A script it writes to disk and runs, a variable built
+from pieces, an encoded payload or a tool the hook does not match walks past it. A crewmate
+that means to get around it can. The consent card guards against the careless
+`docker volume rm` or the `cat` of a key file, which is what the fleet's own logs show.
+
+**Why a script, not destructive_command_guard.** It was evaluated first
+(github.com/Dicklesworthstone/destructive_command_guard, v0.18.1). It can answer `ask` per
+rule and has a Windows build, but it judges `Bash` calls only, so the `Read` and `Grep` tools
+on `~/.ssh` stay open; it keeps no list of secret paths or data roots, so each would be a
+hand-written regex in a custom pack; it has no `~`, `$HOME` or `cd` tracking; and it is a
+compiled binary to install and keep current on two computers, one of them behind cmd.exe.
+The script is one dependency-free file that does all three.
+
+**Install on lifekit-vps** (as the `denys` account, from a checkout of this repo):
+
+```bash
+node scripts/guard/install.mjs --check   # reports; exit 1 when something is missing
+node scripts/guard/install.mjs           # copies the hook, adds one PreToolUse entry
+```
+
+The installer reads `~/.claude/settings.json`, adds the entry only when absent, keeps every
+other key, and writes a `.bak-lifekit-guard` copy first, so a concurrent edit of the file
+(another hook) merges instead of being overwritten. It does nothing in Infinitary until the
+captain turns it on: Settings, General, Hooks, Turn on for the `lifekit-guard` row. Turning it
+on keeps a copy, which then runs; re-run the installer after a change to the hook and turn
+it on again.
+
+**The PC.** Infinitary runs a hook on the computer that runs the crewmate, through
+`cmd.exe` on Windows, and a hook that cannot start stops every call there. The command is
+`node ~/.claude/hooks/lifekit-guard.mjs`: node is the only program it needs, the file
+names no shell syntax and reads home from `os.homedir()`. Check `where node` on the PC
+before turning the hook on there; a PC task that still runs after turning it on is the proof.
+The hook fails open on its own error or unreadable input (exit 0, a note on stderr).
+
 ## Identity provider (Logto)
 
 Compose project `identity` (`compose/identity/`) is the org sign-in: Logto

@@ -91,6 +91,19 @@ jobs:
             -v "$GITHUB_WORKSPACE/compose/notify-relay:/app:ro" -w /app \
             node:22-trixie-slim node --test
 
+  guard-tests:
+    name: Tests (guard hook)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The guard hook and its installer are dependency-free node, like notify-relay.
+      - name: Run guard hook tests
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE/scripts/guard:/app:ro" -w /app \
+            node:22-trixie-slim node --test
+
   gitleaks-full:
     name: Gitleaks full-history scan
     uses: lifekit-hq/.github/.github/workflows/secrets-scan.yml@v1
@@ -188,7 +201,7 @@ jobs:
 
   deploy:
     name: Deploy to VPS
-    needs: [lint, pytest, notify-relay-tests, gitleaks-full, secrets-gateway-decrypt]
+    needs: [lint, pytest, notify-relay-tests, guard-tests, gitleaks-full, secrets-gateway-decrypt]
     # main only: Weekly Release dispatches this workflow on the release-please branch to
     # get the required checks onto the release PR (#176), and that must never deploy.
     # `changes` is skipped on every non-PR event, and GitHub skips a job whose
