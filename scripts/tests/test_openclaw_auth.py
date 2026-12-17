@@ -1114,6 +1114,22 @@ def test_usage_extract_treats_a_missing_agents_directory_as_no_usage(tmp_path):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node not installed")
+    # The script runs on the gateway image's Node, which has node:sqlite. A host
+    # Node older than 22.13 (Debian 13's Node 20) cannot load it without a flag,
+    # so the script would fail before it reads the agents directory at all.
+    probe = subprocess.run(
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            'console.log(process.version); await import("node:sqlite")',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if "ERR_UNKNOWN_BUILTIN_MODULE" in probe.stderr:
+        pytest.skip(f"node {probe.stdout.strip()} has no node:sqlite")
     script = DIR / "usage-extract.mjs"
 
     def run(root):
