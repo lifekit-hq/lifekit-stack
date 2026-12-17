@@ -63,6 +63,18 @@ openclaw_compose() {
   docker compose -p "${OPENCLAW_PROJECT}" --env-file "${ENV_FILE}" "${files[@]}" "$@"
 }
 
+# The cross-project seam: every compose project in this repo that talks across
+# a project boundary (platform, openclaw, edge, learn-mcp) declares it
+# external, and so do the product projects deployed from their own repos.
+# This repo owns it: created here, before the OpenClaw prepare phase's onboard
+# `run` and every `up`. A plain bridge with Docker's default address pool,
+# neither internal nor labelled, the shape the network has on the box.
+# Created outside compose, so no compose project's `down` can remove it.
+LIFEKIT_SHARED_NETWORK="lifekit-shared"
+lifekit_shared_network_ensure() {
+  docker network inspect "${LIFEKIT_SHARED_NETWORK}" >/dev/null 2>&1 \
+    || docker network create "${LIFEKIT_SHARED_NETWORK}" >/dev/null
+}
 # The one network between the edge's Traefik and the gateway
 # (compose/edge/docker-compose.yml, compose/openclaw/docker-compose.yml).
 # Internal (no route out), and Traefik's address on it is pinned: in

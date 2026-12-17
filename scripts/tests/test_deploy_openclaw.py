@@ -68,6 +68,10 @@ resolve() {
   done
   return 1
 }
+# MISSING_NETWORKS: the networks `docker network inspect <name>` does not find.
+case " $MISSING_NETWORKS " in
+  *" $3 "*) [ "$1 $2" != "network inspect" ] || { echo "Error: network $3 not found" >&2; exit 1; } ;;
+esac
 case "$1" in
   tag)
     id="$(resolve "$2")" || { echo "Error response from daemon: No such image: $2" >&2; exit 1; }
@@ -276,6 +280,7 @@ def env(tmp_path):
         "RUN_UNADDRESSABLE": "",
         "PLUGINS_FIXED": str(tmp_path / "plugins-fixed"),
         "PLUGINS_STUCK": "",
+        "MISSING_NETWORKS": "",
     }
 
 
@@ -580,6 +585,34 @@ def test_identity_oidc_network_is_created_before_the_platform_up(env, tmp_path):
     create = trace.index("network inspect identity-oidc")
     up = next(i for i, line in enumerate(trace) if "up -d --build" in line)
     assert create < up
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_lifekit_shared_network_is_created_when_missing_before_anything_joins_it(
+    env, tmp_path, missing
+):
+    """The network's only creator was a compose project that has since been
+    retired, so on a rebuilt box every project declaring it external failed
+    at `up`. The deploy owns it: a plain bridge (not internal, no pinned
+    subnet, the live network's shape), created ahead of `prepare`, whose
+    onboard `run` already joins the gateway's networks, and left alone when
+    it exists."""
+    r, trace, _ = full_deploy(
+        {**env, "MISSING_NETWORKS": "lifekit-shared" if missing else ""}, tmp_path
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    prepare = trace.index("openclaw:prepare")
+    assert trace.index("network inspect lifekit-shared") < prepare
+    creates = [
+        i
+        for i, line in enumerate(trace)
+        if line.startswith("network create") and "lifekit-shared" in line.split()
+    ]
+    if missing:
+        assert [trace[i] for i in creates] == ["network create lifekit-shared"]
+        assert creates[0] < prepare
+    else:
+        assert creates == []
 
 
 def test_wger_gateway_network_is_ensured_before_either_up(env, tmp_path):

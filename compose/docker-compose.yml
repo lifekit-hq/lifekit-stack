@@ -540,13 +540,14 @@ services:
   # See architecture-openclaw-modular-monolith memory + docs/openclaw-agent-design.md.
 
 # ── Networks ────────────────────────────────────────────────────────────────
-# `lifekit-shared` is an EXTERNAL network created and owned by devclaw's own
-# compose project (devclaw spec 005). It's the cross-project seam: openclaw-gateway
-# (in the `openclaw` project) reaches devclaw-mcp and notify-relay by service
-# name, devclaw reaches notify-relay, and prometheus scrapes openclaw-gateway,
-# across the project boundaries. Only the services that talk across it are
-# attached (each also keeps `default` for in-project DNS). The devclaw-state named volume moved to devclaw's project too
-# (mounted there as an external volume) — no service in THIS project uses it now.
+# `lifekit-shared` is an EXTERNAL network owned by this repo: scripts/deploy.sh
+# creates it when it is missing (lifekit_shared_network_ensure in
+# scripts/lib/deploy-common.sh), before any project's `up`. It's the
+# cross-project seam: openclaw-gateway (in the `openclaw` project) reaches
+# notify-relay and otel-collector by service name, the product projects
+# deployed from their own repos reach them too, and prometheus scrapes targets
+# in the other projects, across the project boundaries. Only the services that
+# talk across it are attached (each also keeps `default` for in-project DNS).
 networks:
   lifekit-shared:
     external: true

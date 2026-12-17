@@ -601,8 +601,9 @@ services:
 # ── Networks ────────────────────────────────────────────────────────────────
 # `default` is this project's own network (openclaw_default): the gateway
 # reaches google-workspace-mcp on it. `lifekit-shared` is the EXTERNAL
-# cross-project seam (created by devclaw's project, devclaw spec 005): the
-# gateway reaches finance-sentry-mcp, notify-relay and otel-collector on it. Prometheus (platform project) scrapes the target
+# cross-project seam, created by scripts/deploy.sh
+# (lifekit_shared_network_ensure): the gateway reaches finance-sentry-mcp,
+# notify-relay and otel-collector on it. Prometheus (platform project) scrapes the target
 # openclaw-gateway:18789 through the edge (prometheus.yml `proxy_url`), and
 # finance-sentry's OpenAI-compatible calls go the same way: in trusted-proxy
 # mode the gateway answers neither directly. Only the gateway joins it.

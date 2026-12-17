@@ -140,6 +140,9 @@ openclaw_phase() {
 # on purpose so memory-audit script drift heals even on a deploy that fails
 # later.
 #
+# lifekit-shared is the cross-project seam most projects declare external,
+# the gateway among them, so it exists before `prepare`'s onboard `run`.
+lifekit_shared_network_ensure
 # openclaw-ingress joins the edge's Traefik to the gateway (and nothing else).
 # The gateway and the edge both declare it external, and `prepare` already
 # runs the gateway image, so it is created first, on every deploy, gated or not.
