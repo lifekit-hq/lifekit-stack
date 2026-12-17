@@ -24,7 +24,8 @@ Consumer attribution:
     directory (bind-mounted at /home/lifekit/.claude, read directly if this
     account can, else via `docker exec` into the gateway container).
   - `metric:<name>` adds a Prometheus counter's 7-day increase as a raw-token
-    approximation for a consumer that does not go through Claude Code sessions.
+    approximation for a consumer that does not go through Claude Code sessions
+    (no consumer uses it today).
   - exactly one consumer may use `match: "residual"` (the captain): its
     imputed usage is not measured, only its configured share is shown.
 

@@ -262,6 +262,7 @@ def test_the_browser_tab_is_closed_and_a_wrong_page_is_a_defect(box):
 @pytest.mark.parametrize(
     "broken, capability",
     [
+        ("mcp", "mcp-google-workspace"),
         ("denied", "mcp-google-workspace"),
         ("a2a-allow", "agent-to-agent"),
         ("a2a-off", "agent-to-agent"),
@@ -279,7 +280,7 @@ def test_a_broken_capability_reads_0_and_the_rest_stay_1(box, broken, capability
     )
     a2a = "config get tools.agentToAgent --json"
     if broken == "mcp":
-        spec["openclaw"][kit_tools] = [0, tools("google-workspace")]
+        spec["openclaw"][kit_tools] = [0, tools("finance-sentry")]
     elif broken == "denied":
         spec["openclaw"][kit_tools] = [
             0,
@@ -377,7 +378,7 @@ def test_a_real_mcp_failure_still_reads_0(box, failure):
         ]
     elif failure == "diagnostic":
         # Discovery ran and reported the server failing, with no MCP tool
-        # listed at all: both of kit's servers are defects, not gaps.
+        # listed at all: the server is a defect, not a gap.
         spec["openclaw"][KIT_TOOLS] = [
             0,
             tools(

@@ -6,11 +6,8 @@
 #    lifekit-vps initiative 1.2 step 4.)
 #   (lifekit-dashboard runs in its OWN compose project now — deployed from
 #    lifekit-hq/lifekit-dashboard's deploy/; ecosystem decoupling slice 2.)
-#   (devclaw-mcp runs in devclaw's OWN compose project now — devclaw spec 005;
-#    reached over the external `lifekit-shared` network. The ops-agent it used
-#    to run was retired 2026-09-06.)
 #   loki / prometheus / grafana — the box's observability stack (moved here
-#    from finance-sentry 2026-09-06): scrapes finance-sentry, devclaw and the
+#    from finance-sentry 2026-09-06): scrapes finance-sentry and the
 #    gateway's diagnostics exporter, holds the dead-man alert rules, pings
 #    Telegram directly. Loopback-bound.
 #   otel-collector / tempo — OTLP trace receiver (#144): apps export traces to
@@ -92,8 +89,7 @@ services:
 
   # ── Observability (box-level, moved here from finance-sentry 2026-09-06) ────
   # Grafana + Prometheus + Loki are box infrastructure, not one product's:
-  # Prometheus scrapes finance-sentry's API AND devclaw-mcp (/metrics — the dead-man
-  # signal), Loki takes finance-sentry's logs, Grafana holds the Box and Claude Code dashboards and
+  # Prometheus scrapes finance-sentry's API, Loki takes finance-sentry's logs, Grafana holds the Box and Claude Code dashboards and
   # the alert rules that ping Telegram directly (no notify-relay in the path,
   # so a dead relay cannot swallow the alarm). Loopback-bound; Grafana is
   # fronted by Tailscale Serve on :3000. Data volumes are EXTERNAL so the

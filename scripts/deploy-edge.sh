@@ -12,7 +12,7 @@
 #            back. Exit 0.
 #   check    report-only host facts: Tailscale Serve sends each gated surface's
 #            tailnet port to its edge entrypoint (18790 -> 127.0.0.1:18890,
-#            tailnet-only, NOT through Funnel; and
+#            tailnet-only, NOT through Funnel);
 #            RELAY_EDGE_PROOF is set, or the dashboard's relay endpoint answers
 #            503 (it has no proof to check).
 #            Also: Funnel (public) serves nothing but 443 `/` (the existing

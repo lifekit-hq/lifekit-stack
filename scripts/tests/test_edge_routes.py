@@ -1,6 +1,6 @@
 """The edge's Traefik routes (compose/edge/traefik/dynamic.yml and
 openclaw.yml) and the compose environment they read: the dashboard gets the
-sign-in identity and the edge's proof, devclaw's route is unchanged, and the
+sign-in identity and the edge's proof, and the
 OpenClaw gateway gets the identity from the sign-in, none from the phone app,
 and a fixed service identity for each service client.
 

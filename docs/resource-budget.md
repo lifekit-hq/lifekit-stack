@@ -7,8 +7,8 @@ keys on them, and shorter bursts can exceed them. A budget is set against the me
 7-day maximum 30-minute average where that range exists; where it does not, the row's
 own last column says what the number rests on instead - a sized estimate, a local
 test, a single snapshot, a sum of per-container peaks - and more than one row does.
-Read that column before treating a budget as measured. They sum to **17.00 GiB**; a **1.75 GiB burst pool** for
-short-lived work brings the total to **18.75 GiB** against the 15.6 GiB of RAM. That
+Read that column before treating a budget as measured. They sum to **16.75 GiB**; a **1.75 GiB burst pool** for
+short-lived work brings the total to **18.50 GiB** against the 15.6 GiB of RAM. That
 overcommit is intended: the groups do not peak together, and swap is the margin.
 
 The weekly ops report on 2026-10-02 shows 15-minute-plus breaches for openclaw (124%),
@@ -51,7 +51,6 @@ history to 2026-10-01 plus a live cgroup reading (measurements below the table).
 | openclaw | 3.5 | `openclaw-gateway`, `google-workspace-mcp`, `google-workspace-mcp-fleet` (compose project `openclaw`) | 3723 + 153 MiB; the fleet connector is the same idle image as `google-workspace-mcp` (about 150 MiB), added 2026-11-08 inside the same budget, to be measured with the next window |
 | platform | 1.5 | prometheus, loki, grafana, tempo, otel-collector, node-exporter, container-exporter, notify-relay (compose project `compose`) | 1.3 GiB (sum of peaks) |
 | finance-sentry | 1.25 | api, postgres, mcp, gateway, frontend (`finance-sentry-*`, compose project `docker`) | 1.05 GiB (average 0.81) |
-| devclaw-mcp | 0.25 | `devclaw-mcp` (compose project `devclaw`; its sandboxes count in the burst pool) | 130 MiB |
 | dashboard | 0.25 | the dashboard service (compose project `dashboard`) | 114 MiB |
 | xui | 0.25 | web, db (compose project `xui`) | 188 MiB |
 | backstage | 0.09 | the Backstage service (compose project `backstage`, on `lifekit-shared`) | new 2026-10-12; measured 2026-11-15: 0.069 + 0.017 = about 0.09 GiB, the 7-day `max_over_time(docker_container_memory_usage_bytes{project="backstage"}[7d])` peaks of backstage (0.069) and backstage-db (0.017); the series is usage minus `inactive_file` (the working set, `compose/container-exporter/exporter.py`) and the figure is its 7-day peak |
@@ -60,9 +59,9 @@ history to 2026-10-01 plus a live cgroup reading (measurements below the table).
 | operator sessions | 6.8 | the operator's login slice (`user-1001.slice`): agent sessions, their browser helpers, tools | 4.3 GiB resident at the 5-worker cap (2026-10-01); 30-minute average 3.5 p50, 5.1 p95, 6.8 max over 7 days |
 | runners | 1.4 | the CI runner services and their jobs | 0.2-0.45 GiB idle; 1.6 GiB raw and 1.0 GiB 30-minute average during the 2026-10-01 image-rebuild deploy; 1.37 GiB 30-minute average max over 7 days |
 | OS | 1.0 | dockerd, containerd, shims, tailscaled, journald (the `os` gauge counts only these four units; cron and the other system services, about 80 MiB in the same snapshot, are not in any gauge and sit in this row's headroom) | about 0.75 GiB (snapshot) |
-| **Sum** | **17.00** | | |
-| burst pool | 1.75 | everything else that runs as a container: devclaw sandboxes, `openclaw-cli` runs, rehearsals, CI and worker validation containers, test compose projects, any orphan | 30-minute average 0.14 GiB p50, 0.78 p95, 1.66 max over 7 days; one worker container reached 3164 MiB (a spike, not sustained) |
-| **Total** | **18.75** | of 15.6 GiB RAM | |
+| **Sum** | **16.75** | | |
+| burst pool | 1.75 | everything else that runs as a container: `openclaw-cli` runs, rehearsals, CI and worker validation containers, test compose projects, any orphan | 30-minute average 0.14 GiB p50, 0.78 p95, 1.66 max over 7 days; one worker container reached 3164 MiB (a spike, not sustained) |
+| **Total** | **18.50** | of 15.6 GiB RAM | |
 
 **Operator sessions, runners and burst pool, recalibrated 2026-10-01** (was 3.5, 0.75 and 3.0 GiB; the
 per-group alerts that read them fired at 113-116% on the first day, with 4-5 worker
@@ -104,10 +103,9 @@ its only lines in `prometheus/rules.yml` are the `lifekit:group_memory_bytes`
 branch and burst-pool exclusion the budget row above requires, and those read the container
 exporter's series, not basket's. The deploy-time census does see its containers, and reports
 them as undeclared: nothing in this repo settles which classification that is - a lifekit
-product whose own repo adds the labels (the devclaw-mcp case, since there are no waivers for
-products) or a project for `OUT_OF_CONTRACT`. Each branch lands somewhere different: a product
-goes in [`platform-contract.md`](./platform-contract.md) "Known gaps", which still names only
-devclaw-mcp, while a non-product goes in the `OUT_OF_CONTRACT` dict in
+product whose own repo adds the labels (there are no waivers for products) or a
+project for `OUT_OF_CONTRACT`. Each branch lands somewhere different: a product
+goes in [`platform-contract.md`](./platform-contract.md) "Known gaps", while a non-product goes in the `OUT_OF_CONTRACT` dict in
 `scripts/platform-contract.py` (that doc's "Classifying a non-product container"). Making the
 call belongs to whoever owns basket (owner: maintainer), not to this doc, and it has no tracked
 issue yet: `scripts/deploy.sh` enforces the contract at runtime for the `compose`, `openclaw`,
@@ -116,7 +114,7 @@ without ever failing one - reading the census is not a trigger that fires. The `
 still watches its containers through the container exporter: an abnormal exit, a restart loop,
 a failing healthcheck or an OOM kill fires for them as for any container on the box. One hole
 stays open: *long-running container is stopped or gone* is gated to
-`project=~"compose|openclaw|docker|devclaw|dashboard|xui"`, so a cleanly stopped or deleted
+`project=~"compose|openclaw|docker|dashboard|xui"`, so a cleanly stopped or deleted
 `basket-db` is silent. That allowlist predates backstage, identity, edge and reminder-bot as
 well; widening it to every production project is its own change, because it also decides how
 much retirement noise the rule may make. Owner: maintainer; no tracked issue yet - #479 closes
