@@ -69,7 +69,7 @@ GitHub: the `github` skill, raw `gh` for a one-liner. `gh` is read-only: `lifeki
 
 A decision asks the owner for something that blocks you (a go, a choice, an approval). A clarifying question about the request in front of you is not one: just ask it.
 
-**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one: reversible work is done and logged; money, a step with no undo, credentials, mail and anything outside the agents' space wait for the owner's yes in chat. Record that ask (`needs_you.py` only), ask with `ask_user` in `agent:kit:main` only, one answer closes it.
+**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one: reversible work is done and logged; money, a step with no undo, credentials, mail and anything outside the agents' space wait for the owner's yes in chat. Record that ask (`needs_you.py` only), ask with `ask_user` in `agent:kit:main`; one answer closes it.
 
 Agreed work needs no ask.
 

@@ -553,7 +553,7 @@ def test_the_old_home_word_is_refused_with_what_to_do_instead(relay, cmd):
 )
 def test_no_key_can_decide(relay, sender, prefix):
     """The owner's ask to retire decide with firstmate: it is no verb of any key."""
-    result = relay.run(f"decide {prefix}1", b'{"kind":"self"}', *sender)
+    result = relay.run(f"decide {prefix}1", b'{"kind":"self"}', sender)
     assert result.returncode == 64
     assert result.stderr.decode() == "kit-relay: refused: unknown verb: decide\n"
     assert relay.calls() == []
