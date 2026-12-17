@@ -28,18 +28,20 @@ from pathlib import Path
 # resolver with this argument; the file list follows the bundler's chunking.
 MARKER = "resolveManagedNativeTools?.({config"
 
-# OpenClaw 2026.12.2, src/agents/cli-runner/prepare-tool-policy.ts as built:
-# o = sender-restricted turn, s = delegated execution, c = workspace-only,
-# t.cliToolAvailability set = a turn with an explicit tool cap.
+# OpenClaw 2026.12.14, the managed-tools selection in dist/prepare.runtime as
+# built: o = sender-restricted turn, s = delegated execution, c = workspace-only,
+# f = sandboxed or exec-host turn, t.cliToolAvailability set = a turn with an
+# explicit tool cap. 2026.12.2 had no f; 2026.12.14 added it to this condition.
 CONDITION = (
-    "t.cliToolAvailability===void 0&&!o&&!s&&!c"
+    "t.cliToolAvailability===void 0&&!o&&!s&&!c&&!f"
     "?[...e.resolveManagedNativeTools?.({config:t.config,agentId:e.policyAgentId})??[]]:[]"
 )
 # Workspace-only turns keep WebSearch alone; the other cases are unchanged,
 # and the later policy filter still drops it where `web_search` is denied,
-# search is off or an OpenClaw provider is set.
+# search is off or an OpenClaw provider is set. Sandboxed turns keep f's
+# unchanged result, so they still keep no native tool.
 KEEP_WEBSEARCH = (
-    "t.cliToolAvailability===void 0&&!o&&!s"
+    "t.cliToolAvailability===void 0&&!o&&!s&&!f"
     "?[...e.resolveManagedNativeTools?.({config:t.config,agentId:e.policyAgentId})??[]]"
     ".filter(x=>!c||x===`WebSearch`):[]"
 )
