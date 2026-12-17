@@ -5842,8 +5842,10 @@ when that line shows.
 **The PC.** Infinitary runs a hook on the computer that runs the crewmate, through
 `cmd.exe` on Windows, and a hook that cannot start stops every call there. The command is
 `node ~/.claude/hooks/lifekit-guard.mjs`: node is the only program it needs, the file
-names no shell syntax and reads home from `os.homedir()`. Check `where node` on the PC
-before turning the hook on there; a PC task that still runs after turning it on is the proof.
+names no shell syntax and reads home from `os.homedir()`. Infinitary has no per-computer
+switch: one Turn on in Settings, General, Hooks carries the hook to every computer that runs
+crew work, so check `where node` on the PC before anyone turns it on at all. A PC task that
+still runs after turning it on is the proof.
 On Windows only the secret-read rules and remote-daemon docker rules apply: production data
 and units are on the VPS, not on the PC.
 
