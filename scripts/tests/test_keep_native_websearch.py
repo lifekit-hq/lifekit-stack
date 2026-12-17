@@ -24,7 +24,14 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 PATCHER = REPO / "compose/openclaw-gateway/keep-native-websearch.py"
+# The main chunk's selection (its sandbox flag is `f`) and the worker chunk's
+# (`ee`): the bundler names the flag per chunk, so each shape is its own fixture.
 FIXTURE = REPO / "scripts/tests/fixtures/openclaw-2026.12.14-managed-native-tools.mjs"
+WORKER_FIXTURE = (
+    REPO / "scripts/tests/fixtures/openclaw-2026.12.14-worker-managed-native-tools.mjs"
+)
+MAIN_CHUNK = "prepare.runtime-B2H0x2kt.mjs"
+WORKER_CHUNK = "worker/worker-chunk-CVJSQtq-.mjs"
 
 needs_node = pytest.mark.skipif(
     shutil.which("node") is None, reason="node not installed"
@@ -39,6 +46,8 @@ HARNESS = """
 const resolveEffectiveToolFsWorkspaceOnly = ({ cfg }) => cfg.workspaceOnly === true;
 const resolveExecConfigState = () => ({ host: "gateway" });
 const resolveSandboxRuntimeStatusAsync = async () => ({ sandboxed: turn.sandboxed === true });
+// The worker chunk calls the same three helpers by minified names.
+const ke = resolveEffectiveToolFsWorkspaceOnly, on = resolveExecConfigState, w = resolveSandboxRuntimeStatusAsync;
 const turn = JSON.parse(process.argv[1]);
 let t = { config: { workspaceOnly: turn.workspaceOnly }, sessionEntry: {},
           cliToolAvailability: turn.cap };
@@ -68,13 +77,13 @@ def run_patcher(dist: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def dist_tree(tmp_path: Path, block: str) -> Path:
-    # Built OpenClaw carries the selection in a main chunk and a worker chunk;
-    # both copies here hold the main chunk's block.
+def dist_tree(tmp_path: Path) -> Path:
+    # Built OpenClaw carries the selection in a main chunk and a worker chunk,
+    # each with its own minified names; each file here holds its real block.
     dist = tmp_path / "dist"
     (dist / "worker").mkdir(parents=True)
-    (dist / "prepare.runtime-rxtDYIts.mjs").write_text(block)
-    (dist / "worker" / "worker-chunk-AKqBHUqx.mjs").write_text(block)
+    (dist / MAIN_CHUNK).write_text(FIXTURE.read_text())
+    (dist / WORKER_CHUNK).write_text(WORKER_FIXTURE.read_text())
     return dist
 
 
@@ -95,13 +104,11 @@ def launched_native_tools(block: str, **turn) -> list[str]:
 
 @pytest.fixture
 def patched(tmp_path: Path) -> list[str]:
-    dist = dist_tree(tmp_path, FIXTURE.read_text())
+    dist = dist_tree(tmp_path)
     result = run_patcher(dist)
     assert result.returncode == 0, result.stderr
-    return [
-        (dist / "prepare.runtime-rxtDYIts.mjs").read_text(),
-        (dist / "worker" / "worker-chunk-AKqBHUqx.mjs").read_text(),
-    ]
+    assert "patched" in result.stdout
+    return [(dist / MAIN_CHUNK).read_text(), (dist / WORKER_CHUNK).read_text()]
 
 
 @needs_node
@@ -138,16 +145,18 @@ def test_restricted_confined_turns_keep_no_native_tool(patched, turn):
 
 def test_unknown_shape_fails_the_build(tmp_path):
     # A later OpenClaw that reorders the condition must not ship unpatched.
-    original = FIXTURE.read_text()
-    reshaped = original.replace("&&!o&&!s&&!c&&!f?", "&&!c&&!o&&!s&&!f?")
-    dist = dist_tree(tmp_path, original)
-    (dist / "worker" / "worker-chunk-AKqBHUqx.mjs").write_text(reshaped)
+    dist = dist_tree(tmp_path)
+    original = (dist / MAIN_CHUNK).read_text()
+    reshaped = WORKER_FIXTURE.read_text().replace(
+        "&&!o&&!s&&!c&&!ee?", "&&!c&&!o&&!s&&!ee?"
+    )
+    (dist / WORKER_CHUNK).write_text(reshaped)
     result = run_patcher(dist)
     assert result.returncode != 0
-    assert "worker-chunk-AKqBHUqx.mjs" in result.stderr
+    assert "worker-chunk-CVJSQtq-.mjs" in result.stderr
     assert "does not know" in result.stderr
     # The chunk it could patch is left as built too: no half-patched image.
-    assert (dist / "prepare.runtime-rxtDYIts.mjs").read_text() == original
+    assert (dist / MAIN_CHUNK).read_text() == original
 
 
 def test_missing_selection_fails_the_build(tmp_path):

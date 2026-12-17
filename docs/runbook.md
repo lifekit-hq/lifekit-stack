@@ -17,8 +17,9 @@ The gateway follows OpenClaw's **extended-stable** channel, the long-term
 release: its ghcr tags are `2026.M.33` and up (the December release is
 `2026.12.33`, about mid-January), a month behind the weekly stable line, with
 security fixes kept. The npm dist-tag `extended-stable` is the channel's head,
-and the automation rule on OpenClaw's GitHub releases files a bump task when
-that tag is newer than the `FROM` tag.
+and an Infinitary automation rule on OpenClaw's GitHub releases
+(`release_published` on `openclaw/openclaw`) files a bump task when that tag is
+newer than the `FROM` tag.
 
 Until the first extended-stable move, the gateway stays on the stable line
 (`2026.12.14` is the current pin). Never move to a tag older than the current
@@ -179,12 +180,14 @@ bash scripts/deploy.sh
 Kit searches the web with Claude Code's own `WebSearch`, with no OpenClaw search provider (#1034),
 and Kit's file tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw
 2026.12.2 removes every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined
-agent's turns, so Kit had no web search; 2026.12.13 and upstream main do the same, and upstream's
-sandbox exception (openclaw/openclaw#223818) does not cover workspace-only agents (asked in
-openclaw/openclaw#224733).
+agent's turns, so Kit had no web search. 2026.12.14 keeps that drop and adds a sandboxed,
+exec-host or non-full-permission term to the same selection, which the patch leaves as it is.
+Upstream's fix for workspace-only agents is openclaw/openclaw#225087, merged to main on Dec 17;
+no release carries it yet (2026.12.14 and 2026.12.15-beta.3 do not), so this patch stays until one does.
 `compose/openclaw-gateway/keep-native-websearch.py` edits the built code in the image so a confined
-turn keeps `WebSearch` alone. Restricted senders, delegated runs and turns with a tool cap (the
-ai-brief row's `read`) still keep none, and OpenClaw's own filter still drops `WebSearch` where the
+turn keeps `WebSearch` alone. Restricted senders, delegated runs, sandboxed, exec-host or
+non-full-permission turns and turns with a tool cap (the ai-brief row's `read`) still keep none, and
+OpenClaw's own filter still drops `WebSearch` where the
 agent's policy denies `web_search`, search is off or an OpenClaw provider is set. Only Claude Code's
 tool list changes: OpenClaw's file tools stay confined.
 
@@ -194,8 +197,10 @@ rehearsal, or in the deploy). Then:
 
 1. If the new version keeps `WebSearch` on workspace-only turns, delete the script, its Dockerfile
    step, `scripts/tests/test_keep_native_websearch.py` and its fixture.
-2. Otherwise re-port it: copy the new selection block from `dist/prepare.runtime-*.mjs` into
-   `scripts/tests/fixtures/`, update the script's `CONDITION` and `KEEP_WEBSEARCH`, and run the test.
+2. Otherwise re-port it: copy the selection block from each dist file that holds the marker
+   `resolveManagedNativeTools?.({config` (2026.12.14 has the main chunk and a worker chunk, each
+   with its own minified names) into `scripts/tests/fixtures/`, update the script's `CONDITION`
+   and `KEEP_WEBSEARCH`, and run the test.
 
 After a deploy that rebuilds the image, one Kit search on Telegram must show a `WebSearch` call
 in Kit's Claude Code transcript (`/home/node/.claude/projects/-home-node--openclaw-agents-kit-workspace/`

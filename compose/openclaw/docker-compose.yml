@@ -54,8 +54,9 @@ services:
 
   openclaw-gateway:
     <<: *policy
-    # OpenClaw version = the FROM tag in openclaw-gateway/Dockerfile (Dependabot
-    # bumps it). No build-arg override: one place decides what runs.
+    # OpenClaw version = the FROM tag in openclaw-gateway/Dockerfile (bumped by
+    # hand, see docs/runbook.md "Updating OpenClaw"). No build-arg override: one
+    # place decides what runs.
     #
     # BUILDX_NO_DEFAULT_ATTESTATIONS=1 (scripts/deploy.sh) — Buildx's default
     # provenance attestation wraps every build's output in a fresh manifest
