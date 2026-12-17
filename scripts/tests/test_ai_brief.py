@@ -159,7 +159,6 @@ PAGES = {
     f"{WORKSPACE}/vault-pages/goals.md": "/srv/memory/system/goals.md",
     f"{WORKSPACE}/vault-pages/CORE.md": "/srv/memory/CORE.md",
     f"{WORKSPACE}/vault-pages/health.md": "/srv/memory/domains/health.md",
-    f"{WORKSPACE}/vault-pages/decision-matrix.md": "/srv/memory/system/decision-matrix.md",
 }
 
 

@@ -37,10 +37,8 @@ One `claude -p` turn in the vault on the findings the weekly audit wrote today, 
 
 `model_pass.py relay`, started when the model pass's unit succeeds; no model runs here. It sends
 each call in `audits/m6-calls.json` that `audits/m6-decided.json` does not hold as settled through
-`kit.py` over `docker exec`: the relay `decide` runs Kit's `secondmate-relay` skill in the gateway
-(fleet-policy writes its own `p16.jsonl`), and a filed call is recorded by Kit's `needs_you.py` in
-the gateway. It commits `audits/m6-decided.json` as `memory-model`, keeping a recorded self call's
-`answer`, the one edit the next week's turn may make for it.
+`kit.py` over `docker exec`: Kit's `needs_you.py` records it in the gateway. It commits
+`audits/m6-decided.json` as `memory-model`.
 
 ### Reads
 

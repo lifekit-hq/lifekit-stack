@@ -3,7 +3,7 @@
 #
 # authorized_keys pins this script with command="..."; sshd runs it for every
 # connection that key opens and puts what the client asked for in
-# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly three verbs:
+# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly two verbs:
 #
 #   note <request-id>            body on stdin, sent as one event to the Infinitary
 #                                Inbox (infinitary-axi note) with the key's sender
@@ -11,10 +11,6 @@
 #                                and go as source kit-held
 #   receipts [<cursor>]          infinitary-axi receipts, reduced to the notes this
 #                                key sent; the Inbox sends no replies
-#   decide <request-id> [<home>] Kit's, the gateway's and devclaw's keys: one JSON
-#                                envelope on stdin, run as `fleet-policy decide`
-#                                with the key's actor by the pinned kit_decide.py;
-#                                prints the verdict (#727)
 #
 # Everything else is refused (exit 64 usage, 65 body, 75 try again later). 75
 # covers the rate limit, the Infinitary app being closed and its Inbox being
@@ -25,17 +21,14 @@
 # flight (up to AXI_TIMEOUT) they are on the command line, which every local
 # account can read in /proc.
 #
-# decide's <home> is the basename of one of the homes pinned below for it,
-# matched exactly; a client never supplies a path. note and receipts take no home.
-#
 # One script, five keys and one local sender. authorized_keys names the sender as the command's
 # argument: no argument or "kit" is Kit's key (request ids kit-*); "dashboard"
 # is the dashboard's key (dash-*); "finance-sentry" is finance-sentry's key
-# (fs-*); "openclaw" is the gateway's fleet-gate plugin key (oc-*);
+# (fs-*); "openclaw" is the gateway's own key (oc-*);
 # "devclaw" is devclaw's key (dc-*); "expiry" has no key: the host's
 # lifekit-expiry-inbox.service runs this script itself (exp-*). Each sender has its own request-id
-# prefix, source, rate bucket and receipts view, and decide's actor (kit,
-# openclaw, devclaw) comes from the sender; nothing in the client's input picks it.
+# prefix, source, rate bucket and receipts view; nothing in the client's input
+# picks them.
 #
 # This is the repo copy: install-kit-relay.sh renders it with the paths
 # pinned below and installs it root-owned at
@@ -45,13 +38,6 @@ umask 077
 
 # Pinned here, never taken from the caller's environment.
 readonly AXI_BIN='__INFINITARY_AXI__'
-# The decide verb's homes, helper and the two tools it runs; all empty unless the
-# installer pinned FLEET_POLICY, and then decide is refused (exit 78).
-readonly DECIDE_HOME='__DECIDE_HOME__'
-readonly DECIDE_HOME_ALT='__DECIDE_HOME_ALT__'   # empty unless a second home is pinned
-readonly TASKS_AXI_BIN='__TASKS_AXI__'
-readonly DECIDE_BIN='__KIT_DECIDE__'
-readonly FLEET_POLICY_BIN='__FLEET_POLICY__'
 readonly MAX_BYTES=32768        # refuse, never truncate
 readonly MAX_NOTES_PER_HOUR=30  # every note wakes the first mate
 readonly AXI_TIMEOUT=15         # seconds; under the dashboard client's 20
@@ -63,17 +49,16 @@ case "$AXI_BIN" in
 esac
 
 # Who this connection is: set by the pinned command= argument, never by the client.
-# ACTOR is who `decide` files as; empty for a sender that may not decide.
 case "${1-kit}" in
-  kit) SENDER=kit ID_PREFIX=kit- ACTOR=kit ;;
-  dashboard) SENDER=dashboard ID_PREFIX=dash- ACTOR= ;;
-  finance-sentry) SENDER=finance-sentry ID_PREFIX=fs- ACTOR= ;;
-  openclaw) SENDER=openclaw ID_PREFIX=oc- ACTOR=openclaw ;;
-  devclaw) SENDER=devclaw ID_PREFIX=dc- ACTOR=devclaw ;;
-  expiry) SENDER=credential-expiry ID_PREFIX=exp- ACTOR= ;;
+  kit) SENDER=kit ID_PREFIX=kit- ;;
+  dashboard) SENDER=dashboard ID_PREFIX=dash- ;;
+  finance-sentry) SENDER=finance-sentry ID_PREFIX=fs- ;;
+  openclaw) SENDER=openclaw ID_PREFIX=oc- ;;
+  devclaw) SENDER=devclaw ID_PREFIX=dc- ;;
+  expiry) SENDER=credential-expiry ID_PREFIX=exp- ;;
   *) printf 'kit-relay: unknown sender\n' >&2; exit 78 ;;
 esac
-readonly SENDER ID_PREFIX ACTOR
+readonly SENDER ID_PREFIX
 
 readonly STATE="$HOME/.local/state/lifekit-kit-relay"
 readonly HOME_RETIRED='notes go to the Infinitary Inbox and take no home word; drop the last word and send again'
@@ -84,26 +69,6 @@ refuse() {  # <exit> <reason>
   say_log "refused: $2"
   printf 'kit-relay: refused: %s\n' "$2" >&2
   exit "$1"
-}
-
-# <home> -> FM_HOME for decide. Exact match against the pinned homes' basenames;
-# the client's string is never turned into a path.
-resolve_home() {  # [<home>]
-  if [ "$#" -eq 0 ]; then
-    FM_HOME=$DECIDE_HOME
-    HOME_LOG=
-  else
-    [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || refuse 64 "unknown home"
-    if [ "$1" = "${DECIDE_HOME##*/}" ]; then
-      FM_HOME=$DECIDE_HOME
-    elif [ -n "$DECIDE_HOME_ALT" ] && [ "$1" = "${DECIDE_HOME_ALT##*/}" ]; then
-      FM_HOME=$DECIDE_HOME_ALT
-    else
-      refuse 64 "unknown home"
-    fi
-    HOME_LOG=" home=$1"
-  fi
-  readonly FM_HOME HOME_LOG
 }
 
 # The command finds the app's local door under $HOME. Nothing else is inherited:
@@ -130,7 +95,7 @@ case "$cmd" in
   *[!A-Za-z0-9._:\ -]*) refuse 64 "unexpected characters in command" ;;
 esac
 read -r -a words <<<"$cmd"
-[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>] | decide <request-id> [<home>]"
+[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>]"
 
 case "${words[0]}" in
   note)
@@ -276,38 +241,6 @@ json.dump({
     ;;
   hold)
     refuse 64 "hold is folded into note: send the held item as note kit-held-<id>"
-    ;;
-  decide)
-    [ -n "$ACTOR" ] || refuse 64 "decide is not this key's verb"
-    { [ "${#words[@]}" -eq 2 ] || [ "${#words[@]}" -eq 3 ]; } \
-      || refuse 64 "usage: decide <request-id> [<home>] (JSON envelope on stdin)"
-    rid=${words[1]}
-    # fleet-policy takes the request id as the call's id: a slug, no colon, no "..".
-    if ! [[ $rid =~ ^${ID_PREFIX}[A-Za-z0-9._-]{1,120}$ ]] || [[ $rid == *..* ]]; then
-      refuse 64 "request id must match ${ID_PREFIX}[A-Za-z0-9._-]{1,120}"
-    fi
-    case "$DECIDE_BIN:$FLEET_POLICY_BIN:$TASKS_AXI_BIN:$DECIDE_HOME" in
-      /*:/*:/*:/*) ;;
-      *) refuse 78 "decide is not installed; reinstall kit-relay with FLEET_POLICY, TASKS_AXI and DECIDE_HOME pinned" ;;
-    esac
-    resolve_home "${words[@]:2}"
-    DECIDE_STATE="$STATE/decide/${FM_HOME##*/}"
-    recent=$({ find "$DECIDE_STATE" -maxdepth 1 -name "${ID_PREFIX}*.json" \
-      -mmin -60 2>/dev/null || true; } | wc -l)
-    if [ ! -e "$DECIDE_STATE/$rid.json" ] && [ "$recent" -ge "$MAX_NOTES_PER_HOUR" ]; then
-      refuse 75 "rate limit: $recent decisions in the last hour"
-    fi
-    read_body
-    status=0
-    # Nothing inherited: the actor and the home are pinned here, fleet-policy's
-    # FLEET_POLICY_* overrides stay unset, and tasks-axi's dir leads PATH for
-    # the home's fm-captain-hold.sh.
-    env -i HOME="$HOME" PATH="${TASKS_AXI_BIN%/*}:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 \
-      FM_HOME="$FM_HOME" FLEET_POLICY="$FLEET_POLICY_BIN" KIT_DECIDE_ACTOR="$ACTOR" \
-      KIT_DECIDE_STATE="$DECIDE_STATE" \
-      python3 "$DECIDE_BIN" --request-id "$rid" <"$tmp" || status=$?
-    say_log "decide rid=$rid actor=$ACTOR bytes=$size sha256=$sha exit=$status$HOME_LOG"
-    exit "$status"
     ;;
   *)
     refuse 64 "unknown verb: ${words[0]}"

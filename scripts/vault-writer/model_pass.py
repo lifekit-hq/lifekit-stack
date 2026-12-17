@@ -32,18 +32,12 @@ What the runner does itself, so a model turn never decides it:
             report it) and sends no owner call.
 
 The turn never reaches Kit: it lists its owner calls in audits/m6-calls.json,
-one {"key", "envelope"} per call, and commits it. `relay` then sends each call
-that audits/m6-decided.json does not hold as settled through kit.py beside it
-(the relay `decide` over `docker exec` into the gateway), records each `filed`
-one in Kit's needs-you ledger the same way, and commits audits/m6-decided.json:
-one {"key", "verdict", "id"} per call of this run that a decide settled (plus
-the envelope's "answer" for a recorded one), the earlier object for a key the
-file held settled, and one {"key", "verdict":
-"refused", "message"} per call refused, whose envelope the next week's turn
-fixes from the message before it is sent once more. A call unreachable or not
-well formed is left out, so the next week's run sends it again. A self call's
-edit waits for its `recorded` here: the turn makes the stored answer's edit on
-the next run. The
+one {"key", "ask", "options"} per call, and commits it. `relay` then records
+each call that audits/m6-decided.json does not hold as settled in Kit's
+needs-you ledger through kit.py beside it, and commits audits/m6-decided.json:
+one {"key", "verdict": "filed", "id"} per call recorded, and the earlier object
+for a key the file held settled. A call that is not well formed, or that the
+ledger did not take, is left out, so the next week's run sends it again. The
 turn's reply goes to the journal.
 
 Environment: MODEL_PASS_VAULT (default /srv/memory), MODEL_PASS_CLAUDE (the
@@ -55,12 +49,12 @@ MODEL_PASS_TODAY (a YYYY-MM-DD that replaces today's UTC date, for tests).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shlex
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -71,6 +65,7 @@ KIT = HERE / "kit.py"
 LOCK = ".model-pass"
 CALLS = "audits/m6-calls.json"
 DECIDED = "audits/m6-decided.json"
+# All but `filed` are verdicts of the retired decide verb; keys it settled stay settled.
 SETTLED = ("filed", "recorded", "refused-ruled", "refused-repeat")
 AUTHOR = {
     "GIT_AUTHOR_NAME": "memory-model",
@@ -205,59 +200,43 @@ def kit(argv: list[str]) -> subprocess.CompletedProcess:
         )
 
 
-def verdict_line(stdout: str) -> dict:
-    for raw in reversed(stdout.splitlines()):
-        try:
-            doc = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(doc, dict) and doc.get("schema") == "kit-relay-decide.v1":
-            return doc
-    return {}
-
-
 def well_formed(call: object) -> str:
     """Why a listed call cannot be sent, or "" when it can."""
     if not isinstance(call, dict) or not isinstance(call.get("key"), str):
-        return "not a {key, envelope} object"
-    env = call.get("envelope")
-    if not isinstance(env, dict) or env.get("kind") not in ("call", "self"):
-        return "its envelope is not a call or self envelope"
-    if env.get("subject") != f"memory-vault: {call['key']}":
-        return "its envelope subject is not `memory-vault: <key>`"
+        return "not a {key, ask, options} object"
+    ask, options = call.get("ask"), call.get("options")
+    if not isinstance(ask, str) or not ask.strip():
+        return "it has no ask"
+    if not (
+        isinstance(options, list)
+        and 2 <= len(options) <= 4
+        and all(isinstance(o, str) and o.strip() for o in options)
+    ):
+        return "its options are not 2 to 4 labels"
     return ""
 
 
-def decide(env: dict) -> tuple[dict, str]:
-    """(the relay's verdict line, why it settled nothing or "")."""
-    with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-        json.dump(env, f)
-        f.flush()
-        res = kit(["decide", f.name])
-    line = verdict_line(res.stdout)
-    verdict = line.get("verdict")
-    if verdict in SETTLED and isinstance(line.get("id"), str):
-        return line, ""
-    why = line.get("message") or res.stderr.strip() or f"exit {res.returncode}"
-    return line, f"{verdict or 'error'}: {str(why)[:300]}"
+def call_id(key: str) -> str:
+    return "vault-" + hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
-def needs_you(env: dict, line: dict) -> str:
-    """Record a filed call in Kit's needs-you ledger; why it failed, or ""."""
-    options = env.get("options") if isinstance(env.get("options"), dict) else {}
-    rows = line.get("rows") or env.get("rows") or ""
-    res = kit([
-        "needs-you", "open", "--id", line["id"], "--ask", str(env.get("title") or ""),
-        "--option", str(options.get("a") or ""), "--option", str(options.get("b") or ""),
-        "--origin", "main", "--context", f"call {line['id']}, rows {rows}",
-    ])  # fmt: skip
+def needs_you(call: dict) -> str:
+    """Record a call in Kit's needs-you ledger; why it failed, or ""."""
+    cid = call_id(call["key"])
+    argv = ["needs-you", "open", "--id", cid, "--ask", call["ask"]]
+    for option in call["options"]:
+        argv += ["--option", option]
+    res = kit([*argv, "--origin", "main", "--context", f"vault {call['key']}"])
     try:
-        ok = json.loads(res.stdout.strip().splitlines()[-1]).get("ok") is True
-    except (ValueError, IndexError, AttributeError):
-        ok = False
-    return (
-        "" if res.returncode == 0 and ok else (res.stderr.strip() or res.stdout.strip())
-    )
+        out = json.loads(res.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        out = {}
+    if res.returncode == 0 and out.get("ok") is True:
+        return ""
+    # An earlier run recorded it and then failed before its commit.
+    if f"id '{cid}' is already open" in str(out.get("error")):
+        return ""
+    return str(out.get("error") or res.stderr.strip() or f"exit {res.returncode}")
 
 
 def commit_decided(vault: Path, env: dict, decided: list[dict]) -> None:
@@ -300,27 +279,13 @@ def relay(vault: Path, env: dict) -> int:
         if earlier.get(key, {}).get("verdict") in SETTLED:
             decided.append(earlier[key])
             continue
-        line, why = decide(call["envelope"])
+        why = needs_you(call)
         if why:
-            say(f"left out {key!r}: decide {why}")
-            if line.get("verdict") == "refused":
-                message = str(line.get("message") or "")[:300]
-                decided.append({"key": key, "verdict": "refused", "message": message})
+            say(f"FAIL: {key!r} not recorded for Kit: {why[:300]}")
+            failed = True
             continue
-        if line["verdict"] == "filed" and not line.get("replay"):
-            why = needs_you(call["envelope"], line)
-            if why:
-                say(
-                    f"FAIL: {key!r} filed as {line['id']} but not recorded for Kit: {why[:300]}"
-                )
-                failed = True
-                continue
-        say(f"{key!r}: {line['verdict']} {line['id']}")
-        record = {"key": key, "verdict": line["verdict"], "id": line["id"]}
-        answer = call["envelope"].get("answer")
-        if line["verdict"] == "recorded" and isinstance(answer, str):
-            record["answer"] = answer
-        decided.append(record)
+        say(f"{key!r}: filed {call_id(key)}")
+        decided.append({"key": key, "verdict": "filed", "id": call_id(key)})
     try:
         commit_decided(vault, env, decided)
     except (OSError, subprocess.SubprocessError) as exc:

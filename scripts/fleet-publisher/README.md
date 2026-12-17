@@ -505,14 +505,14 @@ line), never a guess.
   that judges (the scout note's `FM_INBOX_HOME`); unset, a missing `judge_hours`, or a
   home with neither `judged.tsv` nor `digest/` is `read: false`, never all-stalled.
 - **Kit's held items** (lifekit-stack#684) come from `FLEET_KIT_HELD_CMD`, a
-  command printing the JSON list `scripts/kit-held/kit_held.py check` prints
+  command printing a JSON list
   (`{id, note, title, since}`: open lines of Kit's daily notes that name a fleet
   task and carry no `(shaping: <id>)` of an existing shaping item). An item is a
   stalled row (`source` `held`, `reason` `not-filed`) once it has waited
   `kit_held.hours`; `stalled_sources.kit_held.open` counts all of them. The installer
-  defaults the command to the installed `kit_held.py check`; unset (installed with
-  `FLEET_KIT_HELD_CMD=`), or with no `kit_held` block, the source is `read: false`. Setup: docs/runbook.md,
-  "Held items".
+  defaults the command to `/usr/local/libexec/kit-held/kit_held.py check`, which this repo
+  no longer ships: with that file absent, the command unset (`FLEET_KIT_HELD_CMD=`) or no
+  `kit_held` block, the source is `read: false`.
 - **Installed components** (issue 689) are an optional `installed` block too. The
   source is the gauge collector's `lifekit_installed.prom` (`FLEET_INSTALLED_PROM`,
   default `lifekit_installed.prom` in the publisher's textfile directory; `docs/runbook.md` "Installed components behind main"): a

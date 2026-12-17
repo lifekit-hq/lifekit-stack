@@ -28,7 +28,7 @@ openclaw_path_matches() {
     scripts/ensure-skills.sh | scripts/skills/* | scripts/ensure-agents.sh | scripts/agents/*) return 0 ;;
     scripts/ensure-video-drop-door.sh | scripts/ensure-doc-door.sh) return 0 ;;
     scripts/lib/cron-model.sh | scripts/doc-door-gate/*) return 0 ;;
-    scripts/ensure-fleet-gate.sh | scripts/ensure-dev-problem-block.sh) return 0 ;;
+    scripts/ensure-dev-problem-block.sh) return 0 ;;
     scripts/openclaw-smoke-verdict.py | scripts/ensure-intake-door.sh) return 0 ;;
     secrets/lifekit-gateway.env.sops) return 0 ;;
   esac

@@ -726,18 +726,17 @@ say "persona layers: AGENTS.md and SOUL.md hold rules only"
 python3 "${REPO_DIR}/scripts/check-persona-layers.py" \
   || fail_later "persona layers: a workspace AGENTS.md or SOUL.md is not rules-only (lines above); move the fact to the vault, per docs/runbook.md \"Persona layer check\""
 
-# ─── Fleet-gate relay key: the gateway can file its P16 stops ───────────────
+# ─── Gateway relay key: the gateway can reach kit-relay ─────────────────────
 #
-# The gateway mounts ${LIFEKIT_SECRETS_DIR}/oc-relay at /run/lifekit/oc-relay,
-# and the fleet-gate plugin files every P16 stop it blocks with
-# `ssh -F /run/lifekit/oc-relay/ssh_config`. The deploy cannot create that key
-# (no sudo, and the line goes into the admin account's authorized_keys), so
-# Docker leaves the directory empty and every stop says filing it failed
+# The gateway mounts ${LIFEKIT_SECRETS_DIR}/oc-relay at /run/lifekit/oc-relay:
+# its key for kit-relay's `openclaw` sender, which the intake door files
+# through. The deploy cannot create that key (no sudo, and the line goes into
+# the admin account's authorized_keys), so Docker leaves the directory empty
 # (issue 813). Without the ssh_config, key and pinned host key this goes red
 # like the assertions above; the fix is the one root step it names.
-say "fleet-gate relay key: ssh_config in place"
+say "gateway relay key: ssh_config in place"
 bash "${REPO_DIR}/scripts/oc-relay/install-oc-relay.sh" --check \
-  || fail_later "fleet-gate relay: the gateway cannot file its P16 stops (no ssh_config, key or pinned host key, lines above); as root: sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh (docs/runbook.md \"openclaw sender (fleet-gate stops)\")"
+  || fail_later "gateway relay: the gateway cannot reach kit-relay (no ssh_config, key or pinned host key, lines above); as root: sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh (docs/runbook.md \"openclaw sender\")"
 
 # ─── Docker builder cache cap + log opts: host fact the repo owns, report-only
 #

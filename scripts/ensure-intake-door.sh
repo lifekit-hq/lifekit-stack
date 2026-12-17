@@ -19,7 +19,7 @@
 # (scripts/ensure-dev-problem-block.sh).
 #
 # The deploy runs it twice (deploy-openclaw.sh, configure phase): `--files`
-# before the platform patch, beside fleet-gate, so the restart that patch asks
+# before the platform patch, so the restart that patch asks
 # for when it first enables the plugin finds the files; then with no argument
 # after the agent installs, so a new agent's entry is there to receive the tool.
 # `--files` installs and reloads only, and needs neither the plugin enabled nor

@@ -11,13 +11,8 @@ projections are computed at read).
                                 one new row at the end of the table
     record.py progress --topic T --to in-progress|solid|none --why W
                                 a progress-state update that follows the plan:
-                                the topic's line on the page's In-progress or
-                                Solid list, applied, then recorded as a self
-                                decision (rows M20,M2) through the relay
-    record.py ask --part focus|backlog|track --change C --why W
-                  --checked F [--checked F ...] [--rec apply|keep]
-                                a scope change: filed as a call for the owner
-                                (class any.direction, row M17); writes nothing
+                                the topic's dated line on the page's In-progress
+                                or Solid list
 
 The table is append-only: a row is never rewritten, a correction is a new row.
 `append` refuses a cell with a pipe or a line break, a status other than
@@ -27,16 +22,6 @@ the page's updatedAt, then lints the page with the vault's own
 `bin/lint.sh --changed --tsv`; a high or medium finding on the page puts the
 page back exactly as it was and exits 1. It never commits: the vault's sync
 timer does (vault README, "never commit manually").
-
-`progress` and `ask` file through the kit-relay `decide` verb (docs/runbook.md,
-"Decisions through fleet-policy") over the gateway's relay key: one JSON
-envelope on stdin, request id `kit-learn-<day>-<sha256(envelope)[:16]>`, so the
-same envelope the same day is a replay. `progress` writes the page first (with
-the same lock and lint as `append`); when the relay then fails the page stays
-applied and it exits 3: the same command again writes nothing and files the
-same envelope. The rows: M19 (the fleet runs the agreed learning plan and never
-decides its scope, decision 0018 C17) was retired on 2026-12-01 and
-fleet-policy refuses it, naming M20 as its successor.
 
 Writers are serialised: `append` and `progress` hold an exclusive flock on
 the page's directory from the read to the lint, so two writers (learnclaw's daily.py in
@@ -48,8 +33,7 @@ and learn-mcp mount read-write (issue 918), so no other page is writable there.
 
 Env: LEARNING_VAULT (default ~/memory), LEARNING_PAGE (default
 domains/learning/learning.md, relative to the vault), LEARNING_TODAY (YYYY-MM-DD,
-tests only; default the local date), LEARNING_RELAY (the command `decide
-<id>` is appended to; default the gateway's relay ssh).
+tests only; default the local date).
 """
 
 from __future__ import annotations
@@ -58,11 +42,8 @@ import argparse
 import contextlib
 import datetime as dt
 import fcntl
-import hashlib
-import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -91,17 +72,6 @@ LISTS = {
     "in-progress": ("## In-progress", "In-progress"),
     "solid": ("## Solid", "Solid"),
 }
-# The scope parts `ask` files a call about; the page is never written for them.
-SCOPE = {
-    "focus": "focus list",
-    "backlog": "backlog",
-    "track": "track",
-}
-RELAY = "ssh -F /run/lifekit/kit-relay/ssh_config relay"
-# M20 is fleet-policy's successor for the retired M19 (0018 C17: the fleet runs
-# the agreed learning plan); M2 is decide, record, the owner vetoes later.
-PROGRESS_ROWS = "M20,M2"
-SCOPE_ROWS = "M17"
 # The page, relative to the vault, in its own directory (the read-write mount).
 DEFAULT_PAGE = "domains/learning/learning.md"
 
@@ -399,25 +369,6 @@ def place(lines: list[str], to: str, topic: str, line: str) -> list[str]:
     return out[:b] + [line] + out[b:]
 
 
-def relay(envelope: dict, now: dt.date) -> int:
-    """File one envelope through the relay's decide verb; print its verdict line."""
-    body = json.dumps(envelope, sort_keys=True, separators=(",", ":"))
-    rid = f"kit-learn-{now.strftime('%Y%m%d')}-{hashlib.sha256(body.encode()).hexdigest()[:16]}"
-    cmd = shlex.split(os.environ.get("LEARNING_RELAY") or RELAY) + ["decide", rid]
-    try:
-        r = subprocess.run(
-            cmd, input=body, capture_output=True, text=True, timeout=60, check=False
-        )
-    except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"record: the relay did not run: {e}", file=sys.stderr)
-        return 255
-    if r.stdout.strip():
-        print(r.stdout.strip())
-    if r.stderr.strip():
-        print(r.stderr.strip(), file=sys.stderr)
-    return r.returncode
-
-
 def progress(args: argparse.Namespace) -> None:
     topic = one_line("topic", args.topic)
     why = one_line("why", args.why)
@@ -445,53 +396,6 @@ def progress(args: argparse.Namespace) -> None:
                 if args.to != "none"
                 else f"applied: '{topic}' off both lists"
             )
-    where = LISTS[args.to][1] if args.to != "none" else "neither In-progress nor Solid"
-    rc = relay(
-        {
-            "kind": "self",
-            "rows": PROGRESS_ROWS,
-            "subject": f"learning progress: {topic}",
-            "question": f"Put '{topic}' on {where}?",
-            "answer": "Yes, applied without asking: it follows the agreed plan. "
-            "The owner vetoes by saying so; the undo is the next progress update.",
-            "record": f"{DEFAULT_PAGE}, {where} (record.py progress): {why}",
-        },
-        now,
-    )
-    if rc != 0:
-        print(
-            "record: applied, but the self decision is not recorded; run the same command again",
-            file=sys.stderr,
-        )
-        sys.exit(3)
-
-
-def ask(args: argparse.Namespace) -> None:
-    part = SCOPE[args.part]
-    change = one_line("change", args.change)
-    why = one_line("why", args.why)
-    checked = [one_line("checked", c) for c in args.checked]
-    sys.exit(
-        relay(
-            {
-                "kind": "call",
-                "class": "any.direction",
-                "rows": SCOPE_ROWS,
-                "subject": f"learning {part}: {change}",
-                "no_row": f"an ask row: the learning {part} is scope, the owner's under M17 "
-                "(0018 C17); M2 and M20 looked at, neither lets the fleet decide scope",
-                "checked": checked,
-                "options": {
-                    "apply": f"Apply: {change}",
-                    "keep": f"Keep the {part} as it is",
-                },
-                "rec": args.rec,
-                "title": f"Learning {part}: {change}",
-                "reason": why,
-            },
-            today(),
-        )
-    )
 
 
 def main() -> None:
@@ -511,20 +415,12 @@ def main() -> None:
     g.add_argument("--topic", required=True)
     g.add_argument("--to", required=True, choices=[*LISTS, "none"])
     g.add_argument("--why", required=True)
-    k = sub.add_parser("ask")
-    k.add_argument("--part", required=True, choices=list(SCOPE))
-    k.add_argument("--change", required=True)
-    k.add_argument("--why", required=True)
-    k.add_argument("--checked", required=True, action="append")
-    k.add_argument("--rec", default="apply", choices=["apply", "keep"])
     args = p.parse_args()
     if args.cmd == "status":
         _, page = page_path()
         print(status(page.read_text().splitlines(), today()))
     elif args.cmd == "progress":
         progress(args)
-    elif args.cmd == "ask":
-        ask(args)
     else:
         append(args)
 

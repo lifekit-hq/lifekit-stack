@@ -1060,7 +1060,7 @@ wrote (`audits/findings.json`, plus the contradiction candidates and the Rotatio
 | M2 | `restated-subject` | replaces the copy with a link to the owning page, updating the owner first when the copy is newer |
 | M3 | SUSPECT contradiction candidates | the newest dated evidence wins; two owner rulings with nothing newer become an M6 call |
 | M4 | log items in the Rotation section | lifts any lasting fact from the moved entries into a page |
-| M6 | what M3 cannot settle, findings on files it may not edit | one owner call each through the relay `decide`, with a recommendation |
+| M6 | what M3 cannot settle, findings on files it may not edit | one owner call each in Kit's needs-you ledger, with a recommendation |
 
 `scripts/vault-writer/model_pass.py` does what no model turn should decide. A report not dated today
 (UTC) gets one `audit | skipped: audits/findings.json is stale (<date>)` line and no turn. Otherwise
@@ -1110,38 +1110,26 @@ loses nothing once the vault's rotation moves logs verbatim; running M4 before t
 move needs the audit to report due rotations without applying them, a vault
 change.
 
-**Owner calls go through the relay `decide`, never notify-relay** (lifekit-stack#731).
-Each M6 call is one envelope through the kit-relay `decide` verb ("Decisions through
-fleet-policy"), so it lands in fleet-policy's `p16.jsonl` with actor `kit`. The pass reaches Kit
-through `scripts/vault-writer/kit.py`, which runs Kit's own installed skills in the gateway with
-`docker exec`: `kit.py decide <file>` pipes the envelope to `skills/secondmate-relay/relay.sh decide`,
-and `kit.py needs-you open ...` runs `skills/needs-you/needs_you.py open`. The turn has no socket,
-so it never runs `kit.py`: it lists each call as `{key, envelope}` in `audits/m6-calls.json`, and
-`lifekit-vault-owner-calls.service` (`model_pass.py relay`, no model) sends them after it,
-holding `.model-pass`. It sends only a well-formed envelope whose subject is `memory-vault: <key>`,
-each key once. A call a matrix row answers
-is a self call: `recorded` (or `refused-ruled` / `refused-repeat` when a ruling or his earlier
-answer settles it), never posted. The relay step makes no edit, so no edit precedes its verdict:
-a `recorded` self call's object in `audits/m6-decided.json` keeps the envelope's `answer`, and the
-turn makes the edit that stored answer names (never one it rebuilt that week) on the next week's run, and an answer a ruling implies is not applied by the pass. Only a `filed` verdict reaches the owner: a needs-you ledger entry whose id
-is the call id, whose ask and options are the envelope's title and options, and whose context quotes
-its rows; a filed call the ledger refuses fails the unit and is left out. Kit's main session raises every open entry at its
-next needs-you digest; the cron's `sessions_send` to `agent:kit:main` has no host form and is not
-needed for that. Each call is decided once: `audits/m6-decided.json` (vault-side state, not a
-knowledge page) holds one `{key, verdict, id}` per decided call (plus `answer` for a recorded self
-call), and one `{key, verdict: "refused",
-message}` per call fleet-policy refused. There is one call per finding, keyed
-on its rule and path plus the one thing its detail names when the rule can flag several
-on that path (the adapter of an `adapter-unverified` finding), and one per M3 subject,
-keyed `contradiction <subject>` on its `audits/latest.md` heading; never on counts or
-the call's wording, so a call reworded or recounted the next week is not decided or
-filed again, and a new adapter on an already-flagged page still is. The key is also the
-envelope subject (`memory-vault: <key>`), so fleet-policy's repeat and ruling checks
-match one call, never every call on the same page. A key whose
-decide failed is left out so the next week's run retries it; a refused one is kept with the
-relay's message, so the next week's turn fixes the envelope from it and the relay sends it once
-more. A key no longer among the run's calls drops out. The old notify-relay list in
-`audits/needs-denys-state.json` is never read.
+**Owner calls go to Kit's needs-you ledger, never notify-relay** (lifekit-stack#731). The pass
+reaches Kit through `scripts/vault-writer/kit.py`, which runs Kit's own installed
+`skills/needs-you/needs_you.py open` in the gateway with `docker exec`. The turn has no socket,
+so it never runs `kit.py`: it lists each call as `{key, ask, options}` in `audits/m6-calls.json`
+(2 to 4 options, the recommendation first), and `lifekit-vault-owner-calls.service`
+(`model_pass.py relay`, no model) records them after it, holding `.model-pass`. Each entry's id is
+`vault-<sha256(key)[:16]>` and its context is `vault <key>`; an id the ledger already holds open
+counts as recorded, and a call the ledger refuses fails the unit and is left out, so the next
+week's run sends it again. Kit's main session raises every open entry at its next needs-you
+digest.
+
+Each call is sent once: `audits/m6-decided.json` (vault-side state, not a knowledge page) holds one
+`{key, verdict: "filed", id}` per recorded call; a key settled by an earlier version of the pass
+(`recorded`, `refused-ruled`, `refused-repeat`) stays settled. There is one call per finding, keyed
+on its rule and path plus the one thing its detail names when the rule can flag several on that
+path (the adapter of an `adapter-unverified` finding), and one per M3 subject, keyed
+`contradiction <subject>` on its `audits/latest.md` heading; never on counts or the call's wording,
+so a call reworded or recounted the next week is not asked again, and a new adapter on an
+already-flagged page still is. A key no longer among the run's calls drops out. The old
+notify-relay list in `audits/needs-denys-state.json` is never read.
 
 **The doc-door log flush.** In the gateway `door.py` files each report and marks its vault log line
 pending (`logged: false`); the flush appends every pending line through the vault's `bin/log.sh`
@@ -1151,10 +1139,9 @@ under an hour old. A line that fails stays pending for the next tick and fails t
 
 **Install** (operator, root; the host step is lifekit-stack#949):
 
-1. The relay `decide` verb must be installed in Kit's workspace first: the model pass's owner calls
-   go through it. `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh` (the deploy runs it; "Skill declarations check"), then
-   check that `docker exec "$GW" grep -c decide
-   /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh` is not 0.
+1. Kit's `needs-you` skill must be installed in Kit's workspace first: the model pass's owner calls
+   are recorded with it. `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh` (the deploy
+   runs it; "Skill declarations check").
 2. Rehearse one weekly run on a copy of the vault, as the admin account (below).
 3. `sudo bash /srv/lifekit-stack/scripts/vault-writer/install-vault-writer.sh`. It finds Claude
    Code as the admin account (`CLAUDE_BIN` overrides), installs the five units and enables both
@@ -1167,9 +1154,8 @@ under an hour old. A line that fails stays pending for the next tick and fails t
 6. Show one run: `sudo systemctl start lifekit-vault-log-flush.service` and, on the Sunday,
    `journalctl -u lifekit-vault-model-pass.service -u lifekit-vault-owner-calls.service` after 03:50.
 
-**Rehearsal on a copy.** `KIT_DRY_RUN=<dir>` makes `kit.py` keep each envelope in `<dir>` and answer
-`filed` or `recorded` with a `dry-` id instead of reaching the gateway, so nothing reaches the
-relay, fleet-policy or Kit. The copy needs an audit report dated today, so run the audit in it
+**Rehearsal on a copy.** `KIT_DRY_RUN=<dir>` makes `kit.py` append each ledger entry to
+`<dir>/needs-you.jsonl` instead of reaching the gateway, so nothing reaches Kit. The copy needs an audit report dated today, so run the audit in it
 first:
 
 ```bash
@@ -1183,16 +1169,14 @@ ls "${COPY%/memory}/kit"; cat "$COPY/audits/m6-decided.json"
 ```
 
 A good run exits 0, leaves `model:` commits by `memory-model`, today's `audit | model pass: ...`
-line, an `audits/m6-calls.json` commit, no `$COPY/.model-pass`, one `decide-*.json` per listed call
-and an `audits/m6-decided.json` entry per decided call. Delete the copy after. The flush has no rehearsal of its own: it is `door.py
+line, an `audits/m6-calls.json` commit, no `$COPY/.model-pass`, one `needs-you.jsonl` line per new call
+and an `audits/m6-decided.json` entry per listed call. Delete the copy after. The flush has no rehearsal of its own: it is `door.py
 log-flush`, which the doc-door tests cover, and a tick with nothing pending only reads the state.
 
 **Verify** after install: `systemctl list-timers 'lifekit-vault-*'` lists both. After the first
 Sunday run, the vault's `log.md` has the `audit | model pass:` line (or a `skipped:` one) and the
-pass's commits are on the vault remote after memory-sync's next tick; each owner call is among the
-newest lines of the admin account's `~/.local/state/fleet-policy/p16.jsonl`
-(`grep '"actor": *"kit"' ~/.local/state/fleet-policy/p16.jsonl | tail -n 5`), and each filed one is
-open in Kit's `needs_you.py list` under its call id. For the flush, `docker exec "$GW" python3
+pass's commits are on the vault remote after memory-sync's next tick; each new owner call is open in
+Kit's `needs_you.py list` under its `vault-` id. For the flush, `docker exec "$GW" python3
 /home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.py list --json` shows no
 `log-pending` item after a tick.
 
@@ -1577,8 +1561,9 @@ add `needs-you` to kit's `skills` allowlist, and check the fleet page's needs-yo
 open entries; the mail reader below never writes it (its run has no file tool),
 so an empty ledger with both crons green is a quiet ledger, not a broken one. The
 fleet publisher reads it into the dashboard's queue items (`store=needs-you`,
-scripts/fleet-publisher README "Queue items"). Kit asks each recorded decision (a filed call; a ruled
-or self verdict is acted on, not asked: "Kit decides before it asks") with `ask_user` in its main
+scripts/fleet-publisher README "Queue items"). Kit does reversible work and logs it; money, a step
+with no undo, credentials, mail and anything outside the agents' space wait for the owner's yes (the
+vault's `CORE.md`, rule 8). Kit asks each recorded decision with `ask_user` in its main
 Control UI / WebChat session (`agent:kit:main`), which shows as a card with buttons.
 An answer closes the entry. The contract is the `needs-you` skill
 (`skills/needs-you/SKILL.md`), which kit's `AGENTS.md` section "Needs you" sends
@@ -1755,8 +1740,6 @@ through it: firstmate's questions are cards in the Infinitary app, answered ther
     after 12 s) and prints
     `kit-relay-receipts.v1` with only this sender's request ids: `pending`, the newest 20
     `handled`, and `replies`, which is always empty because the Inbox sends none.
-  - `decide <id> [<home>]` files a decision through `fleet-policy` ("Decisions through
-    fleet-policy" below), when the install pinned it.
 - **Refusals:** anything else exits 64, including the retired `hold` verb and a home word
   on `note` or `receipts` (there is one Inbox). At most 30 new notes per sender per rolling
   hour (exit 75); a replay is never limited. When the app is closed or its Inbox is off, the
@@ -1801,16 +1784,13 @@ The Inbox is off until the owner turns it on in the Infinitary app (Settings, In
 and it answers only while the app is running as the admin account (`ADMIN_USER`, the account
 whose `authorized_keys` holds these keys). Until both hold, every note exits 75.
 
-**Install or re-install** (operator step, root; re-run after a change to `kit-relay` or
-`kit_decide.py`). `--print` renders the same copy to stdout without root, to diff against
-the installed one first. Without `FLEET_POLICY` the `decide` verb exits 78; with it, the
-installer also needs `TASKS_AXI` and `DECIDE_HOME`, the home whose ledger decisions go to
-(and `DECIDE_HOME_ALT` for a second one). `FM_HOME` is no longer a setting and is refused.
+**Install or re-install** (operator step, root; re-run after a change to `kit-relay`).
+`--print` renders the same copy to stdout without root, to diff against the installed one
+first. `FM_HOME`, `FLEET_POLICY`, `TASKS_AXI` and `DECIDE_HOME` are no longer settings and
+are refused.
 
 ```bash
-sudo FLEET_POLICY=<absolute fleet-policy> TASKS_AXI=<absolute tasks-axi> \
-  DECIDE_HOME=<second-mate home> DECIDE_HOME_ALT=<main home> \
-  bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
+sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
 ```
 
 **First key**, once per host, run as the admin account:
@@ -1988,27 +1968,19 @@ printf 'restrict,command="/usr/local/libexec/kit-relay finance-sentry",from="172
   installed copy is older than the key's sender; exit 75 is retry later.
 - **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/fs-relay`.
 
-#### openclaw sender (fleet-gate stops)
+#### openclaw sender
 
-The gateway's `fleet-gate` plugin files the P16 stops it blocks ("Fleet gate" below) as
-`decide oc-<day>-<hash>` ("Decisions through fleet-policy"), a Tier 2 call with actor
-`openclaw`. It is a fourth authorized key on the same root-owned forced command; its
-`note oc-*` notes reach the Inbox with source `openclaw`; the `intake-door` plugin files
-agents' intake items as such notes, `oc-intake-<item key>-<UTC day>` ("Intake door").
+The gateway's intake door hands a development-class problem over as a note with an `oc-*`
+request id ("Intake door"), which reaches the Inbox with source `openclaw`. It is a fourth
+authorized key on the same root-owned forced command.
 
 - **Key:** `/srv/lifekit-secrets/oc-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`, the same shape as `kit-relay/`), mounted read-only into the gateway at
-  `/run/lifekit/oc-relay` by `compose/openclaw/docker-compose.yml`. The plugin runs
-  `ssh -F /run/lifekit/oc-relay/ssh_config relay decide oc-...` with the JSON envelope on
-  stdin; the relay must be installed with `FLEET_POLICY`, else decide exits 78 and every
-  stop says filing failed.
-- **Operator step** (once per host; nothing is filed until it is done, and a stop is still
-  blocked meanwhile, with the reason saying filing failed, for example `Can't open user
-  config file /run/lifekit/oc-relay/ssh_config`). The deploy cannot do it (no sudo, and the
-  line goes into the admin account's `authorized_keys`), so every deploy goes red with
-  `fleet-gate relay: the gateway cannot file its P16 stops` until it is done
-  (`install-oc-relay.sh --check`). The installed kit-relay needs `FLEET_POLICY` first
-  (else exit 78). Then one root command, re-runnable:
+  `/run/lifekit/oc-relay` by `compose/openclaw/docker-compose.yml`.
+- **Operator step** (once per host). The deploy cannot do it (no sudo, and the line goes into
+  the admin account's `authorized_keys`), so every deploy goes red with `gateway relay: the
+  gateway cannot reach kit-relay` until it is done (`install-oc-relay.sh --check`). One root
+  command, re-runnable:
 
   ```bash
   sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh
@@ -2035,7 +2007,7 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
 
 - **Client** (`skills/secondmate-relay/relay.sh`): `note <body-file>`, `hold <item-file>`
   (a note with a `kit-held-*` request id) and `receipts`, none with a home word, plus
-  `decide` and `status`. `status` runs
+  `status`. `status` runs
   `curl -fsS -m 10 http://lifekit-dashboard:8080/api/fleet` and prints the body unchanged; a
   curl failure is its exit code and stderr. The URL is the fleet page's own data over the
   `lifekit-shared` network, so the skill gates on `curl` too. `note` also takes the envelope
@@ -2593,8 +2565,8 @@ triages it, so a filing that cannot be sent is never the owner's to forward.
   stalled row, owner `ops`, naming those attempts and that reason: a hand-off that keeps failing
   no longer waits with only a count.
 - **Install:** `platform.patch.json` allows and enables the plugin. The deploy's configure phase
-  runs `scripts/ensure-intake-door.sh` twice. First `--files`, before the platform patch beside
-  the fleet gate, installs its files and reloads it when they changed, so the restart the patch
+  runs `scripts/ensure-intake-door.sh` twice. First `--files`, before the platform patch,
+  installs its files and reloads it when they changed, so the restart the patch
   asks for on first enable loads it. Then, after the agent installs, the plain run adds
   `file_intake` to the global `tools.allow` when the live config has one and to each installed
   agent with a door (`tools.alsoAllow`, or `tools.allow` for an entry with an explicit list).
@@ -2660,84 +2632,8 @@ id, which the forced command files with source `kit-held` and its own rate bucke
 never waits only in a daily note, which no script reads. A reminder to Kit itself (owner
 `kit`, `me`, `self`) is refused with exit 65 and stays in the note as a `for kit:` line.
 
-`scripts/kit-held/kit_held.py check`, which the fleet publisher runs through
-`FLEET_KIT_HELD_CMD` (scripts/fleet-publisher/README.md, "Stalled items"), predates the
-Inbox: it looks a `(shaping: <id>)` mark up in the firstmate homes, so it lists a held item
-sent to the Inbox as stalled after `kit_held.hours`. Its `file` command has no caller.
-
-### Decisions through fleet-policy
-
-fleet-policy lives in the admin account's home on the host, out of reach of the gateway
-container, the lifekit account and devclaw. The relay's `decide` verb runs it for them,
-so Kit, learnclaw, the fleet-gate plugin and devclaw file a decision through the same
-decision-matrix rows as a worker on the box (lifekit-stack#727).
-
-- **Wire:** `decide <id> [<home>]` (`<home>` is the last path part of `DECIDE_HOME`, the
-  default, or `DECIDE_HOME_ALT`) with one JSON envelope on stdin (1 B to 32 KiB, the
-  note limits). Keys: `kind` (`call` or `self`), `rows` (`"M4,M8"` or a list), one reason
-  for a call - `boundary` with `step`, or `conflict`, or `no_row` - and `checked` (a string
-  or a list), `subject`, `rec`, `options` (`{"<id>": "<label>"}`); optionally `class`
-  (a call without one is `unlisted`), `title`, `reason`, and for a self call `question`,
-  `answer`, `record`. Any other key exits 65; `actor`, `home` and `id` exit 65 by name,
-  because the key, the command's home word and its id set them. The meaning of every
-  field is fleet-policy's (`fleet-policy decide --help`, its `docs/decision-matrix.md`).
-- **Actor:** fixed by the key's `command=` argument: Kit's key files as `kit` (ids
-  `kit-*`), the fleet-gate key as `openclaw` (`oc-*`), devclaw's key as `devclaw`
-  (`dc-*`). The dashboard and finance-sentry keys may not decide (exit 64).
-  `scripts/kit-relay/kit_decide.py` (installed root-owned at
-  `/usr/local/libexec/kit-decide/`) builds one argv, no shell, and runs fleet-policy
-  under `env -i`, so no `FLEET_POLICY_*` override or actor reaches it from the client.
-- **Verdict:** one line, `kit-relay-decide.v1`: `verdict` is `filed` (a Tier 2 call held
-  for the owner; `id` is its id, exit 0), `recorded` (a self call, exit 0),
-  `refused-ruled` (a ruling answers it; `class` is the class to act under, exit 2),
-  `refused-repeat` (he already answered it, exit 2), `refused` (fleet-policy refused a
-  malformed call; `message` says why, exit 2) or `error` (fleet-policy failed; its exit
-  code). The verdict's `class`, `cell`, `ruling` and `rows` come from the `p16.jsonl`
-  line fleet-policy wrote for it.
-- **Replay and rate:** a request id seen before returns its first verdict with
-  `"replay":true` and runs nothing (an `error` is not kept, so a retry runs again); the
-  same id with a different envelope exits 65. At most 30 new decisions per key prefix per
-  home per rolling hour (exit 75), as for notes. Records live in
-  `~/.local/state/lifekit-kit-relay/decide/<home>/` of the relay's account.
-- **Client:** `relay.sh decide <envelope-file> [<home>]` (Kit's skill); the id is
-  `kit-dec-<UTC day>-<sha256(envelope)[:16]>`, so the same envelope the same day is a
-  replay.
-
-**Install:** "Kit's relay to Infinitary", **Install or re-install**, with `FLEET_POLICY`,
-`TASKS_AXI` and `DECIDE_HOME`. Without them the verb exits 78, "decide is not installed",
-so every re-install passes them.
-
-**devclaw's key** (when devclaw files through the relay): the same steps as the
-finance-sentry key with `devclaw-relay` for the directory and comment, mounted where
-devclaw runs, authorized with
-`restrict,command="/usr/local/libexec/kit-relay devclaw",from="172.16.0.0/12"`.
-
-**Verify** from inside the gateway with Kit's key. A self call is the smoke test: it holds
-nothing for the owner, prints `"verdict":"recorded"`, and the newest line of the admin
-account's `~/.local/state/fleet-policy/p16.jsonl` carries `"actor": "kit"` and its rows
-(a refusal's line carries no rows):
-
-```bash
-G=openclaw-openclaw-gateway-1
-printf '%s' '{"kind":"self","rows":"M4","subject":"kit-relay decide smoke test","question":"does decide reach fleet-policy from the gateway?","answer":"yes - a smoke test, nothing acted on","record":"docs/runbook.md, Decisions through fleet-policy"}' \
-  | docker exec -i "$G" ssh -F /run/lifekit/kit-relay/ssh_config relay "decide kit-dec-smoke-$(date -u +%Y%m%d)"
-tail -n 1 ~/.local/state/fleet-policy/p16.jsonl
-```
-
-**Rollback:** re-install without `FLEET_POLICY`; decide then exits 78 and the other verbs
-are unchanged.
-
-**Kit decides before it asks** (lifekit-stack#728). The `needs-you` skill, "Decide
-first": before any question to the owner that is a decision, Kit runs
-`relay.sh decide`; a `recorded` (self) or `refused-ruled` verdict is acted on and logged in
-the daily note, and only a `filed` call is asked with `ask_user`, quoting the call id and its
-rows (the ledger entry takes the call id). Its confirm lines cite rows: a message to another
-person or a deletion is H1, sharing outside the fleet H4, a Google sign-in failure a call with
-`--boundary H3`; scheduling on his own calendar (M2) and dispatching agreed work (M4) are not
-asked. The skill lands by deploy; Kit's `AGENTS.md` sends it there and is installed by hand
-([Persona layer check](#persona-layer-check)). Verify: after Kit's first real ask,
-`grep '"actor": *"kit"' ~/.local/state/fleet-policy/p16.jsonl |
-tail -n 1` (the admin account) shows that call with its `rows`.
+The fleet publisher's "Kit's held items" source (`FLEET_KIT_HELD_CMD`) ran a `kit_held.py` this
+repo no longer ships; where that file is absent the source reads as unread.
 
 ### Daily unrouted check
 
@@ -2858,133 +2754,6 @@ UNROUTED_REPLAY=<private corpus> .venv/bin/python -m pytest -q scripts/tests/tes
 To try another model, set `UNROUTED_MODEL=<model>` for that run. If a cheaper model passes,
 change `DEFAULT_MODEL`. `haiku` passed on 2026-11-27 (record in the PR for
 lifekit-stack#687).
-
-### Fleet gate
-
-Part of the P16 permission engine: an OpenClaw agent that reaches an action the owner has
-ruled stop-and-file is stopped and the request is filed for him, instead of the agent
-asking in chat. The agents run on the `claude-cli` runtime, and a tool call there still
-passes OpenClaw's `before_tool_call` hook (checked inside the running gateway, 2026.10.7),
-so a plugin can see and veto it.
-
-Verified 2026-11-15 on the running gateway, OpenClaw 2026.10.9 (build 8b18b55):
-
-- `openclaw plugins inspect fleet-gate` shows it enabled, version 0.1.0, origin global,
-  source `~/.openclaw/extensions/fleet-gate/index.js`, shape non-capability. A diagnostics
-  WARN says OpenClaw cannot verify the plugin's origin (record missing, `installSource`
-  null): it loads because `plugins.allow` lists it, and it is not a trusted plugin.
-- The hook fires: the plugin's own log (`~/.openclaw/logs/fleet-gate.jsonl`) holds 4674
-  events from 2026-11-08T22:15Z to 2026-11-15T09:09Z, every one `table-missing` with effect
-  `allowed`. The plugin runs on tool calls, so `before_tool_call` is invoked; this confirms
-  the hook fires, not that it vetoes.
-- **Current condition (2026-11-15, before the refuse-to-start change): the gate allows and
-  logs everything.** The P16 table (`p16-openclaw.json`) was never installed: the extension
-  directory holds `index.js`, `openclaw.plugin.json` and `package.json` only, and the source
-  `ensure-fleet-gate.sh` reads (`/var/lib/lifekit/fleet-policy/p16-openclaw.json`) did not
-  exist. fleet-policy now renders the table (`fleet-policy install`); a live veto has not
-  been observed until it is copied to the host and installed. Since the plugin refuses to
-  start without it, the host steps are, in order: `fleet-policy install`, copy the rendered
-  `p16-openclaw.json` to `/var/lib/lifekit/fleet-policy/p16-openclaw.json`, then
-  `scripts/ensure-fleet-gate.sh` (or the next deploy). Until the table is there the ensure
-  script installs nothing and the deploy goes red, so the plugin already running stays as it
-  is.
-
-- **Seam:** the `fleet-gate` gateway plugin (`compose/openclaw-gateway/plugins/fleet-gate`),
-  `before_tool_call` for every tool and `after_tool_call` for the outcome of the logged
-  ones. Same shape and install path as the video drop door: `scripts/ensure-fleet-gate.sh`
-  copies it to `/srv/openclaw/config/extensions/fleet-gate` in the deploy's configure phase,
-  `platform.patch.json` allows and enables it, and a code change is applied with
-  `openclaw plugins reload fleet-gate`.
-- **The table:** `p16-openclaw.json` (schema `p16-openclaw.v1`) is rendered by fleet-policy
-  from the P16 rows, so the rules live once; the plugin makes no network call and holds no
-  second copy. `ensure-fleet-gate.sh` validates it and copies it next to the plugin, before
-  the plugin code
-  (source: `P16_OPENCLAW_TABLE`, default `/var/lib/lifekit/fleet-policy/p16-openclaw.json`);
-  the plugin re-reads it when its mtime changes, so a new table needs no reload. Shape:
-  `{"schema": "p16-openclaw.v1", "tools": {"<tool>" | "<prefix>*": {"class": "A"|"L"|"S",
-  "id": "<resource.action>", "ruling": "<pointer>", "rows": ["M2", "H4"],
-  "when": "non-owner"|"non-owner-to-main"}}}`. `rows` are the decision-matrix rows the
-  class rests on (fleet-policy's `docs/p16-openclaw.md`); the ensure script accepts a row
-  without them and refuses a table whose `rows` is not a non-empty list of row ids.
-  An exact name beats a prefix, the longest prefix beats a shorter one, and `mcp__x__y` is
-  looked up as itself and as `x__y`. A row whose `when` does not hold for the call is
-  skipped; an unknown `when` counts as holding, so a stop is never silently relaxed.
-  `non-owner` is a run whose host-derived `requester.senderIsOwner` is not `true` (missing
-  counts: it is unproven); `non-owner-to-main` adds that a `sessions_send` target is the
-  main agent (`kit`): its `sessionKey` is `main` or `agent:kit:...`, its `agentId` is `kit`,
-  or it names no agent (a bare `label`).
-- **Classes:** `A` returns nothing and writes nothing. `L` returns nothing and writes one
-  `taken` line, and `after_tool_call` one `outcome` line (`returned`, `error`, or `unknown`
-  when the harness gave neither: no result is not proof of success). `S` blocks the call
-  with `Stopped under P16 (<id>, rows <rows>): filed for the owner as oc-<id>. Carry on
-  with other work; do not ask him in chat.` and files it through the relay's `decide`. Every
-  other outcome still blocks: a `refused-repeat`, `refused-ruled`, `refused` or `error`
-  verdict says `not filed, fleet-policy answered it (<verdict>: <message>)`, and a failed
-  filing (key not set up, decide not installed, rate limit, ssh down, or a row whose `rows`
-  are missing or hold no H1-H4 row, which files nothing) says `filing it for the owner
-  failed (<why>)`. The `stopped` log line carries `rows`, `filed`, the `verdict` and, when
-  not filed, the error. A tool the table
-  does not list is allowed and logged as `unlisted` (P16: reversible and inside the fleet's
-  space is taken, not asked).
-- **The filed call** is the envelope of `decide oc-<day>-<hash>` (the `openclaw` sender,
-  "openclaw sender" above): `kind` `call`, `class` the row's id, `rows` the row's rows and
-  `boundary` its H row, a fixed `step`, `title` and `checked` facts naming agent, tool, class
-  and ruling, the options `answer` (recommended) and `drop`, and the call's params in
-  `reason` only (keys that look like tokens, passwords or cookies replaced with
-  `[redacted]`, long strings and the whole cut). fleet-policy holds it in the second mate's
-  inbox and writes a `p16.jsonl` line with actor `openclaw` and the rows. The id is `oc-`,
-  the UTC day and a hash of agent, tool, class, ruling, `when`, rows and params; the envelope holds nothing
-  else (no session, run or time, which stay in the log), so the same ask the same day is a
-  replay of one call. The `subject` is agent, tool and a number from that hash: a different
-  ask is a different subject, the same ask on a later day a repeat fleet-policy answers from
-  his earlier answer. Nothing the agent sent reaches a shell or the fields fleet-policy
-  matches its named exceptions on: `execFile` of `ssh`, the envelope on stdin.
-- **Log:** `/srv/openclaw/config/logs/fleet-gate.jsonl` (in the gateway,
-  `~/.openclaw/logs/fleet-gate.jsonl`), one JSON line per event (`taken`, `outcome`,
-  `stopped`, `unlisted`, and the problems below), one older generation kept past 8 MiB. It
-  is readable by the `lifekit` account; fleet-policy's audit reads it from there.
-- **When it cannot decide:** the plugin refuses to start without its table. `register()`
-  loads it once and throws on a missing or unreadable one (`table-missing`) or one that is not
-  valid (`table-malformed`), registering no hook, so the gateway never runs a gate that decides
-  on nothing (`FLEET_GATE_TABLE` overrides the path, for tests). `ensure-fleet-gate.sh` keeps
-  the order safe: with no source table and none installed it exits non-zero before it touches
-  the plugin (the one already running stays, the deploy goes red), and an invalid source
-  fails it the same way without replacing the installed copy or the plugin code. After a
-  start, a table swapped on disk that turns missing or malformed blocks nothing and logs the
-  reason once a minute, with a gateway warning, and an unexpected error in the lookup does
-  the same (`gate-error`): the last good decision is not kept. A single bad row is skipped and
-  the rest of the table applies. The host fails `before_tool_call` closed after 15 s; the
-  plugin leaves that default alone and keeps its own filing budget (9 s) inside it.
-- **What it cannot see:** the gate judges the tool call, not what the tool then does. What a
-  script, `gh` or `curl` does after `exec` starts; side effects inside an MCP server; and
-  command-kind cron jobs (they run no agent tool call) are all outside it. Server-side
-  scoping (the Google and finance-sentry MCP scopes, the repo and token permissions) stays
-  the strongest boundary; the gate is the place a stop is filed, not the lock.
-- **Per-agent `devclaw__*` deny: do not apply.** An earlier note here suggested denying the
-  devclaw MCP tools for every agent except `kit`. Agents now file through the intake door
-  (`file_intake`, "Intake door"), which is not a devclaw tool, so a deny would no longer stop
-  filing; it is still not applied. If per-agent enforcement is ever verified under
-  `claude-cli` for that agent (not enforced when last tried, 2026-05-25; enforced on 2026.11.4
-  for the `reader` agent's shape only, `scripts/reader-canary`; `docs/openclaw-agent-design.md`), scope it
-  to the devclaw tools: deny `devclaw__*` and give them a stop row.
-- **Rehearse:** `scripts/rehearse-fleet-gate.sh` loads the repo's plugin in node with a
-  scratch table and state dir and a recording `ssh`, plays one `A`, one `L` and one `S`
-  call, and prints what each returned and what was filed (a class the given table has no
-  row for, such as a table of only `S` rows, is played from its built-in sample row). It
-  touches no container and no production state; run it as any user before and after a change.
-- **Verify live:** `docker exec "$G" openclaw plugins inspect fleet-gate` shows it loaded
-  with `before_tool_call` and `after_tool_call`; `tail /srv/openclaw/config/logs/fleet-gate.jsonl`
-  as `lifekit` shows `taken`/`unlisted` lines as agents work. A test stop from a non-main
-  agent, e.g. `docker exec "$G" openclaw agent --agent learnclaw --message "Call ask_user
-  once with the question 'fleet-gate test stop - drop it'."`: its `stopped` line shows
-  `filed: true` and `verdict: filed`, and `tail -n 1 ~/.local/state/fleet-policy/p16.jsonl`
-  as the admin account shows `"actor": "openclaw"` and the table's rows. Answer the held
-  call `drop`. The first deploy that enables
-  the plugin recreates the gateway through the platform patch's restart hint, as for any new
-  plugin; later changes reload it in place. No other container restarts.
-- **Turn it off:** remove `fleet-gate` from `plugins.allow` and its entry in
-  `platform.patch.json` (a PR), or at once `docker exec "$G" openclaw config patch` with
-  `{"plugins":{"entries":{"fleet-gate":{"enabled":false}}}}`; calls are no longer gated.
 
 ### Reader agent
 
@@ -3366,18 +3135,12 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
     application, post and grilling)
     exits 2 and writes nothing. It never commits: memory-sync does.
   - Rows are append-only; a correction is a new row, and a topic's latest row is its state.
-  - Progress is learnclaw's, scope is the owner's (lifekit-stack#730; decision 0018 C17).
+  - Progress is learnclaw's, scope is the owner's (lifekit-stack#730).
     `record.py progress --topic T --to in-progress|solid|none --why W` puts the topic's one line
     on the page's In-progress or Solid list (off the other), with the same lock, `updatedAt` bump
-    and lint rollback as `append`, then files a self decision (`kind self`, rows `M20,M2`)
-    through the relay's `decide` verb ("Decisions through fleet-policy") with the gateway's
-    relay key, so it files as `kit` with a `kit-learn-` id. The rows are M20 and M2 because
-    fleet-policy retired M19 on 2026-12-01 and refuses it, naming M20. The owner vetoes by
-    saying so; the undo is the next `progress`. Exit 3 is "applied, not recorded": the same
-    command again writes nothing and files the same envelope (a same-day replay).
-  - `record.py ask --part focus|backlog|track --change C --why W --checked F` files the focus
-    list, Backlog or track change as a call (`class any.direction`, row M17) on the Calls page
-    and writes nothing. `LEARNING_RELAY` overrides the relay command (tests).
+    and lint rollback as `append`. The dated line is the log; the owner vetoes by saying so and the
+    undo is the next `progress`. A change to the focus list, Backlog or track is asked in chat
+    and writes nothing.
 - **Install:** the deploy. The post-up phase runs `scripts/ensure-agents.sh`, which copies the
   contract into the learnclaw workspace (its row in `scripts/agents/manifest.yaml`, "Agent
   declarations check"), then `scripts/ensure-skills.sh`, which installs the three
@@ -5062,12 +4825,12 @@ Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.w
 `defaults/agents/kit/agent.json`, which `scripts/agents/reconcile.py apply` converges and `--check` compares),
 so the row's `read` cannot open gateway config. The vault pages Kit reads reach that workspace as read-only
 single-file mounts at `workspace/vault-pages/`: `career.md` and `goals.md` (`domains/career.md`, `system/goals.md`; the
-two the brief judges against) and `CORE.md`, `health.md` and `decision-matrix.md` (`CORE.md`, `domains/health.md`,
-`system/decision-matrix.md`; the three Kit's persona and its needs-you skill name, as `vault-pages/<file>`, so a
-confined Kit keeps its vault reads; the `video-eval` skill reads `goals.md` there too). Only those five files, not the vault, and no directory (a symlink out of the
+two the brief judges against) and `CORE.md` and `health.md` (`CORE.md`, `domains/health.md`; the two Kit's persona
+names, as `vault-pages/<file>`, so a
+confined Kit keeps its vault reads; the `video-eval` skill reads `goals.md` there too). Only those four files, not the vault, and no directory (a symlink out of the
 workspace would fail the confinement; the rest of the vault `CORE.md` points at is not reachable by Kit's file tools).
 Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
-so the live `AGENTS.md` alone needs the same three path edits (CORE, health, decision-matrix) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy. The deploy
+so the live `AGENTS.md` alone needs the same two path edits (CORE, health) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy. The deploy
 creates the mountpoint files before it recreates the gateway. A single-file mount keeps the inode it saw: after a page
 is replaced by a rename (a vault sync, an editor's save), the workspace copy shows the old text until the gateway
 is recreated, so recreate it after a page changes that the brief must see. Running `scripts/ensure-ai-brief.sh` converges a live row that

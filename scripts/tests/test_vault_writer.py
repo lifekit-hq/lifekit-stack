@@ -5,11 +5,10 @@ What this file pins: the weekly model pass skips a stale audit report with one
 log line and no model turn; on a fresh one it holds .model-pass for the turn,
 runs it as memory-model in the vault, removes the lock also on a failure, and
 fails unless the turn, following the emitted prompt's own log command, left
-today's `model pass:` line and wrote audits/m6-calls.json. The relay step sends
-each listed call whose key is not yet decided, once, through kit.py, records a
-filed one in Kit's needs-you ledger and commits audits/m6-decided.json, where a
-refused call is kept with its message and sent once more the next week; the
-prompt's envelope templates pass its checks. kit.py reaches Kit only through
+today's `model pass:` line and wrote audits/m6-calls.json. The relay step
+records each listed call whose key is not yet settled in Kit's needs-you
+ledger, once, through kit.py and commits audits/m6-decided.json; the call shape
+the prompt gives passes its checks. kit.py reaches Kit only through
 the one production gateway (refusing two), and its dry run reaches nothing.
 The installer renders the units, the turn's unit hides the docker socket and
 the user-manager bus and hands off to the owner-calls unit, and the pass's timer fires 20 minutes after
@@ -227,16 +226,16 @@ if argv[0] == "ps":
     else:
         print(os.environ.get("FAKE_GATEWAYS", "gw1").replace(" ", "\\n"))
     sys.exit(0)
-data = sys.stdin.read() if "-i" in argv else ""
-open(log, "a").write(json.dumps({{"argv": argv, "stdin": data}}) + "\\n")
-if any(a.endswith("needs_you.py") for a in argv):
-    print(json.dumps({{"ok": os.environ.get("FAKE_LEDGER", "ok") == "ok"}}))
-    sys.exit(0 if os.environ.get("FAKE_LEDGER", "ok") == "ok" else 1)
-subject = json.loads(data).get("subject") if data.strip() else None
-answers = json.loads(os.environ.get("FAKE_VERDICTS", "{{}}"))
-line = answers.get(subject, {{"verdict": "filed", "id": "c1"}})
-print(json.dumps({{"schema": "kit-relay-decide.v1", **line}}))
-sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
+open(log, "a").write(json.dumps({{"argv": argv}}) + "\\n")
+mode = os.environ.get("FAKE_LEDGER", "ok")
+cid = argv[argv.index("--id") + 1]
+out = {{
+    "ok": {{"ok": True}},
+    "fail": {{"ok": False, "error": "ledger is read-only"}},
+    "open": {{"ok": False, "error": f"id '{{cid}}' is already open; pick another id"}},
+}}[mode]
+print(json.dumps(out))
+sys.exit(0 if out["ok"] else 1)
 """
 
 
@@ -265,23 +264,6 @@ def calls(log: Path) -> list[dict]:
     return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
 
 
-ENVELOPE = '{"kind":"call","subject":"memory-vault: k","rows":"M6"}'
-
-
-def test_decide_pipes_the_envelope_to_kits_relay(docker, tmp_path):
-    env = tmp_path / "env.json"
-    env.write_text(ENVELOPE)
-    res = kit("decide", str(env), FAKE_EXIT="2")
-    assert res.returncode == 2  # the relay's status, a refusal here
-    assert json.loads(res.stdout)["verdict"] == "filed"
-    (call,) = calls(docker)
-    assert call["argv"][:3] == ["exec", "-i", "gw1"]
-    assert call["argv"][-1].endswith(
-        "/agents/kit/workspace/skills/secondmate-relay/relay.sh"
-    )
-    assert call["stdin"] == ENVELOPE
-
-
 def test_needs_you_open_runs_kits_ledger(docker):
     res = kit("needs-you", "open", "--id", "c1", "--origin", "main")
     assert res.returncode == 0
@@ -293,46 +275,26 @@ def test_needs_you_open_runs_kits_ledger(docker):
     assert call["argv"][4:] == ["open", "--id", "c1", "--origin", "main"]
 
 
-def test_two_gateways_are_refused_before_any_exec(docker, tmp_path):
-    env = tmp_path / "env.json"
-    env.write_text(ENVELOPE)
-    res = kit("decide", str(env), FAKE_GATEWAYS="gw-a gw-b")
+def test_two_gateways_are_refused_before_any_exec(docker):
+    res = kit("needs-you", "open", "--id", "c1", FAKE_GATEWAYS="gw-a gw-b")
     assert res.returncode == 1 and "refusing to act" in res.stderr
     assert calls(docker) == []
 
 
-@pytest.mark.parametrize("argv", [[], ["decide"], ["needs-you", "list"], ["rm"]])
+@pytest.mark.parametrize(
+    "argv", [[], ["decide", "env.json"], ["needs-you", "list"], ["rm"]]
+)
 def test_anything_else_is_usage(docker, argv):
     res = kit(*argv)
     assert res.returncode == 64 and "usage" in res.stderr
     assert calls(docker) == []
 
 
-def test_an_empty_envelope_is_refused(docker, tmp_path):
-    env = tmp_path / "env.json"
-    env.write_text("\n")
-    assert kit("decide", str(env)).returncode == 64
-    assert calls(docker) == []
-
-
 def test_the_dry_run_reaches_nothing(docker, tmp_path):
     dry = tmp_path / "dry"
-    env = tmp_path / "env.json"
-    env.write_text(ENVELOPE)
-    res = kit("decide", str(env), KIT_DRY_RUN=str(dry))
-    assert res.returncode == 0
-    line = json.loads(res.stdout)
-    assert line["verdict"] == "filed" and line["id"].startswith("dry-")
-    assert line["rows"] == "M6"
-    assert (dry / f"decide-{line['id']}.json").read_text() == ENVELOPE
-    env.write_text('{"kind":"self","rows":"M2"}')
-    assert (
-        json.loads(kit("decide", str(env), KIT_DRY_RUN=str(dry)).stdout)["verdict"]
-        == "recorded"
-    )
-    res = kit("needs-you", "open", "--id", line["id"], KIT_DRY_RUN=str(dry))
+    res = kit("needs-you", "open", "--id", "c1", KIT_DRY_RUN=str(dry))
     assert json.loads(res.stdout)["ok"] is True
-    assert json.loads((dry / "needs-you.jsonl").read_text()) == ["--id", line["id"]]
+    assert json.loads((dry / "needs-you.jsonl").read_text()) == ["--id", "c1"]
     assert calls(docker) == []
 
 
@@ -356,11 +318,8 @@ def repo(vault):
     return vault
 
 
-def listed(key: str, kind: str = "call", **fields) -> dict:
-    return {
-        "key": key,
-        "envelope": {"kind": kind, "subject": f"memory-vault: {key}", **fields},
-    }
+def listed(key: str, ask: str = "Which figure wins on people/a.md?") -> dict:
+    return {"key": key, "ask": ask, "options": ["the newer one", "keep both"]}
 
 
 def relay(vault: Path, listed_calls: list, decided: list | None = None, **env):
@@ -375,62 +334,40 @@ def decided(vault: Path) -> list:
     return json.loads((vault / "audits/m6-decided.json").read_text())
 
 
-def sent(log: Path) -> list[str]:
-    return [json.loads(c["stdin"])["subject"] for c in calls(log) if c["stdin"]]
-
-
 def ledger(log: Path) -> list[list[str]]:
-    return [
-        c["argv"][4:]
-        for c in calls(log)
-        if c["argv"][3:4] and c["argv"][3].endswith("needs_you.py")
-    ]
+    return [c["argv"][4:] for c in calls(log)]
 
 
-def test_relay_sends_each_new_call_once_and_commits_what_settled(repo, docker):
-    verdicts = {
-        "memory-vault: new filed": {"verdict": "filed", "id": "c1", "rows": "M6"},
-        "memory-vault: new self": {"verdict": "recorded", "id": "s1", "rows": "M2"},
-        "memory-vault: new refused": {"verdict": "refused", "message": "no reason"},
-    }
+def contexts(log: Path) -> list[str]:
+    return [a[a.index("--context") + 1] for a in ledger(log)]
+
+
+# sha256("new one")[:16]
+NEW_ONE_ID = "vault-20a96de1d7f9c250"
+
+
+def test_relay_records_each_new_call_in_kits_ledger_and_commits_it(repo, docker):
     res = relay(
         repo,
-        [
-            listed("old a", title="old"),
-            listed(
-                "new filed",
-                title="Split X?",
-                options={"a": "yes", "b": "no"},
-                rows="M6",
-            ),
-            listed("new self", kind="self", rows="M2", answer="page X's figure wins"),
-            listed("new refused", title="t"),
-        ],
+        [listed("old a"), listed("old self"), listed("new one", ask="Split X?")],
         [
             {"key": "old a", "verdict": "filed", "id": "c0"},
-            {"key": "gone b", "verdict": "recorded", "id": "c9"},
+            {"key": "old self", "verdict": "recorded", "id": "s0", "answer": "X wins"},
+            {"key": "gone b", "verdict": "filed", "id": "c9"},
         ],
-        FAKE_VERDICTS=json.dumps(verdicts),
     )
     assert res.returncode == 0, res.stdout + res.stderr
-    assert sorted(sent(docker)) == sorted(verdicts)
     assert ledger(docker) == [[
-        "open", "--id", "c1", "--ask", "Split X?", "--option", "yes", "--option", "no",
-        "--origin", "main", "--context", "call c1, rows M6",
+        "open", "--id", NEW_ONE_ID, "--ask", "Split X?",
+        "--option", "the newer one", "--option", "keep both",
+        "--origin", "main", "--context", "vault new one",
     ]]  # fmt: skip
     assert decided(repo) == [
-        {"key": "new filed", "verdict": "filed", "id": "c1"},
-        {"key": "new refused", "verdict": "refused", "message": "no reason"},
-        {
-            "key": "new self",
-            "verdict": "recorded",
-            "id": "s1",
-            "answer": "page X's figure wins",
-        },
+        {"key": "new one", "verdict": "filed", "id": NEW_ONE_ID},
         {"key": "old a", "verdict": "filed", "id": "c0"},
+        {"key": "old self", "verdict": "recorded", "id": "s0", "answer": "X wins"},
     ]
     assert (repo / "audits/m6-decided.json").read_text().endswith("]\n")
-    assert "new refused" in res.stdout
     head = git(repo, "log", "-1", "--format=%an|%s", "--", "audits/m6-decided.json")
     assert head.strip() == "memory-model|model: M6 owner calls"
     assert git(repo, "status", "--porcelain", "--", "audits/m6-decided.json") == ""
@@ -440,45 +377,43 @@ def test_relay_sends_each_new_call_once_and_commits_what_settled(repo, docker):
 @pytest.mark.parametrize(
     "bad",
     [
-        listed("a"),
-        {"key": "b", "envelope": {"kind": "call", "subject": "memory-vault: other"}},
-        {"key": "c", "envelope": {"kind": "note", "subject": "memory-vault: c"}},
-        {"key": "d"},
+        listed("a", ask="listed twice"),
+        {"key": "b", "options": ["x", "y"]},
+        {"key": "c", "ask": "one way only?", "options": ["x"]},
+        {"key": "d", "envelope": {"kind": "call"}},
         "e",
     ],
 )
 def test_relay_sends_no_malformed_or_repeated_call(repo, docker, bad):
     res = relay(repo, [listed("a"), bad])
     assert res.returncode == 0, res.stdout + res.stderr
-    assert sent(docker) == ["memory-vault: a"]
+    assert contexts(docker) == ["vault a"]
     assert [d["key"] for d in decided(repo)] == ["a"]
 
 
-def test_a_call_refused_last_week_is_sent_once_more(repo, docker):
-    # The turn cannot reach the relay: it reads last week's refusal message from
-    # audits/m6-decided.json and fixes the envelope, and the relay sends it again.
+def test_a_call_refused_by_the_retired_verb_is_recorded_now(repo, docker):
     res = relay(
         repo,
-        [listed("a", title="fixed")],
+        [listed("a")],
         [{"key": "a", "verdict": "refused", "message": "no options"}],
     )
     assert res.returncode == 0, res.stdout + res.stderr
-    assert sent(docker) == ["memory-vault: a"]
-    assert decided(repo) == [{"key": "a", "verdict": "filed", "id": "c1"}]
+    assert contexts(docker) == ["vault a"]
+    assert [d["verdict"] for d in decided(repo)] == ["filed"]
 
 
-def test_a_filed_call_kit_cannot_record_fails_and_is_left_out(repo, docker):
-    res = relay(repo, [listed("a", title="t")], FAKE_LEDGER="fail")
+def test_a_call_kit_cannot_record_fails_and_is_left_out(repo, docker):
+    res = relay(repo, [listed("a")], FAKE_LEDGER="fail")
     assert res.returncode == 1 and "not recorded for Kit" in res.stdout
+    assert "ledger is read-only" in res.stdout
     assert decided(repo) == []
 
 
-def test_a_replayed_filing_is_not_recorded_twice(repo, docker):
-    replay = {"memory-vault: a": {"verdict": "filed", "id": "c1", "replay": True}}
-    res = relay(repo, [listed("a", title="t")], FAKE_VERDICTS=json.dumps(replay))
+def test_a_call_already_open_in_the_ledger_counts_as_recorded(repo, docker):
+    # A run that recorded the call and died before its commit sends it again.
+    res = relay(repo, [listed("new one")], FAKE_LEDGER="open")
     assert res.returncode == 0, res.stdout + res.stderr
-    assert ledger(docker) == []
-    assert decided(repo) == [{"key": "a", "verdict": "filed", "id": "c1"}]
+    assert decided(repo) == [{"key": "new one", "verdict": "filed", "id": NEW_ONE_ID}]
 
 
 def test_relay_sends_nothing_on_a_stale_report(repo, docker):
@@ -490,50 +425,20 @@ def test_relay_sends_nothing_on_a_stale_report(repo, docker):
     assert not (repo / "audits/m6-decided.json").exists()
 
 
-def test_the_prompts_envelopes_reach_kit_through_the_relay(repo, docker, tmp_path):
-    templates = envelope_templates(runner().prompt(repo))
-    keys = {"call": "restated-subject people/a.md", "self": "page-too-long people/b.md"}
-    listing = []
-    for kind, key in keys.items():
-        env = {
-            **templates[kind],
-            "subject": templates[kind]["subject"].replace("<key>", key),
-        }
-        listing.append({"key": key, "envelope": env})
+def test_the_prompts_call_shape_reaches_kit_through_the_relay(repo, docker, tmp_path):
+    text = runner().prompt(repo)
+    template, _ = json.JSONDecoder().raw_decode(text, text.index('{"key": "<key>"'))
+    call = {**template, "key": "page-too-long people/b.md"}
     dry = tmp_path / "dry"
-    res = relay(repo, listing, KIT_DRY_RUN=str(dry))
+    res = relay(repo, [call], KIT_DRY_RUN=str(dry))
     assert res.returncode == 0, res.stdout + res.stderr
-    assert {d["key"]: d["verdict"] for d in decided(repo)} == {
-        keys["call"]: "filed",
-        keys["self"]: "recorded",
-    }
+    assert [d["key"] for d in decided(repo)] == ["page-too-long people/b.md"]
     (opened,) = [
         json.loads(x) for x in (dry / "needs-you.jsonl").read_text().splitlines()
     ]
-    assert opened[opened.index("--ask") + 1] == templates["call"]["title"]
+    assert opened[opened.index("--ask") + 1] == template["ask"]
+    assert opened.count("--option") == len(template["options"]) == 2
     assert calls(docker) == []
-
-
-def envelope_templates(text: str) -> dict:
-    dec, found, i = json.JSONDecoder(), {}, 0
-    while (i := text.find('{"kind":', i)) != -1:
-        obj, i = dec.raw_decode(text, i)
-        found[obj["kind"]] = obj
-    return found
-
-
-def test_the_envelope_subject_is_the_call_key():
-    # fleet-policy treats a call with the subject of an open or answered one as a
-    # repeat: the subject must name the call, never only its page.
-    templates = envelope_templates(runner().prompt(Path("/srv/memory")))
-    assert set(templates) == {"self", "call"}
-    keys = [
-        "adapter-unverified system/adapters.md ChatGPT, outbox write",
-        "adapter-unverified system/adapters.md Gemini, inbox read",
-    ]
-    for kind, template in templates.items():
-        subjects = {template["subject"].replace("<key>", k) for k in keys}
-        assert subjects == {f"memory-vault: {k}" for k in keys}, kind
 
 
 # --- the installer ----------------------------------------------------------------

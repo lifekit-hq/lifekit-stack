@@ -99,13 +99,6 @@ rows:
       the vault's health page, a read-only file mount in Kit's workspace for its persona
       (issue 1096); the vault's row names only /srv/memory
     remove_by: 2027-02-26
-  - store: vault
-    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/decision-matrix.md
-    format: md
-    reason: >-
-      the vault's decision matrix, a read-only file mount in Kit's workspace for its persona
-      (issue 1096); the vault's row names only /srv/memory
-    remove_by: 2027-02-26
   - store: agent-notes
     path: /srv/openclaw/config/agents/{career,finance,learnclaw}/workspace/memory
     format: md
@@ -117,7 +110,7 @@ rows:
   - store: kit-held
     path: ~/.local/state/lifekit-kit-held
     format: json
-    reason: kit_held.py's seen requests and filed record (fleet-publisher writes)
+    reason: the retired kit_held.py's seen requests and filed record (fleet-publisher still reads it until it is retired)
     remove_by: 2027-02-26
   - store: kit-relay
     path: ~/.local/state/lifekit-kit-relay
