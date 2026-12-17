@@ -1987,7 +1987,7 @@ The gateway's `fleet-gate` plugin files the P16 stops it blocks ("Fleet gate" be
 `decide oc-<day>-<hash>` ("Decisions through fleet-policy"), a Tier 2 call with actor
 `openclaw`. It is a fourth authorized key on the same root-owned forced command; its
 `note oc-*` notes reach the Inbox with source `openclaw`; the `intake-door` plugin files
-agents' intake items as such notes, `oc-intake-<item key>` ("Intake door").
+agents' intake items as such notes, `oc-intake-<item key>-<UTC day>` ("Intake door").
 
 - **Key:** `/srv/lifekit-secrets/oc-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`, the same shape as `kit-relay/`), mounted read-only into the gateway at
@@ -2132,7 +2132,7 @@ not a notification channel and adds no rule.
   `projects[].held_external` and `queue.held_external`.
 - **The door:** `file_intake` is the intake door ("Intake door" below), which installs its
   tool in the allow lists, files the problem as an Infinitary Inbox event and spools a hand-off
-  it cannot send; a repeat of the same project and fingerprint is the same event. Check by filing one test intake from the main agent and reading the receipt it
+  it cannot send; a repeat of the same project and fingerprint is the same event for the rest of the UTC day. Check by filing one test intake from the main agent and reading the receipt it
   returns.
 - **Week sheet:** the line counting items routed and resolved without the owner against items
   that reached the owner is drafted by firstmate in the vault, not produced by this repo.
@@ -2562,20 +2562,21 @@ triages it, so a filing that cannot be sent is never the owner's to forward.
   `fleet` for the fleet's ops queue. Nothing missing is refused: an absent origin is the calling
   agent, an absent class `unclear`, an absent acceptance an `unclear:` placeholder to shape
   later. The receipt is `{id, url, state}` with the Inbox event id (`ev-<12 hex>`) as `id`.
-- **What the Inbox is sent:** one `note oc-intake-<item key>` over the gateway's `oc-relay` key
+- **What the Inbox is sent:** one `note oc-intake-<item key>-<UTC day>` over the gateway's `oc-relay` key
   ("openclaw sender" above), so the event's source is `openclaw`. Its words are `project`,
   `title`, `blocked_on` when given, the envelope with the fingerprint, and the body; words over
   the relay's note size are cut with a line saying so. The item key is built from the project
-  and the fingerprint (the title and body when there is none), and the Inbox records a request
-  id once: a repeat of the same item returns the first event's id with state `working` and
-  raises no new event, also after that event was handled.
+  and the fingerprint (the title when there is none), and the Inbox records a request id once.
+  So an item is one event per UTC day: a repeat that day returns that day's event id with state
+  `working`, also after the event was handled, and the first filing of a later day is a new
+  event. A spooled occurrence keeps the day it was filed on, whenever the retry sends it.
 - **The spool:** any failure (the relay unreachable or timing out, the app closed, the Inbox
   switched off, the sender's hourly note limit) writes the item to
   `/home/node/.openclaw/intake-spool/` in the gateway (host `/srv/openclaw/config/intake-spool/`),
   one JSON file per occurrence, and the agent gets a receipt `spool:<key>` (`spooled: true`,
   state `submitted`, or `working` when the same item is already waiting) with a note to carry
   on. The plugin's service retries the spool every ten minutes, oldest first, one note per
-  occurrence, so occurrences of one item that waited land as one event. A spooled file's
+  occurrence, so occurrences of one item from the same day land as one event. A spooled file's
   `last_reason` holds the relay's reason. A filed occurrence is deleted; one that fails again stays with its attempt count and is retried on
   every later run. Nothing is dropped.
 - **The fleet page:** the publisher's `intake_spool` field is the gateway spool's count
@@ -2618,7 +2619,7 @@ restated here. This section is only where this repo enforces it.
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
-| Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | `{"id":"ev-…","url":"","state"}` with the Inbox event id, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (the title and body when it is absent); a repeat, also one that waited in the spool, is the same Inbox event |
+| Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | `{"id":"ev-…","url":"","state"}` with the Inbox event id, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (the title when it is absent); a repeat filed the same UTC day, also one that waited in the spool, is the same Inbox event |
 | Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh receipts` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |
 | Kit's held item | `skills/secondmate-relay/relay.sh hold` | all six flags required: `--origin --owner --class --fingerprint --acceptance --thread`; sent as a `---` block ahead of the item, in a note with source `kit-held` | the same three lines as a note | none: the same text the same UTC day is a replay ("Held items") |
 

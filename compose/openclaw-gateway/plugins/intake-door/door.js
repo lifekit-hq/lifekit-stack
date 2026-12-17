@@ -7,14 +7,16 @@
 // rate limit - is written to the local spool instead, and the caller still gets
 // a receipt: the door never refuses.
 //
-// The request id is oc-intake-<item key> and the Inbox records a request id
-// once. So a send whose answer was lost is safe to repeat, and every later
-// occurrence of the same project and fingerprint answers with the first event.
+// The request id is oc-intake-<item key>-<UTC day> and the Inbox records a
+// request id once, so one item is one event per day: a repeat that day answers
+// with that event, and a problem that returns later is heard again. The day is
+// the occurrence's own, kept with a spooled one, so a send whose answer was
+// lost is safe to repeat on any later day.
 //
 // The spool is one JSON file per occurrence under <state>/intake-spool/. A
 // writer only ever creates a new file (temp + rename), so a filing turn never
-// races the retry. retry() sends the oldest first, so the event carries the
-// first occurrence's words. A file that keeps failing stays and is retried
+// races the retry. retry() sends the oldest first, so a day's event carries
+// that day's first occurrence's words. A file that keeps failing stays and is retried
 // again; nothing is ever dropped.
 
 import { execFile } from "node:child_process";
@@ -72,6 +74,8 @@ export function itemKey(item) {
   return createHash("sha256").update(`${item.project}|${fp}`).digest("hex").slice(0, 16);
 }
 
+const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
 function wordsFor(item) {
   const e = item.envelope;
   const rows = [
@@ -115,7 +119,7 @@ function noteOf(stdout) {
 
 // One `note` over the relay. Resolves { ok, receipt } or { ok: false, reason };
 // never throws.
-export function sendNote(item, cfg = settings()) {
+export function sendNote(item, at, cfg = settings()) {
   return new Promise((resolve) => {
     const fail = (why) => resolve({ ok: false, reason: line(why).slice(0, 240) });
     try {
@@ -125,7 +129,7 @@ export function sendNote(item, cfg = settings()) {
           "-F", cfg.relayConf,
           "-o", "BatchMode=yes",
           "-o", "ConnectTimeout=6",
-          "relay", "note", `oc-intake-${itemKey(item)}`,
+          "relay", "note", `oc-intake-${itemKey(item)}-${utcDay(at)}`,
         ],
         { timeout: cfg.timeoutMs, maxBuffer: 64 * 1024, encoding: "utf8" },
         (err, stdout, stderr) => {
@@ -161,13 +165,14 @@ function spoolFiles(dir) {
   return names.filter((n) => n.endsWith(".json")).sort();
 }
 
-export function spoolWrite(item, reason, cfg = settings()) {
+export function spoolWrite(item, at, reason, cfg = settings()) {
   const key = itemKey(item);
   fs.mkdirSync(cfg.spool, { recursive: true, mode: 0o700 });
-  const repeat = spoolFiles(cfg.spool).some((n) => n.split("-")[1] === key);
-  const now = Date.now();
-  const name = `${String(now).padStart(14, "0")}-${key}-${randomBytes(4).toString("hex")}.json`;
-  const doc = { schema: "intake-spool.v1", key, spooled_at: now, attempts: 0, last_reason: reason, item };
+  const repeat = spoolFiles(cfg.spool).some(
+    (n) => n.split("-")[1] === key && utcDay(Number.parseInt(n, 10)) === utcDay(at),
+  );
+  const name = `${String(at).padStart(14, "0")}-${key}-${randomBytes(4).toString("hex")}.json`;
+  const doc = { schema: "intake-spool.v1", key, spooled_at: at, attempts: 0, last_reason: reason, item };
   const tmp = path.join(cfg.spool, `.${name}.tmp`);
   fs.writeFileSync(tmp, `${JSON.stringify(doc)}\n`, { mode: 0o600 });
   fs.renameSync(tmp, path.join(cfg.spool, name));
@@ -188,10 +193,11 @@ function spooledReceipt(key, repeat, reason) {
 // The tool's whole job: file it, or spool it. Always a receipt.
 export async function file(params, agentId, cfg = settings()) {
   const item = normalize(params, agentId);
-  const got = await sendNote(item, cfg);
+  const at = Date.now();
+  const got = await sendNote(item, at, cfg);
   if (got.ok) return { ...got.receipt, spooled: false };
   try {
-    const { key, repeat } = spoolWrite(item, got.reason, cfg);
+    const { key, repeat } = spoolWrite(item, at, got.reason, cfg);
     return spooledReceipt(key, repeat, got.reason);
   } catch (err) {
     return {
@@ -241,7 +247,7 @@ export async function retry(cfg = settings()) {
         continue; // unreadable: left for a person, counted as pending
       }
       const item = doc.item;
-      const got = await sendNote(item, cfg);
+      const got = await sendNote(item, doc.spooled_at || Number.parseInt(name, 10), cfg);
       if (got.ok) {
         fs.rmSync(file, { force: true });
         summary.filed += 1;

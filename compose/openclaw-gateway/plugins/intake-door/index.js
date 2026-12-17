@@ -3,7 +3,7 @@
 //
 // Registers the agent tool `file_intake` (project, title, body, fingerprint,
 // blocked_on, envelope). The call goes to the Infinitary Inbox over the gateway's
-// relay key, one event per project + fingerprint. When that fails
+// relay key, one event per project + fingerprint per UTC day. When that fails
 // for any reason the item is written to the local intake spool and the agent
 // still gets a receipt (`spool:<key>`), so a failed hand-off is never the
 // owner's work. A service retries the spool every ten minutes in the gateway;
@@ -29,7 +29,7 @@ const PARAMETERS = {
     body: { type: "string", description: "What failed or what was asked, with the evidence (error text, id, time)." },
     fingerprint: {
       type: "string",
-      description: "One stable id for the item ([a-z0-9._-], e.g. repo plus failure kind). A repeat with the same fingerprint returns the first item's receipt instead of filing a second one.",
+      description: "One stable id for the item ([a-z0-9._-], e.g. repo plus failure kind). A repeat with the same fingerprint returns the same receipt for the rest of the UTC day; on a later day it files a new item.",
     },
     blocked_on: {
       type: "string",
@@ -53,7 +53,7 @@ const PARAMETERS = {
 
 const DESCRIPTION =
   "File one item to intake: a development-class problem, an owner ask or commitment, or a door that failed. " +
-  "Returns a receipt {id, url, state}: `id` is the Infinitary Inbox event (ev-...), state `submitted` (new) or `working` (a repeat of an item already filed). " +
+  "Returns a receipt {id, url, state}: `id` is the Infinitary Inbox event (ev-...), state `submitted` (new) or `working` (a repeat of an item already filed that UTC day). " +
   "It never refuses: when the Inbox cannot be reached, the item is held in the local " +
   "intake spool (`id` spool:<key>, `spooled` true) and filed automatically later. Show the receipt id and carry on; " +
   "never hand the item back to the owner.";

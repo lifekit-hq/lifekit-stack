@@ -4,7 +4,8 @@ note in the Infinitary Inbox, a hand-off that fails lands in the spool and the
 retry files it.
 
 Intent: the owner's ask to replace the terminal firstmate with Infinitary; the
-door files to the Infinitary Inbox and keeps never refusing.
+door files to the Infinitary Inbox and keeps never refusing. The owner's ruling
+on a repeat: one new Inbox item per item per UTC day.
 
 The plugin runs under node. Its `ssh` is a stand-in for sshd's forced command:
 it sets SSH_ORIGINAL_COMMAND and execs the repo's rendered kit-relay as the
@@ -59,6 +60,7 @@ def relay(tmp_path):
 RUNNER = r"""
 import { readFileSync } from "node:fs";
 const req = JSON.parse(readFileSync(0, "utf8"));
+if (req.now) Date.now = () => Date.parse(req.now);
 const door = await import(process.env.DOOR);
 let out;
 if (req.op === "file") out = await door.file(req.params, req.agent);
@@ -147,12 +149,12 @@ def test_a_filing_is_one_inbox_event_and_the_receipt_is_its_id(relay):
             "thread": "ledger/telegram/2026-12-17",
         },
     }
-    got = step(relay, "file", params=params, agent="ledger")
+    got = step(relay, "file", now="2026-12-17T07:00:00Z", params=params, agent="ledger")
     (event,) = relay.events()
     assert got == {"id": event["id"], "url": "", "state": "submitted", "spooled": False}
     assert event["source"] == "openclaw"
     # sha256("finance-sentry|edgar-403"), first 16 hex digits.
-    assert event["request_id"] == "oc-intake-09b6a66f30e0d96e"
+    assert event["request_id"] == "oc-intake-09b6a66f30e0d96e-2026-12-17"
     assert event["text"] == "\n".join(
         [
             "Filed through the lifekit intake door.",
@@ -175,11 +177,41 @@ def test_a_filing_is_one_inbox_event_and_the_receipt_is_its_id(relay):
 
 
 @needs_node
-def test_a_repeat_answers_with_the_first_event(relay):
-    first = step(relay, "file", params=item("lifekit-stack"), agent="kit")
-    again = step(relay, "file", params=item("lifekit-stack"), agent="finance")
+def test_a_repeat_the_same_utc_day_answers_with_that_days_event(relay):
+    params = item("lifekit-stack")
+    first = step(relay, "file", now="2026-12-14T09:00:00Z", params=params, agent="kit")
+    relay.handle(first["id"])
+    again = step(
+        relay, "file", now="2026-12-14T23:59:00Z", params=params, agent="finance"
+    )
     assert again["id"] == first["id"] and again["state"] == "working"
     assert len(relay.events()) == 1
+
+
+@needs_node
+def test_a_problem_that_returns_on_a_later_day_is_a_new_event(relay):
+    params = item("lifekit-stack")
+    first = step(relay, "file", now="2026-12-14T09:00:00Z", params=params, agent="kit")
+    relay.handle(first["id"])
+    back = step(relay, "file", now="2026-12-18T00:01:00Z", params=params, agent="kit")
+    assert back["state"] == "submitted" and back["id"] != first["id"]
+    assert len(relay.events()) == 2
+
+
+@needs_node
+def test_a_spooled_occurrence_is_filed_under_the_day_it_was_filed_on(relay):
+    params = item("lifekit-stack")
+    relay.set_mode("off")
+    step(relay, "file", now="2026-12-14T23:50:00Z", params=params, agent="kit")
+    later = step(relay, "file", now="2026-12-15T00:10:00Z", params=params, agent="kit")
+    # Another day's occurrence waiting is not a repeat of this one.
+    assert later["state"] == "submitted"
+    relay.set_mode("on")
+    assert step(relay, "retry", now="2026-12-17T08:00:00Z")["filed"] == 2
+    assert [e["request_id"][-10:] for e in relay.events()] == [
+        "2026-12-14",
+        "2026-12-15",
+    ]
 
 
 @needs_node
@@ -241,8 +273,11 @@ def test_a_closed_app_or_an_inbox_switched_off_spools_with_the_relay_reason(
 @needs_node
 def test_the_retry_files_what_waited_and_empties_the_spool(relay):
     relay.set_mode("off")
-    got = step(relay, "file", params=item("finance-sentry"), agent="finance")
-    again = step(relay, "file", params=item("finance-sentry"), agent="kit")
+    params = item("finance-sentry")
+    got = step(
+        relay, "file", now="2026-12-17T09:00:00Z", params=params, agent="finance"
+    )
+    again = step(relay, "file", now="2026-12-17T09:05:00Z", params=params, agent="kit")
     assert again["id"] == got["id"] and again["state"] == "working"
     assert step(relay, "count")["pending"] == 2
 
@@ -305,6 +340,8 @@ def test_a_report_spooled_by_the_devclaw_door_is_filed_to_the_inbox(relay):
     assert spooled(relay) == []
     (event,) = relay.events()
     assert "title: ledger-pulse times out repeatedly\n" in event["text"]
+    # spooled_at 1797400000000 is 2026-12-16 05:46 UTC.
+    assert event["request_id"].endswith("-2026-12-16")
 
 
 @needs_node
