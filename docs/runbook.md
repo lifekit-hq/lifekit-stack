@@ -288,8 +288,8 @@ gateway stopped and stay `run --rm`.
 
 #### DevClaw MCP server (retired)
 
-DevClaw is retired: its server, runner and repositories are gone from the box, and
-Kit reads no DevClaw MCP tools. The gateway's `mcp.servers.devclaw` entry, which lived
+DevClaw is retired: its server and runner are stopped on the box, and its repositories are archived. Kit
+reads no DevClaw MCP tools. The gateway's `mcp.servers.devclaw` entry, which lived
 in the per-agent half of `openclaw.json` (host state), is removed on the host with
 `openclaw mcp unset devclaw` in the gateway container. Check with
 `docker exec openclaw-openclaw-gateway-1 openclaw mcp status`. Agents file to intake
@@ -5178,7 +5178,7 @@ it hourly as the admin account (hourly for the gateway CLI budget above,
 | `browser-vps` | kit | `openclaw browser --json open` on `https://example.com/`, the tab's snapshot holds the body text `for use in documentation examples` (the snapshot carries no page title), tab closed |
 | `browser-pc` | pc-secondmate | the PC home's own report, `capabilities[]` in the home summary the fleet publisher copies to `pc-summary.json` (no report: gap; older than a day: 0) |
 | `browser-node` | kit | gap until the node host lands (issue 797) |
-| `mcp-finance-sentry`, `mcp-devclaw`, `mcp-google-workspace` | finance, kit, kit | `gateway call tools.effective` for `agent:<id>:main` holds a tool from that server; 0 when `mcp status` shows the server not ok, or the agent's MCP tools are discovered without one from it; gap when `mcp status` has no such server, the agent has no main session, or its MCP tools are not discovered yet (below) |
+| `mcp-finance-sentry`, `mcp-google-workspace` | finance, kit | `gateway call tools.effective` for `agent:<id>:main` holds a tool from that server; 0 when `mcp status` shows the server not ok, or the agent's MCP tools are discovered without one from it; gap when `mcp status` has no such server, the agent has no main session, or its MCP tools are not discovered yet (below) |
 | `mcp-learn-mcp` | study-coach | MCP `initialize` + `tools/list` inside the learn-mcp container with its own bearer; gap when the project is not deployed |
 | `agent-to-agent` | kit | kit is in `agents list` and `tools.agentToAgent` is enabled with kit allowed (no message is sent) |
 | `voice-relay` | kit | a one-second ffmpeg tone through whisper's prefetched `base` model in the gateway |
@@ -5238,7 +5238,7 @@ sudo systemctl start lifekit-capability-gauge.service
 ## Weekly release gauge
 
 Each lifekit-hq repo's `.github/workflows/weekly-release.yml` (finance-sentry, lifekit-stack,
-lifekit-dashboard, devclaw; cron Mondays 00:07 UTC plus `workflow_dispatch`) merges the open
+lifekit-dashboard; cron Mondays 00:07 UTC plus `workflow_dispatch`) merges the open
 `autorelease: pending` Release Please PR after `gh pr checks --watch --fail-fast`. A failing or
 missing check ends the run red with the PR still open; no pending PR is a green no-op. Those runs
 are on GitHub-hosted runners that cannot reach the box, so the box reads GitHub instead.
@@ -5497,7 +5497,7 @@ it is meant for the fresh box `bootstrap-vps.sh` sets up.
 
 Compose project `identity` (`compose/identity/`) is the org sign-in: Logto
 1.44 as the OIDC provider, with its own Postgres 17. Every app on the box
-(lifekit dashboard, devclaw, finance-sentry, Grafana) signs in against it:
+(lifekit dashboard, finance-sentry, Grafana) signs in against it:
 the dashboard (and OpenClaw) through the
 [tailnet sign-in gate](#tailnet-sign-in-gate), Grafana as its own client
 ([Grafana sign-in through Logto](#grafana-sign-in-through-logto)), and
@@ -6319,8 +6319,8 @@ browser: it must still send an unsigned-in visit to Logto and back.
 ## Sign-in page branding
 
 The Logto sign-in page shows each application's own mark and primary color:
-the lifekit mark in Indigo `#4f46e5` for the sign-in gate (dashboard and devclaw
-console share that one Logto client), the fs mark in Petrol `#175a6d` for
+the lifekit mark in Indigo `#4f46e5` for the sign-in gate (the dashboard
+shares that one Logto client), the fs mark in Petrol `#175a6d` for
 finance-sentry's client, the bk mark in Violet `#7c3aed` for basket's client
 (no dark primary picked yet), the tenant default (lifekit mark, Indigo) for
 anything else. Logto's per-application sign-in experience carries the logo and color;

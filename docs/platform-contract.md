@@ -63,7 +63,7 @@ for anything that IS a lifekit product - a project only belongs in
 
 ## Known gaps
 
-None. The one gap, devclaw-mcp, left the box with devclaw (2026-12-17).
+None. The one gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its container stays for a restore.
 
 ## What each item checks
 

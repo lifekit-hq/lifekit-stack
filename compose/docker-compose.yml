@@ -202,8 +202,7 @@ services:
     # sampling/batching/where they go without touching every app. finance-sentry
     # exports OTLP/HTTP here already (finance-sentry PR 628). Same cross-project
     # seam as loki/prometheus: default for in-project DNS (-> tempo), lifekit-shared
-    # so finance-sentry-api (compose_default there) and devclaw-mcp (lifekit-shared)
-    # can both reach us. No hot reload -> config mounted as a directory, same as
+    # so finance-sentry-api (compose_default there) can reach us. No hot reload -> config mounted as a directory, same as
     # prometheus; a config change means a recreate.
     image: otel/opentelemetry-collector-contrib:0.110.0
     labels:

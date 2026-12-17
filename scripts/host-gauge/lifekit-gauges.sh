@@ -411,10 +411,10 @@ share_due() {
 #       release PR" no-op), or a PR opened after the failed run.
 #
 # Inputs (env): RELEASE_REPOS, the space-separated owner/name list (default the
-# four lifekit-hq repos that ship weekly-release.yml). If any read fails the
+# three lifekit-hq repos that ship weekly-release.yml). If any read fails the
 # section fails without touching weekly_release.prom.
 section_release() {
-  local repos="${RELEASE_REPOS:-lifekit-hq/finance-sentry lifekit-hq/lifekit-stack lifekit-hq/lifekit-dashboard lifekit-hq/devclaw}"
+  local repos="${RELEASE_REPOS:-lifekit-hq/finance-sentry lifekit-hq/lifekit-stack lifekit-hq/lifekit-dashboard}"
   local workflow=weekly-release.yml pending_label="autorelease: pending"
   local slug_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
   local url_re='^https://[^"\\[:space:]]+$'
