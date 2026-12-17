@@ -119,6 +119,11 @@ rows:
     format: json
     reason: kit_held.py's seen requests and filed record (fleet-publisher writes)
     remove_by: 2027-02-26
+  - store: kit-relay
+    path: ~/.local/state/lifekit-kit-relay
+    format: files
+    reason: kit-relay's sent request ids and locks (lifekit-expiry-inbox writes them)
+    remove_by: 2027-02-26
   - store: fleet-publisher-cache
     path: ~/.local/state/lifekit-fleet-publisher
     format: json, txt

@@ -234,46 +234,34 @@ docker exec openclaw-openclaw-gateway-1 claude auth status --json | jq '{authMet
 docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper'   # 0
 ```
 
-**Expiry alerts.** Three rules, all `warning`:
+**Expiry alerts.** This token and every other dated credential are in one list
+and one rule family ("Credential expiry" below). The box cannot read a setup
+token's expiry, so this token's date is declared in
+`scripts/credential-expiry/fixed-dates.json` (`home="lifekit-stack/agents"`) and
+`setup-token-expiring` fires 30 days before it. Beside that:
 
-- `claude-oauth-token-expiring`: 30 days before this token's documented
-  expiry (below). The box cannot read a setup token's expiry, so the date is
-  written in the rule.
-- `claude-credential-expiring`: 7 days before any Claude credential the
-  gateway reports an expiry for. `lifekit-claude-auth-expiry.timer` (hourly,
-  installed by `scripts/host-gauge/install-host-gauges.sh`) runs
-  `scripts/openclaw-auth/claude_auth_expiry.py`, which reads
-  `claude auth status` and `openclaw models status` in the gateway and writes
-  `lifekit_claude_credential_expiry_timestamp_seconds{credential,profile}` to
-  `claude_auth_expiry.prom`. `credential="claude-code-login"` appears only when
-  Claude Code is on the stored login instead of this token: fix the wrapper's
-  source (the SOPS mount, the gateway age key, the value) rather than
-  re-logging in. `credential="openclaw-profile"` is an Anthropic OpenClaw auth
-  profile with an expiry (today the shared store's `anthropic:setup-token`,
-  2027-09-16); renew it the way it was created. On the token, with no
-  expiring profile near, the rule has no series and stays quiet.
-- `claude-code-off-setup-token`: the same exporter's
+- `claude-code-off-setup-token` (`warning`): the gateway exporter's
   `lifekit_claude_code_auth_method{method}` has not said `oauth_token` for 10
   minutes while `claude auth status` answers (the exporter runs hourly, so the
   rule fires up to about 70 minutes after the change): the wrapper fell back to the
   stored login (or there is no credential at all), so the setup token is not
   resolving. It fires whatever the stored login's expiry, including when no
-  login is left to expire. Fix the wrapper's source as above; its
+  login is left to expire. Fix the wrapper's source (the SOPS mount, the gateway
+  age key, the value) rather than re-logging in; its
   `setup token unavailable (...)` line in the gateway log says which part.
 
 **Timer install and the retired home check.** `lifekit-claude-auth-expiry.timer`
 is installed by `scripts/host-gauge/install-host-gauges.sh`, the same installer
 as the other host gauges; a re-run updates it. A home cron check that filed a
 captain call about the shared host login (`~/bin/fm-claude-login-expiry.sh`,
-issue 841) is retired: the `credential-expiring` rule (issue 1011, "Login expiry
-monitor" below) already watches that login. On lifekit-vps, retiring it means
+issue 841) is retired: the `credential-expiring` rule (issue 1011, "Credential
+expiry" below) already watches that login. On lifekit-vps, retiring it means
 removing its cron line (`crontab -l`, then drop the line and `crontab -`) and
 moving the script out of `~/bin`, as the admin account, with no root step.
 
-**Current token:** created 2026-09-30, expires **2027-09-30**. The Grafana
-rule `claude-oauth-token-expiring` fires 30 days before the expiry. That date
-is the rotation date: it is written in two places, the rule's epoch and the
-`CLAUDE_OAUTH_TOKEN` row in `docs/secrets.md`, and
+**Current token:** created 2026-09-30, expires **2027-09-30**. That date is the
+rotation date: it is written in two places, `expires` in `fixed-dates.json` and
+the `CLAUDE_OAUTH_TOKEN` row in `docs/secrets.md`, and
 `scripts/tests/test_alert_rules.py` fails when they differ.
 
 **Yearly rotation (captain):**
@@ -281,15 +269,14 @@ is the rotation date: it is written in two places, the rule's epoch and the
 1. `claude setup-token` (browser login; prints a one-year token).
 2. `scripts/secrets/edit.sh gateway`: replace the `CLAUDE_OAUTH_TOKEN` value.
 3. On the same branch, move the rotation date to the new expiry (today plus
-   one year): the date and epoch in the `claude-oauth-token-expiring` rule
-   (`compose/observability/grafana/provisioning/alerting/rules.yml`,
-   `date -u -d <YYYY-MM-DD> +%s`), then "Expires" and "Last rotated" in the
-   inventory row.
+   one year): `expires` and `set` in `scripts/credential-expiry/fixed-dates.json`,
+   then "Expires" and "Last rotated" in the inventory row.
 4. `pytest scripts/tests/test_secrets.py scripts/tests/test_alert_rules.py`,
    PR, CI green, merge. The gateway file is an OpenClaw deploy path, so the
-   deploy runs `openclaw secrets reload`; no recreate. The Grafana reload in
-   the same deploy picks up the new date. The gateway's Claude Code resolves
-   the token on every start, so it uses the new one from the next run on.
+   deploy runs `openclaw secrets reload`; no recreate. The gateway's Claude Code
+   resolves the token on every start, so it uses the new one from the next run
+   on. Then re-run the installer from "Credential expiry": the exporter reads
+   its root-owned copy of `fixed-dates.json`.
 5. Check it as below, and with `claude auth status` above.
 
 **Check:**
@@ -349,87 +336,113 @@ write agent stores only; it has no SecretRef migration for the shared auth
 store yet. The shared store therefore keeps `anthropic:setup-token` as it
 was before the move, and each agent's own profile takes precedence over it.
 
-## Login expiry monitor
+## Credential expiry
 
-A Claude Code `/login` ends on a hard date about 30 days after the sign-in, and
-using it does not extend it. The admin account's login (`denys`, cswap slot 1,
-a claude.ai Max login) runs firstmate and every worker, so it is dated like the
-gateway's credentials. `claude auth status --json` and `cswap list --json` print
-the sign-in end as `loginExpiresAt` (the earlier of a login's two end dates) and
-no token; nothing else is read.
+Every credential with an end date, and every grant that renews itself, is one
+list in Prometheus, written by two hourly host timers into node-exporter's
+textfile directory (both installed by `scripts/host-gauge/install-host-gauges.sh`):
 
-`lifekit-credential-expiry.timer` (hourly, installed by
-`scripts/host-gauge/install-host-gauges.sh`) runs
-`scripts/credential-expiry/credential_expiry.py` as root: it becomes each
-declared account with `setpriv` to run that account's own `claude` or `cswap`,
-and writes `credential_expiry.prom` for node-exporter:
+- `lifekit-credential-expiry.timer` runs
+  `scripts/credential-expiry/credential_expiry.py` as root and writes
+  `credential_expiry.prom`: the host's sign-ins and the declared dates. It becomes
+  each declared account with `setpriv` to run that account's own `claude` or
+  `cswap`.
+- `lifekit-claude-auth-expiry.timer` runs
+  `scripts/openclaw-auth/claude_auth_expiry.py` and writes
+  `claude_auth_expiry.prom`: the OpenClaw gateway's credentials and the refresh
+  tests.
+
+| Credential | `credential`, `home`, `slot` | How it is read | Warns |
+| --- | --- | --- | --- |
+| Admin account's Claude Code login | `claude-login`, the user, `""` | `claude auth status --json` as the user (`--home`) | 7 days ahead |
+| Admin account's claude-swap slots | `cswap-slot`, the user, the slot number | `cswap list --json` (`--cswap`). A slot cswap holds out of rotation shows no date and is skipped | 7 days ahead |
+| Infinitary's Claude sign-ins | `infinitary-login`, the user, the account id | `claude auth status --json` with `CLAUDE_CONFIG_DIR` set to each `~/.claude-infinitary-<account>` folder of the user (`--infinitary`). It reads the saved sign-in and renews nothing | 7 days ahead |
+| The gateway's Claude setup token | `setup-token`, `lifekit-stack/agents`, `""` | Declared in `fixed-dates.json` (below) | 30 days ahead |
+| OpenClaw's Anthropic auth profiles with an expiry | `openclaw-profile`, `openclaw`, the profile id | `openclaw models status --json` in the gateway | 30 days ahead |
+| The gateway Claude Code's stored login, only while it runs on it | `claude-code-login`, `openclaw`, `""` | `claude auth status` in the gateway | 7 days ahead |
+| Kit's Google Workspace grant | `google-grant`, `kit`, `""` | Refresh test in `google-workspace-mcp` | When Google refuses it |
+| The fleet's Google Workspace grant, once set up | `google-grant`, `fleet`, `""` | Refresh test in `google-workspace-mcp-fleet`; no series until that container has an OAuth client and a stored grant | When Google refuses it |
+| The Drive uploader's rclone grant | `drive-uploader-grant`, `doc-door`, `""` | Refresh test in the gateway, on the `docdoor` remote | When Google refuses it |
+
+No command in the list prints or keeps a token.
 
 | Series | Labels | Meaning |
 | --- | --- | --- |
-| `lifekit_credential_expiry_timestamp_seconds` | `credential`, `home`, `slot` | When the sign-in ends; `credential` is `claude-login` (one per declared home, `slot=""`) or `cswap-slot`, or the declared-date `setup-token` below. A slot cswap holds out of rotation shows no date and is skipped; a disabled slot that shows one is watched like the rest. |
-| `lifekit_credential_expiry_known` | the same | 1 a date was read, 0 not (signed out, a token with no login end, an enabled slot without a date) |
-| `lifekit_credential_source_up` | `source`, `home` | 1 the command answered with JSON, 0 not (missing binary, unreadable home, timeout) |
+| `lifekit_credential_expiry_timestamp_seconds` | `credential`, `home`, `slot` | When the credential ends |
+| `lifekit_credential_expiry_known` | the same, host file only | 1 a date was read, 0 not (signed out, a token with no login end, an enabled slot without a date) |
+| `lifekit_credential_refresh_ok` | the same | 1 Google issued an access token for the grant, 0 it refused it (`invalid_grant` or a refused OAuth client) |
+| `lifekit_credential_source_up` | `source`, `home` | 1 the source answered, 0 not (missing binary, unreadable home, stopped container, no verdict from Google) |
+
+A refresh test is `scripts/openclaw-auth/grant_refresh.py`, piped into the
+container that already holds the grant: one refresh-token request to Google's
+token endpoint, whose access token is dropped unread. Nothing is written back,
+and only the verdict leaves the container.
 
 The declared homes are the `--home` arguments in
 `scripts/credential-expiry/lifekit-credential-expiry.service`: only `denys`,
-which is also the cswap user. The gateway's `lifekit` and the workers' `fmcrew`
-have no `claude` binary on this host, so they are not declared: a home whose
-command can never answer would fail every pass (issue 1021). A new account is a
-reviewed edit there.
+which is also the cswap and Infinitary user. The gateway's `lifekit` and the
+workers' `fmcrew` have no `claude` binary on this host, so they are not declared:
+a home whose command can never answer would fail every pass (issue 1021). A new
+account is a reviewed edit there.
 
-Three Grafana rules, all `warning` through notify-relay
-(`docs/message-format.md`); the third is under "Declared-date credentials":
+**The rules**, all `warning`:
 
-- `credential-expiring`: any dated login or cswap slot less than 7 days away (negative:
-  already ended). Renew a Claude login as its user with `claude auth login`
-  (`/login`); for the admin account run `cswap add` after, and check with
-  `claude auth status --json | jq .loginExpiresAt`.
-- `credential-expiry-unknown`: a credential whose date was not read for 3 hours.
-  Unknown is never reported as fine: without this rule the first one would be
-  silent for a source that stopped answering. A home that is signed out on
-  purpose does not belong in the unit's `--home` list.
+- `credential-expiring`: a dated sign-in less than 7 days away (negative: already
+  ended). Renew a Claude login as its user with `claude auth login` (`/login`);
+  for the admin account run `cswap add` after. Renew an Infinitary sign-in in
+  Infinitary.
+- `setup-token-expiring`: a `setup-token` or `openclaw-profile` less than 30 days
+  away, so a renewal PR cycle fits. Renewing one is not `claude auth login`: for
+  the gateway's token see "Claude service token"; an OpenClaw profile is renewed
+  the way it was created (`openclaw models auth`).
+- `credential-refresh-failing`: Google refused a grant. Authorize it again.
+- `credential-expiry-unknown`: a date was not read or a source did not answer for
+  3 hours. Unknown is never reported as fine. A home that is signed out on purpose
+  does not belong in the unit's `--home` list.
 
-The gateway's own credentials stay with `claude_auth_expiry.py` and its rules
-(above); a later generic exporter takes both over by adding sources to this
-one (the gateway's `openclaw models status`).
+**Delivery.** The notification policy sends only `critical` alerts to Telegram,
+so these warnings reach a person through the Infinitary Inbox.
+`lifekit-expiry-inbox.timer` (hourly, as the admin account) runs
+`scripts/credential-expiry/expiry_inbox.py`, which asks Prometheus the four
+rules' own queries, read from the provisioned `rules.yml`, and hands each
+credential they hold for to the installed kit-relay as sender `expiry`
+(`docs/runbook.md`, "Kit's relay to Infinitary"; `exp-` request ids). The request
+id names the rule, the credential and the ISO week: a warning is one Inbox note
+a week until it clears, and the relay records a request id once. While
+Infinitary is closed the next pass sends it.
 
 **Declared-date credentials.** A credential no command can date has its end
 date declared in the repo, in `scripts/credential-expiry/fixed-dates.json`: its
 `credential` and `home` labels, `expires` (a day, 00:00 UTC), `set` (the day it
 was issued) and `source` (where the date came from). The file holds dates and
-a sentence, never a token, and the exporter reads nothing else. The one entry is
-the devclaw setup token: `CLAUDE_CODE_OAUTH_TOKEN`, a one-year
-`claude setup-token` held as a GitHub Actions secret of `lifekit-hq/devclaw`
-(`devclaw/credentials.py:65`), set 2026-08-23, so declared to end 2027-08-23.
-It exports as `credential="setup-token"`, `home="lifekit-hq/devclaw"`,
-`slot=""` beside the login series, and `lifekit_credential_source_up
+a sentence, never a token. `lifekit_credential_source_up
 {source="fixed-dates",home="declared"}` is 1 while the file parses and every
-entry has all five fields; otherwise it is 0 and `credential-expiry-unknown`
-fires (3 hours). `setup-token-expiring` (`warning`) fires 30 days ahead, so a
-renewal PR cycle fits; the 7-day `credential-expiring` rule leaves it out
-because renewing a setup token is not `claude auth login`.
+entry has all five fields. After a renewal the alert stays until a PR moves
+`expires` and `set` and the install below has run.
 
-Renewing the token is the owner's (`claude setup-token`, then
-`gh secret set CLAUDE_CODE_OAUTH_TOKEN -R lifekit-hq/devclaw`); the alert then
-stays until a PR moves `expires` and `set` in the file and the install below
-has run.
-
-**Install (operator, after merge; the deploy does not install host units):**
+**Install (operator, after merge; the deploy does not install host units).** The
+relay is re-installed first, because an older one refuses the `expiry` sender;
+give its installer the pins the installed copy carries (`docs/runbook.md`,
+"Kit's relay to Infinitary"):
 
 ```bash
+grep -E '^(AXI_BIN|TASKS_AXI_BIN|FLEET_POLICY_BIN|DECIDE_HOME|DECIDE_HOME_ALT)=' /usr/local/libexec/kit-relay
+sudo <those pins as FLEET_POLICY=... TASKS_AXI=... DECIDE_HOME=... DECIDE_HOME_ALT=...> \
+  bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
 sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
-sudo systemctl start lifekit-credential-expiry.service
-journalctl -u lifekit-credential-expiry.service -n 20
+sudo systemctl start lifekit-credential-expiry.service lifekit-claude-auth-expiry.service
+journalctl -u lifekit-credential-expiry.service -u lifekit-claude-auth-expiry.service -n 30
 curl -s 'http://127.0.0.1:9090/api/v1/query?query=lifekit_credential_expiry_timestamp_seconds'
+curl -s 'http://127.0.0.1:9090/api/v1/query?query=lifekit_credential_refresh_ok'
+sudo systemctl start lifekit-expiry-inbox.service
+journalctl -u lifekit-expiry-inbox.service -n 10
 ```
 
-After the next scrape the last line must show the `denys` login end date as epoch seconds
-(`date -u -d @<value>` is the date `claude auth status --json | jq
-.loginExpiresAt` prints) and the `setup-token` line the declared date
-(`curl -s 'http://127.0.0.1:9090/api/v1/query?query=lifekit_credential_expiry_timestamp_seconds{credential="setup-token"}'`
-shows 1818979200; `date -u -d @<value>` prints 2027-08-23). A `source_up 0` or
-`known 0` line names a home to sign in again or drop, or a declared entry to
-fix; the unit fails (`host-unit-down-or-failed`) while one exists.
+After the next scrape the first query must show the `denys` login, the
+`infinitary-login` of each account folder and the `setup-token` at its declared
+date, and the second a `1` for each grant that is set up. A `source_up 0` or
+`known 0` line names what to fix; the unit fails (`host-unit-down-or-failed`)
+while one exists.
 
 ## Rebuild: a fresh box from the repo plus the master key
 

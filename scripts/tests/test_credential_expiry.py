@@ -7,7 +7,7 @@ are evaluated by promtool over the exporter's own textfile output: a login 6
 days out fires, 8 days out does not, and a source that did not answer is
 "unknown" (its own rule fires), never "fine". Issue 1012 adds credentials no
 command can date: their end date is declared in the repo
-(`fixed-dates.json`), exported beside the logins, and the setup-token rule
+(`fixed-dates.json`), exported beside the logins and Infinitary's own sign-ins, and the setup-token rule
 fires 30 days ahead (29 days out fires, 31 does not).
 """
 
@@ -170,6 +170,87 @@ def test_an_unreadable_cswap_listing_is_unknown_never_empty(reply):
     assert "expiry" not in text
 
 
+# ── Infinitary's own Claude sign-ins ──────────────────────────────────────────
+# Intent: the list includes Infinitary's sign-in on the host, read with
+# `claude auth status` of its account folder.
+
+
+def infinitary_home(tmp_path: Path, monkeypatch, ends: dict[str, str]) -> None:
+    """A home with one folder per account; a fake `claude` answers per CLAUDE_CONFIG_DIR."""
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / "bin").mkdir()
+    for account, reply in ends.items():
+        folder = home / f".claude-infinitary-{account}"
+        folder.mkdir()
+        (folder / "reply.json").write_text(reply)
+    claude = home / "bin" / "claude"
+    claude.write_text(
+        "#!/bin/sh\n"
+        '[ "$*" = "auth status --json" ] || exit 9\n'
+        'cat "$CLAUDE_CONFIG_DIR/reply.json"\n'
+    )
+    claude.chmod(0o755)
+    monkeypatch.setattr(
+        ce.pwd, "getpwnam", lambda user: type("U", (), {"pw_dir": str(home)})
+    )
+    monkeypatch.setattr(
+        ce,
+        "as_user",
+        lambda user, cmd, setpriv: [
+            "env",
+            "-i",
+            f"PATH={home}/bin:/usr/bin:/bin",
+            *cmd,
+        ],
+    )
+    monkeypatch.setattr(ce, "RETRY_SLEEP_S", 0)
+
+
+def test_each_infinitary_account_folder_is_dated_from_its_own_status(
+    tmp_path, monkeypatch
+):
+    infinitary_home(
+        tmp_path,
+        monkeypatch,
+        {
+            "4a1c096b": json.dumps(
+                {**status(None), "loginExpiresAt": "2027-01-14T11:09:29.552Z"}
+            ),
+            "0badf00d": json.dumps(status(None)),
+        },
+    )
+    text = "\n".join(lines(ce.collect([], None, "setpriv", infinitary_user="denys")))
+    assert (
+        'lifekit_credential_expiry_timestamp_seconds{credential="infinitary-login",'
+        'home="denys",slot="4a1c096b"} 1799924969.552'
+    ) in text
+    # Signed out or undated: unknown, never a date.
+    assert (
+        'lifekit_credential_expiry_known{credential="infinitary-login",home="denys",slot="0badf00d"} 0'
+        in text
+    )
+    assert SECRET not in text
+    assert 'slot=""' not in text
+
+
+def test_an_infinitary_folder_that_does_not_answer_is_down(tmp_path, monkeypatch):
+    infinitary_home(tmp_path, monkeypatch, {"4a1c096b": "not json"})
+    samples = ce.collect([], None, "setpriv", infinitary_user="denys")
+    assert lines(samples) == [
+        'lifekit_credential_source_up{source="infinitary-auth-status",home="denys/4a1c096b"} 0'
+    ]
+    assert fires(UNKNOWN, samples, ">", 0) is True
+
+
+def test_no_infinitary_folder_at_all_is_down_not_silently_absent(tmp_path, monkeypatch):
+    infinitary_home(tmp_path, monkeypatch, {})
+    samples = ce.collect([], None, "setpriv", infinitary_user="denys")
+    assert lines(samples) == [
+        'lifekit_credential_source_up{source="infinitary-auth-status",home="denys"} 0'
+    ]
+
+
 def fake_binaries(tmp_path: Path, claude_out: str, cswap_out: str) -> None:
     for name, out in (("claude", claude_out), ("cswap", cswap_out)):
         path = tmp_path / name
@@ -274,14 +355,22 @@ def test_the_unit_runs_the_root_owned_copy_for_the_declared_admin_home(
     args[args.index("--textfile") + 1] = str(tmp_path / "textfile")
     # The installed copy is the repo's declaration.
     args[args.index("--fixed-dates") + 1] = str(FIXED)
+    assert args[args.index("--infinitary") + 1] == "denys"
+    monkeypatch.setattr(ce, "infinitary_folders", lambda user: {"4a1c096b": "/unread"})
     fake_binaries(
         tmp_path,
         json.dumps(status(AT + 8 * DAY_S)),
         json.dumps(listing((1, AT + 8 * DAY_S, False))),
     )
     monkeypatch.setattr(
-        ce, "as_user", lambda user, cmd, setpriv: [str(tmp_path / cmd[0]), *cmd[1:]]
+        ce,
+        "as_user",
+        lambda user, cmd, setpriv: [
+            str(tmp_path / part) if part in ("claude", "cswap") else part
+            for part in (["env", *cmd] if "=" in cmd[0] else cmd)
+        ],
     )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     (tmp_path / "textfile").mkdir()
     assert ce.main(args) == 0
     prom = (tmp_path / "textfile" / "credential_expiry.prom").read_text()
@@ -491,7 +580,7 @@ def test_an_unreadable_source_does_not_fire_the_expiring_rule_so_the_unknown_rul
     assert fires(UNKNOWN, samples, ">", 0) is True
 
 
-def test_prometheus_keeps_the_three_gauge_names_and_drops_other_textfile_names():
+def test_prometheus_keeps_the_credential_gauge_names_and_drops_other_textfile_names():
     config = yaml.safe_load(
         (REPO / "compose/observability/prometheus/prometheus.yml").read_text()
     )
@@ -501,7 +590,7 @@ def test_prometheus_keeps_the_three_gauge_names_and_drops_other_textfile_names()
         for r in job["metric_relabel_configs"]
         if r["source_labels"] == ["exported_job", "exported_instance", "__name__"]
     ]
-    for name in (ce.EXPIRY, ce.KNOWN, ce.SOURCE_UP):
+    for name in (ce.EXPIRY, ce.KNOWN, ce.SOURCE_UP, "lifekit_credential_refresh_ok"):
         assert re.fullmatch(keep["regex"], f";;{name}"), name
     assert not re.fullmatch(keep["regex"], ";;lifekit_credential_expiry_unlisted")
 
@@ -616,13 +705,14 @@ def test_the_seven_day_rule_leaves_the_setup_token_to_its_own_rule():
     assert fires(SETUP_TOKEN, host_samples(3), "<", 30) is False
 
 
-def test_the_shipped_declaration_is_the_devclaw_setup_token_with_its_source():
+def test_the_shipped_declaration_is_the_agents_setup_token_alone():
+    # Intent: CLAUDE_OAUTH_TOKEN's date lives here and devclaw's entry is gone.
+    # The date itself is test_alert_rules', held against the inventory row.
     declared_file = json.loads(FIXED.read_text())
     (entry,) = declared_file["credentials"]
     assert entry["credential"] == "setup-token"
-    assert entry["home"] == "lifekit-hq/devclaw"
-    assert entry["set"] == "2026-08-23" and entry["expires"] == "2027-08-23"
-    assert "devclaw/credentials.py:65" in entry["source"]
+    assert entry["home"] == "lifekit-stack/agents"
+    assert "CLAUDE_OAUTH_TOKEN" in entry["source"]
     samples = ce.fixed_samples(declared_file)
     assert ce.SOURCE_UP in {n for n, _, _ in samples}
     assert [v for n, _, v in samples if n == ce.SOURCE_UP] == [1]

@@ -334,6 +334,11 @@ def test_installer_installs_only_as_root(relay):
         (("finance-sentry",), "fs-report-42", "finance-sentry"),
         (("openclaw",), "oc-20261217-abc", "openclaw"),
         (("devclaw",), "dc-20261217-abc", "devclaw"),
+        (
+            ("expiry",),
+            "exp-setup-token-expiring-0a1b2c-1797537052",
+            "credential-expiry",
+        ),
     ],
 )
 def test_each_sender_notes_the_inbox_under_its_own_source(relay, sender, rid, source):

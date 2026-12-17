@@ -7,7 +7,8 @@
 # (scripts/openclaw-auth, every 10 minutes, with its state directory) and the
 # gateway's Claude credential expiry gauge (scripts/openclaw-auth, every 10
 # minutes; issue 781), the host's Claude login and cswap slot expiry gauge
-# (scripts/credential-expiry, hourly, run as root; issue 1011), the readiness
+# (scripts/credential-expiry, hourly, run as root; issue 1011), the sender of the
+# credential warnings to the Infinitary Inbox (scripts/credential-expiry, hourly), the readiness
 # probe (scripts/ready-gauge; issue 793) and the capability register's smokes
 # (scripts/capability-gauge, hourly; issue 796; with the actors' write-contract smokes, issue 918). Every 5
 # minutes unless noted, into node-exporter's textfile directory, run as
@@ -88,6 +89,18 @@ sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" 
   > "$UNIT_DIR/lifekit-credential-expiry.service"
 install -m 644 "$SCRIPTS_DIR/credential-expiry/lifekit-credential-expiry.timer" \
   "$UNIT_DIR/lifekit-credential-expiry.timer"
+# kit-relay keeps the sender's state here, and the unit's sandbox grants the
+# directory by name, which fails to start the unit while it is missing.
+if [[ -n "$INSTALL_ROOT" ]]; then
+  mkdir -p "$INSTALL_ROOT$ADMIN_HOME/.local/state/lifekit-kit-relay"
+else
+  runuser -u "$ADMIN_USER" -- mkdir -p "$ADMIN_HOME/.local/state/lifekit-kit-relay"
+fi
+sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
+  "$SCRIPTS_DIR/credential-expiry/lifekit-expiry-inbox.service" \
+  > "$UNIT_DIR/lifekit-expiry-inbox.service"
+install -m 644 "$SCRIPTS_DIR/credential-expiry/lifekit-expiry-inbox.timer" \
+  "$UNIT_DIR/lifekit-expiry-inbox.timer"
 for name in "${RETIRED[@]}"; do
   systemctl disable --now "$name.timer" 2> /dev/null || true
   rm -f "$UNIT_DIR/$name.timer" "$UNIT_DIR/$name.service" "$BIN_DIR/$name.sh"
@@ -95,7 +108,8 @@ done
 systemctl daemon-reload
 systemctl reset-failed "${RETIRED[@]/%/.service}" 2> /dev/null || true
 systemctl enable --now lifekit-gauges.timer lifekit-ledger-drift.timer lifekit-openclaw-spend-guard.timer \
-  lifekit-claude-auth-expiry.timer lifekit-credential-expiry.timer lifekit-ready-gauge.timer \
+  lifekit-claude-auth-expiry.timer lifekit-credential-expiry.timer lifekit-expiry-inbox.timer \
+  lifekit-ready-gauge.timer \
   lifekit-capability-gauge.timer
 
 # Record the installed commit (issue 689; lifekit-gauges reads it).

@@ -7,7 +7,10 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## lifekit-claude-auth-expiry.service
 
-Runs `claude auth status` and `openclaw models status` in the gateway over `docker exec`.
+Runs `claude auth status` and `openclaw models status` in the gateway over `docker exec`, and
+`grant_refresh.py` in the gateway and the two Google Workspace connectors, which reads each
+container's own stored grant and asks Google's token endpoint whether it refreshes. It writes
+nothing there, and only a one-word verdict comes back.
 
 ### Writes
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=Run lifekit-expiry-inbox hourly
+
+# After the two exporters' own boot delays (6 and 7 minutes); every source it
+# reads is hourly, so a shorter period would read the same gauges again.
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1h
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
