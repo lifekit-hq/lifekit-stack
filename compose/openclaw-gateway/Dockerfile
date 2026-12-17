@@ -55,8 +55,8 @@ RUN mkdir -p /home/node/.cache \
 COPY video-transcribe /usr/local/bin/video-transcribe
 RUN chmod 0755 /usr/local/bin/video-transcribe
 
-# gh CLI for the code-task skill (Phase 5.5 lightweight `kind: code` runner —
-# clones repos, opens PRs). Auth is bind-mounted from host /home/lifekit/.config/gh.
+# gh CLI for the agents' GitHub reads. It is signed in only through the wrapper
+# installed over /usr/bin/gh further down (gh-app-token.sh).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         curl ca-certificates gnupg \
     && mkdir -p /etc/apt/keyrings \
@@ -201,6 +201,17 @@ USER root
 COPY keep-native-websearch.py /tmp/keep-native-websearch.py
 RUN python3 /tmp/keep-native-websearch.py /app/dist && rm -f /tmp/keep-native-websearch.py
 USER node
+
+# `gh` reads its token from the read-only App token file on each call
+# (gh-app-token.sh, issue 935). The package's binary is diverted rather than
+# overwritten, so dpkg keeps owning it, and /usr/bin/gh itself is the wrapper,
+# so a caller that names the absolute path gets the token too.
+USER root
+RUN mkdir /usr/lib/lifekit-gh \
+    && dpkg-divert --local --rename --divert /usr/lib/lifekit-gh/gh --add /usr/bin/gh
+COPY --chmod=0755 gh-app-token.sh /usr/bin/gh
+USER node
+RUN gh --version | grep -q '^gh version'
 
 # Keep label for scripts/docker-prune-policy.sh: deploy.sh retags the image that
 # ran the previous version as lifekit-openclaw:prev, and `docker image prune
