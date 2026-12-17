@@ -5301,7 +5301,7 @@ lands the issuer moves once, and every client registers again against it.
 ```bash
 # 1. After merge, render the committed LOGTO_DB_PASSWORD into the env file,
 #    then redeploy:
-sudo bash scripts/secrets/render-stack-env.sh
+# render: docs/secrets-runbook.md "The four moves", move 2 (an approved run; sudo would take the captain's key file)
 # 2. Publish both ports on the tailnet. Serve only - never `tailscale funnel`
 #    for these ports:
 sudo tailscale serve --bg --https=3001 http://127.0.0.1:3001
@@ -5604,7 +5604,8 @@ bash scripts/identity/fleet-agent.sh verify    # a token from the stored credent
 
 After `issue`, `bring` `FLEET_AGENT_CLIENT_ID` and
 `FLEET_AGENT_CLIENT_SECRET` from that file into Infinitary Secrets (a source
-that runs `sops -d --input-type dotenv --output-type json` on it, `"reads":"json"`,
+`bash -c 'sops -d --input-type dotenv --output-type json "$HOME/.config/firstmate/fleet-agent.env.sops"'`
+with `uses` mapping `SOPS_AGE_KEY` to the crew key, `"reads":"json"`,
 `"replace"` the references), so the store holds what the file does.
 
 The client secret is created once by Logto and written only to the host
@@ -5646,7 +5647,8 @@ bash scripts/identity/fleet-agent.sh rotate && bash scripts/identity/fleet-agent
 
 After `issue` or `rotate`, `bring` `FLEET_AGENT_CLIENT_ID` and
 `FLEET_AGENT_CLIENT_SECRET` from that file into Infinitary Secrets (a source
-that runs `sops -d --input-type dotenv --output-type json` on it, `"reads":"json"`,
+`bash -c 'sops -d --input-type dotenv --output-type json "$HOME/.config/firstmate/fleet-agent.env.sops"'`
+with `uses` mapping `SOPS_AGE_KEY` to the crew key, `"reads":"json"`,
 `"replace"` the references), so the store holds what the file does.
 
 **Revoke.** Two levels; both leave a token already issued valid until it
@@ -6178,16 +6180,17 @@ In the admin console (`https://<name>:3002`) the same is *Roles > Create
 role*, then *User management > the user > Roles*, then *Applications >
 Create application > Traditional web*.
 
-**Enable** (operator, captain's age key for the secret):
+**Enable** (operator):
 
 ```bash
 # 1. Keep GRAFANA_OIDC_CLIENT_SECRET and GRAFANA_OIDC_CLIENT_ID in Infinitary
 #    Secrets (the owner types them on an `ask` card, or a `bring` reads the
 #    0600 file `--secret-file` wrote), then publish the three names, with
-#    GRAFANA_OIDC_ENABLED=true, to the master file with
+#    GRAFANA_OIDC_ENABLED=true (keep that literal in Secrets first, a `bring`
+#    of `printf true`), to the master file with
 #    `scripts/set-secret.sh --publish master --add NAME...` ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)).
 # 2. Merge the PR, then render and redeploy:
-sudo bash scripts/secrets/render-stack-env.sh
+# render: docs/secrets-runbook.md "The four moves", move 2 (an approved run; sudo would take the captain's key file)
 ```
 
 The deploy then recreates Grafana (and, once, Logto: it joined
@@ -6282,7 +6285,7 @@ API](#logto-admin-through-the-management-api), or the admin console):
    `scripts/deploy.sh` as the deploy account):
 
    ```bash
-   sudo bash scripts/secrets/render-stack-env.sh
+   # render: docs/secrets-runbook.md "The four moves", move 2 (an approved run; sudo would take the captain's key file)
    ```
 
    That deploy brings the project up, but nothing reaches it yet. Its
@@ -6503,7 +6506,7 @@ while the gateway is still in token mode.
    env file; nothing restarts:
 
    ```bash
-   sudo bash scripts/secrets/render-stack-env.sh
+   # render: docs/secrets-runbook.md "The four moves", move 2 (an approved run; sudo would take the captain's key file)
    ```
 
 3. **Logto callback.** Give the gate's application the third port's callback
@@ -6726,8 +6729,7 @@ command, leaves the other projects as they were, and goes red at the end. It
 skips the project with a yellow warning while `REMINDER_BOT_TOKEN` is not yet in
 the rendered env file (`docs/secrets.md`).
 
-First bring-up, after the token is in the master file: merge, `sudo bash
-scripts/secrets/render-stack-env.sh`, then a deploy (CI on the next merge, or
+First bring-up, after the token is in the master file: merge, render (`docs/secrets-runbook.md` "The four moves", move 2), then a deploy (CI on the next merge, or
 `workflow_dispatch` on CI).
 
 Verify, read-only:
@@ -7169,8 +7171,7 @@ and goes red on anything off its "Public Funnel allowlist" (below).
 **Apply (once, on the server).**
 
 1. Generate the token, from the admin account's own clone of this repo (not
-   `/srv/lifekit-stack`), with an operator age key (the crew's, as `SOPS_AGE_KEY`
-   in an approved run, or the captain's):
+   `/srv/lifekit-stack`), with an operator age key (the captain's key file: `token.sh` runs `set-secret.sh`'s key-file mode, pushes and opens the PR, so it is not an approved-run script):
 
    ```bash
    bash scripts/learn-mcp/token.sh
@@ -7183,8 +7184,8 @@ and goes red on anything off its "Public Funnel allowlist" (below).
    from that token file into Infinitary Secrets as `LEARN_MCP_TOKEN`
    (`"reads":"value"`, `"trim":"newline"`, `"replace"` its reference), so the
    store holds what the file does.
-2. After that PR merges, render the env and redeploy:
-   `sudo bash scripts/secrets/render-stack-env.sh`, then re-run the CI deploy.
+2. After that PR merges, render the env (`docs/secrets-runbook.md` "The four moves", move 2) and redeploy,
+   then re-run the CI deploy.
    Then `docker compose -p learn-mcp ps` should show the service healthy.
 3. Publish the path on the existing 443 Funnel (Funnel stays on for 443; this
    adds one path):
