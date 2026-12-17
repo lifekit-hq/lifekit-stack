@@ -165,8 +165,8 @@ And put the same values into the master secrets file so the container can
 refresh the token after expiry (see [`secrets.md`](./secrets.md)). On the VPS:
 
 ```bash
-scripts/secrets/edit.sh master
-sudo bash scripts/secrets/render-stack-env.sh   # -> /srv/lifekit-secrets/stack.env
+# keep each value in Infinitary Secrets, then --publish master, merge, then render
+# (docs/secrets-runbook.md "Replacing a value" and "The four moves", move 2)
 ```
 
 The entries to add:

@@ -567,7 +567,7 @@ cmd_api() {
   case "$dry:$res" in
     1:*) ;;
     *:rejected | *:exhausted | *:no-key)
-      say "the API key is unusable ($res). Create a new Console key and place it with scripts/secrets/edit.sh gateway (ANTHROPIC_API_KEY), merge, then re-run."
+      say "the API key is unusable ($res). Create a new Console key and keep it in Infinitary Secrets and publish it to the gateway file (docs/secrets-runbook.md "Replacing a value"), merge, then re-run."
       exit 2
       ;;
   esac

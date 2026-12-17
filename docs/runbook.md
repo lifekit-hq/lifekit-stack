@@ -4696,7 +4696,7 @@ Nothing in a deploy installs this; until these steps are done nothing runs.
 2. **Operator, in a checkout:** put the key in the master file and move its row in
    `docs/secrets.md` from "not set yet" to the master table, in one PR:
    `base64 -w0 <download>.pem` gives the one-line value for
-   `GITHUB_APP_PRIVATE_KEY`, added with `scripts/secrets/edit.sh master`. Delete the
+   `GITHUB_APP_PRIVATE_KEY`, kept in Infinitary Secrets and published with `--publish master` ("Replacing a value" in [`docs/secrets-runbook.md`](./secrets-runbook.md#replacing-a-value)). Delete the
    download afterwards. `render-stack-env.sh` drops this name, so nothing is rendered.
 3. **Operator, on the box**, after that PR has merged and deployed (root):
 
@@ -4753,7 +4753,7 @@ docker exec openclaw-openclaw-gateway-1 gh api /installation/repositories \
 1. In the App's settings, **Generate a private key**. GitHub keeps the old key valid
    beside it, so nothing breaks yet.
 2. Replace `GITHUB_APP_PRIVATE_KEY` with the base64 of the new `.pem`
-   (`scripts/secrets/edit.sh master`), merge, and wait for the deploy.
+   (`ask --replace`, then `--publish master`, "Replacing a value" in [`docs/secrets-runbook.md`](./secrets-runbook.md#replacing-a-value)), merge, and wait for the deploy.
 3. Re-run step 3 of the first install, then confirm a clean mint.
 4. Only then delete the old key in the App's settings, and date the row in
    `docs/secrets.md`.
@@ -5413,7 +5413,7 @@ the spaces are dropped). Put it in the master file's reserved slot
 `PARKED_LOGTO_SMTP_APP_PASSWORD` (the slot exists, empty):
 
 ```bash
-scripts/secrets/edit.sh master    # fill PARKED_LOGTO_SMTP_APP_PASSWORD, save
+# keep PARKED_LOGTO_SMTP_APP_PASSWORD in Infinitary Secrets, then --publish master (docs/secrets-runbook.md "Replacing a value")
 ```
 
 Merge that change; nothing needs a render or a redeploy: no service
@@ -5912,8 +5912,8 @@ without an `email` and its link is embedded in ours.
 password as [Email sign-in (Gmail SMTP)](#email-sign-in-gmail-smtp). From the
 sending Google Account turn on 2-Step Verification, then *Security > 2-Step
 Verification > App passwords*, name it for this stack, and put the 16 letters in
-the master file's slot `PARKED_LOGTO_SMTP_APP_PASSWORD` (`scripts/secrets/edit.sh
-master`). The people tool reads it from the environment of its SOPS file, so
+the master file's slot `PARKED_LOGTO_SMTP_APP_PASSWORD` (kept in Infinitary Secrets, then
+`--publish master`). The people tool reads it from the environment of its SOPS file, so
 add to `<people>.sops`:
 
 ```text
@@ -6787,7 +6787,7 @@ passes the env file render and compose interpolation unchanged. Without them the
 app's login answers a server error (`Unable to load PEM file`) while the web
 sign-in still works; with either empty, `check-wger-compose.py` fails the deploy.
 The image's default keys are refused, so generate a fresh pair with wger's own
-command and store both lines through `scripts/secrets/edit.sh master` (never
+command and keep both lines in Infinitary Secrets (a `bring` whose source runs the command) and publish them with `--publish master` (never
 printed, never in git or a PR):
 
 ```bash
@@ -7177,6 +7177,13 @@ and goes red on anything off its "Public Funnel allowlist" (below).
    bash scripts/learn-mcp/token.sh
    ```
 
+   The crew route needs no key file: `bring` `openssl rand -hex 32` as
+   `LEARN_MCP_TOKEN` (`"reads":"value"`, `"replace"` its reference); run
+   `--publish master LEARN_MCP_TOKEN` in an approved run and ship the PR; then
+   an approved run writes the 0600 token file from the value
+   (`bash -c 'umask 077; printf %s "$LEARN_MCP_TOKEN" > ~/.config/lifekit/learn-mcp.token'`)
+   for the owner to copy. Rotating is the same with `--replace`.
+
    It writes the token once to the owner-only file
    `~/.config/lifekit/learn-mcp.token` (mode 0600). It hands the token on stdin
    to `scripts/set-secret.sh master LEARN_MCP_TOKEN`, which opens the secrets
@@ -7240,7 +7247,7 @@ service, use `docker compose -p learn-mcp down`. The next deploy brings it back
 while the token is set.
 
 **Retire.** Pause as above. Empty `LEARN_MCP_TOKEN` in the master file
-(`scripts/secrets/edit.sh master`), render, and redeploy (the deploy then skips
+(the owner's key-file step, `scripts/secrets/edit.sh master`; `--publish` refuses an empty value), forget the stored value, render, and redeploy (the deploy then skips
 the project). The skip does not stop a running container, so stop it, with
 the old bearer in its env: `docker compose -p learn-mcp down`. Then remove the
 connector in claude.ai. The rows it saved stay:

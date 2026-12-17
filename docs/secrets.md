@@ -8,6 +8,9 @@ toward a new value by hand: a value is replaced in Infinitary Secrets and then
 written into its file by an approved publish run, which ships as a pull
 request and waits for the owner's click
 ([runbook, "Replacing a value"](./secrets-runbook.md#replacing-a-value)).
+Where another page still says `edit.sh` or `set-secret.sh` without a flag, that is
+the owner's key-file path: the crew uses "Replacing a value" instead, and a value
+written by key file is then brought into Infinitary Secrets under the same name.
 
 Every secret the stack uses is listed here, by name, with the boundary it
 lives in, who consumes it, who owns it, how often it rotates and when it last
