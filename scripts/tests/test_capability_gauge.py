@@ -228,7 +228,6 @@ def box(tmp_path):
 LIVE = {
     "browser-vps": "1",
     "mcp-finance-sentry": "1",
-    "mcp-devclaw": "1",
     "mcp-google-workspace": "1",
     "mcp-learn-mcp": "1",
     "agent-to-agent": "1",
@@ -263,7 +262,6 @@ def test_the_browser_tab_is_closed_and_a_wrong_page_is_a_defect(box):
 @pytest.mark.parametrize(
     "broken, capability",
     [
-        ("mcp", "mcp-devclaw"),
         ("denied", "mcp-google-workspace"),
         ("a2a-allow", "agent-to-agent"),
         ("a2a-off", "agent-to-agent"),
@@ -340,7 +338,7 @@ def test_mcp_tools_not_yet_discovered_are_gaps_not_defects(box):
     spec["openclaw"][KIT_TOOLS] = [0, not_yet_connected("devclaw", "google-workspace")]
     run(spec)
     expected = dict(LIVE)
-    del expected["mcp-devclaw"], expected["mcp-google-workspace"]
+    del expected["mcp-google-workspace"]
     assert gauges() == expected
     # No notice and no MCP tool at all: discovery has not run either.
     spec["openclaw"][KIT_TOOLS] = [0, tools()]
@@ -369,13 +367,13 @@ def test_a_real_mcp_failure_still_reads_0(box, failure):
         # Configured but failing in `openclaw mcp status`: a defect even though
         # discovery has not run (the agent could not get its tools).
         servers = [
-            {"name": n, "enabled": True, "ok": n != "devclaw"}
-            for n in ("finance-sentry", "devclaw", "google-workspace")
+            {"name": n, "enabled": True, "ok": n != "google-workspace"}
+            for n in ("finance-sentry", "google-workspace")
         ]
         spec["openclaw"]["mcp status --json"] = [0, json.dumps({"servers": servers})]
         spec["openclaw"][KIT_TOOLS] = [
             0,
-            not_yet_connected("devclaw", "google-workspace"),
+            not_yet_connected("google-workspace"),
         ]
     elif failure == "diagnostic":
         # Discovery ran and reported the server failing, with no MCP tool
@@ -385,10 +383,10 @@ def test_a_real_mcp_failure_still_reads_0(box, failure):
             tools(
                 notices=[
                     {
-                        "id": "mcp-server-diagnostic:devclaw",
+                        "id": "mcp-server-diagnostic:google-workspace",
                         "severity": "warning",
-                        "message": 'MCP server "devclaw": connection refused',
-                        "servers": ["devclaw"],
+                        "message": 'MCP server "google-workspace": connection refused',
+                        "servers": ["google-workspace"],
                     }
                 ],
             ),
@@ -399,11 +397,7 @@ def test_a_real_mcp_failure_still_reads_0(box, failure):
             json.dumps({"ok": False, "error": {"message": "gateway timeout"}}),
         ]
     run(spec)
-    expected = {**LIVE, "mcp-devclaw": "0"}
-    if failure == "unhealthy":
-        del expected["mcp-google-workspace"]  # healthy, not yet discovered: a gap
-    else:
-        expected["mcp-google-workspace"] = "0"
+    expected = {**LIVE, "mcp-google-workspace": "0"}
     assert gauges() == expected
 
 

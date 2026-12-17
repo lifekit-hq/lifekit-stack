@@ -82,25 +82,13 @@ def test_every_template_env_var_is_passed_to_traefik():
         for value in _strings(HTTP)
         for name in re.findall(r"\{\{\s*env\s+\"(\w+)\"\s*\}\}", value)
     }
-    assert {"DEVCLAW_MCP_TOKEN", "RELAY_EDGE_PROOF", "OPENCLAW_GATEWAY_TOKEN"} <= used
+    assert {"RELAY_EDGE_PROOF", "OPENCLAW_GATEWAY_TOKEN"} <= used
     assert used <= set(COMPOSE["services"]["traefik"]["environment"])
 
 
 def test_oauth2_proxy_answers_the_check_with_the_email_header():
     env = COMPOSE["services"]["oauth2-proxy"]["environment"]
     assert env["OAUTH2_PROXY_SET_XAUTHREQUEST"] == "true"
-
-
-def test_devclaw_routes_are_unchanged():
-    assert ROUTERS["devclaw"]["middlewares"] == ["sso", "devclaw-bearer"]
-    assert "middlewares" not in ROUTERS["devclaw-machine"]
-    assert MIDDLEWARES["devclaw-bearer"] == {
-        "headers": {
-            "customRequestHeaders": {
-                "Authorization": 'Bearer {{ env "DEVCLAW_MCP_TOKEN" }}'
-            }
-        }
-    }
 
 
 def test_the_proof_is_added_to_the_dashboard_only():
@@ -157,7 +145,7 @@ def test_dashboard_machine_door_is_the_only_dashboard_route_without_the_gate():
 
 
 def test_the_sign_in_routes_stay_outside_the_gate():
-    for name in ("dashboard-oauth2", "devclaw-oauth2"):
+    for name in ("dashboard-oauth2",):
         assert "middlewares" not in ROUTERS[name]
 
 

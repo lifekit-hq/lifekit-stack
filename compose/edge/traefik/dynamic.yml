@@ -4,15 +4,8 @@
 # to it. On each: /oauth2/* goes straight to oauth2-proxy (the sign-in
 # callback and sign-out), everything else passes the `sso` check first.
 #
-# devclaw keeps its machine clients: a request that already carries
-# devclaw's own credential (an Authorization header, or the console's old
-# `?token=` query), the MCP endpoint and GitHub's webhook go straight to
-# devclaw, which checks them itself exactly as before. A browser request that
-# passed the sign-in check gets devclaw's bearer added here, so the console
-# opens without a token; devclaw's code is unchanged.
-#
 # The dashboard router also adds `X-Lifekit-Edge-Proof` (the dashboard's relay
-# gate); devclaw's router does not.
+# gate).
 #
 # The dashboard has one machine door, `dashboard-machine`: a GET with a bearer
 # on the three fleet read paths skips the sign-in check and goes to the
@@ -51,26 +44,6 @@ http:
       middlewares: [dashboard-machine-headers]
       service: dashboard
 
-    devclaw-oauth2:
-      entryPoints: [devclaw]
-      rule: PathPrefix(`/oauth2/`)
-      priority: 100
-      service: oauth2-proxy
-    devclaw-machine:
-      entryPoints: [devclaw]
-      rule: >-
-        HeaderRegexp(`Authorization`, `.+`) || QueryRegexp(`token`, `.+`)
-        || PathPrefix(`/mcp`) || PathPrefix(`/webhooks/`)
-        || Path(`/health`) || Path(`/metrics`)
-      priority: 50
-      service: devclaw
-    devclaw:
-      entryPoints: [devclaw]
-      rule: PathPrefix(`/`)
-      priority: 1
-      middlewares: [sso, devclaw-bearer]
-      service: devclaw
-
   middlewares:
     sso:
       forwardAuth:
@@ -83,11 +56,6 @@ http:
           - X-Auth-Request-Email
         # oauth2-proxy answers with a redirect or a short error page.
         maxResponseBodySize: 1048576
-    devclaw-bearer:
-      headers:
-        customRequestHeaders:
-          Authorization: 'Bearer {{ env "DEVCLAW_MCP_TOKEN" }}'
-
     # The dashboard's relay endpoint has no login of its own, and any container
     # on lifekit-shared can reach the dashboard directly. This adds a secret
     # only the edge knows (the dashboard checks it against its RELAY_EDGE_PROOF),
@@ -115,7 +83,3 @@ http:
       loadBalancer:
         servers:
           - url: http://lifekit-dashboard:8080
-    devclaw:
-      loadBalancer:
-        servers:
-          - url: http://devclaw-mcp:8000

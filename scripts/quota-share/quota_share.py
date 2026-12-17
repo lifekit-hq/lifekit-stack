@@ -6,7 +6,7 @@ usage, and print a report.
 Why this exists (guard-45-agent-registry-quota scout, 2026-09-16): quota-axi
 only reports the account as a whole - one number for "5h window" and one for
 "7-day window" - with no per-consumer breakdown. But the captain, firstmate
-(crew + no-mistakes review), devclaw, and every OpenClaw agent all draw on
+(crew + no-mistakes review), and every OpenClaw agent all draw on
 the same Max account, and the 7-day pace was already projecting exhaustion
 ahead of the weekly reset. This tool answers "who is actually spending the
 budget" from evidence that already exists (Claude Code's own session JSONL)
@@ -23,9 +23,8 @@ Consumer attribution:
   - `lifekit:<glob>` matches the OpenClaw gateway's Claude Code session
     directory (bind-mounted at /home/lifekit/.claude, read directly if this
     account can, else via `docker exec` into the gateway container).
-  - `metric:<name>` adds a Prometheus counter's 7-day increase (currently
-    only devclaw_tokens_total) as a raw-token approximation for a consumer
-    that does not go through Claude Code sessions.
+  - `metric:<name>` adds a Prometheus counter's 7-day increase as a raw-token
+    approximation for a consumer that does not go through Claude Code sessions.
   - exactly one consumer may use `match: "residual"` (the captain): its
     imputed usage is not measured, only its configured share is shown.
 
@@ -41,9 +40,6 @@ import fnmatch
 import json
 import subprocess
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -235,25 +231,6 @@ def gateway_sessions(since: datetime) -> tuple[list[Session], str | None]:
 
     sessions = parse_sessions(cat.stdout.splitlines(), since, seen)
     return sessions, None
-
-
-def devclaw_metric_tokens() -> tuple[float, str | None]:
-    query = f"increase(devclaw_tokens_total[{WINDOW_DAYS}d])"
-    url = f"{PROMETHEUS_URL}/api/v1/query?query={urllib.parse.quote(query)}"
-    try:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            payload = json.load(response)
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        return 0.0, f"could not reach Prometheus for devclaw_tokens_total: {exc}"
-    if payload.get("status") != "success":
-        return 0.0, "Prometheus query for devclaw_tokens_total did not succeed"
-    total = 0.0
-    for result in payload.get("data", {}).get("result", []):
-        try:
-            total += float(result["value"][1])
-        except (KeyError, IndexError, ValueError, TypeError):
-            continue
-    return total, None
 
 
 def expand_local_pattern(pattern: str) -> str:
@@ -491,20 +468,9 @@ def main(argv: list[str] | None = None) -> int:
     crew = crew_sessions(since)
 
     metrics: dict[str, float] = {}
-    all_metric_names = {
-        m
-        for cfg in consumers.values()
-        if isinstance(cfg.get("match"), list)
-        for m in metric_names(cfg["match"])
-    }
     warnings = []
     if gateway_warning:
         warnings.append(gateway_warning)
-    if "devclaw_tokens_total" in all_metric_names:
-        value, metric_warning = devclaw_metric_tokens()
-        metrics["devclaw_tokens_total"] = value
-        if metric_warning:
-            warnings.append(metric_warning)
 
     weighted, notes = attribute(consumers, local, gateway, metrics, crew)
     results = compute_results(consumers, weighted, window.get("percentUsed", 0))

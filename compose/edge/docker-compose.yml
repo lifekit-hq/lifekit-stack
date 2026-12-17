@@ -1,11 +1,11 @@
 # Edge compose project (`edge`): the tailnet sign-in gate.
 #
 # One sign-in, against the org identity provider (compose/identity/), in front
-# of the lifekit dashboard, the devclaw console and the OpenClaw gateway:
+# of the lifekit dashboard and the OpenClaw gateway:
 #   traefik       - the forward-auth proxy. One loopback entrypoint per gated
-#                   surface (:18890 dashboard, :18891 devclaw, :18892 OpenClaw);
+#                   surface (:18890 dashboard, :18892 OpenClaw);
 #                   Tailscale Serve keeps the surfaces' tailnet ports (18790,
-#                   18791, 18789) and points them here instead of at the apps.
+#                   18789) and points them here instead of at the apps.
 #                   Every browser request is checked with oauth2-proxy before
 #                   it reaches the app. Routes: traefik/dynamic.yml and
 #                   traefik/openclaw.yml. One more entrypoint, :18893, is
@@ -81,12 +81,10 @@ services:
       - --global.sendanonymoususage=false
       - --log.format=json
       - --log.level=WARN
-      # No access log: the devclaw console's old `?token=` links would write
-      # the devclaw bearer into Loki.
+      # No access log: a query-string credential would be written into Loki.
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --entrypoints.dashboard.address=:18890
-      - --entrypoints.devclaw.address=:18891
       - --entrypoints.openclaw.address=:18892
       - --entrypoints.openclaw-internal.address=:18893
       # learn-mcp's way in: loopback-published, /mcp only, to the learn-mcp
@@ -101,13 +99,11 @@ services:
       # internal entrypoint is not one of them: what its callers send is not
       # trusted.
       - --entrypoints.dashboard.forwardedHeaders.insecure=true
-      - --entrypoints.devclaw.forwardedHeaders.insecure=true
       - --entrypoints.openclaw.forwardedHeaders.insecure=true
       - --entrypoints.learn-mcp.forwardedHeaders.insecure=true
       # Drop headers whose names alias the ones Traefik and oauth2-proxy set
       # (X_Forwarded_User for X-Forwarded-User), so a client cannot spoof them.
       - --entrypoints.dashboard.http.aliasHeadersStrategy=delete
-      - --entrypoints.devclaw.http.aliasHeadersStrategy=delete
       - --entrypoints.openclaw.http.aliasHeadersStrategy=delete
       - --entrypoints.openclaw-internal.http.aliasHeadersStrategy=delete
       - --entrypoints.learn-mcp.http.aliasHeadersStrategy=delete
@@ -123,10 +119,6 @@ services:
       - --metrics.prometheus.addRoutersLabels=true
       - --metrics.prometheus.addServicesLabels=true
     environment:
-      # The devclaw console's bearer (devclaw's DEVCLAW_TOKEN), which the
-      # devclaw router adds to requests that passed the sign-in check
-      # (traefik/dynamic.yml).
-      DEVCLAW_MCP_TOKEN: ${DEVCLAW_MCP_TOKEN:-}
       # The proof the dashboard router adds, which the dashboard's relay
       # endpoint requires (its RELAY_EDGE_PROOF): only a request that came
       # through here carries it.
