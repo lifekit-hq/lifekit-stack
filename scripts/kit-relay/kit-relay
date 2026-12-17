@@ -208,21 +208,22 @@ json.dump({
 import datetime, json, os, subprocess, sys, time
 axi, prefix, limit, kept = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
 # The Inbox log is never trimmed, so each call resumes where the last one stopped,
-# including one that ran out of time.
+# including one that ran out of time. Deleting the app data restarts the log at
+# seq 1, so a page starts on the last line read, which must still be that event.
 try:
     with open(kept) as f:
         saved = json.load(f)
-    after, pending, done = saved["after"], saved["pending"], saved["handled"]
+    after, last, pending, done = saved["after"], saved["event"], saved["pending"], saved["handled"]
 except FileNotFoundError:
-    after, pending, done = 0, {}, []
+    after, last, pending, done = 0, None, {}, []
 def keep():
     with open(kept + ".tmp", "w") as f:
-        json.dump({"after": after, "pending": pending, "handled": done}, f)
+        json.dump({"after": after, "event": last, "pending": pending, "handled": done}, f)
     os.replace(kept + ".tmp", kept)
 deadline = time.monotonic() + limit
 while True:
     try:
-        run = subprocess.run([axi, "receipts", "--after", str(after), "--json"],
+        run = subprocess.run([axi, "receipts", "--after", str(max(after - 1, 0)), "--json"],
                              stdout=subprocess.PIPE, text=True,
                              timeout=max(deadline - time.monotonic(), 0.1))
     except subprocess.TimeoutExpired:
@@ -231,7 +232,14 @@ while True:
         errors = [l[7:] for l in run.stdout.splitlines() if l.startswith("error: ")]
         sys.exit(errors[0] if errors else "exit %d" % run.returncode)
     page = json.loads(run.stdout)
-    for r in page["receipts"]:
+    rows = page["receipts"]
+    if after:
+        if not rows or (rows[0]["seq"], rows[0]["event"]) != (after, last):
+            after, last, pending, done = 0, None, {}, []
+            continue
+        rows = rows[1:]
+    for r in rows:
+        last = r["event"]
         if not r.get("request_id", "").startswith(prefix):
             continue
         if r["state"] == "recorded":

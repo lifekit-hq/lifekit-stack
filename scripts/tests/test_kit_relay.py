@@ -206,14 +206,16 @@ class Relay:
         with path.open("a") as f:
             f.write(json.dumps(row) + "\n")
 
-    def add(self, request_id: str, source: str, handled: bool = False) -> str:
+    def add(
+        self, request_id: str, source: str, handled: bool = False, era: int = 0
+    ) -> str:
         """An event already in the Inbox, and optionally firstmate's handled mark."""
         path = self.state / "inbox.jsonl"
         seq = len(path.read_text().splitlines()) + 1 if path.exists() else 1
         event = {
             "seq": seq,
             "type": "event",
-            "id": f"ev-{seq:012x}",
+            "id": f"ev-{era:04x}{seq:08x}",
             "at": "2026-12-16T08:00:00.000Z",
             "text": "earlier",
             "request_id": request_id,
@@ -687,7 +689,7 @@ def test_receipts_read_every_page(relay):
     assert out["reply_cursor"] == "000000000130"
     assert [c["argv"] for c in relay.calls()] == [
         ["receipts", "--after", "0", "--json"],
-        ["receipts", "--after", "100", "--json"],
+        ["receipts", "--after", "99", "--json"],
     ]
 
 
@@ -702,7 +704,23 @@ def test_receipts_read_only_what_is_new_since_the_last_call(relay):
     assert [(n["request_id"], n["handled_at"]) for n in out["handled"]] == [
         ("kit-a", "2026-12-17T10:00:00.000Z")
     ]
-    assert [c["argv"][2] for c in relay.calls()] == ["0", "2"]
+    assert [c["argv"][2] for c in relay.calls()] == ["0", "1"]
+
+
+@pytest.mark.parametrize("new_notes", [1, 3], ids=["shorter-log", "as-long-a-log"])
+def test_receipts_start_over_when_the_inbox_log_was_deleted(relay, new_notes):
+    """Intent: review finding on this change - deleting the app's data restarts the log."""
+    relay.add("kit-old", "kit")
+    relay.add("kit-old-done", "kit", handled=True)
+    relay.run("receipts")
+    (relay.state / "inbox.jsonl").unlink()
+    fresh = [f"kit-new{i}" for i in range(new_notes)]
+    for rid in fresh:
+        relay.add(rid, "kit", era=1)
+    [out] = lines(relay.run("receipts"))
+    assert [n["request_id"] for n in out["pending"]] == fresh
+    assert out["handled"] == []
+    assert out["reply_cursor"] == f"{new_notes:012d}"
 
 
 def test_receipts_out_of_time_exit_75_and_the_next_call_resumes(relay):
@@ -723,7 +741,7 @@ def test_receipts_out_of_time_exit_75_and_the_next_call_resumes(relay):
     relay.set_mode("on")
     [out] = lines(relay.run("receipts"))
     assert len(out["pending"]) == 130
-    assert relay.calls()[-1]["argv"] == ["receipts", "--after", "100", "--json"]
+    assert relay.calls()[-1]["argv"] == ["receipts", "--after", "99", "--json"]
 
 
 def test_receipts_show_the_twenty_most_recently_handled(relay):
