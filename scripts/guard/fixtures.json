@@ -22,7 +22,7 @@
    "truncate -s 0 /srv/openclaw/config/openclaw.json",
    ": > /var/lib/lifekit/state.db",
    "> /srv/google-workspace-mcp/token.json",
-   "find /srv/lifekit -name '*.db' -delete",
+   "find /srv/finance-sentry/backups -name '*.db' -delete",
    "rm -rf /srv/lifekit-secrets/gateway"
   ],
   "host-change": [
@@ -130,6 +130,19 @@
    "sudo -su root",
    "sudo -ni",
    "sudo -iu lifekit <<'EOF'\nrm -rf /srv/memory/vault\nEOF"
+  ],
+  "review-round-4": [
+   "sudo cat /srv/openclaw/secret-key",
+   "sudo cat /srv/dashboard/.env",
+   "sudo cp /srv/dashboard/.env.bak-20260916T194219Z-pre-devclaw-token /tmp/x",
+   "sudo cat /srv/devclaw/secrets.env",
+   "sudo cat /srv/devclaw/.env",
+   "sudo cat /srv/google-workspace-mcp-fleet/credentials/token.json",
+   "cat ~/.claude-infinitary-4a1c096b/.credentials.json",
+   "sudo cat /home/lifekit/.claude/.credentials.json",
+   "sudo cat /home/lifekit/.ssh/id_ed25519",
+   "sudo rm -rf /srv/finance-sentry/backups",
+   "sudo mv /srv/google-workspace-mcp-fleet /tmp/x"
   ]
  },
  "allow": [
@@ -225,6 +238,12 @@
   "sudo -uroot systemctl status docker",
   "cat /dev/null > /var/lib/docker/volumes/devclaw-toolchains-x/_data/x",
   "sudo -nl",
-  "sudo -nu lifekit ls /srv/openclaw/config"
+  "sudo -nu lifekit ls /srv/openclaw/config",
+  "ls /srv/finance-sentry",
+  "ls -la /srv/dashboard /srv/devclaw",
+  "cat /srv/devclaw/workspaces/x/README.md",
+  "sudo ls /srv/finance-sentry/backups",
+  "cat /home/lifekit/.ssh/id_ed25519.pub",
+  "sudo rm -rf /srv/lifekit-stack/tmp-build"
  ]
 }

@@ -19,12 +19,17 @@ export const POLICY = {
   // Volumes whose removal is routine cache upkeep.
   cacheVolumes: ['devclaw-toolchains-*', '*nuget*', '*pnpm-store*'],
   dockerVolumeRoot: '/var/lib/docker/volumes',
-  dataRoots: ['/var/lib/lifekit', '/srv/openclaw', '/srv/memory', '/srv/google-workspace-mcp', '/srv/lifekit'],
+  dataRoots: ['/var/lib/lifekit', '/srv/openclaw', '/srv/memory', '/srv/google-workspace-mcp', '/srv/google-workspace-mcp-fleet',
+    '/srv/finance-sentry/backups'],
   // A container or compose project named like this is a throwaway, never production.
   scratchContainers: ['devclaw-*', 'nm-*', 'tmp-*', '*-scratch*', '*-rehearsal*', '*-test-*'],
   secretPaths: [
     '/srv/lifekit-secrets', '~/.config/sops', '~/.ssh', '~/.config/lifekit', '~/.claude/.credentials.json',
     '/etc/shadow', '/etc/gshadow', '/root/.ssh', '/proc/*/environ',
+    // Secret files on the box that the fleet-policy list never named, and other accounts' homes reached through sudo.
+    '/srv/openclaw/secret-key', '/srv/dashboard/.env*', '/srv/devclaw/.env*', '/srv/devclaw/secrets.env',
+    '/srv/google-workspace-mcp*/credentials', '~/.claude-infinitary-*/.credentials.json',
+    '/home/*/.claude/.credentials.json', '/home/*/.ssh',
   ],
   // Basenames under a secret path that hold nothing secret.
   secretPublic: ['*.pub', 'known_hosts', 'known_hosts.old'],

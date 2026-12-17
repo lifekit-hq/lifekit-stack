@@ -5764,7 +5764,8 @@ It asks on:
   (`devclaw-toolchains-*`, `*nuget*`, `*pnpm-store*`), `docker system prune --volumes`,
   `docker compose down -v`, and `rm -r`, `mv`, `truncate`, `shred`, `find -delete` or `-exec rm`, `tee` or a
   `>` redirect under `/var/lib/docker/volumes`, `/var/lib/lifekit`, `/srv/openclaw`,
-  `/srv/memory`, `/srv/google-workspace-mcp` and `/srv/lifekit`.
+  `/srv/memory`, `/srv/google-workspace-mcp`, `/srv/google-workspace-mcp-fleet` and
+  `/srv/finance-sentry/backups`.
 - **Host change:** `docker stop|restart|rm|kill` and `docker compose up|down|stop|restart|rm`
   (unless the container or project is a throwaway: `devclaw-*`, `nm-*`, `tmp-*`, `*-scratch*`,
   `*-rehearsal*`, `*-test-*`, or the daemon is another unix socket than `/var/run/docker.sock`
@@ -5775,9 +5776,17 @@ It asks on:
   project. A `docker exec` that prints the container's environment (`env`, `printenv`) asks too.
 - **Secret read:** reading, copying or decoding `/srv/lifekit-secrets`, `~/.config/sops`,
   `~/.ssh` (not `*.pub`, `known_hosts`), `~/.config/lifekit`, `~/.claude/.credentials.json`,
-  `/etc/shadow`, `/etc/gshadow`, `/root/.ssh`, `/proc/*/environ`; `sops -d` of the stack's
+  `/etc/shadow`, `/etc/gshadow`, `/root/.ssh`, `/proc/*/environ`, `/srv/openclaw/secret-key`,
+  `/srv/dashboard/.env*`, `/srv/devclaw/.env*` and `secrets.env`, the Google Workspace
+  `credentials` folders, `~/.claude-infinitary-*/.credentials.json`, and other accounts'
+  `/home/*/.ssh` and `/home/*/.claude/.credentials.json`; `sops -d` of the stack's
   `secrets/` files; the `Read` and `Grep` tools on those paths; a recursive `tar`, `rsync`,
   `rg` or `grep -r` of a directory that holds one. Also under `sudo`.
+
+The hook does not judge whether code being installed or deployed is merged; it cannot tell
+from the command text. A `sudo` step on lifekit-vps already waits for the captain's yes
+(the standing direction on sudo and root steps), and that yes is where an install of
+unmerged code is stopped.
 
 Commands are split the way the shell splits them: `bash -c`, `eval`, `$(...)`, heredocs and
 here-strings fed to a shell, and the commands an inline `python3 -c` or `node -e` script
