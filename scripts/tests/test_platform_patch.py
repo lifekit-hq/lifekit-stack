@@ -92,21 +92,19 @@ def test_session_maintenance_retires_trash_archives_only():
     }
 
 
-# What each hook mapping may do. The agents are the only ones hooks reach
-# (hooks.allowedAgentIds), the session mode is what the mapping was authorized
-# under, and the fields are the only payload values its template may splice in.
+# What each hook mapping may do. The session mode is what the mapping was
+# authorized under, and the fields are the only payload values its template may
+# splice in.
 MAPPING_BOUNDS = {
     "finance-sentry-companion": {
         "agent": "finance",
         "mode": "isolated",
         "fields": {"kind", "eventId"},
     },
-    "firstmate-reply": {
-        "agent": "kit",
-        "mode": "isolated",
-        "fields": {"home", "noteId"},
-    },
 }
+# The agents the direct /hooks/agent endpoint may target besides the mappings':
+# scripts/ask-agent/ask-agent.sh asks finance or kit a question there.
+DIRECT_AGENTS = {"finance", "kit"}
 
 
 def test_hooks_reach_only_the_authorized_agents():
@@ -114,7 +112,7 @@ def test_hooks_reach_only_the_authorized_agents():
     assert HOOKS["mappings"], "hooks enabled with no mapping"
     assert {m["id"] for m in HOOKS["mappings"]} == set(MAPPING_BOUNDS)
     assert sorted(HOOKS["allowedAgentIds"]) == sorted(
-        {b["agent"] for b in MAPPING_BOUNDS.values()}
+        {b["agent"] for b in MAPPING_BOUNDS.values()} | DIRECT_AGENTS
     )
     for mapping in HOOKS["mappings"]:
         bounds = MAPPING_BOUNDS[mapping["id"]]
@@ -138,47 +136,12 @@ def test_persistent_mappings_use_a_static_session_key_of_their_own_agent():
 
 def test_templates_interpolate_identifiers_only():
     # finance-sentry constitution, Principle VII: the hook carries ids only, so
-    # no free-text payload field may be spliced into the agent's prompt. The
-    # same holds for a firstmate reply: never its body.
+    # no free-text payload field may be spliced into the agent's prompt.
     for mapping in HOOKS["mappings"]:
         allowed = MAPPING_BOUNDS[mapping["id"]]["fields"]
         for key in ("messageTemplate", "textTemplate", "sessionKey", "to"):
             fields = set(re.findall(r"\{\{\s*([^}\s]+)\s*\}\}", mapping.get(key, "")))
             assert fields <= allowed, f"{key} interpolates {fields}"
-
-
-def test_firstmate_reply_delivers_to_the_owners_kit_dm():
-    # An isolated session has no last route and neither does kit's persistent
-    # main one (the owner's DM runs in its own per-peer session), so the route
-    # is explicit: a Telegram target read from the env, never "last" and never a
-    # chat id in the file (docs/PRIVATE.md).
-    mapping = next(m for m in HOOKS["mappings"] if m["id"] == "firstmate-reply")
-    assert mapping["match"] == {"path": "firstmate-reply"}
-    assert mapping["agentId"] == "kit"
-    assert mapping["sessionMode"] == "isolated"
-    assert "sessionKey" not in mapping
-    assert mapping["deliver"] is True
-    assert mapping["channel"] == "telegram"
-    assert mapping["to"] == "${OPENCLAW_KIT_CHAT}"
-
-
-def test_kit_chat_defaults_like_the_finance_chat():
-    # The hook's explicit target is read from the container env; it must resolve
-    # exactly as OPENCLAW_FINANCE_CHAT does (own setting, else the owner's
-    # personal chat, else empty so the deploy's dry run refuses the patch).
-    services = compose_services()
-    for service in ("openclaw-gateway", "openclaw-cli"):
-        env = services[service]["environment"]
-        assert (
-            env["OPENCLAW_KIT_CHAT"]
-            == "${OPENCLAW_KIT_CHAT:-${LIFEKIT_TELEGRAM_CHAT:-}}"
-        )
-        assert (
-            env["OPENCLAW_KIT_CHAT"].replace(
-                "OPENCLAW_KIT_CHAT", "OPENCLAW_FINANCE_CHAT"
-            )
-            == env["OPENCLAW_FINANCE_CHAT"]
-        )
 
 
 def test_no_chat_id_literal():

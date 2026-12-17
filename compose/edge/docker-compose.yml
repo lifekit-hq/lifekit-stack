@@ -11,10 +11,7 @@
 #                   traefik/openclaw.yml. One more entrypoint, :18893, is
 #                   unpublished: OpenClaw's service clients (Prometheus,
 #                   finance-sentry) reach the gateway through it from
-#                   lifekit-shared. Another, :18894, is published on loopback
-#                   only and passes POST to the `firstmate-reply` hook, nothing
-#                   else: the retired host reply pusher's way in, which
-#                   nothing calls now.
+#                   lifekit-shared.
 #   oauth2-proxy  - a confidential OIDC client of Logto. It answers Traefik's
 #                   check from its session cookie, and on no session redirects
 #                   the browser to Logto and back. The cookie has no domain, so
@@ -92,11 +89,6 @@ services:
       - --entrypoints.devclaw.address=:18891
       - --entrypoints.openclaw.address=:18892
       - --entrypoints.openclaw-internal.address=:18893
-      # Loopback-published, POST to one hook only (traefik/openclaw.yml); its
-      # caller, the reply pusher, is retired. No forwardedHeaders trust, like
-      # the internal entrypoint: the caller's own address is what the gateway
-      # attributes.
-      - --entrypoints.openclaw-hook.address=:18894
       # learn-mcp's way in: loopback-published, /mcp only, to the learn-mcp
       # service (traefik/learn-mcp.yml). Tailscale Funnel's 443 path
       # /learn-mcp is its only caller. The service checks its own bearer and
@@ -118,7 +110,6 @@ services:
       - --entrypoints.devclaw.http.aliasHeadersStrategy=delete
       - --entrypoints.openclaw.http.aliasHeadersStrategy=delete
       - --entrypoints.openclaw-internal.http.aliasHeadersStrategy=delete
-      - --entrypoints.openclaw-hook.http.aliasHeadersStrategy=delete
       - --entrypoints.learn-mcp.http.aliasHeadersStrategy=delete
       - --entrypoints.ping.address=:8082
       - --ping.entrypoint=ping
@@ -145,15 +136,11 @@ services:
       # as a service identity (traefik/openclaw.yml); the gateway itself
       # stops accepting it in trusted-proxy mode.
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
-      # The hooks base path (non-guessable, a credential): the openclaw-hook
-      # route matches `<path>/firstmate-reply` (traefik/openclaw.yml).
-      OPENCLAW_HOOK_PATH: ${OPENCLAW_HOOK_PATH:-}
       TZ: ${OPENCLAW_TZ:-UTC}
     ports:
       - "127.0.0.1:18890:18890"
       - "127.0.0.1:18891:18891"
       - "127.0.0.1:18892:18892"
-      - "127.0.0.1:18894:18894"
       - "127.0.0.1:18896:18896"
     volumes:
       # A directory, not the file: git replaces the file on deploy, and a

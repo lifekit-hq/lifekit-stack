@@ -434,24 +434,19 @@ it.
 The same file turns on OpenClaw's inbound HTTP hooks for two callers and two
 agents:
 
-- `hooks`: enabled, `allowedAgentIds: ["finance", "kit"]` (the second is the
-  firstmate-reply mapping below, which nothing calls now; it also lets a token holder target kit
-  through the direct `/hooks/agent` endpoint, which the token already lets
-  them do for finance), caller-supplied session
-  keys off, and two mappings. The first: `POST <hook path>/finance-sentry` runs the
+- `hooks`: enabled, `allowedAgentIds: ["finance", "kit"]` (the direct
+  `/hooks/agent` endpoint may target either; `scripts/ask-agent/ask-agent.sh`
+  uses it, see "Asking another agent" below), caller-supplied session
+  keys off, and one mapping: `POST <hook path>/finance-sentry` runs the
   finance agent in an isolated session and delivers to its Telegram chat. The
   template interpolates `kind` and `eventId` only: the push carries
   identifiers, the agent reads the detail back through its MCP tools. The
   template also tells the agent to end its message with the absolute `appUrl`
   that `get_pending_companion_events` returns per event (one bare link per
   line, none for an event without one, never a built or guessed link), so the
-  Telegram message is clickable into the app.
-  The second, `POST <hook path>/firstmate-reply`, was called by the retired reply
-  pusher and has no caller now: it runs kit in an isolated session with a
-  template that interpolates `home` and `noteId` only, and delivers to the
-  owner's Kit DM through an explicit `channel: "telegram"` and
-  `to: ${OPENCLAW_KIT_CHAT}`. Kit's persistent main session has no last route
-  to that chat, so the mapping never delivers to `"last"`.
+  Telegram message is clickable into the app. `config patch` replaces an
+  array whole, so a mapping deleted from the platform file leaves the live
+  config at the next deploy, with no operator step.
 - `agents.defaults.heartbeat` and `agents.entries.finance.heartbeat`: **removed
   from the platform file with the 2026.11.9 bump** - that release retired both
   keys (`doctor --fix` migrates them into ordinary automation jobs), so
@@ -460,8 +455,8 @@ agents:
   the fs-685 note below). No `agents.entries` key remains in the platform file;
   every per-agent key is host state.
 - **No value is in git or in `openclaw.json`.** The file holds the literal
-  references `${OPENCLAW_HOOK_TOKEN}`, `${OPENCLAW_HOOK_PATH}`,
-  `${OPENCLAW_FINANCE_CHAT}` and `${OPENCLAW_KIT_CHAT}`; OpenClaw resolves
+  references `${OPENCLAW_HOOK_TOKEN}`, `${OPENCLAW_HOOK_PATH}` and
+  `${OPENCLAW_FINANCE_CHAT}`; OpenClaw resolves
   them from the container environment, which compose fills from
   `/srv/lifekit-secrets/stack.env` (see `.env.example`). `config patch` writes the reference back verbatim, so the
   deploy's compare sees equal strings and stays idempotent. The hook token is
@@ -6829,8 +6824,6 @@ this before the change merged.
 | | `/v1/*` with the gateway-token bearer | the gateway | `service:finance-sentry`, capped at `operator.write` |
 | | anything else | 404 | - |
 | `learn-mcp`, `127.0.0.1:18896` (published on loopback only; Funnel's 443 `/learn-mcp`) | `POST`, `GET` or `DELETE` `/mcp` | learn-mcp (not the gateway) | no identity (any client-sent copy is removed); learn-mcp checks its own bearer and Anthropic's ranges against `X-Forwarded-For`, which this entrypoint keeps |
-| | any other method or path | 404 | - |
-| `openclaw-hook`, `127.0.0.1:18894` (published on loopback only) | `POST <hook path>/firstmate-reply` | the gateway | no identity (any client-sent copy is removed); the hook token, checked by the gateway |
 | | any other method or path | 404 | - |
 
 The User-Agent match is not access control: requests on the app route carry
