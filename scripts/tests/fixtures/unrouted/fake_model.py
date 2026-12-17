@@ -23,7 +23,7 @@ def quote(text):
 
 ASK = re.compile(r"\b(do this|please|can you|should)\b", re.I)
 PROMISE = re.compile(r"\b(I will|I'll|saved this|added it)\b", re.I)
-RECEIPT = re.compile(r"\b(?:[0-9]{10}-[A-Za-z0-9]{6}|held-[a-z0-9-]+[a-z0-9])\b")
+RECEIPT = re.compile(r"\bev-[0-9a-f]{12}\b")
 LINE = re.compile(r"^\[(\d+)\] \S+ \S+ (owner|agent|other): (.*)$")
 
 items, last_ask = [], None

@@ -1,22 +1,23 @@
 // door.js - the one intake door every agent files through (docs/runbook.md,
 // "Intake door"), shared by the plugin (index.js) and its CLI (spool.mjs).
 //
-// file(item) hands the item to devclaw's `file_intake` MCP tool, which files or
-// counts onto one GitHub issue per repo + fingerprint (decision 0016). Any
-// failure - devclaw unreachable or erroring, GitHub unavailable behind it, an
-// unknown project, an envelope it refuses - is written to the local spool
-// instead, and the caller still gets a receipt: the door never refuses.
+// file(item) sends the item as one note to the Infinitary Inbox, over the
+// gateway's oc-relay SSH key and the host's kit-relay `note` verb. Any failure
+// - the host or sshd unreachable, the app closed, the Inbox off, the relay's
+// rate limit - is written to the local spool instead, and the caller still gets
+// a receipt: the door never refuses.
+//
+// The request id is oc-intake-<item key> and the Inbox records a request id
+// once. So a send whose answer was lost is safe to repeat, and every later
+// occurrence of the same project and fingerprint answers with the first event.
 //
 // The spool is one JSON file per occurrence under <state>/intake-spool/. A
 // writer only ever creates a new file (temp + rename), so a filing turn never
-// races the retry. retry() files the oldest first, one devclaw call per
-// occurrence, so a repeat that waited in the spool still lands as a count on
-// the same issue rather than a second issue. An item whose project devclaw
-// does not know stays in the spool, counted and retried under that same
-// project until devclaw knows it; the door never files an item under a project
-// the filer did not name. A file that keeps failing stays and is retried
+// races the retry. retry() sends the oldest first, so the event carries the
+// first occurrence's words. A file that keeps failing stays and is retried
 // again; nothing is ever dropped.
 
+import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,14 +25,17 @@ import path from "node:path";
 export const CLASSES = ["dev", "ops", "finance", "life", "unclear"];
 const LOCK_STALE_MS = 15 * 60_000;
 const NO_ACCEPTANCE = "unclear: the filer gave no done-when; shape it before work starts";
+// kit-relay refuses a note over 32768 bytes, which a retry would never get past.
+const MAX_WORDS_BYTES = 32_000;
+const CUT_MARK = "\n[cut: the rest is over the relay's note size]";
 
 export function settings() {
   const state = process.env.OPENCLAW_STATE_DIR || "/home/node/.openclaw";
   return {
-    url: process.env.INTAKE_DOOR_DEVCLAW_URL || "http://devclaw-mcp:8000/mcp",
-    token: process.env.DEVCLAW_MCP_TOKEN || "",
+    ssh: process.env.INTAKE_DOOR_SSH || "ssh",
+    relayConf: process.env.INTAKE_DOOR_RELAY_CONF || "/run/lifekit/oc-relay/ssh_config",
     spool: process.env.INTAKE_DOOR_SPOOL || path.join(state, "intake-spool"),
-    timeoutMs: Number.parseInt(process.env.INTAKE_DOOR_TIMEOUT_MS || "", 10) || 20_000,
+    timeoutMs: Number.parseInt(process.env.INTAKE_DOOR_TIMEOUT_MS || "", 10) || 30_000,
   };
 }
 
@@ -61,126 +65,88 @@ export function normalize(params, agentId) {
   };
 }
 
-// One key per item: the project and the fingerprint, else the title, as
-// devclaw derives it, so a repeat in the spool is the same item.
+// One key per item: the project and the fingerprint, else the title without
+// its numbers and hashes, so a repeat is the same item.
 export function itemKey(item) {
   const fp = item.fingerprint || item.title.toLowerCase().replace(/\b[0-9a-f]{7,}\b|\d+/g, "#");
   return createHash("sha256").update(`${item.project}|${fp}`).digest("hex").slice(0, 16);
 }
 
-function bodyFor(item) {
+function wordsFor(item) {
   const e = item.envelope;
   const rows = [
     "Filed through the lifekit intake door.",
     "",
-    "```intake-envelope",
-    `origin: ${e.origin}`,
-    `owner: ${e.owner || item.project}`,
-    `class: ${e.class}`,
-    `acceptance: ${e.acceptance}`,
-    `thread: ${e.thread}`,
+    `project: ${item.project}`,
+    `title: ${item.title}`,
   ];
-  // An item whose fix waits outside the fleet says on whom; the fleet page
-  // lists it as an external wait instead of ageing it into a stalled row.
-  if (item.blocked_on) rows.push(`blocked-on: ${item.blocked_on}`);
-  rows.push("```");
-  if (item.body) rows.push("", item.body);
-  return rows.join("\n");
+  if (item.blocked_on) rows.push(`blocked_on: ${item.blocked_on}`);
+  rows.push(
+    "envelope:",
+    `  origin: ${e.origin}`,
+    `  owner: ${e.owner || item.project}`,
+    `  class: ${e.class}`,
+    `  acceptance: ${e.acceptance}`,
+    `  thread: ${e.thread}`,
+  );
+  if (item.fingerprint) rows.push(`  fingerprint: ${item.fingerprint}`);
+  if (item.body) rows.push("body:", item.body);
+  // The relay refuses NUL bytes.
+  const words = Buffer.from(rows.join("\n").replaceAll("\0", ""), "utf8");
+  if (words.length <= MAX_WORDS_BYTES) return words;
+  let end = MAX_WORDS_BYTES - Buffer.byteLength(CUT_MARK);
+  // Back off to a character boundary: the relay refuses invalid UTF-8.
+  while ((words[end] & 0xc0) === 0x80) end -= 1;
+  return Buffer.concat([words.subarray(0, end), Buffer.from(CUT_MARK)]);
 }
 
-// devclaw grades `owner` as the target repo and takes class `dev` only; the
-// caller's own owner and class travel in the body's envelope block.
-function devclawArgs(item) {
-  return {
-    project_id: item.project,
-    title: item.title,
-    owner: item.project,
-    acceptance: item.envelope.acceptance,
-    body: bodyFor(item),
-    fingerprint: item.fingerprint,
-    origin: item.envelope.origin,
-    class_: "dev",
-    thread: item.envelope.thread,
-  };
-}
-
-function parseRpc(raw) {
-  const t = String(raw || "").trim();
-  if (t.startsWith("{")) return JSON.parse(t);
-  const data = t
-    .split("\n")
-    .filter((l) => l.startsWith("data:"))
-    .map((l) => l.slice(5).trim())
-    .filter(Boolean);
-  for (const d of data.reverse()) {
-    const msg = JSON.parse(d);
-    if (msg && (msg.result !== undefined || msg.error !== undefined)) return msg;
-  }
-  throw new Error("no JSON-RPC result in the response");
-}
-
-// One devclaw `file_intake` call: the MCP handshake (initialize, then
-// notifications/initialized, echoing the session id when the server hands one
-// out), the tools/call, and a DELETE that ends any session handed out, all
-// within the one timeout. Resolves
-// { ok, receipt } or { ok: false, reason }; never throws.
-export async function callDevclaw(args, cfg = settings()) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), cfg.timeoutMs);
-  let session = "";
-  const post = async (msg) => {
-    const res = await fetch(cfg.url, {
-      method: "POST",
-      signal: ctl.signal,
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}),
-        ...(session ? { "mcp-session-id": session } : {}),
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", ...msg }),
-    });
-    return { res, raw: await res.text() };
-  };
-  try {
-    const init = await post({
-      id: 1,
-      method: "initialize",
-      params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "lifekit-intake-door", version: "1" } },
-    });
-    if (!init.res.ok) return { ok: false, reason: `devclaw answered HTTP ${init.res.status}` };
-    session = init.res.headers.get("mcp-session-id") || "";
-    const ack = await post({ method: "notifications/initialized" });
-    if (!ack.res.ok) return { ok: false, reason: `devclaw answered HTTP ${ack.res.status}` };
-    const { res, raw } = await post({ id: 2, method: "tools/call", params: { name: "file_intake", arguments: args } });
-    if (!res.ok) return { ok: false, reason: `devclaw answered HTTP ${res.status}` };
-    const msg = parseRpc(raw);
-    if (msg.error) return { ok: false, reason: `devclaw error: ${line(msg.error.message).slice(0, 200)}` };
-    const content = (msg.result?.content || []).map((c) => c?.text || "").join("");
-    if (msg.result?.isError) return { ok: false, reason: `devclaw: ${line(content).slice(0, 200)}` };
-    const receipt = JSON.parse(content);
-    if (!receipt || typeof receipt !== "object") return { ok: false, reason: "devclaw returned no receipt" };
-    if (receipt.state === "rejected" || !receipt.id) {
-      const why = line(receipt.grade?.reason) || "rejected with no reason";
-      return { ok: false, reason: `devclaw refused: ${why}` };
+// The relay's answer line for an accepted note, or null when it printed none.
+function noteOf(stdout) {
+  for (const out of String(stdout || "").split("\n")) {
+    try {
+      const v = JSON.parse(out);
+      if (v?.schema === "kit-relay-note.v1" && typeof v.id === "string" && v.id) return v;
+    } catch {
+      // the received line, or not JSON
     }
-    return { ok: true, receipt };
-  } catch (err) {
-    const why = err?.name === "AbortError" ? `timed out after ${cfg.timeoutMs} ms` : line(err?.cause?.code || err?.message || err);
-    return { ok: false, reason: `devclaw unreachable: ${why.slice(0, 160)}` };
-  } finally {
-    if (session) {
-      await fetch(cfg.url, {
-        method: "DELETE",
-        signal: ctl.signal,
-        headers: {
-          ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}),
-          "mcp-session-id": session,
+  }
+  return null;
+}
+
+// One `note` over the relay. Resolves { ok, receipt } or { ok: false, reason };
+// never throws.
+export function sendNote(item, cfg = settings()) {
+  return new Promise((resolve) => {
+    const fail = (why) => resolve({ ok: false, reason: line(why).slice(0, 240) });
+    try {
+      const child = execFile(
+        cfg.ssh,
+        [
+          "-F", cfg.relayConf,
+          "-o", "BatchMode=yes",
+          "-o", "ConnectTimeout=6",
+          "relay", "note", `oc-intake-${itemKey(item)}`,
+        ],
+        { timeout: cfg.timeoutMs, maxBuffer: 64 * 1024, encoding: "utf8" },
+        (err, stdout, stderr) => {
+          const note = err ? null : noteOf(stdout);
+          if (note) {
+            const state = note.outcome === "replay" ? "working" : "submitted";
+            return resolve({ ok: true, receipt: { id: note.id, url: "", state } });
+          }
+          if (err?.killed) return fail(`relay timed out after ${cfg.timeoutMs} ms`);
+          if (err?.code === "ENOENT") return fail(`relay unreachable: ${cfg.ssh} not found`);
+          const lines = String(stderr || "").split("\n").filter((l) => l.trim());
+          const said = lines.find((l) => l.startsWith("kit-relay:")) || lines.at(-1);
+          fail(said || (err ? `relay exited ${err.code}` : "the relay printed no event id"));
         },
-      }).catch(() => {});
+      );
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(wordsFor(item));
+    } catch (err) {
+      fail(`relay unreachable: ${err?.code || err?.message || err}`);
     }
-    clearTimeout(timer);
-  }
+  });
 }
 
 // ── the spool ───────────────────────────────────────────────────────────────
@@ -222,7 +188,7 @@ function spooledReceipt(key, repeat, reason) {
 // The tool's whole job: file it, or spool it. Always a receipt.
 export async function file(params, agentId, cfg = settings()) {
   const item = normalize(params, agentId);
-  const got = await callDevclaw(devclawArgs(item), cfg);
+  const got = await sendNote(item, cfg);
   if (got.ok) return { ...got.receipt, spooled: false };
   try {
     const { key, repeat } = spoolWrite(item, got.reason, cfg);
@@ -275,7 +241,7 @@ export async function retry(cfg = settings()) {
         continue; // unreadable: left for a person, counted as pending
       }
       const item = doc.item;
-      const got = await callDevclaw(devclawArgs(item), cfg);
+      const got = await sendNote(item, cfg);
       if (got.ok) {
         fs.rmSync(file, { force: true });
         summary.filed += 1;

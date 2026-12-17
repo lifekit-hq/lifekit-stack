@@ -8,7 +8,8 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 ## lifekit-unrouted.service
 
 Reads chats through `docker exec` and files intake through the gateway's door the same way;
-judges with `claude -p`, files with `gh`. Its ExecStartPre grants the admin user write on the
+judges with `claude -p`, checks receipts with `gh` and with `infinitary-axi receipts` (the
+Infinitary app's own door). Its ExecStartPre grants the admin user write on the
 intake spool with an ACL, which its sandbox does not reach.
 
 ### Reads
@@ -16,9 +17,6 @@ intake spool with an ACL, which its sandbox does not reach.
 | Store | Path | Format |
 | --- | --- | --- |
 | intake | `/var/lib/lifekit/intake/index.md` | md |
-| kit-held | `~/.local/state/lifekit-kit-held` | json |
-| fm-inbox | `<home>/state/inbox/*.note` | note files |
-| fm-backlog | `<home>/data/backlog.md` | md table |
 
 ### Writes
 

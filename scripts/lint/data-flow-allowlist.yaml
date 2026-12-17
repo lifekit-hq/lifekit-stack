@@ -117,7 +117,7 @@ rows:
   - store: kit-held
     path: ~/.local/state/lifekit-kit-held
     format: json
-    reason: kit_held.py's seen requests and filed record (fleet-publisher writes, unrouted reads)
+    reason: kit_held.py's seen requests and filed record (fleet-publisher writes)
     remove_by: 2027-02-26
   - store: fleet-publisher-cache
     path: ~/.local/state/lifekit-fleet-publisher

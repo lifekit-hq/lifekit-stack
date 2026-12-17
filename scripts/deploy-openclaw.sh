@@ -848,8 +848,8 @@ fi
 # ─── intake door allow lists ─────────────────────────────────────────────────
 #
 # compose/openclaw-gateway/plugins/intake-door is the one intake door every
-# agent files through: its `file_intake` tool hands an item to devclaw and,
-# when that fails, holds it in a local spool it retries, so the door never
+# agent files through: its `file_intake` tool sends an item to the Infinitary
+# Inbox and, when that fails, holds it in a local spool it retries, so the door never
 # refuses (docs/runbook.md, "Intake door"). Its files went in before the
 # platform patch, which allows and enables it; this adds the tool to the global
 # allow list and to each installed agent with a door, after the agent installs

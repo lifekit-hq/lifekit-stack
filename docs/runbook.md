@@ -1986,7 +1986,8 @@ printf 'restrict,command="/usr/local/libexec/kit-relay finance-sentry",from="172
 The gateway's `fleet-gate` plugin files the P16 stops it blocks ("Fleet gate" below) as
 `decide oc-<day>-<hash>` ("Decisions through fleet-policy"), a Tier 2 call with actor
 `openclaw`. It is a fourth authorized key on the same root-owned forced command; its
-`note oc-*` notes reach the Inbox with source `openclaw`.
+`note oc-*` notes reach the Inbox with source `openclaw`; the `intake-door` plugin files
+agents' intake items as such notes, `oc-intake-<item key>` ("Intake door").
 
 - **Key:** `/srv/lifekit-secrets/oc-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`, the same shape as `kit-relay/`), mounted read-only into the gateway at
@@ -2123,16 +2124,15 @@ not a notification channel and adds no rule.
   in `defaults/agents/<id>/workspace/` stay hand-copied, as with the answer-shape section.
 - **Externally blocked:** an item that waits on someone outside the fleet is a state on the
   fleet page, never a message and never a stalled row (`scripts/fleet-publisher/README.md`).
-  An issue the agent files names the outside party in `file_intake`'s `blocked_on`, which the
-  door writes as a `blocked-on:` line in the issue's envelope block; that issue, like any
-  open issue labelled `blocked-external` (`github.external_labels` in `fleet-stalled.json`),
+  A filing that waits on such a party names it in `file_intake`'s `blocked_on`, which the
+  door writes as a `blocked_on:` line of the Inbox event. An issue with a `blocked-on:` line
+  in its envelope block, or any open issue labelled `blocked-external` (`github.external_labels` in `fleet-stalled.json`),
   is listed in `status_page.external_waits` and left out of the stalled rows and Problems. A
   backlog record firstmate holds with owner `external` is counted in
   `projects[].held_external` and `queue.held_external`.
 - **The door:** `file_intake` is the intake door ("Intake door" below), which installs its
-  tool in the allow lists and spools a hand-off devclaw refuses or cannot take; devclaw's own
-  `file_intake` behind it is idempotent by repo plus fingerprint (a repeat adds a count to the
-  open issue). Check by filing one test intake from the main agent and reading the receipt it
+  tool in the allow lists, files the problem as an Infinitary Inbox event and spools a hand-off
+  it cannot send; a repeat of the same project and fingerprint is the same event. Check by filing one test intake from the main agent and reading the receipt it
   returns.
 - **Week sheet:** the line counting items routed and resolved without the owner against items
   that reached the owner is drafted by firstmate in the vault, not produced by this repo.
@@ -2181,7 +2181,7 @@ said, with the decision 0016 envelope (`origin`, `owner`, `class`, `fingerprint`
 `thread`), and the reply shows the owner the receipt id. Reversible work needs no second go
 (vault decision 0018 row C1; the block cites decision 0017 row M2 for doing it now and row H1 for
 the one go it still asks, an action that cannot be undone). The doors are the intake door
-(`file_intake` on the devclaw intake projects, "Intake door") and the agent-to-agent envelope to Kit; when a door fails the agent files the failure
+(`file_intake`, "Intake door") and the agent-to-agent envelope to Kit; when a door fails the agent files the failure
 itself in the intake store and never hands the item back to the owner. This is gap G1 of vault
 decision 0019, at the persona level.
 
@@ -2552,34 +2552,31 @@ link inside prose included, reaches Kit's model unchanged.
 
 Every agent with a door files to intake through one tool that cannot refuse: `file_intake`,
 registered by the `intake-door` gateway plugin (`compose/openclaw-gateway/plugins/intake-door`,
-vault decisions 0016 and 0019). Before it, an agent filed through devclaw's own MCP tool, which
-refuses an unknown project, and a refusal came back to the owner as work to forward.
+vault decisions 0016 and 0019). The door files into the Infinitary Inbox, where the first mate
+triages it, so a filing that cannot be sent is never the owner's to forward.
 
 - **The call:** `file_intake` with `project`, `title`, `body`, `fingerprint`, `envelope`
   (`origin`, `owner`, `class`, `acceptance`, `thread`) and, only when the fix waits on someone
-  outside the fleet, `blocked_on` (who), written as a `blocked-on:` line of the body's envelope
-  block so the fleet page lists the issue as an external wait (`external_waits`). `project` is a devclaw intake project:
-  each repository owner (`lifekit-stack`, `finance-sentry`, `lifekit-dashboard`,
-  `lifekit-common`, `devclaw`, ...), `vault` for the memory vault, `fleet` for the fleet's ops
-  queue. Nothing missing is refused: an absent origin is the calling agent, an absent class
-  `unclear`, an absent acceptance an `unclear:` placeholder to shape later. The receipt is
-  devclaw's `{id, url, state, count, ...}`; a repeat of the same project and fingerprint is
-  `working` with a higher `count` on the same issue (decision 0016's repeat rule, devclaw's
-  `intake:<fingerprint>` label).
-- **What devclaw is sent:** its `file_intake` takes `owner` as the target repo and class `dev`
-  only, so the door sends `owner` = the project and class `dev`, and puts the caller's own
-  envelope in an `intake-envelope` block at the top of the issue body.
-- **The spool:** any failure (devclaw unreachable or erroring, GitHub unavailable behind it, an
-  unknown project, a refused envelope) writes the item to
+  outside the fleet, `blocked_on` (who). `project` is free text for the reader of the event:
+  a repository name (`lifekit-stack`, `finance-sentry`, ...), `vault` for the memory vault,
+  `fleet` for the fleet's ops queue. Nothing missing is refused: an absent origin is the calling
+  agent, an absent class `unclear`, an absent acceptance an `unclear:` placeholder to shape
+  later. The receipt is `{id, url, state}` with the Inbox event id (`ev-<12 hex>`) as `id`.
+- **What the Inbox is sent:** one `note oc-intake-<item key>` over the gateway's `oc-relay` key
+  ("openclaw sender" above), so the event's source is `openclaw`. Its words are `project`,
+  `title`, `blocked_on` when given, the envelope with the fingerprint, and the body; words over
+  the relay's note size are cut with a line saying so. The item key is built from the project
+  and the fingerprint (the title and body when there is none), and the Inbox records a request
+  id once: a repeat of the same item returns the first event's id with state `working` and
+  raises no new event, also after that event was handled.
+- **The spool:** any failure (the relay unreachable or timing out, the app closed, the Inbox
+  switched off, the sender's hourly note limit) writes the item to
   `/home/node/.openclaw/intake-spool/` in the gateway (host `/srv/openclaw/config/intake-spool/`),
   one JSON file per occurrence, and the agent gets a receipt `spool:<key>` (`spooled: true`,
   state `submitted`, or `working` when the same item is already waiting) with a note to carry
-  on. The plugin's service retries the spool every ten minutes, oldest first, one devclaw call
-  per occurrence, so a repeat that waited still lands as a count, not a second issue. An item
-  whose project devclaw does not know stays in the spool, counted and retried under that same
-  project until devclaw knows it; it is never refiled under `fleet`, a public repo. A fingerprint
-  is fitted to `[a-z0-9._-]` (lowercased, other runs made `-`) before it is sent, and a spooled
-  file's `last_reason` holds devclaw's refusal reason. A filed occurrence is deleted; one that fails again stays with its attempt count and is retried on
+  on. The plugin's service retries the spool every ten minutes, oldest first, one note per
+  occurrence, so occurrences of one item that waited land as one event. A spooled file's
+  `last_reason` holds the relay's reason. A filed occurrence is deleted; one that fails again stays with its attempt count and is retried on
   every later run. Nothing is dropped.
 - **The fleet page:** the publisher's `intake_spool` field is the gateway spool's count
   (`{pending, oldest_epoch}`, `scripts/fleet-publisher/README.md`), read by the publisher's own
@@ -2621,7 +2618,7 @@ restated here. This section is only where this repo enforces it.
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
 | Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
-| Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | devclaw's `{"id","url","state"}` with `count`, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (devclaw derives one when it is absent); a repeat, also one that waited in the spool, adds a count to the same issue |
+| Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | `{"id":"ev-…","url":"","state"}` with the Inbox event id, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (the title and body when it is absent); a repeat, also one that waited in the spool, is the same Inbox event |
 | Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh receipts` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |
 | Kit's held item | `skills/secondmate-relay/relay.sh hold` | all six flags required: `--origin --owner --class --fingerprint --acceptance --thread`; sent as a `---` block ahead of the item, in a note with source `kit-held` | the same three lines as a note | none: the same text the same UTC day is a replay ("Held items") |
 
@@ -2767,9 +2764,9 @@ and never messages the owner.
   prompt asks for a filed ask with its receipt and never lists a "Filed it" reply as a
   promise; when the model lists one anyway, it and its ask cannot share the id, so the turn
   is listed and filed rather than routed by a receipt the check cannot tell apart from
-  another item's (lifekit-stack#759). Each id is checked where it lives: a firstmate task note (`<home>/state/inbox[/handled]/<id>.note`),
-  a `held-`/`shape-` item (`fm-captain-hold.sh` in each home), a `spool:` door receipt, a
-  GitHub issue or pull request (`gh`), or a line of the intake index or Kit's held-item record.
+  another item's (lifekit-stack#759). Each id is checked where it lives: an Inbox event (`ev-<12 hex>`, looked up in
+  `infinitary-axi receipts`), a `spool:` door receipt, a GitHub issue or pull request (`gh`),
+  or a line of the intake index.
   A lookup that errors, or a receipt file that cannot be read (a missing one is fine), counts
   as a receipt and is listed in the run's `errors`. The unit reads the intake index through
   the admin account's ACL, which the gateway's `video.py` clears on every run, so it carries
@@ -2777,7 +2774,7 @@ and never messages the owner.
   and re-applies that ACL before every run.
 - **Filing.** Each unrouted item goes through the intake door's `file()` in the gateway
   (project `fleet`, owner `firstmate`, class `unclear`, fingerprint
-  `unrouted-<agent>-<day>-<hash>`). `fleet` files into a public repo, so the item is
+  `unrouted-<agent>-<day>-<hash>`). The item leaves the chat, so it is
   redacted: its title and body carry only the agent, the day and the thread
   (`<agent>/<channel>/<day>`, never the session key, which holds the owner's chat id). The
   quote never leaves the host: read it in `unrouted.json` under the item's fingerprint, or
@@ -2789,8 +2786,8 @@ and never messages the owner.
   fleet page (the turn's quotes joined), and a rerun files nothing twice however the model
   splits or merges the turn's items (an ask and its promise as one item or two, one
   promise as two). The price: two separate unrouted asks said in one owner message share
-  one issue, which names the thread to read. A later rerun that finds more unrouted work
-  in a turn already filed files nothing more and leaves that issue unchanged; the extra quote
+  one event, which names the thread to read. A later rerun that finds more unrouted work
+  in a turn already filed files nothing more and leaves that event unchanged; the extra quote
   text appears only in `unrouted.json`.
 - **State.** `/var/lib/lifekit-fleet/unrouted/unrouted.json` keeps the last run's time, the
   unrouted items of the last 7 days, the cut gaps (below) and `last_day`, the last day
@@ -2819,24 +2816,23 @@ and never messages the owner.
   (`from`, `to`, `days`, `noted_at`); it logs the cut, and the fleet page shows a
   `unrouted-gap-<from>` alert row ("did not read N day(s)") for 7 days. Those days are not
   checked unless the operator reads them by hand, one at a time, as the admin account:
-  `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --day <day> --home <main home> --home <second-mate home> --receipt-file /var/lib/lifekit/intake/index.md --receipt-file ~/.local/state/lifekit-kit-held/filed.json`.
+  `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --day <day> --receipt-file /var/lib/lifekit/intake/index.md`.
   `--day` checks that one day only and moves `last_day` only when it is the day right after it.
 
 **Operator steps** (once, after the merge deploys):
 
 1. Install the timer (daily at 03:30 UTC, `Persistent=true`). It runs as the admin
-   account, which reaches the gateway (docker group), the firstmate homes, `gh` and a
-   logged-in Claude Code:
+   account, which reaches the gateway (docker group), the Infinitary app's Inbox
+   (`infinitary-axi`), `gh` and a logged-in Claude Code. Re-running it rewrites the unit:
    ```bash
-   sudo UNROUTED_FM_HOMES="<main home> <second-mate home>" \
-     bash /srv/lifekit-stack/scripts/unrouted/install-unrouted.sh
+   sudo bash /srv/lifekit-stack/scripts/unrouted/install-unrouted.sh
    ```
    The unit runs the deploy checkout's `unrouted.py`, so a merge is live on the next run.
 2. Point the fleet publisher at the state by re-running its installer with the variables it
    already uses, plus `FLEET_UNROUTED_STATE=/var/lib/lifekit-fleet/unrouted/unrouted.json`.
 3. Optionally, run a dry pass on yesterday's chats. It lists the items and files and writes
    nothing:
-   `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --no-file --home <main home> --home <second-mate home>`.
+   `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --no-file`.
 
 Verify: `systemctl list-timers lifekit-unrouted.timer` shows the next run; after it,
 `unrouted.py --check` exits 0, and the fleet page's `stalled_sources.unrouted.read` is `true`.
