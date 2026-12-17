@@ -9,7 +9,9 @@
 #
 # Only the five unit files are installed: the services run the model pass and
 # door.py from the deploy checkout, so a merge is live on the next run. All
-# three services skip while /srv/memory has no clone.
+# three services skip while /srv/memory has no clone. A timer new to the host is
+# enabled and started; a re-run leaves a timer that is already installed and
+# disabled off (scripts/lib/timers.sh), so a disabled model pass stays disabled.
 #
 # CLAUDE_BIN (optional) is the absolute path of Claude Code; unset, it is looked
 # up as the admin account (login shell, then an interactive one). No Claude
@@ -27,6 +29,8 @@ SU="${SU:-su}"
 ADMIN_USER="${ADMIN_USER:-denys}"
 REPO_DIR="${REPO_DIR:-/srv/lifekit-stack}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/timers.sh
+source "$HERE/../lib/timers.sh"
 
 if [[ -z "$INSTALL_ROOT" && $EUID -ne 0 ]]; then
   echo "Must run as root (sudo)." >&2
@@ -64,6 +68,8 @@ CLAUDE_BIN="${CLAUDE_BIN:-$(lookup claude || true)}"
 UNIT_PATH="${CLAUDE_BIN%/*}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 UNIT_DIR="$INSTALL_ROOT/etc/systemd/system"
+TIMERS=(lifekit-vault-model-pass.timer lifekit-vault-log-flush.timer)
+off="$(timers_off "$UNIT_DIR" "${TIMERS[@]}")"
 install -d -m 755 "$UNIT_DIR"
 for unit in lifekit-vault-model-pass.service lifekit-vault-owner-calls.service; do
   sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
@@ -76,7 +82,7 @@ for unit in lifekit-vault-model-pass.timer lifekit-vault-log-flush.service lifek
   install -m 644 "$HERE/$unit" "$UNIT_DIR/$unit"
 done
 "$SYSTEMCTL" daemon-reload
-"$SYSTEMCTL" enable --now lifekit-vault-model-pass.timer lifekit-vault-log-flush.timer
+timers_enable "$off" "${TIMERS[@]}"
 echo "vault writer installed: lifekit-vault-model-pass.timer, lifekit-vault-log-flush.timer"
 
 # Record the installed commit (issue 689; the release gauge reads it).
