@@ -512,7 +512,7 @@ line), never a guess.
   `kit_held.hours`; `stalled_sources.kit_held.open` counts all of them. The installer
   defaults the command to the installed `kit_held.py check`; unset (installed with
   `FLEET_KIT_HELD_CMD=`), or with no `kit_held` block, the source is `read: false`. Setup: docs/runbook.md,
-  "Held items become shaping items".
+  "Held items".
 - **Installed components** (issue 689) are an optional `installed` block too. The
   source is the gauge collector's `lifekit_installed.prom` (`FLEET_INSTALLED_PROM`,
   default `lifekit_installed.prom` in the publisher's textfile directory; `docs/runbook.md` "Installed components behind main"): a

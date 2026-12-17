@@ -50,6 +50,7 @@ readonly FLEET_POLICY_BIN='__FLEET_POLICY__'
 readonly MAX_BYTES=32768        # refuse, never truncate
 readonly MAX_NOTES_PER_HOUR=30  # every note wakes the first mate
 readonly AXI_TIMEOUT=15         # seconds; under the dashboard client's 20
+readonly RECEIPTS_DEADLINE=12   # seconds for all pages; plus the lock wait, under that 20
 
 case "$AXI_BIN" in
   /*) ;;
@@ -198,15 +199,32 @@ json.dump({
     [ "${#args[@]}" -ne 1 ] || refuse 64 "$HOME_RETIRED"
     [ "${#args[@]}" -eq 0 ] || refuse 64 "usage: receipts [<cursor>]"
     [ -x "$AXI_BIN" ] || refuse 75 "$AXI_BIN is missing"
+    seen_dir="$STATE/receipts"
+    mkdir -p "$seen_dir"
+    exec 9>"$seen_dir/.$SENDER.lock"
+    flock -w 5 9 || refuse 75 "another receipts read is still running; try again later"
     status=0
     out=$("${axi_env[@]}" python3 -I -c '
-import datetime, json, subprocess, sys
-axi, prefix, limit = sys.argv[1], sys.argv[2], float(sys.argv[3])
-events, handled, after = {}, {}, 0
+import datetime, json, os, subprocess, sys, time
+axi, prefix, limit, kept = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+# The Inbox log is never trimmed, so each call resumes where the last one stopped,
+# including one that ran out of time.
+try:
+    with open(kept) as f:
+        saved = json.load(f)
+    after, pending, done = saved["after"], saved["pending"], saved["handled"]
+except FileNotFoundError:
+    after, pending, done = 0, {}, []
+def keep():
+    with open(kept + ".tmp", "w") as f:
+        json.dump({"after": after, "pending": pending, "handled": done}, f)
+    os.replace(kept + ".tmp", kept)
+deadline = time.monotonic() + limit
 while True:
     try:
         run = subprocess.run([axi, "receipts", "--after", str(after), "--json"],
-                             stdout=subprocess.PIPE, text=True, timeout=limit)
+                             stdout=subprocess.PIPE, text=True,
+                             timeout=max(deadline - time.monotonic(), 0.1))
     except subprocess.TimeoutExpired:
         sys.exit("Infinitary did not answer in %ds" % limit)
     if run.returncode != 0:
@@ -216,30 +234,29 @@ while True:
     for r in page["receipts"]:
         if not r.get("request_id", "").startswith(prefix):
             continue
-        if r["state"] == "handled":
-            handled[r["event"]] = r["at"]
-        else:
-            events[r["event"]] = {"id": r["event"], "request_id": r["request_id"],
-                                  "source": r.get("source"), "at": r["at"]}
-    if not page["more"]:
-        after = page["cursor"]
-        break
-    if page["cursor"] <= after:
+        if r["state"] == "recorded":
+            pending[r["event"]] = {"id": r["event"], "request_id": r["request_id"],
+                                   "source": r.get("source"), "at": r["at"]}
+        elif r["event"] in pending:
+            done.append({**pending.pop(r["event"]), "handled_at": r["at"]})
+    if page["more"] and page["cursor"] <= after:
         sys.exit("the Inbox cursor did not move")
     after = page["cursor"]
-done = sorted(({**events[i], "handled_at": at} for i, at in handled.items() if i in events),
-              key=lambda n: n["handled_at"], reverse=True)
+    done = sorted(done, key=lambda n: n["handled_at"], reverse=True)[:20]
+    keep()
+    if not page["more"]:
+        break
 json.dump({
     "schema": "kit-relay-receipts.v1",
     "source_schema": "infinitary-inbox-receipts",
     "home": "infinitary",
     "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "pending": [n for i, n in events.items() if i not in handled],
-    "handled": done[:20],
+    "pending": list(pending.values()),
+    "handled": done,
     "replies": [],
     "reply_cursor": "%012d" % after,
 }, sys.stdout, ensure_ascii=False, separators=(",", ":"))
-' "$AXI_BIN" "$ID_PREFIX" "$AXI_TIMEOUT" 2>&1) || status=$?
+' "$AXI_BIN" "$ID_PREFIX" "$RECEIPTS_DEADLINE" "$seen_dir/$SENDER.json" 2>&1 9>&-) || status=$?
     [ "$status" -eq 0 ] || refuse 75 "receipts not read from the Infinitary Inbox (${out##*$'\n'}); try again later"
     printf '%s\n' "$out"
     ;;

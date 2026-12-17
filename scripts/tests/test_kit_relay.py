@@ -36,12 +36,15 @@ CONF = "/run/lifekit/kit-relay/ssh_config"
 
 # relay.env gives it HOME=<tmp>; the forced command passes nothing else through.
 FAKE_AXI = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
+import json, os, pathlib, sys, time
 state = pathlib.Path(os.environ["HOME"]) / "axi"
 env = {k: v for k, v in os.environ.items() if k != "LC_CTYPE"}
 with (state / "calls.jsonl").open("a") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "env": env}) + "\n")
 mode = (state / "mode").read_text() if (state / "mode").exists() else "on"
+if mode == "stalls-after-first-page":
+    if sys.argv[sys.argv.index("--after") + 1] != "0":
+        time.sleep(30)
 if mode == "closed":
     print("error: Infinitary is not open, so infinitary-axi cannot reach it")
     print("code: NO_CHANNEL")
@@ -190,6 +193,18 @@ class Relay:
             return []
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         return [row for row in rows if row["type"] == "event"]
+
+    def handle(self, event_id: str) -> None:
+        path = self.state / "inbox.jsonl"
+        seq = len(path.read_text().splitlines()) + 1
+        row = {
+            "seq": seq,
+            "type": "handled",
+            "id": event_id,
+            "at": "2026-12-17T10:00:00.000Z",
+        }
+        with path.open("a") as f:
+            f.write(json.dumps(row) + "\n")
 
     def add(self, request_id: str, source: str, handled: bool = False) -> str:
         """An event already in the Inbox, and optionally firstmate's handled mark."""
@@ -674,6 +689,41 @@ def test_receipts_read_every_page(relay):
         ["receipts", "--after", "0", "--json"],
         ["receipts", "--after", "100", "--json"],
     ]
+
+
+def test_receipts_read_only_what_is_new_since_the_last_call(relay):
+    """Intent: review finding on this change - the Inbox log is never trimmed."""
+    first = relay.add("kit-a", "kit")
+    relay.add("kit-b", "kit")
+    relay.run("receipts")
+    relay.handle(first)
+    [out] = lines(relay.run("receipts"))
+    assert [n["request_id"] for n in out["pending"]] == ["kit-b"]
+    assert [(n["request_id"], n["handled_at"]) for n in out["handled"]] == [
+        ("kit-a", "2026-12-17T10:00:00.000Z")
+    ]
+    assert [c["argv"][2] for c in relay.calls()] == ["0", "2"]
+
+
+def test_receipts_out_of_time_exit_75_and_the_next_call_resumes(relay):
+    """Intent: review finding on this change - callers give up after 20 s."""
+    for i in range(130):
+        relay.add(f"kit-n{i}", "kit")
+    text = relay.script.read_text()
+    relay.script.write_text(
+        text.replace("readonly RECEIPTS_DEADLINE=12 ", "readonly RECEIPTS_DEADLINE=3 ")
+    )
+    relay.set_mode("stalls-after-first-page")
+    started = time.monotonic()
+    result = relay.run("receipts")
+    assert time.monotonic() - started < 15
+    assert result.returncode == 75
+    assert "did not answer in 3s" in result.stderr.decode()
+    assert result.stdout == b""
+    relay.set_mode("on")
+    [out] = lines(relay.run("receipts"))
+    assert len(out["pending"]) == 130
+    assert relay.calls()[-1]["argv"] == ["receipts", "--after", "100", "--json"]
 
 
 def test_receipts_show_the_twenty_most_recently_handled(relay):

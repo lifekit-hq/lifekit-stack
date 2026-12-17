@@ -1749,7 +1749,9 @@ through it: firstmate's questions are cards in the Infinitary app, answered ther
     the received line, then `{"schema":"kit-relay-note.v1","outcome","id","announced"}`:
     `id` is the Inbox event, `outcome` is `created` or `replay`, `announced` says whether an
     automation rule is listening for it.
-  - `receipts [<12-digit cursor>]` reads `infinitary-axi receipts` and prints
+  - `receipts [<12-digit cursor>]` reads `infinitary-axi receipts` from where the sender's
+    last read stopped (kept under `~/.local/state/lifekit-kit-relay/receipts/`, exit 75
+    after 12 s) and prints
     `kit-relay-receipts.v1` with only this sender's request ids: `pending`, the newest 20
     `handled`, and `replies`, which is always empty because the Inbox sends none.
   - `decide <id> [<home>]` files a decision through `fleet-policy` ("Decisions through
@@ -4834,7 +4836,7 @@ Unset, the page says `read: false`. Scout judging is its own stalled source
 (`scout.judge_hours`, 24): a candidates day the scout announced (`.sent`) with no
 `judged.tsv` row and no `digest/<day>.md` in the judging home (`FLEET_SCOUT_JUDGE`)
 is a stalled row under `firstmate`, with its line count per lens. Kit's held items are one more (`kit_held.hours`, `FLEET_KIT_HELD_CMD`, installer-defaulted:
-"Held items become shaping items"). The daily unrouted check is one more
+"Held items"). The daily unrouted check is one more
 (`unrouted.hours`, 26, `FLEET_UNROUTED_STATE`: "Daily unrouted check"). Open doc-door documents are one more
 (`doc_door.open_hours`, 24, owner `life`), read by `docker exec` into the gateway like the job
 ages ("Document door"). Open needs-you entries are one more (`needs_you.hours`, 24, owner `life`),
