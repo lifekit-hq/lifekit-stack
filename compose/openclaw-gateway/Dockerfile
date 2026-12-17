@@ -3,16 +3,17 @@
 # and Telegram voice notes silently fail to transcribe.
 #
 # The OpenClaw version is THIS tag and nothing else. It is a literal (no ARG,
-# no compose build-arg) so Dependabot's docker updater can track it
-# (.github/dependabot.yml) and open the bump PR; merging that PR is the
-# upgrade, CI's deploy job ships it. Do not layer `npm i -g openclaw@x` on top:
+# no compose build-arg), so the bump is a reviewed edit of this line: a PR that
+# the rehearsal and CI check, then the main-push deploy job ships. Dependabot
+# does not open these bumps (its docker updater is off for this image, see
+# docs/runbook.md "Updating OpenClaw"). Do not layer `npm i -g openclaw@x` on top:
 # that hid a stale `:latest` base (cached June 2026 while the pin said 6.11)
 # and left node/native deps at whatever the old base carried.
 #
 # In-container `openclaw update` (and the dashboard's "Update now") is the
 # wrong surface here on purpose: the image is the unit of deployment, and
 # anything installed inside a running container is gone on the next recreate.
-FROM ghcr.io/openclaw/openclaw:2026.12.10
+FROM ghcr.io/openclaw/openclaw:2026.12.14
 
 USER root
 

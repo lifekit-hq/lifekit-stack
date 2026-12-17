@@ -1,36 +1,22 @@
-# Dependabot: the OpenClaw upgrade loop.
+# Dependabot: the gateway's npm pins.
 #
-# The gateway's OpenClaw version is the literal FROM tag in
-# compose/openclaw-gateway/Dockerfile. Dependabot watches that tag on ghcr and
-# opens a bump PR; CI lints it, a human merges it (squash), and the main-push
-# deploy job builds + ships the new image with the usual doctor/health/channels
-# checks. Rollback: docs/runbook.md "Rolling back OpenClaw".
+# The gateway's OpenClaw image is not tracked here: its FROM tag in
+# compose/openclaw-gateway/Dockerfile is bumped by hand (docs/runbook.md
+# "Updating OpenClaw"), so this file has no docker entry for it. Rollback:
+# docs/runbook.md "Rolling back OpenClaw".
 #
-# cooldown: OpenClaw cuts several stable releases a week. Waiting 7 days after
-# a release lets upstream's own hotfix cycle (x.y.1 -> x.y.4) land first, so
-# the PR we get is the settled build, not the day-one one.
+# cooldown: a release is held 7 days before Dependabot proposes it, so
+# upstream's own hotfix cycle (x.y.1 -> x.y.4) lands first, so the PR we get is
+# the settled build, not the day-one one.
 #
 # labels: none set on purpose. Dependabot's default labels (`dependencies` plus
 # the ecosystem name) are created on first use; an explicit label that does not
 # exist in the repo is silently dropped from every PR instead.
 version: 2
 updates:
-  - package-ecosystem: docker
-    directory: /compose/openclaw-gateway
-    schedule:
-      interval: weekly
-      day: monday
-      time: "07:00"
-      timezone: Europe/Dublin
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: "chore(openclaw)"
-    open-pull-requests-limit: 1
   # Agent CLIs (claude-code, clawhub, summarize) baked into the gateway image
-  # (lifekit-stack#146) via compose/openclaw-gateway/package.json. Same
-  # systemic route as the docker updater above — Dependabot opens the bump
-  # PR, a human merges it, CI ships it.
+  # (lifekit-stack#146) via compose/openclaw-gateway/package.json. Dependabot
+  # opens the bump PR, a human merges it, CI ships it.
   #
   # open-pull-requests-limit: one slot per pinned package in package.json, so a
   # held bump for one CLI (e.g. clawhub) never blocks the bump of another (the

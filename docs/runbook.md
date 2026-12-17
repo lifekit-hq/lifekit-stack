@@ -7,13 +7,41 @@ Operational guide. How to update, roll back, back up, and recover when things br
 ## Updating OpenClaw
 
 The OpenClaw version is the `FROM` tag in `compose/openclaw-gateway/Dockerfile`
-and nothing else. Dependabot (`.github/dependabot.yml`) watches that tag on
-ghcr and opens a `chore(openclaw): bump ...` PR on Mondays, after a 7-day
-cooldown so upstream's own hotfix cycle has landed. The loop:
+and nothing else. Dependabot does not bump it: its docker updater is off for
+this image, and `.github/dependabot.yml` keeps only the npm pins. A bump is a
+PR we make by hand, under the channel rules below.
 
-1. Dependabot opens the PR. CI lint runs on it.
-2. Skim the upstream release notes it links. Merge (squash).
-3. The main-push deploy job runs `scripts/deploy.sh`: builds the new image,
+### Channel
+
+The gateway follows OpenClaw's **extended-stable** channel, the long-term
+release: its ghcr tags are `2026.M.33` and up (the December release is
+`2026.12.33`, about mid-January), a month behind the weekly stable line, with
+security fixes kept. The npm dist-tag `extended-stable` is the channel's head,
+and the automation rule on OpenClaw's GitHub releases files a bump task when
+that tag is newer than the `FROM` tag.
+
+Until the first extended-stable move, the gateway stays on the stable line
+(`2026.12.14` is the current pin). Never move to a tag older than the current
+`FROM`: `2026.11.33` is extended-stable but older than the 2026.12.x line, so it
+is never a bump target.
+
+### Bump loop
+
+1. Pick the target: the newest tag on the channel that passes the rehearsal
+   below. Read its release notes.
+2. Edit the `FROM` tag on a branch. If the release moved the code that
+   `keep-native-websearch.py` patches, the image build fails: see
+   [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
+3. Rehearse. `scripts/rehearse-openclaw-bump.sh` builds the image from the repo
+   and runs `doctor --fix` on a copy of the live state; it must end green, and
+   the live state is not touched. Then rerun the proof asks saved in the vault
+   against that image. Any failure is a blocker for the bump.
+4. Open the PR, let CI lint it, merge (squash). The main-push deploy job ships
+   it, as below.
+
+The deploy then does:
+
+1. The main-push deploy job runs `scripts/deploy.sh`: builds the new image,
    and because the version changed: tags the running image as
    `lifekit-openclaw:prev` (the [one-rollback rule](#the-one-rollback-rule)),
    stops the gateway, writes a config-only archive
@@ -23,7 +51,7 @@ cooldown so upstream's own hotfix cycle has landed. The loop:
    state (config rewrite, SQLite migrations, official-plugin re-pin), then
    recreates the gateway and runs `openclaw doctor`, `health`,
    `channels status`. Read that log.
-4. deploy.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
+2. deploy.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
    overrides) in a throwaway `deploy-smoke-<agent>` session - one turn per
    runtime, and every agent is Claude-primary since the 2026-09-16 all-agents
    switch (see the smoke-turn comment in `scripts/deploy-openclaw.sh`; the live
@@ -38,7 +66,7 @@ cooldown so upstream's own hotfix cycle has landed. The loop:
    official plugin matches the core version afterwards (one update attempt,
    then a red run). First real Telegram message + first cron run remain the
    final word.
-5. Last, it runs the read-only post-upgrade smoke check
+3. Last, it runs the read-only post-upgrade smoke check
    (`scripts/upgrade-smoke/openclaw.sh --expect-version <new>`, and
    `claude-code.sh --no-call` inside the gateway when the Claude Code pin
    moved) and prints its `upgrade-smoke <pillar>: PASS|FAIL` line. A FAIL
@@ -50,9 +78,6 @@ container. The install is an npm package baked into the image (no git
 checkout, so the UI refuses it), and anything it did install would be gone
 on the next container recreate while the Dockerfile still says the old
 version. The image is the unit of deployment.
-
-To force a version by hand (skip the Dependabot wait): edit the `FROM` tag,
-open a PR, merge. Same path, same checks.
 
 The agent CLIs (`claude`, `clawhub`, `summarize`)
 are baked into the same image at the exact versions in `compose/openclaw-gateway/package.json`;
