@@ -234,36 +234,27 @@ jobs:
         text: {file: scripts/cron/messages/goal-weekly-checkin-block.md}
       tools_include: [exec]
 
-  # The owner's prompt: the repo owns the fleet step (step 6) and its sentence,
+  # The owner's prompt: the repo owns the decision outcome and problems lines
   # and the light context. A fix is applied only when every text it replaces
-  # occurs once and the result carries the step; a prompt none fits is drift
-  # that needs the step placed by hand.
+  # occurs once and the result carries the lines; a prompt none fits is drift
+  # that needs the lines placed by hand.
   - name: today-brief
     create: false
     turn:
       light_context: true
       message_patch:
         require:
-          - &step "{{file:scripts/cron/messages/today-brief/step-v3.md}}{{file:scripts/cron/messages/today-brief/outcome.md}}\
+          - &step "{{file:scripts/cron/messages/today-brief/outcome.md}}\
             {{file:scripts/cron/messages/today-brief/problems.md}}"
-          - &fleet "{{file:scripts/cron/messages/today-brief/fleet.md}}"
         forbid:
           - &retired "{{file:scripts/cron/messages/today-brief/retired-side.md}}"
         fixes:
           - replace: [{old: *retired, new: ""}]
           - unless: [*step]
             replace:
-              - old: "{{file:scripts/cron/messages/today-brief/step-v3.md}}{{file:scripts/cron/messages/today-brief/outcome.md}}"
-                new: *step
-          - unless: [*step]
-            replace: [{old: "{{file:scripts/cron/messages/today-brief/step-v3.md}}", new: *step}]
-          - unless: ["secondmate-relay/relay.sh status"]
-            replace:
               - old: "\n\nMessage (Telegram"
-                new: "\n{{file:scripts/cron/messages/today-brief/step-v3.md}}{{file:scripts/cron/messages/today-brief/outcome.md}}\
+                new: "\n{{file:scripts/cron/messages/today-brief/outcome.md}}\
                   {{file:scripts/cron/messages/today-brief/problems.md}}\n\nMessage (Telegram"
-              - old: "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
-                new: *fleet
 
   # The owner's prompt: the repo owns only the removal of the retired day check
   # (issue 1038): its step and its section in the note format. The step's line

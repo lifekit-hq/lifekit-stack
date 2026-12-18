@@ -113,16 +113,6 @@ printf '%s\\n' "$@" > "$SSH_TEST_DIR/argv"
 cat > "$SSH_TEST_DIR/stdin"
 """
 
-# `curl -fsS` as relay.sh status calls it: record argv, print a body that is
-# not valid JSON on purpose (the client must not parse or reformat it), and
-# exit with whatever the test asks for.
-FAKE_CURL = """#!/bin/sh
-printf '%s\\n' "$@" > "$CURL_TEST_DIR/argv"
-printf '%s' "$CURL_TEST_BODY"
-[ -z "$CURL_TEST_ERR" ] || printf '%s\\n' "$CURL_TEST_ERR" >&2
-exit "${CURL_TEST_EXIT:-0}"
-"""
-
 
 def write_exec(path: Path, text: str) -> Path:
     path.write_text(text)
@@ -970,57 +960,6 @@ def test_client_hold_refuses_before_any_send(
     assert argv is None
 
 
-@pytest.fixture
-def recording_curl(tmp_path):
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    write_exec(bindir / "curl", FAKE_CURL)
-    write_exec(bindir / "ssh", FAKE_SSH_RECORD)
-
-    def run(body="", exit_code=0, err="", args=("status",)):
-        env = {
-            "PATH": f"{bindir}:{os.environ['PATH']}",
-            "CURL_TEST_DIR": str(tmp_path),
-            "CURL_TEST_BODY": body,
-            "CURL_TEST_EXIT": str(exit_code),
-            "CURL_TEST_ERR": err,
-            "SSH_TEST_DIR": str(tmp_path),
-        }
-        result = subprocess.run(
-            ["sh", str(CLIENT), *args],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        argv = tmp_path / "argv"
-        return result, argv.read_text().splitlines() if argv.exists() else None
-
-    return run
-
-
-def test_client_status_reads_the_fleet_endpoint_and_prints_it_unchanged(recording_curl):
-    body = '{"b":1,\n  "a": [ "\u00e9" ] }  not reformatted\n\n'
-    result, argv = recording_curl(body=body)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == body
-    assert argv == ["-fsS", "-m", "10", "http://lifekit-dashboard:8080/api/fleet"]
-
-
-def test_client_status_propagates_a_curl_failure(recording_curl):
-    result, argv = recording_curl(
-        exit_code=22, err="curl: (22) The requested URL returned error: 503"
-    )
-    assert result.returncode == 22
-    assert result.stdout == ""
-    assert "503" in result.stderr
-
-
-def test_client_status_never_touches_ssh_or_the_inbox(recording_curl, tmp_path):
-    recording_curl(body="{}")
-    assert not (tmp_path / "stdin").exists()  # the fake ssh was not run
-
-
 def test_client_through_the_forced_command_sends_once(relay, tmp_path):
     write_exec(relay.bin / "ssh", FAKE_SSH_FORCED)
     body = tmp_path / "body.txt"
@@ -1094,12 +1033,12 @@ def test_the_install_skips_a_box_without_kit(tmp_path):
     assert "skip, no workspace for agent kit" in result.stdout
 
 
-def test_skill_frontmatter_names_its_folder_and_gates_on_ssh_and_curl():
+def test_skill_frontmatter_names_its_folder_and_gates_on_ssh():
     yaml = pytest.importorskip("yaml")
     _, front, _ = SKILL_MD.read_text().split("---\n", 2)
     meta = yaml.safe_load(front)
     assert meta["name"] == "secondmate-relay"
-    assert meta["metadata"]["openclaw"]["requires"]["bins"] == ["ssh", "curl"]
+    assert meta["metadata"]["openclaw"]["requires"]["bins"] == ["ssh"]
 
 
 def test_digest_prompt_runs_the_digest_script_and_reads_the_reader(cron_rows):

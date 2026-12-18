@@ -15,9 +15,7 @@
 # $LIFEKIT_DEPLOY_STATE (default /var/lib/lifekit/deploy-state.json), as
 #   {"state", "commit", "at" (epoch), "steps": [{component, why, kind, command}],
 #    "failures": ["..."]}
-# The fleet publisher reads it (scripts/fleet-publisher/fleet_status.py,
-# FLEET_DEPLOY_STATE): `needs-host-step` is a stalled row until the next deploy
-# rewrites the file. A write that cannot happen warns and never fails the
+# A write that cannot happen warns and never fails the
 # deploy: the state is a report about the deploy, not part of it.
 
 DEPLOY_STATE_FILE="${LIFEKIT_DEPLOY_STATE:-/var/lib/lifekit/deploy-state.json}"

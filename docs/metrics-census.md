@@ -148,7 +148,7 @@ zero opens while no open is unattributed: that census PR removes it.
 | `basket` | exporter | 584 | 584 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `containers` | exporter | 427 | 427 | 339 | `alert:target-down`, `alert:container-exited-abnormally`, `alert:container-near-memory-cap`, `alert:container-oom-killed`, `alert:container-restarting`, `alert:container-restarting-slow`, `alert:container-stopped-or-vanished`, `alert:container-unhealthy`, `alert:docker-exporter-scrape-errors`, `panel:lifekit-box#3`, `panel:lifekit-box#4`, `panel:lifekit-box#5`, `panel:lifekit-box#6`, `panel:lifekit-box#9`, `rule:lifekit:group_memory_bytes` | trim | Container state and memory gauges are what the box alerts and the health panels read; the exporter's own runtime series are not. |
 | `node-exporter` | exporter | 182 | 182 | 34 | `alert:target-down`, `alert:container-near-memory-cap`, `alert:host-memory-pressure`, `alert:host-ram-nearly-exhausted`, `alert:host-swap-and-ram-pressure`, `alert:host-swap-high`, `alert:root-filesystem-low-space`, `alert:textfile-collector-scrape-error`, `alert:textfile-collector-stale`, `panel:lifekit-box#10`, `panel:lifekit-box#15`, `panel:lifekit-box#8` | trim | Root filesystem and memory feed the host alerts; the textfile gauges are kept per name (see their rows). Load average, PSI and unread textfile names are dropped. |
-| `openclaw` | exporter | 11554 | 11554 | 10 | `alert:target-down`, `alert:openclaw-run-failed`, `panel:lifekit-box#20`, `script:scripts/fleet-publisher/activity_journal.py` | trim | Only openclaw_run_completed_total is read (the run-failed alert, a Box panel, the fleet journal); the RPC histograms, about 11,000 series and the largest share of the box, go at scrape. |
+| `openclaw` | exporter | 11554 | 11554 | 10 | `alert:target-down`, `alert:openclaw-run-failed`, `panel:lifekit-box#20` | trim | Only openclaw_run_completed_total is read (the run-failed alert, a Box panel, the fleet journal); the RPC histograms, about 11,000 series and the largest share of the box, go at scrape. |
 | `traefik` | exporter | 890 | 890 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `oauth2-proxy` | exporter | 73 | 73 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `grafana` | exporter | 1635 | 1635 | 22 | `alert:target-down`, `alert:grafana-notification-delivery-failing`, `alert:grafana-rule-evaluation-failing`, `script:scripts/lint/metrics-census.py` | trim | Alerting failure counters feed the observability alerts; the request counter has the dashboard opens from before the per-dashboard stream in Loki ("Dashboard opens"). `grafana_alerting_alerts` has no reader and goes at scrape. |
@@ -161,7 +161,6 @@ zero opens while no open is unattributed: that census PR removes it.
 | `credential_expiry.prom` | textfile | 0 | 0 | 0 | `alert:credential-expiring`, `alert:credential-expiry-unknown`, `alert:setup-token-expiring` | keep | The host login, cswap slot and declared-date setup token expiry gauge (issues 1011, 1012): the 7-day rule and the 30-day setup-token rule read the date and the unknown rule reads the other two names. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
 | `claude_quota.prom` | textfile | 16 | 16 | 13 | `alert:claude-quota-behind-pace`, `alert:claude-quota-nearly-exhausted`, `alert:claude-quota-runway-short`, `panel:lifekit-box#13`, `panel:lifekit-box#32`, `panel:lifekit-claude-code#2` | trim | The quota alerts and the Shared Claude account panels read every name but `claude_quota_burn_multiple`, whose only reader (the Box burn-multiple panel) is removed; node-exporter's keep-list drops it at scrape. |
 | `claude_quota_share.prom` | textfile | 3 | 3 | 3 | `panel:lifekit-claude-code#6` | keep | Read by the Claude Code dashboard's transcript-derived share panel, the comparison #901 added; on trial with that dashboard from 2026-12-07 until the 2027-01-01 census, which drops it unless the dashboard has been opened. |
-| `fleet.prom` | textfile | 17 | 17 | 10 | `alert:fleet-summary-invalid`, `alert:fleet-summary-invalid-24h`, `alert:fleet-summary-stale`, `alert:inbox-notes-stalled`, `alert:scout-judge-behind`, `panel:lifekit-box#27`, `panel:lifekit-box#28`, `panel:lifekit-box#29`, `panel:lifekit-box#30`, `panel:lifekit-box#31` | trim | The summary, decision, worker and stall gauges feed the fleet alerts and the Fleet row; the unread names go at scrape. |
 | `fleet_lane_share.prom` | textfile (external) | 10 | 10 | 0 |  | drop | Written by the fleet-policy cron (outside this repo) with no reader here; dropped at scrape. |
 | `host_group.prom` | textfile | 7 | 7 | 4 | `alert:host-memory-pressure`, `rule:lifekit:group_memory_bytes` | trim | Group memory feeds the memory-pressure alert and the recording rule; unread names go at scrape, and the per-group swap name is no longer written (issue 839). |
 | `host_unit.prom` | textfile | 72 | 72 | 72 | `alert:host-unit-down-or-failed` | keep | Every series feeds the host-unit alert. |
@@ -203,12 +202,6 @@ item).
 | `finance_backup_last_verified_age_seconds` | `finance-sentry-api` | 1 | `alert:finance-backup-verify-stale` |
 | `finance_job_consecutive_failures` | `finance-sentry-api` | 80 | `alert:finance-job-consecutive-failures` |
 | `finance_retention_last_run_age_seconds` | `finance-sentry-api` | 1 | `alert:finance-retention-stale` |
-| `fleet_decisions_open` | `fleet.prom` | 1 | `panel:lifekit-box#28` |
-| `fleet_oldest_decision_age_seconds` | `fleet.prom` | 1 | `panel:lifekit-box#29` |
-| `fleet_summary_generated_timestamp_seconds` | `fleet.prom` | 1 | `alert:fleet-summary-stale`, `panel:lifekit-box#31` |
-| `fleet_summary_valid` | `fleet.prom` | 1 | `alert:fleet-summary-invalid`, `alert:fleet-summary-invalid-24h` |
-| `fleet_usage_limit_events_1h` | `fleet.prom` | 1 | `panel:lifekit-box#30` |
-| `fleet_workers` | `fleet.prom` | 5 | `panel:lifekit-box#27` |
 | `grafana_alerting_notification_requests_failed_total` | `grafana` | 2 | `alert:grafana-notification-delivery-failing` |
 | `grafana_alerting_notifications_failed_total` | `grafana` | 2 | `alert:grafana-notification-delivery-failing` |
 | `grafana_alerting_rule_evaluation_failures_total` | `grafana` | 1 | `alert:grafana-rule-evaluation-failing` |
@@ -233,7 +226,7 @@ item).
 | `node_textfile_scrape_error` | `node-exporter` | 1 | `alert:textfile-collector-scrape-error` |
 | `notify_relay_telegram_sends_total` | `notify-relay` | 2 | `alert:notify-relay-cannot-deliver`, `panel:lifekit-box#23` |
 | `openclaw_api_credit_used_percent` | `openclaw_api_spend.prom` | 1 | `alert:openclaw-api-credit-50`, `alert:openclaw-api-credit-75`, `alert:openclaw-api-credit-90` |
-| `openclaw_run_completed_total` | `openclaw` | 5 | `alert:openclaw-run-failed`, `panel:lifekit-box#20`, `script:scripts/fleet-publisher/activity_journal.py` |
+| `openclaw_run_completed_total` | `openclaw` | 5 | `alert:openclaw-run-failed`, `panel:lifekit-box#20` |
 | `prometheus_config_last_reload_successful` | `prometheus` | 1 | `alert:prometheus-config-reload-failing` |
 | `prometheus_notifications_dropped_total` | `prometheus` | 1 | `alert:prometheus-notifications-dropped` |
 | `prometheus_tsdb_compactions_failed_total` | `prometheus` | 1 | `alert:prometheus-tsdb-compaction-failing` |
@@ -242,8 +235,6 @@ item).
 | `weekly_release_blocked` | `weekly_release.prom` | 4 | `alert:weekly-release-not-merged` |
 | `claude_code_cost_usage_USD_total` | `otel-collector-metrics` | 0 | `panel:lifekit-claude-code#5`, `panel:lifekit-claude-code#8` |
 | `claude_code_token_usage_tokens_total` | `otel-collector-metrics` | 0 | `panel:lifekit-claude-code#1`, `panel:lifekit-claude-code#2`, `panel:lifekit-claude-code#3`, `panel:lifekit-claude-code#4`, `panel:lifekit-claude-code#7` |
-| `fleet_scout_judge_lag_days` | `fleet.prom` | 0 | `alert:scout-judge-behind` |
-| `fleet_stalled_oldest_age_seconds` | `fleet.prom` | 0 | `alert:inbox-notes-stalled` |
 | `ledger_finance_drift_file` | `ledger_finance_drift.prom` | 0 | `alert:ledger-finance-drift` |
 | `lifekit_ready` | `lifekit_ready.prom` | 0 | `alert:service-not-ready` |
 | `lifekit_capability_declared` | `lifekit_capability.prom` | 0 | `panel:lifekit-box#35` |
@@ -270,11 +261,6 @@ item).
 | `lifekit-box#15` | Box at a glance | Quota data age | `node_textfile_mtime_seconds` | `alert:textfile-collector-stale` |
 | `lifekit-box#32` | Box at a glance | Quota runway | `claude_quota_limiting_window`, `claude_quota_projected_exhausted_at_seconds`, `claude_quota_runway_seconds`, `claude_quota_runway_status` | `alert:claude-quota-runway-short` |
 | `lifekit-box#20` | Box at a glance | Runs completed (1h) | `openclaw_run_completed_total` | `alert:openclaw-run-failed` |
-| `lifekit-box#27` | Box at a glance | Workers by state | `fleet_workers` | `runbook:Fleet publisher` |
-| `lifekit-box#28` | Box at a glance | Decisions open | `fleet_decisions_open` | `runbook:Fleet publisher` |
-| `lifekit-box#29` | Box at a glance | Oldest decision | `fleet_oldest_decision_age_seconds` | `runbook:Fleet publisher` |
-| `lifekit-box#30` | Box at a glance | Usage-limit events (1h) | `fleet_usage_limit_events_1h` | `runbook:Fleet publisher` |
-| `lifekit-box#31` | Box at a glance | Fleet summary age | `fleet_summary_generated_timestamp_seconds` | `alert:fleet-summary-stale` |
 | `lifekit-box#23` | Box at a glance | Telegram sends per second | `notify_relay_telegram_sends_total` | `alert:notify-relay-cannot-deliver` |
 | `lifekit-box#35` | Box at a glance | Capability register | `lifekit_capability_declared`, `lifekit_capability_ok` | `runbook:Capability gauge` |
 | `lifekit-box#25` | Box at a glance | Alert rules | (alert list) | `runbook:Metrics census` |

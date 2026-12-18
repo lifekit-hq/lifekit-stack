@@ -30,7 +30,6 @@ import test_ai_brief as ab  # noqa: E402
 import test_learnclaw_morning as lm  # noqa: E402
 import test_leetcode_daily as lc  # noqa: E402
 import test_reader_agent as ra  # noqa: E402
-import test_today_brief_fleet as tb  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
@@ -250,7 +249,7 @@ def test_a_refused_door_edit_is_still_drift_under_check(reader_box):
     assert reader_box.script("ensure-doc-door.sh", "--check").returncode == 1
 
 
-# --- the marker editors: finance pulse, today brief, goal check-in -------------------
+# --- the marker editors: finance pulse, goal check-in -------------------
 
 
 def test_finance_pulse_check(tmp_path):
@@ -288,49 +287,6 @@ def fp_env(tmp_path):
     }
 
 
-def tb_env(tmp_path):
-    return {
-        **os.environ,
-        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
-        "FAKE_STATE": str(tmp_path / "state.json"),
-    }
-
-
-def test_today_brief_check(tmp_path):
-    r, _ = tb.run(tmp_path)  # the prompt lacks the step: the run adds it
-    assert r.returncode == 0, r.stderr
-    assert_agrees(run(tb.SCRIPT, tb_env(tmp_path), "--check"), "today-brief")
-    # a fresh box whose prompt lacks the step: drift, and nothing is edited
-    fresh = tmp_path / "fresh"
-    fresh.mkdir()
-    (fresh / "bin").mkdir()
-    (fresh / "bin/docker").write_text(tb.FAKE_DOCKER)
-    (fresh / "bin/docker").chmod(0o755)
-    (fresh / "state.json").write_text(
-        json.dumps(
-            {
-                "jobs": [
-                    {
-                        "id": "job1",
-                        "name": "today-brief",
-                        "enabled": True,
-                        "payload": {"kind": "agentTurn", "message": tb.PROMPT},
-                    }
-                ]
-            }
-        )
-    )
-    r = run(tb.SCRIPT, tb_env(fresh), "--check")
-    assert_drift(r, "drift: cron 'today-brief' (job1)")
-    assert tb.edits(fresh) == []
-
-
-def test_today_brief_check_without_the_row_is_drift(tmp_path):
-    tb.run(tmp_path, name="something-else")
-    r = run(tb.SCRIPT, tb_env(tmp_path), "--check")
-    assert_drift(r, "drift: cron 'today-brief' is declared by")
-
-
 def test_goal_checkin_check(tmp_path):
     state, env = lc.fake_box(tmp_path, [lc.CHECKIN])
     assert_drift(
@@ -361,7 +317,6 @@ SCRIPT_ROWS = {
     "goal-weekly-checkin": "ensure-goal-checkin-solved.sh",
     "learnclaw-morning": "ensure-learnclaw-morning.sh",
     "leetcode-daily": "ensure-leetcode-daily.sh",
-    "today-brief": "ensure-today-brief-fleet.sh",
 }
 
 

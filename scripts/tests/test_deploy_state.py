@@ -26,10 +26,10 @@ CLOSING_FROM = (
 CLOSING_TO = '\n}\n\nmain "$@"'
 
 HOST = {
-    "component": "fleet-publisher",
+    "component": "scout",
     "why": "behind",
     "kind": "host",
-    "command": 'sudo FM_HOMES="<fleet home>" bash /srv/lifekit-stack/scripts/fleet-publisher/install-fleet-publisher.sh',
+    "command": "sudo bash /srv/lifekit-stack/scripts/scout/install-scout.sh",
 }
 DEPLOY_STEP = {
     "component": "doc-door",

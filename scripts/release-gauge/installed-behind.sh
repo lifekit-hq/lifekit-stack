@@ -78,8 +78,7 @@ done < <(cat "$repo/scripts/release-gauge/deploy-installs.txt" 2> /dev/null || t
 # The exact command for a component's installer. One the deploy installs is
 # `bash <stack>/<installer>`, run as the deploy account. Every other one is a
 # host step: a root install-*.sh, whose required variables (`${VAR:?...}`) are
-# shown as placeholders, and fleet-publisher's FM_HOMES (read with a fallback,
-# so not `:?`) likewise. user-skills and yt-tunnel install into the running
+# shown as placeholders. user-skills and yt-tunnel install into the running
 # account's own home (~/.claude, ~/.config/systemd/user), so they run as the
 # admin account, never under sudo (which would install into /root).
 installer_command() {
@@ -106,7 +105,6 @@ installer_command() {
   while read -r v; do
     [[ -n "$v" ]] && env_words+=" $v=\"<$v>\""
   done < <(grep -oE '\$\{[A-Z][A-Z0-9_]*:\?' "$repo/$rel" | sed -E 's/^..//; s/:\?$//' | sort -u)
-  [[ "$c" != fleet-publisher ]] || env_words=' FM_HOMES="<fleet home> [<fleet home> ...]"'
   printf 'host\tsudo%s bash %s/%s\n' "$env_words" "$stack" "$rel"
 }
 

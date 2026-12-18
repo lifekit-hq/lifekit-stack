@@ -17,8 +17,7 @@
 #
 # Usage: scripts/check-cron-declarations.sh [--list]
 # --list checks nothing: it prints "<row name><TAB><declarer><TAB><agent>" for
-# each declared row, the fleet publisher's list of declared rows
-# (scripts/fleet-publisher/README.md, "Scheduled work").
+# each declared row.
 # Exit codes: those of reconcile.py (0 ok, 1 drift, 2 usage or a bad manifest,
 # 3 the check could not run).
 set -uo pipefail

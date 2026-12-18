@@ -4498,317 +4498,6 @@ alert rates). Groups and their budgets are in `docs/resource-budget.md`; the
 `cat /var/lib/node_exporter/textfile/host_group.prom` shows the current values;
 `systemd-cgtop -m` and `ps --sort=-rss` show who inside a group is growing.
 
-## Fleet publisher
-
-`scripts/fleet-publisher/fleet-publisher.sh` runs every minute from
-`lifekit-fleet-publisher.timer`, as the admin account that owns the fleet homes
-and the Lavish state. The unit's `FM_HOMES` lists the fleet homes (a unit that
-still sets only `FM_HOME` publishes that one home). For each home it reads
-`state/home-summary.json` (task names, states and reasons only; the script
-refuses to publish a home whose summary ever matches a credential pattern),
-joins each open decision to the URL of the open Lavish session that home's
-captain-hold binding feeds it (`board_url`; else the session whose file lives
-under the home's `data/<decision id>/`; else the http(s) address in the
-decision's own text; else `null`; with `FLEET_LAVISH_AXI` set, an open call with options and no board first gets a Lavish
-board opened and bound for it, see README "Call boards"; running, queued and held tasks get `open_url` the same way), and copies finished
-reports to `/var/lib/lifekit-fleet/reports/` (`report_url` on each landed item).
-It merges the homes into one summary, tagging every task, hold and decision
-with its `home_id` and listing the homes in `homes[]` (output contract in
-`scripts/fleet-publisher/README.md`), and writes it atomically to
-`/var/lib/lifekit-fleet/home-summary.json`, world-readable, for the dashboard
-to bind-mount read-only. It also writes `fleet.prom` into the textfile
-directory, totals over every home: `fleet_workers{state}`,
-`fleet_decisions_open` (aged captain calls included),
-`fleet_oldest_decision_age_seconds` (from the home ledger's `needs-decision` line for the decision, else its hold age),
-`fleet_usage_limit_events_1h` (ledger lines naming a usage limit),
-`fleet_summary_valid` (every home valid), `fleet_summary_generated_timestamp_seconds`
-(the oldest home's), and per home `fleet_home_summary_valid{home}` and
-`fleet_home_summary_generated_timestamp_seconds{home}`, plus
-`fleet_home_summary_invalid_reason{home,kind}` (1 for each invalid home; the reason text is the home's row under `homes` on the fleet page), plus
-`fleet_scout_judge_lag_days`, `fleet_stalled_items{source="note"}` and
-`fleet_stalled_oldest_age_seconds{source="note"}` (each only when its source is
-read; "Fleet decay alerts"), plus
-`fleet_publisher_last_success_timestamp_seconds`. Prometheus stores only the
-ones a reader names (`docs/metrics-census.md`); Grafana's `box` dashboard has
-a Fleet row for them. It also copies each home's validated
-`data/fleet-metrics/daily.jsonl` rows into
-`/var/lib/lifekit-fleet/metrics/daily.jsonl`, one row per (date, home) with the
-last row winning (contract in `scripts/fleet-publisher/README.md`). Invalid rows
-are logged to the unit's journal and skipped. The same run publishes the PC's
-state and last-seen time (from a fleet home's cached secondmate summary),
-per-item `started_at`, `landed_at`, `priority` and `ask` fields, and sanitised
-`metrics/quota.jsonl` / `metrics/quota-snapshot.json` (contract in the README).
-It also adds `status_page`, the living status page's sections (records,
-projects, queue, intake, how-it-works, the Grafana box dashboard link, delivered decisions, problems; README
-"Status page sections"), built by `fleet_status.py`, installed beside the script as
-`/usr/local/bin/lifekit-fleet-status.py`. That helper reads each home's backlog
-through its `bin/fm-tasks-axi.sh`, asks
-`gh` for open PRs (cached ten minutes in the publisher's state directory); a source it cannot read leaves a line in `status_page.errors`, never a
-failed run. It also adds `scheduled`, one list of the box's scheduled work:
-each repo timer, each OpenClaw cron row and Kit's and Ledger's active standing
-intents, with owner, schedule, next and last run, last result and the declaring
-script; a declared timer or cron row the live side lacks shows as `missing`
-(README "Scheduled work"). The declared side is
-`/usr/local/bin/lifekit-fleet-scheduled.json`, written by the installer from the
-checkout, so a new timer or `ensure-*.sh` shows only after a re-install. The new output appears only once the
-installed script is refreshed: re-run the install command below (it
-re-installs the script, the helper and the units, idempotent). The unit's
-environment gains `FLEET_PLAN_MAP` only when the installer is given one
-(`FLEET_PLAN_MAP="<repo>=<project> ..."` beside `FM_HOMES`; README "One row per
-project"): the alias list that folds a repo spelling naming no project, such as
-the vault's, into its project's row. It is host config, so a re-install without
-it drops the line. The clip queue rows need no installer option: the publisher
-reads clip's own default queue directory, `~/clip-data/queue` of the unit's
-account. The old
-`FLEET_CLIP_STATS_FEED` option is gone (issue 692): the `stats.jsonl` it named
-was never written. A unit installed before it still carries the line, which the
-publisher now ignores; a re-install drops it.
-Stalled items (`status_page.stalled`, README "Stalled items") are marked by one
-mechanical age check over every queue; the thresholds are the one
-`scripts/fleet-publisher/fleet-stalled.json` (installed beside the helper), so
-changing a number is a PR to that file and a re-install, never a code change.
-The A2A source is `FLEET_A2A_CMD`, which the installer defaults to
-`a2a_threads.py` reading `/var/lib/lifekit-fleet/a2a-threads.json` (README "Stalled
-items"); `FLEET_A2A_CMD=` empty turns it off and the page says so
-(`stalled_sources.a2a.reason`). The cache is filled by `lifekit-fleet-a2a.timer`
-(every 20 minutes, the installer enables it): the openclaw CLI takes about 12 s per
-session read and 17-19 s to list the sessions, far over the publisher's 50 s build,
-so the timer's pass re-reads sessions inside a 420 s budget and the publisher only
-reads the cache. The first fill of a 30-day window of ~460 sessions takes about 14 passes,
-roughly five hours; until a pass has attempted every session the source is unreadable
-(`stalled_sources.a2a.read: false`, "A2A threads unreadable"), never empty. A session whose
-read keeps failing is recorded as skipped (reason and time in the cache) and retried hourly
-behind the rest, so it never blocks the fill; when more than a quarter of the cached sessions
-are skipped the source is unreadable ("too many sessions unread"), not an empty list. A cache the timer has not refreshed for an hour
-is unreadable too ("cache is stale"): check `journalctl -u lifekit-fleet-a2a.service`. Watch it with
-`journalctl -u lifekit-fleet-a2a.service` and `systemctl list-timers lifekit-fleet-a2a.timer`. The queue items
-(`status_page.items`, README "Queue items") read `FLEET_FINANCE_CMD`,
-`FLEET_DEVCLAW_CMD` and `FLEET_NEEDS_YOU_LEDGER`. The installer carries them, and
-`FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE` and `FLEET_UNROUTED_STATE`, into the unit the same way as `FLEET_PLAN_MAP`: only
-when set and non-empty, so a re-install without them drops the line. The exceptions are
-`FLEET_A2A_CMD`, which defaults to the A2A reader above (`FLEET_A2A_CMD=` turns it off),
-`FLEET_KIT_HELD_CMD`, which defaults to the installed check
-(`/usr/local/libexec/kit-held/kit_held.py check --notes /srv/memory/agents/kit/memory`, a
-`--home` per `FM_HOMES` entry in order, `--seen /var/lib/lifekit-fleet/kit-held-seen.json`;
-`FLEET_KIT_HELD_CMD=` turns it off), `FLEET_MEASURES_CMD`, which defaults to the installed
-decision-measures reader (README "Decision measures"; `FLEET_MEASURES_CMD=` turns it off), and the ledger, which defaults to Kit's
-(`/srv/openclaw/config/agents/kit/workspace/needs-you/open.json`, bound read-only
-into the unit because Kit's workspace is not the admin account's to read, so
-`/srv/openclaw/config` stays 0700; `FLEET_NEEDS_YOU_LEDGER=` turns it off). On the VPS pass
-`FLEET_FINANCE_CMD="python3 /usr/local/bin/lifekit-fleet-finance.py"` (the
-read-only finance-sentry command the installer puts there; README "Queue items")
-with `FLEET_FINANCE_OWNER=<owner UserId GUID>` (a GUID: the command
-lists only that user's rows and reads nothing without it),
-`FLEET_DEVCLAW_CMD="python3 /usr/local/bin/lifekit-fleet-devclaw.py"` (devclaw's
-own read-only `devclaw tasks --json` in its container, installed there too),
-`FLEET_SCOUT_STATE=/home/denys/.local/state/lifekit-scout` and
-`FLEET_SCOUT_JUDGE=<the scout note's FM_INBOX_HOME>` (from `/etc/lifekit/scout.env`) beside `FM_HOMES`.
-Unset, their `item_sources` entry says `read: false` and they add no items. The
-open doc-door documents need no
-setting either: they are read by `docker exec` into the gateway by default
-("Document door").
-Clip and scout are two more stalled sources (`clip`, `scout` blocks of the same file:
-`buffer_floor_days`, `slot_window_hours`, `failed_hours`, `running_hours`, `pending_hours`, `idle_hours`), and
-`status_page.clip_queue` publishes one row per clip channel (cosmos, mind, neural, yc,
-vice-footage: queue, count, oldest, waiting on, buffer days, state counts, 7-day events, egress,
-stalled; README "Clip queue"). Both are read by the publisher's existing run, read-only:
-the clip sources are the queue directory's own outputs (`daily-check.json` for waiting,
-buffer days and the stall check, `egress.json`, `queue-run.json`, `events.jsonl` for the
-7-day published/judged/failed counts and the last publish, and each channel's
-`pending/`, `running/`, `done/`, `failed/` directories for the counts and the oldest
-waiting age). A missing directory or file is named once, in `stalled_sources.clip`'s
-reason, and its numbers are unavailable, never zero; it is not an `errors` line. The
-scout reads `FLEET_SCOUT_STATE` (its state dir), which the installer carries (above).
-Unset, the page says `read: false`. Scout judging is its own stalled source
-(`scout.judge_hours`, 24): a candidates day the scout announced (`.sent`) with no
-`judged.tsv` row and no `digest/<day>.md` in the judging home (`FLEET_SCOUT_JUDGE`)
-is a stalled row under `firstmate`, with its line count per lens. Kit's held items are one more (`kit_held.hours`, `FLEET_KIT_HELD_CMD`, installer-defaulted:
-"Held items"). The daily unrouted check is one more
-(`unrouted.hours`, 26, `FLEET_UNROUTED_STATE`: "Daily unrouted check"). Open doc-door documents are one more
-(`doc_door.open_hours`, 24, owner `life`), read by `docker exec` into the gateway like the job
-ages ("Document door"). Open needs-you entries are one more (`needs_you.hours`, 24, owner `life`),
-read from Kit's ledger (`FLEET_NEEDS_YOU_LEDGER`) by the same read as the queue items.
-Pending finance items are one more (`finance.hours`, 48, owner `finance`), read from
-`FLEET_FINANCE_CMD` by the same read as the queue items (README "Stalled items").
-Pending fm-inbox notes are one more (`inbox.hours`, 48, owner `firstmate`): each
-`FM_HOMES` home's `state/inbox/*.note`, needing no setting (README "Stalled items").
-The intake door's gateway spool is one more (issue 744): after `intake_spool.hours` (6), the oldest
-item as one row under `ops` with its attempts and last reason (`jq '.status_page | {intake_spool,
-stalled_sources}'` shows it).
-The LearnHarness record is one more (issue 691, `learnharness.hours`, 48, owner `ops`): learnharness-sync's
-`.synced-at` (`FLEET_LEARNHARNESS_SYNCED`, default `/var/lib/lifekit/learnharness/data/.synced-at`, needing no
-setting) older than that is one row, so a PC off for days or a pull that keeps failing shows on the page; the file
-absent is `read: false` ("learnharness never synced"), never fresh (see "learnclaw (the learning loop)").
-Installed components are one more (`installed.behind_hours`, 24): the publisher reads
-the gauge collector's `lifekit_installed.prom` from its textfile directory
-(`FLEET_INSTALLED_PROM` overrides), and a component
-behind main for longer than that is a stalled row under `ops` named by the component
-("Installed components behind main", below).
-
-The same run writes `/var/lib/lifekit-fleet/taken-for-you.json`, the dashboard's
-"Taken for you" feed: the last 200 actions the fleet took under a standing
-ruling (P16) instead of asking, newest first, one line each with a stable `id`
-(contract in the README "Taken for you feed"). Its sources are two host logs
-read-only, in the admin account's `~/.local/state/fleet-policy/` (the unit
-runs as that account; `FLEET_POLICY_DIR` overrides): `p16.jsonl`, the
-permission engine's audit log, and `self-calls.jsonl`, the calls the fleet
-answered itself. Only the subject line, ruling, outcome, time and id leave the
-host - a self-answered call's answer text never does. Lines that do not parse
-are skipped and counted in the file's `sources.<log>.skipped`, so a nonzero
-count there is the place to look when the writer's format drifts; a log that
-does not exist yet shows `read: false`, and with neither log present the
-previous file stays. The new file and `lifekit-fleet-taken.py` appear only
-after the install command below is re-run (no sudo is needed beyond that, and
-no container is touched).
-
-**Queue runway.** Every run also adds `queue_runway` to `home-summary.json`: how far
-the weekly quota gets through the open work (contract in the README "Queue runway").
-Its inputs are the same run's `status_page.records` (the workable queue W: queued and
-in-flight ship and task records with no hold, both homes; the host steps waiting:
-queued ops records with no hold; the 7-day intake), each home's
-`state/fleet-ledger.jsonl` (`task.merged` events of the last 7 days), and the
-publisher's own `metrics/quota-snapshot.json` and `metrics/quota.jsonl` (the weekly
-percent left and the 7-day percent used; read from the previous run's copies, so at
-most a minute old). From them it publishes the yield r (merges per 1 percent of
-weekly quota), the capacity C (percent left times r), the balance C - W and the
-clear-by forecast. It refreshes every run, with the summary. A missing or stale
-input (no status page, a home's backlog unreadable, an unreadable ledger, a quota snapshot over an hour old, a
-history with nothing in the last 3 hours or covering less than 7 days) is a null
-field named in the block's `unknown`, never a zero; a helper that fails publishes
-`queue_runway: null` and the summary still goes out. Every input is a file the
-publisher already reads as its own account, so nothing new needs a grant; the
-helper `lifekit-fleet-runway.py` appears only after the install command below is
-re-run.
-
-The same run checks the queue against the ready issues (README "Queue truth"):
-`status_page.queue_truth` lists each queued build row with no hold whose issue is
-not open and labelled `ready`, and each open `ready` issue with no row or only a
-done one, from the backlogs and issue labels it already reads; it changes
-neither. When either count has been above zero for a day, one `wait` notice goes
-through notify-relay, then one a day while it stays. The notice helper
-`lifekit-fleet-queue-truth-alert.py` appears only after the install command below
-is re-run (the full VPS set). Check the live counts after the next run:
-
-```bash
-jq '.status_page.queue_truth | {read, reason, note, rows: (.rows | {read, reason, count}), issues: (.issues | {read, reason, count})}' /var/lib/lifekit-fleet/home-summary.json
-```
-
-The same run writes `/var/lib/lifekit-fleet/screen-changes.json` and the images
-under `screen-changes/`, the dashboard's "Screen changes" feed: each open pull
-request, or one merged in the last 7 days, in `FLEET_SCREEN_REPOS` (default `lifekit-hq/lifekit-dashboard`) that
-changes a `*-linux.png` baseline, with its before and after images (contract in
-the README "Screen changes feed"). It reads GitHub through the admin account's
-`gh`, read-only, so that account's `gh auth` must reach the repo. The helper
-`lifekit-fleet-screens.py` appears only after the install command below is
-re-run. To add an app, set `FLEET_SCREEN_REPOS` in a systemd drop-in for the unit
-(space-separated `owner/name`); an empty value turns the feed off. A failed run
-keeps the previous feed and turns *host systemd unit is down or failed* red.
-
-**Cadence under load.** Every run reads the homes, rebuilds `status_page`, and
-replaces the summary and `fleet.prom` (the freshness stamp) first; the daily
-metrics, quota and taken feed follow. The three slow helpers run after that, on a
-slower cadence: the screen changes feed (`gh`) every 5 minutes
-(`FLEET_SCREENS_EVERY`, default 300 s), the activity journal every 15 minutes
-(`FLEET_JOURNAL_EVERY`, default 900 s) and the gateway read behind `scheduled`
-every 15 minutes (`FLEET_SCHEDULED_EVERY`, default 900 s; each read is an `openclaw cron list`
-of about 9 CPU seconds), and none starts once the run is two
-minutes old (`FLEET_SLOW_BUDGET`, default 120 s; it stays due for the next run). A
-section that is not due leaves its previous file in place; the cadence stamps are
-`cadence-<section>` in the publisher's state directory. Each run puts its
-working files in `/var/lib/lifekit-fleet/.work.*`, not `/tmp`, so a `/tmp` cleaner
-cannot take them mid-run (the 2026-11-24 `bound.tsv: No such file` failure), and a
-run that dies before replacing `fleet.prom` still rewrites its freshness gauges
-from each home's own summary. Read how a run spent its time from the unit's
-journal (`journalctl -u lifekit-fleet-publisher.service -n 5`): the last line of a
-run is `fleet-publisher: timings_ms total=... homes=... status_page=... screens=...
-journal=... scheduled=... pc=...` with `skipped=` naming sections the cadence or budget skipped. The
-per-section table is in `scripts/fleet-publisher/README.md` "Run cadence and what a
-loaded host does". The 15 minute alert threshold is unchanged.
-
-**Alerts:** *fleet summary is stale* fires when the oldest home summary's
-`generated_epoch` is over 15 minutes old (that home's watch loop died; the
-per-home series names it); *textfile metrics are stale* covers a dead publisher
-(`fleet.prom` not rewritten). A home whose summary is malformed or
-credential-bearing is left out and listed unpublished, the rest still publish,
-and the run exits nonzero, so *host systemd unit is down or failed* fires for
-`lifekit-fleet-publisher.service`. When no home is readable it keeps the
-previous files, so both stale rules fire rather than an empty fleet showing.
-
-**Install** (operator; needs sudo, installs the script and units like the other gauges):
-
-```bash
-sudo FM_HOMES="<fleet home> [<fleet home> ...]" bash /srv/lifekit-stack/scripts/fleet-publisher/install-fleet-publisher.sh
-systemctl list-timers 'lifekit-fleet-publisher*'
-cat /var/lib/node_exporter/textfile/fleet.prom
-```
-
-On the VPS the full set, so a re-install keeps every source (the needs-you ledger is
-the default and needs no flag):
-
-```bash
-sudo FM_HOMES="<fleet home> [<fleet home> ...]" \
-  FLEET_FINANCE_CMD="python3 /usr/local/bin/lifekit-fleet-finance.py" \
-  FLEET_FINANCE_OWNER=<owner UserId GUID> \
-  FLEET_DEVCLAW_CMD="python3 /usr/local/bin/lifekit-fleet-devclaw.py" \
-  FLEET_SCOUT_STATE=/home/denys/.local/state/lifekit-scout \
-  FLEET_SCOUT_JUDGE=<the scout note's FM_INBOX_HOME> \
-  FLEET_UNROUTED_STATE=/var/lib/lifekit-fleet/unrouted/unrouted.json \
-  FLEET_LAVISH_AXI=<absolute path of the admin account's lavish-axi shim> \
-  bash /srv/lifekit-stack/scripts/fleet-publisher/install-fleet-publisher.sh
-jq '.status_page | {items: [.items[].id], item_sources, stalled_sources, intake_spool, box_dashboard}' /var/lib/lifekit-fleet/home-summary.json
-```
-
-After the next run, every `item_sources` entry (`finance`, `needs_you`,
-`doc_door`, `devclaw`, `unrouted`) is `read: true` and `items` lists the open finance items,
-needs-you decisions, open documents, devclaw goals and tasks and unrouted asks and promises. Every
-`stalled_sources` entry is `read: true` (`a2a` once the timer's first fill has completed), and `intake_spool` is an object, not `null`. `doc_door`
-and the intake spool need no variable: they are read by `docker exec` into the
-production gateway, found by its compose labels plus `oneoff=False` and the deploy
-checkout's compose dir (as `scripts/lib/openclaw-gateway.sh`), so a canary or
-rehearsal container of the same image is never asked instead. `box_dashboard.link`
-needs no variable either: the installer derives Grafana's address from the host's
-tailnet name (`FLEET_GRAFANA_URL` overrides it). `FLEET_PLAN_MAP` is
-the one optional pin left out here: pass it only when a repo spelling needs folding.
-
-`bootstrap-vps.sh` runs the same installer when `FM_HOMES` (or `FM_HOME`) is
-set and skips it otherwise (it passes no `FLEET_PLAN_MAP`,
-`FLEET_FINANCE_CMD`, `FLEET_FINANCE_OWNER`, `FLEET_DEVCLAW_CMD`, `FLEET_SCOUT_STATE`, `FLEET_SCOUT_JUDGE`, `FLEET_UNROUTED_STATE` or `FLEET_LAVISH_AXI`, so re-run the installer by hand
-to restore one). Re-running the installer is how a home is
-added or removed: it reinstalls the script and rewrites the unit's `FM_HOMES`.
-The `lifekit-*.timer` glob in the unit gauge picks the timer up with no further
-change. Merge deploys the Grafana rule and dashboard.
-
-**Call boards (operator step).** `FLEET_LAVISH_AXI` turns on one of the publisher's two writes into a
-fleet home (the other is the ledger rotation below): a Lavish board for each open call with options (README "Call boards").
-Point it at the admin account's `lavish-axi` shim, not the bare node binary, so the
-board links carry the tailnet host. To attach a board that already exists to its call
-(a session opened by hand or by a scout, bound to nothing), bind it once as that home:
-`FM_HOME=<fleet home> fm-captain-hold.sh bind lavish-<session id> <decision id>`; the next
-publish carries the address in `board_url`. Bind any still-open existing board to its call
-before installing the publisher with `FLEET_LAVISH_AXI`, so the publisher does not open a
-duplicate board for it. Arming the board's listener to carry a queued
-answer to the home's inbox stays the home's own step (`fm-procevent-lavish.sh arm`).
-
-**Ledger rotation.** The installer sets `FLEET_LEDGER_ROTATE` in the unit, so the first
-publisher run of each UTC month moves every fleet home's ledger records older than 35
-days (except each call's first `needs-decision` record, which decision ages count from)
-from `<home>/state/fleet-ledger.jsonl` to
-`<home>/state/fleet-ledger-archive/fleet-ledger.<YYYY-MM-DD>.jsonl.gz`, under the home's
-ledger lock and before that run reads any ledger (README "Ledger rotation"). Firstmate's
-per-task offsets (`state/.<task>.fleet-ledger-offset`) point into status logs, not the
-ledger, and are left as they are. After a re-install, check a rotation without waiting
-for the month: `journalctl -u lifekit-fleet-publisher.service -n 20 | grep -E 'ledger-rotate|not rotated'`
-after the first run of a month names each rotated home, and
-`ls -l <fleet home>/state/fleet-ledger-archive/` shows this month's archive. A
-`not rotated` line fails the run (the unit alert fires) and the next run retries;
-the usual cause is the home's ledger lock held for over 30 s. Read an archive with
-`zcat`; nothing removes archives.
-
-The same run appends the daily activity journal under
-`/var/lib/lifekit-fleet/journal/` (README "Activity journal and retro board").
-It has no clip stats field any more (issue 836), so a `FLEET_CLIP_STATS` drop-in
-left on the unit is not read and can be removed.
-
 ## Weekly AI brief
 
 Kit's `ai-brief` cron row (issue 1077) sends one Telegram message on Monday 08:30 Europe/Dublin: at most 10
@@ -5004,94 +4693,6 @@ docker exec openclaw-openclaw-gateway-1 gh api /installation/repositories \
 - **One consumer only:** remove its entry from `consumers.json`, merge, re-run the
   installer, and `sudo rm /srv/lifekit-secrets/github-app/tokens/<consumer>.token`.
 
-## Vault door
-
-ChatGPT reads and writes the memory vault and nothing else (GitHub is the transport, no MCP
-door, the captain inbox is the one door). `scripts/vault-door/` gives it a way to put proposals
-on the Monday list through the vault, with no new credential or service. One host timer runs
-`vault_door.py bridge` as the admin account:
-
-- `lifekit-vault-door-bridge.timer` (every 5 minutes) reads the vault `inbox.md`. A line
-  `- YYYY-MM-DD - chatgpt: <text>` (indented lines continue it) becomes one captain-inbox note
-  `proposal: <text>` in the main firstmate home (`fm-inbox.sh note --request-id gpt-<hash>`),
-  and the line gets ` [forwarded: <note id>]`. A held `proposal:` note is reviewed with the
-  Monday list, never dispatched.
-
-**Install (operator, `denys`):**
-
-```bash
-sudo FM_HOME=<main fleet home> bash /srv/lifekit-stack/scripts/vault-door/install-vault-door.sh
-```
-
-`bootstrap-vps.sh` runs the same installer when `FM_HOME` is set. `FM_HOME` is the one home
-that receives the notes (the main firstmate home, not the other fleet homes). The `lifekit-*.timer`
-glob in the unit gauge picks the timer up with no further change.
-
-**Rehearsal (before trusting it):**
-
-1. Add `- <today> - chatgpt: bridge rehearsal` to `/srv/memory/inbox.md`, then
-   `systemctl start lifekit-vault-door-bridge.service`. The line gains `[forwarded: <id>]` and
-   `FM_HOME=<home> <home>/bin/fm-inbox.sh list` shows the note as `proposal: bridge rehearsal`.
-   Acknowledge it as usual and delete the vault line.
-2. Run the bridge again: no second note (`journalctl -u lifekit-vault-door-bridge -n 5` says
-   nothing was sent).
-
-**Reading a failure.** The bridge unit fails (exit 1) when `fm-inbox.sh` fails or the vault
-cannot be written; the affected lines stay unmarked and the next run retries under the same
-request id, so a note is never lost or doubled. Exit 78 means `VAULT_DOOR_FM_HOME` is missing
-from the unit: rerun the installer with `FM_HOME`. A marker edit to `inbox.md` can race a
-ChatGPT append on the outbox branch; `memory-sync` then fails that tick on the rebase and the
-next tick resolves it, and the marker is re-applied by the bridge (the request id replays) if
-the merge dropped it.
-
-**Retiring the old snapshot units.** Earlier installs also put a daily
-`lifekit-vault-door-snapshot.timer` on the host, which wrote the vault page
-`system/fleet-snapshot.md`. Nothing reads that page any more and the code is gone; on a host
-that still has the units:
-
-```bash
-sudo systemctl disable --now lifekit-vault-door-snapshot.timer
-sudo rm /etc/systemd/system/lifekit-vault-door-snapshot.{service,timer} && sudo systemctl daemon-reload
-```
-
-Rerun the installer afterwards so the installed `vault_door.py` is the bridge-only one. Then,
-in the vault, delete `system/fleet-snapshot.md` (and its line in `index.md` on the next index
-build).
-
-**Undo:**
-
-```bash
-# stop the job (nothing else depends on it)
-sudo systemctl disable --now lifekit-vault-door-bridge.timer
-sudo rm /etc/systemd/system/lifekit-vault-door-bridge.{service,timer} && sudo systemctl daemon-reload
-sudo rm -r /usr/local/libexec/lifekit-vault-door
-```
-
-Notes already forwarded stay in the captain inbox like any other note; acknowledge or delete
-them there. `[forwarded: ...]` markers in `inbox.md` are inert and age out through the normal
-30-day rotation.
-
-## Intake rows on the fleet page
-
-**Intake rows on the fleet page (issue 740).** The fleet publisher reads the index
-(`FLEET_INTAKE_INDEX`, default `/var/lib/lifekit/intake/index.md`, through the admin
-account's ACL) and publishes each open row as an `idea` item with store `intake-index`:
-Capture (no verdict yet), Evaluate (`park`, until its `recheck` date) or Shape (`accept` or
-`adopt` with no `status`). The shape step that gave such a row a status is retired: it has no
-stalled rule, and an accepted row stays in Shape on the page until it is judged again. The
-`intake` block of `fleet-stalled.json`, keyed by kind and stage, holds two rules:
-`evaluate-pending` (`idea.capture.hours`) and `recheck-due` (a parked row's recheck date
-passed `idea.evaluate.recheck_grace_hours` ago). A `recheck-due` row is the
-signal that the recheck is owed: nothing re-judges a parked item on its own, and the row
-leaves the page when the item is judged again under a newer rubric (the index only grows,
-and the newest row of a source is the one that counts).
-
-> **Any root-installed unit that calls firstmate tools** (`tasks-axi`, `fm-captain-hold.sh`
-> and the like) runs from systemd with a PATH that has no node version manager's bin
-> directory, so the installer must write the tool's absolute path (`TASKS_AXI=`) and a `PATH=`
-> starting with its directory into the unit, as the fleet publisher installer does. A unit
-> that skips this fails at run time, not at install.
-
 ## Host unit gauge
 
 The `unit` section of `scripts/host-gauge/lifekit-gauges.sh` writes
@@ -5120,31 +4721,20 @@ Adding a unit or a timer outside the `lifekit-*` naming means editing the
 allowlists in the script's `unit` section. A new `lifekit-*.timer` is picked up
 automatically. Install and checks: "Host textfile gauges".
 
-## Fleet decay alerts
+## Readiness alert
 
-The owner's rule is zero notifications except incidents, and decay that goes
-on for days is an incident: four `critical` rules in `rules.yml` (group
-`observability`) page through the Telegram policy, once per alert and at most
-every 4 h (`repeat_interval`), and resolve on their own when the condition
-clears. Each description names its line below.
+The owner's rule is zero notifications except incidents, and an unready service
+for 30 minutes is one: the `service-not-ready` rule in `rules.yml` (group
+`observability`) pages through the Telegram policy, once per alert and at most
+every 4 h (`repeat_interval`), and resolves on its own when the condition clears.
 
 | Rule | Fires when | Source | First look |
 | --- | --- | --- | --- |
 | `service-not-ready` | `lifekit_ready{project,service}` was 0 in every probe for 30 min (a stopped container reads 0) | the readiness probe below | `docker ps -a`, the service's logs, then `curl` its ready path on the container address |
-| `scout-judge-behind` | `fleet_scout_judge_lag_days` > 2 (counted from the oldest announced day newer than the newest judged day) | fleet publisher, `stalled_sources.scout_judge.lag_days` | the judging home's watch loop and scout-judge task; `data/scout/judged.tsv` |
-| `inbox-notes-stalled` | `fleet_stalled_oldest_age_seconds{source="note"}` > 7 days | fleet publisher, `stalled_sources.inbox` | the fleet page's stalled list (`source` note) names each note and home |
-| `fleet-summary-invalid-24h` | `fleet_summary_valid` not 1 once in 24 h | fleet publisher | as `fleet-summary-invalid` (alert triage below) |
 
-The windows sit inside the queries (`max_over_time`, plus an `offset` clause
-that needs the series as old as the window), so a deploy's Grafana reload never
-restarts the clock and a series that is new cannot page. The two publisher
-gauges are read through `last_over_time(...[15m])`, so one failed publish run
-that drops the series neither resolves a firing alert nor pages it again.
-
-**Where their state shows.** In Grafana, which evaluates the rules: the fleet
-page no longer re-renders them (issue 940); its header links the box dashboard
-(`status_page.box_dashboard`, `scripts/fleet-publisher/README.md` "Status page
-sections").
+The window sits inside the query (`max_over_time`, plus an `offset` clause that
+needs the series as old as the window), so a deploy's Grafana reload never
+restarts the clock and a series that is new cannot page.
 
 **Readiness probe.** `scripts/ready-gauge/lifekit-ready-gauge.sh` runs every 5
 minutes from `lifekit-ready-gauge.timer` as the admin account and writes
@@ -5159,23 +4749,16 @@ alone missed a 503 `/ready`. A stopped container also fires
 the script exits nonzero without rewriting the file and *textfile metrics are
 stale* fires instead.
 
-**Operator step (live install):** the installer writes `/etc/systemd/system`
-and the publisher is installed from the checkout, so a merge installs neither.
-Run on the box, as the admin account: the host-gauge installer, then the
-publisher's installer with the same `FM_HOMES` and `FLEET_*` environment as its
-last install ("Fleet publisher" above), then the checks:
+**Check after a live install:** run on the box, as the admin account:
 
 ```bash
 sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
-sudo FM_HOMES="<fleet home> [<fleet home> ...]" <the FLEET_* lines of "Fleet publisher"> \
-  bash /srv/lifekit-stack/scripts/fleet-publisher/install-fleet-publisher.sh
 systemctl list-timers 'lifekit-ready-gauge*'
 cat /var/lib/node_exporter/textfile/lifekit_ready.prom
-grep -E 'fleet_scout_judge_lag_days|source="note"' /var/lib/node_exporter/textfile/fleet.prom
 ```
 
-The merge's deploy reloads Grafana provisioning, which loads the rules; until
-the timer and the publisher are installed the rules see no data and stay quiet.
+The merge's deploy reloads Grafana provisioning, which loads the rule; until
+the timer is installed the rule sees no data and stays quiet.
 
 ## Capability gauge
 
@@ -8645,12 +8228,7 @@ the rule, labels, what was done and the verification result:
 | `finance-backup-verify-stale` (warning) | `docker logs finance-sentry-api --since 2h \| grep -i restore`; ISSUE in finance-sentry | | Unverified over 14 days (data at risk) |
 | `finance-retention-stale` (warning) | As `finance-backup-verify-stale` for the retention jobs; ISSUE | | 3 days |
 | `finance-job-consecutive-failures` (warning) | Grep the job in the API logs; a provider outage or rate limit is log-only; a code cause: ISSUE | An expired bank consent or API key | A credential cause: report. Failing over 24 h |
-| `fleet-summary-stale` (warning) | Read `fleet_home_summary_generated_timestamp_seconds{home}` in `/var/lib/node_exporter/textfile/fleet.prom`. For the agent's own home, run its session-start recovery; for any other home, log-only (its keeper restarts it; never touch another home) | | Another home stale over 60 min |
-| `fleet-summary-invalid` (warning) | Open the fleet page: the `homes` row of each invalid home carries `reason` and `invalidity`; `fleet_home_summary_invalid_reason{home,kind}` names the home and kind. The cause is that home's state (e.g. `orphan_in_flight`): report it to the owning home, never edit it from here | | Invalid over 24 h |
-| `fleet-summary-invalid-24h` (critical) | As `fleet-summary-invalid` ("Fleet decay alerts") | | First firing: report |
-| `service-not-ready` (critical) | "Fleet decay alerts": `docker ps -a`, `docker logs --tail 100 <c>`, then `curl` the `lifekit.contract.ready` path on the container address; a service retired by a merge clears itself in 30 min | Production restart | First firing: R3 |
-| `scout-judge-behind` (critical) | "Fleet decay alerts": the judging home's watch loop and its scout-judge task | Work in another home | First firing: report to the judging home |
-| `inbox-notes-stalled` (critical) | "Fleet decay alerts": the fleet page's stalled list names each note and home | Acknowledging another home's notes | First firing: report to the owning home |
+| `service-not-ready` (critical) | "Readiness alert": `docker ps -a`, `docker logs --tail 100 <c>`, then `curl` the `lifekit.contract.ready` path on the container address; a service retired by a merge clears itself in 30 min | Production restart | First firing: R3 |
 | `grafana-notification-delivery-failing` (critical) | `docker logs compose-grafana-1 --since 30m \| grep -i notif` | Repairing the Telegram bot setup | R1: R4 (the phone path is blind) |
 | `grafana-rule-evaluation-failing` (critical) | Grafana's log names the rule uid; ISSUE: a fix PR to the rule file (the deploy reloads Grafana) | | R2, or over 2 h |
 | `prometheus-config-reload-failing` (critical) | `docker logs compose-prometheus-1 --tail 50`; ISSUE | | R1 |

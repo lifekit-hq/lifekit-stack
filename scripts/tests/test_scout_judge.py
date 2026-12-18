@@ -5,8 +5,7 @@ judged by the timer job itself, not by a note a busy mate may read; runs take
 turns under one lock and a judged day is never judged twice; a catch-up run writes
 one `judged.tsv` line per day judged, each dated that day; a day that fails is
 tried once more by the next run, a second failure gives it up and leaves it
-unjudged, which the fleet publisher's own rule then shows
-stalled; a day outside the window, never announced, or already judged by a row or
+unjudged, stalled; a day outside the window, never announced, or already judged by a row or
 a digest is left alone; the default judge hands the brief and the day's paths to
 a headless Claude Code run; the installer lays the judge units down without
 enabling them. The judge, fm-inbox.sh and claude are stubs.
@@ -16,13 +15,11 @@ from __future__ import annotations
 
 import configparser
 import fcntl
-import importlib.util
 import os
 import re
 import shutil
 import signal
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -33,12 +30,6 @@ JUDGE = DIR / "scout-judge.sh"
 RUN = DIR / "judge-run.sh"
 INSTALLER = DIR / "install-scout.sh"
 TIMER = DIR / "lifekit-scout-judge.timer"
-
-_SPEC = importlib.util.spec_from_file_location(
-    "fleet_status", REPO / "scripts/fleet-publisher/fleet_status.py"
-)
-fleet_status = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(fleet_status)
 
 TODAY = "2026-12-03"
 
@@ -204,7 +195,7 @@ def test_a_failed_day_is_retried_once_then_given_up(box):
     assert r.returncode == 1 and "failed twice" in r.stderr
     assert box.judge_calls() == ["2026-12-03"] * 2
     assert box.tries("2026-12-03") == "2"
-    # Given up: no further judge, still no row; the publisher's rule shows it.
+    # Given up: no further judge, still no row.
     assert box.run().returncode == 0
     assert box.judge_calls() == ["2026-12-03"] * 2 and box.rows() == []
 
@@ -279,27 +270,6 @@ def test_a_day_with_nothing_worth_judging_still_gets_its_line(box):
     assert box.run().returncode == 0
     assert box.rows() == [["2026-12-03", "scout-judge", "judged 0"]]
     assert not (box.tmp / "inbox-calls").exists()  # nothing to file
-
-
-def test_the_publishers_stalled_rule_clears_once_the_job_has_judged(box):
-    box.announce("2026-12-02", "2026-12-03")
-    for day in ("2026-12-02", "2026-12-03"):
-        os.utime(box.cand / f"{day}.sent", (0, 0))  # announced long ago
-    (box.record / "judged.tsv").touch()
-    cfg = {"scout": {"idle_hours": 96, "judge_hours": 24}}
-    env = {"FLEET_SCOUT_STATE": str(box.state), "FLEET_SCOUT_JUDGE": str(box.home)}
-    old = {k: os.environ.get(k) for k in env}
-    os.environ.update(env)
-    try:
-        now = time.time()
-        rows, _ = fleet_status.scout_judge_stalls(cfg, int(now))
-        assert [r["id"] for r in rows] == ["2026-12-02", "2026-12-03"]
-        assert box.run(SCOUT_JUDGE_DAYS="100000").returncode == 0
-        rows, source = fleet_status.scout_judge_stalls(cfg, int(now))
-        assert rows == [] and source["open"] == 0
-    finally:
-        for k, v in old.items():
-            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
 def test_needs_a_judging_home_and_a_day_shaped_argument(box):

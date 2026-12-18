@@ -12,7 +12,7 @@
 #
 # Why a script: the row is host state whose prompt carries the owner's personal
 # goal, which must not be copied into git (docs/PRIVATE.md). Like
-# ensure-today-brief-fleet.sh, it edits the live row in place: it adds or replaces
+# the today-brief step it once added, it edits the live row in place: it adds or replaces
 # only the text between its own two markers, so re-running converges, and it
 # leaves the rest of the prompt untouched. A row that does not exist is an error
 # (the row is created by hand, docs/runbook.md "Daily LeetCode problem").

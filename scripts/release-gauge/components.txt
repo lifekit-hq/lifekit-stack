@@ -19,7 +19,6 @@
 # Host units and helpers (scripts/<dir>/install-*.sh)
 claude-home scripts/claude-home/install-claude-home.sh defaults/claude-home
 user-skills scripts/claude-home/install-user-skills.sh scripts/claude-home/user-skills.txt
-fleet-publisher scripts/fleet-publisher/install-fleet-publisher.sh scripts/fleet-publisher/fleet-publisher.sh scripts/fleet-publisher/fleet_status.py scripts/fleet-publisher/fleet-stalled.json scripts/fleet-publisher/fleet-decisions.json scripts/fleet-publisher/taken_feed.py scripts/fleet-publisher/screen_changes.py scripts/fleet-publisher/activity_journal.py scripts/fleet-publisher/scheduled.py scripts/fleet-publisher/devclaw_items.py scripts/fleet-publisher/a2a_threads.py scripts/fleet-publisher/ledger-rotate.sh scripts/fleet-publisher/lifekit-fleet-a2a.service scripts/fleet-publisher/lifekit-fleet-a2a.timer scripts/fleet-publisher/lifekit-fleet-publisher.service scripts/fleet-publisher/lifekit-fleet-publisher.timer
 github-app-mint scripts/github-app/install-github-app-mint.sh scripts/github-app/mint.py scripts/github-app/consumers.json scripts/github-app/lifekit-github-app-mint.service scripts/github-app/lifekit-github-app-mint.timer
 health-declarations scripts/health/install-health-declarations.sh scripts/health/lifekit-health-declarations.service scripts/health/lifekit-health-declarations.timer
 host-gauges scripts/host-gauge scripts/ledger-drift scripts/openclaw-auth/lifekit-openclaw-spend-guard.sh scripts/openclaw-auth/lifekit-openclaw-spend-guard.service scripts/openclaw-auth/lifekit-openclaw-spend-guard.timer scripts/openclaw-auth/lifekit-claude-auth-expiry.sh scripts/openclaw-auth/lifekit-claude-auth-expiry.service scripts/openclaw-auth/lifekit-claude-auth-expiry.timer scripts/credential-expiry/credential_expiry.py scripts/credential-expiry/fixed-dates.json scripts/credential-expiry/lifekit-credential-expiry.service scripts/credential-expiry/lifekit-credential-expiry.timer scripts/credential-expiry/lifekit-expiry-inbox.service scripts/credential-expiry/lifekit-expiry-inbox.timer scripts/ready-gauge scripts/capability-gauge/lifekit-capability-gauge.sh scripts/capability-gauge/lifekit-capability-gauge.service scripts/capability-gauge/lifekit-capability-gauge.timer
@@ -37,7 +36,6 @@ scout scripts/scout/install-scout.sh scripts/scout/lifekit-scout.service scripts
 unrouted scripts/unrouted/install-unrouted.sh scripts/unrouted/lifekit-unrouted.service scripts/unrouted/lifekit-unrouted.timer
 vault-writer scripts/vault-writer/install-vault-writer.sh scripts/vault-writer/lifekit-vault-model-pass.service scripts/vault-writer/lifekit-vault-model-pass.timer scripts/vault-writer/lifekit-vault-owner-calls.service scripts/vault-writer/lifekit-vault-log-flush.service scripts/vault-writer/lifekit-vault-log-flush.timer
 vault-audit scripts/memory-audit/install-vault-audit.sh scripts/memory-audit/lifekit-vault-audit.service scripts/memory-audit/lifekit-vault-audit.timer
-vault-door scripts/vault-door/install-vault-door.sh scripts/vault-door/vault_door.py scripts/vault-door/lifekit-vault-door-bridge.service scripts/vault-door/lifekit-vault-door-bridge.timer
 workspace-pointers scripts/workspace-pointers defaults/workspace-pointers
 yt-tunnel scripts/yt-tunnel/install-yt-tunnel.sh scripts/yt-tunnel/yt-tunnel.service scripts/yt-tunnel/yt-relay.service
 
@@ -54,5 +52,4 @@ kit-cron-models scripts/ensure-kit-cron-models.sh
 learnclaw-morning scripts/ensure-learnclaw-morning.sh
 leetcode-daily scripts/ensure-leetcode-daily.sh
 skills scripts/ensure-skills.sh scripts/skills skills/needs-you skills/secondmate-relay skills/workout-log skills/video-eval skills/youtube-transcript skills/doc-door skills/learning-record skills/leetcode-daily
-today-brief-fleet scripts/ensure-today-brief-fleet.sh
 video-drop-door scripts/ensure-video-drop-door.sh compose/openclaw-gateway/plugins/video-drop-door

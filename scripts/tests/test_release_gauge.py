@@ -615,11 +615,9 @@ def run_stamp(tmp_path, *args, **env):
 
 
 def test_the_stamp_records_this_checkouts_head_under_install_root(tmp_path):
-    proc = run_stamp(tmp_path, "fleet-publisher", INSTALL_ROOT=str(tmp_path))
+    proc = run_stamp(tmp_path, "scout", INSTALL_ROOT=str(tmp_path))
     assert proc.returncode == 0, proc.stderr
-    stamp = json.loads(
-        (tmp_path / "var/lib/lifekit/installed/fleet-publisher").read_text()
-    )
+    stamp = json.loads((tmp_path / "var/lib/lifekit/installed/scout").read_text())
     head = subprocess.run(
         ["git", "-C", str(REPO), "rev-parse", "HEAD"],
         capture_output=True,
@@ -629,7 +627,7 @@ def test_the_stamp_records_this_checkouts_head_under_install_root(tmp_path):
     assert stamp["commit"] == head
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", stamp["at"])
     assert [p.name for p in (tmp_path / "var/lib/lifekit/installed").iterdir()] == [
-        "fleet-publisher"
+        "scout"
     ]
 
 
@@ -659,40 +657,6 @@ def test_a_stamp_dir_the_account_cannot_write_names_the_lifekit_group(
     assert proc.returncode == 1
     assert "lifekit group" in proc.stderr and "scout is not stamped" in proc.stderr
     assert not (stamps / "scout").exists()
-
-
-def run_fleet_installer(tmp_path, systemctl_exit):
-    fake = tmp_path / "systemctl"
-    fake.write_text(f"#!/usr/bin/env bash\nexit {systemctl_exit}\n")
-    fake.chmod(0o755)
-    root = tmp_path / "root"
-    env = {k: v for k, v in os.environ.items() if k != "LIFEKIT_INSTALLED_DIR"}
-    proc = subprocess.run(
-        ["bash", str(REPO / "scripts/fleet-publisher/install-fleet-publisher.sh")],
-        env={
-            **env,
-            "FM_HOMES": "/srv/fleet-home",
-            "TASKS_AXI": "/opt/tools/bin/tasks-axi",
-            "INSTALL_ROOT": str(root),
-            "SYSTEMCTL": str(fake),
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return proc, root / "var/lib/lifekit/installed/fleet-publisher"
-
-
-def test_an_installer_stamps_on_success(tmp_path):
-    proc, stamp = run_fleet_installer(tmp_path, 0)
-    assert proc.returncode == 0, proc.stderr
-    assert json.loads(stamp.read_text())["commit"]
-
-
-def test_an_installer_that_fails_writes_no_stamp(tmp_path):
-    proc, stamp = run_fleet_installer(tmp_path, 1)
-    assert proc.returncode != 0
-    assert not stamp.exists()
 
 
 def test_a_rerun_at_the_same_commit_keeps_the_stamp_and_is_silent(tmp_path):

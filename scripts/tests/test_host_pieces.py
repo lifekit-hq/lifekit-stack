@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import time
 from pathlib import Path
@@ -14,7 +13,6 @@ REPO = Path(__file__).resolve().parents[2]
 PRUNE = REPO / "scripts/media-prune/media-prune.sh"
 PIECES = {
     "media-prune": REPO / "scripts/media-prune",
-    "lifekit-fleet-publisher": REPO / "scripts/fleet-publisher",
     "lifekit-health-declarations": REPO / "scripts/health",
     "lifekit-identity-backup": REPO / "scripts/identity-backup",
     "lifekit-ledger-persona-check": REPO / "scripts/ledger-persona",
@@ -74,23 +72,6 @@ def test_unit_files_and_installer_exist(name):
 def test_bootstrap_calls_installer(name):
     installer = next(PIECES[name].glob("install-*.sh")).name
     assert installer in (REPO / "scripts/bootstrap-vps.sh").read_text()
-
-
-def test_fleet_publisher_unit_hardcodes_no_personal_paths():
-    unit = (
-        REPO / "scripts/fleet-publisher/lifekit-fleet-publisher.service"
-    ).read_text()
-    assert "__ADMIN_USER__" in unit and '"FM_HOMES=__FM_HOMES__"' in unit
-    assert not re.search(r"/home/\w", unit)
-
-
-def test_bootstrap_hands_the_fleet_home_list_to_the_installer():
-    line = next(
-        ln
-        for ln in (REPO / "scripts/bootstrap-vps.sh").read_text().splitlines()
-        if "install-fleet-publisher.sh" in ln and not ln.startswith("#")
-    )
-    assert 'FM_HOMES="${FM_HOMES:-}"' in line and 'FM_HOME="${FM_HOME:-}"' in line
 
 
 # Host units the repo no longer ships (issue 939: the hourly copy of accepted
