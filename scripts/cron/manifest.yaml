@@ -265,18 +265,20 @@ jobs:
           - replace: [{old: " before the fleet section", new: ""}]
 
   # The owner's prompt: the repo owns the removal of the retired day check
-  # (issue 1038): its step and its section in the note format; and of the
-  # relay.sh status call in the Fleet and week step (line 5), which keeps the
-  # week sheet pointer. The step's line holds his targets, so each fix takes it
-  # by its prefix.
+  # (issue 1038): its step and its section in the note format; and of step 5,
+  # Fleet and week, whose only call is relay.sh status. The week sheet pointer
+  # came with that call, so the whole line goes. The second fix takes the line
+  # the first fix left on live rows, which kept the pointer, by its prefix.
   - name: evening-plan-note
     create: false
     turn:
       message_patch:
-        forbid: [Day check, day-check.sh, workout-claw, "relay.sh status"]
+        forbid: [Day check, day-check.sh, workout-claw, "relay.sh status", "Fleet and week:", "keep the week sheet pointer"]
         fixes:
           - replace:
               - {line: "1. Day check:", new: ""}
               - {old: '"## Day check" (the one line), ', new: ""}
           - replace:
-              - {line: "5. Fleet and week:", new: "5. Week: keep the week sheet pointer if present.\n"}
+              - {line: "5. Fleet and week:", new: ""}
+          - replace:
+              - {line: "5. Week: keep the week sheet pointer", new: ""}

@@ -435,17 +435,23 @@ EVENING_FLEET = (
     "pointer if present.\n\n"
     'Note format: "## Plan" (blocks).'
 )
-EVENING_FLEET_FIXED = (
+EVENING_FLEET_WEEK = (
     "Evening note.\n\nGather:\n"
     "5. Week: keep the week sheet pointer if present.\n\n"
     'Note format: "## Plan" (blocks).'
 )
+EVENING_FLEET_FIXED = (
+    "Evening note.\n\nGather:\n\n"
+    'Note format: "## Plan" (blocks).'
+)
 
 
-def test_apply_takes_the_relay_call_out_of_the_evening_fleet_step(tmp_path):
-    # The prompt as it stands on the live gateway: step 5 calls relay.sh status.
-    # The fix keeps the owner's week sheet pointer and drops the retired call.
-    box = evening_box(tmp_path, EVENING_FLEET)
+@pytest.mark.parametrize("message", [EVENING_FLEET, EVENING_FLEET_WEEK])
+def test_apply_takes_the_fleet_and_week_step_out_of_the_evening_note(tmp_path, message):
+    # Two shapes reach the live gateway: main's step 5 calls relay.sh status, and
+    # the earlier fix left a line that kept only the week sheet pointer. The
+    # pointer came with the retired call, so both shapes lose the whole step.
+    box = evening_box(tmp_path, message)
     r = box.run("--check")
     assert r.returncode == 1, r.stdout + r.stderr
     assert table(r)["evening-plan-note"][0] == "drift"

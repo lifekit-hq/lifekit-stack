@@ -97,9 +97,9 @@ The repo owns one block of the owner's prompt: the week's LeetCode count, read w
 
 Runs as: kit
 
-The repo owns two removals from the owner's prompt: the retired day check, and the
-relay.sh status call in its Fleet and week step, which keeps the week sheet pointer. It
-adds no read and no write. No store.
+The repo owns two removals from the owner's prompt: the retired day check, and step 5
+(Fleet and week), whose only call is relay.sh status. The week sheet pointer came with
+that call and goes with it. It adds no read and no write. No store.
 
 ## today-brief
 
