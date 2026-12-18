@@ -63,12 +63,7 @@ for anything that IS a lifekit product - a project only belongs in
 
 ## Known gaps
 
-- **devclaw-mcp** (compose project `devclaw`) is a lifekit product with no
-  `lifekit.contract` label yet. It is not in `OUT_OF_CONTRACT` - it is a
-  product, and there are no waivers - so it stays a reported, non-gating
-  census entry. Its own repo owns declaring it; that repo is currently under
-  a run-not-fix pause, so this gap is expected to persist until the pause
-  lifts and that repo adds the labels.
+None. The one gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its container stays for a restore.
 
 ## What each item checks
 

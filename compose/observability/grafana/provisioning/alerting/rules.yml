@@ -2,12 +2,10 @@
 # Grafana's admin API on every deploy. Delivery is policies.yml -> Telegram for
 # severity: critical only; the rest are muted there.
 #
-# Two groups. `box` is the ONE pipeline for every service on the box, read
+# One group, `box`: the ONE pipeline for every service on the box, read
 # from compose/container-exporter (the daemon's own facts) and from `up`:
 # a service does not have to export anything to be covered - it only has to
-# be a container. `devclaw-deadman` keeps devclaw's application-level rule
-# (a loop can be wedged while its process is healthy); "devclaw is down"
-# moved into the generic target-down rule.
+# be a container.
 #
 # Multi-series queries make one alert instance per label set, so every rule
 # names the container in its summary. noDataState is chosen per rule: a
@@ -24,6 +22,10 @@ deleteRules:
     uid: claude-credential-expiring  # folded into credential-expiring and setup-token-expiring
   - orgId: 1
     uid: devclaw-down  # folded into box/target-down, 2026-09-13
+  - orgId: 1
+    uid: devclaw-heartbeat-hung  # devclaw is retired; its loop is gone with the container
+  - orgId: 1
+    uid: devclaw-token-burn-high  # devclaw is retired; its token meter is gone with it
   - orgId: 1
     # Unfireable without a memory cap; container-oom-killed covers it, and
     # container-near-memory-cap is the capped-only successor.
@@ -106,7 +108,7 @@ groups:
             Prometheus has not scraped {{ $labels.job }} ({{ $labels.instance }})
             for 3 minutes. The process is dead, crash-looping past the compose
             restart budget, or unreachable on the compose network. `docker ps`
-            on the box; for devclaw `docker compose -p devclaw up -d` if the
+            on the box, and restart it from its compose project if the
             restart budget is spent.
 
       - uid: container-exited-abnormally
@@ -184,15 +186,15 @@ groups:
               # scrape is up: an exporter outage makes every series vanish at
               # once, and that is target-down's alarm, not twenty of these.
               expr: >-
-                ((1 - docker_container_running{project=~"compose|openclaw|docker|devclaw|dashboard|xui", service!="openclaw-cli"})
-                  * (1 - docker_container_restarting{project=~"compose|openclaw|docker|devclaw|dashboard|xui", service!="openclaw-cli"}))
+                ((1 - docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"})
+                  * (1 - docker_container_restarting{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"}))
                 or
                 label_replace(
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|docker|devclaw|dashboard|xui", service!="openclaw-cli"} offset 30m)
+                    docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"} offset 30m)
                   unless
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|docker|devclaw|dashboard|xui", service!="openclaw-cli"}),
+                    docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"}),
                   "name", "$1", "service", "(.*)")
                 and on() (max(up{job="containers"}) == 1)
               instant: true
@@ -819,7 +821,7 @@ groups:
 
       # The shared Claude account is a box-level resource like disk: one Max
       # subscription serves every consumer on the box (the operator's sessions,
-      # firstmate, devclaw, all OpenClaw agents), and every other guard only
+      # firstmate, all OpenClaw agents), and every other guard only
       # watches its own corner. scripts/host-gauge writes claude_quota_* from
       # `quota-axi --json` through node-exporter's textfile collector every
       # 5 minutes; the first two rules watch the weekly window itself, the third
@@ -872,8 +874,8 @@ groups:
             {{ printf "%.0f" $values.B.Value }} points for 15 minutes: the
             account has less of the week left than the week has time left.
             `quota-axi` on the box shows every window and the burn multiple;
-            the brakes are `openclaw cron disable` for non-essential crons,
-            the firstmate quota wake, and devclaw's operator hold.
+            the brakes are `openclaw cron disable` for non-essential crons
+            and the firstmate quota wake.
 
       - uid: claude-quota-nearly-exhausted
         title: Claude weekly quota is nearly exhausted
@@ -924,7 +926,7 @@ groups:
             away. Every consumer on the box shares this account; the next step
             is "You've hit your weekly limit" on every agent. Disable
             non-essential OpenClaw crons (`openclaw cron disable <id>`), pause
-            devclaw and firstmate launches, and spend the rest by hand.
+            firstmate launches, and spend the rest by hand.
 
       - uid: claude-quota-runway-short
         title: Claude quota will run out before the reset
@@ -1204,113 +1206,6 @@ groups:
             out to swap too (docs/runbook.md "Moving /tmp off RAM"). Never
             stop a compose-managed container, the Docker daemon, or a Claude
             session to free it.
-
-  - orgId: 1
-    name: devclaw-deadman
-    folder: lifekit
-    interval: 1m
-    rules:
-      - uid: devclaw-heartbeat-hung
-        title: devclaw heartbeat is hung
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 300, to: 0}
-            datasourceUid: prometheus
-            model:
-              refId: A
-              # 1 when the last tick is older than three tick lengths WHILE
-              # dispatch is open — a held or windowed loop is idle by design,
-              # never "stalled" (the O3-class false positive).
-              expr: (devclaw_tick_age_seconds > bool 3 * devclaw_tick_seconds) * devclaw_dispatch_open
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              refId: B
-              type: reduce
-              expression: A
-              reducer: last
-              settings: {mode: dropNN}
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              refId: C
-              type: threshold
-              expression: B
-              conditions:
-                - evaluator: {type: gt, params: [0]}
-        # No data here means the target is gone — that is target-down's job.
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        labels:
-          service: devclaw
-          severity: critical
-        annotations:
-          summary: devclaw answers HTTP but its heartbeat has not ticked
-          description: >-
-            devclaw_tick_age_seconds exceeded three tick lengths with dispatch
-            open for 5 minutes: the tick loop is wedged while the MCP server
-            still serves. `/health` shows last_tick_at; a restart of devclaw-mcp
-            reaps and resumes in-flight sandboxes.
-
-      - uid: devclaw-token-burn-high
-        title: devclaw token burn is elevated
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 3600, to: 0}
-            datasourceUid: prometheus
-            model:
-              refId: A
-              # Usage reports arrive in bursts, not a steady stream - only
-              # ~4% of sessions report usage at all (guard-6-gaps-secrets
-              # report, gap 3), so this counter jumps in irregular spikes
-              # rather than climbing smoothly. Summed across kind so one
-              # instance covers total spend. Live history (7d, 2026-09-17):
-              # four nonzero hourly increases out of 168, of 8.4M, 8.8M,
-              # 15.1M and 26.8M tokens; 15M is picked as the warning line so
-              # it catches the two larger bursts without paging on ordinary
-              # ones. There is no hard cap to warn ahead of yet (the gap this
-              # rule narrows) - revisit the threshold once one exists.
-              expr: sum(increase(devclaw_tokens_total[1h]))
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              refId: B
-              type: reduce
-              expression: A
-              reducer: last
-              settings: {mode: dropNN}
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              refId: C
-              type: threshold
-              expression: B
-              conditions:
-                - evaluator: {type: gt, params: [15000000]}
-        # No data means the exporter or its target is gone - target-down's job.
-        noDataState: OK
-        execErrState: Error
-        for: 0s
-        labels:
-          service: devclaw
-          severity: warning
-        annotations:
-          summary: devclaw burned more than 15M tokens in the last hour
-          description: >-
-            sum(increase(devclaw_tokens_total[1h])) is {{ printf "%.0f" $values.B.Value }},
-            above the 15,000,000/hour warning line. This is a heads-up, not a
-            hard cap - none exists yet. `docker logs devclaw-mcp` and
-            `/metrics` on the box show which kind (input/output/cache_read/
-            cache_creation) moved and which sessions are running.
 
   - orgId: 1
     name: notify-relay-deadman

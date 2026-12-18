@@ -20,14 +20,6 @@
         "crew:*"
       ]
     },
-    "devclaw": {
-      "share": 20,
-      "match": [
-        "lifekit:/app",
-        "lifekit:*/agents/devclaw*",
-        "metric:devclaw_tokens_total"
-      ]
-    },
     "openclaw": {
       "share": 15,
       "match": [

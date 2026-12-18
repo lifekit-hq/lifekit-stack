@@ -138,7 +138,6 @@ zero opens while no open is unattributed: that census PR removes it.
 | Source | Kind | Exposed | Kept | Read | Readers | Verdict | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `finance-sentry-api` | exporter | 2423 | 2423 | 87 | `alert:target-down`, `alert:finance-backup-verify-stale`, `alert:finance-job-consecutive-failures`, `alert:finance-retention-stale` | trim | Three job gauges feed the finance-sentry-jobs alerts; the ASP.NET and runtime histograms had no reader once its dashboards went. |
-| `devclaw` | exporter | 25 | 25 | 13 | `alert:target-down`, `alert:devclaw-heartbeat-hung`, `alert:devclaw-token-burn-high`, `panel:lifekit-box#17`, `panel:lifekit-box#19`, `script:scripts/fleet-publisher/activity_journal.py`, `script:scripts/quota-share/quota_share.py` | trim | Dead-man, token-burn and session gauges feed alerts, two Box panels and the fleet journal; the rest of its exposition is unread. |
 | `finance-sentry-gateway` | exporter | 383 | 383 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `finance-sentry-mcp` | exporter | 352 | 352 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `finance-sentry-frontend` | exporter | 13 | 13 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
@@ -192,11 +191,6 @@ item).
 | `claude_quota_runway_seconds` | `claude_quota.prom` | 1 | `alert:claude-quota-runway-short`, `panel:lifekit-box#32` |
 | `claude_quota_runway_status` | `claude_quota.prom` | 1 | `panel:lifekit-box#32` |
 | `claude_quota_share_percent` | `claude_quota_share.prom` | 3 | `panel:lifekit-claude-code#6` |
-| `devclaw_dispatch_open` | `devclaw` | 1 | `alert:devclaw-heartbeat-hung` |
-| `devclaw_sessions_total` | `devclaw` | 1 | `script:scripts/fleet-publisher/activity_journal.py` |
-| `devclaw_tick_age_seconds` | `devclaw` | 1 | `alert:devclaw-heartbeat-hung`, `panel:lifekit-box#17` |
-| `devclaw_tick_seconds` | `devclaw` | 1 | `alert:devclaw-heartbeat-hung`, `panel:lifekit-box#17` |
-| `devclaw_tokens_total` | `devclaw` | 4 | `alert:devclaw-token-burn-high`, `panel:lifekit-box#19`, `script:scripts/quota-share/quota_share.py` |
 | `docker_container_exit_code` | `containers` | 44 | `alert:container-exited-abnormally` |
 | `docker_container_healthy` | `containers` | 27 | `alert:container-unhealthy`, `panel:lifekit-box#4` |
 | `docker_container_memory_limit_bytes` | `containers` | 43 | `alert:container-near-memory-cap` |
@@ -275,8 +269,6 @@ item).
 | `lifekit-box#13` | Box at a glance | Quota remaining | `claude_quota_percent_remaining` | `alert:claude-quota-nearly-exhausted` |
 | `lifekit-box#15` | Box at a glance | Quota data age | `node_textfile_mtime_seconds` | `alert:textfile-collector-stale` |
 | `lifekit-box#32` | Box at a glance | Quota runway | `claude_quota_limiting_window`, `claude_quota_projected_exhausted_at_seconds`, `claude_quota_runway_seconds`, `claude_quota_runway_status` | `alert:claude-quota-runway-short` |
-| `lifekit-box#17` | Box at a glance | Heartbeat tick age vs tick length | `devclaw_tick_age_seconds`, `devclaw_tick_seconds` | `alert:devclaw-heartbeat-hung` |
-| `lifekit-box#19` | Box at a glance | Tokens per second | `devclaw_tokens_total` | `alert:devclaw-token-burn-high` |
 | `lifekit-box#20` | Box at a glance | Runs completed (1h) | `openclaw_run_completed_total` | `alert:openclaw-run-failed` |
 | `lifekit-box#27` | Box at a glance | Workers by state | `fleet_workers` | `runbook:Fleet publisher` |
 | `lifekit-box#28` | Box at a glance | Decisions open | `fleet_decisions_open` | `runbook:Fleet publisher` |

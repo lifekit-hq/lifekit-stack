@@ -4,7 +4,7 @@ A reference deployment of a personal-AI stack: bash bootstrap plus Docker Compos
 ## Language
 
 **Box**:
-The single VPS the whole stack runs on, treated as one shared platform for every product on it (this repo's, devclaw, finance-sentry, the dashboard). Alerting, the platform contract and the memory budgets are all "box-level".
+The single VPS the whole stack runs on, treated as one shared platform for every product on it (this repo's, finance-sentry, the dashboard). Alerting, the platform contract and the memory budgets are all "box-level".
 
 **Compose project**:
 One Docker Compose deployment unit with its own file and name: `compose` (the platform), `openclaw`, `identity`, `edge`, `reminder-bot`. Each deploys and recreates apart from the others.
@@ -68,7 +68,7 @@ A typed ask that needs the owner (`docs/decision-contract.md`, with options and 
 A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send.
 
 **Sign-in gate**:
-The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in front of the dashboard, the devclaw console and the OpenClaw dashboard, with Logto as the identity provider.
+The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in front of the dashboard and the OpenClaw dashboard, with Logto as the identity provider.
 
 **Alert rule**:
 A provisioned Grafana rule in `compose/observability/grafana/provisioning/alerting/`. Rules are files, reloaded by `deploy.sh`; `severity: critical` ones page Telegram directly.

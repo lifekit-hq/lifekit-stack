@@ -1,9 +1,9 @@
 # quota-share
 
 Divides quota-axi's account-wide "percent used" across the consumers of the
-shared Claude Max account (captain, firstmate, devclaw, OpenClaw), using
-evidence that already exists — Claude Code's own session JSONL, plus the
-`devclaw_tokens_total` Prometheus metric — with no new instrumentation.
+shared Claude Max account (captain, firstmate, OpenClaw), using
+evidence that already exists — Claude Code's own session JSONL — with no new
+instrumentation.
 
 Background: `guard-45-agent-registry-quota/report.md` Part B (the scout that
 proposed this tool) — lives in the firstmate operator home, not this repo.
@@ -19,8 +19,7 @@ Runs on the VPS as the `lifekit` (or `denys`) account. Needs `quota-axi` on
 `PATH`; reads the OpenClaw gateway's session logs directly if the account can
 (`/home/lifekit/.claude/projects`), else falls back to `docker exec` into
 the gateway container of the `openclaw` compose project (found by its compose
-labels); reads `devclaw_tokens_total` from the local
-Prometheus at `127.0.0.1:9090` if reachable. Any of those being unavailable
+labels). Any of those being unavailable
 degrades that one consumer's numbers (a `warnings` entry says so; `--json` keeps
 config-mismatch `notes` separate, the table prints both as `note:` lines on stderr,
 and the hourly share gauge keeps its previous file while `warnings` is non-empty) —
@@ -44,16 +43,15 @@ below) and `match` globs that identify that consumer's sessions.
 - a plain glob matches this host's own `~/.claude/projects` session `cwd`
   (`~` expands to the running user's home), e.g. `"~/.treehouse/*"`.
 - `lifekit:<glob>` matches a `cwd` from the OpenClaw gateway's session logs.
-- `metric:<name>` adds a Prometheus counter's 7-day increase (only
-  `devclaw_tokens_total` today) for a consumer that has no Claude Code
-  session logs of its own.
+- `metric:<name>` adds a Prometheus counter's 7-day increase for a consumer
+  that has no Claude Code session logs of its own. None is configured today.
 - exactly one consumer may set `"match": "residual"` — normally the
   captain, whose PC-side usage this host cannot see at all. Its `imputed
   used %` always prints `not measured` and it can never trip the exit code.
 
 The `share` numbers currently in the file are the placeholders from the
 report's Part B proposal (captain 35 / firstmate 30 / devclaw 20 / openclaw
-15). Per the captain's intent (2026-09-16): run this as a report only for a
+15; the devclaw consumer was removed 2026-12-17). Per the captain's intent (2026-09-16): run this as a report only for a
 week before setting real numbers — this tool enforces nothing regardless of
 what `share` says, so changing the numbers only changes what the table and
 exit code call "over".

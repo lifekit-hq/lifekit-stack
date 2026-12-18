@@ -576,30 +576,6 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "devclaw-mcp"
-            },
-            "properties": [
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "red",
-                      "value": 268435456
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
               "options": "dashboard"
             },
             "properties": [
@@ -1119,79 +1095,6 @@
         "h": 1
       },
       "panels": []
-    },
-    {
-      "id": 17,
-      "title": "Heartbeat tick age vs tick length",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 0,
-        "y": 43,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s"
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "devclaw_tick_age_seconds",
-          "legendFormat": "tick age",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "devclaw_tick_seconds",
-          "legendFormat": "tick length",
-          "refId": "B"
-        }
-      ]
-    },
-    {
-      "id": 19,
-      "title": "Tokens per second",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 12,
-        "y": 43,
-        "w": 6,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "rate(devclaw_tokens_total[1h])",
-          "legendFormat": "{{kind}}",
-          "refId": "A"
-        }
-      ]
     },
     {
       "id": 20,

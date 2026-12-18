@@ -99,7 +99,6 @@ REGISTER: tuple[Row, ...] = (
     # Kit's node host browser (issue 797, slice S-08) adds its smoke here.
     Row("browser-node", "kit", "openclaw-node-host", None),
     Row("mcp-finance-sentry", "finance", "finance-sentry-mcp", "mcp", "finance-sentry"),
-    Row("mcp-devclaw", "kit", "devclaw-mcp", "mcp", "devclaw"),
     Row(
         "mcp-google-workspace",
         "kit",

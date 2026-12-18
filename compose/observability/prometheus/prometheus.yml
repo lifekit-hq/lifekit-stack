@@ -1,7 +1,7 @@
 # Box-level Prometheus (moved here from finance-sentry 2026-09-06).
 # Targets are reached by CONTAINER NAME across compose projects: finance-sentry's
-# api is joined to `compose_default` (this project's default network), devclaw-mcp
-# to the external `lifekit-shared` network — both of which this container joins.
+# api is joined to `compose_default` (this project's default network), and the
+# other cross-project targets to the external `lifekit-shared` network.
 # The old config said `api:5000`, a compose alias that only resolved inside
 # finance-sentry's own project network; the container name resolves from here.
 global:
@@ -39,23 +39,6 @@ scrape_configs:
           finance_backup_last_verified_age_seconds|\
           finance_job_consecutive_failures|\
           finance_retention_last_run_age_seconds)"
-
-  # devclaw's dead-man signal: devclaw_tick_age_seconds / devclaw_dispatch_open
-  # (devclaw tinyspec deadman-metrics). `up{job="devclaw"}` is the liveness.
-  - job_name: devclaw
-    metrics_path: /metrics
-    static_configs:
-      - targets: ['devclaw-mcp:8000']
-    # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
-    metric_relabel_configs:
-      - source_labels: [exported_job, exported_instance, __name__]
-        action: keep
-        regex: "[^;].*|;[^;].*|;;(?:\
-          devclaw_dispatch_open|\
-          devclaw_sessions_total|\
-          devclaw_tick_age_seconds|\
-          devclaw_tick_seconds|\
-          devclaw_tokens_total)"
 
   # finance-sentry's YARP gateway already serves /metrics; it is on
   # compose_default like the api. The platform contract counts metrics only

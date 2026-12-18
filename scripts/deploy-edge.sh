@@ -12,8 +12,7 @@
 #            back. Exit 0.
 #   check    report-only host facts: Tailscale Serve sends each gated surface's
 #            tailnet port to its edge entrypoint (18790 -> 127.0.0.1:18890,
-#            18791 -> 127.0.0.1:18891), tailnet-only, NOT through Funnel; and
-#            DEVCLAW_MCP_TOKEN is set, or the console gets an empty bearer; and
+#            tailnet-only, NOT through Funnel);
 #            RELAY_EDGE_PROOF is set, or the dashboard's relay endpoint answers
 #            503 (it has no proof to check).
 #            Also: Funnel (public) serves nothing but 443 `/` (the existing
@@ -26,7 +25,7 @@ set -uo pipefail
 
 ENV_FILE="${ENV_FILE:-}"
 # surface tailnet port -> edge entrypoint loopback port
-GATED_PORTS="18790:18890 18791:18891"
+GATED_PORTS="18790:18890"
 
 env_value() {
   local name="$1" value="${!1:-}"
@@ -153,12 +152,6 @@ sys.exit(0 if ok else 1)
     status=1
   fi
 
-  if [[ -n "$(env_value DEVCLAW_MCP_TOKEN)" ]]; then
-    echo "  devclaw console bearer: DEVCLAW_MCP_TOKEN set"
-  else
-    echo "  devclaw console bearer: DEVCLAW_MCP_TOKEN unset; the console answers 401 after sign-in"
-    status=1
-  fi
 
   if [[ -n "$(env_value RELAY_EDGE_PROOF)" ]]; then
     echo "  dashboard relay proof: RELAY_EDGE_PROOF set"

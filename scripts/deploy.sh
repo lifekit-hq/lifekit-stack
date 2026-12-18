@@ -388,8 +388,7 @@ fi
 
 # ─── Sign-in gate: compose project `edge`, up -d ────────────────────────────
 #
-# Traefik + oauth2-proxy in front of the dashboard and the devclaw console
-# and the OpenClaw gateway (compose/edge/, docs/runbook.md "Tailnet sign-in
+# Traefik + oauth2-proxy in front of the dashboard and the OpenClaw gateway (compose/edge/, docs/runbook.md "Tailnet sign-in
 # gate"). Brought up whole only once the identity project is up and the edge's
 # client and cookie secrets are in the rendered env file: until the operator
 # has registered the client in Logto and rendered them, only traefik comes up,
@@ -601,7 +600,7 @@ openclaw_phase smoke
 # logged traced work, and Prometheus has scraped since the reload above. The
 # platform and openclaw projects' containers gate the deploy (a failure goes red like any other
 # post-deploy assertion - the containers are already up). The rest of the box
-# prints as a report-only census: finance-sentry, devclaw and the dashboard
+# prints as a report-only census: finance-sentry and the dashboard
 # deploy from their own repos and run this same script on their own project.
 say "platform contract: running containers"
 python3 "${REPO_DIR}/scripts/platform-contract.py" --enforce "${STACK_PROJECT}" --enforce "${OPENCLAW_PROJECT}" \
@@ -906,12 +905,11 @@ fi
 
 # ─── Sign-in gate: host facts, report-only ──────────────────────────────────
 #
-# Pointing the dashboard's and devclaw's tailnet ports at the gate
+# Pointing the dashboard's tailnet port at the gate
 # (`tailscale serve`) is the operator's cutover (docs/runbook.md "Tailnet
 # sign-in gate"): the deploy account cannot run it. It reports, in red, while
-# Serve still sends either surface straight to the app, when either port is
-# public through Funnel, or when the devclaw console's bearer is missing. A
-# public path off the Funnel allowlist points at the runbook's "Public Funnel
+# Serve still sends the dashboard straight to the app, or when its port is
+# public through Funnel. A public path off the Funnel allowlist points at the runbook's "Public Funnel
 # allowlist" instead. Same shape as the identity check above; skipped while the project is not up.
 if [[ "${EDGE_UP}" == 1 ]]; then
   say "sign-in gate (host facts, report-only)"

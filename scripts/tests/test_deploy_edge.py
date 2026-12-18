@@ -19,8 +19,8 @@ if [ "$1" = serve ]; then printf '%s' "$TS_SERVE"; else printf '%s' "$TS_JSON"; 
 """
 
 NAME = "box.example.ts.net"
-GOOD_ENV = ["DEVCLAW_MCP_TOKEN=t", "RELAY_EDGE_PROOF=p"]
-GATED = {18790: 18890, 18791: 18891}
+GOOD_ENV = ["RELAY_EDGE_PROOF=p"]
+GATED = {18790: 18890}
 
 
 def serve_json(targets=GATED, funnel=()):
@@ -97,12 +97,10 @@ def test_domains_with_tailscale_down_print_nothing(run):
     assert r.stdout == ""
 
 
-def test_check_passes_when_both_surfaces_go_through_the_gate(run):
+def test_check_passes_when_the_surface_goes_through_the_gate(run):
     r = run("check", env_lines=GOOD_ENV)
     assert r.returncode == 0, r.stdout
     assert ":18790: https -> 127.0.0.1:18890 (sign-in gate), tailnet-only" in r.stdout
-    assert ":18791: https -> 127.0.0.1:18891 (sign-in gate), tailnet-only" in r.stdout
-    assert "DEVCLAW_MCP_TOKEN set" in r.stdout
     assert "RELAY_EDGE_PROOF set" in r.stdout
 
 
@@ -110,7 +108,7 @@ def test_check_flags_a_surface_still_served_directly(run):
     # Before the operator's cutover, Serve still points at the apps' own ports.
     r = run(
         "check",
-        serve=serve_json(targets={18790: 18790, 18791: 18891}),
+        serve=serve_json(targets={18790: 18790}),
         env_lines=GOOD_ENV,
     )
     assert r.returncode == 1
@@ -118,18 +116,15 @@ def test_check_flags_a_surface_still_served_directly(run):
         ":18790: https -> http://127.0.0.1:18790, not the sign-in gate (127.0.0.1:18890)"
         in r.stdout
     )
-    assert ":18791: https -> 127.0.0.1:18891 (sign-in gate)" in r.stdout
 
 
 def test_check_flags_funnel_loudly(run):
-    r = run("check", serve=serve_json(funnel=(18791,)), env_lines=GOOD_ENV)
+    r = run("check", serve=serve_json(funnel=(18790,)), env_lines=GOOD_ENV)
     assert r.returncode == 1
-    assert ":18791: FUNNEL IS ON" in r.stdout
+    assert ":18790: FUNNEL IS ON" in r.stdout
 
 
-@pytest.mark.parametrize(
-    "serve", [serve_json(targets={18790: 18890}), "{}", "not json"]
-)
+@pytest.mark.parametrize("serve", [serve_json(targets={}), "{}", "not json"])
 def test_check_flags_a_port_not_published(run, serve):
     r = run("check", serve=serve, env_lines=GOOD_ENV)
     assert r.returncode == 1
@@ -180,14 +175,8 @@ def test_check_goes_red_on_any_other_public_path_or_port(run, paths, port, shown
     assert "PUBLIC and not on the allowlist" in r.stdout
 
 
-def test_check_flags_a_missing_devclaw_bearer(run):
-    r = run("check")
-    assert r.returncode == 1
-    assert "DEVCLAW_MCP_TOKEN unset" in r.stdout
-
-
 def test_check_flags_a_missing_relay_proof(run):
-    r = run("check", env_lines=["DEVCLAW_MCP_TOKEN=t"])
+    r = run("check")
     assert r.returncode == 1
     assert "RELAY_EDGE_PROOF unset" in r.stdout
 

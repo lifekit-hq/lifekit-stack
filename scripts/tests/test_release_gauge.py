@@ -212,13 +212,12 @@ def test_every_repo_gets_a_series(gauge):
     }
 
 
-def test_default_repos_are_the_four_weekly_release_repos(gauge):
+def test_default_repos_are_the_three_weekly_release_repos(gauge):
     *_, run, _, _ = gauge
     assert {name.split('"')[1] for name in run(repos=None)} == {
         "lifekit-hq/finance-sentry",
         "lifekit-hq/lifekit-stack",
         "lifekit-hq/lifekit-dashboard",
-        "lifekit-hq/devclaw",
     }
 
 

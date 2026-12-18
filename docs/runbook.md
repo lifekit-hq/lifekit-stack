@@ -286,35 +286,14 @@ fail the deploy with a clear message; `deploy-trusted-proxies.sh` falls back to
 the one-shot, since there is no owner to verify. The upgrade steps run with the
 gateway stopped and stay `run --rm`.
 
-#### DevClaw MCP server (per-agent half)
+#### DevClaw MCP server (retired)
 
-Kit calls DevClaw's MCP tools (agents file to intake through the intake door instead, see
-"Intake door") through `mcp.servers.devclaw`, which lives in the
-per-agent half of `openclaw.json` (host state), not in `platform.patch.json`.
-Its `url` is `http://devclaw-mcp:8000/mcp`, reached over the external
-`lifekit-shared` network that the gateway and `devclaw-mcp` already share, and
-its `headers` carry `Authorization: Bearer ${DEVCLAW_MCP_TOKEN}` as an env
-template, like finance-sentry's `${FINANCE_SENTRY_MCP_TOKEN}`. The gateway
-resolves the template from its own environment, which
-`compose/openclaw/docker-compose.yml` fills from `DEVCLAW_MCP_TOKEN` in
-`stack.env`; the value never appears in git or in the config file. Check with
-`docker exec openclaw-openclaw-gateway-1 openclaw mcp status`
-(`mcp probe` needs the gateway stopped since 2026.11.4; `scripts/upgrade-smoke/openclaw.sh`
-fetches each server's URL from the gateway instead).
-
-**While `devclaw-mcp` is stopped on purpose:** run
-`openclaw mcp configure devclaw --disable` in the gateway container. It sets
-only `mcp.servers.devclaw.enabled` to false, and the gateway applies it by hot
-reload. Left enabled, the stopped server turns every deploy's upgrade smoke red
-twice: `mcp-probe:devclaw` fails, and doctor reports
-`core/doctor/runtime-tool-schemas` because the server's tools cannot load. The
-smoke and doctor both skip a disabled server. Run
-`openclaw mcp configure devclaw --enable` there when `devclaw-mcp` starts again.
-
-**Undo:** run `openclaw mcp unset devclaw` in the gateway container, then
-remove the `DEVCLAW_MCP_TOKEN` line from the gateway's `environment` in
-`compose/openclaw/docker-compose.yml` and redeploy. The edge keeps reading the
-same token for the devclaw console, so it stays in the master SOPS file.
+DevClaw is retired: its server and runner are stopped on the box, and its repositories are archived. Kit
+reads no DevClaw MCP tools. The gateway's `mcp.servers.devclaw` entry, which lived
+in the per-agent half of `openclaw.json` (host state), is removed on the host with
+`openclaw mcp unset devclaw` in the gateway container. Check with
+`docker exec openclaw-openclaw-gateway-1 openclaw mcp status`. Agents file to intake
+through the intake door instead (see "Intake door").
 
 #### Skill Workshop approval key retired (OpenClaw 2026.10.5)
 
@@ -5202,7 +5181,7 @@ it hourly as the admin account (hourly for the gateway CLI budget above,
 | `browser-vps` | kit | `openclaw browser --json open` on `https://example.com/`, the tab's snapshot holds the body text `for use in documentation examples` (the snapshot carries no page title), tab closed |
 | `browser-pc` | pc-secondmate | the PC home's own report, `capabilities[]` in the home summary the fleet publisher copies to `pc-summary.json` (no report: gap; older than a day: 0) |
 | `browser-node` | kit | gap until the node host lands (issue 797) |
-| `mcp-finance-sentry`, `mcp-devclaw`, `mcp-google-workspace` | finance, kit, kit | `gateway call tools.effective` for `agent:<id>:main` holds a tool from that server; 0 when `mcp status` shows the server not ok, or the agent's MCP tools are discovered without one from it; gap when `mcp status` has no such server, the agent has no main session, or its MCP tools are not discovered yet (below) |
+| `mcp-finance-sentry`, `mcp-google-workspace` | finance, kit | `gateway call tools.effective` for `agent:<id>:main` holds a tool from that server; 0 when `mcp status` shows the server not ok, or the agent's MCP tools are discovered without one from it; gap when `mcp status` has no such server, the agent has no main session, or its MCP tools are not discovered yet (below) |
 | `mcp-learn-mcp` | study-coach | MCP `initialize` + `tools/list` inside the learn-mcp container with its own bearer; gap when the project is not deployed |
 | `agent-to-agent` | kit | kit is in `agents list` and `tools.agentToAgent` is enabled with kit allowed (no message is sent) |
 | `voice-relay` | kit | a one-second ffmpeg tone through whisper's prefetched `base` model in the gateway |
@@ -5262,7 +5241,7 @@ sudo systemctl start lifekit-capability-gauge.service
 ## Weekly release gauge
 
 Each lifekit-hq repo's `.github/workflows/weekly-release.yml` (finance-sentry, lifekit-stack,
-lifekit-dashboard, devclaw; cron Mondays 00:07 UTC plus `workflow_dispatch`) merges the open
+lifekit-dashboard; cron Mondays 00:07 UTC plus `workflow_dispatch`) merges the open
 `autorelease: pending` Release Please PR after `gh pr checks --watch --fail-fast`. A failing or
 missing check ends the run red with the PR still open; no pending PR is a green no-op. Those runs
 are on GitHub-hosted runners that cannot reach the box, so the box reads GitHub instead.
@@ -5619,8 +5598,8 @@ and units are on the VPS, not on the PC.
 
 Compose project `identity` (`compose/identity/`) is the org sign-in: Logto
 1.44 as the OIDC provider, with its own Postgres 17. Every app on the box
-(lifekit dashboard, devclaw, finance-sentry, Grafana) signs in against it:
-the dashboard and the devclaw console through the
+(lifekit dashboard, finance-sentry, Grafana) signs in against it:
+the dashboard (and OpenClaw) through the
 [tailnet sign-in gate](#tailnet-sign-in-gate), Grafana as its own client
 ([Grafana sign-in through Logto](#grafana-sign-in-through-logto)), and
 finance-sentry as its own client in a separate change.
@@ -6441,8 +6420,8 @@ browser: it must still send an unsigned-in visit to Logto and back.
 ## Sign-in page branding
 
 The Logto sign-in page shows each application's own mark and primary color:
-the lifekit mark in Indigo `#4f46e5` for the sign-in gate (dashboard and devclaw
-console share that one Logto client), the fs mark in Petrol `#175a6d` for
+the lifekit mark in Indigo `#4f46e5` for the sign-in gate (the dashboard
+and OpenClaw's Control UI share that one Logto client), the fs mark in Petrol `#175a6d` for
 finance-sentry's client, the bk mark in Violet `#7c3aed` for basket's client
 (no dark primary picked yet), the tenant default (lifekit mark, Indigo) for
 anything else. Logto's per-application sign-in experience carries the logo and color;
@@ -6551,30 +6530,28 @@ URI.
 ## Tailnet sign-in gate
 
 Compose project `edge` (`compose/edge/`) puts one Logto sign-in in front of
-the lifekit dashboard and the devclaw console (and the OpenClaw dashboard
-once [its cutover](#openclaw-behind-the-sign-in-gate) has run). Once signed
-in on either, the other opens without asking again. Two services:
+the lifekit dashboard (and the OpenClaw dashboard once
+[its cutover](#openclaw-behind-the-sign-in-gate) has run). DevClaw's console
+was retired with devclaw, so its entrypoint and route are gone. Two services:
 
 - `traefik`, the forward-auth proxy, with one loopback entrypoint per
-  surface: `127.0.0.1:18890` for the dashboard and `127.0.0.1:18891` for
-  devclaw. Routes are in `compose/edge/traefik/dynamic.yml`, mounted as a
+  surface: `127.0.0.1:18890` for the dashboard (and `127.0.0.1:18892` for
+  OpenClaw). Routes are in `compose/edge/traefik/dynamic.yml`, mounted as a
   directory and watched, so a route change merged to `main` applies live.
 - `oauth2-proxy`, a confidential OIDC client of Logto. It answers Traefik's
   check for every request from its session cookie. With no session, it sends
   the browser to Logto and back.
 
-The surfaces keep their URLs, `https://<name>:18790` and `https://<name>:18791`.
-The cutover only points Tailscale Serve's two ports at the gate instead of at
-the apps, so rolling back is pointing them back.
+The dashboard keeps its URL, `https://<name>:18790`. The cutover only points
+Tailscale Serve's port at the gate instead of at the app, so rolling back is
+pointing it back.
 
 | | Value |
 | --- | --- |
 | Who gets in | Logto users with the role `admin` (others get 403), the role that also makes a Grafana Admin |
 | Session | cookie `_lifekit_edge`, 30 days, refreshed against Logto at most hourly, so a removed role or a deleted user is out within the hour. Host-only, so it covers every port of the tailnet name: one sign-in for both surfaces |
 | Dashboard `/api/*` with no session | 401, not a redirect (a `fetch()` cannot follow the sign-in page) |
-| devclaw machine clients | unchanged: a request with an `Authorization` header or a `?token=` query, and `/mcp`, `/webhooks/`, `/health`, `/metrics`, go straight to devclaw, which checks them itself |
 | Dashboard machine clients | one door: a `GET` with a bearer on `/api/fleet`, `/api/fleet/metrics` or `/api/fleet/quota` goes straight to the dashboard, which checks the fleet-agent token itself ([Fleet agent on the dashboard and basket](#fleet-agent-on-the-dashboard-and-basket)) |
-| devclaw console | after sign-in, the gate adds devclaw's bearer (`DEVCLAW_MCP_TOKEN`), so no token is asked for |
 | Dashboard relay proof | after sign-in, the dashboard route adds `X-Lifekit-Edge-Proof` (`RELAY_EDGE_PROOF`) and the signed-in `X-Auth-Request-Email`; the dashboard's relay endpoint requires both, so a container on `lifekit-shared` that calls the dashboard directly is refused. The dashboard's own env carries the same `RELAY_EDGE_PROOF` (`docs/secrets-runbook.md`) |
 | Not behind it | finance-sentry (its own Logto client), Grafana, Logto itself. The OpenClaw gateway goes behind it with its own cutover: [OpenClaw behind the sign-in gate](#openclaw-behind-the-sign-in-gate) |
 
@@ -6599,9 +6576,7 @@ API](#logto-admin-through-the-management-api), or the admin console):
    ```bash
    python3 scripts/identity/logto-admin.py ensure-app "lifekit sign-in gate" \
      --redirect-uri https://<name>:18790/oauth2/callback \
-     --redirect-uri https://<name>:18791/oauth2/callback \
-     --post-logout-uri https://<name>:18790/ \
-     --post-logout-uri https://<name>:18791/ --secret-file ~/gate.secret
+     --post-logout-uri https://<name>:18790/ --secret-file ~/gate.secret
    ```
 
 2. **Role.** The gate lets in only Logto users with the role `admin`. If
@@ -6646,49 +6621,46 @@ API](#logto-admin-through-the-management-api), or the admin console):
 
    ```bash
    sudo tailscale serve --bg --https=18790 http://127.0.0.1:18890
-   sudo tailscale serve --bg --https=18791 http://127.0.0.1:18891
-   tailscale serve status        # 18790 -> :18890, 18791 -> :18891, tailnet only
+   tailscale serve status        # 18790 -> :18890, tailnet only
    ```
 
-   Open `https://<name>:18791/` (the devclaw console): Logto's sign-in, then
-   the console. Then open `https://<name>:18790/`: the dashboard, with no
-   second sign-in. If the dashboard still shows its old page, see the
-   service-worker note below.
+   Open `https://<name>:18790/`: Logto's sign-in, then the dashboard. If the
+   dashboard still shows its old page, see the service-worker note below.
 
-**Rollback** (restores direct access to both apps; the project can stay up):
+**Rollback** (restores direct access to the dashboard; the project can stay up):
 
 ```bash
 sudo tailscale serve --bg --https=18790 http://127.0.0.1:18790
-sudo tailscale serve --bg --https=18791 http://127.0.0.1:18791
 ```
 
-**Signing out.** `https://<name>:18791/oauth2/sign_out` ends the gate's
-session on both surfaces. Logto stays signed in, so the next visit comes back
-without a prompt. To end the Logto session too, add `rd` with Logto's
-end-session URL, URL-encoded:
+**Signing out.** `https://<name>:18790/oauth2/sign_out` ends the gate's
+session on the dashboard and on OpenClaw, which answers the same route on its
+port 18789 once its cutover has run. Logto stays signed in, so the next visit
+comes back without a prompt. To end the Logto session too, add `rd` with
+Logto's end-session URL, URL-encoded:
 
 ```
-https://<name>:18791/oauth2/sign_out?rd=https%3A%2F%2F<name>%3A3001%2Foidc%2Fsession%2Fend%3Fclient_id%3D<client id>%26post_logout_redirect_uri%3Dhttps%253A%252F%252F<name>%253A18791%252F
+https://<name>:18790/oauth2/sign_out?rd=https%3A%2F%2F<name>%3A3001%2Foidc%2Fsession%2Fend%3Fclient_id%3D<client id>%26post_logout_redirect_uri%3Dhttps%253A%252F%252F<name>%253A18790%252F
 ```
 
 **The dashboard's service worker.** The dashboard is an installable app. Its
 service worker answers every page navigation from its cache, `/oauth2/...`
 included. So on a device that already has it installed, sign-in and
 sign-out on the dashboard's port never reach the gate. Sign in or out on
-the devclaw port instead: the cookie is shared. Or clear the dashboard's site
+the OpenClaw port instead (18789, once its cutover has run): the cookie is
+shared. Or clear the dashboard's site
 data (or hard-reload) once after the cutover. The fix belongs to the
 dashboard repository: exclude `/oauth2/` from the service worker's
 navigation fallback, and send the browser to `/oauth2/start?rd=<page>` when
 `/api` answers 401.
 
-**Logs.** Neither service writes an access log: devclaw's old `?token=`
-links would put its bearer into Loki. Sign-in failures appear in
+**Logs.** Neither service writes an access log. Sign-in failures appear in
 `docker logs edge-oauth2-proxy-1`. Traefik logs only warnings and errors.
 
 ## OpenClaw behind the sign-in gate
 
 The OpenClaw dashboard (Control UI) moves behind the same Logto sign-in as the
-lifekit dashboard and the devclaw console, so nobody pastes the gateway token
+lifekit dashboard, so nobody pastes the gateway token
 into a browser. The gateway switches to `gateway.auth.mode` `trusted-proxy`:
 it takes the signed-in email that the edge's Traefik sends and grants the
 owner's email `operator.admin` (`gateway.auth.identityScopes`). The URL stays
@@ -6868,9 +6840,8 @@ while the gateway is still in token mode.
    ```bash
    sops exec-env <file>.sops 'python3 scripts/identity/logto-admin.py set-redirects "lifekit sign-in gate" \
      --redirect-uri https://<name>:18790/oauth2/callback \
-     --redirect-uri https://<name>:18791/oauth2/callback \
      --redirect-uri https://<name>:18789/oauth2/callback \
-     --post-logout-uri https://<name>:18790/ --post-logout-uri https://<name>:18791/ \
+     --post-logout-uri https://<name>:18790/ \
      --post-logout-uri https://<name>:18789/'
    ```
 
@@ -8643,8 +8614,6 @@ the rule, labels, what was done and the verification result:
 | `host-memory-pressure` (warning) | As `host-ram-nearly-exhausted` at lower urgency; the annotation's top-3 groups say where to look | As `host-ram-nearly-exhausted` | Firing 60 min, or a group over its `docs/resource-budget.md` line on 3 days in 7 |
 | `container-near-memory-cap` (warning) | `docker stats --no-stream <c>`; ISSUE: a PR raising `mem_limit` | Live limit change | R2, or it reaches `container-oom-killed` |
 | `host-swap-high` (warning) | Log-only unless `host-ram-nearly-exhausted` or `host-memory-pressure` also fires (a full swap with free RAM is steady state) | | As `host-memory-pressure` |
-| `devclaw-heartbeat-hung` (critical) | Read `/health` of the devclaw container | The restart the description prescribes (a production container) | At once: R3 |
-| `devclaw-token-burn-high` (warning) | `docker logs devclaw-devclaw-mcp-1 --tail 100` and its `/metrics` | | 2 consecutive hours |
 | `notify-relay-cannot-deliver` (critical) | `docker logs compose-notify-relay-1 --tail 100` | Repairing the Telegram bot setup | At once: R4 (the owner's incident path is down) |
 | `openclaw-run-failed` (critical) | `docker exec openclaw-openclaw-gateway-1 openclaw cron list --all`, `cron runs <id> --limit 5`, `tasks list --status failed`. Timeouts and "receipt authority unavailable" are transient: log-only (the next scheduled run is the retry). An MCP-start failure (error `Claude Code started without the OpenClaw MCP server`): re-run that job once, `cron run <id> --wait --wait-timeout 10m`, only when the failed run is the job's latest and no re-run of it was made yet; verify the re-run ended ok in `cron runs <id> --limit 2` ("MCP-start failures" below). A config or code cause: ISSUE | A gateway restart; any other manual re-run of a job that announces to the owner | The same job fails 3 in a row, or one error class 3 or more times in 7 days: ISSUE and report. An auth-class error: report |
 | `claude-code-off-setup-token` (warning) | `docker exec openclaw-openclaw-gateway-1 claude auth status --json` (authMethod, no token value) and the wrapper's "setup token unavailable" line in the gateway log (`docs/secrets-runbook.md`, "Claude service token") | Fixing the SOPS mount, the gateway age key or the value, then a gateway restart | First firing |
@@ -9064,11 +9033,11 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
      as its own `crew` consumer (`crew:*` in the config), so crew usage stays
      out of `firstmate` on its side too.
    Only when the two agree each day for a week: retire the firstmate part of
-   the gauge and `scripts/quota-share` in a separate change (devclaw and
-   OpenClaw keep the parser until their sessions export).
+   the gauge and `scripts/quota-share` in a separate change (OpenClaw keeps the
+   parser until its sessions export).
 
-Notes: `devclaw` also has its own `devclaw_tokens_total` input in the script,
-which this export does not replace until devclaw's sessions carry the tag.
+Notes: the `devclaw_tokens_total` input went with devclaw (2026-12-17); the
+script has no metric-based consumer now.
 `metric_expiration` is 8d, so a consumer that stops reporting disappears from
 the dashboard after a week. Events keep Loki's 7-day retention.
 
