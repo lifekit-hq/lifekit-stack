@@ -705,3 +705,25 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
         new, _today_brief_patch(), {"model": "m", "live": {}}
     )
     assert again == new and why == ""
+
+
+def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tmp_path):
+    # The live row as the earlier fix left it: the Google rule sits unnumbered
+    # between step 5 and step 7, so the brief has no step 6. The fix numbers it.
+    t = reconcile.repo_text
+    rule = t("scripts/cron/messages/today-brief/google-rule.md")
+    old = (
+        "Today brief (Kit).\n\n"
+        "5. PRs: `gh search prs --owner lifekit-hq`.\n"
+        + rule.replace("6. Never call", "Never call", 1)
+        + "7. Plan: write the day.\n\n"
+        "Message (Telegram, max 12 lines before the fleet section, no preamble, "
+        "no closing line, bullets only):\nLine 1: today.\n"
+        "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, "
+        "reply exactly NO_REPLY.\n"
+    )
+    new, why = reconcile.patch_message(old, _today_brief_patch(), {"model": "m", "live": {}})
+    assert why == "" and new is not None, why
+    assert new.index("5. PRs") < new.index("6. Never call") < new.index("7. Plan: write the day.")
+    again, why = reconcile.patch_message(new, _today_brief_patch(), {"model": "m", "live": {}})
+    assert again == new and why == ""
