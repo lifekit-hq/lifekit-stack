@@ -427,6 +427,37 @@ def test_an_evening_note_without_one_day_check_line_is_left_alone(tmp_path, mess
     assert box.writes() == []
 
 
+EVENING_FLEET = (
+    "Evening note.\n\nGather:\n"
+    "5. Fleet and week: run `sh /home/node/.openclaw/agents/kit/workspace/"
+    "skills/secondmate-relay/relay.sh status` (read-only, send no relay note, "
+    "never ask_user). Keep only the number of open calls and the week sheet "
+    "pointer if present.\n\n"
+    'Note format: "## Plan" (blocks).'
+)
+EVENING_FLEET_FIXED = (
+    "Evening note.\n\nGather:\n"
+    "5. Week: keep the week sheet pointer if present.\n\n"
+    'Note format: "## Plan" (blocks).'
+)
+
+
+def test_apply_takes_the_relay_call_out_of_the_evening_fleet_step(tmp_path):
+    # The prompt as it stands on the live gateway: step 5 calls relay.sh status.
+    # The fix keeps the owner's week sheet pointer and drops the retired call.
+    box = evening_box(tmp_path, EVENING_FLEET)
+    r = box.run("--check")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert table(r)["evening-plan-note"][0] == "drift"
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    payload = box.jobs()["evening-plan-note"]["payload"]
+    assert payload["message"] == EVENING_FLEET_FIXED
+    (tmp_path / "again").mkdir()
+    again = evening_box(tmp_path / "again", EVENING_FLEET_FIXED)
+    assert again.run("--check").returncode == 0
+
+
 # --- the check cannot run ---------------------------------------------------------
 
 
