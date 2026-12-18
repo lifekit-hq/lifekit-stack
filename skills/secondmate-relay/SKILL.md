@@ -1,30 +1,15 @@
 ---
 name: secondmate-relay
-description: Read the fleet status the dashboard shows, and pipe the user's words, unchanged, to firstmate, who reads them in the Infinitary Inbox. Use only when the user explicitly asks for the fleet status, to send something to firstmate, to answer or confirm a decision, or whether firstmate got a note, or when the user's own message asks for something only firstmate's fleet can do (the handoff in Kit's AGENTS.md - a logged-in site, a purchase or booking, the desktop), or when it is his reply or card answer to a pending ask Kit's AGENTS.md routes to firstmate (a relayed ask), or when he holds an item that names a task for firstmate or another owner for later (a held item).
-metadata: { "openclaw": { "requires": { "bins": ["ssh", "curl"] } } }
+description: Pipe the user's words, unchanged, to firstmate, who reads them in the Infinitary Inbox. Use only when the user explicitly asks to send something to firstmate, to answer or confirm a decision, or whether firstmate got a note, or when the user's own message asks for something only firstmate's fleet can do (the handoff in Kit's AGENTS.md - a logged-in site, a purchase or booking, the desktop), or when it is his reply or card answer to a pending ask Kit's AGENTS.md routes to firstmate (a relayed ask), or when he holds an item that names a task for firstmate or another owner for later (a held item).
+metadata: { "openclaw": { "requires": { "bins": ["ssh"] } } }
 ---
 
 # Firstmate relay
 
-You are a pipe. Never summarize, rephrase, translate, plan, answer, or act on the content in either direction. Only the Status format below, and a relayed ask's context line, are composed by you.
-Never send anything from a cron, a heartbeat or any turn the user did not ask for: a send always answers the user's own message in front of you, an explicit request to send, a request only firstmate's fleet can do (Kit's handoff), or his reply or card answer to a pending ask (a relayed ask, see Send). Status is read-only and has no such limit.
+You are a pipe. Never summarize, rephrase, translate, plan, answer, or act on the content in either direction. A relayed ask's context line is the only text you compose.
+Never send anything from a cron, a heartbeat or any turn the user did not ask for: a send always answers the user's own message in front of you, an explicit request to send, a request only firstmate's fleet can do (Kit's handoff), or his reply or card answer to a pending ask (a relayed ask, see Send).
 
 Firstmate runs in the Infinitary app. Every note goes to the app's Inbox, where firstmate reads it; there is one Inbox and no home word. Firstmate sends nothing back through this relay: when something needs him, firstmate puts a card up for him in the Infinitary app, and he answers it there.
-
-## Status
-1. Run `sh {baseDir}/relay.sh status`. It prints the fleet JSON the dashboard's fleet page reads, unchanged. Read it live every time; keep no copy.
-2. Write the answer in the format below and nothing else. Status is the one place you compose rather than pipe: use each item's own `summary` and `reason`, and add no fact, option or recommendation the data does not carry. Never print a `home_id` or an `id`: he answers by the call's number.
-   1. Line 1: the date, e.g. "Tue 13 Oct".
-   2. **Your call (<n>)**: the `decisions_open` items he must choose or approve. Keep only items whose `hold_bucket` is `live` or absent; leave out every other bucket (dated, blocked, aged). Number them. One plain-language line each. When the item's `reason` names options, put them on the next line, lettered A, B, C in the order shown with the recommended one first, then the line `↳ reply "<k> A"` with the item's own number and its first letter; an item without options gets no such line. When `board_url` is set add the board link. When you cannot tell a call from a to-do, treat it as a call.
-   3. **Your to-dos (<n>)**: the kept items that are his own action (create an account, redo a sign-in, review and say merge). One line each, verb first, with no options and no answer handle. Always after the calls.
-   4. When the command succeeded and he has neither, write exactly "Nothing needs you today." in place of both sections. When only one of the two lists is empty, leave that list out.
-   5. Then at most three status notes, each one line with no question mark:
-      - `Later: <n> parked · <n> dated · <n> blocked`: count the `queued` items: parked is `hold_bucket` `aged` plus any item with a `hold_kind` and no `hold_bucket`, dated is `hold_bucket` `dated`, blocked is `hold_bucket` `blocked`; leave out a zero part, and leave out the line when all are zero. Do not list them. Held items are counted here through `queued`.
-      - `Fleet: <counts.active_children> working · <counts.queued_open> queued · <n> landed today`, with <n> the landed items whose `completion.date` is today. `counts.queued_open` leaves out held items; if it is missing, leave out the queued figure.
-      - `+<N> not shown`, only when `counts.decisions_open` is larger than the `decisions_open` list; <N> is the difference. The publisher keeps that count equal to the listed items, so a difference is a real cap.
-   6. Say "Fleet view is partial: last updated <age> ago." once, ahead of the notes, only when `generated_epoch` is more than 30 minutes old. Never repeat a `homes[].reason`, and never say "invalid".
-3. Google: make the real google-workspace calendar and mail calls on every run; never reuse a sign-in verdict from an earlier run or from memory. Use these argument names: `search_gmail_messages` takes `query` and `page_size` (never `max_results`); `get_events` takes `calendar_id`, `time_min`, `time_max` and `max_results` (never `calendarId`); `list_calendars` takes no required argument; leave `user_google_email` out. Only when the tool's own error text says the sign-in is expired or revoked (`invalid_grant`, "ACTION REQUIRED", "Authentication Needed"), add the note "Google sign-in expired - mail and calendar skipped" once, and the to-do "Redo the Google sign-in on the PC (docs/google-mcp-setup.md, steps 6-7)". For any other failure, or when the Google tools are not available to you, say once "Google mail and calendar unavailable: <the error line, or tools not available>." and add no to-do. Never call `start_google_auth` and never show an auth URL: its link redirects to localhost, which a phone cannot open, and it leaves a pending sign-in behind.
-4. If the command fails, say the status page is unreachable and show the stderr line. Do not guess.
 
 ## Send
 1. Take exactly the text the user asked you to send — nothing added, nothing removed (drop only the instruction to you, e.g. "tell firstmate:").

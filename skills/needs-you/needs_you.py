@@ -9,8 +9,7 @@
 
 The ledger is two files in NEEDS_YOU_DIR (default: `needs-you/` in the agent
 workspace this skill is installed into): `open.json`, a JSON array of the open
-decisions, and `closed.jsonl`, one JSON line per closed decision. The fleet
-publisher reads open.json (scripts/fleet-publisher), so its shape never changes.
+decisions, and `closed.jsonl`, one JSON line per closed decision.
 
 Every write holds an exclusive flock on `.lock` in that directory, so two
 writers (a main session and a scheduled run) queue instead of overwriting each
