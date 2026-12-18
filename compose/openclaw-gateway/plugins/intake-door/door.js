@@ -266,7 +266,7 @@ export async function retry(cfg = settings()) {
   return summary;
 }
 
-// What the fleet page shows: occurrences waiting, and the oldest one's age.
+// What `spool.mjs count` shows: occurrences waiting, and the oldest one's age.
 export function count(cfg = settings()) {
   const out = { schema: "intake-spool-count.v1", pending: 0, oldest_epoch: null };
   for (const name of spoolFiles(cfg.spool)) {

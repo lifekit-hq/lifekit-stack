@@ -7,7 +7,7 @@
 # per scout state it runs the judge for each announced day that has no judged
 # record yet, that day alone, and on success writes one line
 # `<day><TAB>scout-judge<TAB>judged <n>` to the judging home's
-# data/scout/judged.tsv: the record the fleet publisher's stalled rule reads.
+# data/scout/judged.tsv: the record of judged days.
 # See scripts/scout/README.md "Judge".
 #
 #   scout-judge.sh            every announced, unjudged day of the last SCOUT_JUDGE_DAYS
@@ -15,9 +15,8 @@
 #
 # A day that fails (the judge exits non-zero, times out, or leaves no
 # manifest.tsv and counts.txt) is tried once more by the next run; after a second
-# failure the day is given up (its tries file says so) and stays unjudged, which
-# the publisher shows as a stalled row after scout.judge_hours. Exit 1 when any
-# day failed.
+# failure the day is given up (its tries file says so) and stays unjudged.
+# Exit 1 when any day failed.
 #
 # Environment:
 #   SCOUT_JUDGE_HOME   the judging firstmate home (default FM_INBOX_HOME)
@@ -60,8 +59,8 @@ mkdir -p "$STATE/judge" "$RECORD"
 exec 9>"$STATE/judge/lock"
 flock -n 9 || { echo "scout-judge: another run holds the lock" >&2; exit 0; }
 
-# The fleet publisher's own rule (fleet_status.py scout_judge_stalls): a day is
-# judged once judged.tsv holds a row dated that day or digest/<day>.md exists.
+# A day counts as judged once judged.tsv holds a row dated that day or
+# digest/<day>.md exists.
 judged() {  # <day>
   [[ -e "$RECORD/digest/$1.md" ]] && return 0
   [[ -f "$JUDGED" ]] && awk -F'\t' -v d="$1" '$1 == d { f = 1 } END { exit !f }' "$JUDGED"

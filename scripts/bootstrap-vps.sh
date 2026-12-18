@@ -267,24 +267,6 @@ LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/rotate/install-memory-rotat
 say "Installing host gauge scripts + systemd units"
 ADMIN_USER="$ADMIN_USER" bash "$REPO_DIR/scripts/host-gauge/install-host-gauges.sh"
 
-# ─── Fleet publisher timer ────────────────────────────────────────────────────
-# Every minute, merge the fleet homes' home-summary.json (with each open
-# decision's Lavish board URL joined in) into /var/lib/lifekit-fleet for the
-# dashboard, and write fleet metrics into the textfile directory. Skipped
-# unless FM_HOMES (or FM_HOME) names the fleet homes; see scripts/fleet-publisher/.
-
-say "Installing fleet publisher script + systemd units"
-ADMIN_USER="$ADMIN_USER" FM_HOME="${FM_HOME:-}" FM_HOMES="${FM_HOMES:-}" bash "$REPO_DIR/scripts/fleet-publisher/install-fleet-publisher.sh"
-
-# ─── Vault door ───────────────────────────────────────────────────────────────
-# ChatGPT reads and writes the memory vault, nothing else. A 5-minute timer
-# turns each `chatgpt:` note it adds to the vault's inbox.md into one held proposal in the main firstmate
-# home's captain inbox. Skipped unless FM_HOME names the main fleet home; see
-# scripts/vault-door/ and docs/runbook.md "Vault door".
-
-say "Installing vault door script + systemd units"
-ADMIN_USER="$ADMIN_USER" FM_HOME="${FM_HOME:-}" bash "$REPO_DIR/scripts/vault-door/install-vault-door.sh"
-
 # ─── Weekly vault audit ───────────────────────────────────────────────────────
 # Sunday 03:30 London, runs the vault's bin/rotate.sh --apply, bin/index.sh and
 # bin/report.sh --log through scripts/memory-audit/ and tells the owner through

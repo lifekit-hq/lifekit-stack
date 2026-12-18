@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import time
 from pathlib import Path
@@ -14,7 +13,6 @@ REPO = Path(__file__).resolve().parents[2]
 PRUNE = REPO / "scripts/media-prune/media-prune.sh"
 PIECES = {
     "media-prune": REPO / "scripts/media-prune",
-    "lifekit-fleet-publisher": REPO / "scripts/fleet-publisher",
     "lifekit-health-declarations": REPO / "scripts/health",
     "lifekit-identity-backup": REPO / "scripts/identity-backup",
     "lifekit-ledger-persona-check": REPO / "scripts/ledger-persona",
@@ -76,28 +74,18 @@ def test_bootstrap_calls_installer(name):
     assert installer in (REPO / "scripts/bootstrap-vps.sh").read_text()
 
 
-def test_fleet_publisher_unit_hardcodes_no_personal_paths():
-    unit = (
-        REPO / "scripts/fleet-publisher/lifekit-fleet-publisher.service"
-    ).read_text()
-    assert "__ADMIN_USER__" in unit and '"FM_HOMES=__FM_HOMES__"' in unit
-    assert not re.search(r"/home/\w", unit)
-
-
-def test_bootstrap_hands_the_fleet_home_list_to_the_installer():
-    line = next(
-        ln
-        for ln in (REPO / "scripts/bootstrap-vps.sh").read_text().splitlines()
-        if "install-fleet-publisher.sh" in ln and not ln.startswith("#")
-    )
-    assert 'FM_HOMES="${FM_HOMES:-}"' in line and 'FM_HOME="${FM_HOME:-}"' in line
-
-
-# Host units the repo no longer ships (issue 939: the hourly copy of accepted
-# video-eval reports into the vault). Every installer installs units from the
-# shipped unit files under scripts/ (the set actor-contracts.py and the unit
-# gauge read); the live timer is retired by a host step, not by bootstrap.
-RETIRED_UNITS = ("lifekit-intake-to-vault", "lifekit-intake-shape")
+# Host units the repo no longer ships: the hourly copy of accepted video-eval
+# reports into the vault (issue 939), and the firstmate-era fleet publisher,
+# its a2a timer and the vault-door bridge. Every installer installs units from
+# the shipped unit files under scripts/ (the set actor-contracts.py and the unit
+# gauge read); the live timers are retired by a host step, not by bootstrap.
+RETIRED_UNITS = (
+    "lifekit-intake-to-vault",
+    "lifekit-intake-shape",
+    "lifekit-fleet-publisher",
+    "lifekit-fleet-a2a",
+    "lifekit-vault-door-bridge",
+)
 
 
 def _shipped_units():

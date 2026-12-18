@@ -11,10 +11,9 @@
 # the prompt stay as they are.
 #
 # Why a script: the row is host state whose prompt carries the owner's personal
-# goal, which must not be copied into git (docs/PRIVATE.md). Like
-# ensure-today-brief-fleet.sh, it edits the live row in place: it adds or replaces
-# only the text between its own two markers, so re-running converges, and it
-# leaves the rest of the prompt untouched. A row that does not exist is an error
+# goal, which must not be copied into git (docs/PRIVATE.md). It edits the live row
+# in place: it adds or replaces only the text between its own two markers, so
+# re-running converges, and it leaves the rest of the prompt untouched. A row that does not exist is an error
 # (the row is created by hand, docs/runbook.md "Daily LeetCode problem").
 #
 # Run on the VPS host as lifekit, from the repo checkout:

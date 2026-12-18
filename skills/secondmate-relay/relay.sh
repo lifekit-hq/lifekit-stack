@@ -1,6 +1,5 @@
 #!/bin/sh
-# relay.sh - Kit's client for the kit-relay forced command on the host, and a
-# read of the fleet status the dashboard serves.
+# relay.sh - Kit's client for the kit-relay forced command on the host.
 #   relay.sh note <body-file> [ENVELOPE]
 #                                        send the file's bytes, unchanged, to the
 #                                        Infinitary Inbox
@@ -9,7 +8,6 @@
 #                                        another owner, as a note with source kit-held
 #   relay.sh receipts [<cursor>]         notes sent from here, waiting or handled;
 #                                        the Inbox sends no replies
-#   relay.sh status                      the fleet summary JSON, unchanged
 # The request id is derived from the body and the UTC day, so a retry of the same text is a replay, never a second note.
 #
 # ENVELOPE is --origin O --owner W --class C --acceptance A [--thread T]
@@ -28,8 +26,7 @@
 # "Held items".
 set -eu
 CONF=/run/lifekit/kit-relay/ssh_config
-FLEET_URL=http://lifekit-dashboard:8080/api/fleet
-USAGE="usage: relay.sh note <body-file> [--origin O --owner W --class C --acceptance A [--thread T]] | hold <item-file> --origin O --owner W --class C --acceptance A --thread T --fingerprint F | receipts [<cursor>] | status"
+USAGE="usage: relay.sh note <body-file> [--origin O --owner W --class C --acceptance A [--thread T]] | hold <item-file> --origin O --owner W --class C --acceptance A --thread T --fingerprint F | receipts [<cursor>]"
 NO_HOME="relay.sh: notes go to the Infinitary Inbox and take no home word; leave it off"
 
 # Sends $2 as note $1 and prints the host's two lines, then the receipt: the id
@@ -161,10 +158,6 @@ case "${1-}" in
       *[!0-9]*) echo "$NO_HOME" >&2; exit 64 ;;
     esac
     exec ssh -F "$CONF" relay receipts ${cursor:+"$cursor"} </dev/null
-    ;;
-  status)
-    [ "$#" -eq 1 ] || { echo "$USAGE" >&2; exit 64; }
-    exec curl -fsS -m 10 "$FLEET_URL"
     ;;
   *)
     echo "$USAGE" >&2

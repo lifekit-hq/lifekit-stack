@@ -169,8 +169,8 @@ def test_a_full_run_writes_every_kept_file_and_nothing_else(box):
 
 
 def test_the_dropped_series_are_not_written(box):
-    # Issue 839: unread series go; behind_since_seconds stays (the fleet page's
-    # behind-main stall and installed-behind.sh read it).
+    # Issue 839: unread series go; behind_since_seconds stays (installed-behind.sh
+    # reads it).
     run, out, _ = box
     run()
     text = "".join((out / name).read_text() for name in FILES.values())

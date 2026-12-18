@@ -11,7 +11,6 @@ detect, apply or roll back upgrades.
 ```bash
 scripts/upgrade-smoke/openclaw.sh    [--expect-version 2026.9.8]
 scripts/upgrade-smoke/claude-code.sh [--expect-version 2.1.303] [--no-call]
-scripts/upgrade-smoke/firstmate.sh   [--expect-no-mistakes-version v1.84.0]
 ```
 
 ## Where each check runs
@@ -20,7 +19,6 @@ scripts/upgrade-smoke/firstmate.sh   [--expect-no-mistakes-version v1.84.0]
 | --- | --- | --- | --- |
 | OpenClaw | `deploy.sh`, OpenClaw phases (`scripts/deploy-openclaw.sh`): the image bump in `compose/openclaw-gateway/Dockerfile` | End of the `smoke` phase, when the Dockerfile changed since the last complete deploy | `openclaw.sh --expect-version <the version just built>` |
 | Claude Code in the gateway image | Same deploy: the pin in `compose/openclaw-gateway/package.json` | End of the `smoke` phase, when package.json changed since the last complete deploy | `claude-code.sh --no-call --expect-version <the pin>`, piped into the gateway with `docker compose exec -T openclaw-gateway bash -s`, so it checks the CLI the agents use |
-| firstmate | None in this repo: firstmate and no-mistakes update from their own repositories | Not wired | Follow-up: call `firstmate.sh` from that update path |
 | Claude Code of the host accounts | None in this repo: those installs update themselves | Not wired | Follow-up: call `claude-code.sh` from that update path |
 
 "The last complete deploy" is the OpenClaw gate's ref
@@ -42,9 +40,9 @@ It holds versions, counts and check names, and never a config value, token or re
 `--expect-version` proves the upgraded version is the one actually running.
 Without it, the check only proves that whatever is running is healthy.
 
-All three are read-only against production. They never restart, recreate or
-reconfigure a container or the gateway, never run a `--fix`, and never edit a
-firstmate checkout. Only `claude-code.sh` calls a model, and it makes one call.
+Both are read-only against production. They never restart, recreate or
+reconfigure a container or the gateway, and never run a `--fix`. Only
+`claude-code.sh` calls a model, and it makes one call.
 
 ## openclaw.sh: OpenClaw
 
@@ -95,33 +93,12 @@ saves no session. Measured on 2026-10-19: about 3.7k input tokens (mostly cache)
 4 output tokens, a reported 0.0006 USD, about 4 s. The summary carries the
 reported cost. `--no-call` checks only the version.
 
-## firstmate.sh: firstmate and its no-mistakes toolchain
-
-Run as the firstmate account. Takes about 5 s. `FIRSTMATE_ROOT` (code root,
-default `~/firstmate`) and `FIRSTMATE_HOME` (live home, default `~/fm-vps`) name
-the two checkouts.
-
-| Proves | How | Red reason |
-| --- | --- | --- |
-| no-mistakes runs at the expected version | `no-mistakes --version` | `no-mistakes-version-unreadable`, `no-mistakes-not-<v>` |
-| Its dependencies, database, daemon and gate agent are healthy | `no-mistakes doctor`: exit 0, no ✗ line, `git`/`gh`/`database`/`daemon` all ✓ | `no-mistakes-doctor-exit-<rc>`, `no-mistakes-doctor:<names>` |
-| The shared daemon is up | `no-mistakes daemon status` (read only, never start/stop) | `no-mistakes-daemon` |
-| Both checkouts are git trees on a branch | `git --no-optional-locks symbolic-ref` | `root-not-on-branch`, `home-not-on-branch` |
-| The home's scripts still parse | `bash -n` on every `bin/*.sh` | `home-bin-syntax-<n>` |
-| firstmate's own tool floors and config still hold | the home's `bin/fm-bootstrap.sh` with `FM_BOOTSTRAP_DETECT_ONLY=1 FM_BOOTSTRAP_NETWORK=skip`, the read-only detect path a second concurrent session uses: a `MISSING`, `MISSING_MANUAL`, `BACKEND_INVALID`, `CREW_DISPATCH`, `STARTUP_MEMORY_BUDGET` or `TANGLE` line fails | `bootstrap-exit-<rc>`, `bootstrap:<prefixes>` |
-
-Other bootstrap lines are routine and do not fail the check. These include
-`BOOTSTRAP_INFO`, home-summary and backlog-reconcile notes. The summary
-counts them as `bootstrap-notes`. The check makes no model call.
-
 ## Tests
 
 `scripts/tests/test_upgrade_smoke.py` runs each script against stubbed
-`docker`, `curl`, `claude` and `no-mistakes` on PATH, plus a throwaway
-firstmate root and home. Each script passes on a healthy pillar and fails with
-the named reason on each broken one. The OpenClaw tests also check that it
-issues only `ps`, `inspect` and `exec`, and no fix, restart or agent turn.
-The firstmate tests check that it leaves both checkouts untouched.
+`docker`, `curl` and `claude` on PATH. Each script passes on a healthy pillar and
+fails with the named reason on each broken one. The OpenClaw tests also check
+that it issues only `ps`, `inspect` and `exec`, and no fix, restart or agent turn.
 The deploy wiring is tested in `scripts/tests/test_deploy_openclaw.py`
 (`test_smoke_*`, `test_a_failing_check_*`, `test_a_failed_upgrade_*`), which
 uses a stubbed `docker` and a stub `openclaw.sh`.

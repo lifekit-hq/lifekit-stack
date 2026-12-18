@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install-unrouted.sh - install the daily unrouted check (root): the timer that
 # lists every owner ask and agent promise of yesterday's chats with no receipt,
-# files each through the intake door and writes the state the fleet page reads
+# files each through the intake door and writes the state file it keeps
 # (docs/runbook.md "Daily unrouted check", lifekit-stack#687):
 #
 #   sudo bash /srv/lifekit-stack/scripts/unrouted/install-unrouted.sh
@@ -10,9 +10,6 @@
 # up as the admin account (login shell, then an interactive one). No Claude
 # Code, no install. REPO_DIR is the deploy checkout the unit runs from (default
 # /srv/lifekit-stack).
-#
-# Then point the fleet publisher at the state: re-run its installer with
-# FLEET_UNROUTED_STATE=/var/lib/lifekit-fleet/unrouted/unrouted.json.
 #
 # Tests set INSTALL_ROOT (a prefix for every installed path), SYSTEMCTL, SU and
 # ADMIN_USER; an INSTALL_ROOT run needs no root and does not chown.
@@ -45,7 +42,7 @@ ADMIN_HOME="$(getent passwd "$ADMIN_USER" | cut -d: -f6 || true)"
 }
 
 # A system unit's PATH has neither the node toolchain nor ~/.local/bin: resolve
-# each tool as the admin account, as the fleet publisher installer does.
+# each tool as the admin account.
 lookup() {
   local tool="$1" found=""
   if [[ -n "$INSTALL_ROOT" && "$SU" == su ]]; then

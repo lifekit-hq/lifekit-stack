@@ -838,8 +838,7 @@ fi
 # or a no-root installer that did not complete above (issue 845). It prints them as one
 # batched block with their exact commands, to run on the host in one release
 # per merge wave, and when nothing else failed the deploy ends in the distinct
-# "needs host step" state (exit 0, the fleet page shows a stalled row) rather
-# than failed (issue 844).
+# "needs host step" state (exit 0) rather than failed (issue 844).
 say "installed host components (host fact, report-only)"
 INSTALLED_STATUS=0
 INSTALLED_STEPS="$(mktemp)"

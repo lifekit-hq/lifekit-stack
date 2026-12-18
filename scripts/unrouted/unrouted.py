@@ -34,12 +34,13 @@ This job is the mechanical safety net behind it. Once a day it:
      opened the turn, so a rerun files nothing twice however the model splits
      or merges the turn's items, for example an ask and its promise as one
      item or two)
-     and writes the state file the fleet publisher lists on the fleet page as
-     `unrouted` (FLEET_UNROUTED_STATE), the one place the quote is kept.
+     and writes the state file at DEFAULT_STATE, the one place the quote is
+     kept.
 
 It never sends a chat message and never writes an agent's memory: a false
-positive costs one line on the fleet page. A receipt it cannot check (gh
-erroring, the Infinitary app closed or its Inbox off, a receipt file unreadable) counts as a receipt and is reported in
+positive costs one line in the state file and one filing through the intake
+door. A receipt it cannot check (gh erroring, the Infinitary app closed or its
+Inbox off, a receipt file unreadable) counts as a receipt and is reported in
 `errors`.
 
 A day is processed once its chats were read and every extraction and filing of
@@ -47,7 +48,7 @@ it worked; `last_day` moves up only over such days, in order, so a day that
 failed (or that a down gateway or host never reached) is read again by the next
 run. A gap longer than MAX_BACKFILL_DAYS is not read: the run checks the newest
 MAX_BACKFILL_DAYS days, moves `last_day` over the rest and records the cut days
-in `gaps`, which the fleet page shows (docs/runbook.md "A missed day"). The
+in `gaps`, which the state file keeps (docs/runbook.md "A missed day"). The
 first run, with no `last_day`, checks yesterday only.
 
 The state dir holds `unrouted.json` (schema lifekit-unrouted.v1: the last run's

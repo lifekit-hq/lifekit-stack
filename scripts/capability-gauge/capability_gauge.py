@@ -18,10 +18,6 @@ make no model call and write no agent session:
   browser-vps       `openclaw browser --json open <url>`, a snapshot of that tab
                     must hold CAPABILITY_BROWSER_EXPECT, then the tab is closed:
                     a login-free fetch through the gateway's own browser.
-  browser-pc        the PC home's own report, read from the copy of its home
-                    summary the fleet publisher keeps (`capabilities[]`, see
-                    pc_rows); no report reads absent, a report older than
-                    CAPABILITY_PC_MAX_AGE reads 0.
   mcp-<server>      `openclaw gateway call tools.effective` for the agent's main
                     session: 1 when the agent's effective tool list holds at
                     least one tool from that MCP server, 0 when the server is
@@ -95,7 +91,6 @@ class Row:
 # probe None is declared as a gap until a domain case pulls it.
 REGISTER: tuple[Row, ...] = (
     Row("browser-vps", "kit", "openclaw-browser", "browser"),
-    Row("browser-pc", "pc-secondmate", "chrome-devtools", "pc"),
     # Kit's node host browser (issue 797, slice S-08) adds its smoke here.
     Row("browser-node", "kit", "openclaw-node-host", None),
     Row("mcp-finance-sentry", "finance", "finance-sentry-mcp", "mcp", "finance-sentry"),
@@ -123,7 +118,6 @@ BROWSER_URL = os.environ.get("CAPABILITY_BROWSER_URL", "https://example.com/")
 BROWSER_EXPECT = os.environ.get(
     "CAPABILITY_BROWSER_EXPECT", "for use in documentation examples"
 )
-PC_MAX_AGE_S = int(os.environ.get("CAPABILITY_PC_MAX_AGE", "86400"))
 REPO = Path(__file__).resolve().parents[2]
 # The write-contract probe, a copy of scripts/lint/actor-contracts.py PROBE_SH
 # (test_capability_gauge keeps them equal), run in the gateway with docker exec:
@@ -403,37 +397,6 @@ def smoke_learn_mcp(docker: str) -> int | None:
         return 0
 
 
-def pc_rows(path: Path, now: float) -> dict[tuple[str, str], int]:
-    """(capability, mechanism) -> 1|0 from the PC home's own report.
-
-    The PC home reports in its home summary, as
-    `capabilities: [{capability, mechanism, ok, checked_epoch}]`; the fleet
-    publisher keeps the latest copy (pc-summary.json in its state directory).
-    A missing file or field reports nothing (absent); a report older than
-    CAPABILITY_PC_MAX_AGE reads 0, since the reporter stopped.
-    """
-    try:
-        summary = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return {}
-    items = summary.get("capabilities") if isinstance(summary, dict) else None
-    out: dict[tuple[str, str], int] = {}
-    for item in items if isinstance(items, list) else []:
-        if not isinstance(item, dict):
-            continue
-        cap, mech = item.get("capability"), item.get("mechanism")
-        checked = item.get("checked_epoch")
-        if not isinstance(cap, str) or not isinstance(mech, str):
-            continue
-        fresh = (
-            isinstance(checked, (int, float))
-            and not isinstance(checked, bool)
-            and now - checked <= PC_MAX_AGE_S
-        )
-        out[(cap, mech)] = int(fresh and item.get("ok") is True)
-    return out
-
-
 def write_smokes(source: str | None, repo: Path) -> list[dict] | None:
     """The actor smoke definitions; None when they cannot be read.
 
@@ -535,21 +498,14 @@ def probe_writes(
     return results
 
 
-def probe_all(
-    docker: str, gateway: str | None, pc_summary: Path, now: float
-) -> dict[Row, int]:
+def probe_all(docker: str, gateway: str | None) -> dict[Row, int]:
     """Row -> 1|0 for every applicable probed row of REGISTER; rows left out are gaps."""
     results: dict[Row, int] = {}
     gw = Gateway(docker, gateway) if gateway else None
     configured = configured_mcp_servers(gw) if gw else None
     effective: dict[str, Effective | None] = {}
-    pc = pc_rows(pc_summary, now)
     for row in REGISTER:
         if row.probe is None:
-            continue
-        if row.probe == "pc":
-            if (row.capability, row.mechanism) in pc:
-                results[row] = pc[(row.capability, row.mechanism)]
             continue
         if row.probe == "learn-mcp":
             value = smoke_learn_mcp(docker)
@@ -624,14 +580,6 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="the production gateway's id; empty when none runs",
     )
-    parser.add_argument(
-        "--pc-summary",
-        default=os.environ.get(
-            "CAPABILITY_PC_SUMMARY",
-            str(Path.home() / ".local/state/lifekit-fleet-publisher/pc-summary.json"),
-        ),
-        help="the fleet publisher's copy of the PC home summary",
-    )
     parser.add_argument("--docker", default=os.environ.get("DOCKER", "docker"))
     parser.add_argument(
         "--write-smokes",
@@ -648,9 +596,7 @@ def main(argv: list[str] | None = None) -> int:
     now = time.time()
     defs = write_smokes(args.write_smokes or None, REPO)
     try:
-        results = probe_all(
-            args.docker, args.gateway or None, Path(args.pc_summary), now
-        )
+        results = probe_all(args.docker, args.gateway or None)
         writes = probe_writes(
             Gateway(args.docker, args.gateway) if args.gateway else None,
             defs,

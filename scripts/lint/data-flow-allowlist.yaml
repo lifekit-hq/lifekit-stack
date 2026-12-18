@@ -32,8 +32,6 @@ stores:
     remove_by: 2027-02-26
 
 units:
-  - unit: scripts/fleet-publisher/lifekit-fleet-publisher.service
-    remove_by: 2027-02-26
   - unit: scripts/identity-backup/lifekit-identity-backup.service
     remove_by: 2027-02-26
   - unit: scripts/ledger-drift/lifekit-ledger-drift.service
@@ -53,8 +51,6 @@ units:
   - unit: scripts/scout/lifekit-scout.service
     remove_by: 2027-02-26
   - unit: scripts/sync/memory-sync.service
-    remove_by: 2027-02-26
-  - unit: scripts/vault-door/lifekit-vault-door-bridge.service
     remove_by: 2027-02-26
   - unit: scripts/yt-tunnel/yt-relay.service
     remove_by: 2027-02-26
@@ -107,20 +103,10 @@ rows:
       the vault's agents/kit/memory); needs a row (issue 801)
     remove_by: 2027-02-26
   # The host units' contracts (scripts/<dir>/data-contract.md), issue 801.
-  - store: kit-held
-    path: ~/.local/state/lifekit-kit-held
-    format: json
-    reason: the retired kit_held.py's seen requests and filed record (fleet-publisher still reads it until it is retired)
-    remove_by: 2027-02-26
   - store: kit-relay
     path: ~/.local/state/lifekit-kit-relay
     format: files
     reason: kit-relay's sent request ids and locks (lifekit-expiry-inbox writes them)
-    remove_by: 2027-02-26
-  - store: fleet-publisher-cache
-    path: ~/.local/state/lifekit-fleet-publisher
-    format: json, txt
-    reason: the fleet publisher's cadence stamps and caches
     remove_by: 2027-02-26
   - store: identity-backups
     path: /srv/openclaw/backups/identity
@@ -148,14 +134,10 @@ rows:
     path: <home>/data/scout
     reason: the row's path written as a firstmate home, as the unit names it
     remove_by: 2027-02-26
-  - store: fm-ledger
-    path: <home>/state/fleet-ledger-archive
-    reason: the monthly gzip archive of the ledger (lifekit-fleet-ledger-rotate.sh)
-    remove_by: 2027-02-26
   - store: fm-deliverables
     path: <home>/data/<task>/.lavish/board.html
     format: html
-    reason: the call board the fleet publisher renders when FLEET_LAVISH_AXI is set
+    reason: the call board firstmate-worker's contract (dsdevq/fleet-policy) still declares; drop it once that line goes
     remove_by: 2027-02-26
   - store: learnharness-copy
     path: /var/lib/lifekit/learnharness

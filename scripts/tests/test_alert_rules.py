@@ -73,7 +73,15 @@ def test_no_rule_is_paused():
 
 def test_retired_rule_is_deleted_not_provisioned():
     deleted = {r["uid"] for r in DOC["deleteRules"]}
-    for uid in ("container-memory-near-limit", "root-filesystem-readonly"):
+    for uid in (
+        "container-memory-near-limit",
+        "root-filesystem-readonly",
+        "fleet-summary-stale",
+        "fleet-summary-invalid",
+        "fleet-summary-invalid-24h",
+        "scout-judge-behind",
+        "inbox-notes-stalled",
+    ):
         assert uid not in RULES
         assert uid in deleted
 
@@ -112,20 +120,6 @@ def test_rules_only_reference_real_metrics():
             "warning",
             "gt",
             9 * 86400,
-        ),
-        (
-            "fleet-summary-stale",
-            "fleet_summary_generated_timestamp_seconds",
-            "warning",
-            "gt",
-            900,
-        ),
-        (
-            "fleet-summary-invalid",
-            "fleet_summary_valid",
-            "warning",
-            "lt",
-            1,
         ),
         (
             "finance-retention-stale",
@@ -1226,14 +1220,9 @@ def test_claude_code_off_setup_token_rule_fires_off_the_token(status, fires):
         assert code == 0, output
 
 
-# --- the fleet decay alerts (issue 793) ----------------------------------------
+# --- the readiness alert (issue 793) ----------------------------------------
 
-DECAY = (
-    "service-not-ready",
-    "scout-judge-behind",
-    "inbox-notes-stalled",
-    "fleet-summary-invalid-24h",
-)
+DECAY = ("service-not-ready",)
 POLICIES = (
     REPO / "compose/observability/grafana/provisioning/alerting/policies.yml.tmpl"
 )
@@ -1258,7 +1247,7 @@ def test_decay_rules_page_once_with_their_runbook_line(uid):
     assert rule["labels"] == {"severity": "critical"}
     assert rule["noDataState"] == "OK"
     description = rule["annotations"]["description"]
-    assert 'docs/runbook.md "Fleet decay alerts"' in description
+    assert 'docs/runbook.md "Readiness alert"' in description
     assert f'"{uid}"' in description
 
 
@@ -1328,56 +1317,3 @@ def test_decay_rules_reach_telegram_and_repeat_no_sooner_than_4h():
 def test_service_not_ready_fires_after_30_minutes(values, eval_time, fires):
     series = 'lifekit_ready{project="compose",service="notify-relay"}'
     assert decay_fires("service-not-ready", [(series, values)], eval_time) is fires
-
-
-@pytest.mark.parametrize(
-    ("values", "eval_time", "fires"),
-    [
-        ("1.5x20", "10m", False),
-        ("2.5x20", "10m", True),  # the 2026-11-30 case: 3 days behind
-        ("3x10 0x10", "15m", False),  # judged again: resolved
-        ("3x10 stale 3x10", "11m", True),  # one publish run dropped the series
-    ],
-)
-def test_scout_judge_behind_fires_past_two_days(values, eval_time, fires):
-    assert (
-        decay_fires(
-            "scout-judge-behind", [("fleet_scout_judge_lag_days", values)], eval_time
-        )
-        is fires
-    )
-
-
-WEEK = 7 * 86400
-
-
-@pytest.mark.parametrize(
-    ("values", "eval_time", "fires"),
-    [
-        (f"{WEEK - 3600}x20", "10m", False),
-        (f"{26 * 86400}x20", "10m", True),  # the 2026-11-30 case: 26 days
-        (f"{WEEK + 60}x10 0x10", "15m", False),  # acknowledged: resolved
-        (f"{WEEK + 60}x10 stale {WEEK + 60}x10", "11m", True),  # a dropped run
-    ],
-)
-def test_inbox_notes_stalled_fires_past_seven_days(values, eval_time, fires):
-    series = 'fleet_stalled_oldest_age_seconds{source="note"}'
-    assert decay_fires("inbox-notes-stalled", [(series, values)], eval_time) is fires
-
-
-@pytest.mark.parametrize(
-    ("values", "eval_time", "fires"),
-    [
-        ("1x100 0x1500", "1000m", False),  # 15 h invalid: the warning's
-        ("1x100 0x1500", "1560m", True),  # 24 h and more
-        ("1x100 0x1500 1x10", "1605m", False),  # valid again: resolved
-        ("_x100 0x1500", "1500m", False),  # a series under a day old
-    ],
-)
-def test_fleet_summary_invalid_pages_after_a_day(values, eval_time, fires):
-    assert (
-        decay_fires(
-            "fleet-summary-invalid-24h", [("fleet_summary_valid", values)], eval_time
-        )
-        is fires
-    )

@@ -97,18 +97,20 @@ The repo owns one block of the owner's prompt: the week's LeetCode count, read w
 
 Runs as: kit
 
-The repo owns one removal from the owner's prompt (the retired day check); it adds no
-read and no write. No store.
+The repo owns two removals from the owner's prompt: the retired day check, and step 5
+(Fleet and week), whose only call is relay.sh status. The week sheet pointer came with
+that call and goes with it. It adds no read and no write. No store.
 
 ## today-brief
 
 Runs as: kit
 
-The repo owns the fleet step of the owner's prompt, which reads the fleet view.
+The repo owns the Google calendar and mail rule of the owner's prompt and takes out
+the retired Fleet step (`relay.sh status`, the fleet view) with its outcome and
+problems lines; the brief reads no fleet view.
 
 ### Reads
 
 | Store | Path | Format |
 | --- | --- | --- |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json |
-| fleet-view | `/var/lib/lifekit-fleet` | fleet-status-page.v1 |

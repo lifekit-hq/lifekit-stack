@@ -57,6 +57,17 @@ deleteRules:
     uid: host-group-over-budget
   - orgId: 1
     uid: burst-pool-over-budget
+  # No writer is left for these series: deleteRules drops these uids on reload.
+  - orgId: 1
+    uid: fleet-summary-stale
+  - orgId: 1
+    uid: fleet-summary-invalid
+  - orgId: 1
+    uid: fleet-summary-invalid-24h
+  - orgId: 1
+    uid: scout-judge-behind
+  - orgId: 1
+    uid: inbox-notes-stalled
 
 groups:
   - orgId: 1
@@ -2105,153 +2116,6 @@ groups:
     folder: lifekit
     interval: 1m
     rules:
-      - uid: fleet-summary-stale
-        title: fleet summary is stale
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              refId: A
-              # Age of the oldest fleet home's own summary (its generated_epoch,
-              # copied by scripts/fleet-publisher/, which rewrites fleet.prom
-              # every minute). A fleet home refreshes its summary on its watch loop
-              # within a minute or two, so 15 minutes is a dead loop. A dead
-              # publisher stops the fleet.prom mtime instead, which the
-              # textfile-collector-stale rule catches.
-              expr: time() - fleet_summary_generated_timestamp_seconds
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              refId: B
-              type: reduce
-              expression: A
-              reducer: last
-              settings: {mode: dropNN}
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              refId: C
-              type: threshold
-              expression: B
-              conditions:
-                - evaluator: {type: gt, params: [900]}
-        # Only boxes that run the publisher have the series; a vanished
-        # series is the publisher's or node-exporter's rule to report.
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: "the fleet summary has not been refreshed for over 15 minutes"
-          description: >-
-            fleet_summary_generated_timestamp_seconds is {{ humanizeDuration $values.B.Value }} old: a fleet
-            home's watch loop that rewrites home-summary.json has stopped, so the dashboard's fleet view is
-            showing a frozen picture. fleet_home_summary_generated_timestamp_seconds{home} names the home;
-            check that home's watch loop, then
-            `journalctl -u lifekit-fleet-publisher.service` and `systemctl list-timers` on the box.
-
-      - uid: fleet-summary-invalid
-        title: fleet summary is invalid
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              refId: A
-              # fleet_summary_valid is 0 when any home's own summary calls itself
-              # invalid (scripts/fleet-publisher/). The 30m minimum rides out a
-              # single bad minute and keeps the alert up for 30m after recovery.
-              expr: min_over_time(fleet_summary_valid[30m])
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              refId: B
-              type: reduce
-              expression: A
-              reducer: last
-              settings: {mode: dropNN}
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              refId: C
-              type: threshold
-              expression: B
-              conditions:
-                - evaluator: {type: lt, params: [1]}
-        # Only boxes that run the publisher have the series; a vanished
-        # series is the publisher's or node-exporter's rule to report.
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: "the fleet summary has called itself invalid for 30 minutes"
-          description: >-
-            fleet_summary_valid has been 0: a fleet home's own summary says it is invalid, so the fleet
-            page is showing a picture its source does not vouch for. Open the fleet page: each home's row
-            under homes carries the reason, and fleet_home_summary_invalid_reason{home,kind} names the
-            home and the kind (e.g. orphan_in_flight). The cause is that home's state, fixed in the home.
-
-      - uid: fleet-summary-invalid-24h
-        title: fleet summary has been invalid for a day
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              refId: A
-              # The fleet decay alerts (issue 793), part 1 of 4: fleet-summary-invalid
-              # promoted to a page once the summary has been invalid for 24 h. The
-              # window holds the duration, so a Grafana reload (every deploy) does not
-              # restart a `for` clock; the offset clause needs the series a day old, so
-              # a publisher installed today cannot page.
-              expr: max_over_time(fleet_summary_valid[24h]) and fleet_summary_valid offset 24h
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              refId: B
-              type: reduce
-              expression: A
-              reducer: last
-              settings: {mode: dropNN}
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              refId: C
-              type: threshold
-              expression: B
-              conditions:
-                - evaluator: {type: lt, params: [1]}
-        # Only boxes that run the publisher have the series; a vanished one is
-        # fleet-summary-stale's to report.
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: "the fleet summary has been invalid for 24 hours"
-          description: >-
-            fleet_summary_valid has not been 1 once in 24 hours: the fleet page has shown a picture its
-            source does not vouch for all day. fleet_home_summary_invalid_reason{home,kind} names the home
-            and kind; the fix is that home's state. Runbook: docs/runbook.md "Fleet decay alerts", line
-            "fleet-summary-invalid-24h".
-
       - uid: service-not-ready
         title: a service has not been ready for 30 minutes
         condition: C
@@ -2261,7 +2125,7 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              # Part 2 of 4. lifekit_ready{project,service} is the readiness probe
+              # lifekit_ready{project,service} is the readiness probe
               # (scripts/ready-gauge/, every 5 min): GET of each service's declared
               # lifekit.contract.ready path, 0 also for a stopped container. The 30m
               # maximum is 0 only when no probe in 30 minutes answered; the offset
@@ -2300,104 +2164,8 @@ groups:
             {{ $labels.service }} in compose project {{ $labels.project }} did not answer its
             lifekit.contract.ready path with a 2xx in any probe for 30 minutes (stopped, or up and
             answering an error such as 503). Check `docker ps -a` and the service's logs, then curl the
-            ready path on its container address. Runbook: docs/runbook.md "Fleet decay alerts", line
+            ready path on its container address. Runbook: docs/runbook.md "Readiness alert", line
             "service-not-ready".
-
-      - uid: scout-judge-behind
-        title: the scout judge is more than 2 days behind
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              refId: A
-              # Part 3 of 4. fleet_scout_judge_lag_days (scripts/fleet-publisher/): days
-              # since the oldest announced scout day newer than the newest judged day
-              # was announced, 0 when the judge is current; absent when the judge is
-              # not read. The 15m window rides out a publish run that drops the series,
-              # so a failed run neither resolves nor re-pages.
-              expr: last_over_time(fleet_scout_judge_lag_days[15m])
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              refId: B
-              type: reduce
-              expression: A
-              reducer: last
-              settings: {mode: dropNN}
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              refId: C
-              type: threshold
-              expression: B
-              conditions:
-                - evaluator: {type: gt, params: [2]}
-        # No series: the publisher does not read the scout (FLEET_SCOUT_STATE /
-        # FLEET_SCOUT_JUDGE unset or unreadable); the fleet page names the reason.
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'the scout judge is {{ printf "%.1f" $values.B.Value }} days behind its daily fetch'
-          description: >-
-            An announced scout day has waited more than 2 days for its judgement, so the scout's
-            candidates are piling up unread. Check the judging home's watch loop and its scout-judge task,
-            then data/scout/judged.tsv. Runbook: docs/runbook.md "Fleet decay alerts", line
-            "scout-judge-behind".
-
-      - uid: inbox-notes-stalled
-        title: an fm-inbox note has waited over 7 days
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              refId: A
-              # Part 4 of 4. fleet_stalled_oldest_age_seconds{source="note"}
-              # (scripts/fleet-publisher/): the age of the oldest fm-inbox note past
-              # inbox.hours (fleet-stalled.json), 0 when none is; fleet_stalled_items
-              # {source="note"} counts them. The 15m window rides out a publish run
-              # that drops the series.
-              expr: last_over_time(fleet_stalled_oldest_age_seconds{source="note"}[15m])
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              refId: B
-              type: reduce
-              expression: A
-              reducer: last
-              settings: {mode: dropNN}
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              refId: C
-              type: threshold
-              expression: B
-              conditions:
-                - evaluator: {type: gt, params: [604800]}
-        # No series: an fm-inbox is unreadable; the fleet page names it.
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: "the oldest unacknowledged fm-inbox note is {{ humanizeDuration $values.B.Value }} old"
-          description: >-
-            fm-inbox notes are waiting unacknowledged and the oldest has waited over 7 days; the fleet
-            page's stalled list names each note and home. Acknowledge (move to handled/) or act on them.
-            Runbook: docs/runbook.md "Fleet decay alerts", line "inbox-notes-stalled".
 
       - uid: grafana-notification-delivery-failing
         title: Grafana alert notification delivery is failing

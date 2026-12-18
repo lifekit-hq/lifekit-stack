@@ -427,6 +427,40 @@ def test_an_evening_note_without_one_day_check_line_is_left_alone(tmp_path, mess
     assert box.writes() == []
 
 
+EVENING_FLEET = (
+    "Evening note.\n\nGather:\n"
+    "5. Fleet and week: run `sh /home/node/.openclaw/agents/kit/workspace/"
+    "skills/secondmate-relay/relay.sh status` (read-only, send no relay note, "
+    "never ask_user). Keep only the number of open calls and the week sheet "
+    "pointer if present.\n\n"
+    'Note format: "## Plan" (blocks).'
+)
+EVENING_FLEET_WEEK = (
+    "Evening note.\n\nGather:\n"
+    "5. Week: keep the week sheet pointer if present.\n\n"
+    'Note format: "## Plan" (blocks).'
+)
+EVENING_FLEET_FIXED = "Evening note.\n\nGather:\n\n" 'Note format: "## Plan" (blocks).'
+
+
+@pytest.mark.parametrize("message", [EVENING_FLEET, EVENING_FLEET_WEEK])
+def test_apply_takes_the_fleet_and_week_step_out_of_the_evening_note(tmp_path, message):
+    # Two shapes reach the live gateway: main's step 5 calls relay.sh status, and
+    # the earlier fix left a line that kept only the week sheet pointer. The
+    # pointer came with the retired call, so both shapes lose the whole step.
+    box = evening_box(tmp_path, message)
+    r = box.run("--check")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert table(r)["evening-plan-note"][0] == "drift"
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    payload = box.jobs()["evening-plan-note"]["payload"]
+    assert payload["message"] == EVENING_FLEET_FIXED
+    (tmp_path / "again").mkdir()
+    again = evening_box(tmp_path / "again", EVENING_FLEET_FIXED)
+    assert again.run("--check").returncode == 0
+
+
 # --- the check cannot run ---------------------------------------------------------
 
 
@@ -620,3 +654,84 @@ def test_no_command_row_runs_on_a_20_s_cap(tmp_path):
     )
     state, detail = table(box.run(script=CHECK))["leetcode-daily"]
     assert state == "drift" and "timeoutSeconds differs" in detail
+
+
+# --- today-brief: a prompt from before the status verb was retired ------------
+
+
+def _today_brief_patch():
+    rows = reconcile.load_manifest()["jobs"]
+    return next(j for j in rows if j["name"] == "today-brief")["turn"]["message_patch"]
+
+
+def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_path):
+    # The prompt as it stood on main: the Fleet step (line 6) carried the Google
+    # rule, the outcome and problems lines, and the fleet sentence took the
+    # place of the NO_REPLY sentence at the end. The fix must take the fleet
+    # texts out, keep the Google rule and the lines before and after, and leave
+    # the reply rule back in place.
+    t = reconcile.repo_text
+    base = "scripts/cron/messages/today-brief/"
+    old = (
+        "Today brief (Kit).\n\n"
+        "5. PRs: `gh search prs --owner lifekit-hq`.\n"
+        "6. Fleet: run `sh /home/node/.openclaw/agents/kit/workspace/skills/"
+        "secondmate-relay/relay.sh status` (read-only). "
+        + t(base + "google-rule.md")
+        + t(base + "retired-outcome.md")
+        + t(base + "retired-problems.md")
+        + "\n7. Plan: write the day.\n\n"
+        "Message (Telegram, max 12 lines before the fleet section, no preamble, "
+        "no closing line, bullets only):\nLine 1: today.\n\n"
+        + t("scripts/cron/messages/today-brief/retired-fleet.md")
+    )
+    new, why = reconcile.patch_message(
+        old, _today_brief_patch(), {"model": "m", "live": {}}
+    )
+    assert why == "" and new is not None, why
+    assert t(base + "google-rule.md") in new
+    assert "7. Plan: write the day." in new and "Line 1: today." in new
+    assert (
+        "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
+        in new
+    )
+    assert (
+        "Message (Telegram, max 12 lines, no preamble, no closing line, bullets only):"
+        in new
+    )
+    for gone in ("relay.sh status", "Fleet", "fleet", "Decision outcome", "Problems:"):
+        assert gone not in new, gone
+    again, why = reconcile.patch_message(
+        new, _today_brief_patch(), {"model": "m", "live": {}}
+    )
+    assert again == new and why == ""
+
+
+def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tmp_path):
+    # The live row as the earlier fix left it: the Google rule sits unnumbered
+    # between step 5 and step 7, so the brief has no step 6. The fix numbers it.
+    t = reconcile.repo_text
+    rule = t("scripts/cron/messages/today-brief/google-rule.md")
+    old = (
+        "Today brief (Kit).\n\n"
+        "5. PRs: `gh search prs --owner lifekit-hq`.\n"
+        + rule.replace("6. Never call", "Never call", 1)
+        + "7. Plan: write the day.\n\n"
+        "Message (Telegram, max 12 lines before the fleet section, no preamble, "
+        "no closing line, bullets only):\nLine 1: today.\n"
+        "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, "
+        "reply exactly NO_REPLY.\n"
+    )
+    new, why = reconcile.patch_message(
+        old, _today_brief_patch(), {"model": "m", "live": {}}
+    )
+    assert why == "" and new is not None, why
+    assert (
+        new.index("5. PRs")
+        < new.index("6. Never call")
+        < new.index("7. Plan: write the day.")
+    )
+    again, why = reconcile.patch_message(
+        new, _today_brief_patch(), {"model": "m", "live": {}}
+    )
+    assert again == new and why == ""

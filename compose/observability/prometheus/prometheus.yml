@@ -162,14 +162,6 @@ scrape_configs:
           claude_quota_resets_at_seconds|\
           claude_quota_runway_seconds|\
           claude_quota_runway_status|\
-          fleet_decisions_open|\
-          fleet_oldest_decision_age_seconds|\
-          fleet_scout_judge_lag_days|\
-          fleet_stalled_oldest_age_seconds|\
-          fleet_summary_generated_timestamp_seconds|\
-          fleet_summary_valid|\
-          fleet_usage_limit_events_1h|\
-          fleet_workers|\
           host_group_memory_bytes|\
           host_unit_active|\
           host_unit_failed|\

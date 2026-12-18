@@ -185,7 +185,6 @@ def box(tmp_path):
     fake = tmp_path / "docker"
     fake.write_text(FAKE_DOCKER)
     fake.chmod(0o755)
-    pc = tmp_path / "pc-summary.json"
     # No actor smokes unless a test writes some (test_write_contract_*).
     smokes = tmp_path / "write-smokes.json"
     smokes.write_text("[]")
@@ -199,7 +198,6 @@ def box(tmp_path):
                 "STATE_DIR": str(state),
                 "DOCKER": str(fake),
                 "CAPABILITY_GAUGE": str(PY),
-                "CAPABILITY_PC_SUMMARY": str(pc),
                 "CAPABILITY_WRITE_SMOKES": str(smokes),
                 "CAPABILITY_UNIT_RESULTS": str(tmp_path / "unit-results.json"),
                 **(env or {}),
@@ -222,7 +220,7 @@ def box(tmp_path):
                 rows[labels["capability"].strip('"')] = value
         return rows
 
-    return run, gauges, pc, state, out
+    return run, gauges, state, out
 
 
 LIVE = {
@@ -241,7 +239,6 @@ def test_every_live_capability_reads_1_and_gaps_are_declared_only(box):
     assert gauges() == LIVE
     declared = gauges("lifekit_capability_declared")
     assert set(declared) == set(LIVE) | {
-        "browser-pc",
         "browser-node",
         "computer-use",
         "image-generation",
@@ -250,7 +247,7 @@ def test_every_live_capability_reads_1_and_gaps_are_declared_only(box):
 
 
 def test_the_browser_tab_is_closed_and_a_wrong_page_is_a_defect(box):
-    run, gauges, _, state, _ = box
+    run, gauges, state, _ = box
     spec = healthy_box()
     spec["openclaw"]["browser --json snapshot --target-id T1"] = [0, "captcha"]
     run(spec)
@@ -445,33 +442,8 @@ def test_a_slow_transcription_within_the_voice_budget_reads_1(box):
     assert gauges()["voice-relay"] == "0"
 
 
-def test_pc_browser_reads_the_pc_home_report(box):
-    run, gauges, pc, *_ = box
-    now = time.time()
-    row = {"capability": "browser-pc", "mechanism": "chrome-devtools"}
-    pc.write_text(
-        json.dumps({"capabilities": [{**row, "ok": True, "checked_epoch": now}]})
-    )
-    run(healthy_box())
-    assert gauges()["browser-pc"] == "1"
-    pc.write_text(
-        json.dumps({"capabilities": [{**row, "ok": False, "checked_epoch": now}]})
-    )
-    run(healthy_box())
-    assert gauges()["browser-pc"] == "0"
-    stale = now - 2 * 86400
-    pc.write_text(
-        json.dumps({"capabilities": [{**row, "ok": True, "checked_epoch": stale}]})
-    )
-    run(healthy_box())
-    assert gauges()["browser-pc"] == "0"
-    pc.write_text(json.dumps({"workers": []}))
-    run(healthy_box())
-    assert "browser-pc" not in gauges()
-
-
 def test_docker_failure_keeps_the_previous_file(box):
-    run, gauges, _, state, out = box
+    run, gauges, state, out = box
     run(healthy_box())
     (state / "_broken").write_text("")
     run(healthy_box(), expect=1)
@@ -480,7 +452,7 @@ def test_docker_failure_keeps_the_previous_file(box):
 
 
 def test_no_secret_reaches_the_command_line(box):
-    run, _, _, state, _ = box
+    run, _, state, _ = box
     run(healthy_box())
     calls = (state / "_calls").read_text()
     assert "Bearer" not in calls and "TOKEN" not in calls

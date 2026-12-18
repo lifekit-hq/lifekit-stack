@@ -17,8 +17,8 @@
 # host components report reads the stamps again. The order follows the deploy's
 # OpenClaw phases (plugin files, shared skills, agents, persona blocks), then
 # the cron rows: skills (every declared skill, secondmate-relay among them, under
-# the one `skills` stamp) before today-brief-fleet (the brief runs its
-# relay.sh), and kit-cron-models last so it pins every Kit row the others edit.
+# the one `skills` stamp) before the cron rows, and kit-cron-models last so it
+# pins every Kit row the others edit.
 
 # The deploy account's Claude Code home and the workspace pointers
 claude-home
@@ -35,7 +35,6 @@ answer-shape
 
 # Cron rows declared from the repo
 finance-pulse
-today-brief-fleet
 leetcode-daily
 goal-checkin-solved
 learnclaw-morning
