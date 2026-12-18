@@ -7,7 +7,7 @@
 // for any reason the item is written to the local intake spool and the agent
 // still gets a receipt (`spool:<key>`), so a failed hand-off is never the
 // owner's work. A service retries the spool every ten minutes in the gateway;
-// spool.mjs runs the same retry and prints the count that `spool.mjs count` shows.
+// spool.mjs runs the same retry, and `spool.mjs count` prints what is still pending.
 // The logic lives in door.js.
 
 import { count, file, retry } from "./door.js";
