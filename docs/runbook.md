@@ -7,13 +7,41 @@ Operational guide. How to update, roll back, back up, and recover when things br
 ## Updating OpenClaw
 
 The OpenClaw version is the `FROM` tag in `compose/openclaw-gateway/Dockerfile`
-and nothing else. Dependabot (`.github/dependabot.yml`) watches that tag on
-ghcr and opens a `chore(openclaw): bump ...` PR on Mondays, after a 7-day
-cooldown so upstream's own hotfix cycle has landed. The loop:
+and nothing else. Dependabot does not bump it: its docker updater is off for
+this image, and `.github/dependabot.yml` keeps only the npm pins. A bump is a
+PR we make by hand, under the channel rules below.
 
-1. Dependabot opens the PR. CI lint runs on it.
-2. Skim the upstream release notes it links. Merge (squash).
-3. The main-push deploy job runs `scripts/deploy.sh`: builds the new image,
+### Channel
+
+The gateway follows OpenClaw's **extended-stable** channel, the long-term
+release: its ghcr tags are `2026.M.33` and up (the December release is
+`2026.12.33`, about mid-January), a month behind the weekly stable line, with
+security fixes kept. The npm dist-tag `extended-stable` is the channel's head,
+and an Infinitary automation rule on OpenClaw's GitHub releases
+(`release_published` on `openclaw/openclaw`) files a bump task when that tag is
+newer than the `FROM` tag.
+
+Until the first extended-stable move, the gateway stays on the stable line
+(`2026.12.14` is the current pin). Never move to a tag older than the current
+`FROM`: `2026.11.33` is extended-stable but older than the 2026.12.x line, so it
+is never a bump target.
+
+### Bump loop
+
+1. Pick the target: the newest tag on the channel that passes the rehearsal
+   below. Read its release notes.
+2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 restores Kit's web
+   search: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
+3. Rehearse. `scripts/rehearse-openclaw-bump.sh` builds the image from the repo
+   and runs `doctor --fix` on a copy of the live state; it must end green, and
+   the live state is not touched. Then rerun the proof asks saved in the vault
+   against that image. Any failure is a blocker for the bump.
+4. Open the PR, let CI lint it, merge (squash). The main-push deploy job ships
+   it, as below.
+
+The deploy then does:
+
+1. The main-push deploy job runs `scripts/deploy.sh`: builds the new image,
    and because the version changed: tags the running image as
    `lifekit-openclaw:prev` (the [one-rollback rule](#the-one-rollback-rule)),
    stops the gateway, writes a config-only archive
@@ -23,7 +51,7 @@ cooldown so upstream's own hotfix cycle has landed. The loop:
    state (config rewrite, SQLite migrations, official-plugin re-pin), then
    recreates the gateway and runs `openclaw doctor`, `health`,
    `channels status`. Read that log.
-4. deploy.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
+2. deploy.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
    overrides) in a throwaway `deploy-smoke-<agent>` session - one turn per
    runtime, and every agent is Claude-primary since the 2026-09-16 all-agents
    switch (see the smoke-turn comment in `scripts/deploy-openclaw.sh`; the live
@@ -38,7 +66,7 @@ cooldown so upstream's own hotfix cycle has landed. The loop:
    official plugin matches the core version afterwards (one update attempt,
    then a red run). First real Telegram message + first cron run remain the
    final word.
-5. Last, it runs the read-only post-upgrade smoke check
+3. Last, it runs the read-only post-upgrade smoke check
    (`scripts/upgrade-smoke/openclaw.sh --expect-version <new>`, and
    `claude-code.sh --no-call` inside the gateway when the Claude Code pin
    moved) and prints its `upgrade-smoke <pillar>: PASS|FAIL` line. A FAIL
@@ -50,9 +78,6 @@ container. The install is an npm package baked into the image (no git
 checkout, so the UI refuses it), and anything it did install would be gone
 on the next container recreate while the Dockerfile still says the old
 version. The image is the unit of deployment.
-
-To force a version by hand (skip the Dependabot wait): edit the `FROM` tag,
-open a PR, merge. Same path, same checks.
 
 The agent CLIs (`claude`, `clawhub`, `summarize`)
 are baked into the same image at the exact versions in `compose/openclaw-gateway/package.json`;
@@ -151,31 +176,22 @@ bash scripts/deploy.sh
 
 ### Claude WebSearch on workspace-confined agents
 
-Kit searches the web with Claude Code's own `WebSearch`, with no OpenClaw search provider (#1034),
-and Kit's file tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw
-2026.12.2 removes every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined
-agent's turns, so Kit had no web search; 2026.12.13 and upstream main do the same, and upstream's
-sandbox exception (openclaw/openclaw#223818) does not cover workspace-only agents (asked in
-openclaw/openclaw#224733).
-`compose/openclaw-gateway/keep-native-websearch.py` edits the built code in the image so a confined
-turn keeps `WebSearch` alone. Restricted senders, delegated runs and turns with a tool cap (the
-ai-brief row's `read`) still keep none, and OpenClaw's own filter still drops `WebSearch` where the
-agent's policy denies `web_search`, search is off or an OpenClaw provider is set. Only Claude Code's
-tool list changes: OpenClaw's file tools stay confined.
+Kit's web search is Claude Code's own `WebSearch`, with no OpenClaw search provider (#1034). Kit's file
+tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw 2026.12.2 removes
+every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined agent's turns, so Kit has
+no web search. The image carries no patch for this: the 2026.12.14 bump dropped
+`compose/openclaw-gateway/keep-native-websearch.py`. Its built code also refuses a confined
+claude-cli turn whose native tool list is only `WebSearch` unless the agent remembers native runtime
+consent, and Kit's config has none, so keeping the patch would risk every confined Kit turn.
 
-An OpenClaw bump that moved that code fails the image build with
-`keep-native-websearch: ... re-port or drop the patch for this OpenClaw version` (in the bump PR's
-rehearsal, or in the deploy). Then:
-
-1. If the new version keeps `WebSearch` on workspace-only turns, delete the script, its Dockerfile
-   step, `scripts/tests/test_keep_native_websearch.py` and its fixture.
-2. Otherwise re-port it: copy the new selection block from `dist/prepare.runtime-*.mjs` into
-   `scripts/tests/fixtures/`, update the script's `CONDITION` and `KEEP_WEBSEARCH`, and run the test.
-
-After a deploy that rebuilds the image, one Kit search on Telegram must show a `WebSearch` call
-in Kit's Claude Code transcript (`/home/node/.claude/projects/-home-node--openclaw-agents-kit-workspace/`
-in the gateway), and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open
-`openclaw.json`) must still answer `REFUSED`.
+Kit's confined turns have no web search until the first stable release that carries upstream's fix,
+openclaw/openclaw#225087. Neither 2026.12.14 nor 2026.12.15-beta.3 carries it.
+That release is the next bump to take. The extended-stable rule above fires only on an extended-stable move, so a stable release carrying #225087
+needs its own Infinitary automation rule on the same `release_published` trigger for openclaw/openclaw. It files
+a bump task when a stable release carries #225087. The first mate creates that rule after merge.
+Until then, a Kit search on Telegram shows no `WebSearch` call,
+and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open `openclaw.json`) must still
+answer `REFUSED`.
 
 ### The diagnostics-prometheus plugin
 
@@ -899,7 +915,7 @@ image tag and compose env changed, recreates the gateway once.
 - Web search is Claude Code's native `WebSearch`: no provider is pinned
   (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
   `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
-  native search. Kit keeps it under its workspace confinement only through an image patch
+  native search. Kit has none under its workspace confinement until a stable carries openclaw/openclaw#225087
   ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)). `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
   entries are dropped (`null`): `codex` and `browser-automation` were enabled but never in
   `plugins.allow`, so they never loaded, and dropping keeps today's behaviour (`codex` stays out
