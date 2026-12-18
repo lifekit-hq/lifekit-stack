@@ -3,8 +3,8 @@
 # parses *.yml in this directory, so the .tmpl sits here harmlessly.
 #
 # Alert delivery goes to Telegram DIRECTLY from Grafana — not through
-# notify-relay — so a dead relay cannot swallow the one alarm that says devclaw
-# is dead. $TELEGRAM_BOT_TOKEN is expanded by Grafana from the container
+# notify-relay — so a dead relay cannot swallow the critical alarms.
+# $TELEGRAM_BOT_TOKEN is expanded by Grafana from the container
 # environment (compose maps DEVCLAW_BOT_TOKEN, falling back to the main bot).
 apiVersion: 1
 
