@@ -38,8 +38,9 @@ This job is the mechanical safety net behind it. Once a day it:
      kept.
 
 It never sends a chat message and never writes an agent's memory: a false
-positive costs one line in the state file. A receipt it cannot check (gh
-erroring, the Infinitary app closed or its Inbox off, a receipt file unreadable) counts as a receipt and is reported in
+positive costs one line in the state file and one filing through the intake
+door. A receipt it cannot check (gh erroring, the Infinitary app closed or its
+Inbox off, a receipt file unreadable) counts as a receipt and is reported in
 `errors`.
 
 A day is processed once its chats were read and every extraction and filing of

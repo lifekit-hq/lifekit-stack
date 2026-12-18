@@ -639,7 +639,7 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
     t = reconcile.repo_text
     base = "scripts/cron/messages/today-brief/"
     old = (
-        "Today brief for Denys (Kit).\n\n"
+        "Today brief (Kit).\n\n"
         "5. PRs: `gh search prs --owner lifekit-hq`.\n"
         "6. Fleet: run `sh /home/node/.openclaw/agents/kit/workspace/skills/"
         "secondmate-relay/relay.sh status` (read-only). "
@@ -648,7 +648,7 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
         + t(base + "retired-problems.md")
         + "\n7. Plan: write the day.\n\n"
         "Message (Telegram, max 12 lines before the fleet section, no preamble, "
-        "no closing line):\nLine 1: today.\n\n"
+        "no closing line, bullets only):\nLine 1: today.\n\n"
         + t("scripts/cron/messages/today-brief/retired-fleet.md")
     )
     new, why = reconcile.patch_message(
@@ -661,7 +661,7 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
         "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
         in new
     )
-    assert "Message (Telegram, max 12 lines, no preamble, no closing line):" in new
+    assert "Message (Telegram, max 12 lines, no preamble, no closing line, bullets only):" in new
     for gone in ("relay.sh status", "Fleet", "fleet", "Decision outcome", "Problems:"):
         assert gone not in new, gone
     again, why = reconcile.patch_message(

@@ -6,8 +6,8 @@
 // Prints, compactly, what the digest turn used to gather by hand: the open
 // ledger entries, default needs-you/open.json under the current directory,
 // oldest first, with their options already lettered. It reads only and sends
-// nothing. The model keeps the judgment calls (call vs to-do, the mail
-// section) and writes the message. A failed read prints one line starting
+// nothing. The model keeps the judgment calls (the mail section) and
+// writes the message. A failed read prints one line starting
 // 'needs-you digest failed:' and still exits 0, so the turn reports it as the
 // prompt says.
 import { existsSync, readFileSync } from "node:fs";

@@ -237,7 +237,7 @@ jobs:
   # The owner's prompt: the repo owns the Google calendar and mail rule (the
   # brief's only live source) and the light context. The Fleet step (line 6),
   # its outcome and problems lines and its closing sentence were firstmate's
-  # status page, retired with relay.sh status (issue 1038 family); a fix takes
+  # status page, retired with relay.sh status; a fix takes
   # them out and restores the NO_REPLY sentence. A fix is applied only when
   # every text it replaces occurs once and the result carries the lines; a
   # prompt none fits is drift that needs the lines placed by hand.
@@ -262,8 +262,7 @@ jobs:
               - {line: "6. Fleet:", new: "{{file:scripts/cron/messages/today-brief/google-rule.md}}\n"}
           - replace: [{old: *outcome, new: ""}, {old: *problems, new: ""}]
           - replace: [{old: *fleet, new: *no-reply}]
-          - replace:
-              - {line: "Message (Telegram", new: "Message (Telegram, max 12 lines, no preamble, no closing line):"}
+          - replace: [{old: " before the fleet section", new: ""}]
 
   # The owner's prompt: the repo owns only the removal of the retired day check
   # (issue 1038): its step and its section in the note format. The step's line

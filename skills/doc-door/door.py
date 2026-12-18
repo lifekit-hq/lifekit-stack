@@ -13,8 +13,8 @@ them on the server and keep one cited report per document (SKILL.md).
                                           reports read in the last N days
                                           (default 30), and the totals
     door.py list --json                   one item envelope per open document,
-                                          as JSON (a status read: title
-                                          only, never the document or its mail)
+                                          as JSON (title only, never the
+                                          document or its mail)
     door.py check                         the scan job's gate: "DOOR idle" or "DOOR wake"
     door.py mail-check                    the mail reader's gate: "MAIL idle" or "MAIL wake"
     door.py mail-idle                     when mail-check last found nothing

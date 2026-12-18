@@ -1587,7 +1587,7 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 reader writes no text but its final reply, a mail section of under 1500 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
 The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: its first step runs `skills/secondmate-relay/needs-you-digest.mjs`
-(installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the call-versus-to-do judgment, the mail section and the final message.
+(installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the mail section and the final message.
 The digest, allowed only `read`, `exec` and `process` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
 them and nothing else does), reads that summary with
@@ -2604,7 +2604,7 @@ never waits only in a daily note, which no script reads. A reminder to Kit itsel
 The mechanical safety net behind the receipts block (lifekit-stack#687): once a day,
 `scripts/unrouted/unrouted.py` reads every agent's chat of each UTC day it has not yet
 processed, up to yesterday, and checks that each owner ask and each agent promise has a receipt. One with none is filed through
-the intake door and recorded in its state file. A false positive costs one line in that file: the job never sends a chat message, never writes an agent's memory
+the intake door and recorded in its state file. A false positive costs one filing and one line in that file: the job never sends a chat message, never writes an agent's memory
 and never messages the owner.
 
 - **Reading.** `scripts/unrouted/chats.mjs` runs in the gateway (`docker exec`, the

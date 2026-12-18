@@ -498,7 +498,7 @@ def probe_writes(
     return results
 
 
-def probe_all(docker: str, gateway: str | None, now: float) -> dict[Row, int]:
+def probe_all(docker: str, gateway: str | None) -> dict[Row, int]:
     """Row -> 1|0 for every applicable probed row of REGISTER; rows left out are gaps."""
     results: dict[Row, int] = {}
     gw = Gateway(docker, gateway) if gateway else None
@@ -596,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
     now = time.time()
     defs = write_smokes(args.write_smokes or None, REPO)
     try:
-        results = probe_all(args.docker, args.gateway or None, now)
+        results = probe_all(args.docker, args.gateway or None)
         writes = probe_writes(
             Gateway(args.docker, args.gateway) if args.gateway else None,
             defs,
