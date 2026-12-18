@@ -1145,7 +1145,9 @@ under an hour old. A line that fails stays pending for the next tick and fails t
 2. Rehearse one weekly run on a copy of the vault, as the admin account (below).
 3. `sudo bash /srv/lifekit-stack/scripts/vault-writer/install-vault-writer.sh`. It finds Claude
    Code as the admin account (`CLAUDE_BIN` overrides), installs the five units and enables both
-   timers.
+   timers. A re-run rewrites the units but leaves a timer that is already installed and disabled
+   (or masked) off, and says so (`scripts/lib/timers.sh`): a timer turned off stays off until
+   `sudo systemctl enable --now <timer>`.
 4. Remove the cron row (it was enabled, not paused, on 2026-12-15): save it with `docker exec "$GW" openclaw cron list --all --json | jq
    -c '.jobs[] | select(.name == "memory-vault-cleanup")' > ~/cron-retired-917.jsonl`, then `docker
    exec "$GW" openclaw cron rm <id>` ("Retired cron rows (issue 840)" has the pattern). The manifest
@@ -1181,7 +1183,8 @@ Kit's `needs_you.py list` under its `vault-` id. For the flush, `docker exec "$G
 `log-pending` item after a tick.
 
 **Rollback:** `sudo systemctl disable --now lifekit-vault-model-pass.timer
-lifekit-vault-log-flush.timer` (the owner-calls unit has no timer). Nothing else depends on them: the weekly audit keeps running and its
+lifekit-vault-log-flush.timer` (the owner-calls unit has no timer); a later installer run keeps
+them off. Nothing else depends on them: the weekly audit keeps running and its
 findings wait, and doc-door's log lines stay pending (`logged: false`, nothing lost).
 
 ### Data-flow lint

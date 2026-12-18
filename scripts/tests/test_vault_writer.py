@@ -10,7 +10,8 @@ records each listed call whose key is not yet settled in Kit's needs-you
 ledger, once, through kit.py and commits audits/m6-decided.json; the call shape
 the prompt gives passes its checks. kit.py reaches Kit only through
 the one production gateway (refusing two), and its dry run reaches nothing.
-The installer renders the units, the turn's unit hides the docker socket and
+The installer renders the units, enables a timer new to the host but never
+turns back on one already installed and disabled or masked, the turn's unit hides the docker socket and
 the user-manager bus and hands off to the owner-calls unit, and the pass's timer fires 20 minutes after
 the audit's on Sunday, London time.
 
@@ -521,6 +522,85 @@ def test_installer_needs_claude_code(tmp_path):
     units, res = run_installer(tmp_path, CLAUDE_BIN="relative/claude")
     assert res.returncode == 1 and "Claude Code not found" in res.stderr
     assert not (units / "lifekit-vault-model-pass.service").exists()
+
+
+MODEL_TIMER = "lifekit-vault-model-pass.timer"
+FLUSH_TIMER = "lifekit-vault-log-flush.timer"
+
+
+def fake_systemctl(tmp_path: Path, states: dict[str, str]) -> tuple[Path, Path]:
+    """A systemctl that logs every call and answers `is-enabled` from `states`
+    (a unit it does not know is not-found), exiting 0 only for enabled, as
+    systemctl does."""
+    log = tmp_path / "systemctl.log"
+    table = tmp_path / "systemctl.states"
+    table.write_text("".join(f"{u} {s}\n" for u, s in states.items()))
+    stub = tmp_path / "systemctl"
+    stub.write_text(
+        "#!/bin/bash\n"
+        f'echo "$*" >> "{log}"\n'
+        'if [ "$1" = is-enabled ]; then\n'
+        f'  state=$(awk -v u="$2" \'$1 == u {{print $2}}\' "{table}")\n'
+        '  echo "${state:-not-found}"\n'
+        '  [ "$state" = enabled ]\n'
+        "fi\n"
+    )
+    stub.chmod(0o755)
+    return stub, log
+
+
+def enables(log: Path) -> list[str]:
+    return [
+        line.removeprefix("enable --now ")
+        for line in log.read_text().splitlines()
+        if line.startswith("enable")
+    ]
+
+
+def test_a_first_install_enables_both_timers(tmp_path):
+    # Nothing installed yet: even a timer systemd would call disabled is new here.
+    stub, log = fake_systemctl(tmp_path, {MODEL_TIMER: "disabled"})
+    _, res = run_installer(tmp_path, SYSTEMCTL=str(stub))
+    assert res.returncode == 0, res.stderr
+    assert enables(log) == [f"{MODEL_TIMER} {FLUSH_TIMER}"]
+    assert "stays off" not in res.stdout
+
+
+@pytest.mark.parametrize("off_state", ["disabled", "masked"])
+def test_a_rerun_keeps_a_timer_that_was_turned_off(tmp_path, off_state):
+    units, res = run_installer(tmp_path)
+    assert res.returncode == 0, res.stderr
+    stub, log = fake_systemctl(
+        tmp_path, {MODEL_TIMER: off_state, FLUSH_TIMER: "enabled"}
+    )
+    units, res = run_installer(tmp_path, SYSTEMCTL=str(stub))
+    assert res.returncode == 0, res.stderr
+    assert enables(log) == [FLUSH_TIMER]
+    assert f"{MODEL_TIMER} stays off" in res.stdout
+    # the units are still rewritten, so a merged unit change lands either way
+    assert (units / MODEL_TIMER).read_text() == (HERE / MODEL_TIMER).read_text()
+    assert (tmp_path / "root/var/lib/lifekit/installed/vault-writer").is_file()
+
+
+def test_a_rerun_with_both_timers_on_enables_both(tmp_path):
+    run_installer(tmp_path)
+    stub, log = fake_systemctl(
+        tmp_path, {MODEL_TIMER: "enabled", FLUSH_TIMER: "enabled"}
+    )
+    _, res = run_installer(tmp_path, SYSTEMCTL=str(stub))
+    assert res.returncode == 0, res.stderr
+    assert enables(log) == [f"{MODEL_TIMER} {FLUSH_TIMER}"]
+
+
+def test_a_rerun_with_both_timers_off_enables_none(tmp_path):
+    run_installer(tmp_path)
+    stub, log = fake_systemctl(
+        tmp_path, {MODEL_TIMER: "disabled", FLUSH_TIMER: "disabled"}
+    )
+    _, res = run_installer(tmp_path, SYSTEMCTL=str(stub))
+    assert res.returncode == 0, res.stderr
+    assert enables(log) == []
+    assert "daemon-reload" in log.read_text().splitlines()
 
 
 def unit(path: Path) -> configparser.ConfigParser:
