@@ -74,11 +74,18 @@ def test_bootstrap_calls_installer(name):
     assert installer in (REPO / "scripts/bootstrap-vps.sh").read_text()
 
 
-# Host units the repo no longer ships (issue 939: the hourly copy of accepted
-# video-eval reports into the vault). Every installer installs units from the
-# shipped unit files under scripts/ (the set actor-contracts.py and the unit
-# gauge read); the live timer is retired by a host step, not by bootstrap.
-RETIRED_UNITS = ("lifekit-intake-to-vault", "lifekit-intake-shape")
+# Host units the repo no longer ships: the hourly copy of accepted video-eval
+# reports into the vault (issue 939), and the firstmate-era fleet publisher,
+# its a2a timer and the vault-door bridge. Every installer installs units from
+# the shipped unit files under scripts/ (the set actor-contracts.py and the unit
+# gauge read); the live timers are retired by a host step, not by bootstrap.
+RETIRED_UNITS = (
+    "lifekit-intake-to-vault",
+    "lifekit-intake-shape",
+    "lifekit-fleet-publisher",
+    "lifekit-fleet-a2a",
+    "lifekit-vault-door-bridge",
+)
 
 
 def _shipped_units():

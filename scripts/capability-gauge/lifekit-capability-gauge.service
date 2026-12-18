@@ -6,8 +6,7 @@ Wants=docker.service
 [Service]
 Type=oneshot
 # The admin account (README "VPS users"): in the docker group for the gateway
-# and learn-mcp exec calls, owner of the textfile directory, and owner of the
-# fleet publisher's state directory, where the PC home's summary copy lives.
+# and learn-mcp exec calls, and owner of the textfile directory.
 # install-host-gauges.sh substitutes the placeholder at install time.
 User=__ADMIN_USER__
 # A pass is about eight gateway CLI calls (browser, MCP status and tool lists per

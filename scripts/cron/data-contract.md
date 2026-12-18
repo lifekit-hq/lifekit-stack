@@ -104,11 +104,12 @@ read and no write. No store.
 
 Runs as: kit
 
-The repo owns the fleet step of the owner's prompt, which reads the fleet view.
+The repo owns the Google calendar and mail rule of the owner's prompt and takes out
+the retired Fleet step (`relay.sh status`, the fleet view) with its outcome and
+problems lines; the brief reads no fleet view.
 
 ### Reads
 
 | Store | Path | Format |
 | --- | --- | --- |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json |
-| fleet-view | `/var/lib/lifekit-fleet` | fleet-status-page.v1 |

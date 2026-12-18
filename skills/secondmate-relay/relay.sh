@@ -1,5 +1,5 @@
 #!/bin/sh
-# relay.sh - Kit's client for the kit-relay forced command on the host, and a
+# relay.sh - Kit's client for the kit-relay forced command on the host.
 #   relay.sh note <body-file> [ENVELOPE]
 #                                        send the file's bytes, unchanged, to the
 #                                        Infinitary Inbox

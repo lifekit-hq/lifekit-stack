@@ -620,3 +620,51 @@ def test_no_command_row_runs_on_a_20_s_cap(tmp_path):
     )
     state, detail = table(box.run(script=CHECK))["leetcode-daily"]
     assert state == "drift" and "timeoutSeconds differs" in detail
+
+
+# --- today-brief: a prompt from before the status verb was retired ------------
+
+
+def _today_brief_patch():
+    rows = reconcile.load_manifest()["jobs"]
+    return next(j for j in rows if j["name"] == "today-brief")["turn"]["message_patch"]
+
+
+def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_path):
+    # The prompt as it stood on main: the Fleet step (line 6) carried the Google
+    # rule, the outcome and problems lines, and the fleet sentence took the
+    # place of the NO_REPLY sentence at the end. The fix must take the fleet
+    # texts out, keep the Google rule and the lines before and after, and leave
+    # the reply rule back in place.
+    t = reconcile.repo_text
+    base = "scripts/cron/messages/today-brief/"
+    old = (
+        "Today brief for Denys (Kit).\n\n"
+        "5. PRs: `gh search prs --owner lifekit-hq`.\n"
+        "6. Fleet: run `sh /home/node/.openclaw/agents/kit/workspace/skills/"
+        "secondmate-relay/relay.sh status` (read-only). "
+        + t(base + "google-rule.md")
+        + t(base + "retired-outcome.md")
+        + t(base + "retired-problems.md")
+        + "\n7. Plan: write the day.\n\n"
+        "Message (Telegram, max 12 lines before the fleet section, no preamble, "
+        "no closing line):\nLine 1: today.\n\n"
+        + t("scripts/cron/messages/today-brief/retired-fleet.md")
+    )
+    new, why = reconcile.patch_message(
+        old, _today_brief_patch(), {"model": "m", "live": {}}
+    )
+    assert why == "" and new is not None, why
+    assert t(base + "google-rule.md") in new
+    assert "7. Plan: write the day." in new and "Line 1: today." in new
+    assert (
+        "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
+        in new
+    )
+    assert "Message (Telegram, max 12 lines, no preamble, no closing line):" in new
+    for gone in ("relay.sh status", "Fleet", "fleet", "Decision outcome", "Problems:"):
+        assert gone not in new, gone
+    again, why = reconcile.patch_message(
+        new, _today_brief_patch(), {"model": "m", "live": {}}
+    )
+    assert again == new and why == ""

@@ -57,7 +57,7 @@ deleteRules:
     uid: host-group-over-budget
   - orgId: 1
     uid: burst-pool-over-budget
-  # Retired 2026-12-18 with the firstmate fleet publisher that fed their series.
+  # No writer is left for these series: deleteRules drops these uids on reload.
   - orgId: 1
     uid: fleet-summary-stale
   - orgId: 1

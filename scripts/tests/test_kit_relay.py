@@ -863,6 +863,7 @@ def test_client_receipts_with_and_without_cursor(recording_ssh):
         ["bogus"],
         ["note"],
         ["note", "/nonexistent"],
+        ["status"],
         ["status", "extra"],
         ["replies"],
         ["receipts", "000000000003", "extra"],

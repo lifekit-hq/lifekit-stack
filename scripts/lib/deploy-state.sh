@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/deploy-state.sh - how the last deploy ended, for the fleet page
+# scripts/lib/deploy-state.sh - how the last deploy ended
 # (issue 844). Sourced by deploy.sh.
 #
 # A deploy ends in one of three states:
@@ -25,7 +25,7 @@ deploy_state_write() {
   shift $(($# > 1 ? 2 : 1))
   commit="$(git -C "${REPO_DIR:-.}" rev-parse --verify --quiet 'HEAD^{commit}' 2> /dev/null || true)"
   tmp="$(mktemp "${DEPLOY_STATE_FILE}.XXXXXX" 2> /dev/null)" || {
-    warn "deploy state: cannot write ${DEPLOY_STATE_FILE} as $(id -un); the fleet page keeps the previous state"
+    warn "deploy state: cannot write ${DEPLOY_STATE_FILE} as $(id -un); the previous state stays in place"
     return 0
   }
   if python3 - "${state}" "${commit}" "${steps}" "$@" > "${tmp}" << 'PY'

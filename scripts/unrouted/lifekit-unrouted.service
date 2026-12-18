@@ -6,7 +6,7 @@ After=docker.service
 Type=oneshot
 # The admin account: it reaches the gateway (docker group), runs the Infinitary
 # app whose Inbox receipts infinitary-axi reads, has gh and Claude Code logged
-# in, and runs the fleet publisher that reads the state file (docs/runbook.md "Daily unrouted check").
+# in, and writes the state file (docs/runbook.md "Daily unrouted check").
 # scripts/unrouted/install-unrouted.sh substitutes the placeholders; the code
 # runs from the deploy checkout, so a merge is live on the next run.
 User=__ADMIN_USER__

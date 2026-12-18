@@ -5,7 +5,7 @@ judged by the timer job itself, not by a note a busy mate may read; runs take
 turns under one lock and a judged day is never judged twice; a catch-up run writes
 one `judged.tsv` line per day judged, each dated that day; a day that fails is
 tried once more by the next run, a second failure gives it up and leaves it
-unjudged, stalled; a day outside the window, never announced, or already judged by a row or
+unjudged; a day outside the window, never announced, or already judged by a row or
 a digest is left alone; the default judge hands the brief and the day's paths to
 a headless Claude Code run; the installer lays the judge units down without
 enabling them. The judge, fm-inbox.sh and claude are stubs.

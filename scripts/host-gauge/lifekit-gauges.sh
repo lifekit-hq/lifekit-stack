@@ -267,7 +267,7 @@ section_unit() {
 #   lifekit_component_behind_since_seconds{component}
 #       for a behind component only: the commit time of the oldest such commit
 #       (squash merges, so the merge time), i.e. since when it has been behind.
-#       The fleet page's behind-main stall and installed-behind.sh read it.
+#       installed-behind.sh reads it.
 #
 # Inputs (env): RELEASE_STACK_REPO (the deploy checkout, default
 # /srv/lifekit-stack, read-only), RELEASE_STACK_REF (default origin/main; the

@@ -5,7 +5,7 @@
                            with the live cron store; writes nothing
     reconcile.py apply     converge the declared rows, then check again
     reconcile.py --list    print "<row>\t<declarer>\t<agent>" per declared row,
-                           with no gateway (the fleet publisher's scheduled list)
+                           with no gateway
 
 --check prints one line per declared row and per rule finding (name, state,
 detail) and a summary line. Exit codes: 0 every row agrees; 1 drift (a row is

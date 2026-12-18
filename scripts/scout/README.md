@@ -132,8 +132,7 @@ else `FM_INBOX_HOME`), oldest first:
 A day that fails (judge exit, `SCOUT_JUDGE_TIMEOUT`, or no `manifest.tsv` and
 `counts.txt`) is retried once by the next run. After a second failure
 (`judge/<day>.tries`) the day is given up and stays
-unjudged, which the fleet publisher shows as a stalled row after
-`scout.judge_hours` (runbook, "Scout judge job"). `scout-judge.sh <day>` reruns one
+unjudged (runbook, "Scout judge job"). `scout-judge.sh <day>` reruns one
 day by hand, even a given-up one. Logs: `~/.local/state/lifekit-scout/judge/<day>.log`.
 
 ## Install (operator, not enabled)

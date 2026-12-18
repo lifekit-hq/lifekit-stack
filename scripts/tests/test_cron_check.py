@@ -362,6 +362,20 @@ LIVE_RETIRED = (
     ("memory-vault-cleanup", False),
 )
 
+# The today-brief prompt as the gateway held it before the fix: the Fleet step
+# (line 6) carries the Google rule, and the fleet sentence stands where the
+# NO_REPLY sentence belongs (test_cron_reconcile.py pins the converged text).
+_TB = REPO / "scripts/cron/messages/today-brief"
+TODAY_BRIEF_BEFORE_THE_FIX = (
+    "Brief.\n"
+    "6. Fleet: run `sh /home/node/.openclaw/agents/kit/workspace/skills/"
+    "secondmate-relay/relay.sh status` (read-only). "
+    + (_TB / "google-rule.md").read_text().rstrip("\n")
+    + "\n\nMessage (Telegram, max 12 lines before the fleet section, no preamble, "
+    "no closing line):\nLine 1: today.\n\n"
+    + (_TB / "retired-fleet.md").read_text().rstrip("\n")
+)
+
 # The rows the owner created by hand, as stubs apply can bring to their
 # declaration (apply never creates them).
 HAND_MADE_ROWS = (
@@ -372,12 +386,7 @@ HAND_MADE_ROWS = (
     ),
     (
         "today-brief",
-        {
-            "kind": "agentTurn",
-            "message": "Brief.\n\nMessage (Telegram) now. If calendar, mail, "
-            "deadlines-within-7-days and non-bot PRs are all empty, reply exactly "
-            "NO_REPLY.",
-        },
+        {"kind": "agentTurn", "message": TODAY_BRIEF_BEFORE_THE_FIX},
     ),
     ("evening-plan-note", {"kind": "agentTurn", "message": "Evening note."}),
 )

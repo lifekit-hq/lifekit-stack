@@ -7,9 +7,7 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## lifekit-capability-gauge.service
 
-Also reads the fleet publisher's copy of the PC home summary
-(`~/.local/state/lifekit-fleet-publisher/pc-summary.json`, the fleet-publisher-cache row), and
-smokes the gateway and learn-mcp containers through `docker exec`.
+Smokes the gateway and learn-mcp containers through `docker exec`.
 
 The write-contract smokes (issue 918) create and remove `.lifekit-contract-smoke` in each
 actor's declared write directory and try the same in one it never touches, as that actor: in

@@ -5,7 +5,7 @@
 #   reconcile.py --check   read-only; deploy.sh runs it and goes red on drift
 #   reconcile.py apply     converges the rows; an operator step (docs/runbook.md,
 #                          "Cron declarations check"), never run by the deploy
-#   reconcile.py --list    the declared row names, for the fleet publisher
+#   reconcile.py --list    the declared row names, for the operator
 #
 # A row declares only the fields it owns: a field left out is never compared
 # and never changed. Field reference:
@@ -58,7 +58,7 @@
 rules:
   delivery_channels: [telegram]
   cron_model_agents: [kit]
-  retired_names: [day-check.sh, nudge.sh, workout-claw]
+  retired_names: [day-check.sh, nudge.sh, workout-claw, "relay.sh status"]
 
 jobs:
   - name: ai-brief
@@ -190,8 +190,8 @@ jobs:
     display_name: Needs-you digest
     description: >-
       Twice-daily digest (09:00 and 17:00) of the decisions still open in
-      kit's needs-you ledger, the fleet's open decisions and the summary of the
-      new mail written by needs-you-mail-reader, run as a turn of kit's main
+      kit's needs-you ledger and the summary of the new mail written by
+      needs-you-mail-reader, run as a turn of kit's main
       Control UI chat and announced to the owner's Telegram chat; says "Nothing
       needs you today." when none are. Declared by scripts/cron/manifest.yaml
       (source: lifekit-stack).
@@ -234,27 +234,36 @@ jobs:
         text: {file: scripts/cron/messages/goal-weekly-checkin-block.md}
       tools_include: [exec]
 
-  # The owner's prompt: the repo owns the decision outcome and problems lines
-  # and the light context. A fix is applied only when every text it replaces
-  # occurs once and the result carries the lines; a prompt none fits is drift
-  # that needs the lines placed by hand.
+  # The owner's prompt: the repo owns the Google calendar and mail rule (the
+  # brief's only live source) and the light context. The Fleet step (line 6),
+  # its outcome and problems lines and its closing sentence were firstmate's
+  # status page, retired with relay.sh status (issue 1038 family); a fix takes
+  # them out and restores the NO_REPLY sentence. A fix is applied only when
+  # every text it replaces occurs once and the result carries the lines; a
+  # prompt none fits is drift that needs the lines placed by hand.
   - name: today-brief
     create: false
     turn:
       light_context: true
       message_patch:
         require:
-          - &step "{{file:scripts/cron/messages/today-brief/outcome.md}}\
-            {{file:scripts/cron/messages/today-brief/problems.md}}"
+          - &google "{{file:scripts/cron/messages/today-brief/google-rule.md}}"
+          - &no-reply "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
         forbid:
           - &retired "{{file:scripts/cron/messages/today-brief/retired-side.md}}"
+          - &outcome "{{file:scripts/cron/messages/today-brief/retired-outcome.md}}"
+          - &problems "{{file:scripts/cron/messages/today-brief/retired-problems.md}}"
+          - &fleet "{{file:scripts/cron/messages/today-brief/retired-fleet.md}}"
+          - "relay.sh status"
+          - "fleet section"
         fixes:
           - replace: [{old: *retired, new: ""}]
-          - unless: [*step]
-            replace:
-              - old: "\n\nMessage (Telegram"
-                new: "\n{{file:scripts/cron/messages/today-brief/outcome.md}}\
-                  {{file:scripts/cron/messages/today-brief/problems.md}}\n\nMessage (Telegram"
+          - replace:
+              - {line: "6. Fleet:", new: "{{file:scripts/cron/messages/today-brief/google-rule.md}}\n"}
+          - replace: [{old: *outcome, new: ""}, {old: *problems, new: ""}]
+          - replace: [{old: *fleet, new: *no-reply}]
+          - replace:
+              - {line: "Message (Telegram", new: "Message (Telegram, max 12 lines, no preamble, no closing line):"}
 
   # The owner's prompt: the repo owns only the removal of the retired day check
   # (issue 1038): its step and its section in the note format. The step's line

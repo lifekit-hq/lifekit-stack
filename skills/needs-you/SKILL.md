@@ -85,7 +85,7 @@ in the app.
 ## The digest
 
 The `needs-you-digest` scheduled run posts into the main chat. It reads the open
-decisions (`needs-you/open.json`, never edited), the fleet and the mail summary
+decisions (`needs-you/open.json`, never edited) and the mail summary
 that the separate `needs-you-mail-reader` run wrote; it never reads mail itself.
 It posts "Nothing needs you today." when nothing is open and no mail needs the
 owner.
