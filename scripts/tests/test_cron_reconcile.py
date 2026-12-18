@@ -661,7 +661,10 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
         "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
         in new
     )
-    assert "Message (Telegram, max 12 lines, no preamble, no closing line, bullets only):" in new
+    assert (
+        "Message (Telegram, max 12 lines, no preamble, no closing line, bullets only):"
+        in new
+    )
     for gone in ("relay.sh status", "Fleet", "fleet", "Decision outcome", "Problems:"):
         assert gone not in new, gone
     again, why = reconcile.patch_message(
