@@ -421,14 +421,14 @@ entry has all five fields. After a renewal the alert stays until a PR moves
 `expires` and `set` and the install below has run.
 
 **Install (operator, after merge; the deploy does not install host units).** The
-relay is re-installed first, because an older one refuses the `expiry` sender;
-give its installer the pins the installed copy carries (`docs/runbook.md`,
-"Kit's relay to Infinitary"):
+relay is re-installed first, because an older one refuses the `expiry` sender
+(`docs/runbook.md`, "Kit's relay to Infinitary"). Its installer takes one pin,
+the `infinitary-axi` path: add `INFINITARY_AXI=<that path>` only when the
+installed copy's `AXI_BIN` is not `/usr/bin/infinitary-axi`.
 
 ```bash
-grep -E '^(AXI_BIN|TASKS_AXI_BIN|FLEET_POLICY_BIN|DECIDE_HOME|DECIDE_HOME_ALT)=' /usr/local/libexec/kit-relay
-sudo <those pins as FLEET_POLICY=... TASKS_AXI=... DECIDE_HOME=... DECIDE_HOME_ALT=...> \
-  bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
+grep '^readonly AXI_BIN=' /usr/local/libexec/kit-relay
+sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
 sudo bash /srv/lifekit-stack/scripts/host-gauge/install-host-gauges.sh
 sudo systemctl start lifekit-credential-expiry.service lifekit-claude-auth-expiry.service
 journalctl -u lifekit-credential-expiry.service -u lifekit-claude-auth-expiry.service -n 30
