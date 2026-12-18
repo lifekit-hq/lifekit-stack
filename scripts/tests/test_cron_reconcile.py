@@ -722,8 +722,16 @@ def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tm
         "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, "
         "reply exactly NO_REPLY.\n"
     )
-    new, why = reconcile.patch_message(old, _today_brief_patch(), {"model": "m", "live": {}})
+    new, why = reconcile.patch_message(
+        old, _today_brief_patch(), {"model": "m", "live": {}}
+    )
     assert why == "" and new is not None, why
-    assert new.index("5. PRs") < new.index("6. Never call") < new.index("7. Plan: write the day.")
-    again, why = reconcile.patch_message(new, _today_brief_patch(), {"model": "m", "live": {}})
+    assert (
+        new.index("5. PRs")
+        < new.index("6. Never call")
+        < new.index("7. Plan: write the day.")
+    )
+    again, why = reconcile.patch_message(
+        new, _today_brief_patch(), {"model": "m", "live": {}}
+    )
     assert again == new and why == ""
