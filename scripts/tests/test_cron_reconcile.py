@@ -440,10 +440,7 @@ EVENING_FLEET_WEEK = (
     "5. Week: keep the week sheet pointer if present.\n\n"
     'Note format: "## Plan" (blocks).'
 )
-EVENING_FLEET_FIXED = (
-    "Evening note.\n\nGather:\n\n"
-    'Note format: "## Plan" (blocks).'
-)
+EVENING_FLEET_FIXED = "Evening note.\n\nGather:\n\n" 'Note format: "## Plan" (blocks).'
 
 
 @pytest.mark.parametrize("message", [EVENING_FLEET, EVENING_FLEET_WEEK])
