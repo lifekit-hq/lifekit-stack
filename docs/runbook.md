@@ -5094,10 +5094,10 @@ rule and has a Windows build, but it judges `Bash` calls only, so the `Read` and
 on `~/.ssh` stay open; it keeps no list of secret paths or data roots, so each would be a
 hand-written regex in a custom pack; it has no `~`, `$HOME` or `cd` tracking; and it is a
 compiled binary to install and keep current on two computers, one of them behind cmd.exe.
-fleet-policy's own P2 hook (`~/.claude/settings.json`, `fleet-policy hook p2`) already covers
-most of this scope, so it was the first thing to reuse; it is not reused because it is a
-9,000-line Python tool in another project that the plan retires, and it only runs under the
-first mate's own home. The script is one dependency-free file in this repo that does all three.
+fleet-policy's own P2 hook (`~/.claude/settings.json`, `fleet-policy hook p2`) covered most of
+this scope until this stack retired it, so it was the first thing to reuse; it was not reused
+because it was a 9,000-line Python tool in another project that the plan retired, and it ran
+only under the first mate's own home. The script is one dependency-free file in this repo that does all three.
 
 **Install on lifekit-vps** (as the `denys` account, from a checkout of this repo):
 

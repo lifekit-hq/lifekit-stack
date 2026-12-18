@@ -260,7 +260,7 @@ jobs:
           - replace: [{old: *retired, new: ""}]
           - replace:
               - {line: "6. Fleet:", new: "{{file:scripts/cron/messages/today-brief/google-rule.md}}\n"}
-          # A row the first fix left unnumbered: the rule takes step 6 back.
+          # A row whose Google rule stands unnumbered after step 5: the rule takes step 6 back.
           - replace: [{old: "\nNever call start_google_auth", new: "\n6. Never call start_google_auth"}]
           - replace: [{old: *outcome, new: ""}, {old: *problems, new: ""}]
           - replace: [{old: *fleet, new: *no-reply}]
