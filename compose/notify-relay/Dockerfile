@@ -1,5 +1,5 @@
 # notify-relay — renders message envelopes (docs/message-format.md) and the
-# legacy devclaw payloads to Telegram HTML and posts them to the Bot API.
+# to Telegram HTML and posts them to the Bot API.
 #
 # Direct call to the Telegram Bot API (api.telegram.org/bot<TOKEN>/sendMessage).
 # No docker socket, no inter-container exec, no extra binaries.

@@ -116,76 +116,6 @@ test("POST /notify: malformed JSON is a 400 and zero outbound calls", async () =
   assert.equal(calls.length, 0);
 });
 
-test("POST /devclaw: task row with raw HTML characters is escaped and sent once", async () => {
-  const { status } = await post("/devclaw", {
-    task_id: "0123456789abcdef",
-    kind: "task",
-    status: "failed",
-    goal: "handle <input> & <output>",
-    error: "TypeError: expected <str> & got <int>",
-  });
-  assert.equal(status, 200);
-  assert.equal(calls.length, 1);
-  const payload = sent(calls[0]);
-  assert.equal(payload.parse_mode, "HTML");
-  assert.equal(
-    payload.text,
-    [
-      "🔴 <b>devclaw</b> · <b>task 01234567</b> — failed",
-      "handle &lt;input&gt; &amp; &lt;output&gt;",
-      "<blockquote expandable>TypeError: expected &lt;str&gt; &amp; got &lt;int&gt;</blockquote>",
-    ].join("\n"),
-  );
-  assert.doesNotMatch(payload.text, /<str>|<input>|<output>|<int>/);
-});
-
-test("POST /devclaw accepts a sub-path and query string, as before the renderer", async () => {
-  const { status } = await post("/devclaw/callback?task=1", { task_id: "abc", status: "running" });
-  assert.equal(status, 200);
-  assert.equal(calls.length, 1);
-  assert.equal(sent(calls[0]).text, "▪️ <b>devclaw</b> · <b>task abc</b> — running");
-});
-
-test("POST /devclaw: done row renders as good", async () => {
-  await post("/devclaw", { task_id: "abc", status: "done", goal: "ship" });
-  assert.equal(calls.length, 1);
-  assert.equal(sent(calls[0]).text, "🟢 <b>devclaw</b> · <b>task abc</b> — done\nship");
-});
-
-test("POST /text: free text with raw HTML characters is escaped and sent once", async () => {
-  const { status } = await post("/text", {
-    text: "🟡 goal paused: <workspace> & friends\nsee a > b for details",
-  });
-  assert.equal(status, 200);
-  assert.equal(calls.length, 1);
-  const payload = sent(calls[0]);
-  assert.equal(payload.parse_mode, "HTML");
-  assert.equal(
-    payload.text,
-    "▪️ <b>devclaw</b> · <b>goal</b> — 🟡 goal paused: &lt;workspace&gt; &amp; friends\nsee a &gt; b for details",
-  );
-});
-
-test("POST /text: a single-line payload over the cap is delivered, not refused", async () => {
-  const { status } = await post("/text", { text: `goal paused: ${"detail ".repeat(900)}` });
-  assert.equal(status, 200);
-  assert.equal(calls.length, 1);
-  const payload = sent(calls[0]);
-  assert.equal(payload.parse_mode, "HTML");
-  assert.ok(
-    payload.text.length <= MAX_MSG_CHARS,
-    `outbound message is ${payload.text.length} chars, over the ${MAX_MSG_CHARS} cap`,
-  );
-  assert.ok(payload.text.startsWith("▪️ <b>devclaw</b> · <b>goal</b> — goal paused: detail"));
-  assert.ok(payload.text.endsWith("…"));
-});
-
-test("POST /text: empty text is a 400 and zero outbound calls", async () => {
-  const { status } = await post("/text", { text: "  " });
-  assert.equal(status, 400);
-  assert.equal(calls.length, 0);
-});
-
 test("unknown routes are 404 with zero outbound calls", async () => {
   const res = await fetch(`${origin}/nope`, { method: "POST", body: "{}" });
   assert.equal(res.status, 404);
@@ -279,4 +209,15 @@ test("a Telegram error is a 502 and counts as a failed send; a success counts as
   } finally {
     await new Promise((resolve) => srv.close(resolve));
   }
+});
+
+test("POST /devclaw and POST /text are retired: 404 with zero outbound calls", async () => {
+  for (const path of ["/devclaw", "/devclaw/callback?task=1", "/text"]) {
+    const res = await fetch(`${origin}${path}`, {
+      method: "POST",
+      body: JSON.stringify({ text: "x", task_id: "abc", status: "done" }),
+    });
+    assert.equal(res.status, 404, path);
+  }
+  assert.equal(calls.length, 0);
 });

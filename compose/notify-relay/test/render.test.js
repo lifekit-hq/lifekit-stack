@@ -6,9 +6,6 @@ import {
   FIELD_LIMITS,
   MAX_LINKS,
   MAX_MSG_CHARS,
-  MAX_TEXT_HEADLINE_CHARS,
-  envelopeFromDevclawRow,
-  envelopeFromText,
   escapeHtml,
   render,
   validateEnvelope,
@@ -257,108 +254,4 @@ test("every uncut field at its limit plus oversized body and detail renders unde
     lines(html)[0],
     `🔴 <b>${escapeHtml(envelope.source)}</b> · <b>${escapeHtml(envelope.subject)}</b> — ${escapeHtml(envelope.headline)}`,
   );
-});
-
-test("/devclaw row: an over-long kind, task id or status still maps to a valid envelope", () => {
-  const envelope = envelopeFromDevclawRow({
-    task_id: "&".repeat(5000),
-    kind: "&".repeat(5000),
-    status: "&".repeat(5000),
-    goal: "ship",
-  });
-  assert.deepEqual(validateEnvelope(envelope), []);
-});
-
-test("/text: a maximal escaped headline is still a valid envelope", () => {
-  assert.deepEqual(validateEnvelope(envelopeFromText("&".repeat(5000))), []);
-});
-
-test("/devclaw row: status maps to level; failed error is the collapsed detail", () => {
-  const failed = envelopeFromDevclawRow({
-    task_id: "0123456789abcdef",
-    kind: "task",
-    status: "failed",
-    goal: "ship the thing",
-    error: "TypeError: expected <str>",
-  });
-  assert.deepEqual(failed, {
-    level: "act",
-    source: "devclaw",
-    subject: "task 01234567",
-    headline: "failed",
-    body: "ship the thing",
-    detail: "TypeError: expected <str>",
-  });
-  assert.equal(
-    render(failed),
-    [
-      "🔴 <b>devclaw</b> · <b>task 01234567</b> — failed",
-      "ship the thing",
-      "<blockquote expandable>TypeError: expected &lt;str&gt;</blockquote>",
-    ].join("\n"),
-  );
-
-  const done = envelopeFromDevclawRow({
-    task_id: "abc",
-    status: "done",
-    goal: "ship",
-    result_json: JSON.stringify({ message: "merged" }),
-  });
-  assert.equal(done.level, "good");
-  assert.equal(done.body, "ship\n\nmerged");
-  assert.equal(done.detail, "");
-
-  assert.equal(envelopeFromDevclawRow({ status: "running" }).level, "info");
-  assert.equal(envelopeFromDevclawRow({}).level, "info");
-  assert.equal(envelopeFromDevclawRow({}).subject, "task ?");
-  assert.equal(envelopeFromDevclawRow({}).headline, "unknown");
-});
-
-test("/devclaw row: an Object.prototype key is an unknown status, not a level", () => {
-  for (const status of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
-    const envelope = envelopeFromDevclawRow({ task_id: "abc", status, goal: "ship" });
-    assert.equal(envelope.level, "info");
-    assert.equal(render(envelope), `▪️ <b>devclaw</b> · <b>task abc</b> — ${status}\nship`);
-  }
-});
-
-test("/text: first line is the headline, the rest the body, always info", () => {
-  assert.deepEqual(envelopeFromText("  🚀 goal started\nline two\nline three\n"), {
-    level: "info",
-    source: "devclaw",
-    subject: "goal",
-    headline: "🚀 goal started",
-    body: "line two\nline three",
-  });
-  assert.deepEqual(envelopeFromText("one liner"), {
-    level: "info",
-    source: "devclaw",
-    subject: "goal",
-    headline: "one liner",
-    body: "",
-  });
-});
-
-test("/text: an over-long single line is bounded and its tail spills into the body", () => {
-  const tail = "spilled ".repeat(800).trim();
-  const envelope = envelopeFromText(`goal paused: ${tail}`);
-  assert.equal(envelope.level, "info");
-  assert.ok(
-    [...envelope.headline].length <= MAX_TEXT_HEADLINE_CHARS,
-    `headline kept ${[...envelope.headline].length} chars`,
-  );
-  assert.ok(envelope.headline.startsWith("goal paused: spilled"));
-  // Nothing is lost: the headline plus the body still spell out the payload.
-  assert.equal(`${envelope.headline} ${envelope.body}`, `goal paused: ${tail}`);
-  // The renderer truncates the body, so the whole message stays deliverable.
-  const html = render(envelope);
-  assert.ok(html.length <= MAX_MSG_CHARS, `${html.length} > ${MAX_MSG_CHARS}`);
-  assert.equal(lines(html)[0], `▪️ <b>devclaw</b> · <b>goal</b> — ${envelope.headline}`);
-});
-
-test("/text: a long first line spills ahead of the lines that follow it", () => {
-  const first = "x".repeat(MAX_TEXT_HEADLINE_CHARS + 40);
-  const envelope = envelopeFromText(`${first}\nsecond line`);
-  assert.equal([...envelope.headline].length, MAX_TEXT_HEADLINE_CHARS);
-  assert.equal(envelope.body, `${"x".repeat(40)}\nsecond line`);
 });

@@ -14,10 +14,6 @@
  *                    Telegram message per decision id, edited in place when
  *                    the same id is posted again
  *   POST /decision/clear — body = {decision_id}; deletes that message (answered)
- *   POST /devclaw  — body = devclaw task row JSON (compatibility: mapped onto
- *                    the same renderer)
- *   POST /text     — body = {text} (compatibility: rendered as an `info`
- *                    envelope, text escaped)
  *
  * Logs are JSON lines on stdout, one per request, each with the W3C trace id
  * (the caller's traceparent, or a fresh one) — the platform contract
@@ -28,12 +24,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import {
-  envelopeFromDevclawRow,
-  envelopeFromText,
-  render,
-  validateEnvelope,
-} from "./render.js";
+import { render, validateEnvelope } from "./render.js";
 import { buildDecision, renderDecision, validateDecisionInput } from "./decision.js";
 
 // A pass is cached for 5 minutes; a failure only briefly, so a startup blip
@@ -41,7 +32,7 @@ import { buildDecision, renderDecision, validateDecisionInput } from "./decision
 const READY_TTL_MS = 5 * 60 * 1000;
 const NOT_READY_TTL_MS = 15 * 1000;
 const PROBES = new Set(["/health", "/ready", "/metrics"]);
-const POST_ROUTES = new Set(["/notify", "/decision", "/decision/clear", "/devclaw", "/text"]);
+const POST_ROUTES = new Set(["/notify", "/decision", "/decision/clear"]);
 const TELEGRAM_API = "https://api.telegram.org";
 
 // W3C trace context: continue the caller's trace, or start one.
@@ -342,32 +333,11 @@ export function createApp({ token, chat, transport = fetchTransport, log, links 
       }
       return;
     }
-
-    // POST /text — the devclaw GOAL layer (goal_notify.py) composes the text
-    // itself; it rides through as an `info` envelope so it gets escaped.
-    if (path === "/text") {
-      const text = String(payload?.text ?? "").trim();
-      if (!text) {
-        json(res, 400, { error: "missing 'text'" });
-        return;
-      }
-      await deliver(res, reqLog, path, envelopeFromText(text));
-      return;
-    }
-
-    // POST /devclaw — task-row callback, mapped onto the envelope.
-    const taskId = payload?.task_id ?? "?";
-    const status = payload?.status ?? "?";
-    reqLog("info", "/devclaw received", { task: taskId, status });
-    await deliver(res, reqLog, path, envelopeFromDevclawRow(payload), { task: taskId });
   }
 
   async function requestListener(req, res) {
     const trace = traceOf(req);
-    // /devclaw has always accepted any sub-path (devclaw's notify_url may carry
-    // one); it stays a prefix match so the switch to the renderer changes nothing.
-    const rawPath = String(req.url ?? "").split("?")[0];
-    const path = rawPath.startsWith("/devclaw") ? "/devclaw" : rawPath;
+    const path = String(req.url ?? "").split("?")[0];
     // A fixed label set: unknown paths must not grow the metric's cardinality.
     const route = PROBES.has(path) || POST_ROUTES.has(path) ? path : "other";
     const quiet = PROBES.has(path) && !trace.propagated;

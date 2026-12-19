@@ -2,9 +2,7 @@
  * notify-relay renderer — the one place a Telegram message is composed.
  *
  * Pure: no I/O, no env, no clock. `render(envelope)` turns a message envelope
- * (docs/message-format.md) into Telegram HTML; the compatibility mappers turn
- * the legacy /devclaw task row and /text payloads into envelopes so every
- * producer goes through the same grammar.
+ * (docs/message-format.md) into Telegram HTML.
  *
  * Telegram entity rules honoured here: every interpolated value is escaped
  * (& < >); <code> never contains another tag; blockquotes never nest.
@@ -167,82 +165,4 @@ export function render(envelope) {
     message = build();
   }
   return message;
-}
-
-// ---- compatibility mappers (POST /devclaw, POST /text) ----------------------
-
-const STATUS_LEVEL = { done: "good", failed: "act" };
-
-// A code point escapes to at most 5 characters (&amp;), so these clips keep the
-// mapped subject (16 × 5 + 1 + 8 × 5 = 121) and headline (64 × 5 = 320) within
-// FIELD_LIMITS.
-function clip(value, codePoints) {
-  return [...value].slice(0, codePoints).join("");
-}
-
-/**
- * A devclaw task row (POST /devclaw) as an envelope: level from `status`
- * (done → good, failed → act, else info); the goal is the body; a failure's
- * error is the collapsed detail; a done task's result message joins the body.
- */
-export function envelopeFromDevclawRow(row) {
-  const status = text(row?.status) || "unknown";
-  const kind = clip(text(row?.kind) || "task", 16);
-  const taskId = clip(text(row?.task_id) || "?", 8);
-  const body = [text(row?.goal).slice(0, 240)];
-  let detail = "";
-
-  if (status === "failed" && row?.error) {
-    detail = text(row.error).slice(0, 600);
-  } else if (status === "done" && row?.result_json) {
-    try {
-      const parsed =
-        typeof row.result_json === "string" ? JSON.parse(row.result_json) : row.result_json;
-      if (parsed?.message) body.push(text(parsed.message).slice(0, 400));
-    } catch {
-      // result_json wasn't JSON; skip
-    }
-  }
-
-  return {
-    level: Object.hasOwn(STATUS_LEVEL, status) ? STATUS_LEVEL[status] : "info",
-    source: "devclaw",
-    subject: `${kind} ${taskId}`,
-    headline: clip(status, 64),
-    body: body.filter(Boolean).join("\n\n"),
-    detail,
-  };
-}
-
-// A /text producer composes its own string and can hand over a single line of
-// any length, but render() never truncates a headline. So the headline is
-// bounded here, where the envelope is built, and the overflow spills into the
-// body — which render() does truncate. 160 × 5 escaped stays within
-// FIELD_LIMITS.headline.
-export const MAX_TEXT_HEADLINE_CHARS = 160;
-
-// Split an over-long first line into a headline and its overflow, preferring
-// the last word boundary in the second half of the bound.
-function splitHeadline(line) {
-  const chars = [...line];
-  if (chars.length <= MAX_TEXT_HEADLINE_CHARS) return [line, ""];
-  const head = chars.slice(0, MAX_TEXT_HEADLINE_CHARS).join("");
-  const rest = chars.slice(MAX_TEXT_HEADLINE_CHARS).join("");
-  const space = head.lastIndexOf(" ");
-  if (space >= head.length / 2) return [head.slice(0, space), `${head.slice(space + 1)}${rest}`];
-  return [head, rest];
-}
-
-/**
- * Free text (POST /text, the devclaw goal layer) as an `info` envelope: the
- * first line is the headline, the rest the body. Escaping happens in render.
- */
-export function envelopeFromText(value) {
-  const trimmed = text(value).trim();
-  const newline = trimmed.indexOf("\n");
-  const firstLine = newline === -1 ? trimmed : trimmed.slice(0, newline);
-  const remainder = newline === -1 ? "" : trimmed.slice(newline + 1);
-  const [headline, spill] = splitHeadline(firstLine);
-  const body = [spill, remainder].filter(Boolean).join("\n");
-  return { level: "info", source: "devclaw", subject: "goal", headline, body };
 }
