@@ -112,25 +112,12 @@ with `content-type: application/json`. `200 {"ok":true}` once Telegram accepted 
 `400` for a bad envelope, `502` when Telegram refused it. The relay sends with
 `parse_mode: "HTML"` and web-page previews disabled.
 
-## Compatibility routes
-
-devclaw in production still posts its two legacy payloads. They are mapped onto the same renderer
-so the channel has one grammar even before devclaw migrates:
-
-| Route | Payload | Mapping |
-| --- | --- | --- |
-| `POST /devclaw` | task row JSON (`task_id`, `kind`, `status`, `goal`, `error`, `result_json`) | `level` from `status` (`done` → `good`, `failed` → `act`, else `info`); `source` `devclaw`; `subject` `<kind[:16]> <task_id[:8]>`; `headline` = status (first 64 characters); `body` = goal (+ a done task's `result_json.message`); `detail` = a failed task's `error`. |
-| `POST /text` | `{ "text": "…" }` | `info`, `source` `devclaw`, `subject` `goal`; the first line is the `headline`, the rest the `body`. A first line longer than 160 characters is cut there (at the last word boundary of that first 160, when there is one past its halfway point) and the tail spills into the `body`, so a single-line payload of any length still renders under the cap (rule 6 never truncates a headline, so no over-long one is built). |
-
-Both routes escape the text they receive — a producer emitting a literal `<` keeps working.
-Migrating devclaw's call sites onto `/notify` is a devclaw change, tracked there.
-
 ## The Grafana exemption
 
 Grafana's alert rules (`compose/observability/grafana/provisioning/alerting/`) post to Telegram
 **directly** and re-implement this grammar in the Go template of
-`contact-points.yml.tmpl`. Routing them through the relay would let a dead relay swallow the one
-alarm that says devclaw is dead — the reason they were wired direct in #133. This is a named
+`contact-points.yml.tmpl`. Routing them through the relay would let a dead relay swallow the critical
+alarms — the reason they were wired direct in #133. This is a named
 ~15-line duplication, not an oversight: the template renders a firing alert as an `act` message
 (`source` `grafana`, `subject` = the rule name, `headline` = the rule's `summary`, `body` = its
 `description`) and a resolved one as a `good` message with no description and no remediation.

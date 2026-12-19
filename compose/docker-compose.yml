@@ -18,8 +18,8 @@
 #   people-serve         — (profile `people`, off by default) the people tool as a JSON API
 #                           for the dashboard's People page; docs/runbook.md "People serve".
 #   notify-relay         — the one renderer of owner notifications: a JSON envelope on
-#    /notify (docs/message-format.md), or devclaw's legacy /devclaw + /text POSTs,
-#    becomes Telegram HTML sent via the Bot API. Internal-only on :8090.
+#    /notify (docs/message-format.md) becomes Telegram HTML sent via the Bot API.
+#    Internal-only on :8090.
 #
 # Run from the repo root after `scripts/bootstrap-vps.sh` has set up the host:
 #   cd /srv/lifekit-stack && ./scripts/deploy.sh
@@ -413,10 +413,9 @@ services:
   notify-relay:
     <<: *policy
     # The one renderer of owner notifications: a JSON envelope on /notify
-    # (docs/message-format.md) or devclaw's legacy /devclaw + /text POSTs
-    # become Telegram HTML via direct Bot API call. See compose/notify-relay/.
-    # No host port binding — devclaw reaches it on the compose network
-    # at http://notify-relay:8090.
+    # (docs/message-format.md) becomes Telegram HTML via direct Bot API call.
+    # See compose/notify-relay/. No host port binding — callers reach it on the
+    # compose network at http://notify-relay:8090.
     #
     # BUILDX_NO_DEFAULT_ATTESTATIONS=1 (scripts/deploy.sh) — see
     # openclaw-gateway's build block (compose/openclaw/): without it, Buildx's default
@@ -436,9 +435,9 @@ services:
       lifekit.contract.ready: /ready
       lifekit.contract.metrics: /metrics
       lifekit.contract.ingress: internal
-    # Cross-project seam (devclaw spec 005): join the external lifekit-shared
-    # network so devclaw-mcp (in devclaw's own project) can reach us by service
-    # name at http://notify-relay:8090. `default` keeps in-project DNS.
+    # Cross-project seam: join the external lifekit-shared network so other
+    # projects can reach us by service name at http://notify-relay:8090.
+    # `default` keeps in-project DNS.
     networks:
       - default
       - lifekit-shared
@@ -450,11 +449,9 @@ services:
           pids: 128
     environment:
       NOTIFY_RELAY_PORT: "8090"
-      # notify-relay is devclaw's ONLY outbound voice, so it speaks through the
-      # dedicated devclaw bot into the devclaw channel — NOT the main Kit bot.
-      # (The inbound side, /goals/answer, is already on the devclaw bot; this
-      # fixes the outbound asymmetry.) Falls back to the main bot/chat if the
-      # devclaw-specific vars are unset.
+      # The relay sends through the dedicated devclaw bot and chat when
+      # DEVCLAW_BOT_TOKEN and DEVCLAW_CHAT are set (the names predate devclaw's
+      # retirement) and falls back to the main bot/chat when they are unset.
       TELEGRAM_BOT_TOKEN: ${DEVCLAW_BOT_TOKEN:-${TELEGRAM_BOT_TOKEN:-}}
       LIFEKIT_TELEGRAM_CHAT: ${DEVCLAW_CHAT:-${LIFEKIT_TELEGRAM_CHAT:-}}
       NOTIFY_BOARD_BASE_URL: ${NOTIFY_BOARD_BASE_URL:-}
