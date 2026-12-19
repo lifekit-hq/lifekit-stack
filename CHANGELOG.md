@@ -18,6 +18,80 @@ below it is the manually maintained pre-release history (kept verbatim).
 
 ---
 
+## [0.2.0](https://github.com/lifekit-hq/lifekit-stack/compare/v0.1.17...v0.2.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **openclaw:** kit-relay has no decide verb and its installer refuses FLEET_POLICY, TASKS_AXI, DECIDE_HOME and DECIDE_HOME_ALT. The fleet-gate plugin, kit_decide.py and kit_held.py are removed.
+* **kit-relay:** send relay notes to the Infinitary Inbox
+
+### Features
+
+* **credential-expiry:** list every dated secret and renewing grant in one expiry list ([8dac8ef](https://github.com/lifekit-hq/lifekit-stack/commit/8dac8ef196f585d0457804dc1b704db8afcc113a))
+* **deploy:** apply the memory layers to OpenClaw agent workspaces ([#1089](https://github.com/lifekit-hq/lifekit-stack/issues/1089)) ([43bffb0](https://github.com/lifekit-hq/lifekit-stack/commit/43bffb022dd35c4cfccb54703af8d82718b3b64c))
+* **deploy:** recreate other projects' containers onto the daemon log opts ([5f3e595](https://github.com/lifekit-hq/lifekit-stack/commit/5f3e5952928d52062489c2e17c3eb5a1c56bcead))
+* **github-app:** mint downscoped GitHub App tokens per consumer ([f315392](https://github.com/lifekit-hq/lifekit-stack/commit/f3153920314487193a092cde2d5d615ec04cf68f))
+* **guard:** ask before production data, host changes and secret files are touched ([bcdda92](https://github.com/lifekit-hq/lifekit-stack/commit/bcdda9203a6b05baa805928326f280b650b616ed))
+* **intake-door:** file intake items as Infinitary Inbox events ([67f83fe](https://github.com/lifekit-hq/lifekit-stack/commit/67f83fe08581b110ec34181b941edde4881fda54))
+* **kit-relay:** send relay notes to the Infinitary Inbox ([ecf2360](https://github.com/lifekit-hq/lifekit-stack/commit/ecf2360ad896226106a908eab86bef97b706156a))
+* **kit:** log food in wger and retire nutrition-claw ([ee744a6](https://github.com/lifekit-hq/lifekit-stack/commit/ee744a69b092aeb248e077eb873eec2cd2589c71))
+* **quota-share:** count Infinitary crew sessions as their own consumer ([b7d83da](https://github.com/lifekit-hq/lifekit-stack/commit/b7d83da19d563f82ef2e08c734eb3cb80f138360))
+* **scout:** add Kit's weekly AI brief on Monday 08:30 ([#1084](https://github.com/lifekit-hq/lifekit-stack/issues/1084)) ([47f327f](https://github.com/lifekit-hq/lifekit-stack/commit/47f327ff3be4da7f191e2b2cacb89dd4cce21b5f))
+
+
+### Bug Fixes
+
+* **ai-brief:** drop web_fetch from Kit's ai-brief row ([#1095](https://github.com/lifekit-hq/lifekit-stack/issues/1095)) ([d06ee5b](https://github.com/lifekit-hq/lifekit-stack/commit/d06ee5bad93787a67faa184b73f18f3d614006ed))
+* **deploy:** carve Docker's network address pools into /24s ([9f206c1](https://github.com/lifekit-hq/lifekit-stack/commit/9f206c108ff5ff98f6c542e0a04b40ade019cc9e))
+* **deploy:** create the external lifekit-shared network when it is missing ([b63ba1e](https://github.com/lifekit-hq/lifekit-stack/commit/b63ba1e7e1c110f3ad103a059882426fa4b30974))
+* **deploy:** mask account emails and chat ids in the public deploy log ([be8b3b9](https://github.com/lifekit-hq/lifekit-stack/commit/be8b3b9c55b886df2822a7a9270393ed56a6365c))
+* **intake:** retire the intake-shape timer ([#1101](https://github.com/lifekit-hq/lifekit-stack/issues/1101)) ([86daede](https://github.com/lifekit-hq/lifekit-stack/commit/86daede8be4865926389dad0c29f73e71154defc))
+* **observability:** count every Claude Code metric point when sessions overlap ([dad19b0](https://github.com/lifekit-hq/lifekit-stack/commit/dad19b07530c5c3b424b06e613f2ee436bb60f66))
+* **openclaw:** confine Kit's file tools to its workspace for the ai-brief row ([#1097](https://github.com/lifekit-hq/lifekit-stack/issues/1097)) ([f42d405](https://github.com/lifekit-hq/lifekit-stack/commit/f42d40517e7f9d34d25727ba92c93228f7531782))
+* **openclaw:** give the gateway a read-only GitHub App token instead of the gh login ([1b460c3](https://github.com/lifekit-hq/lifekit-stack/commit/1b460c3a66ddeb877f793b43097e396a17ae0514))
+* **openclaw:** install Chromium in the gateway image so the browser tool starts ([f8a2f14](https://github.com/lifekit-hq/lifekit-stack/commit/f8a2f14409ad2dc9d98e39422b73c68a7a299460))
+* **openclaw:** keep Claude WebSearch on workspace-confined agents ([630b315](https://github.com/lifekit-hq/lifekit-stack/commit/630b31565f3e8ce3559d35b9872c2326d457523a))
+* **openclaw:** pin the openai provider off the codex runtime ([11aa335](https://github.com/lifekit-hq/lifekit-stack/commit/11aa3359bf7841ef0ff8a2078b9ba9132314df42))
+* **openclaw:** remove the job-queue-drain cron ([#1088](https://github.com/lifekit-hq/lifekit-stack/issues/1088)) ([da51488](https://github.com/lifekit-hq/lifekit-stack/commit/da5148855afcb39e9c023636c69418027a101e92))
+* **rehearsal:** wait out the state lease race in config validate too ([917f5a3](https://github.com/lifekit-hq/lifekit-stack/commit/917f5a33f3919cee8e16968ada4bdc38b3147110))
+* **secrets:** stop set-secret.sh at the open pull request ([20f83cb](https://github.com/lifekit-hq/lifekit-stack/commit/20f83cb07e766e4adf7b6e5f6f34cf26e5106e69))
+* **skills:** retire video intake and reply instead of queuing ([#1090](https://github.com/lifekit-hq/lifekit-stack/issues/1090)) ([cbec5ba](https://github.com/lifekit-hq/lifekit-stack/commit/cbec5ba7d6eb6a68b9c1f642d9d05915775ccbfc))
+* **upgrade-smoke:** give the OpenClaw doctor check its own timeout ([1f1694b](https://github.com/lifekit-hq/lifekit-stack/commit/1f1694bc63a40afdbca4c7ee7093d899aad9daec))
+* **vault-writer:** keep a disabled timer off when the installer re-runs ([c0b448d](https://github.com/lifekit-hq/lifekit-stack/commit/c0b448d38a08e7171db81638cc8ba4f77ee78557))
+* **wger:** restart nginx with a recreated web so deploys wait for it ([17e61ba](https://github.com/lifekit-hq/lifekit-stack/commit/17e61bae40753fba42f93c21ea2967d7e4da64f8))
+
+
+### Refactoring
+
+* **doc-door:** count reports filed and read for the 30-day check ([877df42](https://github.com/lifekit-hq/lifekit-stack/commit/877df4287b6e5c16d2bbf438eafe92e27767bdc4))
+* **notify-relay:** remove the legacy devclaw routes ([d7e563c](https://github.com/lifekit-hq/lifekit-stack/commit/d7e563cd99b1621af1f98bac87678da8b9ec5539))
+* remove the job-queue skill and the ops door ([ca73c29](https://github.com/lifekit-hq/lifekit-stack/commit/ca73c29a28ef77eb01219b3f4b00002808f78f7a))
+
+
+### Documentation
+
+* **agents:** hold merges that change secrets, sign-ins or run destructive migrations for the owner's click ([8eda52c](https://github.com/lifekit-hq/lifekit-stack/commit/8eda52cd140651e3086d7df8db47867a1724b408))
+* align thesis-write wording with the pinned Ledger rulebook ([#1105](https://github.com/lifekit-hq/lifekit-stack/issues/1105)) ([0927f50](https://github.com/lifekit-hq/lifekit-stack/commit/0927f5066ebd2bf3b63768c219b003f8bbdd574e))
+* carry the VPS production and merge rules in AGENTS.md ([#1087](https://github.com/lifekit-hq/lifekit-stack/issues/1087)) ([7014b40](https://github.com/lifekit-hq/lifekit-stack/commit/7014b40feb1e482320c1e36dc9ac0c3bbfbb551c))
+* **credential-expiry:** re-install the relay without the retired pins ([98d0a47](https://github.com/lifekit-hq/lifekit-stack/commit/98d0a47313fa05b87e8f37150c6b5279fb07929c))
+* **cron:** say which ledger-pulse timeouts its timeoutSeconds cannot reach ([2537d1e](https://github.com/lifekit-hq/lifekit-stack/commit/2537d1e83f4604064b1be0a9818a76e81a8d48b5)), refs [#899](https://github.com/lifekit-hq/lifekit-stack/issues/899)
+* **kit:** tighten Kit AGENTS.md default and drop planned-session flow ([#1100](https://github.com/lifekit-hq/lifekit-stack/issues/1100)) ([8986efe](https://github.com/lifekit-hq/lifekit-stack/commit/8986efec49c536fb1701067d89e7247ca03e481f))
+* **persona:** merge live-only rules into the Kit and career defaults ([3bb4923](https://github.com/lifekit-hq/lifekit-stack/commit/3bb49237bcae1d6ecf8131f383a6c81f1b4e11de))
+* **runbook:** document how the build cache behaves around its cap ([6195697](https://github.com/lifekit-hq/lifekit-stack/commit/619569775ec07ea3c5d4131e441df0a9243e3188)), refs [#788](https://github.com/lifekit-hq/lifekit-stack/issues/788)
+* **runbook:** pass -i to the oc-relay smoke docker exec ([e6a474d](https://github.com/lifekit-hq/lifekit-stack/commit/e6a474db4ab8b192c17b903843e06d04e908b29f))
+* **runbook:** say the full backup carries no gateway owner lock ([#1091](https://github.com/lifekit-hq/lifekit-stack/issues/1091)) ([97d9051](https://github.com/lifekit-hq/lifekit-stack/commit/97d905181ba45e4e2d98617cdb46da2012e7cfc0))
+* **runbook:** set a 30 s Claude Code log export interval ([3c2cbf5](https://github.com/lifekit-hq/lifekit-stack/commit/3c2cbf5d2dd20136749aeb906e64d7edfcb61f2b))
+* **runbook:** tag Infinitary crew sessions as consumer=crew in native telemetry ([63c5ea4](https://github.com/lifekit-hq/lifekit-stack/commit/63c5ea401466a3671db0463e4a9508212a39abf2))
+* **runbook:** the memory-vault-cleanup cron row was enabled, not paused ([5b44c62](https://github.com/lifekit-hq/lifekit-stack/commit/5b44c6267855ccfd0b42f09c7d62fc69097e2864))
+* **secrets:** name the claude auth timer install and retire the home login check ([606f589](https://github.com/lifekit-hq/lifekit-stack/commit/606f589cb1c52e17e2e1f42466777e1ebf098d7e))
+* **secrets:** name the devclaw env backups' real path in the purge list ([2bdda7b](https://github.com/lifekit-hq/lifekit-stack/commit/2bdda7b89d2cec6a2fafbd5631c573c08ae17b17))
+
+
+### Maintenance
+
+* **openclaw:** retire the relay decide verb and the fleet gate ([0e59917](https://github.com/lifekit-hq/lifekit-stack/commit/0e59917f62399b3b8f085076356533c3ada3d592))
+
 ## [0.1.17](https://github.com/lifekit-hq/lifekit-stack/compare/v0.1.16...v0.1.17) (2026-12-14)
 
 
