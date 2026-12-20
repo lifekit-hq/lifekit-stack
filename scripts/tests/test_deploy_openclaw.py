@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -1674,6 +1675,152 @@ def test_a_failed_credentials_folder_create_warns_and_still_brings_the_stack_up(
     assert r.returncode == 0, r.stdout + r.stderr
     assert "could not create it" in r.stderr
     assert calls[-1].endswith("openclaw/docker-compose.yml up -d")
+
+
+# The identity check reads the openclaw project's compose config twice:
+# resolved ($RESOLVED_JSON) and with --no-interpolate ($RAW_JSON).
+IDENTITY_DOCKER_STUB = """#!/bin/sh
+printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
+case " $* " in
+  *" -p openclaw "*" config --no-interpolate --format json "*) cat "$RAW_JSON" ;;
+  *" -p openclaw "*" config --format json "*) cat "$RESOLVED_JSON" ;;
+  *" config --format json "*) echo '{"name":"proj"}' ;;
+esac
+exit 0
+"""
+KIT_ACCOUNT = "owner.personal@example.com"
+FLEET_ACCOUNT = "fleet.drive@example.com"
+KIT_ENV = {
+    "USER_GOOGLE_EMAIL": KIT_ACCOUNT,
+    "GOOGLE_OAUTH_CLIENT_ID": "1234-kit.apps.googleusercontent.com",
+    "GOOGLE_OAUTH_CLIENT_SECRET": "GOCSPX-kit",
+}
+FLEET_ENV = {
+    "FLEET_GOOGLE_EMAIL": FLEET_ACCOUNT,
+    "FLEET_GOOGLE_OAUTH_CLIENT_ID": "5678-fleet.apps.googleusercontent.com",
+    "FLEET_GOOGLE_OAUTH_CLIENT_SECRET": "GOCSPX-fleet",
+}
+
+
+def identity_up(env, tmp_path, stack_env, master_names, fleet_grant=FLEET_ACCOUNT):
+    """The up phase over the two connectors as the real compose file declares them.
+
+    The raw environment is the compose file's own; the resolved one fills each
+    ${VAR:-} from stack_env, as compose does from the env file. Kit's folder holds
+    Kit's grant, the fleet's the grant of fleet_grant (none when empty); the
+    scratch master file holds only the key names in master_names."""
+    doc = yaml.load(
+        (REPO / "compose/openclaw/docker-compose.yml").read_text(), Loader=ComposeLoader
+    )
+    raw, resolved = {}, {}
+    for name, grant in (
+        ("google-workspace-mcp", KIT_ACCOUNT),
+        ("google-workspace-mcp-fleet", fleet_grant),
+    ):
+        folder = tmp_path / "srv" / name / "credentials"
+        folder.mkdir(parents=True)
+        if grant:
+            (folder / f"{grant}.json").write_text('{"refresh_token": "1//stored"}')
+        declared = doc["services"][name]["environment"]
+        bind = [{"type": "bind", "source": str(folder), "target": CREDS_TARGET}]
+        raw[name] = {"environment": declared}
+        resolved[name] = {
+            "image": "upstream:2.1.0",
+            "volumes": bind,
+            "environment": {
+                k: re.sub(
+                    r"\$\{([A-Z_][A-Z0-9_]*):-\}",
+                    lambda m: stack_env.get(m[1], ""),
+                    str(v),
+                )
+                for k, v in declared.items()
+            },
+        }
+    repo = tmp_path / "repo"
+    (repo / "secrets").mkdir(parents=True)
+    (repo / "secrets/lifekit.env.sops").write_text(
+        "".join(
+            f"{n}=ENC[AES256_GCM,data:x,iv:y,tag:z,type:str]\n" for n in master_names
+        )
+    )
+    (tmp_path / "resolved.json").write_text(json.dumps({"services": resolved}))
+    (tmp_path / "raw.json").write_text(json.dumps({"services": raw}))
+    stub(Path(env["PATH"].split(":")[0]) / "docker", IDENTITY_DOCKER_STUB)
+    r = run_phases(
+        env,
+        ["up"],
+        {
+            "REPO_DIR": str(repo),
+            "RESOLVED_JSON": str(tmp_path / "resolved.json"),
+            "RAW_JSON": str(tmp_path / "raw.json"),
+        },
+    )
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
+    return r, calls
+
+
+def test_a_connector_holding_a_grant_without_its_account_fails_the_deploy(
+    env, tmp_path
+):
+    # The fleet connector's grant was stored with none of its three master-file
+    # values set, so every Drive call of the document door was refused with
+    # "user_google_email Missing required argument" (the server keeps that
+    # argument required without USER_GOOGLE_EMAIL). Kit's is set up and passes.
+    r, calls = identity_up(env, tmp_path, KIT_ENV, master_names=KIT_ENV)
+    assert r.returncode == 0, r.stdout + r.stderr
+    failures = [line for line in r.stderr.splitlines() if "✗" in line]
+    assert len(failures) == 3, r.stderr
+    assert all(
+        "google-workspace-mcp-fleet holds a stored Google grant" in f for f in failures
+    )
+    for var in FLEET_ENV:
+        assert any(f"set {var} in the master file" in f for f in failures), var
+    assert "USER_GOOGLE_EMAIL is empty, so every tool call is refused" in r.stderr
+    # The deploy goes on: the stack still comes up, and no address is printed.
+    assert any(c.endswith("openclaw/docker-compose.yml up -d") for c in calls)
+    assert "@example.com" not in r.stdout + r.stderr
+
+
+def test_values_in_the_master_file_but_not_yet_rendered_warn_with_the_render_step(
+    env, tmp_path
+):
+    # The deploy right after a merged master-file change runs before its render.
+    r, _ = identity_up(env, tmp_path, KIT_ENV, master_names={**KIT_ENV, **FLEET_ENV})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "✗" not in r.stderr
+    for var in FLEET_ENV:
+        assert f"{var} is in the master file but not in the rendered env" in r.stderr
+    assert "sudo bash scripts/secrets/render-stack-env.sh" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "stack_env, fleet_grant",
+    [({**KIT_ENV, **FLEET_ENV}, FLEET_ACCOUNT), (KIT_ENV, "")],
+    ids=["set up and rendered", "fleet not signed in yet"],
+)
+def test_a_set_up_or_not_yet_signed_in_connector_reports_nothing(
+    env, tmp_path, stack_env, fleet_grant
+):
+    r, _ = identity_up(env, tmp_path, stack_env, stack_env, fleet_grant=fleet_grant)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "google-workspace-mcp" not in r.stderr
+
+
+def test_an_account_with_no_stored_grant_fails_the_deploy(env, tmp_path):
+    # The account names another address than the grant the sign-in stored.
+    r, _ = identity_up(
+        env,
+        tmp_path,
+        {**KIT_ENV, **FLEET_ENV},
+        {**KIT_ENV, **FLEET_ENV},
+        fleet_grant="another.account@example.com",
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (
+        "✗ google-workspace-mcp-fleet: USER_GOOGLE_EMAIL names no stored grant"
+        in r.stderr
+    )
+    assert "@example.com" not in r.stdout + r.stderr
 
 
 def test_cutover_is_a_no_op_once_the_old_containers_are_gone(env):

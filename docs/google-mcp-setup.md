@@ -346,7 +346,10 @@ click; the owner's own browser profile is not used for it.
   it holds, in the fleet Chrome profile. Nothing here works around any prompt.
   Check the granted scopes include the Drive scope.
 - Step 7 copies the token to `/srv/google-workspace-mcp-fleet/credentials/`; step 8
-  brings up `google-workspace-mcp-fleet`.
+  brings up `google-workspace-mcp-fleet`, after the three values above are in the
+  master file and rendered (`docs/secrets-runbook.md`, render then redeploy). From
+  the first deploy that finds the stored token, a missing one fails the deploy
+  (`openclaw_check_google_identity` in `scripts/deploy-openclaw.sh`).
 - Step 9 registers a second MCP server, keyed `google-workspace-fleet` in the
   `mcp.servers` object (the live schema is an object keyed by server id), by
   applying the body of
@@ -437,6 +440,13 @@ space-separated (`service:level`), `WORKSPACE_MCP_DISABLED_TOOLS` is
 comma-separated. The container log at INFO level shows one
 `Block list: disabling tool '<name>'` line per disabled tool; a banner saying
 `Mode: Full` means `TOOLS` is non-empty or `WORKSPACE_MCP_TOOLS` leaked back in.
+
+**`user_google_email Missing required argument`.**  The connector's log shows it
+for every call (`Invalid arguments for tool ...`) when its `USER_GOOGLE_EMAIL`
+resolves empty: in single-user mode the server then keeps `user_google_email` a
+required argument and fills nothing in, and every caller here leaves it out. Put
+the account in the master file (`USER_GOOGLE_EMAIL` for Kit's, `FLEET_GOOGLE_EMAIL`
+for the fleet's), render and redeploy. The deploy names the missing setting.
 
 **Token expired.**  If a connector's container logs `invalid_grant` errors (Kit's:
 `openclaw-google-workspace-mcp-1`; the fleet's:

@@ -9,7 +9,8 @@
 #   modules    defaults/modules.yaml -> the vault's system/modules.yaml
 #   build      build the gateway image; on a version change, tag :prev, stop
 #              the gateway and migrate its state with the new image
-#   up         move the services out of the platform project (once), then
+#   up         move the services out of the platform project (once), check each
+#              Workspace connector holding a grant has its account and client, then
 #              `up -d` the openclaw project
 #   configure  apply compose/openclaw-gateway/platform.patch.json, then reload
 #              and audit the gateway's SOPS-backed secrets
@@ -122,6 +123,101 @@ openclaw_ensure_google_creds_dirs() {
       warn "google connector credentials folder ${src}: could not create it (the connector will fail its start check)"
     fi
   done <<<"${rows}"
+}
+
+# The connectors run upstream's single-user mode: USER_GOOGLE_EMAIL names the
+# account whose stored grant (<address>.json in the credentials folder) every
+# call uses. Left empty, upstream 2.1.0 keeps user_google_email a required
+# argument of every tool and fills nothing in, so every call from a caller that
+# leaves it out - the document door, and every agent rule here - is refused
+# with "user_google_email Missing required argument", visible only in the
+# connector's own log. An empty OAuth client hides the grant from the expiry watch
+# (scripts/openclaw-auth/grant_refresh.py reads it as unset) and leaves no
+# client for a new sign-in. So once a connector holds a stored grant, all three
+# must resolve: a value still missing from the master file fails the deploy; one
+# the master file has but the rendered env lacks warns with the render step,
+# the state between a merged master change and its render. Output names
+# services and variables only, never an address or a value. A connector with no
+# grant yet is the documented state before its sign-in and is left alone.
+openclaw_check_google_identity() {
+  local findings kind msg
+  findings="$(python3 -c '
+import json, os, re, sys
+
+KEYS = {
+    "USER_GOOGLE_EMAIL": "every tool call is refused with user_google_email Missing required argument",
+    "GOOGLE_OAUTH_CLIENT_ID": "the expiry watch cannot test its grant and no new sign-in can start",
+    "GOOGLE_OAUTH_CLIENT_SECRET": "the expiry watch cannot test its grant and no new sign-in can start",
+}
+TARGET = "/home/app/.google_workspace_mcp/credentials"
+try:
+    resolved = json.loads(sys.stdin.read()).get("services") or {}
+except ValueError:
+    print("warn\tgoogle connector identity: compose config unreadable, not checked")
+    sys.exit(0)
+try:
+    with os.fdopen(3) as raw_in:
+        raw = json.loads(raw_in.read()).get("services") or {}
+except (OSError, ValueError):
+    raw = {}
+try:
+    with open(sys.argv[1]) as master_in:
+        master = {line.split("=", 1)[0] for line in master_in if "=" in line}
+except OSError:
+    master = set()
+for name, svc in sorted(resolved.items()):
+    src = next(
+        (
+            v.get("source", "")
+            for v in svc.get("volumes") or []
+            if v.get("type") == "bind" and v.get("target") == TARGET
+        ),
+        "",
+    )
+    if not src.startswith("/"):
+        continue
+    try:
+        grants = {f for f in os.listdir(src) if f.endswith(".json")}
+    except OSError:
+        print(f"warn\t{name}: credentials folder unreadable, identity not checked")
+        continue
+    if not grants:
+        continue
+    env = svc.get("environment") or {}
+    raw_env = (raw.get(name) or {}).get("environment") or {}
+    for key, harm in KEYS.items():
+        if env.get(key):
+            continue
+        m = re.search(r"\$\{([A-Za-z_][A-Za-z0-9_]*)", str(raw_env.get(key, "")))
+        var = m[1] if m else key
+        if var in master:
+            print(
+                f"warn\t{name}: {var} is in the master file but not in the rendered env;"
+                " render it (sudo bash scripts/secrets/render-stack-env.sh), then redeploy"
+            )
+        else:
+            print(
+                f"fail\t{name} holds a stored Google grant but its {key} is empty, so {harm}:"
+                f" set {var} in the master file (docs/google-mcp-setup.md)"
+            )
+    email = env.get("USER_GOOGLE_EMAIL")
+    if email and email + ".json" not in grants:
+        print(
+            f"fail\t{name}: USER_GOOGLE_EMAIL names no stored grant in its credentials"
+            " folder, so every call asks for a new sign-in (docs/google-mcp-setup.md)"
+        )
+' "${REPO_DIR}/secrets/lifekit.env.sops" \
+    < <(openclaw_compose config --format json 2>/dev/null) \
+    3< <(openclaw_compose config --no-interpolate --format json 2>/dev/null))" || {
+    warn "google connector identity: the check could not run"
+    return 0
+  }
+  while IFS=$'\t' read -r kind msg; do
+    case "${kind}" in
+      fail) fail_later "${msg}" ;;
+      warn) warn "${msg}" ;;
+    esac
+  done <<<"${findings}"
 }
 
 # ═══ prepare ═════════════════════════════════════════════════════════════════
@@ -444,6 +540,7 @@ openclaw_phase_up() {
 # `up` for docker's stale temp-name reservation (#94).
 openclaw_cutover
 openclaw_ensure_google_creds_dirs
+openclaw_check_google_identity
 say "docker compose -p ${OPENCLAW_PROJECT} up -d"
 local up_log conflict_svc
 up_log="$(mktemp)"

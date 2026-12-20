@@ -2912,9 +2912,12 @@ The page edit stays a proposal in the report.
   `[create_drive_file]` / `[create_drive_folder]`; the `agent-drive-created` rule
   (`rules-agent-drive.yml`) raises a warning for it, not a page (only critical routes to the
   phone). Until the fleet account's one-time sign-in is in
-  (an owner step, `docs/google-mcp-setup.md`, "The fleet connector") every report stays
-  `Drive: pending (...)`; filing before 2026-11-08 went to the owner's Drive through Kit's
-  connector and those originals stay where they are.
+  (an owner step, `docs/google-mcp-setup.md`, "The fleet connector"), and its account and OAuth
+  client are in the master file and rendered, every report stays `Drive: pending (...)`: with no
+  account set the connector refuses each call as `1 validation error for call[search_drive_files]`,
+  and the deploy fails red while a connector holds a grant without them
+  (`openclaw_check_google_identity` in `scripts/deploy-openclaw.sh`). Filing before 2026-11-08
+  went to the owner's Drive through Kit's connector and those originals stay where they are.
 - **Report copies.** The accepted report itself is also copied into Drive, by rclone under a
   consent of its own that holds `drive.file` only ("Report copies in Drive (rclone)" below). Off
   until that consent is in; the fleet connector and Kit's connector are not involved.
