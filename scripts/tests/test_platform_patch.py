@@ -244,7 +244,8 @@ def test_bundle_a_audit_keys():
 
 def test_kit_tools_come_from_profile_and_groups():
     # Kit's tools are OpenClaw's own profile plus its tool groups, not a list of
-    # tool names; the groups are what lists browser, nodes and computer for Kit.
+    # tool names. group:ui carries browser, group:nodes carries nodes and computer;
+    # the global tools.allow list, kept, still holds computer out until it is added.
     kit = json.loads((REPO / "defaults/agents/kit/agent.json").read_text())
     tools = kit["agents"]["entries"]["kit"]["tools"]
     assert tools["profile"] == "coding"

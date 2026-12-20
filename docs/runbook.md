@@ -299,8 +299,7 @@ created for the preview (`browser`, `canvas`, `web_search`, `image_generate` all
 That is not a verdict on a real turn: `browser` ran in a real Kit turn on `claude-cli` while the preview
 called it unavailable. Read the preview for a policy reason (`excluded`, with the profile or list that
 did it), and prove a tool with one real turn (`openclaw agent --agent kit --session-key agent:kit:probe
--m ...`). Before the first apply, the pre-change state was kept: Kit's tools entry, its skills list, the
-global list, and each agent's `tools.effective`.
+-m ...`).
 
 `web_search` has no OpenClaw provider; see "Claude WebSearch on workspace-confined agents" above.
 
@@ -325,11 +324,13 @@ Findings of `openclaw security audit --deep` that stay, each with its reason:
 - `tools.exec.agent_skill_mcp_boundary_drift` and `plugins.tools_reachable_permissive_policy`: Kit,
   career, finance and learnclaw run exec with `security=full` or an allowlist on the gateway host, and
   Kit reads untrusted web pages through `browser`. Their bound is the planned native exec approvals
-  step, not anything in this change; until it lands, treat Kit's browser as one that can reach exec.
-- Fixed here: `browser.extensionRelay.allowLegacyAuth: false` (no legacy extension is paired; the
-  planned desktop node's browser extension uses v2), the unpinned install specs (the deploy's plugin
-  step now reinstalls an unpinned official plugin at the core's version), and the stale `codex` and
-  failed `browser-automation` 1.5.0 install records (`openclaw plugins uninstall`).
+  step; until it lands, treat Kit's browser as one that can reach exec.
+- Closed by config: `browser.extensionRelay.allowLegacyAuth: false` (no legacy extension is paired; the
+  planned desktop node's browser extension uses v2).
+- Closed by host steps: the stale `codex` and failed `browser-automation` 1.5.0 install records
+  (`openclaw plugins uninstall`), and the current unpinned `diagnostics-prometheus` record (reinstall it
+  as below). On a version bump the deploy's plugin step reinstalls any unpinned official plugin at the
+  core's version and fails the deploy when one stays unpinned; it runs only on a bump.
 
 ### The diagnostics-prometheus plugin
 
