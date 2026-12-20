@@ -175,7 +175,10 @@ scrape_configs:
           lifekit_claude_code_auth_method|\
           lifekit_capability_declared|\
           lifekit_capability_ok|\
+          lifekit_intake_spool_oldest_timestamp_seconds|\
           lifekit_ready|\
+          lifekit_unrouted_installed_timestamp_seconds|\
+          lifekit_unrouted_last_run_timestamp_seconds|\
           node_filesystem_avail_bytes|\
           node_filesystem_size_bytes|\
           node_memory_MemAvailable_bytes|\

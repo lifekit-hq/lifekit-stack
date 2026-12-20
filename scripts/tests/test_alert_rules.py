@@ -1222,7 +1222,16 @@ def test_claude_code_off_setup_token_rule_fires_off_the_token(status, fires):
 
 # --- the readiness alert (issue 793) ----------------------------------------
 
-DECAY = ("service-not-ready",)
+# The rules that page on work that stopped moving, each with the runbook section
+# its description points at: the readiness probe, and the owner's captures (the
+# unrouted check's dead-man and the intake spool's age, which the retired fleet
+# publisher's stalled list carried).
+DECAY = {
+    "service-not-ready": "Readiness alert",
+    "unrouted-check-stale": "Daily unrouted check",
+    "intake-spool-stuck": "Intake door",
+}
+RUNBOOK = REPO / "docs/runbook.md"
 POLICIES = (
     REPO / "compose/observability/grafana/provisioning/alerting/policies.yml.tmpl"
 )
@@ -1240,6 +1249,17 @@ def decay_fires(uid: str, series: list[tuple[str, str]], eval_time: str) -> bool
     return code != 0
 
 
+def runbook_section(heading: str) -> str:
+    """The text under a `##`/`###` heading of docs/runbook.md, up to the next one."""
+    match = re.search(
+        rf"^#{{2,3}} {re.escape(heading)}\n(.*?)(?=^#{{2,3}} )",
+        RUNBOOK.read_text(),
+        re.M | re.S,
+    )
+    assert match, heading
+    return match.group(1)
+
+
 @pytest.mark.parametrize("uid", DECAY)
 def test_decay_rules_page_once_with_their_runbook_line(uid):
     rule = RULES[uid]
@@ -1247,8 +1267,10 @@ def test_decay_rules_page_once_with_their_runbook_line(uid):
     assert rule["labels"] == {"severity": "critical"}
     assert rule["noDataState"] == "OK"
     description = rule["annotations"]["description"]
-    assert 'docs/runbook.md "Readiness alert"' in description
+    assert f'docs/runbook.md "{DECAY[uid]}"' in description
     assert f'"{uid}"' in description
+    # The line it points at is there.
+    assert f"`{uid}`" in runbook_section(DECAY[uid])
 
 
 MATCH_OPS = {
@@ -1317,3 +1339,45 @@ def test_decay_rules_reach_telegram_and_repeat_no_sooner_than_4h():
 def test_service_not_ready_fires_after_30_minutes(values, eval_time, fires):
     series = 'lifekit_ready{project="compose",service="notify-relay"}'
     assert decay_fires("service-not-ready", [(series, values)], eval_time) is fires
+
+
+# The daily unrouted check's dead-man: its last run (or, before a first run, its
+# install) is ten minutes into the series; 26 hours after it is the threshold.
+UNROUTED_RAN = "lifekit_unrouted_last_run_timestamp_seconds"
+UNROUTED_INSTALLED = "lifekit_unrouted_installed_timestamp_seconds"
+
+
+@pytest.mark.parametrize(
+    ("series", "eval_time", "fires"),
+    [
+        ([(UNROUTED_RAN, "600x1700")], "26h5m", False),  # 25h55m since the run
+        ([(UNROUTED_RAN, "600x1700")], "26h15m", True),  # 26h05m: a missed day
+        ([(UNROUTED_RAN, "600x900 54600x800")], "26h15m", False),  # it ran again
+        ([(UNROUTED_INSTALLED, "600x1700")], "26h15m", True),  # never ran since install
+        ([(UNROUTED_INSTALLED, "600x1700")], "26h5m", False),
+        ([], "26h15m", False),  # not installed on this box
+    ],
+)
+def test_the_unrouted_check_pages_26_hours_after_its_last_run(series, eval_time, fires):
+    assert decay_fires("unrouted-check-stale", series, eval_time) is fires
+
+
+# The intake door's oldest spooled hand-off, spooled ten minutes into the series.
+SPOOL_OLDEST = "lifekit_intake_spool_oldest_timestamp_seconds"
+
+
+@pytest.mark.parametrize(
+    ("values", "eval_time", "fires"),
+    [
+        ("600x500", "6h5m", False),  # waited 5h55m
+        ("600x500", "6h15m", True),  # waited 6h05m: the retry keeps failing
+        ("600x300 _x200", "6h15m", False),  # the retry filed it: the spool is empty
+        ("600x200 10800x300", "6h15m", False),  # filed; the next one waited 3h15m
+    ],
+)
+def test_a_hand_off_stuck_in_the_intake_spool_pages_after_6_hours(
+    values, eval_time, fires
+):
+    assert (
+        decay_fires("intake-spool-stuck", [(SPOOL_OLDEST, values)], eval_time) is fires
+    )

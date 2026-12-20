@@ -2,7 +2,8 @@
 whole against fakes: every section writes its own file, a failing section keeps its
 file while the others still write, the hourly quota-share skip, and the units and
 installer around it. Each section's own behaviour is in test_host_group_gauge.py,
-test_unit_gauge.py, test_release_gauge.py and test_quota_gauge.py."""
+test_unit_gauge.py, test_release_gauge.py, test_quota_gauge.py and
+test_owner_capture_gauges.py."""
 
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ FILES = {
     "quota": "claude_quota.prom",
     "quota-share": "claude_quota_share.prom",
     "release": "weekly_release.prom",
+    "unrouted": "lifekit_unrouted.prom",
+    "intake-spool": "lifekit_intake_spool.prom",
 }
 RETIRED = (
     "host-group-gauge",
@@ -48,6 +51,14 @@ esac
 # No completed Weekly Release run anywhere: every repo reads 0.
 FAKE_GH = """#!/usr/bin/env bash
 exit 0
+"""
+# One gateway, whose spool.mjs count answers as the production gateway's did
+# with nothing waiting.
+FAKE_DOCKER = """#!/usr/bin/env bash
+case "$1" in
+  ps) echo 09e4c10841ca ;;
+  exec) echo '{"schema":"intake-spool-count.v1","pending":0,"oldest_epoch":null}' ;;
+esac
 """
 # quota-axi reads its answer from QUOTA_JSON; QUOTA_FAIL makes it fail.
 FAKE_QUOTA_AXI = """#!/usr/bin/env bash
@@ -85,6 +96,7 @@ def box(tmp_path):
     for name, body in (
         ("systemctl", FAKE_SYSTEMCTL),
         ("gh", FAKE_GH),
+        ("docker", FAKE_DOCKER),
         ("quota-axi", FAKE_QUOTA_AXI),
     ):
         (bindir / name).write_text(body)
@@ -114,6 +126,7 @@ def box(tmp_path):
         "QUOTA_JSON": str(tmp_path / "quota.json"),
         "QUOTA_SHARE": str(tmp_path / "quota_share.py"),
         "SHARE_CALLS": str(tmp_path / "share_calls"),
+        "UNROUTED_STATE": str(tmp_path / "unrouted"),
     }
 
     def run(*args, expect=0, **extra):
@@ -166,6 +179,9 @@ def test_a_full_run_writes_every_kept_file_and_nothing_else(box):
         'weekly_release_blocked{repo="lifekit-hq/a",pr_url="",run_url=""} 0',
         'weekly_release_blocked{repo="lifekit-hq/b",pr_url="",run_url=""} 0',
     ]
+    # No unrouted check installed and nothing in the spool: both files, no series.
+    assert series(out / "lifekit_unrouted.prom") == []
+    assert series(out / "lifekit_intake_spool.prom") == []
 
 
 def test_the_dropped_series_are_not_written(box):

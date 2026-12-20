@@ -10,14 +10,21 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 Reads /sys/fs/cgroup, /proc, `df /tmp` and systemctl; the install stamps under
 `/var/lib/lifekit/installed` and the repo checkout's `origin/main` (no Data flow row); the
 Claude Code session logs (`~/.claude/projects`, the gateway's through `docker exec`; no Data
-flow row); the provider through quota-axi (which keeps its own response cache, a cache and not
+flow row); the intake door's spool count through `docker exec` (`spool.mjs count` in the
+gateway); the provider through quota-axi (which keeps its own response cache, a cache and not
 a store) and GitHub over `gh`.
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| fleet-view | `/var/lib/lifekit-fleet/unrouted/unrouted.json` | fleet-status-page.v1 |
 
 ### Writes
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| gauges | `/var/lib/node_exporter/textfile` | prom text | lifekit-gauges.sh (host_group, tmp_usage, host_unit, lifekit_installed, claude_quota, claude_quota_share and weekly_release .prom) |
+| gauges | `/var/lib/node_exporter/textfile` | prom text | lifekit-gauges.sh (host_group, tmp_usage, host_unit, lifekit_installed, claude_quota, claude_quota_share, weekly_release, lifekit_unrouted and lifekit_intake_spool .prom) |
 
 ### Never touches
 

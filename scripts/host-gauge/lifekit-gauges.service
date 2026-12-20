@@ -1,5 +1,5 @@
 [Unit]
-Description=Export the host textfile gauges (memory groups, /tmp, units, installed drift, Claude quota and share, weekly release) to node-exporter
+Description=Export the host textfile gauges (memory groups, /tmp, units, installed drift, Claude quota and share, weekly release, unrouted check, intake spool) to node-exporter
 After=network-online.target
 Wants=network-online.target
 
@@ -20,7 +20,8 @@ ProtectSystem=strict
 # it the collector writes (install-host-gauges.sh creates it as the admin account;
 # a missing ReadWritePaths= directory would fail the unit's namespace setup).
 # Everything else it reads stays readable: cgroups, the install stamps, the
-# checkout, ~/.claude/projects, the gh login and the docker socket.
+# checkout, ~/.claude/projects, the unrouted check's state, the gh login and the
+# docker socket.
 ReadWritePaths=/var/lib/node_exporter/textfile __ADMIN_HOME__/.cache/quota-axi
 
 [Install]
