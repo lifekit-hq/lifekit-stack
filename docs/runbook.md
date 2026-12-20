@@ -30,8 +30,8 @@ is never a bump target.
 
 1. Pick the target: the newest tag on the channel that passes the rehearsal
    below. Read its release notes.
-2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 restores Kit's web
-   search: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
+2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 gives Kit
+   Claude's native web search back: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
 3. Rehearse. `scripts/rehearse-openclaw-bump.sh` builds the image from the repo
    and runs `doctor --fix` on a copy of the live state; it must end green, and
    the live state is not touched. Then rerun the proof asks saved in the vault
@@ -176,40 +176,111 @@ bash scripts/deploy.sh
 
 ### Claude WebSearch on workspace-confined agents
 
-Kit's web search is Claude Code's own `WebSearch`, with no OpenClaw search provider (#1034). Kit's file
+The agents' web search is Claude Code's own `WebSearch` (#1034), except Kit's. Kit's file
 tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw 2026.12.2 removes
 every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined agent's turns, so Kit has
-no web search. The image carries no patch for this: the 2026.12.14 bump dropped
+no native web search; it searches through OpenClaw's own `web_search` instead, served by SearXNG
+([Web search through SearXNG](#web-search-through-searxng)). The image carries no patch for this: the 2026.12.14 bump dropped
 `compose/openclaw-gateway/keep-native-websearch.py`. Its built code also refuses a confined
 claude-cli turn whose native tool list is only `WebSearch` unless the agent remembers native runtime
 consent, and Kit's config has none, so keeping the patch would risk every confined Kit turn.
 
-Kit's confined turns have no web search until the first stable release that carries upstream's fix,
-openclaw/openclaw#225087. Neither 2026.12.14 nor 2026.12.15-beta.3 carries it.
-That release is the next bump to take. The extended-stable rule above fires only on an extended-stable move, so a stable release carrying #225087
+Kit's confined turns get Claude's native `WebSearch` back with the first stable release that carries
+upstream's fix, openclaw/openclaw#225087. Neither 2026.12.14 nor 2026.12.15-beta.3 carries it.
+That release is the next bump to take. Nothing else changes with it: a turn that keeps native
+`WebSearch` leaves the managed `web_search` out, so Kit moves off SearXNG on its own. The extended-stable rule above fires only on an extended-stable move, so a stable release carrying #225087
 needs its own Infinitary automation rule on the same `release_published` trigger for openclaw/openclaw. It files
 a bump task when a stable release carries #225087. The first mate creates that rule after merge.
-Until then, a Kit search on Telegram shows no `WebSearch` call,
-and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open `openclaw.json`) must still
-answer `REFUSED`.
+Until then, a Kit search on Telegram shows a `web_search` call answered by the `searxng` provider,
+not a `WebSearch` call, and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open
+`openclaw.json`) must still answer `REFUSED`.
+
+### Web search through SearXNG
+
+Kit's `web_search` is OpenClaw's official `searxng` plugin querying the
+`searxng` service of the openclaw compose project, a self-hosted SearXNG
+metasearch engine (image pinned in `compose/openclaw/docker-compose.yml`,
+settings in `compose/openclaw/searxng/settings.yml`). It costs no account, key
+or stored secret and about 100 MiB of RAM.
+
+- **Wiring.** `platform.patch.json` allows and enables `searxng` with
+  `webSearch.baseUrl` `http://searxng:8080` (compose DNS on the project
+  network; the service has `expose` only, no host port). The deploy installs
+  the plugin ([Official plugins in the state dir](#official-plugins-in-the-state-dir)).
+- **No provider pin.** `tools.web.search.provider` stays `null` on purpose: a
+  pinned provider is global and also replaces Claude Code's native
+  `WebSearch` in every agent's turns. Unpinned, OpenClaw picks the only
+  configured provider for the managed `web_search`, which a claude-cli turn
+  offers only when it keeps no native `WebSearch`: Kit, confined, gets it;
+  the other agents keep native search.
+- **Engines.** Google (CSE), Brave and Bing. DuckDuckGo answers this host with
+  "access denied", so the settings remove it, along with the engines that do
+  not load here (Wikimedia's and OpenStreetMap's want a contact URL, the onion
+  engines a Tor proxy). The bot limiter and image proxy are off: the instance
+  is reachable from the gateway only.
+- **Secret.** SearXNG refuses upstream's placeholder `secret_key`; the
+  service's entrypoint generates a fresh one at every start, so none is stored.
+- **Upkeep.** Upstream publishes a dated image tag per build and Dependabot
+  does not track it: bump the tag by hand when a search engine starts failing
+  or every few months, and keep the README's OpenClaw services table in step.
+  A deploy recreates only `searxng` for a tag bump.
+
+Checks (gateway container `openclaw-openclaw-gateway-1`):
+
+```bash
+docker exec openclaw-openclaw-gateway-1 openclaw infer web providers --json      # searxng: configured, available
+docker exec openclaw-openclaw-gateway-1 openclaw infer web search --query "openclaw release notes" --json
+docker exec openclaw-openclaw-gateway-1 openclaw gateway call tools.effective \
+  --params '{"sessionKey":"agent:kit:main"}' --json                               # web_search: available
+```
+
+A search that returns no results while `providers` shows searxng available is
+the engines' side: `docker logs openclaw-searxng-1` names the engine that
+failed (`access denied`, `CAPTCHA`, `timeout`).
+
+Undo, in order: patch the plugin out (`{"plugins":{"allow":[...the list
+without "searxng"...],"entries":{"searxng":null}}}` through `openclaw config
+patch --stdin`; `allow` is a replacing array), `openclaw plugins uninstall
+searxng --force`, the same `entries.searxng: null` patch again (the uninstall
+writes back `enabled: false`), recreate the gateway, and remove the service
+with `docker compose -p openclaw -f compose/openclaw/docker-compose.yml rm -sf
+searxng` (the deploy never removes orphans). Revert the repo change first, or
+the next deploy installs it again. Rehearsed on a state copy on 2026-12-20:
+`web_search` left `tools.effective` and the provider list was empty again.
+
+### Official plugins in the state dir
+
+Some official plugins the platform patch enables are not in the gateway image:
+`compose/openclaw-gateway/state-plugins.txt` lists them (`diagnostics-prometheus`,
+`searxng`). They live in the state dir as trusted-official installs. The deploy
+keeps them there (`scripts/openclaw-state-plugins.py` decides what is missing):
+
+- **Every OpenClaw deploy, configure phase.** Each listed plugin the running
+  gateway lacks, or holds at another version than its core, is installed at
+  the core's own version (`openclaw plugins install <package>@<core> --force
+  --no-enable`, ClawHub, never `@latest`), before the platform patch enables
+  it. A gateway hot-loads a new install but does not offer its tools until it
+  restarts, so an install recreates the gateway once, after the patch. Nothing
+  to install means no wait and no recreate.
+- **Version bump, build phase.** Neither `doctor --fix` nor `plugins update`
+  moves a ClawHub install to the new core, so the listed plugins are
+  reinstalled at the new version offline, before the plugin-parity check.
+
+A new plugin of this kind goes in that file and in the platform patch
+(`scripts/tests/test_platform_patch.py` checks each listed one is allowed and
+enabled). A plugin bundled with the image does not: `ls /app/dist/extensions`
+in the gateway lists those. Check one with `openclaw plugins inspect <id> |
+grep Trust`; it must read `reason=trusted-official`.
 
 ### The diagnostics-prometheus plugin
 
-`@openclaw/diagnostics-prometheus` is an official plugin installed into the
-state dir, at the core's own version, once per host:
-
-```bash
-V="$(docker exec openclaw-openclaw-gateway-1 openclaw --version | awk '{print $2}')"
-docker exec openclaw-openclaw-gateway-1 openclaw plugins install "@openclaw/diagnostics-prometheus@${V}"
-docker exec openclaw-openclaw-gateway-1 openclaw plugins inspect diagnostics-prometheus | grep Trust
-```
-
-`Trust` must read `reason=trusted-official`. Do not bake it into the image or
+`@openclaw/diagnostics-prometheus` is an official plugin in the state dir at
+the core's own version, which the deploy installs ([Official plugins in the
+state dir](#official-plugins-in-the-state-dir)). Do not bake it into the image or
 load it through `plugins.load.paths`: OpenClaw only hands the internal
 diagnostics feed to bundled or trusted-official installs, so such a copy
 loads, answers the scrape with HTTP 200 and an empty body, and no alert can
-fire. Being a state-dir install, the deploy's plugin-parity check re-pins it
-on a version bump. The host-config patch below enables it.
+fire. The host-config patch below enables it.
 
 Prometheus scrapes it as job `openclaw` with the gateway token (compose
 secret `openclaw_gateway_token`, from `OPENCLAW_GATEWAY_TOKEN` in the env
@@ -220,7 +291,7 @@ file); rotating that token means recreating `prometheus` too. Check it with
 
 `/srv/openclaw/config/openclaw.json` has two halves. The platform keys -
 `logging.consoleStyle`, `diagnostics.otel`, the `diagnostics-prometheus` and
-`diagnostics-otel` plugin enables, memory-core dreaming off, `gateway.auth.rateLimit`, `memory.search`
+`diagnostics-otel` plugin enables, the `searxng` plugin and its SearXNG address, memory-core dreaming off, `gateway.auth.rateLimit`, `memory.search`
 (`enabled` + `extraPaths`), `tools.codeMode`, the inbound
 `hooks` block (with `defaultSessionKey`), `session.maintenance`, `browser.noSandbox`, the bootstrap limit, the 5.5 default models,
 the openai provider's runtime pin (`models.providers.openai.agentRuntime`) and the
@@ -915,7 +986,8 @@ image tag and compose env changed, recreates the gateway once.
 - Web search is Claude Code's native `WebSearch`: no provider is pinned
   (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
   `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
-  native search. Kit has none under its workspace confinement until a stable carries openclaw/openclaw#225087
+  native search. Kit, confined to its workspace, has no native search until a stable carries
+  openclaw/openclaw#225087 and searches through SearXNG meanwhile
   ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)). `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
   entries are dropped (`null`): `codex` and `browser-automation` were enabled but never in
   `plugins.allow`, so they never loaded, and dropping keeps today's behaviour (`codex` stays out

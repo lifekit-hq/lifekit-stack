@@ -47,8 +47,9 @@ its bindings and its system-owned `skill-collection-review-<id>` cron); routing 
 `agents bind`/`unbind`; cron jobs live in the gateway store (`cron add`/`edit`), not the file.
 The agent fleet's design is `docs/openclaw-agent-design.md`. Check keys against the
 installed schema (`openclaw config schema` inside the gateway), not just docs.openclaw.ai. Official
-plugins that need core capabilities (e.g. diagnostics exporters) only get them as a trusted npm
-install in the state dir (`openclaw plugins install @openclaw/<id>@<core version>`); a copy baked
+plugins the image does not ship (e.g. diagnostics exporters, the searxng search provider) only
+get core capabilities as a trusted install in the state dir, which the deploy makes at the core
+version for each one in `compose/openclaw-gateway/state-plugins.txt`; a copy baked
 into the image or loaded via `plugins.load.paths` loads untrusted and silently gets nothing.
 
 ## Mandatory gates (every PR, no soft-fail)

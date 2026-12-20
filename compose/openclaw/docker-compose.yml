@@ -9,6 +9,7 @@
 #                          On-demand only (compose profile `cli`); not started by `up -d`.
 #   google-workspace-mcp - taylorwilsdon/google_workspace_mcp, internal-only on :8000 (reached via compose DNS); Kit's personal connector
 #   google-workspace-mcp-fleet - the same image as the fleet's own Google identity (all fleet Drive writes), internal-only on :8000
+#   searxng              - searxng/searxng, the self-hosted search backend behind OpenClaw's web_search, internal-only on :8080
 #
 # Relative paths resolve from this directory (compose/openclaw/).
 #
@@ -590,9 +591,54 @@ services:
       retries: 3
       start_period: 30s
 
+  searxng:
+    <<: *policy
+    # SearXNG, the metasearch engine OpenClaw's searxng plugin queries for
+    # web_search (docs/runbook.md, "Web search through SearXNG"). The gateway
+    # reaches it at http://searxng:8080 (plugins.entries.searxng in
+    # openclaw-gateway/platform.patch.json). Upstream publishes a dated tag
+    # per build; pin one and bump it by hand.
+    image: searxng/searxng:2026.12.19-d32e8c0b9
+    labels:
+      lifekit.contract: "none"  # upstream image we do not change, not a product
+    user: "977:977"  # the image's searxng user; its entrypoint runs fine without root
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          pids: 256
+    # SearXNG refuses to start on upstream's placeholder secret. A fresh one
+    # per start keeps any secret out of the env file and the repo; the
+    # settings switch off the two features that would need it to persist.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'export SEARXNG_SECRET="$$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")"; exec /usr/local/searxng/entrypoint.sh'
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/searxng:uid=977,gid=977
+      - /tmp
+    # Internal-only: no `ports:` mapping, only the gateway on this project's
+    # network reaches it.
+    expose:
+      - "8080"
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - --spider
+        - http://127.0.0.1:8080/healthz
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
 # ── Networks ────────────────────────────────────────────────────────────────
 # `default` is this project's own network (openclaw_default): the gateway
-# reaches google-workspace-mcp on it. `lifekit-shared` is the EXTERNAL
+# reaches google-workspace-mcp and searxng on it. `lifekit-shared` is the EXTERNAL
 # cross-project seam, created by scripts/deploy.sh
 # (lifekit_shared_network_ensure): the gateway reaches finance-sentry-mcp,
 # notify-relay and otel-collector on it. Prometheus (platform project) scrapes the target

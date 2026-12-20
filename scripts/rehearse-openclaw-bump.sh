@@ -97,7 +97,7 @@ BUILT=0
 DEST_MADE=0
 START="$(date +%s)"
 COPIED_KB=0
-P_REPINNED=0 P_FALLBACK=0 P_OFFCORE=0
+P_REPINNED=0 P_FALLBACK=0 P_OFFCORE=0 P_DECLARED=0
 PROBE_NAME=""
 PROBE_WAIT="${PROBE_WAIT:-180}"
 VALIDATE_RC="-" START_RC="-" LOCK_RC="-" FIX_RC="-" SECOND_RC="-" SQLITE_RC="-" LINT_RC="-"
@@ -459,7 +459,7 @@ write_summary() {
     echo "- exit codes: recover-lock=${LOCK_RC} config-validate=${VALIDATE_RC} gateway-start=${START_RC} fix=${FIX_RC} second-fix=${SECOND_RC} session-sqlite=${SQLITE_RC} lint=${LINT_RC}"
     echo "- tolerated findings: ${TOLERATED_COUNTS}"
     echo "- untolerated finding ids: ${UNTOLERATED:--}"
-    echo "- plugins: re-pinned by doctor=${P_REPINNED} needed update fallback=${P_FALLBACK} still off core=${P_OFFCORE}"
+    echo "- plugins: re-pinned by doctor=${P_REPINNED} declared reinstalled=${P_DECLARED} needed update fallback=${P_FALLBACK} still off core=${P_OFFCORE}"
     echo "- copied: $((COPIED_KB / 1024)) MiB; elapsed: $(($(date +%s) - START)) s"
     if ((${#RED[@]})); then
       echo "- red because: ${RED[*]}"
@@ -599,6 +599,23 @@ fi
 if ((FIX_RC != 0)); then
   RED+=("fix-pass-exit-${FIX_RC}")
 else
+  # The deploy's build phase installs the declared state-dir plugins at the new
+  # core right after its doctor pass (neither doctor nor `plugins update` moves
+  # a ClawHub install); the copy takes the same step before anything checks it.
+  say "installing declared state-dir plugins at core ${CORE_VER}"
+  if ! STATE_TODO="$(oc_copy plugins list --json 2>/dev/null \
+      | python3 "${REPO}/scripts/openclaw-state-plugins.py" \
+          "${REPO}/compose/openclaw-gateway/state-plugins.txt" "${CORE_VER}")"; then
+    RED+=("plugin-list-unreadable")
+    STATE_TODO=""
+  fi
+  while read -r pid spec; do
+    [[ -z "${pid}" ]] && continue
+    P_DECLARED=$((P_DECLARED + 1))
+    oc_copy plugins install "${spec}" --force --no-enable >>"${DEST}/doctor-fix.log" 2>&1 \
+      || RED+=("state-plugin-install-${pid}")
+  done <<<"${STATE_TODO}"
+
   say "second pass must be a no-op"
   before="$(sha256sum "${DEST}/config/openclaw.json" 2>/dev/null | awk '{print $1}')"
   SECOND_RC=0

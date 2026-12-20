@@ -34,7 +34,8 @@
       "telegram",
       "web-readability",
       "video-drop-door",
-      "intake-door"
+      "intake-door",
+      "searxng"
     ],
     "slots": {
       "contextEngine": null
@@ -56,6 +57,14 @@
       },
       "diagnostics-otel": {
         "enabled": true
+      },
+      "searxng": {
+        "enabled": true,
+        "config": {
+          "webSearch": {
+            "baseUrl": "http://searxng:8080"
+          }
+        }
       },
       "memory-core": {
         "config": {

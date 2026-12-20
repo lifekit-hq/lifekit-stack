@@ -1,0 +1,10 @@
+# Official OpenClaw plugins that platform.patch.json enables but the gateway
+# image does not ship. They live in the gateway's state dir as trusted-official
+# installs, and the deploy's configure phase installs each one the gateway lacks
+# at the core's own version (scripts/openclaw-state-plugins.py; docs/runbook.md,
+# "Official plugins in the state dir"). A plugin that is bundled with the image
+# does not belong here; `ls /app/dist/extensions` in the gateway lists those.
+#
+# <plugin id> <package>
+diagnostics-prometheus @openclaw/diagnostics-prometheus
+searxng @openclaw/searxng-plugin

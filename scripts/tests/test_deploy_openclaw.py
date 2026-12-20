@@ -34,6 +34,14 @@ LIB = REPO / "scripts/lib/deploy-common.sh"
 STATE_LIB = REPO / "scripts/lib/deploy-state.sh"
 GATEWAY_LIB = REPO / "scripts/lib/openclaw-gateway.sh"
 OPENCLAW_SERVICES = ("openclaw-cli", "openclaw-gateway", "google-workspace-mcp")
+# The declared state-dir plugins, as the deploy reads them.
+STATE_PLUGIN_IDS = [
+    line.split()[0]
+    for line in (REPO / "compose/openclaw-gateway/state-plugins.txt")
+    .read_text()
+    .splitlines()
+    if line.split("#", 1)[0].strip()
+]
 
 # LEGACY_CONTAINERS: "<service>=<id> ..." - the containers `docker ps` finds
 # for that service in the platform project ("proj", the name `config` gives),
@@ -123,8 +131,31 @@ case " $* " in
     echo "upgrade-smoke claude-code: ${CLAUDE_SMOKE:-PASS} version=2.1.283"
     [ "${CLAUDE_SMOKE:-PASS}" = PASS ] || exit 1 ;;
   *" plugins list --json "*)
+    # codex: an npm install the doctor pass re-pins once $PLUGINS_FIXED exists.
+    # Each declared state-dir plugin ($STATE_PLUGIN_IDS) sits at the core of
+    # the gateway asked - $RUNNING_VER for an `exec` into the running one,
+    # $BUILT_VER for a `run` of the new image - unless it is in
+    # $STATE_PLUGINS_MISSING (absent) or $STATE_PLUGINS_STALE (at 2026.6.8)
+    # and no install of it has succeeded yet. $PLUGINS_LIST_BROKEN: the CLI
+    # prints an error and no list.
+    if [ -n "$PLUGINS_LIST_BROKEN" ]; then echo "Error: plugin registry unavailable"; exit 1; fi
     if [ -e "$PLUGINS_FIXED" ]; then v="$BUILT_VER"; else v="2026.6.8"; fi
-    echo '[{"id":"codex","enabled":true,"origin":"global","version":"'"$v"'"}]' ;;
+    case " $* " in *" exec "*) core="$RUNNING_VER" ;; *) core="$BUILT_VER" ;; esac
+    list='{"id":"codex","enabled":true,"origin":"global","version":"'"$v"'"}'
+    for id in $STATE_PLUGIN_IDS; do
+      pv="$core"
+      if [ ! -e "$S/.installed-$id" ]; then
+        case " $STATE_PLUGINS_MISSING " in *" $id "*) continue ;; esac
+        case " $STATE_PLUGINS_STALE " in *" $id "*) pv="2026.6.8" ;; esac
+      fi
+      list="$list"',{"id":"'"$id"'","enabled":true,"origin":"global","version":"'"$pv"'"}'
+    done
+    echo '{"plugins":['"$list"']}' ;;
+  *" plugins install "*)
+    [ -z "$STATE_INSTALL_FAILS" ] || { echo "install failed" >&2; exit 1; }
+    for id in $STATE_PLUGIN_IDS; do
+      case " $* " in *" @openclaw/$id"*) touch "$S/.installed-$id" ;; esac
+    done ;;
   *" exec -T openclaw-gateway node -e "*"/healthz"*)
     # HEALTHZ_FAILS=N: the first N probes find no listener; "always" never answers.
     [ -n "$HEALTHZ_FAILS" ] || exit 0
@@ -134,6 +165,7 @@ case " $* " in
     [ "$n" -ge "$HEALTHZ_FAILS" ] && exit 0
     exit 1 ;;
   *" --dry-run "*) [ -z "$DRY_RUN_REJECT" ] || { echo rejected >&2; exit 1; } ;;
+  *" config patch --stdin "*) [ -z "$PATCH_NEEDS_RESTART" ] || echo "Restart the gateway to apply." ;;
   *" secrets reload "*) [ -z "$RELOAD_ERR" ] || { echo "$RELOAD_ERR" >&2; exit 1; } ;;
   *" plugins update "*) [ -n "$PLUGINS_STUCK" ] || touch "$PLUGINS_FIXED" ;;
 esac
@@ -281,6 +313,12 @@ def env(tmp_path):
         "RUN_UNADDRESSABLE": "",
         "PLUGINS_FIXED": str(tmp_path / "plugins-fixed"),
         "PLUGINS_STUCK": "",
+        "PLUGINS_LIST_BROKEN": "",
+        "STATE_PLUGIN_IDS": " ".join(STATE_PLUGIN_IDS),
+        "STATE_PLUGINS_MISSING": "",
+        "STATE_PLUGINS_STALE": "",
+        "STATE_INSTALL_FAILS": "",
+        "PATCH_NEEDS_RESTART": "",
         "MISSING_NETWORKS": "",
     }
 
@@ -951,6 +989,43 @@ def test_build_with_plugins_still_off_core_queues_a_failure_without_aborting(env
     )
 
 
+def test_build_on_version_bump_installs_a_state_plugin_left_off_core_before_parity(
+    env,
+):
+    # OpenClaw 2026.12.14 on a state copy: the doctor pass left the ClawHub
+    # install of searxng on the old version, and `plugins update` found no
+    # tracked plugin for its spec, so the parity check could only go red.
+    r = build_phase(env, {"STATE_PLUGINS_STALE": "searxng"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "failures=0" in r.stdout.splitlines()
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
+    install = [i for i, c in enumerate(calls) if " plugins install " in c]
+    assert [calls[i].split(" openclaw-gateway ", 1)[1] for i in install] == [
+        "plugins install @openclaw/searxng-plugin@2026.9.5 --force --no-enable"
+    ]
+    assert (
+        "run --rm --no-deps -T --entrypoint openclaw openclaw-gateway"
+        in calls[install[0]]
+    )
+    doctor = next(i for i, c in enumerate(calls) if "doctor --fix" in c)
+    update = next(i for i, c in enumerate(calls) if " plugins update " in c)
+    assert doctor < install[0] < update
+    assert not any("plugins update @openclaw/searxng" in c for c in calls)
+
+
+def test_build_with_an_unreadable_plugin_list_queues_a_failure_and_installs_nothing(
+    env,
+):
+    r = build_phase(env, {"PLUGINS_LIST_BROKEN": "1", "PLUGINS_STUCK": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (
+        "failure: plugins list could not be read after the upgrade; "
+        "declared state-dir plugins not installed" in r.stdout
+    )
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
+    assert " plugins install " not in calls
+
+
 def test_build_keeps_the_running_image_as_prev_across_the_build_that_moves_local(env):
     # The 2026-10-07 failure: `compose build` re-tags :local to the new image,
     # and under the containerd store the running image is then unaddressable
@@ -1306,6 +1381,81 @@ def test_platform_config_is_not_applied_while_the_gateway_never_listens(env):
     assert "platform.patch.json not applied" in r.stderr
     assert "did not answer /healthz within 120s" in r.stderr
     assert not any("config patch" in c for c in calls)
+
+
+def recreates(calls):
+    return [i for i, c in enumerate(calls) if "--force-recreate openclaw-gateway" in c]
+
+
+@pytest.mark.parametrize(
+    ("state", "spec"),
+    [
+        ({"STATE_PLUGINS_MISSING": "searxng"}, "@openclaw/searxng-plugin@2026.9.4"),
+        (
+            {"STATE_PLUGINS_STALE": "diagnostics-prometheus"},
+            "@openclaw/diagnostics-prometheus@2026.9.4",
+        ),
+    ],
+)
+def test_configure_installs_a_state_plugin_at_the_running_core_then_recreates_once(
+    env, state, spec
+):
+    # A fresh install is hot-loaded but its tools are not offered until the
+    # gateway restarts (OpenClaw 2026.12.14: web_search stayed out of
+    # tools.effective after install, patch and `plugins reload`).
+    r, calls = configure_calls(env, state)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "official state-dir plugins" not in r.stderr
+    install = [i for i, c in enumerate(calls) if " plugins install " in c]
+    assert [calls[i].split(" openclaw-gateway openclaw ", 1)[1] for i in install] == [
+        f"plugins install {spec} --force --no-enable"
+    ]
+    assert " exec -T " in calls[install[0]]
+    probes, patches = probes_and_patches(calls)
+    assert probes[0] < install[0] < patches[0]
+    assert len(recreates(calls)) == 1
+    assert recreates(calls)[0] > patches[-1]
+
+
+def test_configure_with_every_state_plugin_at_core_installs_nothing_and_keeps_the_gateway(
+    env,
+):
+    r, calls = configure_calls(env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "all installed at core 2026.9.4" in r.stdout
+    assert not any(" plugins install " in c for c in calls)
+    assert recreates(calls) == []
+
+
+def test_a_patch_that_recreates_the_gateway_leaves_no_second_recreate_for_an_install(
+    env,
+):
+    r, calls = configure_calls(
+        env, {"STATE_PLUGINS_MISSING": "searxng", "PATCH_NEEDS_RESTART": "1"}
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert any(" plugins install " in c for c in calls)
+    assert len(recreates(calls)) == 1
+
+
+def test_a_failed_state_plugin_install_fails_the_deploy_and_keeps_the_gateway(env):
+    r, calls = configure_calls(
+        env, {"STATE_PLUGINS_MISSING": "searxng", "STATE_INSTALL_FAILS": "1"}
+    )
+    assert (
+        "official state-dir plugins: install of "
+        "@openclaw/searxng-plugin@2026.9.4 failed" in r.stderr
+    )
+    assert recreates(calls) == []
+
+
+def test_an_unreadable_plugin_list_fails_the_deploy_and_installs_nothing(env):
+    r, calls = configure_calls(
+        env, {"STATE_PLUGINS_MISSING": "searxng", "PLUGINS_LIST_BROKEN": "1"}
+    )
+    assert "the gateway's plugin list could not be read; none checked" in r.stderr
+    assert not any(" plugins install " in c for c in calls)
+    assert recreates(calls) == []
 
 
 YT_PAYLOAD = b"#!/usr/bin/env python3\nprint('yt-dlp stub')\n"
