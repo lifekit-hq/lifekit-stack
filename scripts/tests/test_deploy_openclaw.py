@@ -1004,6 +1004,12 @@ def test_build_with_an_unreadable_plugin_list_queues_a_failure(env):
     assert "failure: plugins list could not be read after the upgrade" in r.stdout
 
 
+def test_build_with_a_plugin_list_unreadable_after_the_update_queues_a_failure(env):
+    r = build_phase(env, {"PLUGINS_BAD_AFTER_UPDATE": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "failure: plugins list could not be re-read after the update" in r.stdout
+
+
 def test_build_with_plugins_still_off_core_queues_a_failure_without_aborting(env):
     r = build_phase(env, {"PLUGINS_STUCK": "1"})
     assert r.returncode == 0, r.stdout + r.stderr

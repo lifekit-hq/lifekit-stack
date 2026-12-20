@@ -520,30 +520,31 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
   # @latest: npm's latest runs ahead of the pinned core), and flag the deploy
   # otherwise.
   say "asserting official plugins match core ${BUILT_VER}"
-  # The CLI prints {"time":...} log lines on stdout beside the list, so the
-  # list is the first top-level array (or {"plugins": [...]}) in the output. An
-  # unreadable list queues a failure instead of reading as "nothing to fix".
+  # The CLI prints {"time":...} log lines on stdout beside the list, and the
+  # list itself is an object ({registry: {diagnostics: [...]}, plugins: [...]}).
+  # Decode whole top-level values and take the object's "plugins" (or a bare
+  # list of {"id": ...} records); an array inside a log line or in
+  # registry.diagnostics is never the list. An unreadable list queues a failure
+  # instead of reading as "nothing to fix".
   plugin_list() {
     openclaw_compose \
       run --rm --no-deps -T --entrypoint openclaw openclaw-gateway plugins list --json 2>/dev/null \
     | python3 -c '
 import json, sys
 text, dec, i = sys.stdin.read(), json.JSONDecoder(), 0
-while (i := text.find("[", i)) != -1:
-    try:
-        obj, end = dec.raw_decode(text, i)
-    except ValueError:
+while i < len(text):
+    if text[i].isspace():
         i += 1
         continue
-    json.dump(obj, sys.stdout)
-    sys.exit(0)
-for line in text.splitlines():
     try:
-        obj = json.loads(line)
+        obj, i = dec.raw_decode(text, i)
     except ValueError:
+        i = text.find("\n", i) + 1 or len(text)
         continue
     if isinstance(obj, dict) and isinstance(obj.get("plugins"), list):
-        json.dump(obj["plugins"], sys.stdout)
+        obj = obj["plugins"]
+    if isinstance(obj, list) and obj and all(isinstance(p, dict) and "id" in p for p in obj):
+        json.dump(obj, sys.stdout)
         sys.exit(0)
 sys.exit(1)
 '
@@ -572,7 +573,10 @@ for p in json.load(sys.stdin):
         run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
           plugins update "@openclaw/${pid}@${BUILT_VER}" || true
     done <<< "${MISMATCH}"
-    PLUGINS_JSON="$(plugin_list || echo '[]')"
+    if ! PLUGINS_JSON="$(plugin_list)"; then
+      fail_later "plugins list could not be re-read after the update; versions not asserted"
+      PLUGINS_JSON="[]"
+    fi
     MISMATCH="$(plugin_mismatches || true)"
     # An `if`, not `[[ ]] && fail_later`: a false `[[ ]]` as the last command
     # of this block would return 1 and trip set -e.
@@ -604,7 +608,10 @@ for p in json.load(sys.stdin):
         plugins install "${spec}@${BUILT_VER}" --force || true
   done <<< "${UNPINNED}"
   if [[ -n "${UNPINNED}" ]]; then
-    PLUGINS_JSON="$(plugin_list || echo '[]')"
+    if ! PLUGINS_JSON="$(plugin_list)"; then
+      fail_later "plugins list could not be re-read after the reinstall; pins not asserted"
+      PLUGINS_JSON="[]"
+    fi
     UNPINNED="$(plugin_unpinned || true)"
     if [[ -n "${UNPINNED}" ]]; then
       fail_later "plugins with an unpinned install spec after reinstall: ${UNPINNED//$'\n'/, }"
