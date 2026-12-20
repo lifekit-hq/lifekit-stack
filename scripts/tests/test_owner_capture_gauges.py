@@ -47,6 +47,9 @@ case "$1" in
     [[ "$2" == 09e4c10841ca && "$3" == node ]] || { echo "unexpected exec: $*" >&2; exit 2; }
     cli="${4/#\/home\/node\/.openclaw\/extensions\/intake-door/$PLUGIN_DIR}"
     [[ "$DOCKER_TEST_MODE" == no-plugin ]] && cli="${4/#\/home\/node\/.openclaw\/extensions/$PLUGIN_DIR/missing}"
+    # A door whose count answer moved on to a schema this gauge does not know.
+    [[ "$DOCKER_TEST_MODE" == next-schema ]] && {
+      echo '{"schema":"intake-spool-count.v2","pending":1,"oldest_epoch":1797710400}'; exit 0; }
     shift 3
     exec node "$cli" "${@:2}" ;;
 esac
@@ -140,11 +143,12 @@ def test_a_torn_state_file_keeps_the_last_good_run(gauge):
 
 
 @needs_node
-def test_the_spool_gauge_is_when_the_oldest_waiting_hand_off_was_spooled(
-    gauge, relay
-):
+def test_the_spool_gauge_is_when_the_oldest_waiting_hand_off_was_spooled(gauge, relay):
     run, out, _ = gauge
-    for now, fp in (("2026-12-20T01:00:00Z", "late"), ("2026-12-19T20:00:00Z", "early")):
+    for now, fp in (
+        ("2026-12-20T01:00:00Z", "late"),
+        ("2026-12-19T20:00:00Z", "early"),
+    ):
         got = step(relay, "file", ssh_mode="unreachable", now=now,
                    params=intake_item("lifekit-stack", fp=fp), agent="kit")  # fmt: skip
         assert got["spooled"] is True
@@ -169,6 +173,7 @@ def test_an_empty_spool_writes_no_spool_series(gauge):
         ("down", "docker ps failed"),
         ("stopped", "no running openclaw-gateway container"),
         ("no-plugin", "spool.mjs count failed"),
+        ("next-schema", "not an intake spool count"),
     ],
 )
 def test_a_spool_that_cannot_be_read_keeps_the_previous_file(gauge, relay, mode, says):
