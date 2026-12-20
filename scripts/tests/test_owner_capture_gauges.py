@@ -18,9 +18,14 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_intake_door import needs_node, relay, spool_dir, step  # noqa: F401
+import test_intake_door
 from test_intake_door import item as intake_item
+from test_intake_door import needs_node, spool_dir, step
 from test_kit_relay import write_exec
+
+# pytest finds a fixture by its name in the module: the intake door's relay, so
+# the spool tests spool through the door's own file().
+relay = test_intake_door.relay
 
 REPO = Path(__file__).resolve().parents[2]
 COLLECTOR = REPO / "scripts/host-gauge/lifekit-gauges.sh"
