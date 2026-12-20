@@ -257,6 +257,8 @@ def test_kit_tools_come_from_profile_and_groups():
         "group:media",
         "group:messaging",
     }
+    # agents_list is in no group and not in the coding profile; Kit used it before.
+    assert "agents_list" in tools["alsoAllow"]
 
 
 def test_gateway_runtime_hints_are_set():

@@ -14,7 +14,8 @@
             "file_write",
             "dir_fetch",
             "dir_list",
-            "file_intake"
+            "file_intake",
+            "agents_list"
           ],
           "agentToAgent": {
             "send": [
