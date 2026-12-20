@@ -221,13 +221,13 @@ lifekit-vps are in a different state:
   login. The unit uses it once `install-unrouted.sh` has run on the host.
 - The admin account's login and its claude-swap slot end 2027-01-09 and stay renewed
   until then. The host's quota gauge (`lifekit-gauges.service`) reads that login with
-  quota-axi, so the `claude_quota_*` series and the claude-quota rules depend on it. The
-  captain chose on 2026-12-20 to keep renewing it and to move the quota read to a sign-in
-  that stays, filed as SCR-225. Until that move, the login's end stops the quota gauge.
+  quota-axi, so the `claude_quota_*` series and the claude-quota rules depend on it.
+  Moving that read to a sign-in that stays is a separate change; until it lands, the
+  login's end stops the quota gauge.
 - The Console key stays in the gateway file while seven enabled cron jobs run on its
-  account. The captain chose on 2026-12-20 to keep it until those jobs move to the
-  subscription runtime (a separate change, SCR-223), then remove it. The
-  inline `anthropic:setup-token` in OpenClaw's shared store is handled separately.
+  account. It is removed once those jobs move to the subscription runtime, in a separate
+  change. The inline `anthropic:setup-token` in OpenClaw's shared store is handled
+  separately.
 
 **Claude Code in the gateway runs on this token (issue 781).** Where it lives:
 `CLAUDE_OAUTH_TOKEN` in `secrets/lifekit-gateway.env.sops`, read through the
