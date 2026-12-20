@@ -206,10 +206,11 @@ pieces are host state, not the platform patch:
 - `auth.order.anthropic` is `["anthropic:api-key"]` in `api` mode and empty in
   `subscription` mode; `auth-mode.sh` sets it together with the model runtimes.
 
-**Which Claude credentials are renewed.** Two sign-ins are renewed by hand: the
-agents' yearly setup token in the gateway file (ends 2027-09-30), and Infinitary's own
-sign-in, which Claude cannot share with another client. Four other Claude credentials on
-lifekit-vps are in a different state:
+**Which Claude credentials are renewed.** Two sign-ins are renewed by hand for the
+long term: the agents' yearly setup token in the gateway file (ends 2027-09-30), and
+Infinitary's own sign-in, which Claude cannot share with another client. The admin
+account's login is also renewed for now, until the captain decides (its bullet below).
+The other Claude items on lifekit-vps are in a different state:
 
 - The gateway's stored Claude login (`/home/lifekit/.claude`) was signed out on
   2026-12-20. It was only the token wrapper's fallback, and nothing reads it. With no
@@ -247,8 +248,8 @@ setup token unavailable (...)` (never the value); with no stored login left, Cla
 Check (prints no token):
 
 ```bash
-docker exec openclaw-openclaw-gateway-1 claude auth status --json | jq '{authMethod, loginExpiresAt}'
-#   {"authMethod": "oauth_token", "loginExpiresAt": null}   on the token
+docker exec openclaw-openclaw-gateway-1 claude auth status --json | jq '{loggedIn, authMethod, loginExpiresAt}'
+#   {"loggedIn": true, "authMethod": "oauth_token", "loginExpiresAt": null}   on the token
 #   "loggedIn": false means the token did not resolve (the stored login was signed out 2026-12-20)
 docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper'   # 0
 ```

@@ -174,7 +174,7 @@ file appears in one of the two inventory tables.
 | `LIFEKIT_LIFE_DIR` | master | setting | host path of the vault |
 | `LIFEKIT_STATE_DIR_HOST` | master | setting | host path of runtime state |
 | `LIFEKIT_SECRETS_DIR` | master | setting | host path of the secrets dir (default `/srv/lifekit-secrets`) |
-| `LIFEKIT_CLAUDE_HOME` | master | setting | host path of the Claude Code login mounted into the gateway |
+| `LIFEKIT_CLAUDE_HOME` | master | setting | host path of the gateway's Claude Code home (`~/.claude`); it holds no login since 2026-12-20, the token comes from the wrapper |
 | `LIFEKIT_CLAUDE_JSON` | master | setting | host path of `.claude.json` |
 | `LIFEKIT_GITCONFIG` | master | setting | host path of the gitconfig |
 | `OPENCLAW_GATEWAY_PORT` | master | setting | loopback port |

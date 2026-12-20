@@ -5,7 +5,6 @@ token wrapper supplies the agents' setup token), not as the admin account's
 Claude login. A fake docker records what the wrapper sends it.
 """
 
-import os
 import stat
 import subprocess
 from pathlib import Path
@@ -31,6 +30,7 @@ def run_wrapper(tmp_path, args, stdin, docker_ps_output=None):
     log = tmp_path / "argv.log"
     res = subprocess.run(
         ["bash", str(WRAPPER), *args],
+        check=False,
         input=stdin,
         capture_output=True,
         text=True,
