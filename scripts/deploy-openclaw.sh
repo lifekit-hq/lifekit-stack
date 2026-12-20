@@ -12,8 +12,9 @@
 #   up         move the services out of the platform project (once), check each
 #              Workspace connector holding a grant has its account and client, then
 #              `up -d` the openclaw project
-#   configure  apply compose/openclaw-gateway/platform.patch.json, then reload
-#              and audit the gateway's SOPS-backed secrets
+#   configure  install the declared state-dir plugins, apply
+#              compose/openclaw-gateway/platform.patch.json, then reload and
+#              audit the gateway's SOPS-backed secrets
 #   post-up    reattach openclaw-cli, reset stuck sessions, skill native deps,
 #              the youtube-transcript and video-eval skills, the declared
 #              agents, the shared persona blocks (install, then --check),
@@ -218,6 +219,15 @@ for name, svc in sorted(resolved.items()):
       warn) warn "${msg}" ;;
     esac
   done <<<"${findings}"
+}
+
+# The official plugins compose/openclaw-gateway/state-plugins.txt declares
+# that the `openclaw plugins list --json` output on stdin lacks at core version
+# $1, one `<id> <package>@<core>` line each. Fails, printing nothing, when stdin
+# holds no plugin list.
+openclaw_state_plugins_todo() {
+  python3 "${REPO_DIR}/scripts/openclaw-state-plugins.py" \
+    "${REPO_DIR}/compose/openclaw-gateway/state-plugins.txt" "$1"
 }
 
 # ═══ prepare ═════════════════════════════════════════════════════════════════
@@ -478,6 +488,29 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
     run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
       doctor --fix --non-interactive
 
+  # The plugins in compose/openclaw-gateway/state-plugins.txt are ClawHub
+  # installs, and neither the doctor pass above nor `plugins update` moves one
+  # to a new core (OpenClaw 2026.12.14, on a state copy: doctor left searxng
+  # 2026.12.13 under core 2026.12.14, and `plugins update` answers "No tracked
+  # plugin" for both @openclaw/searxng and its real package name). The parity
+  # check below would then flag them with nothing able to fix them, so each
+  # one off the new core, or missing, is installed at the new core here first,
+  # offline like the steps above.
+  say "installing declared state-dir plugins at core ${BUILT_VER}"
+  if ! STATE_PLUGINS_TODO="$(openclaw_compose \
+      run --rm --no-deps -T --entrypoint openclaw openclaw-gateway plugins list --json 2>/dev/null \
+      | openclaw_state_plugins_todo "${BUILT_VER}")"; then
+    fail_later "plugins list could not be read after the upgrade; declared state-dir plugins not installed"
+    STATE_PLUGINS_TODO=""
+  fi
+  while read -r pid spec; do
+    [[ -z "${pid}" ]] && continue
+    openclaw_compose \
+      run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
+        plugins install "${spec}" --force --no-enable \
+      || fail_later "plugin ${pid}: install of ${spec} failed"
+  done <<< "${STATE_PLUGINS_TODO}"
+
   # Official plugins installed into the state dir (npm/) carry their own
   # version pin. One built against an older core refuses to load under the
   # new one (codex 2026.6.8 vs core 2026.9.4 on 2026-09-13: the whole codex
@@ -587,6 +620,54 @@ say "intake door plugin files -> ${OPENCLAW_CONFIG_DIR}/extensions"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-door.sh" --files \
   || fail_later "intake door plugin install failed (output above)"
 
+# ─── Official plugins in the state dir ───────────────────────────────────────
+#
+# compose/openclaw-gateway/state-plugins.txt names the official plugins the
+# platform patch enables that the gateway image does not ship (docs/runbook.md,
+# "Official plugins in the state dir"). Each one the running gateway lacks, or
+# holds at another version than its core, is installed here at the core's own
+# version, before the patch enables it; --no-enable leaves enablement and the
+# allow list to the patch. Listing needs no listener, so a deploy with nothing
+# to install never waits for one. A running gateway hot-loads a new install
+# but does not offer its tools until it restarts (OpenClaw 2026.12.14 on a state
+# copy: a new web search provider stayed out of tools.effective after the
+# install, the patch and `plugins reload`, and was there after a restart), so
+# an install recreates the gateway once, after the patch below.
+STATE_PLUGINS_INSTALLED=0
+GATEWAY_RECREATED=0
+say "official state-dir plugins: comparing compose/openclaw-gateway/state-plugins.txt with the gateway"
+if ! openclaw_gateway_running; then
+  fail_later "official state-dir plugins: openclaw-gateway is not running; none checked"
+else
+  CORE_VER="$(openclaw_compose \
+    exec -T openclaw-gateway openclaw --version 2>/dev/null | awk '{print $2}' || true)"
+  if [[ -z "${CORE_VER}" ]]; then
+    fail_later "official state-dir plugins: could not read the gateway's OpenClaw version; none checked"
+  elif ! STATE_PLUGINS_TODO="$(openclaw_compose \
+      exec -T openclaw-gateway openclaw plugins list --json 2>/dev/null \
+      | openclaw_state_plugins_todo "${CORE_VER}")"; then
+    fail_later "official state-dir plugins: the gateway's plugin list could not be read; none checked"
+  elif [[ -z "${STATE_PLUGINS_TODO}" ]]; then
+    echo "  all installed at core ${CORE_VER}"
+  else
+    say "official state-dir plugins: waiting for the gateway to accept connections (up to 120s)"
+    if ! openclaw_wait_gateway_ready; then
+      fail_later "official state-dir plugins: openclaw-gateway did not answer /healthz within 120s; not installed: ${STATE_PLUGINS_TODO//$'\n'/, }"
+    else
+      while read -r pid spec; do
+        say "official state-dir plugins: installing ${spec}"
+        if openclaw_compose \
+            exec -T openclaw-gateway openclaw \
+              plugins install "${spec}" --force --no-enable; then
+          STATE_PLUGINS_INSTALLED=1
+        else
+          fail_later "official state-dir plugins: install of ${spec} failed (output above)"
+        fi
+      done <<< "${STATE_PLUGINS_TODO}"
+    fi
+  fi
+fi
+
 # ─── OpenClaw platform config: the repo's half of openclaw.json ──────────────
 #
 # openclaw.json is host state (agents.entries, channels, auth profiles, MCP
@@ -694,6 +775,7 @@ else
             say "openclaw platform config: applied keys need a restart; recreating openclaw-gateway"
             openclaw_compose \
               up -d --no-deps --force-recreate openclaw-gateway
+            GATEWAY_RECREATED=1
           else
             echo "  applied; the running gateway hot-reloads these keys, no recreate"
           fi
@@ -704,6 +786,12 @@ else
       fi
     fi
   fi
+fi
+
+if [[ "${STATE_PLUGINS_INSTALLED}" -eq 1 && "${GATEWAY_RECREATED}" -ne 1 ]]; then
+  say "official state-dir plugins: recreating openclaw-gateway so it offers the new plugins' tools"
+  openclaw_compose \
+    up -d --no-deps --force-recreate openclaw-gateway
 fi
 
 # ─── Reload and audit the gateway's SOPS-backed secrets ─────────────────────

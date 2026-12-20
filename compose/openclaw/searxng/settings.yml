@@ -1,0 +1,44 @@
+# SearXNG settings for the `searxng` service in ../docker-compose.yml, the
+# self-hosted search backend behind OpenClaw's web_search (docs/runbook.md,
+# "Web search through SearXNG"). Everything not set here is upstream's default.
+---
+use_default_settings:
+  engines:
+    remove:
+      # DuckDuckGo answers this host with "access denied", the bot block that
+      # also stopped OpenClaw's own duckduckgo provider.
+      - duckduckgo
+      # These refuse to load here: Wikimedia's and OpenStreetMap's engines need
+      # general.contact_url, a contact address this instance does not publish,
+      # and the two onion engines need a Tor proxy. Removed, they no longer log
+      # a load error at every start. Wikipedia pages still come back through
+      # the web engines below.
+      - wikipedia
+      - wikidata
+      - openstreetmap
+      - ahmia
+      - torch
+
+server:
+  # The secret comes from SEARXNG_SECRET, which the service's entrypoint
+  # generates at every start, so no secret is stored. Nothing needs it to
+  # survive a restart: the limiter and the image proxy are off. Only the
+  # gateway reaches this instance, over the compose network, so the bot
+  # limiter (which needs a Valkey store) has nothing to protect.
+  limiter: false
+  image_proxy: false
+
+search:
+  # OpenClaw's searxng plugin reads the JSON API; upstream serves html only.
+  formats:
+    - html
+    - json
+
+engines:
+  # Google's CSE engine is upstream's one default web engine left once
+  # DuckDuckGo goes. Brave and Bing answer this host too, so search keeps
+  # working if one of the three blocks it.
+  - name: brave
+    disabled: false
+  - name: bing
+    disabled: false

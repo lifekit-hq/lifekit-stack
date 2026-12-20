@@ -14,6 +14,14 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/rehearse-openclaw-bump.sh"
+# The declared state-dir plugins, as the rehearsal reads them.
+STATE_PLUGIN_IDS = [
+    line.split()[0]
+    for line in (REPO / "compose/openclaw-gateway/state-plugins.txt")
+    .read_text()
+    .splitlines()
+    if line.split("#", 1)[0].strip()
+]
 
 # Fixture values that must never appear in the summary.
 SECRET_TOKEN = "fixture-" + "value-" + "aaaa"
@@ -52,9 +60,16 @@ case "$args" in
   *" --entrypoint id "*) echo "${STUB_IMAGE_UID:-$(id -u)}"; exit 0 ;;
   *" --version "*) echo "OpenClaw 2026.9.5 (abc)"; exit 0 ;;
   *" plugins list "*)
-    if [ -f "$STUB_STATE/updated" ]; then echo "$STUB_PLUGINS_AFTER"; else echo "$STUB_PLUGINS"; fi
+    if [ -f "$STUB_STATE/updated" ] || [ -f "$STUB_STATE/installed" ]; then
+      echo "$STUB_PLUGINS_AFTER"
+    else
+      echo "$STUB_PLUGINS"
+    fi
     exit 0 ;;
   *" plugins update "*) touch "$STUB_STATE/updated"; exit 0 ;;
+  *" plugins install "*)
+    [ -z "${STUB_INSTALL_RC:-}" ] || exit "$STUB_INSTALL_RC"
+    touch "$STUB_STATE/installed"; exit 0 ;;
   *" gateway recover-lock --confirm "*)
     [ -z "${STUB_LOCK_CONFIRM_RC:-}" ] || exit "$STUB_LOCK_CONFIRM_RC"
     case "$args" in *" --confirm fp-1234 "*) touch "$STUB_STATE/lock-cleared" ;; *) exit 3 ;; esac
@@ -268,10 +283,23 @@ def rig(tmp_path):
     }
 
 
-def run(rig, *args, extra_env=None):
-    plugins = json.dumps(
-        [{"id": "codex", "enabled": True, "origin": "global", "version": "2026.9.5"}]
+def plugin_list(**versions):
+    """A `plugins list --json` answer: codex, then the declared state-dir plugins."""
+    return json.dumps(
+        {
+            "plugins": [
+                {"id": pid, "enabled": True, "origin": "global", "version": v}
+                for pid, v in versions.items()
+            ]
+        }
     )
+
+
+AT_CORE = {"codex": "2026.9.5", **dict.fromkeys(STATE_PLUGIN_IDS, "2026.9.5")}
+
+
+def run(rig, *args, extra_env=None):
+    plugins = plugin_list(**AT_CORE)
     env = {
         **os.environ,
         "PATH": f"{rig['bin']}:{os.environ['PATH']}",
@@ -670,6 +698,33 @@ def test_plugin_off_core_after_update_is_red(rig):
     assert updates and all("@openclaw/codex@2026.9.5" in c for c in updates)
     assert "plugins still off core 2026.9.5: codex 2026.6.8" in out.stderr
     assert "red because: plugins-off-core" in out.stderr
+
+
+def test_a_state_plugin_left_off_core_is_installed_at_core_before_the_second_pass(
+    rig,
+):
+    # Mirrors the deploy's build phase: doctor leaves a ClawHub install of
+    # searxng on the old core and `plugins update` cannot move it.
+    stale = plugin_list(**{**AT_CORE, "searxng": "2026.9.4"})
+    out = run(rig, extra_env={"STUB_PLUGINS": stale})
+    assert out.returncode == 0, out.stderr
+    assert "declared reinstalled=1" in out.stdout
+    calls = docker_calls(rig)
+    install = [i for i, c in enumerate(calls) if " plugins install " in c]
+    assert len(install) == 1
+    assert calls[install[0]].endswith(
+        "plugins install @openclaw/searxng-plugin@2026.9.5 --force --no-enable"
+    )
+    fixes = [i for i, c in enumerate(calls) if "doctor --fix" in c]
+    assert fixes[0] < install[0] < fixes[1]
+    assert not any("plugins update" in c for c in calls)
+
+
+def test_a_failed_state_plugin_install_is_red(rig):
+    stale = plugin_list(**{**AT_CORE, "searxng": "2026.9.4"})
+    out = run(rig, extra_env={"STUB_PLUGINS": stale, "STUB_INSTALL_RC": "1"})
+    assert out.returncode != 0
+    assert "state-plugin-install-searxng" in out.stderr
 
 
 def test_untolerated_finding_names_its_requirement_in_the_job_log(rig):

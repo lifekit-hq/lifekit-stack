@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 
@@ -404,3 +405,41 @@ def test_fleet_connector_is_drive_only_create_only_with_its_own_identity():
     assert fleet_vol.split(":")[0] == "/srv/google-workspace-mcp-fleet/credentials"
     # Internal only, like Kit's connector.
     assert "ports" not in svc and svc["expose"] == ["8000"]
+
+
+def test_searxng_plugin_points_at_the_compose_searxng_and_its_json_api():
+    # Kit's web_search comes from the searxng plugin querying the `searxng`
+    # service (docs/runbook.md, "Web search through SearXNG"). A baseUrl that
+    # names another host or port, or settings without the JSON format, leave
+    # the provider configured but every search failing. The stack takes no
+    # ingress beyond loopback binds, so the instance publishes no host port.
+    yaml = pytest.importorskip("yaml")
+    entry = PATCH["plugins"]["entries"]["searxng"]
+    url = urlparse(entry["config"]["webSearch"]["baseUrl"])
+    svc = compose_services()[url.hostname]
+    assert svc["image"].startswith("searxng/searxng:")
+    assert svc["expose"] == [str(url.port)]
+    assert "ports" not in svc
+    (mount,) = svc["volumes"]
+    source, target, mode = mount.split(":")
+    assert (target, mode) == ("/etc/searxng/settings.yml", "ro")
+    settings = yaml.safe_load((REPO / "compose/openclaw" / source).read_text())
+    assert "json" in settings["search"]["formats"]
+
+
+def test_every_declared_state_dir_plugin_is_allowed_and_enabled_here():
+    # The deploy installs compose/openclaw-gateway/state-plugins.txt with
+    # --no-enable and leaves turning each one on to this patch; one it does
+    # not enable would sit installed and unused.
+    declared = [
+        line.split()[0]
+        for line in (REPO / "compose/openclaw-gateway/state-plugins.txt")
+        .read_text()
+        .splitlines()
+        if line.split("#", 1)[0].strip()
+    ]
+    assert "searxng" in declared
+    entries = PATCH["plugins"]["entries"]
+    for plugin_id in declared:
+        assert plugin_id in PATCH["plugins"]["allow"], plugin_id
+        assert entries[plugin_id]["enabled"] is True, plugin_id
