@@ -276,6 +276,53 @@ enabled). A plugin bundled with the image does not: `ls /app/dist/extensions`
 in the gateway lists those. Check one with `openclaw plugins inspect <id> |
 grep Trust`; it must read `reason=trusted-official`.
 
+### Kit's tools come from OpenClaw's profile and groups
+
+Kit's tool list is `defaults/agents/kit/agent.json` (`tools.profile: coding` plus `tools.alsoAllow`
+of the groups `group:ui`, `group:nodes`, `group:web`, `group:media` and `group:messaging`, and four
+file-transfer tools and `file_intake`, which no group covers). `group:ui` carries `browser`, `canvas`
+and the dashboard widgets, `group:nodes` carries `nodes` and `computer`, so a new tool in a group
+reaches Kit without a config edit. There is no hand-kept list of tool names, and no global
+`tools.allow`: the old one (50 names, including retired `devclaw` ones that logged "unknown entries" at
+every start) kept `computer` out of every agent and is deleted by the platform patch. The other
+agents keep their own profile or cap, so removing it widens none of them (`gateway call
+tools.effective` per agent shows the same tool ids). `tools.fs.workspaceOnly` stays on for Kit.
+`bash scripts/check-agent-declarations.sh` compares the file with live on every deploy.
+
+`gateway call tools.effective --params '{"agentId":"kit","sessionKey":"agent:kit:main"}'` reports a tool
+as `unavailable: Not included in the session preview` when no policy excludes it but the tool was not
+created for the preview. That is not a verdict on a real turn: for Kit on the `claude-cli` runtime,
+`browser` already ran in real turns while the preview called it unavailable. Prove a tool with one real
+turn (`openclaw agent --agent kit --session-key agent:kit:probe -m ...`), not with the preview alone.
+
+`web_search` has no OpenClaw provider (no search plugin is installed, and `duckduckgo` is bot-blocked,
+above), so Kit has no `web_search` and no listing for it; it searches through `browser`. A provider or
+the stable release that carries openclaw/openclaw#225087 is what lists it; neither exists today (2026.12.15
+and 2026.12.16 do not carry the fix, 2026.12.18-beta.2 does).
+
+MCP servers connect on first use: `openclaw mcp status` says "not yet connected" for a server no turn has
+called since the gateway started. One real turn that calls `finance-sentry` `get_sync_health` and
+`google-workspace` `list_calendars` is the check; under `claude-cli` they appear as
+`mcp__openclaw__<server>__<tool>`.
+
+`google-workspace-mcp-fleet` stays: the Document door's cron run (`doc-door`, three times a day) sends
+every Drive call to it ("Drive consent moved to the fleet connector" in `docs/google-mcp-setup.md`).
+
+Findings of `openclaw security audit --deep` that stay, each on purpose:
+
+- `gateway.trusted_proxy_auth` and `gateway.trusted_proxy_device_auto_approve`: the sign-in gate is the
+  only ingress ("OpenClaw behind the sign-in gate").
+- `plugins.code_safety` for `intake-door` and `video-drop-door` (`child_process`): both run the repo's
+  own door scripts; they are repo code, reviewed in `scripts/`.
+- `skills.code_safety` for `skill-vetter`: a third-party skill whose `SKILL.md` documents a command; the
+  skills pass of SCR-131 decides whether it stays.
+- `tools.exec.*` and `plugins.tools_reachable_permissive_policy`: one trusted operator, no hostile
+  multi-tenant use ("trust model" in the audit's own summary).
+- Fixed by the platform patch and host steps: `browser.extensionRelay.allowLegacyAuth: false` (no legacy
+  extension is paired; the node extension of SCR-131 uses v2), the unpinned `diagnostics-prometheus`
+  spec (reinstalled at the core's version, below), and the stale `codex` and failed
+  `browser-automation` 1.5.0 install records (`openclaw plugins uninstall`).
+
 ### The diagnostics-prometheus plugin
 
 `@openclaw/diagnostics-prometheus` is an official plugin in the state dir at

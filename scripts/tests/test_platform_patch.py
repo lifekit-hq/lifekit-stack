@@ -239,6 +239,21 @@ def test_bundle_a_audit_keys():
     }
 
 
+def test_kit_tools_come_from_profile_and_groups():
+    # Captain's goal for Kit's tools: OpenClaw's own profile and groups instead of
+    # a hand-kept list of tool names, workspaceOnly file access kept. The global
+    # tools.allow list is deleted: it kept `computer` out of every agent.
+    kit = json.loads((REPO / "defaults/agents/kit/agent.json").read_text())
+    tools = kit["agents"]["entries"]["kit"]["tools"]
+    assert tools["profile"] == "coding"
+    assert {"group:ui", "group:nodes", "group:web"} <= set(tools["alsoAllow"])
+    assert tools["fs"]["workspaceOnly"] is True
+    named = [t for t in tools["alsoAllow"] if not t.startswith("group:")]
+    assert len(named) <= 6, f"hand-kept tool names are back: {named}"
+    assert PATCH["tools"]["allow"] is None
+    assert PATCH["browser"]["extensionRelay"]["allowLegacyAuth"] is False
+
+
 def test_gateway_runtime_hints_are_set():
     env = compose_services()["openclaw-gateway"]["environment"]
     assert env["NODE_COMPILE_CACHE"] == "/var/tmp/openclaw-compile-cache"

@@ -3,8 +3,27 @@
     "entries": {
       "kit": {
         "tools": {
-          "agentToAgent": { "send": ["*"] },
-          "fs": { "workspaceOnly": true }
+          "profile": "coding",
+          "alsoAllow": [
+            "group:ui",
+            "group:nodes",
+            "group:web",
+            "group:media",
+            "group:messaging",
+            "file_fetch",
+            "file_write",
+            "dir_fetch",
+            "dir_list",
+            "file_intake"
+          ],
+          "agentToAgent": {
+            "send": [
+              "*"
+            ]
+          },
+          "fs": {
+            "workspaceOnly": true
+          }
         }
       }
     }
