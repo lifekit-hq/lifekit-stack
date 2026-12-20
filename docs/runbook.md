@@ -213,10 +213,12 @@ or stored secret and about 100 MiB of RAM.
   configured provider for the managed `web_search`, which a claude-cli turn
   offers only when it keeps no native `WebSearch`: Kit, confined, gets it;
   the other agents keep native search.
-- **Engines.** Google (CSE), Brave and Bing. DuckDuckGo answers this host with
+- **Engines.** Google (CSE), Bing and Yahoo. DuckDuckGo answers this host with
   "access denied", so the settings remove it, along with the engines that do
   not load here (Wikimedia's and OpenStreetMap's want a contact URL, the onion
-  engines a Tor proxy). The bot limiter and image proxy are off: the instance
+  engines a Tor proxy). Brave stays off: its results come back as host-less
+  `http:///go/v1/...` links (searxng/searxng#6967) and it rate-limits this host
+  after a few queries. The bot limiter and image proxy are off: the instance
   is reachable from the gateway only.
 - **Secret.** SearXNG refuses upstream's placeholder `secret_key`; the
   service's entrypoint generates a fresh one at every start, so none is stored.
