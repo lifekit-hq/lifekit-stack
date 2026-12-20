@@ -92,7 +92,6 @@
     }
   },
   "tools": {
-    "allow": null,
     "web": {
       "search": {
         "provider": null

@@ -39,7 +39,7 @@ A domain that fails the test is a skill in kit, not an agent.
 
 | What | Where |
 | --- | --- |
-| Agent entries (identity, model, skills allowlist, tools, subagents) | `agents.entries.<id>` in the live `openclaw.json` (host state), except each agent's `tools.agentToAgent.send` (and Kit's `tools.fs.workspaceOnly`), shipped in `defaults/agents/<id>/agent.json` and converged with the global allow list by `scripts/agents/reconcile.py`, whose manifest `scripts/agents/manifest.yaml` declares every agent's id, workspace, model and definition and checks the live entry against them on each deploy (`docs/runbook.md`, "Agent declarations check") |
+| Agent entries (identity, model, skills allowlist, tools, subagents) | `agents.entries.<id>` in the live `openclaw.json` (host state), except each agent's `tools.agentToAgent.send` (and Kit's `tools.profile`, `tools.alsoAllow` and `tools.fs.workspaceOnly`), shipped in `defaults/agents/<id>/agent.json` and converged with the global allow list by `scripts/agents/reconcile.py`, whose manifest `scripts/agents/manifest.yaml` declares every agent's id, workspace, model and definition and checks the live entry against them on each deploy (`docs/runbook.md`, "Agent declarations check") |
 | Routing | top-level `bindings` in the live `openclaw.json`; change with `openclaw agents bind` / `unbind` |
 | Telegram bots | `channels.telegram.accounts.<id>` in the live `openclaw.json` |
 | Cron jobs | the gateway's store, not `openclaw.json`; `openclaw cron add` / `edit` / `rm`. Git-side declarations: `scripts/cron/manifest.yaml`, reconciled by `scripts/cron/reconcile.py` (`docs/runbook.md`, "Cron declarations check"); rows it does not name are operator steps in `docs/runbook.md` |

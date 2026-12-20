@@ -281,24 +281,28 @@ grep Trust`; it must read `reason=trusted-official`.
 Kit's tool list is `defaults/agents/kit/agent.json` (`tools.profile: coding` plus `tools.alsoAllow`
 of the groups `group:ui`, `group:nodes`, `group:web`, `group:media` and `group:messaging`, and four
 file-transfer tools and `file_intake`, which no group covers). `group:ui` carries `browser`, `canvas`
-and the dashboard widgets, `group:nodes` carries `nodes` and `computer`, so a new tool in a group
-reaches Kit without a config edit. There is no hand-kept list of tool names, and no global
-`tools.allow`: the old one (50 names, including retired `devclaw` ones that logged "unknown entries" at
-every start) kept `computer` out of every agent and is deleted by the platform patch. The other
-agents keep their own profile or cap, so removing it widens none of them (`gateway call
-tools.effective` per agent shows the same tool ids). `tools.fs.workspaceOnly` stays on for Kit.
-`bash scripts/check-agent-declarations.sh` compares the file with live on every deploy.
+and the dashboard widgets, `group:nodes` carries `nodes` and `computer`. There is no hand-kept list of
+tool names for Kit; `tools.fs.workspaceOnly` stays on. `bash scripts/check-agent-declarations.sh`
+compares the file with live on every deploy.
+
+The global `tools.allow` list stays: it is a second filter on every agent, and it excludes about 26
+tools that the `coding` profile alone would give career, finance and learnclaw (`gateway`, `plugins`,
+`secrets`, `code_execution`, `terminal`, `github_publish`, `conversations_send`, among them). Widening
+the other agents is the later "Other agents" step, not this one. It holds `computer` out of Kit too,
+so adding `computer` to it is a host step for when a desktop node is paired (the list is a replacing
+array: send the whole list with `openclaw config patch`; `scripts/ensure-intake-door.sh` keeps
+`file_intake` in it).
 
 `gateway call tools.effective --params '{"agentId":"kit","sessionKey":"agent:kit:main"}'` reports a tool
 as `unavailable: Not included in the session preview` when no policy excludes it but the tool was not
-created for the preview. That is not a verdict on a real turn: for Kit on the `claude-cli` runtime,
-`browser` already ran in real turns while the preview called it unavailable. Prove a tool with one real
-turn (`openclaw agent --agent kit --session-key agent:kit:probe -m ...`), not with the preview alone.
+created for the preview (`browser`, `canvas`, `web_search`, `image_generate` all read this way for Kit).
+That is not a verdict on a real turn: `browser` ran in a real Kit turn on `claude-cli` while the preview
+called it unavailable. Read the preview for a policy reason (`excluded`, with the profile or list that
+did it), and prove a tool with one real turn (`openclaw agent --agent kit --session-key agent:kit:probe
+-m ...`). Before the first apply, the pre-change state was kept: Kit's tools entry, its skills list, the
+global list, and each agent's `tools.effective`.
 
-`web_search` has no OpenClaw provider (no search plugin is installed, and `duckduckgo` is bot-blocked,
-above), so Kit has no `web_search` and no listing for it; it searches through `browser`. A provider or
-the stable release that carries openclaw/openclaw#225087 is what lists it; neither exists today (2026.12.15
-and 2026.12.16 do not carry the fix, 2026.12.18-beta.2 does).
+`web_search` has no OpenClaw provider; see "Claude WebSearch on workspace-confined agents" above.
 
 MCP servers connect on first use: `openclaw mcp status` says "not yet connected" for a server no turn has
 called since the gateway started. One real turn that calls `finance-sentry` `get_sync_health` and
@@ -308,20 +312,24 @@ called since the gateway started. One real turn that calls `finance-sentry` `get
 `google-workspace-mcp-fleet` stays: the Document door's cron run (`doc-door`, three times a day) sends
 every Drive call to it ("Drive consent moved to the fleet connector" in `docs/google-mcp-setup.md`).
 
-Findings of `openclaw security audit --deep` that stay, each on purpose:
+Findings of `openclaw security audit --deep` that stay, each with its reason:
 
 - `gateway.trusted_proxy_auth` and `gateway.trusted_proxy_device_auto_approve`: the sign-in gate is the
   only ingress ("OpenClaw behind the sign-in gate").
 - `plugins.code_safety` for `intake-door` and `video-drop-door` (`child_process`): both run the repo's
-  own door scripts; they are repo code, reviewed in `scripts/`.
-- `skills.code_safety` for `skill-vetter`: a third-party skill whose `SKILL.md` documents a command; the
-  skills pass of SCR-131 decides whether it stays.
-- `tools.exec.*` and `plugins.tools_reachable_permissive_policy`: one trusted operator, no hostile
-  multi-tenant use ("trust model" in the audit's own summary).
-- Fixed by the platform patch and host steps: `browser.extensionRelay.allowLegacyAuth: false` (no legacy
-  extension is paired; the node extension of SCR-131 uses v2), the unpinned `diagnostics-prometheus`
-  spec (reinstalled at the core's version, below), and the stale `codex` and failed
-  `browser-automation` 1.5.0 install records (`openclaw plugins uninstall`).
+  own door scripts, which are reviewed in `scripts/`.
+- `skills.code_safety` for `skill-vetter`: a third-party skill whose `SKILL.md` documents a command;
+  the planned skills pass decides whether it stays.
+- `tools.exec.fs_tools_disabled_but_exec_enabled`: the reader, whose exec allowlist holds only its door
+  script (`ensure-agents.sh` converges it; the check fails on any extra path).
+- `tools.exec.agent_skill_mcp_boundary_drift` and `plugins.tools_reachable_permissive_policy`: Kit,
+  career, finance and learnclaw run exec with `security=full` or an allowlist on the gateway host, and
+  Kit reads untrusted web pages through `browser`. Their bound is the planned native exec approvals
+  step, not anything in this change; until it lands, treat Kit's browser as one that can reach exec.
+- Fixed here: `browser.extensionRelay.allowLegacyAuth: false` (no legacy extension is paired; the
+  planned desktop node's browser extension uses v2), the unpinned install specs (the deploy's plugin
+  step now reinstalls an unpinned official plugin at the core's version), and the stale `codex` and
+  failed `browser-automation` 1.5.0 install records (`openclaw plugins uninstall`).
 
 ### The diagnostics-prometheus plugin
 
@@ -3877,7 +3885,7 @@ creates no agent and deletes none.
   for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
-  `tools.agentToAgent.send` for the others, plus Kit's `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
+  `tools.agentToAgent.send` for the others, plus Kit's `tools.profile`, `tools.alsoAllow` and `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
   extra one); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired

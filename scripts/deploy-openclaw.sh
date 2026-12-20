@@ -551,6 +551,37 @@ for p in items:
       fail_later "plugins still off core ${BUILT_VER} after update: ${MISMATCH//$'\n'/, }"
     fi
   fi
+
+  # The doctor re-pin and `plugins update` leave the install record's spec as
+  # the bare package name, which `security audit` flags as an unpinned npm
+  # spec and which came back after every bump when it was fixed by hand. A
+  # reinstall at the core's version records the exact spec.
+  plugin_unpinned() {
+    openclaw_compose \
+      run --rm --no-deps -T --entrypoint openclaw openclaw-gateway plugins list --json 2>/dev/null \
+    | python3 -c '
+import json, re, sys
+items = json.load(sys.stdin)
+items = items if isinstance(items, list) else items.get("plugins", [])
+for p in items:
+    t = p.get("trust") or {}
+    spec = str(t.get("installSpec") or "")
+    if p.get("enabled") and t.get("installSource") == "npm" and re.fullmatch(r"@openclaw/[a-z0-9-]+", spec):
+        print(p["id"])
+'
+  }
+  UNPINNED="$(plugin_unpinned || true)"
+  while read -r pid; do
+    [[ -z "${pid}" ]] && continue
+    warn "plugin ${pid} has an unpinned install spec; reinstalling at ${BUILT_VER}"
+    openclaw_compose \
+      run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
+        plugins install "@openclaw/${pid}@${BUILT_VER}" --force || true
+  done <<< "${UNPINNED}"
+  UNPINNED="$(plugin_unpinned || true)"
+  if [[ -n "${UNPINNED}" ]]; then
+    fail_later "plugins with an unpinned install spec after reinstall: ${UNPINNED//$'\n'/, }"
+  fi
 else
   say "OpenClaw version unchanged (${BUILT_VER:-unknown}); no state migration"
   # The pin only exists for a version change. If the gateway runs an image
