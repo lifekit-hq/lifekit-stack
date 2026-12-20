@@ -1337,7 +1337,7 @@ def test_installer_renders_the_unit(tmp_path):
     ]
     assert environment == (
         'Environment="PATH=/home/ops/.local/bin:/usr/local/sbin:/usr/local/bin:'
-        '/usr/sbin:/usr/bin:/sbin:/bin" "UNROUTED_CLAUDE=/home/ops/.local/bin/claude"'
+        '/usr/sbin:/usr/bin:/sbin:/bin" "UNROUTED_CLAUDE=/srv/lifekit-stack/scripts/unrouted/gateway-claude.sh"'
     )
     assert "ProtectSystem=strict" in unit
     (acl,) = [line for line in unit.splitlines() if line.startswith("ExecStartPre=")]

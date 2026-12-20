@@ -2771,8 +2771,10 @@ and never messages the owner.
 **Operator steps** (once, after the merge deploys):
 
 1. Install the timer (daily at 03:30 UTC, `Persistent=true`). It runs as the admin
-   account, which reaches the gateway (docker group), the Infinitary app's Inbox
-   (`infinitary-axi`), `gh` and a logged-in Claude Code. Re-running it rewrites the unit:
+   account, which reaches the gateway (docker group) and the Infinitary app's Inbox
+   (`infinitary-axi`). Its `claude -p` runs inside the gateway through
+   `scripts/unrouted/gateway-claude.sh`, on the agents' setup token, so the admin
+   account's Claude login is not used. Re-running it rewrites the unit:
    ```bash
    sudo bash /srv/lifekit-stack/scripts/unrouted/install-unrouted.sh
    ```

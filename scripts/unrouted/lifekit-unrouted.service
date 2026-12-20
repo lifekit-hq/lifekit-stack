@@ -14,7 +14,7 @@ User=__ADMIN_USER__
 # video.py clears the ACL mask on every run, so the root ExecStartPre re-applies
 # the same ACL the retired intake shape unit set before every run.
 ExecStartPre=+/usr/bin/setfacl -R -m u:__ADMIN_USER__:rwX,m::rwX,d:u:__ADMIN_USER__:rwX,d:m::rwX /var/lib/lifekit/intake
-Environment="PATH=__UNIT_PATH__" "UNROUTED_CLAUDE=__CLAUDE_BIN__"
+Environment="PATH=__UNIT_PATH__" "UNROUTED_CLAUDE=__UNROUTED_CLAUDE__"
 ExecStart=/usr/bin/python3 __REPO_DIR__/scripts/unrouted/unrouted.py --state /var/lib/lifekit-fleet/unrouted --receipt-file /var/lib/lifekit/intake/index.md
 TimeoutStartSec=1800
 Nice=10

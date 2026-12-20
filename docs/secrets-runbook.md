@@ -206,6 +206,24 @@ pieces are host state, not the platform patch:
 - `auth.order.anthropic` is `["anthropic:api-key"]` in `api` mode and empty in
   `subscription` mode; `auth-mode.sh` sets it together with the model runtimes.
 
+**Which Claude credentials are renewed (claude-cut).** Two Claude sign-ins are renewed
+by hand: the agents' yearly setup token in the gateway file (ends 2027-09-30), and
+Infinitary's own sign-in, which Claude cannot share with another client. Three are not
+renewed by a person any more or are still pending:
+
+- The gateway's stored Claude login (`/home/lifekit/.claude`) was signed out on
+  2026-12-20. It was only the token wrapper's fallback, and nothing else reads it. With no
+  stored login, a failed token leaves Claude Code signed out, and
+  `claude-code-off-setup-token` is the alert that says so.
+- lifekit-unrouted's `claude -p` runs inside the gateway through
+  `scripts/unrouted/gateway-claude.sh`, on the setup token, not on the admin account's
+  login. The unit points there after `install-unrouted.sh` runs once on the host.
+- The admin account's login and its claude-swap slot end 2027-01-09. Renewing them stops
+  only if the captain says so (card `claude-cut-admin-login`, pending).
+- The Console key is still in the gateway file: seven enabled cron jobs run on its
+  account, so its removal waits for them to move (card `claude-cut-console-key`, pending).
+  The inline `anthropic:setup-token` in OpenClaw's shared store stays with LIS-4.
+
 **Claude Code in the gateway runs on this token (issue 781).** Where it lives:
 `CLAUDE_OAUTH_TOKEN` in `secrets/lifekit-gateway.env.sops`, read through the
 same SOPS resolver as every gateway SecretRef (id `claude-oauth-token`). The
@@ -245,7 +263,8 @@ token's expiry, so this token's date is declared in
   minutes while `claude auth status` answers (the exporter runs hourly, so the
   rule fires up to about 70 minutes after the change): the wrapper fell back to the
   stored login (or there is no credential at all), so the setup token is not
-  resolving. It fires whatever the stored login's expiry, including when no
+  resolving. Since 2026-12-20 the gateway has no stored login behind it, so the fallback
+  leaves Claude Code signed out rather than on a login. It fires whatever the stored login's expiry, including when no
   login is left to expire. Fix the wrapper's source (the SOPS mount, the gateway
   age key, the value) rather than re-logging in; its
   `setup token unavailable (...)` line in the gateway log says which part.

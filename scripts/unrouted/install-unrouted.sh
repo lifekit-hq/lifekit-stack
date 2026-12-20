@@ -6,9 +6,11 @@
 #
 #   sudo bash /srv/lifekit-stack/scripts/unrouted/install-unrouted.sh
 #
-# CLAUDE_BIN (optional) is the absolute path of Claude Code; unset, it is looked
-# up as the admin account (login shell, then an interactive one). No Claude
-# Code, no install. REPO_DIR is the deploy checkout the unit runs from (default
+# The check's claude runs inside the gateway (scripts/unrouted/gateway-claude.sh),
+# so the admin account's Claude login is not used. CLAUDE_BIN (optional) is the
+# absolute path of the admin account's Claude Code, which only the unit's PATH
+# needs; unset, it is looked up as the admin account (login shell, then an
+# interactive one). No Claude Code, no install. REPO_DIR is the deploy checkout the unit runs from (default
 # /srv/lifekit-stack).
 #
 # Tests set INSTALL_ROOT (a prefix for every installed path), SYSTEMCTL, SU and
@@ -68,6 +70,7 @@ install -d "${owner[@]}" -m 750 "$INSTALL_ROOT/var/lib/lifekit-fleet/unrouted"
 sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
   -e "s|__UNIT_PATH__|${UNIT_PATH}|" \
   -e "s|__CLAUDE_BIN__|${CLAUDE_BIN}|" -e "s|__REPO_DIR__|${REPO_DIR}|" \
+  -e "s|__UNROUTED_CLAUDE__|${REPO_DIR}/scripts/unrouted/gateway-claude.sh|" \
   "$HERE/lifekit-unrouted.service" > "$UNIT_DIR/lifekit-unrouted.service"
 chmod 644 "$UNIT_DIR/lifekit-unrouted.service"
 install -m 644 "$HERE/lifekit-unrouted.timer" "$UNIT_DIR/lifekit-unrouted.timer"
