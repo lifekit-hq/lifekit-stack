@@ -40,8 +40,6 @@ ADMIN_HOME="$(getent passwd "$ADMIN_USER" | cut -d: -f6 || true)"
   exit 1
 }
 
-# The unit's PATH keeps the admin account's ~/.local/bin (infinitary-axi lives
-# there), so the rendered unit matches the one installed before.
 UNIT_PATH="${ADMIN_HOME}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 UNIT_DIR="$INSTALL_ROOT/etc/systemd/system"
