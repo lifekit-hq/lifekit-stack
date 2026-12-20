@@ -2,8 +2,7 @@
 
 Intent: the check's `claude -p` runs inside the production gateway (where the
 token wrapper supplies the agents' setup token), not as the admin account's
-Claude login (approved plan step 2, claude-cut). A fake docker records what the
-wrapper sends it.
+Claude login. A fake docker records what the wrapper sends it.
 """
 
 import os
@@ -55,7 +54,7 @@ def test_claude_runs_in_the_gateway_with_stdin_and_argv(tmp_path):
         "--filter", "label=com.docker.compose.project.working_dir=/srv/lifekit-stack/compose/openclaw",
     ]  # fmt: skip
     assert log.read_text().split() == [
-        "exec", "-i", GATEWAY_ID, "claude",
+        "exec", "-i", "-w", "/tmp", GATEWAY_ID, "claude",
         "-p", "--model", "claude-haiku-5-5", "--output-format", "json",
     ]  # fmt: skip
     assert Path(f"{log}.stdin").read_text() == "the chat transcript\n"

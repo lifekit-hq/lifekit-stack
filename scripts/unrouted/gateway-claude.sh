@@ -17,4 +17,6 @@ GATEWAY="$(openclaw_gateway_id)" || exit 1
   echo "gateway-claude: the OpenClaw gateway is not running" >&2
   exit 1
 }
-exec "${DOCKER:-docker}" exec -i "$GATEWAY" claude "$@"
+# -w /tmp: the gateway's default folder could sit under a project with a CLAUDE.md,
+# which Claude Code would read; /tmp holds none.
+exec "${DOCKER:-docker}" exec -i -w /tmp "$GATEWAY" claude "$@"

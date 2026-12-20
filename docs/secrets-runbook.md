@@ -206,23 +206,24 @@ pieces are host state, not the platform patch:
 - `auth.order.anthropic` is `["anthropic:api-key"]` in `api` mode and empty in
   `subscription` mode; `auth-mode.sh` sets it together with the model runtimes.
 
-**Which Claude credentials are renewed (claude-cut).** Two Claude sign-ins are renewed
-by hand: the agents' yearly setup token in the gateway file (ends 2027-09-30), and
-Infinitary's own sign-in, which Claude cannot share with another client. Three are not
-renewed by a person any more or are still pending:
+**Which Claude credentials are renewed.** Two sign-ins are renewed by hand: the
+agents' yearly setup token in the gateway file (ends 2027-09-30), and Infinitary's own
+sign-in, which Claude cannot share with another client. Four other Claude credentials on
+lifekit-vps are in a different state:
 
 - The gateway's stored Claude login (`/home/lifekit/.claude`) was signed out on
-  2026-12-20. It was only the token wrapper's fallback, and nothing else reads it. With no
+  2026-12-20. It was only the token wrapper's fallback, and nothing reads it. With no
   stored login, a failed token leaves Claude Code signed out, and
-  `claude-code-off-setup-token` is the alert that says so.
-- lifekit-unrouted's `claude -p` runs inside the gateway through
+  `claude-code-off-setup-token` raises the alert.
+- The lifekit-unrouted check's `claude -p` runs inside the gateway through
   `scripts/unrouted/gateway-claude.sh`, on the setup token, not on the admin account's
-  login. The unit points there after `install-unrouted.sh` runs once on the host.
-- The admin account's login and its claude-swap slot end 2027-01-09. Renewing them stops
-  only if the captain says so (card `claude-cut-admin-login`, pending).
-- The Console key is still in the gateway file: seven enabled cron jobs run on its
-  account, so its removal waits for them to move (card `claude-cut-console-key`, pending).
-  The inline `anthropic:setup-token` in OpenClaw's shared store stays with LIS-4.
+  login. The unit uses it once `install-unrouted.sh` has run on the host.
+- The admin account's login and its claude-swap slot end 2027-01-09. Ending them is a
+  pending decision: the host's quota gauge still reads that login, so it stays renewed
+  until the decision is made.
+- The Console key stays in the gateway file while seven enabled cron jobs run on its
+  account. Its removal waits for those jobs to move to the subscription runtime. The
+  inline `anthropic:setup-token` in OpenClaw's shared store is handled separately.
 
 **Claude Code in the gateway runs on this token (issue 781).** Where it lives:
 `CLAUDE_OAUTH_TOKEN` in `secrets/lifekit-gateway.env.sops`, read through the
@@ -241,14 +242,14 @@ every finance run failed with "OAuth session expired and could not be
 refreshed". The wrapper leaves the env alone when a credential is already
 chosen (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, an OpenClaw-forwarded
 `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`). When the token cannot be resolved it logs `lifekit claude wrapper:
-setup token unavailable (...)` (never the value) and runs on the stored login.
+setup token unavailable (...)` (never the value); with no stored login left, Claude Code is signed out.
 
 Check (prints no token):
 
 ```bash
 docker exec openclaw-openclaw-gateway-1 claude auth status --json | jq '{authMethod, loginExpiresAt}'
 #   {"authMethod": "oauth_token", "loginExpiresAt": null}   on the token
-#   "claude.ai" plus a date means it fell back to the stored login
+#   "loggedIn": false means the token did not resolve (the stored login was signed out 2026-12-20)
 docker logs openclaw-openclaw-gateway-1 2>&1 | grep -c 'lifekit claude wrapper'   # 0
 ```
 

@@ -5,8 +5,7 @@ After=docker.service
 [Service]
 Type=oneshot
 # The admin account: it reaches the gateway (docker group), runs the Infinitary
-# app whose Inbox receipts infinitary-axi reads, has gh and Claude Code logged
-# in, and writes the state file (docs/runbook.md "Daily unrouted check").
+# app whose Inbox receipts infinitary-axi reads, has gh, and writes the state file (docs/runbook.md "Daily unrouted check").
 # scripts/unrouted/install-unrouted.sh substitutes the placeholders; the code
 # runs from the deploy checkout, so a merge is live on the next run.
 User=__ADMIN_USER__
@@ -22,5 +21,5 @@ IOSchedulingClass=idle
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-# Its own state, and Claude Code's home (session and credential refresh).
-ReadWritePaths=/var/lib/lifekit-fleet/unrouted -__ADMIN_HOME__/.claude -__ADMIN_HOME__/.claude.json
+# Its own state.
+ReadWritePaths=/var/lib/lifekit-fleet/unrouted
