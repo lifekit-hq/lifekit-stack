@@ -171,7 +171,7 @@ jobs:
     session: isolated
     turn:
       message: {file: scripts/cron/messages/needs-you-mail-reader.md}
-      model: "{{cron_model}}@anthropic:api-key"
+      model: "{{cron_model}}"
       tools: [google-workspace__search_gmail_messages, google-workspace__get_gmail_messages_content_batch]
       light_context: true
       timeout_seconds: 300
@@ -199,12 +199,24 @@ jobs:
     session: session:agent:kit:main
     turn:
       message: {file: scripts/cron/messages/needs-you-digest.md}
-      model: "{{cron_model}}@anthropic:api-key"
+      model: "{{cron_model}}"
       tools: [read, exec, process]
       timeout_seconds: 300
     delivery: {channel: telegram, account: default, to: owner}
     trigger: none
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  # Created by hand. The repo declares only the model, the one field the move off
+  # the Console key changes; apply never creates these rows.
+  - name: ledger-opportunity
+    create: false
+    turn:
+      model: "{{cron_model}}"
+
+  - name: sunday-review
+    create: false
+    turn:
+      model: "{{cron_model}}"
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
@@ -244,6 +256,7 @@ jobs:
   - name: today-brief
     create: false
     turn:
+      model: "{{cron_model}}"
       light_context: true
       message_patch:
         require:
@@ -274,6 +287,7 @@ jobs:
   - name: evening-plan-note
     create: false
     turn:
+      model: "{{cron_model}}"
       message_patch:
         forbid: [Day check, day-check.sh, workout-claw, "relay.sh status", "Fleet and week:", "keep the week sheet pointer"]
         fixes:
