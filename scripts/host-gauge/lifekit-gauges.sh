@@ -22,6 +22,9 @@
 #                hourly - a full run skips it while the file is younger than
 #                GAUGES_SHARE_EVERY_SECONDS (default 3300)
 #   release      weekly_release.prom: weekly_release_blocked{repo,pr_url,run_url}
+#   unrouted     lifekit_unrouted.prom: when the daily unrouted check last ran
+#   intake-spool lifekit_intake_spool.prom: when the oldest hand-off still
+#                waiting in the intake door's spool was spooled
 #
 # Every section runs on its own: a failed one leaves its previous file in place
 # and the others still write; the script then names each failed section on
@@ -36,7 +39,7 @@
 # `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
 set -euo pipefail
 
-SECTIONS=(host-group tmp unit installed quota quota-share release)
+SECTIONS=(host-group tmp unit installed quota quota-share release unrouted intake-spool)
 ONLY=""
 if [[ "${1:-}" == --only ]]; then
   [[ -n "${2:-}" ]] || {
@@ -461,6 +464,100 @@ section_release() {
     echo "weekly_release_blocked{repo=\"$repo\",pr_url=\"$pr_url\",run_url=\"$run_url\"} $blocked" >> "$tmp"
   done
   publish "$tmp" weekly_release
+}
+
+# --- unrouted: the daily unrouted check's dead-man ----------------------------
+# The daily unrouted check (scripts/unrouted/unrouted.py, lifekit-unrouted.timer)
+# records the time of each run that reached a day as ran_at in its state file.
+# The unrouted-check-stale alert pages once that is 26 hours old: a daily job
+# that missed a day, so the owner's asks and the agents' promises since then
+# wait unchecked (docs/runbook.md "Daily unrouted check").
+#
+#   lifekit_unrouted_last_run_timestamp_seconds   ran_at of the last run
+#   lifekit_unrouted_installed_timestamp_seconds  only while no run is recorded:
+#       the state directory's mtime (its installer made it), so a check that
+#       never runs pages 26 hours after its install
+#
+# No state directory: the check is not installed on this host, and the file
+# carries no series. A state file that cannot be read, or has no positive
+# integer ran_at, fails the section and keeps the previous file, whose ran_at
+# keeps ageing: the alert still fires 26 hours after the last good read.
+# Input (env): UNROUTED_STATE (default /var/lib/lifekit-fleet/unrouted, the
+# unit's --state).
+section_unrouted() {
+  local state="${UNROUTED_STATE:-/var/lib/lifekit-fleet/unrouted}"
+  local ran="" installed=""
+  if [[ -e "$state/unrouted.json" ]]; then
+    ran="$(jq -er '.ran_at | select(type == "number" and . > 0 and . == floor)' \
+      "$state/unrouted.json")" || {
+      echo "lifekit-gauges: unrouted: $state/unrouted.json is unreadable or has no ran_at" >&2
+      return 1
+    }
+  elif [[ -d "$state" ]]; then
+    installed="$(stat -c %Y "$state")"
+  fi
+  tmp="$(mktemp "$OUT_DIR/.lifekit_unrouted.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "# HELP lifekit_unrouted_last_run_timestamp_seconds When the daily unrouted check last ran (ran_at in its state file)."
+    echo "# TYPE lifekit_unrouted_last_run_timestamp_seconds gauge"
+    if [[ -n "$ran" ]]; then echo "lifekit_unrouted_last_run_timestamp_seconds $ran"; fi
+    echo "# HELP lifekit_unrouted_installed_timestamp_seconds When the unrouted check's state directory last changed, while no run is recorded."
+    echo "# TYPE lifekit_unrouted_installed_timestamp_seconds gauge"
+    if [[ -n "$installed" ]]; then echo "lifekit_unrouted_installed_timestamp_seconds $installed"; fi
+  } > "$tmp"
+  publish "$tmp" lifekit_unrouted
+}
+
+# --- intake-spool: hand-offs the intake door holds for retry -------------------
+# The intake door (compose/openclaw-gateway/plugins/intake-door) spools a
+# hand-off it could not file into the Infinitary Inbox and retries it every ten
+# minutes. One still waiting after 6 hours keeps failing, and the owner capture
+# it carries reaches nobody: the intake-spool-stuck alert pages then
+# (docs/runbook.md "Intake door"). Read with the door's own `spool.mjs count` in
+# the production gateway:
+#
+#   lifekit_intake_spool_oldest_timestamp_seconds  when the oldest hand-off still
+#       waiting was spooled; absent while none waits (the file then carries no
+#       series, and its mtime still shows the spool was read)
+#
+# A spool that cannot be read (no running gateway, docker or the count failing,
+# an answer that is not the door's count) fails the section and keeps the
+# previous file: a spool that was not read is never written as empty.
+section_intake_spool() {
+  local docker="${DOCKER:-docker}" lib gateway count oldest
+  local cli=/home/node/.openclaw/extensions/intake-door/spool.mjs
+  # The production gateway resolver (issue 716): beside this script in the repo,
+  # or where install-host-gauges.sh puts it beside the /usr/local/bin copy.
+  lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/openclaw-gateway.sh"
+  [[ -r "$lib" ]] || lib=/usr/local/lib/lifekit/openclaw-gateway.sh
+  # shellcheck source=scripts/lib/openclaw-gateway.sh
+  source "$lib"
+  gateway="$(openclaw_gateway_id)" || return 1
+  [[ -n "$gateway" ]] || {
+    echo "lifekit-gauges: intake-spool: no running openclaw-gateway container" >&2
+    return 1
+  }
+  count="$(timeout 60 "$docker" exec "$gateway" node "$cli" count)" || {
+    echo "lifekit-gauges: intake-spool: spool.mjs count failed in the gateway" >&2
+    return 1
+  }
+  oldest="$(jq -er 'select(.schema == "intake-spool-count.v1"
+      and (.pending | type == "number" and . >= 0 and . == floor)
+      and (.oldest_epoch == null
+        or (.oldest_epoch | type == "number" and . > 0 and . == floor)))
+    | .oldest_epoch // ""' <<< "$count")" || {
+    echo "lifekit-gauges: intake-spool: not an intake spool count: $count" >&2
+    return 1
+  }
+  tmp="$(mktemp "$OUT_DIR/.lifekit_intake_spool.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "# HELP lifekit_intake_spool_oldest_timestamp_seconds When the oldest hand-off waiting in the intake door's spool was spooled."
+    echo "# TYPE lifekit_intake_spool_oldest_timestamp_seconds gauge"
+    if [[ -n "$oldest" ]]; then echo "lifekit_intake_spool_oldest_timestamp_seconds $oldest"; fi
+  } > "$tmp"
+  publish "$tmp" lifekit_intake_spool
 }
 
 failed=()

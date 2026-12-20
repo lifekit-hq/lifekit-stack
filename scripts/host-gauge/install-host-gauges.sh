@@ -2,7 +2,8 @@
 # install-host-gauges.sh — install the host's textfile gauges as systemd
 # timers (root): the one collector lifekit-gauges (host-group memory, /tmp
 # usage, host unit state, installed components behind main, the Claude quota
-# and its per-consumer share, the weekly release gauge; issue 839), the Ledger
+# and its per-consumer share, the weekly release gauge; issue 839; the daily
+# unrouted check's last run and the intake door's spool), the Ledger
 # finance drift check (scripts/ledger-drift), the OpenClaw API spend guard
 # (scripts/openclaw-auth, every 10 minutes, with its state directory) and the
 # gateway's Claude credential expiry gauge (scripts/openclaw-auth, every 10

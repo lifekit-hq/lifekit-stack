@@ -727,9 +727,10 @@ groups:
           summary: "textfile metric file {{ $labels.file }} has not been updated for over 15 minutes"
           description: >-
             node_textfile_mtime_seconds shows {{ $labels.file }} last written more than 15 minutes ago. Every gauge
-            that writes into the textfile directory (the quota, /tmp usage, host-group, unit and release gauges and the Ledger
-            drift check, all systemd timers) refreshes its file every 5 minutes (the quota-share, Claude auth expiry and capability
-            gauges hourly, judged against 2 hours), so its timer or script has stopped and rules
+            that writes into the textfile directory (the quota, /tmp usage, host-group, unit, release, unrouted-check and
+            intake-spool gauges and the Ledger drift check, all systemd timers) refreshes its file every 5 minutes
+            (the quota-share, Claude auth expiry and capability gauges hourly, judged against 2 hours), so its timer
+            or script has stopped and rules
             reading that file are seeing stale values. `systemctl --failed`, the gauge unit's journal, and
             `systemctl list-timers` on the box.
 
@@ -2475,3 +2476,120 @@ groups:
             the run log names the cause. Fix the PR's checks, then
             `gh workflow run weekly-release.yml -R {{ $labels.repo }}`. This
             resolves once a run succeeds or the PR is merged.
+
+  # The owner's captures: what the owner says or hands off must reach a queue.
+  # The daily unrouted check finds an ask or a promise that left a chat with no
+  # receipt, and the intake door spools a hand-off it could not file; both stop
+  # silently when they stop working. scripts/host-gauge writes both series
+  # through the textfile collector every 5 minutes. Both page: a stuck capture
+  # is work the owner believes is filed.
+  - orgId: 1
+    name: owner-captures
+    folder: lifekit
+    interval: 1m
+    rules:
+      - uid: unrouted-check-stale
+        title: the daily unrouted check has not run for 26 hours
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Seconds since the daily unrouted check last reached a day (ran_at in
+              # its state file), or, before its first run, since its state directory
+              # was made. 26 hours is a daily job that missed a day. A gauge file that
+              # stops being rewritten keeps its last ran_at, which keeps ageing, so a
+              # dead gauge cannot hide a dead check.
+              expr: >-
+                time() - (lifekit_unrouted_last_run_timestamp_seconds
+                or lifekit_unrouted_installed_timestamp_seconds)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [93600]}
+        # No series: the check is not installed on this box (no state directory).
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "the daily unrouted check has not run for {{ humanizeDuration $values.B.Value }}"
+          description: >-
+            The daily unrouted check last reached a day {{ humanizeDuration $values.B.Value }} ago
+            (a check that never ran counts from its install), so the owner's asks and the agents'
+            promises since then have not been checked for a receipt. On the box,
+            `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --check` names the first
+            missed day, and `systemctl status lifekit-unrouted.timer lifekit-unrouted.service`
+            and `journalctl -u lifekit-unrouted.service -n 50` show why. Once the cause is
+            fixed, the next run reads up to 7 missed days on its own. Runbook: docs/runbook.md
+            "Daily unrouted check", line "unrouted-check-stale".
+
+      - uid: intake-spool-stuck
+        title: an intake hand-off has waited in the spool for over 6 hours
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Seconds since the oldest hand-off still waiting in the intake door's
+              # spool was spooled. The door retries every ten minutes, so one this
+              # old keeps failing. The series is absent while the spool is empty.
+              expr: time() - lifekit_intake_spool_oldest_timestamp_seconds
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [21600]}
+        # No series: nothing waits. A spool the gauge cannot read keeps the previous
+        # file, so textfile-collector-stale reports that, never an empty spool.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "an intake hand-off has waited in the spool for {{ humanizeDuration $values.B.Value }}"
+          description: >-
+            The intake door could not file a hand-off into the Infinitary Inbox
+            {{ humanizeDuration $values.B.Value }} ago and its ten-minute retry still fails, so
+            an owner capture has reached no queue. On the box, `spool.mjs count` in the gateway
+            counts what waits, and each spooled file's last_reason holds the relay's reason:
+            `docker exec openclaw-openclaw-gateway-1 grep -rho '"last_reason":"[^"]*"' /home/node/.openclaw/intake-spool`.
+            Once the cause is fixed (the Infinitary app closed or its Inbox off, the relay
+            unreachable), the next retry files it, or file it now with
+            `docker exec openclaw-openclaw-gateway-1 node /home/node/.openclaw/extensions/intake-door/spool.mjs retry`.
+            Runbook: docs/runbook.md "Intake door", line "intake-spool-stuck".

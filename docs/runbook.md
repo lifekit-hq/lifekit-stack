@@ -2528,9 +2528,20 @@ triages it, so a filing that cannot be sent is never the owner's to forward.
   occurrence, so occurrences of one item from the same day land as one event. A spooled file's
   `last_reason` holds the relay's reason. A filed occurrence is deleted; one that fails again stays with its attempt count and is retried on
   every later run. Nothing is dropped.
-- **Spool count:** `spool.mjs count` prints the gateway spool's pending count and the oldest
-  occurrence's attempts and last reason. A hand-off that keeps failing shows its attempts and
-  reason there, not only a count.
+- **Spool count:** `spool.mjs count` prints the gateway spool's pending count and when its
+  oldest occurrence was spooled (`oldest_epoch`). A hand-off that keeps failing keeps its
+  attempts and the relay's last reason in its own file (`attempts`, `last_reason`).
+- **Stuck-spool alert:** the `intake-spool` section of the host gauges ("Host textfile
+  gauges") runs `spool.mjs count` in the production gateway every 5 minutes and writes
+  `oldest_epoch` as `lifekit_intake_spool_oldest_timestamp_seconds`, absent while the spool
+  is empty. `intake-spool-stuck` (critical, `rules.yml` group `owner-captures`) pages once
+  the oldest hand-off has waited 6 hours: the ten-minute retry keeps failing, so an owner
+  capture has reached no queue. Read the reason with
+  `docker exec "$G" grep -rho '"last_reason":"[^"]*"' /home/node/.openclaw/intake-spool`; once
+  the cause is fixed (the Infinitary app closed, its Inbox off, the relay unreachable), the
+  next retry files it, or `spool.mjs retry` below files it now. A spool the gauge cannot
+  read (no running gateway, a failing count) fails its section and keeps the previous file,
+  so *textfile metrics are stale* reports it, never an empty spool.
 - **Install:** `platform.patch.json` allows and enables the plugin. The deploy's configure phase
   runs `scripts/ensure-intake-door.sh` twice. First `--files`, before the platform patch,
   installs its files and reloads it when they changed, so the restart the patch
@@ -2664,6 +2675,17 @@ and never messages the owner.
 - **Dead-man by hand.** `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --check`
   prints the last run's age and exits 1 when there is none or it is older than 26 hours;
   `missed_day` names the first day not yet processed.
+- **Dead-man alert.** The `unrouted` section of the host gauges ("Host textfile gauges")
+  writes the state file's `ran_at` as `lifekit_unrouted_last_run_timestamp_seconds` every
+  5 minutes; before a first run it writes the state directory's mtime as
+  `lifekit_unrouted_installed_timestamp_seconds` instead, and with no state directory (the
+  check not installed) nothing. `unrouted-check-stale` (critical, `rules.yml` group
+  `owner-captures`) pages once that time is 26 hours old. Run the by-hand dead-man above for
+  the first missed day, then `systemctl status lifekit-unrouted.timer
+  lifekit-unrouted.service` and `journalctl -u lifekit-unrouted.service -n 50` for the
+  cause; once it is fixed, the next run reads the missed days on its own ("A missed day").
+  A state file the gauge cannot read fails its section and keeps the previous file, whose
+  `ran_at` keeps ageing, so the alert still fires.
 - **A missed day.** Each run checks every day from the one after `last_day` up to yesterday
   (the first run, with no `last_day`, checks yesterday only), oldest first, so a day the
   timer missed (the gateway down at run time, the host off) is read by the next run that
@@ -4355,6 +4377,8 @@ series are the ones the alerts and the dashboard already read:
 | `quota` | `claude_quota.prom` | `claude_quota_*` from `quota-axi --json` | the `claude-quota-*` rules in `rules.yml` |
 | `quota-share` | `claude_quota_share.prom` | `claude_quota_share_*`, hourly (skipped while the file is under 55 minutes old) | `scripts/quota-share/README.md`, "Claude Code OpenTelemetry" |
 | `release` | `weekly_release.prom` | `weekly_release_blocked{repo,pr_url,run_url}` | "Weekly release gauge" |
+| `unrouted` | `lifekit_unrouted.prom` | `lifekit_unrouted_last_run_timestamp_seconds`, or `lifekit_unrouted_installed_timestamp_seconds` before a first run | "Daily unrouted check" |
+| `intake-spool` | `lifekit_intake_spool.prom` | `lifekit_intake_spool_oldest_timestamp_seconds`, while a hand-off waits | "Intake door" |
 
 One section failing does not stop the others: it keeps its previous file, the
 journal names it (`lifekit-gauges: section failed: <section> (exit N)`), and the
@@ -8173,6 +8197,8 @@ the rule, labels, what was done and the verification result:
 | `finance-backup-verify-stale` (warning) | `docker logs finance-sentry-api --since 2h \| grep -i restore`; ISSUE in finance-sentry | | Unverified over 14 days (data at risk) |
 | `finance-retention-stale` (warning) | As `finance-backup-verify-stale` for the retention jobs; ISSUE | | 3 days |
 | `finance-job-consecutive-failures` (warning) | Grep the job in the API logs; a provider outage or rate limit is log-only; a code cause: ISSUE | An expired bank consent or API key | A credential cause: report. Failing over 24 h |
+| `unrouted-check-stale` (critical) | "Daily unrouted check": `unrouted.py --check` for the missed day, `systemctl status lifekit-unrouted.timer lifekit-unrouted.service`, `journalctl -u lifekit-unrouted.service -n 50`. A failed run whose cause is fixed (the gateway was down, a sign-in refreshed): `sudo systemctl start lifekit-unrouted.service` once; verify `unrouted.py --check` exits 0 | Re-installing the timer, a sign-in for `claude`, `gh` or the Infinitary app | First firing: owner captures wait unchecked |
+| `intake-spool-stuck` (critical) | "Intake door": read each spooled file's `last_reason`. With the cause fixed, `spool.mjs retry` once (the Inbox records a request id once, so a retry files nothing twice); verify `spool.mjs count` shows `pending` 0 | Opening the Infinitary app, switching its Inbox on, repairing the `oc-relay` key | First firing: an owner capture has reached no queue |
 | `service-not-ready` (critical) | "Readiness alert": `docker ps -a`, `docker logs --tail 100 <c>`, then `curl` the `lifekit.contract.ready` path on the container address; a service retired by a merge clears itself in 30 min | Production restart | First firing: R3 |
 | `grafana-notification-delivery-failing` (critical) | `docker logs compose-grafana-1 --since 30m \| grep -i notif` | Repairing the Telegram bot setup | R1: R4 (the phone path is blind) |
 | `grafana-rule-evaluation-failing` (critical) | Grafana's log names the rule uid; ISSUE: a fix PR to the rule file (the deploy reloads Grafana) | | R2, or over 2 h |
