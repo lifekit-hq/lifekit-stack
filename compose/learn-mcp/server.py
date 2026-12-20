@@ -25,9 +25,14 @@ The gate runs before the MCP app sees a byte, in this order:
   4. A body over LEARN_MCP_MAX_BODY gets 413; over LEARN_MCP_RATE_PER_MIN
      requests a minute get 429.
 
-The access log is one JSON line per request: time, source address, method,
-status, the MCP method and the tool name. Tool arguments and results are never
-logged.
+The access log is one JSON line per request: time, trace id, source address,
+method, status, the MCP method and the tool name. Tool arguments and results
+are never logged. The trace id is the caller's W3C traceparent one, or a fresh
+one. A successful /health, /ready or /metrics answer is logged only when the
+request carried a traceparent: the platform contract's probe does
+(docs/platform-contract.md, the logs item), so a container the deploy has just
+recreated meets that item before any MCP traffic, while the Docker healthcheck
+and the Prometheus scrape, which send none, stay out of the log.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ import json
 import logging
 import logging.config
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -63,6 +69,8 @@ DEFAULT_CIDRS = "160.79.104.0/21,153.61.208.0/20"
 LOCAL_PATHS = ("/health", "/ready", "/metrics")
 MCP_PATH = "/mcp"
 STATUSES = ("in progress", "done", "dropped")
+# W3C trace context (version-traceid-parentid-flags); the trace id is group 1.
+TRACEPARENT = re.compile(r"^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$")
 
 log = logging.getLogger("learn-mcp")
 
@@ -286,8 +294,11 @@ class Gate:
         headers = {k.decode("latin-1").lower(): v for k, v in scope["headers"]}
         forwarded = headers.get("x-forwarded-for", b"").decode("latin-1")
         src, client_address = client_of(forwarded, scope)
+        traced = TRACEPARENT.match(
+            headers.get("traceparent", b"").decode("latin-1").strip()
+        )
         entry = {
-            "trace_id": uuid.uuid4().hex,
+            "trace_id": traced.group(1) if traced else uuid.uuid4().hex,
             "src": src,
             "method": scope["method"],
             "path": scope["path"],
@@ -304,6 +315,10 @@ class Gate:
                 }
             )
             await send({"type": "http.response.body", "body": body})
+            # Probes every few seconds would drown the access log; a traced
+            # one is the contract's, and its line is that item's evidence.
+            if scope["path"] in LOCAL_PATHS and status == 200 and not traced:
+                return
             self._log(entry, status, started)
 
         if scope["path"] in LOCAL_PATHS:
@@ -388,8 +403,6 @@ class Gate:
 
     @staticmethod
     def _log(entry: dict[str, Any], status: int, started: float) -> None:
-        if entry["path"] in LOCAL_PATHS and status == 200:
-            return  # probes every few seconds would drown the access log
         fields = {
             **entry,
             "status": status,

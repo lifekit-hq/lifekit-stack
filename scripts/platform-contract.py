@@ -63,12 +63,14 @@ not an exemption for one that does.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import re
 import secrets
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -258,6 +260,34 @@ def log_verdict(lines: list[str], probe_trace_id: str) -> tuple[str, str]:
     return ("PASS" if ok else "FAIL"), detail
 
 
+def seconds(duration: str) -> float:
+    """A Prometheus duration ("15s", "1m30s") in seconds."""
+    unit = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+    return sum(int(n) * unit[u] for n, u in re.findall(r"(\d+)(ms|[smhdw])", duration))
+
+
+def epoch(rfc3339: str) -> float:
+    return dt.datetime.fromisoformat(rfc3339).timestamp()
+
+
+def rescraped(hit: list[dict], after: float) -> list[dict]:
+    """The targets as Prometheus scraped them after `after`, or as they were.
+
+    A scrape that begins after `after` is due within one scrape interval, and
+    its result is readable once it ends, up to the scrape timeout later.
+    """
+    keys = {(t["scrapePool"], t["scrapeUrl"]) for t in hit}
+    wait = max(seconds(t["scrapeInterval"]) + seconds(t["scrapeTimeout"]) for t in hit)
+    while time.time() < after + wait + TIMEOUT:
+        time.sleep(1)
+        fresh = [
+            t for t in prometheus_targets() if (t["scrapePool"], t["scrapeUrl"]) in keys
+        ]
+        if fresh and all(epoch(t["lastScrape"]) > after for t in fresh):
+            return fresh
+    return hit
+
+
 def check(c: dict, targets: list[dict]) -> dict[str, tuple[str, str]]:
     labels = c["Config"]["Labels"]
     name = c["Name"].lstrip("/")
@@ -295,6 +325,7 @@ def check(c: dict, targets: list[dict]) -> dict[str, tuple[str, str]]:
             )
     if r["ready"][0] == "PASS" and label(labels, "ready") == label(labels, "health"):
         r["ready"] = ("FAIL", "readiness path is the liveness path")
+    served = time.time() if r["health"][0] == "PASS" else None
 
     mpath = label(labels, "metrics")
     if not mpath:
@@ -312,6 +343,17 @@ def check(c: dict, targets: list[dict]) -> dict[str, tuple[str, str]]:
             and t["discoveredLabels"].get("__metrics_path__", "/metrics") == mpath
         ]
         up = [t for t in hit if t["health"] == "up"]
+        # A target's health is that of Prometheus' last scrape, and a deploy
+        # checks seconds after `up` recreated the container: that scrape can
+        # predate it or have hit it still starting (2026-12-20: learn-mcp read
+        # `down` 9 s after its recreate, `up` one scrape later). Such a
+        # verdict is judged again on a scrape that began after the health
+        # probe found the container serving.
+        started = epoch(c["State"]["StartedAt"])
+        recheck = not up or any(epoch(t["lastScrape"]) < started for t in hit)
+        if hit and recheck and served:
+            hit = rescraped(hit, served)
+            up = [t for t in hit if t["health"] == "up"]
         if up:
             job, instance = up[0]["labels"]["job"], up[0]["labels"].get("instance", "")
             # An up target can still export nothing: an untrusted OpenClaw

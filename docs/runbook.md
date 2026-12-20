@@ -7039,8 +7039,11 @@ before any tool runs:
 
 `/health`, `/ready` and `/metrics` answer only unforwarded (in-network)
 callers; through the edge they are a 404. The access log is one JSON line per
-request: time, source IP, method, status, and the JSON-RPC method and tool
-name. Arguments and the token are never logged.
+request: time, trace id (the caller's `traceparent` one, or a fresh one),
+source IP, method, status, and the JSON-RPC method and tool name. A successful
+`/health`, `/ready` or `/metrics` is logged only when it carries a
+`traceparent`, as the platform contract's probe does. Arguments and the token
+are never logged.
 
 **Off until the token exists.** Merging changes nothing for the service:
 `deploy.sh` brings the project up only once `LEARN_MCP_TOKEN` is non-empty in
