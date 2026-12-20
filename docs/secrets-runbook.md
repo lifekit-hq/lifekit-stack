@@ -224,7 +224,8 @@ lifekit-vps are in a different state:
   `claude_quota_*` series and the claude-quota rules stop on that date unless the read
   moves to a sign-in that stays. That move is not built yet.
 - The Console key stays in the gateway file while seven enabled cron jobs run on its
-  account. Its removal waits for those jobs to move to the subscription runtime. The
+  account. The captain chose on 2026-12-20 to keep it until those jobs move to the
+  subscription runtime (a separate change, SCR-223), then remove it. The
   inline `anthropic:setup-token` in OpenClaw's shared store is handled separately.
 
 **Claude Code in the gateway runs on this token (issue 781).** Where it lives:
