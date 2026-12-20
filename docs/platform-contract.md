@@ -47,6 +47,15 @@ Put service `labels:` in the product's own compose file:
   - `metrics.auth: token`: only Prometheus holds the credential for the metrics
     path.
   - `service`: the OTLP `service.name`.
+- A `v1` service whose code we write logs each request that carries a W3C
+  `traceparent` header, health and ready probes included, with that header's
+  trace id. The checker's health and ready probes carry one, so that line
+  meets the `logs` item on a container the deploy created seconds earlier.
+  Probes without a `traceparent` (the Docker healthcheck, the Prometheus
+  scrape) can stay out of the log. A service whose only traced lines come from
+  real traffic fails the item after each recreate, and whenever untraced lines
+  fill the last 300. openclaw-gateway, an upstream image, meets it through the
+  deploy's smoke turns instead, which run before the check.
 
 ## Classifying a non-product container
 
@@ -63,7 +72,16 @@ for anything that IS a lifekit product - a project only belongs in
 
 ## Known gaps
 
-None. The one gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its container stays for a restore.
+- **finance-sentry-gateway** (finance-sentry's own compose project, a census
+  line here that never fails this repo's deploy) fails `logs` between its
+  deploys. Its reverse proxy logs one untraced line per active health probe,
+  about 18 a minute, so after about 17 minutes without traced traffic the last
+  300 lines hold no trace id. It does not log the checker's traced probe. It
+  passes at its own deploy, which checks it right after its own traced
+  requests. The fix belongs in finance-sentry: log the traced probe, or log
+  the proxy's successful health probes below Information.
+
+The one earlier gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its container stays for a restore.
 
 ## What each item checks
 
@@ -72,9 +90,9 @@ None. The one gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its contai
 | health | Unauthenticated GET to the container IP returns 2xx and is not `text/html` (that rules out an SPA fallback page). | yes |
 | ready | Same rules as health, on a different path. With `ready.via: edge`, the check is SKIP until the edge lands; it will then probe through Traefik (captain Q7). | yes |
 | metrics | GET returns Prometheus text. With `metrics.auth: token`, the up target (next row) counts instead. | yes |
-| scraped | A Prometheus target with this container's address and metrics path is `up`, and its last scrape returned samples. | yes |
+| scraped | A Prometheus target with this container's address and metrics path is `up`, and its last scrape returned samples. A target that is not `up`, or was last scraped before the container started, is judged on the next scrape after the health probe passes, at most one scrape interval plus timeout later. The deploy checks seconds after a recreate, when the last scrape can have hit the old or still-starting container. | yes |
 | labels | The scraped target's series export no `job` or `instance` label (checked as `exported_job` / `exported_instance` in Prometheus). One documented per-service exception exists in `LABEL_EXCEPTIONS`, removed once that service renames its label. | yes |
-| logs | At least 90% of the last 300 stdout/stderr lines are JSON, and at least one line has a trace id (`trace_id`, `traceId`, `@tr`, `trace.id`, …). | yes |
+| logs | At least 90% of the last 300 stdout/stderr lines are JSON, and at least one line has a trace id (`trace_id`, `traceId`, `@tr`, `trace.id`, …). The health and ready probes run first and carry a `traceparent`; "probe trace id logged" means the service logged it (see "Declaring a service"). | yes |
 | traces | Reported only. The trace rule is decided when the collector work settles (Q8). | SKIP |
 | edge | `internal` means no host port is published. `edge` means `traefik.enable` is set and no host port is published. | SKIP until Traefik |
 | topics | Nothing to check yet. | SKIP until Redpanda |
@@ -96,6 +114,12 @@ that ships that piece. SKIP is never set per product.
   - Its `/metrics` is scraped as job `notify-relay`.
   - Its logs are JSON lines that carry the caller's `traceparent` trace id or a
     fresh one.
+- **learn-mcp** (its own compose project, enforced by this repo's deploy)
+  meets the contract the same way: one JSON access line per request with the
+  caller's `traceparent` trace id or a fresh one. A successful `/health`,
+  `/ready` or `/metrics` is logged only when it carries a `traceparent`. Its
+  connector traffic is rare, so the checker's traced probe is usually the
+  line that meets `logs` right after a deploy rebuilds it.
 - **openclaw-gateway** meets the contract through one host step and one file
   in this repo:
   1. **Plugins, once per host.** The `diagnostics-prometheus` and

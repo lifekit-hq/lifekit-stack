@@ -23,6 +23,14 @@ V1 = {
     "lifekit.contract.ingress": "internal",
 }
 JSON_LINE = json.dumps({"level": "info", "msg": "request", "trace_id": "ab" * 16})
+# A recreate race as the box's Prometheus v2.54.1 (15 s interval, 10 s timeout)
+# and Docker recorded it in a throwaway rehearsal of the 2026-12-20 deploy: the
+# container was stopped, scraped `down`, recreated, and checked before the next
+# scrape, which read it `up`.
+DOWN_SCRAPE = "2026-12-20T09:26:44.691397043Z"
+STARTED = "2026-12-20T09:26:47.643446208Z"
+CHECKED = pc.epoch("2026-12-20T09:26:53Z")
+NEXT_SCRAPE = "2026-12-20T09:26:59.691397043Z"
 
 
 # ─── static gate ─────────────────────────────────────────────────────────────
@@ -122,10 +130,11 @@ def test_logs_reports_probe_trace():
 # ─── runtime check ───────────────────────────────────────────────────────────
 
 
-def container(labels, published=False):
+def container(labels, published=False, started="2026-12-19T09:40:55.120536464Z"):
     return {
         "Id": "abc",
         "Name": "/compose-notify-relay-1",
+        "State": {"StartedAt": started},
         "Config": {
             "Labels": {
                 "com.docker.compose.project": "compose",
@@ -145,12 +154,36 @@ def container(labels, published=False):
     }
 
 
-def target(address, path="/metrics", health="up", job="notify-relay"):
+def target(
+    address,
+    path="/metrics",
+    health="up",
+    job="notify-relay",
+    last_scrape="2026-12-20T09:20:21.190605409Z",
+):
     return {
         "discoveredLabels": {"__address__": address, "__metrics_path__": path},
         "labels": {"job": job, "instance": address},
+        "scrapePool": job,
+        "scrapeUrl": f"http://{address}{path}",
+        "lastScrape": last_scrape,
         "health": health,
+        "scrapeInterval": "15s",
+        "scrapeTimeout": "10s",
     }
+
+
+class Clock:
+    """time.time/time.sleep for the checker: sleeping advances the clock."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
 
 
 @pytest.fixture
@@ -165,7 +198,21 @@ def box(monkeypatch):
         "logs": [JSON_LINE] * 5,
         "samples": 20.0,
         "clashes": [],
+        # Prometheus' targets as later readings return them, by clock time:
+        # [(from_epoch, [targets])]; before the first, Prometheus has nothing new.
+        "rescrapes": [],
+        "reads": 0,
+        "clock": Clock(pc.epoch("2026-12-20T09:20:30Z")),
     }
+
+    def prometheus_targets():
+        state["reads"] += 1
+        now = state["clock"].now
+        due = [ts for at, ts in state["rescrapes"] if at <= now]
+        return due[-1] if due else []
+
+    monkeypatch.setattr(pc, "time", state["clock"])
+    monkeypatch.setattr(pc, "prometheus_targets", prometheus_targets)
     monkeypatch.setattr(
         pc,
         "get",
@@ -213,6 +260,62 @@ def test_scrape_target_must_match_path_and_be_up(box):
     down = pc.check(container(V1), [target("notify-relay:8090", health="down")])
     assert down["scraped"] == ("FAIL", "job=notify-relay down")
     assert pc.check(container(V1), [])["scraped"][0] == "FAIL"
+
+
+# The recreate race: deploy of 2026-12-20 went red on `scraped` (and so
+# `labels`) for a container Prometheus had last scraped mid-recreate.
+
+
+def test_a_down_scrape_from_before_the_recreate_is_judged_on_the_next_one(box):
+    box["clock"].now = CHECKED
+    up_again = target("notify-relay:8090", last_scrape=NEXT_SCRAPE)
+    box["rescrapes"] = [(pc.epoch(NEXT_SCRAPE) + 0.1, [up_again])]
+    r = pc.check(
+        container(V1, started=STARTED),
+        [target("notify-relay:8090", health="down", last_scrape=DOWN_SCRAPE)],
+    )
+    assert r["scraped"] == ("PASS", "job=notify-relay up, 20 samples")
+    assert r["labels"][0] == "PASS"
+
+
+def test_a_target_still_down_on_a_fresh_scrape_fails_at_that_scrape(box):
+    box["clock"].now = CHECKED
+    still_down = target("notify-relay:8090", health="down", last_scrape=NEXT_SCRAPE)
+    box["rescrapes"] = [(pc.epoch(NEXT_SCRAPE) + 0.1, [still_down])]
+    r = pc.check(
+        container(V1, started=STARTED),
+        [target("notify-relay:8090", health="down", last_scrape=DOWN_SCRAPE)],
+    )
+    assert r["scraped"] == ("FAIL", "job=notify-relay down")
+    # It stopped at the first scrape after the probe, not at the deadline.
+    assert box["clock"].now < pc.epoch(NEXT_SCRAPE) + 2
+
+
+def test_an_up_scrape_of_the_replaced_container_is_judged_on_the_next_one(box):
+    box["clock"].now = CHECKED
+    down_now = target("notify-relay:8090", health="down", last_scrape=NEXT_SCRAPE)
+    box["rescrapes"] = [(pc.epoch(NEXT_SCRAPE) + 0.1, [down_now])]
+    r = pc.check(
+        container(V1, started=STARTED),
+        [target("notify-relay:8090", last_scrape=DOWN_SCRAPE)],
+    )
+    assert r["scraped"] == ("FAIL", "job=notify-relay down")
+
+
+def test_without_a_fresh_scrape_the_wait_ends_at_interval_plus_timeout(box):
+    box["clock"].now = CHECKED
+    stale = target("notify-relay:8090", health="down", last_scrape=DOWN_SCRAPE)
+    box["rescrapes"] = [(0, [stale])]
+    r = pc.check(container(V1, started=STARTED), [stale])
+    assert r["scraped"] == ("FAIL", "job=notify-relay down")
+    # 15 s interval + 10 s timeout + the 4 s request timeout, polled each second.
+    assert CHECKED + 29 <= box["clock"].now <= CHECKED + 30
+
+
+def test_a_scrape_of_this_container_is_judged_without_waiting(box):
+    r = pc.check(container(V1), [target("notify-relay:8090")])
+    assert r["scraped"][0] == "PASS"
+    assert box["reads"] == 0
 
 
 def test_token_metrics_follow_the_scrape_target(box):

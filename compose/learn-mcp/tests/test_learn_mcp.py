@@ -626,6 +626,35 @@ def test_the_access_log_has_time_source_and_tool_and_never_the_arguments(
     assert secret_words not in text and TOKEN not in text
 
 
+def test_a_traced_probe_is_logged_with_its_trace_id_and_an_untraced_one_is_not(
+    client, caplog
+):
+    # The platform contract's logs item (docs/platform-contract.md) reads a
+    # container seconds after the deploy recreated it; the deploy of 2026-12-20
+    # went red on 4 startup lines and none traced. The contract's health and
+    # ready probes carry a traceparent; the Docker healthcheck and the
+    # Prometheus scrape send none.
+    caplog.set_level(logging.INFO, logger="learn-mcp")
+    trace = "4bf92f3577b34da6a3ce929d0e0e4736"  # the W3C spec's example
+    for path in ("/health", "/ready", "/metrics"):
+        assert client.get(path).status_code == 200
+    for path in ("/health", "/ready"):
+        traced = {"traceparent": f"00-{trace}-00f067aa0ba902b7-01"}
+        assert client.get(path, headers=traced).status_code == 200
+    assert (
+        client.get("/health", headers={"traceparent": "not-a-trace"}).status_code == 200
+    )
+    lines = [
+        json.loads(server.JsonFormatter().format(r))
+        for r in caplog.records
+        if r.name == "learn-mcp"
+    ]
+    assert [(ln["path"], ln["status"], ln["trace_id"]) for ln in lines] == [
+        ("/health", 200, trace),
+        ("/ready", 200, trace),
+    ]
+
+
 def _tree(root):
     return {
         p.relative_to(root): p.read_bytes()
