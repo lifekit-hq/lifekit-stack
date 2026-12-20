@@ -206,9 +206,10 @@ pieces are host state, not the platform patch:
 - `auth.order.anthropic` is `["anthropic:api-key"]` in `api` mode and empty in
   `subscription` mode; `auth-mode.sh` sets it together with the model runtimes.
 
-**Which Claude credentials are renewed.** Two sign-ins are renewed by hand for the
-long term: the agents' yearly setup token in the gateway file (ends 2027-09-30), and
-Infinitary's own sign-in, which Claude cannot share with another client. The other Claude items on
+**Which Claude credentials are renewed.** Three sign-ins are renewed by hand: the
+agents' yearly setup token in the gateway file (ends 2027-09-30), Infinitary's own
+sign-in, which Claude cannot share with another client, and the admin account's login,
+which the host's quota gauge still reads (its bullet below). The other Claude items on
 lifekit-vps are in a different state:
 
 - The gateway's stored Claude login (`/home/lifekit/.claude`) was signed out on
@@ -218,11 +219,11 @@ lifekit-vps are in a different state:
 - The lifekit-unrouted check's `claude -p` runs inside the gateway through
   `scripts/unrouted/gateway-claude.sh`, on the setup token, not on the admin account's
   login. The unit uses it once `install-unrouted.sh` has run on the host.
-- The admin account's login and its claude-swap slot are not renewed: the captain chose
-  to stop renewing them on 2026-12-20, and they end 2027-01-09. The host's quota gauge
-  (`lifekit-gauges.service`) still reads that login with quota-axi, so the
-  `claude_quota_*` series and the claude-quota rules stop on that date unless the read
-  moves to a sign-in that stays. That move is not built yet.
+- The admin account's login and its claude-swap slot end 2027-01-09 and stay renewed
+  until then. The host's quota gauge (`lifekit-gauges.service`) reads that login with
+  quota-axi, so the `claude_quota_*` series and the claude-quota rules depend on it. The
+  captain chose on 2026-12-20 to keep renewing it and to move the quota read to a sign-in
+  that stays, filed as SCR-225. Until that move, the login's end stops the quota gauge.
 - The Console key stays in the gateway file while seven enabled cron jobs run on its
   account. The captain chose on 2026-12-20 to keep it until those jobs move to the
   subscription runtime (a separate change, SCR-223), then remove it. The

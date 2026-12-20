@@ -1311,7 +1311,6 @@ def run_installer(tmp_path, **extra):
             "INSTALL_ROOT": str(root),
             "SYSTEMCTL": "true",
             "ADMIN_USER": "ops",
-            "CLAUDE_BIN": "/home/ops/.local/bin/claude",
             **extra,
         },
         capture_output=True,
@@ -1347,7 +1346,3 @@ def test_installer_renders_the_unit(tmp_path):
     assert (root / "var/lib/lifekit-fleet/unrouted").is_dir()
 
 
-def test_installer_needs_claude(tmp_path):
-    root, res = run_installer(tmp_path, CLAUDE_BIN="relative/claude")
-    assert res.returncode == 1 and "Claude Code not found" in res.stderr
-    assert not (root / "etc/systemd/system/lifekit-unrouted.service").exists()
