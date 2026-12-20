@@ -208,9 +208,8 @@ pieces are host state, not the platform patch:
 
 **Which Claude credentials are renewed.** Two sign-ins are renewed by hand for the
 long term: the agents' yearly setup token in the gateway file (ends 2027-09-30), and
-Infinitary's own sign-in, which Claude cannot share with another client. The admin
-account's login is also renewed for now, until the captain decides (its bullet below).
-The other Claude items on lifekit-vps are in a different state:
+Infinitary's own sign-in, which Claude cannot share with another client. The other Claude items on
+lifekit-vps are in a different state:
 
 - The gateway's stored Claude login (`/home/lifekit/.claude`) was signed out on
   2026-12-20. It was only the token wrapper's fallback, and nothing reads it. With no
@@ -219,9 +218,11 @@ The other Claude items on lifekit-vps are in a different state:
 - The lifekit-unrouted check's `claude -p` runs inside the gateway through
   `scripts/unrouted/gateway-claude.sh`, on the setup token, not on the admin account's
   login. The unit uses it once `install-unrouted.sh` has run on the host.
-- The admin account's login and its claude-swap slot end 2027-01-09. Ending them is a
-  pending decision: the host's quota gauge still reads that login, so it stays renewed
-  until the decision is made.
+- The admin account's login and its claude-swap slot are not renewed: the captain chose
+  to stop renewing them on 2026-12-20, and they end 2027-01-09. The host's quota gauge
+  (`lifekit-gauges.service`) still reads that login with quota-axi, so the
+  `claude_quota_*` series and the claude-quota rules stop on that date unless the read
+  moves to a sign-in that stays. That move is not built yet.
 - The Console key stays in the gateway file while seven enabled cron jobs run on its
   account. Its removal waits for those jobs to move to the subscription runtime. The
   inline `anthropic:setup-token` in OpenClaw's shared store is handled separately.
