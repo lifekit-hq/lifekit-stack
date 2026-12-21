@@ -23,7 +23,7 @@ LH_DATA_ON_PC="${LH_DATA_ON_PC:-/mnt/c/Users/<windows user>/AppData/Roaming/Lear
 MIRROR="${LH_MIRROR_DIR:-${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/agents/learnclaw/workspace/learnharness-mirror}"
 render() {
   sed -e "s#@MIRROR@#${MIRROR}#g" -e "s#@HOST@#${LH_SYNC_HOST}#g" -e "s#@USER@#${LH_SYNC_USER}#g" \
-    -e "s#@KEYDIR@#${KEYDIR}#g" "$here/learnharness-sync.service"
+    -e "s#@KEYDIR@#${KEYDIR}#g" -e "s#@SRC@#${here}#g" "$here/learnharness-sync.service"
 }
 if [ "${1:-}" = "--print" ]; then
   render

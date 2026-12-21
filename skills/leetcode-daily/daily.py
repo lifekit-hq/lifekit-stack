@@ -3,7 +3,8 @@
 and the weekly solved count (docs/runbook.md, "Daily LeetCode problem").
 
     daily.py next [--date D] [--record]   today's problem, or why there is none
-    daily.py done SLUG --pattern P --time T --space S [--date D]
+    daily.py done [SLUG] [--pattern P --time T --space S] [--date D]
+                                          SLUG defaults to the last one offered
     daily.py skip SLUG [--reason R] [--date D]
     daily.py week [--date D]              problems solved Monday to Sunday
     daily.py weekfile --out F --target N [--date D]
@@ -19,7 +20,8 @@ There is no store of its own. State is the artefact record that
 skills/learning-record writes, one `leetcode: <slug>` row per step, the latest
 row being the state: `in progress` = offered, `done` = solved by hand (the
 grilled cell holds the pattern and the complexity in the owner's words),
-`dropped` = skipped. Rows are appended through record.py's own append, so its
+`dropped` = skipped. A problem the owner only said is solved is `done` with that
+said in the grilled cell; their pattern and complexity are a later `done` row. Rows are appended through record.py's own append, so its
 checks and the vault lint apply.
 
 `next` prints either `SEND` then the problem name and its link (nothing else:
@@ -191,18 +193,37 @@ def known(problems: list[dict], slug: str) -> dict:
     raise AssertionError  # unreachable
 
 
+def open_problems(state: dict[str, dict]) -> list[str]:
+    """Slugs offered and not yet done or skipped, oldest offer first."""
+    return sorted(
+        (slug for slug, s in state.items() if s["status"] == "in progress"),
+        key=lambda slug: state[slug]["date"] or dt.date.min,
+    )
+
+
 def cmd_done(args: argparse.Namespace) -> None:
-    for key in ("pattern", "time", "space"):
-        if not getattr(args, key).strip():
-            fail(f"--{key} is required: the owner's own words")
+    words = [getattr(args, key).strip() for key in ("pattern", "time", "space")]
+    if any(words) and not all(words):
+        fail("--pattern, --time and --space go together: the owner's own words")
     record = load_record()
-    p = known(load_list(), args.slug)
+    slug = args.slug
+    if not slug:
+        waiting = open_problems(read_state(record))
+        if not waiting:
+            fail("no offered problem is open: name the slug")
+        slug = waiting[-1]
+    p = known(load_list(), slug)
+    grilled = (
+        f"pattern: {args.pattern}; time {args.time}; space {args.space}"
+        if all(words)
+        else "solved, by the owner's word; pattern and complexity not given"
+    )
     record.append(
         row_args(
             date=args.date or today().isoformat(),
             topic=PREFIX + p["slug"],
             artefact=URL.format(p["slug"]),
-            grilled=f"pattern: {args.pattern}; time {args.time}; space {args.space}",
+            grilled=grilled,
             status="done",
         )
     )
@@ -288,6 +309,8 @@ def cmd_status(_: argparse.Namespace) -> None:
         f"leetcode: {count['done']} done, {count['dropped']} skipped, "
         f"{count['in progress']} open, {len(problems)} in the list"
     )
+    if waiting := open_problems(state):
+        print("open, oldest first: " + ", ".join(waiting))
     print(
         f"next: {nxt['title']} ({nxt['pattern']} {nxt['pattern_name']})"
         if nxt
@@ -324,7 +347,7 @@ def main() -> None:
     n.add_argument("--record", action="store_true")
     n.add_argument("--push", action="store_true")
     d = sub.add_parser("done")
-    d.add_argument("slug")
+    d.add_argument("slug", nargs="?", default="")
     d.add_argument("--pattern", default="")
     d.add_argument("--time", default="")
     d.add_argument("--space", default="")
