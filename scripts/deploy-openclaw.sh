@@ -813,9 +813,13 @@ fi
 # inside the running gateway container itself, sharing its netns, same as the
 # stuck-session reset below - no --profile cli / openclaw-cli detour needed
 # since exec doesn't need a second container to share that namespace with.
-# `secrets audit` is report-only: it proves every configured SecretRef still
-# resolves (a trip-wire for a bad re-key or a missing id) and never prints a
-# value. It also `exec`s into the running gateway: from a `run` one-shot,
+# `secrets audit` proves every configured SecretRef still resolves (a trip-wire
+# for a bad re-key or a missing id) and lists plaintext credentials, never a
+# value. It exits 0 on a plaintext finding, so its JSON goes through
+# scripts/openclaw-secrets-audit.py, which fails the deploy on any finding
+# outside its accepted list (docs/secrets-runbook.md "Gate"): plaintext copies
+# of a removed Anthropic profile came back unseen while the audit only
+# reported. It also `exec`s into the running gateway: from a `run` one-shot,
 # OpenClaw 2026.10.2 fails its shared-state read ("cannot verify Gateway
 # ownership", different PID namespace). `secrets reload` resolves refs
 # as part of its normal operation and does not take --allow-exec (OpenClaw
@@ -839,13 +843,17 @@ else
     exec -T openclaw-gateway openclaw \
       secrets reload --timeout 120000 || fail_later "openclaw secrets reload failed"
 fi
-say "auditing gateway secrets (report only, no values printed)"
+say "auditing gateway secrets (no values printed)"
 if ! openclaw_gateway_running; then
   fail_later "openclaw secrets audit: openclaw-gateway is not running"
 else
-  openclaw_compose \
+  local audit_json audit_rc=0
+  audit_json="$(openclaw_compose \
     exec -T openclaw-gateway openclaw \
-      secrets audit --allow-exec || fail_later "openclaw secrets audit reported a problem"
+      secrets audit --allow-exec --json)" || audit_rc=$?
+  [[ "${audit_rc}" -eq 0 ]] || fail_later "openclaw secrets audit reported a problem (exit ${audit_rc})"
+  printf '%s\n' "${audit_json}" | python3 "${REPO_DIR}/scripts/openclaw-secrets-audit.py" \
+    || fail_later "openclaw secrets audit: a finding docs/secrets-runbook.md \"Gate\" does not accept"
 fi
 
 }
