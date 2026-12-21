@@ -116,13 +116,25 @@ EACCES and stall the Codex session-sidecar migration. Fix with
 
 Keep no hand-made copies of live state. A `.bak`, `.bak-*` or `.bak.N` file
 next to a database or config holds old keys and chats, and the secrets audit
-does not read it. When you need a rollback point, take it with
+does not read it. The deploy runs `scripts/check-state-copies.sh` beside the
+secrets-audit gate and fails when one sits in the state folder. OpenClaw's own
+config ring (`openclaw.json.bak`, `openclaw.json.bak.1` to `.4`, rewritten on
+every config write) and its migration originals are not hand-made and the check
+leaves them alone. For a rollback point, take it with
 `openclaw backup create --verify` (see the command above), never by copying a
-live `.sqlite` file, which can miss its write-ahead log. Retire an old copy by
-its exact path after the owner's yes. On OpenClaw 2026.12.14, run
-`openclaw update cleanup` as a preview only (`--dry-run`): applying it there
-deletes hand-named backups and files a restore needs, and 2026.12.17 fixes
-that. Apply it only after the gateway is on 2026.12.17 or later.
+live `.sqlite` file. Retire an old copy by its exact path after the owner's yes.
+The off-box state archive also carries hand-made copies: its exclusions cover
+only `*.pre-startup-migration-*.bak`. Whether a Claude key in a copy or an
+off-box set is still valid, and its revocation, is decided by the Purge list in
+[docs/secrets-runbook.md](secrets-runbook.md#purge-residue-that-still-carries-values)
+(SCR-305), not by this section.
+
+`openclaw update cleanup` stays preview-only (`--dry-run`) for now. Its apply
+form needs the gateway stopped and cannot be undone, and on 2026.12.14 it
+deletes hand-named backups and files a restore needs; 2026.12.17 fixes that.
+The preview is the one `openclaw update` use allowed in the container, despite
+the rule above. Apply it only as a planned step after the bump to 2026.12.17 or
+later, with the gateway stopped and a `backup create --verify` taken first.
 
 To rehearse a bump without touching live state, run
 `scripts/rehearse-openclaw-bump.sh` as the `lifekit` account (`--help` lists
@@ -4124,19 +4136,19 @@ python3 /srv/lifekit-stack/scripts/check-persona-layers.py
 ```
 
 To fix a violation, move the fact to the vault page that owns it (or drop it if it
-is read live), keep the rule, and keep the old file under another name (for
-example `AGENTS.md.bak-layers`). Where the file comes from decides where the edit
-goes:
+is read live) and keep the rule. Keep the old text only in git history or the
+vault, never as a file beside the live one. Where the file comes from decides
+where the edit goes:
 
 - learnclaw and the reader, the shared SOUL blocks, and skills: the repo; the
   deploy installs them.
-- Kit and career: host state. Back up the live file, merge any rule that only the
-  live file has into the repo default (`defaults/agents/<id>/workspace/`), then
-  install it as `lifekit`. `scripts/ensure-answer-shape.sh` only adds a missing
+- Kit and career: host state. Work from the live file's text, merge any rule that
+  only the live file has into the repo default (`defaults/agents/<id>/workspace/`),
+  then install it as `lifekit`, keeping no copy beside it. `scripts/ensure-answer-shape.sh` only adds a missing
   "Answer shape" section, so a live `SOUL.md` that already has one is edited by
   hand.
-- Ledger's `SOUL.md` (`finance/SOUL.md`): host state with no repo default. Back up
-  the live file and edit it by hand. Leave the text between the shared-block marker
+- Ledger's `SOUL.md` (`finance/SOUL.md`): host state with no repo default. Edit the
+  live file by hand, keeping no copy beside it. Leave the text between the shared-block marker
   lines alone: it comes from the repo.
 - Ledger's `AGENTS.md`: composed from finance-sentry `agent/ledger`
   ([Ledger persona from finance-sentry](#ledger-persona-from-finance-sentry)), so
@@ -8256,7 +8268,7 @@ OpenClaw npm plugins: after a restore, reinstall each with `openclaw plugins
 install @openclaw/<id>@<core version>`, the trusted install the gateway needs),
 `cache/`, `tmp/`, `logs/`, `node_modules`, .NET build output, the archives of
 sessions already migrated into SQLite, codex `logs_*` databases, and
-pre-migration `.bak` copies. The full list is `STATE_EXCLUDES` in the script.
+`*.pre-startup-migration-*.bak` copies (the only `.bak` files it leaves out). The full list is `STATE_EXCLUDES` in the script.
 The workspace and the vault are not in the set: the workspace is rebuilt from
 this repo, the vault has its own mirror (above).
 

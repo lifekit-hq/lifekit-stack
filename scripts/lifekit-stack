@@ -148,16 +148,14 @@ cmd_migrate() {
   ssh -o BatchMode=yes "$VPS" 'true' \
     || { echo "Cannot SSH to $VPS (need passwordless key auth)" >&2; exit 1; }
 
-  local TS
-  TS="$(date +%Y%m%d-%H%M%S)"
-
   say "stopping gateway on $VPS"
   ssh "$VPS" 'cd /srv/lifekit-stack/compose/openclaw && \
     docker compose -p openclaw --env-file /srv/lifekit-secrets/stack.env stop openclaw-gateway'
 
-  say "backing up /srv/openclaw/config -> config.bak-$TS"
-  # shellcheck disable=SC2029 # $TS expanding client-side is intentional
-  ssh "$VPS" "cp -a /srv/openclaw/config /srv/openclaw/config.bak-$TS"
+  # A verified openclaw backup create, not a copy of the state folder: a
+  # directory copy beside it would hold every key in the clear.
+  say "backing up the OpenClaw state with openclaw backup create (verified)"
+  ssh "$VPS" "sudo docker run --rm --entrypoint openclaw -e HOME=/home/node -e OPENCLAW_STATE_DIR=/home/node/.openclaw -e OPENCLAW_CONFIG_PATH=/home/node/.openclaw/openclaw.json --env-file /srv/lifekit-secrets/stack.env -v /srv/openclaw/config:/home/node/.openclaw -v /srv/openclaw/backups:/backups lifekit-openclaw:local backup create --output /backups --verify --no-include-workspace"
 
   say "migrating Claude CLI session"
   ssh "$VPS" 'mkdir -p ~/.claude && chmod 700 ~/.claude'
@@ -209,7 +207,7 @@ Next steps on the VPS:
 
 Then test by DM'ing your bot.
 
-Backup of pre-migrate VPS state: /srv/openclaw/config.bak-$TS
+Verified OpenClaw state backup (openclaw backup create): /srv/openclaw/backups
 EOF
 }
 
