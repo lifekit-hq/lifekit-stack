@@ -1727,6 +1727,18 @@ fails outright raises a failure alert after one failure. The alert goes through 
 `default` Telegram account to `LIFEKIT_TELEGRAM_CHAT` from the host env file, the same
 route as the career weekly alert and the digest's own announce.
 
+**Mail replies.** For each mail line the reader marks as needing the owner, it ends the
+line with `[ref <message id> <thread id> <sender address>]`. The digest turn (no Gmail tool, no
+send) skips a message whose id already appears in `needs-you/open.json` or `closed.jsonl`, and
+otherwise opens a ledger entry `reply-<message id>` with a proposed reply of a few lines written
+from the reader's summary alone and the options `Send` and `Skip`; the ids sit in the entry's
+`ref:` context, which `needs-you-digest.mjs` hides from the posted message. The owner answers
+`<n> A` or gives their own wording; only then does Kit's main session call `send_gmail_message`
+in the same thread (`skills/needs-you/SKILL.md`, "Mail replies"), close the entry and log it.
+Nothing is sent unasked, drafts stay blocked in `compose/openclaw/docker-compose.yml`, and the
+`agent-mail-sent` alert pages on every send. The proposal rests on a one-sentence summary, so a
+mail that needs a fact the summary lacks gets a proposed question back instead of an answer.
+
 Operator steps, once per host. None of them restarts the gateway:
 
 1. **Let kit's main session have `ask_user`.** The global `tools.allow` list is host

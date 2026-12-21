@@ -28,9 +28,12 @@ if (!existsSync(ledgerPath)) {
     const sorted = [...rows].sort(old);
     out.push(`ledger: ${sorted.length} open, oldest first`);
     for (const e of sorted) {
+      // A reply entry's context carries the mail's ids after 'ref:'; they are
+      // for the send in the main session, never for the owner's message.
+      const ctx = one(e.context).replace(/(^|\s)ref:.*$/, "").trim();
       const opts = Array.isArray(e.options) ? e.options : [];
       out.push(
-        `- ${one(e.ask)}${e.context ? ` | context: ${one(e.context)}` : ""}${opts.length ? ` | options: ${letters(opts)}` : ""}`,
+        `- ${one(e.ask)}${ctx ? ` | context: ${ctx}` : ""}${opts.length ? ` | options: ${letters(opts)}` : ""}`,
       );
     }
   } catch (err) {
