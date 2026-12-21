@@ -7573,7 +7573,7 @@ Expect the assistants to be down for the length of that one-shot.
 **Putting a key in place (captain).** Create a Console key, then have the crew ask for it
 (`infinitary-secrets-axi ask`, or `ask --replace`) as `ANTHROPIC_API_KEY`: a card with a masked field. The crew then
 publishes it to the gateway file (`--publish gateway --add` for a new name)
-and opens the PR; the merge waits for your click ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)). The OpenClaw
+and opens the PR; merge it once CI is green ([`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)). The OpenClaw
 deploy after the merge runs `openclaw secrets reload`; then check it:
 
 ```bash

@@ -13,7 +13,7 @@ own), `age-keygen` for minting keys, `git`.
 ## Replacing a value
 
 The same five steps for every value in either file, a renewal included. The
-owner does steps 2 and 5 and one approval press in step 3; the crew does the
+owner does step 2 and presses one approval in step 3; the crew does the
 rest. `infinitary-secrets-axi list` gives each `<reference>`; the crew key is
 the reference of the secret that holds the age key.
 
@@ -43,7 +43,7 @@ the reference of the secret that holds the age key.
 4. **Ship.** Update the inventory row ("Last rotated"), run
    `.venv/bin/python -m pytest -q scripts/tests/test_secrets.py`, commit the
    encrypted file and the row, open the pull request.
-5. **The owner merges it.** A merge that changes a secret waits for their click.
+5. **Merge it** once CI is green.
 
 After the merge, a gateway value needs nothing more: the deploy runs
 `openclaw secrets reload`. A master value is rendered and redeployed (move 2

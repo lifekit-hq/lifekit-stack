@@ -6,7 +6,7 @@ files that still have a consumer, and the crew's age key. The two SOPS files
 are the copy that compose and the OpenClaw gateway read. Nobody edits them
 toward a new value by hand: a value is replaced in Infinitary Secrets and then
 written into its file by an approved publish run, which ships as a pull
-request and waits for the owner's click
+request, merged once CI is green
 ([runbook, "Replacing a value"](./secrets-runbook.md#replacing-a-value)).
 Where another page still says `edit.sh`, `set-secret.sh` without a flag or
 `sudo bash scripts/secrets/render-stack-env.sh`, that is the owner's key-file path:
@@ -286,7 +286,7 @@ file appears in one of the two inventory tables.
 | Dashboard relay SSH key (`/srv/lifekit-secrets/dashboard-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `dashboard` (`dash-` ids, own rate bucket); `from=` limits it to the box | re-run the dashboard-sender steps in `docs/runbook.md`, "Kit's relay to Infinitary" |
 | finance-sentry relay SSH key (`/srv/lifekit-secrets/fs-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `finance-sentry` (`fs-` ids, own rate bucket); `from=` limits it to the box | re-run the finance-sentry-sender steps in `docs/runbook.md`, "Kit's relay to Infinitary" |
 | Gateway relay SSH key (`/srv/lifekit-secrets/oc-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `openclaw` (`oc-` ids, own rate bucket); `from=` limits it to the box | the installer keeps an existing key, so delete the old key's `authorized_keys` line and `id_ed25519*` in that directory, then re-run `scripts/oc-relay/install-oc-relay.sh` (`docs/runbook.md`, "openclaw sender") |
-| The Anthropic Console key (`ANTHROPIC_API_KEY`) | removed from the gateway file with every agent's `anthropic:api-key` profile: it answered 401 from 2026-11-14 and the agents run on the subscription runtime (`docs/runbook.md` "OpenClaw auth mode") | a new key from the Anthropic Console, `scripts/set-secret.sh gateway ANTHROPIC_API_KEY` and its inventory row back, then `auth-mode.sh api` |
+| The Anthropic Console key (`ANTHROPIC_API_KEY`) | removed from the gateway file with every agent's `anthropic:api-key` profile: it answered 401 from 2026-11-14 and the agents run on the subscription runtime (`docs/runbook.md` "OpenClaw auth mode") | a new key from the Anthropic Console, "Replacing a value" (`--publish gateway --add`) and its inventory row back, then `auth-mode.sh api` |
 | The release GitHub App private key (`RELEASE_APP_PRIVATE_KEY`) | lives in GitHub, re-mintable | app settings |
 | finance-sentry's values | their one home is finance-sentry's `docker/.env.sops`, same operator keys (captain and firstmate), governed by that repo's own `.sops.yaml` | that repo |
 | devclaw's delivery secrets (`CLAUDE_CODE_OAUTH_TOKEN`, `GH_TOKEN`, `NODE_AUTH_TOKEN`) | GitHub Actions secrets of the devclaw repo; its deploy writes them | `gh secret set` in that repo |
