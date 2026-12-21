@@ -3,15 +3,16 @@
 Intent: "each warning also reaches the Infinitary Inbox through the relay that
 already sends notes there, so the first mate files the renewal". The queries are
 the provisioned rules' own, evaluated by promtool; the notes go through the real
-kit-relay, rendered with a stand-in infinitary-axi.
+kit-relay in test_kit_relay's harness, whose stand-in infinitary-axi answers in
+the launcher's own shapes and whose stand-in `logger` keeps the relay's lines out
+of the host's journal.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
-import os
-import subprocess
+import shlex
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +23,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_alert_rules as alerts
+from test_kit_relay import Relay, write_exec
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/credential-expiry/expiry_inbox.py"
@@ -118,49 +120,42 @@ def result(value: float, **labels: str) -> dict:
     return {"metric": labels, "value": [0, str(value)]}
 
 
+class PassRelay(Relay):
+    """test_kit_relay's relay, run by the pass through `wrapper`.
+
+    send() gives the relay sshd's fixed PATH, which drops the harness's stand-in
+    `logger`; the wrapper puts it back, or the relay journals on the host.
+    """
+
+    def __init__(self, tmp: Path):
+        super().__init__(tmp)
+        self.wrapper = write_exec(
+            tmp / "relay-in-test",
+            "#!/bin/sh\n"
+            f'export PATH={shlex.quote(str(self.bin))}:"$PATH"\n'
+            f"export KIT_RELAY_TEST_LOG={shlex.quote(str(self.log))}\n"
+            f'exec {shlex.quote(str(self.script))} "$@"\n',
+        )
+
+
 @pytest.fixture
-def relay(tmp_path, monkeypatch):
-    """The repo's kit-relay rendered around an `infinitary-axi` that records its argv."""
-    axi = tmp_path / "infinitary-axi"
-    axi.write_text(
-        f"#!{sys.executable}\n"
-        "import json, pathlib, sys\n"
-        f"state = pathlib.Path({str(tmp_path)!r})\n"
-        "code = int((state / 'exit').read_text())\n"
-        "if code:\n    print('error: Infinitary is closed'); sys.exit(code)\n"
-        "with open(state / 'notes', 'a') as f:\n    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-        "print(json.dumps({'event': 'ev-1a2b3c4d5e6f', 'listening': 1}))\n"
-    )
-    axi.chmod(0o755)
-    (tmp_path / "exit").write_text("0")
-    env = {**os.environ, "INFINITARY_AXI": str(axi)}
-    for name in ("FLEET_POLICY", "TASKS_AXI", "DECIDE_HOME", "DECIDE_HOME_ALT"):
-        env.pop(name, None)
-    rendered = subprocess.run(
-        ["bash", str(REPO / "scripts/kit-relay/install-kit-relay.sh"), "--print"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    path = tmp_path / "kit-relay"
-    path.write_text(rendered)
-    path.chmod(0o755)
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-
-    def notes() -> list[list[str]]:
-        log = tmp_path / "notes"
-        if not log.exists():
-            return []
-        return [json.loads(line) for line in log.read_text().splitlines()]
-
-    return path, notes, tmp_path / "exit"
+def relay(tmp_path, monkeypatch) -> PassRelay:
+    r = PassRelay(tmp_path)
+    monkeypatch.setenv("HOME", r.env["HOME"])
+    return r
 
 
-def run(prometheus, relay) -> int:
-    return inbox.main(["--prometheus", prometheus[0], "--relay", str(relay[0])])
+def sent(relay: PassRelay) -> list[list[str]]:
+    """Each note the relay handed to infinitary-axi, answered or not."""
+    return [call["argv"] for call in relay.calls() if call["argv"][0] == "note"]
+
+
+def rid(argv: list[str]) -> str:
+    return argv[argv.index("--request-id") + 1]
+
+
+def run(prometheus, relay: PassRelay) -> int:
+    return inbox.main(["--prometheus", prometheus[0], "--relay", str(relay.wrapper)])
 
 
 def test_a_warning_arrives_as_a_note_naming_the_credential_and_its_days(
@@ -170,10 +165,9 @@ def test_a_warning_arrives_as_a_note_naming_the_credential_and_its_days(
         result(6.2, credential="infinitary-login", home="admin", slot="4a1c096b")
     ]
     assert run(prometheus, relay) == 0
-    (argv,) = relay[1]()
-    assert argv[0] == "note"
+    (argv,) = sent(relay)
     assert argv[argv.index("--source") + 1] == "credential-expiry"
-    assert argv[argv.index("--request-id") + 1].startswith("exp-credential-expiring-")
+    assert rid(argv).startswith("exp-credential-expiring-")
     body = argv[-1]
     assert body.startswith("infinitary-login admin 4a1c096b ends in 6 days.")
     assert "Grafana rule credential-expiring" in body
@@ -188,23 +182,35 @@ def test_the_same_warning_keeps_its_request_id_within_the_week(prometheus, relay
         result(28.9, credential="setup-token", home="lifekit-stack/agents")
     ]
     assert run(prometheus, relay) == 0
-    first, second = (a[a.index("--request-id") + 1] for a in relay[1]())
+    first, second = (rid(argv) for argv in sent(relay))
     assert first == second
 
 
-def test_each_credential_gets_its_own_note(prometheus, relay):
+def test_each_credential_gets_its_own_note_sent_once_per_pass(prometheus, relay):
+    """Intent: each pass sends each request id to kit-relay once."""
     prometheus[1][QUERIES["credential-refresh-failing"]] = [
         result(1, credential="google-grant", home="kit"),
         result(1, credential="drive-uploader-grant", home="doc-door"),
     ]
     assert run(prometheus, relay) == 0
-    ids = {a[a.index("--request-id") + 1] for a in relay[1]()}
-    assert len(ids) == 2
+    ids = [rid(argv) for argv in sent(relay)]
+    assert len(ids) == len(set(ids)) == 2
+
+
+def test_the_relays_journal_lines_stay_out_of_the_hosts_journal(prometheus, relay):
+    """Bug: every run of this file journaled its sends and a refusal on the host,
+    where they read as a real pass sending one request id three times."""
+    prometheus[1][QUERIES["credential-refresh-failing"]] = [
+        result(1, credential="google-grant", home="kit")
+    ]
+    assert run(prometheus, relay) == 0
+    (argv,) = sent(relay)
+    assert f"rid={rid(argv)} source=credential-expiry" in relay.logged()
 
 
 def test_nothing_is_sent_while_no_rule_holds(prometheus, relay):
     assert run(prometheus, relay) == 0
-    assert relay[1]() == []
+    assert sent(relay) == []
 
 
 def test_a_closed_app_is_retried_next_pass_without_failing_the_unit(
@@ -213,18 +219,20 @@ def test_a_closed_app_is_retried_next_pass_without_failing_the_unit(
     prometheus[1][QUERIES["credential-refresh-failing"]] = [
         result(1, credential="google-grant", home="kit")
     ]
-    relay[2].write_text("1")
+    relay.set_mode("closed")
     assert run(prometheus, relay) == 0
     assert "not sent (75)" in capsys.readouterr().err
-    relay[2].write_text("0")
+    relay.set_mode("on")
     assert run(prometheus, relay) == 0
-    assert len(relay[1]()) == 1
+    assert len(relay.events()) == 1
 
 
 def test_a_relay_without_the_expiry_sender_fails_the_unit(prometheus, relay):
     prometheus[1][QUERIES["credential-refresh-failing"]] = [
         result(1, credential="google-grant", home="kit")
     ]
-    old = relay[0].read_text().replace("  expiry) SENDER=credential-expiry", "  gone)")
-    relay[0].write_text(old)
+    old = relay.script.read_text().replace(
+        "  expiry) SENDER=credential-expiry", "  gone)"
+    )
+    relay.script.write_text(old)
     assert run(prometheus, relay) == 1
