@@ -123,7 +123,7 @@ jobs:
     uses: lifekit-hq/.github/.github/workflows/standard.yml@v2
     with:
       waivers: |
-        F4: VISION.md lands with the backlog and milestones (SCR-137)
+        F4: VISION.md lands with the backlog and milestones, planned separately
         S2: the stack has no web app for a browser journey; the platform contract checks run in the deploy instead
       k3-exceptions: |
         scripts/tests/test_deploy_openclaw.py=2585

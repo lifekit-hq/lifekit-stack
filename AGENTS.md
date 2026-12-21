@@ -75,7 +75,7 @@ or sign-ins (the rule in the Gotchas below):
 - `compose/openclaw-gateway/mcp-servers/google-workspace*.json`: the Google Workspace connector
   settings, and any `WORKSPACE_MCP_*` setting in `.env.example` or the compose files.
 
-SCR-164 (moving secrets into Infinitary Secrets) may move some of these paths; read it before changing them.
+A planned move of secrets into a shared secret store may relocate some of these paths; read that plan before changing them.
 
 ## Gotchas
 
