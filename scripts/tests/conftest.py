@@ -36,3 +36,7 @@ def cron_rows(tmp_path):
     box = rc.Box(tmp_path, manifest=None)
     box.run("apply")
     return box.jobs()
+
+
+# The `logto` fixture (fake Management API) is shared by the logto-admin and people tests.
+from logto_fake import logto  # noqa: E402, F401

@@ -3,7 +3,8 @@
 #
 # stdlib only: no pip. The build context is scripts/ (compose/docker-compose.yml),
 # and the layout is kept (people/ beside identity/) because people.py loads
-# ../identity/logto-admin.py. State (the Logto admin ledger) is the /var/lib/people
+# ../identity/logto-admin.py (and its logto_core.py). State (the Logto admin ledger) is the
+# /var/lib/people
 # volume; the directory is created owned by nobody so a fresh named volume is
 # writable by the unprivileged user.
 
@@ -11,7 +12,7 @@ FROM python:3.12-alpine
 
 WORKDIR /app/people
 COPY people/*.py people/rights.json people/invite-email.txt /app/people/
-COPY identity/logto-admin.py /app/identity/logto-admin.py
+COPY identity/logto-admin.py identity/logto_core.py /app/identity/
 RUN mkdir -p /var/lib/people && chown nobody:nobody /var/lib/people
 
 ENV PYTHONUNBUFFERED=1 \
