@@ -29,7 +29,7 @@ set -euo pipefail
 
 LIFEKIT_USER="${LIFEKIT_USER:-lifekit}"
 LIFEKIT_UID="${LIFEKIT_UID:-1000}"
-ADMIN_USER="${ADMIN_USER:-denys}"          # the sudo human account that also holds the Claude credentials (README "VPS users")
+ADMIN_USER="${ADMIN_USER:-denys}"          # the sudo human account that also holds the Claude credentials (docs/stack-reference.md "VPS users")
 REPO_URL="${REPO_URL:-https://github.com/lifekit-hq/lifekit-stack.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 REPO_DIR="${REPO_DIR:-/srv/lifekit-stack}"

@@ -6,7 +6,7 @@
 #
 #   sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh
 #
-# ADMIN_USER is the account whose authorized_keys takes the key (README "VPS
+# ADMIN_USER is the account whose authorized_keys takes the key (docs/stack-reference.md "VPS
 # users"); the forced command is the root-owned kit-relay with its `openclaw`
 # sender (scripts/kit-relay/install-kit-relay.sh).
 # Re-running converges: an existing key is kept, the pinned host key and the

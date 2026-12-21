@@ -1,4 +1,4 @@
-# lifekit-stack
+# lifekit-stack reference
 
 > One-command personal-AI stack on your own VPS. Reference deployment for [lifekit](https://github.com/lifekit-hq/lifekit).
 
@@ -6,13 +6,13 @@
 
 - **[OpenClaw](https://openclaw.ai/)** — the runtime gateway (the `RuntimeGateway` adapter port). Chat bot, voice, scheduled briefs, conversational agent, workspace skills.
 - **[lifekit](https://github.com/lifekit-hq/lifekit)** — the Python framework that owns your `~/.life/` knowledge layer and the wizard.
-- **Workspace skills** — opt-in skills bundled with this template (morning brief, learning coach, brainstorm, calendar/gmail integration, and more — see [`skills/`](./skills/)).
+- **Workspace skills** — opt-in skills bundled with this template (morning brief, learning coach, brainstorm, calendar/gmail integration, and more — see [`skills/`](../skills/)).
 - **Docker Compose + a single bash bootstrap script** — infrastructure-as-code. Reproducible from `git clone`.
 - **Mesh-VPN + loopback-only** — no public ingress but one opt-in Tailscale Funnel path (learn-mcp, the study coach's connector), no domain, no TLS to manage. Outbound long-polling only.
 
-The design is provider-neutral by construction: every swappable component sits behind an adapter port — `RuntimeGateway`, `BuildEngine`, `Sandbox`, `LocalLLM` — documented in [`docs/architecture.md`](./docs/architecture.md). The [Reference deployment](#reference-deployment) section below names the exact tested combination, but each component is a swap-point, not a hard requirement.
+The design is provider-neutral by construction: every swappable component sits behind an adapter port — `RuntimeGateway`, `BuildEngine`, `Sandbox`, `LocalLLM` — documented in [`docs/architecture.md`](./architecture.md). The [Reference deployment](#reference-deployment) section below names the exact tested combination, but each component is a swap-point, not a hard requirement.
 
-Autonomous build/agent workloads (swarm and similar) are explicitly **not** sibling containers here — when they land in a future release, they run *inside* a NemoClaw sandbox spawned per invocation by OpenClaw. See [`docs/architecture.md`](./docs/architecture.md) for the boundary.
+Autonomous build/agent workloads (swarm and similar) are explicitly **not** sibling containers here — when they land in a future release, they run *inside* a NemoClaw sandbox spawned per invocation by OpenClaw. See [`docs/architecture.md`](./architecture.md) for the boundary.
 
 ## Status
 
@@ -20,11 +20,11 @@ Autonomous build/agent workloads (swarm and similar) are explicitly **not** sibl
 
 ## Services
 
-[`compose/docker-compose.yml`](./compose/docker-compose.yml), compose project `compose`, defines the services below. OpenClaw's five services run as their own compose project, `openclaw` (see [OpenClaw services](#openclaw-services)). `devclaw-mcp` and the former `devclaw-sandbox` build image moved to the devclaw repo (devclaw spec 005), so they no longer appear below; the `ops-agent` watchdog that used to be built here was retired on 2026-09-06 in favour of the observability stack's alert rules. All long-running services inherit the `x-policy` anchor (see [Uniform service policy](#uniform-service-policy)).
+[`compose/docker-compose.yml`](../compose/docker-compose.yml), compose project `compose`, defines the services below. OpenClaw's five services run as their own compose project, `openclaw` (see [OpenClaw services](#openclaw-services)). `devclaw-mcp` and the former `devclaw-sandbox` build image moved to the devclaw repo (devclaw spec 005), so they no longer appear below; the `ops-agent` watchdog that used to be built here was retired on 2026-09-06 in favour of the observability stack's alert rules. All long-running services inherit the `x-policy` anchor (see [Uniform service policy](#uniform-service-policy)).
 
 | Service | Image | Role |
 | --- | --- | --- |
-| `notify-relay` | `notify-relay:local` (built from `compose/notify-relay/`) | The one renderer of owner notifications: producers `POST /notify` a JSON envelope ([`docs/message-format.md`](./docs/message-format.md)) and it sends Telegram HTML via direct Bot API call. Internal-only on `:8090`. |
+| `notify-relay` | `notify-relay:local` (built from `compose/notify-relay/`) | The one renderer of owner notifications: producers `POST /notify` a JSON envelope ([`docs/message-format.md`](./message-format.md)) and it sends Telegram HTML via direct Bot API call. Internal-only on `:8090`. |
 | `prometheus` | `prom/prometheus:v2.54.1` | Box-level metrics: scrapes finance-sentry's API, the gateway's `/api/diagnostics/prometheus` (bearer token from the `openclaw_gateway_token` compose secret), the observability stack's own `/metrics` - Grafana, Prometheus itself, Loki, Tempo, otel-collector - and the edge's Traefik and oauth2-proxy metrics. 30d / 5GB retention. Loopback `:9090`. |
 | `loki` | `grafana/loki:3.1.1` | Structured logs from finance-sentry (fire-and-forget push) and every container's console output via `otel-collector`. ~7d retention, 31d for the Grafana dashboard-opens stream the monthly census counts (`docs/metrics-census.md`). Loopback `:3100`. |
 | `grafana` | `grafana/grafana:11.2.0` | Dashboards (this repo's `lifekit` provider: Box at a glance and Claude Code usage, `docs/metrics-census.md`) and the **provisioned alert rules** in `compose/observability/grafana/provisioning/alerting/` — Telegram straight from Grafana, no relay in the path. Loopback `:3000`, fronted by Tailscale Serve. Iframe embedding is allowed only for the single origin in `GRAFANA_EMBED_ORIGIN` (CSP `frame-ancestors`; optional - when unset, deploy derives it from the host's tailnet name and the dashboard's served HTTPS port, and if that fails it stays `'none'`); anonymous access stays off. Optional sign-in through the org identity provider (`GRAFANA_OIDC_ENABLED`, off by default; `docs/runbook.md` "Grafana sign-in through Logto"). |
@@ -45,11 +45,11 @@ Every service merges the `x-policy` anchor at the top of `compose/docker-compose
 - `deploy.resources.limits.pids: 256` — per-service process cap, sized per service in the compose files like the memory limit.
 - `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]` — no service gets a capability back; each runs as its image's non-root user (otel-collector is the one root process, for the Docker log files it tails). Services also set `read_only: true` where they can; the compose files comment each one that does not.
 
-Rationale lives in the [2026-05-20 VPS-freeze postmortem](#) — an unbounded log + no memory cap on a runaway agent loop ate the disk and pinned RAM until the host froze. The host also gained a `/swapfile` as a second line of defense: `scripts/bootstrap-vps.sh` creates a 4 GiB one on a fresh host (skipped when `/swapfile` is already active), and the reference host currently runs 8 GiB (see [`docs/resource-budget.md`](docs/resource-budget.md)).
+Rationale lives in the [2026-05-20 VPS-freeze postmortem](#) — an unbounded log + no memory cap on a runaway agent loop ate the disk and pinned RAM until the host froze. The host also gained a `/swapfile` as a second line of defense: `scripts/bootstrap-vps.sh` creates a 4 GiB one on a fresh host (skipped when `/swapfile` is already active), and the reference host currently runs 8 GiB (see [`docs/resource-budget.md`](./resource-budget.md)).
 
 ## OpenClaw services
 
-[`compose/openclaw/docker-compose.yml`](./compose/openclaw/docker-compose.yml) runs as its own compose project, `openclaw`, so OpenClaw deploys and recreates apart from the platform. The gateway joins the external `lifekit-shared` network (the cross-project seam, which `deploy.sh` creates) next to its project's own `default`, so it still reaches notify-relay, otel-collector and the product MCP servers, the internal `openclaw-ingress` network, where the edge's Traefik reaches it, and the internal `wger-gateway` network, shared only with wger's nginx for Kit's wger client (`docs/runbook.md` "Kit and wger"): Prometheus scrapes it through the edge (`compose/edge/traefik/openclaw.yml`). `docs/runbook.md` "OpenClaw behind the sign-in gate" puts the dashboard behind the tailnet sign-in, with the phone app's path unchanged. Scripts find the gateway container (`openclaw-openclaw-gateway-1`) by its compose labels. `docs/runbook.md` "The OpenClaw compose project: cutover and rollback" covers the move.
+[`compose/openclaw/docker-compose.yml`](../compose/openclaw/docker-compose.yml) runs as its own compose project, `openclaw`, so OpenClaw deploys and recreates apart from the platform. The gateway joins the external `lifekit-shared` network (the cross-project seam, which `deploy.sh` creates) next to its project's own `default`, so it still reaches notify-relay, otel-collector and the product MCP servers, the internal `openclaw-ingress` network, where the edge's Traefik reaches it, and the internal `wger-gateway` network, shared only with wger's nginx for Kit's wger client (`docs/runbook.md` "Kit and wger"): Prometheus scrapes it through the edge (`compose/edge/traefik/openclaw.yml`). `docs/runbook.md` "OpenClaw behind the sign-in gate" puts the dashboard behind the tailnet sign-in, with the phone app's path unchanged. Scripts find the gateway container (`openclaw-openclaw-gateway-1`) by its compose labels. `docs/runbook.md` "The OpenClaw compose project: cutover and rollback" covers the move.
 
 | Service | Image | Role |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ Rationale lives in the [2026-05-20 VPS-freeze postmortem](#) — an unbounded lo
 
 ## Identity services
 
-[`compose/identity/docker-compose.yml`](./compose/identity/docker-compose.yml) is compose project `identity`: the org identity provider every app on the box signs in through. Tailscale Serve publishes both ports on the host's tailnet name over HTTPS, tailnet-only. `deploy.sh` brings the project up once `LOGTO_DB_PASSWORD` is in the env file. `docs/runbook.md` "Identity provider (Logto)" covers the Serve ports, first boot, clients and backup; "Logto admin through the Management API" covers the scripted admin steps (`scripts/identity/`). Logto and its on-box OIDC clients (Grafana first) share the external `identity-oidc` network, which `deploy.sh` creates; `lifekit-shared` stays off Logto.
+[`compose/identity/docker-compose.yml`](../compose/identity/docker-compose.yml) is compose project `identity`: the org identity provider every app on the box signs in through. Tailscale Serve publishes both ports on the host's tailnet name over HTTPS, tailnet-only. `deploy.sh` brings the project up once `LOGTO_DB_PASSWORD` is in the env file. `docs/runbook.md` "Identity provider (Logto)" covers the Serve ports, first boot, clients and backup; "Logto admin through the Management API" covers the scripted admin steps (`scripts/identity/`). Logto and its on-box OIDC clients (Grafana first) share the external `identity-oidc` network, which `deploy.sh` creates; `lifekit-shared` stays off Logto.
 
 | Service | Image | Role |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Rationale lives in the [2026-05-20 VPS-freeze postmortem](#) — an unbounded lo
 
 ## Edge services
 
-[`compose/edge/docker-compose.yml`](./compose/edge/docker-compose.yml) is compose project `edge`: the tailnet sign-in gate. One sign-in with the identity provider covers the lifekit dashboard and, after its own cutover, the OpenClaw dashboard (`docs/runbook.md` "OpenClaw behind the sign-in gate"). finance-sentry is not behind it: it becomes its own Logto client. `deploy.sh` brings the project up once the identity project is up and `EDGE_OIDC_CLIENT_ID`, `EDGE_OIDC_CLIENT_SECRET` and `EDGE_COOKIE_SECRET` are in the env file. Nothing reaches it until the operator points Tailscale Serve at it: `docs/runbook.md` "Tailnet sign-in gate" has the Logto client, the cutover and the rollback.
+[`compose/edge/docker-compose.yml`](../compose/edge/docker-compose.yml) is compose project `edge`: the tailnet sign-in gate. One sign-in with the identity provider covers the lifekit dashboard and, after its own cutover, the OpenClaw dashboard (`docs/runbook.md` "OpenClaw behind the sign-in gate"). finance-sentry is not behind it: it becomes its own Logto client. `deploy.sh` brings the project up once the identity project is up and `EDGE_OIDC_CLIENT_ID`, `EDGE_OIDC_CLIENT_SECRET` and `EDGE_COOKIE_SECRET` are in the env file. Nothing reaches it until the operator points Tailscale Serve at it: `docs/runbook.md` "Tailnet sign-in gate" has the Logto client, the cutover and the rollback.
 
 | Service | Image | Role |
 | --- | --- | --- |
@@ -82,18 +82,18 @@ Rationale lives in the [2026-05-20 VPS-freeze postmortem](#) — an unbounded lo
 **Alerting is one pipeline for every service on the box**: Prometheus scrapes, Grafana evaluates provisioned rules, Telegram receives the `severity: critical` ones - the same path whether the container belongs to this stack, finance-sentry or the dashboard. A service does not have to export anything to be covered; it only has to be a container.
 
 - **Box layer - `container-exporter`** (`compose/container-exporter/`, since 2026-09-13): the daemon's own facts about every container, running or not. The `box` rule group in `compose/observability/grafana/provisioning/alerting/rules.yml` reads them: *scrape target is down* (`up` < 1 for 3 min, any job - the old *devclaw is down* folded in), *container exited abnormally* (stopped, non-zero exit, not being restarted, 3 min), *long-running container is stopped or gone* (any exit code, including a clean stop, or a service that had a running series 30 min ago and has none now, for 15 min; limited to the `compose`, `openclaw`, `docker`, `dashboard` and `xui` projects minus `openclaw-cli` - a deliberate retirement fires once for about 30 min; the gone leg stays quiet while the exporter's scrape target is down - `scrape target is down`'s job), *container is restart-looping* (more than 2 daemon restarts in 15 min, 5 min), *container healthcheck is failing* (5 min; the bump rehearsal's one-shot `lifekit-openclaw:rehearse` containers are excluded - they never serve a gateway, so they cannot become healthy), *docker exporter scrape errors above zero* (the exporter can't read the Docker daemon socket, so every other `box` rule goes blind, 3 min), *a container was OOM-killed* (the kernel killed a process for using too much memory, fires immediately; it replaces the old near-limit ratio rule, which could not fire for uncapped containers), */tmp is nearly full* (`tmp_filesystem_avail_bytes` / `tmp_filesystem_size_bytes` below 20% free, 5 min - `scripts/tmp-gauge/` publishes the two gauges since `/tmp`'s tmpfs is outside node-exporter's own filesystem collector; response is the host cleanup job, see `docs/runbook.md` "`/tmp` usage alert"), *host systemd unit is down or failed* (`host_unit_active` / `host_unit_failed` from `scripts/unit-gauge/`, 10 min), *textfile metrics are stale* (a host-timer gauge older than 15 min) and *textfile collector cannot read a file*. The restart-loop rule is the one that would have reported finance-sentry-mcp's three-day crash loop (2026-09-10..13, 4211 restarts, found by hand). *root filesystem is read-only* was retired 2026-09-28 as a permanent false positive - node-exporter's own read-only `/host` bind is indistinguishable from a genuine remount, see the `deleteRules` entry in `rules.yml`. The separate `agent-mail` group in `rules-agent-mail.yml` is the one log-based rule (Loki): *agent sent an email* fires within about a minute of a `send_gmail_message` call on the google-workspace MCP, with the number of sends in the window (at least N for a burst; the Sent folder has the full list) and no message content; it is `severity: critical` because Gmail is meant to be read-only, so it pages the phone.
-- **Memory budgets** ([`docs/resource-budget.md`](docs/resource-budget.md)): each project and host group has a documented sustained 30-minute-average budget (who uses what, not an alert threshold); the `memory-budget` rule group has one host-level *memory is under pressure* alert (available RAM under 2 GiB or sustained swap-in, 15 min, listing the top three groups by RSS), plus a capped container passing 90% of its cap and swap alone passing 75%.
+- **Memory budgets** ([`docs/resource-budget.md`](./resource-budget.md)): each project and host group has a documented sustained 30-minute-average budget (who uses what, not an alert threshold); the `memory-budget` rule group has one host-level *memory is under pressure* alert (available RAM under 2 GiB or sustained swap-in, 15 min, listing the top three groups by RSS), plus a capped container passing 90% of its cap and swap alone passing 75%.
 - **App layer** - a service that exports its own `/metrics` gets application rules on top: notify-relay's *cannot deliver* (Telegram sends failing with zero successes in the same 15 min window, 5 min - liveness is `scrape target is down`'s job, not this rule's). finance-sentry's API is scraped for its job gauges, read by the `finance-sentry-jobs` group: *backup verification is stale* (no restore-verified backup for over 9 days, or none at all while the API is up, 1h) and *retention run is stale* (a retention run older than 2 days, or no Purge series while the API is up, 1h; an absent Downsample series is deliberately not alerted on) and *finance-sentry job keeps failing* (`finance_job_consecutive_failures` above 1 for a scheduled Hangfire job, i.e. two terminal failures in a row, for 5 min; one alert per job). All three stay quiet when the scrape target is down - `scrape target is down`'s job.
 - **OpenClaw layer** - the `diagnostics-prometheus` plugin is an official `openclaw plugins install` in the gateway state dir (same version as the core; only a trusted install gets the internal diagnostics feed, a load-path copy exports an empty body), which `deploy.sh` installs and moves to each new core from `compose/openclaw-gateway/state-plugins.txt`. The `openclaw` rule group's *scheduled or background run failed* fires on the first failed agent run in 15 minutes: `error`, `aborted` or `blocked` for cron runs (a timeout reads `aborted`), `error` for every other trigger except `user`. OpenClaw 2026.9.4 exports no cron- or task-ledger series, so command-kind cron jobs and `lost` tasks are not covered. The trigger values seen in OpenClaw 2026.9.4 core are `user`, `cron`, `heartbeat`, `memory`, `overflow`, `manual` and `cli`; interactive turns (`trigger=user`) are excluded on purpose, so background task or subagent runs labelled `user` are not covered either. `openclaw tasks audit` is still the check for those.
 - **Observability layer - the stack watching itself** (`prometheus.yml` scrapes Grafana, Prometheus, Loki, Tempo and the otel-collector's own `/metrics`; since 2026-09-25). The `observability` rule group alerts on the alert path's own failure modes: *Grafana alert notification delivery is failing* and *Grafana alert rule evaluation is failing* (5 min each), *Prometheus config reload is not successful* (5 min - a bad `prometheus.yml` would otherwise leave the old config running behind a green deploy), *Prometheus TSDB compaction is failing* and *Prometheus is dropping notifications* (fire immediately).
 - **Rules are files, not clicks.** `deploy.sh` reloads them through Grafana's admin API on every deploy (Grafana reads provisioning only at startup, and `up -d` does not recreate it for a changed bind-mounted file). `contact-points.yml` is rendered from the committed `.tmpl` so the owner's chat id never enters git, and the deploy fails when it is unset - a Grafana with no contact point starts happily and drops every alert. Delivery is Telegram straight from Grafana, so a dead `notify-relay` cannot swallow the alarm. `policies.yml.tmpl` pages the phone for `severity: critical` only; `severity: warning` rules are routed but muted, and stay visible in Grafana (a new rule needs one of the two severities - `scripts/tests/test_external_heartbeat.py` enforces it). This replaced the LLM-driven `ops-agent`.
 - **Netdata** on the host was the earlier resource layer. It is not running (`systemctl is-active netdata` = `inactive`, verified 2026-09-13) and nothing depends on it; `docker compose logs <service>` and Loki are the log path.
-- The `lifekit` provider (`provisioning/dashboards/lifekit/`) holds **Box at a glance** (health and the series count, resources, the shared Claude account, agents, notifications, and the alert-rule list) and **Claude Code usage** (`docs/runbook.md` "Claude Code OpenTelemetry", on trial until the next census). Every panel is pointed at by an alert or a runbook section, and every series Prometheus keeps has a named reader: [`docs/metrics-census.md`](docs/metrics-census.md), checked by `scripts/lint/metrics-census.py` in the lint job and regenerated monthly (`docs/runbook.md` "Metrics census"). Dashboards nobody opened in 30 days (finance-sentry's, `devclaw`) were removed on 2026-12-07; each dashboard's opens are counted from Grafana's request log, kept 31 days in Loki (`docs/metrics-census.md` "Dashboard opens").
+- The `lifekit` provider (`provisioning/dashboards/lifekit/`) holds **Box at a glance** (health and the series count, resources, the shared Claude account, agents, notifications, and the alert-rule list) and **Claude Code usage** (`docs/runbook.md` "Claude Code OpenTelemetry", on trial until the next census). Every panel is pointed at by an alert or a runbook section, and every series Prometheus keeps has a named reader: [`docs/metrics-census.md`](./metrics-census.md), checked by `scripts/lint/metrics-census.py` in the lint job and regenerated monthly (`docs/runbook.md` "Metrics census"). Dashboards nobody opened in 30 days (finance-sentry's, `devclaw`) were removed on 2026-12-07; each dashboard's opens are counted from Grafana's request log, kept 31 days in Loki (`docs/metrics-census.md` "Dashboard opens").
 - Data volumes are external (`docker_*`, created by finance-sentry's former project) so the history survived the move; see `.env.example`.
 
 ## Platform contract
 
-Every product on the box declares, in `lifekit.contract.*` compose labels, how it meets the platform contract (health + readiness, metrics in Prometheus, JSON logs with a trace id, and - once their platform pieces land - traces, edge, topics). `deploy.sh` refuses to `up` an undeclared service and goes red when a running one fails; product repos run the same `scripts/platform-contract.py` on their own project. No waivers. See [`docs/platform-contract.md`](docs/platform-contract.md).
+Every product on the box declares, in `lifekit.contract.*` compose labels, how it meets the platform contract (health + readiness, metrics in Prometheus, JSON logs with a trace id, and - once their platform pieces land - traces, edge, topics). `deploy.sh` refuses to `up` an undeclared service and goes red when a running one fails; product repos run the same `scripts/platform-contract.py` on their own project. No waivers. See [`docs/platform-contract.md`](./platform-contract.md).
 
 ## How it fits together
 
@@ -135,7 +135,7 @@ Before you start the wizard, have these ready:
 
 ## Quickstart
 
-The high-level flow: clone this template, run the wizard. The wizard handles the rest end-to-end. Full walkthrough (with the tested-stack copy-paste commands) lives in [`docs/quickstart.md`](./docs/quickstart.md).
+The high-level flow: clone this template, run the wizard. The wizard handles the rest end-to-end. Full walkthrough (with the tested-stack copy-paste commands) lives in [`docs/quickstart.md`](./quickstart.md).
 
 ### Reference walkthrough
 
@@ -151,7 +151,7 @@ cd lifekit-stack
 lifekit init-stack
 ```
 
-Full walkthrough: [`docs/quickstart.md`](./docs/quickstart.md).
+Full walkthrough: [`docs/quickstart.md`](./quickstart.md).
 
 ## What's inside
 
@@ -199,7 +199,7 @@ The wizard saves your choices to `wizard.yaml` on first run, so re-runs are non-
 
 ## What's NOT in this repo
 
-This repository contains **only code, config templates, and deploy logic**. Personal data and secrets stay out by design — see [`docs/PRIVATE.md`](./docs/PRIVATE.md) for the full audit checklist. Briefly:
+This repository contains **only code, config templates, and deploy logic**. Personal data and secrets stay out by design — see [`docs/PRIVATE.md`](./PRIVATE.md) for the full audit checklist. Briefly:
 
 - **Your `~/.life/` data** — your journal, domains, knowledge layer. Lives on your VPS. Optionally back it up to your own private git repo, never this one.
 - **Secrets** — bot tokens, API keys, encryption keys. Generated locally by the wizard, never committed.
@@ -209,21 +209,21 @@ The wizard enforces this; pre-commit hooks ([gitleaks](https://github.com/gitlea
 
 ## Customizing skills
 
-Each skill in `skills/` is parameterized via Jinja2 templates that read from a user-context file the wizard generates. Want to write your own? See [`docs/customizing-skills.md`](./docs/customizing-skills.md).
+Each skill in `skills/` is parameterized via Jinja2 templates that read from a user-context file the wizard generates. Want to write your own? See [`docs/customizing-skills.md`](./customizing-skills.md).
 
 ## Architecture, in depth
 
-See [`docs/architecture.md`](./docs/architecture.md) for adapter choices, port catalog, blast-radius topology, and why we made the trade-offs we did.
+See [`docs/architecture.md`](./architecture.md) for adapter choices, port catalog, blast-radius topology, and why we made the trade-offs we did.
 
 ## Contributing
 
-Issues and PRs welcome. See [`CONTRIBUTING.md`](./.github/CONTRIBUTING.md).
+Issues and PRs welcome. See [`CONTRIBUTING.md`](../.github/CONTRIBUTING.md).
 
 Setups outside the [Reference deployment](#reference-deployment) are not officially supported in v0.x — pull requests adding adapters (new chat transports, new mesh VPNs, new hosts) are very welcome, but we won't promise responsiveness on issues for setups outside the supported path.
 
 ## License
 
-[MIT](./LICENSE) © 2026 Denys Sychov.
+[MIT](../LICENSE) © 2026 Denys Sychov.
 
 ## Related
 
@@ -233,7 +233,7 @@ Setups outside the [Reference deployment](#reference-deployment) are not officia
 
 ## Reference deployment
 
-The exact combination this stack is tested against. Every component below is a swap-point via the adapter ports in [`docs/architecture.md`](./docs/architecture.md#2-adapter-pattern-for-every-replaceable-component), not a hard dependency — these are simply the ones the maintainer runs in production.
+The exact combination this stack is tested against. Every component below is a swap-point via the adapter ports in [`docs/architecture.md`](./architecture.md#2-adapter-pattern-for-every-replaceable-component), not a hard dependency — these are simply the ones the maintainer runs in production.
 
 - **Host:** an arm64 VPS (10 vCPU / 15.6 GiB RAM), Debian 13. Any other Debian-family VPS with comparable specs should work; the only setup that gets active issue-tracking is this one.
 - **Mesh VPN:** [Tailscale](https://tailscale.com/) with an [unattended-join auth key](https://login.tailscale.com/admin/settings/keys). The host's nftables firewall (`scripts/host-firewall.sh`) closes every public port except Tailscale's WireGuard port and tcp/80+443 for a public edge; admin access (SSH, SSHFS) goes through the mesh.

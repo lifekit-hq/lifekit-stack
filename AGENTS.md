@@ -25,7 +25,7 @@ VPS self-hosted runner (`git reset --hard origin/main && bash scripts/deploy.sh`
 run on a push only when an OpenClaw path changed (`scripts/lib/openclaw-paths.sh`, runbook
 "Path-gated OpenClaw deploys"). Manual paths: `workflow_dispatch` on CI, or `scripts/deploy.sh` on
 the VPS, which runs everything and is idempotent. Host-level changes use the `denys` account (sudo);
-see the README's "VPS users".
+see `docs/stack-reference.md` "VPS users".
 
 ## Where truth lives
 
