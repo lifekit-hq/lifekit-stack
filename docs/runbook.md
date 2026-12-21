@@ -7512,9 +7512,9 @@ Expect the assistants to be down for the length of that one-shot.
 from your PC (the operator key lives there): `scripts/set-secret.sh gateway
 ANTHROPIC_API_KEY`. It asks for the value with a hidden prompt (or reads it from
 stdin), swaps it into the SOPS file without any plaintext touching disk or argv,
-runs the secrets tests and opens the PR; the merge waits for your click. The secrets
+runs the secrets tests and opens the PR. The secrets
 tests fail until `docs/secrets.md` has the key's inventory row again, so add it to
-that PR. The OpenClaw
+that PR, and merge it once CI is green. The OpenClaw
 deploy after the merge runs `openclaw secrets reload`; then check it:
 
 ```bash

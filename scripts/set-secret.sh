@@ -14,7 +14,7 @@
 # the one line is swapped in bash memory, and the result is re-encrypted from
 # a pipe straight into the file. Then: the secrets tests, a branch, a commit,
 # a PR, and the next steps. It stops at the open PR and never merges or arms
-# auto-merge: a merge that changes secrets waits for the owner's click.
+# auto-merge: CI has not run on the PR yet, and a red PR never merges.
 # Needs bash, sops, git, gh.
 #
 # Test hooks (not for operators): SET_SECRET_ROOT (repo root),
@@ -111,7 +111,7 @@ cat <<EOF
 
 ${NAME} is in place on ${BRANCH}:
   ${PR_URL}
-The merge waits for the owner's click.
+Merge it once CI is green; this script never merges.
 
 EOF
 if [[ "${CLASS}" == gateway ]]; then
