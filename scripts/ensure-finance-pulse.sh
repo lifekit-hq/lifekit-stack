@@ -171,9 +171,7 @@ edit_args=()
 [ "$current_gate" = "$wanted_gate" ] || edit_args+=(--trigger-script "$gate_script")
 [ "$current" = "$wanted" ] || edit_args+=(--message "$wanted")
 [ "$current_timeout" = "$TIMEOUT_SECONDS" ] || edit_args+=(--timeout-seconds "$TIMEOUT_SECONDS")
-# model@anthropic:api-key is the same model with its inference account recorded.
-[ "$current_model" = "$MODEL" ] || [ "$current_model" = "${MODEL}@anthropic:api-key" ] \
-  || edit_args+=(--model "$MODEL")
+[ "$current_model" = "$MODEL" ] || edit_args+=(--model "$MODEL")
 [ "$current_alert_to" = "$ALERT_CHAT" ] || edit_args+=(--failure-alert --failure-alert-after 1
   --failure-alert-mode announce --failure-alert-channel telegram
   --failure-alert-account-id default --failure-alert-to "$ALERT_CHAT")
@@ -186,7 +184,7 @@ if [ "$CRON_CHECK" = 1 ]; then
     [ "$current_gate" = "$wanted_gate" ] || drift+=" trigger"
     [ "$current" = "$wanted" ] || drift+=" payload.message"
     [ "$current_timeout" = "$TIMEOUT_SECONDS" ] || drift+=" payload.timeoutSeconds"
-    [ "$current_model" = "$MODEL" ] || [ "$current_model" = "${MODEL}@anthropic:api-key" ] || drift+=" payload.model"
+    [ "$current_model" = "$MODEL" ] || drift+=" payload.model"
     [ "$current_alert_to" = "$ALERT_CHAT" ] || drift+=" failureAlert"
     echo "drift: cron '$JOB_NAME' ($job_id) differs from $(basename "$0") in:$drift" >&2
     exit 1
@@ -204,7 +202,7 @@ fi
 docker exec "$GATEWAY" openclaw cron edit "$job_id" "${edit_args[@]}" >/dev/null
 [ "$current" = "$wanted" ] || echo "payload.message of '$JOB_NAME' ($job_id) set from ${checklist#"${repo_root}/"}"
 [ "$current_timeout" = "$TIMEOUT_SECONDS" ] || echo "payload.timeoutSeconds of '$JOB_NAME' ($job_id) set to $TIMEOUT_SECONDS (was ${current_timeout:-unset})"
-[ "$current_model" = "$MODEL" ] || [ "$current_model" = "${MODEL}@anthropic:api-key" ] || echo "payload.model of '$JOB_NAME' ($job_id) set to $MODEL (was ${current_model:-unset})"
+[ "$current_model" = "$MODEL" ] || echo "payload.model of '$JOB_NAME' ($job_id) set to $MODEL (was ${current_model:-unset})"
 [ "$current_gate" = "$wanted_gate" ] || echo "trigger script of '$JOB_NAME' ($job_id) set to $gate_script"
 [ "$current_alert_to" = "$ALERT_CHAT" ] || echo "failure alert of '$JOB_NAME' ($job_id) set to announce on telegram"
 echo "verify: docker exec $GATEWAY openclaw cron show $job_id"

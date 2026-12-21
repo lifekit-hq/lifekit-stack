@@ -86,7 +86,7 @@ moves with its own key and never the captain's:
 | **storage-key** | `OFFBOX_BACKUP_R2_ACCESS_KEY_ID`, `OFFBOX_BACKUP_R2_SECRET_ACCESS_KEY` | the same R2 token as finance-sentry's `BACKUP_R2_ACCESS_KEY`/`BACKUP_R2_SECRET_KEY` (shared bucket, `lifekit/` prefix; `docs/runbook.md` "Off-box backup (R2)"), so a rotation is one change in both repos. Cloudflare dashboard, R2, Manage API tokens: a new token with the same scope ("Object Read & Write" on that bucket); the new values into finance-sentry `docker/.env.sops` and here, copied sops-to-sops (`sops decrypt --extract '["BACKUP_R2_ACCESS_KEY"]' <finance-sentry>/docker/.env.sops` piped through `json.dumps` into `sops set ... '["OFFBOX_BACKUP_R2_ACCESS_KEY_ID"]'`, likewise the secret), merge both, render, then delete the old token. No redeploy here: the host timer reads `stack.env` on each run. Verify: `sudo systemctl start lifekit-offbox-backup.service` and its journal. |
 | **age-identity** | `OFFBOX_BACKUP_AGE_IDENTITY` | the on-box key the monthly restore check decrypts with. Mint and store it in one step, never printed or written to a file: `SOPS_AGE_KEY_FILE=~/.config/sops/age/firstmate.agekey sops set --input-type dotenv --output-type dotenv secrets/lifekit.env.sops '["OFFBOX_BACKUP_AGE_IDENTITY"]' "$(age-keygen 2>/dev/null \| grep '^AGE-SECRET-KEY-1' \| python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')"`; update the public half in the inventory row (`sops decrypt --extract ... \| age-keygen -y`), merge, render. Sets written before the change stay readable by the captain key only, so run a backup and then the restore check by hand right after. On compromise also treat every stored set as seen (it is the same data the box holds). |
 | **api-token, gateway file** | `CLAUDE_OAUTH_TOKEN` | yearly, before it expires: "Claude service token" below. |
-| **api-token, gateway file** | `ANTHROPIC_API_KEY` | Console key with prepaid credit. Rotate on exposure, or when `auth-mode.sh probe` says `rejected`/`exhausted`: new key in the Anthropic Console (revoke the old one), `scripts/set-secret.sh gateway ANTHROPIC_API_KEY`, update the inventory row, merge; the deploy runs `openclaw secrets reload`. Verify with "Claude service token" below; `auth-mode.sh api` switches OpenClaw onto it. |
+| **api-token, gateway file** | `ANTHROPIC_API_KEY` (not held) | Console key with prepaid credit, for `api` mode only. The gateway file holds none: the last one answered 401 and was removed. To place one: new key in the Anthropic Console, `scripts/set-secret.sh gateway ANTHROPIC_API_KEY`, its inventory row back in `docs/secrets.md`, merge; the deploy runs `openclaw secrets reload`. Verify with "Claude service token" below; `auth-mode.sh api` adds each agent's profile and switches OpenClaw onto it. |
 | **admin-password** | `GRAFANA_ADMIN_PASSWORD` | `docker exec compose-grafana-1 grafana cli admin reset-admin-password '<new>'` (the env value is read at first boot only), then the same value with `edit.sh master`, merge, render, redeploy. Verify: `deploy.sh`'s provisioning reload succeeds. |
 | **db-password** | `LOGTO_DB_PASSWORD` | the env value sets the password on the first boot of an empty volume only, so change the role first: `openssl rand -hex 32`, then `docker exec identity-postgres-1 psql -U logto -d logto -c "ALTER ROLE logto PASSWORD '<new>'"`, then the same value with `edit.sh master`, merge, render, redeploy (recreates logto with the new `DB_URL`; it cannot open new connections in between). Verify: the deploy's identity step turns healthy. |
 | **parked** | `PARKED_BINANCE_API_KEY`, `PARKED_BINANCE_API_SECRET` | captain's call: rotate at Binance, `edit.sh master`. When a consumer appears, drop the prefix and move the row; if none by 2026-12-31, delete both. |
@@ -189,19 +189,20 @@ the plaintext backstop.
 
 ## Claude service token
 
-The gateway file holds two Anthropic credentials, and OpenClaw uses at most
-one of them at a time (runbook, "OpenClaw auth mode"): `ANTHROPIC_API_KEY`, a
-Console key with prepaid credit, used in `api` mode; and `CLAUDE_OAUTH_TOKEN`,
+The gateway file holds one Anthropic credential: `CLAUDE_OAUTH_TOKEN`,
 a one-year token from `claude setup-token`, which OpenClaw's own client does
 **not** use as a fallback (it must not present a subscription token; the
 fallback from the key is the switch to the `claude-cli` runtime). That runtime
 is Claude Code, and Claude Code runs on this token (next section), not on the
-interactive Claude Code login. The OpenClaw pieces on the box are host state,
-not the platform patch:
+interactive Claude Code login. `api` mode (runbook, "OpenClaw auth mode") would
+need a Console key, `ANTHROPIC_API_KEY`, which the file no longer holds. Its OpenClaw
+pieces are host state, not the platform patch:
 
-- each agent's own auth store holds an `anthropic:api-key` profile (type
+- in `api` mode each agent's own auth store holds an `anthropic:api-key` profile (type
   `api_key`) with `tokenRef {source: exec, provider: sops, id: anthropic-api-key}`,
-  added by `scripts/openclaw-auth/auth-mode.sh api` (or `ensure-profiles`);
+  added by `scripts/openclaw-auth/auth-mode.sh api` (or `ensure-profiles`); no agent
+  holds one now, since a profile whose key is missing fails the deploy's
+  `openclaw secrets audit`;
 - `auth.order.anthropic` is `["anthropic:api-key"]` in `api` mode and empty in
   `subscription` mode; `auth-mode.sh` sets it together with the model runtimes.
 
@@ -293,14 +294,29 @@ docker exec openclaw-openclaw-gateway-1 openclaw secrets audit --allow-exec
 back when it does not pass. `openclaw models status --probe` refuses to run
 while the gateway is up; `auth-mode.sh probe` is the live check that works.
 
-**Replacing the API key (captain):** new key in the Anthropic Console (revoke
-the old one), `scripts/set-secret.sh gateway ANTHROPIC_API_KEY`,
-update the inventory row, merge (the OpenClaw deploy runs `openclaw secrets
+**Placing an API key (captain):** new key in the Anthropic Console,
+`scripts/set-secret.sh gateway ANTHROPIC_API_KEY`, its inventory row back in
+`docs/secrets.md`, merge (the OpenClaw deploy runs `openclaw secrets
 reload`), then `auth-mode.sh probe` must say `ok` and `auth-mode.sh api`
 switches over. A top-up of the same key only needs `credit_usd` in
 `scripts/openclaw-auth/credit.json` raised by the amount.
 
-**A newly added agent must get the refs.** The refs are per agent: a new agent
+**Removing the API key again:** first `auth-mode.sh subscription`, then take
+each agent's `anthropic:api-key` profile out while the gateway runs, before the
+PR that unsets the key merges; otherwise the deploy's `openclaw secrets audit`
+fails on the profile's unresolved ref. `openclaw models auth logout` works only
+with the gateway stopped; the gateway method does it live:
+
+```bash
+docker exec openclaw-openclaw-gateway-1 openclaw gateway call models.authLogout \
+  --params '{"provider":"anthropic","agentId":"<agent>","profileIds":["anthropic:api-key"]}' --json
+```
+
+The call can answer a client timeout after 10 s and still finish; `auth-mode.sh
+status --quick` shows whether the profile is gone. Undo: put the key back, then
+`auth-mode.sh offline-profiles` (gateway stopped) or `ensure-profiles`.
+
+**In `api` mode a newly added agent must get the refs.** The refs are per agent: a new agent
 has no `anthropic:api-key` of its own. `auth-mode.sh ensure-profiles` (or `api`)
 adds the key profile to every agent that lacks it (on OpenClaw 2026.11.4 with the
 gateway stopped: `auth-mode.sh offline-profiles`, runbook "OpenClaw auth mode").

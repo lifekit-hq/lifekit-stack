@@ -217,8 +217,7 @@ mode = (job.get("delivery") or {}).get("mode")
 if mode != "none":
     bad.append("delivery.mode=" + repr(mode) + ", want none")
 live_model = (job.get("payload") or {}).get("model")
-# model@anthropic:api-key is the same model with its inference account recorded.
-if live_model not in (sys.argv[4], sys.argv[4] + "@anthropic:api-key"):
+if live_model != sys.argv[4]:
     bad.append("payload.model=" + repr(live_model) + ", want " + repr(sys.argv[4]))
 # Declared, but not a widening: on a refused edit (argv[7] "0") these are a note
 # and the next deploy retries; converged or under --check they are drift.

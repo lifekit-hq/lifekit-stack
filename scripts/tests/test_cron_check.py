@@ -184,26 +184,17 @@ def test_a_doc_door_row_left_on_kit_is_drift(reader_box):
     assert_drift(r, "agentId='kit', want 'reader'")
 
 
-@pytest.mark.parametrize(
-    "script,row,job",
-    [
-        ("ensure-doc-door.sh", "doc-door", "doc-door"),
-    ],
-)
-def test_a_reader_row_on_the_model_with_its_account_agrees(
-    reader_box, script, row, job
-):
-    # cron_model_account (scripts/lib/cron-model.sh): the same model, account recorded
+# The Console key is removed from the gateway, so a row on the cron model must read
+# bare: one still pinned to the key's account is drift, not agreement.
+def test_a_reader_row_pinned_to_the_console_account_is_drift(reader_box):
     assert reader_box.script("ensure-doc-door.sh").returncode == 0
-    assert reader_box.script(script).returncode == 0
     jobs = reader_box.get("jobs")
-    (live,) = [j for j in jobs if j["name"] == row]
+    (live,) = [j for j in jobs if j["name"] == "doc-door"]
     live["payload"]["model"] = ra.POLICY_MODEL + "@anthropic:api-key"
     reader_box.put("jobs", jobs)
-    assert_agrees(reader_box.script(script, "--check"), job)
-    live["payload"]["model"] = ra.POLICY_MODEL + "@anthropic:other"
-    reader_box.put("jobs", jobs)
-    assert reader_box.script(script, "--check").returncode == 1
+    r = reader_box.script("ensure-doc-door.sh", "--check")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "payload.model" in r.stdout + r.stderr
 
 
 @pytest.mark.parametrize(
@@ -265,14 +256,14 @@ def test_finance_pulse_check(tmp_path):
     assert len(fp.edits(tmp_path)) == edits
 
 
-def test_finance_pulse_check_accepts_the_model_with_its_account(tmp_path):
+def test_finance_pulse_check_reports_the_model_pinned_to_the_console_account(tmp_path):
     r, state = fp.run(tmp_path, "x")
     assert r.returncode == 0, r.stderr
     data = json.loads(state.read_text())
     model = data["jobs"][1]["payload"]["model"]
     data["jobs"][1]["payload"]["model"] = model + "@anthropic:api-key"
     state.write_text(json.dumps(data))
-    assert_agrees(run(fp.SCRIPT, fp_env(tmp_path), "--check"), "ledger-pulse")
+    assert_drift(run(fp.SCRIPT, fp_env(tmp_path), "--check"), "payload.model")
 
 
 def fp_env(tmp_path):
