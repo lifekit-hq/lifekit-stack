@@ -161,17 +161,55 @@ gh secret delete TS_AUTHKEY -R lifekit-hq/lifekit-stack
 Then `openclaw secrets audit --allow-exec` again: the `LEGACY_RESIDUE`
 line for archived auth files must be gone. The duplicate `anthropic:manual`,
 `anthropic:default` and `anthropic:models-json` profiles were removed on
-2026-09-30 (the firstmate item `openclaw-auth-dedupe-retry`, done).
+2026-09-30 (the firstmate item `openclaw-auth-dedupe-retry`, done), but
+plaintext copies came back while the deploy's audit only reported them:
+`anthropic:default` in the finance and kit stores by 2026-10-22,
+`claude-cli:default` in finance, kit and reader by 2026-12-16, and
+`anthropic:cli-default` from OpenClaw 2026.12.10's auth-profile migration.
+Each held a Claude OAuth token as an API key, none was the gateway file's
+`CLAUDE_OAUTH_TOKEN`, and no run used one: with `auth.order.anthropic` empty
+the `claude-cli` runtime forwards no stored profile to Claude Code, so it
+runs on the wrapper's token. All eight were removed through the running
+gateway on 2026-12-21 ("Removing a plaintext profile", below), and the Gate
+now fails the deploy on any such copy.
 
 ## Gate
 
 The `configure` phase of `scripts/deploy-openclaw.sh` (run by
-`scripts/deploy.sh`) runs `openclaw secrets audit --allow-exec` after every
-OpenClaw deploy as a report. It becomes `--check` with `fail_later` (a red deploy on
-any finding) once the audit is clean on the box. The auth-profile dedupe is
-done; what remains is the shared-store `anthropic:setup-token` profile (the
-known limitation under "Claude service token") and the Codex OAuth profile's
-legacy row. Owner firstmate, review 2026-10-15.
+`scripts/deploy.sh`) runs `openclaw secrets audit --allow-exec --json` after
+every OpenClaw deploy and passes it to `scripts/openclaw-secrets-audit.py`.
+Any finding outside the two below fails the deploy (`fail_later`), and so
+does an audit exit other than 0 (2: an unresolved ref). What remains, both in
+the shared store `state/openclaw.sqlite`:
+
+- `PLAINTEXT_FOUND` at `profiles.anthropic:setup-token.token`: the shared-store
+  setup-token profile, the known limitation under "Claude service token"
+  (issue 815 tracks moving it to a SecretRef);
+- `LEGACY_RESIDUE` on the Codex OAuth profile (`openai:<account>`): OAuth
+  credentials are outside SecretRef migration.
+
+The deploy log prints one line per finding, `accepted` or `NOT ACCEPTED`. A
+finding that should stay goes into the script's `ACCEPTED` list and this
+list in the same PR; anything else is removed on the box.
+
+**Removing a plaintext profile** nobody uses, while the gateway runs (the CLI
+`models auth logout` is offline-only). Name the profiles explicitly: with
+`profileIds` the call aborts no run. `provider` is the profile's own
+(`claude-cli` for `claude-cli:*`):
+
+```bash
+docker exec openclaw-openclaw-gateway-1 openclaw gateway call models.authLogout \
+  --params '{"provider":"anthropic","agentId":"<agent>","profileIds":["<profile>"]}' --json
+```
+
+The call can answer a client timeout after 10 s and still finish (the gateway
+log shows `res ✓ models.authLogout`); re-run the audit to see. Undo: read the
+value from the store's newest backup inside the container and pipe it, never
+to a terminal, into `openclaw models auth paste-api-key --agent <agent>
+--provider <provider> --profile-id <profile>`, then `openclaw config unset
+auth.profiles.<profile>` to drop the config entry that command adds. The
+agent stores' backups (`openclaw-agent.sqlite.*.bak`) still hold these
+values: they are not in the purge list above.
 
 CI, on every PR (`scripts/tests/test_secrets.py`): both files are SOPS
 dotenv with every value encrypted; their recipients equal `.sops.yaml`;

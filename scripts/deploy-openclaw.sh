@@ -813,14 +813,15 @@ fi
 # inside the running gateway container itself, sharing its netns, same as the
 # stuck-session reset below - no --profile cli / openclaw-cli detour needed
 # since exec doesn't need a second container to share that namespace with.
-# `secrets audit` is report-only: it proves every configured SecretRef still
-# resolves (a trip-wire for a bad re-key or a missing id) and never prints a
-# value. It also `exec`s into the running gateway: from a `run` one-shot,
-# OpenClaw 2026.10.2 fails its shared-state read ("cannot verify Gateway
-# ownership", different PID namespace). `secrets reload` resolves refs
-# as part of its normal operation and does not take --allow-exec (OpenClaw
-# 2026.9.5: "does not recognize option --allow-exec"); `secrets audit` does,
-# for the same reason the config patch dry run above does.
+# `secrets audit` proves every SecretRef resolves and lists plaintext
+# credentials, never a value, for scripts/openclaw-secrets-audit.py to judge (the
+# audit exits 0 on plaintext; pipefail keeps its exit). It also `exec`s into the
+# running gateway: from a `run` one-shot, OpenClaw 2026.10.2 fails its
+# shared-state read ("cannot verify Gateway ownership", different PID
+# namespace). `secrets reload` resolves refs as part of its normal operation and
+# does not take --allow-exec (OpenClaw 2026.9.5: "does not recognize option
+# --allow-exec"); `secrets audit` does, for the same reason the config patch dry
+# run above does.
 # A compose recreate returns before the gateway listens, so wait for /healthz
 # (openclaw_wait_gateway_ready, up to 120s) before reloading - the platform
 # apply above waits the same way before it writes.
@@ -839,13 +840,12 @@ else
     exec -T openclaw-gateway openclaw \
       secrets reload --timeout 120000 || fail_later "openclaw secrets reload failed"
 fi
-say "auditing gateway secrets (report only, no values printed)"
+say "auditing gateway secrets (no values printed)"
 if ! openclaw_gateway_running; then
   fail_later "openclaw secrets audit: openclaw-gateway is not running"
-else
-  openclaw_compose \
-    exec -T openclaw-gateway openclaw \
-      secrets audit --allow-exec || fail_later "openclaw secrets audit reported a problem"
+elif ! openclaw_compose exec -T openclaw-gateway openclaw secrets audit --allow-exec --json \
+  | python3 "${REPO_DIR}/scripts/openclaw-secrets-audit.py"; then
+  fail_later "openclaw secrets audit: an audit error or a finding docs/secrets-runbook.md \"Gate\" does not accept"
 fi
 
 }

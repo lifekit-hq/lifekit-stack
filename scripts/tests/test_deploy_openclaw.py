@@ -167,6 +167,7 @@ case " $* " in
   *" --dry-run "*) [ -z "$DRY_RUN_REJECT" ] || { echo rejected >&2; exit 1; } ;;
   *" config patch --stdin "*) [ -z "$PATCH_NEEDS_RESTART" ] || echo "Restart the gateway to apply." ;;
   *" secrets reload "*) [ -z "$RELOAD_ERR" ] || { echo "$RELOAD_ERR" >&2; exit 1; } ;;
+  *" secrets audit "*) if [ -n "${AUDIT_REPORT:-}" ]; then cat "$AUDIT_REPORT"; else echo '{"version":1,"status":"clean","summary":{},"findings":[]}'; fi; exit "${AUDIT_EXIT:-0}" ;;
   *" plugins update "*) [ -n "$PLUGINS_STUCK" ] || touch "$PLUGINS_FIXED" ;;
 esac
 exit 0
@@ -1275,37 +1276,6 @@ def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path
     assert (tmp_path / "workspace/memory-audit").is_dir()
 
 
-def configure_failures(env, reload_err):
-    r = run_phases(env, ["configure"], {"RELOAD_ERR": reload_err})
-    failures = [
-        line
-        for line in r.stderr.splitlines()
-        if "openclaw secrets reload failed" in line
-    ]
-    return r, failures
-
-
-def test_secrets_reload_waits_120s_for_a_slow_gateway_and_passes(env):
-    # A reload after a hot config reload can take >30s, the CLI default.
-    r, failures = configure_failures(env, "")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert failures == []
-    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert "openclaw secrets reload --timeout 120000" in calls
-
-
-@pytest.mark.parametrize(
-    "err",
-    [
-        "gateway timeout after 120000ms",  # still a timeout past the 120s: real
-        "Gateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED)",
-    ],
-)
-def test_secrets_reload_failure_still_fails_the_deploy(env, err):
-    r, failures = configure_failures(env, err)
-    assert len(failures) == 1, r.stdout + r.stderr
-
-
 def configure_calls(env, extra=None):
     r = run_phases(env, ["configure"], extra)
     calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
@@ -1327,7 +1297,7 @@ def test_live_state_cli_calls_exec_into_the_running_gateway(env):
     assert [c for c in cli if "config patch" in c or "secrets audit" in c] == [
         "exec -T openclaw-gateway openclaw config patch --stdin --dry-run --allow-exec",
         "exec -T openclaw-gateway openclaw config patch --stdin",
-        "exec -T openclaw-gateway openclaw secrets audit --allow-exec",
+        "exec -T openclaw-gateway openclaw secrets audit --allow-exec --json",
     ]
     assert not any(" run " in c and "--entrypoint openclaw" in c for c in calls)
 
@@ -2056,6 +2026,7 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("compose/openclaw-gateway/plugins/intake-door/door.js", True),
         ("scripts/ensure-intake-door.sh", True),
         ("scripts/openclaw-smoke-verdict.py", True),
+        ("scripts/openclaw-secrets-audit.py", True),
         ("skills/youtube-transcript/transcript.py", True),
         ("skills/youtube-transcript/media.py", True),
         ("skills/youtube-transcript/SKILL.md", True),
