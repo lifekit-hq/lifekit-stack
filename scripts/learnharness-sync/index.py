@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write index.md beside the pulled LearnHarness record: index.py <data dir>.
+"""Write index.json beside the pulled LearnHarness record: index.py <data dir>.
 
 learnclaw's morning turn has only the read tool, which opens a file by name but
 lists no directory, and a chat file's name says nothing about its date. The
@@ -74,41 +74,39 @@ def render(data: Path) -> str:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             unreadable.append(f"chats/{path.name}")
     sessions.sort(key=lambda s: s["updated"], reverse=True)
-    out = [
-        "# LearnHarness mirror index (written by learnharness-sync; newest first)",
-        "",
-        f"newest session: {sessions[0]['updated'][:10]} ({sessions[0]['file']})"
-        if sessions
-        else "newest session: none",
-        f"sessions: {len(sessions)}",
-    ]
-    if unreadable:
-        out.append(f"unreadable: {', '.join(unreadable)}")
+    listed = []
     for n, s in enumerate(sessions):
-        out += [
-            "",
-            f"## {s['updated'][:10]} {s['kind']} {s['file']}",
-            f"title: {s['title']}",
-        ]
-        if n >= SESSIONS_WITH_DETAIL:
-            continue
-        if s["quiz"]:
-            out.append(
-                f"quiz: {s['quiz']} answered, {s['right']} right, {len(s['missed'])} missed"
-            )
-            # The latest misses are the ones most likely still open.
-            out += [f"- {m}" for m in s["missed"][-MISSED_PER_SESSION:]]
-        if s["posed"]:
-            out.append(f"practice: {s['posed']} posed, {s['concluded']} concluded")
-    return "\n".join(out) + "\n"
+        item = {
+            "date": s["updated"][:10],
+            "kind": s["kind"],
+            "file": s["file"],
+            "title": s["title"],
+        }
+        if n < SESSIONS_WITH_DETAIL:
+            if s["quiz"]:
+                item["quiz_answered"] = s["quiz"]
+                item["quiz_right"] = s["right"]
+                # The latest misses are the ones most likely still open.
+                item["missed"] = s["missed"][-MISSED_PER_SESSION:]
+            if s["posed"]:
+                item["practice_posed"] = s["posed"]
+                item["practice_concluded"] = s["concluded"]
+        listed.append(item)
+    index = {
+        "about": "written by learnharness-sync; sessions newest first",
+        "newest_session": listed[0]["date"] if listed else None,
+        "sessions": listed,
+        "unreadable": unreadable,
+    }
+    return json.dumps(index, ensure_ascii=False, indent=1) + "\n"
 
 
 def main() -> None:
     data = Path(sys.argv[1])
-    tmp = data / "index.md.new"
+    tmp = data / "index.json.new"
     tmp.write_text(render(data), encoding="utf-8")
     os.chmod(tmp, 0o640)
-    tmp.replace(data / "index.md")
+    tmp.replace(data / "index.json")
 
 
 if __name__ == "__main__":

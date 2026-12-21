@@ -372,7 +372,7 @@ def test_a_stale_copy_is_never_reported_unreadable(tmp_path):
     (line3,) = [ln for ln in msg.splitlines() if ln.startswith("Line 3:")]
     assert (
         "mirror unreadable in place of mirror newest session <YYYY-MM-DD> only when "
-        "index.md cannot be read or names no session, never because the copy is old"
+        "index.json cannot be read or names no session, never because the copy is old"
     ) in line3
     # The turn may read the stamp: it is named among the files it reads.
     assert "its .synced-at file named in line 3" in msg.splitlines()[0]
@@ -444,7 +444,7 @@ def seed_pull(tmp_path):
 
 def test_a_real_pull_refreshes_the_record_and_restamps_it(tmp_path):
     src, data = seed_pull(tmp_path)
-    (data / "index.md").write_text("kept\n")
+    (data / "index.json").write_text("kept\n")
     unit = render_sync(tmp_path / "ws/learnharness-mirror")
     cmd = pull_command(unit, data, "/usr/bin/rsync", source=src)
     r = subprocess.run(cmd, check=False, capture_output=True, text=True)
@@ -452,7 +452,7 @@ def test_a_real_pull_refreshes_the_record_and_restamps_it(tmp_path):
     assert (data / "chats/a.json").exists()
     assert not (data / "chats/gone.json").exists()
     assert not (data / "settings.json").exists()
-    assert (data / "index.md").read_text() == "kept\n"  # the PC has none
+    assert (data / "index.json").read_text() == "kept\n"  # the PC has none
     stamp = (data / ".synced-at").read_text().strip()
     at = dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
     assert abs(dt.datetime.now(dt.UTC) - at) < dt.timedelta(minutes=5)
@@ -497,7 +497,7 @@ def test_the_mirror_copy_carries_the_stamp(tmp_path):
     assert (mirror / ".synced-at").read_text() == "2026-12-07T07:10:03Z\n"
 
 
-# --- index.md: the read tool cannot list chats/, so the sync names the sessions ---
+# --- index.json: the read tool cannot list chats/, so the sync names the sessions ---
 
 
 def session(updated, title, messages, kind=None):
@@ -566,18 +566,30 @@ def test_the_sync_indexes_the_sessions_newest_first_with_missed_answers(tmp_path
         ]
         subprocess.run(command, check=True)
 
-    assert (mirror / "index.md").read_text().splitlines()[2:] == [
-        "newest session: 2026-11-22 (chats/chat_a.json)",
-        "sessions: 2",
-        "unreadable: chats/chat_c.json",
-        "",
-        "## 2026-11-22 teach chats/chat_a.json",
-        "title: Binary search",
-        "quiz: 3 answered, 1 right, 2 missed",
-        "- wrong, 50% sure: What does halving cost?",
-        "- did not know: When is greedy wrong?",
-        "",
-        "## 2026-11-14 practice chats/chat_b.json",
-        "title: Rate limiting",
-        "practice: 1 posed, 0 concluded",
-    ]
+    assert json.loads((mirror / "index.json").read_text()) == {
+        "about": "written by learnharness-sync; sessions newest first",
+        "newest_session": "2026-11-22",
+        "sessions": [
+            {
+                "date": "2026-11-22",
+                "kind": "teach",
+                "file": "chats/chat_a.json",
+                "title": "Binary search",
+                "quiz_answered": 3,
+                "quiz_right": 1,
+                "missed": [
+                    "wrong, 50% sure: What does halving cost?",
+                    "did not know: When is greedy wrong?",
+                ],
+            },
+            {
+                "date": "2026-11-14",
+                "kind": "practice",
+                "file": "chats/chat_b.json",
+                "title": "Rate limiting",
+                "practice_posed": 1,
+                "practice_concluded": 0,
+            },
+        ],
+        "unreadable": ["chats/chat_c.json"],
+    }

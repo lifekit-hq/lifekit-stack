@@ -21,7 +21,7 @@ learnclaw's workspace (`@MIRROR@`, the learnharness-mirror path).
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
 | learnharness-copy | `/var/lib/lifekit/learnharness` | json | rsync |
-| learnharness-copy | `/var/lib/lifekit/learnharness/data/index.md` | markdown | index.py (ExecStartPost) |
+| learnharness-copy | `/var/lib/lifekit/learnharness/data/index.json` | json | index.py (ExecStartPost) |
 | learnharness-mirror | `openclaw agents/learnclaw/workspace/learnharness-mirror` | json | rsync (ExecStartPost) |
 
 ### Never touches

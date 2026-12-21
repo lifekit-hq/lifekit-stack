@@ -25,9 +25,9 @@ ExecStart=/bin/sh -c '/usr/bin/rsync -rt --delete --chmod=D750,F640 \
   @USER@@@HOST@:./ /var/lib/lifekit/learnharness/data/ || exit $$?; \
   date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ > /var/lib/lifekit/learnharness/data/.synced-at.new && \
   mv -f /var/lib/lifekit/learnharness/data/.synced-at.new /var/lib/lifekit/learnharness/data/.synced-at'
-# Name every session, newest first, in index.md beside the data: the morning turn
+# Name every session, newest first, in index.json beside the data: the morning turn
 # cannot list chats/. It runs after a skipped pull too, over the kept copy. The
-# pull's --exclude keeps index.md from --delete, as for .synced-at.
+# pull's --exclude keeps index.json from --delete, as for .synced-at.
 ExecStartPost=/usr/bin/python3 -I -B @SRC@/index.py /var/lib/lifekit/learnharness/data
 # Then refresh the copy inside learnclaw's workspace (@MIRROR@), .synced-at
 # included: learnclaw's isolated morning turn has only the read tool, and read

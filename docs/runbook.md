@@ -2430,7 +2430,7 @@ skill prints the same reply. Reports and rows from videos judged earlier are kep
   by title.
 - **Private path and retention:** everything lives in `~/.life-state/intake/` in the gateway,
   i.e. `/var/lib/lifekit/intake/` on the host (mode 0700, files 0600):
-  - `index.md` is the index: one markdown table row per item, columns `date`, `kind`,
+  - `index.json` is the index: one markdown table row per item, columns `date`, `kind`,
     `origin`, `category`, `source`, `title`, `gist`, `verdict`, `reason`, `project`,
     `recheck`, `next step or why`, `rubric` and `report`. Rows are appended (one locked
     `O_APPEND` write per row; rows the retired intake shape step marked carry `status`/`ref`
@@ -2765,7 +2765,7 @@ and never messages the owner.
   it reads the newest 7, moves `last_day` over the older ones and records them in `gaps`
   (`from`, `to`, `days`, `noted_at`); it logs the cut. Those days are not
   checked unless the operator reads them by hand, one at a time, as the admin account:
-  `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --day <day> --receipt-file /var/lib/lifekit/intake/index.md`.
+  `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --day <day> --receipt-file /var/lib/lifekit/intake/index.json`.
   `--day` checks that one day only and moves `last_day` only when it is the day right after it.
 
 **Operator steps** (once, after the merge deploys):
@@ -3149,7 +3149,7 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
     off is ssh exit 255, which the unit treats as success: the copy is kept as it was. Only a pull that
     succeeded then writes `.synced-at` beside the data, the pull's UTC time (`2026-12-07T07:10:03Z`), so a
     stale copy says since when (#691). After each
-    pull, and after a skipped one, `index.py` writes `index.md` beside the data: every session newest
+    pull, and after a skipped one, `index.py` writes `index.json` beside the data: every session newest
     first, with the quiz answers the owner missed, so a turn that cannot list `chats/` finds the newest
     session and a gap. The unit then refreshes a copy in learnclaw's workspace for the morning job, `.synced-at` included (see
     "Learnclaw morning learning message"). Install once per host, as the admin
@@ -3378,7 +3378,7 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   live row and exits 1 (naming the field) unless the agent, schedule and its timezone, message, tool list, model, isolated
   session and delivery (announce, Telegram, `reading`, owner chat) are the declared ones.
   Tests: `scripts/tests/test_learnclaw_morning.py`.
-- **Cost.** One short model turn a day; the turn reads a page, the mirror's `index.md` and at most one
+- **Cost.** One short model turn a day; the turn reads a page, the mirror's `index.json` and at most one
   session file.
 
 **Apply** (once, after the PR merges and the deploy has run; the `reading` account must already be enabled and
