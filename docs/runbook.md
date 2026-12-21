@@ -114,6 +114,16 @@ root-owned `.bak-*` leftovers from hand edits make the archive fail with
 EACCES and stall the Codex session-sidecar migration. Fix with
 `sudo find /srv/openclaw/config ! -user lifekit -exec chown lifekit:lifekit {} +`.
 
+Keep no hand-made copies of live state. A `.bak`, `.bak-*` or `.bak.N` file
+next to a database or config holds old keys and chats, and the secrets audit
+does not read it. When you need a rollback point, take it with
+`openclaw backup create --verify` (see the command above), never by copying a
+live `.sqlite` file, which can miss its write-ahead log. Retire an old copy by
+its exact path after the owner's yes. On OpenClaw 2026.12.14, run
+`openclaw update cleanup` as a preview only (`--dry-run`): applying it there
+deletes hand-named backups and files a restore needs, and 2026.12.17 fixes
+that. Apply it only after the gateway is on 2026.12.17 or later.
+
 To rehearse a bump without touching live state, run
 `scripts/rehearse-openclaw-bump.sh` as the `lifekit` account (`--help` lists
 the flags). It builds the image as `lifekit-openclaw:rehearse` (never `:local`
