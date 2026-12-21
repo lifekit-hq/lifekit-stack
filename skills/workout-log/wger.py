@@ -14,8 +14,8 @@
   wger.py foods [words...]
   wger.py meals-import <nutrition-claw dir> [--dry-run]
 
-`routine` writes Kit's routine definition (routines/gym.json, the file Kit keeps in its
-workspace) into wger as a routine: one wger day per program day, one slot per exercise, one
+`routine` writes a routine definition (`gym.py routine` prints one from the owner's health
+page) into wger as a routine: one wger day per program day, one slot per exercise, one
 slot entry per slot with its sets, rep range and weight. `logs` reads the workout logs back:
 date, exercise, sets, reps and weight, grouped the way the skill replies.
 

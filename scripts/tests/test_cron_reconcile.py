@@ -723,6 +723,13 @@ def test_no_command_row_runs_on_a_20_s_cap(tmp_path):
 # --- today-brief: a prompt from before the status verb was retired ------------
 
 
+# The gym step as the live prompt held it: the script read a retired log folder.
+GYM_JS_STEP = (
+    "2. Gym: if today is Mon/Wed/Fri run `node /home/node/.openclaw/agents/kit/"
+    "workspace/scripts/gym.js plan` and keep its first line.\n"
+)
+
+
 def _today_brief_patch():
     rows = reconcile.load_manifest()["jobs"]
     return next(j for j in rows if j["name"] == "today-brief")["turn"]["message_patch"]
@@ -738,7 +745,8 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
     base = "scripts/cron/messages/today-brief/"
     old = (
         "Today brief (Kit).\n\n"
-        "5. PRs: `gh search prs --owner lifekit-hq`.\n"
+        + GYM_JS_STEP
+        + "5. PRs: `gh search prs --owner lifekit-hq`.\n"
         "6. Fleet: run `sh /home/node/.openclaw/agents/kit/workspace/skills/"
         "secondmate-relay/relay.sh status` (read-only). "
         + t(base + "google-rule.md")
@@ -778,7 +786,8 @@ def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tm
     rule = t("scripts/cron/messages/today-brief/google-rule.md")
     old = (
         "Today brief (Kit).\n\n"
-        "5. PRs: `gh search prs --owner lifekit-hq`.\n"
+        + GYM_JS_STEP
+        + "5. PRs: `gh search prs --owner lifekit-hq`.\n"
         + rule.replace("6. Never call", "Never call", 1)
         + "7. Plan: write the day.\n\n"
         "Message (Telegram, max 12 lines before the fleet section, no preamble, "
@@ -799,3 +808,40 @@ def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tm
         new, _today_brief_patch(), {"model": "m", "live": {}}
     )
     assert again == new and why == ""
+
+
+# --- the gym and food steps (the owner, 2026-12-21: weekly health tracking) ----
+
+
+@pytest.mark.parametrize(
+    ("row", "before", "gone", "step"),
+    [
+        (
+            "today-brief",
+            GYM_JS_STEP
+            + "{{file:scripts/cron/messages/today-brief/google-rule.md}}\n"
+            + "If calendar, mail, deadlines-within-7-days and non-bot PRs are all "
+            "empty, reply exactly NO_REPLY.\n",
+            "gym.js",
+            "today-brief/gym-step.md",
+        ),
+        (
+            "sunday-review",
+            "Sunday week review (Kit).\n\n"
+            "1. Food last 7 days: run `wger.py meals`; targets: grep the health page.\n"
+            "2. Meal prep for the coming week.\n",
+            "1. Food last 7 days",
+            "sunday-review/gym-food-step.md",
+        ),
+    ],
+)
+def test_the_step_is_replaced_in_the_owners_prompt(row, before, gone, step):
+    spec = next(j for j in reconcile.load_manifest()["jobs"] if j["name"] == row)
+    patch = spec["turn"]["message_patch"]
+    ctx = {"model": "m", "live": {}}
+    new, why = reconcile.patch_message(reconcile.text(before, ctx), patch, ctx)
+    assert new is not None, why
+    assert reconcile.repo_text(f"scripts/cron/messages/{step}") + "\n" in new
+    assert gone not in new
+    again, _ = reconcile.patch_message(new, patch, ctx)
+    assert again == new

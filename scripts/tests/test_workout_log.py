@@ -26,7 +26,7 @@ def test_the_declared_skill_installs_and_converges(tmp_path):
         assert r.returncode == 0, r.stderr
     assert "in place" in r.stdout
     dest = workspace / "skills/workout-log"
-    for f in ("SKILL.md", "wger.py"):
+    for f in ("SKILL.md", "wger.py", "gym.py"):
         assert (dest / f).read_bytes() == (SKILL / f).read_bytes()
     assert os.access(dest / "wger.py", os.X_OK)
 

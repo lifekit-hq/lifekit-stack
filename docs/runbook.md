@@ -2114,7 +2114,7 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
   turn sends no note.
 - **Morning brief:** the 08:30 `today-brief` row is declared in `scripts/cron/manifest.yaml`
   with `create: false`, so `reconcile.py` checks and converges its prompt without creating
-  it. The repo owns its Google rule: the brief makes the real calendar and mail calls on
+  it. The repo owns its gym step (`gym.py plan`, "Kit and wger") and its Google rule: the brief makes the real calendar and mail calls on
   every run, with the tool server's own argument names (`page_size`, `calendar_id`), and
   prints "Google sign-in expired - mail and calendar skipped" (with the re-sign-in to-do)
   only when the tool's own error text says the sign-in is expired or revoked; any other
@@ -2301,7 +2301,7 @@ was retired (decision D3a, issue 840; "Retired cron rows").
   writes a session with `wger.py log-write`, reads it back and the last lift with
   `wger.py logs`, and corrects one with `wger.py log-delete`. There is no `workout-claw` CLI
   in the gateway image and no `~/.workout-claw` mount; the old store is retired as below.
-- **Skill:** `skills/workout-log` (`SKILL.md` + `wger.py`), installed into kit's
+- **Skill:** `skills/workout-log` (`SKILL.md`, `wger.py`, `gym.py`), installed into kit's
   workspace by the deploy (`scripts/ensure-skills.sh`); the skill check reports kit's
   allowlist read-only. Voice notes reach kit already transcribed (OpenClaw's audio
   auto-detection, the local `whisper` CLI in the image).
@@ -3698,7 +3698,7 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   every model-turn row on Kit runs on exactly the cron model (`scripts/lib/cron-model.sh`); a row pinned to an
   account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts").
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
-  `workout-claw`) is drift, enabled or not.
+  `workout-claw`, `gym.js`) is drift, enabled or not.
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
   adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
   payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never
@@ -6954,7 +6954,7 @@ redeploy; `web` re-applies it to the role on start.
 ### Kit and wger
 
 Kit's `workout-log` skill talks to wger with `wger.py` (`skills/workout-log/`): `routine`
-writes Kit's `routines/gym.json` into wger as a routine, `logs` reads the workout logs back
+writes a routine definition into wger as a routine, `logs` reads the workout logs back
 (date range, exercise, sets, reps, weight), `nutrition`, `profile`, `log-write` and `log-delete`
 fill the app and take a logged session back ("Fill the app" below), `check` proves the URL and the token. No new
 service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
@@ -6978,15 +6978,22 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
   Apply order after the PR deploys: the deploy creates the network, brings wger up (nginx
   joins), and recreates the gateway (it joins); until the gateway container is recreated the
   skill answers exit 4 "unreachable".
-- **What was inferred about `routines/gym.json`.** The live file is host state this repo
-  never held, so `wger.py routine` reads the shape from the notes about it, not from the
-  file: `days` (a list, or an object keyed by weekday; `split`, `program`, `schedule` are
-  accepted names) of `{day, name, exercises}`; each exercise `{name, sets, reps, weight}`
-  with `reps` a number, `"8-12"` or `[8, 12]`, `weight` in kg and optional, and optional
-  `aliases` and `wger_exercise` (a wger exercise id). Every other field (steps,
-  progression and deload rules, cardio, notes) is ignored. If the real file differs in a
-  way that matters (for instance exercises under another key), `routine` fails before
-  writing anything and says what it did not find; adjust `load_program` in `wger.py`.
+- **The gym routine has one source:** the `### Split` bullets of the owner's health page,
+  `- **Monday / Friday — full body** (hack squat, bench, incline walk)`. `gym.py plan` (the
+  `today-brief` gym step) prints that day's lifts, each progressed from its last wger session
+  (3 sets of 8-12: all sets at 12 adds weight; three sessions without more work, or four
+  weeks off, take 10% off); a lift with no session is named without a weight. `gym.py week`
+  (the `sunday-review` gym line) counts the days with a workout log out of the split's days.
+  `gym.py routine` prints the split as a definition for `wger.py routine`: `days` of
+  `{day, name, exercises}`, each exercise `{name, sets, reps, weight}` with `reps` a number,
+  `"8-12"` or `[8, 12]`, `weight` in kg and optional, and optional `aliases` and
+  `wger_exercise` (a wger exercise id).
+- **Retiring the hand-kept routine files, once, after the deploy.** `scripts/gym.js` and
+  `routines/{gym,wger-routine}.json` in Kit's workspace are no longer read. As lifekit, from
+  `/srv/lifekit-stack`: `python3 scripts/cron/reconcile.py apply` (puts `gym.py` into the
+  `today-brief` and `sunday-review` prompts), then move the three files into one dated folder
+  outside the workspace. Undo: move them back and restore the two prompt lines with
+  `openclaw cron edit <id> --message`.
 - **Where the token lives.** `WGER_API_TOKEN` is a key of the gateway secrets file
   `secrets/lifekit-gateway.env.sops` (inventory row in `docs/secrets.md`). The platform
   patch gives the skill an `apiKey` SecretRef to it (`skills.entries.workout-log.apiKey`,
@@ -7061,7 +7068,9 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
     logs, or one that held none of the deleted logs, such as an app-made session with notes,
     stays), and prints what it removed; run again it says `nothing to remove`. `--dry-run` only
     says what it would remove. `bicep(s) curl` is a built-in spelling of wger's `Dumbbell Curl`
-    (1931, the plain curl; another curl needs `wger_exercise` or an alias in `gym.json`).
+    (1931, the plain curl; another curl needs `wger_exercise` or an alias in the routine definition). `gym.py`
+    maps the health page's short names (`bench`, `cable row`, `triceps`, `biceps`, `pullups`,
+    `incline walk`) to wger's, for its own reads and for `gym.py routine`.
     The two DELETE endpoints are not in the OpenAPI fixture wger generated, so the fixture
     carries them by hand until it is regenerated.
   - Failures: a value wger refuses (HTTP 400, for instance a height outside its limits) is exit 4

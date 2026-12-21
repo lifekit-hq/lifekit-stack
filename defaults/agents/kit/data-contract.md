@@ -15,7 +15,7 @@ write; empty means the agent writes with its own tools.
 | vault | `/srv/memory` | md |
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json, jsonl |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json |
-| kit-routines | `kit/workspace/routines/{gym,wger-routine,meals}.json` | json |
+| kit-routines | `kit/workspace/routines/meals.json` | json |
 | nutrition | `/var/lib/lifekit/state/nutrition-claw` | json, txt |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day |
 | intake | `/var/lib/lifekit/intake` | md |
@@ -29,7 +29,7 @@ write; empty means the agent writes with its own tools.
 | vault | `/srv/memory/agents/kit/memory` | md | session-memory (the gateway, on /new and /reset) |
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json, jsonl | skills/needs-you/needs_you.py |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json | |
-| kit-routines | `kit/workspace/routines/{gym,wger-routine,meals}.json` | json | |
+| kit-routines | `kit/workspace/routines/meals.json` | json | |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day | life-state |
 | intake | `/var/lib/lifekit/intake` | md | skills/video-eval/video.py |
 | wger | `wger-db-1 / wger` | postgres | skills/workout-log/wger.py |

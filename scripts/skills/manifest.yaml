@@ -75,6 +75,7 @@ skills:
     files:
       SKILL.md: "0644"
       wger.py: "0755"
+      gym.py: "0755"
 
   # Video evaluation (docs/runbook.md, "Video evaluation"): judges and files
   # links, notes, repos and ideas, and answers a video with the retired reply.
