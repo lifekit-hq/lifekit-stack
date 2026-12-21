@@ -1245,7 +1245,10 @@ def test_prepare_installs_the_sunday_intents_script_into_kits_workspace(env, tmp
     r = run_phases(env, ["prepare"])
     assert r.returncode == 0, r.stdout + r.stderr
     installed = workspace / "scripts/standing-intents-ending.py"
-    assert installed.read_bytes() == (REPO / "scripts/standing-intents/ending.py").read_bytes()
+    assert (
+        installed.read_bytes()
+        == (REPO / "scripts/standing-intents/ending.py").read_bytes()
+    )
     assert installed.stat().st_mode & 0o777 == 0o755
 
 
