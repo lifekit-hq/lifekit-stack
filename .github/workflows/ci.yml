@@ -106,10 +106,42 @@ jobs:
 
   gitleaks-full:
     name: Gitleaks full-history scan
-    uses: lifekit-hq/.github/.github/workflows/secrets-scan.yml@v1
+    uses: lifekit-hq/.github/.github/workflows/secrets-scan.yml@v2
     with:
       mode: git
       runner: '"ubuntu-latest"'
+
+  # REPO-STANDARD.md v2 items, run by the shared standard.yml (pinned to the major tag).
+  # Waivers print on every run; the K3 list holds the files already over 1,000 lines, each at
+  # its current length, which may not grow.
+  standard:
+    name: Standard (REPO-STANDARD v2)
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: lifekit-hq/.github/.github/workflows/standard.yml@v2
+    with:
+      waivers: |
+        F4: VISION.md lands with the backlog and milestones, planned separately
+      k3-exceptions: |
+        scripts/tests/test_deploy_openclaw.py=2585
+        scripts/tests/test_wger_skill.py=1883
+        scripts/tests/test_logto_admin.py=1577
+        skills/workout-log/wger.py=1559
+        scripts/tests/test_video_eval.py=1432
+        scripts/tests/test_alert_rules.py=1383
+        scripts/offbox-backup/offbox_backup.py=1379
+        scripts/identity/logto-admin.py=1355
+        scripts/tests/test_unrouted.py=1353
+        scripts/tests/test_openclaw_auth.py=1255
+        scripts/tests/test_kit_relay.py=1239
+        scripts/lint/data-flow.py=1106
+        skills/doc-door/door.py=1083
+        scripts/deploy-openclaw.sh=1151
+        skills/video-eval/video.py=1060
+        scripts/lint/metrics-census.py=1043
+        scripts/unrouted/unrouted.py=1025
 
   # Decides whether a pull request touches the decrypt check's inputs. Every
   # other event (push to main, dispatch, weekly schedule) always runs the check.

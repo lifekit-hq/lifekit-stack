@@ -34,3 +34,18 @@ updates:
     commit-message:
       prefix: "chore(openclaw)"
     open-pull-requests-limit: 3
+
+  # GitHub Actions: the shared workflows are pinned to a major tag, and Dependabot proposes the
+  # next one here. Same 7-day cooldown as the npm ecosystem above.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Dublin
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(ci)"
+    open-pull-requests-limit: 5

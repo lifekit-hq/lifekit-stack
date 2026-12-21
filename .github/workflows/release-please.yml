@@ -1,29 +1,27 @@
 name: Release Please
 
+# The shared release-please.yml (lifekit-hq/.github) does the work: it signs in as the release
+# bot app, so the release PR's pushes trigger its pull_request checks (GITHUB_TOKEN pushes fire
+# no workflows). Pinned to the standard's major tag (REPO-STANDARD.md C2).
+
 on:
   push:
     branches: [main]
   workflow_dispatch: # manual regenerate - used to rehearse the release PR path
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
+
+concurrency:
+  group: release-please-${{ github.repository }}
+  cancel-in-progress: false
 
 jobs:
   release-please:
-    runs-on: ubuntu-latest
-    steps:
-      # GITHUB_TOKEN pushes fire no workflows, so a release PR pushed with it never gets
-      # the required checks and can never merge (#176). The release bot app (Contents +
-      # Pull requests write, installed org-wide) mints a one-hour token per run; its
-      # pushes trigger the pull_request CI runs like any other contributor's.
-      - uses: actions/create-github-app-token@v3
-        id: app-token
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-      - uses: googleapis/release-please-action@v5
-        with:
-          token: ${{ steps.app-token.outputs.token }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: lifekit-hq/.github/.github/workflows/release-please.yml@v2
+    with:
+      app-id: ${{ vars.RELEASE_APP_ID }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
