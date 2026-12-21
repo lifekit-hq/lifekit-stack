@@ -601,6 +601,9 @@ services:
     image: searxng/searxng:2026.12.19-d32e8c0b9
     labels:
       lifekit.contract: "none"  # upstream image we do not change, not a product
+      # SearXNG reads its settings only at start; the deploy recreates it when
+      # this file changes (recreate_on_config_change, lib/deploy-common.sh).
+      lifekit.config-files: "searxng/settings.yml"
     user: "977:977"  # the image's searxng user; its entrypoint runs fine without root
     deploy:
       resources:

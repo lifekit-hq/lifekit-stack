@@ -592,6 +592,7 @@ rm -f "${up_log}"
 # The one-time log-opts recreate (lib/deploy-common.sh); a recreated gateway
 # is reattached by post-up like any other gateway recreate.
 recreate_predating_log_opts "${OPENCLAW_PROJECT}" openclaw_compose
+recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
 
 }
 
