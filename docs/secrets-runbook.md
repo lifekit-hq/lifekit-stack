@@ -36,7 +36,10 @@ the reference of the secret that holds the age key.
 
    Name several `NAME`s to write them in one run (the two `WGER_JWT_*` keys
    always go together). `--add` also appends a name the file does not hold yet,
-   for a new secret.
+   for a new secret. A run cannot receive a name that steers an interpreter,
+   such as `NODE_OPTIONS`: inject its value under another variable and let the
+   run rename it, for `--publish` and `--check` alike:
+   `-- bash -c 'NODE_OPTIONS="$NODE_OPTIONS_VALUE" exec bash scripts/set-secret.sh --publish master NODE_OPTIONS'`.
 4. **Ship.** Update the inventory row ("Last rotated"), run
    `.venv/bin/python -m pytest -q scripts/tests/test_secrets.py`, commit the
    encrypted file and the row, open the pull request.
