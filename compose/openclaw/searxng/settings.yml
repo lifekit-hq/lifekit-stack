@@ -36,9 +36,11 @@ search:
 
 engines:
   # Google's CSE engine is upstream's one default web engine left once
-  # DuckDuckGo goes. Brave and Bing answer this host too, so search keeps
-  # working if one of the three blocks it.
-  - name: brave
-    disabled: false
+  # DuckDuckGo goes. Bing and Yahoo answer this host too, so search keeps
+  # working if one of the three blocks it. Brave stays off: this image's brave
+  # engine returns its results as cloaked `/go/v1/...` links with no host
+  # (searxng/searxng#6967), and Brave rate-limits this host after a few queries.
   - name: bing
+    disabled: false
+  - name: yahoo
     disabled: false

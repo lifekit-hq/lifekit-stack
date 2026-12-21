@@ -306,3 +306,47 @@ for c in json.load(sys.stdin):
   "${compose_fn}" up -d --no-deps --force-recreate "${services[@]}" \
     || fail_later "${project}: recreating ${services[*]} for the daemon's log opts failed (output above)"
 }
+
+# A compose service that reads a bind-mounted file only when it starts names
+# that file in its `lifekit.config-files` label: paths relative to the compose
+# file's folder, space-separated. `up -d` recreates a service only when its
+# compose definition changes, never when a mounted file's content does (nor
+# for a top-level `configs:` file), and a single-file bind mount keeps the old
+# inode after git replaces the file; a merged edit would sit unread until an
+# unrelated recreate. Git rewrites a file only when its content changes, so a
+# declared file newer than the container's start is one it has not read.
+# Call after the project's `up -d`; a container `up` just made is newer than
+# every file and is left alone.
+recreate_on_config_change() {
+  local project="$1" compose_fn="$2" ids stale services
+  ids="$(docker ps -q --filter "label=com.docker.compose.project=${project}" \
+    --filter "label=com.docker.compose.oneoff=False" \
+    --filter "label=lifekit.config-files" 2>/dev/null || true)"
+  [[ -n "${ids}" ]] || return 0
+  # shellcheck disable=SC2086 # one id per word
+  if ! stale="$(docker inspect ${ids} | python3 -c '
+import json, os, sys
+from datetime import datetime
+
+bad = []
+for c in json.load(sys.stdin):
+    labels = c["Config"].get("Labels") or {}
+    svc = labels.get("com.docker.compose.service")
+    base = labels.get("com.docker.compose.project.working_dir", "")
+    for rel in labels.get("lifekit.config-files", "").split():
+        path = os.path.join(base, rel)
+        if not os.path.isfile(path):
+            bad.append(f"{svc}: {path}")
+        elif os.stat(path).st_mtime > datetime.fromisoformat(c["State"]["StartedAt"]).timestamp():
+            print(svc)
+for b in bad:
+    print(f"lifekit.config-files names a missing file - {b}", file=sys.stderr)
+sys.exit(1 if bad else 0)')"; then
+    fail_later "${project}: could not check the lifekit.config-files of its services (output above)"
+  fi
+  mapfile -t services < <(sort -u <<<"${stale}" | sed '/^$/d')
+  ((${#services[@]})) || return 0
+  say "${project}: recreating ${services[*]}: a mounted config file changed since it started"
+  "${compose_fn}" up -d --no-deps --force-recreate "${services[@]}" \
+    || fail_later "${project}: recreating ${services[*]} for a changed config file failed (output above)"
+}

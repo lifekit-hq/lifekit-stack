@@ -349,11 +349,13 @@ if ! docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --build 
 fi
 rm -f "${UP_LOG}"
 # Each project's `up` below is followed by the same one-time recreate of the
-# containers created before the daemon's log opts (lib/deploy-common.sh).
+# containers created before the daemon's log opts, and by the recreate of a
+# service whose declared config file changed (lib/deploy-common.sh).
 stack_compose() { docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" "$@"; }
 STACK_PROJECT="$(stack_compose config --format json \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
 recreate_predating_log_opts "${STACK_PROJECT}" stack_compose
+recreate_on_config_change "${STACK_PROJECT}" stack_compose
 
 # ─── Identity provider: compose project `identity`, up -d ───────────────────
 #
@@ -380,6 +382,7 @@ else
     if identity_compose up -d --wait --wait-timeout 300; then
       IDENTITY_UP=1
       recreate_predating_log_opts "${IDENTITY_PROJECT}" identity_compose
+      recreate_on_config_change "${IDENTITY_PROJECT}" identity_compose
     else
       fail_later "identity: project ${IDENTITY_PROJECT} did not come up healthy (identity_compose ps / logs logto)"
     fi
@@ -430,6 +433,7 @@ else
     if edge_compose up -d --wait --wait-timeout 120; then
       EDGE_UP=1
       recreate_predating_log_opts "${EDGE_PROJECT}" edge_compose
+      recreate_on_config_change "${EDGE_PROJECT}" edge_compose
     else
       fail_later "edge: project ${EDGE_PROJECT} did not come up healthy (edge_compose ps / logs)"
     fi
@@ -454,6 +458,7 @@ elif ! reminder_bot_compose up -d --wait --wait-timeout 120; then
   fail_later "reminder-bot: project ${REMINDER_BOT_PROJECT} did not come up (reminder_bot_compose ps / logs reminder-bot)"
 else
   recreate_predating_log_opts "${REMINDER_BOT_PROJECT}" reminder_bot_compose
+  recreate_on_config_change "${REMINDER_BOT_PROJECT}" reminder_bot_compose
 fi
 
 # ─── Workout manager: compose project `wger`, up -d ─────────────────────────
@@ -476,6 +481,7 @@ else
     echo "wger: site ${WGER_SITE_URL}"
     if wger_compose up -d --wait --wait-timeout 420; then
       recreate_predating_log_opts "${WGER_PROJECT}" wger_compose
+      recreate_on_config_change "${WGER_PROJECT}" wger_compose
     else
       fail_later "wger: project ${WGER_PROJECT} did not come up healthy (wger_compose ps / logs web)"
     fi
@@ -503,6 +509,7 @@ if ! grep -qE '^[[:space:]]*LEARN_MCP_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_
   rm -f "${LEARN_MCP_TARGETS_FILE}"
 elif learn_mcp_compose up -d --build --wait --wait-timeout 120; then
   recreate_predating_log_opts "${LEARN_MCP_PROJECT}" learn_mcp_compose
+  recreate_on_config_change "${LEARN_MCP_PROJECT}" learn_mcp_compose
   printf '[{"targets": ["learn-mcp:8099"]}]\n' >"${LEARN_MCP_TARGETS_FILE}"
   chmod 644 "${LEARN_MCP_TARGETS_FILE}"
 else
