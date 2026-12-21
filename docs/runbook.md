@@ -1672,7 +1672,7 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 `summary` is all of the run's text, kept from the head and cut at 2000 characters. The
 reader writes no text but its final reply, a mail section of under 1500 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
-The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: its first step runs `skills/secondmate-relay/needs-you-digest.mjs`
+The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
 (installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the mail section and the final message.
 The digest, allowed only `read`, `exec` and `process` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
@@ -1726,6 +1726,21 @@ the ledger or the mail says so in the chat. A run that
 fails outright raises a failure alert after one failure. The alert goes through kit's
 `default` Telegram account to `LIFEKIT_TELEGRAM_CHAT` from the host env file, the same
 route as the career weekly alert and the digest's own announce.
+
+**Mail replies.** For each mail line the reader marks as needing the owner, it ends the
+line with `[ref <message id> <thread id> <sender address>]`. The digest turn (no Gmail tool, no
+send) passes each such line to `needs_you.py reply` as one JSON object on stdin through a quoted
+heredoc, so no mail text reaches a shell. The script checks the ids and the address, refuses a
+message already proposed (open or closed), and opens `reply-<message id>`: a proposed reply of a few
+lines written from the reader's summary alone, the options `Send` and `Skip`, and a `ref:`
+context that `needs-you-digest.mjs` hides. The digest prints a reply entry's ask word for word.
+The owner answers `<n> A` or gives their own wording; only then does Kit's main session read
+the message by id, check the address and thread against it, call `send_gmail_message` in the same
+thread (`skills/needs-you/SKILL.md`, "Mail replies"), close the entry and log it. Nothing is sent
+unasked, drafts stay blocked in `compose/openclaw/docker-compose.yml`, and the `agent-mail-sent`
+alert pages on every send. A mail that needs a fact the summary lacks gets a proposed question back.
+The deploy only runs `reconcile.py --check`: after merge, run `python3 scripts/cron/reconcile.py apply`
+as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts onto the live rows.
 
 Operator steps, once per host. None of them restarts the gateway:
 

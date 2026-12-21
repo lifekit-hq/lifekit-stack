@@ -80,3 +80,31 @@ def test_the_digest_prompt_names_no_fleet_source(cron_rows):
     text = cron_rows["needs-you-digest"]["payload"]["message"]
     assert "fleet" not in text.lower()
     assert "relay.sh" not in text
+
+
+@pytestmark_node
+def test_digest_hides_a_reply_entrys_mail_ids_only(tmp_path):
+    # The ids after 'ref:' serve the send in kit's main session only; the
+    # owner's digest message must never carry them.
+    ledger = [
+        {
+            "id": "reply-18f3a0b1c2d3e4f5",
+            "ask": "Reply to Ana - Lease? Proposed reply: Yes, Friday works.",
+            "options": ["Send", "Skip"],
+            "context": "ref: msg=18f3a0b1c2d3e4f5 thread=18f39 to=ana@example.com",
+            "opened": "2026-12-21",
+        },
+        {
+            "id": "other",
+            "ask": "other",
+            "options": ["x", "y"],
+            "context": "see http://c ref: 1",
+            "opened": "2026-12-22",
+        },
+    ]
+    r = run_digest(tmp_path, ledger)
+    assert r.stdout.splitlines() == [
+        "ledger: 2 open, oldest first",
+        "- Reply to Ana - Lease? Proposed reply: Yes, Friday works. | options: A) Send B) Skip",
+        "- other | context: see http://c ref: 1 | options: A) x B) y",
+    ]

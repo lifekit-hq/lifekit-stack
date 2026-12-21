@@ -5,6 +5,7 @@
                       --origin main|telegram|a2a:<agent>|subagent
                       [--context URL] [--opened YYYY-MM-DD]
     needs_you.py close --id ID --answer TEXT [--closed YYYY-MM-DD]
+    needs_you.py reply  < one JSON object on stdin: opens a mail-reply decision
     needs_you.py list   the open decisions, as JSON
 
 The ledger is two files in NEEDS_YOU_DIR (default: `needs-you/` in the agent
@@ -172,6 +173,64 @@ def cmd_open(args: argparse.Namespace) -> dict:
     return {"ok": True, "op": "open", "id": args.id, "open": count, "ledger": str(d)}
 
 
+HEX_RE = re.compile(r"^[0-9a-f]{8,32}$")
+ADDR_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+
+def _one_line(value, field: str, limit: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise LedgerError(f"{field} must be a non-empty string")
+    return " ".join(value.split())[:limit]
+
+
+def cmd_reply(args: argparse.Namespace) -> dict:
+    """Open `reply-<message id>` from one JSON object on stdin.
+
+    The digest turn builds this from untrusted mail text, so nothing in it
+    reaches a shell: the ids and the address are validated here, and the id is
+    refused when it was ever opened, open or closed, so a mail is proposed once.
+    """
+    try:
+        data = json.loads(sys.stdin.read())
+    except json.JSONDecodeError as exc:
+        raise LedgerError(f"stdin is not valid JSON ({exc.msg})")
+    if not isinstance(data, dict):
+        raise LedgerError("stdin must be one JSON object")
+    msg = str(data.get("message_id", "")).lower()
+    thread = str(data.get("thread_id", "")).lower()
+    address = str(data.get("address", ""))
+    if not HEX_RE.match(msg) or not HEX_RE.match(thread):
+        raise LedgerError("message_id and thread_id must be hex Gmail ids")
+    if not ADDR_RE.match(address):
+        raise LedgerError("address must be one email address")
+    sender = _one_line(data.get("sender"), "sender", 80)
+    subject = _one_line(data.get("subject"), "subject", 120)
+    proposed = _one_line(data.get("proposed"), "proposed", 600)
+    entry_id = f"reply-{msg}"
+    d = ledger_dir()
+    with Locked(d):
+        entries = read_open(d / "open.json")
+        if any(e.get("id") == entry_id for e in entries) or any(
+            c.get("id") == entry_id for c in closed_lines(d / "closed.jsonl")
+        ):
+            raise LedgerError(
+                f"id '{entry_id}' was already proposed; nothing was written"
+            )
+        entries.append(
+            {
+                "id": entry_id,
+                "ask": f"Reply to {sender} — {subject}? Proposed reply: {proposed}",
+                "options": ["Send", "Skip"],
+                "origin": "main",
+                "context": f"ref: msg={msg} thread={thread} to={address}",
+                "opened": today(),
+            }
+        )
+        write_open(d / "open.json", entries)
+        count = len(read_open(d / "open.json"))
+    return {"ok": True, "op": "reply", "id": entry_id, "open": count, "ledger": str(d)}
+
+
 def cmd_close(args: argparse.Namespace) -> dict:
     if not args.answer.strip():
         raise LedgerError("--answer must not be empty")
@@ -224,12 +283,16 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--id", required=True)
     c.add_argument("--answer", required=True)
     c.add_argument("--closed")
+    sub.add_parser("reply", help="open a mail-reply decision from JSON on stdin")
     sub.add_parser("list", help="print the open decisions as JSON")
     args = p.parse_args(argv)
     try:
-        receipt = {"open": cmd_open, "close": cmd_close, "list": cmd_list}[args.cmd](
-            args
-        )
+        receipt = {
+            "open": cmd_open,
+            "close": cmd_close,
+            "list": cmd_list,
+            "reply": cmd_reply,
+        }[args.cmd](args)
     except LedgerError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
         return 1
