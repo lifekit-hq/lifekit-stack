@@ -12,6 +12,9 @@ Where another page still says `edit.sh`, `set-secret.sh` without a flag or
 `sudo bash scripts/secrets/render-stack-env.sh`, that is the owner's key-file path:
 the crew uses "Replacing a value" and move 2 of "The four moves" instead, and a
 value written by key file is then brought into Infinitary Secrets under the same name.
+Removing a name from a file is likewise the owner's key-file step: `--publish`
+refuses an empty value, so the owner unsets it by key file and then forgets the
+stored value in Infinitary Secrets.
 
 Every secret the stack uses is listed here, by name, with the boundary it
 lives in, who consumes it, who owns it, how often it rotates and when it last

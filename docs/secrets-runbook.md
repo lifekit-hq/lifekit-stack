@@ -40,7 +40,8 @@ the reference of the secret that holds the age key.
    such as `NODE_OPTIONS`: inject its value under another variable and let the
    run rename it, for `--publish` and `--check` alike:
    `-- bash -c 'NODE_OPTIONS="$NODE_OPTIONS_VALUE" exec bash scripts/set-secret.sh --publish master NODE_OPTIONS'`.
-4. **Ship.** Update the inventory row ("Last rotated"), run
+4. **Ship.** Update the inventory row ("Last rotated"), or add one for a name
+   new to the file (`test_secrets.py` fails until every name has its row), run
    `.venv/bin/python -m pytest -q scripts/tests/test_secrets.py`, commit the
    encrypted file and the row, open the pull request.
 5. **Merge it** once CI is green.
