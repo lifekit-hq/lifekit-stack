@@ -996,3 +996,12 @@ def test_ensure_agents_stamps_only_a_whole_install(tmp_path):
     r = box.run(script=ENSURE)
     assert r.returncode == 0, r.stdout + r.stderr
     assert json.loads(stamp.read_text())["commit"]
+
+
+def test_kit_and_ledger_may_call_the_intent_tool_their_standing_intents_rule_names():
+    # Their coding profile leaves out optional plugin tools: on 2026-12-21 Kit
+    # could not create the dentist intent because `intent` was not in alsoAllow.
+    for name in ("kit", "finance"):
+        tools = json.loads((DEFS / name / "agent.json").read_text())["agents"]["entries"][name]["tools"]
+        assert tools["profile"] == "coding"
+        assert "intent" in tools["alsoAllow"]
