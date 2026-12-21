@@ -640,6 +640,7 @@ else
 
   # The probe gateway was force-removed, so its ownership record outlives it and
   # every later CLI run on the copy answers with an error instead of its result.
+  LOCK_RC=0
   recover_copied_lock
   ((LOCK_RC == 0)) || RED+=("recover-lock-exit-${LOCK_RC}")
 
