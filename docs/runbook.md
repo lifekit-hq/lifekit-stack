@@ -3182,7 +3182,10 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
     "Learnclaw morning learning message"). Install once per host, as the admin
     account: `LH_SYNC_HOST=<PC tailnet name> LH_SYNC_USER=<PC account>
     scripts/learnharness-sync/install-learnharness-sync.sh`; check with
-    `systemctl status learnharness-sync.service`.
+    `systemctl status learnharness-sync.service`. The installer pins the PC's host key in the sync's
+    `known_hosts` with `scripts/lib/pin-host-key.sh`, which replaces the file only with a scan that
+    returned a key: a re-run while the PC is off keeps the key already pinned, and the pull works again
+    once the PC is back. On a first install with the PC off nothing is pinned; re-run it while the PC is on.
   - **Re-run the installer after any change to `learnharness-sync.service` or `.timer`.** The unit is
     rendered into `/etc/systemd/system` at install time; neither the deploy nor a merge touches it. A
     merged unit change that was never installed is drift, not an outage: the morning job said `mirror
