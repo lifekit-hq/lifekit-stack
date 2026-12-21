@@ -94,7 +94,13 @@ def test_digest_hides_a_reply_entrys_mail_ids_only(tmp_path):
             "context": "ref: msg=18f3a0b1c2d3e4f5 thread=18f39 to=ana@example.com",
             "opened": "2026-12-21",
         },
-        {"id": "other", "ask": "other", "options": ["x", "y"], "context": "see http://c ref: 1", "opened": "2026-12-22"},
+        {
+            "id": "other",
+            "ask": "other",
+            "options": ["x", "y"],
+            "context": "see http://c ref: 1",
+            "opened": "2026-12-22",
+        },
     ]
     r = run_digest(tmp_path, ledger)
     assert r.stdout.splitlines() == [

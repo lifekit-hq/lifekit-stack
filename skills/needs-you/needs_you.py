@@ -213,7 +213,9 @@ def cmd_reply(args: argparse.Namespace) -> dict:
         if any(e.get("id") == entry_id for e in entries) or any(
             c.get("id") == entry_id for c in closed_lines(d / "closed.jsonl")
         ):
-            raise LedgerError(f"id '{entry_id}' was already proposed; nothing was written")
+            raise LedgerError(
+                f"id '{entry_id}' was already proposed; nothing was written"
+            )
         entries.append(
             {
                 "id": entry_id,
@@ -285,9 +287,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list", help="print the open decisions as JSON")
     args = p.parse_args(argv)
     try:
-        receipt = {"open": cmd_open, "close": cmd_close, "list": cmd_list, "reply": cmd_reply}[args.cmd](
-            args
-        )
+        receipt = {
+            "open": cmd_open,
+            "close": cmd_close,
+            "list": cmd_list,
+            "reply": cmd_reply,
+        }[args.cmd](args)
     except LedgerError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
         return 1

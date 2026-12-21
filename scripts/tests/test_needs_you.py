@@ -327,7 +327,7 @@ REPLY = {
     "thread_id": "18f3a0b1c2d3e4a9",
     "address": "ana@example.com",
     "sender": "Ana",
-    "subject": "Lease `id` $(touch pwned) \"Friday\"",
+    "subject": 'Lease `id` $(touch pwned) "Friday"',
     "proposed": "Friday works. // See you then.",
 }
 
