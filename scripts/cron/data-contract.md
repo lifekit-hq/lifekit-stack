@@ -114,3 +114,15 @@ problems lines; the brief reads no fleet view.
 | Store | Path | Format |
 | --- | --- | --- |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json |
+
+## ledger-opportunity
+
+Runs as: finance
+
+The repo declares only the row's model. Its prompt lives on the gateway, not in the repo, and the row writes only the stores the finance agent's contract declares (`defaults/agents/finance/data-contract.md`).
+
+## sunday-review
+
+Runs as: kit
+
+The repo declares only the row's model. Its prompt lives on the gateway, not in the repo, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).

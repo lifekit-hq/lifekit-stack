@@ -396,7 +396,11 @@ def evening_box(tmp_path: Path, message: str) -> Box:
             "id": "x1",
             "name": "evening-plan-note",
             "agentId": "reader",
-            "payload": {"kind": "agentTurn", "message": message},
+            "payload": {
+                "kind": "agentTurn",
+                "message": message,
+                "model": reconcile.cron_model(),
+            },
         }
     )
     return box
@@ -519,7 +523,36 @@ def test_list_reads_no_gateway(tmp_path):
 # --- the repo's manifest ------------------------------------------------------------
 
 
-HAND_MADE = {"ledger-pulse", "goal-weekly-checkin", "today-brief", "evening-plan-note"}
+HAND_MADE = {
+    "ledger-pulse",
+    "goal-weekly-checkin",
+    "today-brief",
+    "evening-plan-note",
+    "ledger-opportunity",
+    "sunday-review",
+}
+
+# The seven rows the captain chose (2026-12-20) to move off the Console key
+# before it is removed: each is declared on the bare cron model, which runs on the
+# subscription runtime, not on the `@anthropic:api-key` account.
+MOVED_TO_SUBSCRIPTION = [
+    "today-brief",
+    "needs-you-mail-reader",
+    "needs-you-digest",
+    "ledger-opportunity",
+    "ledger-pulse",
+    "sunday-review",
+    "evening-plan-note",
+]
+
+
+def test_the_moved_rows_are_declared_on_the_bare_cron_model():
+    jobs = {
+        j["name"]: j
+        for j in reconcile.load_manifest(REPO / "scripts/cron/manifest.yaml")["jobs"]
+    }
+    for name in MOVED_TO_SUBSCRIPTION:
+        assert (jobs[name].get("turn") or {}).get("model") == "{{cron_model}}", name
 
 
 def test_the_repo_manifest_lists_every_row_with_its_agent(tmp_path):

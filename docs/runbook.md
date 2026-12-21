@@ -1682,21 +1682,11 @@ prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, and th
 run or one more than an hour old shows as a `mail unavailable:` line, and the other
 parts still post.
 
-**Inference accounts.** Both rows are pinned explicitly to the `anthropic:api-key` account:
-their `payload.model` is `<cron model>@anthropic:api-key`. The digest runs on Kit's. A gateway
-row keeps the account it is bound to, a bare model shows no account on the row, and an edit that
-moves a row to another agent is refused unless it names the account again (`... was replaced.
-Explicitly select an authorized account again.`) and that agent carries it (`invalid cron.update
-params: Automation inference account anthropic:api-key ... was removed or signed out |
-MCP_AUTHORIZATION_RETIRED`, issue 770). So the mail reader runs on Kit's `anthropic:api-key`
-account until the reader agent carries an `anthropic:api-key` profile (`openclaw models status
---agent reader --json`), and then on the reader's. Until then `scripts/cron/manifest.yaml`
-declares the row on Kit, ungated; moving it is a manifest change (agent `reader`, the `mail.js`
-gate as trigger, and the idle rule in the digest prompt). Giving the reader the profile is the offline profile step in
-"OpenClaw auth mode (API key or subscription)", a separate follow-up. The reconciler's `--check`
-reports a row not pinned to that account as drift on its model.
+**Inference accounts.** The seven rows that ran on the Console key (`today-brief`, `needs-you-mail-reader`, `needs-you-digest`, `ledger-opportunity`, `ledger-pulse`, `sunday-review`, `evening-plan-note`) are declared on the bare cron model, as `ai-brief`, `doc-door`, `goal-weekly-checkin` and `learnclaw-morning` already are, so they run on the subscription runtime. Their `payload.model` must read `anthropic/claude-sonnet-5-5` with no `@anthropic:api-key` suffix. The Console key stays in the gateway until every one of them reads that way live (`openclaw cron list --all --json`); removing it is a separate change. The reconciler's `--check` accepts the suffixed form on a row declared bare, so it cannot tell a moved row from one still pinned: that live read is the check.
 
-`scripts/cron/manifest.yaml` declares both rows, and `python3 scripts/cron/reconcile.py apply`
+The mail reader stays on Kit until the reader agent carries an `anthropic:api-key` profile (`openclaw models status --agent reader --json`); then it can move, as the comment in `scripts/cron/manifest.yaml` says.
+
+`scripts/cron/manifest.yaml` declares the mail reader and the digest, and `python3 scripts/cron/reconcile.py apply`
 (as `lifekit`, from `/srv/lifekit-stack`) converges them; its `--check`, run by every
 deploy, reports a reader row that allows any tool beyond those two, is bound to a session
 or has a delivery, and a digest whose allow-list is not exactly `read,exec,process`.

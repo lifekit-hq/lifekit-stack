@@ -389,6 +389,8 @@ HAND_MADE_ROWS = (
         {"kind": "agentTurn", "message": TODAY_BRIEF_BEFORE_THE_FIX},
     ),
     ("evening-plan-note", {"kind": "agentTurn", "message": "Evening note."}),
+    ("ledger-opportunity", {"kind": "agentTurn", "message": "Opportunity."}),
+    ("sunday-review", {"kind": "agentTurn", "message": "Sunday review."}),
 )
 
 PLANNING_REMINDER = """
