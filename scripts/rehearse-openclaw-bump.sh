@@ -638,6 +638,11 @@ else
   probe_gateway_start || START_RC=$?
   ((START_RC == 0)) || RED+=("gateway-start-failed")
 
+  # The probe gateway was force-removed, so its ownership record outlives it and
+  # every later CLI run on the copy answers with an error instead of its result.
+  recover_copied_lock
+  ((LOCK_RC == 0)) || RED+=("recover-lock-exit-${LOCK_RC}")
+
   say "asserting official plugins match core ${CORE_VER}"
   if ! MISMATCH="$(plugin_mismatches)"; then
     RED+=("plugin-list-unreadable")

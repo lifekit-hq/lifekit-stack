@@ -59,7 +59,15 @@ args=" $* "
 case "$args" in
   *" --entrypoint id "*) echo "${STUB_IMAGE_UID:-$(id -u)}"; exit 0 ;;
   *" --version "*) echo "OpenClaw 2026.9.5 (abc)"; exit 0 ;;
+  *" gateway run "*)
+    # The probe gateway takes ownership of the copy and is only ever
+    # force-removed, so its record stays until recover-lock clears it.
+    rm -f "$STUB_STATE/lock-cleared"; touch "$STUB_STATE/probe-owned"; exit 0 ;;
   *" plugins list "*)
+    if [ -f "$STUB_STATE/probe-owned" ]; then
+      echo '{"ok":false,"error":{"type":"cli_error","message":"cannot verify Gateway ownership from this process"}}'
+      exit 1
+    fi
     if [ -f "$STUB_STATE/updated" ] || [ -f "$STUB_STATE/installed" ]; then
       echo "$STUB_PLUGINS_AFTER"
     else
@@ -72,11 +80,15 @@ case "$args" in
     touch "$STUB_STATE/installed"; exit 0 ;;
   *" gateway recover-lock --confirm "*)
     [ -z "${STUB_LOCK_CONFIRM_RC:-}" ] || exit "$STUB_LOCK_CONFIRM_RC"
-    case "$args" in *" --confirm fp-1234 "*) touch "$STUB_STATE/lock-cleared" ;; *) exit 3 ;; esac
+    case "$args" in
+      *" --confirm fp-1234 "*) touch "$STUB_STATE/lock-cleared"; rm -f "$STUB_STATE/probe-owned" ;;
+      *) exit 3 ;;
+    esac
     exit 0 ;;
   *" gateway recover-lock --json "*)
     [ -z "${STUB_LOCK_INSPECT_RC:-}" ] || exit "$STUB_LOCK_INSPECT_RC"
-    if [ -f "$STUB_STATE/lock-cleared" ] || [ "${STUB_LOCK_PRESENT:-1}" = 0 ]; then
+    if [ ! -f "$STUB_STATE/probe-owned" ] \
+      && { [ -f "$STUB_STATE/lock-cleared" ] || [ "${STUB_LOCK_PRESENT:-1}" = 0 ]; }; then
       echo '{"present":false,"holders":[],"confirmation":""}'
     else
       echo '{"present":true,"holders":["holder 7 at host/pid-ns 1"],"confirmation":"fp-1234","command":"x"}'
@@ -792,6 +804,19 @@ def test_copied_ownership_record_is_recovered_before_doctor(rig):
     assert "holder 7" not in r.stdout + r.stderr
 
 
+def test_the_probe_gateways_ownership_record_is_cleared_before_versions_are_read(rig):
+    # A force-removed gateway still owns the copy: until recover-lock clears it,
+    # `plugins list` answers with an error and no version can be asserted.
+    r = run(rig)
+    assert r.returncode == 0, r.stderr
+    log = calls(rig)
+    probe = next(i for i, c in enumerate(log) if " gateway run " in c)
+    after = log[probe + 1 :]
+    cleared = next(i for i, c in enumerate(after) if "recover-lock --confirm" in c)
+    read = next(i for i, c in enumerate(after) if " plugins list " in c)
+    assert cleared < read
+
+
 def test_recover_lock_runs_on_the_copy_never_live_state(rig):
     run(rig)
     for c in calls(rig):
@@ -803,7 +828,10 @@ def test_recover_lock_runs_on_the_copy_never_live_state(rig):
 def test_no_lock_present_skips_the_confirm(rig):
     r = run(rig, extra_env={"STUB_LOCK_PRESENT": "0"})
     assert r.returncode == 0, r.stderr
-    assert not any("--confirm" in c for c in calls(rig))
+    # Only the copy step: the probe gateway always leaves a record of its own.
+    log = calls(rig)
+    probe = next(i for i, c in enumerate(log) if " gateway run " in c)
+    assert not any("--confirm" in c for c in log[:probe])
 
 
 def test_failed_lock_recovery_is_red_and_keeps_the_copy(rig):

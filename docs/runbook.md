@@ -126,7 +126,9 @@ fingerprint; the copy holds the live gateway's owner lease, which 2026.11.7+
 doctor will not reclaim from another pid namespace and waits ~94 s on); it
 never deletes lock files by hand. After doctor it runs `config validate` and
 starts a real gateway on the copy (no published port, `/healthz` polled, container
-removed), so a migrated config the new schema rejects is red. `--lint-only` is the quick read-only pass against
+removed), so a migrated config the new schema rejects is red. The removed
+probe gateway leaves its own ownership record, so the script recovers the lock
+again before it reads plugin versions. `--lint-only` is the quick read-only pass against
 live state. The copy skips the gateway's `tmp/` and cache dirs (plugin-build
 scratch that is deleted while it copies) and treats rsync exit 24 (files
 vanished mid-copy) as a warning; any other rsync failure is red. The full
