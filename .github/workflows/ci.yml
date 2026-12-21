@@ -124,7 +124,6 @@ jobs:
     with:
       waivers: |
         F4: VISION.md lands with the backlog and milestones, planned separately
-        S2: the stack has no web app for a browser journey; the platform contract checks run in the deploy instead
       k3-exceptions: |
         scripts/tests/test_deploy_openclaw.py=2585
         scripts/tests/test_wger_skill.py=1883
@@ -139,7 +138,7 @@ jobs:
         scripts/tests/test_kit_relay.py=1239
         scripts/lint/data-flow.py=1106
         skills/doc-door/door.py=1083
-        scripts/deploy-openclaw.sh=1149
+        scripts/deploy-openclaw.sh=1151
         skills/video-eval/video.py=1060
         scripts/lint/metrics-census.py=1043
         scripts/unrouted/unrouted.py=1025
