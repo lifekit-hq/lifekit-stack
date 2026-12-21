@@ -156,6 +156,17 @@ expect_ok "assign-role by email (assigns)" admin assign-role owner@rehearsal.inv
 expect_ok "assign-role by username (already has it)" admin assign-role rehearsal_owner admin
 assert_eq "owner's roles" "$(api_get "/api/users/${owner}/roles" '[r["name"] for r in items]')" '["admin"]'
 
+rehearsal_password="$(openssl rand -hex 12)Aa1!"
+echo "${rehearsal_password}" >>"${WORK}/secrets.pat"
+set_password() { LOGTO_USER_PASSWORD="${rehearsal_password}" admin set-password "$@"; }
+expect_fail "set-password without LOGTO_USER_PASSWORD" admin set-password rehearsal_owner
+expect_ok "set-password (sets, then Logto's verify endpoint confirms)" set_password rehearsal_owner
+assert_eq "owner has a password" "$(api_get /api/users '[u["hasPassword"] for u in items if u["id"] == "'"${owner}"'"]')" '[true]'
+assert_eq "ledger entry for set-password holds ids only, no undo" \
+  "$(python3 -c 'import json,sys; e=[json.loads(l) for l in open(sys.argv[1])][-1]; print(e["action"], sorted(e), e["user"])' "${LOGTO_ADMIN_LEDGER}")" \
+  "set-password ['action', 'at', 'n', 'user'] {'id': '${owner}'}"
+if grep -qF "${rehearsal_password}" "${LOGTO_ADMIN_LEDGER}"; then fail "the password is in the ledger"; else pass "the password is not in the ledger"; fi
+
 expect_ok "ensure-app Grafana (creates, no URIs, as the console left it)" admin ensure-app Grafana
 expect_ok "set-redirects Grafana (patches)" admin set-redirects Grafana \
   --redirect-uri https://box.invalid:3000/login/generic_oauth --post-logout-uri https://box.invalid:3000/login

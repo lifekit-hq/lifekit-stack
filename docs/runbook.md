@@ -5490,7 +5490,10 @@ sops exec-env <file>.sops 'python3 scripts/identity/logto-admin.py set-sign-in-e
 the primary email of each user holding the role, one per line, and changes
 nothing. `create-user` makes
 a passwordless user with that primary email (it signs in with Google or an
-emailed code), only when no user has the email. `ensure-app`
+emailed code), only when no user has the email. `set-password USER` sets
+a user's password, read only from `LOGTO_USER_PASSWORD` (never argv), confirms
+it with Logto's password verify endpoint, and records an id-only ledger entry
+with no undo. `ensure-app`
 creates a Traditional web app, or brings an existing one's URIs to the given
 lists. `set-redirects` replaces the list it is given and keeps the other.
 `--secret-file` writes the app's client secret to a new 0600 file for
