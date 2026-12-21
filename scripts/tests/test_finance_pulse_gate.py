@@ -31,6 +31,7 @@ def ago(hours: float) -> str:
 class FakeMcp(BaseHTTPRequestHandler):
     events: list = []
     health: list = []
+    report: list = []
     sse = False
     calls: list = []
 
@@ -53,11 +54,14 @@ class FakeMcp(BaseHTTPRequestHandler):
         else:
             name = body["params"]["name"]
             type(self).calls.append((name, body["params"]["arguments"]))
-            value = (
-                {"events": self.events, "mode": "scan"}
-                if name == "get_pending_companion_events"
-                else self.health
-            )
+            value = {
+                "get_pending_companion_events": {
+                    "events": self.events,
+                    "mode": "scan",
+                },
+                "get_sync_health": self.health,
+                "get_cashflow_report": self.report,
+            }[name]
             result = {"content": [{"type": "text", "text": json.dumps(value)}]}
         payload = json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": result})
         if self.sse:
@@ -73,13 +77,14 @@ class FakeMcp(BaseHTTPRequestHandler):
 @pytest.fixture
 def mcp():
     FakeMcp.events, FakeMcp.health, FakeMcp.sse, FakeMcp.calls = [], [], False, []
+    FakeMcp.report = []
     server = HTTPServer(("127.0.0.1", 0), FakeMcp)
     serve(server)
     yield f"http://127.0.0.1:{server.server_port}/"
     stop(server)
 
 
-def check(url, now=AFTERNOON, token=TOKEN):
+def check(url, now=AFTERNOON, token=TOKEN, command="check"):
     env = {
         **os.environ,
         "FINANCE_SENTRY_MCP_URL": url,
@@ -87,7 +92,7 @@ def check(url, now=AFTERNOON, token=TOKEN):
         "PULSE_GATE_NOW": now,
     }
     r = subprocess.run(
-        [sys.executable, "-I", str(GATE / "pulse_gate.py"), "check"],
+        [sys.executable, "-I", str(GATE / "pulse_gate.py"), command],
         env=env,
         capture_output=True,
         text=True,
@@ -142,6 +147,82 @@ def test_morning_cutoff_follows_dublin_summer_time(mcp):
     # 08:20Z in July is 09:20 in Dublin (UTC+1); 09:20Z is 10:20 there.
     assert check(mcp, now="2026-07-14T08:20:00Z")[1].startswith("PULSE wake")
     assert check(mcp, now="2026-07-14T09:20:00Z") == (0, "PULSE idle")
+
+
+def month(period, outflow, gap=False):
+    return {
+        "period": period,
+        "inflow": 6000.0,
+        "outflow": outflow,
+        "net": 6000.0 - outflow,
+        "transactionCount": 0,
+        "coverageGap": gap,
+    }
+
+
+# Intent (the payday step's goal): the cash-buffer target comes from
+# finance-sentry's cashflow report, 3 months of outflow (the vault's finance
+# page). A gap month is missing spend and the running month is unfinished.
+REPORT = [
+    month("2026-04", 3100.5),
+    month("2026-05", 5100.25),
+    month("2026-06", 4600.75),
+    month("2026-07", 5200.0),
+    month("2026-08", 900.0, gap=True),
+    month("2026-12", 1200.0),
+]
+LINE = (
+    "Cash buffer: target about USD 15,301 (3 x median monthly outflow of "
+    "May 2026, Jun 2026, Jul 2026; all outflow, not only essential). "
+    "Progress: finance-sentry reports no savings balance."
+)
+# Thursday, the last day of December.
+PAYDAY = "2026-12-31T09:20:00Z"
+
+
+def test_payday_prints_the_line_from_the_cashflow_report(mcp):
+    FakeMcp.report = REPORT
+    assert check(mcp, now="2026-12-21T15:20:00Z", command="payday") == (0, LINE)
+    assert FakeMcp.calls == [("get_cashflow_report", {"fromDate": "2025-12-20"})]
+
+
+def test_too_few_complete_months_give_no_target(mcp):
+    FakeMcp.report = [m for m in REPORT if m["period"] >= "2026-06"]
+    assert check(mcp, now=PAYDAY, command="payday") == (
+        0,
+        "Cash buffer: no target yet, 2 of 3 complete months of spend in "
+        "finance-sentry. Progress: finance-sentry reports no savings balance.",
+    )
+
+
+def test_the_morning_run_of_the_last_working_day_carries_the_line(mcp):
+    FakeMcp.report = REPORT
+    code, out = check(mcp, now=PAYDAY)
+    assert code == 0
+    assert out.splitlines()[2:] == [f"payday: {LINE}"]
+    # October 2026 ends on a Saturday: Friday the 30th is payday.
+    assert "payday: " in check(mcp, now="2026-10-30T09:20:00Z")[1]
+
+
+def test_other_runs_neither_carry_the_line_nor_read_the_report(mcp):
+    FakeMcp.report = REPORT
+    for now in ("2026-12-30T09:20:00Z", "2026-10-31T09:20:00Z"):
+        assert "payday" not in check(mcp, now=now)[1]
+    # Payday's later runs stay as they were: the line goes out once.
+    assert check(mcp, now="2026-12-31T15:20:00Z") == (0, "PULSE idle")
+    assert "get_cashflow_report" not in [name for name, _ in FakeMcp.calls]
+
+
+def test_an_unreadable_report_keeps_the_payday_morning_pulse(mcp):
+    FakeMcp.report = {"status": "error"}
+    code, out = check(mcp, now=PAYDAY)
+    assert code == 0
+    assert out.splitlines()[0] == "PULSE wake"
+    assert out.splitlines()[2] == (
+        "payday: Cash buffer: figure unavailable "
+        "(get_cashflow_report answered in an unknown shape)."
+    )
+    assert check(mcp, now=PAYDAY, command="payday")[0] == 1
 
 
 def test_sse_answers_are_read(mcp):

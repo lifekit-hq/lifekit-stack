@@ -2,12 +2,18 @@
 """The ledger-pulse gate's check: does this pulse run need a model turn at all?
 
     pulse_gate.py check
+    pulse_gate.py payday
 
 The `ledger-pulse` cron row (docs/runbook.md, "The finance heartbeat, retired for
 an isolated cron job") runs scripts/finance-pulse.md three times a day, and most
 runs end in NO_REPLY. gate.js, the row's trigger script, runs this first; the
 row's agent turn is only started when it prints "PULSE wake". Read-only: it
-calls two finance-sentry MCP tools and acknowledges, records and changes nothing.
+calls finance-sentry MCP read tools and acknowledges, records and changes nothing.
+
+`payday` prints the cash-buffer line the checklist's payday step sends, whatever
+the date, so it can be run by hand. On the morning slot of the month's last
+working day, `check` adds the same line to its wake reasons: the agent repeats
+the figures and does no arithmetic of its own.
 
 It wakes the agent when any of these holds:
   * the run starts at or before 09:22 Europe/Dublin - the morning slot, where
@@ -31,8 +37,10 @@ PULSE_GATE_NOW (an ISO-8601 instant) replaces the clock, for tests.
 
 from __future__ import annotations
 
+import calendar
 import json
 import os
+import statistics
 import sys
 import urllib.error
 import urllib.request
@@ -44,6 +52,11 @@ MORNING_CUTOFF = (9, 22)  # the checklist's "at or before 09:22 Europe/Dublin"
 STALE_AFTER = timedelta(hours=24)
 HELD_REASON = "ledger-pulse gate check"
 TIMEOUT = 20
+# The vault's finance page: an off-book buffer of this many months of outflow.
+BUFFER_MONTHS = 3
+# finance-sentry's default window is 6 months, too short to keep BUFFER_MONTHS
+# complete ones once a sync gap has marked the recent months.
+HISTORY = timedelta(days=366)
 
 
 class Fault(RuntimeError):
@@ -187,11 +200,62 @@ def stale_providers(at: datetime) -> list[str]:
     return stale
 
 
+def last_working_day(at: datetime) -> bool:
+    """Payday (the salary lands then). Weekends only: no holiday calendar."""
+    day = at.astimezone(TZ).date()
+    last = day.replace(day=calendar.monthrange(day.year, day.month)[1])
+    while last.weekday() >= 5:
+        last -= timedelta(days=1)
+    return day == last
+
+
+def payday_line(at: datetime) -> str:
+    today = at.astimezone(TZ).date()
+    value = call_tool(
+        "get_cashflow_report", {"fromDate": (today - HISTORY).isoformat()}
+    )
+    if not isinstance(value, list):
+        raise Fault("get_cashflow_report answered in an unknown shape")
+    try:
+        # A month with a coverage gap is missing spend, not a cheap month.
+        full = sorted(
+            (str(m["period"]), float(m["outflow"]))
+            for m in value
+            if not m["coverageGap"] and str(m["period"]) < today.isoformat()[:7]
+        )[-BUFFER_MONTHS:]
+        names = ", ".join(
+            f"{calendar.month_abbr[int(p[5:7])]} {p[:4]}" for p, _ in full
+        )
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise Fault("get_cashflow_report answered in an unknown shape") from exc
+    if len(full) < BUFFER_MONTHS:
+        target = (
+            f"no target yet, {len(full)} of {BUFFER_MONTHS} complete months "
+            "of spend in finance-sentry"
+        )
+    else:
+        total = BUFFER_MONTHS * statistics.median(outflow for _, outflow in full)
+        target = (
+            f"target about USD {total:,.0f} ({BUFFER_MONTHS} x median monthly "
+            f"outflow of {names}; all outflow, not only essential)"
+        )
+    return (
+        f"Cash buffer: {target}. Progress: finance-sentry reports no savings balance."
+    )
+
+
 def check() -> list[str]:
     """The reasons to wake the agent; empty means this run needs no turn."""
     at = now()
     if morning_slot(at):
-        return ["morning slot (coverage memos; the weekly digest on a Sunday)"]
+        reasons = ["morning slot (coverage memos; the weekly digest on a Sunday)"]
+        if last_working_day(at):
+            # A failed figure must not cost the rest of the morning pulse.
+            try:
+                reasons.append(f"payday: {payday_line(at)}")
+            except Fault as exc:
+                reasons.append(f"payday: Cash buffer: figure unavailable ({exc}).")
+        return reasons
     reasons = []
     count = pending_events()
     if count:
@@ -203,10 +267,13 @@ def check() -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if argv != ["check"]:
-        print("usage: pulse_gate.py check", file=sys.stderr)
+    if argv not in (["check"], ["payday"]):
+        print("usage: pulse_gate.py check|payday", file=sys.stderr)
         return 2
     try:
+        if argv == ["payday"]:
+            print(payday_line(now()))
+            return 0
         reasons = check()
     except Fault as exc:
         print(f"PULSE fault: {exc}")

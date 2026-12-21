@@ -79,6 +79,7 @@ Runs as: finance
 | Store | Path | Format |
 | --- | --- | --- |
 | finance-agent | `openclaw agents/finance/state` | md, jsonl |
+| vault | `/srv/memory` | md |
 
 ## goal-weekly-checkin
 
