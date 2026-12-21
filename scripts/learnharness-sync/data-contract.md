@@ -7,7 +7,7 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## learnharness-sync.service
 
-Pulls learnharness-pc from the PC with rsync over ssh, then copies the same files into
+Pulls learnharness-pc from the PC with rsync over ssh, indexes the sessions, then copies the same files into
 learnclaw's workspace (`@MIRROR@`, the learnharness-mirror path).
 
 ### Reads
@@ -21,6 +21,7 @@ learnclaw's workspace (`@MIRROR@`, the learnharness-mirror path).
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
 | learnharness-copy | `/var/lib/lifekit/learnharness` | json | rsync |
+| learnharness-copy | `/var/lib/lifekit/learnharness/data/index.json` | json | index.py (ExecStartPost) |
 | learnharness-mirror | `openclaw agents/learnclaw/workspace/learnharness-mirror` | json | rsync (ExecStartPost) |
 
 ### Never touches

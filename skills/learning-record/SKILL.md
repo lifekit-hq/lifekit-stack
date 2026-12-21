@@ -6,7 +6,7 @@ metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 
 # Learning record
 
-The record is the table under "Artefact record" on `~/memory/domains/learning/learning.md`. One row is one from-scratch artefact; the table is append-only. `record.py` (next to this file) is the only way you write it, and it is your only write anywhere in `~/memory/`: the record, and the page's In-progress and Solid lists.
+The record is the table under "Artefact record" on `~/memory/domains/learning/learning.md`. One row is one artefact (agent-built labs included); the table is append-only. `record.py` (next to this file) is the only way you write it, and it is your only write anywhere in `~/memory/`: the record, and the page's In-progress and Solid lists.
 
 Run it as `python3 <this skill's dir>/record.py ...`.
 
@@ -15,7 +15,7 @@ Run it as `python3 <this skill's dir>/record.py ...`.
 2. Answer from that output and the page's "Current focus" and "Fundamentals track" sections. Never hold a projection in your notes or on the page: it is computed when asked.
 
 ## Record an artefact
-Only on the owner's words in this conversation: what they built, where it lives, what they read, where they applied it, the post, the grilling. You never write the artefact and you never invent a cell.
+Only on the owner's words in this conversation: the artefact, where it lives, what they read, where they applied it, the post, the grilling. You never invent a cell.
 1. Build the row. `--topic` and `--artefact` (repo/path, or what exists so far) are required; `--reading`, `--applied`, `--post`, `--grilled` default to `-`; `--status` is `in progress` (default), `done` or `dropped`; `--date` defaults to today, `due YYYY-MM-DD` records a planned artefact with its checkpoint.
 2. `done` needs applied, post and grilled all filled; the CLI refuses it otherwise. A step forward on an existing topic is a new row with the same topic carrying everything known so far; a row is never edited.
 3. `record.py append --topic "..." --artefact "..." [...]`. Exit 0 prints `recorded: <row>`: say "Recorded" and the row, nothing more. The vault's sync timer commits it; do not commit, push or touch git.

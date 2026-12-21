@@ -319,7 +319,9 @@ def test_the_copy_step_mirrors_the_record_and_removes_what_the_pc_dropped(tmp_pa
     mirror.mkdir(parents=True)
     (mirror / "stale.json").write_text("{}")
     unit = render_sync(mirror)
-    post = next(ln for ln in unit.splitlines() if ln.startswith("ExecStartPost="))
+    post = next(
+        ln for ln in unit.splitlines() if ln.startswith("ExecStartPost=-/usr/bin/rsync")
+    )
     body = unit[unit.index(post) :].split("\n", 2)
     cmd = (post + " " + body[1]).removeprefix("ExecStartPost=-").replace("\\", " ")
     cmd = cmd.replace("/var/lib/lifekit/learnharness/data/", f"{data}/")
@@ -370,7 +372,7 @@ def test_a_stale_copy_is_never_reported_unreadable(tmp_path):
     (line3,) = [ln for ln in msg.splitlines() if ln.startswith("Line 3:")]
     assert (
         "mirror unreadable in place of mirror newest session <YYYY-MM-DD> only when "
-        "the mirror holds no session file you can read, never because the copy is old"
+        "index.json cannot be read or names no session, never because the copy is old"
     ) in line3
     # The turn may read the stamp: it is named among the files it reads.
     assert "its .synced-at file named in line 3" in msg.splitlines()[0]
@@ -442,6 +444,7 @@ def seed_pull(tmp_path):
 
 def test_a_real_pull_refreshes_the_record_and_restamps_it(tmp_path):
     src, data = seed_pull(tmp_path)
+    (data / "index.json").write_text("kept\n")
     unit = render_sync(tmp_path / "ws/learnharness-mirror")
     cmd = pull_command(unit, data, "/usr/bin/rsync", source=src)
     r = subprocess.run(cmd, check=False, capture_output=True, text=True)
@@ -449,6 +452,7 @@ def test_a_real_pull_refreshes_the_record_and_restamps_it(tmp_path):
     assert (data / "chats/a.json").exists()
     assert not (data / "chats/gone.json").exists()
     assert not (data / "settings.json").exists()
+    assert (data / "index.json").read_text() == "kept\n"  # the PC has none
     stamp = (data / ".synced-at").read_text().strip()
     at = dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
     assert abs(dt.datetime.now(dt.UTC) - at) < dt.timedelta(minutes=5)
@@ -483,9 +487,109 @@ def test_the_mirror_copy_carries_the_stamp(tmp_path):
     (data / ".synced-at").write_text("2026-12-07T07:10:03Z\n")
     mirror = tmp_path / "ws/learnharness-mirror"
     mirror.mkdir(parents=True)
-    post = next(ln for ln in unit.splitlines() if ln.startswith("ExecStartPost="))
+    post = next(
+        ln for ln in unit.splitlines() if ln.startswith("ExecStartPost=-/usr/bin/rsync")
+    )
     body = unit[unit.index(post) :].split("\n", 2)
     cmd = (post + " " + body[1]).removeprefix("ExecStartPost=-").replace("\\", " ")
     cmd = cmd.replace("/var/lib/lifekit/learnharness/data/", f"{data}/")
     subprocess.run(cmd, shell=True, check=True)
     assert (mirror / ".synced-at").read_text() == "2026-12-07T07:10:03Z\n"
+
+
+# --- index.json: the read tool cannot list chats/, so the sync names the sessions ---
+
+
+def session(updated, title, messages, kind=None):
+    """A native LearnHarness chat record, in the shape the app writes."""
+    record = {"id": title, "title": title, "updatedAt": updated, "messages": messages}
+    return record | ({"kind": kind} if kind else {})
+
+
+def quiz_result(question, correct, dont_know=False, confidence=None):
+    details = {
+        "kind": "quiz",
+        "questionText": question,
+        "correct": correct,
+        "dontKnow": dont_know,
+        "confidence": confidence,
+    }
+    return {
+        "role": "toolResult",
+        "toolName": "quiz",
+        "isError": False,
+        "details": details,
+    }
+
+
+def run_post_steps(unit):
+    """The unit's ExecStartPost commands, in order, as systemd runs them."""
+    lines = unit.splitlines()
+    for i, line in enumerate(lines):
+        if not line.startswith("ExecStartPost="):
+            continue
+        while line.endswith("\\"):
+            i += 1
+            line = line[:-1] + " " + lines[i]
+        yield shlex.split(line.removeprefix("ExecStartPost=").removeprefix("-"))
+
+
+def test_the_sync_indexes_the_sessions_newest_first_with_missed_answers(tmp_path):
+    # Intent: the morning run names the newest session and a gap from the record.
+    data = tmp_path / "data"
+    (data / "chats").mkdir(parents=True)
+    # Named so that neither name order nor file time gives the newest.
+    newest = session(
+        "2026-11-22T12:40:05.510Z",
+        "Binary search",
+        [
+            quiz_result("What does halving cost?", False, confidence=50),
+            quiz_result("Is a set lookup\nconstant time?", True),
+            quiz_result("When is greedy wrong?", None, dont_know=True),
+        ],
+    )
+    older = session(
+        "2026-11-14T17:34:35.644Z",
+        "Rate limiting",
+        [{"role": "toolResult", "toolName": "problem", "isError": False}],
+        kind="practice",
+    )
+    (data / "chats/chat_a.json").write_text(json.dumps(newest))
+    (data / "chats/chat_b.json").write_text(json.dumps(older))
+    (data / "chats/chat_c.json").write_text('{"messages": [')  # caught mid-write
+    mirror = tmp_path / "ws/learnharness-mirror"
+    mirror.mkdir(parents=True)
+
+    for command in run_post_steps(render_sync(mirror)):
+        command = [
+            c.replace("/var/lib/lifekit/learnharness/data", str(data)) for c in command
+        ]
+        subprocess.run(command, check=True)
+
+    assert json.loads((mirror / "index.json").read_text()) == {
+        "about": "written by learnharness-sync; sessions newest first",
+        "newest_session": "2026-11-22",
+        "sessions": [
+            {
+                "date": "2026-11-22",
+                "kind": "teach",
+                "file": "chats/chat_a.json",
+                "title": "Binary search",
+                "quiz_answered": 3,
+                "quiz_right": 1,
+                "missed": [
+                    "wrong, 50% sure: What does halving cost?",
+                    "did not know: When is greedy wrong?",
+                ],
+            },
+            {
+                "date": "2026-11-14",
+                "kind": "practice",
+                "file": "chats/chat_b.json",
+                "title": "Rate limiting",
+                "practice_posed": 1,
+                "practice_concluded": 0,
+            },
+        ],
+        "unreadable": ["chats/chat_c.json"],
+    }

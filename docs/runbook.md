@@ -2440,7 +2440,7 @@ skill prints the same reply. Reports and rows from videos judged earlier are kep
   by title.
 - **Private path and retention:** everything lives in `~/.life-state/intake/` in the gateway,
   i.e. `/var/lib/lifekit/intake/` on the host (mode 0700, files 0600):
-  - `index.md` is the index: one markdown table row per item, columns `date`, `kind`,
+  - `index.json` is the index: one markdown table row per item, columns `date`, `kind`,
     `origin`, `category`, `source`, `title`, `gist`, `verdict`, `reason`, `project`,
     `recheck`, `next step or why`, `rubric` and `report`. Rows are appended (one locked
     `O_APPEND` write per row; rows the retired intake shape step marked carry `status`/`ref`
@@ -2775,7 +2775,7 @@ and never messages the owner.
   it reads the newest 7, moves `last_day` over the older ones and records them in `gaps`
   (`from`, `to`, `days`, `noted_at`); it logs the cut. Those days are not
   checked unless the operator reads them by hand, one at a time, as the admin account:
-  `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --day <day> --receipt-file /var/lib/lifekit/intake/index.md`.
+  `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --day <day> --receipt-file /var/lib/lifekit/intake/index.json`.
   `--day` checks that one day only and moves `last_day` only when it is the day right after it.
 
 **Operator steps** (once, after the merge deploys):
@@ -3140,9 +3140,10 @@ against it on a local remote.
 
 learnclaw is the domain agent for the learning loop. It owns the artefact record on the vault's
 `domains/learning/learning.md`, a table with one row per artefact step. For each topic the loop is:
-predict before reading, read, build one from-scratch artefact, apply it in a real project, post
-about it, and get grilled. learnclaw reviews the artefact and grills the owner on it, but never
-writes the artefact. "Where am I" is computed from the rows each time it is asked: the last
+predict before reading, read, study an agent-built artefact by running and breaking it, apply it in a
+real project, post about it, and get grilled: explain it and predict its failure modes without AI. The
+owner writes by hand only LeetCode-style and LearnHarness practice problems. learnclaw grills the owner
+and never teaches. "Where am I" is computed from the rows each time it is asked: the last
 artefact, checkpoints met (an artefact row dated by the checkpoint), due or missed, and what
 each open topic still lacks. Nothing stores that state separately. Other agents only read the page.
 
@@ -3160,7 +3161,9 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
     off is ssh exit 255, which the unit treats as success: the copy is kept as it was. Only a pull that
     succeeded then writes `.synced-at` beside the data, the pull's UTC time (`2026-12-07T07:10:03Z`), so a
     stale copy says since when (#691). After each
-    pull it also refreshes a copy in learnclaw's workspace for the morning job, `.synced-at` included (see
+    pull, and after a skipped one, `index.py` writes `index.json` beside the data: every session newest
+    first, with the quiz answers the owner missed, so a turn that cannot list `chats/` finds the newest
+    session and a gap. The unit then refreshes a copy in learnclaw's workspace for the morning job, `.synced-at` included (see
     "Learnclaw morning learning message"). Install once per host, as the admin
     account: `LH_SYNC_HOST=<PC tailnet name> LH_SYNC_USER=<PC account>
     scripts/learnharness-sync/install-learnharness-sync.sh`; check with
@@ -3286,11 +3289,14 @@ Kit's Sunday 18:00 `goal-weekly-checkin` reads that count from learnclaw instead
   `learning-record` writes (the vault's `domains/learning/learning.md`), through `record.py append`, so its checks and
   the vault lint apply: `in progress` = offered, `done` = solved by hand, `dropped` = skipped; the latest row
   is the state. A `done` row needs only the grilled cell, which holds the pattern and the time and space
-  complexity in the owner's words. These rows are left out of the artefact projections of `record.py status`
+  complexity in the owner's words, or says that the owner reported it solved and has not given them.
+  These rows are left out of the artefact projections of `record.py status`
   (one summary line instead). LearnHarness's record is read-only here and is not touched.
-- **After the attempt.** In chat (Control UI, or the `reading` bot), learnclaw helps the owner understand the
-  problem, name the pattern and state the complexity, and records `daily.py done <slug> --pattern ... --time
-  ... --space ...` or `daily.py skip <slug>` on the owner's own words. learnclaw never writes the solution.
+- **After the attempt.** The owner replying "solved" in learnclaw's chat (Control UI, or the `reading`
+  bot) is enough: learnclaw records `daily.py done [<slug>]` (no slug: the last problem offered), then asks
+  for the pattern and the complexity one question at a time and records them as a second `done` row.
+  `daily.py skip <slug>` records a skip. Both only on the owner's own words; learnclaw never writes the
+  solution. Requiring all three words before recording left every solved problem `in progress`.
 - **The weekly count.** `daily.py week` prints `solved: <n> (Monday <date> to Sunday <date>, by hand)` and the
   titles: the problems whose latest row is `done` and dated Monday to Sunday of the week of the given date
   (default today, Dublin).
@@ -3384,7 +3390,8 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   live row and exits 1 (naming the field) unless the agent, schedule and its timezone, message, tool list, model, isolated
   session and delivery (announce, Telegram, `reading`, owner chat) are the declared ones.
   Tests: `scripts/tests/test_learnclaw_morning.py`.
-- **Cost.** One short model turn a day; the turn reads a page and a few session files.
+- **Cost.** One short model turn a day; the turn reads a page, the mirror's `index.json` and at most one
+  session file.
 
 **Apply** (once, after the PR merges and the deploy has run; the `reading` account must already be enabled and
 bound to learnclaw, see "Daily LeetCode problem"). The sync unit is host state, so re-render it (#611, and

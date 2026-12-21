@@ -204,20 +204,10 @@ def test_a_done_and_a_skipped_problem_never_come_back(vault):
     assert seen.count("leetcode: group-anagrams") == 2  # offered, then skipped
 
 
-def test_done_records_the_owners_words_and_needs_all_three(vault):
+def test_done_records_the_owners_words(vault):
     r = daily(vault, "done", "two-sum", "--pattern", "hash map", "--time", "O(n)")
-    assert r.returncode == 2 and "--space is required" in r.stderr
-    r = daily(
-        vault,
-        "done",
-        "no-such-problem",
-        "--pattern",
-        "x",
-        "--time",
-        "y",
-        "--space",
-        "z",
-    )
+    assert r.returncode == 2 and "go together" in r.stderr
+    r = daily(vault, "done", "no-such-problem")
     assert r.returncode == 2 and "not in the problem list" in r.stderr
     assert len(rows(vault)) == 1
     r = daily(
@@ -230,6 +220,25 @@ def test_done_records_the_owners_words_and_needs_all_three(vault):
         "| 2026-11-23 | leetcode: two-sum | https://leetcode.com/problems/two-sum/ "
         "| - | - | - | pattern: hash map; time O(n); space O(n) | done |"
     )
+
+
+def test_a_bare_solved_reply_records_the_last_problem_offered(vault):
+    # Intent: the owner marks a problem solved by replying, with nothing else.
+    r = daily(vault, "done")
+    assert r.returncode == 2 and "no offered problem is open" in r.stderr
+    send(vault, MON)
+    send(vault, WED)
+    r = daily(vault, "done", day=FRI)
+    assert r.returncode == 0, r.stderr
+    assert rows(vault)[-1] == (
+        "| 2026-11-27 | leetcode: group-anagrams "
+        "| https://leetcode.com/problems/group-anagrams/ | - | - | - "
+        "| solved, by the owner's word; pattern and complexity not given | done |"
+    )
+    assert daily(vault, "status", day=FRI).stdout.splitlines()[1] == (
+        "open, oldest first: two-sum"
+    )
+    assert daily(vault, "week", day=FRI).stdout.splitlines()[0].startswith("solved: 1")
 
 
 def test_the_artefact_record_projections_ignore_the_problem_rows(vault):

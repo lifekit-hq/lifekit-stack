@@ -1,6 +1,6 @@
 ---
 name: leetcode-daily
-description: The owner's daily LeetCode problem. Run by the leetcode-daily cron to pick and send one problem (name and link only), and by learnclaw in chat to record a problem done or skipped and to read the weekly solved count. The list, the home-day rule and the no-repeat rule are in daily.py. learnclaw only.
+description: The owner's daily LeetCode problem. Run by the leetcode-daily cron to pick and send one problem (name and link only), and by learnclaw in chat to record a problem done (the owner replying "solved" is enough) or skipped and to read the weekly solved count. The list, the home-day rule and the no-repeat rule are in daily.py. learnclaw only.
 metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
@@ -13,14 +13,15 @@ The `leetcode-daily` cron runs `daily.py next --record --push` as a command payl
 
 ## When the owner reports on a problem (chat)
 Only on the owner's words in this conversation. Never write the solution, not a line, not a starter; a hint is a smaller question.
-1. Help the owner understand it after they have attempted it: ask what they tried, follow the weak spot with one question at a time.
-2. Have the owner name the pattern and state the time and space complexity themselves. Correct a wrong one with a question, not the answer.
-3. Solved by hand: `daily.py done <slug> --pattern "<their words>" --time "<their words>" --space "<their words>"`. Exit 0 prints `recorded: <row>`: say "Recorded", nothing more. A problem solved with help from a solution is not solved by hand: do not record `done`.
-4. Skipped: `daily.py skip <slug> [--reason "<their words>"]`. A skipped problem does not come back.
-5. The slug is the one in the problem's link (`leetcode.com/problems/<slug>/`). Exit 2 is a refused argument (unknown slug, empty cell): fix it or ask for the one missing fact. Exit 1 is the vault lint refusing the row; the page is back as it was.
+1. The owner says it is solved ("solved", "done"): record it first, `daily.py done [<slug>]`. With no slug it takes the last problem offered. Exit 0 prints `recorded: <row>`: say "Recorded" and the slug. A problem solved with help from a solution is not solved by hand: do not record `done`.
+2. Several at once ("I solved the open ones"): `daily.py status` lists the open slugs; run `done <slug>` for each one the owner names, and ask when you cannot tell which they mean.
+3. Then grill, one question at a time: the pattern, then time and space complexity, in the owner's words. Correct a wrong one with a question, not the answer. When you have all three, `daily.py done <slug> --pattern "<their words>" --time "<their words>" --space "<their words>"`. No answer changes nothing: the problem stays solved.
+4. Attempted and stuck: ask what they tried and follow the weak spot with one question at a time. It stays open.
+5. Skipped: `daily.py skip <slug> [--reason "<their words>"]`. A skipped problem does not come back.
+6. The slug is the one in the problem's link (`leetcode.com/problems/<slug>/`). Exit 2 is a refused argument (unknown slug, part of the three words missing): fix it or ask for the one missing fact. Exit 1 is the vault lint refusing the row; the page is back as it was.
 
 ## Counts and position
 - `daily.py week [--date YYYY-MM-DD]`: problems solved by hand, Monday to Sunday. The first line is `solved: <n> (...)`. Kit's Sunday check-in reads this line; never estimate it.
 - `daily.py weekfile --out FILE --target N`: the cron's job, not yours. It writes the week's count line for learnclaw's morning message (`Mon 0/20`).
-- `daily.py status`: done, skipped and open counts and the next problem.
+- `daily.py status`: done, skipped and open counts, the open slugs and the next problem.
 - `daily.py check`: validate the list (run after editing `problems.json`).

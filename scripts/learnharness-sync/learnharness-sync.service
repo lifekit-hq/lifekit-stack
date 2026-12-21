@@ -1,4 +1,5 @@
-# Rendered by install-learnharness-sync.sh: @HOST@, @USER@, @KEYDIR@ and @MIRROR@ are
+# Rendered by install-learnharness-sync.sh: @HOST@, @USER@, @KEYDIR@, @MIRROR@ and @SRC@ (the
+# installer's own dir in the deploy checkout) are
 # filled in at install time (no host names in git). A change to this file
 # reaches the host only when the installer is re-run (docs/runbook.md, "learnclaw").
 [Unit]
@@ -24,6 +25,10 @@ ExecStart=/bin/sh -c '/usr/bin/rsync -rt --delete --chmod=D750,F640 \
   @USER@@@HOST@:./ /var/lib/lifekit/learnharness/data/ || exit $$?; \
   date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ > /var/lib/lifekit/learnharness/data/.synced-at.new && \
   mv -f /var/lib/lifekit/learnharness/data/.synced-at.new /var/lib/lifekit/learnharness/data/.synced-at'
+# Name every session, newest first, in index.json beside the data: the morning turn
+# cannot list chats/. It runs after a skipped pull too, over the kept copy. The
+# pull's --exclude keeps index.json from --delete, as for .synced-at.
+ExecStartPost=/usr/bin/python3 -I -B @SRC@/index.py /var/lib/lifekit/learnharness/data
 # Then refresh the copy inside learnclaw's workspace (@MIRROR@), .synced-at
 # included: learnclaw's isolated morning turn has only the read tool, and read
 # reaches the agent's workspace and the vault, not ~/.life-state (#611). Same
