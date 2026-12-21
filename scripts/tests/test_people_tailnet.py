@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 from fakeserver import serve, stop
-from test_logto_admin import (
+from logto_fake import (
     APP_ID,
     APP_SECRET,
     TOKEN,

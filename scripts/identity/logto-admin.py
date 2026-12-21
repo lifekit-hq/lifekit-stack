@@ -10,6 +10,7 @@ command is idempotent: it reads first and changes only what differs.
     logto-admin.py assign-role USER ROLE
     logto-admin.py role-users ROLE
     logto-admin.py create-user EMAIL [--name TEXT]
+    logto-admin.py set-password USER
     logto-admin.py ensure-app NAME [--redirect-uri URI]... [--post-logout-uri URI]...
                               [--secret-file PATH]
     logto-admin.py set-redirects APP [--redirect-uri URI]... [--post-logout-uri URI]...
@@ -39,7 +40,11 @@ USER is a Logto user id, primary email or username. ROLE is a role name (a
 User role). role-users prints the primary email of each user holding ROLE,
 one per line, and changes nothing. create-user makes a user with that primary email and no password
 (it signs in with Google or an emailed code), only when no user has the email;
-undo deletes it. APP is an application id or its exact name. ensure-app creates a
+undo deletes it. set-password sets USER's password (PATCH /api/users/ID/password)
+and confirms it with POST /api/users/ID/password/verify. The password is read
+only from LOGTO_USER_PASSWORD (never argv), never printed and never written to
+the ledger; the entry holds the user id only and has no undo (the old password
+is gone). APP is an application id or its exact name. ensure-app creates a
 Traditional web app; given URIs, it also brings an existing app's URIs to
 exactly those. set-redirects replaces the given list and keeps the other one
 (pass both to set both). --secret-file writes the app's default client
@@ -97,7 +102,6 @@ Tests: scripts/tests/test_logto_admin.py, against a fake Management API.
 from __future__ import annotations
 
 import argparse
-import base64
 import datetime
 import json
 import os
@@ -108,138 +112,14 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-RESOURCE = "https://default.logto.app/api"
-PAGE_SIZE = 100
-
-
-class AdminError(Exception):
-    pass
-
-
-class Api:
-    def __init__(self, endpoint: str, app_id: str, app_secret: str) -> None:
-        self.endpoint = endpoint.rstrip("/")
-        self._app_id = app_id
-        self._app_secret = app_secret
-        self._token: str | None = None
-
-    def _send(self, req: urllib.request.Request) -> tuple[int, dict, object]:
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                raw = resp.read()
-                status, headers = resp.status, dict(resp.headers)
-        except urllib.error.HTTPError as err:
-            raw = err.read()
-            status, headers = err.code, dict(err.headers or {})
-        except urllib.error.URLError as err:
-            raise AdminError(f"cannot reach {self.endpoint}: {err.reason}") from None
-        body: object = None
-        if raw:
-            try:
-                body = json.loads(raw)
-            except ValueError:
-                body = raw.decode(errors="replace")[:200]
-        return status, headers, body
-
-    def token(self, resource: str = RESOURCE, scope: str = "all") -> dict:
-        """POST /oidc/token, client_credentials. Returns the response minus the token."""
-        basic = base64.b64encode(
-            f"{urllib.parse.quote(self._app_id, safe='')}:"
-            f"{urllib.parse.quote(self._app_secret, safe='')}".encode()
-        ).decode()
-        data = urllib.parse.urlencode(
-            {"grant_type": "client_credentials", "resource": resource, "scope": scope}
-        ).encode()
-        req = urllib.request.Request(
-            f"{self.endpoint}/oidc/token",
-            data=data,
-            method="POST",
-            headers={
-                "Authorization": f"Basic {basic}",
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-        )
-        status, _, body = self._send(req)
-        if status != 200 or not isinstance(body, dict) or "access_token" not in body:
-            detail = (
-                body.get("error_description") or body.get("error")
-                if isinstance(body, dict)
-                else body
-            )
-            raise AdminError(f"token request failed: HTTP {status}: {detail}")
-        self._token = body["access_token"]
-        return {k: v for k, v in body.items() if k != "access_token"}
-
-    def call(self, method: str, path: str, body: object = None, ok=(200, 201, 204)):
-        if self._token is None:
-            self.token()
-        data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(
-            f"{self.endpoint}{path}",
-            data=data,
-            method=method,
-            headers={
-                "Authorization": f"Bearer {self._token}",
-                "Content-Type": "application/json",
-            },
-        )
-        status, headers, out = self._send(req)
-        if status not in ok:
-            msg = out.get("message") if isinstance(out, dict) else out
-            code = (
-                f" ({out['code']})" if isinstance(out, dict) and out.get("code") else ""
-            )
-            raise AdminError(f"{method} {path}: HTTP {status}{code}: {msg}")
-        return status, headers, out
-
-    def list_all(self, path: str) -> list:
-        items: list = []
-        page = 1
-        sep = "&" if "?" in path else "?"
-        while True:
-            _, headers, out = self.call(
-                "GET", f"{path}{sep}page={page}&page_size={PAGE_SIZE}"
-            )
-            if not isinstance(out, list):
-                raise AdminError(f"GET {path}: expected a list")
-            items.extend(out)
-            total = next(
-                (v for k, v in headers.items() if k.lower() == "total-number"), None
-            )
-            if len(out) < PAGE_SIZE or (total is not None and len(items) >= int(total)):
-                return items
-            page += 1
-
-
-class Ledger:
-    def __init__(self, path: Path) -> None:
-        self.path = path
-
-    def entries(self) -> list[dict]:
-        if not self.path.exists():
-            return []
-        return [
-            json.loads(line)
-            for line in self.path.read_text().splitlines()
-            if line.strip()
-        ]
-
-    def append(self, entry: dict) -> int:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        n = len(self.entries()) + 1
-        entry = {"n": n, "at": now(), **entry}
-        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        with os.fdopen(fd, "a") as fh:
-            fh.write(json.dumps(entry, sort_keys=True) + "\n")
-        return n
-
-
-def now() -> str:
-    return datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def say(msg: str) -> None:
-    print(msg, flush=True)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from logto_core import (  # noqa: E402
+    RESOURCE,
+    AdminError,
+    Api,
+    Ledger,
+    say,
+)
 
 
 def one(items: list, what: str, key: str, value: str) -> dict | None:
@@ -391,6 +271,21 @@ def cmd_create_user(api: Api, ledger: Ledger, args) -> None:
         say(f"user {user['id']}: exists")
     else:
         say(f"user {user['id']}: created, ledger #{n}")
+
+
+def cmd_set_password(api: Api, ledger: Ledger, args) -> None:
+    password = os.environ.get("LOGTO_USER_PASSWORD", "")
+    if not password:
+        raise AdminError(
+            "LOGTO_USER_PASSWORD must be set (the password is never taken from argv)"
+        )
+    user = find_user(api, args.user)
+    path = f"/api/users/{user['id']}/password"
+    api.call("PATCH", path, {"password": password})
+    # Logto answers 204 for a match and 422 for a mismatch; a set that did not take must fail.
+    api.call("POST", f"{path}/verify", {"password": password})
+    n = ledger.append({"action": "set-password", "user": {"id": user["id"]}})
+    say(f"user {user['id']}: password set and verified, ledger #{n} (no undo)")
 
 
 def patch_redirects(api: Api, ledger: Ledger, app: dict, redirect, post_logout) -> None:
@@ -1189,6 +1084,11 @@ def parser() -> argparse.ArgumentParser:
     c = sub.add_parser("create-user", help="create a passwordless user, if missing")
     c.add_argument("email", help="primary email")
     c.add_argument("--name", help="display name")
+    sp = sub.add_parser(
+        "set-password",
+        help="set a user's password from LOGTO_USER_PASSWORD, then verify it",
+    )
+    sp.add_argument("user", help="user id, primary email or username")
     for name, target, helptext in (
         ("ensure-app", "name", "get-or-create a Traditional web app"),
         ("set-redirects", "app", "replace an app's redirect URIs"),
@@ -1304,6 +1204,7 @@ COMMANDS = {
     "assign-role": cmd_assign_role,
     "role-users": cmd_role_users,
     "create-user": cmd_create_user,
+    "set-password": cmd_set_password,
     "ensure-app": cmd_ensure_app,
     "ensure-resource": cmd_ensure_resource,
     "ensure-m2m-app": cmd_ensure_m2m_app,

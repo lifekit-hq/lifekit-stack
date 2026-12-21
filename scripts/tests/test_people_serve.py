@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 import fakeserver
 import yaml
-from test_logto_admin import APP_ID, APP_SECRET, TOKEN, FakeLogto, handler_for
+from logto_fake import APP_ID, APP_SECRET, TOKEN, FakeLogto, handler_for
 from test_people import (  # noqa: F401 - tls_ctx is a fixture
     PASSWORD,
     FakeSmtp,
