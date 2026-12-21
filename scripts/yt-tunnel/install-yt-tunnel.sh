@@ -6,7 +6,7 @@
 #   yt-relay.service   allow-list SOCKS5 relay (yt-relay.py) on the docker
 #                      bridge address; the only thing the skill talks to
 #
-# Run as the admin account that owns the ssh alias (ADMIN_USER, README "VPS
+# Run as the admin account that owns the ssh alias (ADMIN_USER, docs/stack-reference.md "VPS
 # users"), on the VPS host, from the repo checkout. User scope only: no sudo, nothing under /etc. Idempotent: a
 # unit is rewritten only when its rendered text changed, and restarted then.
 #

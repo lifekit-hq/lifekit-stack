@@ -1,0 +1,29 @@
+name: Health
+
+# Calls the shared health.yml (REPO-STANDARD.md A1 community profile and A9 OpenSSF Scorecard).
+# Scorecard publishes only from a run on the default branch, and the community profile is read as
+# GitHub sees the repository, so this runs on main, weekly and on demand, never on a pull request.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 1" # Mondays 05:23 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  health:
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: read
+      pull-requests: read
+    uses: lifekit-hq/.github/.github/workflows/health.yml@v4
