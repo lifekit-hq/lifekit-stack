@@ -587,14 +587,22 @@ agent to take it from a returned `appUrl`.
 **The ledger-pulse gate.** The row is gated by a trigger script, so a run with nothing to do costs
 no model turn (the token-cost audit, `docs/token-cost-audit.md`: about 0.44 USD a run, most runs ending in
 `NO_REPLY`). `scripts/finance-pulse-gate/gate.js` is stored in the row and runs
-`pulse_gate.py check` in the gateway; that read-only check calls two finance-sentry MCP tools
+`pulse_gate.py check` in the gateway; that read-only check calls two finance-sentry MCP tools, plus the payday line's one below,
 (`get_pending_companion_events` with held events included, `get_sync_health`) with the gateway's
 `FINANCE_SENTRY_MCP_TOKEN`, and acknowledges or records nothing. It wakes the agent when the run starts at
 or before 09:22 Europe/Dublin (the checklist's coverage-memo step, and the Sunday weekly digest), when any
 companion event is pending, or when an account provider's last good sync is over 24h old; otherwise the
 row fires nothing and leaves no run history. A fault (finance-sentry down, token
 refused) throws, so the row shows the error and its failure alert fires. What the agent does on a run is
-unchanged: the checklist is still its whole task list. `scripts/ensure-finance-pulse.sh` installs the two
+unchanged: the checklist is still its whole task list.
+
+**The payday line.** On the morning slot of the month's last working day (weekends counted, holidays not), the
+check also calls `get_cashflow_report` and adds `payday: Cash buffer: ...` to its wake reasons; the checklist's
+step 8 sends it with any call parked until payday. The target is 3 times the median outflow of the last three
+complete months with no coverage gap: all outflow, since finance-sentry has no essential split, and no progress,
+since it reports no savings balance. To print the line by hand on any day:
+`docker exec openclaw-openclaw-gateway-1 python3 /home/node/.openclaw/gates/ledger-pulse/pulse_gate.py payday`.
+`scripts/ensure-finance-pulse.sh` installs the two
 gate files to `/srv/openclaw/config/gates/ledger-pulse/` and sets the row's `--trigger-script`, only when
 the stored script differs; the same script converges the row's failure alert (`--failure-alert
 --failure-alert-after 1 --failure-alert-mode announce --failure-alert-channel telegram
