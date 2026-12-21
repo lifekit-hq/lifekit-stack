@@ -28,9 +28,9 @@ def test_fleet_issue_runs_on_an_injected_age_key_with_no_key_file(fleet):  # noq
 
 
 def test_fleet_issue_works_from_a_private_copy_of_the_script(
-    fleet,
+    fleet,  # noqa: F811
     tmp_path,
-    monkeypatch,  # noqa: F811
+    monkeypatch,
 ):
     """The checkout is the working folder, not the folder of the script."""
     lone = tmp_path / "private" / "fleet-agent.sh"
