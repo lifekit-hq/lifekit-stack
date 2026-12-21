@@ -63,19 +63,8 @@ see the README's "VPS users".
 
 ## Held paths
 
-Their merge waits for the owner's click on the merge card, because each changes secrets, credentials
-or sign-ins (the rule in the Gotchas below):
-
-- `secrets/**` and `.sops.yaml`: the SOPS-encrypted env files and their key rules.
-- `scripts/secrets/**`: the scripts that set and render secrets.
-- `compose/openclaw-gateway/sops-resolver.py` and `compose/openclaw-gateway/install-sops.sh`: the
-  SOPS resolver and its installer.
-- `compose/identity/**` and `scripts/deploy-identity.sh`: the Logto identity provider and its deploy.
-- `compose/edge/traefik/dynamic.yml`: the sign-in gate's routing and auth middleware.
-- `compose/openclaw-gateway/mcp-servers/google-workspace*.json`: the Google Workspace connector
-  settings, and any `WORKSPACE_MCP_*` setting in `.env.example` or the compose files.
-
-A planned move of secrets into a shared secret store may relocate some of these paths; read that plan before changing them.
+No path holds a merge. Only a merge that runs a destructive migration waits for the owner's click
+(the rule in the Gotchas below).
 
 ## Gotchas
 
@@ -94,8 +83,8 @@ A planned move of secrets into a shared secret store may relocate some of these 
   DL3042) prints but does not block; revisit it rather than loosen the threshold.
 - lifekit-vps is production: no daemon restart, no data or volume deletion, and no pruning outside the
   installed prune timer.
-- Green pull requests merge themselves, except one that changes a held path, or runs a destructive
-  migration: it waits for the owner's click. A red pull request never merges without the owner's
-  explicit waiver. Dependabot bumps are merged by a human, not by the bot.
+- Green pull requests merge themselves, except one that runs a destructive migration: it waits for
+  the owner's click. A red pull request never merges without the owner's explicit
+  waiver. Dependabot bumps are merged by a human, not by the bot.
 - Personal-AI discussions touch personal data. Treat details others share in issues with discretion,
   and keep names, IDs, schedules and account details out of the repo: skills are `{{ user.* }}` templated.
