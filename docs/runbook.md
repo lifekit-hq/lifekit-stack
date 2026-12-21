@@ -2564,7 +2564,7 @@ reversible and confirm the same reply carries a receipt id and no "saved for lat
 
 #### Standing intents carry an end date
 
-Every standing intent Kit or Ledger creates ("when X comes up, remind me", the `intent` tool) has
+Every standing intent Kit or Ledger creates ("when X comes up in our chat, remind me", the `intent` tool) has
 an end date, so nothing self-started runs forever (issue #698). Kit and Ledger carry the persona
 block "Standing intents: every one has an end date": the agent passes `expiresAt` on every create,
 using the date the owner gave or, when none was given, 90 days from creation (the default picked in
@@ -2574,6 +2574,12 @@ its maintenance moves the row to `expired`). Renewing is one line to the agent t
 intent, "renew <intent> [until <date>]": the `intent` tool has no update action, so the agent
 creates it again with the same description, triggers and scope and the new date, then cancels the
 old one if it is still active.
+
+**What fires one:** a chat message only. OpenClaw matches intents on user-triggered turns that
+have a channel, by keyword (every word of at least one trigger must be in the message, as whole
+words). Scheduled runs (the mail reader, the today brief, Ledger's pulse) and webhooks never reach
+the matcher, so new mail, a calendar entry or a finance event fires nothing, and there is no bridge
+to it. An intent's default scope is the chat channel and the sender that created it.
 
 - **One source:** `defaults/agents/shared/standing-intents.md`, between its
   `lifekit:standing-intents` marker lines, spliced by `scripts/ensure-dev-problem-block.sh` into

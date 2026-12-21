@@ -272,6 +272,15 @@ if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
   done
 fi
 
+# The Sunday review's intents line runs this script from Kit's workspace: the
+# gateway cannot see the repo, and a scheduled run cannot call the `intent` tool.
+# Copied on every deploy so the box never keeps a stale hand-copied version.
+if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
+  mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scripts"
+  install -m 0755 "${REPO_DIR}/scripts/standing-intents/ending.py" \
+    "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scripts/standing-intents-ending.py"
+fi
+
 # ─── memory-audit: sync cron assets to the gateway workspace ─────────────────
 #
 # The weekly `memory_vault_audit` cron runs INSIDE the gateway container from

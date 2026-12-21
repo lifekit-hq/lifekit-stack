@@ -1238,6 +1238,17 @@ def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
     ]
 
 
+def test_prepare_installs_the_sunday_intents_script_into_kits_workspace(env, tmp_path):
+    # The Sunday review (LIS-158 part standing-intents) runs it from the workspace.
+    workspace = tmp_path / "no-config/agents/kit/workspace"
+    workspace.mkdir(parents=True)
+    r = run_phases(env, ["prepare"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    installed = workspace / "scripts/standing-intents-ending.py"
+    assert installed.read_bytes() == (REPO / "scripts/standing-intents/ending.py").read_bytes()
+    assert installed.stat().st_mode & 0o777 == 0o755
+
+
 def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path):
     # post_up waits 30s for Telegram; the stub makes it instant.
     stub(Path(env["PATH"].split(":")[0]) / "sleep", "#!/bin/sh\nexit 0\n")

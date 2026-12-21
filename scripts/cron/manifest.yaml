@@ -221,7 +221,9 @@ jobs:
       model: "{{cron_model}}"
 
   # The owner's prompt: the repo owns its first step, the gym sessions done and
-  # the food averages against the health page's declared targets.
+  # the food averages against the health page's declared targets, and one marked
+  # block: the line of standing intents that end within 7 days, read by
+  # scripts/standing-intents/ending.py (deploy installs it).
   - name: sunday-review
     create: false
     turn:
@@ -231,6 +233,10 @@ jobs:
         fixes:
           - replace:
               - {line: "1. Food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
+      message_block:
+        start: <<STANDING-INTENTS
+        end: STANDING-INTENTS>>
+        text: {file: scripts/cron/messages/sunday-review-intents-block.md}
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
