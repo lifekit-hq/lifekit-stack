@@ -632,8 +632,9 @@ them as `lifekit` with `python3 scripts/cron/reconcile.py apply` (`--check` firs
 every Kit row. No heartbeat runs (2026.11.9 retired the key;
 the finance pulse is the gated `ledger-pulse` row above), so it makes no model call.
 
-**Gates for the scheduled mail jobs.** Like `ledger-pulse`, the doc-door scan and the needs-you mail
-reader are gated by a trigger script, so a tick with nothing to do starts no model turn and leaves no run history. Both
+**Gates for the scheduled mail jobs.** Like `ledger-pulse`, the doc-door scan is gated by a trigger script,
+so a tick with nothing to do starts no model turn and leaves no run history; the needs-you mail reader has a gate of the
+same kind that its row does not use yet. Both
 gates only ask `door.py` in the reader agent's workspace (`scripts/doc-door-gate/scan.js` runs `door.py check`,
 `mail.js` runs `door.py mail-check`; each is one read-only mail search, nothing filed, converted or reported). `check` wakes the
 scan when a document waits for its report, a Drive filing or report copy is pending, or the search shows a message
@@ -641,8 +642,9 @@ the scan has not seen; `mail-check` wakes the reader when the reader's own searc
 fails or an answer they cannot read, so a fault never silences the job. A skipped reader tick would make the digest read "the mail
 read has not run": `mail-check` stamps its last empty check for `door.py mail-idle` to print, but the digest prompt does not read
 it, so gating the reader also needs that idle rule added to the prompt. The deploy installs
-`scan.js` (`ensure-doc-door.sh`); `mail.js` becomes the reader row's trigger only when `scripts/cron/manifest.yaml` moves that row to the
-reader agent ("Inference accounts" under the needs-you digest), with its install entry; until then the row runs every tick, ungated. Check one idle and one busy tick: `openclaw cron run <id> --expect-final --json`. **Undo:**
+`scan.js` (`ensure-doc-door.sh`). The mail reader row runs as the reader agent but declares no trigger, so it runs every
+tick; gating it is a change to `scripts/cron/manifest.yaml`: `mail.js` as the row's trigger, with its install entry,
+and that idle rule in the digest prompt. Check one idle and one busy tick: `openclaw cron run <id> --expect-final --json`. **Undo:**
 `openclaw cron edit <id> --clear-trigger`, and revert the script change.
 
 **Lanes for market signals.** finance-sentry delivers a severe intraday move (a held name moving 2x its alert bar) immediately by wake; routine `MarketStructure` and `NewsCluster` signals are held and batched into the three-times-a-day `ledger-pulse`, step 1 of `scripts/finance-pulse.md`.
@@ -1692,7 +1694,7 @@ parts still post.
 
 **Inference accounts.** Every declared row runs on the bare cron model (`anthropic/claude-sonnet-5-5`, no `@<account>` suffix), so it picks its account like a chat turn of its agent: the subscription runtime. The seven rows that were pinned to the Console key's account (`today-brief`, `needs-you-mail-reader`, `needs-you-digest`, `ledger-opportunity`, `ledger-pulse`, `sunday-review`, `evening-plan-note`) were moved to the bare model before the key and the agents' `anthropic:api-key` profiles were removed. A row still pinned to a profile that no longer exists stops before inference (OpenClaw 2026.12.14), so the reconciler's `--check` reports a row that reads `<cron model>@anthropic:api-key` as drift on its model, and `apply` sets it bare. Changing a row's model drops any account it was bound to, so a bare row can move to an agent that holds no profile.
 
-The mail reader stays on Kit; moving it to the reader is a manifest change, as the comment in `scripts/cron/manifest.yaml` says.
+The mail reader is declared on the reader agent, which holds no account profile; the bare model is what lets it run there ("Reader agent", step 4).
 
 `scripts/cron/manifest.yaml` declares the mail reader and the digest, and `python3 scripts/cron/reconcile.py apply`
 (as `lifekit`, from `/srv/lifekit-stack`) converges them; its `--check`, run by every
@@ -2809,8 +2811,7 @@ lifekit-stack#687).
 ### Reader agent
 
 The `reader` agent is the one agent that reads untrusted text: new mail and the documents
-attached to it. Both reading crons run as it - `doc-door` and `needs-you-mail-reader` (once its manifest
-move lands, step 4 below) - so a
+attached to it. Both reading crons run as it - `doc-door` and `needs-you-mail-reader` - so a
 hostile message or document meets an agent that holds no write, send, web or delegation tool,
 not Kit, which does (decided in #528, built in #556). It runs only from those two cron jobs: no
 channel is bound to it, nothing chats with it, and no other agent can reach it.
@@ -2887,13 +2888,13 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
    re-run changes nothing) and the reader's allowlist is exactly the door script
    ("Agent declarations check").
 4. `scripts/ensure-skills.sh` installs the skill into the reader's workspace (its manifest row), then
-   `scripts/ensure-doc-door.sh` moves the `doc-door` job to the reader. `needs-you-mail-reader` stays on Kit as `scripts/cron/manifest.yaml`
-   declares it (the digest stays on Kit too); moving it to the reader is a manifest change, applied
-   with `python3 scripts/cron/reconcile.py apply`. Both rows run on the bare cron model, which needs
+   `scripts/ensure-doc-door.sh` moves the `doc-door` job to the reader. `scripts/cron/manifest.yaml` declares
+   `needs-you-mail-reader` on the reader too (the digest stays on Kit), and
+   `python3 scripts/cron/reconcile.py apply` moves it there. Both rows run on the bare cron model, which needs
    no account profile on the reader (see "Inference accounts" under the needs-you digest).
    `ensure-doc-door.sh` exits 1 if the live row's `agentId`, `toolsAllow` or delivery differs.
 5. Verify the move: `openclaw agents list --bindings` (reader, `bindings: 0`);
-   `openclaw cron list --all --json` - `doc-door` and `needs-you-mail-reader` (once moved, step 4) show `agentId: reader`
+   `openclaw cron list --all --json` - `doc-door` and `needs-you-mail-reader` show `agentId: reader`
    and `payload.toolsAllow` `exec` / the two Gmail reads; `openclaw approvals get --json` - the
    reader's allowlist is the door path and nothing else.
 6. Run both jobs once: `openclaw cron run <id> --expect-final --json`. `doc-door` ends `No new documents.`

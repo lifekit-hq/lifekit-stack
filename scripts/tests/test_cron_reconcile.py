@@ -592,7 +592,8 @@ def test_the_repo_manifest_lists_every_row_with_its_agent(tmp_path):
     assert len(names) == len(set(names))
     assert HAND_MADE <= set(names)
     agents = {r[0]: r[2] for r in rows}
-    assert agents["needs-you-mail-reader"] == "kit"
+    # Both rows that read untrusted mail run as the reader agent (issue 528).
+    assert agents["needs-you-mail-reader"] == "reader"
     assert agents["doc-door"] == "reader"
     assert agents["ledger-pulse"] == ""
 
@@ -645,8 +646,8 @@ def test_both_needs_you_rows_are_created_on_an_empty_store(tmp_path):
 
 
 def test_a_mail_gate_declared_on_the_reader_row_is_held_to_mail_js(tmp_path):
-    # The repo declares the row ungated until it moves to the reader agent. With
-    # that move declared, a live gate that is not the repo's mail.js is drift.
+    # The repo declares the reader row ungated. With a gate declared on it, a
+    # live gate that is not the repo's mail.js is drift.
     declared = yaml.safe_load(reconcile.MANIFEST.read_text())
     (row,) = [j for j in declared["jobs"] if j["name"] == "needs-you-mail-reader"]
     path = "gates/needs-you-mail/mail.js"
