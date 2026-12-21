@@ -320,3 +320,65 @@ def test_the_install_skips_a_box_without_kit(tmp_path):
     (tmp_path / "config").mkdir()
     r = skill_install.install(tmp_path, "needs-you", tmp_path / "config")
     assert r.returncode == 0 and "skip, no workspace for agent kit" in r.stdout
+
+
+REPLY = {
+    "message_id": "18f3a0b1c2d3e4f5",
+    "thread_id": "18f3a0b1c2d3e4a9",
+    "address": "ana@example.com",
+    "sender": "Ana",
+    "subject": "Lease `id` $(touch pwned) \"Friday\"",
+    "proposed": "Friday works. // See you then.",
+}
+
+
+def run_reply(tmp_path, payload):
+    env = dict(os.environ, NEEDS_YOU_DIR=str(tmp_path / "needs-you"))
+    p = subprocess.run(
+        [sys.executable, str(SCRIPT), "reply"],
+        env=env,
+        input=payload if isinstance(payload, str) else json.dumps(payload),
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    return p.returncode, json.loads(p.stdout)
+
+
+def test_reply_opens_a_send_skip_entry_and_keeps_shell_text_inert(tmp_path):
+    rc, r = run_reply(tmp_path, REPLY)
+    assert rc == 0 and r["id"] == "reply-18f3a0b1c2d3e4f5"
+    (e,) = json.loads((tmp_path / "needs-you/open.json").read_text())
+    assert e["options"] == ["Send", "Skip"] and e["origin"] == "main"
+    assert e["ask"] == (
+        'Reply to Ana — Lease `id` $(touch pwned) "Friday"? '
+        "Proposed reply: Friday works. // See you then."
+    )
+    assert e["context"] == (
+        "ref: msg=18f3a0b1c2d3e4f5 thread=18f3a0b1c2d3e4a9 to=ana@example.com"
+    )
+    assert not (tmp_path / "pwned").exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"message_id": "x; rm -rf /"},
+        {"thread_id": "$(id)"},
+        {"address": "ana@example.com' --option 'x"},
+        {"address": "a@b.com, c@d.com"},
+        {"proposed": " "},
+    ],
+)
+def test_reply_refuses_ids_and_addresses_that_are_not_plain(tmp_path, change):
+    rc, r = run_reply(tmp_path, dict(REPLY, **change))
+    assert rc == 1 and not r["ok"]
+    assert not (tmp_path / "needs-you/open.json").exists()
+
+
+def test_reply_proposes_a_mail_once_even_after_it_is_closed(tmp_path):
+    assert run_reply(tmp_path, REPLY)[0] == 0
+    assert run_reply(tmp_path, REPLY)[0] == 1
+    run(tmp_path, "close", "--id", "reply-18f3a0b1c2d3e4f5", "--answer", "Skip")
+    rc, r = run_reply(tmp_path, REPLY)
+    assert rc == 1 and "already proposed" in r["error"]
