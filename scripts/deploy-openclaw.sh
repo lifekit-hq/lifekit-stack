@@ -11,7 +11,8 @@
 #              the gateway and migrate its state with the new image
 #   up         move the services out of the platform project (once), check each
 #              Workspace connector holding a grant has its account and client, then
-#              `up -d` the openclaw project
+#              `up -d` the openclaw project and recreate a service whose declared
+#              config file changed
 #   configure  install the declared state-dir plugins, apply
 #              compose/openclaw-gateway/platform.patch.json, then reload and
 #              audit the gateway's SOPS-backed secrets

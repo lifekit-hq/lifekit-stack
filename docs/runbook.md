@@ -225,7 +225,9 @@ or stored secret and about 100 MiB of RAM.
 - **Upkeep.** Upstream publishes a dated image tag per build and Dependabot
   does not track it: bump the tag by hand when a search engine starts failing
   or every few months, and keep the README's OpenClaw services table in step.
-  A deploy recreates only `searxng` for a tag bump.
+  A deploy recreates only `searxng` for a tag bump, and for an edit to its
+  settings, which its `lifekit.config-files` label declares
+  (`recreate_on_config_change` in `scripts/lib/deploy-common.sh`).
 
 Checks (gateway container `openclaw-openclaw-gateway-1`):
 

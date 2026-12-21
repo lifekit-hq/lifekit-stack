@@ -349,7 +349,8 @@ if ! docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --build 
 fi
 rm -f "${UP_LOG}"
 # Each project's `up` below is followed by the same one-time recreate of the
-# containers created before the daemon's log opts (lib/deploy-common.sh).
+# containers created before the daemon's log opts, and by the recreate of a
+# service whose declared config file changed (lib/deploy-common.sh).
 stack_compose() { docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" "$@"; }
 STACK_PROJECT="$(stack_compose config --format json \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
