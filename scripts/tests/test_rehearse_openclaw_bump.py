@@ -285,13 +285,19 @@ def rig(tmp_path):
 
 def plugin_list(**versions):
     """A `plugins list --json` answer: codex, then the declared state-dir plugins."""
-    return json.dumps(
-        {
-            "plugins": [
-                {"id": pid, "enabled": True, "origin": "global", "version": v}
-                for pid, v in versions.items()
-            ]
-        }
+    # The real CLI writes log lines on stdout before the list.
+    log = json.dumps({"time": "2026-12-20T00:00:00.000+00:00", "skills": ["github"]})
+    return (
+        log
+        + "\n"
+        + json.dumps(
+            {
+                "plugins": [
+                    {"id": pid, "enabled": True, "origin": "global", "version": v}
+                    for pid, v in versions.items()
+                ]
+            }
+        )
     )
 
 
@@ -698,6 +704,13 @@ def test_plugin_off_core_after_update_is_red(rig):
     assert updates and all("@openclaw/codex@2026.9.5" in c for c in updates)
     assert "plugins still off core 2026.9.5: codex 2026.6.8" in out.stderr
     assert "red because: plugins-off-core" in out.stderr
+
+
+def test_a_plugin_list_unreadable_after_the_update_is_red(rig):
+    stale = plugin_list(**{**AT_CORE, "codex": "2026.6.8"})
+    out = run(rig, extra_env={"STUB_PLUGINS": stale, "STUB_PLUGINS_AFTER": "not json"})
+    assert out.returncode != 0
+    assert "plugin-list-unreadable" in out.stderr
 
 
 def test_a_state_plugin_left_off_core_is_installed_at_core_before_the_second_pass(

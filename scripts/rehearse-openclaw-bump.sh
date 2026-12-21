@@ -430,18 +430,10 @@ for p in paths[:200]:
 PY
 }
 
+# Fails when the CLI's output holds no plugin list.
 plugin_mismatches() {
-  oc_copy plugins list --json 2>/dev/null | python3 -c '
-import json, re, sys
-core = sys.argv[1]
-items = json.load(sys.stdin)
-items = items if isinstance(items, list) else items.get("plugins", [])
-for p in items:
-    if not p.get("enabled"): continue
-    v = str(p.get("version") or "")
-    if p.get("origin") not in ("bundled", "global") or not re.match(r"^\d{4}\.\d+\.\d+", v): continue
-    if v != core: print(p["id"], v)
-' "${CORE_VER}" || true
+  oc_copy plugins list --json 2>/dev/null \
+    | python3 "${REPO}/scripts/openclaw-state-plugins.py" --off-core "${CORE_VER}"
 }
 
 write_summary() {
@@ -647,7 +639,10 @@ else
   ((START_RC == 0)) || RED+=("gateway-start-failed")
 
   say "asserting official plugins match core ${CORE_VER}"
-  MISMATCH="$(plugin_mismatches)"
+  if ! MISMATCH="$(plugin_mismatches)"; then
+    RED+=("plugin-list-unreadable")
+    MISMATCH=""
+  fi
   if [[ -n "${MISMATCH}" ]]; then
     P_FALLBACK="$(grep -c . <<<"${MISMATCH}")"
     while read -r pid pver; do
@@ -657,7 +652,10 @@ else
       # pinned core, so a bump rehearsed after the next release lands stays off core.
       oc_copy plugins update "@openclaw/${pid}@${CORE_VER}" >>"${DEST}/doctor-fix.log" 2>&1 || true
     done <<<"${MISMATCH}"
-    MISMATCH="$(plugin_mismatches)"
+    if ! MISMATCH="$(plugin_mismatches)"; then
+      RED+=("plugin-list-unreadable")
+      MISMATCH=""
+    fi
     if [[ -n "${MISMATCH}" ]]; then
       P_OFFCORE="$(grep -c . <<<"${MISMATCH}")"
       say "plugins still off core ${CORE_VER}: ${MISMATCH//$'\n'/, }"
