@@ -172,16 +172,23 @@ def test_the_account_address_is_never_printed():
     )
 
 
-def test_cli_log_lines_around_the_report_are_skipped():
-    raw = (
-        "[plugins] loaded {diagnostics-otel}\n"
-        + report([LEGACY_ROW])
-        + "\n[gateway] closed {code: 1000}\n"
+def test_the_setup_token_is_the_only_plaintext_accepted_in_the_shared_store():
+    anthropic_default_there = {
+        **SHARED_SETUP_TOKEN,
+        "jsonPath": "profiles.anthropic:default.key",
+        "message": "Auth profile API key is stored as plaintext.",
+        "profileId": "anthropic:default",
+    }
+    r = run(report([SHARED_SETUP_TOKEN, anthropic_default_there]))
+    assert r.returncode == 1
+    assert (
+        "- [PLAINTEXT_FOUND] state/openclaw.sqlite:profiles.anthropic:default.key NOT ACCEPTED"
+        in r.stdout
     )
-    assert run(raw).returncode == 0
 
 
-def test_output_without_a_report_is_its_own_failure():
-    r = run("Gateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED)\n")
+def test_an_audit_that_printed_no_report_is_its_own_failure():
+    # `docker compose exec` puts its own errors on stderr, so the helper sees empty stdout.
+    r = run("")
     assert r.returncode == 2
     assert "no audit report" in r.stdout

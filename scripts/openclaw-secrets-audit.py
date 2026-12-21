@@ -69,17 +69,12 @@ def accepted_by(finding: dict) -> dict | None:
 
 
 def read_report(raw: str) -> dict | None:
-    decoder = json.JSONDecoder()
-    pos = raw.find("{")
-    while pos != -1:
-        try:
-            obj, end = decoder.raw_decode(raw, pos)
-        except json.JSONDecodeError:
-            pos = raw.find("{", pos + 1)
-            continue
-        if isinstance(obj, dict) and isinstance(obj.get("findings"), list):
-            return obj
-        pos = raw.find("{", end)
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(obj, dict) and isinstance(obj.get("findings"), list):
+        return obj
     return None
 
 
