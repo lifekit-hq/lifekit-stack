@@ -520,51 +520,16 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
   # @latest: npm's latest runs ahead of the pinned core), and flag the deploy
   # otherwise.
   say "asserting official plugins match core ${BUILT_VER}"
-  # The CLI prints {"time":...} log lines on stdout beside the list, and the
-  # list itself is an object ({registry: {diagnostics: [...]}, plugins: [...]}).
-  # Decode whole top-level values and take the object's "plugins" (or a bare
-  # list of {"id": ...} records); an array inside a log line or in
-  # registry.diagnostics is never the list. An unreadable list queues a failure
-  # instead of reading as "nothing to fix".
-  plugin_list() {
+  # An unreadable list queues a failure instead of reading as "nothing to fix".
+  plugin_mismatches() {
     openclaw_compose \
       run --rm --no-deps -T --entrypoint openclaw openclaw-gateway plugins list --json 2>/dev/null \
-    | python3 -c '
-import json, sys
-text, dec, i = sys.stdin.read(), json.JSONDecoder(), 0
-while i < len(text):
-    if text[i].isspace():
-        i += 1
-        continue
-    try:
-        obj, i = dec.raw_decode(text, i)
-    except ValueError:
-        i = text.find("\n", i) + 1 or len(text)
-        continue
-    if isinstance(obj, dict) and isinstance(obj.get("plugins"), list):
-        obj = obj["plugins"]
-    if isinstance(obj, list) and obj and all(isinstance(p, dict) and "id" in p for p in obj):
-        json.dump(obj, sys.stdout)
-        sys.exit(0)
-sys.exit(1)
-'
+    | python3 "${REPO_DIR}/scripts/openclaw-state-plugins.py" --off-core "${BUILT_VER}"
   }
-  plugin_mismatches() {
-    python3 -c '
-import json, re, sys
-core = sys.argv[1]
-for p in json.load(sys.stdin):
-    if not p.get("enabled"): continue
-    v = str(p.get("version") or "")
-    if p.get("origin") not in ("bundled", "global") or not re.match(r"^\d{4}\.\d+\.\d+", v): continue
-    if v != core: print(p["id"], v)
-' "${BUILT_VER}" <<< "${PLUGINS_JSON}"
-  }
-  if ! PLUGINS_JSON="$(plugin_list)"; then
-    fail_later "plugins list could not be read after the upgrade; official plugin versions and pins not asserted"
-    PLUGINS_JSON="[]"
+  if ! MISMATCH="$(plugin_mismatches)"; then
+    fail_later "plugins list could not be read after the upgrade; official plugin versions not asserted"
+    MISMATCH=""
   fi
-  MISMATCH="$(plugin_mismatches || true)"
   if [[ -n "${MISMATCH}" ]]; then
     while read -r pid pver; do
       [[ -z "${pid}" ]] && continue
@@ -573,11 +538,10 @@ for p in json.load(sys.stdin):
         run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
           plugins update "@openclaw/${pid}@${BUILT_VER}" || true
     done <<< "${MISMATCH}"
-    if ! PLUGINS_JSON="$(plugin_list)"; then
+    if ! MISMATCH="$(plugin_mismatches)"; then
       fail_later "plugins list could not be re-read after the update; versions not asserted"
-      PLUGINS_JSON="[]"
+      MISMATCH=""
     fi
-    MISMATCH="$(plugin_mismatches || true)"
     # An `if`, not `[[ ]] && fail_later`: a false `[[ ]]` as the last command
     # of this block would return 1 and trip set -e.
     if [[ -n "${MISMATCH}" ]]; then
@@ -585,38 +549,6 @@ for p in json.load(sys.stdin):
     fi
   fi
 
-  # The doctor re-pin and `plugins update` leave an install record's spec as
-  # the bare package name, which `security audit` flags as an unpinned npm
-  # spec and which came back after each bump when fixed by hand. A reinstall at
-  # the core's version records the exact spec.
-  plugin_unpinned() {
-    python3 -c '
-import json, re, sys
-for p in json.load(sys.stdin):
-    t = p.get("trust") or {}
-    spec = str(t.get("installSpec") or "")
-    if p.get("enabled") and t.get("installSource") == "npm" and re.fullmatch(r"@openclaw/[a-z0-9-]+", spec):
-        print(spec)
-' <<< "${PLUGINS_JSON}"
-  }
-  UNPINNED="$(plugin_unpinned || true)"
-  while read -r spec; do
-    [[ -z "${spec}" ]] && continue
-    warn "plugin ${spec} has an unpinned install spec; reinstalling at ${BUILT_VER}"
-    openclaw_compose \
-      run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
-        plugins install "${spec}@${BUILT_VER}" --force || true
-  done <<< "${UNPINNED}"
-  if [[ -n "${UNPINNED}" ]]; then
-    if ! PLUGINS_JSON="$(plugin_list)"; then
-      fail_later "plugins list could not be re-read after the reinstall; pins not asserted"
-      PLUGINS_JSON="[]"
-    fi
-    UNPINNED="$(plugin_unpinned || true)"
-    if [[ -n "${UNPINNED}" ]]; then
-      fail_later "plugins with an unpinned install spec after reinstall: ${UNPINNED//$'\n'/, }"
-    fi
-  fi
 else
   say "OpenClaw version unchanged (${BUILT_VER:-unknown}); no state migration"
   # The pin only exists for a version change. If the gateway runs an image

@@ -9,6 +9,9 @@ line, # comments). For each declared plugin the list does not hold at version
 scripts/deploy-openclaw.sh installs. Never @latest, which runs ahead of the
 pinned core.
 
+With --off-core <core> instead of <declared> <core>, prints `<id> <version>`
+for each enabled official plugin whose version is not <core>.
+
 Exits 2 when stdin holds no plugin list. An unreadable list must not read as
 "everything installed", nor as "everything missing", which would reinstall
 plugins that are fine.
@@ -23,6 +26,7 @@ list.
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 
@@ -71,15 +75,32 @@ def to_install(
     ]
 
 
+def off_core(records: list[dict], core: str) -> list[str]:
+    out = []
+    for p in records:
+        version = str(p.get("version") or "")
+        if (
+            p.get("enabled")
+            and p.get("origin") in ("bundled", "global")
+            and re.match(r"\d{4}\.\d+\.\d+", version)
+            and version != core
+        ):
+            out.append(f"{p['id']} {version}")
+    return out
+
+
 def main(argv: list[str]) -> int:
     declared_path, core = argv[1], argv[2]
     records = plugin_records(sys.stdin.read())
     if records is None:
         print("no plugin list in the input", file=sys.stderr)
         return 2
-    with open(declared_path) as f:
-        rows = declared(f.read())
-    for line in to_install(records, rows, core):
+    if declared_path == "--off-core":
+        lines = off_core(records, core)
+    else:
+        with open(declared_path) as f:
+            lines = to_install(records, declared(f.read()), core)
+    for line in lines:
         print(line)
     return 0
 

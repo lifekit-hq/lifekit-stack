@@ -295,13 +295,14 @@ array: send the whole list with `openclaw config patch`; `scripts/ensure-intake-
 
 `gateway call tools.effective --params '{"agentId":"kit","sessionKey":"agent:kit:main"}'` reports a tool
 as `unavailable: Not included in the session preview` when no policy excludes it but the tool was not
-created for the preview (`browser`, `canvas`, `web_search`, `image_generate` all read this way for Kit).
+created for the preview (`browser`, `canvas`, `image_generate` all read this way for Kit).
 That is not a verdict on a real turn: `browser` ran in a real Kit turn on `claude-cli` while the preview
 called it unavailable. Read the preview for a policy reason (`excluded`, with the profile or list that
 did it), and prove a tool with one real turn (`openclaw agent --agent kit --session-key agent:kit:probe
 -m ...`).
 
-`web_search` has no OpenClaw provider; see "Claude WebSearch on workspace-confined agents" above.
+Kit's `web_search` is served by SearXNG ("Web search through SearXNG" above). A read of an element the
+page does not have comes back from `browser` as a timeout (openclaw/openclaw#222695).
 
 MCP servers connect on first use: `openclaw mcp status` says "not yet connected" for a server no turn has
 called since the gateway started. One real turn that calls `finance-sentry` `get_sync_health` and
@@ -328,9 +329,8 @@ Findings of `openclaw security audit --deep` that stay, each with its reason:
 - Closed by config: `browser.extensionRelay.allowLegacyAuth: false` (no legacy extension is paired; the
   planned desktop node's browser extension uses v2).
 - Closed by host steps: the stale `codex` and failed `browser-automation` 1.5.0 install records
-  (`openclaw plugins uninstall`), and the current unpinned `diagnostics-prometheus` record (reinstall it
-  as below). On a version bump the deploy's plugin step reinstalls any unpinned official plugin at the
-  core's version and fails the deploy when one stays unpinned; it runs only on a bump.
+  (`openclaw plugins uninstall`), and an unpinned `diagnostics-prometheus` record (a version bump
+  reinstalls the state-dir plugins at the core's version, "Official plugins in the state dir").
 
 ### The diagnostics-prometheus plugin
 
