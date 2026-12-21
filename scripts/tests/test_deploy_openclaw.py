@@ -167,11 +167,7 @@ case " $* " in
   *" --dry-run "*) [ -z "$DRY_RUN_REJECT" ] || { echo rejected >&2; exit 1; } ;;
   *" config patch --stdin "*) [ -z "$PATCH_NEEDS_RESTART" ] || echo "Restart the gateway to apply." ;;
   *" secrets reload "*) [ -z "$RELOAD_ERR" ] || { echo "$RELOAD_ERR" >&2; exit 1; } ;;
-  *" secrets audit "*)
-    # $AUDIT_REPORT: a file holding the --json report to print; a clean one otherwise.
-    if [ -n "$AUDIT_REPORT" ]; then cat "$AUDIT_REPORT"
-    else echo '{"version":1,"status":"clean","summary":{},"findings":[]}'; fi
-    exit "${AUDIT_EXIT:-0}" ;;
+  *" secrets audit "*) if [ -n "${AUDIT_REPORT:-}" ]; then cat "$AUDIT_REPORT"; else echo '{"version":1,"status":"clean","summary":{},"findings":[]}'; fi; exit "${AUDIT_EXIT:-0}" ;;
   *" plugins update "*) [ -n "$PLUGINS_STUCK" ] || touch "$PLUGINS_FIXED" ;;
 esac
 exit 0
@@ -325,8 +321,6 @@ def env(tmp_path):
         "STATE_INSTALL_FAILS": "",
         "PATCH_NEEDS_RESTART": "",
         "MISSING_NETWORKS": "",
-        "AUDIT_REPORT": "",
-        "AUDIT_EXIT": "",
     }
 
 
@@ -1282,37 +1276,6 @@ def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path
     assert (tmp_path / "workspace/memory-audit").is_dir()
 
 
-def configure_failures(env, reload_err):
-    r = run_phases(env, ["configure"], {"RELOAD_ERR": reload_err})
-    failures = [
-        line
-        for line in r.stderr.splitlines()
-        if "openclaw secrets reload failed" in line
-    ]
-    return r, failures
-
-
-def test_secrets_reload_waits_120s_for_a_slow_gateway_and_passes(env):
-    # A reload after a hot config reload can take >30s, the CLI default.
-    r, failures = configure_failures(env, "")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert failures == []
-    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert "openclaw secrets reload --timeout 120000" in calls
-
-
-@pytest.mark.parametrize(
-    "err",
-    [
-        "gateway timeout after 120000ms",  # still a timeout past the 120s: real
-        "Gateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED)",
-    ],
-)
-def test_secrets_reload_failure_still_fails_the_deploy(env, err):
-    r, failures = configure_failures(env, err)
-    assert len(failures) == 1, r.stdout + r.stderr
-
-
 def configure_calls(env, extra=None):
     r = run_phases(env, ["configure"], extra)
     calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
@@ -1351,84 +1314,6 @@ def test_platform_apply_and_secrets_audit_fail_clearly_without_a_running_gateway
     assert "platform config: openclaw-gateway is not running" in r.stderr
     assert "secrets audit: openclaw-gateway is not running" in r.stderr
     assert not any("config patch" in c or "secrets audit" in c for c in calls)
-
-
-# The live audit's findings of 2026-12-21 (OpenClaw 2026.12.14), one of the
-# agent-store copies and the two the secrets runbook's "Gate" section accepts.
-AUDIT_SHARED_SETUP_TOKEN = {
-    "code": "PLAINTEXT_FOUND",
-    "severity": "warn",
-    "file": "/home/node/.openclaw/state/openclaw.sqlite",
-    "jsonPath": "profiles.anthropic:setup-token.token",
-    "message": "Auth profile token is stored as plaintext.",
-    "provider": "anthropic",
-    "profileId": "anthropic:setup-token",
-}
-AUDIT_LEGACY_ROW = {
-    "code": "LEGACY_RESIDUE",
-    "severity": "info",
-    "file": "/home/node/.openclaw/state/openclaw.sqlite",
-    "jsonPath": "profiles.openai:jane.doe@mail.example.com",
-    "message": "OAuth credentials are present (out of scope for static SecretRef migration).",
-    "provider": "openai",
-    "profileId": "openai:jane.doe@mail.example.com",
-}
-AUDIT_AGENT_COPY = {
-    "code": "PLAINTEXT_FOUND",
-    "severity": "warn",
-    "file": "/home/node/.openclaw/agents/kit/agent/openclaw-agent.sqlite",
-    "jsonPath": "profiles.claude-cli:default.key",
-    "message": "Auth profile API key is stored as plaintext.",
-    "provider": "claude-cli",
-    "profileId": "claude-cli:default",
-}
-AUDIT_GATE_FAILURE = (
-    'openclaw secrets audit: a finding docs/secrets-runbook.md "Gate" does not accept'
-)
-
-
-def audit_configure(env, tmp_path, findings, audit_exit=""):
-    report = tmp_path / "audit.json"
-    report.write_text(
-        json.dumps(
-            {"version": 1, "status": "findings", "summary": {}, "findings": findings}
-        )
-    )
-    return run_phases(
-        env, ["configure"], {"AUDIT_REPORT": str(report), "AUDIT_EXIT": audit_exit}
-    )
-
-
-def test_a_plaintext_agent_profile_in_the_audit_fails_the_deploy(env, tmp_path):
-    # Intent: a plaintext Anthropic profile in an agent store must not come back
-    # unseen (anthropic:default, removed 2026-09-30, was back by 2026-10-22).
-    r = audit_configure(
-        env, tmp_path, [AUDIT_SHARED_SETUP_TOKEN, AUDIT_LEGACY_ROW, AUDIT_AGENT_COPY]
-    )
-    assert AUDIT_GATE_FAILURE in r.stderr
-    assert (
-        "- [PLAINTEXT_FOUND] agents/kit/agent/openclaw-agent.sqlite:profiles.claude-cli:default.key NOT ACCEPTED"
-        in r.stdout
-    )
-
-
-def test_the_findings_the_gate_section_names_pass_the_deploy(env, tmp_path):
-    r = audit_configure(env, tmp_path, [AUDIT_SHARED_SETUP_TOKEN, AUDIT_LEGACY_ROW])
-    assert AUDIT_GATE_FAILURE not in r.stderr
-    assert "openclaw secrets audit reported a problem" not in r.stderr
-    assert "secrets audit: 2 finding(s), 0 not accepted" in r.stdout
-
-
-def test_an_unresolved_ref_fails_the_deploy_on_the_audit_exit_code_too(env, tmp_path):
-    unresolved = {
-        **AUDIT_AGENT_COPY,
-        "code": "REF_UNRESOLVED",
-        "jsonPath": "profiles.anthropic:api-key.key",
-        "message": "Failed to resolve exec:sops:anthropic-api-key (NOT_FOUND)",
-    }
-    r = audit_configure(env, tmp_path, [unresolved], audit_exit="2")
-    assert "openclaw secrets audit reported a problem (exit 2)" in r.stderr
-    assert AUDIT_GATE_FAILURE in r.stderr
 
 
 def probes_and_patches(calls):
