@@ -72,15 +72,6 @@ for anything that IS a lifekit product - a project only belongs in
 
 ## Known gaps
 
-- **finance-sentry-gateway** (finance-sentry's own compose project, a census
-  line here that never fails this repo's deploy) fails `logs` between its
-  deploys. Its reverse proxy logs one untraced line per active health probe,
-  about 18 a minute, so after about 17 minutes without traced traffic the last
-  300 lines hold no trace id. It does not log the checker's traced probe. It
-  passes at its own deploy, which checks it right after its own traced
-  requests. The fix belongs in finance-sentry: log the traced probe, or log
-  the proxy's successful health probes below Information.
-
 The one earlier gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its container stays for a restore.
 
 ## What each item checks
