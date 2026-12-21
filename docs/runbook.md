@@ -2782,7 +2782,9 @@ and never messages the owner.
 
 1. Install the timer (daily at 03:30 UTC, `Persistent=true`). It runs as the admin
    account, which reaches the gateway (docker group), the Infinitary app's Inbox
-   (`infinitary-axi`), `gh` and a logged-in Claude Code. Re-running it rewrites the unit:
+   (`infinitary-axi`) and `gh`. Its `claude -p` runs inside the gateway through
+   `scripts/unrouted/gateway-claude.sh`, on the agents' setup token, so the admin
+   account's Claude login is not used. Re-running it rewrites the unit:
    ```bash
    sudo bash /srv/lifekit-stack/scripts/unrouted/install-unrouted.sh
    ```
@@ -2800,9 +2802,10 @@ the extractor, and it must catch the asks the issue names. The repository carrie
 synthetic chats of the same shape, with a stand-in model. The real chats are private and
 stay on the host: the real replay reads the JSONL at `UNROUTED_REPLAY` (default
 `~/.local/share/lifekit-unrouted/replay.jsonl`, `chats.mjs` lines) when it is present and
-`claude` is on PATH:
+`claude` is on PATH, or `UNROUTED_CLAUDE=/srv/lifekit-stack/scripts/unrouted/gateway-claude.sh`
+runs it in the gateway as the check does:
 ```bash
-UNROUTED_REPLAY=<private corpus> .venv/bin/python -m pytest -q scripts/tests/test_unrouted.py -k real
+UNROUTED_CLAUDE=/srv/lifekit-stack/scripts/unrouted/gateway-claude.sh UNROUTED_REPLAY=<private corpus> .venv/bin/python -m pytest -q scripts/tests/test_unrouted.py -k real
 ```
 To try another model, set `UNROUTED_MODEL=<model>` for that run. If a cheaper model passes,
 change `DEFAULT_MODEL`. `haiku` passed on 2026-11-27 (record in the PR for
@@ -7440,7 +7443,7 @@ is the one switch between them:
 | Mode | The `anthropic/*` models run on | Billed to | Auth |
 | --- | --- | --- | --- |
 | `api` | the direct runtime (`agentRuntime.id: openclaw`) | the prepaid Console credit | profile `anthropic:api-key`, a SecretRef to `ANTHROPIC_API_KEY` (`auth.order.anthropic` is exactly that profile) |
-| `subscription` (the default) | the Claude Code runtime (`claude-cli`): OpenClaw launches `claude`, the image's token wrapper around the unmodified binary | the shared Claude account quota | Claude Code's own credential: the one-year setup token `CLAUDE_OAUTH_TOKEN`, which the wrapper puts in `CLAUDE_CODE_OAUTH_TOKEN` for the Claude Code process only (`docs/secrets-runbook.md` "Claude service token"; the stored interactive login only if the token cannot be resolved); `auth.order.anthropic` is empty |
+| `subscription` (the default) | the Claude Code runtime (`claude-cli`): OpenClaw launches `claude`, the image's token wrapper around the unmodified binary | the shared Claude account quota | Claude Code's own credential: the one-year setup token `CLAUDE_OAUTH_TOKEN`, which the wrapper puts in `CLAUDE_CODE_OAUTH_TOKEN` for the Claude Code process only (`docs/secrets-runbook.md` "Claude service token"; with the token unresolved Claude Code is signed out, the gateway's stored login having been signed out on 2026-12-20); `auth.order.anthropic` is empty |
 
 The box runs in `subscription` mode and holds no Console key: the last one answered
 401 from 2026-11-14 and was removed from the gateway file, together with every
@@ -8348,7 +8351,7 @@ Common causes:
 1. **Telegram token rotated** — compare the account's bot token (a SOPS secret, see `docs/secrets.md`) against your BotFather token. Rotate it there, then `openclaw secrets reload`.
 2. **Polling stalled** — `docker compose -p openclaw restart openclaw-gateway`.
 3. **OpenClaw OOM** — `dmesg | grep -i oom`. If yes, scale up the VPS.
-4. **Anthropic auth failing** — `bash /srv/lifekit-stack/scripts/openclaw-auth/auth-mode.sh status` says which mode the box is in and whether the key probe is accepted ("OpenClaw auth mode" above). In `api` mode a `rejected`/`exhausted` probe or a profile disabled for billing means the spend guard flips to `subscription` on its next pass (or run `auth-mode.sh subscription` now); in `subscription` mode check `docker exec openclaw-openclaw-gateway-1 claude auth status --json`: `authMethod` must be `oauth_token` (the setup token); `claude.ai` means the token wrapper fell back to the stored login, whose expiry `credential-expiring` watches, so fix the token source (`docs/secrets-runbook.md` "Claude service token") rather than re-logging in. The key's rotation and the SecretRef refs are in `docs/secrets-runbook.md`, "Claude service token"; `openclaw secrets audit --allow-exec` must show no unresolved ref.
+4. **Anthropic auth failing** — `bash /srv/lifekit-stack/scripts/openclaw-auth/auth-mode.sh status` says which mode the box is in and whether the key probe is accepted ("OpenClaw auth mode" above). In `api` mode a `rejected`/`exhausted` probe or a profile disabled for billing means the spend guard flips to `subscription` on its next pass (or run `auth-mode.sh subscription` now); in `subscription` mode check `docker exec openclaw-openclaw-gateway-1 claude auth status --json`: `authMethod` must be `oauth_token` (the setup token); `loggedIn: false` means the token did not resolve (the gateway has no stored login since 2026-12-20), so fix the token source (`docs/secrets-runbook.md` "Claude service token") rather than re-logging in. The key's rotation and the SecretRef refs are in `docs/secrets-runbook.md`, "Claude service token"; `openclaw secrets audit --allow-exec` must show no unresolved ref.
 
 ## When a skill says "command not found" or "sharp: missing native binary"
 

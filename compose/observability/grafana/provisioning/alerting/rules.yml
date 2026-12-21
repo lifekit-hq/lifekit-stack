@@ -1387,8 +1387,8 @@ groups:
               refId: A
               # 1 when `claude auth status` in the gateway answered but did not
               # report authMethod oauth_token (issue 781): claude-token-wrapper.py
-              # could not resolve the setup token and Claude Code fell back to
-              # the stored login, or has no credential at all. Exported hourly
+              # could not resolve the setup token, and Claude Code has no
+              # credential (the gateway holds no stored login). Exported hourly
               # by lifekit-claude-auth-expiry.timer
               # (scripts/openclaw-auth/claude_auth_expiry.py).
               expr: >-
@@ -1429,11 +1429,11 @@ groups:
           description: >-
             `claude auth status` in the OpenClaw gateway has not reported
             authMethod oauth_token for 10 minutes: claude-token-wrapper.py
-            cannot resolve CLAUDE_OAUTH_TOKEN, so Claude Code runs on the
-            stored interactive login, which lapses about 30 days after `claude
-            auth login` (issue 781), or on no credential at all. Find the
-            wrapper's "setup token unavailable" line in the gateway log and
-            fix the SOPS mount, the gateway age key or the value.
+            cannot resolve CLAUDE_OAUTH_TOKEN, and the gateway holds no stored
+            login (signed out 2026-12-20), so Claude Code is signed out and the
+            agents' Claude Code runs fail (issue 781). Find the wrapper's
+            "setup token unavailable" line in the gateway log and fix the SOPS
+            mount, the gateway age key or the value.
             docs/secrets-runbook.md, "Claude service token".
 
       - uid: credential-expiring
