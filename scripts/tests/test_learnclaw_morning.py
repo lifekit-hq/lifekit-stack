@@ -319,7 +319,9 @@ def test_the_copy_step_mirrors_the_record_and_removes_what_the_pc_dropped(tmp_pa
     mirror.mkdir(parents=True)
     (mirror / "stale.json").write_text("{}")
     unit = render_sync(mirror)
-    post = next(ln for ln in unit.splitlines() if ln.startswith("ExecStartPost=-/usr/bin/rsync"))
+    post = next(
+        ln for ln in unit.splitlines() if ln.startswith("ExecStartPost=-/usr/bin/rsync")
+    )
     body = unit[unit.index(post) :].split("\n", 2)
     cmd = (post + " " + body[1]).removeprefix("ExecStartPost=-").replace("\\", " ")
     cmd = cmd.replace("/var/lib/lifekit/learnharness/data/", f"{data}/")
@@ -485,7 +487,9 @@ def test_the_mirror_copy_carries_the_stamp(tmp_path):
     (data / ".synced-at").write_text("2026-12-07T07:10:03Z\n")
     mirror = tmp_path / "ws/learnharness-mirror"
     mirror.mkdir(parents=True)
-    post = next(ln for ln in unit.splitlines() if ln.startswith("ExecStartPost=-/usr/bin/rsync"))
+    post = next(
+        ln for ln in unit.splitlines() if ln.startswith("ExecStartPost=-/usr/bin/rsync")
+    )
     body = unit[unit.index(post) :].split("\n", 2)
     cmd = (post + " " + body[1]).removeprefix("ExecStartPost=-").replace("\\", " ")
     cmd = cmd.replace("/var/lib/lifekit/learnharness/data/", f"{data}/")
@@ -557,7 +561,9 @@ def test_the_sync_indexes_the_sessions_newest_first_with_missed_answers(tmp_path
     mirror.mkdir(parents=True)
 
     for command in run_post_steps(render_sync(mirror)):
-        command = [c.replace("/var/lib/lifekit/learnharness/data", str(data)) for c in command]
+        command = [
+            c.replace("/var/lib/lifekit/learnharness/data", str(data)) for c in command
+        ]
         subprocess.run(command, check=True)
 
     assert (mirror / "index.md").read_text().splitlines()[2:] == [
