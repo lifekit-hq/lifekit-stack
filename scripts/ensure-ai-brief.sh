@@ -162,9 +162,7 @@ if payload.get("message") != message:
 allow = payload.get("toolsAllow")
 if not isinstance(allow, list) or sorted(allow) != sorted(tools.split(",")):
     bad.append("payload.toolsAllow=" + repr(allow) + ", want exactly " + repr(tools.split(",")))
-# The gateway may record the inference account on the row (model@anthropic:api-key):
-# the same model, so it agrees (scripts/lib/cron-model.sh).
-if payload.get("model") not in (model, model + "@anthropic:api-key"):
+if payload.get("model") != model:
     bad.append("payload.model=" + repr(payload.get("model")) + ", want " + repr(model))
 if job.get("sessionTarget") != "isolated" or job.get("sessionKey"):
     bad.append("session " + repr(job.get("sessionKey") or job.get("sessionTarget")) + ", want isolated")

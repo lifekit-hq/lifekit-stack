@@ -229,14 +229,23 @@ def test_a_changed_message_or_model_is_drift(tmp_path):
     assert state == "drift" and "message" in detail and "model" in detail
 
 
-def test_the_model_with_its_inference_account_agrees(tmp_path):
+# The Console key is removed from the gateway, so a row declared on the bare cron
+# model must read bare: a row still pinned to the key's account would stop before
+# inference once that account is gone.
+def test_a_bare_row_still_pinned_to_the_console_account_is_drift_and_apply_unpins_it(
+    tmp_path,
+):
     box = Box(tmp_path)
     box.converged()
     job = box.jobs()["nightly"]
-    box.edit(
-        "nightly", payload={**job["payload"], "model": MODEL + "@anthropic:api-key"}
-    )
-    assert box.run("--check").returncode == 0
+    pinned = MODEL + "@anthropic:api-key"
+    box.edit("nightly", payload={**job["payload"], "model": pinned})
+    r = box.run("--check")
+    state, detail = table(r)["nightly"]
+    assert r.returncode == 1
+    assert state == "drift" and pinned in detail, r.stdout
+    assert box.run("apply").returncode == 0
+    assert box.jobs()["nightly"]["payload"]["model"] == MODEL
 
 
 # --- the delivery channel rule (issue 896) ---------------------------------------
@@ -336,6 +345,27 @@ def test_a_kit_row_off_the_cron_model_is_drift_and_apply_sets_it(tmp_path):
     assert box.run("apply").returncode == 0
     assert box.jobs()["kit-row"]["payload"]["model"] == MODEL
     assert "model" not in box.jobs()["other"]["payload"]
+
+
+def test_a_kit_row_pinned_to_the_console_account_breaks_the_rule_and_apply_unpins_it(
+    tmp_path,
+):
+    box = Box(tmp_path, manifest="rules: {cron_model_agents: [kit]}\njobs: []\n")
+    pinned = MODEL + "@anthropic:api-key"
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "kit-row",
+            "agentId": "kit",
+            "payload": {"kind": "agentTurn", "message": "hi", "model": pinned},
+        }
+    )
+    r = box.run("--check")
+    state, detail = table(r)["kit-row (rule)"]
+    assert r.returncode == 1
+    assert state == "drift" and pinned in detail, r.stdout
+    assert box.run("apply").returncode == 0
+    assert box.jobs()["kit-row"]["payload"]["model"] == MODEL
 
 
 @pytest.mark.parametrize(
@@ -532,8 +562,8 @@ HAND_MADE = {
     "sunday-review",
 }
 
-# The seven rows the captain chose (2026-12-20) to move off the Console key
-# before it is removed: each is declared on the bare cron model, which runs on the
+# The seven rows the captain chose (2026-12-20) to move off the Console key before
+# it was removed: each is declared on the bare cron model, which runs on the
 # subscription runtime, not on the `@anthropic:api-key` account.
 MOVED_TO_SUBSCRIPTION = [
     "today-brief",

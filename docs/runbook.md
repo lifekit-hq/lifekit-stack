@@ -1682,9 +1682,9 @@ prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, and th
 run or one more than an hour old shows as a `mail unavailable:` line, and the other
 parts still post.
 
-**Inference accounts.** The seven rows that ran on the Console key (`today-brief`, `needs-you-mail-reader`, `needs-you-digest`, `ledger-opportunity`, `ledger-pulse`, `sunday-review`, `evening-plan-note`) are declared on the bare cron model, as `ai-brief`, `doc-door`, `goal-weekly-checkin` and `learnclaw-morning` already are, so they run on the subscription runtime. Their `payload.model` must read `anthropic/claude-sonnet-5-5` with no `@anthropic:api-key` suffix. The Console key stays in the gateway until every one of them reads that way live (`openclaw cron list --all --json`); removing it is a separate change. The reconciler's `--check` accepts the suffixed form on a row declared bare, so it cannot tell a moved row from one still pinned: that live read is the check.
+**Inference accounts.** Every declared row runs on the bare cron model (`anthropic/claude-sonnet-5-5`, no `@<account>` suffix), so it picks its account like a chat turn of its agent: the subscription runtime. The seven rows that were pinned to the Console key's account (`today-brief`, `needs-you-mail-reader`, `needs-you-digest`, `ledger-opportunity`, `ledger-pulse`, `sunday-review`, `evening-plan-note`) were moved to the bare model before the key and the agents' `anthropic:api-key` profiles were removed. A row still pinned to a profile that no longer exists stops before inference (OpenClaw 2026.12.14), so the reconciler's `--check` reports a row that reads `<cron model>@anthropic:api-key` as drift on its model, and `apply` sets it bare. Changing a row's model drops any account it was bound to, so a bare row can move to an agent that holds no profile.
 
-The mail reader stays on Kit until the reader agent carries an `anthropic:api-key` profile (`openclaw models status --agent reader --json`); then it can move, as the comment in `scripts/cron/manifest.yaml` says.
+The mail reader stays on Kit; moving it to the reader is a manifest change, as the comment in `scripts/cron/manifest.yaml` says.
 
 `scripts/cron/manifest.yaml` declares the mail reader and the digest, and `python3 scripts/cron/reconcile.py apply`
 (as `lifekit`, from `/srv/lifekit-stack`) converges them; its `--check`, run by every
@@ -2801,8 +2801,8 @@ lifekit-stack#687).
 ### Reader agent
 
 The `reader` agent is the one agent that reads untrusted text: new mail and the documents
-attached to it. Both reading crons run as it - `doc-door` and `needs-you-mail-reader` (once the reader carries the
-`anthropic:api-key` profile, step 4 below) - so a
+attached to it. Both reading crons run as it - `doc-door` and `needs-you-mail-reader` (once its manifest
+move lands, step 4 below) - so a
 hostile message or document meets an agent that holds no write, send, web or delegation tool,
 not Kit, which does (decided in #528, built in #556). It runs only from those two cron jobs: no
 channel is bound to it, nothing chats with it, and no other agent can reach it.
@@ -2881,13 +2881,9 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
 4. `scripts/ensure-skills.sh` installs the skill into the reader's workspace (its manifest row), then
    `scripts/ensure-doc-door.sh` moves the `doc-door` job to the reader. `needs-you-mail-reader` stays on Kit as `scripts/cron/manifest.yaml`
    declares it (the digest stays on Kit too); moving it to the reader is a manifest change, applied
-   with `python3 scripts/cron/reconcile.py apply`, once the reader carries the `anthropic:api-key`
-   account (see "Inference accounts" under the needs-you digest): both jobs run on that account,
-   and the gateway refuses to move a row to an agent that does not carry it. `ensure-doc-door.sh`
-   exits 1 if the live row's `agentId`, `toolsAllow` or delivery differs, and refuses its
-   move the same way until the operator step in "OpenClaw auth mode (API key or subscription)"
-   (`auth-mode.sh offline-profiles`, which stops the gateway) has run; that step is a separate
-   follow-up.
+   with `python3 scripts/cron/reconcile.py apply`. Both rows run on the bare cron model, which needs
+   no account profile on the reader (see "Inference accounts" under the needs-you digest).
+   `ensure-doc-door.sh` exits 1 if the live row's `agentId`, `toolsAllow` or delivery differs.
 5. Verify the move: `openclaw agents list --bindings` (reader, `bindings: 0`);
    `openclaw cron list --all --json` - `doc-door` and `needs-you-mail-reader` (once moved, step 4) show `agentId: reader`
    and `payload.toolsAllow` `exec` / the two Gmail reads; `openclaw approvals get --json` - the
@@ -3662,8 +3658,8 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
 - The rules cover every live row, declared or not. `delivery_channels`: an enabled row that announces, or
   carries a failure alert, names a supported channel (`telegram`); `last` or no channel is drift (issue 896:
   the gateway answers `Unsupported channel: last`), and on a disabled row a `note`. `cron_model_agents`:
-  every model-turn row on Kit runs on the cron model (`scripts/lib/cron-model.sh`); the gateway records the
-  inference account on live rows itself, so `<cron model>@anthropic:api-key` counts as the cron model.
+  every model-turn row on Kit runs on exactly the cron model (`scripts/lib/cron-model.sh`); a row pinned to an
+  account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts").
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
   `workout-claw`) is drift, enabled or not.
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
@@ -7437,6 +7433,11 @@ is the one switch between them:
 | `api` | the direct runtime (`agentRuntime.id: openclaw`) | the prepaid Console credit | profile `anthropic:api-key`, a SecretRef to `ANTHROPIC_API_KEY` (`auth.order.anthropic` is exactly that profile) |
 | `subscription` (the default) | the Claude Code runtime (`claude-cli`): OpenClaw launches `claude`, the image's token wrapper around the unmodified binary | the shared Claude account quota | Claude Code's own credential: the one-year setup token `CLAUDE_OAUTH_TOKEN`, which the wrapper puts in `CLAUDE_CODE_OAUTH_TOKEN` for the Claude Code process only (`docs/secrets-runbook.md` "Claude service token"; the stored interactive login only if the token cannot be resolved); `auth.order.anthropic` is empty |
 
+The box runs in `subscription` mode and holds no Console key: the last one answered
+401 from 2026-11-14 and was removed from the gateway file, together with every
+agent's `anthropic:api-key` profile. `api` mode therefore needs a new key first
+("Putting a key in place", below); `auth-mode.sh api` then adds the profiles.
+
 The Console credit is not valid for Claude Code, so credit is only spent on
 the direct runtime: `api` mode must change the runtime, not just the profile.
 The `anthropic:setup-token` profile is **never** the fallback: OpenClaw's own
@@ -7511,7 +7512,9 @@ Expect the assistants to be down for the length of that one-shot.
 from your PC (the operator key lives there): `scripts/set-secret.sh gateway
 ANTHROPIC_API_KEY`. It asks for the value with a hidden prompt (or reads it from
 stdin), swaps it into the SOPS file without any plaintext touching disk or argv,
-runs the secrets tests and opens the PR; the merge waits for your click. The OpenClaw
+runs the secrets tests and opens the PR; the merge waits for your click. The secrets
+tests fail until `docs/secrets.md` has the key's inventory row again, so add it to
+that PR. The OpenClaw
 deploy after the merge runs `openclaw secrets reload`; then check it:
 
 ```bash
@@ -7521,9 +7524,8 @@ bash auth-mode.sh probe     # one JSON line: ok | rejected | exhausted | limited
 `probe` resolves the SecretRef inside the gateway and sends a 1-token request
 to the Messages API (`openclaw models status --probe` refuses to run while the
 gateway is up); it prints the verdict only, never the key. `rejected` is an
-invalid or revoked key (the state on 2026-11-14, when the 2026-10 key still in
-the file answered 401, so the box stays in `subscription` mode until a new key
-is placed), `exhausted` a key with no credit left.
+invalid or revoked key, `exhausted` a key with no credit left, and `no-key` the
+state with no key in the file.
 
 ### `auth-unknown` on every claude-cli turn is expected
 

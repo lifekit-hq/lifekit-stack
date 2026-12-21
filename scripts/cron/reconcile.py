@@ -40,7 +40,6 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = Path(os.environ.get("CRON_MANIFEST") or REPO / "scripts/cron/manifest.yaml")
 DECLARER = "scripts/cron/manifest.yaml"
-API_KEY = "@anthropic:api-key"
 CONTAINER_STATE = "/home/node/.openclaw"
 PLACEHOLDER = re.compile(r"\{\{(file:[^}]+|job_id:[^}]+|cron_model)\}\}")
 
@@ -251,12 +250,6 @@ def owner_chat() -> str:
 # --- comparing one row ------------------------------------------------------
 
 
-def model_ok(declared: str, live: str | None, ctx: dict) -> bool:
-    if declared == ctx["model"]:
-        return live in (declared, declared + API_KEY)
-    return live == declared
-
-
 def patch_pair(msg: str, edit: dict, ctx: dict) -> tuple[str, str]:
     """(old, new) for one edit of a fix. `line: <prefix>` takes the whole line
     that starts with it, so a line holding the owner's values is never quoted
@@ -412,9 +405,7 @@ def compare(
                             "message",
                             f"message lacks the declared {'block' if key == 'message_block' else 'text'}",
                         )
-            if "model" in turn and not model_ok(
-                text(turn["model"], ctx), payload.get("model"), ctx
-            ):
+            if "model" in turn and payload.get("model") != text(turn["model"], ctx):
                 bad(
                     "model",
                     f"model {payload.get('model')!r}, want {text(turn['model'], ctx)!r}",
@@ -558,7 +549,7 @@ def rule_findings(
         )
         own_model = "model" in ((declared.get(name) or {}).get("turn") or {})
         if agent in agents and payload.get("kind") == "agentTurn" and not own_model:
-            if not model_ok(ctx["model"], payload.get("model"), ctx):
+            if payload.get("model") != ctx["model"]:
                 out.append(
                     (
                         name,

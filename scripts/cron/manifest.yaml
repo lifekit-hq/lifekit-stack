@@ -46,8 +46,8 @@
 #   delivery_channels  an enabled row that announces, or has a failure alert,
 #                      names one of these channels: "last" or none fails the
 #                      check (issue 896); a disabled row gets a note
-#   cron_model_agents  every model-turn row of these agents runs on the cron
-#                      model ({{cron_model}}, or it with @anthropic:api-key);
+#   cron_model_agents  every model-turn row of these agents runs on exactly the
+#                      cron model ({{cron_model}}, no @<account> suffix);
 #                      a row naming no agent counts as the first one
 #   retired_names      no row's message or argv names one of these retired
 #                      scripts or CLIs, on a disabled row too
@@ -155,10 +155,8 @@ jobs:
       install: [{source: scripts/doc-door-gate/scan.js, path: gates/doc-door/scan.js}]
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
-  # The mail reader stays on kit, ungated, until the reader agent carries the
-  # anthropic:api-key profile: the gateway refuses to move a row to an agent
-  # without its inference account (issue 770). Moving it is a change here:
-  # agent reader, the mail.js gate as trigger, and the idle rule in the digest.
+  # The mail reader stays on kit, ungated. Moving it is a change here: agent
+  # reader, the mail.js gate as trigger, and the idle rule in the digest.
   - name: needs-you-mail-reader
     agent: kit
     enabled: true

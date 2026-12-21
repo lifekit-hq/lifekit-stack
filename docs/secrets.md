@@ -58,11 +58,11 @@ git history is the change log (one rotation, one commit). Recipients are in
   protocol (ids in on stdin, JSON values out on stdout), runs the image's
   pinned `sops` once per request against the file mounted read-only from this
   checkout, with the gateway key mounted read-only from
-  `/srv/lifekit-secrets/gateway/`. Every agent's `anthropic:api-key` auth profile
-  points at it too (`anthropic-api-key`, added by
-  `scripts/openclaw-auth/auth-mode.sh api`); that ref lives in each agent's
-  auth store on the box, not in the patch (secrets runbook, "Claude service
-  token"). It is used only in `api` mode (runbook, "OpenClaw auth mode"). The deploy's platform-patch dry run
+  `/srv/lifekit-secrets/gateway/`. The file holds no Console key: `api` mode
+  (runbook, "OpenClaw auth mode") needs a new `ANTHROPIC_API_KEY` first, and
+  `scripts/openclaw-auth/auth-mode.sh api` then points each agent's
+  `anthropic:api-key` auth profile at it (`anthropic-api-key`, a ref in each
+  agent's auth store on the box, not in the patch). The deploy's platform-patch dry run
   resolves those refs (`--allow-exec`) before writing anything, and
   `openclaw secrets reload` after every deploy picks up rotated values.
 
@@ -97,7 +97,6 @@ this inventory sets it.
 | `SOCIAL_BOT_TOKEN` | gateway | telegram-bot | openclaw-gateway, Telegram account `social`. Literal copies in two `openclaw.json` backups from 2026-07 - purged by the runbook. The account is disabled, so the platform patch drops its ref and the value stays in the file unread. | captain (BotFather) | on exposure; migration debt accepted (runbook: Rotation on migration) | not recorded | `secrets/lifekit-gateway.env.sops` |
 | `WGER_API_TOKEN` | gateway | api-token | openclaw-gateway, through SecretRef id `wger-api-token`: the `workout-log` skill's `apiKey` (`skills.entries.workout-log.apiKey` in `platform.patch.json`), which OpenClaw hands to the skill's run as `WGER_API_TOKEN` (`primaryEnv`) so `wger.py` can send `Authorization: Token <token>` to wger. Kit's token for the wger owner account; no pair outside the gateway. | firstmate (`manage.py drf_create_token` in `wger-web-1`, runbook "Kit and wger") | on exposure, or when wger answers 401 or 403 (revoked) | 2026-11-23 (created) | `secrets/lifekit-gateway.env.sops` |
 | `CLAUDE_OAUTH_TOKEN` | gateway | api-token | openclaw-gateway, through SecretRef id `claude-oauth-token`: the gateway's Claude Code (the `claude-cli` runtime) runs on it, set as `CLAUDE_CODE_OAUTH_TOKEN` for the Claude Code process only by `claude-token-wrapper.py`, and it is a SecretRef target for the `anthropic:setup-token` profile (secrets runbook, "Claude service token"); NOT an OpenClaw fallback (OpenClaw's own client must not present a subscription token, runbook "OpenClaw auth mode"); devclaw reads it too once it resumes. A one-year setup-token from `claude setup-token`. | captain (`claude setup-token`) | yearly, before it expires: the `setup-token-expiring` alert fires 30 days ahead. Expires 2027-09-30. | 2026-09-30 (created) | `secrets/lifekit-gateway.env.sops` |
-| `ANTHROPIC_API_KEY` | gateway | api-token | openclaw-gateway, through SecretRef id `anthropic-api-key`: an exec/sops `tokenRef` on the `anthropic:api-key` profile in every agent's own auth store, the only entry of `auth.order.anthropic` in `api` mode (`scripts/openclaw-auth/auth-mode.sh`; in `subscription` mode the models run on the Claude Code runtime and the key is unused). Console key, prepaid credit tracked in `scripts/openclaw-auth/credit.json`; the credit is not valid for Claude Code. The key stored on 2026-10-09 answered 401 `invalid x-api-key` on the 2026-11-14 probe: a new Console key is needed before `api` mode can be switched on. | captain (Anthropic Console) | on exposure, or when the live probe says `rejected` or `exhausted` | 2026-10-09 (created; replacement pending) | `secrets/lifekit-gateway.env.sops` |
 
 ### master - `secrets/lifekit.env.sops`
 
@@ -245,6 +244,7 @@ file appears in one of the two inventory tables.
 | Dashboard relay SSH key (`/srv/lifekit-secrets/dashboard-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `dashboard` (`dash-` ids, own rate bucket); `from=` limits it to the box | re-run the dashboard-sender steps in `docs/runbook.md`, "Kit's relay to Infinitary" |
 | finance-sentry relay SSH key (`/srv/lifekit-secrets/fs-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `finance-sentry` (`fs-` ids, own rate bucket); `from=` limits it to the box | re-run the finance-sentry-sender steps in `docs/runbook.md`, "Kit's relay to Infinitary" |
 | Gateway relay SSH key (`/srv/lifekit-secrets/oc-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `openclaw` (`oc-` ids, own rate bucket); `from=` limits it to the box | the installer keeps an existing key, so delete the old key's `authorized_keys` line and `id_ed25519*` in that directory, then re-run `scripts/oc-relay/install-oc-relay.sh` (`docs/runbook.md`, "openclaw sender") |
+| The Anthropic Console key (`ANTHROPIC_API_KEY`) | removed from the gateway file with every agent's `anthropic:api-key` profile: it answered 401 from 2026-11-14 and the agents run on the subscription runtime (`docs/runbook.md` "OpenClaw auth mode") | a new key from the Anthropic Console, `scripts/set-secret.sh gateway ANTHROPIC_API_KEY` and its inventory row back, then `auth-mode.sh api` |
 | The release GitHub App private key (`RELEASE_APP_PRIVATE_KEY`) | lives in GitHub, re-mintable | app settings |
 | finance-sentry's values | their one home is finance-sentry's `docker/.env.sops`, same operator keys (captain and firstmate), governed by that repo's own `.sops.yaml` | that repo |
 | devclaw's delivery secrets (`CLAUDE_CODE_OAUTH_TOKEN`, `GH_TOKEN`, `NODE_AUTH_TOKEN`) | GitHub Actions secrets of the devclaw repo; its deploy writes them | `gh secret set` in that repo |

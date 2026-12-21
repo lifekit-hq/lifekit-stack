@@ -601,20 +601,6 @@ def test_an_error_run_exits_nonzero_with_no_send_line(vault):
     assert r.stderr.strip()
 
 
-def test_the_cron_model_value_is_the_policy_model_with_the_inference_account():
-    r = subprocess.run(
-        [
-            "bash",
-            "-c",
-            f"source {REPO}/scripts/lib/cron-model.sh && cron_model_account",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert r.stdout.strip() == MODEL
-
-
 @pytest.mark.parametrize(
     "expr",
     [
