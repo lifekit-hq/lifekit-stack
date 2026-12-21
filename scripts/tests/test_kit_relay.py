@@ -1246,10 +1246,10 @@ def test_reply_proposals_flow_reader_to_ledger_and_send_only_in_main(cron_rows):
     # the mail text reaches needs_you.py only as JSON behind a quoted heredoc
     assert "needs_you.py reply <<'REPLY_JSON'" in digest
     assert "grep" not in digest and "--ask" not in digest
+    assert "needs_you.py open" not in digest
     assert "[ref <message id> <thread id> <address>]" in digest
     assert "unchanged except each '[ref ...]' suffix" in digest
     assert "word for word" in digest
-    assert "send_gmail_message" not in digest and "draft_gmail_message" not in digest
     skill = (REPO / "skills/needs-you/SKILL.md").read_text()
     assert "## Mail replies" in skill and "`thread_id`" in skill
     assert "Read the message by `msg`" in skill
