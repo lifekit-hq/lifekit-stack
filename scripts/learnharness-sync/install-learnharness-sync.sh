@@ -11,7 +11,8 @@
 # units (the pull also refreshes the workspace copy), and prints the one authorized_keys line to add on the PC: rrsync -ro
 # limited to the LearnHarness data folder, from the tailnet only. Re-running
 # converges; re-run it after any change to the unit files, which only this
-# installer puts on the host. --print shows the rendered service only.
+# installer puts on the host. A re-run while the PC is off keeps the host key
+# already pinned in known_hosts. --print shows the rendered service only.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${LH_SYNC_HOST:?set LH_SYNC_HOST to the PC tailnet name}"
@@ -33,8 +34,8 @@ sudo install -d -o lifekit -g lifekit -m 0700 "$KEYDIR"
 if ! sudo test -f "$KEYDIR/id_ed25519"; then
   sudo -u lifekit ssh-keygen -q -t ed25519 -N '' -C learnharness-sync -f "$KEYDIR/id_ed25519"
 fi
-sudo -u lifekit sh -c "ssh-keyscan -T 10 -t ed25519 '$LH_SYNC_HOST' > '$KEYDIR/known_hosts' 2>/dev/null" \
-  || echo "known_hosts: the PC did not answer; re-run while it is on"
+sudo -u lifekit bash "$here/../lib/pin-host-key.sh" "$LH_SYNC_HOST" "$KEYDIR/known_hosts" \
+  || echo "known_hosts: the pull fails host-key checking until a re-run while the PC is on"
 sudo install -d -o lifekit -g lifekit -m 0750 /var/lib/lifekit/learnharness /var/lib/lifekit/learnharness/data
 render | sudo tee /etc/systemd/system/learnharness-sync.service >/dev/null
 sudo install -m 0644 "$here/learnharness-sync.timer" /etc/systemd/system/learnharness-sync.timer
