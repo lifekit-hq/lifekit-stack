@@ -1344,5 +1344,3 @@ def test_installer_renders_the_unit(tmp_path):
     assert "u:ops:rwX" in acl and acl.endswith(" /var/lib/lifekit/intake")
     assert (root / "etc/systemd/system/lifekit-unrouted.timer").is_file()
     assert (root / "var/lib/lifekit-fleet/unrouted").is_dir()
-
-
