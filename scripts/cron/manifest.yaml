@@ -58,7 +58,7 @@
 rules:
   delivery_channels: [telegram]
   cron_model_agents: [kit]
-  retired_names: [day-check.sh, nudge.sh, workout-claw, "relay.sh status"]
+  retired_names: [day-check.sh, nudge.sh, workout-claw, gym.js, "relay.sh status"]
 
 jobs:
   - name: ai-brief
@@ -213,10 +213,17 @@ jobs:
     turn:
       model: "{{cron_model}}"
 
+  # The owner's prompt: the repo owns its first step, the gym sessions done and
+  # the food averages against the health page's declared targets.
   - name: sunday-review
     create: false
     turn:
       model: "{{cron_model}}"
+      message_patch:
+        require: ["{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}"]
+        fixes:
+          - replace:
+              - {line: "1. Food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
@@ -246,8 +253,8 @@ jobs:
         text: {file: scripts/cron/messages/goal-weekly-checkin-block.md}
       tools_include: [exec]
 
-  # The owner's prompt: the repo owns the Google calendar and mail rule (the
-  # brief's only live source) and the light context. The Fleet step (line 6),
+  # The owner's prompt: the repo owns the gym step, the Google calendar and mail
+  # rule (the brief's only live source) and the light context. The Fleet step (line 6),
   # its outcome and problems lines and its closing sentence were firstmate's
   # status page, retired with relay.sh status; a fix takes
   # them out and restores the NO_REPLY sentence. A fix is applied only when
@@ -261,6 +268,7 @@ jobs:
       message_patch:
         require:
           - &google "{{file:scripts/cron/messages/today-brief/google-rule.md}}"
+          - "{{file:scripts/cron/messages/today-brief/gym-step.md}}"
           - &no-reply "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
         forbid:
           - &retired "{{file:scripts/cron/messages/today-brief/retired-side.md}}"
@@ -270,6 +278,8 @@ jobs:
           - "relay.sh status"
           - "fleet section"
         fixes:
+          - replace:
+              - {line: "2. Gym:", new: "{{file:scripts/cron/messages/today-brief/gym-step.md}}\n"}
           - replace: [{old: *retired, new: ""}]
           - replace:
               - {line: "6. Fleet:", new: "{{file:scripts/cron/messages/today-brief/google-rule.md}}\n"}

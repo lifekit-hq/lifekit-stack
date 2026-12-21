@@ -376,9 +376,14 @@ LIVE_RETIRED = (
 # (line 6) carries the Google rule, and the fleet sentence stands where the
 # NO_REPLY sentence belongs (test_cron_reconcile.py pins the converged text).
 _TB = REPO / "scripts/cron/messages/today-brief"
+_GYM_JS_STEP = (
+    "2. Gym: if today is Mon/Wed/Fri run `node /home/node/.openclaw/agents/kit/"
+    "workspace/scripts/gym.js plan` and keep its first line.\n"
+)
 TODAY_BRIEF_BEFORE_THE_FIX = (
     "Brief.\n"
-    "6. Fleet: run `sh /home/node/.openclaw/agents/kit/workspace/skills/"
+    + _GYM_JS_STEP
+    + "6. Fleet: run `sh /home/node/.openclaw/agents/kit/workspace/skills/"
     "secondmate-relay/relay.sh status` (read-only). "
     + (_TB / "google-rule.md").read_text().rstrip("\n")
     + "\n\nMessage (Telegram, max 12 lines before the fleet section, no preamble, "
@@ -400,7 +405,13 @@ HAND_MADE_ROWS = (
     ),
     ("evening-plan-note", {"kind": "agentTurn", "message": "Evening note."}),
     ("ledger-opportunity", {"kind": "agentTurn", "message": "Opportunity."}),
-    ("sunday-review", {"kind": "agentTurn", "message": "Sunday review."}),
+    (
+        "sunday-review",
+        {
+            "kind": "agentTurn",
+            "message": "Sunday review.\n1. Food last 7 days: run `wger.py meals`.\n",
+        },
+    ),
 )
 
 PLANNING_REMINDER = """
