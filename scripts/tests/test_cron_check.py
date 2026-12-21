@@ -125,6 +125,25 @@ def test_a_hand_moved_schedule_is_drift(
     assert_drift(run(script, env, "--check"), needle)
 
 
+MODEL_TURNS = [f for f in FULL if f[2] != "leetcode-daily"]
+
+
+# The Console key is removed from the gateway, so a row on the cron model must read
+# bare: one still pinned to the key's account is drift, not agreement.
+@pytest.mark.parametrize(
+    "mod,script,job,extra", MODEL_TURNS, ids=[f[2] for f in MODEL_TURNS]
+)
+def test_a_row_pinned_to_the_console_account_is_drift(
+    tmp_path, mod, script, job, extra
+):
+    state, env = mod.fake_box(tmp_path, [], extra)
+    assert run(script, env).returncode == 0
+    data = json.loads(state.read_text())
+    data["jobs"][0]["payload"]["model"] += "@anthropic:api-key"
+    state.write_text(json.dumps(data))
+    assert_drift(run(script, env, "--check"), "payload.model=")
+
+
 def test_an_agent_turn_leetcode_row_is_drift_not_replaced(tmp_path):
     old = {
         "id": "old1",
