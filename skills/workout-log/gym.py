@@ -33,6 +33,15 @@ STEP = {"kg": 2.5, "lb": 5.0}
 MIN_WORKING_REPS = 3
 STALL_SESSIONS, BREAK_DAYS, DELOAD = 3, 28, 0.9
 HISTORY_DAYS = 364
+# The short names the health page uses -> wger's English names; any other name is looked up as written.
+WGER_NAMES = {
+    "bench": "Bench Press",
+    "biceps": "Dumbbell Curl",
+    "cable row": "Seated Cable Row",
+    "incline walk": "Walking",
+    "pullups": "Pull-ups",
+    "triceps": "Triceps Pushdown",
+}
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
@@ -137,6 +146,11 @@ def target(past: list[tuple[dt.date, list[dict]]], on: dt.date) -> str | None:
     return f"{SETS}x{min(REP_HI, max(floor, reps + 1))}{load(weight, unit)}"
 
 
+def exercise(name: str) -> dict:
+    wger_name = WGER_NAMES.get(name.lower())
+    return {"name": name, **({"aliases": [wger_name]} if wger_name else {})}
+
+
 def plan_line(
     w: wger.Wger, names: list[str], on: dt.date
 ) -> tuple[str, dt.date | None]:
@@ -154,7 +168,7 @@ def plan_line(
             parts.append(name)
             continue
         try:
-            eid, _ = wger.resolve_for_routine(w, {"name": name}, entries, known, ids)
+            eid, _ = wger.resolve_for_routine(w, exercise(name), entries, known, ids)
         except wger.Fail as err:
             if err.code != 1:
                 raise
@@ -219,9 +233,9 @@ def cmd_routine(args: argparse.Namespace, split: dict) -> int:
             "day": day,
             "name": split[day][0].capitalize() or "Gym",
             "exercises": [
-                {"name": n, "sets": 1, "reps": 15}
+                {**exercise(n), "sets": 1, "reps": 15}
                 if is_cardio(n)
-                else {"name": n, "sets": SETS, "reps": f"{REP_LO}-{REP_HI}"}
+                else {**exercise(n), "sets": SETS, "reps": f"{REP_LO}-{REP_HI}"}
                 for n in split[day][1]
             ],
         }

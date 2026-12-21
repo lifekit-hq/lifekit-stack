@@ -7068,8 +7068,9 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
     logs, or one that held none of the deleted logs, such as an app-made session with notes,
     stays), and prints what it removed; run again it says `nothing to remove`. `--dry-run` only
     says what it would remove. `bicep(s) curl` is a built-in spelling of wger's `Dumbbell Curl`
-    (1931, the plain curl; another curl needs `wger_exercise` or an alias in the routine definition). So are the health
-    page's short names (`bench`, `cable row`, `triceps`, `biceps`, `pullups`, `incline walk`).
+    (1931, the plain curl; another curl needs `wger_exercise` or an alias in the routine definition). `gym.py`
+    maps the health page's short names (`bench`, `cable row`, `triceps`, `biceps`, `pullups`,
+    `incline walk`) to wger's, for its own reads and for `gym.py routine`.
     The two DELETE endpoints are not in the OpenAPI fixture wger generated, so the fixture
     carries them by hand until it is regenerated.
   - Failures: a value wger refuses (HTTP 400, for instance a height outside its limits) is exit 4

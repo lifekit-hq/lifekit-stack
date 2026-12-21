@@ -200,23 +200,7 @@ def name_candidates(name: str) -> list[str]:
 # (resolve_for_routine), so this is the fallback for a day the routine does not cover.
 BUILTIN_ALIASES = {
     slug(spelling): ["Dumbbell Curl"]
-    for spelling in (
-        "bicep",
-        "biceps",
-        "bicep curl",
-        "biceps curl",
-        "bicep curls",
-        "biceps curls",
-    )
-}
-# The short names on the owner's health page, which gym.py reads.
-BUILTIN_ALIASES |= {
-    "bench": ["Bench Press"],
-    "cable-row": ["Seated Cable Row"],
-    "incline-walk": ["Walking"],
-    "pullup": ["Pull-ups"],
-    "pullups": ["Pull-ups"],
-    "triceps": ["Triceps Pushdown"],
+    for spelling in ("bicep curl", "biceps curl", "bicep curls", "biceps curls")
 }
 
 
