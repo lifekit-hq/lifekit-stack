@@ -37,9 +37,9 @@ updates:
 
   # The browser container's Chromium image (compose/openclaw/docker-compose.yml,
   # service openclaw-browser), pinned by tag and digest. Dependabot rewrites both
-  # in the one bump PR. The same 7-day cooldown as the other ecosystems, so the
-  # image can be up to 14 days old (7 of cooldown, then up to 7 until the Monday
-  # check); the age check's limit is 14 days. `allow` names it without the
+  # in the one bump PR. The same 7-day cooldown as the other ecosystems, so a
+  # bump opens 7 to 14 days after a release (the wait, then up to 7 days to the
+  # Monday check); the age check's 14-day limit is that wait plus the weekly check. `allow` names it without the
   # registry host, as Dependabot does, and keeps the other images in the file (SearXNG, the Google connector) on their by-hand bumps.
   - package-ecosystem: docker-compose
     directory: /compose/openclaw

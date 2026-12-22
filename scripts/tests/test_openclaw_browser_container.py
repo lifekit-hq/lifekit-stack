@@ -177,7 +177,6 @@ def _age(tmp_path: Path, created: str, running: bool = True):
         ("2026-12-22T03:41:04.896625698Z", True),  # built after "now": fresh
         ("2026-12-08T00:00:00Z", True),  # exactly 14 days
         ("2026-12-07T23:59:59Z", False),  # 14 days and a second: over the limit
-        ("2026-12-12T00:00:00Z", True),  # a 7-day-cooled release plus a week
         ("2026-11-23T15:53:18Z", False),
     ],
 )
