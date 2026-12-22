@@ -638,6 +638,8 @@ def test_a_listed_clawhub_skill_is_verified_installed_pinned_and_checks_clean(tm
     assert steps == ["verify", "install", "verify", "verify"]
     verifies = [c for c in calls if c[:3] == ["openclaw", "skills", "verify"]]
     assert "--json" in verifies[-1] and "--json" not in verifies[-2]
+    # with several agents the real CLI refuses a verify that names none
+    assert all(c[c.index("--agent") + 1] == "kit" for c in verifies)
     assert box.run("--check").returncode == 0
 
 

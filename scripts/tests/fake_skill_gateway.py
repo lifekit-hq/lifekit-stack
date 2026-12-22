@@ -11,7 +11,8 @@ It answers `ps` and, under `exec <gw>`:
   from FAKE_CONFIG. An agent with neither a workspace nor a config entry is
   unknown (exit 1).
 - `openclaw config get agents.entries.<id>.skills --json`: that list, or exit 1.
-- `openclaw skills verify <ref> ...`: exit 1 when FAKE_VERIFY_FAIL names its slug.
+- `openclaw skills verify <ref> ...`: exit 1 without --agent (as the real CLI does with
+  several agents) or when FAKE_VERIFY_FAIL names its slug.
   With --json it prints ClawHub's envelope as FAKE_REVERIFY says: unset or
   `pass`; `flag` (decision fail); `gone` (error: skill not found); `offline`
   (error: getaddrinfo EAI_AGAIN); `silent` (nothing).
@@ -180,6 +181,14 @@ def main(argv: list[str]) -> int:
         return skills_list(cmd[3])
     if cmd[:3] == ["openclaw", "config", "get"] and cmd[4:] == ["--json"]:
         return config_get(cmd[3])
+    if cmd[:3] == ["openclaw", "skills", "verify"] and "--agent" not in cmd:
+        # The real CLI refuses a verify with no owner once more than one agent exists.
+        print(
+            "Multiple agents are configured, but the skills command has no explicit"
+            " owner. Pass --agent <id>.",
+            file=sys.stderr,
+        )
+        return 1
     if cmd[:3] == ["openclaw", "skills", "verify"] and "--json" in cmd:
         mode = os.environ.get("FAKE_REVERIFY", "pass")
         envelope = {

@@ -814,7 +814,17 @@ def install_clawhub(row: dict, agent: str, gw: str | None) -> list[str]:
     steps = [
         (
             "verify before install",
-            ["openclaw", "skills", "verify", ref, "--version", version, "--card"],
+            [
+                "openclaw",
+                "skills",
+                "verify",
+                ref,
+                "--version",
+                version,
+                "--agent",
+                agent,
+                "--card",
+            ],
         ),
         (
             "install",
