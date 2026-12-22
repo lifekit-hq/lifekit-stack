@@ -377,9 +377,13 @@ Kit's scheduled jobs run unattended, and OpenClaw sends no automation approval t
 off the list is denied at once, and a heredoc or redirect in a command is always sent for approval, so
 a cron prompt must use neither (the digest passes `needs_you.py reply --json '<object>'`). So
 `scripts/agents/manifest.yaml` declares Kit's `exec_grants`, every command its cron prompts run:
-`python3` and `node` on a script path under Kit's or learnclaw's skills, Kit's `scripts` or the gates
-(no `..` can occur: a path segment has no dot but the extension), `openclaw cron runs <mail reader id>
---limit 1 --sort desc --json`, one `gh search prs` and the one `grep` of the health page, each with its exact arguments. Each prompt
+the nine scheduled scripts, each by its exact path
+(`python3` or `node` on one file, with plain arguments only, so a script Kit writes or edits elsewhere asks first;
+the seven files inside Kit's own workspace stay editable by Kit, which the allowlist cannot see),
+`openclaw cron runs <mail reader id> --limit 1 --sort desc --json` and the one `grep` of the health page,
+each with its exact arguments. Routine reads run unasked: `summarize` on a web address, `clawhub search`
+and read-only `gh` verbs (list, view, status, checks, diff, search); `gh api`, writes, merges and
+`clawhub install` still ask. Each prompt
 command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
 `scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
 traversal or off-list command matches one, or when a cron message carries a heredoc. `reconcile.py
@@ -409,7 +413,7 @@ Roll back in this order: (1) on the host, `openclaw config patch` Kit's `tools.e
 `{"mode":"full"}` (dry-run first); (2) in a pull request, set `agent.json`'s `tools.exec.mode` to `full`,
 delete Kit's `exec_grants` (a row with grants and `full` fails the manifest check) and set
 `execApprovals.enabled` to `false`; (3) after the merge, remove Kit's `python3`, `node`, `openclaw`,
-`gh` and `grep` entries (`openclaw approvals allowlist remove --agent kit <pattern>`), or leave them
+`gh`, `summarize`, `clawhub` and `grep` entries (`openclaw approvals allowlist remove --agent kit <pattern>`), or leave them
 unused. Reverting the pull request alone leaves Kit live on `ask`: the reverted reconciler never
 writes `tools.exec`. The whole order ran once on a scratch copy of the gateway state before the merge
 (Kit back to `full` and `off`).

@@ -380,6 +380,8 @@ def kit_cron_commands() -> list[str]:
         if ln.strip() and not ln.startswith("#")
     }
     for f in (REPO / "scripts/cron/messages").rglob("*.md"):
+        if f.name == "needs-you-digest.md":
+            continue  # names needs_you.py in prose; the fixture holds its real command
         found |= {
             m.group(0)
             for m in re.finditer(
@@ -429,7 +431,21 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
         "node /home/node/.openclaw/agents/kit/workspace/skills/x/../../y.js",
         "openclaw cron runs 64e7272e-b6d3-482f-a9de-00fe796cfbb9 --limit 1 --sort desc --json --token x",
         "openclaw cron remove 64e7272e-b6d3-482f-a9de-00fe796cfbb9",
-        "gh search prs --owner someone-else --state open --json repository,number,title,isDraft,author",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video_eval.py",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/new-skill/written_by_kit.py",
+        "node /home/node/.openclaw/agents/kit/workspace/skills/new-skill/index.js",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py/../../x.py",
+        "summarize /home/node/.openclaw/openclaw.json",
+        "summarize file:///etc/passwd",
+        "summarize -",
+        "clawhub install some-skill",
+        "clawhub publish ./skill",
+        "gh api -X DELETE repos/lifekit-hq/lifekit-stack",
+        "gh pr merge 1",
+        "gh pr comment 1 -b hi",
+        "gh issue create -t x",
+        "gh repo delete lifekit-hq/lifekit-stack",
+        "gh pr view 1; rm x",
         "gh pr merge 1",
         "grep x /etc/passwd",
         "grep -r x /home/node/.openclaw /home/node/memory/domains/health.md",
@@ -438,6 +454,26 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
 )
 def test_a_grant_does_not_cover_an_off_list_command(command):
     assert not granted(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "summarize https://example.com/opening-hours",
+        "summarize https://www.youtube.com/watch?v=abc123 --length short",
+        "clawhub search calendar sync",
+        "gh pr list -R lifekit-hq/lifekit-stack --state open",
+        "gh pr view 1143 -R lifekit-hq/lifekit-stack --json title,state",
+        "gh issue list -R lifekit-hq/lifekit-stack",
+        "gh run view 123456 -R lifekit-hq/lifekit-stack",
+        "gh repo view lifekit-hq/lifekit",
+        "gh search issues openclaw approvals --limit 5",
+    ],
+)
+def test_the_routine_reads_the_owner_chose_run_unasked(command):
+    # The owner's choice on the review of this change: summarize on a web
+    # address, ClawHub search and read-only gh are not worth a tap each.
+    assert granted(command)
 
 
 def test_a_kit_with_neither_grants_nor_the_ask_policy_gets_the_grants_first(tmp_path):
