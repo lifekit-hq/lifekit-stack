@@ -635,19 +635,35 @@ every Kit row. No heartbeat runs (2026.11.9 retired the key;
 the finance pulse is the gated `ledger-pulse` row above), so it makes no model call.
 
 **Gates for the scheduled mail jobs.** Like `ledger-pulse`, the doc-door scan is gated by a trigger script,
-so a tick with nothing to do starts no model turn and leaves no run history; the needs-you mail reader has a gate of the
-same kind that its row does not use yet. Both
+so a tick with nothing to do starts no model turn and leaves no run history. The needs-you mail reader is not gated: the gate
+written for it, `scripts/doc-door-gate/mail.js`, cannot run on its row as the row stands (below). Both
 gates only ask `door.py` in the reader agent's workspace (`scripts/doc-door-gate/scan.js` runs `door.py check`,
 `mail.js` runs `door.py mail-check`; each is one read-only mail search, nothing filed, converted or reported). `check` wakes the
 scan when a document waits for its report, a Drive filing or report copy is pending, or the search shows a message
 the scan has not seen; `mail-check` wakes the reader when the reader's own search window has mail. Both also wake on a search that
-fails or an answer they cannot read, so a fault never silences the job. A skipped reader tick would make the digest read "the mail
-read has not run": `mail-check` stamps its last empty check for `door.py mail-idle` to print, but the digest prompt does not read
-it, so gating the reader also needs that idle rule added to the prompt. The deploy installs
-`scan.js` (`ensure-doc-door.sh`). The mail reader row runs as the reader agent but declares no trigger, so it runs every
-tick; gating it is a change to `scripts/cron/manifest.yaml`: `mail.js` as the row's trigger, with its install entry,
-and that idle rule in the digest prompt. Check one idle and one busy tick: `openclaw cron run <id> --expect-final --json`. **Undo:**
-`openclaw cron edit <id> --clear-trigger`, and revert the script change.
+fails or an answer they cannot read, so a fault never silences the job. The deploy installs `scan.js` (`ensure-doc-door.sh`).
+
+**What gating the mail reader takes.** A trigger script gets only the tools its own row's `toolsAllow` grants: OpenClaw
+2026.12.14 builds the script's tools from that list, and its cron docs say `--tools` caps "tools used by a condition
+trigger" too. Both gates reach `door.py` through `exec`. The doc-door row allows exactly `exec`, so `scan.js` runs there. The
+mail reader row allows only the two Gmail reads, so `mail.js` finds no `exec` and would fail on every tick; saving it is not
+refused, since `exec` passes the save check as a built-in tool name. Gating the reader is therefore a decision about its cap,
+not a manifest line, and takes one of two changes:
+
+- `exec` in the row's `toolsAllow`, with `mail.js` as its trigger and its install entry. The same list caps the model turn,
+  so the turn that reads untrusted mail could then run `door.py` too, any subcommand of it, since the reader's exec allowlist
+  admits the script by path: `scan`, `report` and the Drive filing they do, which the row keeps out of that turn today.
+- A gate with no `exec`: a script that runs the reader's window search (`mail_window_query` in `door.py`) itself through its
+  `MCP` namespace, which the row's `google-workspace__search_gmail_messages` entry already opens to it, and keeps its last
+  empty check in the trigger's own `state` instead of `door.py`'s idle file. OpenClaw's cron docs describe this path (a
+  script reaches the MCP servers its row's `toolsAllow` names by server prefix, each call one of a trigger's five); it has not
+  been tried on this stack.
+
+Either way the digest needs an idle rule. An idle tick runs no reader turn, so the digest finds no fresh reader reply and posts
+a `mail unavailable:` line. The rule reads the gate's last empty check: `door.py mail-idle` for the first change; for the
+second, the trigger's `state`, which needs a read the digest can make. Check one idle and one busy tick:
+`openclaw cron run <id> --expect-final --json`. **Undo:** `openclaw cron edit <id> --clear-trigger`, and revert the script
+change.
 
 **Lanes for market signals.** finance-sentry delivers a severe intraday move (a held name moving 2x its alert bar) immediately by wake; routine `MarketStructure` and `NewsCluster` signals are held and batched into the three-times-a-day `ledger-pulse`, step 1 of `scripts/finance-pulse.md`.
 

@@ -156,9 +156,11 @@ jobs:
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
   # Runs as the reader agent (docs/runbook.md, "Reader agent"), so the turn that
-  # reads untrusted mail holds no write, send or relay tool. It is ungated:
-  # gating it is a change here, the mail.js gate as trigger with its install
-  # entry, plus the idle rule in the digest.
+  # reads untrusted mail holds no write, send or relay tool. It is ungated, and
+  # mail.js cannot be its trigger as the row stands: a trigger script gets only
+  # the row's own tools, and mail.js needs exec, which would also hand door.py
+  # to the turn that reads the mail. Gating it is a decision about that cap
+  # (docs/runbook.md, "Gates for the scheduled mail jobs").
   - name: needs-you-mail-reader
     agent: reader
     enabled: true
