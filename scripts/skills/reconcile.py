@@ -763,6 +763,10 @@ def write_policy(rows: list[dict]) -> None:
         }
     )
     dest = state_dir() / POLICY_DIR
+    dest.mkdir(parents=True, exist_ok=True)
+    # The gateway fails closed on a policy directory a group can write, and the
+    # deploy account runs with umask 002.
+    dest.chmod(0o755)
     write_file(
         dest / "install-policy.py",
         (REPO / "scripts/skills/install-policy.py").read_bytes(),

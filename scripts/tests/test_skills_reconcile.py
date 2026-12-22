@@ -868,3 +868,17 @@ def test_an_unlisted_clawhub_skill_the_agent_cannot_see_is_not_flagged(tmp_path)
     box.set_config({"skills": {"entries": {"life-state": {"enabled": False}}}})
     r = box.run("--check")
     assert r.returncode == 0, r.stdout
+
+
+def test_the_policy_directory_is_not_group_writable_under_the_deploy_umask(tmp_path):
+    """OpenClaw refuses a policy command whose parent directory a group can write."""
+    box = Box(tmp_path, PINNED)
+    r = subprocess.run(
+        [sys.executable, str(RECONCILE), "apply", "--no-check"],
+        env=box.env,
+        capture_output=True,
+        text=True,
+        preexec_fn=lambda: os.umask(0o002),
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert mode(box.state / "install-policy") == "0755"
