@@ -1,10 +1,9 @@
 """scripts/openclaw-browser-checks.sh and the deploy line that runs it.
 
 Intent: a merge that leaves the browser container unable to launch Chromium
-goes red on its deploy, though its healthcheck (/pressure) stays green. The
-live proof of the browser container change showed exactly that: healthy, and
-/json/version answering 500 because Chromium's crash handler had no writable
-home.
+goes red on its deploy, though its healthcheck (/pressure) stays green. A
+healthy container can still fail every launch, as when a read-only home leaves
+Chromium's crash handler unable to start and /json/version answers 500.
 """
 
 from __future__ import annotations
@@ -88,7 +87,8 @@ def test_an_old_image_only_warns(tmp_path):
 
 
 def test_the_deploy_goes_red_when_the_checks_fail_and_not_otherwise(
-    env, tmp_path  # noqa: F811
+    env,
+    tmp_path,  # noqa: F811
 ):
     env = {k: v for k, v in env.items() if k != "OPENCLAW_BROWSER_CHECKS"}
     failing = {**env, "PATH": f"{tmp_path}/bad:{env['PATH']}"}
