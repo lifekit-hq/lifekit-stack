@@ -146,7 +146,7 @@ def test_a_live_row_with_web_fetch_is_converged_to_read_only_and_enabled(tmp_pat
 def gateway_mounts(service):
     compose = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
     out = {}
-    for entry in compose["services"][service]["volumes"]:
+    for entry in compose["services"][service].get("volumes", []):
         spec = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", entry)
         source, target, *mode = spec.split(":")
         out[target] = (source, mode)

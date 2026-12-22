@@ -22,6 +22,9 @@ _STAMPS = tempfile.mkdtemp(prefix="lifekit-installed-")
 
 def pytest_configure(config):
     os.environ["LIFEKIT_INSTALLED_DIR"] = _STAMPS
+    # The deploy tests run against fake dockers that have no browser container;
+    # test_openclaw_browser_checks.py turns the check back on.
+    os.environ["OPENCLAW_BROWSER_CHECKS"] = "off"
 
 
 def pytest_unconfigure(config):

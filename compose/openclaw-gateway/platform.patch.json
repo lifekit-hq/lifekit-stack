@@ -76,7 +76,19 @@
     }
   },
   "browser": {
-    "noSandbox": true,
+    "noSandbox": null,
+    "defaultProfile": "container",
+    "ssrfPolicy": {
+      "allowedHostnames": [
+        "openclaw-browser"
+      ]
+    },
+    "profiles": {
+      "container": {
+        "cdpUrl": "http://openclaw-browser:3000",
+        "attachOnly": true
+      }
+    },
     "extensionRelay": {
       "allowLegacyAuth": false
     }

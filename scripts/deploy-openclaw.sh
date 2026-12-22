@@ -592,7 +592,7 @@ rm -f "${up_log}"
 # is reattached by post-up like any other gateway recreate.
 recreate_predating_log_opts "${OPENCLAW_PROJECT}" openclaw_compose
 recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
-
+[[ "${OPENCLAW_BROWSER_CHECKS:-on}" == off ]] || bash "${REPO_DIR}/scripts/openclaw-browser-checks.sh" || fail_later "the browser container cannot launch Chromium (output above; docs/runbook.md, \"The browser container\")"
 }
 
 # ═══ configure ═══════════════════════════════════════════════════════════════

@@ -10,6 +10,7 @@
 #   google-workspace-mcp - taylorwilsdon/google_workspace_mcp, internal-only on :8000 (reached via compose DNS); Kit's personal connector
 #   google-workspace-mcp-fleet - the same image as the fleet's own Google identity (all fleet Drive writes), internal-only on :8000
 #   searxng              - searxng/searxng, the self-hosted search backend behind OpenClaw's web_search, internal-only on :8080
+#   openclaw-browser     - Browserless's Chromium image, the browser tool's browser, on a network of its own shared with the gateway only
 #
 # Relative paths resolve from this directory (compose/openclaw/).
 #
@@ -117,6 +118,9 @@ services:
       # Kit's wger client reaches wger's nginx here (http://wger-nginx-1:8080);
       # only the gateway and that nginx are on it (docs/runbook.md, "Kit and wger").
       wger-gateway: {}
+      # The browser tool's Chromium runs in openclaw-browser, reached over this
+      # network and no other (docs/runbook.md, "The browser container").
+      browser: {}
     # A stable name for the host, for the Kit relay's ssh_config. A bridge IP
     # changes when its network is recreated, and MagicDNS fails when Tailscale
     # is down while the host is fine. host-gateway is docker0's address; the
@@ -640,6 +644,78 @@ services:
       retries: 3
       start_period: 30s
 
+  openclaw-browser:
+    <<: *policy
+    # The Chromium behind the gateway's browser tool, in a container of its own so
+    # that a compromised page reaches none of the gateway's tokens, age key,
+    # Claude sign-ins or chat databases (docs/runbook.md, "The browser
+    # container"). Browserless's Chromium image, unchanged: pinned by its index
+    # digest and bumped weekly by Dependabot (.github/dependabot.yml); the deploy
+    # warns when the image is more than 14 days old (scripts/deploy-openclaw.sh).
+    # The gateway attaches through the remote CDP profile `container` in
+    # platform.patch.json.
+    image: ghcr.io/browserless/chromium:v2.67.0@sha256:33a1c40c9da0801c2ef9a8c360c20289081c245e1e23ed585f2d14205e87c7d9
+    labels:
+      lifekit.contract: "none"  # upstream image we do not change, not a product
+      # Docker reads the seccomp profile when it creates the container.
+      lifekit.config-files: "browser-seccomp.json"
+    # Chromium keeps its own sandbox on (CHROME_SANDBOX). The policy's
+    # cap_drop ALL stays: the sandbox builds user namespaces, which no
+    # capability grants. What Docker's default seccomp profile refuses is
+    # clone/unshare with namespace flags and chroot; the profile below is
+    # moby's default plus exactly those syscalls, nothing else.
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./browser-seccomp.json
+    environment:
+      # The hostname the gateway dials (the profile's cdpUrl); Browserless puts
+      # it into the WebSocket address it hands back.
+      EXTERNAL: ws://openclaw-browser:3000
+      CHROME_SANDBOX: "true"
+      # Downloads get their own folder, in memory: nothing from a page outlives
+      # a restart and nothing from the host is mounted in.
+      DOWNLOAD_DIR: /downloads
+      # A session idles between agent turns; Browserless's 30 s default would
+      # close the tab under a running conversation.
+      TIMEOUT: "600000"
+      CONCURRENT: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+          pids: 512
+    shm_size: 1g
+    read_only: true
+    # Chromium's crash handler fails to start without a writable home, and
+    # every launch then dies; the home is in memory and the image's user owns it.
+    tmpfs:
+      - /tmp
+      - /downloads
+      - /home/blessuser:uid=999,gid=999,mode=0700
+    # Only the gateway joins this network and nothing is published: the control
+    # port answers no one else. The bridge has its own name, outside the host
+    # firewall's `br-*` allowance, so scripts/firewall/lifekit-firewall.nft
+    # decides what it may reach (public addresses only).
+    networks:
+      - browser
+    # Public resolvers: the host's own (MagicDNS) is a tailnet address, which
+    # that firewall rule keeps this network away from.
+    dns:
+      - 9.9.9.9
+      - 149.112.112.112
+    expose:
+      - "3000"
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - http://127.0.0.1:3000/pressure
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
 # ── Networks ────────────────────────────────────────────────────────────────
 # `default` is this project's own network (openclaw_default): the gateway
 # reaches google-workspace-mcp and searxng on it. `lifekit-shared` is the EXTERNAL
@@ -660,3 +736,9 @@ networks:
     external: true
   wger-gateway:
     external: true
+  # The gateway and openclaw-browser, nobody else. The fixed bridge name is
+  # what scripts/firewall/lifekit-firewall.nft keys its rules on.
+  browser:
+    name: openclaw-browser
+    driver_opts:
+      com.docker.network.bridge.name: lifekit-browser
