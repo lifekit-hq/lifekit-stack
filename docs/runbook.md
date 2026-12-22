@@ -1993,7 +1993,7 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 `summary` is all of the run's text, kept from the head and cut at 2000 characters. The
 reader writes no text but its final reply, a mail section of under 1500 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
-The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
+The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply and appointment entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
 (installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the mail section and the final message.
 The digest, allowed only `read`, `exec` and `process` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids

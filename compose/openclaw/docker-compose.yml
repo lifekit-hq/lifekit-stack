@@ -480,7 +480,10 @@ services:
       # only readonly|full, and full is manage_event, which creates, updates,
       # deletes and answers invitations, so "create only" cannot be enforced
       # here: the rule is Kit's (skills/needs-you/SKILL.md, "Appointments") and
-      # the `agent-calendar-write` alert pages on every call. The wider levels
+      # the `agent-calendar-write` alert pages on every call. The write reaches
+      # every gateway agent that has this connector except the reader, as
+      # Gmail send does; Learnclaw's and career's AGENTS.md carry the rule, and
+      # Ledger's persona (finance-sentry) and a per-agent deny are follow-ups. The wider levels
       # need their one-time consent (docs/google-mcp-setup.md, "Widening the
       # consent"); the token works with the older narrower config too.
       WORKSPACE_MCP_PERMISSIONS: "gmail:send drive:readonly calendar:full docs:readonly sheets:readonly tasks:readonly"

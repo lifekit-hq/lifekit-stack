@@ -87,7 +87,10 @@ owner's yes on a digest entry and only as a create (`skills/needs-you/SKILL.md`,
 "Appointments"), and the `agent-calendar-write` alert
 (`.../alerting/rules-agent-calendar.yml`) pages on every action, matching the line
 each one logs (`create_event`, `modify_event`, `delete_event`, `rsvp_event`; the
-pinned image logs no `manage_event` line).
+pinned image logs no `manage_event` line). The write reaches every gateway agent
+that has this connector except the reader, as Gmail send does: Kit's contract, and
+a rule line in Learnclaw's and career's, say it is Kit's alone; Ledger's persona
+lives in finance-sentry.
 To change the surface, change the literals in `compose/openclaw/docker-compose.yml`
 in a reviewed PR. When upstream ships `WORKSPACE_ALLOWED_RECIPIENTS`
 ([taylorwilsdon/google_workspace_mcp#1078](https://github.com/taylorwilsdon/google_workspace_mcp/pull/1078),

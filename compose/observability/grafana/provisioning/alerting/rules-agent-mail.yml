@@ -6,7 +6,7 @@
 # Why a separate file: rules.yml is the Prometheus-query rule set; this rule
 # reads logs (Loki), so it lives next to it.
 #
-# `send_gmail_message` is the only write tool the server exposes
+# `send_gmail_message` is the only Gmail write tool the server exposes
 # (compose/openclaw/docker-compose.yml google-workspace-mcp). The server logs
 # every call BEFORE the Gmail API is hit, so this fires on the invocation, not
 # on delivery. A plain send logs the Invoked line; a forward logs only the
