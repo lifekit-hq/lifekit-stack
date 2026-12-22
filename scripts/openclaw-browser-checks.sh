@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # openclaw-browser-checks.sh - what deploy-openclaw.sh asks of the browser
 # container after `up`: exit 1 when Chromium cannot launch in it, and only
-# warn when its image is over two weeks old (a stale pin is a Dependabot bump to
+# warn when its image is over two weeks old (a stale pin is a bump PR to
 # merge, not a failed deploy; scripts/openclaw-browser-image-age.sh).
 #
 # The compose healthcheck reads /pressure, which answers without a browser, so

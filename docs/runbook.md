@@ -496,9 +496,17 @@ compromises a browser in that container would sit beside all of them. The tool d
 profile:
 
 - **Image.** `ghcr.io/browserless/chromium`, unchanged, pinned by tag and index digest. Its
-  Chromium updates only with the image, so the image must stay under two weeks old (Dependabot's 7-day wait plus a weekly check). Dependabot's
-  `docker-compose` entry (`.github/dependabot.yml`, Mondays, 7-day cooldown like the other ecosystems, limited to this one image)
-  opens the bump; a human merges it, the deploy recreates the container. Every deploy whose OpenClaw phases run runs
+  Chromium updates only with the image, so the image must stay under two weeks old (the 7-day wait plus a weekly check).
+  **Bumps.** `.github/workflows/openclaw-browser-bump.yml` runs Mondays (06:37 UTC, or by hand from the Actions tab)
+  and opens the bump PR for the newest `vX.Y.Z` tag that has been public for 7 days, as the release bot app;
+  a human merges it, the deploy recreates the container. Dependabot does not track this image: its cooldown
+  dates Docker tags on Docker Hub only, and for a ghcr.io image it logs "No verified registry publication date
+  source for ghcr.io; skipping cooldown" and would propose each release at once. `scripts/openclaw-browser-bump.py`
+  takes "public since" as the later of the GitHub release's publish time (`browserless/browserless`, set by
+  GitHub) and the image's newest build time, and holds a tag with no published release. Each run's log lists the
+  held tags and the date each one becomes eligible; `python3 scripts/openclaw-browser-bump.py` prints the same
+  without writing anything. A closed bump PR declines that tag for good (its branch `openclaw-browser/vX.Y.Z`
+  is never proposed again), and a newer bump closes the older open one. Every deploy whose OpenClaw phases run runs
   `scripts/openclaw-browser-checks.sh`: it warns when the image was built more than 14 days ago
   (`scripts/openclaw-browser-image-age.sh`), and asks the container for `/json/version`, which launches Chromium
   (the healthcheck's `/pressure` does not). The deploy goes red on anything but 200 or when the container is not

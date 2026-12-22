@@ -1,0 +1,90 @@
+name: Browser image bump
+
+# Proposes the browser container's next Chromium image (compose/openclaw, service
+# openclaw-browser) once its tag has been public for 7 days, and opens the bump PR; a
+# human merges it and the deploy recreates the container. Dependabot cannot hold this
+# image for the wait: its cooldown dates Docker tags on Docker Hub only, and the image
+# lives on ghcr.io (docs/runbook.md "The browser container").
+#
+# The steps act as the release bot app, not GITHUB_TOKEN, so the PR gets its CI like
+# any other contributor's (#176), as metrics-census.yml does.
+
+on:
+  schedule:
+    - cron: "37 6 * * 1"  # Mondays 06:37 UTC, off the top of the hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openclaw-browser-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3
+        id: app-token
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Pick the newest tag public for 7 days
+        id: pick
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/openclaw-browser-bump.py --write >> "$GITHUB_OUTPUT"
+
+      - name: Open the bump PR
+        if: steps.pick.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          FROM: ${{ steps.pick.outputs.from }}
+          TAG: ${{ steps.pick.outputs.tag }}
+          DIGEST: ${{ steps.pick.outputs.digest }}
+          PUBLIC_SINCE: ${{ steps.pick.outputs.public-since }}
+          RELEASE_URL: ${{ steps.pick.outputs.release-url }}
+        run: |
+          set -euo pipefail
+          branch="openclaw-browser/$TAG"
+          # A tag gets one PR, ever: a closed one stays declined, as with Dependabot.
+          if [[ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[0].number // empty')" ]]; then
+            echo "$TAG was proposed before - no new PR."
+            exit 0
+          fi
+          title="chore(openclaw): bump browserless/chromium from $FROM to $TAG"
+          git config user.name "lifekit-release-bot[bot]"
+          git config user.email "lifekit-release-bot[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "$title"
+          git push --force origin "$branch"
+          cat > "$RUNNER_TEMP/bump-body.md" <<EOF
+          Bumps the browser container's Chromium image
+          (\`compose/openclaw/docker-compose.yml\`, service \`openclaw-browser\`)
+          from \`$FROM\` to \`$TAG\`, pinned by its index digest \`$DIGEST\`.
+
+          Public since $PUBLIC_SINCE, at least 7 days ago: the later of the
+          upstream release's publish time and the image's newest build time
+          (\`scripts/openclaw-browser-bump.py\`). Release notes: $RELEASE_URL
+
+          A human merges this PR. The deploy recreates the browser container,
+          and \`scripts/openclaw-browser-checks.sh\` asks Chromium for
+          \`/json/version\` (docs/runbook.md "The browser container").
+          EOF
+          url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/bump-body.md")
+          echo "Opened $url"
+          # One open bump at a time: a newer tag supersedes the older PR.
+          older_bumps=".[] | select(.headRefName | startswith(\"openclaw-browser/\"))"
+          older_bumps+=" | select(.headRefName != \"$branch\") | .number"
+          gh pr list --state open --json number,headRefName --jq "$older_bumps" \
+            | while read -r older; do
+                gh pr close "$older" --delete-branch --comment "Superseded by $url."
+              done

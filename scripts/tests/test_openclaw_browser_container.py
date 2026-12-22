@@ -5,9 +5,9 @@ bot tokens, the age key file, the Claude sign-ins and every chat database; the
 browser container uses Chromium's own sandbox, mounts no state or secrets,
 shares a network with the gateway alone, and the gateway keeps OpenClaw's
 strict SSRF policy. Static checks on the files that decide that: the compose
-project, the gateway Dockerfile, the platform patch, the host firewall ruleset
-and Dependabot's config. The proof that a page really opens through it is the
-live turn recorded on the pull request.
+project, the gateway Dockerfile, the platform patch, the host firewall ruleset,
+Dependabot's config and the image bump workflow. The proof that a page really
+opens through it is the live turn recorded on the pull request.
 """
 
 from __future__ import annotations
@@ -30,6 +30,9 @@ PATCH = json.loads((REPO / "compose/openclaw-gateway/platform.patch.json").read_
 DOCKERFILE = (REPO / "compose/openclaw-gateway/Dockerfile").read_text()
 FIREWALL = (REPO / "scripts/firewall/lifekit-firewall.nft").read_text()
 DEPENDABOT = yaml.safe_load((REPO / ".github/dependabot.yml").read_text())
+BUMP_WORKFLOW = yaml.safe_load(
+    (REPO / ".github/workflows/openclaw-browser-bump.yml").read_text()
+)
 SECCOMP = json.loads((REPO / "compose/openclaw/browser-seccomp.json").read_text())
 
 
@@ -126,22 +129,24 @@ def test_network_bridge_name_is_the_one_the_firewall_restricts():
     assert not bridge.startswith("br-")
 
 
-def test_dependabot_refreshes_the_browser_image_weekly_with_the_standard_seven_day_cooldown():
-    entries = [
+def test_the_browser_image_is_proposed_weekly_by_the_bump_workflow_not_dependabot():
+    # The shared standard (G4) wants the 7-day wait before a version is
+    # proposed; the age limit below is that wait plus the weekly check.
+    # Dependabot skips its cooldown for a ghcr.io image, so it must not track
+    # this one; scripts/openclaw-browser-bump.py holds the wait
+    # (test_openclaw_browser_bump.py).
+    assert [
         u
         for u in DEPENDABOT["updates"]
-        if u["package-ecosystem"] == "docker-compose"
+        if u["package-ecosystem"] in ("docker", "docker-compose")
         and u["directory"] == "/compose/openclaw"
-    ]
-    assert len(entries) == 1
-    entry = entries[0]
-    assert entry["schedule"]["interval"] == "weekly"
-    # The shared standard (G4) wants the 7-day wait on every ecosystem; the age
-    # limit below is that wait plus the weekly check.
-    assert entry["cooldown"] == {"default-days": 7}
-    # Dependabot names a Docker dependency without its registry host, so a
-    # "ghcr.io/..." entry would match nothing and never open a bump.
-    assert entry["allow"] == [{"dependency-name": "browserless/chromium"}]
+    ] == []
+    on = BUMP_WORKFLOW[True]  # YAML 1.1 reads the bare key `on` as true
+    [weekly] = on["schedule"]
+    _, _, day_of_month, month, day_of_week = weekly["cron"].split()
+    assert (day_of_month, month) == ("*", "*") and day_of_week.isdigit()
+    runs = [s.get("run", "") for s in BUMP_WORKFLOW["jobs"]["bump"]["steps"]]
+    assert any("scripts/openclaw-browser-bump.py --write" in r for r in runs)
 
 
 # ─── The two-week age limit ─────────────────────────────────────────────────────

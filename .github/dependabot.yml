@@ -1,13 +1,23 @@
-# Dependabot: the gateway's npm pins, the browser container's image and the shared workflows.
+# Dependabot: the gateway's npm pins and the shared workflows.
 #
 # The gateway's OpenClaw image is not tracked here: its FROM tag in
 # compose/openclaw-gateway/Dockerfile is bumped by hand (docs/runbook.md
 # "Updating OpenClaw"), so this file has no docker entry for it. Rollback:
 # docs/runbook.md "Rolling back OpenClaw".
 #
+# Nor is the browser container's image (ghcr.io/browserless/chromium): Dependabot
+# dates Docker tags on Docker Hub only and skips the cooldown for any other
+# registry ("No verified registry publication date source for ghcr.io"), so it
+# would propose each release at its first Monday run.
+# .github/workflows/openclaw-browser-bump.yml proposes it after the same 7-day
+# wait (docs/runbook.md "The browser container").
+# A docker entry here holds the wait only for an image on Docker Hub.
+#
 # cooldown: a release is held 7 days before Dependabot proposes it, so
 # upstream's own hotfix cycle (x.y.1 -> x.y.4) lands first, so the PR we get is
-# the settled build, not the day-one one.
+# the settled build, not the day-one one. Both entries below get the wait:
+# Dependabot reads each npm version's publish time from the registry, and each
+# action tag's date from its repository.
 #
 # labels: none set on purpose. Dependabot's default labels (`dependencies` plus
 # the ecosystem name) are created on first use; an explicit label that does not
@@ -34,27 +44,6 @@ updates:
     commit-message:
       prefix: "chore(openclaw)"
     open-pull-requests-limit: 3
-
-  # The browser container's Chromium image (compose/openclaw/docker-compose.yml,
-  # service openclaw-browser), pinned by tag and digest. Dependabot rewrites both
-  # in the one bump PR. The same 7-day cooldown as the other ecosystems, so a
-  # bump opens 7 to 14 days after a release (the wait, then up to 7 days to the
-  # Monday check); the age check's 14-day limit is that wait plus the weekly check. `allow` names it without the
-  # registry host, as Dependabot does, and keeps the other images in the file (SearXNG, the Google connector) on their by-hand bumps.
-  - package-ecosystem: docker-compose
-    directory: /compose/openclaw
-    schedule:
-      interval: weekly
-      day: monday
-      time: "07:00"
-      timezone: Europe/Dublin
-    allow:
-      - dependency-name: browserless/chromium
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: "chore(openclaw)"
-    open-pull-requests-limit: 1
 
   # GitHub Actions: the shared workflows are pinned to a major tag, and Dependabot proposes the
   # next one here. Same 7-day cooldown as the npm ecosystem above.
