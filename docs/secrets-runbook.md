@@ -224,9 +224,11 @@ gh secret delete TS_AUTHKEY -R lifekit-hq/lifekit-stack
 # FREED_RESIDUE in a store's or copy's unused space. Copies are the undo of a
 # removal, so first let every agent that lost the profile complete a run; then
 # delete each copy by the path the Gate printed, and compact each store it
-# named (no row changes; the store's writes wait while it runs)
+# named while none of its agent's runs is going (no row changes; a 120 MB
+# store takes about 3 s, and its writes wait meanwhile). It prints (0, 0, 0)
+# once the write-ahead log is emptied too
 docker exec openclaw-openclaw-gateway-1 rm -v /home/node/.openclaw/<path the Gate printed>
-docker exec openclaw-openclaw-gateway-1 python3 -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1], timeout=60); db.execute("vacuum"); db.execute("pragma wal_checkpoint(truncate)"); db.close()' /home/node/.openclaw/<store the Gate printed>
+docker exec openclaw-openclaw-gateway-1 python3 -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1], timeout=60); db.execute("vacuum"); print(db.execute("pragma wal_checkpoint(truncate)").fetchone()); db.close()' /home/node/.openclaw/<store the Gate printed>
 ```
 
 Then `openclaw secrets audit --allow-exec` again: the `LEGACY_RESIDUE`
@@ -254,10 +256,15 @@ store's setup token, which stays (Gate, below). The off-box state archive
 carried the `auth-profile-migration` copies every night, and the SQLite
 archive copies each live store page by page, unused space included, so the
 off-box sets hold the value until they age out of retention after the purge
-(7 daily and 4 weekly sets, runbook "Off-box backup (R2)"). The Gate now
-reads every store and every copy beside one, unused space included. Copies
-elsewhere are not read by it: the full `openclaw backup create` archives in
-`/srv/openclaw/backups` hold the stores as they were when taken.
+(7 daily and 4 weekly sets, runbook "Off-box backup (R2)"). The three full
+`openclaw backup create` archives in `/srv/openclaw/backups` (2026-09-13 and two
+of 2026-12-16) held it too. On 2026-12-22 the copies and the three archives
+were deleted and both stores compacted (Purge, above); the hand-made folders
+in `/srv/openclaw/backups` held no Claude token. The Gate now reads every
+store and every copy beside one, unused space included. It does not read
+`/srv/openclaw/backups`: an archive there keeps every credential the stores
+held when it was taken, so one that holds a removed credential is deleted
+once its restore is no longer needed.
 
 ## Gate
 
@@ -320,11 +327,35 @@ a copy survives, the off-box sets included. `claude setup-token` has no list or
 revoke command. Revoke it at claude.ai, signed in as the account that made it,
 under Settings, Claude Code, Authorization tokens; the entries carry no name,
 so revoke only the one that matches the removed token and never one of the
-two live ones (the shared store's setup token and `CLAUDE_OAUTH_TOKEN`). Then
-test the removed token again: a deleted entry has been reported to leave its
-token working (anthropics/claude-code issue 57320), so it counts as revoked
-only when the test answers 401. Finally check that both live tokens still
-work: `claude auth status` (next section) and the agents' next runs.
+two live ones (the shared store's setup token and `CLAUDE_OAUTH_TOKEN`).
+Match it by date: the oldest copy that holds it tells when it already
+existed. Test it before revoking and again after, while one copy the Gate
+named is still on disk, and purge that copy last: a deleted entry has been
+reported to leave its token working (anthropics/claude-code issue 57320), so
+the token counts as revoked only when the test answers 401. The test sends
+the one request OpenClaw's own usage reader makes, which uses no allowance; a
+setup token that still works answers 403 for the `user:profile` scope it
+lacks. It prints the status, never the value:
+
+```bash
+docker exec -i openclaw-openclaw-gateway-1 python3 - /home/node/.openclaw/<copy the Gate printed> <profile> <<'PY'
+import json, sqlite3, sys, urllib.error, urllib.request
+copy, profile = sys.argv[1:]
+db = sqlite3.connect(f"file:{copy}?mode=ro&immutable=1", uri=True)
+[entry] = [json.loads(text)["profiles"][profile] for (text,) in db.execute(
+    "select store_json from auth_profile_store") if profile in json.loads(text)["profiles"]]
+request = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
+    "Authorization": "Bearer " + (entry.get("token") or entry["key"]), "User-Agent": "openclaw",
+    "anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20"})
+try:
+    print(urllib.request.urlopen(request, timeout=30).status)
+except urllib.error.HTTPError as err:
+    print(err.code, json.loads(err.read()).get("error", {}).get("type"))
+PY
+```
+
+Then check that both live tokens still work: `claude auth status` (next
+section) and the agents' next runs.
 
 CI, on every PR (`scripts/tests/test_secrets.py`): both files are SOPS
 dotenv with every value encrypted; their recipients equal `.sops.yaml`;
