@@ -15,16 +15,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from ci_tools import needs_tools
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/set-secret.sh"
 VALUE = "sk-ant-TESTVALUE-0123456789abcdef"
 OLD = "old-placeholder-value"
 
-pytestmark = pytest.mark.skipif(
-    not (shutil.which("sops") and shutil.which("age-keygen") and shutil.which("git")),
-    reason="needs sops, age-keygen and git",
-)
+pytestmark = needs_tools("sops", "age-keygen", "git")
 
 
 def run(cmd, cwd, env=None, **kw):

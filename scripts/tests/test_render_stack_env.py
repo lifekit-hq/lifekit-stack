@@ -15,14 +15,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from ci_tools import needs_tools
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/secrets/render-stack-env.sh"
 
-pytestmark = pytest.mark.skipif(
-    not (shutil.which("sops") and shutil.which("age-keygen")) or os.geteuid() == 0,
-    reason="needs sops, age-keygen and an unprivileged user",
-)
+pytestmark = [
+    needs_tools("sops", "age-keygen"),
+    pytest.mark.skipif(os.geteuid() == 0, reason="needs an unprivileged user"),
+]
 
 
 def keygen(path: Path) -> str:
