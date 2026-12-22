@@ -46,9 +46,9 @@ def service_block(name: str) -> str:
 def test_hook_token_is_a_dedicated_env_reference():
     ref = ENV_REF.fullmatch(HOOKS["token"])
     assert ref, "hooks.token must be a ${VAR} reference, never a literal"
-    assert ref.group(1) != "OPENCLAW_GATEWAY_TOKEN", (
-        "the gateway token must not be reused"
-    )
+    assert (
+        ref.group(1) != "OPENCLAW_GATEWAY_TOKEN"
+    ), "the gateway token must not be reused"
 
 
 def test_hook_path_is_not_in_git():
@@ -159,9 +159,9 @@ def test_every_env_reference_reaches_the_gateway_and_the_cli():
     for service in ("openclaw-gateway", "openclaw-cli"):
         block = service_block(service)
         for name in refs:
-            assert re.search(rf"^\s+{name}: \$\{{", block, re.M), (
-                f"{service} lacks {name}"
-            )
+            assert re.search(
+                rf"^\s+{name}: \$\{{", block, re.M
+            ), f"{service} lacks {name}"
 
 
 def test_gateway_publishes_loopback_only():
