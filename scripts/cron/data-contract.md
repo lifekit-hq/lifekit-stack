@@ -69,6 +69,7 @@ Reads mail through two Gmail read tools; its summary stays in the row's run hist
 | --- | --- | --- |
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json |
 | openclaw-runtime | `/srv/openclaw/config/state` | sqlite |
+| openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
 
 ### Writes
 
@@ -80,12 +81,16 @@ Reads mail through two Gmail read tools; its summary stays in the row's run hist
 
 Runs as: finance
 
+Its gate reads every agent's standing intents (`watch.py`, read-only) for the watch list
+it adds to a wake.
+
 ### Reads
 
 | Store | Path | Format |
 | --- | --- | --- |
 | finance-agent | `openclaw agents/finance/state` | md, jsonl |
 | vault | `/srv/memory` | md |
+| openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
 
 ## goal-weekly-checkin
 
@@ -114,13 +119,15 @@ Runs as: kit
 
 The repo owns the Google calendar and mail rule of the owner's prompt and takes out
 the retired Fleet step (`relay.sh status`, the fleet view) with its outcome and
-problems lines; the brief reads no fleet view.
+problems lines; the brief reads no fleet view. It also owns the watch list block,
+which reads every agent's standing intents through `watch.py`, read-only.
 
 ### Reads
 
 | Store | Path | Format |
 | --- | --- | --- |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json |
+| openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
 
 ## ledger-opportunity
 

@@ -242,45 +242,92 @@ def test_faults_are_reported_not_silenced(mcp):
 GATE_RUNNER = r"""
 const fs = require("fs");
 const src = fs.readFileSync(process.argv[1], "utf8");
-const out = process.argv[2];
+const answers = JSON.parse(process.argv[2]);
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const exec = async ({ command }) => {
   process.stderr.write(command + "\n");
-  return { aggregated: out };
+  const a = answers[command];
+  if (a && a.throw) throw new Error(a.throw);
+  return { aggregated: a ?? "" };
 };
 new AsyncFunction("exec", src)(exec).then(
   (r) => process.stdout.write(JSON.stringify(r)),
   (e) => { process.stdout.write("THROW " + e.message); },
 );
 """
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-@pytest.mark.parametrize(
-    "out,want",
-    [
-        ("PULSE idle\n", {"fire": False}),
-        (
-            "PULSE wake\n2 pending companion event(s)\nprovider sync older than 24h: X\n",
-            {
-                "fire": True,
-                "message": "Gate wake reason: 2 pending companion event(s); "
-                "provider sync older than 24h: X",
-            },
-        ),
-        ("PULSE wake\n", "THROW pulse_gate.py check: PULSE wake"),
-        ("PULSE fault: boom\n", "THROW pulse_gate.py check: PULSE fault: boom"),
-        ("", "THROW pulse_gate.py check: no output"),
-    ],
+CHECK_CMD = "python3 /home/node/.openclaw/gates/ledger-pulse/pulse_gate.py check"
+WATCH_CMD = "python3 /home/node/.openclaw/gates/watch-list/watch.py"
+WAKE = "PULSE wake\n2 pending companion event(s)\nprovider sync older than 24h: X\n"
+REASON = (
+    "Gate wake reason: 2 pending companion event(s); provider sync older than 24h: X"
 )
-def test_gate_js_fires_only_on_a_wake_and_throws_on_anything_odd(out, want):
+
+
+def gate(answers: dict) -> tuple[object, list[str]]:
     r = subprocess.run(
-        ["node", "-e", GATE_RUNNER, str(GATE / "gate.js"), out],
+        ["node", "-e", GATE_RUNNER, str(GATE / "gate.js"), json.dumps(answers)],
         capture_output=True,
         text=True,
         check=True,
     )
-    assert r.stderr.strip() == (
-        "python3 /home/node/.openclaw/gates/ledger-pulse/pulse_gate.py check"
+    out = json.loads(r.stdout) if r.stdout.startswith("{") else r.stdout
+    return out, r.stderr.splitlines()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+@pytest.mark.parametrize(
+    "out,want,ran",
+    [
+        ("PULSE idle\n", {"fire": False}, [CHECK_CMD]),
+        (WAKE, {"fire": True, "message": REASON}, [CHECK_CMD, WATCH_CMD]),
+        ("PULSE wake\n", "THROW pulse_gate.py check: PULSE wake", [CHECK_CMD]),
+        (
+            "PULSE fault: boom\n",
+            "THROW pulse_gate.py check: PULSE fault: boom",
+            [CHECK_CMD],
+        ),
+        ("", "THROW pulse_gate.py check: no output", [CHECK_CMD]),
+    ],
+)
+def test_gate_js_fires_only_on_a_wake_and_throws_on_anything_odd(out, want, ran):
+    # Only a wake reads the watch list; here it lists nothing.
+    assert gate({CHECK_CMD: out, WATCH_CMD: "WATCH none\n"}) == (want, ran)
+
+
+# The watch list (docs/runbook.md, "The watch list: standing intents in scheduled
+# runs"): a wake carries the owner's standing intents for the checklist's step 9,
+# and a list the gate cannot read never blocks or fails the wake.
+LISTED = (
+    "WATCH list\n"
+    "Watch list: standing intents the owner set. Check everything this run read.\n"
+    '1. When "NVDA" comes up: Re-read the NVDA thesis before acting. (Ledger, until Sun 14 Feb)\n'
+)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+@pytest.mark.parametrize(
+    "watch,want",
+    [
+        ("WATCH none\n", REASON),
+        (
+            LISTED,
+            REASON
+            + "\n\nWatch list: standing intents the owner set. Check everything this run read.\n"
+            '1. When "NVDA" comes up: Re-read the NVDA thesis before acting. (Ledger, until Sun 14 Feb)',
+        ),
+        (
+            "WATCH fault: kit: database is locked\n",
+            REASON + "\n\nWatch list unavailable: kit: database is locked",
+        ),
+        ("", REASON + "\n\nWatch list unavailable: no output"),
+        (
+            {"throw": "exec denied: allowlist miss"},
+            REASON + "\n\nWatch list unavailable: exec denied: allowlist miss",
+        ),
+    ],
+)
+def test_a_wake_carries_the_watch_list_or_one_line_saying_why_not(watch, want):
+    assert gate({CHECK_CMD: WAKE, WATCH_CMD: watch}) == (
+        {"fire": True, "message": want},
+        [CHECK_CMD, WATCH_CMD],
     )
-    assert (json.loads(r.stdout) if r.stdout.startswith("{") else r.stdout) == want

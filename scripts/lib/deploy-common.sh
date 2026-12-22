@@ -101,6 +101,16 @@ wger_gateway_network_ensure() {
   docker network inspect "${WGER_GATEWAY_NETWORK}" >/dev/null 2>&1 \
     || docker network create --internal "${WGER_GATEWAY_NETWORK}" >/dev/null
 }
+# The watch list of standing intents (docs/runbook.md, "The watch list: standing
+# intents in scheduled runs"), copied to the one path Kit's today brief and
+# needs-you digest and the ledger-pulse gate run it from. The gateway cannot see
+# the repo, so a copy made on every deploy is the one that cannot go stale. A
+# state dir with no agents yet has no store for it to read.
+watch_list_install() {
+  [ -d "${OPENCLAW_CONFIG_DIR}/agents" ] || return 0
+  install -D -m 0755 "${REPO_DIR}/scripts/standing-intents/watch.py" \
+    "${OPENCLAW_CONFIG_DIR}/gates/watch-list/watch.py"
+}
 # True while the project's gateway container is running. OpenClaw >= 2026.10.2
 # refuses CLI calls that read or write live gateway state from a one-shot
 # `run --rm` container ("cannot verify Gateway ownership from this process
