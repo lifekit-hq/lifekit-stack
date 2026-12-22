@@ -379,7 +379,7 @@ a cron prompt must use neither (the digest passes `needs_you.py reply --json '<o
 `scripts/agents/manifest.yaml` declares Kit's `exec_grants`, every command its cron prompts run:
 `python3` and `node` on a script path under Kit's or learnclaw's skills, Kit's `scripts` or the gates
 (no `..` can occur: a path segment has no dot but the extension), `openclaw cron runs <mail reader id>
---limit 1 --sort desc --json`, one `gh search prs` and one `grep` of the health page. Each prompt
+--limit 1 --sort desc --json`, one `gh search prs` and the one `grep` of the health page, each with its exact arguments. Each prompt
 command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
 `scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
 traversal or off-list command matches one, or when a cron message carries a heredoc. `reconcile.py
@@ -387,7 +387,10 @@ apply` adds a missing grant with `openclaw approvals set --gateway --stdin` and 
 Kit's `tools.exec`, so Kit never asks before its jobs are granted; `ensure-agents.sh` therefore is the
 one that switches Kit to `ask`, and a hand patch of `agent.json` ahead of it would leave Kit asking
 with no grants. A cron prompt that learns a new command adds its grant and fixture line in the same
-pull request. `--check` reports a missing grant; entries the owner allowed always are not drift.
+pull request. Kit's owner-owned jobs (`create: false` in `scripts/cron/manifest.yaml`, such as `today-brief`
+and `sunday-review`) are edited live, and the fixture holds their commands as read once: a command the
+owner adds to one of those prompts is denied in its scheduled run until a pull request grants it, so
+say so before editing such a prompt. `--check` reports a missing grant; entries the owner allowed always are not drift.
 
 `browser`, `computer` and mail have no per-action prompt. Kit's `AGENTS.md` covers them with CORE
 rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card

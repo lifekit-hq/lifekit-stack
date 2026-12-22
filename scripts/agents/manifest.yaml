@@ -86,7 +86,7 @@ agents:
         argPattern: '^search prs --owner lifekit-hq --state open --json repository,number,title,isDraft,author$'
       # The Sunday review's health targets.
       - pattern: grep
-        argPattern: '^.* /home/node/memory/domains/health\.md$'
+        argPattern: '^kcal target\|protein target /home/node/memory/domains/health\.md$'
 
   # Ledger. Its AGENTS.md is composed from finance-sentry
   # (scripts/ledger-persona), so the workspace id is that installer's.

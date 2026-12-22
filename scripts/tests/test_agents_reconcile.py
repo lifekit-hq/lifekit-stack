@@ -432,6 +432,8 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
         "gh search prs --owner someone-else --state open --json repository,number,title,isDraft,author",
         "gh pr merge 1",
         "grep x /etc/passwd",
+        "grep -r x /home/node/.openclaw /home/node/memory/domains/health.md",
+        "grep -a . /proc/1/environ /home/node/memory/domains/health.md",
     ],
 )
 def test_a_grant_does_not_cover_an_off_list_command(command):
