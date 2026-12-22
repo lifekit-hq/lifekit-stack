@@ -87,8 +87,8 @@ def test_an_old_image_only_warns(tmp_path):
 
 
 def test_the_deploy_goes_red_when_the_checks_fail_and_not_otherwise(
-    env,
-    tmp_path,  # noqa: F811
+    env,  # noqa: F811
+    tmp_path,
 ):
     env = {k: v for k, v in env.items() if k != "OPENCLAW_BROWSER_CHECKS"}
     failing = {**env, "PATH": f"{tmp_path}/bad:{env['PATH']}"}
