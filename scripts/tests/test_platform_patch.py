@@ -90,6 +90,9 @@ def test_session_maintenance_retires_trash_archives_only():
         "mode": "enforce",
         "resetArchiveRetention": "14d",
         "pruneAfter": "365d",
+        # Cold storage forks a Node child per agent every minute on the lean
+        # resource profile, which stalls the gateway (LIS-162).
+        "coldStorage": {"enabled": False},
     }
 
 

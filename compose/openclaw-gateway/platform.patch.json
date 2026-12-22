@@ -129,7 +129,10 @@
     "maintenance": {
       "mode": "enforce",
       "resetArchiveRetention": "14d",
-      "pruneAfter": "365d"
+      "pruneAfter": "365d",
+      "coldStorage": {
+        "enabled": false
+      }
     }
   },
   "memory": {
