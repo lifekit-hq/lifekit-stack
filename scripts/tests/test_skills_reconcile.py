@@ -832,11 +832,16 @@ def put_by_hand(box: Box, name: str, managed: bool = False) -> None:
     (root / name / "SKILL.md").write_text(f"# {name}\n")
 
 
-@pytest.mark.parametrize("managed", [False, True])
-def test_the_check_flags_a_skill_the_agent_sees_that_no_row_names(tmp_path, managed):
+@pytest.mark.parametrize("where", ["workspace", "managed", "agents-dir"])
+def test_the_check_flags_a_skill_the_agent_sees_that_no_row_names(tmp_path, where):
     box = Box(tmp_path, PINNED)
     box.run("apply")
-    put_by_hand(box, "skill-vetter", managed)
+    if where == "agents-dir":  # a root OpenClaw loads above the bundled skills
+        root = box.state / "agents/kit/workspace/.agents/skills/skill-vetter"
+        root.mkdir(parents=True)
+        (root / "SKILL.md").write_text("# skill-vetter\n")
+    else:
+        put_by_hand(box, "skill-vetter", where == "managed")
     r = box.run("--check")
     assert r.returncode == 1
     assert "skill-vetter @kit (unlisted skill)" in r.stdout

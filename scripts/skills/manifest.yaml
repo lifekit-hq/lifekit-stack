@@ -217,12 +217,9 @@ skills:
       ref: "@steipete/github"
       version: "1.0.0"
 
-# Skills put on the server by hand before the manifest: the agent sees them, the
-# repo does not install them. Each leaves this list when it gets a row.
+# Skills on the server that the repo does not install. Each leaves this list when
+# it gets a row.
 unmanaged:
   - name: flat-pdf-form-fill
     agent: kit
-    why: a SKILL.md placed by hand in Kit's workspace, no source in the repo
-  - name: job-queue
-    agent: reader
-    why: the shared copy (jobq.py and its data contract) placed by hand
+    why: written on the server in November 2026; not on ClawHub, no origin or lock record, no source in the repo

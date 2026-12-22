@@ -4169,26 +4169,31 @@ exact `version`, per agent. It is the only way an agent gains a third-party skil
   prints no answer are drift and turn the deploy red. Only a timeout or a network error
   (`EAI_AGAIN`, `ENOTFOUND`, `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`,
   `fetch failed`) is a note on the line, not drift.
-- `--check` also flags every workspace or managed skill an agent sees that no manifest row names for that
-  agent, `unlisted skill`: it reads the agent's own skills list, so a folder put in by hand with no lock
-  record is caught as well as one `clawhub install` left. A skill that is disabled or off the agent's
-  allowlist is not flagged (`life-state`, `workout-claw`). The `unmanaged:` list at the end of the manifest
-  names the two skills placed by hand before it (`flat-pdf-form-fill` for Kit, `job-queue` for the reader);
-  each leaves the list when it gets a row. This closes the `clawhub` CLI route after the fact.
+- `--check` also flags every skill an agent sees whose source is not one of the gateway's own (`openclaw-bundled`,
+  `openclaw-extra`, the skills its plugins carry) and that no manifest row names for that agent, `unlisted
+  skill`: it reads the agent's own skills list, so a folder put in by hand with no lock record is caught, and so
+  is one in a root OpenClaw loads above the bundled skills (`<workspace>/.agents/skills`, `~/.agents/skills`,
+  `workshop-skills`, whose sources read `agents-skills-project`, `agents-skills-personal`,
+  `openclaw-workshop`) and any root it adds later. A skill that is disabled or off the agent's allowlist is
+  not flagged (`life-state`, `workout-claw`). The `unmanaged:` list at the end of the manifest names the one
+  skill on the server the repo does not install (`flat-pdf-form-fill`, written there in November 2026, not on
+  ClawHub, no lock record); it leaves the list when it gets a row. This closes the `clawhub` CLI route
+  after the fact.
 - **Removal step** (one host step, as `lifekit`, run before the merge that carries this deploys, so the
-  first check starts green). It takes `skill-vetter` and `skill-creator` out of Kit's workspace, keeps their
+  first check starts green). It takes `skill-vetter` and `skill-creator` out of Kit's workspace and the shared
+  `job-queue` copy (left behind when the repo retired that skill) out of the managed skills folder, keeps their
   folders and the whole lock file, and takes `skill-vetter` out of Kit's allowlist (the bundled
   `skill-creator` replaces the workspace copy and `skills.allowBundled` lists it).
   1. `docker exec <gateway> sh -c 'cd /home/node/.openclaw/agents/kit/workspace && mkdir -p ../removed-skills
      && cp -a skills/skill-vetter skills/skill-creator ../removed-skills/ && cp -a .clawhub/lock.json
      ../removed-skills/lock.json && clawhub uninstall skill-vetter --yes && clawhub uninstall skill-creator
-     --yes'`
+     --yes && mv ../../../skills/job-queue ../removed-skills/job-queue'`
   2. The allowlist, dry run first: `openclaw config patch --stdin --dry-run`, then without `--dry-run`, with
      `{"agents":{"entries":{"kit":{"skills":[` the live list less `"skill-vetter"` `]}}}}` (arrays replace, so
      it is the whole list; read it first with `openclaw config get agents.entries.kit.skills --json`). The
      patch applies without a restart.
   3. Undo, step 1: `cd /home/node/.openclaw/agents/kit/workspace && cp -a ../removed-skills/skill-vetter
-     ../removed-skills/skill-creator skills/`, then put the two records back, leaving the rest of the lock
+     ../removed-skills/skill-creator skills/ && mv ../removed-skills/job-queue ../../../skills/job-queue`, then put the two records back, leaving the rest of the lock
      alone: `node -e 'const fs=require("fs"),a=JSON.parse(fs.readFileSync("../removed-skills/lock.json")),
      p=".clawhub/lock.json",b=JSON.parse(fs.readFileSync(p));for(const n of ["skill-vetter","skill-creator"])
      b.skills[n]=a.skills[n];fs.writeFileSync(p,JSON.stringify(b,null,2)+"\n")'`. Undo, step 2: the same

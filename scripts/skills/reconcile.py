@@ -63,6 +63,10 @@ MANIFEST = Path(
 )
 CONTAINER_STATE = "/home/node/.openclaw"
 SOURCES = {"workspace": "openclaw-workspace", "managed": "openclaw-managed"}
+# The sources the gateway itself ships: its bundled skills (switched by
+# skills.allowBundled) and the skills its trusted plugins carry. Any other
+# source is a folder someone put there.
+TRUSTED_SOURCES = {"openclaw-bundled", "openclaw-extra"}
 RUNBOOK = 'docs/runbook.md, "Skill declarations check"'
 
 ROW_KEYS = {
@@ -382,10 +386,12 @@ def reverify(gw: str, row: dict, agent: str) -> tuple[list[str], str]:
 
 
 def unlisted_skills(rows, agent: str, live: dict | str, unmanaged) -> list[str]:
-    """Skills the agent sees from a workspace or managed folder that nothing declares.
+    """Skills the agent sees from any source but the trusted ones that nothing declares.
 
     Read from the agent's live list, so a folder put in by hand with no lock
-    record is caught as well as one ClawHub installed.
+    record, or in a root OpenClaw adds later (workspace .agents/skills, the
+    personal .agents/skills, workshop-skills), is caught as well as one ClawHub
+    installed.
     """
     if isinstance(live, str):
         return []
@@ -394,7 +400,7 @@ def unlisted_skills(rows, agent: str, live: dict | str, unmanaged) -> list[str]:
     return sorted(
         n
         for n, s in live.items()
-        if s.get("source") in SOURCES.values()
+        if s.get("source") not in TRUSTED_SOURCES
         and n not in declared
         and not s.get("disabled")
         and not s.get("blockedByAgentFilter")

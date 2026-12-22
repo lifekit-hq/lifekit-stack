@@ -57,6 +57,7 @@ def skills_list(agent: str) -> int:
     for src, root in (
         ("openclaw-managed", state / "skills"),
         ("openclaw-workspace", ws / "skills"),
+        ("agents-skills-project", ws / ".agents" / "skills"),
     ):
         for md in sorted(root.glob("*/SKILL.md")):
             found[md.parent.name] = src
