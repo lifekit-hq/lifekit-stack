@@ -277,19 +277,20 @@
         {
           "checkId": "plugins.code_safety",
           "titleIncludes": "\"intake-door\"",
-          "detailIncludes": "child_process",
-          "reason": "Runs the repo's own door script from scripts/, which is reviewed in this repository."
+          "detailIncludes": "found 1 critical issue(s)",
+          "reason": "The one critical pattern is door.js execFile of ssh to the host relay, with the item text on stdin; it is the fleet's one intake door, so this stays permanently. A second critical pattern raises the count and brings the finding back."
         },
         {
           "checkId": "plugins.code_safety",
           "titleIncludes": "\"video-drop-door\"",
-          "detailIncludes": "child_process",
-          "reason": "Runs the repo's own door script from scripts/, which is reviewed in this repository."
+          "detailIncludes": "found 1 critical issue(s)",
+          "reason": "The one critical pattern is index.js execFile of python3 video.py with the message as one argument; it stays until SCR-157 removes the video glue. A second critical pattern raises the count and brings the finding back."
         },
         {
           "checkId": "skills.code_safety",
           "titleIncludes": "\"skill-vetter\"",
-          "reason": "Third-party skill whose SKILL.md documents a command; the skills pass (SCR-153) decides whether it stays."
+          "detailIncludes": "found 1 critical issue(s)",
+          "reason": "The one critical pattern is the text 'Uses eval() or exec()' in a SKILL.md checklist, a false positive in a code-free skill; SCR-153 removes the skill."
         },
         {
           "checkId": "tools.exec.fs_tools_disabled_but_exec_enabled",
