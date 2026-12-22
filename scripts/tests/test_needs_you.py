@@ -473,6 +473,7 @@ def test_appointment_across_midnight_names_both_days(tmp_path):
     [
         {"message_id": "x; rm -rf /"},
         {"start": "2026-12-28 10:30"},
+        {"start": "2026-12-8T9:30", "end": "2026-12-08T10:30"},
         {"start": "2026-02-30T10:30"},
         {"end": "2026-12-28T10:30"},
         {"end": "2026-12-28T09:00"},
