@@ -53,9 +53,9 @@ def store(tmp_path: Path, agent: str, rows: list[tuple[str, str, int]]) -> Path:
     return path
 
 
-def run(*stores: Path):
+def run(state: Path):
     return subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), "--now", str(NOW), *map(str, stores)],
+        [sys.executable, str(SCRIPT), "--now", str(NOW), "--state", str(state)],
         capture_output=True,
         text=True,
     )
@@ -76,7 +76,7 @@ def test_lists_live_intents_ending_within_seven_days_for_both_agents(tmp_path):
     ledger = store(
         tmp_path, "finance", [("Raise the DRAM question", "armed", NOW + 1 * DAY)]
     )
-    r = run(kit, ledger)
+    r = run(tmp_path)
     assert r.returncode == 0, r.stderr
     assert r.stdout == (
         "Intents ending this week: Raise the DRAM question (Ledger, until Mon 21 Dec);"
@@ -91,12 +91,12 @@ def test_prints_nothing_when_no_live_intent_ends_this_week(tmp_path):
         "kit",
         [("Far away", "armed", NOW + 40 * DAY), ("Done", "done", NOW + DAY)],
     )
-    r = run(kit)
+    r = run(tmp_path)
     assert (r.returncode, r.stdout) == (0, "")
 
 
 def test_a_store_it_cannot_read_fails_instead_of_saying_none(tmp_path):
-    r = run(tmp_path / "agents/kit/agent/openclaw-agent.sqlite")
+    r = run(tmp_path)
     assert r.returncode == 1
     assert "cannot read the intents store" in r.stderr
     assert r.stdout == ""
@@ -105,6 +105,6 @@ def test_a_store_it_cannot_read_fails_instead_of_saying_none(tmp_path):
 def test_never_writes_to_the_store(tmp_path):
     kit = store(tmp_path, "kit", [("Soon", "armed", NOW + DAY)])
     before = kit.read_bytes()
-    assert run(kit).returncode == 0
+    assert run(tmp_path).returncode == 0
     assert kit.read_bytes() == before
     assert not list(kit.parent.glob("*-journal")) and not list(kit.parent.glob("*-wal"))

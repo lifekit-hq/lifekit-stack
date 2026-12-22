@@ -2575,6 +2575,131 @@ intent, "renew <intent> [until <date>]": the `intent` tool has no update action,
 creates it again with the same description, triggers and scope and the new date, then cancels the
 old one if it is still active.
 
+**What fires one:** a chat message. OpenClaw matches intents on user-triggered turns that have a
+channel, by keyword (every word of at least one trigger must be in the message, as whole words).
+Scheduled runs and webhooks never reach the matcher; the watch list below covers them by naming a
+matching intent in the message the run already sends. An intent's default scope is the chat channel
+and the sender that created it.
+
+- **One source:** `defaults/agents/shared/dev-problems.md`, between its two marker lines.
+  `scripts/ensure-dev-problem-block.sh [agent-id ...]` puts it into each workspace's
+  `SOUL.md` (all of `agents/*/workspace` when no id is given, less the agents with no door,
+  see "Agents with no door" below): it replaces the text between
+  the markers, or appends the block when they are absent, and touches nothing else. Re-running
+  converges; `DRY_RUN=1` reports without writing; a missing `SOUL.md` or a lone, repeated or
+  reversed marker leaves that file alone and makes the exit code 1 after the others finish.
+  Ledger's `AGENTS.md` is composed from finance-sentry and byte-compared, so the block goes in
+  its host-state `SOUL.md`, like every other agent's. `ledger-persona.py check` exempts the
+  block's devclaw mention and still flags a devclaw handoff anywhere else.
+- **The deploy installs it:** the OpenClaw post-up phase (`scripts/deploy-openclaw.sh`) runs the
+  script for every workspace after the agent installs, then runs it with `--check`; a failed
+  install or drift left after it fails the deploy (output above the red line). A box with no
+  agent workspace skips with a note. A merge that changes a block, an agent definition or the
+  script reaches every live `SOUL.md` this way, with no operator step.
+- **Learnclaw:** the deploy rewrites its `SOUL.md` from git (`ensure-agents.sh`, "Agent
+  declarations check"), which then re-applies the block, before the deploy's own run above. The other agents' templates
+  in `defaults/agents/<id>/workspace/` stay hand-copied, as with the answer-shape section.
+- **Externally blocked:** an item that waits on someone outside the fleet is a blocked item,
+  never a message. A filing that waits on such a party names it in `file_intake`'s `blocked_on`,
+  which the door writes as a `blocked_on:` line of the Inbox event.
+- **The door:** `file_intake` is the intake door ("Intake door" below), which installs its
+  tool in the allow lists, files the problem as an Infinitary Inbox event and spools a hand-off
+  it cannot send; a repeat of the same project and fingerprint is the same event for the rest of the UTC day. Check by filing one test intake from the main agent and reading the receipt it
+  returns.
+- **Week sheet:** the line counting items routed and resolved without the owner against items
+  that reached the owner is drafted by firstmate in the vault, not produced by this repo.
+
+The deploy installs the block ("The deploy installs it" above). The one operator step, once per
+host: install Kit's `AGENTS.md`, whose "Dev work" section carries the devclaw rule
+([Persona layer check](#persona-layer-check)). Ledger's own persona
+still tells it to hand build work to Kit with `sessions_send`; that line moves to this route by a finance-sentry `agent/ledger` change and a
+`PIN` bump. **Verify:** `grep -c 'lifekit:dev-problems:begin' /srv/openclaw/config/agents/*/workspace/SOUL.md`
+prints 1 for each agent with a door and 0 for the reader. **Rollback:**
+revert the block in git (the deploy puts back whatever the repo ships), then delete the text
+between and including the two marker lines in each `SOUL.md`.
+
+#### Agent-to-agent envelope and ack
+
+Agent-to-agent messages (`sessions_send`) are a door like any other: one envelope in, one receipt
+back. The rule is the vault build standard "Envelope and receipt at every door" (2026-11-16,
+decision 0016); this repo carries it into the persona of every agent with a door and does not restate it.
+
+- **One source:** `defaults/agents/shared/a2a-envelope.md`, between its `lifekit:a2a-envelope`
+  marker lines, spliced into each workspace's `SOUL.md` by the same
+  `scripts/ensure-dev-problem-block.sh` as the block above (all shared blocks in one pass; a lone or
+  reversed marker for any of them leaves the whole file alone). `ensure-agents.sh` re-applies it.
+  `scripts/tests/test_dev_problem_block.py` asserts the envelope fields and the ack text.
+- **Ledger:** its persona (finance-sentry `agent/ledger`, pinned by `scripts/ledger-persona/PIN`)
+  carries a pointer to this block, not a second envelope text; the pin is at the commit that
+  made that change.
+
+No operator step: the deploy installs and checks the block ("Development-class problems: file
+and carry on", "The deploy installs it").
+
+**Verify:** `grep -c 'lifekit:a2a-envelope:begin' /srv/openclaw/config/agents/*/workspace/SOUL.md`
+prints 1 for each agent with a door and 0 for the reader. Then the exchange
+check, from the main agent: have Kit `sessions_send` Ledger one envelope with `type: request`, a fresh `thread` and `reply_expected: true`; read Ledger's
+session transcript and confirm its first message back is `type: ack` with that `thread`, a `state`
+of `submitted` or `rejected` and where the item lives, before any reply. Send the same `thread`
+again and confirm the ack's `state` is `working` and no second item exists. **Rollback:** revert
+the block in git, then delete the text between and including the two marker lines in each `SOUL.md`.
+
+#### Owner asks get a receipt in the same turn
+
+Nothing the owner asks for, and nothing an agent promises, is held in chat or agent memory for
+"later" or for a second go. Every agent with a door carries the persona block "Owner asks and commitments: a
+receipt in the same turn": the ask or commitment is filed in the intake store in the turn it is
+said, with the decision 0016 envelope (`origin`, `owner`, `class`, `fingerprint`, `acceptance`,
+`thread`), and the reply shows the owner the receipt id. Reversible work needs no second go
+(vault decision 0018 row C1; the block cites decision 0017 row M2 for doing it now and row H1 for
+the one go it still asks, an action that cannot be undone). The doors are the intake door
+(`file_intake`, "Intake door") and the agent-to-agent envelope to Kit; when a door fails the agent files the failure
+itself in the intake store and never hands the item back to the owner. This is gap G1 of vault
+decision 0019, at the persona level.
+
+- **One source:** `defaults/agents/shared/receipts.md`, between its `lifekit:receipts` marker
+  lines, spliced by the same `scripts/ensure-dev-problem-block.sh` as the two blocks above (all
+  three in one pass; `ensure-agents.sh` re-applies them). Ledger's `ledger-persona.py check`
+  exempts this block's devclaw mention, as it does the dev-problems block.
+- **Drift check:** `scripts/ensure-dev-problem-block.sh --check` writes nothing and exits 1 when
+  any workspace (all of `agents/*/workspace`, so an agent defined later is covered) lacks a
+  shared block, holds a different text between its markers, has no `SOUL.md` or has a marker
+  problem; each failing block is named on stdout as `missing` or `differs`. The deploy runs
+  it right after its install ("Development-class problems: file and carry on", "The deploy
+  installs it").
+- **Agents with no door:** an agent whose `defaults/agents/<id>/agent.json` denies the devclaw
+  intake tool and ships `tools.agentToAgent.send: []` (today the reader) can
+  reach neither door and answers in a parseable format, so the script gives it none of the three
+  blocks and `--check` skips it (`no door reachable` on stdout). `ensure-agents.sh` rewrites
+  its `SOUL.md` from git on each deploy, which leaves `--check` green. Any other agent, including
+  one with no definition in the repo such as Ledger, gets the blocks.
+- **The doors:** the agent-to-agent allow list (#683, "Agent declarations check") and the intake
+  door ("Intake door", #686), which cannot refuse: a hand-off that fails is spooled and filed
+  later, so the failure is never the owner's to carry.
+
+No operator step: the deploy installs the block and runs `--check` ("The deploy installs it"
+above).
+
+**Verify:** `--check` exits 0, and `grep -c 'lifekit:receipts:begin'
+/srv/openclaw/config/agents/*/workspace/SOUL.md` prints 1 for each agent with a door and 0 for
+the reader. Then ask Kit for something
+reversible and confirm the same reply carries a receipt id and no "saved for later".
+**Rollback:** revert the block in git, then delete the text between and including the two
+`lifekit:receipts` marker lines in each `SOUL.md`.
+
+#### Standing intents carry an end date
+
+Every standing intent Kit or Ledger creates ("when X comes up in our chat, remind me", the `intent` tool) has
+an end date, so nothing self-started runs forever (issue #698). Kit and Ledger carry the persona
+block "Standing intents: every one has an end date": the agent passes `expiresAt` on every create,
+using the date the owner gave or, when none was given, 90 days from creation (the default picked in
+#698, equal to OpenClaw's own `DEFAULT_INTENT_EXPIRY_MS`, so it never asks); the reply names the
+date. Past it the gateway stops firing the intent (its matcher rechecks expiry on every turn and
+its maintenance moves the row to `expired`). Renewing is one line to the agent that owns the
+intent, "renew <intent> [until <date>]": the `intent` tool has no update action, so the agent
+creates it again with the same description, triggers and scope and the new date, then cancels the
+old one if it is still active.
+
 **What fires one:** a chat message only. OpenClaw matches intents on user-triggered turns that
 have a channel, by keyword (every word of at least one trigger must be in the message, as whole
 words). Scheduled runs (the mail reader, the today brief, Ledger's pulse) and webhooks never reach
