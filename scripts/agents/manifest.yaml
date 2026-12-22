@@ -68,7 +68,8 @@ agents:
     # groups. First, every command its cron prompts run (scripts/cron/messages
     # plus the owner-edited ones, scripts/tests/fixtures/kit-cron-commands.txt):
     # a cron run cannot be asked, so anything off the list is denied there. Each
-    # script is granted by its exact path, never a folder, because Kit can write
+    # script is granted by its exact path with any arguments (an argument is
+    # data after OpenClaw's shell parse), never a folder, because Kit can write
     # into its own skills and scripts folders and third-party skills install
     # there; the seven files in Kit's workspace stay editable by Kit. Second, the
     # routine reads of chat that stay in the agents' space (the owner's choice
@@ -76,24 +77,25 @@ agents:
     # by exact verb. An argument is data after OpenClaw's own shell parse.
     exec_grants:
       - pattern: python3
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/standing-intents-ending\.py( [A-Za-z0-9_.,:=/-]+)*$'
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/standing-intents-ending\.py( .+)?$'
       - pattern: python3
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/workout-log/gym\.py( [A-Za-z0-9_.,:=/-]+)*$'
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/workout-log/gym\.py( .+)?$'
       - pattern: python3
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/workout-log/wger\.py( [A-Za-z0-9_.,:=/-]+)*$'
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/workout-log/wger\.py( .+)?$'
       - pattern: python3
-        argPattern: '^/home/node/\.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily\.py( [A-Za-z0-9_.,:=/-]+)*$'
+        argPattern: '^/home/node/\.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily\.py( .+)?$'
       - pattern: python3
-        argPattern: '^/home/node/\.openclaw/gates/watch-list/watch\.py( [A-Za-z0-9_.,:=/-]+)*$'
+        argPattern: '^/home/node/\.openclaw/gates/watch-list/watch\.py( .+)?$'
       - pattern: node
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/gym\.js( [A-Za-z0-9_.,:=/-]+)*$'
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/gym\.js( .+)?$'
       - pattern: node
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/meal\.js( [A-Za-z0-9_.,:=/-]+)*$'
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/meal\.js( .+)?$'
       - pattern: node
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/needs-you-digest\.mjs( [A-Za-z0-9_.,:=/-]+)*$'
-      # The digest's mail-reply entries: one single-quoted JSON argument, never a heredoc.
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/needs-you-digest\.mjs( .+)?$'
+      # Chat and the digest both run it: list, open, close and the reply as one
+      # single-quoted JSON argument, never a heredoc.
       - pattern: python3
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/needs-you/needs_you\.py reply --json .+$'
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/needs-you/needs_you\.py( .+)?$'
       # The digest's read of the mail reader's last run.
       - pattern: openclaw
         argPattern: '^cron runs [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12} --limit 1 --sort desc --json$'
@@ -101,8 +103,10 @@ agents:
       - pattern: grep
         argPattern: '^kcal target\|protein target /home/node/memory/domains/health\.md$'
       # Routine reads in chat. A web address only: summarize of a local path would send a file to a provider.
+      # The host needs a name ending in letters, so an IP literal in any notation and a single-label
+      # name (container, localhost) ask. A public name that resolves to an internal address is not seen.
       - pattern: summarize
-        argPattern: '^https?://[^ ]+( --length [a-z0-9]+)?$'
+        argPattern: '^https?://(?!localhost\.)([A-Za-z0-9-]+\.)+[A-Za-z]{2,}(:[0-9]+)?([/?#][^ ]*)?( --length [a-z0-9]+)?$'
       - pattern: clawhub
         argPattern: '^search [A-Za-z0-9 ._-]+$'
       # Read verbs only: no api, no merge, comment, create, edit or checkout.

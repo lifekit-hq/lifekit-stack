@@ -380,8 +380,6 @@ def kit_cron_commands() -> list[str]:
         if ln.strip() and not ln.startswith("#")
     }
     for f in (REPO / "scripts/cron/messages").rglob("*.md"):
-        if f.name == "needs-you-digest.md":
-            continue  # names needs_you.py in prose; the fixture holds its real command
         found |= {
             m.group(0)
             for m in re.finditer(
@@ -392,9 +390,24 @@ def kit_cron_commands() -> list[str]:
 
 
 def granted(command: str) -> bool:
-    """Whether a Kit grant matches the command as OpenClaw's allowlist reads it:
-    the executable by name, the shell-split arguments joined by one space."""
-    exe, *args = shlex.split(command)
+    """Whether Kit's grants cover the command as OpenClaw's allowlist reads it:
+    each shell segment's executable by name, its shell-split arguments joined by
+    one space. A redirect or heredoc is never analyzable, so it is not granted."""
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    segments: list[list[str]] = [[]]
+    for tok in lex:
+        if set(tok) <= set(";&|()<>"):
+            if set(tok) & set("<>"):
+                return False
+            segments.append([])
+        else:
+            segments[-1].append(tok)
+    return all(_segment_granted(seg) for seg in segments if seg)
+
+
+def _segment_granted(tokens: list[str]) -> bool:
+    exe, *args = tokens
     return any(
         g["pattern"] == exe and re.search(g["argPattern"], " ".join(args))
         for g in ROWS["kit"]["exec_grants"]
@@ -437,6 +450,15 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
         "python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py/../../x.py",
         "summarize /home/node/.openclaw/openclaw.json",
         "summarize file:///etc/passwd",
+        "summarize http://169.254.169.254/latest/meta-data/",
+        "summarize http://localhost:18789/",
+        "summarize http://localhost.localdomain/",
+        "summarize http://127.0.0.1:18789/",
+        "summarize http://2130706433/",
+        "summarize http://0x7f.0.0.1/",
+        "summarize http://[::1]:18789/",
+        "summarize http://openclaw-gateway:18789/",
+        "summarize http://user@169.254.169.254/",
         "summarize -",
         "clawhub install some-skill",
         "clawhub publish ./skill",
@@ -446,6 +468,8 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
         "gh issue create -t x",
         "gh repo delete lifekit-hq/lifekit-stack",
         "gh pr view 1; rm x",
+        "python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py --days 3; rm x",
+        "python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py > /home/node/.openclaw/openclaw.json",
         "gh pr merge 1",
         "grep x /etc/passwd",
         "grep -r x /home/node/.openclaw /home/node/memory/domains/health.md",
@@ -461,6 +485,11 @@ def test_a_grant_does_not_cover_an_off_list_command(command):
     [
         "summarize https://example.com/opening-hours",
         "summarize https://www.youtube.com/watch?v=abc123 --length short",
+        "summarize http://example.com:8080/page?x=1#top",
+        'python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/wger.py meal-log \'[{"name":"Oats","kcal":350}]\'',
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py list",
+        'python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py open --ask "Book the table?"',
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py close abc123",
         "clawhub search calendar sync",
         "gh pr list -R lifekit-hq/lifekit-stack --state open",
         "gh pr view 1143 -R lifekit-hq/lifekit-stack --json title,state",

@@ -378,10 +378,15 @@ off the list is denied at once, and a heredoc or redirect in a command is always
 a cron prompt must use neither (the digest passes `needs_you.py reply --json '<object>'`). So
 `scripts/agents/manifest.yaml` declares Kit's `exec_grants`, every command its cron prompts run:
 the nine scheduled scripts, each by its exact path
-(`python3` or `node` on one file, with plain arguments only, so a script Kit writes or edits elsewhere asks first;
-the seven files inside Kit's own workspace stay editable by Kit, which the allowlist cannot see),
+with any arguments (`python3` or `node` on one file, so a meal log with a JSON list and
+`needs_you.py list`, `open`, `close` and `reply` run unasked in chat too; an argument is data after
+OpenClaw's own shell parse, and a chained command or redirect is checked per segment or asks). A
+script Kit writes or edits elsewhere asks first; the seven files inside Kit's own workspace stay
+editable by Kit, which the allowlist cannot see),
 `openclaw cron runs <mail reader id> --limit 1 --sort desc --json` and the one `grep` of the health page,
-each with its exact arguments. Routine reads run unasked: `summarize` on a web address, `clawhub search`
+each with its exact arguments. Routine reads run unasked: `summarize` on a web address (a name ending in letters: an IP literal in any
+notation, `localhost` and a single-label host such as a container name ask; a public name that resolves to an
+internal address is not seen), `clawhub search`
 and read-only `gh` verbs (list, view, status, checks, diff, search); `gh api`, writes, merges and
 `clawhub install` still ask. Each prompt
 command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
