@@ -258,6 +258,12 @@
     }
   },
   "skills": {
+    "load": {
+      "extraDirs": [
+        "/home/node/.claude/plugins/cache/claude-for-financial-services/equity-research/0.1.2/skills",
+        "/home/node/.claude/plugins/cache/claude-for-financial-services/financial-analysis/0.1.1/skills"
+      ]
+    },
     "allowBundled": [
       "diagram-maker",
       "gh-issues",

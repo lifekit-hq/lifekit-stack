@@ -63,8 +63,10 @@ MANIFEST = Path(
 )
 CONTAINER_STATE = "/home/node/.openclaw"
 SOURCES = {"workspace": "openclaw-workspace", "managed": "openclaw-managed"}
-# The sources the gateway itself ships: its bundled skills (switched by
-# skills.allowBundled) and the skills its trusted plugins carry. Any other
+# The sources the check leaves alone: the bundled skills (switched by
+# skills.allowBundled) and openclaw-extra, which carries plugin skills and every
+# folder in skills.load.extraDirs. platform.patch.json pins extraDirs to the two
+# reviewed plugin folders, so each deploy resets a hand-added one. Any other
 # source is a folder someone put there.
 TRUSTED_SOURCES = {"openclaw-bundled", "openclaw-extra"}
 RUNBOOK = 'docs/runbook.md, "Skill declarations check"'

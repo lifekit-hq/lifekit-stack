@@ -4169,8 +4169,9 @@ exact `version`, per agent. It is the only way an agent gains a third-party skil
   prints no answer are drift and turn the deploy red. Only a timeout or a network error
   (`EAI_AGAIN`, `ENOTFOUND`, `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`,
   `fetch failed`) is a note on the line, not drift.
-- `--check` also flags every skill an agent sees whose source is not one of the gateway's own (`openclaw-bundled`,
-  `openclaw-extra`, the skills its plugins carry) and that no manifest row names for that agent, `unlisted
+- `--check` also flags every skill an agent sees whose source is not `openclaw-bundled` or `openclaw-extra` (plugin
+  skills and the folders in `skills.load.extraDirs`, which `platform.patch.json` pins to the two financial-services
+  plugin folders so the deploy resets a hand-added one) and that no manifest row names for that agent, `unlisted
   skill`: it reads the agent's own skills list, so a folder put in by hand with no lock record is caught, and so
   is one in a root OpenClaw loads above the bundled skills (`<workspace>/.agents/skills`, `~/.agents/skills`,
   `workshop-skills`, whose sources read `agents-skills-project`, `agents-skills-personal`,

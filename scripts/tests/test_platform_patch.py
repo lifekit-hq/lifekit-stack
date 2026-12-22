@@ -511,3 +511,9 @@ def test_skill_installs_go_through_the_pinned_list_policy():
     assert "clawhub" not in allow and len(allow) == len(set(allow))
     # career and finance keep these two on their allowlists (runbook, per-agent lists)
     assert {"github", "skill-creator"} <= set(allow)
+
+
+def test_extra_skill_dirs_are_pinned_so_a_deploy_resets_a_hand_added_one():
+    """The unlisted-skill check trusts openclaw-extra, which also carries skills.load.extraDirs."""
+    dirs = PATCH["skills"]["load"]["extraDirs"]
+    assert dirs and all(d.startswith("/home/node/.claude/plugins/cache/") for d in dirs)
