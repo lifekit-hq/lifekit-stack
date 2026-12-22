@@ -8,14 +8,8 @@ test_logto_admin.py's; that file is at its size limit, so these tests live here.
 
 from __future__ import annotations
 
-from test_logto_admin import (  # noqa: F401  (fixtures)
-    FLEET_SH,
-    GATE_SECRET,
-    REPO,
-    fleet,
-    logto,
-    stored,
-)
+from logto_fake import GATE_SECRET
+from test_logto_admin import FLEET_SH, REPO, fleet, stored  # noqa: F401  (fixtures)
 
 AGE_KEY = "stand-in-age-key"
 
