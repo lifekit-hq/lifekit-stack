@@ -979,7 +979,7 @@ def fleet(logto, tmp_path):
     store = tmp_path / "cfg" / "fleet-agent.env.sops"
 
     def run(*args, script=FLEET_SH, **extra):
-        env = extra | {
+        env = {"SOPS_AGE_KEY": "stand-in-age-key", **extra} | {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "HOME": str(tmp_path),
             "LOGTO_ENDPOINT": logto.endpoint,
