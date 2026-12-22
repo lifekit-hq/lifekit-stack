@@ -129,7 +129,7 @@ jobs:
       waivers: |
         F4: VISION.md lands with the backlog and milestones, planned separately
       k3-exceptions: |
-        scripts/tests/test_deploy_openclaw.py=2585
+        scripts/tests/test_deploy_openclaw.py=2568
         scripts/tests/test_wger_skill.py=1883
         scripts/tests/test_logto_admin.py=1119
         skills/workout-log/wger.py=1559
@@ -137,12 +137,12 @@ jobs:
         scripts/tests/test_alert_rules.py=1383
         scripts/offbox-backup/offbox_backup.py=1379
         scripts/identity/logto-admin.py=1256
-        scripts/tests/test_unrouted.py=1353
+        scripts/tests/test_unrouted.py=1346
         scripts/tests/test_openclaw_auth.py=1255
         scripts/tests/test_kit_relay.py=1239
         scripts/lint/data-flow.py=1106
         skills/doc-door/door.py=1083
-        scripts/deploy-openclaw.sh=1151
+        scripts/deploy-openclaw.sh=1150
         skills/video-eval/video.py=1060
         scripts/lint/metrics-census.py=1043
         scripts/unrouted/unrouted.py=1025
