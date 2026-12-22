@@ -32,6 +32,7 @@ class FakeMcp(BaseHTTPRequestHandler):
     events: list = []
     health: list = []
     report: list = []
+    accounts: list = []
     sse = False
     calls: list = []
 
@@ -61,6 +62,7 @@ class FakeMcp(BaseHTTPRequestHandler):
                 },
                 "get_sync_health": self.health,
                 "get_cashflow_report": self.report,
+                "get_account_summary": self.accounts,
             }[name]
             result = {"content": [{"type": "text", "text": json.dumps(value)}]}
         payload = json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": result})
@@ -77,7 +79,7 @@ class FakeMcp(BaseHTTPRequestHandler):
 @pytest.fixture
 def mcp():
     FakeMcp.events, FakeMcp.health, FakeMcp.sse, FakeMcp.calls = [], [], False, []
-    FakeMcp.report = []
+    FakeMcp.report, FakeMcp.accounts = [], []
     server = HTTPServer(("127.0.0.1", 0), FakeMcp)
     serve(server)
     yield f"http://127.0.0.1:{server.server_port}/"
@@ -149,7 +151,7 @@ def test_morning_cutoff_follows_dublin_summer_time(mcp):
     assert check(mcp, now="2026-07-14T09:20:00Z") == (0, "PULSE idle")
 
 
-def month(period, outflow, gap=False):
+def month(period, outflow, essential, gap=False):
     return {
         "period": period,
         "inflow": 6000.0,
@@ -157,46 +159,99 @@ def month(period, outflow, gap=False):
         "net": 6000.0 - outflow,
         "transactionCount": 0,
         "coverageGap": gap,
+        "essentialOutflow": essential,
+        "otherOutflow": round(outflow - essential, 2),
     }
 
 
-# Intent (the payday step's goal): the cash-buffer target comes from
-# finance-sentry's cashflow report, 3 months of outflow (the vault's finance
-# page). A gap month is missing spend and the running month is unfinished.
+# Intent (the payday step's goal): the cash-buffer target is 3 months of
+# essential outflow (the vault's finance page) from finance-sentry's cashflow
+# report, and progress is the savings balance. A gap month is missing spend and
+# the running month is unfinished.
 REPORT = [
-    month("2026-04", 3100.5),
-    month("2026-05", 5100.25),
-    month("2026-06", 4600.75),
-    month("2026-07", 5200.0),
-    month("2026-08", 900.0, gap=True),
-    month("2026-12", 1200.0),
+    month("2026-04", 3100.5, 1350.0),
+    month("2026-05", 5100.25, 1480.4),
+    month("2026-06", 4600.75, 1420.0),
+    month("2026-07", 5200.0, 1510.25),
+    month("2026-08", 900.0, 310.0, gap=True),
+    month("2026-12", 1200.0, 820.0),
 ]
-LINE = (
-    "Cash buffer: target about USD 15,301 (3 x median monthly outflow of "
-    "May 2026, Jun 2026, Jul 2026; all outflow, not only essential). "
-    "Progress: finance-sentry reports no savings balance."
+TARGET = (
+    "Cash buffer: target about USD 4,441 (3 x median monthly essential outflow "
+    "of May 2026, Jun 2026, Jul 2026; a floor, as finance-sentry counts only the "
+    "recurring costs it has detected)."
 )
+CURRENT = {
+    "accountId": "0b5e0c1a-7f3d-4c1e-9a55-3f2d8e6b1c47",
+    "name": "Current Account",
+    "provider": "truelayer",
+    "currency": "EUR",
+    "balance": 1840.12,
+    "isCash": True,
+    "accountType": "checking",
+    "accountNumberLast4": "4821",
+}
+CRYPTO = {
+    "accountId": "BTC",
+    "name": "BTC",
+    "provider": "binance",
+    "currency": "USD",
+    "balance": 950.0,
+    "isCash": False,
+    "accountType": None,
+    "accountNumberLast4": None,
+}
+
+
+def savings(currency, balance):
+    return {
+        "accountId": "9d2f4b7e-1c8a-4e3b-b6d0-5a7c2e9f3b18",
+        "name": "Instant Access Savings",
+        "provider": "truelayer",
+        "currency": currency,
+        "balance": balance,
+        "isCash": True,
+        "accountType": "savings",
+        "accountNumberLast4": "5678",
+    }
+
+
+ACCOUNTS = [CURRENT, savings("USD", 2665.0), CRYPTO]
+LINE = f"{TARGET} Progress: USD 2,665 in Instant Access Savings ...5678, 60% of target."
 # Thursday, the last day of December.
 PAYDAY = "2026-12-31T09:20:00Z"
 
 
 def test_payday_prints_the_line_from_the_cashflow_report(mcp):
-    FakeMcp.report = REPORT
+    FakeMcp.report, FakeMcp.accounts = REPORT, ACCOUNTS
     assert check(mcp, now="2026-12-21T15:20:00Z", command="payday") == (0, LINE)
-    assert FakeMcp.calls == [("get_cashflow_report", {"fromDate": "2025-12-20"})]
+    assert FakeMcp.calls == [
+        ("get_cashflow_report", {"fromDate": "2025-12-20"}),
+        ("get_account_summary", {}),
+    ]
+
+
+def test_a_savings_balance_in_another_currency_gets_no_share_of_the_target(mcp):
+    FakeMcp.report = REPORT
+    FakeMcp.accounts = [CURRENT, savings("EUR", 4200.0)]
+    assert check(mcp, now=PAYDAY, command="payday") == (
+        0,
+        f"{TARGET} Progress: EUR 4,200 in Instant Access Savings ...5678.",
+    )
 
 
 def test_too_few_complete_months_give_no_target(mcp):
     FakeMcp.report = [m for m in REPORT if m["period"] >= "2026-06"]
+    FakeMcp.accounts = [CURRENT, CRYPTO]
     assert check(mcp, now=PAYDAY, command="payday") == (
         0,
         "Cash buffer: no target yet, 2 of 3 complete months of spend in "
-        "finance-sentry. Progress: finance-sentry reports no savings balance.",
+        "finance-sentry. Progress: finance-sentry lists no savings account.",
     )
 
 
 def test_the_morning_run_of_the_last_working_day_carries_the_line(mcp):
-    FakeMcp.report = REPORT
+    FakeMcp.report, FakeMcp.accounts = REPORT, ACCOUNTS
     code, out = check(mcp, now=PAYDAY)
     assert code == 0
     assert out.splitlines()[2:] == [f"payday: {LINE}"]
@@ -205,12 +260,14 @@ def test_the_morning_run_of_the_last_working_day_carries_the_line(mcp):
 
 
 def test_other_runs_neither_carry_the_line_nor_read_the_report(mcp):
-    FakeMcp.report = REPORT
+    FakeMcp.report, FakeMcp.accounts = REPORT, ACCOUNTS
     for now in ("2026-12-30T09:20:00Z", "2026-10-31T09:20:00Z"):
         assert "payday" not in check(mcp, now=now)[1]
     # Payday's later runs stay as they were: the line goes out once.
     assert check(mcp, now="2026-12-31T15:20:00Z") == (0, "PULSE idle")
-    assert "get_cashflow_report" not in [name for name, _ in FakeMcp.calls]
+    called = [name for name, _ in FakeMcp.calls]
+    assert "get_cashflow_report" not in called
+    assert "get_account_summary" not in called
 
 
 def test_an_unreadable_report_keeps_the_payday_morning_pulse(mcp):
