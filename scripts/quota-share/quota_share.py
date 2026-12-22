@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import subprocess
 import sys
 from collections import defaultdict
@@ -367,23 +368,33 @@ def compute_results(
 
 
 def run_quota_axi() -> dict:
-    proc = subprocess.run(
-        [
-            "quota-axi",
-            "--provider",
-            "claude",
-            "--no-credential-refresh",
-            "--full",
-            "--json",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"quota-axi exited {proc.returncode}: {proc.stderr.strip()}")
-    payload = json.loads(proc.stdout)
+    # The host gauge reads quota-axi once an hour on the gateway's setup token
+    # and passes the JSON here as QUOTA_AXI_REPORT, so the share never makes a
+    # second inference read. Without it (a run by hand) quota-axi is asked
+    # directly, as before.
+    report_path = os.environ.get("QUOTA_AXI_REPORT")
+    if report_path:
+        payload = json.loads(Path(report_path).read_text())
+    else:
+        proc = subprocess.run(
+            [
+                "quota-axi",
+                "--provider",
+                "claude",
+                "--no-credential-refresh",
+                "--full",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"quota-axi exited {proc.returncode}: {proc.stderr.strip()}"
+            )
+        payload = json.loads(proc.stdout)
     for provider in payload.get("providers", []):
         if provider.get("provider") != "claude":
             continue

@@ -4888,12 +4888,23 @@ series are the ones the alerts and the dashboard already read:
 | `tmp` | `tmp_usage.prom` | `tmp_filesystem_size_bytes`, `tmp_filesystem_avail_bytes` | "/tmp usage alert" |
 | `unit` | `host_unit.prom` | `host_unit_active{unit}`, `host_unit_failed{unit}` | "Host unit gauge" |
 | `installed` | `lifekit_installed.prom` | `lifekit_component_behind{component}`, `lifekit_component_behind_since_seconds{component}` | "Installed components behind main" |
-| `quota` | `claude_quota.prom` | `claude_quota_*` from `quota-axi --json` | the `claude-quota-*` rules in `rules.yml` |
+| `quota` | `claude_quota.prom` | `claude_quota_*` from `quota-axi --json`, hourly (skipped while the file is under 55 minutes old) | the `claude-quota-*` rules in `rules.yml` |
 | `quota-share` | `claude_quota_share.prom` | `claude_quota_share_*`, hourly (skipped while the file is under 55 minutes old) | `scripts/quota-share/README.md`, "Claude Code OpenTelemetry" |
 | `release` | `weekly_release.prom` | `weekly_release_blocked{repo,pr_url,run_url}` | "Weekly release gauge" |
 | `unrouted` | `lifekit_unrouted.prom` | `lifekit_unrouted_last_run_timestamp_seconds`, or `lifekit_unrouted_installed_timestamp_seconds` before a first run | "Daily unrouted check" |
 | `intake-spool` | `lifekit_intake_spool.prom` | `lifekit_intake_spool_oldest_timestamp_seconds`, while a hand-off waits | "Intake door" |
 | `openclaw-audit` | `lifekit_openclaw_audit.prom` | `lifekit_openclaw_audit_critical_count` and `lifekit_openclaw_audit_secrets_unaccepted_count` (scraped; the file carries four more), hourly (skipped while the file is under 55 minutes old) | "OpenClaw audit gauge" |
+
+**Claude quota reading (SCR-225).** The `quota` and `quota-share` sections share one
+`quota-axi --provider claude --full --json` reading per hourly pass, not one per section.
+It runs on the gateway's setup token, not the admin account's Claude login: the collector
+resolves `claude-oauth-token` inside the production gateway (`docker exec` into the SOPS
+resolver the gateway's wrapper uses) and hands it to quota-axi as `CLAUDE_CODE_OAUTH_TOKEN`,
+with `CLAUDE_CONFIG_DIR` at an empty folder so no stored login is read. A one-year setup
+token has no usage scope, so quota-axi reads the quota with one bounded inference request
+(`--allow-claude-inference`) per hour; that request is the cost of the reading. If the token
+does not resolve, both sections fail and keep their files, and the staleness alert fires
+about two hours after the last good `claude_quota.prom` (the hourly threshold).
 
 One section failing does not stop the others: it keeps its previous file, the
 journal names it (`lifekit-gauges: section failed: <section> (exit N)`), and the

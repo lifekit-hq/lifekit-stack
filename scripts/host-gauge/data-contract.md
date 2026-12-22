@@ -10,7 +10,8 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 Reads /sys/fs/cgroup, /proc, `df /tmp` and systemctl; the install stamps under
 `/var/lib/lifekit/installed` and the repo checkout's `origin/main` (no Data flow row); the
 Claude Code session logs (`~/.claude/projects`, the gateway's through `docker exec`; no Data
-flow row); the intake door's spool count through `docker exec` (`spool.mjs count` in the
+flow row); the gateway's setup token through `docker exec` (the SOPS resolver, SCR-225; held in
+memory for one quota-axi call, never written); the intake door's spool count through `docker exec` (`spool.mjs count` in the
 gateway); OpenClaw's two audit reports through `docker exec` (`security audit --deep` and
 `secrets audit` in the gateway; no Data flow row); the provider through quota-axi (which keeps its own response cache, a cache and not
 a store) and GitHub over `gh`.

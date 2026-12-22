@@ -17,7 +17,9 @@
 #   unit         host_unit.prom: host_unit_{active,failed}{unit}
 #   installed    lifekit_installed.prom: lifekit_component_behind{component}
 #                and lifekit_component_behind_since_seconds{component}
-#   quota        claude_quota.prom: the claude_quota_* window and runway series
+#   quota        claude_quota.prom: the claude_quota_* window and runway series;
+#                hourly - a full run skips it while the file is younger than
+#                GAUGES_QUOTA_EVERY_SECONDS (default 3300)
 #   quota-share  claude_quota_share.prom: claude_quota_share_percent{consumer};
 #                hourly - a full run skips it while the file is younger than
 #                GAUGES_SHARE_EVERY_SECONDS (default 3300)
@@ -41,6 +43,11 @@
 # sections named, quota-share without its hourly skip; deploy.sh runs
 # `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
 set -euo pipefail
+
+GATEWAY_LIB="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/openclaw-gateway.sh"
+[[ -r "$GATEWAY_LIB" ]] || GATEWAY_LIB=/usr/local/lib/lifekit/openclaw-gateway.sh
+# shellcheck source=scripts/lib/openclaw-gateway.sh
+source "$GATEWAY_LIB"
 
 SECTIONS=(host-group tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit)
 ONLY=""
@@ -338,17 +345,66 @@ section_installed() {
 }
 
 # --- quota: the shared Claude account quota ----------------------------------
-# One gauge per quota window from `quota-axi --json`. --no-credential-refresh
-# keeps every read strictly read-only so the timer never races Claude Code's own
-# token refresh. Besides the per-window gauges it exports the account-wide runway
-# (all-models scope): seconds of usable quota left at the current pace, the
-# projected exhaustion time, quota-axi's runway status as a label, and which
-# window limits it. Runway lines are simply absent when quota-axi reports none,
-# and so is a window's reset line when its resetsAt is null (a window with no use).
+# One gauge per quota window from `quota-axi --json`, read once an hour (the
+# quota_read call before the sections run, shared with quota-share). The read
+# runs on the gateway's setup token, not the admin account's Claude login: a
+# one-year token has no usage scope, so quota-axi reads the quota by a bounded
+# inference request (--allow-claude-inference) and falls back to nothing else.
+# CLAUDE_CONFIG_DIR points at an empty folder so the admin login is never read.
+# Besides the per-window gauges it exports the account-wide runway (all-models
+# scope): seconds of usable quota left at the current pace, the projected
+# exhaustion time, quota-axi's runway status as a label, and which window limits
+# it. Runway lines are simply absent when quota-axi reports none, and so is a
+# window's reset line when its resetsAt is null (a window with no use).
+
+# quota_setup_token prints the gateway's Claude setup token (SecretRef
+# claude-oauth-token) through the same SOPS resolver the gateway's wrapper uses,
+# run inside the production gateway. The value goes only to stdout of this
+# function and into the environment of quota-axi, never to argv or a log.
+quota_setup_token() {
+  local gateway request reply
+  gateway="$(openclaw_gateway_id)" || return 1
+  [[ -n "$gateway" ]] || {
+    echo "lifekit-gauges: quota: no production openclaw-gateway running" >&2
+    return 1
+  }
+  request='{"protocolVersion":1,"provider":"sops","ids":["claude-oauth-token"]}'
+  reply="$(printf '%s' "$request" | "${DOCKER:-docker}" exec -i \
+    -e PATH=/usr/local/bin:/usr/bin:/bin \
+    -e LIFEKIT_SOPS_BIN=/usr/local/bin/sops \
+    -e LIFEKIT_SOPS_FILE=/run/lifekit/secrets/lifekit-gateway.env.sops \
+    -e SOPS_AGE_KEY_FILE=/run/lifekit/gateway/lifekit-gateway.agekey \
+    "$gateway" /opt/lifekit-secrets/sops-resolver.py)" || {
+    echo "lifekit-gauges: quota: the gateway's setup token did not resolve" >&2
+    return 1
+  }
+  jq -er '.values["claude-oauth-token"] | select(type == "string" and length > 0)' <<< "$reply" || {
+    echo "lifekit-gauges: quota: the resolver reply has no setup token" >&2
+    return 1
+  }
+}
+
+# quota_read writes quota-axi's full JSON for the Claude provider to $1, read
+# once per hourly run and shared by the quota and quota-share sections.
+quota_read() {
+  local token empty rc=0
+  token="$(quota_setup_token)" || return 1
+  empty="$(mktemp -d)"
+  CLAUDE_CODE_OAUTH_TOKEN="$token" CLAUDE_CONFIG_DIR="$empty" \
+    timeout 120 quota-axi --provider claude --no-credential-refresh \
+    --allow-claude-inference --full --json > "$1" || rc=$?
+  rm -rf "$empty"
+  return "$rc"
+}
+
 section_quota() {
+  [[ -n "${QUOTA_REPORT:-}" && -s "$QUOTA_REPORT" ]] || {
+    echo "lifekit-gauges: quota: no quota-axi reading this run" >&2
+    return 1
+  }
   tmp="$(mktemp "$OUT_DIR/.claude_quota.XXXXXX")"
   trap 'rm -f "$tmp"' EXIT
-  timeout 120 quota-axi --provider claude --no-credential-refresh --json | jq -r '
+  jq -r '
     def iso: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdate;
     .providers[] | select(.provider == "claude") |
     (.windows[] |
@@ -361,7 +417,7 @@ section_quota() {
       (.projectedExhaustedAt | strings | "claude_quota_projected_exhausted_at_seconds \(iso)"),
       (.status | strings | "claude_quota_runway_status{status=\"\(.)\"} 1"),
       (.limitingWindowId | strings | "claude_quota_limiting_window{window=\"\(.)\"} 1"))
-  ' > "$tmp"
+  ' "$QUOTA_REPORT" > "$tmp"
   publish "$tmp" claude_quota
 }
 
@@ -379,7 +435,11 @@ section_quota_share() {
   tmp="$(mktemp "$OUT_DIR/.claude_quota_share.XXXXXX")"
   report="$(mktemp)"
   trap 'rm -f "$tmp" "$report"' EXIT
-  timeout 300 python3 "$quota_share" --json > "$report" || rc=$?
+  [[ -n "${QUOTA_REPORT:-}" && -s "$QUOTA_REPORT" ]] || {
+    echo "lifekit-gauges: quota-share: no quota-axi reading this run" >&2
+    return 1
+  }
+  QUOTA_AXI_REPORT="$QUOTA_REPORT" timeout 300 python3 "$quota_share" --json > "$report" || rc=$?
   if [[ "$rc" -gt 1 ]]; then
     return "$rc"
   fi
@@ -393,12 +453,27 @@ section_quota_share() {
   publish "$tmp" claude_quota_share
 }
 
-# share_due FILE: an hourly section (quota-share, openclaw-audit) is due when its
-# file is missing or at least GAUGES_SHARE_EVERY_SECONDS old.
-share_due() {
-  local file="$OUT_DIR/$1" every="${GAUGES_SHARE_EVERY_SECONDS:-3300}"
+# hourly_due FILE EVERY_VAR: the hourly quota sections are due when their file is
+# missing or at least that many seconds old (GAUGES_*_EVERY_SECONDS, default 3300).
+hourly_due() {
+  local file="$OUT_DIR/$1" every="${!2:-3300}"
   [[ -e "$file" ]] || return 0
   (($(date +%s) - $(stat -c %Y "$file") >= every))
+}
+
+# selected SECTION: whether this run runs the section. --only names them; a full
+# run skips the hourly quota sections while their files are fresh.
+selected() {
+  if [[ -n "$ONLY" ]]; then
+    [[ "$ONLY" == *",$1,"* ]]
+    return
+  fi
+  case "$1" in
+    quota) hourly_due claude_quota.prom GAUGES_QUOTA_EVERY_SECONDS ;;
+    quota-share) hourly_due claude_quota_share.prom GAUGES_SHARE_EVERY_SECONDS ;;
+    openclaw-audit) hourly_due lifekit_openclaw_audit.prom GAUGES_SHARE_EVERY_SECONDS ;;
+    *) return 0 ;;
+  esac
 }
 
 # --- release: Weekly Release runs that left their release PR unmerged ---------
@@ -577,12 +652,8 @@ section_intake_spool() {
 # answer that is no report) fails the section and keeps the previous file: audits
 # that did not run are never written as clean.
 section_openclaw_audit() {
-  local docker="${DOCKER:-docker}" lib gateway gauge
+  local docker="${DOCKER:-docker}" gateway gauge
   # `work` and `tmp` are globals: the EXIT trap runs after this function returned.
-  lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/openclaw-gateway.sh"
-  [[ -r "$lib" ]] || lib=/usr/local/lib/lifekit/openclaw-gateway.sh
-  # shellcheck source=scripts/lib/openclaw-gateway.sh
-  source "$lib"
   gauge="${OPENCLAW_AUDIT_GAUGE:-/srv/lifekit-stack/scripts/openclaw-audit-gauge.py}"
   gateway="$(openclaw_gateway_id)" || return 1
   [[ -n "$gateway" ]] || {
@@ -607,15 +678,24 @@ section_openclaw_audit() {
   publish "$tmp" lifekit_openclaw_audit
 }
 
+# One quota-axi reading serves both quota sections of a run, so the hourly
+# inference read happens once. A failed read leaves both sections without a
+# report: each fails and keeps its previous file.
+QUOTA_REPORT=""
+if selected quota || selected quota-share; then
+  QUOTA_REPORT="$(mktemp)"
+  trap 'rm -f "$QUOTA_REPORT"' EXIT
+  quota_read "$QUOTA_REPORT" || {
+    echo "lifekit-gauges: quota: quota-axi reading failed" >&2
+    rm -f "$QUOTA_REPORT"
+    QUOTA_REPORT=""
+  }
+fi
+export QUOTA_REPORT
+
 failed=()
 for s in "${SECTIONS[@]}"; do
-  if [[ -n "$ONLY" ]]; then
-    [[ "$ONLY" == *",$s,"* ]] || continue
-  elif [[ "$s" == quota-share ]] && ! share_due claude_quota_share.prom; then
-    continue
-  elif [[ "$s" == openclaw-audit ]] && ! share_due lifekit_openclaw_audit.prom; then
-    continue
-  fi
+  selected "$s" || continue
   # Each section in its own subshell with errexit on: its traps, exits and
   # failures stay its own, and the next section still runs.
   set +e

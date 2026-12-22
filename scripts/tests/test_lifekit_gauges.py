@@ -12,6 +12,7 @@ import json
 import os
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -60,11 +61,16 @@ FAKE_DOCKER = """#!/usr/bin/env bash
 case "$1" in
   ps) echo 09e4c10841ca ;;
   exec)
-    case "$*" in
-      *"security audit"*) cat "$AUDIT_SECURITY" ;;
-      *"secrets audit"*) cat "$AUDIT_SECRETS" ;;
-      *) echo '{"schema":"intake-spool-count.v1","pending":0,"oldest_epoch":null}' ;;
-    esac ;;
+    if [[ " $* " == *" /opt/lifekit-secrets/sops-resolver.py "* ]]; then
+      cat > /dev/null
+      echo '{"values":{"claude-oauth-token":"fake-setup-token"}}'
+    else
+      case "$*" in
+        *"security audit"*) cat "$AUDIT_SECURITY" ;;
+        *"secrets audit"*) cat "$AUDIT_SECRETS" ;;
+        *) echo '{"schema":"intake-spool-count.v1","pending":0,"oldest_epoch":null}' ;;
+      esac
+    fi ;;
 esac
 """
 # The live gateway's reports of 2026-12-22 once the platform patch's suppressions
@@ -250,11 +256,13 @@ def test_a_failing_section_keeps_its_file_and_the_others_still_write(box):
     proc = run(expect=1, QUOTA_FAIL="1", GAUGES_SHARE_EVERY_SECONDS="0")
     assert "no credentials" in proc.stderr
     assert "lifekit-gauges: section failed: quota (exit 1)" in proc.stderr
+    # quota-share reads the same quota-axi reading, so it fails with it (SCR-225).
+    assert "lifekit-gauges: section failed: quota-share (exit 1)" in proc.stderr
     assert "section failed: unit" not in proc.stderr
     assert (out / "claude_quota.prom").read_text() == before
     assert (out / "claude_quota.prom").stat().st_mtime == old
     for section, name in FILES.items():
-        if section != "quota":
+        if section not in ("quota", "quota-share"):
             assert (out / name).stat().st_mtime > old, name
     assert sorted(p.name for p in out.iterdir()) == sorted(
         FILES.values()
@@ -290,6 +298,22 @@ def test_quota_share_runs_hourly_on_a_full_run_but_always_with_only(box):
     assert share_calls() == 3
     run("--only", "unit,tmp")  # not named: not run
     assert share_calls() == 3
+
+
+def test_the_quota_is_read_hourly_on_a_full_run_and_shared_with_the_share(box):
+    # Issue SCR-225: one inference read an hour, shared by both quota sections. A
+    # fresh quota file skips the read; the share still runs when its own file is due.
+    run, out, share_calls = box
+    run()
+    fresh = time.time() - 600
+    os.utime(out / "claude_quota.prom", (fresh, fresh))
+    run()
+    assert (out / "claude_quota.prom").stat().st_mtime == pytest.approx(fresh, abs=1)
+    stale = time.time() - 4000
+    os.utime(out / "claude_quota.prom", (stale, stale))
+    run()
+    assert (out / "claude_quota.prom").stat().st_mtime > stale + 3000
+    assert share_calls() == 1
 
 
 def test_a_failed_share_run_retries_on_the_next_pass(box):

@@ -7,8 +7,8 @@
 # finance drift check (scripts/ledger-drift), the OpenClaw API spend guard
 # (scripts/openclaw-auth, every 10 minutes, with its state directory) and the
 # gateway's Claude credential expiry gauge (scripts/openclaw-auth, every 10
-# minutes; issue 781), the host's Claude login and cswap slot expiry gauge
-# (scripts/credential-expiry, hourly, run as root; issue 1011), the sender of the
+# minutes; issue 781), the host's Infinitary sign-in and declared-date expiry gauge
+# (scripts/credential-expiry, hourly, run as root; issue 1011; the admin login is no longer watched), the sender of the
 # credential warnings to the Infinitary Inbox (scripts/credential-expiry, hourly), the readiness
 # probe (scripts/ready-gauge; issue 793) and the capability register's smokes
 # (scripts/capability-gauge, hourly; issue 796; with the actors' write-contract smokes, issue 918). Every 5
