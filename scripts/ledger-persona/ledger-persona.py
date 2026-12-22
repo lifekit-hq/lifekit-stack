@@ -21,14 +21,16 @@ byte, and nothing here writes them.
                        otherwise. Read-only; never writes.
                        Any other failure (fetch, unreadable file, bad pin)
                        exits 2, so drift is never confused with an error.
-  install              write the composed persona to the workspace (the old
-                       file is kept as AGENTS.md.pre-persona-install).
+  install              write the composed persona to the workspace.
                        Idempotent; deploy.sh runs it, then `check`, on every
-                       deploy.
+                       deploy. A live edit it replaces is kept in the keep
+                       folder and its path printed; the workspace gets no copy.
 
 Options: --workspace DIR (default $LEDGER_WORKSPACE or the finance agent's
 workspace), --pin REF (default: the PIN file), --source DIR (read a local
-checkout's agent/ledger instead of fetching; for tests and rehearsal).
+checkout's agent/ledger instead of fetching; for tests and rehearsal),
+--keep-dir DIR (default $XDG_STATE_HOME/lifekit/ledger-persona, else
+~/.local/state/lifekit/ledger-persona).
 
 Fetch is read-only: `gh api` on the GitHub contents API at the pinned SHA, with
 gh's existing login. No secret is added. A pin bump is a PR that edits PIN.
@@ -38,10 +40,12 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = "lifekit-hq/finance-sentry"
@@ -50,7 +54,13 @@ PARTS = ("persona.core.md", "adapters/openclaw.md")
 SEPARATOR = "\n\n---\n\n"
 DEFAULT_WORKSPACE = "/srv/openclaw/config/agents/finance/workspace"
 TARGET = "AGENTS.md"
-BACKUP = "AGENTS.md.pre-persona-install"
+# A live edit install replaces is kept in the keep folder, never beside
+# AGENTS.md: the workspace sits in the gateway's state folder, which the agent
+# can read and the off-box state archive copies (docs/runbook.md "Keep no
+# hand-made copies"). The record, in sha256sum format, holds what install last
+# wrote to each target; a live file that matches it is no edit (a pin bump), so
+# nothing is kept: finance-sentry rebuilds the old composition at the old pin.
+RECORD = "installed.sha256"
 # OpenClaw's bootstrapMaxChars: the persona is truncated past this.
 BOOTSTRAP_MAX_CHARS = 20000
 PIN_FILE = Path(__file__).resolve().with_name("PIN")
@@ -169,7 +179,41 @@ def stale_copies(workspace: Path) -> list[str]:
     return found
 
 
-def install(workspace: Path, composed: str, allow_oversize: bool) -> str:
+def default_keep_dir() -> Path:
+    state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
+    return Path(state) / "lifekit/ledger-persona"
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def read_record(record: Path) -> dict[str, str]:
+    """Target path -> digest of what install last wrote there."""
+    if not record.is_file():
+        return {}
+    entries = {}
+    for line in record.read_text().splitlines():
+        digest, _, path = line.partition("  ")
+        if path:
+            entries[path] = digest
+    return entries
+
+
+def keep_live_edit(keep_dir: Path, live: str) -> Path:
+    keep_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    kept = keep_dir / f"{TARGET}.{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+    # "x": a second edit kept in the same second fails the install (exit 2)
+    # with the live file untouched, instead of overwriting the first edit.
+    with kept.open("x") as f:
+        f.write(live)
+    return kept
+
+
+def install(
+    workspace: Path, composed: str, allow_oversize: bool, keep_dir: Path
+) -> tuple[str, Path | None]:
+    """Write the persona; return the result and the kept live edit, if any."""
     if len(composed) > BOOTSTRAP_MAX_CHARS and not allow_oversize:
         raise SystemExit(
             f"composed persona is {len(composed)} chars, over bootstrapMaxChars "
@@ -179,14 +223,23 @@ def install(workspace: Path, composed: str, allow_oversize: bool) -> str:
     if not workspace.is_dir():
         raise SystemExit(f"workspace {workspace} is not a directory")
     target = workspace / TARGET
-    if target.is_file() and target.read_text() == composed:
-        return "unchanged"
-    if target.is_file():
-        (workspace / BACKUP).write_text(target.read_text())
-    tmp = workspace / (TARGET + ".tmp")
-    tmp.write_text(composed)
-    os.replace(tmp, target)
-    return "installed"
+    record = keep_dir / RECORD
+    entries = read_record(record)
+    key = str(target.resolve())
+    live = target.read_text() if target.is_file() else None
+    kept = None
+    if live != composed:
+        # Kept before the replace, so a failed keep leaves the edit in place.
+        if live is not None and entries.get(key) != sha256(live):
+            kept = keep_live_edit(keep_dir, live)
+        tmp = workspace / (TARGET + ".tmp")
+        tmp.write_text(composed)
+        os.replace(tmp, target)
+    if entries.get(key) != sha256(composed):
+        entries[key] = sha256(composed)
+        keep_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        record.write_text("".join(f"{d}  {p}\n" for p, d in sorted(entries.items())))
+    return ("unchanged" if live == composed else "installed"), kept
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -216,6 +269,9 @@ def run(argv: list[str] | None = None) -> int:
         "--source", type=Path, help="local agent/ledger dir instead of fetching"
     )
     ap.add_argument("--allow-oversize", action="store_true")
+    ap.add_argument(
+        "--keep-dir", type=Path, help="where install keeps a replaced live edit"
+    )
     args = ap.parse_args(argv)
 
     pin = args.pin or read_pin()
@@ -246,8 +302,14 @@ def run(argv: list[str] | None = None) -> int:
         if d is not None:
             print(d)
         return 1
-    result = install(args.workspace, composed, args.allow_oversize)
+    keep_dir = args.keep_dir or default_keep_dir()
+    result, kept = install(args.workspace, composed, args.allow_oversize, keep_dir)
     print(f"ledger persona: {result} (finance-sentry@{pin[:7]}, {len(composed)} chars)")
+    if kept is not None:
+        print(
+            f"ledger persona: kept the replaced live edit at {kept}; fold what "
+            "is worth keeping into finance-sentry agent/ledger, then delete it"
+        )
     return 0
 
 

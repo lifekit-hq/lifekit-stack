@@ -27,6 +27,8 @@ def touch(state: Path, *names: str) -> None:
 
 OPENCLAW_OWN = [
     "openclaw.json",
+    "agents/kit/workspace/AGENTS.md",
+    "agents/kit/workspace/SOUL.md",
     "openclaw.json.bak",
     "openclaw.json.bak.1",
     "openclaw.json.bak.4",
@@ -53,6 +55,11 @@ def test_openclaw_own_files_pass(tmp_path):
         "agents/kit/sessions/sessions.json.bak.20260527",
         "agents/kit/agent/openclaw-agent.sqlite.bak-2026-10-31-cost-fixes-shm",
         "cron/jobs.json.bak",
+        # Persona copies found beside live workspace files on the reference box.
+        "agents/finance/workspace/AGENTS.md.pre-persona-install",
+        "agents/kit/workspace/AGENTS.md.pre-learnclaw",
+        "agents/kit/workspace/AGENTS.md.orig",
+        "agents/learnclaw/workspace/SOUL.md.copy",
     ],
 )
 def test_planted_hand_made_copy_fails_and_is_named(tmp_path, planted):
