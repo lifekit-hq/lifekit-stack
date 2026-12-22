@@ -12,8 +12,9 @@
 #   reconcile.py --list    the declared rows, with no gateway
 #
 # The entry itself is host state: apply never creates, edits or deletes one
-# beyond the agent-to-agent keys below and tools.fs.workspaceOnly of an agent whose
-# tools file ships it (Kit, issue 1096). Creating an agent is an operator step
+# beyond the agent-to-agent keys below, tools.fs.workspaceOnly of an agent whose
+# tools file ships it (Kit, issue 1096) and tools.exec of an agent with
+# exec_grants (Kit), which it sets only after the grants. Creating an agent is an operator step
 # (`openclaw config patch` with its tools file, docs/runbook.md "Agent
 # declarations check"); retiring one is `openclaw agents delete <id>`.
 #
@@ -64,13 +65,28 @@ agents:
     model: anthropic/claude-opus-5-5
     tools: defaults/agents/kit/agent.json
     # Kit's exec asks the owner on Telegram for any command off this list. The
-    # list is what its cron jobs run (scripts/cron/messages): skill scripts of
-    # Kit and learnclaw and the gates, by interpreter and script path.
+    # list is every command its cron prompts run (scripts/cron/messages plus the
+    # owner-edited ones, scripts/tests/fixtures/kit-cron-commands.txt): a cron
+    # run cannot be asked, so anything off the list is denied there. A script
+    # path has no dot but its extension, so no `..` segment can reach another
+    # file; an argument is data after OpenClaw's own shell parse, so it may hold any text.
     exec_grants:
       - pattern: python3
-        argPattern: '^/home/node/\.openclaw/(agents/(kit|learnclaw)/workspace/skills|gates)/'
+        argPattern: '^/home/node/\.openclaw/(agents/(kit|learnclaw)/workspace/(skills|scripts)|gates)/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.py( [A-Za-z0-9_.,:=/-]+)*$'
       - pattern: node
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/needs-you-digest\.mjs'
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/(skills|scripts)/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.m?js( [A-Za-z0-9_.,:=/-]+)*$'
+      # The digest's mail-reply entries: one single-quoted JSON argument, never a heredoc.
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/needs-you/needs_you\.py reply --json .+$'
+      # The digest's read of the mail reader's last run.
+      - pattern: openclaw
+        argPattern: '^cron runs [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12} --limit 1 --sort desc --json$'
+      # The today brief's pull request count.
+      - pattern: gh
+        argPattern: '^search prs --owner lifekit-hq --state open --json repository,number,title,isDraft,author$'
+      # The Sunday review's health targets.
+      - pattern: grep
+        argPattern: '^.* /home/node/memory/domains/health\.md$'
 
   # Ledger. Its AGENTS.md is composed from finance-sentry
   # (scripts/ledger-persona), so the workspace id is that installer's.

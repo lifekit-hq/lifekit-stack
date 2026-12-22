@@ -374,27 +374,42 @@ uses; the gateway and the CLI both receive it from compose), `target` is `dm`, s
 An allow-always in that prompt adds a per-command entry to Kit's allowlist, and the deploy keeps it.
 
 Kit's scheduled jobs run unattended, and OpenClaw sends no automation approval to a chat: a command
-off the list is denied at once. So `scripts/agents/manifest.yaml` declares Kit's `exec_grants`, what
-the cron prompts in `scripts/cron/messages` run (`python3` on a Kit or learnclaw skill script or a gate,
-`node` on `needs-you-digest.mjs`, each with an `argPattern` for the script path). `reconcile.py apply`
-adds a missing grant with `openclaw approvals set --gateway --stdin` and only then patches Kit's
-`tools.exec`, so Kit never asks before its jobs are granted. A cron prompt that learns a new command
-adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py` fails when a
-`python3 <path>` or `node <path>` in a cron prompt matches no grant. `--check` reports a missing
-grant; entries the owner allowed always are not drift.
+off the list is denied at once, and a heredoc or redirect in a command is always sent for approval, so
+a cron prompt must use neither (the digest passes `needs_you.py reply --json '<object>'`). So
+`scripts/agents/manifest.yaml` declares Kit's `exec_grants`, every command its cron prompts run:
+`python3` and `node` on a script path under Kit's or learnclaw's skills, Kit's `scripts` or the gates
+(no `..` can occur: a path segment has no dot but the extension), `openclaw cron runs <mail reader id>
+--limit 1 --sort desc --json`, one `gh search prs` and one `grep` of the health page. Each prompt
+command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
+`scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
+traversal or off-list command matches one, or when a cron message carries a heredoc. `reconcile.py
+apply` adds a missing grant with `openclaw approvals set --gateway --stdin` and only then patches
+Kit's `tools.exec`, so Kit never asks before its jobs are granted; `ensure-agents.sh` therefore is the
+one that switches Kit to `ask`, and a hand patch of `agent.json` ahead of it would leave Kit asking
+with no grants. A cron prompt that learns a new command adds its grant and fixture line in the same
+pull request. `--check` reports a missing grant; entries the owner allowed always are not drift.
 
 `browser`, `computer` and mail have no per-action prompt. Kit's `AGENTS.md` covers them with CORE
-rule 8 (reversible work runs and is logged; money, no-undo steps, credentials, mail and anything
-outside the agents' space ask first), tells Kit to hand every sign-in to the owner through Take control,
-and never to type a password, card number or code; the owner presses the final pay button. Kit's
-persona is hand-copied, so after the merge copy `defaults/agents/kit/workspace/AGENTS.md` over the live
-Kit workspace `AGENTS.md` (the persona-layers check holds it under 8 KB).
+rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
+number or code, and leaves the final pay button to the owner. Kit's persona is host state: install
+`defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (back up the live
+file, merge any rule only the live file has into the repo default, then install it); the check keeps it
+under 8192 bytes.
 
-Prove it after the deploy: `openclaw approvals get --json` lists Kit's two grants and
+Prove it after the deploy: `openclaw approvals get --json` lists Kit's grants and
 `openclaw exec-policy show --agent kit` reads `ask` on a miss; then, in Kit's chat, ask for a command off
 the list (for example `ls /home/node`): the prompt arrives in the owner's DM and the command runs only
-after Allow once. Roll back by setting `tools.exec` to `{"mode":"full"}` for Kit in the live config and
-in `agent.json` together (the declarations check compares them), and `execApprovals.enabled` to false.
+after Allow once. Then run the digest once (`openclaw cron run <needs-you-digest id> --expect-final
+--json`) and read its run for a denied exec.
+
+Roll back in this order: (1) on the host, `openclaw config patch` Kit's `tools.exec` to
+`{"mode":"full"}` (dry-run first); (2) in a pull request, set `agent.json`'s `tools.exec.mode` to `full`,
+delete Kit's `exec_grants` (a row with grants and `full` fails the manifest check) and set
+`execApprovals.enabled` to `false`; (3) after the merge, remove Kit's `python3`, `node`, `openclaw`,
+`gh` and `grep` entries (`openclaw approvals allowlist remove --agent kit <pattern>`), or leave them
+unused. Reverting the pull request alone leaves Kit live on `ask`: the reverted reconciler never
+writes `tools.exec`. The whole order ran once on a scratch copy of the gateway state before the merge
+(Kit back to `full` and `off`).
 
 ### The diagnostics-prometheus plugin
 
@@ -1869,8 +1884,9 @@ route as the career weekly alert and the digest's own announce.
 
 **Mail replies.** For each mail line the reader marks as needing the owner, it ends the
 line with `[ref <message id> <thread id> <sender address>]`. The digest turn (no Gmail tool, no
-send) passes each such line to `needs_you.py reply` as one JSON object on stdin through a quoted
-heredoc, so no mail text reaches a shell. The script checks the ids and the address, refuses a
+send) passes each such line to `needs_you.py reply --json '<object>'` as one single-quoted JSON argument
+(a `'` in a value is written `\u0027`), so no mail text reaches a shell; a heredoc would always need an
+approval, which a cron run cannot get. The script checks the ids and the address, refuses a
 message already proposed (open or closed), and opens `reply-<message id>`: a proposed reply of a few
 lines written from the reader's summary alone, the options `Send` and `Skip`, and a `ref:`
 context that `needs-you-digest.mjs` hides. The digest prints a reply entry's ask word for word.
@@ -4045,9 +4061,9 @@ creates no agent and deletes none.
   for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
-  `tools.agentToAgent.send` for the others, plus Kit's `tools.profile`, `tools.alsoAllow` and `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
+  `tools.agentToAgent.send` for the others, plus Kit's `tools.profile`, `tools.alsoAllow`, `tools.exec` and `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
-  extra one); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
+  extra one), or for a row with `exec_grants` (Kit) one that lacks a grant (extra entries are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
   (`enabled: false`) agent still live; or an allow list that is unset, reaches the reader or differs
   from the declared one. Exit 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest
@@ -4057,8 +4073,10 @@ creates no agent and deletes none.
 - `reconcile.py apply` installs each contract byte for byte (then re-applies the shared `SOUL.md`
   blocks) and creates the declared directories, for an agent with a live entry or a workspace; sets
   the allow list and each live agent's `send` with one `openclaw config patch`; then allowlists the
-  declared exec commands, only on an entry that is the declared cap. It never writes any other key,
-  and a second run writes nothing. It runs the check after; it exits 4 when a step failed, and
+  declared exec commands, only on an entry that is the declared cap. For a row with `exec_grants`
+  (Kit) it adds the missing grants with `openclaw approvals set`, then patches that entry's
+  `tools.exec` to the tools file's, in that order and never the second after a failed first. It writes
+  no other key, and a second run writes nothing. It runs the check after; it exits 4 when a step failed, and
   touches nothing when two gateways match.
 - `reconcile.py --list` prints the declared rows and needs no gateway.
 

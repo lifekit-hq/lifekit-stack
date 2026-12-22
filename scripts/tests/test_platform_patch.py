@@ -495,5 +495,5 @@ def test_exec_approvals_reach_the_owner_on_telegram_only():
     assert ea["enabled"] is True
     assert ea["approvers"] == ["${LIFEKIT_TELEGRAM_CHAT}"]
     assert ea["target"] == "dm"
-    gateway = compose_services()["openclaw-gateway"]
-    assert "LIFEKIT_TELEGRAM_CHAT" in gateway["environment"]
+    for name in ("openclaw-gateway", "openclaw-cli"):
+        assert "LIFEKIT_TELEGRAM_CHAT" in compose_services()[name]["environment"], name

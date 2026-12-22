@@ -13,6 +13,7 @@ import copy
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -179,7 +180,7 @@ def test_apply_installs_the_repo_part_and_the_check_agrees(tmp_path):
     assert "lifekit:" not in (box.ws("reader") / "SOUL.md").read_text()
     assert mode(box.ws("learnclaw") / "learnharness-mirror") == "0750"
     cfg = box.get()
-    assert cfg["_approvals"]["reader"] == [DOOR]
+    assert cfg["_approvals"] == {"kit": ROWS["kit"]["exec_grants"], "reader": [DOOR]}
     assert cfg["tools"]["agentToAgent"]["allow"] == ALLOW
     # Kit, finance and career have no repo-owned workspace files.
     assert list(box.ws("kit").iterdir()) == []
@@ -276,7 +277,7 @@ def test_a_named_agent_with_no_live_entry_is_exit_5(tmp_path, unset_phrase):
     assert r.returncode == 1 and "no live entry: apply" in line(r.stdout, "reader")
     # apply grants nothing to an agent that is not here
     assert box.run("apply", "--no-check", **env).returncode == 0
-    assert "reader" not in box.get()["_approvals"]
+    assert box.get()["_approvals"] == {"kit": ROWS["kit"]["exec_grants"]}
 
 
 def test_an_undeclared_name_is_exit_2(tmp_path):
@@ -315,7 +316,7 @@ def test_a_channel_binding_on_the_reader_is_drift_and_gets_no_command(tmp_path):
         r.stdout, "reader"
     )
     assert box.run("apply", "--no-check").returncode == 4
-    assert "reader" not in box.get()["_approvals"]
+    assert box.get()["_approvals"] == {"kit": ROWS["kit"]["exec_grants"]}
 
 
 def test_kits_binding_is_not_drift(tmp_path):
@@ -367,19 +368,33 @@ def test_an_extra_allowlisted_command_is_drift_with_the_remove_hint(tmp_path):
 # --- Kit asks the owner on a miss (SCR-131 approvals, CORE rule 8) -------------
 
 
+KIT_CRON = REPO / "scripts/tests/fixtures/kit-cron-commands.txt"
+
+
 def kit_cron_commands() -> list[str]:
-    """Every `python3 <path>` and `node <path>` the cron prompts tell Kit to run."""
-    found = set()
+    """The commands Kit's cron prompts run: the live ones in the fixture and every
+    `python3|node <path>` the repo's prompt fragments name."""
+    found = {
+        ln
+        for ln in KIT_CRON.read_text().splitlines()
+        if ln.strip() and not ln.startswith("#")
+    }
     for f in (REPO / "scripts/cron/messages").rglob("*.md"):
-        found |= set(
-            re.findall(r"\b(?:python3|node) (/home/node/[^\s\'\"`]+)", f.read_text())
-        )
+        found |= {
+            m.group(0)
+            for m in re.finditer(
+                r"\b(?:python3|node) /home/node/[^\s'\"`]+", f.read_text()
+            )
+        }
     return sorted(found)
 
 
-def granted(cmd_path: str, interpreter: str) -> bool:
+def granted(command: str) -> bool:
+    """Whether a Kit grant matches the command as OpenClaw's allowlist reads it:
+    the executable by name, the shell-split arguments joined by one space."""
+    exe, *args = shlex.split(command)
     return any(
-        g["pattern"] == interpreter and re.search(g["argPattern"], cmd_path)
+        g["pattern"] == exe and re.search(g["argPattern"], " ".join(args))
         for g in ROWS["kit"]["exec_grants"]
     )
 
@@ -387,18 +402,40 @@ def granted(cmd_path: str, interpreter: str) -> bool:
 def test_kit_asks_on_a_miss_and_its_scheduled_commands_stay_granted():
     assert entry("kit")["tools"]["exec"] == {"mode": "ask"}
     cmds = kit_cron_commands()
-    assert (
-        len(cmds) >= 5
-    )  # the prompts name real scripts; a regex gone stale finds none
-    for path in cmds:
-        interpreter = "node" if path.endswith(".mjs") else "python3"
-        assert granted(path, interpreter), path
+    assert len(cmds) >= 12  # a regex gone stale finds none
+    for command in cmds:
+        assert granted(command), command
 
 
-def test_a_grant_does_not_cover_an_unlisted_script_or_interpreter():
-    assert not granted("/tmp/evil.py", "python3")
-    assert not granted("/home/node/.openclaw/agents/kit/workspace/other.py", "python3")
-    assert not granted("/home/node/.openclaw/agents/kit/workspace/skills/x.py", "bash")
+def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_read():
+    # OpenClaw's allowlist mode always sends a heredoc or redirect for approval,
+    # and a cron run's approval is denied (docs/runbook.md, "Kit's exec asks").
+    for f in (REPO / "scripts/cron/messages").rglob("*.md"):
+        text = f.read_text().replace("<<<MAIL-SECTION", "")
+        assert not re.search(r"<<-?\s*'?[A-Z_]+'?\s*\(newline\)", text), f
+        assert not re.search(r"<<'", text), f
+        assert not re.search(r"\s2?>>?\s*/", text), f
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 /tmp/evil.py",
+        "python3 /home/node/.openclaw/gates/../../../tmp/x.py",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/../../../x.py",
+        "python3 /home/node/.openclaw/gates/watch-list/watch.py.sh",
+        "python3 /home/node/.openclaw/gates/watch-list/watch.py; rm x",
+        "bash /home/node/.openclaw/gates/watch-list/watch.py",
+        "node /home/node/.openclaw/agents/kit/workspace/skills/x/../../y.js",
+        "openclaw cron runs 64e7272e-b6d3-482f-a9de-00fe796cfbb9 --limit 1 --sort desc --json --token x",
+        "openclaw cron remove 64e7272e-b6d3-482f-a9de-00fe796cfbb9",
+        "gh search prs --owner someone-else --state open --json repository,number,title,isDraft,author",
+        "gh pr merge 1",
+        "grep x /etc/passwd",
+    ],
+)
+def test_a_grant_does_not_cover_an_off_list_command(command):
+    assert not granted(command)
 
 
 def test_a_kit_with_neither_grants_nor_the_ask_policy_gets_the_grants_first(tmp_path):
@@ -575,7 +612,10 @@ def test_the_reader_never_joins_the_allow_list_and_a_send_to_it_is_cut(tmp_path)
     r = box.run("apply")
     # the send is converged first, so the door command still goes in
     assert r.returncode == 0, r.stdout + r.stderr
-    assert sends(box)["reader"] == [] and box.get()["_approvals"]["reader"] == [DOOR]
+    assert sends(box)["reader"] == [] and box.get()["_approvals"] == {
+        "kit": ROWS["kit"]["exec_grants"],
+        "reader": [DOOR],
+    }
     assert "reader" not in box.get()["tools"]["agentToAgent"]["allow"]
 
 

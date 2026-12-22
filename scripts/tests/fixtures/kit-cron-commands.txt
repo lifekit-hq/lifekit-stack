@@ -1,0 +1,17 @@
+# One shell command per line, as Kit's scheduled prompts tell it to run them,
+# read from the live cron store (the owner-edited prompts included). Each must
+# match a Kit exec grant in scripts/agents/manifest.yaml: a cron run cannot be
+# asked, so a command with no grant is denied there.
+node /home/node/.openclaw/agents/kit/workspace/scripts/gym.js plan
+node /home/node/.openclaw/agents/kit/workspace/scripts/meal.js --list
+python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py
+python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py plan
+python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week
+python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/wger.py meals --from 2026-12-14 --to 2026-12-20
+python3 /home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py week
+python3 /home/node/.openclaw/gates/watch-list/watch.py
+python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py reply --json '{"message_id":"18f3a0b1c2d3e4f5","thread_id":"18f3a0b1c2d3e4a9","address":"ana@example.com","sender":"Ana","subject":"Lease \u0027Friday\u0027","proposed":"Friday works. // See you then."}'
+node /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/needs-you-digest.mjs /home/node/.openclaw/agents/kit/workspace/needs-you/open.json
+openclaw cron runs 64e7272e-b6d3-482f-a9de-00fe796cfbb9 --limit 1 --sort desc --json
+gh search prs --owner lifekit-hq --state open --json repository,number,title,isDraft,author
+grep "kcal target|protein target" /home/node/memory/domains/health.md
