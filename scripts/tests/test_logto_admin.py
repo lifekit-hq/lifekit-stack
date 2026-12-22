@@ -979,15 +979,19 @@ def fleet(logto, tmp_path):
     store = tmp_path / "cfg" / "fleet-agent.env.sops"
 
     def run(*args, script=FLEET_SH, **extra):
-        env = extra | {
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "HOME": str(tmp_path),
-            "LOGTO_ENDPOINT": logto.endpoint,
-            "LOGTO_ADMIN_LEDGER": str(logto.ledger),
-            "FIRSTMATE_LOGTO_M2M_SOPS": str(m2m),
-            "FLEET_AGENT_SOPS": str(store),
-            "FLEET_RESOURCE": FLEET,
-        }
+        env = (
+            {"SOPS_AGE_KEY": "stand-in-age-key"}
+            | extra
+            | {
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "HOME": str(tmp_path),
+                "LOGTO_ENDPOINT": logto.endpoint,
+                "LOGTO_ADMIN_LEDGER": str(logto.ledger),
+                "FIRSTMATE_LOGTO_M2M_SOPS": str(m2m),
+                "FLEET_AGENT_SOPS": str(store),
+                "FLEET_RESOURCE": FLEET,
+            }
+        )
         proc = subprocess.run(
             ["bash", str(script), *args],
             env=env,

@@ -34,3 +34,12 @@ def test_fleet_issue_works_from_a_private_copy_of_the_script(
     proc = fleet("issue", script=lone, SOPS_AGE_KEY=AGE_KEY)
     assert proc.returncode == 0, proc.stderr
     assert stored(fleet, "FLEET_AGENT_CLIENT_SECRET") == GATE_SECRET
+
+
+def test_fleet_refuses_to_run_without_an_injected_key_and_never_reads_a_default_file(
+    fleet,  # noqa: F811
+):
+    """Intent: the agents' key file is removed from the admin account, so the script must not fall back to it."""
+    proc = fleet("status", SOPS_AGE_KEY="")
+    assert proc.returncode == 1, proc.stderr
+    assert "no age key" in proc.stderr, proc.stderr
