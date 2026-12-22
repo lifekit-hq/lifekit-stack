@@ -65,9 +65,10 @@ def test_chromium_keeps_its_own_sandbox():
     assert not BROWSER.get("privileged")
 
 
-def test_seccomp_profile_adds_only_the_namespace_calls_the_sandbox_needs():
-    # Everything else in the file is moby's default profile; the one lifekit
-    # rule is the last entry and says so in its comment.
+def test_lifekit_seccomp_rule_allows_exactly_the_four_sandbox_calls():
+    # Checks the lifekit rule only (the last entry, marked by its comment). The
+    # rest of the file is moby's default; it is not pinned here because a Docker
+    # refresh changes it on purpose (docs/runbook.md, "The browser container").
     added = SECCOMP["syscalls"][-1]
     assert "lifekit addition" in added["comment"]
     assert added["action"] == "SCMP_ACT_ALLOW"
@@ -126,14 +127,17 @@ def test_dependabot_refreshes_the_browser_image_weekly_without_a_cooldown():
     entries = [
         u
         for u in DEPENDABOT["updates"]
-        if u["package-ecosystem"] == "docker-compose" and u["directory"] == "/compose/openclaw"
+        if u["package-ecosystem"] == "docker-compose"
+        and u["directory"] == "/compose/openclaw"
     ]
     assert len(entries) == 1
     entry = entries[0]
     assert entry["schedule"]["interval"] == "weekly"
     # A cooldown would hold an image back past the one-week age limit.
     assert "cooldown" not in entry
-    assert entry["allow"] == [{"dependency-name": "ghcr.io/browserless/chromium"}]
+    # Dependabot names a Docker dependency without its registry host, so a
+    # "ghcr.io/..." entry would match nothing and never open a bump.
+    assert entry["allow"] == [{"dependency-name": "browserless/chromium"}]
 
 
 # ─── The weekly age limit ─────────────────────────────────────────────────────

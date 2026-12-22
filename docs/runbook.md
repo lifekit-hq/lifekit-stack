@@ -498,7 +498,7 @@ profile:
 - **Image.** `ghcr.io/browserless/chromium`, unchanged, pinned by tag and index digest. Its
   Chromium updates only with the image, so the image must stay under a week old. Dependabot's
   `docker-compose` entry (`.github/dependabot.yml`, Mondays, no cooldown, limited to this one image)
-  opens the bump; a human merges it, the deploy recreates the container. Every deploy runs
+  opens the bump; a human merges it, the deploy recreates the container. Every deploy whose OpenClaw phases run runs
   `scripts/openclaw-browser-image-age.sh` and warns when the image was built more than 7 days ago.
   To refresh by hand, take the newest `vX.Y.Z` tag's index digest
   (`docker buildx imagetools inspect ghcr.io/browserless/chromium:vX.Y.Z`) and put both in the
@@ -541,7 +541,11 @@ to load any page until it is in. Follow "Host firewall (nftables)" below: `--tri
 The firewall step is safe to run first; the ruleset only names an interface that does not exist yet.
 
 **Undo.** Revert the change and deploy: the gateway image gets Chromium back and the patch's
-`noSandbox` returns. The browser container, its network and the firewall rule can stay or go.
+`noSandbox` returns. `openclaw config patch` merges objects, so a revert leaves the live
+`browser.defaultProfile`, `browser.profiles.container` and `browser.ssrfPolicy` in place, pointing
+the browser tool at a container that is gone. Remove them in the same change by setting each to
+`null` in the patch, or run `openclaw config unset` for the three keys in the gateway container. The
+browser container, its network and the firewall rule can stay or go.
 
 **Checks after a deploy.** `openclaw browser --json open https://example.com/` returns a tab and
 `browser snapshot` shows the page text; `docker exec openclaw-openclaw-browser-1 curl -s -m 5 -o /dev/null

@@ -38,7 +38,7 @@ updates:
   # The browser container's Chromium image (compose/openclaw/docker-compose.yml,
   # service openclaw-browser), pinned by tag and digest. Dependabot rewrites both
   # in the one bump PR. No cooldown on purpose: the image must stay under a week
-  # old, and a held-back release would break that. `allow` keeps the other images
+  # old, and a held-back release would break that. `allow` names it without the registry host, as Dependabot does, and keeps the other images
   # in the file (SearXNG, the Google connector) on their by-hand bumps.
   - package-ecosystem: docker-compose
     directory: /compose/openclaw
@@ -48,7 +48,7 @@ updates:
       time: "07:00"
       timezone: Europe/Dublin
     allow:
-      - dependency-name: ghcr.io/browserless/chromium
+      - dependency-name: browserless/chromium
     commit-message:
       prefix: "chore(openclaw)"
     open-pull-requests-limit: 1

@@ -10,6 +10,7 @@
 #   google-workspace-mcp - taylorwilsdon/google_workspace_mcp, internal-only on :8000 (reached via compose DNS); Kit's personal connector
 #   google-workspace-mcp-fleet - the same image as the fleet's own Google identity (all fleet Drive writes), internal-only on :8000
 #   searxng              - searxng/searxng, the self-hosted search backend behind OpenClaw's web_search, internal-only on :8080
+#   openclaw-browser     - Browserless's Chromium image, the browser tool's browser, on a network of its own shared with the gateway only
 #
 # Relative paths resolve from this directory (compose/openclaw/).
 #
