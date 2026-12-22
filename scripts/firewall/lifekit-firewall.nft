@@ -103,8 +103,9 @@ table inet lifekit {
 		oifname "lifekit-edge" meta l4proto tcp ct original proto-dst { 80, 443 } accept
 
 		# The browser container's bridge: between its own two members (the
-		# gateway and the browser; only matters if br_netfilter is loaded, which
-		# the throwaway namespace here cannot show, so it is proved live), and out to public IPv4 addresses. Anything
+		# gateway and the browser; consulted only if br_netfilter is ever loaded,
+		# which neither the throwaway namespace nor the host exercises today, and
+		# kept so the two members still talk then), and out to public IPv4 addresses. Anything
 		# else it starts - the host, the tailnet, a private address, IPv6 - falls
 		# to the policy drop. Return traffic is the established rule above.
 		iifname "lifekit-browser" oifname "lifekit-browser" accept
