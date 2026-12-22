@@ -121,6 +121,13 @@ services:
       # The browser tool's Chromium runs in openclaw-browser, reached over this
       # network and no other (docs/runbook.md, "The browser container").
       browser: {}
+    # CPU priority: the main thread waited for a CPU about 58 % of its ready
+    # time at the default weight while host CPU pressure was 47 %, and its
+    # long freezes tracked host CPU pressure, not swap. runc maps 8192 shares
+    # to cgroup cpu.weight 532 (1024 -> 100, the default every other
+    # container has). Live undo, no restart:
+    # docker update --cpu-shares 1024 openclaw-openclaw-gateway-1
+    cpu_shares: 8192
     # A stable name for the host, for the Kit relay's ssh_config. A bridge IP
     # changes when its network is recreated, and MagicDNS fails when Tailscale
     # is down while the host is fine. host-gateway is docker0's address; the
