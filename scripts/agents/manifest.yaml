@@ -103,12 +103,13 @@ agents:
       - pattern: grep
         argPattern: '^kcal target\|protein target /home/node/memory/domains/health\.md$'
       # Routine reads in chat. A web address only: summarize of a local path would send a file to a provider.
-      # The host needs a name ending in letters, so an IP literal in any notation and a single-label
-      # name (container, localhost) and a .internal name (host.docker.internal) ask. A public name
+      # The host needs a lowercase name ending in letters (a name in capitals
+      # asks), so an IP literal in any notation, a single-label name (container,
+      # localhost) and a .internal name (host.docker.internal) ask. A public name
       # that resolves to an internal address, or a public page that redirects to one, is not seen.
       - pattern: summarize
         argPattern: >-
-          ^https?://(?!localhost\.)(?!([A-Za-z0-9-]+\.)*internal([:/?# ]|$))([A-Za-z0-9-]+\.)+[A-Za-z]{2,}(:[0-9]+)?([/?#][^ ]*)?(
+          ^https?://(?!localhost\.)(?!([a-z0-9-]+\.)*internal([:/?# ]|$))([a-z0-9-]+\.)+[a-z]{2,}(:[0-9]+)?([/?#][^ ]*)?(
           --length [a-z0-9]+)?$
       - pattern: clawhub
         argPattern: '^search [A-Za-z0-9 ._-]+$'

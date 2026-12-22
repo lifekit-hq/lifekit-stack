@@ -460,6 +460,8 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
         "summarize http://openclaw-gateway:18789/",
         "summarize http://user@169.254.169.254/",
         "summarize http://host.docker.internal:18081/",
+        "summarize http://HOST.DOCKER.INTERNAL:18081/",
+        "summarize http://METADATA.GOOGLE.INTERNAL/computeMetadata/v1/",
         "summarize http://gateway.docker.internal/",
         "summarize http://metadata.google.internal/computeMetadata/v1/",
         "summarize -",

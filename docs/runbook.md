@@ -384,7 +384,7 @@ OpenClaw's own shell parse, and a chained command or redirect is checked per seg
 script Kit writes or edits elsewhere asks first; the seven files inside Kit's own workspace stay
 editable by Kit, which the allowlist cannot see),
 `openclaw cron runs <mail reader id> --limit 1 --sort desc --json` and the one `grep` of the health page,
-each with its exact arguments. Routine reads run unasked: `summarize` on a web address (a name ending in letters: an IP literal in any
+each with its exact arguments. Routine reads run unasked: `summarize` on a web address (a lowercase name ending in letters, so a host in capitals asks: an IP literal in any
 notation, `localhost`, a `.internal` name such as `host.docker.internal` and a single-label host such as a container
 name ask; a public name that resolves to an internal address, or a public page that redirects to one, is not seen), `clawhub search`
 and read-only `gh` verbs (list, view, status, checks, diff, search); `gh api`, writes, merges and
