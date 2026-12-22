@@ -314,7 +314,9 @@ called since the gateway started. One real turn that calls `finance-sentry` `get
 `google-workspace-mcp-fleet` stays: the Document door's cron run (`doc-door`, three times a day) sends
 every Drive call to it ("Drive consent moved to the fleet connector" in `docs/google-mcp-setup.md`).
 
-Findings of `openclaw security audit --deep` that stay, each with its reason:
+Findings of `openclaw security audit --deep` that stay, each with its reason. Each is also a
+`security.audit.suppressions` entry in `compose/openclaw-gateway/platform.patch.json` carrying that
+reason, so the audit's active list holds only what nobody accepted ("OpenClaw audit gauge"):
 
 - `gateway.trusted_proxy_auth` and `gateway.trusted_proxy_device_auto_approve`: the sign-in gate is the
   only ingress ("OpenClaw behind the sign-in gate").
@@ -4614,6 +4616,7 @@ series are the ones the alerts and the dashboard already read:
 | `release` | `weekly_release.prom` | `weekly_release_blocked{repo,pr_url,run_url}` | "Weekly release gauge" |
 | `unrouted` | `lifekit_unrouted.prom` | `lifekit_unrouted_last_run_timestamp_seconds`, or `lifekit_unrouted_installed_timestamp_seconds` before a first run | "Daily unrouted check" |
 | `intake-spool` | `lifekit_intake_spool.prom` | `lifekit_intake_spool_oldest_timestamp_seconds`, while a hand-off waits | "Intake door" |
+| `openclaw-audit` | `lifekit_openclaw_audit.prom` | `lifekit_openclaw_audit_critical_count` and `lifekit_openclaw_audit_secrets_unaccepted_count` (scraped; the file carries four more), hourly (skipped while the file is under 55 minutes old) | "OpenClaw audit gauge" |
 
 One section failing does not stop the others: it keeps its previous file, the
 journal names it (`lifekit-gauges: section failed: <section> (exit N)`), and the
@@ -4697,6 +4700,48 @@ disk (the `tmp.mount` mask in "Moving /tmp off RAM"); with `/tmp` back on tmpfs 
 gauge would stop reporting it.
 
 Install and checks are in "Host textfile gauges" above.
+
+## OpenClaw audit gauge
+
+`openclaw security audit --deep` exits 0 whatever it finds, and the deploy's secrets audit only
+runs on a deploy. On 2026-12-21 the deep audit showed 4 critical findings against this runbook's
+"must show no critical finding", and nothing noticed. The `openclaw-audit` section of the host
+gauges ("Host textfile gauges") now runs `openclaw security audit --deep --json` and
+`openclaw secrets audit --allow-exec --json` in the production gateway every hour (it skips a pass
+while its file is under 55 minutes old; it takes about 35 seconds) and `scripts/openclaw-audit-gauge.py`
+writes `lifekit_openclaw_audit.prom`:
+
+| Series | Means |
+| --- | --- |
+| `lifekit_openclaw_audit_critical_count` (scraped), and `lifekit_openclaw_audit_critical{check_id,title}` per finding (file only) | critical findings still in the audit's active list |
+| `lifekit_openclaw_audit_suppressed_critical_count` (file only) | critical findings accepted by a `security.audit.suppressions` entry, so a suppression stays countable |
+| `lifekit_openclaw_audit_secrets_unaccepted_count` | secrets findings `scripts/openclaw-secrets-audit.py` (the deploy's verdict, `docs/secrets-runbook.md` "Gate") does not accept |
+| `lifekit_openclaw_audit_secrets_accepted_count` (file only) | secrets findings still accepted: the shared setup token (LIS-4) and the OpenAI sign-in row; the Claude keys in agent stores (SCR-272) join them while they exist |
+| `lifekit_openclaw_audit_last_run_timestamp_seconds` | when both audits last ran |
+
+- `openclaw-audit-critical` (critical, `rules.yml`): `lifekit_openclaw_audit_critical_count` above 0 for
+  5 minutes. List them with `docker exec "$G" openclaw security audit --deep --json | jq '.findings[] |
+  select(.severity=="critical") | {checkId, title, detail}'`. Fix the cause. A finding that is intended
+  becomes a `security.audit.suppressions` entry in `platform.patch.json`: the exact `checkId`, a
+  `titleIncludes` or `detailIncludes` that names the one plugin, skill or agent it covers (never a bare
+  `checkId` for `plugins.code_safety` or `skills.code_safety`, which would hide the next unsafe plugin),
+  and a `reason`. OpenClaw's suppression has no review date, so the reason names the task that decides
+  whether it stays. The deploy applies the entry like any platform key.
+- `openclaw-audit-plaintext` (critical): `lifekit_openclaw_audit_secrets_unaccepted_count` above 0. The
+  gauge's journal line names each finding's code, file and path, never a value:
+  `journalctl -u lifekit-gauges.service | grep 'not accepted'`. Remove the credential, or accept it in
+  `scripts/openclaw-secrets-audit.py` with its owner task, as the Gate section does.
+- An audit that cannot run (no gateway, a failing CLI, an answer that is no report) fails the section and
+  keeps the previous file, so *textfile metrics are stale* reports it (judged against 2 hours, like
+  the other hourly files), never a clean audit.
+- Accepted today: the trusted-proxy findings, `child_process` in `intake-door` and `video-drop-door`, the
+  reader's exec allowlist and `skill-vetter` (SCR-153 decides it); the reasons are in the patch file and
+  above ("Findings of `openclaw security audit --deep` that stay"). The two exec findings of Kit,
+  career, finance and learnclaw stay visible as warnings until SCR-154 bounds them.
+- Rehearse: copy the live config to a scratch file in the gateway, add one dangerous plugin or flag,
+  and run `OPENCLAW_CONFIG_PATH=/tmp/x.json openclaw security audit --deep --json` into
+  `scripts/openclaw-audit-gauge.py`; the series then reads 1 and the alert's query is above 0.
+  `scripts/tests/test_openclaw_audit_gauge.py` and `test_alert_rules.py` pin that path.
 
 ## Host group memory gauge
 

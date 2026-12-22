@@ -259,5 +259,41 @@
         }
       }
     }
+  },
+  "security": {
+    "audit": {
+      "suppressions": [
+        {
+          "checkId": "gateway.trusted_proxy_auth",
+          "reason": "The sign-in gate is the only ingress and the firewall blocks direct access to the gateway port (runbook \"OpenClaw behind the sign-in gate\")."
+        },
+        {
+          "checkId": "gateway.trusted_proxy_device_auto_approve",
+          "reason": "Device pairing follows the sign-in gate's identity; the gate is the only ingress (runbook \"OpenClaw behind the sign-in gate\")."
+        },
+        {
+          "checkId": "plugins.code_safety",
+          "titleIncludes": "\"intake-door\"",
+          "detailIncludes": "child_process",
+          "reason": "Runs the repo's own door script from scripts/, which is reviewed in this repository."
+        },
+        {
+          "checkId": "plugins.code_safety",
+          "titleIncludes": "\"video-drop-door\"",
+          "detailIncludes": "child_process",
+          "reason": "Runs the repo's own door script from scripts/, which is reviewed in this repository."
+        },
+        {
+          "checkId": "skills.code_safety",
+          "titleIncludes": "\"skill-vetter\"",
+          "reason": "Third-party skill whose SKILL.md documents a command; the skills pass (SCR-153) decides whether it stays."
+        },
+        {
+          "checkId": "tools.exec.fs_tools_disabled_but_exec_enabled",
+          "detailIncludes": "agents.entries.reader.tools",
+          "reason": "The reader's exec allowlist holds only its door script; ensure-agents.sh converges it and fails on any extra path."
+        }
+      ]
+    }
   }
 }

@@ -1230,6 +1230,8 @@ DECAY = {
     "service-not-ready": "Readiness alert",
     "unrouted-check-stale": "Daily unrouted check",
     "intake-spool-stuck": "Intake door",
+    "openclaw-audit-critical": "OpenClaw audit gauge",
+    "openclaw-audit-plaintext": "OpenClaw audit gauge",
 }
 RUNBOOK = REPO / "docs/runbook.md"
 POLICIES = (
@@ -1381,3 +1383,21 @@ def test_a_hand_off_stuck_in_the_intake_spool_pages_after_6_hours(
     assert (
         decay_fires("intake-spool-stuck", [(SPOOL_OLDEST, values)], eval_time) is fires
     )
+
+
+# OpenClaw's own audits, read hourly by the gauge. Intent: the deep audit showed 4
+# critical findings on 2026-12-21 and nothing noticed; a new plaintext secret must
+# be as loud.
+AUDIT_SERIES = {
+    "openclaw-audit-critical": "lifekit_openclaw_audit_critical_count",
+    "openclaw-audit-plaintext": "lifekit_openclaw_audit_secrets_unaccepted_count",
+}
+
+
+@pytest.mark.parametrize("uid", AUDIT_SERIES)
+@pytest.mark.parametrize(
+    ("value", "fires"),
+    [("0x500", False), ("1x500", True), ("0x200 1x300", True), ("4x500", True)],
+)
+def test_an_audit_finding_nobody_accepted_pages(uid, value, fires):
+    assert decay_fires(uid, [(AUDIT_SERIES[uid], value)], "6h") is fires

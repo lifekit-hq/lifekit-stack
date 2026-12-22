@@ -176,6 +176,8 @@ scrape_configs:
           lifekit_capability_declared|\
           lifekit_capability_ok|\
           lifekit_intake_spool_oldest_timestamp_seconds|\
+          lifekit_openclaw_audit_critical_count|\
+          lifekit_openclaw_audit_secrets_unaccepted_count|\
           lifekit_ready|\
           lifekit_unrouted_installed_timestamp_seconds|\
           lifekit_unrouted_last_run_timestamp_seconds|\

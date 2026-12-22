@@ -166,6 +166,7 @@ zero opens while no open is unattributed: that census PR removes it.
 | `lifekit_installed.prom` | textfile | 55 | 55 | 0 |  | drop | No reader queries it through Prometheus: `installed-behind.sh` (the release gauge) reads `lifekit_component_behind` and `lifekit_component_behind_since_seconds` (when a component fell behind) from the textfile itself. node-exporter's keep-list drops every name at scrape. |
 | `lifekit_ready.prom` | textfile | 0 | 0 | 0 | `alert:service-not-ready` | keep | Written while a service reports not-ready; feeds the service-not-ready alert. |
 | `lifekit_intake_spool.prom` | textfile | 0 | 0 | 0 | `alert:intake-spool-stuck` | keep | The intake door's spool: when the oldest waiting hand-off was spooled, written only while one waits; feeds the intake-spool-stuck alert. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
+| `lifekit_openclaw_audit.prom` | textfile | 0 | 0 | 0 | `alert:openclaw-audit-critical`, `alert:openclaw-audit-plaintext` | keep | OpenClaw's own audits, hourly: unsuppressed critical findings of the deep security audit and secrets findings the deploy's Gate does not accept; the file's other series (suppressed and accepted counts, last run, per-finding labels) are not scraped. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
 | `lifekit_unrouted.prom` | textfile | 0 | 0 | 0 | `alert:unrouted-check-stale` | keep | The daily unrouted check's dead-man: its last run, or its install before a first run; both names feed the 26-hour unrouted-check-stale alert. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
 | `openclaw_api_spend.prom` | textfile | 10 | 10 | 1 | `alert:openclaw-api-credit-50`, `alert:openclaw-api-credit-75`, `alert:openclaw-api-credit-90`, `alert:openclaw-api-fallback-engaged` | trim | Credit-used percent and the fallback flag feed the API credit alerts; the raw spend, credit, mode, billing and unpriced-token names had no reader and are no longer written (issue 839). |
 | `tmp_usage.prom` | textfile | 2 | 2 | 2 | `alert:tmp-filesystem-nearly-full` | keep | Both series feed the /tmp alert. |
@@ -240,6 +241,8 @@ item).
 | `lifekit_capability_ok` | `lifekit_capability.prom` | 0 | `panel:lifekit-box#35` |
 | `openclaw_api_fallback_active` | `openclaw_api_spend.prom` | 0 | `alert:openclaw-api-fallback-engaged` |
 | `lifekit_intake_spool_oldest_timestamp_seconds` | `lifekit_intake_spool.prom` | 0 | `alert:intake-spool-stuck` |
+| `lifekit_openclaw_audit_critical_count` | `lifekit_openclaw_audit.prom` | 0 | `alert:openclaw-audit-critical` |
+| `lifekit_openclaw_audit_secrets_unaccepted_count` | `lifekit_openclaw_audit.prom` | 0 | `alert:openclaw-audit-plaintext` |
 | `lifekit_unrouted_installed_timestamp_seconds` | `lifekit_unrouted.prom` | 0 | `alert:unrouted-check-stale` |
 | `lifekit_unrouted_last_run_timestamp_seconds` | `lifekit_unrouted.prom` | 0 | `alert:unrouted-check-stale` |
 <!-- census:names end -->

@@ -693,10 +693,11 @@ groups:
               # exception: their age has 6600s taken off, so the same 900 threshold means
               # three missed hourly runs.
               expr: >-
-                (time() - node_textfile_mtime_seconds{file!~".*(quota_share|auth_expiry|credential_expiry|lifekit_capability)\\.prom"})
+                (time() - node_textfile_mtime_seconds{file!~".*(quota_share|auth_expiry|credential_expiry|lifekit_capability)\\.prom",
+                file!~".*lifekit_openclaw_audit\\.prom"})
                 or
                 (time() - node_textfile_mtime_seconds{
-                file=~".*(quota_share|auth_expiry|credential_expiry|lifekit_capability)\\.prom"}
+                file=~".*(quota_share|auth_expiry|credential_expiry|lifekit_capability|lifekit_openclaw_audit)\\.prom"}
                 - 6600)
               instant: true
               intervalMs: 1000
@@ -729,7 +730,7 @@ groups:
             node_textfile_mtime_seconds shows {{ $labels.file }} last written more than 15 minutes ago. Every gauge
             that writes into the textfile directory (the quota, /tmp usage, host-group, unit, release, unrouted-check and
             intake-spool gauges and the Ledger drift check, all systemd timers) refreshes its file every 5 minutes
-            (the quota-share, Claude auth expiry and capability gauges hourly, judged against 2 hours), so its timer
+            (the quota-share, OpenClaw audit, Claude auth expiry and capability gauges hourly, judged against 2 hours), so its timer
             or script has stopped and rules
             reading that file are seeing stale values. `systemctl --failed`, the gauge unit's journal, and
             `systemctl list-timers` on the box.
@@ -2593,3 +2594,95 @@ groups:
             unreachable), the next retry files it, or file it now with
             `docker exec openclaw-openclaw-gateway-1 node /home/node/.openclaw/extensions/intake-door/spool.mjs retry`.
             Runbook: docs/runbook.md "Intake door", line "intake-spool-stuck".
+
+      - uid: openclaw-audit-critical
+        title: OpenClaw's deep security audit shows an unsuppressed critical finding
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Critical findings of `openclaw security audit --deep` that no security.audit.suppressions entry accepts, read hourly.
+              expr: lifekit_openclaw_audit_critical_count
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        # No series: the audit gauge has not run. An audit that cannot be read keeps the
+        # previous file, so textfile-collector-stale reports that, never a clean audit.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OpenClaw's deep security audit shows {{ $values.B.Value }} unsuppressed critical finding(s)"
+          description: >-
+            `openclaw security audit --deep --json` in the gateway lists a critical finding that
+            compose/openclaw-gateway/platform.patch.json does not accept. The series
+            `lifekit_openclaw_audit_critical` names each check id and title. Fix the cause, or accept
+            it with a reason in `security.audit.suppressions` if it is intended.
+            Runbook: docs/runbook.md "OpenClaw audit gauge", line "openclaw-audit-critical".
+
+      - uid: openclaw-audit-plaintext
+        title: OpenClaw's secrets audit shows a plaintext secret nobody accepted
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Secrets audit findings that scripts/openclaw-secrets-audit.py (docs/secrets-runbook.md Gate) does not accept, read hourly.
+              expr: lifekit_openclaw_audit_secrets_unaccepted_count
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        # No series: the audit gauge has not run. An audit that cannot be read keeps the
+        # previous file, so textfile-collector-stale reports that, never a clean audit.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OpenClaw's secrets audit shows {{ $values.B.Value }} finding(s) the Gate does not accept"
+          description: >-
+            `openclaw secrets audit --allow-exec --json` in the gateway lists a plaintext credential,
+            unresolved reference or residue that docs/secrets-runbook.md "Gate" does not accept. The
+            gauge's journal line names each one (code, file and path; never a value):
+            `journalctl -u lifekit-gauges.service | grep 'not accepted'`.
+            Runbook: docs/runbook.md "OpenClaw audit gauge", line "openclaw-audit-plaintext".
