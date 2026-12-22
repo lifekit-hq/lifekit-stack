@@ -11,7 +11,8 @@
 # would propose each release at its first Monday run.
 # .github/workflows/openclaw-browser-bump.yml proposes it after the same 7-day
 # wait (docs/runbook.md "The browser container").
-# A docker entry here holds the wait only for an image on Docker Hub.
+# A docker entry here holds the wait only for an image on Docker Hub, and one
+# that covers compose/openclaw ignores browserless/chromium.
 #
 # cooldown: a release is held 7 days before Dependabot proposes it, so
 # upstream's own hotfix cycle (x.y.1 -> x.y.4) lands first, so the PR we get is

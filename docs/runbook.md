@@ -501,7 +501,8 @@ profile:
   and opens the bump PR for the newest `vX.Y.Z` tag that has been public for 7 days, as the release bot app;
   a human merges it, the deploy recreates the container. Dependabot does not track this image: its cooldown
   dates Docker tags on Docker Hub only, and for a ghcr.io image it logs "No verified registry publication date
-  source for ghcr.io; skipping cooldown" and would propose each release at once. `scripts/openclaw-browser-bump.py`
+  source for ghcr.io; skipping cooldown" and would propose each release at once, so a Dependabot docker entry
+  that covers `compose/openclaw` must ignore `browserless/chromium`. `scripts/openclaw-browser-bump.py`
   takes "public since" as the later of the GitHub release's publish time (`browserless/browserless`, set by
   GitHub) and the image's newest build time, and holds a tag with no published release. Each run's log lists the
   held tags and the date each one becomes eligible; `python3 scripts/openclaw-browser-bump.py` prints the same
