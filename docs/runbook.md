@@ -120,10 +120,12 @@ does not read it. The deploy runs `scripts/check-state-copies.sh` beside the
 secrets-audit gate and fails when one sits in the state folder. OpenClaw's own
 files are not hand-made and the check leaves them alone: its config ring
 (`openclaw.json.bak`, `openclaw.json.bak.1` to `.4`, rewritten on every config
-write), its per-agent `models.json.bak-<ms>`, and its migration originals. Two
-files the persona composers write, `AGENTS.md.pre-persona-install` (finance) and
-`AGENTS.md.pre-learnclaw` (kit), are known exceptions until their composers stop
-writing them. For a rollback point, take it with `openclaw backup create
+write), its per-agent `models.json.bak-<ms>`, and its migration originals. One
+file the persona composer writes, `AGENTS.md.pre-persona-install` (finance,
+`scripts/ledger-persona/ledger-persona.py`), is a known exception until the
+composer stops writing it. The kit file `AGENTS.md.pre-learnclaw` is also a known
+exception: it is on disk, but no code in this repo writes it, so its writer is
+unknown. For a rollback point, take it with `openclaw backup create
 --verify` (see the command above), never by copying a live `.sqlite` file.
 Retire an old copy by its exact path after the owner's yes. The off-box state
 archive also carries hand-made copies: its exclusions cover only
