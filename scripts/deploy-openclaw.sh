@@ -592,30 +592,7 @@ rm -f "${up_log}"
 # is reattached by post-up like any other gateway recreate.
 recreate_predating_log_opts "${OPENCLAW_PROJECT}" openclaw_compose
 recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
-# The browser container's image must stay under a week old (its Chromium only
-# updates with it). Report-only: the fix is merging Dependabot's bump.
-bash "${REPO_DIR}/scripts/openclaw-browser-image-age.sh" \
-  || warn "the browser container's image is over 7 days old or unreadable (docs/runbook.md, \"The browser container\")"
-# The healthcheck reads /pressure, which answers without launching Chromium,
-# so a hardening change a bump trips (uid, seccomp, read-only root) stays
-# green there. /json/version starts a browser, so it is asked once per deploy.
-browser_ctr="$(docker ps -q \
-  --filter "label=com.docker.compose.project=${OPENCLAW_PROJECT}" \
-  --filter "label=com.docker.compose.service=openclaw-browser" | head -1)"
-for _ in $(seq 1 30); do
-  [[ -z "${browser_ctr}" \
-    || "$(docker inspect -f '{{.State.Health.Status}}' "${browser_ctr}" 2>/dev/null)" == healthy ]] && break
-  sleep 2
-done
-# -m bounds a /json/version that never answers, so it cannot hold the deploy job.
-browser_code=""
-if [[ -n "${browser_ctr}" ]]; then
-  browser_code="$(docker exec "${browser_ctr}" curl -s -m 60 -o /dev/null -w '%{http_code}' \
-    http://127.0.0.1:3000/json/version 2>/dev/null || true)"
-fi
-[[ "${browser_code}" == 200 ]] \
-  || fail_later "the browser container cannot launch Chromium: /json/version answered '${browser_code:-nothing}' or the container is not running (docs/runbook.md, \"The browser container\")"
-
+[[ "${OPENCLAW_BROWSER_CHECKS:-on}" == off ]] || bash "${REPO_DIR}/scripts/openclaw-browser-checks.sh" || fail_later "the browser container cannot launch Chromium (output above; docs/runbook.md, \"The browser container\")"
 }
 
 # ═══ configure ═══════════════════════════════════════════════════════════════

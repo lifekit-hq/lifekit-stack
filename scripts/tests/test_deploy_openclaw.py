@@ -56,13 +56,6 @@ STATE_PLUGIN_IDS = [
 # $RUN_UNADDRESSABLE is set (the box after the 2026-10-07 failure), and
 # lifekit-openclaw:prev starts on $PREV_IMAGE when that is set. With
 # $NO_PROJECT_GATEWAY only the platform project's legacy gateway exists.
-# The browser container the deploy asks for /json/version (deploy-openclaw.sh).
-BROWSER_STUB_CASES = """  " ps -q --filter label=com.docker.compose.project="*"service=openclaw-browser ")
-    [ -n "$NO_BROWSER" ] || echo browser1 ;;
-  " inspect -f {{.State.Health.Status}} browser1 ") echo healthy ;;
-  " exec browser1 curl "*) printf 200 ;;
-"""
-
 DOCKER_STUB = """#!/bin/sh
 printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
 S="$IMG_STATE"
@@ -118,7 +111,6 @@ case "$1" in
     esac ;;
 esac
 case " $* " in
-@BROWSER@
   *" build openclaw-gateway "*) echo "$NEW_IMAGE" > "$S/$(key lifekit-openclaw:local)" ;;
   *" ps -q --status running openclaw-gateway "*) [ -n "$NO_RUNNING_GATEWAY" ] || echo gw1 ;;
   *" ps -a -q openclaw-gateway "*) [ -n "$NO_GATEWAY$NO_PROJECT_GATEWAY" ] || echo gw1 ;;
@@ -183,7 +175,6 @@ case " $* " in
 esac
 exit 0
 """
-DOCKER_STUB = DOCKER_STUB.replace("@BROWSER@\n", BROWSER_STUB_CASES)
 
 LOGGING_SH = """#!/bin/sh
 echo "%s" >> "$DOCKER_CALL_LOG"
@@ -1693,11 +1684,7 @@ def test_shared_persona_block_drift_after_the_install_fails_the_deploy(env, tmp_
 def after_up_lookup(line):
     # The one-time log-opts recreate's lookup of running containers, which
     # follows the up (recreate_predating_log_opts, test_docker_builder_gc.py).
-    # Also the browser container's launch check, which looks its container up
-    # the same way (deploy-openclaw.sh).
-    return line.startswith("ps -q ") and (
-        "com.docker.compose.oneoff=False" in line or "service=openclaw-browser" in line
-    )
+    return line.startswith("ps -q ") and "com.docker.compose.oneoff=False" in line
 
 
 def cutover_calls(env):
@@ -1756,13 +1743,11 @@ case " $* " in
    {"type":"bind","source":"$FLEET_CREDS","target":"$CREDS_TARGET"}]}}}
 JSON
     ;;
-@BROWSER@
   *" config --format json "*) echo '{"name":"proj"}' ;;
   " run "*) exit "${RUN_RC:-0}" ;;
 esac
 exit 0
 """
-CREDS_DOCKER_STUB = CREDS_DOCKER_STUB.replace("@BROWSER@\n", BROWSER_STUB_CASES)
 
 
 def creds_up(env, tmp_path, fleet_exists, run_rc=0):
@@ -1820,7 +1805,7 @@ def test_a_failed_credentials_folder_create_warns_and_still_brings_the_stack_up(
     r, calls, _ = creds_up(env, tmp_path, fleet_exists=False, run_rc=1)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "could not create it" in r.stderr
-    assert any(c.endswith("openclaw/docker-compose.yml up -d") for c in calls)
+    assert calls[-1].endswith("openclaw/docker-compose.yml up -d")
 
 
 # The identity check reads the openclaw project's compose config twice:
@@ -1830,12 +1815,10 @@ printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
 case " $* " in
   *" -p openclaw "*" config --no-interpolate --format json "*) cat "$RAW_JSON" ;;
   *" -p openclaw "*" config --format json "*) cat "$RESOLVED_JSON" ;;
-@BROWSER@
   *" config --format json "*) echo '{"name":"proj"}' ;;
 esac
 exit 0
 """
-IDENTITY_DOCKER_STUB = IDENTITY_DOCKER_STUB.replace("@BROWSER@\n", BROWSER_STUB_CASES)
 KIT_ACCOUNT = "owner.personal@example.com"
 FLEET_ACCOUNT = "fleet.drive@example.com"
 KIT_ENV = {
@@ -1990,34 +1973,6 @@ def test_cutover_never_touches_the_openclaw_projects_own_containers(env, tmp_pat
     assert r.returncode == 0, r.stdout + r.stderr
     calls = cutover_calls(env)
     assert not [c for c in calls if c.split()[0] in {"stop", "rm", "ps"}]
-
-
-@pytest.mark.parametrize(
-    ("extra", "stub_answer", "goes_red"),
-    [
-        ({}, "500", True),
-        ({}, "200", False),
-        ({"NO_BROWSER": "1"}, "200", True),
-    ],
-    ids=["no-launch", "launches", "not-running"],
-)
-def test_deploy_goes_red_when_the_browser_container_cannot_launch_chromium(
-    env, tmp_path, extra, stub_answer, goes_red
-):
-    # The healthcheck's /pressure answers without a browser, so a healthy
-    # container can still fail every launch (crashpad with a read-only home);
-    # a container that exited at start is the same failure.
-    (tmp_path / "wrap").mkdir()
-    wrapper = tmp_path / "wrap/docker"
-    wrapper.write_text(
-        "#!/bin/sh\n"
-        f'case "$*" in "exec browser1 curl "*) printf {stub_answer}; exit 0 ;; esac\n'
-        f'exec {tmp_path}/bin/docker "$@"\n'
-    )
-    wrapper.chmod(0o755)
-    r = run_phases({**env, "PATH": f"{tmp_path}/wrap:{env['PATH']}"}, ["up"], extra)
-    message = "the browser container cannot launch Chromium"
-    assert (message in r.stderr) is goes_red, r.stdout + r.stderr
 
 
 def test_version_bump_on_the_cutover_deploy_reads_and_stops_the_old_gateway(env):

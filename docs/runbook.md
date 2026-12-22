@@ -499,8 +499,11 @@ profile:
   Chromium updates only with the image, so the image must stay under a week old. Dependabot's
   `docker-compose` entry (`.github/dependabot.yml`, Mondays, no cooldown, limited to this one image)
   opens the bump; a human merges it, the deploy recreates the container. Every deploy whose OpenClaw phases run runs
-  `scripts/openclaw-browser-image-age.sh` and warns when the image was built more than 7 days ago. The same step asks the container for
-  `/json/version`, which launches Chromium (the healthcheck's `/pressure` does not), and fails the deploy on anything but 200 or when the container is not running.
+  `scripts/openclaw-browser-checks.sh`: it warns when the image was built more than 7 days ago
+  (`scripts/openclaw-browser-image-age.sh`), and asks the container for `/json/version`, which launches Chromium
+  (the healthcheck's `/pressure` does not). The deploy goes red on anything but 200 or when the container is not
+  running. `OPENCLAW_BROWSER_CHECKS=off` in the deploy's environment skips both, for a deploy that has no browser
+  container on purpose.
   To refresh by hand, take the newest `vX.Y.Z` tag's index digest
   (`docker buildx imagetools inspect ghcr.io/browserless/chromium:vX.Y.Z`) and put both in the
   `image:` line.
