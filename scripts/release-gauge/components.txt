@@ -32,7 +32,7 @@ memory-sync scripts/sync/install-memory-sync.sh scripts/sync/memory-sync.service
 oc-relay scripts/oc-relay/install-oc-relay.sh
 offbox-backup scripts/offbox-backup/install-offbox-backup.sh scripts/offbox-backup/lifekit-offbox-backup.service scripts/offbox-backup/lifekit-offbox-backup.timer scripts/offbox-backup/lifekit-offbox-verify.service scripts/offbox-backup/lifekit-offbox-verify.timer
 runner-restart scripts/runner-restart
-scout scripts/scout/install-scout.sh scripts/scout/lifekit-scout.service scripts/scout/lifekit-scout.timer scripts/scout/lifekit-scout-judge.service scripts/scout/lifekit-scout-judge.timer scripts/scout/scout-judge.sh scripts/scout/judge-run.sh
+scout scripts/scout/install-scout.sh scripts/scout/lifekit-scout.service scripts/scout/lifekit-scout.timer
 unrouted scripts/unrouted/install-unrouted.sh scripts/unrouted/lifekit-unrouted.service scripts/unrouted/lifekit-unrouted.timer
 vault-writer scripts/vault-writer/install-vault-writer.sh scripts/vault-writer/lifekit-vault-model-pass.service scripts/vault-writer/lifekit-vault-model-pass.timer scripts/vault-writer/lifekit-vault-owner-calls.service scripts/vault-writer/lifekit-vault-log-flush.service scripts/vault-writer/lifekit-vault-log-flush.timer
 vault-audit scripts/memory-audit/install-vault-audit.sh scripts/memory-audit/lifekit-vault-audit.service scripts/memory-audit/lifekit-vault-audit.timer

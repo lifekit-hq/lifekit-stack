@@ -21,12 +21,13 @@
 # flight (up to AXI_TIMEOUT) they are on the command line, which every local
 # account can read in /proc.
 #
-# One script, five keys and one local sender. authorized_keys names the sender as the command's
+# One script, five keys and two local senders. authorized_keys names the sender as the command's
 # argument: no argument or "kit" is Kit's key (request ids kit-*); "dashboard"
 # is the dashboard's key (dash-*); "finance-sentry" is finance-sentry's key
 # (fs-*); "openclaw" is the gateway's own key (oc-*);
 # "devclaw" is devclaw's key (dc-*); "expiry" has no key: the host's
-# lifekit-expiry-inbox.service runs this script itself (exp-*). Each sender has its own request-id
+# lifekit-expiry-inbox.service runs this script itself (exp-*); "scout" has no key
+# either: lifekit-scout.service's scout-fetch.sh runs it for its alerts (scout-*). Each sender has its own request-id
 # prefix, source, rate bucket and receipts view; nothing in the client's input
 # picks them.
 #
@@ -56,6 +57,7 @@ case "${1-kit}" in
   openclaw) SENDER=openclaw ID_PREFIX=oc- ;;
   devclaw) SENDER=devclaw ID_PREFIX=dc- ;;
   expiry) SENDER=credential-expiry ID_PREFIX=exp- ;;
+  scout) SENDER=scout ID_PREFIX=scout- ;;
   *) printf 'kit-relay: unknown sender\n' >&2; exit 78 ;;
 esac
 readonly SENDER ID_PREFIX

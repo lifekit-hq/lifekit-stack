@@ -2,16 +2,18 @@
 # scout-fetch.sh - daily fetch step of the generic scouting pipeline.
 #
 # Runs feed2exec over the feed list of every vault lens page with `scout: on`,
-# keeps only items it has not seen before, and when there are any writes them to
-# a candidates file and sends ONE note to firstmate's inbox (count + path). No
-# new items: no file, no note, no model call. See scripts/scout/README.md.
+# keeps only items it has not seen before and writes them to a candidates file.
+# It sends no note for items. Its only notes are alerts, to the Infinitary Inbox
+# through kit-relay as sender `scout`: a lens skipped as broken, and a failed
+# copy of the candidates. A normal run sends nothing. See scripts/scout/README.md.
 #
 # The last SHARE_DAYS days of candidates are also copied to SCOUT_SHARE_DIR,
-# which the OpenClaw gateway mounts, for Kit's weekly ai-brief (issue 1077).
+# which the OpenClaw gateway mounts; Kit's Monday ai-brief and the weekly
+# Freshness rule read them there.
 #
 # A feed seen for the first time (not yet in the lens database: a new lens or
 # a source just added to one) is caught up before the normal fetch, so its back
-# catalogue is recorded as seen instead of reaching the judge as a backlog.
+# catalogue is recorded as seen instead of reaching the readers as a backlog.
 # Each lens's items are written grouped by feed, newest first, at most LENS_CAP
 # per lens and day, shared fairly between its feeds.
 #
@@ -19,9 +21,8 @@
 #   scout-fetch.sh --catchup  record everything currently in the feeds as seen;
 #                             sends nothing (reset a lens by hand)
 #
-# Environment (all optional but FM_INBOX_BIN):
-#   FM_INBOX_BIN    path to fm-inbox.sh (required)
-#   FM_INBOX_HOME   FM_HOME handed to fm-inbox.sh
+# Environment (all optional):
+#   SCOUT_RELAY     the Inbox relay       (default /usr/local/libexec/kit-relay)
 #   SCOUT_LENS_DIR  lens pages            (default /srv/memory/system/scout)
 #   SCOUT_STATE_DIR state + candidates    (default ~/.local/state/lifekit-scout)
 #   SCOUT_SHARE_DIR the copy Kit reads    (default /var/lib/lifekit/state/scout-candidates;
@@ -42,13 +43,13 @@ LENS_DIR="${SCOUT_LENS_DIR:-/srv/memory/system/scout}"
 STATE="${SCOUT_STATE_DIR:-$HOME/.local/state/lifekit-scout}"
 FEED2EXEC="${FEED2EXEC:-feed2exec}"
 TODAY="${SCOUT_DATE:-$(date -u +%F)}"
-LENS_CAP=60  # the judge's triage cap; the rest go to candidates/<date>.overflow
+LENS_CAP=60  # the rest go to candidates/<date>.overflow
 SHARE="${SCOUT_SHARE_DIR:-/var/lib/lifekit/state/scout-candidates}"
 SHARE_DAYS=14
+RELAY="${SCOUT_RELAY:-/usr/local/libexec/kit-relay}"
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 CAND="$STATE/candidates"
 
-[[ -n "${FM_INBOX_BIN:-}" ]] || { echo "scout-fetch: FM_INBOX_BIN is not set" >&2; exit 2; }
 command -v "$FEED2EXEC" >/dev/null 2>&1 || { echo "scout-fetch: $FEED2EXEC not found (run scripts/scout/install-scout.sh)" >&2; exit 2; }
 [[ -d "$LENS_DIR" ]] || { echo "scout-fetch: no lens directory $LENS_DIR; nothing to do" >&2; exit 0; }
 
@@ -58,8 +59,12 @@ flock -n 9 || { echo "scout-fetch: another run holds the lock" >&2; exit 0; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# One alert to the Inbox as kit-relay's `scout` sender (ids start scout-). The
+# env is cut to what the relay reads; it picks the sender from its argument, the
+# way lifekit-expiry-inbox.service does. Fails when the Inbox did not confirm.
 note() {  # <request-id> <text>
-  FM_HOME="${FM_INBOX_HOME:-${FM_HOME:-}}" "$FM_INBOX_BIN" note --request-id "$1" -- "$2" >/dev/null
+  printf '%s\n' "$2" | env -i "HOME=$HOME" PATH=/usr/local/bin:/usr/bin:/bin \
+    "SSH_ORIGINAL_COMMAND=note $1" timeout 60 "$RELAY" scout >/dev/null
 }
 
 # Value of a frontmatter key; fails when the page has no frontmatter, prints
@@ -165,7 +170,6 @@ for page in "$LENS_DIR"/*.md; do
       fi
       if [[ -s "$WORK/$lens.cand" ]]; then
         cat "$WORK/$lens.cand" >>"$CAND/$TODAY.txt"
-        rm -f "$CAND/$TODAY.sent"
       fi
     fi
   fi
@@ -209,24 +213,14 @@ share_candidates() {
   return "$failed"
 }
 
-# A failed copy turns the run red but never holds the note back.
-status=0
-share_candidates || status=1
-
-# Send one note per candidates file not yet announced: today's, plus any whose
-# note failed on an earlier day. The request id carries the file's line count, so
-# a retry of the same content is a no-op but a later same-day run is announced.
-for f in "$CAND"/*.txt; do
-  [[ -f "$f" ]] || continue
-  day="$(basename "$f" .txt)"
-  [[ -e "$CAND/$day.sent" ]] && continue
-  lenses="$(cut -f1 "$f" | sort -u | wc -l)"
-  count="$(wc -l <"$f")"
-  if note "scout-$day-$count" "scout: $count new items from $lenses lens(es); candidates: $f"; then
-    : >"$CAND/$day.sent"
-  else
-    echo "scout-fetch: note for $day failed; will retry on the next run" >&2
-    exit 1
-  fi
-done
-exit "$status"
+# A failed copy turns the run red and is reported once, on the transition, like
+# a broken lens; a copy that works again clears the marker.
+if share_candidates; then
+  rm -f "$STATE/copy-failed"
+  exit 0
+fi
+if [[ ! -e "$STATE/copy-failed" ]] \
+  && note "scout-copy-failed-$TODAY" "scout: the candidates could not be copied to $SHARE; Kit's brief and the Freshness rule read stale files"; then
+  : >"$STATE/copy-failed"
+fi
+exit 1
