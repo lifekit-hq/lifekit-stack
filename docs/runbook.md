@@ -4143,8 +4143,7 @@ skill directory no row declares.
 ## ClawHub skills
 
 The one pinned list is the `clawhub:` rows of `scripts/skills/manifest.yaml`: `ref: "@owner/slug"` and an
-exact `version`, per agent. It is the only way an agent gains a third-party skill (SCR-153, part of the
-OpenClaw plan SCR-131).
+exact `version`, per agent. It is the only way an agent gains a third-party skill.
 
 - `reconcile.py apply` (the deploy's skills step) writes `install-policy/install-policy.py` and
   `install-policy/allowed.json` into the gateway state dir, then for each row and agent runs
@@ -4157,11 +4156,16 @@ OpenClaw plan SCR-131).
   local source) is blocked, and a missing list allows nothing. Plugins are not covered: their own list is
   `plugins.allow` with `state-plugins.txt`. The `clawhub` CLI does not go through the policy, so the
   bundled `clawhub` skill is left out of `skills.allowBundled` and agents are not told to use it.
-- `skills.allowBundled` lists the 12 bundled skills the gateway can run; the 37 it cannot (a missing binary,
-  variable or OS: `openclaw skills list --json`, bundled, not eligible) are off. A bundled skill that
-  gains its binary is added to the list in a PR.
+- `skills.allowBundled` lists the 14 bundled skills the gateway can run: the 13 that
+  `openclaw skills list --json` shows eligible (without `clawhub`), plus `github` and `skill-creator`, which
+  a listing hides behind Kit's workspace copies although career and finance use them. The 37 it cannot run
+  (a missing binary, variable or OS) are off, and so is `clawhub`. A bundled skill that gains its binary or is
+  put on an agent's allowlist is added to the list in a PR; re-derive it from a listing for an agent with no
+  workspace copies.
 - `apply` also drops `.clawhub/lock.json` records whose skill folder is gone (the check names them first)
-  and keeps the dropped records in `.clawhub/lock.pruned.json`, so nothing is lost.
+  and keeps the dropped records in `.clawhub/lock.pruned.json`, so nothing is lost. Undo: merge the
+  `skills` of `lock.pruned.json` back into `lock.json`; the test does exactly that and compares the
+  result with the lock before the prune.
 - **Add a skill** only for a real ask: edit the manifest in a PR, naming the exact version. Kit never installs
   one live; it proposes the `@owner/slug@version` to the Inbox. Look first with `openclaw skills search` and
   `openclaw skills verify @owner/slug --card`. A skill that needs a key reads it from the secrets store, never

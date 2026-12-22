@@ -500,7 +500,7 @@ def test_exec_approvals_reach_the_owner_on_telegram_only():
 
 
 def test_skill_installs_go_through_the_pinned_list_policy():
-    """SCR-153: only the manifest's pinned ClawHub skills install; bundled skills the gateway cannot run are off."""
+    """Only the manifest's pinned ClawHub skills install; bundled skills the gateway cannot run are off."""
     policy = PATCH["security"]["installPolicy"]
     assert policy["enabled"] is True and policy["targets"] == ["skill"]
     command = Path(policy["exec"]["command"])
@@ -509,3 +509,5 @@ def test_skill_installs_go_through_the_pinned_list_policy():
     # The bundled clawhub skill would teach agents the CLI, which skips the policy.
     allow = PATCH["skills"]["allowBundled"]
     assert "clawhub" not in allow and len(allow) == len(set(allow))
+    # career and finance keep these two on their allowlists (runbook, per-agent lists)
+    assert {"github", "skill-creator"} <= set(allow)

@@ -5,8 +5,9 @@
 # Runs `scripts/skills/reconcile.py apply --no-check`: copies each declared
 # skill's files from skills/<name> into the gateway state dir (an agent's
 # workspace, or the shared skills directory), downloads its pinned fetches and
-# upstream copies when their sums do not already match, and runs its setup
-# steps in the gateway. It never touches an agent's allowlist (host state). Only
+# upstream copies when their sums do not already match, runs its setup steps in
+# the gateway, installs each pinned ClawHub skill (verify, install, pin) after
+# writing the install-policy list, and prunes lock records of vanished skills. It never touches an agent's allowlist (host state). Only
 # when every step succeeded does it stamp the `skills` component
 # (scripts/lib/install-stamp.sh; the release gauge reads it).
 #

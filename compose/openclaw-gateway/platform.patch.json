@@ -261,6 +261,7 @@
     "allowBundled": [
       "diagram-maker",
       "gh-issues",
+      "github",
       "healthcheck",
       "meme-maker",
       "node-connect",
@@ -268,6 +269,7 @@
       "notion",
       "openai-whisper",
       "python-debugpy",
+      "skill-creator",
       "spike",
       "summarize",
       "weather"

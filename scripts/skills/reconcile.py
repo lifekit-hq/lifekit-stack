@@ -5,7 +5,10 @@
                                    installed and what its agents see; writes nothing
     reconcile.py apply [--no-check]
                                    install the declared files, fetches, upstream
-                                   copies and setup, then check (unless --no-check)
+                                   copies and setup, write the install-policy list
+                                   and install each pinned ClawHub skill, prune
+                                   lock records of vanished skills, then check
+                                   (unless --no-check)
     reconcile.py --list            print "<skill>\t<agents>\t<source>\t<enabled>" per
                                    declared row, with no gateway
 
@@ -14,7 +17,9 @@ then a summary line, and for an agent whose allowlist lacks a declared skill the
 operator patch that adds it. Exit codes: 0 everything agrees; 1 drift (a file
 differs from the repo, a skill is not loaded, comes from another copy, is not
 on the agent's allowlist, is disabled, misses a requirement, is visible when
-declared off, or a probe fails); 2 bad usage or a bad manifest; 3 the check could
+declared off, a ClawHub skill's lock record is not its pin (version, owner,
+clawhub pin, verify decision), a lock names a skill with no folder, or a probe
+fails); 2 bad usage or a bad manifest; 3 the check could
 not run (no gateway). apply exits 4 when an install step failed (the files it
 could install stay installed; a failed fetch keeps the old copy), else as --check.
 
@@ -732,17 +737,21 @@ def install_clawhub(row: dict, agent: str, gw: str | None) -> list[str]:
             tail = (r.stderr.strip() or r.stdout.strip())[-200:]
             return [f"{ref}@{version}: {why} failed (exit {r.returncode}: {tail})"]
     if any("not pinned" in d for d in clawhub_drift(row, ws / "skills" / name)):
-        r = gw_exec(
-            gw,
-            [
-                "sh",
-                "-c",
-                'cd "$1" && exec clawhub pin "$2" --reason "pinned list"',
-                "sh",
-                in_container(ws),
-                name,
-            ],
-        )
+        try:
+            r = gw_exec(
+                gw,
+                [
+                    "sh",
+                    "-c",
+                    'cd "$1" && exec clawhub pin "$2" --reason "pinned list"',
+                    "sh",
+                    in_container(ws),
+                    name,
+                ],
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            return [f"{ref}@{version}: clawhub pin timed out"]
         if r.returncode != 0:
             return [f"{ref}@{version}: clawhub pin failed ({r.stderr.strip()[-200:]})"]
     if drift := clawhub_drift(row, ws / "skills" / name):

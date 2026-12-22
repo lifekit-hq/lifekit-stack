@@ -556,7 +556,12 @@ def test_the_repo_manifest_loads_and_declares_every_skill_dir():
     assert r.returncode == 0, r.stderr
     rows = [ln.split("\t") for ln in r.stdout.splitlines()]
     # upstream and ClawHub skills are not directories of skills/
-    names = {row[0] for row in rows} - {"learnharness", "github"}
+    clawhub = {
+        r["name"]
+        for r in yaml.safe_load(MANIFEST.read_text())["skills"]
+        if "clawhub" in r
+    }
+    names = {row[0] for row in rows} - {"learnharness"} - clawhub
     assert names == {d.name for d in (REPO / "skills").iterdir() if d.is_dir()}
 
 
@@ -688,6 +693,10 @@ def test_apply_prunes_lock_records_whose_skill_folder_is_gone_and_keeps_them(tmp
     assert set(lock(box)) == {"github"}
     kept = json.loads((path.parent / "lock.pruned.json").read_text())
     assert kept == {"gog": {"version": "1.0.0", "installedAt": 1}}
+    # The undo: merge the kept records back and the lock is as it was before the prune.
+    restored = json.loads(path.read_text())
+    restored["skills"].update(kept)
+    assert restored == data
     assert box.run("--check").returncode == 0
 
 
@@ -753,3 +762,31 @@ def test_the_install_policy_allows_only_the_pinned_list(
     got = policy(tmp_path, allowed, {**CLAWHUB_ASK, **change})
     assert got["protocolVersion"] == 1 and got["decision"] == decision
     assert decision == "allow" or got["reason"]
+
+
+def test_a_pin_that_times_out_is_an_error_for_that_skill_not_a_crash(
+    tmp_path, monkeypatch
+):
+    sys.path.insert(0, str(REPO / "scripts/skills"))
+    import reconcile
+
+    box = Box(tmp_path, PINNED)
+    monkeypatch.setattr(reconcile, "MANIFEST", box.manifest)
+    monkeypatch.setattr(reconcile, "state_dir", lambda: box.state)
+    real = reconcile.gw_exec
+
+    def slow_pin(gw, argv, timeout=180):
+        if argv[:2] == ["sh", "-c"] and "clawhub pin" in argv[2]:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return real(gw, argv, timeout)
+
+    monkeypatch.setattr(reconcile, "gw_exec", slow_pin)
+    monkeypatch.setattr(reconcile, "gateway_id", lambda: "gw1")
+    monkeypatch.setenv("PATH", box.env["PATH"])
+    monkeypatch.setenv("FAKE_STATE", box.env["FAKE_STATE"])
+    monkeypatch.setenv("FAKE_CONFIG", box.env["FAKE_CONFIG"])
+    rows = reconcile.load_manifest(box.manifest)
+    reconcile.write_policy(rows)
+    assert reconcile.install_clawhub(rows[0], "kit", "gw1") == [
+        "@steipete/github@1.0.0: clawhub pin timed out"
+    ]

@@ -6,8 +6,10 @@
 #   reconcile.py --check   read-only; deploy.sh runs it on every deploy and goes
 #                          red on drift
 #   reconcile.py apply     installs the declared files (and fetches, upstream
-#                          copies, setup), then checks; the deploy's OpenClaw
-#                          phase runs it through scripts/ensure-skills.sh
+#                          copies, setup, the pinned ClawHub skills and the
+#                          install-policy list), prunes vanished lock records,
+#                          then checks; the deploy's OpenClaw phase runs it
+#                          through scripts/ensure-skills.sh
 #   reconcile.py --list    the declared rows, with no gateway
 #
 # Which skills an agent sees is its allowlist, agents.entries.<id>.skills: host
@@ -15,7 +17,8 @@
 # declared skill the agent cannot see, and prints the patch that would fix it.
 #
 # Field reference:
-#   name      the skill's name, its directory under skills/ (unique)
+#   name      the skill's name (unique): its directory under skills/, or the
+#             slug of a clawhub row
 #   agent     the agent that sees it, or a list of agents
 #   source    workspace: <state>/agents/<agent>/workspace/skills/<name>, one
 #             copy per agent; managed: <state>/skills/<name>, one shared copy
