@@ -12,6 +12,9 @@ It answers `ps` and, under `exec <gw>`:
   unknown (exit 1).
 - `openclaw config get agents.entries.<id>.skills --json`: that list, or exit 1.
 - `openclaw skills verify <ref> ...`: exit 1 when FAKE_VERIFY_FAIL names its slug.
+  With --json it prints ClawHub's envelope as FAKE_REVERIFY says: unset or
+  `pass`; `flag` (decision fail); `gone` (error: skill not found); `offline`
+  (error: getaddrinfo EAI_AGAIN); `silent` (nothing).
 - `openclaw skills install @owner/slug --version V --agent <id> --force`: the
   policy the real gateway runs (install-policy.py, from <state>/install-policy)
   decides first; an allowed skill gets a workspace folder and a .clawhub/lock.json
@@ -176,6 +179,30 @@ def main(argv: list[str]) -> int:
         return skills_list(cmd[3])
     if cmd[:3] == ["openclaw", "config", "get"] and cmd[4:] == ["--json"]:
         return config_get(cmd[3])
+    if cmd[:3] == ["openclaw", "skills", "verify"] and "--json" in cmd:
+        mode = os.environ.get("FAKE_REVERIFY", "pass")
+        envelope = {
+            "pass": {"ok": True, "decision": "pass", "reasons": []},
+            "flag": {"ok": False, "decision": "fail", "reasons": ["malware"]},
+            "gone": {
+                "ok": False,
+                "error": {
+                    "type": "cli_error",
+                    "message": 'Skill "github" not found on ClawHub.',
+                },
+            },
+            "offline": {
+                "ok": False,
+                "error": {
+                    "type": "cli_error",
+                    "message": "getaddrinfo EAI_AGAIN clawhub.ai",
+                },
+            },
+            "silent": None,
+        }[mode]
+        if envelope is not None:
+            print(json.dumps(envelope))
+        return 0 if mode == "pass" else 1
     if cmd[:3] == ["openclaw", "skills", "verify"]:
         slug = cmd[3].split("/")[-1]
         return 1 if slug in os.environ.get("FAKE_VERIFY_FAIL", "").split(",") else 0

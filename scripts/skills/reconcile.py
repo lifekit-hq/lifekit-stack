@@ -18,8 +18,9 @@ operator patch that adds it. Exit codes: 0 everything agrees; 1 drift (a file
 differs from the repo, a skill is not loaded, comes from another copy, is not
 on the agent's allowlist, is disabled, misses a requirement, is visible when
 declared off, a ClawHub skill's lock record is not its pin (version, owner,
-clawhub pin, verify decision), a lock names a skill with no folder, or a probe
-fails); 2 bad usage or a bad manifest; 3 the check could
+clawhub pin, verify decision), ClawHub's answer to a fresh verify is not pass,
+a ClawHub skill an agent sees has no row, a lock names a skill with no folder,
+or a probe fails); 2 bad usage or a bad manifest; 3 the check could
 not run (no gateway). apply exits 4 when an install step failed (the files it
 could install stay installed; a failed fetch keeps the old copy), else as --check.
 
@@ -82,6 +83,7 @@ CLAWHUB_KEYS = {"ref", "version"}
 CLAWHUB_REF = re.compile(r"@([a-z0-9][a-z0-9._-]*)/([a-z0-9][a-z0-9-]*)")
 CLAWHUB_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?")
 POLICY_DIR = "install-policy"
+RUNBOOK_CLAWHUB = 'docs/runbook.md, "ClawHub skills"'
 SETUP_KEYS = {"why", "run", "optional"}
 PROBE_KEYS = {"why", "run", "if_exists"}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -307,6 +309,67 @@ def clawhub_drift(row: dict, dest: Path) -> list[str]:
     if verdict is not None and verdict != "pass":
         drift.append(f"ClawHub verify says {verdict}")
     return drift
+
+
+NETWORK_ERRORS = re.compile(
+    r"EAI_AGAIN|ENOTFOUND|ECONN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed|timed out",
+    re.I,
+)
+
+
+def reverify(gw: str, row: dict, agent: str) -> tuple[list[str], str]:
+    """Ask ClawHub again about a pinned skill: (drift, note).
+
+    A decision that is not pass, or a registry answer that is an error other
+    than the network failing (a withdrawn version is "not found"), is drift. No
+    answer at all is only a note: the registry being down must not redden a
+    deploy, and the install-time verify already passed.
+    """
+    ref, version = row["clawhub"]["ref"], row["clawhub"]["version"]
+    unsure = "; ClawHub unreachable, not re-verified"
+    try:
+        r = gw_exec(
+            gw,
+            ["openclaw", "skills", "verify", ref, "--version", version]
+            + ["--agent", agent, "--json"],
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return [], unsure
+    got = pick_json(r.stdout, "ok")
+    if not isinstance(got, dict):
+        return [], unsure
+    if isinstance(got.get("error"), dict):
+        msg = str(got["error"].get("message", ""))
+        if NETWORK_ERRORS.search(msg):
+            return [], unsure
+        return [f"ClawHub no longer verifies {ref}@{version}: {msg[:120]}"], ""
+    if got.get("ok") is True and got.get("decision") == "pass":
+        return [], ""
+    why = "; ".join(map(str, got.get("reasons") or [])) or "no reason given"
+    return [
+        f"ClawHub verify now says {got.get('decision', 'fail')} for {ref}@{version} ({why[:120]})"
+    ], ""
+
+
+def unlisted_clawhub(rows, agent, ws: Path, seen_by) -> list[str]:
+    """ClawHub-installed skills an agent can see that no clawhub row names."""
+    if agent is None:
+        return []
+    listed = {r["name"] for r in rows if "clawhub" in r and agent in r["agents"]}
+    live = seen_by(agent)
+    if isinstance(live, str):
+        return []
+    return sorted(
+        n
+        for n in read_lock(lock_path(ws))
+        if n not in listed
+        and (ws / "skills" / n).is_dir()
+        and n in live
+        and not live[n].get("disabled")
+        and not live[n].get("blockedByAgentFilter")
+        and not live[n].get("blockedByAllowlist")
+    )
 
 
 def stale_locks(agent_workspace: Path) -> list[str]:
@@ -535,16 +598,30 @@ def check(rows: list[dict], gw: str) -> tuple[list[tuple[str, str, str]], dict]:
             drift += live
             if allow:
                 need_allow.setdefault(agent, []).append(name)
+            note = ""
             if not file_drift(row, dest):
                 drift += probe_drift(gw, row, dest, agent)
+                if "clawhub" in row:
+                    again, note = reverify(gw, row, agent)
+                    drift += again
             lines.append(
                 (
                     f"{name} @{agent}",
                     "drift" if drift else "ok",
-                    "; ".join(drift) or state_word(row),
+                    "; ".join(drift) or state_word(row) + note,
                 )
             )
     for ws in lock_workspaces():
+        agent = ws.parent.name if ws.parent != state_dir() else None
+        for name in unlisted_clawhub(rows, agent, ws, seen_by):
+            lines.append(
+                (
+                    f"{name} @{agent} (unlisted ClawHub skill)",
+                    "drift",
+                    f"installed from ClawHub and visible to {agent}, but no clawhub row "
+                    f"in the manifest names it (remove it, or add a row: {RUNBOOK_CLAWHUB})",
+                )
+            )
         if stale := stale_locks(ws):
             lines.append(
                 (

@@ -634,7 +634,10 @@ def test_a_listed_clawhub_skill_is_verified_installed_pinned_and_checks_clean(tm
     steps = [
         c[2] for c in calls if c[:2] == ["openclaw", "skills"] and c[2] != "--agent"
     ]
-    assert steps == ["verify", "install", "verify"]  # a pass gates the install
+    # a pass gates the install; the check apply ends with asks ClawHub once more
+    assert steps == ["verify", "install", "verify", "verify"]
+    verifies = [c for c in calls if c[:3] == ["openclaw", "skills", "verify"]]
+    assert "--json" in verifies[-1] and "--json" not in verifies[-2]
     assert box.run("--check").returncode == 0
 
 
@@ -790,3 +793,60 @@ def test_a_pin_that_times_out_is_an_error_for_that_skill_not_a_crash(
     assert reconcile.install_clawhub(rows[0], "kit", "gw1") == [
         "@steipete/github@1.0.0: clawhub pin timed out"
     ]
+
+
+@pytest.mark.parametrize(
+    "mode, code, said",
+    [
+        ("pass", 0, "installed, the agent sees it"),
+        (
+            "flag",
+            1,
+            "ClawHub verify now says fail for @steipete/github@1.0.0 (malware)",
+        ),
+        ("gone", 1, "ClawHub no longer verifies @steipete/github@1.0.0"),
+        (
+            "offline",
+            0,
+            "ClawHub unreachable, not re-verified",
+        ),  # a registry outage is a note
+        ("silent", 0, "ClawHub unreachable, not re-verified"),
+    ],
+)
+def test_the_check_asks_clawhub_again_about_each_pinned_skill(
+    tmp_path, mode, code, said
+):
+    box = Box(tmp_path, PINNED)
+    assert box.run("apply").returncode == 0
+    r = box.run("--check", FAKE_REVERIFY=mode)
+    assert r.returncode == code, r.stdout
+    assert said in r.stdout
+
+
+def lock_in(box: Box, name: str) -> None:
+    """A ClawHub skill installed by hand: a folder and a lock record, no manifest row."""
+    ws = box.state / "agents/kit/workspace"
+    (ws / "skills" / name).mkdir(parents=True)
+    (ws / "skills" / name / "SKILL.md").write_text(f"# {name}\n")
+    path = ws / ".clawhub" / "lock.json"
+    data = json.loads(path.read_text())
+    data["skills"][name] = {"version": "1.0.0", "registry": "https://clawhub.ai"}
+    path.write_text(json.dumps(data))
+
+
+def test_the_check_flags_a_clawhub_skill_the_agent_sees_that_no_row_names(tmp_path):
+    box = Box(tmp_path, PINNED)
+    box.run("apply")
+    lock_in(box, "skill-vetter")
+    r = box.run("--check")
+    assert r.returncode == 1
+    assert "skill-vetter @kit (unlisted ClawHub skill)" in r.stdout
+
+
+def test_an_unlisted_clawhub_skill_the_agent_cannot_see_is_not_flagged(tmp_path):
+    box = Box(tmp_path, PINNED)
+    box.run("apply")
+    lock_in(box, "life-state")
+    box.set_config({"skills": {"entries": {"life-state": {"enabled": False}}}})
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout

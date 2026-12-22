@@ -358,8 +358,6 @@ reason, so the audit's active list holds only what nobody accepted ("OpenClaw au
 - `plugins.code_safety` for `intake-door` (execFile of `ssh` to the host relay, item text on stdin,
   permanent) and `video-drop-door` (execFile of `python3 video.py`, until SCR-157 removes the video
   glue): each accepts its one critical pattern only.
-- `skills.code_safety` for `skill-vetter`: the text `Uses eval() or exec()` in a `SKILL.md` checklist;
-  SCR-153 removes the skill.
 - `tools.exec.fs_tools_disabled_but_exec_enabled`: the reader, whose exec allowlist holds only its door
   script (`ensure-agents.sh` converges it; the check fails on any extra path).
 - `tools.exec.agent_skill_mcp_boundary_drift` and `plugins.tools_reachable_permissive_policy`: Kit,
@@ -1198,7 +1196,7 @@ prints the patch ("Skill declarations check").
     entries: {
       kit: {
         skills: [
-          "github", "skill-vetter", "skill-creator", "secondmate-relay",
+          "github", "skill-creator", "secondmate-relay",
           "openai-whisper", "youtube-transcript", "workout-log",
           "video-eval", "needs-you",
         ],
@@ -4166,6 +4164,21 @@ exact `version`, per agent. It is the only way an agent gains a third-party skil
   and keeps the dropped records in `.clawhub/lock.pruned.json`, so nothing is lost. Undo: merge the
   records in `lock.pruned.json` back into the `skills` of `lock.json`; the test does exactly that and compares the
   result with the lock before the prune.
+- `--check` asks ClawHub again for every row (`openclaw skills verify --json`): a decision that is not
+  `pass`, or an error other than the network failing (a withdrawn version reads "not found"), is drift and
+  turns the deploy red. A registry that does not answer is a note on the line, not drift.
+- `--check` also flags a ClawHub-installed skill (a lock record with a folder) that an agent sees and no
+  `clawhub` row names, `unlisted ClawHub skill`. Disabled skills (`skills.entries.<name>.enabled: false`,
+  `life-state`, `workout-claw`) are not flagged. This closes the `clawhub` CLI route after the fact: a skill
+  put in by hand is red on the next deploy.
+- **Removal step** (one host step, as `lifekit`, before the merge that carries this deploys, so the check
+  starts green): keep a copy, then uninstall both from Kit's workspace.
+  `docker exec <gateway> sh -c 'cd /home/node/.openclaw/agents/kit/workspace && mkdir -p
+  ../removed-skills && cp -a skills/skill-vetter skills/skill-creator ../removed-skills/ && clawhub
+  uninstall skill-vetter --yes && clawhub uninstall skill-creator --yes'`. Kit then has the bundled
+  `skill-creator`, which `skills.allowBundled` lists, and no `skill-vetter` (`openclaw skills verify
+  --card` does the vetting). Undo: `cp -a ../removed-skills/<name> skills/` in the same workspace; the
+  copy has no lock record, so the check does not flag it, and a manifest row is the way to keep it listed.
 - **Add a skill** only for a real ask: edit the manifest in a PR, naming the exact version. Kit never installs
   one live; it proposes the `@owner/slug@version` to the Inbox. Look first with `openclaw skills search` and
   `openclaw skills verify @owner/slug --card`. A skill that needs a key reads it from the secrets store, never
