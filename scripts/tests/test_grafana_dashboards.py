@@ -108,8 +108,6 @@ def test_capability_table_query_reads_ok_defect_and_gap():
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         cmd = promtool_cmd(workdir)
-        if cmd is None:
-            pytest.skip("promtool (or the prom/prometheus image) is not available")
         (workdir / "test.yml").write_text(
             yaml.safe_dump(
                 {

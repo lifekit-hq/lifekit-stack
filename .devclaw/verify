@@ -3,13 +3,12 @@
 #
 # CI jobs and their local equivalent:
 #   lint                  -> pre-commit run --all-files (+ scripts/check-doc-drift.sh)
-#   pytest                -> the four pytest suites below, including the 44 promtool
+#   pytest                -> the four pytest suites below, including the promtool
 #                            cases in scripts/tests/test_alert_rules.py. Those need a
-#                            promtool, which this script provisions - CI's pytest job
-#                            runs on ubuntu-latest with neither a promtool nor the
-#                            prom/prometheus image (and promtool_cmd never pulls), so
-#                            CI skips all 44. This script is the only place they run;
-#                            a green CI does not mean the rule expressions parse.
+#                            promtool, which this script provisions from the release
+#                            tarball; CI's pytest job copies the same version out of
+#                            the pinned prom/prometheus image, and fails them rather
+#                            than skipping when it cannot.
 #   notify-relay-tests    -> node --test in compose/notify-relay (CI runs it inside
 #                            node:22-trixie-slim with --network none, proving nothing
 #                            reaches Telegram; here it runs on the host node 22.x,
@@ -43,15 +42,15 @@ VENV="$REPO/.devclaw/.venv"
 SHELLCHECK_PIN=0.10.0.1  # matches shellcheck-precommit v0.10.0 in .pre-commit-config.yaml
 BASE="${VERIFY_BASE:-origin/main}"
 JQ_VERSION=1.7.1  # the shell-script tests shell out to it; CI's runner image ships it
-# Read from the test file rather than pinned twice: PROMTOOL_IMAGE is the promtool
-# those tests reach for, and a different build can judge an expression differently.
+# Read from compose rather than pinned twice: the Prometheus image there is the
+# promtool test_alert_rules.py's PROMTOOL_IMAGE and CI reach for, and a different
+# build can judge an expression differently.
 PROMETHEUS_VERSION="$(
-  sed -n 's/^PROMTOOL_IMAGE = "prom\/prometheus:v\(.*\)"$/\1/p' \
-    scripts/tests/test_alert_rules.py
+  sed -n 's/^    image: prom\/prometheus:v\(.*\)$/\1/p' compose/docker-compose.yml
 )"
 if [[ -z "$PROMETHEUS_VERSION" ]]; then
-  echo "FAIL: cannot read PROMTOOL_IMAGE from scripts/tests/test_alert_rules.py," >&2
-  echo "      so the promtool to provision is unknown. Did that constant move?" >&2
+  echo "FAIL: cannot read the prom/prometheus image from compose/docker-compose.yml," >&2
+  echo "      so the promtool to provision is unknown. Did that service move?" >&2
   exit 1
 fi
 RSYNC_VERSION=3.4.1  # likewise; no upstream static build exists, so it is built here
@@ -152,10 +151,8 @@ ensure_rsync
 
 # scripts/tests/test_alert_rules.py evaluates the Grafana alert rules and the
 # Prometheus recording rules in promtool, reaching for a `promtool` on PATH and
-# falling back to the prom/prometheus image - which it never pulls. Without
-# either, 44 of its 78 tests skip, and that is what CI does: its pytest job runs
-# on ubuntu-latest, which has neither. So this is not a case of catching up with
-# CI; it is the only place those 44 run at all, which is worth the download.
+# falling back to the prom/prometheus image - which it never pulls, and which a
+# worker container cannot run. Without either, its promtool cases skip here.
 # The release tarball carries a static promtool, so provision it the way jq and
 # rsync are provisioned.
 ensure_promtool() {

@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from ci_tools import tool_missing
 
 yaml = pytest.importorskip("yaml")
 
@@ -379,19 +380,23 @@ def test_finance_job_failure_rule_waits_five_minutes_and_stays_quiet_without_dat
     assert rule["labels"]["service"] == "finance-sentry"
 
 
-PROMTOOL_IMAGE = "prom/prometheus:v2.54.1"
+# The Prometheus the stack runs, so a rule is judged by the build that loads it.
+PROMTOOL_IMAGE = yaml.safe_load((REPO / "compose/docker-compose.yml").read_text())[
+    "services"
+]["prometheus"]["image"]
 
 
-def promtool_cmd(workdir: Path) -> list[str] | None:
+def promtool_cmd(workdir: Path) -> list[str]:
+    __tracebackhide__ = True  # see ci_tools.tool_missing
     if shutil.which("promtool"):
         return ["promtool"]
-    if not shutil.which("docker"):
-        return None
-    probe = subprocess.run(
-        ["docker", "image", "inspect", PROMTOOL_IMAGE], capture_output=True, check=False
-    )
-    if probe.returncode:
-        return None
+    if (
+        not shutil.which("docker")
+        or subprocess.run(
+            ["docker", "image", "inspect", PROMTOOL_IMAGE], capture_output=True
+        ).returncode
+    ):
+        tool_missing("promtool", f"no promtool, and no {PROMTOOL_IMAGE} image")
     return [
         "docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{workdir}:{workdir}",
         "--entrypoint", "promtool", PROMTOOL_IMAGE,
@@ -412,8 +417,6 @@ def test_prometheus_recording_rules_are_valid_promql():
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         cmd = promtool_cmd(workdir)
-        if cmd is None:
-            pytest.skip("promtool (or the prom/prometheus image) is not available")
         # Staged inside workdir because the docker form mounts only that path.
         staged = workdir / "rules.yml"
         staged.write_text(PROM_RULES.read_text())
@@ -435,8 +438,6 @@ def promtool_alerts(uid: str, input_series: list[tuple[str, float]]) -> tuple[in
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         cmd = promtool_cmd(workdir)
-        if cmd is None:
-            pytest.skip("promtool (or the prom/prometheus image) is not available")
         (workdir / "rules.yml").write_text(
             yaml.safe_dump(
                 {
@@ -568,8 +569,6 @@ def promtool_expr_alerts(
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         cmd = promtool_cmd(workdir)
-        if cmd is None:
-            pytest.skip("promtool (or the prom/prometheus image) is not available")
         (workdir / "rules.yml").write_text(
             yaml.safe_dump(
                 {"groups": [{"name": "t", "rules": [{"alert": "A", "expr": expr}]}]}

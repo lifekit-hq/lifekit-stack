@@ -10,7 +10,9 @@ below the api_request events in Loki.
 
 Runs the pinned collector image from compose/docker-compose.yml on the
 committed config, metrics pipeline only. Skips when docker or that image is
-not present (no pull here; CI pulls it before the suite).
+not present (no pull here). CI pulls it before the suite and names
+otelcol-contrib, the image's collector, in LIFEKIT_CI_TOOLS, so there it fails
+instead.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from ci_tools import tool_missing
 
 yaml = pytest.importorskip("yaml")
 
@@ -117,6 +120,13 @@ def scrape(url: str) -> str:
         return r.read().decode()
 
 
+def collector_log(cid: str) -> str:
+    # The collector logs to stderr only.
+    return subprocess.run(
+        ["docker", "logs", cid], capture_output=True, text=True
+    ).stderr
+
+
 def series_value(text: str, name: str) -> float | None:
     for line in text.splitlines():
         if line.startswith(name + "{") or line.startswith(name + " "):
@@ -126,11 +136,11 @@ def series_value(text: str, name: str) -> float | None:
 
 def test_concurrent_writers_lose_no_delta_points():
     if not shutil.which("docker"):
-        pytest.skip("docker is not available")
+        tool_missing("otelcol-contrib", "docker is not available")
     if subprocess.run(
         ["docker", "image", "inspect", IMAGE], capture_output=True
     ).returncode:
-        pytest.skip(f"{IMAGE} is not present")
+        tool_missing("otelcol-contrib", f"{IMAGE} is not present")
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "config.yml").write_text(
             yaml.safe_dump(metrics_only(yaml.safe_load(CONFIG.read_text())))
@@ -153,12 +163,13 @@ def test_concurrent_writers_lose_no_delta_points():
                     check=True,
                 ).stdout
                 port[p] = out.splitlines()[0].rsplit(":", 1)[1]
+            # Not 8888 answering: the collector serves it before the OTLP
+            # receiver listens on 4318, and a point sent in that gap is reset.
+            # It logs this line once every receiver has started.
             for _ in range(100):
-                try:
-                    scrape(f"http://127.0.0.1:{port[8888]}/metrics")
+                if "Everything is ready" in collector_log(cid):
                     break
-                except OSError:
-                    time.sleep(0.1)
+                time.sleep(0.1)
             for _, start, end, value in EXPORTS:
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port[4318]}/v1/metrics",
@@ -175,9 +186,7 @@ def test_concurrent_writers_lose_no_delta_points():
                 if seen == len(EXPORTS):
                     break
                 time.sleep(0.1)
-            assert seen == len(EXPORTS), subprocess.run(
-                ["docker", "logs", cid], capture_output=True, text=True
-            ).stderr
+            assert seen == len(EXPORTS), collector_log(cid)
             # The exporter takes the batch right after deltatocumulative counts
             # it, so a scrape can briefly precede it.
             for _ in range(20):
