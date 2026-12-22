@@ -1,4 +1,4 @@
-"""The scout fetch glue (scripts/scout): lens pages -> feed2exec -> one note.
+"""The scout fetch glue (scripts/scout): lens pages -> feed2exec -> candidates.
 
 What this file pins: a feed seen for the first time (a new lens, or a source
 added to one) is caught up silently, so its back catalogue never reaches the
@@ -10,10 +10,12 @@ feed gets only its fair share of the per-lens cap beside small ones; a feed
 reached while empty is not caught up again when it first publishes; a lens page
 that cannot be fed to feed2exec safely is skipped and reported once (not every day);
 `scout: off` and non-lens pages are ignored; `--catchup` records items as seen
-and sends nothing; a failed note is retried instead of lost; the last 14 days
-of candidates are copied to the directory Kit reads, whether or not the note
-goes out; the installer puts
-down the units without enabling the timer. feed2exec and fm-inbox.sh are stubs;
+and sends nothing; the last 14 days of candidates are copied to the directory
+Kit reads; a normal run sends no note, and the only notes are the alerts for a
+broken lens and a failed copy, sent through kit-relay as sender `scout` and
+retried when the relay did not confirm; the installer puts down the unit and
+timer without enabling the timer, and drops the retired firstmate settings and
+judge units. feed2exec and kit-relay are stubs;
 the lens pages' feeds are local files or a local HTTP server; one test runs the
 real feed2exec (with scout_echo) over a local feed file.
 """
@@ -87,10 +89,13 @@ if not catchup and "KILLME" in text:
     os.kill(os.getppid(), signal.SIGKILL)
 """
 
-# Records each call; fails when NOTE_FAIL is set.
-FAKE_FM_INBOX = """#!/usr/bin/env bash
-[[ -z "${NOTE_FAIL:-}" ]] || exit 1
-echo "$FM_HOME|$*" >> "$STATE_DIR/notes"
+# kit-relay: records <sender argument>|<SSH_ORIGINAL_COMMAND>|<body> into the
+# file named by its marker line; exits 75 (the Inbox did not confirm) while the
+# file `fail` beside it exists. The real relay runs under `env -i`, so the stub
+# gets its paths baked in, not through the environment.
+FAKE_RELAY = """#!/usr/bin/env bash
+[[ ! -e "__DIR__/fail" ]] || exit 75
+echo "$1|$SSH_ORIGINAL_COMMAND|$(cat)" >> "__DIR__/notes"
 """
 
 LENS = """---
@@ -133,10 +138,10 @@ class Env:
         self.stub_state.mkdir()
         for name, body in (
             ("feed2exec", FAKE_FEED2EXEC),
-            ("fm-inbox.sh", FAKE_FM_INBOX),
+            ("kit-relay", FAKE_RELAY),
         ):
             p = self.stub / name
-            p.write_text(body)
+            p.write_text(body.replace("__DIR__", str(self.stub_state)))
             p.chmod(0o755)
 
     def lens(self, name: str, text: str = LENS) -> None:
@@ -158,12 +163,16 @@ class Env:
             "SCOUT_STATE_DIR": str(self.state),
             "SCOUT_SHARE_DIR": str(self.share),
             "FEED2EXEC": str(self.stub / "feed2exec"),
-            "FM_INBOX_BIN": str(self.stub / "fm-inbox.sh"),
-            "FM_INBOX_HOME": "/fm/home",
+            "SCOUT_RELAY": str(self.stub / "kit-relay"),
             "STATE_DIR": str(self.stub_state),
             "SCOUT_DATE": date,
             **extra,
         }
+        fail = self.stub_state / "fail"
+        if env.pop("NOTE_FAIL", None):
+            fail.touch()
+        else:
+            fail.unlink(missing_ok=True)
         r = subprocess.run(
             ["bash", str(FETCH), *args], env=env, capture_output=True, text=True
         )
@@ -196,7 +205,9 @@ def tags(lines: list[str]) -> list[str]:
     return [ln.split("\t", 1)[1].split(" ", 1)[0] for ln in lines]
 
 
-def test_a_new_lens_is_caught_up_silently_then_new_items_sent_once(tmp_path):
+def test_a_new_lens_is_caught_up_silently_then_new_items_are_kept_and_no_note_goes_out(
+    tmp_path,
+):
     e = Env(tmp_path)
     e.lens("harness")
     r = e.run()  # first sighting: the back catalogue is recorded, not offered
@@ -205,7 +216,6 @@ def test_a_new_lens_is_caught_up_silently_then_new_items_sent_once(tmp_path):
     assert "--catchup sections=gh:a,web:b" in e.calls()[0]
     r = e.run(F2E_GROW="1")
     assert r.returncode == 0, r.stderr
-    cand = e.state / "candidates/2026-11-16.txt"
     lines = e.candidates()
     assert lines == [
         "harness\tgh:a https://x.test/2 'Title 2'",
@@ -213,14 +223,13 @@ def test_a_new_lens_is_caught_up_silently_then_new_items_sent_once(tmp_path):
     ]
     # the normal fetch runs through scout_echo, not the bare echo plugin
     assert "output=scout_echo" in e.calls()[-1]
-    notes = e.notes()
-    assert len(notes) == 1
-    assert notes[0].startswith("/fm/home|note --request-id scout-2026-11-16-2 -- ")
-    assert "2 new items from 1 lens(es)" in notes[0] and str(cand) in notes[0]
+    assert (
+        e.notes() == []
+    )  # new items are never announced: Kit and the rule read the file
 
     r = e.run(F2E_GROW="1")
     assert r.returncode == 0, r.stderr
-    assert len(e.notes()) == 1  # quiet: nothing new, nothing sent
+    assert e.notes() == []
     assert e.candidates() == lines
 
 
@@ -255,26 +264,46 @@ def test_the_last_14_days_of_candidates_are_shared_and_older_copies_dropped(
     assert (e.share / "2026-11-16.txt").read_text() == grown
 
 
-def test_a_failed_note_does_not_hold_the_shared_copy_back(tmp_path):
-    e = Env(tmp_path)
-    e.lens("harness")
-    e.run()
-    r = e.run(F2E_GROW="1", NOTE_FAIL="1")
-    assert r.returncode == 1
-    assert shared(e) == ["2026-11-16.txt"]
-
-
-def test_a_copy_that_fails_turns_the_run_red_but_the_note_still_goes_out(tmp_path):
+def test_a_copy_that_fails_turns_the_run_red_and_is_reported_once(tmp_path):
     e = Env(tmp_path)
     e.lens("harness")
     e.run()
     e.share.chmod(0o500)
     try:
         r = e.run(F2E_GROW="1")
+        assert r.returncode == 1 and "cannot copy" in r.stderr
+        [note] = e.notes()
+        assert note.startswith("scout|note scout-copy-failed-2026-11-16|")
+        assert str(e.share) in note
+        r = e.run(date="2026-11-17")  # still failing: red again, not reported again
+        assert r.returncode == 1
+        assert len(e.notes()) == 1
     finally:
         e.share.chmod(0o700)
-    assert r.returncode == 1 and "cannot copy" in r.stderr
-    assert len(e.notes()) == 1
+    r = e.run(date="2026-11-18")
+    assert r.returncode == 0, r.stderr
+    assert not (e.state / "copy-failed").exists()
+    e.share.chmod(0o500)
+    try:
+        # a new failure after a good copy is a new transition
+        e.run(F2E_GROW="2", date="2026-11-19")
+    finally:
+        e.share.chmod(0o700)
+    assert len(e.notes()) == 2
+
+
+def test_a_copy_alert_the_inbox_did_not_confirm_is_sent_again_next_run(tmp_path):
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.share.chmod(0o500)
+    try:
+        r = e.run(F2E_GROW="1", NOTE_FAIL="1")
+        assert r.returncode == 1 and e.notes() == []
+        e.run(date="2026-11-17")
+    finally:
+        e.share.chmod(0o700)
+    assert [n.split("|")[1] for n in e.notes()] == ["note scout-copy-failed-2026-11-17"]
 
 
 def test_without_the_shared_directory_the_fetch_still_runs(tmp_path):
@@ -285,7 +314,7 @@ def test_without_the_shared_directory_the_fetch_still_runs(tmp_path):
     r = e.run(F2E_GROW="1")
     assert r.returncode == 0, r.stderr
     assert "not copied for Kit" in r.stderr
-    assert len(e.notes()) == 1 and not e.share.exists()
+    assert e.notes() == [] and not e.share.exists()
 
 
 def test_a_source_added_to_a_lens_is_caught_up_and_the_others_still_offered(
@@ -353,7 +382,6 @@ def test_a_large_backlog_feed_cannot_crowd_out_small_feeds(tmp_path):
     # what did not fit is kept beside the file, not dropped and not announced
     over = (e.state / "candidates/2026-11-16.overflow").read_text().splitlines()
     assert len(over) == 48 and over[0] == "harness\tgh:a https://x.test/49 'Title 49'"
-    assert "60 new items" in e.notes()[0]
     # a later same-day run only has what is left of the lens's cap
     e.run(F2E_GROW="2")
     assert len(e.candidates()) == 60
@@ -439,6 +467,9 @@ def test_a_new_source_that_answers_no_feed_is_reported_and_caught_up_later(
     assert "fetch sections=web:b " in e.calls()[-1]
     broken = [n for n in e.notes() if "scout-broken-harness" in n]
     assert len(broken) == 1 and "catch-up failed for gh:a" in broken[0], e.notes()
+    assert broken[0].startswith(
+        "scout|note scout-broken-harness-2026-11-16|scout: lens 'harness' skipped"
+    )
 
     # the source answers a feed now: caught up, its backlog never offered
     e.lens("harness", page.replace("https://x.test/a.atom", f"{base}/a.atom"))
@@ -456,7 +487,7 @@ def test_a_quiet_first_day_writes_nothing(tmp_path):
     e.run(F2E_GROW="1")
     e.run(F2E_GROW="1", date="2026-11-17")
     assert not (e.state / "candidates/2026-11-17.txt").exists()
-    assert len(e.notes()) == 1
+    assert e.notes() == []
 
 
 def test_broken_lens_is_skipped_and_reported_once(tmp_path):
@@ -476,9 +507,8 @@ def test_broken_lens_is_skipped_and_reported_once(tmp_path):
     assert any("lens 'nosources'" in n for n in broken)
     assert any("lens 'exec'" in n for n in broken)
     assert any("lens 'crash'" in n and "catch-up failed" in n for n in broken)
-    # the healthy lens still ran, and is the only one in the count note
-    count = [n for n in notes if "new items" in n]
-    assert len(count) == 1 and "2 new items from 1 lens(es)" in count[0]
+    # the healthy lens still ran; its items are no alert
+    assert len(notes) == 4 and len(e.candidates()) == 2
 
     e.run(date="2026-11-17")
     assert len([n for n in e.notes() if "scout-broken-" in n]) == 4  # not again
@@ -506,7 +536,7 @@ def test_items_are_kept_even_when_the_args_carry_no_source_tag(tmp_path):
         "plain\tgh https://x.test/2 'Title 2'",
         "plain\tweb https://x.test/2 'Title 2'",
     ]
-    assert "2 new items" in e.notes()[0]
+    assert e.notes() == []
 
 
 def test_items_printed_before_a_feed2exec_failure_are_kept(tmp_path):
@@ -517,9 +547,8 @@ def test_items_printed_before_a_feed2exec_failure_are_kept(tmp_path):
     assert r.returncode == 0, r.stderr
     lines = e.candidates()
     assert len(lines) == 2 and all(line.startswith("partial\t") for line in lines)
-    notes = e.notes()
-    assert any("lens 'partial' skipped, feed2exec failed" in n for n in notes)
-    assert any("2 new items from 1 lens(es)" in n for n in notes)
+    [note] = e.notes()
+    assert "lens 'partial' skipped, feed2exec failed" in note
 
 
 def test_items_of_earlier_lenses_survive_a_killed_run(tmp_path):
@@ -528,15 +557,14 @@ def test_items_of_earlier_lenses_survive_a_killed_run(tmp_path):
     e.lens("z-last", LENS.replace("args = web:b", "fake = KILLME\nargs = web:b"))
     e.run()  # the catch-up of both lenses (z-last's fetch already kills it)
     r = e.run(F2E_GROW="1")
-    assert r.returncode != 0  # the run was killed mid-way: no note went out
-    assert e.notes() == []
+    assert r.returncode != 0  # the run was killed mid-way
     assert [line.split("\t")[0] for line in e.candidates()] == ["a-first", "a-first"]
-    # the next run announces what the killed one had already recorded
+    # what the killed run had already recorded is still there after the next one
     e.lens("z-last")
     r = e.run(F2E_GROW="1")
     assert r.returncode == 0, r.stderr
-    notes = e.notes()
-    assert len(notes) == 1 and "2 new items from 1 lens(es)" in notes[0]
+    assert [line.split("\t")[0] for line in e.candidates()] == ["a-first", "a-first"]
+    assert e.notes() == []
 
 
 def test_off_and_non_lens_pages_are_ignored(tmp_path):
@@ -568,23 +596,19 @@ def test_catchup_records_items_and_sends_nothing(tmp_path):
     assert "--catchup" in e.calls()[0]
     # what was recorded is not new on the next normal run
     e.run(F2E_GROW="1")
-    assert e.notes() == [n for n in e.notes() if "scout-broken-" in n]
     assert not list((e.state / "candidates").glob("*.txt"))
 
 
-def test_a_failed_note_is_retried_not_lost(tmp_path):
+def test_a_broken_lens_alert_the_inbox_did_not_confirm_is_sent_again_next_run(tmp_path):
     e = Env(tmp_path)
-    e.lens("harness")
-    e.run()
-    r = e.run(F2E_GROW="1", NOTE_FAIL="1")
-    assert r.returncode == 1
-    assert e.notes() == []
-    assert (e.state / "candidates/2026-11-16.txt").exists()
-    r = e.run(F2E_GROW="1", date="2026-11-17")  # feeds quiet; old file announced
+    e.lens("bad", LENS.replace("{item.link}", "{item.published}", 1))
+    r = e.run(NOTE_FAIL="1")
     assert r.returncode == 0, r.stderr
-    notes = e.notes()
-    assert len(notes) == 1 and "--request-id scout-2026-11-16-2 " in notes[0]
-    e.run(F2E_GROW="1", date="2026-11-18")
+    assert e.notes() == [] and not (e.state / "broken/bad").exists()
+    e.run(date="2026-11-17")
+    [note] = e.notes()
+    assert note.split("|")[1] == "note scout-broken-bad-2026-11-17"
+    e.run(date="2026-11-18")
     assert len(e.notes()) == 1
 
 
@@ -662,10 +686,10 @@ def test_with_the_real_feed2exec_a_new_source_is_seeded_and_items_come_newest_fi
     ]
 
 
-def test_needs_the_inbox_binary_and_feed2exec(tmp_path):
+def test_needs_feed2exec_and_no_firstmate_inbox(tmp_path):
     e = Env(tmp_path)
-    r = e.run(FM_INBOX_BIN="")
-    assert r.returncode == 2 and "FM_INBOX_BIN" in r.stderr
+    r = e.run(FM_INBOX_BIN="", FM_INBOX_HOME="")
+    assert r.returncode == 0, r.stderr
     r = e.run(FEED2EXEC="/nonexistent/feed2exec")
     assert r.returncode == 2 and "not found" in r.stderr
 
@@ -729,8 +753,6 @@ def test_installer_installs_feed2exec_and_units_but_does_not_enable(tmp_path):
             "INSTALL_ROOT": str(root),
             "APT_GET": str(tmp_path / "apt-get"),
             "SYSTEMCTL": str(tmp_path / "systemctl"),
-            "FM_INBOX_BIN": "/opt/fm/fm-inbox.sh",
-            "FM_INBOX_HOME": "/home/x/fm",
             "SCOUT_USER": "scoutuser",
         },
         capture_output=True,
@@ -760,9 +782,57 @@ def test_installer_installs_feed2exec_and_units_but_does_not_enable(tmp_path):
             ln for ln in (v.stdout + v.stderr).splitlines() if "lifekit-scout" in ln
         ]
         assert v.returncode == 0 and ours == [], v.stdout + v.stderr
-    env = (root / "etc/lifekit/scout.env").read_text()
-    assert (
-        "FM_INBOX_BIN=/opt/fm/fm-inbox.sh" in env and "FM_INBOX_HOME=/home/x/fm" in env
+    assert "FM_INBOX" not in unit and "firstmate" not in unit
+
+
+def install(tmp_path, *, lens_dir=None):
+    root = tmp_path / "root"
+    for name in ("apt-get", "systemctl"):
+        p = tmp_path / name
+        p.write_text("#!/usr/bin/env bash\n")
+        p.chmod(0o755)
+    env = {
+        **os.environ,
+        "INSTALL_ROOT": str(root),
+        "APT_GET": str(tmp_path / "apt-get"),
+        "SYSTEMCTL": str(tmp_path / "systemctl"),
+    }
+    if lens_dir:
+        env["SCOUT_LENS_DIR"] = lens_dir
+    r = subprocess.run(
+        ["bash", str(INSTALLER)], env=env, capture_output=True, text=True
+    )
+    assert r.returncode == 0, r.stderr
+    return root
+
+
+def test_installer_drops_the_retired_firstmate_settings_and_judge_units(tmp_path):
+    root = tmp_path / "root"
+    (root / "etc/lifekit").mkdir(parents=True)
+    (root / "etc/systemd/system").mkdir(parents=True)
+    # what the host holds before this change
+    (root / "etc/lifekit/scout.env").write_text(
+        "FM_INBOX_BIN=/home/denys/fm-vps/bin/fm-inbox.sh\n"
+        "FM_INBOX_HOME=/home/denys/fm-vps\n"
+        "SCOUT_LENS_DIR=/srv/memory/system/scout\n"
+        "SCOUT_JUDGE_HOME=/home/denys/fm-vps\n"
+    )
+    for name in ("lifekit-scout-judge.service", "lifekit-scout-judge.timer"):
+        (root / "etc/systemd/system" / name).write_text("[Unit]\n")
+    install(tmp_path)
+    assert (root / "etc/lifekit/scout.env").read_text() == (
+        "SCOUT_LENS_DIR=/srv/memory/system/scout\n"
+    )
+    assert sorted(p.name for p in (root / "etc/systemd/system").iterdir()) == [
+        "lifekit-scout.service",
+        "lifekit-scout.timer",
+    ]
+
+
+def test_installer_writes_the_lens_dir_only(tmp_path):
+    root = install(tmp_path, lens_dir="/srv/memory/system/scout")
+    assert (root / "etc/lifekit/scout.env").read_text() == (
+        "SCOUT_LENS_DIR=/srv/memory/system/scout\n"
     )
 
 

@@ -2090,6 +2090,7 @@ through it: firstmate's questions are cards in the Infinitary app, answered ther
   | `openclaw` | `oc-*` | `openclaw` |
   | `devclaw` | `dc-*` | `devclaw` |
   | `expiry` (no key: the admin account's own `lifekit-expiry-inbox.timer` runs the relay, `docs/secrets-runbook.md` "Credential expiry") | `exp-*` | `credential-expiry` |
+  | `scout` (no key: the admin account's `lifekit-scout.service` runs the relay for the scout's alerts, `scripts/scout/README.md`) | `scout-*` | `scout` |
 
 - **Key:** `/srv/lifekit-secrets/kit-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`), mounted read-only into the gateway at `/run/lifekit/kit-relay`. The
@@ -4955,8 +4956,7 @@ is recreated, so recreate it after a page changes that the brief must see. Runni
 still holds `web_fetch` to `read` only and fails if the read-back differs. It also runs `cron enable`, so the deploy
 re-enables a row an operator disabled on the host, as the manifest declares (`enabled: true`).
 
-Deferred, not done yet: once two Monday briefs have gone green, stop the daily firstmate inbox note and the
-judge pass its timer triggers, because the brief replaces them. Undo: re-enable the note.
+The scout no longer sends a daily note, and the judge job is removed: the brief and the Freshness rule read the candidates.
 
 Run it once by hand on the VPS (the first command shows the row's id):
 
@@ -4988,39 +4988,19 @@ Check 2 stays as a re-check after any gateway or OpenClaw change. It failed on t
 
 Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
 
-## Scout judge job
+## Scout alerts
 
-Why it exists: the scout's `.sent` marker only says a note was written for firstmate's
-inbox (`scout-fetch.sh`, after the note); it is not a claim. Judging waited for a mate to
-read that note and dispatch a judge, so announced days stayed unjudged while the inbox sat
-unread (issue 794). `lifekit-scout-judge.timer` runs `scripts/scout/scout-judge.sh` hourly at
-:40 Europe/London: for each announced day of the last 7 with no `judged.tsv` row and no
-`digest/<day>.md` in the judging home, it runs the judge for that day alone and appends one
-line `<day>  scout-judge  judged <n>` to the judging home's `data/scout/judged.tsv` (the record of judged days). One lock per scout state keeps two runs apart; the job needs neither
-the gateway nor a queue.
+`lifekit-scout.timer` runs `scripts/scout/scout-fetch.sh` daily. The run sends no note for new
+items; Kit's Monday AI brief and the weekly Freshness rule read the 14-day copy of the candidates
+themselves. Its only notes are alerts to the Infinitary Inbox, through `/usr/local/libexec/kit-relay`
+as the keyless local sender `scout` (ids `scout-*`, source `scout`; "Kit's relay to Infinitary"): a
+lens skipped as broken (`scout-broken-<lens>-<date>`) and a failed copy of the candidates
+(`scout-copy-failed-<date>`). Each is sent once per breakage. `scripts/scout/README.md` has the
+details.
 
-**Install (operator).** The installer lays the units down and enables nothing:
-
-```bash
-sudo FM_INBOX_BIN=<fm-inbox.sh> FM_INBOX_HOME=<judging home> \
-  bash /srv/lifekit-stack/scripts/scout/install-scout.sh
-sudo systemctl enable --now lifekit-scout-judge.timer
-```
-
-`CLAUDE_BIN=/abs/path/claude` names Claude Code when the scout user's login shell does not
-find it. The run of the install shows `scout: installed` and, when a path is missing, the
-reason the judge units were skipped.
-
-**A day that fails.** The next run retries it once. After a second failure the day is given up
-(`~/.local/state/lifekit-scout/judge/<day>.tries` says so) and stays unjudged, so "Fleet
-publisher" shows it stalled after `scout.judge_hours` (24). Read why in `judge/<day>.log` beside
-that file; once fixed, `scout-judge.sh <day>` (as the scout user, with the scout env file
-sourced) reruns that day even after it was given up.
-
-**Proof (issue 794).** Seven consecutive announced days judged on the day: compare
-`~/.local/state/lifekit-scout/candidates/<day>.sent` with the judging home's
-`data/scout/judged.tsv` row for that day. The unit's journal (`journalctl -u
-lifekit-scout-judge`) has each run.
+The firstmate inbox note and the judge job (`lifekit-scout-judge`) are gone. On a host that still
+has them, `sudo bash /srv/lifekit-stack/scripts/scout/install-scout.sh` removes the judge units and
+the `FM_INBOX_*` lines of `/etc/lifekit/scout.env`.
 
 ## GitHub App tokens
 
