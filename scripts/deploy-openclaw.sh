@@ -846,9 +846,13 @@ elif ! openclaw_compose exec -T openclaw-gateway openclaw secrets audit --allow-
   fail_later "openclaw secrets audit: an audit error or a finding docs/secrets-runbook.md \"Gate\" does not accept"
 fi
 say "checking the state folder for hand-made copies"
-if ! bash "${REPO_DIR}/scripts/check-state-copies.sh" /srv/openclaw/config; then
-  fail_later "hand-made copies in /srv/openclaw/config (docs/runbook.md \"Keep no hand-made copies\")"
-fi
+copies_rc=0
+bash "${REPO_DIR}/scripts/check-state-copies.sh" "${OPENCLAW_CONFIG_DIR}" || copies_rc=$?
+case "$copies_rc" in
+  0) ;;
+  1) fail_later "hand-made copies in ${OPENCLAW_CONFIG_DIR} (docs/runbook.md \"Keep no hand-made copies\"); the list is above" ;;
+  *) fail_later "the state-copy check could not read ${OPENCLAW_CONFIG_DIR} (exit ${copies_rc})" ;;
+esac
 
 }
 

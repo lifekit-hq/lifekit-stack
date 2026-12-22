@@ -118,16 +118,17 @@ Keep no hand-made copies of live state. A `.bak`, `.bak-*` or `.bak.N` file
 next to a database or config holds old keys and chats, and the secrets audit
 does not read it. The deploy runs `scripts/check-state-copies.sh` beside the
 secrets-audit gate and fails when one sits in the state folder. OpenClaw's own
-config ring (`openclaw.json.bak`, `openclaw.json.bak.1` to `.4`, rewritten on
-every config write) and its migration originals are not hand-made and the check
-leaves them alone. For a rollback point, take it with
-`openclaw backup create --verify` (see the command above), never by copying a
-live `.sqlite` file. Retire an old copy by its exact path after the owner's yes.
-The off-box state archive also carries hand-made copies: its exclusions cover
-only `*.pre-startup-migration-*.bak`. Whether a Claude key in a copy or an
-off-box set is still valid, and its revocation, is decided by the Purge list in
-[docs/secrets-runbook.md](secrets-runbook.md#purge-residue-that-still-carries-values)
-(SCR-305), not by this section.
+files are not hand-made and the check leaves them alone: its config ring
+(`openclaw.json.bak`, `openclaw.json.bak.1` to `.4`, rewritten on every config
+write), its per-agent `models.json.bak-<ms>`, and its migration originals. Two
+files the persona composers write, `AGENTS.md.pre-persona-install` (finance) and
+`AGENTS.md.pre-learnclaw` (kit), are known exceptions until their composers stop
+writing them. For a rollback point, take it with `openclaw backup create
+--verify` (see the command above), never by copying a live `.sqlite` file.
+Retire an old copy by its exact path after the owner's yes. The off-box state
+archive also carries hand-made copies: its exclusions cover only
+`*.pre-startup-migration-*.bak`. Key-holding backups and key revocation belong
+to the Purge section of [docs/secrets-runbook.md](secrets-runbook.md#purge-residue-that-still-carries-values).
 
 `openclaw update cleanup` stays preview-only (`--dry-run`) for now. Its apply
 form needs the gateway stopped and cannot be undone, and on 2026.12.14 it
@@ -7639,7 +7640,8 @@ went stale while finance-sentry moved on; they were cleaned up by hand twice.
   and the finance workspace through `docker exec` into the gateway, read-only.
   Any file in the auto-memory dir is a hit. A workspace file is a hit unless it
   matches `WORKSPACE_ALLOW` in the script: the OpenClaw bootstrap files and
-  `AGENTS.md` and `SOUL.md` persona backups (`SOUL.md.bak-*`), OpenClaw's own
+  `AGENTS.md.pre-persona-install`, the one persona backup the composer writes
+  (`.bak` persona copies are hits; see "Keep no hand-made copies"), OpenClaw's own
   state, inbound chat media, the vault daily notes `memory/YYYY-MM-DD.md`,
   installed `skills/`, and Ledger's MCP helper scripts. It prints one `<area>: <path>` line per hit and exits 1 (0
   clean, 2 when it cannot run, including when a second container matches the
