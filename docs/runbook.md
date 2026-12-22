@@ -5545,7 +5545,8 @@ It asks on:
   `credentials` folders, `~/.claude-infinitary-*/.credentials.json`, and other accounts'
   `/home/*/.ssh` and `/home/*/.claude/.credentials.json`; `sops -d` of the stack's
   `secrets/` files; the `Read` and `Grep` tools on those paths; a recursive `tar`, `rsync`,
-  `rg` or `grep -r` of a directory that holds one. Also under `sudo`.
+  `rg` or `grep -r` of a directory that holds one. Also under `sudo`, and `sudoedit` or
+  `sudo -e` (`--edit`) of one of those paths, which opens it as root in the caller's editor.
 
 The hook does not judge whether code being installed or deployed is merged; it cannot tell
 from the command text. Running a deploy or install script is itself a root step, and under
