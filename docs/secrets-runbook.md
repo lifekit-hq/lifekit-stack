@@ -282,7 +282,9 @@ inventory; the resolver's protocol; and, on the box's runner, the gateway file r
 decrypts with the gateway key (values checked for presence, never printed).
 That decrypt check runs on a PR only when it changes the gateway file, the
 sops installer or `ci.yml`; it always runs on push to `main` and on a weekly
-schedule.
+schedule. The tests job also installs the pinned sops and age-keygen, so
+`set-secret.sh` and `render-stack-env.sh` are tested on every PR against
+throwaway keys (`scripts/tests/test_set_secret.py`, `test_render_stack_env.py`).
 The master file is never decrypted in CI, by design: nothing on a service
 account can open it. gitleaks (pre-commit and the full-history job) stays
 the plaintext backstop.

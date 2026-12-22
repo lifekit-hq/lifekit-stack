@@ -65,6 +65,28 @@ jobs:
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r requirements.txt
 
+      # scripts/tests/test_set_secret.py and test_render_stack_env.py run sops
+      # and age-keygen, and the runner image ships neither. sops comes from its
+      # one pin; age-keygen is pinned here, at the release the box's admin
+      # account mints keys with (age publishes no checksum file: the sha256 is
+      # of the release tarball).
+      - name: Install pinned sops and age-keygen
+        env:
+          AGE_VERSION: "1.2.1"
+          AGE_SHA256_AMD64: 7df45a6cc87d4da11cc03a539a7470c15b1041ab2b396af088fe9990f7c79d50
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          bash compose/openclaw-gateway/install-sops.sh "$bin"
+          tarball="$RUNNER_TEMP/age.tar.gz"
+          curl -fsSL --retry 3 -o "$tarball" \
+            "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "${AGE_SHA256_AMD64}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP" age/age-keygen
+          install -m 0755 "$RUNNER_TEMP/age/age-keygen" "$bin/age-keygen"
+          echo "age-keygen $("$bin/age-keygen" --version)"
+          echo "$bin" >> "$GITHUB_PATH"
+
       # scripts/tests/test_otel_collector_deltas.py runs the committed collector
       # config in the pinned image and skips when the image is absent.
       - name: Pull the otel-collector image
@@ -73,10 +95,14 @@ jobs:
           print(yaml.safe_load(open("compose/docker-compose.yml"))["services"]["otel-collector"]["image"])')"
 
       # --durations lists the slowest tests, the input for trimming or
-      # splitting the suite later.
+      # splitting the suite later; -rs lists every skip with its reason.
+      # LIFEKIT_CI_TOOLS: the tools this job installs, which a test gated by
+      # scripts/tests/ci_tools.py must not skip for (see that file).
       - name: Run
+        env:
+          LIFEKIT_CI_TOOLS: sops age-keygen
         run: >-
-          python -m pytest -q --durations=25
+          python -m pytest -q -rs --durations=25
           compose/container-exporter/tests compose/learn-mcp/tests
           scripts/quota-share/tests scripts/ops-report/tests scripts/tests
 
