@@ -62,7 +62,7 @@ def run(state: Path):
 
 
 def test_lists_live_intents_ending_within_seven_days_for_both_agents(tmp_path):
-    kit = store(
+    store(
         tmp_path,
         "kit",
         [
@@ -73,9 +73,7 @@ def test_lists_live_intents_ending_within_seven_days_for_both_agents(tmp_path):
             ("Already expired", "expired", NOW - DAY),
         ],
     )
-    ledger = store(
-        tmp_path, "finance", [("Raise the DRAM question", "armed", NOW + 1 * DAY)]
-    )
+    store(tmp_path, "finance", [("Raise the DRAM question", "armed", NOW + 1 * DAY)])
     r = run(tmp_path)
     assert r.returncode == 0, r.stderr
     assert r.stdout == (
@@ -86,7 +84,7 @@ def test_lists_live_intents_ending_within_seven_days_for_both_agents(tmp_path):
 
 
 def test_prints_nothing_when_no_live_intent_ends_this_week(tmp_path):
-    kit = store(
+    store(
         tmp_path,
         "kit",
         [("Far away", "armed", NOW + 40 * DAY), ("Done", "done", NOW + DAY)],
