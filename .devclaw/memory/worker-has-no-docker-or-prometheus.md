@@ -15,15 +15,12 @@ Consequences, all handled in `.devclaw/verify`:
   cannot lint.
 - `scripts/tests/test_alert_rules.py` evaluates rules in promtool, reaching for a
   `promtool` on PATH before falling back to the `prom/prometheus` image - which
-  it never pulls. Without either, 44 of its 78 tests skip, **and that is what CI
-  does**: only `secrets-gateway-decrypt` and `deploy` are `self-hosted`, every
-  other job including `pytest` runs on `ubuntu-latest` with neither a promtool
-  nor that image (AGENTS.md's "lint/tests follow it onto the VPS runner" is
-  stale on this point - check `ci.yml`, not the prose). So a green CI says
-  nothing about whether the rule expressions parse. `verify` provisions the
-  pinned static promtool from the Prometheus release tarball, reading the version
-  from `PROMTOOL_IMAGE` in that test file so there is only one pin; it is the
-  only place those 44 run, and a skip there now means something is wrong.
+  it never pulls, and which this container cannot run. CI's `pytest` job copies
+  promtool out of that image and names it in `LIFEKIT_CI_TOOLS`, so there those
+  tests fail rather than skip without it. `verify` provisions the pinned static
+  promtool from the Prometheus release tarball, reading the version from the
+  `prometheus` image in `compose/docker-compose.yml` so there is only one pin; a
+  skip there means something is wrong.
 - CI's `notify-relay-tests` job runs `node --test` inside `node:22-trixie-slim`;
   locally the same suite runs against this image's node 22.
 - The image has no `jq` and no `rsync`, and the tests in `scripts/tests` that

@@ -87,20 +87,37 @@ jobs:
           echo "age-keygen $("$bin/age-keygen" --version)"
           echo "$bin" >> "$GITHUB_PATH"
 
+      # The tests reach both images at the tags compose/docker-compose.yml pins:
       # scripts/tests/test_otel_collector_deltas.py runs the committed collector
-      # config in the pinned image and skips when the image is absent.
-      - name: Pull the otel-collector image
-        run: >-
-          docker pull "$(python -c 'import yaml;
-          print(yaml.safe_load(open("compose/docker-compose.yml"))["services"]["otel-collector"]["image"])')"
+      # config in its image, and the PromQL tests (test_alert_rules.py's
+      # promtool_cmd) run promtool. promtool is copied out of the Prometheus
+      # image onto PATH, so each of those tests runs the same binary without
+      # starting a container.
+      - name: Pull the otel-collector and Prometheus images
+        run: |
+          set -euo pipefail
+          image() {
+            python -c 'import sys, yaml; print(yaml.safe_load(open("compose/docker-compose.yml"))["services"][sys.argv[1]]["image"])' "$1"
+          }
+          docker pull "$(image otel-collector)"
+          prometheus="$(image prometheus)"
+          docker pull "$prometheus"
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          cid="$(docker create "$prometheus")"
+          docker cp "$cid:/bin/promtool" "$bin/promtool"
+          docker rm "$cid" > /dev/null
+          "$bin/promtool" --version
+          echo "$bin" >> "$GITHUB_PATH"
 
       # --durations lists the slowest tests, the input for trimming or
       # splitting the suite later; -rs lists every skip with its reason.
       # LIFEKIT_CI_TOOLS: the tools this job installs, which a test gated by
-      # scripts/tests/ci_tools.py must not skip for (see that file).
+      # scripts/tests/ci_tools.py must not skip for (see that file);
+      # otelcol-contrib is the collector in its image.
       - name: Run
         env:
-          LIFEKIT_CI_TOOLS: sops age-keygen
+          LIFEKIT_CI_TOOLS: sops age-keygen promtool otelcol-contrib
         run: >-
           python -m pytest -q -rs --durations=25
           compose/container-exporter/tests compose/learn-mcp/tests
@@ -160,7 +177,7 @@ jobs:
         scripts/tests/test_logto_admin.py=1119
         skills/workout-log/wger.py=1559
         scripts/tests/test_video_eval.py=1432
-        scripts/tests/test_alert_rules.py=1383
+        scripts/tests/test_alert_rules.py=1382
         scripts/offbox-backup/offbox_backup.py=1379
         scripts/identity/logto-admin.py=1256
         scripts/tests/test_unrouted.py=1346

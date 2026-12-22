@@ -448,8 +448,6 @@ def test_gap_query_counts_opens_across_grafana_restarts(values, opens):
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         cmd = promtool_cmd(workdir)
-        if cmd is None:
-            pytest.skip("promtool (or the prom/prometheus image) is not available")
         (workdir / "test.yml").write_text(
             yaml.safe_dump(
                 {
