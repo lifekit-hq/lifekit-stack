@@ -147,6 +147,13 @@ rows:
     path: /srv/openclaw/config/agents/*/sessions
     reason: the agents' session logs, whose old trajectory files memory-rotate deletes
     remove_by: 2027-02-26
+  - store: openclaw-runtime
+    path: /srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite
+    format: sqlite
+    reason: >-
+      each agent's own store, whose standing intents watch.py reads read-only for the
+      watch list of the today brief, the needs-you digest and the ledger-pulse gate
+    remove_by: 2027-02-26
   - store: rotation-log
     path: /var/lib/lifekit/rotation
     format: txt

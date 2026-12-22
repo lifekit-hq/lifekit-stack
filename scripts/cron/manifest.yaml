@@ -227,6 +227,8 @@ jobs:
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
+  # The gate adds the watch list of standing intents to every wake; the deploy
+  # installs the watch.py it runs, not this row.
   # Successful pulse runs take 100-170 s: 300 s is about 1.75x the slowest.
   - name: ledger-pulse
     create: false
@@ -254,7 +256,10 @@ jobs:
       tools_include: [exec]
 
   # The owner's prompt: the repo owns the gym step, the Google calendar and mail
-  # rule (the brief's only live source) and the light context. The Fleet step (line 6),
+  # rule (the brief's only live source), the light context and one marked block,
+  # the watch list of standing intents (docs/runbook.md, "The watch list:
+  # standing intents in scheduled runs") with the exec tool it needs. The block
+  # goes in first and the fixes below run on its result. The Fleet step (line 6),
   # its outcome and problems lines and its closing sentence were firstmate's
   # status page, retired with relay.sh status; a fix takes
   # them out and restores the NO_REPLY sentence. A fix is applied only when
@@ -265,6 +270,11 @@ jobs:
     turn:
       model: "{{cron_model}}"
       light_context: true
+      message_block:
+        start: <<WATCH-LIST
+        end: WATCH-LIST>>
+        text: {file: scripts/cron/messages/today-brief/watch-block.md}
+      tools_include: [exec]
       message_patch:
         require:
           - &google "{{file:scripts/cron/messages/today-brief/google-rule.md}}"

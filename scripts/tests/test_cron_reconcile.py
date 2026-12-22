@@ -845,3 +845,49 @@ def test_the_step_is_replaced_in_the_owners_prompt(row, before, gone, step):
     assert gone not in new
     again, _ = reconcile.patch_message(new, patch, ctx)
     assert again == new
+
+
+# --- a block and a patch on one row (the watch list, docs/runbook.md) ---------
+
+
+def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prompt(
+    tmp_path,
+):
+    # The today brief declares the watch list block and the gym step patch. The
+    # live prompt below has neither (gym.js is the retired step), so apply must
+    # write one message carrying both and the next check must agree.
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "today-brief"]
+    box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
+    prompt = (
+        "Today brief (Kit).\n\n"
+        + GYM_JS_STEP
+        + reconcile.repo_text("scripts/cron/messages/today-brief/google-rule.md")
+        + "\nIf calendar, mail, deadlines-within-7-days and non-bot PRs are all empty,"
+        " reply exactly NO_REPLY.\n"
+    )
+    box.add_raw(
+        {
+            "id": "tb1",
+            "name": "today-brief",
+            "agentId": "kit",
+            "enabled": True,
+            "payload": {
+                "kind": "agentTurn",
+                "message": prompt,
+                "model": MODEL,
+                "toolsAllow": ["read", "exec"],
+                "lightContext": True,
+            },
+        }
+    )
+    state, detail = table(box.run("--check"))["today-brief"]
+    assert state == "drift" and "lacks the declared block" in detail, detail
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    msg = box.jobs()["today-brief"]["payload"]["message"]
+    gym = reconcile.repo_text("scripts/cron/messages/today-brief/gym-step.md")
+    block = reconcile.repo_text("scripts/cron/messages/today-brief/watch-block.md")
+    assert gym in msg and "gym.js" not in msg
+    assert msg.endswith("NO_REPLY.\n\n" + block)
+    assert table(box.run("--check"))["today-brief"] == ("ok", "agrees (tb1)")

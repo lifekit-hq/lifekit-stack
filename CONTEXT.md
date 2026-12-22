@@ -36,6 +36,9 @@ _Avoid_: finance agent (the id and the old docs use it for the same agent)
 **Reader agent**:
 The one agent that reads untrusted text (new mail and its attachments) and holds no write, send, web or delegation tool. No channel is bound to it; only its two cron jobs run it.
 
+**Watch list**:
+The owner's live standing intents (the "when X comes up, remind me" asks the `intent` tool keeps), printed by `scripts/standing-intents/watch.py` for the scheduled runs that read mail, the calendar or finance events, since OpenClaw's own matcher sees only chat turns. A match is one `Watch:` line in the run's message.
+
 **Binding**:
 The routing rule in `openclaw.json` that sends a channel (optionally an account or peer) to an agent; the most specific match wins. Changed with `openclaw agents bind` / `unbind`.
 

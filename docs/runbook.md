@@ -594,7 +594,9 @@ or before 09:22 Europe/Dublin (the checklist's coverage-memo step, and the Sunda
 companion event is pending, or when an account provider's last good sync is over 24h old; otherwise the
 row fires nothing and leaves no run history. A fault (finance-sentry down, token
 refused) throws, so the row shows the error and its failure alert fires. What the agent does on a run is
-unchanged: the checklist is still its whole task list.
+unchanged: the checklist is still its whole task list. A wake also carries the owner's standing intents
+("The watch list: standing intents in scheduled runs"), read after the decision; a failure there is one
+line in the wake reason and never fails the gate.
 
 **The payday line.** On the morning slot of the month's last working day (weekends counted, holidays not), the
 check also calls `get_cashflow_report` and adds `payday: Cash buffer: ...` to its wake reasons; the checklist's
@@ -2290,6 +2292,63 @@ prints 1 for each, and `grep -c 'remind me" ask is a standing intent'` on the sa
 transfer" and confirm the reply names a date about 90 days out. **Rollback:** revert the block in
 git, then replace the text between and including the two `lifekit:standing-intents` marker
 lines with the one-line rule the block opens with.
+
+#### The watch list: standing intents in scheduled runs
+
+OpenClaw matches a standing intent only on a user chat turn: memory-core's prompt hook returns
+early for any other trigger, a cron run included. So new mail, a calendar entry or a finance event
+that a scheduled run finds never fires one. The runs that read those get the owner's live intents
+as a watch list instead, and name a match in the message they already deliver.
+
+- **The list:** `scripts/standing-intents/watch.py` reads every agent's own store
+  (`/srv/openclaw/config/agents/<id>/agent/openclaw-agent.sqlite`, table `standing_intents`),
+  opened read-only, and prints each intent that can still fire (`pending`, `armed` or `fired`,
+  before its end date), soonest end date first, at most 20: its triggers, its text, whose it is
+  (Kit, Ledger) and its end date. Its header carries the one matching rule: an item matches when
+  one thing the run read holds every word of one of its triggers, in any letter case, as whole
+  words (OpenClaw's own keyword rule), and each match is one line
+  `Watch: <the item's text> (<what matched>)`, at most 3 in a message. The first line says what
+  follows: `WATCH none`, `WATCH list`, or `WATCH fault: <why>` (exit 1) when a store cannot be
+  read or no store has the table.
+- **Kit's today brief:** the repo owns one marked block of the owner's prompt
+  (`<<WATCH-LIST` ... `WATCH-LIST>>`, `scripts/cron/messages/today-brief/watch-block.md`). After
+  step 5 the brief runs the script and checks the calendar, all the mail it read (the mail it
+  leaves out as not actionable too), the deadlines and the pull requests. Watch lines go under
+  the message's first line, and a message with one is sent where the brief would otherwise reply
+  `NO_REPLY`. A `Watch list unavailable:` line rides only a message sent anyway.
+- **The needs-you digest:** its step (4) runs the script and checks the lines of the mail
+  reader's mail section; the Watch lines, or the one `Watch list unavailable:` line, close the
+  digest. The mail reader does not check: its row holds only the two Gmail reads, and OpenClaw
+  builds a trigger script's tools from the row's same allow list, so no gate on that row can run
+  the script, and adding `exec` would let the turn that reads untrusted mail run the door script.
+  Mail the reader counts only as noise is still checked by the next today brief, which reads a
+  day of mail itself.
+- **Ledger's pulse:** `scripts/finance-pulse-gate/gate.js` adds the list to every wake reason;
+  step 9 of `scripts/finance-pulse.md` checks the events step 1 judges and the coverage changes
+  step 7 reads, and a Watch line is reason enough to send. A list it cannot read becomes one
+  `Watch list unavailable:` line and never blocks or fails the wake.
+
+Limits. The model applies the keyword rule, so there is no embedding match. The script writes
+nothing and spends no fire, so the chat matcher's fire count and cooldown stay as they are, and a
+scheduled run names a match each time it reads a matching item, until the intent ends or is
+cancelled. Channel and sender scope are not applied: every run sees every agent's intents.
+
+**The deploy installs it:** `scripts/deploy-openclaw.sh` copies the script to
+`/srv/openclaw/config/gates/watch-list/watch.py` on every OpenClaw deploy
+(`scripts/standing-intents/*` is an OpenClaw path, "Path-gated OpenClaw deploys").
+The brief's block, the digest and pulse prompts and the pulse gate are cron rows, so after the
+merge the deploy's cron declarations check reports the three rows as drift until
+`python3 scripts/cron/reconcile.py apply` runs as `lifekit` in `/srv/lifekit-stack`
+(`--check` first; "Cron declarations check").
+
+**Verify:** `docker exec openclaw-openclaw-gateway-1 python3 /home/node/.openclaw/gates/watch-list/watch.py`
+prints `WATCH none` or the list, and `reconcile.py --check` reports the three rows clean. Then
+read the next today brief, digest and woken pulse run (`openclaw cron runs <id> --limit 1 --sort desc --json`):
+each ran the script, or for the pulse the wake reason carries the list.
+**Rollback:** revert the change and run `reconcile.py apply`, which restores the digest and pulse
+prompts and the pulse gate. Apply never removes a block the manifest no longer declares: take the
+text between and including the two `WATCH-LIST` marker lines out of the today brief's prompt with
+`openclaw cron edit <id> --message`.
 
 ### Kit's workout log
 

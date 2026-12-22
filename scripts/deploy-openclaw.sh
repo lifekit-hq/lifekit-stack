@@ -271,6 +271,14 @@ if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
       : > "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages/${page}.md"
   done
 fi
+# The watch list of standing intents (docs/runbook.md, "The watch list: standing
+# intents in scheduled runs"): Kit's today brief and needs-you digest run it, and
+# so does the ledger-pulse gate. The gateway cannot see the repo, so every deploy
+# copies it, which keeps a hand-copied version from going stale.
+if [ -d "${OPENCLAW_CONFIG_DIR}/agents" ]; then
+  install -D -m 0755 "${REPO_DIR}/scripts/standing-intents/watch.py" \
+    "${OPENCLAW_CONFIG_DIR}/gates/watch-list/watch.py"
+fi
 
 # ─── memory-audit: sync cron assets to the gateway workspace ─────────────────
 #

@@ -392,14 +392,18 @@ def compare(
                 else:
                     if msg != want:
                         bad("message", "message differs from the declared one")
+            # Each fixer works on the text the one before it left, so a row
+            # declaring both gets one message carrying the block and the patch.
+            cur = msg
             for key in ("message_block", "message_patch"):
                 if key in turn:
                     fixer = block_message if key == "message_block" else patch_message
-                    new, why = fixer(msg, turn[key], ctx)
+                    new, why = fixer(cur, turn[key], ctx)
                     if new is None:
                         bad("refuse", f"message: {why}")
                         refusals.append(why)
-                    elif new != msg:
+                    elif new != cur:
+                        cur = new
                         ctx.setdefault("new_message", {})[job["name"]] = new
                         bad(
                             "message",
