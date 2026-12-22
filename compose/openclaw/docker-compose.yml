@@ -643,7 +643,8 @@ services:
     # that a compromised page reaches none of the gateway's tokens, age key,
     # Claude sign-ins or chat databases (docs/runbook.md, "The browser
     # container"). Browserless's Chromium image, unchanged: pinned by its index
-    # digest and bumped weekly by Dependabot (.github/dependabot.yml); the deploy
+    # digest and bumped by .github/workflows/openclaw-browser-bump.yml once a tag
+    # has been public 7 days (Dependabot cannot wait on a ghcr.io tag); the deploy
     # warns when the image is more than 14 days old (scripts/deploy-openclaw.sh).
     # The gateway attaches through the remote CDP profile `container` in
     # platform.patch.json.
