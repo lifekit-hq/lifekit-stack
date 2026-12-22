@@ -131,11 +131,6 @@ TAR = os.environ.get("TAR", "tar")
 # migrated into the SQLite stores. tar --exclude semantics: `*` crosses `/`,
 # and a pattern without a leading `./` matches at any depth.
 STATE_EXCLUDES = (
-    "./browser/*/user-data/OptGuideOnDeviceModel",
-    "./browser/*/user-data/OptGuideOnDeviceClassifierModel",
-    "./browser/*/user-data/component_crx_cache",
-    "./browser/*/user-data/extensions_crx_cache",
-    "./browser/*/user-data/Singleton*",
     "*/Cache",
     "*/Code Cache",
     "*/GPUCache",
