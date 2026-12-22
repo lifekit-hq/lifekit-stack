@@ -10,8 +10,11 @@ def test_reply_proposals_flow_reader_to_ledger_and_send_only_in_main(cron_rows):
     reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
     digest = cron_rows["needs-you-digest"]["payload"]["message"]
     assert "[ref <message id> <thread id> <sender email address>]" in reader
-    # the mail text reaches needs_you.py only as JSON behind a quoted heredoc
-    assert "needs_you.py reply <<'REPLY_JSON'" in digest
+    # the mail text reaches needs_you.py only as one single-quoted JSON argument:
+    # an allowlisted command cannot carry a heredoc (OpenClaw always asks for one,
+    # and a cron run's ask is denied)
+    assert "needs_you.py reply --json '<one JSON object" in digest
+    assert "<<" not in digest.replace("<<<MAIL-SECTION", "")
     assert "grep" not in digest and "--ask" not in digest
     assert "needs_you.py open" not in digest
     assert "[ref <message id> <thread id> <address>]" in digest

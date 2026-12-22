@@ -355,13 +355,74 @@ reason, so the audit's active list holds only what nobody accepted ("OpenClaw au
   script (`ensure-agents.sh` converges it; the check fails on any extra path).
 - `tools.exec.agent_skill_mcp_boundary_drift` and `plugins.tools_reachable_permissive_policy`: Kit,
   career, finance and learnclaw run exec with `security=full` or an allowlist on the gateway host, and
-  Kit reads untrusted web pages through `browser`. Their bound is the planned native exec approvals
-  step; until it lands, treat Kit's browser as one that can reach exec.
+  Kit reads untrusted web pages through `browser`. Kit's bound is "Kit's exec asks the owner on
+  Telegram" below; career, finance and learnclaw keep their policy until the later "Other agents" step.
 - Closed by config: `browser.extensionRelay.allowLegacyAuth: false` (no legacy extension is paired; the
   planned desktop node's browser extension uses v2).
 - Closed by host steps: the stale `codex` and failed `browser-automation` 1.5.0 install records
   (`openclaw plugins uninstall`), and an unpinned `diagnostics-prometheus` record (a version bump
   reinstalls the state-dir plugins at the core's version, "Official plugins in the state dir").
+
+### Kit's exec asks the owner on Telegram
+
+Kit's `tools.exec.mode` is `ask` (`defaults/agents/kit/agent.json`): a command that is not on its
+allowlist raises an approval and runs only after the owner's yes; with no answer in 30 minutes it is
+denied (`askFallback` stays `deny`). The prompt goes to the owner's Telegram DM through
+`channels.telegram.execApprovals` in `compose/openclaw-gateway/platform.patch.json`: `approvers` is
+`${LIFEKIT_TELEGRAM_CHAT}` (the owner's numeric Telegram user id, the same value the video drop door
+uses; the gateway and the CLI both receive it from compose), `target` is `dm`, so nobody else can approve.
+An allow-always in that prompt adds a per-command entry to Kit's allowlist, and the deploy keeps it.
+
+Kit's scheduled jobs run unattended, and OpenClaw sends no automation approval to a chat: a command
+off the list is denied at once, and a heredoc or redirect in a command is always sent for approval, so
+a cron prompt must use neither (the digest passes `needs_you.py reply --json '<object>'`). So
+`scripts/agents/manifest.yaml` declares Kit's `exec_grants`, every command its cron prompts run:
+the nine scheduled scripts, each by its exact path
+with any arguments (`python3` or `node` on one file, so a meal log with a JSON list and
+`needs_you.py list`, `open`, `close` and `reply` run unasked in chat too; an argument is data after
+OpenClaw's own shell parse, and a chained command or redirect is checked per segment or asks). A
+script Kit writes or edits elsewhere asks first; the seven files inside Kit's own workspace stay
+editable by Kit, which the allowlist cannot see),
+`openclaw cron runs <mail reader id> --limit 1 --sort desc --json` and the one `grep` of the health page,
+each with its exact arguments. Routine reads run unasked: `summarize` on a web address (a lowercase name ending in letters, so a host in capitals asks: an IP literal in any
+notation, `localhost`, a `.internal` name such as `host.docker.internal` and a single-label host such as a container
+name ask; a public name that resolves to an internal address, or a public page that redirects to one, is not seen), `clawhub search`
+and read-only `gh` verbs (list, view, status, checks, diff, search); `gh api`, writes, merges and
+`clawhub install` still ask. Each prompt
+command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
+`scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
+traversal or off-list command matches one, or when a cron message carries a heredoc. `reconcile.py
+apply` adds a missing grant with `openclaw approvals set --gateway --stdin` and only then patches
+Kit's `tools.exec`, so Kit never asks before its jobs are granted; `ensure-agents.sh` therefore is the
+one that switches Kit to `ask`, and a hand patch of `agent.json` ahead of it would leave Kit asking
+with no grants. A cron prompt that learns a new command adds its grant and fixture line in the same
+pull request. Kit's owner-owned jobs (`create: false` in `scripts/cron/manifest.yaml`, such as `today-brief`
+and `sunday-review`) are edited live, and the fixture holds their commands as read once: a command the
+owner adds to one of those prompts is denied in its scheduled run until a pull request grants it, so
+say so before editing such a prompt. `--check` reports a missing grant; entries the owner allowed always are not drift.
+
+`browser`, `computer` and mail have no per-action prompt. Kit's `AGENTS.md` covers them with CORE
+rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
+number or code, and leaves the final pay button to the owner. Kit's persona is host state: install
+`defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (work from the live
+file's text, merge any rule only the live file has into the repo default, then install it as `lifekit`,
+keeping no copy beside it: the deploy fails on an `AGENTS.md.*` or `*.bak` copy in the state folder);
+the check keeps it under 8192 bytes.
+
+Prove it after the deploy: `openclaw approvals get --json` lists Kit's grants and
+`openclaw exec-policy show --agent kit` reads `ask` on a miss; then, in Kit's chat, ask for a command off
+the list (for example `ls /home/node`): the prompt arrives in the owner's DM and the command runs only
+after Allow once. Then run the digest once (`openclaw cron run <needs-you-digest id> --expect-final
+--json`) and read its run for a denied exec.
+
+Roll back in this order: (1) on the host, `openclaw config patch` Kit's `tools.exec` to
+`{"mode":"full"}` (dry-run first); (2) in a pull request, set `agent.json`'s `tools.exec.mode` to `full`,
+delete Kit's `exec_grants` (a row with grants and `full` fails the manifest check) and set
+`execApprovals.enabled` to `false`; (3) after the merge, remove Kit's `python3`, `node`, `openclaw`,
+`gh`, `summarize`, `clawhub` and `grep` entries (`openclaw approvals allowlist remove --agent kit <pattern>`), or leave them
+unused. Reverting the pull request alone leaves Kit live on `ask`: the reverted reconciler never
+writes `tools.exec`. The whole order ran once on a scratch copy of the gateway state before the merge
+(Kit back to `full` and `off`).
 
 ### The diagnostics-prometheus plugin
 
@@ -1836,8 +1897,9 @@ route as the career weekly alert and the digest's own announce.
 
 **Mail replies.** For each mail line the reader marks as needing the owner, it ends the
 line with `[ref <message id> <thread id> <sender address>]`. The digest turn (no Gmail tool, no
-send) passes each such line to `needs_you.py reply` as one JSON object on stdin through a quoted
-heredoc, so no mail text reaches a shell. The script checks the ids and the address, refuses a
+send) passes each such line to `needs_you.py reply --json '<object>'` as one single-quoted JSON argument
+(a `'` in a value is written `\u0027`), so no mail text reaches a shell; a heredoc would always need an
+approval, which a cron run cannot get. The script checks the ids and the address, refuses a
 message already proposed (open or closed), and opens `reply-<message id>`: a proposed reply of a few
 lines written from the reader's summary alone, the options `Send` and `Skip`, and a `ref:`
 context that `needs-you-digest.mjs` hides. The digest prints a reply entry's ask word for word.
@@ -4012,9 +4074,9 @@ creates no agent and deletes none.
   for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
-  `tools.agentToAgent.send` for the others, plus Kit's `tools.profile`, `tools.alsoAllow` and `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
+  `tools.agentToAgent.send` for the others, plus Kit's `tools.profile`, `tools.alsoAllow`, `tools.exec` and `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
-  extra one); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
+  extra one), or for a row with `exec_grants` (Kit) one that lacks a grant (extra entries are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
   (`enabled: false`) agent still live; or an allow list that is unset, reaches the reader or differs
   from the declared one. Exit 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest
@@ -4024,8 +4086,10 @@ creates no agent and deletes none.
 - `reconcile.py apply` installs each contract byte for byte (then re-applies the shared `SOUL.md`
   blocks) and creates the declared directories, for an agent with a live entry or a workspace; sets
   the allow list and each live agent's `send` with one `openclaw config patch`; then allowlists the
-  declared exec commands, only on an entry that is the declared cap. It never writes any other key,
-  and a second run writes nothing. It runs the check after; it exits 4 when a step failed, and
+  declared exec commands, only on an entry that is the declared cap. For a row with `exec_grants`
+  (Kit) it adds the missing grants with `openclaw approvals set`, then patches that entry's
+  `tools.exec` to the tools file's, in that order and never the second after a failed first. It writes
+  no other key, and a second run writes nothing. It runs the check after; it exits 4 when a step failed, and
   touches nothing when two gateways match.
 - `reconcile.py --list` prints the declared rows and needs no gateway.
 

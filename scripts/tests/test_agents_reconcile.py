@@ -13,6 +13,7 @@ import copy
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -60,6 +61,7 @@ def declared_live() -> dict:
         "agents": {"entries": {n: entry(n) for n in ROWS}},
         "tools": {"agentToAgent": {"enabled": True, "allow": list(ALLOW)}},
         "bindings": [{"agentId": "kit", "match": {"channel": "telegram"}}],
+        "_approvals": {"kit": copy.deepcopy(ROWS["kit"]["exec_grants"])},
     }
 
 
@@ -139,6 +141,7 @@ class Box:
             for c in self.openclaw()
             if c[:2] == ["config", "patch"]
             or c[:3] == ["approvals", "allowlist", "add"]
+            or c[:2] == ["approvals", "set"]
         ]
 
 
@@ -177,7 +180,7 @@ def test_apply_installs_the_repo_part_and_the_check_agrees(tmp_path):
     assert "lifekit:" not in (box.ws("reader") / "SOUL.md").read_text()
     assert mode(box.ws("learnclaw") / "learnharness-mirror") == "0750"
     cfg = box.get()
-    assert cfg["_approvals"] == {"reader": [DOOR]}
+    assert cfg["_approvals"] == {"kit": ROWS["kit"]["exec_grants"], "reader": [DOOR]}
     assert cfg["tools"]["agentToAgent"]["allow"] == ALLOW
     # Kit, finance and career have no repo-owned workspace files.
     assert list(box.ws("kit").iterdir()) == []
@@ -274,7 +277,7 @@ def test_a_named_agent_with_no_live_entry_is_exit_5(tmp_path, unset_phrase):
     assert r.returncode == 1 and "no live entry: apply" in line(r.stdout, "reader")
     # apply grants nothing to an agent that is not here
     assert box.run("apply", "--no-check", **env).returncode == 0
-    assert "_approvals" not in box.get()
+    assert box.get()["_approvals"] == {"kit": ROWS["kit"]["exec_grants"]}
 
 
 def test_an_undeclared_name_is_exit_2(tmp_path):
@@ -313,7 +316,7 @@ def test_a_channel_binding_on_the_reader_is_drift_and_gets_no_command(tmp_path):
         r.stdout, "reader"
     )
     assert box.run("apply", "--no-check").returncode == 4
-    assert "_approvals" not in box.get()
+    assert box.get()["_approvals"] == {"kit": ROWS["kit"]["exec_grants"]}
 
 
 def test_kits_binding_is_not_drift(tmp_path):
@@ -360,6 +363,194 @@ def test_an_extra_allowlisted_command_is_drift_with_the_remove_hint(tmp_path):
         in line(r.stdout, "reader")
     )
     assert box.get()["_approvals"]["reader"] == [DOOR, "/usr/bin/python3"]
+
+
+# --- Kit asks the owner on a miss (SCR-131 approvals, CORE rule 8) -------------
+
+
+KIT_CRON = REPO / "scripts/tests/fixtures/kit-cron-commands.txt"
+
+
+def kit_cron_commands() -> list[str]:
+    """The commands Kit's cron prompts run: the live ones in the fixture and every
+    `python3|node <path>` the repo's prompt fragments name."""
+    found = {
+        ln
+        for ln in KIT_CRON.read_text().splitlines()
+        if ln.strip() and not ln.startswith("#")
+    }
+    for f in (REPO / "scripts/cron/messages").rglob("*.md"):
+        found |= {
+            m.group(0)
+            for m in re.finditer(
+                r"\b(?:python3|node) /home/node/[^\s'\"`]+", f.read_text()
+            )
+        }
+    return sorted(found)
+
+
+def granted(command: str) -> bool:
+    """Whether Kit's grants cover the command as OpenClaw's allowlist reads it:
+    each shell segment's executable by name, its shell-split arguments joined by
+    one space. A redirect or heredoc is never analyzable, so it is not granted."""
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    segments: list[list[str]] = [[]]
+    for tok in lex:
+        if set(tok) <= set(";&|()<>"):
+            if set(tok) & set("<>"):
+                return False
+            segments.append([])
+        else:
+            segments[-1].append(tok)
+    return all(_segment_granted(seg) for seg in segments if seg)
+
+
+def _segment_granted(tokens: list[str]) -> bool:
+    exe, *args = tokens
+    return any(
+        g["pattern"] == exe and re.search(g["argPattern"], " ".join(args))
+        for g in ROWS["kit"]["exec_grants"]
+    )
+
+
+def test_kit_asks_on_a_miss_and_its_scheduled_commands_stay_granted():
+    assert entry("kit")["tools"]["exec"] == {"mode": "ask"}
+    cmds = kit_cron_commands()
+    assert len(cmds) >= 12  # a regex gone stale finds none
+    for command in cmds:
+        assert granted(command), command
+
+
+def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_read():
+    # OpenClaw's allowlist mode always sends a heredoc or redirect for approval,
+    # and a cron run's approval is denied (docs/runbook.md, "Kit's exec asks").
+    for f in (REPO / "scripts/cron/messages").rglob("*.md"):
+        text = f.read_text().replace("<<<MAIL-SECTION", "")
+        assert not re.search(r"<<-?\s*'?[A-Z_]+'?\s*\(newline\)", text), f
+        assert not re.search(r"<<'", text), f
+        assert not re.search(r"\s2?>>?\s*/", text), f
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 /tmp/evil.py",
+        "python3 /home/node/.openclaw/gates/../../../tmp/x.py",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/../../../x.py",
+        "python3 /home/node/.openclaw/gates/watch-list/watch.py.sh",
+        "python3 /home/node/.openclaw/gates/watch-list/watch.py; rm x",
+        "bash /home/node/.openclaw/gates/watch-list/watch.py",
+        "node /home/node/.openclaw/agents/kit/workspace/skills/x/../../y.js",
+        "openclaw cron runs 64e7272e-b6d3-482f-a9de-00fe796cfbb9 --limit 1 --sort desc --json --token x",
+        "openclaw cron remove 64e7272e-b6d3-482f-a9de-00fe796cfbb9",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video_eval.py",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/new-skill/written_by_kit.py",
+        "node /home/node/.openclaw/agents/kit/workspace/skills/new-skill/index.js",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py/../../x.py",
+        "summarize /home/node/.openclaw/openclaw.json",
+        "summarize file:///etc/passwd",
+        "summarize http://169.254.169.254/latest/meta-data/",
+        "summarize http://localhost:18789/",
+        "summarize http://localhost.localdomain/",
+        "summarize http://127.0.0.1:18789/",
+        "summarize http://2130706433/",
+        "summarize http://0x7f.0.0.1/",
+        "summarize http://[::1]:18789/",
+        "summarize http://openclaw-gateway:18789/",
+        "summarize http://user@169.254.169.254/",
+        "summarize http://host.docker.internal:18081/",
+        "summarize http://HOST.DOCKER.INTERNAL:18081/",
+        "summarize http://METADATA.GOOGLE.INTERNAL/computeMetadata/v1/",
+        "summarize http://gateway.docker.internal/",
+        "summarize http://metadata.google.internal/computeMetadata/v1/",
+        "summarize -",
+        "clawhub install some-skill",
+        "clawhub publish ./skill",
+        "gh api -X DELETE repos/lifekit-hq/lifekit-stack",
+        "gh pr merge 1",
+        "gh pr comment 1 -b hi",
+        "gh issue create -t x",
+        "gh repo delete lifekit-hq/lifekit-stack",
+        "gh pr view 1; rm x",
+        "python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py --days 3; rm x",
+        "python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py > /home/node/.openclaw/openclaw.json",
+        "gh pr merge 1",
+        "grep x /etc/passwd",
+        "grep -r x /home/node/.openclaw /home/node/memory/domains/health.md",
+        "grep -a . /proc/1/environ /home/node/memory/domains/health.md",
+    ],
+)
+def test_a_grant_does_not_cover_an_off_list_command(command):
+    assert not granted(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "summarize https://example.com/opening-hours",
+        "summarize https://www.youtube.com/watch?v=abc123 --length short",
+        "summarize http://example.com:8080/page?x=1#top",
+        'python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/wger.py meal-log \'[{"name":"Oats","kcal":350}]\'',
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py list",
+        'python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py open --ask "Book the table?"',
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py close abc123",
+        "clawhub search calendar sync",
+        "gh pr list -R lifekit-hq/lifekit-stack --state open",
+        "gh pr view 1143 -R lifekit-hq/lifekit-stack --json title,state",
+        "gh issue list -R lifekit-hq/lifekit-stack",
+        "gh run view 123456 -R lifekit-hq/lifekit-stack",
+        "gh repo view lifekit-hq/lifekit",
+        "gh search issues openclaw approvals --limit 5",
+    ],
+)
+def test_the_routine_reads_the_owner_chose_run_unasked(command):
+    # The owner's choice on the review of this change: summarize on a web
+    # address, ClawHub search and read-only gh are not worth a tap each.
+    assert granted(command)
+
+
+def test_a_kit_with_neither_grants_nor_the_ask_policy_gets_the_grants_first(tmp_path):
+    box = Box(tmp_path)
+    box.edit(lambda c: c["agents"]["entries"]["kit"]["tools"].pop("exec"))
+    box.edit(lambda c: c["_approvals"].pop("kit"))
+    r = box.run("--check")
+    assert r.returncode == 1
+    assert "exec grants missing: python3" in line(r.stdout, "kit")
+    assert 'tools.exec.mode=null, shipped "ask"' in line(r.stdout, "kit")
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    order = [c[:2] for c in box.writes()]
+    assert order.index(["approvals", "set"]) < order.index(["config", "patch"])
+    assert box.get()["agents"]["entries"]["kit"]["tools"]["exec"] == {"mode": "ask"}
+    assert box.get()["_approvals"]["kit"] == ROWS["kit"]["exec_grants"]
+    before = len(box.writes())
+    assert box.run("apply").returncode == 0
+    assert [c[:2] for c in box.writes()[before:]] == [["approvals", "allowlist"]]
+
+
+def test_a_grant_that_cannot_be_set_leaves_kit_on_its_old_policy(tmp_path):
+    box = Box(tmp_path)
+    box.edit(lambda c: c["agents"]["entries"]["kit"]["tools"].pop("exec"))
+    box.edit(lambda c: c["_approvals"].pop("kit"))
+    r = box.run("apply", FAKE_SET_FAIL="1")
+    assert r.returncode == 4 and "kit: exec grants not set" in r.stderr
+    assert "exec" not in box.get()["agents"]["entries"]["kit"]["tools"]
+
+
+def test_what_the_owner_allows_always_is_not_drift_and_survives_apply(tmp_path):
+    box = Box(tmp_path)
+    extra = {
+        "pattern": "/usr/bin/gh",
+        "argPattern": "sha256:argv:x",
+        "source": "allow-always",
+    }
+    box.edit(lambda c: c["_approvals"]["kit"].append(extra))
+    assert box.run("--check", "kit").returncode == 0
+    box.edit(lambda c: c["_approvals"]["kit"].pop(0))
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert extra in box.get()["_approvals"]["kit"]
 
 
 # --- agent-to-agent -----------------------------------------------------------
@@ -493,7 +684,10 @@ def test_the_reader_never_joins_the_allow_list_and_a_send_to_it_is_cut(tmp_path)
     r = box.run("apply")
     # the send is converged first, so the door command still goes in
     assert r.returncode == 0, r.stdout + r.stderr
-    assert sends(box)["reader"] == [] and box.get()["_approvals"] == {"reader": [DOOR]}
+    assert sends(box)["reader"] == [] and box.get()["_approvals"] == {
+        "kit": ROWS["kit"]["exec_grants"],
+        "reader": [DOOR],
+    }
     assert "reader" not in box.get()["tools"]["agentToAgent"]["allow"]
 
 

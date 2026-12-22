@@ -5,7 +5,9 @@
                       --origin main|telegram|a2a:<agent>|subagent
                       [--context URL] [--opened YYYY-MM-DD]
     needs_you.py close --id ID --answer TEXT [--closed YYYY-MM-DD]
-    needs_you.py reply  < one JSON object on stdin: opens a mail-reply decision
+    needs_you.py reply [--json OBJECT]
+                        one JSON object (the argument, else stdin): opens a
+                        mail-reply decision
     needs_you.py list   the open decisions, as JSON
 
 The ledger is two files in NEEDS_YOU_DIR (default: `needs-you/` in the agent
@@ -184,18 +186,19 @@ def _one_line(value, field: str, limit: int) -> str:
 
 
 def cmd_reply(args: argparse.Namespace) -> dict:
-    """Open `reply-<message id>` from one JSON object on stdin.
+    """Open `reply-<message id>` from one JSON object (--json, else stdin).
 
     The digest turn builds this from untrusted mail text, so nothing in it
     reaches a shell: the ids and the address are validated here, and the id is
     refused when it was ever opened, open or closed, so a mail is proposed once.
     """
+    source = "--json" if args.json is not None else "stdin"
     try:
-        data = json.loads(sys.stdin.read())
+        data = json.loads(sys.stdin.read() if args.json is None else args.json)
     except json.JSONDecodeError as exc:
-        raise LedgerError(f"stdin is not valid JSON ({exc.msg})")
+        raise LedgerError(f"{source} is not valid JSON ({exc.msg})")
     if not isinstance(data, dict):
-        raise LedgerError("stdin must be one JSON object")
+        raise LedgerError(f"{source} must be one JSON object")
     msg = str(data.get("message_id", "")).lower()
     thread = str(data.get("thread_id", "")).lower()
     address = str(data.get("address", ""))
@@ -283,7 +286,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--id", required=True)
     c.add_argument("--answer", required=True)
     c.add_argument("--closed")
-    sub.add_parser("reply", help="open a mail-reply decision from JSON on stdin")
+    r = sub.add_parser("reply", help="open a mail-reply decision from one JSON object")
+    r.add_argument("--json", help="the object; stdin when absent")
     sub.add_parser("list", help="print the open decisions as JSON")
     args = p.parse_args(argv)
     try:

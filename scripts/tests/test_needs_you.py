@@ -360,6 +360,42 @@ def test_reply_opens_a_send_skip_entry_and_keeps_shell_text_inert(tmp_path):
     assert not (tmp_path / "pwned").exists()
 
 
+def test_reply_takes_the_object_as_an_argument_too(tmp_path):
+    # A cron run cannot get a heredoc approved (OpenClaw always asks for one and
+    # a cron ask is denied), so the digest passes `reply --json '<object>'`.
+    payload = json.dumps(dict(REPLY, subject="Ana's lease"), ensure_ascii=True)
+    env = dict(os.environ, NEEDS_YOU_DIR=str(tmp_path / "needs-you"))
+    p = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "reply",
+            "--json",
+            payload.replace("'", "\\u0027"),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+    )
+    assert p.returncode == 0, p.stdout + p.stderr
+    (e,) = json.loads((tmp_path / "needs-you/open.json").read_text())
+    assert e["ask"].startswith("Reply to Ana — Ana's lease?")
+
+
+def test_a_reply_object_that_is_not_json_names_the_argument(tmp_path):
+    env = dict(os.environ, NEEDS_YOU_DIR=str(tmp_path / "needs-you"))
+    p = subprocess.run(
+        [sys.executable, str(SCRIPT), "reply", "--json", "{nope"],
+        env=env,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert p.returncode != 0 and "--json is not valid JSON" in p.stdout
+
+
 @pytest.mark.parametrize(
     "change",
     [

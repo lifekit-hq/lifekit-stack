@@ -93,7 +93,7 @@ owner.
 ## Mail replies
 
 The digest run opens one entry per mail the reader marked as needing the owner,
-with `needs_you.py reply` (one JSON object on stdin; the script validates the ids
+with `needs_you.py reply` (one JSON object, `--json '<object>'` or stdin; the script validates the ids
 and the address and refuses a mail it already proposed): id `reply-<message id>`,
 the ask `Reply to <sender> — <subject>? Proposed reply: <lines separated by //>`,
 options `Send` and `Skip`, and a context `ref: msg=<id> thread=<id> to=<address>`

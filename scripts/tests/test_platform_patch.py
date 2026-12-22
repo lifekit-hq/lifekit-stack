@@ -485,3 +485,15 @@ def test_code_safety_suppressions_pin_name_and_count():
         assert re.fullmatch(
             r"found [1-9][0-9]* critical issue\(s\)", e.get("detailIncludes", "")
         ), e
+
+
+def test_exec_approvals_reach_the_owner_on_telegram_only():
+    # SCR-131 approvals: Kit's off-list exec commands ask on Telegram and the
+    # owner is the only approver. The id is the gateway's own env var, never a
+    # literal personal id in git, and the compose file must hand it over.
+    ea = PATCH["channels"]["telegram"]["execApprovals"]
+    assert ea["enabled"] is True
+    assert ea["approvers"] == ["${LIFEKIT_TELEGRAM_CHAT}"]
+    assert ea["target"] == "dm"
+    for name in ("openclaw-gateway", "openclaw-cli"):
+        assert "LIFEKIT_TELEGRAM_CHAT" in compose_services()[name]["environment"], name
