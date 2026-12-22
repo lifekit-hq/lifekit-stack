@@ -282,7 +282,7 @@ grep Trust`; it must read `reason=trusted-official`.
 
 Kit's tool list is `defaults/agents/kit/agent.json` (`tools.profile: coding` plus `tools.alsoAllow`
 of the groups `group:ui`, `group:nodes`, `group:web`, `group:media` and `group:messaging`, and four
-file-transfer tools, `file_intake` and `agents_list`, which no group covers). `group:ui` carries `browser`, `canvas`
+file-transfer tools, `file_intake`, `agents_list` and `intent`, the standing-intents plugin's tool, which no group covers and the coding profile leaves out). `group:ui` carries `browser`, `canvas`
 and the dashboard widgets, `group:nodes` carries `nodes` and `computer`. There is no hand-kept list of
 tool names for Kit; `tools.fs.workspaceOnly` stays on. `bash scripts/check-agent-declarations.sh`
 compares the file with live on every deploy.
