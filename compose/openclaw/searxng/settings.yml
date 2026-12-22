@@ -34,6 +34,16 @@ search:
     - html
     - json
 
+outgoing:
+  # Upstream's 3.0 s engine limit is too tight for a search that follows a long
+  # idle: SearXNG's memory sits in swap and its connections are closed, and
+  # Google CSE took 2.5-2.9 s on a restarted, swapped instance (0.4 s warm).
+  # Engines still at the limit left Bing's empty answer standing, and the
+  # searxng plugin throws on empty results plus an unresponsive engine, which
+  # Kit saw as provider_error. The HTTP request timeout follows this value;
+  # the plugin itself waits 20 s.
+  request_timeout: 8.0
+
 engines:
   # Google's CSE engine is upstream's one default web engine left once
   # DuckDuckGo goes. Bing and Yahoo answer this host too, so search keeps

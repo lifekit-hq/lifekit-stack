@@ -248,6 +248,15 @@ or stored secret and about 100 MiB of RAM.
   `http:///go/v1/...` links (searxng/searxng#6967) and it rate-limits this host
   after a few queries. The bot limiter and image proxy are off: the instance
   is reachable from the gateway only.
+- **Engine timeout.** `outgoing.request_timeout` is 8 s, not upstream's 3 s.
+  After a long idle SearXNG's memory is in swap and its connections are
+  closed, so the first search's engines ran at the 3 s limit and the plugin
+  threw (empty results plus an unresponsive engine). A search with a hung
+  engine now waits up to 8 s; the plugin waits 20 s.
+- **A `provider_error` from `searxng`.** The gateway logs only the generic
+  error. Read the reason in `docker logs openclaw-searxng-1` (`engine timeout`
+  lines) and SearXNG's `/stats/errors`
+  (`docker exec openclaw-searxng-1 wget -qO- http://127.0.0.1:8080/stats/errors`).
 - **Secret.** SearXNG refuses upstream's placeholder `secret_key`; the
   service's entrypoint generates a fresh one at every start, so none is stored.
 - **Upkeep.** Upstream publishes a dated image tag per build and Dependabot
