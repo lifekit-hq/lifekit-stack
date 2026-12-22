@@ -550,7 +550,9 @@ The firewall step is safe to run first; the ruleset only names an interface that
 `browser.defaultProfile`, `browser.profiles.container` and `browser.ssrfPolicy` in place, pointing
 the browser tool at a container that is gone. Remove them in the same change by setting each to
 `null` in the patch, or run `openclaw config unset` for the three keys in the gateway container. The
-browser container, its network and the firewall rule can stay or go.
+browser container, its network and the firewall rule can stay or go. The gateway entrypoint no longer
+clears stale Chromium profile locks, so a return to a local Chromium also brings back that cleanup
+(commit `479ccc5`): without it, a lock left by the previous container stops the browser (#1035).
 
 **Checks after a deploy.** `openclaw browser --json open https://example.com/` returns a tab and
 `browser snapshot` shows the page text; `docker exec openclaw-openclaw-browser-1 curl -s -m 5 -o /dev/null
