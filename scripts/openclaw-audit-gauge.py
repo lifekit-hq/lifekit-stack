@@ -100,12 +100,18 @@ def main(argv: list[str]) -> int:
         where = verdict.mask(
             f"{verdict.relative(str(f.get('file', '')))}:{f.get('jsonPath', '')}"
         )
-        print(f"openclaw-audit-gauge: not accepted: [{f.get('code')}] {where}", file=sys.stderr)
+        print(
+            f"openclaw-audit-gauge: not accepted: [{f.get('code')}] {where}",
+            file=sys.stderr,
+        )
     for f in accepted:
         where = verdict.mask(
             f"{verdict.relative(str(f.get('file', '')))}:{f.get('jsonPath', '')}"
         )
-        print(f"openclaw-audit-gauge: accepted: [{f.get('code')}] {where}", file=sys.stderr)
+        print(
+            f"openclaw-audit-gauge: accepted: [{f.get('code')}] {where}",
+            file=sys.stderr,
+        )
     print("\n".join(out))
     return 0
 

@@ -52,7 +52,13 @@ def run(tmp_path, security, secrets, prefix=""):
     (tmp_path / "security.json").write_text(prefix + json.dumps(security))
     (tmp_path / "secrets.json").write_text(json.dumps(secrets))
     return subprocess.run(
-        [sys.executable, "-I", str(GAUGE), str(tmp_path / "security.json"), str(tmp_path / "secrets.json")],
+        [
+            sys.executable,
+            "-I",
+            str(GAUGE),
+            str(tmp_path / "security.json"),
+            str(tmp_path / "secrets.json"),
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -87,7 +93,11 @@ def test_a_clean_audit_with_accepted_findings_reports_zero_unaccepted(tmp_path):
 
 
 def test_an_added_critical_finding_is_counted_and_named(tmp_path):
-    proc = run(tmp_path, report([TRUSTED_PROXY, WARN], suppressed=[INTAKE_DOOR]), {"findings": []})
+    proc = run(
+        tmp_path,
+        report([TRUSTED_PROXY, WARN], suppressed=[INTAKE_DOOR]),
+        {"findings": []},
+    )
     assert values(proc)["lifekit_openclaw_audit_critical_count"] == 1
     assert (
         'lifekit_openclaw_audit_critical{check_id="gateway.trusted_proxy_auth",'
@@ -100,7 +110,10 @@ def test_a_new_plaintext_key_is_not_accepted_and_its_path_is_logged(tmp_path):
     got = values(proc)
     assert got["lifekit_openclaw_audit_secrets_unaccepted_count"] == 1
     assert got["lifekit_openclaw_audit_secrets_accepted_count"] == 1
-    assert "agents/finance/agent/openclaw-agent.sqlite:profiles.anthropic:default.key" in proc.stderr
+    assert (
+        "agents/finance/agent/openclaw-agent.sqlite:profiles.anthropic:default.key"
+        in proc.stderr
+    )
 
 
 def test_an_account_address_never_reaches_the_output(tmp_path):
@@ -110,7 +123,12 @@ def test_an_account_address_never_reaches_the_output(tmp_path):
 
 
 def test_cli_log_lines_before_the_json_are_skipped(tmp_path):
-    proc = run(tmp_path, report([INTAKE_DOOR]), {"findings": []}, prefix='{"level":"warn","message":"x"}\n')
+    proc = run(
+        tmp_path,
+        report([INTAKE_DOOR]),
+        {"findings": []},
+        prefix='{"level":"warn","message":"x"}\n',
+    )
     assert values(proc)["lifekit_openclaw_audit_critical_count"] == 1
 
 
@@ -118,7 +136,13 @@ def test_an_unreadable_report_exits_2_and_writes_no_series(tmp_path):
     (tmp_path / "security.json").write_text("not json")
     (tmp_path / "secrets.json").write_text(json.dumps({"findings": []}))
     proc = subprocess.run(
-        [sys.executable, "-I", str(GAUGE), str(tmp_path / "security.json"), str(tmp_path / "secrets.json")],
+        [
+            sys.executable,
+            "-I",
+            str(GAUGE),
+            str(tmp_path / "security.json"),
+            str(tmp_path / "secrets.json"),
+        ],
         capture_output=True,
         text=True,
         check=False,
