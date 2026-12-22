@@ -6773,6 +6773,99 @@ the phone app, the sign-in callback) and asserts which router wins each. It
 evaluates the rules in Python, so it does not replace a throwaway Traefik with
 the real file for a change to the rule grammar.
 
+### Denys-PC as Kit's node (browser and desktop)
+
+Kit uses the owner's Windows PC as a paired node for two things the server
+cannot do: a browser profile where the owner is signed in to sites, and the
+signed-in desktop. The choice (PC while the owner uses it, not a server login
+vault, not kept awake) and its approval rule (CORE rule 8: whatever leaves the
+agents' own space asks first) were settled in the OpenClaw agents plan. The PC
+is offline when it is off, asleep or signed out; Kit then says so, keeps the
+ask and hands it to firstmate through `secondmate-relay` (Kit's `AGENTS.md`).
+
+**Install from npm, not the Store app.** The Microsoft Store `openclaw` alias
+forwards commands into an isolated desktop (IsolationSession), so `computer.act`
+and `screen.snapshot` would see a desktop the owner never sees. On the PC, in a
+normal (non-administrator) PowerShell, install the CLI from npm at the gateway's
+version (`npm install -g openclaw@<gateway version>`; `openclaw --version`
+matches `docker exec openclaw-openclaw-gateway-1 openclaw --version`) and check
+`Get-Command openclaw` resolves to the npm shim, not the Store alias. OpenClaw's
+own docs call a npm-installed node running as the interactive user an
+unsupported workaround for `computer.act` (the supported Windows Hub app does
+not implement it yet), which is why computer use comes last and is limited to
+named asks.
+
+**Run the node in the owner's session, started at logon, without administrator
+rights.** A Windows service runs in session 0 and cannot see the desktop. Run
+`openclaw node run` as the signed-in user from a per-user logon task (Task
+Scheduler, "Run only when user is logged on", trigger "At log on of <the owner>",
+no highest privileges) or a Startup-folder shortcut. `openclaw node install`
+also registers a per-user interactive task, and the docs say a non-elevated
+install falls back to a task or Startup shortcut that needs an interactive
+logon: use it, then confirm with `openclaw node status` that the task runs as
+the owner and not as a service.
+
+**Join through the edge's node route.** On the gateway run
+`openclaw devices join-code` and use the `https://<name>:18789/j/<code>` URL
+(see "Node host enrolment through the gateway edge"; the code is single use, so
+paste it once and never into a shared place). On the PC run
+`openclaw connect <join-url>` in the foreground first. Do not pass `--commands`:
+an explicit command allowlist also switches off computer use and plugin tools
+on the node. The limit is applied on the gateway instead (next point).
+
+**Approve the node with a limited command list.** The new node waits in
+`openclaw nodes pending`. Read the declared commands with `openclaw nodes
+describe --node <id>` and approve with `openclaw nodes approve <request id>`
+only when the list is `browser.proxy` and, once the desktop step below is
+reached, `computer.act` and `screen.snapshot`. Anything else the node
+advertises (`system.run`, camera, location, screen recording) is denied in
+`gateway.nodes.commands.deny`, so a later declaration cannot widen the grant.
+Then pin browser calls to this node with `gateway.nodes.browser.node` (its id
+from `nodes list`) in `compose/openclaw-gateway/platform.patch.json`.
+
+**Node exec approvals follow rule 8.** Kit does not need `system.run` on the PC.
+Set the node's own approvals to allowlist security with ask on a miss and
+`askFallback` deny (`openclaw approvals set --node <id> --file <file>`), with an
+empty allowlist, so any command a later change lets through still asks the
+owner in Telegram first and is refused when nobody answers. Read the effective
+policy with `openclaw approvals get --node <id>`.
+
+**The agents-only Chrome profile.** In Chrome on the PC create a new profile
+used only by the agents (not the owner's own profile), and in it run
+`openclaw browser extension install` and approve the OpenClaw extension; the
+extension pairs through the native host with no copied key. The built-in
+`chrome` browser profile drives tabs of that Chrome through the node, and works
+while the owner is away from the desk (`profile="chrome"` in Kit's calls).
+Verify with `openclaw browser extension setup --action verify --browser-profile
+chrome` and `openclaw browser --browser-profile chrome tabs`. The owner signs in
+to the sites Kit may use in that profile themselves: no agent types a password,
+card number or code. The old `fleet-chrome-profile` folder stays as it is until
+LIS-119 retires it.
+
+**Computer use, last.** Only after the browser works end to end: on the PC
+`openclaw plugins enable cua-computer`, then
+`openclaw doctor --lint --only cua-computer/driver-artifacts` (it must print
+`no findings`), restart `openclaw node run` from the owner's session, and approve
+the pairing update that adds `computer.act`. The plugin is already in
+`plugins.allow` in `platform.patch.json`. A failure here leaves the browser
+node working.
+
+**Kun's separate Windows account idea.** Running the node under its own
+standard Windows account keeps the agents' browser profile and files apart from
+the owner's. It does not give Kit the owner's apps: `computer.act` acts on the
+desktop of the session the node runs in, so a node under another account sees
+that account's desktop, apps and files, never the owner's open windows, and
+fast user switching keeps the owner's session running behind it. It fits the
+browser profile (agents-only already) but not "open an app on my PC and finish a
+task". The plan's answer was `pc`, so the node stays in the owner's session.
+If the answer ever becomes `pc-always`, keep the PC awake and signed in with
+Kun's headless skill (github.com/kunchenguid/headless); setting up automatic
+sign-in or a power plan needs an administrator, so it goes to the owner as a
+terminal command in a required action.
+
+**Done when** Kit names the signed-in account on one site through the `chrome`
+profile and finishes one short desktop action on the PC.
+
 ### Before the cutover
 
 Run these from the deployed checkout (`/srv/lifekit-stack`) after this
