@@ -335,7 +335,7 @@ def test_bot_tokens_are_sops_refs_or_dropped():
         ), name
 
 
-def test_google_workspace_mcp_exposes_send_as_its_only_write_tool():
+def test_google_workspace_mcp_exposes_send_and_manage_event_as_its_only_write_tools():
     svc = compose_services()["google-workspace-mcp"]
     env = svc["environment"]
     # A non-empty TOOLS puts --tools in the start command, and the server then
@@ -349,23 +349,28 @@ def test_google_workspace_mcp_exposes_send_as_its_only_write_tool():
     # env-file edit. Drive is read-only here: every fleet Drive write goes
     # through google-workspace-mcp-fleet.
     assert env["WORKSPACE_MCP_PERMISSIONS"] == (
-        "gmail:send drive:readonly calendar:readonly "
+        "gmail:send drive:readonly calendar:full "
         "docs:readonly sheets:readonly tasks:readonly"
     )
-    # The other write tools that gmail:send pulls in (cumulative levels).
+    # The write tools that gmail:send and calendar:full pull in (cumulative
+    # levels); manage_event is the one calendar writer left.
     assert env["WORKSPACE_MCP_DISABLED_TOOLS"].split(",") == [
         "draft_gmail_message",
         "manage_gmail_label",
         "modify_gmail_message_labels",
         "batch_modify_gmail_message_labels",
         "get_drive_shareable_link",
+        "create_calendar",
+        "manage_out_of_office",
+        "manage_focus_time",
     ]
-    # Nothing wider than send for Gmail, and no other service above readonly.
+    # Nothing wider than send for Gmail, full only for Calendar, and no other
+    # service above readonly.
     levels = dict(p.split(":") for p in env["WORKSPACE_MCP_PERMISSIONS"].split())
     assert levels == {
         "gmail": "send",
         "drive": "readonly",
-        "calendar": "readonly",
+        "calendar": "full",
         "docs": "readonly",
         "sheets": "readonly",
         "tasks": "readonly",

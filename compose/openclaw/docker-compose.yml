@@ -474,17 +474,24 @@ services:
       # the permission list itself.
       TOOLS: ""
       # gmail:send is cumulative (readonly + organize + drafts + send); every
-      # other service stays at readonly, Drive included: this is Kit's personal
-      # connector (the owner's account), and every fleet Drive write goes
-      # through google-workspace-mcp-fleet below. The wider level needs its
-      # one-time consent (docs/google-mcp-setup.md, "Widening the consent"); the
-      # token works with the older narrower config too.
-      WORKSPACE_MCP_PERMISSIONS: "gmail:send drive:readonly calendar:readonly docs:readonly sheets:readonly tasks:readonly"
-      # The server's ONLY write tool is send_gmail_message: the rest of what
-      # the gmail:send level exposes (draft, labels, modify, batch modify) is
-      # blocked by name, and block wins over the permission list. A send is
+      # other service stays at readonly, Drive included, except calendar:full:
+      # this is Kit's personal connector (the owner's account), and every fleet
+      # Drive write goes through google-workspace-mcp-fleet below. Calendar has
+      # only readonly|full, and full is manage_event, which creates, updates,
+      # deletes and answers invitations, so "create only" cannot be enforced
+      # here: the rule is Kit's (skills/needs-you/SKILL.md, "Appointments") and
+      # the `agent-calendar-write` alert pages on every call. The wider levels
+      # need their one-time consent (docs/google-mcp-setup.md, "Widening the
+      # consent"); the token works with the older narrower config too.
+      WORKSPACE_MCP_PERMISSIONS: "gmail:send drive:readonly calendar:full docs:readonly sheets:readonly tasks:readonly"
+      # The server's write tools are send_gmail_message and manage_event: the
+      # rest of what gmail:send and calendar:full expose (draft, labels, modify,
+      # batch modify; create_calendar, manage_out_of_office, manage_focus_time)
+      # is blocked by name, and block wins over the permission list. A send is
       # logged as `[send_gmail_message] Invoked.`, which the `agent-mail-sent`
-      # alert (grafana provisioning/alerting/rules-agent-mail.yml) pages on.
+      # alert (grafana provisioning/alerting/rules-agent-mail.yml) pages on;
+      # every manage_event action is logged under its own name and the
+      # `agent-calendar-write` alert (rules-agent-calendar.yml) pages on each.
       # Once upstream ships the recipient allowlist (WORKSPACE_ALLOWED_RECIPIENTS,
       # taylorwilsdon/google_workspace_mcp#1078, unmerged at 2.1.0), set it here
       # as a literal too: until then a prompt-injected agent can send anywhere.
@@ -493,7 +500,8 @@ services:
       # get_drive_shareable_link: the server still lists it at drive:readonly,
       # so it is blocked by name to keep Kit's surface free of sharing tools.
       WORKSPACE_MCP_DISABLED_TOOLS: "draft_gmail_message,manage_gmail_label,modify_gmail_message_labels,\
-        batch_modify_gmail_message_labels,get_drive_shareable_link"
+        batch_modify_gmail_message_labels,get_drive_shareable_link,create_calendar,\
+        manage_out_of_office,manage_focus_time"
       # 2.x binds 127.0.0.1 by default for the legacy (non-OAuth 2.1) HTTP
       # mode; the gateway reaches us over the compose network, so bind all
       # interfaces. Still internal-only: no `ports:` mapping below.

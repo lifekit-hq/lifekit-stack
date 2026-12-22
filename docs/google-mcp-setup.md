@@ -8,7 +8,7 @@ client, refresh token and credentials directory:
 | --- | --- | --- |
 | Compose service | `google-workspace-mcp` | `google-workspace-mcp-fleet` |
 | Signs in as | the owner's personal Google account | the fleet Gmail account |
-| Reach | Gmail (read and send), Calendar, Docs, Sheets, Tasks and Drive, all read-only except `send_gmail_message` | Drive only; create only (`create_drive_folder`, `create_drive_file`) |
+| Reach | Gmail (read and send), Calendar (read and write), Docs, Sheets, Tasks and Drive, all read-only except `send_gmail_message` and `manage_event` | Drive only; create only (`create_drive_folder`, `create_drive_file`) |
 | Cloud project and client | the owner's (`GOOGLE_OAUTH_CLIENT_*`, `USER_GOOGLE_EMAIL`) | the fleet's own (`FLEET_GOOGLE_OAUTH_CLIENT_*`, `FLEET_GOOGLE_EMAIL`) |
 | Token store | `/srv/google-workspace-mcp/credentials/` | `/srv/google-workspace-mcp-fleet/credentials/` |
 | Internal URL | `http://google-workspace-mcp:8000/mcp/` | `http://google-workspace-mcp-fleet:8000/mcp/` |
@@ -63,13 +63,14 @@ Tasks) needs these six:
 permissions.)
 
 Kit's compose service sets the tool surface with literals, not env values:
-`WORKSPACE_MCP_PERMISSIONS` is `gmail:send` plus `readonly` for Drive, Calendar,
-Docs, Sheets and Tasks, and `WORKSPACE_MCP_DISABLED_TOOLS` removes the other
-write tools the Gmail `send` level pulls in: `draft_gmail_message`,
+`WORKSPACE_MCP_PERMISSIONS` is `gmail:send` and `calendar:full` plus `readonly` for
+Drive, Docs, Sheets and Tasks, and `WORKSPACE_MCP_DISABLED_TOOLS` removes the other
+write tools the Gmail `send` and Calendar `full` levels pull in: `draft_gmail_message`,
 `manage_gmail_label`, `modify_gmail_message_labels`,
-`batch_modify_gmail_message_labels`, plus `get_drive_shareable_link`, which the
-server still lists at `drive:readonly`. The block-by-name list wins over the
-permission list, so the only tool that writes anywhere is `send_gmail_message`.
+`batch_modify_gmail_message_labels`, `create_calendar`, `manage_out_of_office` and
+`manage_focus_time`, plus `get_drive_shareable_link`, which the server still lists
+at `drive:readonly`. The block-by-name list wins over the permission list, so the
+only tools that write anywhere are `send_gmail_message` and `manage_event`.
 Kit's connector is read-only for Drive on purpose: every Drive write is the fleet
 connector's (below). This is the guard that binds: per-agent tool allow and deny
 lists are not enforced under the claude-cli runtime. `TOOLS` stays an empty
@@ -78,6 +79,15 @@ then ignores permissions (full mode); `WORKSPACE_MCP_TOOLS` is no longer read.
 Every call is logged and send pings the owner through the `agent-mail-sent`
 Grafana alert
 (`compose/observability/grafana/provisioning/alerting/rules-agent-mail.yml`).
+
+Calendar has only two levels, `readonly` and `full`, and `full` is `manage_event`:
+one tool that creates, updates, deletes and answers invitations, so create-only
+cannot be enforced here. What holds instead: Kit adds an event only after the
+owner's yes on a digest entry and only as a create (`skills/needs-you/SKILL.md`,
+"Appointments"), and the `agent-calendar-write` alert
+(`.../alerting/rules-agent-calendar.yml`) pages on every action, matching the line
+each one logs (`create_event`, `modify_event`, `delete_event`, `rsvp_event`; the
+pinned image logs no `manage_event` line).
 To change the surface, change the literals in `compose/openclaw/docker-compose.yml`
 in a reviewed PR. When upstream ships `WORKSPACE_ALLOWED_RECIPIENTS`
 ([taylorwilsdon/google_workspace_mcp#1078](https://github.com/taylorwilsdon/google_workspace_mcp/pull/1078),
@@ -100,6 +110,12 @@ from a read-only consent cannot send. Order matters:
    it after the compose change is live. Then check the granted scopes include
    `gmail.send`.
 
+Calendar needs the same widening: after the compose change is live, redo step 6
+with `calendar:full` in place of `calendar:readonly` (the sign-in then asks for
+the `calendar` and `calendar.events` scopes) and copy the token as in step 7. Until
+then the connector keeps working read-only and a `manage_event` create is refused
+by Google. Check the granted scopes include `calendar.events`.
+
 ### Drive consent moved to the fleet connector
 
 Until 2026-11-08 Kit's connector held the full Drive level so the document door
@@ -110,7 +126,7 @@ that Kit's connector already holds with the wider Drive scope keeps working at
 the narrower config and no new consent is needed to go down. To be thorough,
 revoke the app's access on the owner's Google account third-party access page
 and redo step 6 with the narrower flag
-(`--permissions gmail:send drive:readonly calendar:readonly docs:readonly sheets:readonly tasks:readonly`).
+(`--permissions gmail:send drive:readonly calendar:full docs:readonly sheets:readonly tasks:readonly`).
 
 ## 3. Configure the OAuth consent screen
 
@@ -194,7 +210,7 @@ export GOOGLE_OAUTH_CLIENT_SECRET=...
 export USER_GOOGLE_EMAIL=you@example.com
 export OAUTHLIB_INSECURE_TRANSPORT=1   # needed for http://localhost callback
 uvx workspace-mcp --transport streamable-http --single-user \
-    --permissions gmail:send drive:readonly calendar:readonly \
+    --permissions gmail:send drive:readonly calendar:full \
     docs:readonly sheets:readonly tasks:readonly
 ```
 

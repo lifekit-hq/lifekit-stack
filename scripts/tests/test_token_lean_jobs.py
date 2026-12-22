@@ -108,3 +108,21 @@ def test_digest_hides_a_reply_entrys_mail_ids_only(tmp_path):
         "- Reply to Ana - Lease? Proposed reply: Yes, Friday works. | options: A) Send B) Skip",
         "- other | context: see http://c ref: 1 | options: A) x B) y",
     ]
+
+
+@pytestmark_node
+def test_digest_hides_an_appointment_entrys_mail_ids_only(tmp_path):
+    ledger = [
+        {
+            "id": "appt-18f3a0b1c2d3e4f5",
+            "ask": "Add to your calendar: Dentist, Mon 28 Dec 2026 10:30-11:30 Europe/Dublin?",
+            "options": ["Add", "Skip"],
+            "context": "ref: msg=18f3a0b1c2d3e4f5 start=2026-12-28T10:30 end=2026-12-28T11:30 tz=Europe/Dublin",
+            "opened": "2026-12-21",
+        },
+    ]
+    r = run_digest(tmp_path, ledger)
+    assert r.stdout.splitlines() == [
+        "ledger: 1 open, oldest first",
+        "- Add to your calendar: Dentist, Mon 28 Dec 2026 10:30-11:30 Europe/Dublin? | options: A) Add B) Skip",
+    ]

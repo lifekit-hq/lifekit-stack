@@ -2067,6 +2067,21 @@ the `agent-mail-sent` alert pages on every send. A mail that needs a fact the su
 The deploy only runs `reconcile.py --check`: after merge, run `python3 scripts/cron/reconcile.py apply`
 as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts onto the live rows.
 
+**Appointments.** The reader adds a line `Appointment: <title>, <when> [appt <message id> <start> <end>]`
+(Europe/Dublin, an end the mail lacks is one hour on) for each mail that names a date and clock time, and the
+digest lists it in its mail section. The digest turn passes each such line to `needs_you.py appointment`
+(JSON on stdin behind a quoted heredoc, ids and times validated, a mail proposed once) and the ledger gets
+`appt-<message id>` with the options `Add` and `Skip`. Only after the owner's yes in Kit's main session does Kit
+read the message, check it against the entry and call `manage_event` with `action: create` on the primary
+calendar, with no guests and `send_updates: none` (`skills/needs-you/SKILL.md`, "Appointments"). Kit's connector is
+at `calendar:full`, the only writing level, and that level also updates, deletes and answers invitations, so
+create-only is Kit's rule and not the connector's: `create_calendar`, `manage_out_of_office` and
+`manage_focus_time` are blocked by name, and the critical `agent-calendar-write` alert pages on every create,
+update, delete or invitation answer (`rules-agent-calendar.yml`; the pinned image logs the action's own name, not
+`manage_event`). Operator steps after merge: redo the Google consent with `calendar:full` (`docs/google-mcp-setup.md`,
+"Widening the consent"), then run `python3 scripts/cron/reconcile.py apply` as `lifekit` for the new reader and
+digest prompts. Until the consent is in, an Add fails at Google, nothing is created, and Kit says so.
+
 Operator steps, once per host. None of them restarts the gateway:
 
 1. **Let kit's main session have `ask_user`.** The global `tools.allow` list is host

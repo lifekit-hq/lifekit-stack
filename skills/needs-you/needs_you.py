@@ -8,6 +8,8 @@
     needs_you.py reply [--json OBJECT]
                         one JSON object (the argument, else stdin): opens a
                         mail-reply decision
+    needs_you.py appointment [--json OBJECT]
+                        the same for a calendar-add decision
     needs_you.py list   the open decisions, as JSON
 
 The ledger is two files in NEEDS_YOU_DIR (default: `needs-you/` in the agent
@@ -185,13 +187,7 @@ def _one_line(value, field: str, limit: int) -> str:
     return " ".join(value.split())[:limit]
 
 
-def cmd_reply(args: argparse.Namespace) -> dict:
-    """Open `reply-<message id>` from one JSON object (--json, else stdin).
-
-    The digest turn builds this from untrusted mail text, so nothing in it
-    reaches a shell: the ids and the address are validated here, and the id is
-    refused when it was ever opened, open or closed, so a mail is proposed once.
-    """
+def _read_object(args: argparse.Namespace) -> dict:
     source = "--json" if args.json is not None else "stdin"
     try:
         data = json.loads(sys.stdin.read() if args.json is None else args.json)
@@ -199,6 +195,37 @@ def cmd_reply(args: argparse.Namespace) -> dict:
         raise LedgerError(f"{source} is not valid JSON ({exc.msg})")
     if not isinstance(data, dict):
         raise LedgerError(f"{source} must be one JSON object")
+    return data
+
+
+def _propose_once(entry: dict, op: str) -> dict:
+    """Append a mail-derived entry unless its id was ever opened, open or closed.
+
+    The one place that keeps a mail from being proposed twice.
+    """
+    d = ledger_dir()
+    with Locked(d):
+        entries = read_open(d / "open.json")
+        if any(e.get("id") == entry["id"] for e in entries) or any(
+            c.get("id") == entry["id"] for c in closed_lines(d / "closed.jsonl")
+        ):
+            raise LedgerError(
+                f"id '{entry['id']}' was already proposed; nothing was written"
+            )
+        entries.append(entry)
+        write_open(d / "open.json", entries)
+        count = len(read_open(d / "open.json"))
+    return {"ok": True, "op": op, "id": entry["id"], "open": count, "ledger": str(d)}
+
+
+def cmd_reply(args: argparse.Namespace) -> dict:
+    """Open `reply-<message id>` from one JSON object (--json, else stdin).
+
+    The digest turn builds this from untrusted mail text, so nothing in it
+    reaches a shell: the ids and the address are validated here, and the id is
+    refused when it was ever opened, open or closed, so a mail is proposed once.
+    """
+    data = _read_object(args)
     msg = str(data.get("message_id", "")).lower()
     thread = str(data.get("thread_id", "")).lower()
     address = str(data.get("address", ""))
@@ -209,30 +236,70 @@ def cmd_reply(args: argparse.Namespace) -> dict:
     sender = _one_line(data.get("sender"), "sender", 80)
     subject = _one_line(data.get("subject"), "subject", 120)
     proposed = _one_line(data.get("proposed"), "proposed", 600)
-    entry_id = f"reply-{msg}"
-    d = ledger_dir()
-    with Locked(d):
-        entries = read_open(d / "open.json")
-        if any(e.get("id") == entry_id for e in entries) or any(
-            c.get("id") == entry_id for c in closed_lines(d / "closed.jsonl")
-        ):
-            raise LedgerError(
-                f"id '{entry_id}' was already proposed; nothing was written"
-            )
-        entries.append(
-            {
-                "id": entry_id,
-                # The mail gate lets a reply go only to an address its ask names.
-                "ask": f"Reply to {sender} <{address}> — {subject}? Proposed reply: {proposed}",
-                "options": ["Send", "Skip"],
-                "origin": "main",
-                "context": f"ref: msg={msg} thread={thread} to={address}",
-                "opened": today(),
-            }
-        )
-        write_open(d / "open.json", entries)
-        count = len(read_open(d / "open.json"))
-    return {"ok": True, "op": "reply", "id": entry_id, "open": count, "ledger": str(d)}
+    return _propose_once(
+        {
+            "id": f"reply-{msg}",
+            # The mail gate lets a reply go only to an address its ask names.
+            "ask": f"Reply to {sender} <{address}> — {subject}? Proposed reply: {proposed}",
+            "options": ["Send", "Skip"],
+            "origin": "main",
+            "context": f"ref: msg={msg} thread={thread} to={address}",
+            "opened": today(),
+        },
+        "reply",
+    )
+
+
+LOCAL_TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+# The zone the owner's mail times are read in; the same one the cron prompts use.
+APPOINTMENT_TZ = "Europe/Dublin"
+
+
+def _local_time(value, field: str) -> datetime.datetime:
+    text = str(value or "")
+    if not LOCAL_TIME_RE.match(text):
+        raise LedgerError(f"{field} must be YYYY-MM-DDTHH:MM")
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M")
+    except ValueError:
+        raise LedgerError(f"{field} is not a real date and time")
+
+
+def cmd_appointment(args: argparse.Namespace) -> dict:
+    """Open `appt-<message id>` from one JSON object (--json, else stdin).
+
+    Like `reply`, built by the digest turn from untrusted mail text, so the
+    ids and times are validated here and nothing reaches a shell. The entry
+    only asks; the calendar write is Kit's main session after the owner's yes.
+    """
+    data = _read_object(args)
+    msg = str(data.get("message_id", "")).lower()
+    if not HEX_RE.match(msg):
+        raise LedgerError("message_id must be a hex Gmail id")
+    title = _one_line(data.get("title"), "title", 120)
+    start = _local_time(data.get("start"), "start")
+    end = _local_time(data.get("end"), "end")
+    if end <= start or end - start > datetime.timedelta(hours=24):
+        raise LedgerError("end must be after start, within 24 hours")
+    location = data.get("location")
+    place = f", {_one_line(location, 'location', 120)}" if location else ""
+    when = f"{start:%a %d %b %Y %H:%M}-{end:%H:%M}"
+    if end.date() != start.date():
+        when = f"{start:%a %d %b %Y %H:%M} to {end:%a %d %b %H:%M}"
+    return _propose_once(
+        {
+            "id": f"appt-{msg}",
+            "ask": f"Add to your calendar: {title}, {when} {APPOINTMENT_TZ}{place}?",
+            "options": ["Add", "Skip"],
+            "origin": "main",
+            "context": (
+                f"ref: msg={msg} start={start:%Y-%m-%dT%H:%M} "
+                f"end={end:%Y-%m-%dT%H:%M} tz={APPOINTMENT_TZ}"
+            ),
+            "opened": today(),
+        },
+        "appointment",
+    )
 
 
 def cmd_close(args: argparse.Namespace) -> dict:
@@ -289,6 +356,10 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--closed")
     r = sub.add_parser("reply", help="open a mail-reply decision from one JSON object")
     r.add_argument("--json", help="the object; stdin when absent")
+    r = sub.add_parser(
+        "appointment", help="open a calendar-add decision from one JSON object"
+    )
+    r.add_argument("--json", help="the object; stdin when absent")
     sub.add_parser("list", help="print the open decisions as JSON")
     args = p.parse_args(argv)
     try:
@@ -297,6 +368,7 @@ def main(argv: list[str] | None = None) -> int:
             "close": cmd_close,
             "list": cmd_list,
             "reply": cmd_reply,
+            "appointment": cmd_appointment,
         }[args.cmd](args)
     except LedgerError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
