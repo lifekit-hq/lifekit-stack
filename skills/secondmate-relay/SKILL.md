@@ -1,6 +1,6 @@
 ---
 name: secondmate-relay
-description: Pipe the user's words, unchanged, to firstmate, who reads them in the Infinitary Inbox. Use only when the user explicitly asks to send something to firstmate, to answer or confirm a decision, or whether firstmate got a note, or when the user's own message asks for something only firstmate's fleet can do (the handoff in Kit's AGENTS.md - a logged-in site, a purchase or booking, the desktop), or when it is his reply or card answer to a pending ask Kit's AGENTS.md routes to firstmate (a relayed ask), or when he holds an item that names a task for firstmate or another owner for later (a held item).
+description: Pipe the user's words, unchanged, to firstmate, who reads them in the Infinitary Inbox. Use only when the user explicitly asks to send something to firstmate, to answer or confirm a decision, or whether firstmate got a note, or when the user's own message asks for something only firstmate's fleet can do (the handoff in Kit's AGENTS.md: a logged-in site, a purchase or booking or the desktop, when the owner's PC is not connected or cannot do it), or when it is his reply or card answer to a pending ask Kit's AGENTS.md routes to firstmate (a relayed ask), or when he holds an item that names a task for firstmate or another owner for later (a held item).
 metadata: { "openclaw": { "requires": { "bins": ["ssh"] } } }
 ---
 

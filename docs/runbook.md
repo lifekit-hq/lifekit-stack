@@ -6785,12 +6785,12 @@ owner's yes, and no agent types a password, card number or code.
 
 **Gateway side first (crew, on the VPS).** `platform.patch.json` carries
 `gateway.nodes.commands.deny` for `system.run`, `system.run.prepare`,
-`system.which`, `mcp.tools.call.v1`, the camera commands, `location.get`,
-`screen.record` and `desktop.stream`; the deploy applies it. The deny list wins
-over whatever a node declares, so the PC can only ever run `browser.proxy`,
-`screen.snapshot` and `computer.act`, and Kit's `exec` cannot pick the node.
-Do not pass `--commands` on the PC: an explicit allowlist also switches off
-computer use and plugin tools on the node, so the limit lives here instead.
+`system.which`, `mcp.tools.call.v1`, the opt-in camera commands, `screen.record`
+and `desktop.stream`; the deploy applies it. The list wins over whatever a node
+declares and is global, so it leaves the phone app's own commands alone. It keeps
+shell, MCP calls, recording and the screen stream off the PC node, so Kit's `exec`
+cannot pick it. Do not pass `--commands` on the PC: an explicit allowlist also
+switches off computer use and plugin tools on the node, so the limit lives here.
 
 **Install from npm, not the Store app.** The Microsoft Store `openclaw` alias
 runs commands in an isolated desktop, so `computer.act` and `screen.snapshot`
