@@ -349,12 +349,6 @@
           "reason": "The one critical pattern is index.js execFile of python3 video.py with the message as one argument; it stays until SCR-157 removes the video glue. A second critical pattern raises the count and brings the finding back."
         },
         {
-          "checkId": "skills.code_safety",
-          "titleIncludes": "\"skill-vetter\"",
-          "detailIncludes": "found 1 critical issue(s)",
-          "reason": "The one critical pattern is the text 'Uses eval() or exec()' in a SKILL.md checklist, a false positive in a code-free skill; SCR-153 removes the skill."
-        },
-        {
           "checkId": "tools.exec.fs_tools_disabled_but_exec_enabled",
           "detailIncludes": "agents.entries.reader.tools",
           "reason": "The reader's exec allowlist holds only its door script; ensure-agents.sh converges it and fails on any extra path."

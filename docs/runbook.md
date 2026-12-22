@@ -4973,7 +4973,7 @@ writes `lifekit_openclaw_audit.prom`:
   keeps the previous file, so *textfile metrics are stale* reports it (judged against 2 hours, like
   the other hourly files), never a clean audit.
 - Accepted today: the trusted-proxy findings, the one `execFile` call in each of `intake-door` and `video-drop-door`, the
-  reader's exec allowlist and `skill-vetter` (SCR-153 decides it); the reasons are in the patch file and
+  reader's exec allowlist; the reasons are in the patch file and
   above ("Findings of `openclaw security audit --deep` that stay"). The two exec findings of Kit,
   career, finance and learnclaw stay visible as warnings until SCR-154 bounds them.
 - Rehearse: copy the live config to a scratch file in the gateway, add one dangerous plugin or flag,
