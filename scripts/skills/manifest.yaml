@@ -30,7 +30,7 @@
 #             way an agent gains one. name is the slug and no files, fetch,
 #             upstream or setup go with it. apply writes the list the install
 #             policy reads, then per agent verifies the version
-#             (`openclaw skills verify --card`), installs it
+#             (`openclaw skills verify --agent --card`), installs it
 #             (`openclaw skills install --version --agent`), verifies the copy
 #             and pins it (`clawhub pin`) in .clawhub/lock.json; --check reads
 #             that lock. A skill joins the list in a PR, on a real ask.

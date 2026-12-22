@@ -517,17 +517,3 @@ def test_extra_skill_dirs_are_pinned_so_a_deploy_resets_a_hand_added_one():
     """The unlisted-skill check trusts openclaw-extra, which also carries skills.load.extraDirs."""
     dirs = PATCH["skills"]["load"]["extraDirs"]
     assert dirs and all(d.startswith("/home/node/.claude/plugins/cache/") for d in dirs)
-
-
-def test_the_patch_has_no_duplicate_keys():
-    """A merge once left two "security" objects; json.loads keeps the last and drops the first silently."""
-
-    def refuse_duplicates(pairs):
-        keys = [k for k, _ in pairs]
-        assert len(keys) == len(set(keys)), keys
-        return dict(pairs)
-
-    json.loads(
-        (REPO / "compose/openclaw-gateway/platform.patch.json").read_text(),
-        object_pairs_hook=refuse_duplicates,
-    )

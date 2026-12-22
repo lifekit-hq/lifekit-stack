@@ -4145,7 +4145,7 @@ exact `version`, per agent. It is the only way an agent gains a third-party skil
 
 - `reconcile.py apply` (the deploy's skills step) writes `install-policy/install-policy.py` and
   `install-policy/allowed.json` into the gateway state dir, then for each row and agent runs
-  `openclaw skills verify <ref> --version <v> --card` (a non-zero exit stops that skill before anything
+  `openclaw skills verify <ref> --version <v> --agent <id> --card` (a non-zero exit stops that skill before anything
   installs), `openclaw skills install <ref> --version <v> --agent <id> --force`, the same verify on the
   installed copy, and `clawhub pin <slug>` in the agent's workspace. `--check` reads `.clawhub/lock.json`:
   the version, the owner, `pinned`, and a `verification.decision` that is not `pass` are drift.
@@ -4202,8 +4202,8 @@ exact `version`, per agent. It is the only way an agent gains a third-party skil
      patch with the list from before. The restored skills are unlisted again, so the check flags them
      until a row names them.
 - **Add a skill** only for a real ask: edit the manifest in a PR, naming the exact version. Kit never installs
-  one live; it proposes the `@owner/slug@version` to the Inbox. Look first with `openclaw skills search` and
-  `openclaw skills verify @owner/slug --card`. A skill that needs a key reads it from the secrets store, never
+  one live; it proposes the `@owner/slug@version` to the Inbox. Look first with `clawhub search` and
+  `openclaw skills verify @owner/slug --agent <id> --card` (the CLI refuses a verify that names no agent once several exist). A skill that needs a key reads it from the secrets store, never
   from the manifest. If nothing on ClawHub covers an ask and a skill must be built, the report says so and
   proposes publishing it as a generic open-source package.
 - The failed `browser-automation` 1.5.0 plugin record was closed earlier (`openclaw plugins uninstall`;

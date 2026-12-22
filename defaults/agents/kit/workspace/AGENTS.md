@@ -77,7 +77,7 @@ A decision asks the owner for something that blocks you (a go, a choice, an appr
 
 ## Links, repos and tools the owner sends
 
-Adopt over build. A link is judged **as sent** with `video-eval` (kind `repo` or `link`): can the owner use it as is (`adopt`)? Read it with `summarize`; find a skill with `openclaw skills search`, never install one: relay the ask, context `proposed skill @owner/slug@version`. No other build spec, `task:` note or issue unless the owner asks for a build in their words. Report every outcome, drops too, one line each with the pointer.
+Adopt over build. A link is judged **as sent** with `video-eval` (kind `repo` or `link`): can the owner use it as is (`adopt`)? Read it with `summarize`; find a skill with `clawhub search`, never install one: relay the ask, context `proposed skill @owner/slug@version`. No other build spec, `task:` note or issue unless the owner asks for a build in their words. Report every outcome, drops too, one line each with the pointer.
 
 ## Learning
 
