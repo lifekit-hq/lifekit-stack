@@ -40,6 +40,15 @@ the reference of the secret that holds the age key.
    such as `NODE_OPTIONS`: inject its value under another variable and let the
    run rename it, for `--publish` and `--check` alike:
    `-- bash -c 'NODE_OPTIONS="$NODE_OPTIONS_VALUE" exec bash scripts/set-secret.sh --publish master NODE_OPTIONS'`.
+
+   finance-sentry's `docker/.env.sops` goes through this same script: in place
+   of `master` or `gateway`, `--repo <checkout>` names a finance-sentry checkout,
+   for `--publish` and `--check` alike. The run still starts from the root of a
+   stack checkout; the file is encrypted under the other checkout's own
+   `.sops.yaml`, so its recipients stay its own. An approved run passes a folder
+   argument as it is, so the file is written in place:
+   `-- bash scripts/set-secret.sh --publish --repo <finance-sentry checkout> JWT_SECRET`.
+   Steps 4 and 5 then happen in finance-sentry (its `docs/secrets.md`).
 4. **Ship.** Update the inventory row ("Last rotated"), or add one for a name
    new to the file (`test_secrets.py` fails until every name has its row), run
    `.venv/bin/python -m pytest -q scripts/tests/test_secrets.py`, commit the
@@ -63,7 +72,7 @@ and `--check` answer with these:
 | 13 | a name is not in the file (a new secret: `--add`) |
 | 14 | the key in `SOPS_AGE_KEY` does not open the file |
 | 15 | the re-encrypted file failed its read-back; nothing was written |
-| 16 | the working folder is not the root of a checkout |
+| 16 | the working folder is not the root of a checkout, or `--repo` names a folder without `docker/.env.sops` and `.sops.yaml` |
 | 17 | `sops` is not installed |
 | 18 | `--names-to` path already exists; name a fresh one (an existing file is handed to the run read-only) |
 | 20 | `--check`: a value differs (`--names-to <path>` writes which names) |

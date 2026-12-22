@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# set-secret.sh - write secret values into one of the two SOPS files.
+# set-secret.sh - write secret values into one of the stack's two SOPS files,
+# or into another checkout's docker/.env.sops (finance-sentry's).
 #
 # Publish and check, the crew's modes, run inside an approved Infinitary Secrets
 # run from the root of a checkout (docs/secrets-runbook.md, "Replacing a value"):
 #
 #   scripts/set-secret.sh --publish <master|gateway> [--add] <NAME>...
 #   scripts/set-secret.sh --check   <master|gateway> [--names-to <path>] <NAME>...
+#   scripts/set-secret.sh --publish --repo <checkout> [--add] <NAME>...
+#   scripts/set-secret.sh --check   --repo <checkout> [--names-to <path>] <NAME>...
 #
+# --repo takes the place of master|gateway: the file is <checkout>/docker/.env.sops,
+# encrypted under <checkout>/.sops.yaml, so its own recipients are kept.
 # The age key comes from SOPS_AGE_KEY and each value from the environment
 # variable of its NAME. --publish rewrites those entries of the file and does
 # nothing else (no git, no network); --add also appends a NAME the file does not
@@ -17,8 +22,9 @@
 #   10 no SOPS_AGE_KEY                     11 a NAME is unset or empty
 #   12 a value has a line break            13 a NAME is not in the file
 #   14 SOPS_AGE_KEY does not open the file 15 re-encryption failed its read-back
-#   16 no such file in this folder         17 sops is not installed
-#   18 --names-to path already exists
+#   16 the file or its .sops.yaml is missing (not the root of a checkout, or
+#      --repo names a folder without docker/.env.sops and .sops.yaml)
+#   17 sops is not installed               18 --names-to path already exists
 #   20 check: a value differs
 #
 # Without a flag it is the key-file mode, for an operator who has a key file
@@ -56,12 +62,18 @@ fail() {
 }
 
 from_env() {
-  local mode="$1" add=0 names_to="" class="${2:-}" file name
-  shift 2 || fail 2 "usage: ${mode} <master|gateway> <NAME>..."
+  # dir is empty for the stack's own files and "<checkout>/" for --repo; file is
+  # the path inside the checkout, the name its .sops.yaml creation rules match.
+  local mode="$1" add=0 names_to="" class="${2:-}" dir="" file name
+  shift 2 || fail 2 "usage: ${mode} <master|gateway|--repo <checkout>> <NAME>..."
   case "${class}" in
     master)  file=secrets/lifekit.env.sops ;;
     gateway) file=secrets/lifekit-gateway.env.sops ;;
-    *) fail 2 "the first argument is master or gateway" ;;
+    --repo)
+      [[ -n "${1:-}" ]] || fail 2 "--repo <checkout> names a folder"
+      dir="${1%/}/" file=docker/.env.sops
+      shift ;;
+    *) fail 2 "the first argument is master, gateway or --repo <checkout>" ;;
   esac
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -84,9 +96,15 @@ from_env() {
   done
 
   # A script given to an approved run starts from a private copy, so the
-  # checkout is the working folder, never the folder of $0.
+  # checkout is the working folder or --repo, never the folder of $0. The run
+  # passes a folder argument as it is, so --repo writes in place.
   if [[ -n "${SET_SECRET_ROOT:-}" ]]; then cd "${SET_SECRET_ROOT}"; fi
-  [[ -s "${file}" && -f .sops.yaml ]] || fail 16 "no ${file} here; run from the root of the checkout"
+  local path="${dir}${file}"
+  if [[ -z "${dir}" ]]; then
+    [[ -s "${path}" && -f .sops.yaml ]] || fail 16 "no ${path} here; run from the root of the checkout"
+  else
+    [[ -s "${path}" && -f "${dir}.sops.yaml" ]] || fail 16 "no ${file} and .sops.yaml in ${dir%/}"
+  fi
   PATH="${PATH}:${HOME:-}/.local/bin"
   command -v sops >/dev/null 2>&1 || fail 17 "sops not on PATH"
 
@@ -100,8 +118,8 @@ from_env() {
 
   local plain line new="" differs=0
   local -A seen=()
-  plain="$(sops -d --input-type dotenv --output-type dotenv "${file}" 2>/dev/null)" \
-    || fail 14 "SOPS_AGE_KEY does not open ${file}"
+  plain="$(sops -d --input-type dotenv --output-type dotenv "${path}" 2>/dev/null)" \
+    || fail 14 "SOPS_AGE_KEY does not open ${path}"
   # Infinitary hands an existing path to the script as a read-only private
   # copy, where the names would never reach the caller.
   [[ -z "${names_to}" || ! -e "${names_to}" ]] || fail 18 "${names_to} already exists; name a fresh path"
@@ -121,27 +139,27 @@ from_env() {
   done <<<"${plain}"
   for name in "$@"; do
     [[ -z "${seen[${name}]:-}" ]] || continue
-    [[ "${add}" -eq 1 ]] || fail 13 "${name} is not a key in ${file}"
+    [[ "${add}" -eq 1 ]] || fail 13 "${name} is not a key in ${path}"
     new+="${name}=${!name}"$'\n'
     seen["${name}"]=1
   done
 
   if [[ "${mode}" == --check ]]; then
-    [[ "${differs}" -eq 0 ]] || fail 20 "a value differs from ${file}"
-    echo "set-secret: every named value equals ${file}"
+    [[ "${differs}" -eq 0 ]] || fail 20 "a value differs from ${path}"
+    echo "set-secret: every named value equals ${path}"
     return
   fi
 
   local enc back
-  enc="$(printf '%s' "${new}" | sops -e --config .sops.yaml --filename-override "${file}" \
-    --input-type dotenv --output-type dotenv /dev/stdin)" || fail 15 "re-encryption failed; ${file} left untouched"
+  enc="$(printf '%s' "${new}" | sops -e --config "${dir}.sops.yaml" --filename-override "${file}" \
+    --input-type dotenv --output-type dotenv /dev/stdin)" || fail 15 "re-encryption failed; ${path} left untouched"
   # Read back with the same key before writing: a file this key cannot open
   # again, or that lost an entry, must not replace the current one.
   back="$(printf '%s\n' "${enc}" | sops -d --input-type dotenv --output-type dotenv /dev/stdin 2>/dev/null)" \
-    || fail 15 "the re-encrypted file does not open with SOPS_AGE_KEY; ${file} left untouched"
-  [[ "${back}" == "${new%$'\n'}" ]] || fail 15 "the re-encrypted file reads back differently; ${file} left untouched"
-  printf '%s\n' "${enc}" >"${file}"
-  echo "set-secret: wrote $# value(s) into ${file}"
+    || fail 15 "the re-encrypted file does not open with SOPS_AGE_KEY; ${path} left untouched"
+  [[ "${back}" == "${new%$'\n'}" ]] || fail 15 "the re-encrypted file reads back differently; ${path} left untouched"
+  printf '%s\n' "${enc}" >"${path}"
+  echo "set-secret: wrote $# value(s) into ${path}"
 }
 
 case "${1:-}" in

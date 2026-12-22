@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -478,6 +479,136 @@ def test_check_refuses_a_names_path_that_already_exists(box):
     assert "already exists" in p.stderr
 
 
-def test_check_of_a_name_the_file_does_not_hold(box):
-    p = from_env(box, "--check", "gateway", "WGER_API_TOKEN", WGER_API_TOKEN=VALUE)
+@pytest.mark.parametrize("file", ["gateway", "--repo"])
+def test_check_of_a_name_the_file_does_not_hold(box, fs, file):
+    where = ["gateway"] if file == "gateway" else ["--repo", str(fs.work)]
+    p = from_env(box, "--check", *where, "WGER_API_TOKEN", WGER_API_TOKEN=VALUE)
     assert p.returncode == 13, p.stderr
+
+
+# Intent for the tests below: finance-sentry publishes its docker/.env.sops
+# through this one script, from a stack checkout, rather than through a copy of
+# its own (the owner's choice). --repo <checkout> names that checkout; the file
+# keeps the recipients its own .sops.yaml lists.
+
+FS_FILE = "docker/.env.sops"
+FS_PLAIN = (
+    "# Auth\n"
+    "JWT_SECRET=old-jwt-placeholder\n"
+    "# Shared with the stack\n"
+    "COMPANION_AGENT_TRIGGER_TOKEN=old-hook-placeholder\n"
+)
+
+
+@pytest.fixture
+def fs(box):
+    """A finance-sentry checkout beside the stack's: its own .sops.yaml lists the
+    crew key and a deploy key that is no recipient of the stack's files."""
+    work = box.root / "finance-sentry"
+    (work / "docker").mkdir(parents=True)
+    deploy = box.root / "deploy.txt"
+    gen = run(["age-keygen", "-o", str(deploy)], box.root)
+    deploy_pub = (gen.stderr + gen.stdout).split("Public key:")[1].split()[0]
+    crew_pub = run(["age-keygen", "-y", str(box.root / "key.txt")], box.root).stdout
+    (work / ".sops.yaml").write_text(
+        "creation_rules:\n"
+        "  - path_regex: docker/\\.env(\\.sops)?$\n"
+        "    age: >-\n"
+        f"      {crew_pub.strip()},\n"
+        f"      {deploy_pub}\n"
+    )
+    enc = run(
+        ["sops", "-e", "--input-type", "dotenv", "--output-type", "dotenv"]
+        + ["--filename-override", FS_FILE, "/dev/stdin"],
+        work,
+        box.env,
+        input=FS_PLAIN,
+    )
+    assert enc.returncode == 0, enc.stderr
+    (work / FS_FILE).write_text(enc.stdout)
+    return SimpleNamespace(work=work, file=work / FS_FILE, deploy=deploy)
+
+
+def open_with_deploy_key(box, fs):
+    empty = box.root / "no-config"
+    empty.mkdir(exist_ok=True)
+    env = {k: v for k, v in box.env.items() if not k.startswith("SOPS_AGE_KEY")}
+    env.update(SOPS_AGE_KEY_FILE=str(fs.deploy), XDG_CONFIG_HOME=str(empty))
+    d = run(
+        ["sops", "-d", "--input-type", "dotenv", "--output-type", "dotenv"]
+        + [str(fs.file)],
+        box.work,
+        env,
+    )
+    assert d.returncode == 0, d.stderr
+    return d.stdout
+
+
+def test_repo_publish_writes_that_checkouts_file_under_its_own_recipients(box, fs):
+    stack = {f: f.read_bytes() for f in (box.work / "secrets").iterdir()}
+    p = from_env(
+        box, "--publish", "--repo", str(fs.work), "JWT_SECRET", JWT_SECRET=VALUE
+    )
+    assert p.returncode == 0, p.stderr
+    # The deploy key is a recipient in finance-sentry's .sops.yaml only, so it
+    # opens the file only if the stack's rules were not used.
+    assert open_with_deploy_key(box, fs) == FS_PLAIN.replace(
+        "old-jwt-placeholder", VALUE
+    )
+    assert {f: f.read_bytes() for f in (box.work / "secrets").iterdir()} == stack
+    assert VALUE not in p.stdout + p.stderr
+    log = box.log.read_text()
+    assert VALUE not in log and "AGE-SECRET-KEY" not in log
+    assert files_with_value([box.root], skip=set()) == []
+
+
+def test_repo_publish_adds_a_new_name_only_with_add(box, fs):
+    before = fs.file.read_bytes()
+    p = from_env(box, "--publish", "--repo", str(fs.work), "NEW_TOKEN", NEW_TOKEN=VALUE)
+    assert p.returncode == 13 and fs.file.read_bytes() == before
+    p = from_env(
+        box, "--publish", "--repo", str(fs.work), "--add", "NEW_TOKEN", NEW_TOKEN=VALUE
+    )
+    assert p.returncode == 0, p.stderr
+    assert open_with_deploy_key(box, fs) == FS_PLAIN + f"NEW_TOKEN={VALUE}\n"
+
+
+def test_repo_check_compares_with_that_checkouts_file(box, fs):
+    before = fs.file.read_bytes()
+    names = box.root / "differs.txt"
+    hook = "old-hook-placeholder"
+    p = from_env(
+        box,
+        "--check",
+        "--repo",
+        str(fs.work),
+        "JWT_SECRET",
+        "COMPANION_AGENT_TRIGGER_TOKEN",
+        JWT_SECRET="old-jwt-placeholder",
+        COMPANION_AGENT_TRIGGER_TOKEN=hook,
+    )
+    assert p.returncode == 0, p.stderr
+    p = from_env(
+        box,
+        "--check",
+        "--repo",
+        str(fs.work),
+        "--names-to",
+        str(names),
+        "JWT_SECRET",
+        "COMPANION_AGENT_TRIGGER_TOKEN",
+        JWT_SECRET="old-jwt-placeholder",
+        COMPANION_AGENT_TRIGGER_TOKEN=hook + "x",
+    )
+    assert p.returncode == 20, p.stderr
+    assert names.read_text() == "COMPANION_AGENT_TRIGGER_TOKEN\n"
+    assert fs.file.read_bytes() == before
+
+
+@pytest.mark.parametrize("mode", ["--publish", "--check"])
+def test_repo_names_a_checkout_that_holds_the_file(box, mode):
+    # The stack checkout itself has no docker/.env.sops.
+    p = from_env(box, mode, "--repo", str(box.work), "JWT_SECRET", JWT_SECRET=VALUE)
+    assert p.returncode == 16, p.stderr
+    p = from_env(box, mode, "--repo")
+    assert p.returncode == 2, p.stderr
