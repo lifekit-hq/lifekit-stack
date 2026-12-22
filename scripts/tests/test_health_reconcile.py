@@ -60,6 +60,7 @@ class Box:
     """A server on which every copy agrees with the page, until a test edits it."""
 
     def __init__(self, tmp_path: Path):
+        self.root = tmp_path
         self.dir = tmp_path / "fake"
         self.vault = tmp_path / "vault"
         (self.vault / "domains").mkdir(parents=True)
@@ -120,16 +121,20 @@ class Box:
             return []
         return [json.loads(line) for line in path.read_text().splitlines() if line]
 
+    def assert_no_value(self, *texts: str) -> None:
+        # Errors name the page by its path under pytest's numbered temp folder,
+        # and pytest-4393 holds "93": the path is masked so only what the script
+        # chose to print is checked. A marker, not "", keeps the text on either
+        # side from joining into a value.
+        for text in texts:
+            text = text.replace(str(self.root), "<tmp>")
+            for value in VALUES:
+                assert value not in text, f"{value!r} printed:\n{text}"
+
 
 @pytest.fixture
 def box(tmp_path):
     return Box(tmp_path)
-
-
-def assert_no_value(*texts: str) -> None:
-    for text in texts:
-        for value in VALUES:
-            assert value not in text, f"{value!r} printed:\n{text}"
 
 
 def test_agreement_exits_0(box):
@@ -137,7 +142,7 @@ def test_agreement_exits_0(box):
     assert r.returncode == 0, r.stdout + r.stderr
     assert [line.split()[-1] for line in r.stdout.splitlines()] == ["ok"] * 2
     assert r.stderr == ""
-    assert_no_value(r.stdout)
+    box.assert_no_value(r.stdout)
 
 
 def test_a_nutrition_only_block_skips_the_gym_check(box):
@@ -149,7 +154,7 @@ def test_a_nutrition_only_block_skips_the_gym_check(box):
         r.stdout
     )
     assert r.stdout.count(" ok") == 2
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 def test_a_nutrition_only_block_still_reports_nutrition_drift(box):
@@ -158,7 +163,7 @@ def test_a_nutrition_only_block_still_reports_nutrition_drift(box):
     r = box.check()
     assert r.returncode == 1, r.stdout + r.stderr
     assert "wger nutrition plan    drift  goal_protein differs\n" in r.stdout
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 def test_a_target_no_copy_holds_is_accepted_on_the_page(box):
@@ -167,7 +172,7 @@ def test_a_target_no_copy_holds_is_accepted_on_the_page(box):
     box.page(page(nutrition=TARGETS | {"sugar_g": 4322, "sat_fat_g": 4322}))
     r = box.check()
     assert r.returncode == 0, r.stdout + r.stderr
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 @pytest.mark.parametrize(
@@ -183,7 +188,7 @@ def test_wger_plan_drift(box, plan, expected):
     r = box.check()
     assert r.returncode == 1, r.stdout + r.stderr
     assert expected in r.stdout
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 def test_a_wger_plan_goal_that_differs_is_drift(box):
@@ -192,7 +197,7 @@ def test_a_wger_plan_goal_that_differs_is_drift(box):
     assert r.returncode == 1, r.stdout + r.stderr
     assert "wger nutrition plan    drift  goal_protein differs\n" in r.stdout
     assert "wger.py nutrition <plan.json>" in r.stdout
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 @pytest.mark.parametrize(
@@ -222,7 +227,7 @@ def test_wger_routine_drift(box, days, expected):
     assert r.returncode == 1, r.stdout + r.stderr
     assert f"wger routine           drift  {expected}\n" in r.stdout
     assert "wger.py routine routines/gym.json --replace" in r.stdout
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 @pytest.mark.parametrize(
@@ -255,7 +260,7 @@ def test_a_copy_that_cannot_be_read_exits_3(box, files):
     r = box.check()
     assert r.returncode == 3, r.stdout + r.stderr
     assert "error  could not check:" in r.stdout
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 def test_drift_wins_over_a_copy_that_cannot_be_read(box):
@@ -264,7 +269,7 @@ def test_drift_wins_over_a_copy_that_cannot_be_read(box):
     r = box.check()
     assert r.returncode == 1, r.stdout + r.stderr
     assert "could not check" in r.stdout and "goal_energy differs" in r.stdout
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 @pytest.mark.parametrize(
@@ -297,7 +302,18 @@ def test_an_unusable_page_exits_3_without_quoting_it(box, text):
     r = box.check()
     assert r.returncode == 3, r.stdout + r.stderr
     assert "could not check:" in r.stderr and "health-declared" in r.stderr
-    assert_no_value(r.stdout, r.stderr)
+    box.assert_no_value(r.stdout, r.stderr)
+
+
+def test_a_value_in_the_temp_folder_path_is_not_a_leak(tmp_path):
+    # Bug: a run whose temp folder was pytest-4393 failed the unusable-page
+    # cases on "93" in the page path, though no value had leaked.
+    box = Box(tmp_path / "pytest-4393")
+    box.page("# Health\n\nZzz 4321\n")
+    r = box.check()
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert "pytest-4393/vault/domains/health.md" in r.stderr
+    box.assert_no_value(r.stdout, r.stderr)
 
 
 def test_a_missing_page_exits_3(box):
@@ -335,7 +351,7 @@ def test_alert_sends_one_message_on_drift(box):
     assert env["headline"] == "Health values drifted: wger nutrition plan"
     assert "goal_protein differs" in env["detail"]
     assert len(env["action"]) <= 400
-    assert_no_value(json.dumps(env), r.stdout, r.stderr)
+    box.assert_no_value(json.dumps(env), r.stdout, r.stderr)
 
 
 def test_alert_fails_the_unit_when_it_cannot_check_or_deliver(box):
