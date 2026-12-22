@@ -111,6 +111,10 @@ case "$1" in
     esac ;;
 esac
 case " $* " in
+  " ps -q --filter label=com.docker.compose.project="*"service=openclaw-browser ")
+    [ -n "$NO_BROWSER" ] || echo browser1 ;;
+  " inspect -f {{.State.Health.Status}} browser1 ") echo healthy ;;
+  " exec browser1 curl "*) printf 200 ;;
   *" build openclaw-gateway "*) echo "$NEW_IMAGE" > "$S/$(key lifekit-openclaw:local)" ;;
   *" ps -q --status running openclaw-gateway "*) [ -n "$NO_RUNNING_GATEWAY" ] || echo gw1 ;;
   *" ps -a -q openclaw-gateway "*) [ -n "$NO_GATEWAY$NO_PROJECT_GATEWAY" ] || echo gw1 ;;
@@ -1980,29 +1984,29 @@ def test_cutover_never_touches_the_openclaw_projects_own_containers(env, tmp_pat
 
 
 @pytest.mark.parametrize(
-    ("answer", "goes_red"),
-    [("500", True), ("200", False)],
-    ids=["no-launch", "launches"],
+    ("extra", "stub_answer", "goes_red"),
+    [
+        ({}, "500", True),
+        ({}, "200", False),
+        ({"NO_BROWSER": "1"}, "200", True),
+    ],
+    ids=["no-launch", "launches", "not-running"],
 )
 def test_deploy_goes_red_when_the_browser_container_cannot_launch_chromium(
-    env, tmp_path, answer, goes_red
+    env, tmp_path, extra, stub_answer, goes_red
 ):
     # The healthcheck's /pressure answers without a browser, so a healthy
-    # container can still fail every launch (the live proof's crashpad failure).
+    # container can still fail every launch (crashpad with a read-only home);
+    # a container that exited at start is the same failure.
     (tmp_path / "wrap").mkdir()
     wrapper = tmp_path / "wrap/docker"
     wrapper.write_text(
         "#!/bin/sh\n"
-        'case "$*" in\n'
-        '  "ps -q "*"service=openclaw-browser"*) echo browser1 ;;\n'
-        '  *"inspect -f {{.State.Health.Status}} browser1") echo healthy ;;\n'
-        f'  "exec browser1 curl "*) printf {answer} ;;\n'
-        "esac\n"
-        'case "$*" in "ps -q "*"service=openclaw-browser"*|*browser1*) exit 0 ;; esac\n'
+        f'case "$*" in "exec browser1 curl "*) printf {stub_answer}; exit 0 ;; esac\n'
         f'exec {tmp_path}/bin/docker "$@"\n'
     )
     wrapper.chmod(0o755)
-    r = run_phases({**env, "PATH": f"{tmp_path}/wrap:{env['PATH']}"}, ["up"])
+    r = run_phases({**env, "PATH": f"{tmp_path}/wrap:{env['PATH']}"}, ["up"], extra)
     message = "the browser container cannot launch Chromium"
     assert (message in r.stderr) is goes_red, r.stdout + r.stderr
 

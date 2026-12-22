@@ -602,16 +602,19 @@ bash "${REPO_DIR}/scripts/openclaw-browser-image-age.sh" \
 browser_ctr="$(docker ps -q \
   --filter "label=com.docker.compose.project=${OPENCLAW_PROJECT}" \
   --filter "label=com.docker.compose.service=openclaw-browser" | head -1)"
+for _ in $(seq 1 30); do
+  [[ -z "${browser_ctr}" \
+    || "$(docker inspect -f '{{.State.Health.Status}}' "${browser_ctr}" 2>/dev/null)" == healthy ]] && break
+  sleep 2
+done
+# -m bounds a /json/version that never answers, so it cannot hold the deploy job.
+browser_code=""
 if [[ -n "${browser_ctr}" ]]; then
-  for _ in $(seq 1 30); do
-    [[ "$(docker inspect -f '{{.State.Health.Status}}' "${browser_ctr}" 2>/dev/null)" == healthy ]] && break
-    sleep 2
-  done
-  browser_code="$(docker exec "${browser_ctr}" curl -s -o /dev/null -w '%{http_code}' \
+  browser_code="$(docker exec "${browser_ctr}" curl -s -m 60 -o /dev/null -w '%{http_code}' \
     http://127.0.0.1:3000/json/version 2>/dev/null || true)"
-  [[ "${browser_code}" == 200 ]] \
-    || fail_later "the browser container cannot launch Chromium: /json/version answered '${browser_code:-nothing}' (docs/runbook.md, \"The browser container\")"
 fi
+[[ "${browser_code}" == 200 ]] \
+  || fail_later "the browser container cannot launch Chromium: /json/version answered '${browser_code:-nothing}' or the container is not running (docs/runbook.md, \"The browser container\")"
 
 }
 
