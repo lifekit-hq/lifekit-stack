@@ -356,13 +356,6 @@ services:
         if ! command -v life-state >/dev/null 2>&1; then
           npm install -g /home/node/.openclaw/agents/kit/workspace/skills/life-state 2>&1 | tail -3 | jlog
         fi
-        # A browser profile lock left by the previous container names its
-        # hostname (or a pid since reused), and OpenClaw then refuses to start
-        # the browser (lifekit-stack#1035). No browser runs yet, so any lock
-        # here is stale.
-        rm -f "$$OPENCLAW_STATE_DIR"/browser/*/user-data/SingletonLock \
-          "$$OPENCLAW_STATE_DIR"/browser/*/user-data/SingletonCookie \
-          "$$OPENCLAW_STATE_DIR"/browser/*/user-data/SingletonSocket
         exec "$$@"
       - --
     command:
