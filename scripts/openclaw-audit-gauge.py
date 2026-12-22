@@ -56,8 +56,8 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     security = read_report(argv[1], "findings")
-    secrets = read_report(argv[2], "findings")
-    if security is None or secrets is None or "summary" not in security:
+    store_audit = read_report(argv[2], "findings")
+    if security is None or store_audit is None or "summary" not in security:
         print("openclaw-audit-gauge: an audit report is missing", file=sys.stderr)
         return 2
     verdict = load_secrets_verdict()
@@ -67,8 +67,8 @@ def main(argv: list[str]) -> int:
         for f in security.get("suppressedFindings", [])
         if f.get("severity") == "critical"
     ]
-    accepted = [f for f in secrets["findings"] if verdict.accepted_by(f)]
-    unaccepted = [f for f in secrets["findings"] if not verdict.accepted_by(f)]
+    accepted = [f for f in store_audit["findings"] if verdict.accepted_by(f)]
+    unaccepted = [f for f in store_audit["findings"] if not verdict.accepted_by(f)]
 
     out = [
         "# HELP lifekit_openclaw_audit_critical One unsuppressed critical finding of openclaw security audit --deep.",
