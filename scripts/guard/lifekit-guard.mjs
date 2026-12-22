@@ -349,11 +349,12 @@ function assign(assignments, text) {
 
 // Where the command a wrapper runs starts, after the wrapper's own options (and env's NAME=value
 // words, and timeout's duration). sudo -i and -s run a shell in place of a command; -l, -v and -V
-// run none.
+// run none; -e is sudoedit, so the words after its options are files it opens, not a command.
 function wrapperEnd(name, w, assignments) {
   const spec = WRAPPERS[name] ?? NO_OPTIONS;
   const texts = w.map((x) => x.text);
   let k = 1;
+  let edit = false;
   while (k < texts.length) {
     if (name === 'env' && ASSIGNMENT.test(texts[k])) { assign(assignments, texts[k]); k++; continue; }
     if (texts[k] === '--') { k++; break; }
@@ -361,9 +362,10 @@ function wrapperEnd(name, w, assignments) {
     const { letters, used } = readOption(texts, k, spec);
     if (name === 'sudo' && letters.some((l) => l === 'i' || l === 's')) return { at: k, shell: true };
     if (name === 'sudo' && letters.some((l) => 'lvV'.includes(l))) return { at: texts.length };
+    if (name === 'sudo' && letters.includes('e')) edit = true;
     k += used;
   }
-  return { at: name === 'timeout' ? k + 1 : k };
+  return { at: name === 'timeout' ? k + 1 : k, edit };
 }
 
 function stripWrappers(words, assignments) {
@@ -375,8 +377,9 @@ function stripWrappers(words, assignments) {
     if (w[0].text.startsWith('$')) { w = w.slice(1); continue; }
     if (!TRANSPARENT.has(name)) break;
     if (name === 'time' || name === 'command' || name === 'exec' || name === 'builtin' || ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '{', '!'].includes(name)) { w = w.slice(1); continue; }
-    const { at, shell } = wrapperEnd(name, w, assignments);
+    const { at, shell, edit } = wrapperEnd(name, w, assignments);
     if (shell) return { words: [{ text: 'sudo-shell' }], assignments };
+    if (edit) return { words: [{ text: 'sudoedit' }, ...w.slice(at)], assignments };
     w = w.slice(at);
   }
   return { words: w, assignments };

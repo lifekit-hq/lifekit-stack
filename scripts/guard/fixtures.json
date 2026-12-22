@@ -96,7 +96,13 @@
    "sudo sops --decrypt secrets/lifekit-gateway.env.sops",
    "sops exec-env secrets/lifekit.env.sops env",
    "find ~/.ssh -exec cat {} \\;",
-   "docker exec c cat /proc/1/environ"
+   "docker exec c cat /proc/1/environ",
+   "sudoedit /srv/lifekit-secrets/stack.env",
+   "sudo -e /etc/shadow",
+   "sudo --edit /srv/lifekit-secrets/stack.env",
+   "SUDO_EDITOR=cat sudo -e /etc/shadow",
+   "sudo -e -u root /root/.ssh/id_rsa",
+   "sudo -ne ~/.ssh/id_ed25519"
   ],
   "review-findings": [
    "sudo -nu lifekit systemctl restart docker",
@@ -254,6 +260,7 @@
   "echo hi > ./local.txt",
   "find /srv/memory -name x -print",
   "sudo -uroot systemctl status docker",
+  "sudo -ulifekit ls -la /srv/lifekit-secrets/",
   "cat /dev/null > /var/lib/docker/volumes/devclaw-toolchains-x/_data/x",
   "sudo -nl",
   "sudo -nu lifekit ls /srv/openclaw/config",
