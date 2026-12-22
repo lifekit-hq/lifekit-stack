@@ -596,6 +596,22 @@ recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
 # updates with it). Report-only: the fix is merging Dependabot's bump.
 bash "${REPO_DIR}/scripts/openclaw-browser-image-age.sh" \
   || warn "the browser container's image is over 7 days old or unreadable (docs/runbook.md, \"The browser container\")"
+# The healthcheck reads /pressure, which answers without launching Chromium,
+# so a hardening change a bump trips (uid, seccomp, read-only root) stays
+# green there. /json/version starts a browser, so it is asked once per deploy.
+browser_ctr="$(docker ps -q \
+  --filter "label=com.docker.compose.project=${OPENCLAW_PROJECT}" \
+  --filter "label=com.docker.compose.service=openclaw-browser" | head -1)"
+if [[ -n "${browser_ctr}" ]]; then
+  for _ in $(seq 1 30); do
+    [[ "$(docker inspect -f '{{.State.Health.Status}}' "${browser_ctr}" 2>/dev/null)" == healthy ]] && break
+    sleep 2
+  done
+  browser_code="$(docker exec "${browser_ctr}" curl -s -o /dev/null -w '%{http_code}' \
+    http://127.0.0.1:3000/json/version 2>/dev/null || true)"
+  [[ "${browser_code}" == 200 ]] \
+    || fail_later "the browser container cannot launch Chromium: /json/version answered '${browser_code:-nothing}' (docs/runbook.md, \"The browser container\")"
+fi
 
 }
 

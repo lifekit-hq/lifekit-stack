@@ -1684,7 +1684,11 @@ def test_shared_persona_block_drift_after_the_install_fails_the_deploy(env, tmp_
 def after_up_lookup(line):
     # The one-time log-opts recreate's lookup of running containers, which
     # follows the up (recreate_predating_log_opts, test_docker_builder_gc.py).
-    return line.startswith("ps -q ") and "com.docker.compose.oneoff=False" in line
+    # Also the browser container's launch check, which looks its container up
+    # the same way (deploy-openclaw.sh).
+    return line.startswith("ps -q ") and (
+        "com.docker.compose.oneoff=False" in line or "service=openclaw-browser" in line
+    )
 
 
 def cutover_calls(env):
@@ -1973,6 +1977,34 @@ def test_cutover_never_touches_the_openclaw_projects_own_containers(env, tmp_pat
     assert r.returncode == 0, r.stdout + r.stderr
     calls = cutover_calls(env)
     assert not [c for c in calls if c.split()[0] in {"stop", "rm", "ps"}]
+
+
+@pytest.mark.parametrize(
+    ("answer", "goes_red"),
+    [("500", True), ("200", False)],
+    ids=["no-launch", "launches"],
+)
+def test_deploy_goes_red_when_the_browser_container_cannot_launch_chromium(
+    env, tmp_path, answer, goes_red
+):
+    # The healthcheck's /pressure answers without a browser, so a healthy
+    # container can still fail every launch (the live proof's crashpad failure).
+    (tmp_path / "wrap").mkdir()
+    wrapper = tmp_path / "wrap/docker"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  "ps -q "*"service=openclaw-browser"*) echo browser1 ;;\n'
+        '  *"inspect -f {{.State.Health.Status}} browser1") echo healthy ;;\n'
+        f'  "exec browser1 curl "*) printf {answer} ;;\n'
+        "esac\n"
+        'case "$*" in "ps -q "*"service=openclaw-browser"*|*browser1*) exit 0 ;; esac\n'
+        f'exec {tmp_path}/bin/docker "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    r = run_phases({**env, "PATH": f"{tmp_path}/wrap:{env['PATH']}"}, ["up"])
+    message = "the browser container cannot launch Chromium"
+    assert (message in r.stderr) is goes_red, r.stdout + r.stderr
 
 
 def test_version_bump_on_the_cutover_deploy_reads_and_stops_the_old_gateway(env):
