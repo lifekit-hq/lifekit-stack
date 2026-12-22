@@ -266,7 +266,7 @@ def fetch_manifest(url: str, sha: str) -> str:
     return f"""
 skills:
   - name: youtube-transcript
-    agent: kit
+    agent: [kit, career]
     source: managed
     enabled: true
     files:
@@ -810,7 +810,7 @@ def test_a_pin_that_times_out_is_an_error_for_that_skill_not_a_crash(
             0,
             "ClawHub unreachable, not re-verified",
         ),  # a registry outage is a note
-        ("silent", 0, "ClawHub unreachable, not re-verified"),
+        ("silent", 1, "ClawHub verify gave no answer for @steipete/github@1.0.0"),
     ],
 )
 def test_the_check_asks_clawhub_again_about_each_pinned_skill(
@@ -823,30 +823,41 @@ def test_the_check_asks_clawhub_again_about_each_pinned_skill(
     assert said in r.stdout
 
 
-def lock_in(box: Box, name: str) -> None:
-    """A ClawHub skill installed by hand: a folder and a lock record, no manifest row."""
-    ws = box.state / "agents/kit/workspace"
-    (ws / "skills" / name).mkdir(parents=True)
-    (ws / "skills" / name / "SKILL.md").write_text(f"# {name}\n")
-    path = ws / ".clawhub" / "lock.json"
-    data = json.loads(path.read_text())
-    data["skills"][name] = {"version": "1.0.0", "registry": "https://clawhub.ai"}
-    path.write_text(json.dumps(data))
+def put_by_hand(box: Box, name: str, managed: bool = False) -> None:
+    """A skill folder on the server with no lock record and no manifest row."""
+    root = (
+        box.state / "skills" if managed else box.state / "agents/kit/workspace/skills"
+    )
+    (root / name).mkdir(parents=True)
+    (root / name / "SKILL.md").write_text(f"# {name}\n")
 
 
-def test_the_check_flags_a_clawhub_skill_the_agent_sees_that_no_row_names(tmp_path):
+@pytest.mark.parametrize("managed", [False, True])
+def test_the_check_flags_a_skill_the_agent_sees_that_no_row_names(tmp_path, managed):
     box = Box(tmp_path, PINNED)
     box.run("apply")
-    lock_in(box, "skill-vetter")
+    put_by_hand(box, "skill-vetter", managed)
     r = box.run("--check")
     assert r.returncode == 1
-    assert "skill-vetter @kit (unlisted ClawHub skill)" in r.stdout
+    assert "skill-vetter @kit (unlisted skill)" in r.stdout
+
+
+def test_a_skill_the_manifest_lists_as_unmanaged_is_not_flagged(tmp_path):
+    box = Box(
+        tmp_path,
+        PINNED
+        + "unmanaged:\n  - {name: flat-pdf-form-fill, agent: kit, why: placed by hand}\n",
+    )
+    box.run("apply")
+    put_by_hand(box, "flat-pdf-form-fill")
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout
 
 
 def test_an_unlisted_clawhub_skill_the_agent_cannot_see_is_not_flagged(tmp_path):
     box = Box(tmp_path, PINNED)
     box.run("apply")
-    lock_in(box, "life-state")
+    put_by_hand(box, "life-state")
     box.set_config({"skills": {"entries": {"life-state": {"enabled": False}}}})
     r = box.run("--check")
     assert r.returncode == 0, r.stdout

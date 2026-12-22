@@ -38,6 +38,10 @@
 #             pinned upstream tarball's directory, installed unedited; prefix
 #             is that directory inside the tarball, and a .commit file records
 #             the commit installed
+#   unmanaged (a top-level list beside skills) [{name, agent, why}]: a skill an
+#             agent sees that the repo does not install. --check goes red on any
+#             visible workspace or managed skill that no row and no entry names,
+#             so a skill put in by hand never goes unnoticed.
 #   setup     [{why, run, optional}]: argv run in the gateway after the files,
 #             on apply only; a failure fails the apply unless optional
 #   probe     [{why, run, if_exists}]: a read-only argv run in the gateway on
@@ -103,7 +107,7 @@ skills:
   # PC"), with the pinned yt-dlp zipapp beside it. The sum is the release's
   # SHA2-256SUMS line for yt-dlp.
   - name: youtube-transcript
-    agent: [kit, career, finance]
+    agent: [kit, career, finance, reader]
     source: managed
     enabled: true
     files:
@@ -212,3 +216,13 @@ skills:
     clawhub:
       ref: "@steipete/github"
       version: "1.0.0"
+
+# Skills put on the server by hand before the manifest: the agent sees them, the
+# repo does not install them. Each leaves this list when it gets a row.
+unmanaged:
+  - name: flat-pdf-form-fill
+    agent: kit
+    why: a SKILL.md placed by hand in Kit's workspace, no source in the repo
+  - name: job-queue
+    agent: reader
+    why: the shared copy (jobq.py and its data contract) placed by hand

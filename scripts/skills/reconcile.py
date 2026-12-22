@@ -231,6 +231,32 @@ def load_manifest(path: Path = MANIFEST) -> list[dict]:
     return rows
 
 
+def load_unmanaged(path: Path = MANIFEST) -> set[tuple[str, tuple[str, ...]]]:
+    """(name, agents) of the skills the manifest admits are put in by hand, not managed.
+
+    Each says why; the unlisted-skill check leaves exactly these alone. An
+    entry that is not a name, agents and a why is a bad manifest.
+    """
+    try:
+        data = yaml.safe_load(path.read_text())
+    except (OSError, yaml.YAMLError) as e:
+        raise BadManifest(f"cannot read {path}: {e}") from e
+    out = set()
+    for e in data.get("unmanaged") or []:
+        where = f"{path}: unmanaged"
+        if not isinstance(e, dict) or set(e) != {"name", "agent", "why"}:
+            raise BadManifest(f"{where}: each entry wants name, agent and why")
+        agents = e["agent"] if isinstance(e["agent"], list) else [e["agent"]]
+        if not (isinstance(e["name"], str) and NAME.fullmatch(e["name"])) or not all(
+            isinstance(a, str) and NAME.fullmatch(a) for a in agents
+        ):
+            raise BadManifest(
+                f"{where}: {e['name']!r} wants a skill name and agent ids"
+            )
+        out.add((e["name"], tuple(agents)))
+    return out
+
+
 # --- where a skill lives ----------------------------------------------------
 
 
@@ -312,8 +338,7 @@ def clawhub_drift(row: dict, dest: Path) -> list[str]:
 
 
 NETWORK_ERRORS = re.compile(
-    r"EAI_AGAIN|ENOTFOUND|ECONN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed|timed out",
-    re.I,
+    r"EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed"
 )
 
 
@@ -321,9 +346,10 @@ def reverify(gw: str, row: dict, agent: str) -> tuple[list[str], str]:
     """Ask ClawHub again about a pinned skill: (drift, note).
 
     A decision that is not pass, or a registry answer that is an error other
-    than the network failing (a withdrawn version is "not found"), is drift. No
-    answer at all is only a note: the registry being down must not redden a
-    deploy, and the install-time verify already passed.
+    than the network failing (a withdrawn version is "not found"), is drift, and
+    so is a run that printed no answer at all. Only a timeout or a network error
+    is a note: the registry being down must not redden a deploy, and the
+    install-time verify already passed.
     """
     ref, version = row["clawhub"]["ref"], row["clawhub"]["version"]
     unsure = "; ClawHub unreachable, not re-verified"
@@ -338,7 +364,10 @@ def reverify(gw: str, row: dict, agent: str) -> tuple[list[str], str]:
         return [], unsure
     got = pick_json(r.stdout, "ok")
     if not isinstance(got, dict):
-        return [], unsure
+        tail = (r.stderr.strip() or r.stdout.strip())[-120:]
+        return [
+            f"ClawHub verify gave no answer for {ref}@{version} (exit {r.returncode}: {tail})"
+        ], ""
     if isinstance(got.get("error"), dict):
         msg = str(got["error"].get("message", ""))
         if NETWORK_ERRORS.search(msg):
@@ -352,23 +381,24 @@ def reverify(gw: str, row: dict, agent: str) -> tuple[list[str], str]:
     ], ""
 
 
-def unlisted_clawhub(rows, agent, ws: Path, seen_by) -> list[str]:
-    """ClawHub-installed skills an agent can see that no clawhub row names."""
-    if agent is None:
-        return []
-    listed = {r["name"] for r in rows if "clawhub" in r and agent in r["agents"]}
-    live = seen_by(agent)
+def unlisted_skills(rows, agent: str, live: dict | str, unmanaged) -> list[str]:
+    """Skills the agent sees from a workspace or managed folder that nothing declares.
+
+    Read from the agent's live list, so a folder put in by hand with no lock
+    record is caught as well as one ClawHub installed.
+    """
     if isinstance(live, str):
         return []
+    declared = {r["name"] for r in rows if agent in r["agents"]}
+    declared |= {n for n, agents in unmanaged if agent in agents}
     return sorted(
         n
-        for n in read_lock(lock_path(ws))
-        if n not in listed
-        and (ws / "skills" / n).is_dir()
-        and n in live
-        and not live[n].get("disabled")
-        and not live[n].get("blockedByAgentFilter")
-        and not live[n].get("blockedByAllowlist")
+        for n, s in live.items()
+        if s.get("source") in SOURCES.values()
+        and n not in declared
+        and not s.get("disabled")
+        and not s.get("blockedByAgentFilter")
+        and not s.get("blockedByAllowlist")
     )
 
 
@@ -548,7 +578,9 @@ def probe_drift(gw: str, row: dict, dest: Path, agent: str | None) -> list[str]:
 # --- the check --------------------------------------------------------------
 
 
-def check(rows: list[dict], gw: str) -> tuple[list[tuple[str, str, str]], dict]:
+def check(
+    rows: list[dict], gw: str, unmanaged=()
+) -> tuple[list[tuple[str, str, str]], dict]:
     """Table lines, and {agent: [skill, ...]} missing from an allowlist."""
     lines, need_allow, cache = [], {}, {}
 
@@ -611,17 +643,17 @@ def check(rows: list[dict], gw: str) -> tuple[list[tuple[str, str, str]], dict]:
                     "; ".join(drift) or state_word(row) + note,
                 )
             )
-    for ws in lock_workspaces():
-        agent = ws.parent.name if ws.parent != state_dir() else None
-        for name in unlisted_clawhub(rows, agent, ws, seen_by):
+    for agent in sorted(p.parent.name for p in state_dir().glob("agents/*/workspace")):
+        for name in unlisted_skills(rows, agent, seen_by(agent), unmanaged):
             lines.append(
                 (
-                    f"{name} @{agent} (unlisted ClawHub skill)",
+                    f"{name} @{agent} (unlisted skill)",
                     "drift",
-                    f"installed from ClawHub and visible to {agent}, but no clawhub row "
-                    f"in the manifest names it (remove it, or add a row: {RUNBOOK_CLAWHUB})",
+                    f"{agent} sees it, but no manifest row or unmanaged entry names it "
+                    f"(remove it, or add a row: {RUNBOOK_CLAWHUB})",
                 )
             )
+    for ws in lock_workspaces():
         if stale := stale_locks(ws):
             lines.append(
                 (
@@ -694,7 +726,7 @@ def print_allowlist_patches(gw: str, need: dict) -> None:
 
 def cmd_check(rows: list[dict]) -> int:
     gw = gateway_id()
-    lines, need = check(rows, gw)
+    lines, need = check(rows, gw, load_unmanaged())
     rc = print_table(lines)
     print_allowlist_patches(gw, need)
     return rc

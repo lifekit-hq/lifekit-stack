@@ -4165,20 +4165,35 @@ exact `version`, per agent. It is the only way an agent gains a third-party skil
   records in `lock.pruned.json` back into the `skills` of `lock.json`; the test does exactly that and compares the
   result with the lock before the prune.
 - `--check` asks ClawHub again for every row (`openclaw skills verify --json`): a decision that is not
-  `pass`, or an error other than the network failing (a withdrawn version reads "not found"), is drift and
-  turns the deploy red. A registry that does not answer is a note on the line, not drift.
-- `--check` also flags a ClawHub-installed skill (a lock record with a folder) that an agent sees and no
-  `clawhub` row names, `unlisted ClawHub skill`. Disabled skills (`skills.entries.<name>.enabled: false`,
-  `life-state`, `workout-claw`) are not flagged. This closes the `clawhub` CLI route after the fact: a skill
-  put in by hand is red on the next deploy.
-- **Removal step** (one host step, as `lifekit`, before the merge that carries this deploys, so the check
-  starts green): keep a copy, then uninstall both from Kit's workspace.
-  `docker exec <gateway> sh -c 'cd /home/node/.openclaw/agents/kit/workspace && mkdir -p
-  ../removed-skills && cp -a skills/skill-vetter skills/skill-creator ../removed-skills/ && clawhub
-  uninstall skill-vetter --yes && clawhub uninstall skill-creator --yes'`. Kit then has the bundled
-  `skill-creator`, which `skills.allowBundled` lists, and no `skill-vetter` (`openclaw skills verify
-  --card` does the vetting). Undo: `cp -a ../removed-skills/<name> skills/` in the same workspace; the
-  copy has no lock record, so the check does not flag it, and a manifest row is the way to keep it listed.
+  `pass`, an error other than the network failing (a withdrawn version reads "not found") and a run that
+  prints no answer are drift and turn the deploy red. Only a timeout or a network error
+  (`EAI_AGAIN`, `ENOTFOUND`, `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`,
+  `fetch failed`) is a note on the line, not drift.
+- `--check` also flags every workspace or managed skill an agent sees that no manifest row names for that
+  agent, `unlisted skill`: it reads the agent's own skills list, so a folder put in by hand with no lock
+  record is caught as well as one `clawhub install` left. A skill that is disabled or off the agent's
+  allowlist is not flagged (`life-state`, `workout-claw`). The `unmanaged:` list at the end of the manifest
+  names the two skills placed by hand before it (`flat-pdf-form-fill` for Kit, `job-queue` for the reader);
+  each leaves the list when it gets a row. This closes the `clawhub` CLI route after the fact.
+- **Removal step** (one host step, as `lifekit`, run before the merge that carries this deploys, so the
+  first check starts green). It takes `skill-vetter` and `skill-creator` out of Kit's workspace, keeps their
+  folders and the whole lock file, and takes `skill-vetter` out of Kit's allowlist (the bundled
+  `skill-creator` replaces the workspace copy and `skills.allowBundled` lists it).
+  1. `docker exec <gateway> sh -c 'cd /home/node/.openclaw/agents/kit/workspace && mkdir -p ../removed-skills
+     && cp -a skills/skill-vetter skills/skill-creator ../removed-skills/ && cp -a .clawhub/lock.json
+     ../removed-skills/lock.json && clawhub uninstall skill-vetter --yes && clawhub uninstall skill-creator
+     --yes'`
+  2. The allowlist, dry run first: `openclaw config patch --stdin --dry-run`, then without `--dry-run`, with
+     `{"agents":{"entries":{"kit":{"skills":[` the live list less `"skill-vetter"` `]}}}}` (arrays replace, so
+     it is the whole list; read it first with `openclaw config get agents.entries.kit.skills --json`). The
+     patch applies without a restart.
+  3. Undo, step 1: `cd /home/node/.openclaw/agents/kit/workspace && cp -a ../removed-skills/skill-vetter
+     ../removed-skills/skill-creator skills/`, then put the two records back, leaving the rest of the lock
+     alone: `node -e 'const fs=require("fs"),a=JSON.parse(fs.readFileSync("../removed-skills/lock.json")),
+     p=".clawhub/lock.json",b=JSON.parse(fs.readFileSync(p));for(const n of ["skill-vetter","skill-creator"])
+     b.skills[n]=a.skills[n];fs.writeFileSync(p,JSON.stringify(b,null,2)+"\n")'`. Undo, step 2: the same
+     patch with the list from before. The restored skills are unlisted again, so the check flags them
+     until a row names them.
 - **Add a skill** only for a real ask: edit the manifest in a PR, naming the exact version. Kit never installs
   one live; it proposes the `@owner/slug@version` to the Inbox. Look first with `openclaw skills search` and
   `openclaw skills verify @owner/slug --card`. A skill that needs a key reads it from the secrets store, never
