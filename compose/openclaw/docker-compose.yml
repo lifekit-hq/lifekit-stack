@@ -651,7 +651,7 @@ services:
     # Claude sign-ins or chat databases (docs/runbook.md, "The browser
     # container"). Browserless's Chromium image, unchanged: pinned by its index
     # digest and bumped weekly by Dependabot (.github/dependabot.yml); the deploy
-    # warns when the image is more than 7 days old (scripts/deploy-openclaw.sh).
+    # warns when the image is more than 14 days old (scripts/deploy-openclaw.sh).
     # The gateway attaches through the remote CDP profile `container` in
     # platform.patch.json.
     image: ghcr.io/browserless/chromium:v2.67.0@sha256:33a1c40c9da0801c2ef9a8c360c20289081c245e1e23ed585f2d14205e87c7d9

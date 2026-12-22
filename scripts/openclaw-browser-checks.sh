@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # openclaw-browser-checks.sh - what deploy-openclaw.sh asks of the browser
 # container after `up`: exit 1 when Chromium cannot launch in it, and only
-# warn when its image is over a week old (a stale pin is a Dependabot bump to
+# warn when its image is over two weeks old (a stale pin is a Dependabot bump to
 # merge, not a failed deploy; scripts/openclaw-browser-image-age.sh).
 #
 # The compose healthcheck reads /pressure, which answers without a browser, so
@@ -13,7 +13,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="${OPENCLAW_PROJECT:-openclaw}"
 
 bash "${HERE}/openclaw-browser-image-age.sh" \
-  || echo "warning: the browser container's image is over 7 days old or unreadable (docs/runbook.md, \"The browser container\")" >&2
+  || echo "warning: the browser container's image is over 14 days old or unreadable (docs/runbook.md, \"The browser container\")" >&2
 
 container="$(docker ps -q \
   --filter "label=com.docker.compose.project=${PROJECT}" \

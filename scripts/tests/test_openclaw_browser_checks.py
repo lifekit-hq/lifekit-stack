@@ -83,7 +83,7 @@ def test_an_old_image_only_warns(tmp_path):
     r = _run(tmp_path, "200", created=STALE)
 
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "over 7 days old" in r.stderr
+    assert "over 14 days old" in r.stderr
 
 
 def test_the_deploy_goes_red_when_the_checks_fail_and_not_otherwise(

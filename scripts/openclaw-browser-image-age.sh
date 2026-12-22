@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # openclaw-browser-image-age.sh - report how old the browser container's image
-# is, and exit 1 when it was built more than MAX_AGE_DAYS (7) days ago or
+# is, and exit 1 when it was built more than MAX_AGE_DAYS (14) days ago or
 # cannot be read. Read-only. openclaw-browser-checks.sh runs it after `up` as
 # a report-only warning (a stale pin is a Dependabot PR to merge, not a failed
 # deploy); docs/runbook.md "The browser container" says what to do about it.
@@ -10,7 +10,7 @@
 # a month old for Chromium's security releases.
 set -euo pipefail
 
-MAX_AGE_DAYS="${MAX_AGE_DAYS:-7}"
+MAX_AGE_DAYS="${MAX_AGE_DAYS:-14}"
 PROJECT="${OPENCLAW_PROJECT:-openclaw}"
 
 container="$(docker ps -q \

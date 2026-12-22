@@ -126,7 +126,7 @@ def test_network_bridge_name_is_the_one_the_firewall_restricts():
     assert not bridge.startswith("br-")
 
 
-def test_dependabot_refreshes_the_browser_image_weekly_without_a_cooldown():
+def test_dependabot_refreshes_the_browser_image_weekly_with_the_standard_seven_day_cooldown():
     entries = [
         u
         for u in DEPENDABOT["updates"]
@@ -136,14 +136,15 @@ def test_dependabot_refreshes_the_browser_image_weekly_without_a_cooldown():
     assert len(entries) == 1
     entry = entries[0]
     assert entry["schedule"]["interval"] == "weekly"
-    # A cooldown would hold an image back past the one-week age limit.
-    assert "cooldown" not in entry
+    # The shared standard (G4) wants the 7-day wait on every ecosystem; the age
+    # limit below is that wait plus the weekly check.
+    assert entry["cooldown"] == {"default-days": 7}
     # Dependabot names a Docker dependency without its registry host, so a
     # "ghcr.io/..." entry would match nothing and never open a bump.
     assert entry["allow"] == [{"dependency-name": "browserless/chromium"}]
 
 
-# ─── The weekly age limit ─────────────────────────────────────────────────────
+# ─── The two-week age limit ─────────────────────────────────────────────────────
 
 AGE_SCRIPT = REPO / "scripts/openclaw-browser-image-age.sh"
 NOW = "1797897600"  # 2026-12-22T00:00:00Z
@@ -174,12 +175,13 @@ def _age(tmp_path: Path, created: str, running: bool = True):
     ("created", "ok"),
     [
         ("2026-12-22T03:41:04.896625698Z", True),  # built after "now": fresh
-        ("2026-12-15T00:00:00Z", True),  # exactly 7 days
-        ("2026-12-14T23:59:59Z", False),  # 7 days and a second: over the limit
+        ("2026-12-08T00:00:00Z", True),  # exactly 14 days
+        ("2026-12-07T23:59:59Z", False),  # 14 days and a second: over the limit
+        ("2026-12-12T00:00:00Z", True),  # a 7-day-cooled release plus a week
         ("2026-11-23T15:53:18Z", False),
     ],
 )
-def test_image_age_limit_is_one_week(tmp_path, created, ok):
+def test_image_age_limit_is_two_weeks(tmp_path, created, ok):
     result = _age(tmp_path, created)
 
     assert (result.returncode == 0) is ok, result.stdout + result.stderr
