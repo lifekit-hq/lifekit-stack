@@ -368,7 +368,8 @@ PRICES = json.loads((DIR / "prices.json").read_text())
 def test_price_table_matches_the_documented_list_prices():
     assert guard.price_for("claude-sonnet-4-6", PRICES) == (3.0, 15.0, True)
     assert guard.price_for("claude-opus-4-8", PRICES) == (5.0, 25.0, True)
-    assert guard.price_for("claude-opus-5-5", PRICES) == (5.0, 25.0, True)
+    assert guard.price_for("claude-opus-5-5", PRICES) == (4.0, 20.0, True)
+    assert guard.price_for("claude-sonnet-5-5", PRICES) == (2.0, 10.0, True)
     assert guard.price_for("claude-haiku-4-5", PRICES) == (1.0, 5.0, True)
     assert guard.price_for("claude-fable-5-1", PRICES) == (5.0, 25.0, False)
 
@@ -379,8 +380,7 @@ def test_cache_tokens_are_priced_at_their_multipliers():
     )
     usd, matched = guard.record_usd(rec, PRICES)
     # sonnet: 3 in + 15 out + 3*1.25 cache write + 3*0.1 cache read
-    assert matched
-    assert usd == pytest.approx(3 + 15 + 3.75 + 0.3)
+    assert (matched, usd) == (True, pytest.approx(3 + 15 + 3.75 + 0.3))
 
 
 def test_windows_since_topup_month_and_unpriced():
