@@ -4176,9 +4176,10 @@ exact `version`, per agent. It is the only way an agent gains a third-party skil
   is one in a root OpenClaw loads above the bundled skills (`<workspace>/.agents/skills`, `~/.agents/skills`,
   `workshop-skills`, whose sources read `agents-skills-project`, `agents-skills-personal`,
   `openclaw-workshop`) and any root it adds later. A skill that is disabled or off the agent's allowlist is
-  not flagged (`life-state`, `workout-claw`). The `unmanaged:` list at the end of the manifest names the one
-  skill on the server the repo does not install (`flat-pdf-form-fill`, written there in November 2026, not on
-  ClawHub, no lock record); it leaves the list when it gets a row. This closes the `clawhub` CLI route
+  not flagged (`life-state`, `workout-claw`). The `unmanaged:` list at the end of the manifest names the two
+  skills on the server the repo does not install (`flat-pdf-form-fill`, written there in November 2026, not on
+  ClawHub, no lock record; `problem-routine`, which the learnclaw agent wrote in its skill workshop); each
+  leaves the list when it gets a row. This closes the `clawhub` CLI route
   after the fact.
 - **Removal step** (one host step, as `lifekit`, run before the merge that carries this deploys, so the
   first check starts green). It takes `skill-vetter` and `skill-creator` out of Kit's workspace and the shared

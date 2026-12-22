@@ -223,3 +223,6 @@ unmanaged:
   - name: flat-pdf-form-fill
     agent: kit
     why: written on the server in November 2026; not on ClawHub, no origin or lock record, no source in the repo
+  - name: problem-routine
+    agent: learnclaw
+    why: written by the learnclaw agent through the skill workshop in November 2026 (agent/workshop-skills), no source in the repo
