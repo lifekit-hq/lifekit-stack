@@ -36,6 +36,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from trigger_tools import trigger_tool_gaps
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = Path(os.environ.get("CRON_MANIFEST") or REPO / "scripts/cron/manifest.yaml")
@@ -120,6 +121,14 @@ def load_manifest(path: Path = MANIFEST) -> dict:
             )
         if job.get("create", True) and not job.get("agent"):
             raise BadManifest(f"{path}: {name}: a row the repo creates names its agent")
+        trig, tools = job.get("trigger"), (job.get("turn") or {}).get("tools")
+        if isinstance(trig, dict) and tools is not None:
+            gaps = trigger_tool_gaps(repo_text(trig["source"]), tools)
+            if gaps:
+                raise BadManifest(
+                    f"{path}: {name}: trigger {trig['source']} calls"
+                    f" {', '.join(gaps)}, which turn.tools {tools} does not grant"
+                )
     data.setdefault("rules", {})
     return data
 
@@ -501,8 +510,28 @@ def compare(
         if trig == "none":
             if live_script:
                 bad("trigger", "a trigger script is set, want none")
-        elif live_script != repo_text(trig["source"]).strip():
-            bad("trigger", f"trigger script is not {trig['source']}")
+        else:
+            if live_script != repo_text(trig["source"]).strip():
+                bad("trigger", f"trigger script is not {trig['source']}")
+            # A row that declares its tools was held to them when the manifest
+            # loaded; any other row keeps the live list, with tools_include.
+            want = job.get("turn") or {}
+            if "tools" not in want:
+                allow = payload.get("toolsAllow")
+                if isinstance(allow, list):
+                    include = want.get("tools_include") or []
+                    allow = allow + [t for t in include if t not in allow]
+                else:
+                    allow = None
+                gaps = trigger_tool_gaps(repo_text(trig["source"]), allow)
+                if gaps:
+                    why = (
+                        f"trigger {trig['source']} calls {', '.join(gaps)}, which"
+                        f" toolsAllow {allow} does not grant: grant it"
+                        " (turn.tools_include) or change the gate"
+                    )
+                    bad("refuse", why)
+                    refusals.append(why)
     return drift, refusals
 
 

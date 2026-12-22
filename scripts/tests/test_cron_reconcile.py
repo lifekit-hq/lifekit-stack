@@ -645,28 +645,21 @@ def test_both_needs_you_rows_are_created_on_an_empty_store(tmp_path):
     assert t["needs-you-mail-reader"][0] == t["needs-you-digest"][0] == "ok"
 
 
-def test_a_mail_gate_declared_on_the_reader_row_is_held_to_mail_js(tmp_path):
-    # The repo declares the reader row ungated. With a gate declared on it, a
-    # live gate that is not the repo's mail.js is drift.
+def test_a_live_gate_that_is_not_the_repo_file_is_drift_and_apply_puts_it_back(
+    tmp_path,
+):
+    # The doc-door row as the repo declares it: scan.js on a row that allows exec.
     declared = yaml.safe_load(reconcile.MANIFEST.read_text())
-    (row,) = [j for j in declared["jobs"] if j["name"] == "needs-you-mail-reader"]
-    path = "gates/needs-you-mail/mail.js"
-    source = "scripts/doc-door-gate/mail.js"
-    row["agent"] = "reader"
-    row["trigger"] = {
-        "script": f"/home/node/.openclaw/{path}",
-        "source": source,
-        "install": [{"source": source, "path": path}],
-    }
+    (row,) = [j for j in declared["jobs"] if j["name"] == "doc-door"]
     box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
     box.converged()
-    gate = (REPO / source).read_text()
-    assert box.jobs()[row["name"]]["trigger"] == {"script": gate}
-    box.edit(row["name"], trigger={"script": "// an older mail.js"})
-    r = box.run("--check")
-    assert table(r)[row["name"]][0] == "drift", r.stdout
+    gate = (REPO / "scripts/doc-door-gate/scan.js").read_text()
+    assert box.jobs()["doc-door"]["trigger"] == {"script": gate}
+    box.edit("doc-door", trigger={"script": "// an older scan.js"})
+    state, detail = table(box.run("--check"))["doc-door"]
+    assert state == "drift" and "scripts/doc-door-gate/scan.js" in detail, detail
     box.run("apply")
-    assert box.jobs()[row["name"]]["trigger"] == {"script": gate}
+    assert box.jobs()["doc-door"]["trigger"] == {"script": gate}
 
 
 def test_the_digest_announces_to_the_owner_on_telegram(tmp_path):

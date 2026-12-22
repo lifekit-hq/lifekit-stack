@@ -874,9 +874,9 @@ fails or an answer they cannot read, so a fault never silences the job. The depl
 **What gating the mail reader takes.** A trigger script gets only the tools its own row's `toolsAllow` grants: OpenClaw
 2026.12.14 builds the script's tools from that list, and its cron docs say `--tools` caps "tools used by a condition
 trigger" too. Both gates reach `door.py` through `exec`. The doc-door row allows exactly `exec`, so `scan.js` runs there. The
-mail reader row allows only the two Gmail reads, so `mail.js` finds no `exec` and would fail on every tick; saving it is not
-refused, since `exec` passes the save check as a built-in tool name. Gating the reader is therefore a decision about its cap,
-not a manifest line, and takes one of two changes:
+mail reader row allows only the two Gmail reads, so `mail.js` finds no `exec` and would fail on every tick; the gateway does
+not refuse saving it, since `exec` passes its save check as a built-in tool name, but the reconciler does ("Cron declarations
+check"). Gating the reader is therefore a decision about its cap, not a manifest line, and takes one of two changes:
 
 - `exec` in the row's `toolsAllow`, with `mail.js` as its trigger and its install entry. The same list caps the model turn,
   so the turn that reads untrusted mail could then run `door.py` too, any subcommand of it, since the reader's exec allowlist
@@ -4006,6 +4006,14 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts").
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
   `workout-claw`, `gym.js`) is drift, enabled or not.
+- A declared trigger script calls only tools its row's `toolsAllow` grants, since OpenClaw gives the script no
+  other ("What gating the mail reader takes"). The reconciler reads the script's calls as OpenClaw's save check
+  does, in every branch (a bare `name(...)` the script does not declare and JavaScript does not define, and
+  `MCP.<server>.<tool>(...)`), and the list as the runtime does (any letter case, `*` globs; no list or `*`
+  grants every bare tool, and so does a `group:` entry, which it does not expand; only a `<server>__` entry
+  opens an MCP server). A call the row's declared `tools` does not grant makes the manifest bad (exit 2),
+  before `apply` writes anything; on a row that leaves its tools to live (`ledger-pulse`), a call the live list
+  and `tools_include` do not grant is drift that `apply` skips.
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
   adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
   payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never

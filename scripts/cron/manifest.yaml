@@ -30,7 +30,11 @@
 #   failure_alert   {after, channel, account, to}: announce after N failures
 #   trigger         none, or {script, source, install}: the gate script path
 #                   in the container, the repo file the stored script must
-#                   equal, and the files apply copies into the gateway state dir
+#                   equal, and the files apply copies into the gateway state dir.
+#                   The script gets only the tools the row's toolsAllow grants:
+#                   a call turn.tools does not grant is a bad manifest; on a
+#                   row that leaves its tools to live, a call the live list
+#                   (with tools_include) does not grant is drift apply skips
 #
 # timeout_seconds bounds the command or turn only. A trigger's 30 s and an
 # agent's 60 s setup are OpenClaw's fixed limits that no field sets
@@ -157,10 +161,11 @@ jobs:
 
   # Runs as the reader agent (docs/runbook.md, "Reader agent"), so the turn that
   # reads untrusted mail holds no write, send or relay tool. It is ungated, and
-  # mail.js cannot be its trigger as the row stands: a trigger script gets only
-  # the row's own tools, and mail.js needs exec, which would also hand door.py
-  # to the turn that reads the mail. Gating it is a decision about that cap
-  # (docs/runbook.md, "Gates for the scheduled mail jobs").
+  # mail.js cannot be its trigger as the row stands (the reconciler refuses
+  # it): a trigger script gets only the row's own tools, and mail.js needs
+  # exec, which would also hand door.py to the turn that reads the mail. Gating
+  # it is a decision about that cap (docs/runbook.md, "Gates for the scheduled
+  # mail jobs").
   - name: needs-you-mail-reader
     agent: reader
     enabled: true
