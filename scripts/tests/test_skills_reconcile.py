@@ -10,6 +10,7 @@ repo's manifest itself.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -772,8 +773,12 @@ def test_the_install_policy_allows_only_the_pinned_list(
 def test_a_pin_that_times_out_is_an_error_for_that_skill_not_a_crash(
     tmp_path, monkeypatch
 ):
-    sys.path.insert(0, str(REPO / "scripts/skills"))
-    import reconcile
+    # scripts/cron has a reconcile.py too, so a bare import can return that one.
+    spec = importlib.util.spec_from_file_location(
+        "skills_reconcile", REPO / "scripts/skills/reconcile.py"
+    )
+    reconcile = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reconcile)
 
     box = Box(tmp_path, PINNED)
     monkeypatch.setattr(reconcile, "MANIFEST", box.manifest)

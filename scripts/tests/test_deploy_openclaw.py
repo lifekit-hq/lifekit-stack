@@ -1462,9 +1462,10 @@ def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None):
     fake = tmp_path / "ytt-repo"
     shutil.copytree(REPO / "skills", fake / "skills", dirs_exist_ok=True)
     (fake / "scripts/skills").mkdir(parents=True, exist_ok=True)
-    shutil.copy(REPO / "scripts/skills/reconcile.py", fake / "scripts/skills")
+    for name in ("reconcile.py", "install-policy.py"):
+        shutil.copy(REPO / "scripts/skills" / name, fake / "scripts/skills")
     rows = yaml.safe_load((REPO / "scripts/skills/manifest.yaml").read_text())["skills"]
-    rows = [r for r in rows if "upstream" not in r]
+    rows = [r for r in rows if "upstream" not in r and "clawhub" not in r]
     for r in rows:
         if r["name"] == "youtube-transcript":
             (fetch,) = r["fetch"]
