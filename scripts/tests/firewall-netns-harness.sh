@@ -13,6 +13,10 @@
 #              pub0       10.2.0.1 <-> 10.2.0.2   (the internet)
 #   container  br-test0   172.30.0.1 <-> 172.30.0.2   (a compose network)
 #   edge       lifekit-edge 172.31.0.1 <-> 172.31.0.2 (the edge network)
+#   browser    lifekit-browser 172.32.0.1 <-> 172.32.0.2 (the browser container's network)
+#
+# The client also answers on 203.0.113.9 (a stand-in public address, routed
+# over pub0) and on 100.100.100.100 (a tailnet address, behind tailscale0).
 #
 # A docker-like nat table stands in for published ports: host :3000 -> the
 # container's :8080 (a tailnet-bound publish), host :443 -> the edge's :8443
@@ -37,10 +41,11 @@ peer() { # var: start a namespace and store its pid in var
   printf -v "$1" '%s' "$!"
 }
 
-client='' container='' edge=''
+client='' container='' edge='' browser=''
 peer client
 peer container
 peer edge
+peer browser
 sleep 0.2
 run_in() { local pid="$1"; shift; nsenter -t "${pid}" -n "$@"; }
 
@@ -58,9 +63,16 @@ link tailscale0 10.1.0.1 "${client}" c-ts 10.1.0.2
 link pub0 10.2.0.1 "${client}" c-pub 10.2.0.2
 link br-test0 172.30.0.1 "${container}" ct0 172.30.0.2
 link lifekit-edge 172.31.0.1 "${edge}" e0 172.31.0.2
+link lifekit-browser 172.32.0.1 "${browser}" b0 172.32.0.2
 sysctl -qw net.ipv4.ip_forward=1
 run_in "${container}" ip route add default via 172.30.0.1
 run_in "${edge}" ip route add default via 172.31.0.1
+run_in "${browser}" ip route add default via 172.32.0.1
+run_in "${client}" ip addr add 203.0.113.9/32 dev c-pub
+ip route add 203.0.113.9/32 via 10.2.0.2
+run_in "${client}" ip addr add 100.100.100.100/32 dev c-ts
+ip route add 100.100.100.100/32 dev tailscale0
+run_in "${client}" ip route add 172.32.0.0/24 via 10.2.0.1
 # The client reaches the container networks over its public link.
 run_in "${client}" ip route add 172.30.0.0/24 via 10.2.0.1
 run_in "${client}" ip route add 172.31.0.0/24 via 10.2.0.1
@@ -159,6 +171,11 @@ probe container_egress "${container}" tcp 10.2.0.2 9000
 probe container_to_host "${container}" tcp 172.30.0.1 8080
 probe edge_to_container "${edge}" tcp 172.30.0.2 8080
 probe host_loopback "${host}" tcp 127.0.0.1 8080
+probe browser_to_public "${browser}" tcp 203.0.113.9 9000
+probe browser_to_private "${browser}" tcp 10.2.0.2 9000
+probe browser_to_tailnet "${browser}" tcp 100.100.100.100 9000
+probe browser_to_host "${browser}" tcp 172.32.0.1 8080
+probe browser_to_container "${browser}" tcp 172.30.0.2 8080
 
 if [[ "$(nft -s list table ip filter; nft -s list table ip nat)" == "${foreign_before}" ]]; then
   echo "foreign_tables=intact"

@@ -592,6 +592,10 @@ rm -f "${up_log}"
 # is reattached by post-up like any other gateway recreate.
 recreate_predating_log_opts "${OPENCLAW_PROJECT}" openclaw_compose
 recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
+# The browser container's image must stay under a week old (its Chromium only
+# updates with it). Report-only: the fix is merging Dependabot's bump.
+bash "${REPO_DIR}/scripts/openclaw-browser-image-age.sh" \
+  || warn "the browser container's image is over 7 days old or unreadable (docs/runbook.md, \"The browser container\")"
 
 }
 

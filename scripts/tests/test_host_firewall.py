@@ -91,6 +91,13 @@ def test_ruleset_under_real_traffic():
         "container_to_host": "ok",
         "edge_to_container": "ok",
         "host_loopback": "ok",
+        # The browser container's bridge reaches public addresses only: not
+        # a private one, the tailnet, the host or another container.
+        "browser_to_public": "ok",
+        "browser_to_private": "blocked",
+        "browser_to_tailnet": "blocked",
+        "browser_to_host": "blocked",
+        "browser_to_container": "blocked",
         # Docker's own tables come through two loads unchanged.
         "foreign_tables": "intact",
     }

@@ -454,7 +454,7 @@ file); rotating that token means recreating `prometheus` too. Check it with
 `logging.consoleStyle`, `diagnostics.otel`, the `diagnostics-prometheus` and
 `diagnostics-otel` plugin enables, the `searxng` plugin and its SearXNG address, memory-core dreaming off, `gateway.auth.rateLimit`, `memory.search`
 (`enabled` + `extraPaths`), `tools.codeMode`, the inbound
-`hooks` block (with `defaultSessionKey`), `session.maintenance`, `browser.noSandbox`, the bootstrap limit, the 5.5 default models,
+`hooks` block (with `defaultSessionKey`), `session.maintenance`, the browser profile (`browser.profiles.container`, [The browser container](#the-browser-container)), the bootstrap limit, the 5.5 default models,
 the openai provider's runtime pin (`models.providers.openai.agentRuntime`) and the
 reading Telegram door (learnclaw's own bot) - live in
 `compose/openclaw-gateway/platform.patch.json`. On every OpenClaw deploy (see
@@ -487,16 +487,65 @@ deleted block does not remove the live key - also run
 `openclaw config unset tools.codeMode` in the gateway container, or use the
 `"node"` edit instead.
 
-`browser.noSandbox` is `true` because of the container, not a preference. The
-gateway's browser tool (`openclaw browser`, the capability gauge's `browser-vps`
-row) launches the Chromium the gateway image installs from Debian
-(`/usr/bin/chromium`, which OpenClaw finds without `browser.executablePath`).
-The gateway drops every capability and runs under Docker's default seccomp
-profile, so Chromium cannot create the user namespace its sandbox needs and
-exits at launch unless OpenClaw passes `--no-sandbox`. The container itself is
-the boundary. **Undo:** none on its own: without the key the browser tool stops
-working. Drop it only together with a container policy that lets Chromium
-sandbox itself.
+### The browser container
+
+The browser tool's Chromium does not run in the gateway container. The gateway holds the bot tokens,
+the age key file, the Claude sign-ins, every chat database and `openclaw.json`; a page that
+compromises a browser in that container would sit beside all of them. The tool drives the
+`openclaw-browser` service instead (`compose/openclaw/docker-compose.yml`), through a remote CDP
+profile:
+
+- **Image.** `ghcr.io/browserless/chromium`, unchanged, pinned by tag and index digest. Its
+  Chromium updates only with the image, so the image must stay under a week old. Dependabot's
+  `docker-compose` entry (`.github/dependabot.yml`, Mondays, no cooldown, limited to this one image)
+  opens the bump; a human merges it, the deploy recreates the container. Every deploy runs
+  `scripts/openclaw-browser-image-age.sh` and warns when the image was built more than 7 days ago.
+  To refresh by hand, take the newest `vX.Y.Z` tag's index digest
+  (`docker buildx imagetools inspect ghcr.io/browserless/chromium:vX.Y.Z`) and put both in the
+  `image:` line.
+- **Chromium's own sandbox is on** (`CHROME_SANDBOX=true`; the gateway-side `browser.noSandbox` is gone,
+  and the patch carries `"noSandbox": null` so the deploy deletes the live key). The container keeps
+  `cap_drop: ALL` and `no-new-privileges`; what the sandbox needs is a seccomp profile that allows
+  `clone`, `clone3`, `unshare` and `chroot` (Docker's default profile refuses them without
+  `CAP_SYS_ADMIN`). `compose/openclaw/browser-seccomp.json` is moby's default profile with those four
+  added as its last rule, nothing else changed; Compose inlines it when it creates the container
+  (`lifekit.config-files` makes the deploy recreate the service when the file changes). When Docker
+  ships a new default profile, diff it against this file and carry the one rule over.
+  A Chromium that starts with `--no-sandbox` is a regression: `docker top openclaw-openclaw-browser-1`
+  must not show it.
+- **No state, no secrets.** No bind mount, no env file, no secret in its environment, a read-only root
+  filesystem. Downloads have their own folder, `/downloads`, a tmpfs, so nothing from a page outlives a
+  restart. Nothing is published to the host.
+- **Its own network.** `openclaw-browser` (bridge `lifekit-browser`) holds the gateway and the browser
+  and nobody else. The bridge name is outside the host firewall's trusted `br-*` bridges, so
+  `scripts/firewall/lifekit-firewall.nft` decides what it reaches: public IPv4 addresses only. The
+  browser cannot start a flow to the host, the tailnet, a private address (cloud metadata included) or another
+  container's published port. It resolves names through public resolvers set in the compose file, because
+  the host's own (MagicDNS) is a tailnet address. OpenClaw's address guard is weaker on a browser it
+  did not launch; this rule is the enforcement.
+- **Gateway side** (`platform.patch.json`): `browser.defaultProfile: "container"` and
+  `browser.profiles.container` with `cdpUrl: http://openclaw-browser:3000` and `attachOnly: true`.
+  `browser.ssrfPolicy` holds only `allowedHostnames: ["openclaw-browser"]`: OpenClaw refuses a private
+  address for the CDP endpoint otherwise (`Remote CDP ... is not reachable`, though the network path is
+  fine). `dangerouslyAllowPrivateNetwork` stays unset, so navigation to private and metadata addresses
+  stays blocked and public hostnames open. Do not set it to `false` explicitly: strict mode then
+  refuses any `http(s)` URL given by hostname. The one side effect of the allowance is that an agent can
+  navigate its browser to `http://openclaw-browser:3000` (Browserless's own control API, in the
+  container that holds nothing).
+- **Gateway image.** No `chromium` package and no `browser.executablePath`. `docker exec
+  openclaw-openclaw-gateway-1 sh -c 'command -v chromium; pgrep -a chrom'` prints nothing.
+
+**Operator step (once, before or right after the merge that adds it).** The firewall change is not
+applied by a merge (`/etc`, root): without it the browser container has no route out, so the browser tool fails
+to load any page until it is in. Follow "Host firewall (nftables)" below: `--trial`, then `--confirm`.
+The firewall step is safe to run first; the ruleset only names an interface that does not exist yet.
+
+**Undo.** Revert the change and deploy: the gateway image gets Chromium back and the patch's
+`noSandbox` returns. The browser container, its network and the firewall rule can stay or go.
+
+**Checks after a deploy.** `openclaw browser --json open https://example.com/` returns a tab and
+`browser snapshot` shows the page text; `docker exec openclaw-openclaw-browser-1 curl -s -m 5 -o /dev/null
+-w '%{http_code}' http://169.254.169.254/` and the same against the gateway's address on another network time out.
 
 `session.maintenance` is authored as
 `{ "mode": "enforce", "resetArchiveRetention": "14d", "pruneAfter": "365d" }`
@@ -5388,7 +5437,9 @@ its `ExecStop`, and that drops Docker's NAT until dockerd restarts. Keep
 `nftables.service` disabled and `ufw` masked; `--check` (a report-only line in
 every deploy) flags either one. A compose network given a custom bridge name
 other than `lifekit-edge` (`com.docker.network.bridge.name`) needs a line in
-the ruleset's `inside` chain.
+the ruleset's `inside` chain. The one exception is `lifekit-browser`
+([The browser container](#the-browser-container)): it is deliberately not in `inside`, and the
+forward chain lets it start flows to public IPv4 addresses only.
 
 `scripts/tests/test_host_firewall.py` loads the ruleset into a throwaway
 user + network namespace beside a Docker-like table and probes it with real

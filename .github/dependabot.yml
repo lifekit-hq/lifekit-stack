@@ -1,4 +1,4 @@
-# Dependabot: the gateway's npm pins.
+# Dependabot: the gateway's npm pins, the browser container's image and the shared workflows.
 #
 # The gateway's OpenClaw image is not tracked here: its FROM tag in
 # compose/openclaw-gateway/Dockerfile is bumped by hand (docs/runbook.md
@@ -34,6 +34,24 @@ updates:
     commit-message:
       prefix: "chore(openclaw)"
     open-pull-requests-limit: 3
+
+  # The browser container's Chromium image (compose/openclaw/docker-compose.yml,
+  # service openclaw-browser), pinned by tag and digest. Dependabot rewrites both
+  # in the one bump PR. No cooldown on purpose: the image must stay under a week
+  # old, and a held-back release would break that. `allow` keeps the other images
+  # in the file (SearXNG, the Google connector) on their by-hand bumps.
+  - package-ecosystem: docker-compose
+    directory: /compose/openclaw
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Dublin
+    allow:
+      - dependency-name: ghcr.io/browserless/chromium
+    commit-message:
+      prefix: "chore(openclaw)"
+    open-pull-requests-limit: 1
 
   # GitHub Actions: the shared workflows are pinned to a major tag, and Dependabot proposes the
   # next one here. Same 7-day cooldown as the npm ecosystem above.

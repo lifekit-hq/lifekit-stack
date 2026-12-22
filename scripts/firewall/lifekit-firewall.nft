@@ -23,11 +23,31 @@
 #     for direct peer connections; without it peers still connect over DERP.
 #   - tcp/80 and tcp/443 for the public edge; nothing listens there yet.
 #   - ICMP needed for diagnostics, path MTU and IPv6 neighbour discovery.
+#
+# The one bridge that is not trusted: lifekit-browser, the network of the
+# OpenClaw browser container (compose/openclaw/docker-compose.yml). Its Chromium
+# opens pages from the open web, so it is not in `inside`: it may not start a
+# flow to the host, the tailnet, another container's published port or any
+# private address, only to public addresses (chain forward below).
 
 table inet lifekit
 delete table inet lifekit
 
 table inet lifekit {
+	# Destinations the browser container may not reach: everything non-public
+	# that an IPv4 route can lead to - private ranges, the tailnet's CGNAT
+	# range, link-local (cloud metadata), loopback, benchmarking, multicast and
+	# reserved space. IPv6 is never accepted for that bridge at all.
+	set non_public4 {
+		type ipv4_addr
+		flags interval
+		elements = {
+			0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8,
+			169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16,
+			198.18.0.0/15, 224.0.0.0/3
+		}
+	}
+
 	# Interfaces whose traffic is trusted as "inside the box": the tailnet,
 	# Docker's default bridge, Docker's per-network bridges (br-<id>), and
 	# the edge network's named bridge. A compose network given a custom
@@ -81,5 +101,12 @@ table inet lifekit {
 		jump inside
 
 		oifname "lifekit-edge" meta l4proto tcp ct original proto-dst { 80, 443 } accept
+
+		# The browser container's bridge: between its own two members (the
+		# gateway and the browser), and out to public IPv4 addresses. Anything
+		# else it starts - the host, the tailnet, a private address, IPv6 - falls
+		# to the policy drop. Return traffic is the established rule above.
+		iifname "lifekit-browser" oifname "lifekit-browser" accept
+		iifname "lifekit-browser" ip daddr != @non_public4 accept
 	}
 }

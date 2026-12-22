@@ -1,0 +1,185 @@
+"""The browser tool's Chromium runs in a container of its own, not in the gateway.
+
+Intent (the task's goal): Chromium leaves the gateway container, which holds the
+bot tokens, the age key file, the Claude sign-ins and every chat database; the
+browser container uses Chromium's own sandbox, mounts no state or secrets,
+shares a network with the gateway alone, and the gateway keeps OpenClaw's
+strict SSRF policy. Static checks on the files that decide that: the compose
+project, the gateway Dockerfile, the platform patch, the host firewall ruleset
+and Dependabot's config. The proof that a page really opens through it is the
+live turn recorded on the pull request.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+COMPOSE = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
+SERVICES = COMPOSE["services"]
+BROWSER = SERVICES["openclaw-browser"]
+GATEWAY = SERVICES["openclaw-gateway"]
+PATCH = json.loads((REPO / "compose/openclaw-gateway/platform.patch.json").read_text())
+DOCKERFILE = (REPO / "compose/openclaw-gateway/Dockerfile").read_text()
+FIREWALL = (REPO / "scripts/firewall/lifekit-firewall.nft").read_text()
+DEPENDABOT = yaml.safe_load((REPO / ".github/dependabot.yml").read_text())
+SECCOMP = json.loads((REPO / "compose/openclaw/browser-seccomp.json").read_text())
+
+
+def test_gateway_image_has_no_chromium():
+    installs = [
+        line
+        for line in DOCKERFILE.splitlines()
+        if not line.lstrip().startswith("#") and re.search(r"chrom", line, re.I)
+    ]
+    assert installs == []
+
+
+def test_gateway_does_not_launch_a_browser_without_a_sandbox():
+    # null deletes the live key on the next deploy (deploy-openclaw.sh), so it
+    # can never sit at true again.
+    assert PATCH["browser"]["noSandbox"] is None
+
+
+def test_browser_image_is_pinned_by_digest():
+    assert re.fullmatch(
+        r"ghcr\.io/browserless/chromium:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}",
+        BROWSER["image"],
+    )
+
+
+def test_chromium_keeps_its_own_sandbox():
+    assert BROWSER["environment"]["CHROME_SANDBOX"] == "true"
+    assert BROWSER["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in BROWSER["security_opt"]
+    assert "seccomp:./browser-seccomp.json" in BROWSER["security_opt"]
+    for option in BROWSER["security_opt"]:
+        assert "unconfined" not in option
+    assert not BROWSER.get("privileged")
+
+
+def test_seccomp_profile_adds_only_the_namespace_calls_the_sandbox_needs():
+    # Everything else in the file is moby's default profile; the one lifekit
+    # rule is the last entry and says so in its comment.
+    added = SECCOMP["syscalls"][-1]
+    assert "lifekit addition" in added["comment"]
+    assert added["action"] == "SCMP_ACT_ALLOW"
+    assert "args" not in added and "includes" not in added
+    assert sorted(added["names"]) == ["chroot", "clone", "clone3", "unshare"]
+    assert SECCOMP["defaultAction"] == "SCMP_ACT_ERRNO"
+
+
+def test_browser_container_mounts_no_state_and_publishes_nothing():
+    assert "volumes" not in BROWSER
+    assert "ports" not in BROWSER
+    assert "env_file" not in BROWSER
+    # Downloads have a folder of their own, in memory.
+    assert BROWSER["environment"]["DOWNLOAD_DIR"] == "/downloads"
+    assert any(t.split(":")[0] == "/downloads" for t in BROWSER["tmpfs"])
+    assert BROWSER["read_only"] is True
+    secrets = re.compile(r"TOKEN|SECRET|KEY|PASSWORD", re.I)
+    assert [k for k in BROWSER["environment"] if secrets.search(k)] == []
+
+
+def test_only_the_gateway_shares_the_browser_network():
+    assert BROWSER["networks"] == ["browser"]
+    members = [
+        name
+        for name, service in SERVICES.items()
+        if "browser" in (service.get("networks") or [])
+    ]
+    assert sorted(members) == ["openclaw-browser", "openclaw-gateway"]
+    # The CLI shares the gateway's network namespace, so it is a member in fact;
+    # that is the same container's own tool, not another peer.
+    assert SERVICES["openclaw-cli"]["network_mode"] == "service:openclaw-gateway"
+
+
+def test_remote_profile_points_at_the_browser_service_under_the_default_ssrf_policy():
+    browser = PATCH["browser"]
+    profile = browser["profiles"][browser["defaultProfile"]]
+    assert profile["attachOnly"] is True
+    host = re.fullmatch(r"http://([a-z-]+):3000", profile["cdpUrl"])
+    assert host and host.group(1) in SERVICES
+    assert browser["ssrfPolicy"] == {"allowedHostnames": [host.group(1)]}
+    assert BROWSER["environment"]["EXTERNAL"] == f"ws://{host.group(1)}:3000"
+    # Private-network navigation stays blocked: nothing opens it up.
+    assert "dangerouslyAllowPrivateNetwork" not in browser["ssrfPolicy"]
+
+
+def test_network_bridge_name_is_the_one_the_firewall_restricts():
+    network = COMPOSE["networks"]["browser"]
+    bridge = network["driver_opts"]["com.docker.network.bridge.name"]
+    assert len(bridge) <= 15  # IFNAMSIZ: the kernel refuses a longer name
+    assert f'iifname "{bridge}" ip daddr != @non_public4 accept' in FIREWALL
+    # Not matched by the trusted `br-*` bridges, which would reach the host.
+    assert not bridge.startswith("br-")
+
+
+def test_dependabot_refreshes_the_browser_image_weekly_without_a_cooldown():
+    entries = [
+        u
+        for u in DEPENDABOT["updates"]
+        if u["package-ecosystem"] == "docker-compose" and u["directory"] == "/compose/openclaw"
+    ]
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry["schedule"]["interval"] == "weekly"
+    # A cooldown would hold an image back past the one-week age limit.
+    assert "cooldown" not in entry
+    assert entry["allow"] == [{"dependency-name": "ghcr.io/browserless/chromium"}]
+
+
+# ─── The weekly age limit ─────────────────────────────────────────────────────
+
+AGE_SCRIPT = REPO / "scripts/openclaw-browser-image-age.sh"
+NOW = "1797897600"  # 2026-12-22T00:00:00Z
+
+
+def _age(tmp_path: Path, created: str, running: bool = True):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        f'  ps) {"echo abc123" if running else ":"} ;;\n'
+        "  inspect) echo sha256:img ;;\n"
+        f"  image) echo {created} ;;\n"
+        "esac\n"
+    )
+    (bin_dir / "docker").chmod(0o755)
+    return subprocess.run(
+        ["bash", str(AGE_SCRIPT)],
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "NOW_EPOCH": NOW},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("created", "ok"),
+    [
+        ("2026-12-22T03:41:04.896625698Z", True),  # built after "now": fresh
+        ("2026-12-15T00:00:00Z", True),  # exactly 7 days
+        ("2026-12-14T23:59:59Z", False),  # 7 days and a second: over the limit
+        ("2026-11-23T15:53:18Z", False),
+    ],
+)
+def test_image_age_limit_is_one_week(tmp_path, created, ok):
+    result = _age(tmp_path, created)
+
+    assert (result.returncode == 0) is ok, result.stdout + result.stderr
+
+
+def test_image_age_is_unreadable_when_the_browser_is_not_running(tmp_path):
+    result = _age(tmp_path, "2026-12-22T00:00:00Z", running=False)
+
+    assert result.returncode == 1
+    assert "not running" in result.stderr
