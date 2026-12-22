@@ -404,9 +404,10 @@ say so before editing such a prompt. `--check` reports a missing grant; entries 
 `browser`, `computer` and mail have no per-action prompt. Kit's `AGENTS.md` covers them with CORE
 rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
 number or code, and leaves the final pay button to the owner. Kit's persona is host state: install
-`defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (back up the live
-file, merge any rule only the live file has into the repo default, then install it); the check keeps it
-under 8192 bytes.
+`defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (work from the live
+file's text, merge any rule only the live file has into the repo default, then install it as `lifekit`,
+keeping no copy beside it: the deploy fails on an `AGENTS.md.*` or `*.bak` copy in the state folder);
+the check keeps it under 8192 bytes.
 
 Prove it after the deploy: `openclaw approvals get --json` lists Kit's grants and
 `openclaw exec-policy show --agent kit` reads `ask` on a miss; then, in Kit's chat, ask for a command off
