@@ -60,6 +60,7 @@ def declared_live() -> dict:
         "agents": {"entries": {n: entry(n) for n in ROWS}},
         "tools": {"agentToAgent": {"enabled": True, "allow": list(ALLOW)}},
         "bindings": [{"agentId": "kit", "match": {"channel": "telegram"}}],
+        "_approvals": {"kit": copy.deepcopy(ROWS["kit"]["exec_grants"])},
     }
 
 
@@ -139,6 +140,7 @@ class Box:
             for c in self.openclaw()
             if c[:2] == ["config", "patch"]
             or c[:3] == ["approvals", "allowlist", "add"]
+            or c[:2] == ["approvals", "set"]
         ]
 
 
@@ -177,7 +179,7 @@ def test_apply_installs_the_repo_part_and_the_check_agrees(tmp_path):
     assert "lifekit:" not in (box.ws("reader") / "SOUL.md").read_text()
     assert mode(box.ws("learnclaw") / "learnharness-mirror") == "0750"
     cfg = box.get()
-    assert cfg["_approvals"] == {"reader": [DOOR]}
+    assert cfg["_approvals"]["reader"] == [DOOR]
     assert cfg["tools"]["agentToAgent"]["allow"] == ALLOW
     # Kit, finance and career have no repo-owned workspace files.
     assert list(box.ws("kit").iterdir()) == []
@@ -274,7 +276,7 @@ def test_a_named_agent_with_no_live_entry_is_exit_5(tmp_path, unset_phrase):
     assert r.returncode == 1 and "no live entry: apply" in line(r.stdout, "reader")
     # apply grants nothing to an agent that is not here
     assert box.run("apply", "--no-check", **env).returncode == 0
-    assert "_approvals" not in box.get()
+    assert "reader" not in box.get()["_approvals"]
 
 
 def test_an_undeclared_name_is_exit_2(tmp_path):
@@ -313,7 +315,7 @@ def test_a_channel_binding_on_the_reader_is_drift_and_gets_no_command(tmp_path):
         r.stdout, "reader"
     )
     assert box.run("apply", "--no-check").returncode == 4
-    assert "_approvals" not in box.get()
+    assert "reader" not in box.get()["_approvals"]
 
 
 def test_kits_binding_is_not_drift(tmp_path):
@@ -360,6 +362,86 @@ def test_an_extra_allowlisted_command_is_drift_with_the_remove_hint(tmp_path):
         in line(r.stdout, "reader")
     )
     assert box.get()["_approvals"]["reader"] == [DOOR, "/usr/bin/python3"]
+
+
+# --- Kit asks the owner on a miss (SCR-131 approvals, CORE rule 8) -------------
+
+
+def kit_cron_commands() -> list[str]:
+    """Every `python3 <path>` and `node <path>` the cron prompts tell Kit to run."""
+    found = set()
+    for f in (REPO / "scripts/cron/messages").rglob("*.md"):
+        found |= set(
+            re.findall(r"\b(?:python3|node) (/home/node/[^\s\'\"`]+)", f.read_text())
+        )
+    return sorted(found)
+
+
+def granted(cmd_path: str, interpreter: str) -> bool:
+    return any(
+        g["pattern"] == interpreter and re.search(g["argPattern"], cmd_path)
+        for g in ROWS["kit"]["exec_grants"]
+    )
+
+
+def test_kit_asks_on_a_miss_and_its_scheduled_commands_stay_granted():
+    assert entry("kit")["tools"]["exec"] == {"mode": "ask"}
+    cmds = kit_cron_commands()
+    assert (
+        len(cmds) >= 5
+    )  # the prompts name real scripts; a regex gone stale finds none
+    for path in cmds:
+        interpreter = "node" if path.endswith(".mjs") else "python3"
+        assert granted(path, interpreter), path
+
+
+def test_a_grant_does_not_cover_an_unlisted_script_or_interpreter():
+    assert not granted("/tmp/evil.py", "python3")
+    assert not granted("/home/node/.openclaw/agents/kit/workspace/other.py", "python3")
+    assert not granted("/home/node/.openclaw/agents/kit/workspace/skills/x.py", "bash")
+
+
+def test_a_kit_with_neither_grants_nor_the_ask_policy_gets_the_grants_first(tmp_path):
+    box = Box(tmp_path)
+    box.edit(lambda c: c["agents"]["entries"]["kit"]["tools"].pop("exec"))
+    box.edit(lambda c: c["_approvals"].pop("kit"))
+    r = box.run("--check")
+    assert r.returncode == 1
+    assert "exec grants missing: python3" in line(r.stdout, "kit")
+    assert 'tools.exec.mode=null, shipped "ask"' in line(r.stdout, "kit")
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    order = [c[:2] for c in box.writes()]
+    assert order.index(["approvals", "set"]) < order.index(["config", "patch"])
+    assert box.get()["agents"]["entries"]["kit"]["tools"]["exec"] == {"mode": "ask"}
+    assert box.get()["_approvals"]["kit"] == ROWS["kit"]["exec_grants"]
+    before = len(box.writes())
+    assert box.run("apply").returncode == 0
+    assert [c[:2] for c in box.writes()[before:]] == [["approvals", "allowlist"]]
+
+
+def test_a_grant_that_cannot_be_set_leaves_kit_on_its_old_policy(tmp_path):
+    box = Box(tmp_path)
+    box.edit(lambda c: c["agents"]["entries"]["kit"]["tools"].pop("exec"))
+    box.edit(lambda c: c["_approvals"].pop("kit"))
+    r = box.run("apply", FAKE_SET_FAIL="1")
+    assert r.returncode == 4 and "kit: exec grants not set" in r.stderr
+    assert "exec" not in box.get()["agents"]["entries"]["kit"]["tools"]
+
+
+def test_what_the_owner_allows_always_is_not_drift_and_survives_apply(tmp_path):
+    box = Box(tmp_path)
+    extra = {
+        "pattern": "/usr/bin/gh",
+        "argPattern": "sha256:argv:x",
+        "source": "allow-always",
+    }
+    box.edit(lambda c: c["_approvals"]["kit"].append(extra))
+    assert box.run("--check", "kit").returncode == 0
+    box.edit(lambda c: c["_approvals"]["kit"].pop(0))
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert extra in box.get()["_approvals"]["kit"]
 
 
 # --- agent-to-agent -----------------------------------------------------------
@@ -493,7 +575,7 @@ def test_the_reader_never_joins_the_allow_list_and_a_send_to_it_is_cut(tmp_path)
     r = box.run("apply")
     # the send is converged first, so the door command still goes in
     assert r.returncode == 0, r.stdout + r.stderr
-    assert sends(box)["reader"] == [] and box.get()["_approvals"] == {"reader": [DOOR]}
+    assert sends(box)["reader"] == [] and box.get()["_approvals"]["reader"] == [DOOR]
     assert "reader" not in box.get()["tools"]["agentToAgent"]["allow"]
 
 

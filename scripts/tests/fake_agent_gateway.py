@@ -12,12 +12,16 @@ Its config is the JSON file FAKE_CONFIG, read and written the way the
                                     workspace, model (primary), bindings (the
                                     count of FAKE_CONFIG's "bindings" naming it)
   approvals get --json              {"file": {"agents": {id: {"allowlist": [...]}}}}
-                                    from FAKE_CONFIG's "_approvals" {id: [patterns]}
+                                    from FAKE_CONFIG's "_approvals" {id: [pattern or
+                                    {pattern, argPattern}]}
   approvals allowlist add --agent <id> <pattern>   idempotent
+  approvals set --gateway --stdin   replaces "_approvals" with the document's
+                                    allowlists; a document that carries the client's
+                                    "socket" is refused, as policy never holds it
 
 Every argv is appended to FAKE_CALLS (JSON lines). FAKE_NO_GATEWAY: `ps` finds
 nothing; FAKE_TWO_GATEWAYS: it finds two; FAKE_GET_FAIL: every config read
-fails as a closed gateway does; FAKE_PATCH_FAIL: config patch fails;
+fails as a closed gateway does; FAKE_PATCH_FAIL: config patch fails; FAKE_SET_FAIL: approvals set fails;
 FAKE_NOISE: log lines before each JSON answer. It never runs the real docker.
 """
 
@@ -99,7 +103,7 @@ if cmd[:2] == ["agents", "list"]:
     answer(rows)
 if cmd[:2] == ["approvals", "get"]:
     agents = {
-        i: {"allowlist": [{"pattern": p} for p in ps]}
+        i: {"allowlist": [p if isinstance(p, dict) else {"pattern": p} for p in ps]}
         for i, ps in cfg.get("_approvals", {}).items()
     }
     answer({"path": "/x", "file": {"version": 1, "agents": agents}})
@@ -108,6 +112,20 @@ if cmd[:3] == ["approvals", "allowlist", "add"]:
     rows = cfg.setdefault("_approvals", {}).setdefault(agent, [])
     if cmd[-1] not in rows:
         rows.append(cmd[-1])
+    path.write_text(json.dumps(cfg))
+    sys.exit(0)
+if cmd[:2] == ["approvals", "set"]:
+    if env("FAKE_SET_FAIL"):
+        print("approvals set refused", file=sys.stderr)
+        sys.exit(1)
+    doc = json.load(sys.stdin)
+    assert "socket" not in doc, doc
+    cfg["_approvals"] = {
+        i: [
+            r["pattern"] if set(r) == {"pattern"} else r for r in v.get("allowlist", [])
+        ]
+        for i, v in (doc.get("agents") or {}).items()
+    }
     path.write_text(json.dumps(cfg))
     sys.exit(0)
 sys.exit(f"fake gateway: unexpected {cmd}")

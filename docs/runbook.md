@@ -355,13 +355,46 @@ reason, so the audit's active list holds only what nobody accepted ("OpenClaw au
   script (`ensure-agents.sh` converges it; the check fails on any extra path).
 - `tools.exec.agent_skill_mcp_boundary_drift` and `plugins.tools_reachable_permissive_policy`: Kit,
   career, finance and learnclaw run exec with `security=full` or an allowlist on the gateway host, and
-  Kit reads untrusted web pages through `browser`. Their bound is the planned native exec approvals
-  step; until it lands, treat Kit's browser as one that can reach exec.
+  Kit reads untrusted web pages through `browser`. Kit's bound is "Kit's exec asks the owner on
+  Telegram" below; career, finance and learnclaw keep their policy until the later "Other agents" step.
 - Closed by config: `browser.extensionRelay.allowLegacyAuth: false` (no legacy extension is paired; the
   planned desktop node's browser extension uses v2).
 - Closed by host steps: the stale `codex` and failed `browser-automation` 1.5.0 install records
   (`openclaw plugins uninstall`), and an unpinned `diagnostics-prometheus` record (a version bump
   reinstalls the state-dir plugins at the core's version, "Official plugins in the state dir").
+
+### Kit's exec asks the owner on Telegram
+
+Kit's `tools.exec.mode` is `ask` (`defaults/agents/kit/agent.json`): a command that is not on its
+allowlist raises an approval and runs only after the owner's yes; with no answer in 30 minutes it is
+denied (`askFallback` stays `deny`). The prompt goes to the owner's Telegram DM through
+`channels.telegram.execApprovals` in `compose/openclaw-gateway/platform.patch.json`: `approvers` is
+`${LIFEKIT_TELEGRAM_CHAT}` (the owner's numeric Telegram user id, the same value the video drop door
+uses; the gateway and the CLI both receive it from compose), `target` is `dm`, so nobody else can approve.
+An allow-always in that prompt adds a per-command entry to Kit's allowlist, and the deploy keeps it.
+
+Kit's scheduled jobs run unattended, and OpenClaw sends no automation approval to a chat: a command
+off the list is denied at once. So `scripts/agents/manifest.yaml` declares Kit's `exec_grants`, what
+the cron prompts in `scripts/cron/messages` run (`python3` on a Kit or learnclaw skill script or a gate,
+`node` on `needs-you-digest.mjs`, each with an `argPattern` for the script path). `reconcile.py apply`
+adds a missing grant with `openclaw approvals set --gateway --stdin` and only then patches Kit's
+`tools.exec`, so Kit never asks before its jobs are granted. A cron prompt that learns a new command
+adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py` fails when a
+`python3 <path>` or `node <path>` in a cron prompt matches no grant. `--check` reports a missing
+grant; entries the owner allowed always are not drift.
+
+`browser`, `computer` and mail have no per-action prompt. Kit's `AGENTS.md` covers them with CORE
+rule 8 (reversible work runs and is logged; money, no-undo steps, credentials, mail and anything
+outside the agents' space ask first), tells Kit to hand every sign-in to the owner through Take control,
+and never to type a password, card number or code; the owner presses the final pay button. Kit's
+persona is hand-copied, so after the merge copy `defaults/agents/kit/workspace/AGENTS.md` over the live
+Kit workspace `AGENTS.md` (the persona-layers check holds it under 8 KB).
+
+Prove it after the deploy: `openclaw approvals get --json` lists Kit's two grants and
+`openclaw exec-policy show --agent kit` reads `ask` on a miss; then, in Kit's chat, ask for a command off
+the list (for example `ls /home/node`): the prompt arrives in the owner's DM and the command runs only
+after Allow once. Roll back by setting `tools.exec` to `{"mode":"full"}` for Kit in the live config and
+in `agent.json` together (the declarations check compares them), and `execApprovals.enabled` to false.
 
 ### The diagnostics-prometheus plugin
 

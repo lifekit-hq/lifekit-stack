@@ -19,7 +19,7 @@
 summary line. Exit codes: 0 everything agrees; 1 drift (an entry that is
 missing, retired but live, or differs from its row or its tools file; a
 workspace file that differs from git; an exec allowlist that is not exactly the
-declared one; a binding on an unbound agent; an agent-to-agent allow list or
+declared one, or one missing a declared grant; a binding on an unbound agent; an agent-to-agent allow list or
 send that differs from the declarations); 2 bad usage or a bad manifest; 3 the
 check could not run (no gateway, two matched, a read failed; apply then
 writes nothing when two matched); 5 (with agent names only) a
@@ -33,8 +33,9 @@ roster with `openclaw agents list --json --bindings` and the exec allowlists
 with `openclaw approvals get --json`, inside the gateway container that
 scripts/lib/openclaw-gateway.sh picks. An entry is host state: apply writes
 only each live agent's tools.agentToAgent.send, the global
-tools.agentToAgent.allow and tools.fs.workspaceOnly of an agent whose tools file
-ships it (Kit). Workspace files are compared and written on the host,
+tools.agentToAgent.allow, tools.fs.workspaceOnly of an agent whose tools file
+ships it (Kit), and, for an agent with exec_grants (Kit), those grants and then
+its tools.exec. Workspace files are compared and written on the host,
 under OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
 
 deploy.sh runs --check on every deploy (scripts/check-agent-declarations.sh);
@@ -77,6 +78,7 @@ ROW_KEYS = {
     "contract",
     "dirs",
     "exec_allowlist",
+    "exec_grants",
     "unbound",
 }
 REQUIRED = {"name", "enabled", "workspace", "model", "tools"}
@@ -189,6 +191,41 @@ def _check_row(path: Path, row) -> dict:
         or not all(isinstance(p, str) and p.startswith("/") for p in allow)
     ):
         raise BadManifest(f"{where}: exec_allowlist wants a list of absolute paths")
+    grants = row.get("exec_grants")
+    if grants is not None:
+        if "exec_allowlist" in row:
+            raise BadManifest(
+                f"{where}: exec_allowlist (exactly these) and exec_grants (at least these) exclude each other"
+            )
+        if (
+            not isinstance(grants, list)
+            or not grants
+            or not all(
+                isinstance(g, dict)
+                and set(g) <= {"pattern", "argPattern"}
+                and isinstance(g.get("pattern"), str)
+                and g["pattern"]
+                and isinstance(g.get("argPattern", ""), str)
+                for g in grants
+            )
+        ):
+            raise BadManifest(
+                f"{where}: exec_grants wants a list of {{pattern, argPattern?}}"
+            )
+        for g in grants:
+            try:
+                re.compile(g.get("argPattern", ""))
+            except re.error as e:
+                raise BadManifest(f"{where}: exec_grants {g['pattern']}: {e}") from e
+        if ((entry.get("tools") or {}).get("exec") or {}).get("mode") not in (
+            "allowlist",
+            "ask",
+            "auto",
+        ):
+            raise BadManifest(
+                f"{where}: exec_grants without a tools.exec.mode that reads the allowlist "
+                f"in {row['tools']}"
+            )
     if "unbound" in row and not isinstance(row["unbound"], bool):
         raise BadManifest(f"{where}: unbound wants true or false")
     return {**row, "entry": entry}
@@ -364,7 +401,7 @@ class Live:
         self.roster = {a["id"]: a for a in roster if isinstance(a, dict) and "id" in a}
         self._approvals = None
 
-    def exec_allowlist(self, agent: str) -> list[str]:
+    def approvals(self) -> dict:
         if self._approvals is None:
             try:
                 r = gw_exec(self.gw, ["openclaw", "approvals", "get", "--json"])
@@ -374,10 +411,20 @@ class Live:
             if got is None:
                 raise Unavailable(f"no approvals (exit {r.returncode})")
             self._approvals = got.get("file") or {}
-        rows = ((self._approvals.get("agents") or {}).get(agent) or {}).get(
+        return self._approvals
+
+    def allow_rows(self, agent: str) -> list[dict]:
+        rows = ((self.approvals().get("agents") or {}).get(agent) or {}).get(
             "allowlist"
         ) or []
-        return sorted(str(r.get("pattern")) for r in rows if isinstance(r, dict))
+        return [r for r in rows if isinstance(r, dict)]
+
+    def exec_allowlist(self, agent: str) -> list[str]:
+        return sorted(str(r.get("pattern")) for r in self.allow_rows(agent))
+
+    def missing_grants(self, agent: str, grants: list[dict]) -> list[dict]:
+        have = {(r.get("pattern"), r.get("argPattern")) for r in self.allow_rows(agent)}
+        return [g for g in grants if (g["pattern"], g.get("argPattern")) not in have]
 
 
 # --- the check --------------------------------------------------------------
@@ -458,6 +505,14 @@ def agent_drift(row: dict, live: Live) -> tuple[list[str], bool]:
                     f"for {', '.join(extra)})"
                     if extra
                     else ""
+                )
+            )
+    if row.get("exec_grants"):
+        if missing := live.missing_grants(name, row["exec_grants"]):
+            drift.append(
+                "exec grants missing: "
+                + ", ".join(
+                    f"{g['pattern']} {g.get('argPattern', '')}".strip() for g in missing
                 )
             )
     drift += file_drift(row)
@@ -623,6 +678,62 @@ def a2a_patch(rows: list[dict], live: Live) -> dict:
     return patch
 
 
+def exec_grant_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
+    """Add each declared grant an agent lacks, then its tools.exec policy, in that
+    order: an agent that asks on a miss before its scheduled commands are
+    allowlisted would have every cron run denied (no chat receives an
+    automation's approval)."""
+    failed = []
+    for row in rows:
+        grants, name = row.get("exec_grants"), row["name"]
+        if not row["enabled"] or not grants:
+            continue
+        entry = live.entries.get(name)
+        if not isinstance(entry, dict):
+            print(
+                f"{name}: no live entry, no exec grants (apply {row['tools']}: {RUNBOOK})"
+            )
+            continue
+        if missing := live.missing_grants(name, grants):
+            doc = json.loads(json.dumps(live.approvals()))
+            doc.pop("socket", None)  # the client's own path, never policy
+            doc.setdefault("agents", {}).setdefault(name, {}).setdefault(
+                "allowlist", []
+            ).extend(dict(g) for g in missing)
+            r = gw_exec(
+                gw,
+                ["openclaw", "approvals", "set", "--gateway", "--stdin"],
+                stdin=json.dumps(doc),
+            )
+            if r.returncode != 0:
+                failed.append(
+                    f"{name}: exec grants not set: "
+                    + (r.stderr.strip() or r.stdout.strip())[-200:]
+                )
+                continue
+            live._approvals = None
+            print(f"{name}: exec grants added: {json.dumps(missing)}")
+        want = row["entry"]["tools"]["exec"]
+        if entry_drift({"tools": {"exec": want}}, entry, "agents.entries."):
+            r = gw_exec(
+                gw,
+                ["openclaw", "config", "patch", "--stdin"],
+                stdin=json.dumps(
+                    {"agents": {"entries": {name: {"tools": {"exec": want}}}}}
+                ),
+            )
+            if r.returncode != 0:
+                failed.append(
+                    f"{name}: tools.exec not set: "
+                    + (r.stderr.strip() or r.stdout.strip())[-200:]
+                )
+                continue
+            exec_live = entry.setdefault("tools", {}).setdefault("exec", {})
+            exec_live.update(want)
+            print(f"{name}: tools.exec converged: {json.dumps(want)}")
+    return failed
+
+
 def gateway_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
     failed = []
     # Agent-to-agent first: a send it converges is then no reason to refuse below.
@@ -641,6 +752,7 @@ def gateway_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
                 tools = live.entries[n].setdefault("tools", {})
                 for key, val in e["tools"].items():
                     tools[key] = {**(tools.get(key) or {}), **val}
+    failed += exec_grant_steps(rows, gw, live)
     for row in rows:
         if not row["enabled"] or not row.get("exec_allowlist"):
             continue

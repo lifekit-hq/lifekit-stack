@@ -39,6 +39,13 @@
 #   exec_allowlist
 #              the exact exec allowlist (`openclaw approvals`) of the agent:
 #              apply adds each path, and --check wants nothing else
+#   exec_grants
+#              allowlist entries the agent must hold, others (what the owner
+#              approves with allow-always) welcome: [{pattern, argPattern}].
+#              apply adds the missing ones, then converges the agent's
+#              tools.exec from its tools file; it never does the second without
+#              the first, because an agent that asks on a miss with no grant for
+#              its scheduled commands gets every cron run denied
 #   unbound    true: no channel binding; the agent runs only from cron jobs
 #
 # Agent-to-agent (when tools.agentToAgent.enabled is on): the global
@@ -56,6 +63,14 @@ agents:
     workspace: /home/node/.openclaw/agents/kit/workspace
     model: anthropic/claude-opus-5-5
     tools: defaults/agents/kit/agent.json
+    # Kit's exec asks the owner on Telegram for any command off this list. The
+    # list is what its cron jobs run (scripts/cron/messages): skill scripts of
+    # Kit and learnclaw and the gates, by interpreter and script path.
+    exec_grants:
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/(agents/(kit|learnclaw)/workspace/skills|gates)/'
+      - pattern: node
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/needs-you-digest\.mjs'
 
   # Ledger. Its AGENTS.md is composed from finance-sentry
   # (scripts/ledger-persona), so the workspace id is that installer's.

@@ -260,6 +260,13 @@
         "social": {
           "botToken": null
         }
+      },
+      "execApprovals": {
+        "enabled": true,
+        "approvers": [
+          "${LIFEKIT_TELEGRAM_CHAT}"
+        ],
+        "target": "dm"
       }
     }
   },
