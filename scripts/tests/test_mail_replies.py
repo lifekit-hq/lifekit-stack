@@ -50,4 +50,5 @@ def test_appointments_flow_reader_to_ledger_and_calendar_write_only_in_main(cron
     assert "no `attendees`" in skill and '`send_updates: "none"`' in skill
     assert "never from the digest" in skill
     kit = (REPO / "defaults/agents/kit/workspace/AGENTS.md").read_text()
-    assert "an event waits for the owner's yes" in kit
+    assert "an event waits for the owner's yes (their ask, or for mail its digest entry" in kit
+    assert "Agreed work is done and logged." in kit
