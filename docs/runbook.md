@@ -515,7 +515,8 @@ profile:
   must not show it.
 - **No state, no secrets.** No bind mount, no env file, no secret in its environment, a read-only root
   filesystem. Downloads have their own folder, `/downloads`, a tmpfs, so nothing from a page outlives a
-  restart. Nothing is published to the host.
+  restart; the image user's home is a tmpfs too, because Chromium's crash handler
+  cannot launch without a writable one. Nothing is published to the host.
 - **Its own network.** `openclaw-browser` (bridge `lifekit-browser`) holds the gateway and the browser
   and nobody else. The bridge name is outside the host firewall's trusted `br-*` bridges, so
   `scripts/firewall/lifekit-firewall.nft` decides what it reaches: public IPv4 addresses only. The

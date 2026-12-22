@@ -85,6 +85,9 @@ def test_browser_container_mounts_no_state_and_publishes_nothing():
     assert BROWSER["environment"]["DOWNLOAD_DIR"] == "/downloads"
     assert any(t.split(":")[0] == "/downloads" for t in BROWSER["tmpfs"])
     assert BROWSER["read_only"] is True
+    # Live finding: with a read-only home Chromium never launches (crashpad
+    # needs a database directory), so the home is a tmpfs owned by the image user.
+    assert "/home/blessuser:uid=999,gid=999,mode=0700" in BROWSER["tmpfs"]
     secrets = re.compile(r"TOKEN|SECRET|KEY|PASSWORD", re.I)
     assert [k for k in BROWSER["environment"] if secrets.search(k)] == []
 

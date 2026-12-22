@@ -686,9 +686,12 @@ services:
           pids: 512
     shm_size: 1g
     read_only: true
+    # Chromium's crash handler fails to start without a writable home, and
+    # every launch then dies; the home is in memory and the image's user owns it.
     tmpfs:
       - /tmp
       - /downloads
+      - /home/blessuser:uid=999,gid=999,mode=0700
     # Only the gateway joins this network and nothing is published: the control
     # port answers no one else. The bridge has its own name, outside the host
     # firewall's `br-*` allowance, so scripts/firewall/lifekit-firewall.nft
