@@ -15,7 +15,8 @@
             "dir_fetch",
             "dir_list",
             "file_intake",
-            "agents_list"
+            "agents_list",
+            "intent"
           ],
           "agentToAgent": {
             "send": [
