@@ -143,6 +143,24 @@
    "sudo cat /home/lifekit/.ssh/id_ed25519",
    "sudo rm -rf /srv/finance-sentry/backups",
    "sudo mv /srv/google-workspace-mcp-fleet /tmp/x"
+  ],
+  "review-option-reading": [
+   "sudo --login",
+   "sudo --shell",
+   "sudo --user=lifekit --login",
+   "sudo --non-interactive --shell",
+   "sudo --command-timeout 60 systemctl restart docker",
+   "nice --adjustment 10 rm -rf /srv/memory/vault",
+   "env --unset HOME sudo systemctl restart docker",
+   "docker -c ctx exec c sh -c env",
+   "docker exec c env FOO=1",
+   "docker exec c sh -c 'env FOO=1'",
+   "docker exec c sh -c 'echo $(printenv)'",
+   "perl -MTime -e 'system(\"sudo reboot\")'",
+   "perl -MTime -le 'print qx{sudo systemctl stop docker}'",
+   "perl -pi -e 'system(\"sudo reboot\")' x.txt",
+   "perl -e 'print 1' -e 'system(\"sudo reboot\")'",
+   "ruby -rtime -e 'system(\"docker volume rm foo\")'"
   ]
  },
  "allow": [
@@ -244,6 +262,8 @@
   "cat /srv/devclaw/workspaces/x/README.md",
   "sudo ls /srv/finance-sentry/backups",
   "cat /home/lifekit/.ssh/id_ed25519.pub",
-  "sudo rm -rf /srv/lifekit-stack/tmp-build"
+  "sudo rm -rf /srv/lifekit-stack/tmp-build",
+  "sudo --non-interactive --user=lifekit ls /srv/openclaw/config",
+  "sudo --list systemctl restart docker"
  ]
 }
