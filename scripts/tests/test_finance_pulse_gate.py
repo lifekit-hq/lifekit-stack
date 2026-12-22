@@ -206,7 +206,7 @@ CRYPTO = {
 def savings(currency, balance):
     return {
         "accountId": "9d2f4b7e-1c8a-4e3b-b6d0-5a7c2e9f3b18",
-        "name": "Instant Access Savings",
+        "name": "Savings Account",
         "provider": "truelayer",
         "currency": currency,
         "balance": balance,
@@ -217,7 +217,7 @@ def savings(currency, balance):
 
 
 ACCOUNTS = [CURRENT, savings("USD", 2665.0), CRYPTO]
-LINE = f"{TARGET} Progress: USD 2,665 in Instant Access Savings ...5678, 60% of target."
+LINE = f"{TARGET} Progress: USD 2,665 in Savings Account ...5678, 60% of target."
 # Thursday, the last day of December.
 PAYDAY = "2026-12-31T09:20:00Z"
 
@@ -236,7 +236,7 @@ def test_a_savings_balance_in_another_currency_gets_no_share_of_the_target(mcp):
     FakeMcp.accounts = [CURRENT, savings("EUR", 4200.0)]
     assert check(mcp, now=PAYDAY, command="payday") == (
         0,
-        f"{TARGET} Progress: EUR 4,200 in Instant Access Savings ...5678.",
+        f"{TARGET} Progress: EUR 4,200 in Savings Account ...5678.",
     )
 
 
