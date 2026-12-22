@@ -21,7 +21,9 @@ def test_each_audit_alert_pages_and_names_its_runbook_line(uid):
     rule = RULES[uid]
     assert rule["labels"] == {"severity": "critical"}
     assert rule["noDataState"] == "OK"
-    assert 'docs/runbook.md "OpenClaw audit gauge"' in rule["annotations"]["description"]
+    assert (
+        'docs/runbook.md "OpenClaw audit gauge"' in rule["annotations"]["description"]
+    )
     assert f"`{uid}`" in runbook_section("OpenClaw audit gauge")
 
 
