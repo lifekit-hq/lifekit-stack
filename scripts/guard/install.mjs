@@ -11,6 +11,14 @@ import { fileURLToPath } from 'node:url';
 
 export const COMMAND = 'node ~/.claude/hooks/lifekit-guard.mjs';
 export const MATCHER = 'Bash|Read|Grep';
+// The hook runs as `node <file>`, so it needs no executable bit, and it must not carry one.
+// Infinitary carries a turned-on hook's file to each computer that runs crew work, and that
+// set's fingerprint includes each file's executable bit. Windows keeps no executable bit, so an
+// executable hook made the PC refuse the whole set. Every call the hook covers then stopped
+// there, because its kept copy was missing.
+const HOOK_MODE = 0o644;
+
+const executable = (file) => process.platform !== 'win32' && (fs.statSync(file).mode & 0o111) !== 0;
 
 // Returns the settings with the guard registered once; `changed` says whether it had to add it.
 export function register(settings) {
@@ -30,12 +38,19 @@ function main() {
   const dst = path.join(dstDir, 'lifekit-guard.mjs');
   const file = path.join(home, '.claude', 'settings.json');
   const want = fs.readFileSync(src);
-  const haveHook = fs.existsSync(dst) && fs.readFileSync(dst).equals(want);
+  const sameBytes = fs.existsSync(dst) && fs.readFileSync(dst).equals(want);
+  const haveHook = sameBytes && !executable(dst);
   const current = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const { settings, changed } = register(current);
-  console.log(`hook file: ${haveHook ? 'current' : 'differs'}; settings entry: ${changed ? 'missing' : 'present'}`);
+  const hookState = haveHook ? 'current' : sameBytes ? 'executable, which Windows cannot keep' : 'differs';
+  console.log(`hook file: ${hookState}; settings entry: ${changed ? 'missing' : 'present'}`);
   if (check) process.exit(haveHook && !changed ? 0 : 1);
-  if (!haveHook) { fs.mkdirSync(dstDir, { recursive: true }); fs.writeFileSync(dst, want, { mode: 0o755 }); }
+  if (!haveHook) {
+    fs.mkdirSync(dstDir, { recursive: true });
+    if (!sameBytes) fs.writeFileSync(dst, want, { mode: HOOK_MODE });
+    // The write's mode applies only to a new file; an earlier install left an executable one.
+    fs.chmodSync(dst, HOOK_MODE);
+  }
   if (changed) {
     if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-lifekit-guard`);
     const tmp = `${file}.tmp-lifekit-guard`;

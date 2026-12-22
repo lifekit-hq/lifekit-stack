@@ -73,7 +73,7 @@ test('on Denys-PC (win32) production rules stay quiet, secret reads and remote d
 });
 
 import { register, COMMAND } from './install.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -101,4 +101,25 @@ test('installer as a process: writes into a scratch home and a second run is a n
   const s = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'));
   assert.equal(s.env.A, '1');
   assert.equal(s.hooks.PreToolUse[0].matcher, 'Bash|Read|Grep');
+});
+
+// Intent: the bug where the turned-on hook stopped every Bash call on Denys-PC. The installer
+// left the hook executable, and Windows cannot keep that bit, so the PC refused the copy
+// Infinitary sent it. The hook runs as `node <file>` and needs no executable bit.
+test('installer as a process: leaves the hook without an executable bit, and clears one an earlier install left', () => {
+  const home = mkdtempSync(join(tmpdir(), 'guard-home-'));
+  const install = fileURLToPath(new URL('./install.mjs', import.meta.url));
+  const go = (...a) => spawnSync(process.execPath, [install, ...a], { env: { ...process.env, LIFEKIT_GUARD_HOME: home }, encoding: 'utf8' });
+  const hook = join(home, '.claude', 'hooks', 'lifekit-guard.mjs');
+  const execBits = () => statSync(hook).mode & 0o111;
+  assert.equal(go().status, 0);
+  assert.equal(execBits(), 0);
+  chmodSync(hook, 0o755);
+  const checked = go('--check');
+  assert.equal(checked.status, 1);
+  assert.match(checked.stdout, /hook file: executable/);
+  assert.equal(go().status, 0);
+  assert.equal(execBits(), 0);
+  assert.equal(go('--check').status, 0);
+  assert.ok(readFileSync(hook).equals(readFileSync(script)), 'the hook bytes are the source bytes');
 });
