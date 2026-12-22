@@ -245,18 +245,6 @@
       }
     }
   },
-  "security": {
-    "installPolicy": {
-      "enabled": true,
-      "targets": ["skill"],
-      "exec": {
-        "source": "exec",
-        "command": "/home/node/.openclaw/install-policy/install-policy.py",
-        "trustedDirs": ["/home/node/.openclaw/install-policy"],
-        "timeoutMs": 20000
-      }
-    }
-  },
   "skills": {
     "load": {
       "extraDirs": [
@@ -332,6 +320,16 @@
     }
   },
   "security": {
+    "installPolicy": {
+      "enabled": true,
+      "targets": ["skill"],
+      "exec": {
+        "source": "exec",
+        "command": "/home/node/.openclaw/install-policy/install-policy.py",
+        "trustedDirs": ["/home/node/.openclaw/install-policy"],
+        "timeoutMs": 20000
+      }
+    },
     "audit": {
       "suppressions": [
         {
