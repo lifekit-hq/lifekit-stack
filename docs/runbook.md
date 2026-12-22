@@ -320,10 +320,11 @@ reason, so the audit's active list holds only what nobody accepted ("OpenClaw au
 
 - `gateway.trusted_proxy_auth` and `gateway.trusted_proxy_device_auto_approve`: the sign-in gate is the
   only ingress ("OpenClaw behind the sign-in gate").
-- `plugins.code_safety` for `intake-door` and `video-drop-door` (`child_process`): both run the repo's
-  own door scripts, which are reviewed in `scripts/`.
-- `skills.code_safety` for `skill-vetter`: a third-party skill whose `SKILL.md` documents a command;
-  the planned skills pass decides whether it stays.
+- `plugins.code_safety` for `intake-door` (execFile of `ssh` to the host relay, item text on stdin,
+  permanent) and `video-drop-door` (execFile of `python3 video.py`, until SCR-157 removes the video
+  glue): each accepts its one critical pattern only.
+- `skills.code_safety` for `skill-vetter`: the text `Uses eval() or exec()` in a `SKILL.md` checklist;
+  SCR-153 removes the skill.
 - `tools.exec.fs_tools_disabled_but_exec_enabled`: the reader, whose exec allowlist holds only its door
   script (`ensure-agents.sh` converges it; the check fails on any extra path).
 - `tools.exec.agent_skill_mcp_boundary_drift` and `plugins.tools_reachable_permissive_policy`: Kit,
@@ -4725,7 +4726,10 @@ writes `lifekit_openclaw_audit.prom`:
   becomes a `security.audit.suppressions` entry in `platform.patch.json`: the exact `checkId`, a
   `titleIncludes` or `detailIncludes` that names the one plugin, skill or agent it covers (never a bare
   `checkId` for `plugins.code_safety` or `skills.code_safety`, which would hide the next unsafe plugin),
-  and a `reason`. OpenClaw's suppression has no review date, so the reason names the task that decides
+  and a `reason`. OpenClaw makes one finding per plugin or skill listing every critical pattern and
+  matches `detailIncludes` as a lowercase substring, so a code-safety entry also needs a quoted-name
+  `titleIncludes` and `detailIncludes` `found N critical issue(s)` with the count it accepts today (a
+  `child_process` match would hide a second pattern). `test_platform_patch.py` fails on one without. OpenClaw's suppression has no review date, so the reason names the task that decides
   whether it stays. The deploy applies the entry like any platform key.
 - `openclaw-audit-plaintext` (critical): `lifekit_openclaw_audit_secrets_unaccepted_count` above 0. The
   gauge's journal line names each finding's code, file and path, never a value:
@@ -4734,7 +4738,7 @@ writes `lifekit_openclaw_audit.prom`:
 - An audit that cannot run (no gateway, a failing CLI, an answer that is no report) fails the section and
   keeps the previous file, so *textfile metrics are stale* reports it (judged against 2 hours, like
   the other hourly files), never a clean audit.
-- Accepted today: the trusted-proxy findings, `child_process` in `intake-door` and `video-drop-door`, the
+- Accepted today: the trusted-proxy findings, the one `execFile` call in each of `intake-door` and `video-drop-door`, the
   reader's exec allowlist and `skill-vetter` (SCR-153 decides it); the reasons are in the patch file and
   above ("Findings of `openclaw security audit --deep` that stay"). The two exec findings of Kit,
   career, finance and learnclaw stay visible as warnings until SCR-154 bounds them.

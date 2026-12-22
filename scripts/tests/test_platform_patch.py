@@ -468,3 +468,18 @@ def test_every_declared_state_dir_plugin_is_allowed_and_enabled_here():
     for plugin_id in declared:
         assert plugin_id in PATCH["plugins"]["allow"], plugin_id
         assert entries[plugin_id]["enabled"] is True, plugin_id
+
+
+def test_code_safety_suppressions_pin_name_and_count():
+    """LIS-207: OpenClaw lists every critical pattern of a plugin or skill in one finding and
+    matches detailIncludes as a substring, so an entry must name its plugin in quotes and pin
+    the critical count, or a second pattern would be hidden too."""
+    entries = [
+        e
+        for e in PATCH["security"]["audit"]["suppressions"]
+        if e["checkId"] in ("plugins.code_safety", "skills.code_safety")
+    ]
+    assert entries
+    for e in entries:
+        assert re.fullmatch(r'"[a-z0-9][a-z0-9._-]*"', e.get("titleIncludes", "")), e
+        assert re.fullmatch(r"found [1-9][0-9]* critical issue\(s\)", e.get("detailIncludes", "")), e
