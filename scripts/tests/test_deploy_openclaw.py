@@ -2038,6 +2038,7 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("scripts/ensure-intake-door.sh", True),
         ("scripts/openclaw-smoke-verdict.py", True),
         ("scripts/openclaw-secrets-audit.py", True),
+        ("scripts/check-state-copies.sh", True),
         ("skills/youtube-transcript/transcript.py", True),
         ("skills/youtube-transcript/media.py", True),
         ("skills/youtube-transcript/SKILL.md", True),

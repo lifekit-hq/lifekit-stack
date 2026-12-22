@@ -37,11 +37,8 @@ esac
 
 CLEAN_WORKSPACE = [
     "AGENTS.md",
-    "AGENTS.md.bak.2026-07-03",
     "AGENTS.md.pre-persona-install",
     "SOUL.md",
-    "SOUL.md.bak-2026-11-15-intent",
-    "SOUL.md.bak-2026-11-15-ste100",
     "IDENTITY.md",
     "USER.md",
     "MEMORY.md",
@@ -139,6 +136,8 @@ def test_any_auto_memory_file_is_drift_one_line_each(check):
         "AGENTS.md.copy",
         "SOUL.md.copy",
         "SOUL.md.bak",
+        "AGENTS.md.bak.2026-07-03",
+        "SOUL.md.bak-2026-11-15-intent",
         ".claude/settings.json",
         "mcp/new-server.mjs",
     ],

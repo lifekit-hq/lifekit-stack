@@ -114,6 +114,31 @@ root-owned `.bak-*` leftovers from hand edits make the archive fail with
 EACCES and stall the Codex session-sidecar migration. Fix with
 `sudo find /srv/openclaw/config ! -user lifekit -exec chown lifekit:lifekit {} +`.
 
+Keep no hand-made copies of live state. A `.bak`, `.bak-*` or `.bak.N` file
+next to a database or config holds old keys and chats, and the secrets audit
+does not read it. The deploy runs `scripts/check-state-copies.sh` beside the
+secrets-audit gate and fails when one sits in the state folder. OpenClaw's own
+files are not hand-made and the check leaves them alone: its config ring
+(`openclaw.json.bak`, `openclaw.json.bak.1` to `.4`, rewritten on every config
+write), its per-agent `models.json.bak-<ms>`, and its migration originals. One
+file the persona composer writes, `AGENTS.md.pre-persona-install` (finance,
+`scripts/ledger-persona/ledger-persona.py`), is a known exception until the
+composer stops writing it. The kit file `AGENTS.md.pre-learnclaw` is also a known
+exception: it is on disk, but no code in this repo writes it, so its writer is
+unknown. For a rollback point, take it with `openclaw backup create
+--verify` (see the command above), never by copying a live `.sqlite` file.
+Retire an old copy by its exact path after the owner's yes. The off-box state
+archive also carries hand-made copies: its exclusions cover only
+`*.pre-startup-migration-*.bak`. Key-holding backups and key revocation belong
+to the Purge section of [docs/secrets-runbook.md](secrets-runbook.md#purge-residue-that-still-carries-values).
+
+`openclaw update cleanup` stays preview-only (`--dry-run`) for now. Its apply
+form needs the gateway stopped and cannot be undone, and on 2026.12.14 it
+deletes hand-named backups and files a restore needs; 2026.12.17 fixes that.
+The preview is the one `openclaw update` use allowed in the container, despite
+the rule above. Apply it only as a planned step after the bump to 2026.12.17 or
+later, with the gateway stopped and a `backup create --verify` taken first.
+
 To rehearse a bump without touching live state, run
 `scripts/rehearse-openclaw-bump.sh` as the `lifekit` account (`--help` lists
 the flags). It builds the image as `lifekit-openclaw:rehearse` (never `:local`
@@ -4116,19 +4141,19 @@ python3 /srv/lifekit-stack/scripts/check-persona-layers.py
 ```
 
 To fix a violation, move the fact to the vault page that owns it (or drop it if it
-is read live), keep the rule, and keep the old file under another name (for
-example `AGENTS.md.bak-layers`). Where the file comes from decides where the edit
-goes:
+is read live) and keep the rule. Keep the old text only in git history or the
+vault, never as a file beside the live one. Where the file comes from decides
+where the edit goes:
 
 - learnclaw and the reader, the shared SOUL blocks, and skills: the repo; the
   deploy installs them.
-- Kit and career: host state. Back up the live file, merge any rule that only the
-  live file has into the repo default (`defaults/agents/<id>/workspace/`), then
-  install it as `lifekit`. `scripts/ensure-answer-shape.sh` only adds a missing
+- Kit and career: host state. Work from the live file's text, merge any rule that
+  only the live file has into the repo default (`defaults/agents/<id>/workspace/`),
+  then install it as `lifekit`, keeping no copy beside it. `scripts/ensure-answer-shape.sh` only adds a missing
   "Answer shape" section, so a live `SOUL.md` that already has one is edited by
   hand.
-- Ledger's `SOUL.md` (`finance/SOUL.md`): host state with no repo default. Back up
-  the live file and edit it by hand. Leave the text between the shared-block marker
+- Ledger's `SOUL.md` (`finance/SOUL.md`): host state with no repo default. Edit the
+  live file by hand, keeping no copy beside it. Leave the text between the shared-block marker
   lines alone: it comes from the repo.
 - Ledger's `AGENTS.md`: composed from finance-sentry `agent/ledger`
   ([Ledger persona from finance-sentry](#ledger-persona-from-finance-sentry)), so
@@ -7619,7 +7644,8 @@ went stale while finance-sentry moved on; they were cleaned up by hand twice.
   and the finance workspace through `docker exec` into the gateway, read-only.
   Any file in the auto-memory dir is a hit. A workspace file is a hit unless it
   matches `WORKSPACE_ALLOW` in the script: the OpenClaw bootstrap files and
-  `AGENTS.md` and `SOUL.md` persona backups (`SOUL.md.bak-*`), OpenClaw's own
+  `AGENTS.md.pre-persona-install`, the one persona backup the composer writes
+  (`.bak` persona copies are hits; see "Keep no hand-made copies"), OpenClaw's own
   state, inbound chat media, the vault daily notes `memory/YYYY-MM-DD.md`,
   installed `skills/`, and Ledger's MCP helper scripts. It prints one `<area>: <path>` line per hit and exits 1 (0
   clean, 2 when it cannot run, including when a second container matches the
@@ -8248,7 +8274,7 @@ OpenClaw npm plugins: after a restore, reinstall each with `openclaw plugins
 install @openclaw/<id>@<core version>`, the trusted install the gateway needs),
 `cache/`, `tmp/`, `logs/`, `node_modules`, .NET build output, the archives of
 sessions already migrated into SQLite, codex `logs_*` databases, and
-pre-migration `.bak` copies. The full list is `STATE_EXCLUDES` in the script.
+`*.pre-startup-migration-*.bak` copies (the only `.bak` files it leaves out). The full list is `STATE_EXCLUDES` in the script.
 The workspace and the vault are not in the set: the workspace is rebuilt from
 this repo, the vault has its own mirror (above).
 

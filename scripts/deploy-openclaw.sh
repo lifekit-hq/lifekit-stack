@@ -845,6 +845,7 @@ elif ! openclaw_compose exec -T openclaw-gateway openclaw secrets audit --allow-
   | python3 "${REPO_DIR}/scripts/openclaw-secrets-audit.py"; then
   fail_later "openclaw secrets audit: an audit error or a finding docs/secrets-runbook.md \"Gate\" does not accept"
 fi
+bash "${REPO_DIR}/scripts/check-state-copies.sh" "${OPENCLAW_CONFIG_DIR}" || fail_later "state-copy check on ${OPENCLAW_CONFIG_DIR}: hand-made copies (docs/runbook.md \"Keep no hand-made copies\") or an unreadable folder; the output above lists them"
 
 }
 
