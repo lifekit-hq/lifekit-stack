@@ -25,6 +25,9 @@
 #   unrouted     lifekit_unrouted.prom: when the daily unrouted check last ran
 #   intake-spool lifekit_intake_spool.prom: when the oldest hand-off still
 #                waiting in the intake door's spool was spooled
+#   openclaw-audit lifekit_openclaw_audit.prom: unsuppressed critical findings
+#                of OpenClaw's deep security audit and secrets findings the
+#                deploy's list does not accept; hourly like quota-share
 #
 # Every section runs on its own: a failed one leaves its previous file in place
 # and the others still write; the script then names each failed section on
@@ -39,7 +42,7 @@
 # `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
 set -euo pipefail
 
-SECTIONS=(host-group tmp unit installed quota quota-share release unrouted intake-spool)
+SECTIONS=(host-group tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit)
 ONLY=""
 if [[ "${1:-}" == --only ]]; then
   [[ -n "${2:-}" ]] || {
@@ -390,10 +393,10 @@ section_quota_share() {
   publish "$tmp" claude_quota_share
 }
 
-# share_due: the hourly quota-share section is due when its file is missing or
-# at least GAUGES_SHARE_EVERY_SECONDS old.
+# share_due FILE: an hourly section (quota-share, openclaw-audit) is due when its
+# file is missing or at least GAUGES_SHARE_EVERY_SECONDS old.
 share_due() {
-  local file="$OUT_DIR/claude_quota_share.prom" every="${GAUGES_SHARE_EVERY_SECONDS:-3300}"
+  local file="$OUT_DIR/$1" every="${GAUGES_SHARE_EVERY_SECONDS:-3300}"
   [[ -e "$file" ]] || return 0
   (($(date +%s) - $(stat -c %Y "$file") >= every))
 }
@@ -560,11 +563,57 @@ section_intake_spool() {
   publish "$tmp" lifekit_intake_spool
 }
 
+# --- openclaw-audit: OpenClaw's own audits, run in the production gateway ----
+# `security audit --deep` exits 0 whatever it finds and the deploy's secrets
+# audit only runs on a deploy, so a critical finding or a new plaintext secret
+# that appears between deploys went unseen (2026-12-21: 4 critical findings,
+# nothing noticed). Run both audits hourly and publish what
+# scripts/openclaw-audit-gauge.py reads from them (series in its docstring); the
+# openclaw-audit-critical and openclaw-audit-plaintext alerts read them
+# (docs/runbook.md "OpenClaw audit gauge"). The script is read from the checkout,
+# so a change to its list of accepted secrets findings needs no reinstall.
+#
+# An audit that cannot be read (no running gateway, docker or a CLI failing, an
+# answer that is no report) fails the section and keeps the previous file: audits
+# that did not run are never written as clean.
+section_openclaw_audit() {
+  local docker="${DOCKER:-docker}" lib gateway gauge
+  # `work` and `tmp` are globals: the EXIT trap runs after this function returned.
+  lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/openclaw-gateway.sh"
+  [[ -r "$lib" ]] || lib=/usr/local/lib/lifekit/openclaw-gateway.sh
+  # shellcheck source=scripts/lib/openclaw-gateway.sh
+  source "$lib"
+  gauge="${OPENCLAW_AUDIT_GAUGE:-/srv/lifekit-stack/scripts/openclaw-audit-gauge.py}"
+  gateway="$(openclaw_gateway_id)" || return 1
+  [[ -n "$gateway" ]] || {
+    echo "lifekit-gauges: openclaw-audit: no running openclaw-gateway container" >&2
+    return 1
+  }
+  work="$(mktemp -d)"
+  tmp="$(mktemp "$OUT_DIR/.lifekit_openclaw_audit.XXXXXX")"
+  trap 'rm -rf "$work" "$tmp"' EXIT
+  timeout 120 "$docker" exec "$gateway" openclaw security audit --deep --json > "$work/security.json" 2> /dev/null || {
+    echo "lifekit-gauges: openclaw-audit: security audit failed in the gateway" >&2
+    return 1
+  }
+  timeout 120 "$docker" exec "$gateway" openclaw secrets audit --allow-exec --json > "$work/secrets.json" 2> /dev/null || {
+    echo "lifekit-gauges: openclaw-audit: secrets audit failed in the gateway" >&2
+    return 1
+  }
+  python3 "$gauge" "$work/security.json" "$work/secrets.json" > "$tmp" || {
+    echo "lifekit-gauges: openclaw-audit: no audit report to read" >&2
+    return 1
+  }
+  publish "$tmp" lifekit_openclaw_audit
+}
+
 failed=()
 for s in "${SECTIONS[@]}"; do
   if [[ -n "$ONLY" ]]; then
     [[ "$ONLY" == *",$s,"* ]] || continue
-  elif [[ "$s" == quota-share ]] && ! share_due; then
+  elif [[ "$s" == quota-share ]] && ! share_due claude_quota_share.prom; then
+    continue
+  elif [[ "$s" == openclaw-audit ]] && ! share_due lifekit_openclaw_audit.prom; then
     continue
   fi
   # Each section in its own subshell with errexit on: its traps, exits and

@@ -31,6 +31,7 @@ FILES = {
     "release": "weekly_release.prom",
     "unrouted": "lifekit_unrouted.prom",
     "intake-spool": "lifekit_intake_spool.prom",
+    "openclaw-audit": "lifekit_openclaw_audit.prom",
 }
 RETIRED = (
     "host-group-gauge",
@@ -54,12 +55,44 @@ exit 0
 """
 # One gateway, whose spool.mjs count answers as the production gateway's did
 # with nothing waiting.
+# The OpenClaw CLI answers its two audits from AUDIT_SECURITY and AUDIT_SECRETS.
 FAKE_DOCKER = """#!/usr/bin/env bash
 case "$1" in
   ps) echo 09e4c10841ca ;;
-  exec) echo '{"schema":"intake-spool-count.v1","pending":0,"oldest_epoch":null}' ;;
+  exec)
+    case "$*" in
+      *"security audit"*) cat "$AUDIT_SECURITY" ;;
+      *"secrets audit"*) cat "$AUDIT_SECRETS" ;;
+      *) echo '{"schema":"intake-spool-count.v1","pending":0,"oldest_epoch":null}' ;;
+    esac ;;
 esac
 """
+# The live gateway's reports of 2026-12-22 once the platform patch's suppressions
+# applied: nothing critical is active, six findings sit under suppressedFindings.
+SECURITY_CLEAN = {
+    "summary": {"critical": 0, "warn": 2, "info": 3},
+    "findings": [
+        {"checkId": "tools.exec.agent_skill_mcp_boundary_drift", "severity": "warn"}
+    ],
+    "suppressedFindings": [
+        {"checkId": "gateway.trusted_proxy_auth", "severity": "critical"},
+        {"checkId": "plugins.code_safety", "severity": "critical"},
+        {
+            "checkId": "tools.exec.fs_tools_disabled_but_exec_enabled",
+            "severity": "warn",
+        },
+    ],
+}
+SECRETS_ACCEPTED = {
+    "status": "findings",
+    "findings": [
+        {
+            "code": "PLAINTEXT_FOUND",
+            "file": "/home/node/.openclaw/state/openclaw.sqlite",
+            "jsonPath": "profiles.anthropic:setup-token.token",
+        }
+    ],
+}
 # quota-axi reads its answer from QUOTA_JSON; QUOTA_FAIL makes it fail.
 FAKE_QUOTA_AXI = """#!/usr/bin/env bash
 [[ -n "${QUOTA_FAIL:-}" ]] && { echo "quota-axi: no credentials" >&2; exit 1; }
@@ -104,6 +137,8 @@ def box(tmp_path):
     (tmp_path / "quota_share.py").write_text(FAKE_SHARE)
     (tmp_path / "quota.json").write_text(json.dumps(QUOTA))
     (tmp_path / "vmstat").write_text("pswpin 7\n")
+    (tmp_path / "security.json").write_text(json.dumps(SECURITY_CLEAN))
+    (tmp_path / "secrets.json").write_text(json.dumps(SECRETS_ACCEPTED))
 
     stack = tmp_path / "stack"
     (stack / "scripts/release-gauge").mkdir(parents=True)
@@ -127,6 +162,9 @@ def box(tmp_path):
         "QUOTA_SHARE": str(tmp_path / "quota_share.py"),
         "SHARE_CALLS": str(tmp_path / "share_calls"),
         "UNROUTED_STATE": str(tmp_path / "unrouted"),
+        "AUDIT_SECURITY": str(tmp_path / "security.json"),
+        "AUDIT_SECRETS": str(tmp_path / "secrets.json"),
+        "OPENCLAW_AUDIT_GAUGE": str(REPO / "scripts/openclaw-audit-gauge.py"),
     }
 
     def run(*args, expect=0, **extra):
@@ -182,6 +220,14 @@ def test_a_full_run_writes_every_kept_file_and_nothing_else(box):
     # No unrouted check installed and nothing in the spool: both files, no series.
     assert series(out / "lifekit_unrouted.prom") == []
     assert series(out / "lifekit_intake_spool.prom") == []
+    assert [
+        ln for ln in series(out / "lifekit_openclaw_audit.prom") if "last_run" not in ln
+    ] == [
+        "lifekit_openclaw_audit_critical_count 0",
+        "lifekit_openclaw_audit_suppressed_critical_count 2",
+        "lifekit_openclaw_audit_secrets_unaccepted_count 0",
+        "lifekit_openclaw_audit_secrets_accepted_count 1",
+    ]
 
 
 def test_the_dropped_series_are_not_written(box):
