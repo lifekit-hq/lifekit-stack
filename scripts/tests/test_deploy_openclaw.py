@@ -139,6 +139,9 @@ case " $* " in
     # and no install of it has succeeded yet. $PLUGINS_LIST_BROKEN: the CLI
     # prints an error and no list.
     if [ -n "$PLUGINS_LIST_BROKEN" ]; then echo "Error: plugin registry unavailable"; exit 1; fi
+    if [ -n "$PLUGINS_BAD_AFTER_UPDATE" ] && [ -e "$PLUGINS_FIXED" ]; then echo "not json"; exit 0; fi
+    # The real CLI writes log lines on stdout before the list.
+    echo '{"time":"2026-12-20T00:00:00.000+00:00","level":"warn","skills":["github"]}'
     if [ -e "$PLUGINS_FIXED" ]; then v="$BUILT_VER"; else v="2026.6.8"; fi
     case " $* " in *" exec "*) core="$RUNNING_VER" ;; *) core="$BUILT_VER" ;; esac
     list='{"id":"codex","enabled":true,"origin":"global","version":"'"$v"'"}'
@@ -315,6 +318,7 @@ def env(tmp_path):
         "PLUGINS_FIXED": str(tmp_path / "plugins-fixed"),
         "PLUGINS_STUCK": "",
         "PLUGINS_LIST_BROKEN": "",
+        "PLUGINS_BAD_AFTER_UPDATE": "",
         "STATE_PLUGIN_IDS": " ".join(STATE_PLUGIN_IDS),
         "STATE_PLUGINS_MISSING": "",
         "STATE_PLUGINS_STALE": "",
@@ -980,6 +984,12 @@ def test_build_on_version_bump_with_repinned_plugins_returns_zero_and_queues_not
     assert "@latest" not in calls
 
 
+def test_build_with_a_plugin_list_unreadable_after_the_update_queues_a_failure(env):
+    r = build_phase(env, {"PLUGINS_BAD_AFTER_UPDATE": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "failure: plugins list could not be re-read after the update" in r.stdout
+
+
 def test_build_with_plugins_still_off_core_queues_a_failure_without_aborting(env):
     r = build_phase(env, {"PLUGINS_STUCK": "1"})
     assert r.returncode == 0, r.stdout + r.stderr
@@ -1023,6 +1033,7 @@ def test_build_with_an_unreadable_plugin_list_queues_a_failure_and_installs_noth
         "failure: plugins list could not be read after the upgrade; "
         "declared state-dir plugins not installed" in r.stdout
     )
+    assert "official plugin versions not asserted" in r.stdout
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
     assert " plugins install " not in calls
 

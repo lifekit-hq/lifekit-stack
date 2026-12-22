@@ -76,7 +76,10 @@
     }
   },
   "browser": {
-    "noSandbox": true
+    "noSandbox": true,
+    "extensionRelay": {
+      "allowLegacyAuth": false
+    }
   },
   "gateway": {
     "auth": {

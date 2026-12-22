@@ -520,22 +520,16 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
   # @latest: npm's latest runs ahead of the pinned core), and flag the deploy
   # otherwise.
   say "asserting official plugins match core ${BUILT_VER}"
+  # An unreadable list queues a failure instead of reading as "nothing to fix".
   plugin_mismatches() {
     openclaw_compose \
       run --rm --no-deps -T --entrypoint openclaw openclaw-gateway plugins list --json 2>/dev/null \
-    | python3 -c '
-import json, re, sys
-core = sys.argv[1]
-items = json.load(sys.stdin)
-items = items if isinstance(items, list) else items.get("plugins", [])
-for p in items:
-    if not p.get("enabled"): continue
-    v = str(p.get("version") or "")
-    if p.get("origin") not in ("bundled", "global") or not re.match(r"^\d{4}\.\d+\.\d+", v): continue
-    if v != core: print(p["id"], v)
-' "${BUILT_VER}"
+    | python3 "${REPO_DIR}/scripts/openclaw-state-plugins.py" --off-core "${BUILT_VER}"
   }
-  MISMATCH="$(plugin_mismatches || true)"
+  if ! MISMATCH="$(plugin_mismatches)"; then
+    fail_later "plugins list could not be read after the upgrade; official plugin versions not asserted"
+    MISMATCH=""
+  fi
   if [[ -n "${MISMATCH}" ]]; then
     while read -r pid pver; do
       [[ -z "${pid}" ]] && continue
@@ -544,13 +538,17 @@ for p in items:
         run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
           plugins update "@openclaw/${pid}@${BUILT_VER}" || true
     done <<< "${MISMATCH}"
-    MISMATCH="$(plugin_mismatches || true)"
-    # An `if`, not `[[ ]] && fail_later`: this block ends the phase function,
-    # and a false `[[ ]]` as its last command would return 1 and trip set -e.
+    if ! MISMATCH="$(plugin_mismatches)"; then
+      fail_later "plugins list could not be re-read after the update; versions not asserted"
+      MISMATCH=""
+    fi
+    # An `if`, not `[[ ]] && fail_later`: a false `[[ ]]` as the last command
+    # of this block would return 1 and trip set -e.
     if [[ -n "${MISMATCH}" ]]; then
       fail_later "plugins still off core ${BUILT_VER} after update: ${MISMATCH//$'\n'/, }"
     fi
   fi
+
 else
   say "OpenClaw version unchanged (${BUILT_VER:-unknown}); no state migration"
   # The pin only exists for a version change. If the gateway runs an image

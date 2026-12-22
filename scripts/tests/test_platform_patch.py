@@ -222,6 +222,9 @@ def test_bundle_a_audit_keys():
     defaults = PATCH["agents"]["defaults"]
     assert defaults["bootstrapMaxChars"] == 24000
     assert PATCH["tools"]["web"]["search"]["provider"] is None
+    # The legacy extension relay auth window is closed; the desktop node's
+    # extension uses relay auth v2.
+    assert PATCH["browser"]["extensionRelay"]["allowLegacyAuth"] is False
     assert "duckduckgo" not in PATCH["plugins"]["allow"]
     assert PATCH["plugins"]["slots"] == {"contextEngine": None}
     for dropped in ("lossless-claw", "codex", "browser-automation", "duckduckgo"):
@@ -237,6 +240,25 @@ def test_bundle_a_audit_keys():
         sonnet,
         "anthropic/claude-opus-5-5",
     }
+
+
+def test_kit_tools_come_from_profile_and_groups():
+    # Kit's tools are OpenClaw's own profile plus its tool groups, not a list of
+    # tool names. group:ui carries browser, group:nodes carries nodes and computer;
+    # the global tools.allow list, kept, still holds computer out until it is added.
+    kit = json.loads((REPO / "defaults/agents/kit/agent.json").read_text())
+    tools = kit["agents"]["entries"]["kit"]["tools"]
+    assert tools["profile"] == "coding"
+    groups = {t for t in tools["alsoAllow"] if t.startswith("group:")}
+    assert groups == {
+        "group:ui",
+        "group:nodes",
+        "group:web",
+        "group:media",
+        "group:messaging",
+    }
+    # agents_list is in no group and not in the coding profile; Kit used it before.
+    assert "agents_list" in tools["alsoAllow"]
 
 
 def test_gateway_runtime_hints_are_set():
