@@ -4,6 +4,8 @@
   "cache_read_multiplier": 0.1,
   "default": {"input": 5, "output": 25},
   "models": [
+    {"match": "claude-sonnet-5", "input": 2, "output": 10},
+    {"match": "claude-opus-5", "input": 4, "output": 20},
     {"match": "claude-sonnet", "input": 3, "output": 15},
     {"match": "claude-opus", "input": 5, "output": 25},
     {"match": "claude-haiku-4", "input": 1, "output": 5}

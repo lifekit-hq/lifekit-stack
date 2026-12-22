@@ -8055,7 +8055,7 @@ in `/var/lib/lifekit-openclaw-spend/` so the total survives OpenClaw pruning
 old sessions.
 
 - **Prices** live in `scripts/openclaw-auth/prices.json`: list USD per million
-  tokens (Sonnet 3/15, Opus 5/25, Haiku 4.x 1/5; cache write 1.25x, cache read
+  tokens (Sonnet 5.x 2/10, older Sonnet 3/15, Opus 5.x 4/20, older Opus 5/25, Haiku 4.x 1/5; cache write 1.25x, cache read
   0.1x of the input price). A model with no row is priced at the dearest tier
   and counts in `unpriced_tokens` of `spend_guard.py report --json`: add a row
   when that is above 0. The figure is an estimate (list prices, 5-minute cache assumed),
