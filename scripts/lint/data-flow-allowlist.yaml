@@ -65,7 +65,7 @@ rows:
   - store: scout
     path: /var/lib/lifekit/state/scout-candidates
     format: txt
-    reason: the copy of the daily candidates Kit's ai-brief reads (issue 1077); the vault's row needs the path
+    reason: the copy of the daily candidates Kit's ai-brief and the Freshness rule read (issue 1077); the vault's row needs the path
     remove_by: 2027-02-26
   - store: vault
     path: /srv/openclaw/config/agents/kit/workspace/vault-pages/career.md
@@ -122,17 +122,6 @@ rows:
     path: /srv/openclaw/config/agents/*/workspace/scout
     format: jsonl
     reason: an agent's scout rejected and source-health logs, rotated by memory-rotate
-    remove_by: 2027-02-26
-  - store: fm-home-state
-    path: <home>/state
-    format: files
-    reason: >-
-      a firstmate home's state directory as a whole; scout-judge's sandbox grants it for the
-      inbox note's wake queue and request records
-    remove_by: 2027-02-26
-  - store: scout-judgments
-    path: <home>/data/scout
-    reason: the row's path written as a firstmate home, as the unit names it
     remove_by: 2027-02-26
   - store: fm-deliverables
     path: <home>/data/<task>/.lavish/board.html

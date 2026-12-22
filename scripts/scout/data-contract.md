@@ -7,7 +7,8 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## lifekit-scout.service
 
-Fetches feeds with feed2exec (network).
+Fetches feeds with feed2exec (network). Sends its alerts to the Infinitary Inbox through
+`/usr/local/libexec/kit-relay` (a local program, no store).
 
 ### Reads
 
@@ -22,36 +23,6 @@ Fetches feeds with feed2exec (network).
 | --- | --- | --- | --- |
 | scout | `~/.local/state/lifekit-scout` | txt, sqlite | scout-fetch.sh |
 | scout | `/var/lib/lifekit/state/scout-candidates` | txt | scout-fetch.sh |
-| fm-inbox | `<home>/state/inbox/*.note` | note files | fm-inbox.sh note |
-
-### Never touches
-
-| Store | Path |
-| --- | --- |
-| vault | `/srv/memory` |
-
-## lifekit-scout-judge.service
-
-Judges with `claude -p` (WebFetch, WebSearch) and the repo's video rubric; also reads the
-judge brief in the firstmate home's skills (no Data flow row). Its sandbox grants
-the whole `<home>/state`, which the inbox note's wake queue and request records need.
-
-### Reads
-
-| Store | Path | Format |
-| --- | --- | --- |
-| scout | `~/.local/state/lifekit-scout` | txt |
-| scout-judgments | `<home>/data/scout` | tsv, md |
-| vault | `/srv/memory/system/scout` | md |
-
-### Writes
-
-| Store | Path | Format | Writer |
-| --- | --- | --- | --- |
-| scout | `~/.local/state/lifekit-scout` | txt | scout-judge.sh (judge/) |
-| scout-judgments | `<home>/data/scout` | tsv, md | scout-judge.sh |
-| fm-inbox | `<home>/state/inbox/*.note` | note files | fm-inbox.sh note |
-| fm-home-state | `<home>/state` | files | fm-inbox.sh note (the wake queue and request records beside the inbox) |
 
 ### Never touches
 
