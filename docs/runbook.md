@@ -6856,8 +6856,10 @@ profile, not "open an app on my PC and finish a task", so the node stays in the
 owner's session.
 
 **After merge: install Kit's `AGENTS.md`.** It is host state, so the merge alone
-changes nothing for Kit: back up the live file, merge its live-only rules into
-the new one and install it ([Persona layer check](#persona-layer-check)).
+changes nothing for Kit: work from the live file's text, merge its live-only
+rules into the new one and install it as `lifekit`, keeping no copy beside it
+(a copy in the state folder fails the next deploy;
+[Persona layer check](#persona-layer-check)).
 
 **Done when** Kit names the signed-in account on one site through the `chrome`
 profile and finishes one short desktop action on the PC.
