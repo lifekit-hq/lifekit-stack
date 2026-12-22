@@ -150,6 +150,9 @@ openclaw_ingress_network_ensure
 # `wger-gateway` joins the gateway to wger's nginx (and nothing else); both projects
 # declare it external, so it exists before either `up`.
 wger_gateway_network_ensure
+# The watch list script (lib/deploy-common.sh) is one file copy, so every deploy
+# makes it, gated or not.
+watch_list_install
 openclaw_phase prepare
 
 # Grafana's frame-ancestors origin: an explicit GRAFANA_EMBED_ORIGIN wins,

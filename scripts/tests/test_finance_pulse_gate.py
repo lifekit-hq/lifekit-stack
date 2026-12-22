@@ -258,7 +258,9 @@ new AsyncFunction("exec", src)(exec).then(
 CHECK_CMD = "python3 /home/node/.openclaw/gates/ledger-pulse/pulse_gate.py check"
 WATCH_CMD = "python3 /home/node/.openclaw/gates/watch-list/watch.py"
 WAKE = "PULSE wake\n2 pending companion event(s)\nprovider sync older than 24h: X\n"
-REASON = "Gate wake reason: 2 pending companion event(s); provider sync older than 24h: X"
+REASON = (
+    "Gate wake reason: 2 pending companion event(s); provider sync older than 24h: X"
+)
 
 
 def gate(answers: dict) -> tuple[object, list[str]]:
@@ -279,7 +281,11 @@ def gate(answers: dict) -> tuple[object, list[str]]:
         ("PULSE idle\n", {"fire": False}, [CHECK_CMD]),
         (WAKE, {"fire": True, "message": REASON}, [CHECK_CMD, WATCH_CMD]),
         ("PULSE wake\n", "THROW pulse_gate.py check: PULSE wake", [CHECK_CMD]),
-        ("PULSE fault: boom\n", "THROW pulse_gate.py check: PULSE fault: boom", [CHECK_CMD]),
+        (
+            "PULSE fault: boom\n",
+            "THROW pulse_gate.py check: PULSE fault: boom",
+            [CHECK_CMD],
+        ),
         ("", "THROW pulse_gate.py check: no output", [CHECK_CMD]),
     ],
 )

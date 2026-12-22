@@ -78,7 +78,9 @@ def live_intents(state: Path, now_ms: int) -> list[dict]:
     for store in sorted(agents.glob("*/agent/openclaw-agent.sqlite")):
         agent = store.parent.parent.name
         try:
-            db = sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
+            db = sqlite3.connect(
+                f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1
+            )
         except sqlite3.Error as e:
             raise Fault(f"{agent}: {e}") from e
         try:

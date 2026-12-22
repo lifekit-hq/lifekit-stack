@@ -1227,28 +1227,6 @@ def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
     ]
 
 
-def test_prepare_installs_the_watch_list_where_the_scheduled_runs_run_it(env, tmp_path):
-    # The watch list of standing intents (docs/runbook.md, "The watch list:
-    # standing intents in scheduled runs"): the gateway cannot see the repo, so
-    # the deploy copies the script to the one path its three callers run.
-    r = run_phases(env, ["prepare"])
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert not (tmp_path / "no-config").exists()  # no agents yet: nothing to read
-    (tmp_path / "no-config/agents/kit/workspace").mkdir(parents=True)
-    r = run_phases(env, ["prepare"])
-    assert r.returncode == 0, r.stdout + r.stderr
-    installed = tmp_path / "no-config/gates/watch-list/watch.py"
-    assert installed.read_bytes() == (REPO / "scripts/standing-intents/watch.py").read_bytes()
-    assert installed.stat().st_mode & 0o777 == 0o755
-    command = "python3 /home/node/.openclaw/gates/watch-list/watch.py"
-    for caller in (
-        "scripts/cron/messages/needs-you-digest.md",
-        "scripts/cron/messages/today-brief/watch-block.md",
-        "scripts/finance-pulse-gate/gate.js",
-    ):
-        assert command in (REPO / caller).read_text(), caller
-
-
 def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path):
     # post_up waits 30s for Telegram; the stub makes it instant.
     stub(Path(env["PATH"].split(":")[0]) / "sleep", "#!/bin/sh\nexit 0\n")
@@ -2043,7 +2021,6 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("scripts/ensure-doc-door.sh", True),
         ("defaults/agents/reader/agent.json", True),
         ("scripts/reader-canary/run.sh", False),
-        ("scripts/standing-intents/watch.py", True),
         ("scripts/ensure-dev-problem-block.sh", True),
         ("compose/openclaw-gateway/plugins/video-drop-door/index.js", True),
         ("compose/openclaw-gateway/plugins/intake-door/door.js", True),

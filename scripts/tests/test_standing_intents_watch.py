@@ -25,7 +25,9 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 WATCH = REPO / "scripts/standing-intents/watch.py"
-SCHEMA = (Path(__file__).resolve().parent / "fixtures/openclaw-standing-intents.sql").read_text()
+SCHEMA = (
+    Path(__file__).resolve().parent / "fixtures/openclaw-standing-intents.sql"
+).read_text()
 
 spec = importlib.util.spec_from_file_location("watch", WATCH)
 watch = importlib.util.module_from_spec(spec)
@@ -183,12 +185,14 @@ def test_a_live_intent_is_listed_and_reading_it_spends_no_fire(tmp_path):
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
     assert lines[0] == "WATCH list"
-    assert lines[2].startswith('1. When "dentist" comes up: Ask the dentist about the invoice. (Kit, until ')
+    assert lines[2].startswith(
+        '1. When "dentist" comes up: Ask the dentist about the invoice. (Kit, until '
+    )
     assert path.read_bytes() == before
     db = sqlite3.connect(path)
-    assert db.execute("SELECT status, fire_count, last_fired_at FROM standing_intents").fetchall() == [
-        ("armed", 0, None)
-    ]
+    assert db.execute(
+        "SELECT status, fire_count, last_fired_at FROM standing_intents"
+    ).fetchall() == [("armed", 0, None)]
 
 
 def test_no_live_intent_prints_watch_none(tmp_path):
@@ -253,3 +257,45 @@ def test_a_store_it_cannot_read_is_a_fault_never_an_empty_list(tmp_path, layout,
     r = run(tmp_path)
     assert (r.returncode, r.stdout) == (1, fault.format(state=tmp_path) + "\n")
 
+
+def test_the_deploy_installs_it_where_the_scheduled_runs_run_it(tmp_path):
+    # The gateway cannot see the repo, so every deploy copies the script
+    # (watch_list_install in scripts/lib/deploy-common.sh) to the one path its
+    # three callers run, once the state dir holds agents.
+    state = tmp_path / "config"
+
+    def install():
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1" && watch_list_install',
+                "-",
+                str(REPO / "scripts/lib/deploy-common.sh"),
+            ],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "REPO_DIR": str(REPO),
+                "OPENCLAW_CONFIG_DIR": str(state),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    r = install()
+    assert r.returncode == 0, r.stderr
+    assert not state.exists()
+    (state / "agents/kit/agent").mkdir(parents=True)
+    r = install()
+    assert r.returncode == 0, r.stderr
+    installed = state / "gates/watch-list/watch.py"
+    assert installed.read_bytes() == WATCH.read_bytes()
+    assert installed.stat().st_mode & 0o777 == 0o755
+    command = "python3 /home/node/.openclaw/gates/watch-list/watch.py"
+    for caller in (
+        "scripts/cron/messages/needs-you-digest.md",
+        "scripts/cron/messages/today-brief/watch-block.md",
+        "scripts/finance-pulse-gate/gate.js",
+    ):
+        assert command in (REPO / caller).read_text(), caller

@@ -2333,9 +2333,9 @@ nothing and spends no fire, so the chat matcher's fire count and cooldown stay a
 scheduled run names a match each time it reads a matching item, until the intent ends or is
 cancelled. Channel and sender scope are not applied: every run sees every agent's intents.
 
-**The deploy installs it:** `scripts/deploy-openclaw.sh` copies the script to
-`/srv/openclaw/config/gates/watch-list/watch.py` on every OpenClaw deploy
-(`scripts/standing-intents/*` is an OpenClaw path, "Path-gated OpenClaw deploys").
+**The deploy installs it:** `scripts/deploy.sh` copies the script to
+`/srv/openclaw/config/gates/watch-list/watch.py` on every deploy, path gate or not
+(`watch_list_install` in `scripts/lib/deploy-common.sh`), once the state dir holds agents.
 The brief's block, the digest and pulse prompts and the pulse gate are cron rows, so after the
 merge the deploy's cron declarations check reports the three rows as drift until
 `python3 scripts/cron/reconcile.py apply` runs as `lifekit` in `/srv/lifekit-stack`
