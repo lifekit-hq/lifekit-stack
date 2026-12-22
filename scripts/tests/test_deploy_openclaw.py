@@ -56,6 +56,13 @@ STATE_PLUGIN_IDS = [
 # $RUN_UNADDRESSABLE is set (the box after the 2026-10-07 failure), and
 # lifekit-openclaw:prev starts on $PREV_IMAGE when that is set. With
 # $NO_PROJECT_GATEWAY only the platform project's legacy gateway exists.
+# The browser container the deploy asks for /json/version (deploy-openclaw.sh).
+BROWSER_STUB_CASES = """  " ps -q --filter label=com.docker.compose.project="*"service=openclaw-browser ")
+    [ -n "$NO_BROWSER" ] || echo browser1 ;;
+  " inspect -f {{.State.Health.Status}} browser1 ") echo healthy ;;
+  " exec browser1 curl "*) printf 200 ;;
+"""
+
 DOCKER_STUB = """#!/bin/sh
 printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
 S="$IMG_STATE"
@@ -111,10 +118,7 @@ case "$1" in
     esac ;;
 esac
 case " $* " in
-  " ps -q --filter label=com.docker.compose.project="*"service=openclaw-browser ")
-    [ -n "$NO_BROWSER" ] || echo browser1 ;;
-  " inspect -f {{.State.Health.Status}} browser1 ") echo healthy ;;
-  " exec browser1 curl "*) printf 200 ;;
+@BROWSER@
   *" build openclaw-gateway "*) echo "$NEW_IMAGE" > "$S/$(key lifekit-openclaw:local)" ;;
   *" ps -q --status running openclaw-gateway "*) [ -n "$NO_RUNNING_GATEWAY" ] || echo gw1 ;;
   *" ps -a -q openclaw-gateway "*) [ -n "$NO_GATEWAY$NO_PROJECT_GATEWAY" ] || echo gw1 ;;
@@ -179,6 +183,7 @@ case " $* " in
 esac
 exit 0
 """
+DOCKER_STUB = DOCKER_STUB.replace("@BROWSER@\n", BROWSER_STUB_CASES)
 
 LOGGING_SH = """#!/bin/sh
 echo "%s" >> "$DOCKER_CALL_LOG"
@@ -1751,11 +1756,13 @@ case " $* " in
    {"type":"bind","source":"$FLEET_CREDS","target":"$CREDS_TARGET"}]}}}
 JSON
     ;;
+@BROWSER@
   *" config --format json "*) echo '{"name":"proj"}' ;;
   " run "*) exit "${RUN_RC:-0}" ;;
 esac
 exit 0
 """
+CREDS_DOCKER_STUB = CREDS_DOCKER_STUB.replace("@BROWSER@\n", BROWSER_STUB_CASES)
 
 
 def creds_up(env, tmp_path, fleet_exists, run_rc=0):
@@ -1823,10 +1830,12 @@ printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
 case " $* " in
   *" -p openclaw "*" config --no-interpolate --format json "*) cat "$RAW_JSON" ;;
   *" -p openclaw "*" config --format json "*) cat "$RESOLVED_JSON" ;;
+@BROWSER@
   *" config --format json "*) echo '{"name":"proj"}' ;;
 esac
 exit 0
 """
+IDENTITY_DOCKER_STUB = IDENTITY_DOCKER_STUB.replace("@BROWSER@\n", BROWSER_STUB_CASES)
 KIT_ACCOUNT = "owner.personal@example.com"
 FLEET_ACCOUNT = "fleet.drive@example.com"
 KIT_ENV = {

@@ -185,7 +185,7 @@ def test_a_project_without_declared_files_asks_nothing_more_of_docker(box):
 )
 def test_every_declared_config_file_exists_and_is_mounted(compose_file):
     # A typo would only surface as a failed deploy; a file the service does not
-    # mount would recreate it for nothing.
+    # use would recreate it for nothing.
     services = (yaml.safe_load(compose_file.read_text()) or {}).get("services") or {}
     for name, svc in services.items():
         labels = svc.get("labels") or {}
@@ -195,6 +195,13 @@ def test_every_declared_config_file_exists_and_is_mounted(compose_file):
             os.path.normpath(v.split(":", 1)[0])
             for v in svc.get("volumes") or []
             if isinstance(v, str) and v.startswith(".")
+        }
+        # A seccomp profile is read by compose and inlined at create, not
+        # mounted, but a change to it still needs the recreate.
+        mounted |= {
+            os.path.normpath(o.split(":", 1)[1])
+            for o in svc.get("security_opt") or []
+            if isinstance(o, str) and o.startswith("seccomp:.")
         }
         for rel in str(labels.get("lifekit.config-files", "")).split():
             assert (compose_file.parent / rel).is_file(), f"{name}: {rel}"
