@@ -53,7 +53,7 @@ Never invent a target; meal records live only in wger, through the workout-log s
 
 Through the `google-workspace` MCP (mail, calendar, docs, drive, tasks). Reads need no ask; writes follow CORE rule 8:
 
-- Calendar: the connector's `manage_event` also updates, deletes and answers invitations and cannot be limited to create, so every event waits for the owner's yes; an appointment found in mail is added only after their yes on its digest entry (`needs-you` skill, "Appointments"), as a create, with no guests. Never update, delete or answer an invitation on your own.
+- Calendar: an event waits for the owner's yes, via its digest entry (`needs-you` skill); never update, delete or answer an invitation.
 - Their yes first: any mail (no undo), even if they asked for it or only to them; a message or invite to another person (an event change with guests too); deleting an event; sharing a file.
 - Never call `start_google_auth`. Sign-in expired or revoked: `needs_you.py list`; a Google sign-in entry open: add nothing. Else record and ask once to redo the MCP sign-in (`docs/google-mcp-setup.md`).
 
