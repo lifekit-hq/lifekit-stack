@@ -67,11 +67,16 @@ ROW_KEYS = {
     "files",
     "fetch",
     "upstream",
+    "clawhub",
     "setup",
     "probe",
 }
 FETCH_KEYS = {"file", "url", "sha256", "mode"}
 UPSTREAM_KEYS = {"url", "prefix", "commit", "files"}
+CLAWHUB_KEYS = {"ref", "version"}
+CLAWHUB_REF = re.compile(r"@([a-z0-9][a-z0-9._-]*)/([a-z0-9][a-z0-9-]*)")
+CLAWHUB_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?")
+POLICY_DIR = "install-policy"
 SETUP_KEYS = {"why", "run", "optional"}
 PROBE_KEYS = {"why", "run", "if_exists"}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -130,10 +135,27 @@ def _check_row(path: Path, row) -> dict:
         raise BadManifest(f"{where}: source wants one of {sorted(SOURCES)}")
     if not isinstance(row["enabled"], bool):
         raise BadManifest(f"{where}: enabled wants true or false")
-    if ("files" in row) == ("upstream" in row):
-        raise BadManifest(f"{where}: a skill has files or an upstream, one of them")
-    if "upstream" in row and "fetch" in row:
-        raise BadManifest(f"{where}: an upstream skill fetches nothing else")
+    if sum(k in row for k in ("files", "upstream", "clawhub")) != 1:
+        raise BadManifest(
+            f"{where}: a skill has files, an upstream or a clawhub pin, one of them"
+        )
+    if ("upstream" in row or "clawhub" in row) and "fetch" in row:
+        raise BadManifest(f"{where}: an upstream or clawhub skill fetches nothing else")
+    if "clawhub" in row:
+        ch = row["clawhub"]
+        _keys(f"{where}: clawhub", ch, CLAWHUB_KEYS, CLAWHUB_KEYS)
+        m = CLAWHUB_REF.fullmatch(str(ch["ref"]))
+        if not m or m.group(2) != name:
+            raise BadManifest(f"{where}: clawhub.ref wants @owner/{name}")
+        if not CLAWHUB_VERSION.fullmatch(str(ch["version"])):
+            raise BadManifest(
+                f"{where}: clawhub.version wants an exact version like 1.0.0"
+            )
+        ch["version"] = str(ch["version"])
+        if row["source"] != "workspace" or "setup" in row:
+            raise BadManifest(
+                f"{where}: a clawhub skill is a workspace copy with no setup steps"
+            )
     files = row.get("files") or {}
     if "files" in row and (not isinstance(files, dict) or not files):
         raise BadManifest(f"{where}: files wants {{<file>: <mode>}}")
@@ -247,7 +269,53 @@ def mode_of(path: Path) -> str:
 # --- comparing the files ----------------------------------------------------
 
 
+def lock_path(agent_workspace: Path) -> Path:
+    return agent_workspace / ".clawhub" / "lock.json"
+
+
+def read_lock(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    skills = data.get("skills") if isinstance(data, dict) else None
+    return skills if isinstance(skills, dict) else {}
+
+
+def clawhub_drift(row: dict, dest: Path) -> list[str]:
+    """The installed copy against its pin: version, owner, clawhub pin, verify."""
+    ref, version = row["clawhub"]["ref"], row["clawhub"]["version"]
+    owner = CLAWHUB_REF.fullmatch(ref).group(1)
+    if not (dest / "SKILL.md").is_file():
+        return [f"{ref}@{version} is not installed at {dest}"]
+    entry = read_lock(lock_path(dest.parent.parent)).get(row["name"])
+    if not isinstance(entry, dict):
+        return [f"no .clawhub/lock.json entry for {row['name']}"]
+    drift = []
+    if entry.get("version") != version:
+        drift.append(f"locked at {entry.get('version')}, want {version}")
+    if entry.get("ownerHandle") != owner:
+        drift.append(f"locked owner {entry.get('ownerHandle')}, want {owner}")
+    if entry.get("pinned") is not True:
+        drift.append("not pinned (clawhub pin)")
+    verdict = (entry.get("verification") or {}).get("decision")
+    if verdict is not None and verdict != "pass":
+        drift.append(f"ClawHub verify says {verdict}")
+    return drift
+
+
+def stale_locks(agent_workspace: Path) -> list[str]:
+    """Names the workspace's clawhub lock records whose skill folder is gone."""
+    return sorted(
+        n
+        for n in read_lock(lock_path(agent_workspace))
+        if not (agent_workspace / "skills" / n).is_dir()
+    )
+
+
 def file_drift(row: dict, dest: Path) -> list[str]:
+    if "clawhub" in row:
+        return clawhub_drift(row, dest)
     if not dest.is_dir():
         return [f"not installed at {dest}"]
     drift = []
@@ -471,6 +539,15 @@ def check(rows: list[dict], gw: str) -> tuple[list[tuple[str, str, str]], dict]:
                     "; ".join(drift) or state_word(row),
                 )
             )
+    for ws in lock_workspaces():
+        if stale := stale_locks(ws):
+            lines.append(
+                (
+                    f"clawhub lock @{ws.parent.name if ws.parent != state_dir() else 'shared'}",
+                    "drift",
+                    f"lock records skills with no folder: {', '.join(stale)} (apply prunes them)",
+                )
+            )
     return lines, need_allow
 
 
@@ -542,6 +619,136 @@ def cmd_check(rows: list[dict]) -> int:
 
 
 # --- apply ------------------------------------------------------------------
+
+
+def lock_workspaces() -> list[Path]:
+    """Every workspace that has a clawhub lock: the shared one and each agent's."""
+    roots = [state_dir() / "workspace", *sorted(state_dir().glob("agents/*/workspace"))]
+    return [w for w in roots if lock_path(w).is_file()]
+
+
+def write_policy(rows: list[dict]) -> None:
+    """The install-policy command and its list: the pinned ClawHub rows, nothing else."""
+    allowed = sorted(
+        {
+            (
+                CLAWHUB_REF.fullmatch(r["clawhub"]["ref"]).group(1),
+                r["name"],
+                r["clawhub"]["version"],
+            )
+            for r in rows
+            if "clawhub" in r
+        }
+    )
+    dest = state_dir() / POLICY_DIR
+    write_file(
+        dest / "install-policy.py",
+        (REPO / "scripts/skills/install-policy.py").read_bytes(),
+        "0755",
+    )
+    write_file(
+        dest / "allowed.json",
+        (
+            json.dumps(
+                [{"owner": o, "slug": n, "version": v} for o, n, v in allowed],
+                indent=2,
+            )
+            + "\n"
+        ).encode(),
+        "0644",
+    )
+
+
+def prune_locks() -> None:
+    """Drop lock records whose skill folder is gone, keeping the dropped ones beside it."""
+    for ws in lock_workspaces():
+        stale = stale_locks(ws)
+        if not stale:
+            continue
+        path = lock_path(ws)
+        data = json.loads(path.read_text())
+        dropped = {n: data["skills"].pop(n) for n in stale}
+        kept = path.with_name("lock.pruned.json")
+        try:
+            old = json.loads(kept.read_text())
+        except (OSError, ValueError):
+            old = {}
+        write_file(
+            kept, (json.dumps({**old, **dropped}, indent=2) + "\n").encode(), "0644"
+        )
+        write_file(path, (json.dumps(data, indent=2) + "\n").encode(), "0644")
+        print(f"pruned lock records with no skill folder in {ws}: {', '.join(stale)}")
+
+
+def install_clawhub(row: dict, agent: str, gw: str | None) -> list[str]:
+    """Install one pinned ClawHub skill for an agent: verify, install, verify, pin."""
+    ref, version = row["clawhub"]["ref"], row["clawhub"]["version"]
+    ws, name = workspace(agent), row["name"]
+    if not clawhub_drift(row, ws / "skills" / name):
+        print(f"{name} -> {ref}@{version} for {agent}: in place")
+        return []
+    if gw is None:
+        return ["no gateway container to install in"]
+    steps = [
+        (
+            "verify before install",
+            ["openclaw", "skills", "verify", ref, "--version", version, "--card"],
+        ),
+        (
+            "install",
+            [
+                "openclaw",
+                "skills",
+                "install",
+                ref,
+                "--version",
+                version,
+                "--agent",
+                agent,
+                "--force",
+            ],
+        ),
+        (
+            "verify the installed copy",
+            [
+                "openclaw",
+                "skills",
+                "verify",
+                ref,
+                "--version",
+                version,
+                "--agent",
+                agent,
+                "--card",
+            ],
+        ),
+    ]
+    for why, argv in steps:
+        try:
+            r = gw_exec(gw, argv, timeout=300)
+        except subprocess.TimeoutExpired:
+            return [f"{ref}@{version}: {why} timed out"]
+        if r.returncode != 0:
+            tail = (r.stderr.strip() or r.stdout.strip())[-200:]
+            return [f"{ref}@{version}: {why} failed (exit {r.returncode}: {tail})"]
+    if any("not pinned" in d for d in clawhub_drift(row, ws / "skills" / name)):
+        r = gw_exec(
+            gw,
+            [
+                "sh",
+                "-c",
+                'cd "$1" && exec clawhub pin "$2" --reason "pinned list"',
+                "sh",
+                in_container(ws),
+                name,
+            ],
+        )
+        if r.returncode != 0:
+            return [f"{ref}@{version}: clawhub pin failed ({r.stderr.strip()[-200:]})"]
+    if drift := clawhub_drift(row, ws / "skills" / name):
+        return [f"{ref}@{version}: after install, {'; '.join(drift)}"]
+    print(f"{name} -> {ref}@{version} for {agent}: installed, verified, pinned")
+    return []
 
 
 def write_file(dest: Path, data: bytes, mode: str) -> bool:
@@ -685,7 +892,7 @@ def cmd_apply(rows: list[dict], run_check: bool = True) -> int:
         print(f"no gateway state dir at {state_dir()}", file=sys.stderr)
         return 4
     gw = None
-    if any(row.get("setup") for row in rows) or run_check:
+    if any(row.get("setup") or "clawhub" in row for row in rows) or run_check:
         try:
             gw = gateway_id()
         except Unavailable as e:
@@ -695,6 +902,7 @@ def cmd_apply(rows: list[dict], run_check: bool = True) -> int:
                 raise
             print(f"no gateway: setup steps cannot run ({e})", file=sys.stderr)
     failed = []
+    write_policy(rows)
     for row in rows:
         for agent, dest in copies(row):
             if agent and not workspace(agent).is_dir():
@@ -703,12 +911,16 @@ def cmd_apply(rows: list[dict], run_check: bool = True) -> int:
                 )
                 continue
             try:
-                errs = install_copy(row, dest)
+                if "clawhub" in row:
+                    errs = install_clawhub(row, agent, gw)
+                else:
+                    errs = install_copy(row, dest)
             except OSError as e:
                 errs = [f"install: {e}"]
             if not errs:
                 errs = run_setup(row, dest, agent, gw)
             failed += [f"{row['name']}: {e}" for e in errs]
+    prune_locks()
     for f in failed:
         print(f"FAILED {f}", file=sys.stderr)
     if failed:

@@ -77,7 +77,7 @@ A decision asks the owner for something that blocks you (a go, a choice, an appr
 
 ## Links, repos and tools the owner sends
 
-Adopt over build. A link is judged **as sent** with `video-eval` (kind `repo` or `link`): can the owner use it as is (`adopt`)? Read it with `summarize`; check `clawhub` for an existing skill. No build spec, `task:` note or issue unless the owner asks for a build in their own words. Report every outcome, drops included, one line each with the pointer.
+Adopt over build. A link is judged **as sent** with `video-eval` (kind `repo` or `link`): can the owner use it as is (`adopt`)? Read it with `summarize`; look for an existing skill with `openclaw skills search`. A third-party skill is never installed live (the install policy blocks it): propose it to the owner as a `task:` note to the Inbox, naming `@owner/slug@version`, and it joins the pinned list in `scripts/skills/manifest.yaml` by a pull request. No build spec, `task:` note or issue unless the owner asks for a build in their own words. Report every outcome, drops included, one line each with the pointer.
 
 ## Learning
 

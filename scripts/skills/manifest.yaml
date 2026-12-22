@@ -23,6 +23,14 @@
 #             requirement met); false: installed, but the agent must not see it
 #   files     {<file under skills/<name>>: <mode>}, copied byte for byte
 #   fetch     [{file, url, sha256, mode}]: a pinned download beside the files
+#   clawhub   {ref: "@owner/slug", version}: a third-party ClawHub skill, the only
+#             way an agent gains one. name is the slug and no files, fetch,
+#             upstream or setup go with it. apply writes the list the install
+#             policy reads, then per agent verifies the version
+#             (`openclaw skills verify --card`), installs it
+#             (`openclaw skills install --version --agent`), verifies the copy
+#             and pins it (`clawhub pin`) in .clawhub/lock.json; --check reads
+#             that lock. A skill joins the list in a PR, on a real ask.
 #   upstream  {url, prefix, commit, files: {<path>: <sha256>}}: the skill is a
 #             pinned upstream tarball's directory, installed unedited; prefix
 #             is that directory inside the tarball, and a .commit file records
@@ -190,3 +198,14 @@ skills:
         scripts/_data.py: fb4abe3f3e99133a9f5a6e28a0733437d1ec37b5e92ba8413102911145cd2883
         scripts/graph.py: 95d05acebef77764a215439a95b39b1bc0a81d2595c67349d90053e548e236ed
         scripts/sessions.py: 864368dfde5a8c7550ebf80ec77671d9f159f80c0859b248cce20fe799b95dc7
+
+  # Third-party skills from ClawHub: the pinned list (docs/runbook.md, "ClawHub
+  # skills"). security.installPolicy in platform.patch.json blocks any other
+  # install, so Kit proposes a new one to the owner instead of installing it.
+  - name: github
+    agent: kit
+    source: workspace
+    enabled: true
+    clawhub:
+      ref: "@steipete/github"
+      version: "1.0.0"

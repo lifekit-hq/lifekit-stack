@@ -21,7 +21,6 @@ Skills are NOT vendored in this repo. The agent's allowlist is `agents.entries.c
 # not the directory slug.
 openclaw skills --agent career list          # every declared skill should read ready
 openclaw skills info "<name>"                # where a skill resolves from
-openclaw skills install <slug>               # ClawHub slug, git:owner/repo@ref, or ./path
 ```
 
-After an install, recreate the gateway so it re-reads the skill manifest (a plain restart is not enough). Skill discovery is flat under `skills/`; use hyphen prefixes to group related skills.
+Third-party skills install only from the pinned ClawHub list (`scripts/skills/manifest.yaml`; runbook, "ClawHub skills"). After an install, recreate the gateway so it re-reads the skill manifest (a plain restart is not enough). Skill discovery is flat under `skills/`; use hyphen prefixes to group related skills.

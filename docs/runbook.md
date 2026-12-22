@@ -4140,6 +4140,36 @@ or not, and fails the deploy at the end on any non-zero exit. A red deploy here 
 A new skill is a directory under `skills/` plus its row; `scripts/tests/test_skills_reconcile.py` fails on a
 skill directory no row declares.
 
+## ClawHub skills
+
+The one pinned list is the `clawhub:` rows of `scripts/skills/manifest.yaml`: `ref: "@owner/slug"` and an
+exact `version`, per agent. It is the only way an agent gains a third-party skill (SCR-153, part of the
+OpenClaw plan SCR-131).
+
+- `reconcile.py apply` (the deploy's skills step) writes `install-policy/install-policy.py` and
+  `install-policy/allowed.json` into the gateway state dir, then for each row and agent runs
+  `openclaw skills verify <ref> --version <v> --card` (a non-zero exit stops that skill before anything
+  installs), `openclaw skills install <ref> --version <v> --agent <id> --force`, the same verify on the
+  installed copy, and `clawhub pin <slug>` in the agent's workspace. `--check` reads `.clawhub/lock.json`:
+  the version, the owner, `pinned`, and a `verification.decision` that is not `pass` are drift.
+- `security.installPolicy` (`platform.patch.json`, targets `skill`) runs `install-policy.py` on every skill
+  install: ClawHub skills on `allowed.json` are allowed, anything else (another skill or version, a git or
+  local source) is blocked, and a missing list allows nothing. Plugins are not covered: their own list is
+  `plugins.allow` with `state-plugins.txt`. The `clawhub` CLI does not go through the policy, so the
+  bundled `clawhub` skill is left out of `skills.allowBundled` and agents are not told to use it.
+- `skills.allowBundled` lists the 12 bundled skills the gateway can run; the 37 it cannot (a missing binary,
+  variable or OS: `openclaw skills list --json`, bundled, not eligible) are off. A bundled skill that
+  gains its binary is added to the list in a PR.
+- `apply` also drops `.clawhub/lock.json` records whose skill folder is gone (the check names them first)
+  and keeps the dropped records in `.clawhub/lock.pruned.json`, so nothing is lost.
+- **Add a skill** only for a real ask: edit the manifest in a PR, naming the exact version. Kit never installs
+  one live; it proposes the `@owner/slug@version` to the Inbox. Look first with `openclaw skills search` and
+  `openclaw skills verify @owner/slug --card`. A skill that needs a key reads it from the secrets store, never
+  from the manifest. If nothing on ClawHub covers an ask and a skill must be built, the report says so and
+  proposes publishing it as a generic open-source package.
+- The failed `browser-automation` 1.5.0 plugin record was closed earlier (`openclaw plugins uninstall`;
+  "Closed by host steps"), and `plugins.entries.browser-automation` is `null` in the patch.
+
 ## Agent declarations check
 
 An agent is a live entry in the gateway config plus the files the repo owns in its workspace.

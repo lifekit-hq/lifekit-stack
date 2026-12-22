@@ -245,7 +245,33 @@
       }
     }
   },
+  "security": {
+    "installPolicy": {
+      "enabled": true,
+      "targets": ["skill"],
+      "exec": {
+        "source": "exec",
+        "command": "/home/node/.openclaw/install-policy/install-policy.py",
+        "trustedDirs": ["/home/node/.openclaw/install-policy"],
+        "timeoutMs": 20000
+      }
+    }
+  },
   "skills": {
+    "allowBundled": [
+      "diagram-maker",
+      "gh-issues",
+      "healthcheck",
+      "meme-maker",
+      "node-connect",
+      "node-inspect-debugger",
+      "notion",
+      "openai-whisper",
+      "python-debugpy",
+      "spike",
+      "summarize",
+      "weather"
+    ],
     "entries": {
       "workout-log": {
         "apiKey": {

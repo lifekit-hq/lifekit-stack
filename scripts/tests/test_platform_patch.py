@@ -497,3 +497,15 @@ def test_exec_approvals_reach_the_owner_on_telegram_only():
     assert ea["target"] == "dm"
     for name in ("openclaw-gateway", "openclaw-cli"):
         assert "LIFEKIT_TELEGRAM_CHAT" in compose_services()[name]["environment"], name
+
+
+def test_skill_installs_go_through_the_pinned_list_policy():
+    """SCR-153: only the manifest's pinned ClawHub skills install; bundled skills the gateway cannot run are off."""
+    policy = PATCH["security"]["installPolicy"]
+    assert policy["enabled"] is True and policy["targets"] == ["skill"]
+    command = Path(policy["exec"]["command"])
+    assert command.name == "install-policy.py"
+    assert str(command.parent) in policy["exec"]["trustedDirs"]
+    # The bundled clawhub skill would teach agents the CLI, which skips the policy.
+    allow = PATCH["skills"]["allowBundled"]
+    assert "clawhub" not in allow and len(allow) == len(set(allow))
