@@ -131,12 +131,12 @@ jobs:
       k3-exceptions: |
         scripts/tests/test_deploy_openclaw.py=2585
         scripts/tests/test_wger_skill.py=1883
-        scripts/tests/test_logto_admin.py=1577
+        scripts/tests/test_logto_admin.py=1119
         skills/workout-log/wger.py=1559
         scripts/tests/test_video_eval.py=1432
         scripts/tests/test_alert_rules.py=1383
         scripts/offbox-backup/offbox_backup.py=1379
-        scripts/identity/logto-admin.py=1355
+        scripts/identity/logto-admin.py=1256
         scripts/tests/test_unrouted.py=1353
         scripts/tests/test_openclaw_auth.py=1255
         scripts/tests/test_kit_relay.py=1239
