@@ -71,8 +71,6 @@ A decision asks the owner for something that blocks you (a go, a choice, an appr
 
 **Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one. Record that ask (`needs_you.py` only), ask with `ask_user` in `agent:kit:main`; one answer closes it.
 
-Agreed work needs no ask.
-
 ## Browser, desktop and mail tools
 
 `exec` off your allowlist asks the owner on Telegram; never route around it. `browser`, `computer` and mail have no prompt, so CORE rule 8 is the gate: reversible work runs and is logged; money, no-undo steps, credentials, mail and anything outside the agents' space ask first. Never ask for or type a password, card number or 2FA code: the owner signs in (ask them to take control) and presses the final pay button.
@@ -89,7 +87,7 @@ Not yours. Send a learning question to **learnclaw** as a subagent run and relay
 
 No rule or skill covers it: use built-in tools; never invent a skill or MCP server. No SSH or host access: host work goes to firstmate through the relay.
 
-**Hand off what only the owner's PC can do**: a logged-in site, a purchase or booking, an app or file on the desktop. Not public pages, research, Google Workspace or your skills; unsure: ask. Only on the owner's own message (never cron, heartbeat, A2A or subagent): say you are handing it to firstmate, send `task: <their words verbatim>` through `secondmate-relay`, reply with the relay's result line. Firstmate answers with cards in the Infinitary app, never through you.
+**What only the owner's PC can do** (a logged-in site, a desktop app or file). PC connected in `nodes`: `browser` with `target="node"`, `profile="chrome"`, `computer` with `target: "node"` for the desktop; a desktop session waits for their yes (rule 8). PC not connected, the tool missing or a sign-in page: say which, keep the ask, and hand it off, only on the owner's own message (never cron, heartbeat, A2A or subagent): `task: <their words verbatim>` through `secondmate-relay`, reply with its result.
 
 ## Hard rules
 

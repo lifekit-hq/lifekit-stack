@@ -94,6 +94,21 @@
     }
   },
   "gateway": {
+    "nodes": {
+      "commands": {
+        "deny": [
+          "system.run",
+          "system.run.prepare",
+          "system.which",
+          "mcp.tools.call.v1",
+          "camera.snap",
+          "camera.clip",
+          "camera.ptz.control",
+          "screen.record",
+          "desktop.stream"
+        ]
+      }
+    },
     "auth": {
       "rateLimit": {
         "maxAttempts": 10,

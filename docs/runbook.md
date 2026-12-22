@@ -2367,9 +2367,11 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
   session). The relay-only door (no `gh issue create` for build asks) is its "Dev work"
   section; the answer and digest rules are in the `needs-you` skill, which the deploy
   installs.
-- **Handoff to the PC:** Kit's "Anything else" section hands a request that needs a
-  logged-in site, a purchase or booking, or the desktop to firstmate. Kit says it is
-  handing off, sends `task: <his words verbatim>` and replies with the relay's result line.
+- **Handoff to the PC:** Kit's "Anything else" section uses the PC node when it is connected
+  ("The owner's Windows PC as Kit's node"), and hands a request that needs a logged-in site, a
+  purchase or booking, or the desktop to firstmate when the PC is not connected, the tool is
+  missing or a sign-in page shows. Kit says it is handing off, sends `task: <his words verbatim>`
+  and replies with the relay's result line.
   It does not hand off what it can do itself or what it is merely unsure about, and only
   the owner's own message triggers it: the relay's cron and heartbeat ban stays.
 - **Deploy:** `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh`
@@ -6809,16 +6811,14 @@ that hosts the node is chosen separately.
 
 1. On the gateway: `openclaw devices join-code` (admin credentials). Use the
    `https://<name>:18789/j/<code>` URL it prints (the Serve origin).
-2. On the node machine: `openclaw connect <join-url> --service --commands
-   browser.proxy`. `--commands` restricts the advertised surface to the
-   browser proxy (no `system.run`); without it the node declares the full
-   default surface and bootstrap enrolment approves it.
-3. `openclaw nodes list` shows the node connected, advertising `browser.proxy`
-   only. Later command or capability expansion still needs `openclaw nodes
-   approve`.
-4. Route browser calls to it: `gateway.nodes.browser.node` (the node's id from
-   `nodes list`) in `compose/openclaw-gateway/platform.patch.json`, in the PR
-   that follows once the machine exists.
+2. On the node machine: `openclaw connect <join-url>`. For Kit's Windows PC follow
+   "The owner's Windows PC as Kit's node": `--commands` is not used there, because it
+   switches computer use off, and `gateway.nodes.commands.deny` limits the surface.
+3. `openclaw nodes list` shows the node connected; `openclaw nodes describe --node <id>`
+   shows what it declared. Join-code enrolment approves the declared surface (minus the
+   deny list) with nothing left pending; a later expansion needs `openclaw nodes approve`.
+4. Browser calls reach the node through `target="node"` in Kit's rule; no
+   `gateway.nodes.browser.node` pin.
 
 **Rehearsal on a throwaway replica** (`docs/runbook.md` "OpenClaw behind the
 sign-in gate" shape: a copy of live state, never the live gateway): mint a
@@ -6832,6 +6832,97 @@ with `Origin` or `Cookie`, other methods and paths, the worker-artifact paths,
 the phone app, the sign-in callback) and asserts which router wins each. It
 evaluates the rules in Python, so it does not replace a throwaway Traefik with
 the real file for a change to the rule grammar.
+
+### The owner's Windows PC as Kit's node (browser and desktop)
+
+Kit uses the owner's Windows PC as a paired node for what the server cannot do:
+a browser profile where the owner is signed in to sites, and the signed-in
+desktop. The PC is a node only while it is on and signed in; when it is not
+connected Kit says so, keeps the ask and hands it to firstmate through
+`secondmate-relay` (Kit's `AGENTS.md`, "Handoff to the PC"). CORE rule 8 holds:
+a desktop session, a purchase, a booking, a send or a sign-in waits for the
+owner's yes, and no agent types a password, card number or code.
+
+**Gateway side first (crew, on the VPS).** `platform.patch.json` carries
+`gateway.nodes.commands.deny` for `system.run`, `system.run.prepare`,
+`system.which`, `mcp.tools.call.v1`, the opt-in camera commands, `screen.record`
+and `desktop.stream`; the deploy applies it. The list wins over whatever a node
+declares and is global, so it leaves the phone app's own commands alone. It keeps
+shell, MCP calls, recording and the screen stream off the PC node, so Kit's `exec`
+cannot pick it. Do not pass `--commands` on the PC: an explicit allowlist also
+switches off computer use and plugin tools on the node, so the limit lives here.
+
+**Install from npm, not the Store app.** The Microsoft Store `openclaw` alias
+runs commands in an isolated desktop, so `computer.act` and `screen.snapshot`
+would see a desktop the owner never sees. In a normal (non-administrator)
+PowerShell, `npm install -g openclaw@<gateway version>` (`openclaw --version`
+matches `docker exec openclaw-openclaw-gateway-1 openclaw --version`) and check
+`Get-Command openclaw` resolves to the npm shim. OpenClaw's own docs call an
+npm-installed node run as the interactive user an unsupported workaround for
+`computer.act`, which is why computer use comes last and only for named asks.
+An npm node updates itself on the stable channel, past the extended-stable
+rhythm: set `nodeHost.autoUpdate.enabled` to `false` on the PC, update it by
+hand with the gateway, and read its version with `openclaw nodes status --json`
+(`nodes[].version`).
+
+**Exec approvals before the first connect.** Join-code enrolment approves the
+node's first declared surface with nothing left in `nodes pending`, and node
+exec approvals default to full. On the PC, before connecting, set local exec
+approvals to allowlist security, ask on a miss, empty allowlist, deny when
+nobody answers (`openclaw approvals set --file <file>`; `openclaw approvals get`
+shows the effective policy). The deny list above already keeps `system.run` off
+the node; this is the second lock.
+
+**Run the node in the owner's session, at logon, without administrator
+rights.** A Windows service runs in session 0 and cannot see the desktop.
+`openclaw connect <join-url> --service` registers a per-user interactive task
+that starts at logon, and OpenClaw's Windows docs say a non-elevated install
+falls back to that task or a Startup shortcut. Mint the join URL on the gateway
+(`openclaw devices join-code`, `https://<name>:18789/j/<code>`, single use, never
+pasted in a shared place; "Node host enrolment through the gateway edge"), then
+confirm with `openclaw node status` that it runs as the owner, not a service.
+
+**Approve what it declared.** The deny list cuts the surface at the gateway, so
+`openclaw nodes describe --node <id>` must list `browser.proxy` and later
+`screen.snapshot` and `computer.act` and nothing from the deny list; anything
+else pending is rejected with `openclaw nodes reject`. Browser calls reach the
+PC because Kit's rule passes `target="node"`: do not pin
+`gateway.nodes.browser.node`, which would send public pages to the PC too.
+
+**The agents-only Chrome profile.** In Chrome on the PC create a profile used
+only by the agents. `openclaw browser extension install` places a Store request
+that applies to every profile in Chrome's user-data folder and is approved per
+profile: approve the OpenClaw extension only in the agents-only profile and
+decline it in the owner's own. The built-in `chrome` browser profile then drives
+that profile's tabs through the node and works while the owner is away. Verify
+with `openclaw browser extension setup --action verify --browser-profile chrome`
+and `openclaw browser --browser-profile chrome tabs`. The owner signs in to the
+sites Kit may use in that profile; the old `fleet-chrome-profile` folder stays
+until its own retirement task.
+
+**Computer use, last.** Only after the browser works end to end. On the PC:
+`openclaw plugins enable cua-computer`, then `openclaw doctor --lint --only
+cua-computer/driver-artifacts` (it must print `no findings`), restart the node
+from the owner's session and approve the pairing update that adds `computer.act`.
+On the gateway add `computer` to Kit's tools (the global `tools.allow` holds it
+out of Kit; send the whole list through `openclaw config patch`) and keep rule 8
+in Kit's `AGENTS.md`. A failure here leaves the browser node working.
+
+**A separate Windows account for the node.** It would keep the agents' browser
+profile and files apart from the owner's, but `computer.act` acts on the desktop
+of the session the node runs in, so a node under another account sees that
+account's windows and files, never the owner's open apps. It fits the browser
+profile, not "open an app on my PC and finish a task", so the node stays in the
+owner's session.
+
+**After merge: install Kit's `AGENTS.md`.** It is host state, so the merge alone
+changes nothing for Kit: work from the live file's text, merge its live-only
+rules into the new one and install it as `lifekit`, keeping no copy beside it
+(a copy in the state folder fails the next deploy;
+[Persona layer check](#persona-layer-check)).
+
+**Done when** Kit names the signed-in account on one site through the `chrome`
+profile and finishes one short desktop action on the PC.
 
 ### Before the cutover
 
