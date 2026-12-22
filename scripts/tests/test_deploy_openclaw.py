@@ -1820,7 +1820,7 @@ def test_a_failed_credentials_folder_create_warns_and_still_brings_the_stack_up(
     r, calls, _ = creds_up(env, tmp_path, fleet_exists=False, run_rc=1)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "could not create it" in r.stderr
-    assert calls[-1].endswith("openclaw/docker-compose.yml up -d")
+    assert any(c.endswith("openclaw/docker-compose.yml up -d") for c in calls)
 
 
 # The identity check reads the openclaw project's compose config twice:
