@@ -1,6 +1,6 @@
 ---
 name: secondmate-relay
-description: Pipe the user's words, unchanged, to firstmate, who reads them in the Infinitary Inbox. Use only when the user explicitly asks to send something to firstmate, to answer or confirm a decision, or whether firstmate got a note, or when the user's own message asks for something only firstmate's fleet can do (the handoff in Kit's AGENTS.md - a logged-in site, a purchase or booking or the desktop - when the owner's PC is not connected or cannot do it), or when it is his reply or card answer to a pending ask Kit's AGENTS.md routes to firstmate (a relayed ask), or when he holds an item that names a task for firstmate or another owner for later (a held item).
+description: Pipe the user's words, unchanged, to firstmate, who reads them in the Infinitary Inbox. Use only when the user explicitly asks to send something to firstmate, to answer or confirm a decision, or whether firstmate got a note, or when the user's own message asks for something only firstmate's fleet can do (the handoff in Kit's AGENTS.md - a logged-in site, a purchase or booking or the desktop - when the owner's PC is not connected or cannot do it), or when it is his reply or card answer to a pending ask Kit's AGENTS.md routes to firstmate (a relayed ask), or when he holds an item that names a task for firstmate or another owner for later (a held item), or when his ask needs a ClawHub skill that is not on the pinned list (a skill proposal).
 metadata: { "openclaw": { "requires": { "bins": ["ssh"] } } }
 ---
 
@@ -17,6 +17,7 @@ Firstmate runs in the Infinitary app. Every note goes to the app's Inbox, where 
    A message that starts with `task:` or `proposal:` is a queued task or proposal for firstmate: the prefix is part of the body, so keep it and send the whole text verbatim. Do not strip it, add to it, or act on it.
    A handoff (Kit's AGENTS.md, "Anything else") sends `task: ` followed by his message verbatim; the prefix is the only thing added.
    A relayed ask (Kit's AGENTS.md: his reply to another agent's ask, his answer to a Needs-you card, or an edit to another agent's instructions) sends `task: ` followed by his words verbatim, then one line `> context: <the pending ask or card question> (repo: <repo>)`. Nothing else is added.
+   A skill proposal (his ask needs a ClawHub skill that is not on the pinned list; Kit's AGENTS.md, "Links, repos and tools") is a relayed ask whose context line is `> context: proposed skill @owner/slug@version`; never install the skill.
 2. Write it with the Write tool to `/tmp/secondmate-relay/body.txt` (never through a shell echo/heredoc).
 3. Run `sh {baseDir}/relay.sh note /tmp/secondmate-relay/body.txt`. It takes no home word.
 4. Stdout is two JSON lines: first `kit-relay-received.v1` (`bytes`, `sha256` of what the host got), then the note result (`outcome`, `id`, `announced`). Show the result in one line:

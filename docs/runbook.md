@@ -4156,15 +4156,15 @@ exact `version`, per agent. It is the only way an agent gains a third-party skil
   local source) is blocked, and a missing list allows nothing. Plugins are not covered: their own list is
   `plugins.allow` with `state-plugins.txt`. The `clawhub` CLI does not go through the policy, so the
   bundled `clawhub` skill is left out of `skills.allowBundled` and agents are not told to use it.
-- `skills.allowBundled` lists the 14 bundled skills the gateway can run: the 13 that
-  `openclaw skills list --json` shows eligible (without `clawhub`), plus `github` and `skill-creator`, which
-  a listing hides behind Kit's workspace copies although career and finance use them. The 37 it cannot run
-  (a missing binary, variable or OS) are off, and so is `clawhub`. A bundled skill that gains its binary or is
+- `skills.allowBundled` lists the 14 bundled skills the gateway can run: the 12 that
+  `openclaw skills list --json` shows eligible besides `clawhub`, plus `github` and `skill-creator`, which
+  a listing hides behind Kit's workspace copies although career and finance use them. Every other bundled
+  skill is off: the 37 that cannot run (a missing binary, variable or OS) and `clawhub`. A bundled skill that gains its binary or is
   put on an agent's allowlist is added to the list in a PR; re-derive it from a listing for an agent with no
   workspace copies.
 - `apply` also drops `.clawhub/lock.json` records whose skill folder is gone (the check names them first)
   and keeps the dropped records in `.clawhub/lock.pruned.json`, so nothing is lost. Undo: merge the
-  `skills` of `lock.pruned.json` back into `lock.json`; the test does exactly that and compares the
+  records in `lock.pruned.json` back into the `skills` of `lock.json`; the test does exactly that and compares the
   result with the lock before the prune.
 - **Add a skill** only for a real ask: edit the manifest in a PR, naming the exact version. Kit never installs
   one live; it proposes the `@owner/slug@version` to the Inbox. Look first with `openclaw skills search` and

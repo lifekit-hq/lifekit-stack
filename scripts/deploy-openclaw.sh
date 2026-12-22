@@ -977,7 +977,10 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-agents.
 # scripts/ensure-skills.sh installs them all: it copies each skill into its
 # agent's workspace or the shared skills directory, downloads pinned fetches
 # and upstream copies only when their sums do not match, runs each skill's
-# setup in the gateway, and skips an agent with no workspace. It follows the
+# setup in the gateway, installs each pinned ClawHub skill (verify, install,
+# pin) after writing the install-policy list that security.installPolicy in
+# the platform patch reads, prunes lock records of vanished skills, and skips
+# an agent with no workspace. It follows the
 # declared agents above and precedes the doc-door job, whose gate needs
 # door.py. It never writes an allowlist (host state): deploy.sh's skill check
 # reports that, with the patch (docs/runbook.md, "Skill declarations check").

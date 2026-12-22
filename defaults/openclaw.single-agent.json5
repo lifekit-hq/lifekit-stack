@@ -29,10 +29,10 @@
 //   2. Overwrite the auto-generated AGENTS.md + SOUL.md with this repo's:
 //        cp defaults/agents/kit/workspace/AGENTS.md /srv/openclaw/agents/kit/workspace/
 //        cp defaults/agents/kit/workspace/SOUL.md   /srv/openclaw/agents/kit/workspace/
-//   3. Install Kit's skills via the OpenClaw CLI (don't hand-copy SKILL.md files):
-//        openclaw skills install workout-log
-//        openclaw skills install life-state
-//        # …more as they come online
+//   3. Kit's skills are rows of scripts/skills/manifest.yaml; the deploy installs
+//      them (a ClawHub skill only from the pinned list, which the install
+//      policy enforces). Don't hand-copy SKILL.md files or run
+//      `openclaw skills install`.
 //   4. Merge the bindings / mcp / tools blocks below into the openclaw.json
 //      that `agents add` produced. Preserve gateway / channels / auth / plugins.
 //   5. Restart the gateway:
