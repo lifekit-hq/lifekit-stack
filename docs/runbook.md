@@ -116,17 +116,18 @@ EACCES and stall the Codex session-sidecar migration. Fix with
 
 Keep no hand-made copies of live state. A `.bak`, `.bak-*` or `.bak.N` file
 next to a database or config holds old keys and chats, and the secrets audit
-does not read it. The deploy runs `scripts/check-state-copies.sh` beside the
+does not read it. A copy of an agent's bootstrap file (`AGENTS.md`, `SOUL.md`
+and the other OpenClaw bootstrap names) with any suffix, such as
+`AGENTS.md.pre-*` or `AGENTS.md.orig`, sits where the agent reads its live
+file and counts too. The deploy runs `scripts/check-state-copies.sh` beside the
 secrets-audit gate and fails when one sits in the state folder. OpenClaw's own
 files are not hand-made and the check leaves them alone: its config ring
 (`openclaw.json.bak`, `openclaw.json.bak.1` to `.4`, rewritten on every config
-write), its per-agent `models.json.bak-<ms>`, and its migration originals. One
-file the persona composer writes, `AGENTS.md.pre-persona-install` (finance,
-`scripts/ledger-persona/ledger-persona.py`), is a known exception until the
-composer stops writing it. The kit file `AGENTS.md.pre-learnclaw` is also a known
-exception: it is on disk, but no code in this repo writes it, so its writer is
-unknown. For a rollback point, take it with `openclaw backup create
---verify` (see the command above), never by copying a live `.sqlite` file.
+write), its per-agent `models.json.bak-<ms>`, and its migration originals. The
+Ledger persona composer keeps a replaced live edit outside the state folder
+(see "Ledger persona from finance-sentry"). For a rollback point, take it with
+`openclaw backup create --verify` (see the command above), never by copying a
+live `.sqlite` file.
 Retire an old copy by its exact path after the owner's yes. The off-box state
 archive also carries hand-made copies: its exclusions cover only
 `*.pre-startup-migration-*.bak`. Key-holding backups and key revocation belong
@@ -7526,7 +7527,7 @@ the host:
 S=/srv/lifekit-stack/scripts/ledger-persona/ledger-persona.py
 $S check     # exit 0 in sync; exit 1 prints DRIFT (a diff of live vs composed) and/or a stale: line per retired copy; exit 2 any other failure. Read-only.
 $S compose   # print the composed persona
-$S install   # write AGENTS.md (the old one is kept as AGENTS.md.pre-persona-install)
+$S install   # write AGENTS.md (a replaced live edit is kept in ~/.local/state/lifekit/ledger-persona)
 ```
 
 The workspace defaults to `/srv/openclaw/config/agents/finance/workspace`;
@@ -7552,10 +7553,17 @@ known markers, never compared with canonical text: only a reintroduced copy
 alerts. `USER.md` is not scanned: it is the vault's profile page, which the
 deploy writes. A new retired copy is a new entry in either list.
 
-A deploy overwrites a live edit of `AGENTS.md` (the old file is kept as
-`AGENTS.md.pre-persona-install`), so fold any live-only change worth keeping into
-finance-sentry before merging. To preview what a deploy will write, run `check`
-and read the diff.
+A deploy overwrites a live edit of `AGENTS.md`, so fold any live-only change
+worth keeping into finance-sentry before merging. To preview what a deploy will
+write, run `check` and read the diff. The edit is not lost: `install` keeps the
+replaced file as `AGENTS.md.<UTC stamp>` in the deploy account's
+`~/.local/state/lifekit/ledger-persona/` (`--keep-dir` overrides it) and prints
+its path in the deploy log. It keeps nothing in the workspace, which sits in the
+gateway's state folder (see "Keep no hand-made copies"). A pin bump keeps
+nothing either: `install` records what it wrote in `installed.sha256` there, and
+a live file that matches is the old composition, which finance-sentry rebuilds
+at the old pin. To roll back, compose at the old pin (`install --pin <sha>`) or
+copy a kept edit back over `AGENTS.md`; delete a kept edit once it is folded in.
 `--source DIR` composes from a local `agent/ledger` checkout instead of
 fetching, and `--workspace` at a scratch directory rehearses the whole flow.
 
@@ -7647,9 +7655,9 @@ went stale while finance-sentry moved on; they were cleaned up by hand twice.
 - **The check.** `scripts/ledger-drift/lifekit-ledger-drift.sh` lists that dir
   and the finance workspace through `docker exec` into the gateway, read-only.
   Any file in the auto-memory dir is a hit. A workspace file is a hit unless it
-  matches `WORKSPACE_ALLOW` in the script: the OpenClaw bootstrap files and
-  `AGENTS.md.pre-persona-install`, the one persona backup the composer writes
-  (`.bak` persona copies are hits; see "Keep no hand-made copies"), OpenClaw's own
+  matches `WORKSPACE_ALLOW` in the script: the OpenClaw bootstrap files (a copy
+  of one, such as `AGENTS.md.bak` or `AGENTS.md.pre-persona-install`, is a hit;
+  see "Keep no hand-made copies"), OpenClaw's own
   state, inbound chat media, the vault daily notes `memory/YYYY-MM-DD.md`,
   installed `skills/`, and Ledger's MCP helper scripts. It prints one `<area>: <path>` line per hit and exits 1 (0
   clean, 2 when it cannot run, including when a second container matches the

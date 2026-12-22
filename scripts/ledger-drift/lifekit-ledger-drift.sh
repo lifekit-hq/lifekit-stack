@@ -46,7 +46,6 @@ WORKSPACE_DIR="/home/node/.openclaw/agents/finance/workspace"
 # Extended regexes, matched against the path relative to WORKSPACE_DIR.
 WORKSPACE_ALLOW=(
   '^(AGENTS|SOUL|IDENTITY|USER|MEMORY|HEARTBEAT|TOOLS|BOOTSTRAP)\.md$'
-  '^AGENTS\.md\.pre-persona-install$'
   '^\.openclaw/'
   '^openclaw-workspace-state\.json(\..+)?$'
   '^\.openclaw-cli-images/[^/]+$'

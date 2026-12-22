@@ -36,6 +36,14 @@ def ws(tmp_path: Path) -> Path:
     return w
 
 
+@pytest.fixture(autouse=True)
+def keep(tmp_path: Path, monkeypatch) -> Path:
+    """install's default keep folder (docs/runbook.md names it), under a scratch
+    XDG_STATE_HOME so no test writes the real home."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    return tmp_path / "state/lifekit/ledger-persona"
+
+
 def run(*args: str):
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args, "--pin", PIN],
@@ -69,7 +77,7 @@ def test_install_then_check_in_sync_and_idempotent(source, ws):
     assert (ws / "AGENTS.md").read_text().endswith("telegram\n")
     assert "in sync" in run("check", *args).stdout
     assert "unchanged" in run("install", *args).stdout
-    assert not (ws / lp.BACKUP).exists()
+    assert [p.name for p in ws.iterdir()] == ["AGENTS.md"]
 
 
 def test_check_reports_drift_and_never_writes(source, ws):
@@ -79,13 +87,68 @@ def test_check_reports_drift_and_never_writes(source, ws):
     assert (ws / "AGENTS.md").read_text() == "hand edited\n"
 
 
-def test_install_keeps_previous_file(source, ws):
+# The ask behind the keep folder: install stops writing a copy beside the
+# workspace files, and a hand edit it replaces is still kept.
+def test_install_keeps_a_live_edit_outside_the_workspace(source, ws, keep):
+    args = installed(source, ws)
+    (ws / "AGENTS.md").write_text("hand edited\n")
+    r = run("install", *args)
+    assert r.returncode == 0
+    assert [p.name for p in ws.iterdir()] == ["AGENTS.md"]
+    assert "law one" in (ws / "AGENTS.md").read_text()
+    (kept,) = keep.glob("AGENTS.md.*")
+    assert kept.read_text() == "hand edited\n"
+    assert f"kept the replaced live edit at {kept}" in r.stdout
+
+
+def test_first_install_keeps_a_file_it_did_not_write(source, ws, keep):
     (ws / "AGENTS.md").write_text("hand edited\n")
     assert (
         run("install", "--source", str(source), "--workspace", str(ws)).returncode == 0
     )
-    assert (ws / lp.BACKUP).read_text() == "hand edited\n"
-    assert "law one" in (ws / "AGENTS.md").read_text()
+    (kept,) = keep.glob("AGENTS.md.*")
+    assert kept.read_text() == "hand edited\n"
+    assert [p.name for p in ws.iterdir()] == ["AGENTS.md"]
+
+
+def test_a_pin_bump_over_an_unedited_file_keeps_nothing(source, ws, keep):
+    args = installed(source, ws)
+    (source / "adapters/openclaw.md").write_text("# OpenClaw\n\nsignal\n")
+    r = run("install", *args)
+    assert r.returncode == 0 and "installed" in r.stdout and "kept" not in r.stdout
+    assert (ws / "AGENTS.md").read_text().endswith("signal\n")
+    assert not list(keep.glob("AGENTS.md.*"))
+
+
+def test_a_keep_that_fails_leaves_the_live_edit_in_place(source, ws, tmp_path):
+    (ws / "AGENTS.md").write_text("hand edited\n")
+    blocked = tmp_path / "a-file"
+    blocked.write_text("")
+    r = run(
+        "install",
+        *("--source", str(source), "--workspace", str(ws)),
+        *("--keep-dir", str(blocked / "keep")),
+    )
+    assert r.returncode == 2
+    assert (ws / "AGENTS.md").read_text() == "hand edited\n"
+
+
+# docs/runbook.md: `--workspace` at a scratch directory rehearses the whole flow.
+def test_a_scratch_rehearsal_leaves_the_next_pin_bump_keeping_nothing(
+    source, ws, keep, tmp_path
+):
+    args = installed(source, ws)
+    rehearsal = tmp_path / "rehearsal-src"
+    (rehearsal / "adapters").mkdir(parents=True)
+    (rehearsal / "persona.core.md").write_text("# Core\n\ndraft law\n")
+    (rehearsal / "adapters/openclaw.md").write_text("# OpenClaw\n\ntelegram\n")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    installed(rehearsal, scratch)
+    (source / "adapters/openclaw.md").write_text("# OpenClaw\n\nsignal\n")
+    r = run("install", *args)
+    assert r.returncode == 0 and "kept" not in r.stdout
+    assert not list(keep.glob("AGENTS.md.*"))
 
 
 def test_install_refuses_oversize_unless_allowed(source, ws):

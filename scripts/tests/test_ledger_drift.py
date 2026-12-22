@@ -37,7 +37,6 @@ esac
 
 CLEAN_WORKSPACE = [
     "AGENTS.md",
-    "AGENTS.md.pre-persona-install",
     "SOUL.md",
     "IDENTITY.md",
     "USER.md",
@@ -134,6 +133,7 @@ def test_any_auto_memory_file_is_drift_one_line_each(check):
         "notes/book-state.md",
         "memory/theses.md",
         "AGENTS.md.copy",
+        "AGENTS.md.pre-persona-install",
         "SOUL.md.copy",
         "SOUL.md.bak",
         "AGENTS.md.bak.2026-07-03",
