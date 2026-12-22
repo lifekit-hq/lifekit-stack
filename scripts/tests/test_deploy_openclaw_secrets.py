@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 import test_deploy_openclaw as deploy
+import test_openclaw_secrets_audit as verdict
 
 # pytest finds a fixture by module attribute; importing it by name trips ruff F811.
 env = deploy.env
@@ -86,6 +87,8 @@ AUDIT_FAILURE = (
 
 
 def audit_configure(env, tmp_path, findings, status="findings", audit_exit="0"):
+    # The gate also reads the auth stores' copies under the state dir.
+    Path(env["OPENCLAW_CONFIG_DIR"]).mkdir(exist_ok=True)
     report = tmp_path / "audit.json"
     report.write_text(
         json.dumps(
@@ -132,3 +135,16 @@ def test_an_unresolved_ref_fails_the_deploy(env, tmp_path):
         env, tmp_path, [unresolved], status="unresolved", audit_exit="2"
     )
     assert AUDIT_FAILURE in r.stderr
+
+
+def test_a_store_copy_holding_a_removed_token_fails_the_deploy(env, tmp_path):
+    # Intent: the Claude token removed on 2026-12-21 stayed in the stores'
+    # migration copies, which the audit never reads (docs/secrets-runbook.md "Purge").
+    verdict.state_after_the_removal(Path(env["OPENCLAW_CONFIG_DIR"]))
+    r = audit_configure(env, tmp_path, [AUDIT_SHARED_SETUP_TOKEN, AUDIT_LEGACY_ROW])
+    assert AUDIT_FAILURE in r.stderr
+    assert "secrets audit: 2 finding(s), 0 not accepted" in r.stdout
+    assert (
+        f"- [BACKUP_RESIDUE] agents/finance/agent/openclaw-agent.sqlite.{verdict.MIGRATION}"
+        ":profiles.anthropic:default.key NOT ACCEPTED" in r.stdout
+    )

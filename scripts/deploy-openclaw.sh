@@ -838,11 +838,11 @@ else
     exec -T openclaw-gateway openclaw \
       secrets reload --timeout 120000 || fail_later "openclaw secrets reload failed"
 fi
-say "auditing gateway secrets (no values printed)"
+say "auditing gateway secrets, the auth stores' copies and unused space (no values printed)"
 if ! openclaw_gateway_running; then
   fail_later "openclaw secrets audit: openclaw-gateway is not running"
 elif ! openclaw_compose exec -T openclaw-gateway openclaw secrets audit --allow-exec --json \
-  | python3 "${REPO_DIR}/scripts/openclaw-secrets-audit.py"; then
+  | python3 "${REPO_DIR}/scripts/openclaw-secrets-audit.py" --state-dir "${OPENCLAW_CONFIG_DIR}"; then
   fail_later "openclaw secrets audit: an audit error or a finding docs/secrets-runbook.md \"Gate\" does not accept"
 fi
 bash "${REPO_DIR}/scripts/check-state-copies.sh" "${OPENCLAW_CONFIG_DIR}" || fail_later "state-copy check on ${OPENCLAW_CONFIG_DIR}: hand-made copies (docs/runbook.md \"Keep no hand-made copies\") or an unreadable folder; the output above lists them"
