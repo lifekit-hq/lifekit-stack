@@ -265,3 +265,219 @@ def test_hidden_prompt_reads_without_echo_and_leaks_nothing(box):
     assert f"ANTHROPIC_API_KEY={VALUE}" in box.decrypt(enc)
     assert files_with_value([box.root], skip=set()) == []
     assert VALUE not in run(["git", "log", "-p", "-1"], box.work).stdout
+
+
+# Intent for the tests below: the owner's ask that a new value reaches the two
+# SOPS files through an approved Infinitary Secrets run, which hands the program
+# the age key in SOPS_AGE_KEY and each value in the variable of its name, and
+# that no agent sees a value.
+
+GATEWAY = "secrets/lifekit-gateway.env.sops"
+
+
+def from_env(box, *args, key=None, **values):
+    env = {k: v for k, v in box.env.items() if k != "SOPS_AGE_KEY_FILE"}
+    env["SOPS_AGE_KEY"] = (box.root / "key.txt").read_text() if key is None else key
+    env.pop("SET_SECRET_ROOT")
+    return run(["bash", str(SCRIPT), *args], box.work, {**env, **values})
+
+
+def test_publish_rewrites_the_named_entry_and_touches_nothing_else(box):
+    p = from_env(
+        box, "--publish", "gateway", "ANTHROPIC_API_KEY", ANTHROPIC_API_KEY=VALUE
+    )
+    assert p.returncode == 0, p.stderr
+    assert box.decrypt(box.work / GATEWAY) == (
+        f"ANTHROPIC_API_KEY={VALUE}\nOTHER_TOKEN=keep-me\n"
+    )
+    assert VALUE not in p.stdout + p.stderr
+    log = box.log.read_text()
+    assert VALUE not in log and "AGE-SECRET-KEY" not in log
+    assert "gh " not in log
+    assert files_with_value([box.root], skip=set()) == []
+    status = run(["git", "status", "--porcelain", "--", "secrets"], box.work).stdout
+    assert status == f" M {GATEWAY}\n"
+    assert run(["git", "branch", "--show-current"], box.work).stdout == "main\n"
+
+
+def test_publish_writes_a_pair_in_one_run(box):
+    p = from_env(
+        box,
+        "--publish",
+        "master",
+        "ANTHROPIC_API_KEY",
+        "OTHER_TOKEN",
+        ANTHROPIC_API_KEY=VALUE,
+        OTHER_TOKEN="second-new-value",
+    )
+    assert p.returncode == 0, p.stderr
+    assert box.decrypt(box.work / "secrets/lifekit.env.sops") == (
+        f"ANTHROPIC_API_KEY={VALUE}\nOTHER_TOKEN=second-new-value\n"
+    )
+
+
+def test_publish_adds_a_new_name_only_with_add(box):
+    enc = box.work / GATEWAY
+    before = enc.read_bytes()
+    p = from_env(box, "--publish", "gateway", "WGER_API_TOKEN", WGER_API_TOKEN=VALUE)
+    assert p.returncode == 13 and enc.read_bytes() == before
+    p = from_env(
+        box, "--publish", "gateway", "--add", "WGER_API_TOKEN", WGER_API_TOKEN=VALUE
+    )
+    assert p.returncode == 0, p.stderr
+    assert box.decrypt(enc) == (
+        f"ANTHROPIC_API_KEY={OLD}\nOTHER_TOKEN=keep-me\nWGER_API_TOKEN={VALUE}\n"
+    )
+
+
+@pytest.mark.parametrize("mode", ["--publish", "--check"])
+def test_a_wrong_key_is_refused_though_a_key_file_at_the_default_place_opens_the_file(
+    box, mode
+):
+    home = box.root / "home"
+    default = home / ".config/sops/age"
+    default.mkdir(parents=True)
+    shutil.copy(box.root / "key.txt", default / "keys.txt")
+    other = box.root / "other.txt"
+    assert run(["age-keygen", "-o", str(other)], box.root).returncode == 0
+    box.env.pop("XDG_CONFIG_HOME", None)
+    box.env["HOME"] = str(home)
+    enc = box.work / GATEWAY
+    before = enc.read_bytes()
+    p = from_env(
+        box,
+        mode,
+        "gateway",
+        "ANTHROPIC_API_KEY",
+        key=other.read_text(),
+        ANTHROPIC_API_KEY=OLD,
+    )
+    assert p.returncode == 14, p.stderr
+    assert enc.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "key,values,code",
+    [
+        ("", {"ANTHROPIC_API_KEY": VALUE}, 10),
+        (None, {}, 11),
+        (None, {"ANTHROPIC_API_KEY": ""}, 11),
+        (None, {"ANTHROPIC_API_KEY": VALUE + "\nsecond-line"}, 12),
+    ],
+)
+def test_publish_refusals_leave_the_file_alone(box, key, values, code):
+    enc = box.work / GATEWAY
+    before = enc.read_bytes()
+    box.env.pop("ANTHROPIC_API_KEY", None)
+    p = from_env(box, "--publish", "gateway", "ANTHROPIC_API_KEY", key=key, **values)
+    assert p.returncode == code, p.stderr
+    assert enc.read_bytes() == before
+    assert VALUE not in p.stdout + p.stderr
+
+
+def test_publish_does_not_write_a_file_its_key_could_not_open_again(box):
+    other = box.root / "other.txt"
+    gen = run(["age-keygen", "-o", str(other)], box.root)
+    pub = (gen.stderr + gen.stdout).split("Public key:")[1].split()[0]
+    (box.work / ".sops.yaml").write_text(f"creation_rules:\n  - age: {pub}\n")
+    enc = box.work / GATEWAY
+    before = enc.read_bytes()
+    p = from_env(
+        box, "--publish", "gateway", "ANTHROPIC_API_KEY", ANTHROPIC_API_KEY=VALUE
+    )
+    assert p.returncode == 15, p.stderr
+    assert enc.read_bytes() == before
+
+
+def test_publish_outside_a_checkout_is_refused(box):
+    env = {
+        **box.env,
+        "SOPS_AGE_KEY": (box.root / "key.txt").read_text(),
+        "ANTHROPIC_API_KEY": VALUE,
+    }
+    env.pop("SET_SECRET_ROOT")
+    p = run(
+        ["bash", str(SCRIPT), "--publish", "gateway", "ANTHROPIC_API_KEY"],
+        box.scratch,
+        env,
+    )
+    assert p.returncode == 16, p.stderr
+
+
+def test_publish_works_from_a_copy_of_the_script(box):
+    # An approved run starts a user-writable script from a private copy.
+    copy = box.scratch / "set-secret.sh"
+    shutil.copy(SCRIPT, copy)
+    env = {
+        **box.env,
+        "SOPS_AGE_KEY": (box.root / "key.txt").read_text(),
+        "ANTHROPIC_API_KEY": VALUE,
+    }
+    env.pop("SET_SECRET_ROOT")
+    env.pop("SOPS_AGE_KEY_FILE")
+    p = run(
+        ["bash", str(copy), "--publish", "gateway", "ANTHROPIC_API_KEY"], box.work, env
+    )
+    assert p.returncode == 0, p.stderr
+    assert f"ANTHROPIC_API_KEY={VALUE}\n" in box.decrypt(box.work / GATEWAY)
+
+
+def test_check_passes_on_equal_values_and_writes_nothing(box):
+    enc = box.work / GATEWAY
+    before = enc.read_bytes()
+    p = from_env(
+        box,
+        "--check",
+        "gateway",
+        "ANTHROPIC_API_KEY",
+        "OTHER_TOKEN",
+        ANTHROPIC_API_KEY=OLD,
+        OTHER_TOKEN="keep-me",
+    )
+    assert p.returncode == 0, p.stderr
+    assert enc.read_bytes() == before
+
+
+def test_check_names_the_value_that_differs_by_one_character(box):
+    enc = box.work / GATEWAY
+    before = enc.read_bytes()
+    names = box.root / "differs.txt"
+    p = from_env(
+        box,
+        "--check",
+        "gateway",
+        "--names-to",
+        str(names),
+        "ANTHROPIC_API_KEY",
+        "OTHER_TOKEN",
+        ANTHROPIC_API_KEY=OLD,
+        OTHER_TOKEN="keep-mf",
+    )
+    assert p.returncode == 20, p.stderr
+    assert names.read_text() == "OTHER_TOKEN\n"
+    assert enc.read_bytes() == before
+    assert "keep-m" not in p.stdout + p.stderr
+
+
+def test_check_refuses_a_names_path_that_already_exists(box):
+    """Intent: Infinitary hands an existing path to a run as a read-only copy,
+    so the names would be lost; the script refuses it with its own code."""
+    names = box.root / "differs.txt"
+    names.write_text("")
+    names.chmod(0o400)
+    p = from_env(
+        box,
+        "--check",
+        "gateway",
+        "--names-to",
+        str(names),
+        "ANTHROPIC_API_KEY",
+        ANTHROPIC_API_KEY=OLD,
+    )
+    assert p.returncode == 18, p.stderr
+    assert "already exists" in p.stderr
+
+
+def test_check_of_a_name_the_file_does_not_hold(box):
+    p = from_env(box, "--check", "gateway", "WGER_API_TOKEN", WGER_API_TOKEN=VALUE)
+    assert p.returncode == 13, p.stderr

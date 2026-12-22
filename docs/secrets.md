@@ -1,5 +1,21 @@
 # Secrets: inventory and boundaries
 
+**Infinitary Secrets on lifekit-vps is the one store.** It holds the master
+copy of every value in the two SOPS files below, the values of the operator
+files that still have a consumer, and the crew's age key. The two SOPS files
+are the copy that compose and the OpenClaw gateway read. Nobody edits them
+toward a new value by hand: a value is replaced in Infinitary Secrets and then
+written into its file by an approved publish run, which ships as a pull
+request, merged once CI is green
+([runbook, "Replacing a value"](./secrets-runbook.md#replacing-a-value)).
+Where another page still says `edit.sh`, `set-secret.sh` without a flag or
+`sudo bash scripts/secrets/render-stack-env.sh`, that is the owner's key-file path:
+the crew uses "Replacing a value" and move 2 of "The four moves" instead, and a
+value written by key file is then brought into Infinitary Secrets under the same name.
+Removing a name from a file is likewise the owner's key-file step: `--publish`
+refuses an empty value, so the owner unsets it by key file and then forgets the
+stored value in Infinitary Secrets.
+
 Every secret the stack uses is listed here, by name, with the boundary it
 lives in, who consumes it, who owns it, how often it rotates and when it last
 did. `scripts/tests/test_secrets.py` holds this page and the encrypted files
@@ -8,33 +24,48 @@ CI, and so does a row here with no entry in its file. The same test reads
 every compose file, and a secret-shaped `${NAME}` there with no row on this
 page fails CI too. **No secret exists that is not in this inventory.**
 
-Tooling is SOPS with age, the same pair finance-sentry already uses on this
-box. There is no vault server: one host, one operator. A control plane
-(OpenBao, Infisical, a hosted secrets manager) is added when a second host or
-a second person appears, not before.
+There is no vault server and no store built here: Infinitary Secrets holds the
+master values, and SOPS with age (the same pair finance-sentry uses on this
+box) holds the copy the services read.
+
+## What an approval protects
+
+A crew run gets a value only as an environment variable of one program, after
+the owner approves that run on an enrolled device. lifekit-vps has no screen,
+so it offers no Always allow: a task asks for one press ("Only this time", or
+"Allow for this task" for that task's later runs of the same program with the
+same secrets). After a restart the owner also unlocks the keyring once, from
+Settings, Secrets.
+
+**The approval is a record, not a lock.** The crew's account on lifekit-vps has
+passwordless sudo, so a shell there can read `stack.env`, the gateway's age
+key and any key file left on disk without asking. While the keyring is
+unlocked, a program running as that account can also read Infinitary's root
+key from GNOME Keyring and with it every stored value. The approval decides
+what Infinitary hands out and writes down who used what; it does not stop a
+process that goes around Infinitary.
 
 ## Two files, two keys
 
 | File | Boundary | Recipients | Who decrypts | Holds |
 | --- | --- | --- | --- | --- |
-| `secrets/lifekit.env.sops` | **master** | captain + firstmate | the two operators: the captain (`~/.config/sops/age/keys.txt` on the admin account, offline copy in KeePassXC) and firstmate, the operator's agent (`~/.config/sops/age/firstmate.agekey` on the admin account, passed as `SOPS_AGE_KEY_FILE`); the box only during bootstrap or a render, through one of those keys | every compose-interpolated secret and setting; parked secrets |
-| `secrets/lifekit-gateway.env.sops` | **gateway** | captain + firstmate + gateway | the OpenClaw gateway's exec resolver, with `/srv/lifekit-secrets/gateway/lifekit-gateway.agekey` (lifekit, 0400); either operator, to edit | only what OpenClaw resolves through a SecretRef and nothing else uses |
+| `secrets/lifekit.env.sops` | **master** | captain + crew | the crew, inside an approved run that receives the crew key as `SOPS_AGE_KEY`; the captain, with their own key (offline copy in KeePassXC); the box only during bootstrap or a render, through one of those keys | every compose-interpolated secret and setting; parked secrets |
+| `secrets/lifekit-gateway.env.sops` | **gateway** | captain + crew + gateway | the OpenClaw gateway's exec resolver, with `/srv/lifekit-secrets/gateway/lifekit-gateway.agekey` (lifekit, 0400); either operator, to edit | only what OpenClaw resolves through a SecretRef and nothing else uses |
 
-Least privilege is structural, not procedural: the gateway key is a
+Least privilege between the files is structural: the gateway key is a
 recipient of the gateway file only, so a compromised gateway (or an
 exec-capable agent inside it, which runs as the same uid and can read what
 the gateway reads) reaches the five bot tokens in the gateway file (only the enabled
 accounts' are held in memory), and nothing from the master file. The operator keys never sit on
 a service account.
 
-The operator set is {captain, firstmate}: both are recipients of both
+The operator set is {captain, crew}: both are recipients of both
 files, and the gateway key is the one identity that is in the gateway file
-and never in master (`test_sops_yaml_boundaries` holds this). Firstmate's
-key exists so it runs operator steps (`edit.sh`, `sops set`, the render)
-with its own identity and never borrows the captain's; it is revoked on its
-own (secrets runbook, "firstmate age key"). Both keys sit on the admin
-account, so this separates identities, not readers: that uid can already
-read the rendered env.
+and never in master (`test_sops_yaml_boundaries` holds this). The crew key is
+the age key first minted for firstmate on 2026-10-05; it kept its recipient
+when it moved into Infinitary Secrets, so nothing was re-keyed. It exists so
+the crew never borrows the captain's key, and it is revoked on its own
+(secrets runbook, "crew age key").
 
 Both files are dotenv: key names are plaintext, values are encrypted, and
 git history is the change log (one rotation, one commit). Recipients are in
@@ -42,7 +73,7 @@ git history is the change log (one rotation, one commit). Recipients are in
 
 **How each boundary reaches its consumer**
 
-- **master -> compose.** `sudo scripts/secrets/render-stack-env.sh` decrypts
+- **master -> compose.** `scripts/secrets/render-stack-env.sh` decrypts
   the master file into `/srv/lifekit-secrets/stack.env` (root:lifekit 0640,
   `PARKED_*` and `GITHUB_APP_PRIVATE_KEY` dropped). `scripts/deploy.sh` passes it as `--env-file`; compose
   interpolates the names the services reference and passes nothing else.
@@ -65,6 +96,20 @@ git history is the change log (one rotation, one commit). Recipients are in
   agent's auth store on the box, not in the patch). The deploy's platform-patch dry run
   resolves those refs (`--allow-exec`) before writing anything, and
   `openclaw secrets reload` after every deploy picks up rotated values.
+
+## The logins the agents use
+
+| Login | Examples | Where it lives | Renewed by |
+| --- | --- | --- | --- |
+| The owner's site sign-ins | websites the agents browse as the owner | the agents' Chrome profile on the owner's PC; not on lifekit-vps and not in any store | the owner, by signing in there |
+| Grants that renew themselves | the two Google Workspace refresh tokens, the Drive uploader's rclone grant, the Codex OAuth profile, Infinitary's own Claude sign-in | with the program that holds them (see "Not in these files"); they rotate on use, so no store can keep a current copy | the owner's consent or sign-in again, when one stops working |
+| Tokens and keys | `CLAUDE_OAUTH_TOKEN`, the bot tokens, MCP bearers, `WGER_API_TOKEN`, the GitHub App key | Infinitary Secrets, copied into the two SOPS files | a replace in Infinitary Secrets, a publish run, a merged pull request |
+| The owner's passwords, card numbers and one-time codes | a bank or mail password, a payment card, an SMS or authenticator code | never given to the agents and never in the store | the owner types them where they are needed |
+
+The last row is about the owner's own accounts. Service passwords the stack
+mints for itself are ordinary secrets, and the fleet's own Google account has
+its password and authenticator seed parked in the master file
+(`PARKED_FLEET_GOOGLE_*`).
 
 ## Naming
 
@@ -95,7 +140,7 @@ this inventory sets it.
 | `FINANCE_BOT_TOKEN` | gateway | telegram-bot | openclaw-gateway, Telegram account `finance`. | captain (BotFather) | on exposure; migration debt accepted (runbook: Rotation on migration) | not recorded | `secrets/lifekit-gateway.env.sops` |
 | `LEARNING_BOT_TOKEN` | gateway | telegram-bot | openclaw-gateway, Telegram account `reading` (learnclaw's own bot, enabled for the daily LeetCode problem, #594). | captain (BotFather) | on exposure; migration debt accepted (runbook: Rotation on migration) | not recorded | `secrets/lifekit-gateway.env.sops` |
 | `SOCIAL_BOT_TOKEN` | gateway | telegram-bot | openclaw-gateway, Telegram account `social`. Literal copies in two `openclaw.json` backups from 2026-07 - purged by the runbook. The account is disabled, so the platform patch drops its ref and the value stays in the file unread. | captain (BotFather) | on exposure; migration debt accepted (runbook: Rotation on migration) | not recorded | `secrets/lifekit-gateway.env.sops` |
-| `WGER_API_TOKEN` | gateway | api-token | openclaw-gateway, through SecretRef id `wger-api-token`: the `workout-log` skill's `apiKey` (`skills.entries.workout-log.apiKey` in `platform.patch.json`), which OpenClaw hands to the skill's run as `WGER_API_TOKEN` (`primaryEnv`) so `wger.py` can send `Authorization: Token <token>` to wger. Kit's token for the wger owner account; no pair outside the gateway. | firstmate (`manage.py drf_create_token` in `wger-web-1`, runbook "Kit and wger") | on exposure, or when wger answers 401 or 403 (revoked) | 2026-11-23 (created) | `secrets/lifekit-gateway.env.sops` |
+| `WGER_API_TOKEN` | gateway | api-token | openclaw-gateway, through SecretRef id `wger-api-token`: the `workout-log` skill's `apiKey` (`skills.entries.workout-log.apiKey` in `platform.patch.json`), which OpenClaw hands to the skill's run as `WGER_API_TOKEN` (`primaryEnv`) so `wger.py` can send `Authorization: Token <token>` to wger. Kit's token for the wger owner account; no pair outside the gateway. | crew (`manage.py drf_create_token` in `wger-web-1`, runbook "Kit and wger") | on exposure, or when wger answers 401 or 403 (revoked) | 2026-11-23 (created) | `secrets/lifekit-gateway.env.sops` |
 | `CLAUDE_OAUTH_TOKEN` | gateway | api-token | openclaw-gateway, through SecretRef id `claude-oauth-token`: the gateway's Claude Code (the `claude-cli` runtime) runs on it, set as `CLAUDE_CODE_OAUTH_TOKEN` for the Claude Code process only by `claude-token-wrapper.py`, and it is a SecretRef target for the `anthropic:setup-token` profile (secrets runbook, "Claude service token"); NOT an OpenClaw fallback (OpenClaw's own client must not present a subscription token, runbook "OpenClaw auth mode"); devclaw reads it too once it resumes. A one-year setup-token from `claude setup-token`. | captain (`claude setup-token`) | yearly, before it expires: the `setup-token-expiring` alert fires 30 days ahead. Expires 2027-09-30. | 2026-09-30 (created) | `secrets/lifekit-gateway.env.sops` |
 
 ### master - `secrets/lifekit.env.sops`
@@ -103,7 +148,7 @@ this inventory sets it.
 | Name | Boundary | Class | Consumers | Owner | Rotation | Last rotated | File |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `OPENCLAW_GATEWAY_TOKEN` | master | api-token | openclaw-gateway (`gateway.auth.token`, env ref) and openclaw-cli in token mode; edge `traefik`, which matches it as the bearer of OpenClaw's service clients on its internal entrypoint (`compose/edge/traefik/openclaw.yml`, read once at start: restart traefik after a rotation); prometheus (compose secret `openclaw_gateway_token`, scraped through the edge), `scripts/deploy.sh`. In trusted-proxy mode the gateway no longer accepts it (runbook "OpenClaw behind the sign-in gate"). Pairs: lifekit-dashboard `/srv/dashboard/.env`, finance-sentry `docker/.env.sops` (`OPENCLAW_GATEWAY_TOKEN`, presented to `openclaw-edge:18893`). | captain (`openssl rand -hex 32`) | on exposure; yearly review | not recorded | `secrets/lifekit.env.sops` |
-| `OPENCLAW_GATEWAY_PASSWORD` | master | admin-password | openclaw-gateway and openclaw-cli in trusted-proxy mode only (`gateway.auth.password`, `${OPENCLAW_GATEWAY_PASSWORD}` env template; compose overlay `compose/openclaw/trusted-proxy.yml`). The gateway accepts it from local-direct callers only (loopback, no forwarded headers): the in-container CLI and the deploy's `exec` calls. No pair: nothing off the gateway holds it. | firstmate (`openssl rand -hex 32` straight into `sops set`) | on exposure; a change needs a gateway recreate | 2026-10-19 (created) | `secrets/lifekit.env.sops` |
+| `OPENCLAW_GATEWAY_PASSWORD` | master | admin-password | openclaw-gateway and openclaw-cli in trusted-proxy mode only (`gateway.auth.password`, `${OPENCLAW_GATEWAY_PASSWORD}` env template; compose overlay `compose/openclaw/trusted-proxy.yml`). The gateway accepts it from local-direct callers only (loopback, no forwarded headers): the in-container CLI and the deploy's `exec` calls. No pair: nothing off the gateway holds it. | crew (`openssl rand -hex 32` straight into `sops set`) | on exposure; a change needs a gateway recreate | 2026-10-19 (created) | `secrets/lifekit.env.sops` |
 | `OPENCLAW_HOOK_TOKEN` | master | api-token | openclaw-gateway (`hooks.token`, env ref); finance-sentry presents it as the hook caller. | captain (`openssl rand -hex 32`) | on exposure; yearly review; the token is shared per gateway, so finance-sentry's pair changes with it | 2026-09-18 (created) | `secrets/lifekit.env.sops` |
 | `OPENCLAW_HOOK_PATH` | master | api-token | openclaw-gateway (`hooks.path`, env ref); finance-sentry calls it. A non-guessable path is a credential. | captain | with `OPENCLAW_HOOK_TOKEN` | 2026-09-18 (created) | `secrets/lifekit.env.sops` |
 | `DEVCLAW_BOT_TOKEN` | master | telegram-bot | grafana (alert contact point), notify-relay. Two consumers outside the gateway, so master, not gateway. | captain (BotFather) | on exposure; migration debt accepted (runbook: Rotation on migration) | not recorded | `secrets/lifekit.env.sops` |
@@ -128,12 +173,12 @@ this inventory sets it.
 | `RELAY_EDGE_PROOF` | master | edge-proof | edge `traefik` (`X-Lifekit-Edge-Proof`, the header its dashboard router adds, `compose/edge/traefik/dynamic.yml`). Pair: lifekit-dashboard `/srv/dashboard/.env` `RELAY_EDGE_PROOF`, which its relay endpoint checks so a request that skipped the edge is refused. | captain (`openssl rand -hex 32`) | on exposure | 2026-10-07 (created) | `secrets/lifekit.env.sops` |
 | `OFFBOX_BACKUP_R2_ACCESS_KEY_ID` | master | storage-key | the off-box backup host timers (`scripts/offbox-backup/`, `docs/runbook.md` "Off-box backup (R2)"), read from `stack.env` on each run into rclone's environment. Shared on purpose with finance-sentry's off-box backup (captain's call, 2026-10-14): pair finance-sentry `docker/.env.sops` `BACKUP_R2_ACCESS_KEY`, same bucket; this job writes only under `lifekit/`, finance-sentry only under `daily/` and `weekly/`. | captain (Cloudflare dashboard, R2 API tokens) | on exposure; a rotation changes both repos (secrets runbook, storage-key) | 2026-10-14 (copied from finance-sentry) | `secrets/lifekit.env.sops` |
 | `OFFBOX_BACKUP_R2_SECRET_ACCESS_KEY` | master | storage-key | as `OFFBOX_BACKUP_R2_ACCESS_KEY_ID`; pair finance-sentry `docker/.env.sops` `BACKUP_R2_SECRET_KEY`. | captain (Cloudflare dashboard, R2 API tokens) | with `OFFBOX_BACKUP_R2_ACCESS_KEY_ID` | 2026-10-14 (copied from finance-sentry) | `secrets/lifekit.env.sops` |
-| `OFFBOX_BACKUP_AGE_IDENTITY` | master | age-identity | the monthly off-box restore check, which decrypts with it; every set is also encrypted to the captain key, so losing it loses nothing. Public half `age1yahpxyfqdee0kl82d7yq892wvlynmjumrkr47evgzn62j8wznqks2gqnpl`, read from the identity at run time. | firstmate (`age-keygen` straight into `sops set`) | on exposure (secrets runbook, age-identity) | 2026-10-14 (created) | `secrets/lifekit.env.sops` |
-| `WGER_SECRET_KEY` | master | signing-key | wger `web` (`SECRET_KEY`, Django's signing key), compose project `wger`; `scripts/deploy.sh` brings the project up only when it and `WGER_DB_PASSWORD` are set. Machine-generated, shared with no outside party. | firstmate (`openssl rand -hex 32`) | on exposure; a change signs every wger session out | 2026-11-23 (created) | `secrets/lifekit.env.sops` |
-| `WGER_DB_PASSWORD` | master | db-password | wger `db` (`POSTGRES_PASSWORD`, set on the first boot of an empty volume only) and `web` (`DJANGO_DB_PASSWORD`), compose project `wger`. Machine-generated, shared with no outside party. A change after first boot also needs `ALTER ROLE ... PASSWORD ...` inside the database. | firstmate (`openssl rand -hex 32`) | on exposure | 2026-11-23 (created) | `secrets/lifekit.env.sops` |
-| `WGER_JWT_PRIVATE_KEY` | master | signing-key | wger `web` (`JWT_PRIVATE_KEY`), compose project `wger`: the RS256 private key (a single-line base64url JWK) that signs the mobile app's token login (allauth headless JWT). `scripts/check-wger-compose.py` fails the deploy while it or its public half is empty. Machine-generated as a pair with `manage.py generate-jwt-keys`, shared with no outside party. | firstmate (`generate-jwt-keys`, runbook "Workout manager (wger)") | on exposure; rotate with `WGER_JWT_PUBLIC_KEY`, a change signs the app out | 2026-11-23 (created) | `secrets/lifekit.env.sops` |
-| `WGER_JWT_PUBLIC_KEY` | master | signing-key | wger `web` (`JWT_PUBLIC_KEY`), compose project `wger`: the public half of the pair above, which verifies the app's tokens. Same generation, owner and rotation: always replaced together with the private key. | firstmate (same command) | with `WGER_JWT_PRIVATE_KEY` | 2026-11-23 (created) | `secrets/lifekit.env.sops` |
-| `WGER_POWERSYNC_STORAGE_PASSWORD` | master | db-password | wger `web` and `powersync` (`PS_STORAGE_PG_URI`), compose project `wger`: the password of the `powersync_storage` Postgres role that holds the PowerSync service's sync-bucket storage in wger's database. `web` creates the role and sets this password on every start (wger's `setup-powersync-storage`), so a change needs only a redeploy. `scripts/check-wger-compose.py` fails the deploy while it is empty. Machine-generated, shared with no outside party. | firstmate (`openssl rand -hex 32`) | on exposure | 2026-11-25 (created) | `secrets/lifekit.env.sops` |
+| `OFFBOX_BACKUP_AGE_IDENTITY` | master | age-identity | the monthly off-box restore check, which decrypts with it; every set is also encrypted to the captain key, so losing it loses nothing. Public half `age1yahpxyfqdee0kl82d7yq892wvlynmjumrkr47evgzn62j8wznqks2gqnpl`, read from the identity at run time. | crew (`age-keygen` straight into `sops set`) | on exposure (secrets runbook, age-identity) | 2026-10-14 (created) | `secrets/lifekit.env.sops` |
+| `WGER_SECRET_KEY` | master | signing-key | wger `web` (`SECRET_KEY`, Django's signing key), compose project `wger`; `scripts/deploy.sh` brings the project up only when it and `WGER_DB_PASSWORD` are set. Machine-generated, shared with no outside party. | crew (`openssl rand -hex 32`) | on exposure; a change signs every wger session out | 2026-11-23 (created) | `secrets/lifekit.env.sops` |
+| `WGER_DB_PASSWORD` | master | db-password | wger `db` (`POSTGRES_PASSWORD`, set on the first boot of an empty volume only) and `web` (`DJANGO_DB_PASSWORD`), compose project `wger`. Machine-generated, shared with no outside party. A change after first boot also needs `ALTER ROLE ... PASSWORD ...` inside the database. | crew (`openssl rand -hex 32`) | on exposure | 2026-11-23 (created) | `secrets/lifekit.env.sops` |
+| `WGER_JWT_PRIVATE_KEY` | master | signing-key | wger `web` (`JWT_PRIVATE_KEY`), compose project `wger`: the RS256 private key (a single-line base64url JWK) that signs the mobile app's token login (allauth headless JWT). `scripts/check-wger-compose.py` fails the deploy while it or its public half is empty. Machine-generated as a pair with `manage.py generate-jwt-keys`, shared with no outside party. | crew (`generate-jwt-keys`, runbook "Workout manager (wger)") | on exposure; rotate with `WGER_JWT_PUBLIC_KEY`, a change signs the app out | 2026-11-23 (created) | `secrets/lifekit.env.sops` |
+| `WGER_JWT_PUBLIC_KEY` | master | signing-key | wger `web` (`JWT_PUBLIC_KEY`), compose project `wger`: the public half of the pair above, which verifies the app's tokens. Same generation, owner and rotation: always replaced together with the private key. | crew (same command) | with `WGER_JWT_PRIVATE_KEY` | 2026-11-23 (created) | `secrets/lifekit.env.sops` |
+| `WGER_POWERSYNC_STORAGE_PASSWORD` | master | db-password | wger `web` and `powersync` (`PS_STORAGE_PG_URI`), compose project `wger`: the password of the `powersync_storage` Postgres role that holds the PowerSync service's sync-bucket storage in wger's database. `web` creates the role and sets this password on every start (wger's `setup-powersync-storage`), so a change needs only a redeploy. `scripts/check-wger-compose.py` fails the deploy while it is empty. Machine-generated, shared with no outside party. | crew (`openssl rand -hex 32`) | on exposure | 2026-11-25 (created) | `secrets/lifekit.env.sops` |
 | `GITHUB_APP_PRIVATE_KEY` | master | api-key | the box-side GitHub App minting step only: `scripts/github-app/install-github-app-mint.sh` decrypts it with the operator's age key and installs it root-only (0600) at `/srv/lifekit-secrets/github-app/app-key.pem`; `lifekit-github-app-mint.service` signs with it every 15 minutes to write one downscoped installation-token file per consumer. `render-stack-env.sh` drops it, so it never reaches `stack.env` or a container. The OpenClaw gateway's only GitHub credential is the minted `gateway` token (read-only, `lifekit-stack`), bind-mounted read-only; no personal `gh` login is mounted into it. Not the release App key (`RELEASE_APP_PRIVATE_KEY`). Base64 of the PEM on one line (issue 934). | captain (org owner of lifekit-hq, the App's owner) | on exposure or at a human departure: generate a new key in the App's settings, set it, re-run the installer, delete the old key in GitHub (runbook "GitHub App tokens", rotate and revoke) | 2026-12-16 | `secrets/lifekit.env.sops` |
 
 ### Outside the two files, or not set yet
@@ -149,7 +194,7 @@ name lands in one of the two files, its row moves to that file's table above
 | --- | --- | --- | --- | --- |
 | `PEOPLE_SERVE_SECRET` | api-token | not set: people-serve (compose profile `people`, off) and the lifekit-dashboard, which sends it as `X-People-Secret` (`docs/runbook.md` "People serve"). | slot in `secrets/lifekit.env.sops`, rendered into the stack env people-serve reads; the dashboard's own env | on exposure; both copies change together |
 | `PEOPLE_SMTP_PASSWORD` | app-password | the people tool (`scripts/people/mailer.py`, `people.py invite --send`), read through `sops exec-env` from the people tool's SOPS file; people-serve too once it is on. The same app password as `PARKED_LOGTO_SMTP_APP_PASSWORD`. | `<people>.sops` (operator's; see "Not in these files") | with `PARKED_LOGTO_SMTP_APP_PASSWORD` (secrets runbook, parked) |
-| `LOGTO_M2M_APP_ID` | oauth-client | the operator's Logto Management API client: `scripts/identity/logto-admin.py`, `fleet-agent.sh` and `people.py` read it from the environment through `sops exec-env`; people-serve reads `${LOGTO_M2M_APP_ID}` from the stack env, where it is not set while the service is off. | `~/.config/firstmate/logto-m2m.env.sops` on the admin account (see "Not in these files"), or `<people>.sops` for the people tool | on exposure: delete the M2M app in Logto (every token stops) and create a new one (`scripts/identity/logto-m2m-bootstrap.sh apply`, `docs/runbook.md` "Logto admin through the Management API") |
+| `LOGTO_M2M_APP_ID` | oauth-client | the operator's Logto Management API client: `scripts/identity/logto-admin.py`, `fleet-agent.sh` and `people.py` read it from the environment through `sops exec-env`; people-serve reads `${LOGTO_M2M_APP_ID}` from the stack env, where it is not set while the service is off. | Infinitary Secrets, and its copy `~/.config/firstmate/logto-m2m.env.sops` on the admin account (see "Not in these files"), or `<people>.sops` for the people tool | on exposure: delete the M2M app in Logto (every token stops) and create a new one (`scripts/identity/logto-m2m-bootstrap.sh apply`, `docs/runbook.md` "Logto admin through the Management API") |
 | `LOGTO_M2M_APP_SECRET` | oauth-client | as `LOGTO_M2M_APP_ID`, its pair. | as `LOGTO_M2M_APP_ID` | with `LOGTO_M2M_APP_ID` |
 | `TAILSCALE_OAUTH_CLIENT_ID` | oauth-client | the people tool (`scripts/people/tailnet.py`: `sync`, `status`, `revoke`, the policy half of `invite`), read through `sops exec-env` from the people tool's SOPS file; people-serve too once it is on. Scopes `policy_file`, `users:read`, `devices:core:read`. | `<people>.sops` | on exposure: generate a new OAuth client in the Tailscale admin console (Settings > OAuth clients) and delete the old one; it does not expire (`docs/runbook.md` "People: the tailnet half") |
 | `TAILSCALE_OAUTH_CLIENT_SECRET` | oauth-client | as `TAILSCALE_OAUTH_CLIENT_ID`, its pair. | `<people>.sops` | with `TAILSCALE_OAUTH_CLIENT_ID` |
@@ -229,10 +274,10 @@ file appears in one of the two inventory tables.
 
 | Credential | Why not | Recovery |
 | --- | --- | --- |
-| The age private keys | they are the roots; the captain key is on the admin account and in KeePassXC, the gateway key is minted per box (`scripts/secrets/init-gateway-key.sh`) and whether it has a KeePassXC copy is not verified (`docs/secrets-runbook.md` "Accepted debt" names the check), the firstmate key is minted on the admin account and has no offline copy | KeePassXC; a lost firstmate key is re-minted and re-keyed with the captain key |
-| Firstmate's Logto Management API client (`~/.config/firstmate/logto-m2m.env.sops` on the admin account) | operator tooling, not a stack consumer: a SOPS dotenv encrypted to firstmate + captain, kept out of every git repo. Logto already stores each app secret in its own database (and the nightly identity dump), so the file adds no reader | delete the M2M app in Logto (every token stops), create a new one |
-| The fleet's Logto client (`~/.config/firstmate/fleet-agent.env.sops` on the admin account) | machine-only, like the row above: a SOPS dotenv encrypted to the same recipients, kept out of every git repo. Its one consumer is the fleet on this host; the apps it calls validate the token and hold no secret. Logto keeps the app secret in its own database, so the file adds no reader | `scripts/identity/fleet-agent.sh rotate` (the old secret stops at once), or `revoke --delete` then `issue` (`docs/runbook.md` "Fleet identity (fleet-agent)") |
-| The people tool's SOPS file (`<people>.sops`, the operator's; the repo names no path) | operator tooling, not a stack consumer: a SOPS dotenv that `sops exec-env` hands to `scripts/people/people.py`, kept out of every git repo. It holds the `LOGTO_M2M_*`, `TAILSCALE_*` and `PEOPLE_SMTP_*` rows of "Outside the two files" above | each value per its row above; the file itself is re-created from those sources |
+| The age private keys | they are the roots and are in neither file; the captain key is on the admin account and in KeePassXC, the gateway key is minted per box (`scripts/secrets/init-gateway-key.sh`) and whether it has a KeePassXC copy is not verified (`docs/secrets-runbook.md` "Accepted debt" names the check), the crew key is kept in Infinitary Secrets and has no other copy | KeePassXC; a lost crew key is re-minted and re-keyed with the captain key |
+| The `firstmate-ops` Logto Management API client (`~/.config/firstmate/logto-m2m.env.sops` on the admin account) | operator tooling, not a stack consumer: the values are kept in Infinitary Secrets, and the file is the SOPS copy its scripts read, encrypted to crew + captain and kept out of every git repo. Logto already stores each app secret in its own database (and the nightly identity dump), so the file adds no reader | delete the M2M app in Logto (every token stops), create a new one |
+| The fleet's Logto client (`~/.config/firstmate/fleet-agent.env.sops` on the admin account) | machine-only, like the row above: kept in Infinitary Secrets, with a SOPS dotenv copy encrypted to the same recipients, kept out of every git repo. Its one consumer is the fleet on this host; the apps it calls validate the token and hold no secret. Logto keeps the app secret in its own database, so the file adds no reader | `scripts/identity/fleet-agent.sh rotate` (the old secret stops at once), or `revoke --delete` then `issue` (`docs/runbook.md` "Fleet identity (fleet-agent)") |
+| The people tool's SOPS file (`<people>.sops`, the operator's; the repo names no path) | operator tooling, not a stack consumer: a SOPS dotenv that `sops exec-env` hands to `scripts/people/people.py`, kept out of every git repo; on lifekit-vps its Tailscale client is also kept in Infinitary Secrets. It holds the `LOGTO_M2M_*`, `TAILSCALE_*` and `PEOPLE_SMTP_*` rows of "Outside the two files" above | each value per its row above; the file itself is re-created from those sources |
 | The Codex OAuth profile, the two Google Workspace MCP refresh tokens (Kit's, in `/srv/google-workspace-mcp/credentials`, and the fleet's, in `/srv/google-workspace-mcp-fleet/credentials`) | OAuth refresh material rotates on use; OpenClaw excludes OAuth profiles from SecretRefs | interactive login; `scripts/google-mcp-bootstrap.sh` (`fleet` for the fleet's) |
 | Document door Drive uploader config (`/srv/lifekit-secrets/doc-door-drive/rclone.conf`) | OAuth refresh material that rclone rotates on use, written by the operator's one-time consent and never by a deploy; the consent holds the `drive.file` scope only, so the token reaches just the files that client created | redo the consent (`docs/runbook.md` "Report copies in Drive (rclone)") |
 | Tailscale node state and auth keys | node identity is per machine; a stored auth key is a standing join credential. Key expiry for `lifekit-vps` is disabled in the admin console instead. | single-use key at rebuild |
@@ -244,7 +289,7 @@ file appears in one of the two inventory tables.
 | Dashboard relay SSH key (`/srv/lifekit-secrets/dashboard-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `dashboard` (`dash-` ids, own rate bucket); `from=` limits it to the box | re-run the dashboard-sender steps in `docs/runbook.md`, "Kit's relay to Infinitary" |
 | finance-sentry relay SSH key (`/srv/lifekit-secrets/fs-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `finance-sentry` (`fs-` ids, own rate bucket); `from=` limits it to the box | re-run the finance-sentry-sender steps in `docs/runbook.md`, "Kit's relay to Infinitary" |
 | Gateway relay SSH key (`/srv/lifekit-secrets/oc-relay`) | per box, re-mintable; same forced command as Kit's key, run as sender `openclaw` (`oc-` ids, own rate bucket); `from=` limits it to the box | the installer keeps an existing key, so delete the old key's `authorized_keys` line and `id_ed25519*` in that directory, then re-run `scripts/oc-relay/install-oc-relay.sh` (`docs/runbook.md`, "openclaw sender") |
-| The Anthropic Console key (`ANTHROPIC_API_KEY`) | removed from the gateway file with every agent's `anthropic:api-key` profile: it answered 401 from 2026-11-14 and the agents run on the subscription runtime (`docs/runbook.md` "OpenClaw auth mode") | a new key from the Anthropic Console, `scripts/set-secret.sh gateway ANTHROPIC_API_KEY` and its inventory row back, then `auth-mode.sh api` |
+| The Anthropic Console key (`ANTHROPIC_API_KEY`) | removed from the gateway file with every agent's `anthropic:api-key` profile: it answered 401 from 2026-11-14 and the agents run on the subscription runtime (`docs/runbook.md` "OpenClaw auth mode") | a new key from the Anthropic Console, "Replacing a value" (`--publish gateway --add`) and its inventory row back, then `auth-mode.sh api` |
 | The release GitHub App private key (`RELEASE_APP_PRIVATE_KEY`) | lives in GitHub, re-mintable | app settings |
 | finance-sentry's values | their one home is finance-sentry's `docker/.env.sops`, same operator keys (captain and firstmate), governed by that repo's own `.sops.yaml` | that repo |
 | devclaw's delivery secrets (`CLAUDE_CODE_OAUTH_TOKEN`, `GH_TOKEN`, `NODE_AUTH_TOKEN`) | GitHub Actions secrets of the devclaw repo; its deploy writes them | `gh secret set` in that repo |
@@ -254,12 +299,15 @@ file appears in one of the two inventory tables.
 
 ## Boundary rule, for the next secret
 
+A new secret is kept in Infinitary Secrets first and added to its file by a
+publish run with `--add` (runbook, "Replacing a value"). Which file:
+
 1. Does exactly one consumer use it, is that consumer the OpenClaw gateway,
    and does OpenClaw take it as a SecretRef (`docs/reference/secretref-credential-surface`
-   in the image)? Then **gateway**: `scripts/secrets/edit.sh gateway`, a
-   `botToken`-style ref in `platform.patch.json`, a row above.
-2. Otherwise **master**: `scripts/secrets/edit.sh master`, the consumer reads
-   it from the rendered env through compose, a row above. A host unit that is
+   in the image)? Then **gateway**, with a `botToken`-style ref in
+   `platform.patch.json` and a row above.
+2. Otherwise **master**: the consumer reads it from the rendered env through
+   compose, a row above. A host unit that is
    not a compose service reads it from the rendered `stack.env` itself: only
    the named keys, at run time, held in memory (never `EnvironmentFile=` for
    the whole file, never a copy on disk, never in a log or a URL it prints),

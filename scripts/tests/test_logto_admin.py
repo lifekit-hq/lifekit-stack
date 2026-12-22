@@ -946,7 +946,7 @@ FLEET_SH = REPO / "scripts/identity/fleet-agent.sh"
 # A sops stand-in: "encrypt" keeps the dotenv and appends the recipients like
 # sops does, "decrypt" drops the metadata lines. Real sops runs on the box.
 STUB_SOPS = """#!/usr/bin/env bash
-case "$1" in
+[ -n "${SOPS_AGE_KEY_FILE:-}" ] && [ ! -e "$SOPS_AGE_KEY_FILE" ] && [ -n "${SOPS_AGE_KEY:-}" ] && { echo 'failed to open SOPS_AGE_KEY_FILE file' >&2; exit 128; }; case "$1" in
   decrypt) grep -v '^sops_' "${@: -1}" ;;
   encrypt)
     if [ -e "$PWD/.sops.yaml" ]; then
@@ -978,8 +978,8 @@ def fleet(logto, tmp_path):
     )
     store = tmp_path / "cfg" / "fleet-agent.env.sops"
 
-    def run(*args):
-        env = {
+    def run(*args, script=FLEET_SH, **extra):
+        env = extra | {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "HOME": str(tmp_path),
             "LOGTO_ENDPOINT": logto.endpoint,
@@ -989,7 +989,7 @@ def fleet(logto, tmp_path):
             "FLEET_RESOURCE": FLEET,
         }
         proc = subprocess.run(
-            ["bash", str(FLEET_SH), *args],
+            ["bash", str(script), *args],
             env=env,
             capture_output=True,
             text=True,

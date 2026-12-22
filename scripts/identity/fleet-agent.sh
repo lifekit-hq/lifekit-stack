@@ -29,7 +29,9 @@
 #   FIRSTMATE_LOGTO_M2M_SOPS  default ~/.config/firstmate/logto-m2m.env.sops
 #   FLEET_AGENT_SOPS          default ~/.config/firstmate/fleet-agent.env.sops
 #   FLEET_RESOURCE            default https://fleet.lifekit.internal/api
-#   SOPS_AGE_KEY_FILE         default ~/.config/sops/age/firstmate.agekey
+#   SOPS_AGE_KEY              the age key itself, from an approved Infinitary
+#                             Secrets run; without it
+#   SOPS_AGE_KEY_FILE         a key file, default ~/.config/sops/age/firstmate.agekey
 #   LOGTO_ENDPOINT            default http://127.0.0.1:3001
 # Exit 0 done, 1 failure, 2 usage.
 
@@ -37,11 +39,19 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ADMIN="${HERE}/logto-admin.py"
+# An approved run starts this script from a private copy with no sibling files;
+# the checkout is then the working folder.
+if [[ ! -f "${ADMIN}" && -f scripts/identity/logto-admin.py ]]; then
+  ADMIN="${PWD}/scripts/identity/logto-admin.py"
+fi
 APP="fleet-agent"
 M2M_SOPS="${FIRSTMATE_LOGTO_M2M_SOPS:-${HOME}/.config/firstmate/logto-m2m.env.sops}"
 STORE="${FLEET_AGENT_SOPS:-${HOME}/.config/firstmate/fleet-agent.env.sops}"
 RESOURCE="${FLEET_RESOURCE:-https://fleet.lifekit.internal/api}"
-export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/firstmate.agekey}"
+# sops refuses a SOPS_AGE_KEY_FILE that does not exist, even beside SOPS_AGE_KEY.
+if [[ -z "${SOPS_AGE_KEY:-}" ]]; then
+  export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/firstmate.agekey}"
+fi
 
 # One scope per action class. Apps check the scope their endpoint needs.
 SCOPES=(

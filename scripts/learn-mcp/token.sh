@@ -5,7 +5,7 @@
 #
 # Run on the server from the admin account, in that account's own clone of
 # this repo (not the deploy checkout /srv/lifekit-stack), with an operator age
-# key (the captain's, or firstmate's via SOPS_AGE_KEY_FILE) - the same
+# key (the captain's, via SOPS_AGE_KEY_FILE; the crew's key has no file and this script is not an approved-run script) - the same
 # prerequisites as scripts/set-secret.sh, which does the SOPS half.
 #
 # It generates 32 random bytes as hex and, without printing them anywhere:
@@ -15,6 +15,8 @@
 #      connector's `Authorization: Bearer` header;
 #   2. hands them on stdin to scripts/set-secret.sh master LEARN_MCP_TOKEN,
 #      which re-encrypts secrets/lifekit.env.sops and opens a PR for the owner to merge.
+# The new value is also brought into Infinitary Secrets from the token file
+# (docs/runbook.md, learn-mcp), so the store stays the master.
 # The same command rotates: the old value stops working once the new one is
 # rendered and learn-mcp is recreated (the steps it prints last).
 # docs/runbook.md "learn-mcp (the study coach's connector)".
@@ -58,7 +60,7 @@ main() {
 
 learn-mcp token written to ${token_file} (mode 0600; this script printed it nowhere).
 After the secrets PR above merges:
-  1. sudo bash scripts/secrets/render-stack-env.sh
+  1. render the env (docs/secrets-runbook.md "The four moves", move 2)
   2. redeploy (re-run the CI deploy, or scripts/deploy.sh as lifekit): learn-mcp is
      recreated with the new token
   3. paste the file's value into the claude.ai connector's Authorization header

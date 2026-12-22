@@ -469,7 +469,7 @@ def test_api_refuses_a_rejected_key_and_changes_nothing(box):
     box.put("probe", "rejected")
     before = box.config()
     proc = box.auth("api", expect=2)
-    assert "scripts/secrets/edit.sh gateway" in proc.stderr
+    assert "Replacing a value" in proc.stderr
     assert box.config() == before
     assert not any(
         "config patch --stdin" in c and "--dry-run" not in c for c in box.calls()
