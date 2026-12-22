@@ -44,19 +44,51 @@ export const POLICY = {
   dockerSockets: ['/var/run/docker.sock', '/run/docker.sock'],
 };
 
-const WRAPPERS_WITH_OPT_ARG = {
-  sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U', '-T', '-R', '--user', '--group', '--host', '--prompt', '--chdir']),
-  timeout: new Set(['-s', '-k', '--signal', '--kill-after']),
-  xargs: new Set(['-n', '-I', '-L', '-P', '-s', '-d', '-E', '-a']),
-  nice: new Set(['-n']),
-  ionice: new Set(['-c', '-n', '-p']),
-  env: new Set(['-u', '-C', '-S', '-P']),
-  stdbuf: new Set(['-i', '-o', '-e']),
+// Option tables, from each tool's own getopt table (sudo 1.9, GNU coreutils and findutils,
+// util-linux, docker, the interpreters' usage). `withArg`: short options that take an argument,
+// from the rest of the word or the next word. `attached`: ones that take only the rest of the word.
+// `long`: long options and the short one each stands for, '' for none, or '=' for one that takes an
+// argument and has no short form; an unlisted long option reads as a flag. A long option must be
+// spelled out: getopt_long's abbreviations are not read.
+const WRAPPERS = {
+  sudo: {
+    withArg: 'aCcDghpRrTtUu',
+    long: {
+      askpass: 'A', 'auth-type': 'a', background: 'b', bell: 'B', 'close-from': 'C', 'login-class': 'c', chdir: 'D',
+      'preserve-env': 'E', edit: 'e', group: 'g', 'set-home': 'H', help: '', host: 'h', login: 'i', 'remove-timestamp': 'K',
+      'reset-timestamp': 'k', list: 'l', 'no-update': 'N', 'non-interactive': 'n', 'preserve-groups': 'P', prompt: 'p',
+      chroot: 'R', role: 'r', stdin: 'S', shell: 's', type: 't', 'other-user': 'U', 'command-timeout': 'T', user: 'u',
+      version: 'V', validate: 'v',
+    },
+  },
+  timeout: { withArg: 'ks', long: { 'kill-after': 'k', signal: 's' } },
+  xargs: {
+    withArg: 'adEILnPs',
+    long: { 'arg-file': 'a', delimiter: 'd', 'max-args': 'n', 'max-procs': 'P', 'max-chars': 's', 'process-slot-var': '=' },
+  },
+  nice: { withArg: 'n', long: { adjustment: 'n' } },
+  ionice: { withArg: 'cnpPu', long: { class: 'c', classdata: 'n', pid: 'p', pgid: 'P', uid: 'u' } },
+  env: { withArg: 'CPSu', long: { chdir: 'C', 'split-string': 'S', unset: 'u' } },
+  stdbuf: { withArg: 'eio', long: { error: 'e', input: 'i', output: 'o' } },
 };
+const NO_OPTIONS = { withArg: '', long: {} };
+const DOCKER_EXEC = { withArg: 'euw', long: { env: 'e', 'env-file': '=', user: 'u', workdir: 'w', index: '=', 'detach-keys': '=' } };
 const TRANSPARENT = new Set(['sudo', 'env', 'timeout', 'nice', 'ionice', 'nohup', 'time', 'command', 'exec', 'builtin',
   'stdbuf', 'setsid', 'xargs', 'doas', 'chronic', 'then', 'do', 'else', 'elif', 'if', 'while', 'until', '{', '!']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'ash']);
-const INTERPRETERS = { python: ['-c'], python3: ['-c'], node: ['-e', '--eval', '-p'], perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'] };
+// `script`: the options whose argument is program text. Perl's -l and -0 take at most digits, so
+// they stay flags and `-le` still reads -e; -i takes only attached text, so `-pi -e` does too.
+const INTERPRETERS = {
+  python: { script: 'c', withArg: 'cmQWX', long: {} },
+  node: {
+    script: 'ep', withArg: 'eprC',
+    long: { eval: 'e', print: 'p', require: 'r', conditions: 'C', import: '=', loader: '=', 'experimental-loader': '=', 'input-type': '=' },
+  },
+  perl: { script: 'eE', withArg: 'eEIMm', attached: 'CdDFiVx', long: {} },
+  ruby: { script: 'e', withArg: 'eCEIr', attached: 'FiKTWx', long: {} },
+  php: { script: 'r', withArg: 'rcdFfStz', long: {} },
+};
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // ---------- shell tokenizer ----------
 
@@ -85,9 +117,7 @@ export function parseShell(src) {
     endWord();
     pendingRedir = null;
     if (seg.words.length || seg.redirs.length || seg.nested.length) segments.push(seg);
-    const done = seg;
     seg = newSeg();
-    return done;
   }
   function readBalanced(from, open, close) {
     let depth = 1; let j = from; let quote = '';
@@ -106,7 +136,7 @@ export function parseShell(src) {
     while (j < text.length && text[j] !== '`') { if (text[j] === '\\') j++; j++; }
     return j;
   }
-  function dollar(inDouble) {
+  function dollar() {
     // text[i] === '$'
     if (text[i + 1] === '(') {
       const end = readBalanced(i + 2, '(', ')');
@@ -118,7 +148,6 @@ export function parseShell(src) {
     const v = /^\$(\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!$-])/.exec(text.slice(i));
     if (v) { cur += v[0]; started = true; dynamic = true; i += v[0].length; return; }
     cur += '$'; started = true; i++;
-    void inDouble;
   }
 
   while (i < text.length) {
@@ -136,20 +165,20 @@ export function parseShell(src) {
       i++; started = true;
       while (i < text.length && text[i] !== '"') {
         if (text[i] === '\\' && i + 1 < text.length) { cur += text[i + 1]; i += 2; continue; }
-        if (text[i] === '$') { dollar(true); continue; }
+        if (text[i] === '$') { dollar(); continue; }
         if (text[i] === '`') { const end = readBacktick(i + 1); seg.nested.push(text.slice(i + 1, end)); cur += '`..`'; dynamic = true; i = end + 1; continue; }
         cur += text[i]; i++;
       }
       i++; continue;
     }
-    if (c === '$') { dollar(false); continue; }
+    if (c === '$') { dollar(); continue; }
     if (c === '`') {
       const end = readBacktick(i + 1); seg.nested.push(text.slice(i + 1, end));
       cur += '`..`'; started = true; dynamic = true; i = end + 1; continue;
     }
     if (c === '#' && !started) { while (i < text.length && text[i] !== '\n') i++; continue; }
     if (c === '\n') {
-      const done = endSeg(); i++;
+      endSeg(); i++;
       while (pendingHeredocs.length) {
         const h = pendingHeredocs.shift();
         const lines = [];
@@ -160,7 +189,6 @@ export function parseShell(src) {
           lines.push(line);
         }
         h.owner.heredoc = lines.join('\n');
-        void done;
       }
       continue;
     }
@@ -256,7 +284,7 @@ function secretHit(p, env, { recursive = false } = {}) {
   for (const root of env.secrets) {
     const rel = relate(p, root);
     if (rel === 'inside') {
-      if (POLICY.secretPublic.some((g) => fnmatch(g, base)) && relate(p, root) === 'inside' && p.split('/').length > root.split('/').length) continue;
+      if (POLICY.secretPublic.some((g) => fnmatch(g, base)) && p.split('/').length > root.split('/').length) continue;
       return root;
     }
     if (rel === 'above' && recursive) return root;
@@ -278,11 +306,6 @@ function argPaths(word, env, cwd) {
 
 // ---------- the judge ----------
 
-class Verdict {
-  constructor() { this.items = []; }
-  add(category, reason) { if (!this.items.some((x) => x.reason === reason)) this.items.push({ category, reason }); }
-}
-
 const base = (s) => s.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
 const flagsOf = (args) => args.filter((a) => a.text.startsWith('-')).map((a) => a.text);
 const hasShort = (args, letters) => flagsOf(args).some((f) => !f.startsWith('--') && [...letters].some((l) => f.includes(l)));
@@ -297,51 +320,73 @@ function daemonOf(value) {
   return POLICY.dockerSockets.includes(path.posix.normalize(m[1])) ? 'local' : 'isolated';
 }
 
-// Words an option consumes, read like getopt: in a cluster such as -nu or -Eu the first letter that
-// takes an argument ends the cluster; the rest of the word is that argument (-uroot), and only a
-// letter at the end of the word takes the next word.
-function optionWords(opt, withArg) {
-  if (withArg.has(opt)) return 2;
-  if (!/^-[A-Za-z]{2,}$/.test(opt)) return 1;
-  const letters = [...opt.slice(1)];
-  const at = letters.findIndex((l) => withArg.has(`-${l}`));
-  return at === letters.length - 1 ? 2 : 1;
+// One option word read like getopt, against an option table above. A long option reads as the
+// short one it stands for. In a cluster such as -nu or -Eu the first letter that takes an argument
+// ends the cluster: the rest of the word is its argument (-uroot), and only a `withArg` letter at
+// the end of the word takes the next word. Returns the letters read, the argument of the letter
+// that ended the cluster, and how many words the option used.
+function readOption(texts, k, spec) {
+  const word = texts[k];
+  if (word.startsWith('--')) {
+    const [name, ...value] = word.slice(2).split('=');
+    const short = Object.hasOwn(spec.long, name) ? spec.long[name] : '';
+    const letters = short && short !== '=' ? [short] : [];
+    if (short !== '=' && !(short && spec.withArg.includes(short))) return { letters, used: 1 };
+    return value.length ? { letters, arg: value.join('='), used: 1 } : { letters, arg: texts[k + 1], used: 2 };
+  }
+  const letters = [...word.slice(1)];
+  const at = letters.findIndex((l) => spec.withArg.includes(l) || spec.attached?.includes(l));
+  if (at < 0) return { letters, used: 1 };
+  const rest = word.slice(at + 2);
+  if (rest || !spec.withArg.includes(letters[at])) return { letters: letters.slice(0, at + 1), arg: rest, used: 1 };
+  return { letters: letters.slice(0, at + 1), arg: texts[k + 1], used: 2 };
+}
+
+function assign(assignments, text) {
+  const [k, ...v] = text.split('=');
+  assignments[k] = v.join('=');
+}
+
+// Where the command a wrapper runs starts, after the wrapper's own options (and env's NAME=value
+// words, and timeout's duration). sudo -i and -s run a shell in place of a command; -l, -v and -V
+// run none.
+function wrapperEnd(name, w, assignments) {
+  const spec = WRAPPERS[name] ?? NO_OPTIONS;
+  const texts = w.map((x) => x.text);
+  let k = 1;
+  while (k < texts.length) {
+    if (name === 'env' && ASSIGNMENT.test(texts[k])) { assign(assignments, texts[k]); k++; continue; }
+    if (texts[k] === '--') { k++; break; }
+    if (!texts[k].startsWith('-')) break;
+    const { letters, used } = readOption(texts, k, spec);
+    if (name === 'sudo' && letters.some((l) => l === 'i' || l === 's')) return { at: k, shell: true };
+    if (name === 'sudo' && letters.some((l) => 'lvV'.includes(l))) return { at: texts.length };
+    k += used;
+  }
+  return { at: name === 'timeout' ? k + 1 : k };
 }
 
 function stripWrappers(words, assignments) {
   let w = words.slice();
   for (;;) {
-    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0].text)) {
-      const [k, ...v] = w[0].text.split('=');
-      assignments[k] = v.join('='); w = w.slice(1);
-    }
+    while (w.length && ASSIGNMENT.test(w[0].text)) { assign(assignments, w[0].text); w = w.slice(1); }
     if (!w.length) break;
     const name = base(w[0].text);
     if (w[0].text.startsWith('$')) { w = w.slice(1); continue; }
     if (!TRANSPARENT.has(name)) break;
     if (name === 'time' || name === 'command' || name === 'exec' || name === 'builtin' || ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '{', '!'].includes(name)) { w = w.slice(1); continue; }
-    let k = 1;
-    const withArg = WRAPPERS_WITH_OPT_ARG[name] ?? new Set();
-    if (name === 'timeout') {
-      while (k < w.length && w[k].text.startsWith('-')) k += withArg.has(w[k].text) ? 2 : 1;
-      k += 1; // the duration
-    } else {
-      while (k < w.length && (w[k].text.startsWith('-') || (name === 'env' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[k].text)))) {
-        if (name === 'sudo' && /^-[A-Za-z]+$/.test(w[k].text)) {
-          // Letters up to the first one that takes an argument are flags; the rest is its argument.
-          const letters = [...w[k].text.slice(1)];
-          const flags = letters.slice(0, letters.findIndex((l) => withArg.has(`-${l}`)) + 1 || undefined);
-          if (flags.some((l) => l === 'i' || l === 's')) return { words: [{ text: 'sudo-shell' }], assignments };
-          if (flags.some((l) => 'lvV'.includes(l))) return { words: [], assignments };
-        }
-        if (name === 'env' && /^[A-Za-z_]/.test(w[k].text)) { const [ek, ...ev] = w[k].text.split('='); assignments[ek] = ev.join('='); }
-        const opt = w[k].text;
-        k += optionWords(opt, withArg);
-      }
-    }
-    w = w.slice(k);
+    const { at, shell } = wrapperEnd(name, w, assignments);
+    if (shell) return { words: [{ text: 'sudo-shell' }], assignments };
+    w = w.slice(at);
   }
   return { words: w, assignments };
+}
+
+// The script a shell runs with -c (bash -lc, sh -ec, bash -o pipefail -c). Callers pass only the
+// words after the shell's own name, so another tool's -c (docker's context flag) is never read.
+function shellScript(texts) {
+  const ci = texts.findIndex((t) => /^-[a-z]*c[a-z]*$/.test(t));
+  return ci >= 0 && ci + 1 < texts.length ? texts[ci + 1] : null;
 }
 
 function judgeSegment(seg, ctx, v) {
@@ -355,10 +400,10 @@ function judgeSegment(seg, ctx, v) {
     const p = r.op === '<<<' ? null : toPath(r.target, env, cwd);
     if (r.op === '<<<') seg.herestring = r.target.text;
     else if (r.op === '<') {
-      const hit = p && secretHit(p, env); if (hit) v.add('secret', `reads secret path ${p} (${hit}) through a redirect`);
+      const hit = p && secretHit(p, env); if (hit) v.add(`reads secret path ${p} (${hit}) through a redirect`);
     } else if (p && ctx.hostRules && (r.op === '>' || r.op === '>|')) {
       const root = underData(p, env);
-      if (root && relate(p, root) === 'inside') v.add('data', `overwrites ${p} under production data root ${root}`);
+      if (root && relate(p, root) === 'inside') v.add(`overwrites ${p} under production data root ${root}`);
     }
   }
   if (!words.length) return;
@@ -367,11 +412,11 @@ function judgeSegment(seg, ctx, v) {
   const args = words.slice(1);
   const texts = args.map((a) => a.text);
 
-  if (cmd === 'sudo-shell') { v.add('host', 'opens a root shell through sudo, whose commands the hook cannot read'); return; }
+  if (cmd === 'sudo-shell') { v.add('opens a root shell through sudo, whose commands the hook cannot read'); return; }
 
   if (SHELLS.has(cmd)) {
-    const ci = texts.findIndex((t) => /^-[a-z]*c[a-z]*$/.test(t));
-    if (ci >= 0 && args[ci + 1]) judgeText(args[ci + 1].text, ctx, v);
+    const script = shellScript(texts);
+    if (script != null) judgeText(script, ctx, v);
     else if (seg.heredoc != null) judgeText(seg.heredoc, ctx, v);
     else if (seg.herestring != null) judgeText(seg.herestring, ctx, v);
     return;
@@ -382,17 +427,20 @@ function judgeSegment(seg, ctx, v) {
     if (p) ctx.cwd = p;
     return;
   }
-  const flags = INTERPRETERS[cmd] ?? INTERPRETERS[cmd.replace(/[0-9.]+$/, '')];
-  if (flags) {
-    const fi = texts.findIndex((t) => flags.includes(t) || (/^-[a-zA-Z]{2,}$/.test(t) && flags.includes(`-${t.slice(-1)}`)));
-    const script = fi >= 0 ? args[fi + 1]?.text : (seg.heredoc ?? null);
-    if (script) judgeScript(script, ctx, v);
+  const key = Object.hasOwn(INTERPRETERS, cmd) ? cmd : cmd.replace(/[0-9.]+$/, '');
+  const lang = Object.hasOwn(INTERPRETERS, key) ? INTERPRETERS[key] : null;
+  if (lang) {
+    const scripts = interpreterScripts(texts, lang);
+    if (!scripts.length && seg.heredoc != null) scripts.push(seg.heredoc);
+    for (const script of scripts) judgeScript(script, ctx, v);
     return;
   }
   if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules });
 
   judgeHost(cmd, args, texts, v, ctx.hostRules);
-  judgePaths(cmd, args, texts, seg, env, cwd, v, ctx.hostRules);
+  // Production data lives on the VPS, not on a PC.
+  if (ctx.hostRules) judgeData(cmd, args, texts, env, cwd, v);
+  judgePaths(cmd, args, texts, env, cwd, v);
 }
 
 function judgeHost(cmd, args, texts, v, hostRules) {
@@ -400,48 +448,74 @@ function judgeHost(cmd, args, texts, v, hostRules) {
   if (cmd === 'sops') {
     const decode = texts.some((t) => ['-d', '--decrypt', 'decrypt', 'exec-env', 'exec-file', '--extract'].includes(t) || /^-[a-z]*d[a-z]*$/.test(t));
     const files = plain.filter((t) => /(^|\/)secrets\/|\.sops(\.|$)|lifekit(-gateway)?\.env/.test(t));
-    if (decode && files.length) v.add('secret', `sops decodes ${files[0]}`);
+    if (decode && files.length) v.add(`sops decodes ${files[0]}`);
     return;
   }
   if (!hostRules) return;
   if (cmd === 'systemctl') {
     if (texts.includes('--user')) return;
     const verb = plain[0];
-    if (POLICY.restartVerbs.includes(verb)) v.add('host', `systemctl ${verb} ${plain.slice(1).join(' ')}`.trim() + ' changes a host unit');
-    else if (POLICY.powerVerbs.includes(verb)) v.add('host', `systemctl ${verb} takes the host down`);
+    if (POLICY.restartVerbs.includes(verb)) v.add(`systemctl ${verb} ${plain.slice(1).join(' ')}`.trim() + ' changes a host unit');
+    else if (POLICY.powerVerbs.includes(verb)) v.add(`systemctl ${verb} takes the host down`);
   } else if (cmd === 'service' && plain.length >= 2 && POLICY.restartVerbs.includes(plain[1])) {
-    v.add('host', `service ${plain[0]} ${plain[1]} changes a host service`);
+    v.add(`service ${plain[0]} ${plain[1]} changes a host service`);
   } else if (['reboot', 'shutdown', 'poweroff', 'halt'].includes(cmd) && !texts.includes('-c') && !texts.includes('--help')) {
-    v.add('host', `${cmd} takes the host down`);
+    v.add(`${cmd} takes the host down`);
   } else if (/^mkfs(\.|$)/.test(cmd)) {
-    v.add('host', `${cmd} formats a device`);
+    v.add(`${cmd} formats a device`);
   } else if (cmd === 'dd' && texts.some((t) => /^of=\/dev\//.test(t))) {
-    v.add('host', 'dd writes to a device');
+    v.add('dd writes to a device');
   } else if (cmd === 'tailscale' && ['serve', 'funnel', 'down', 'logout', 'up', 'set'].includes(plain[0]) && !plain.includes('status')) {
-    v.add('host', `tailscale ${plain[0]} changes the host's tailnet access`);
+    v.add(`tailscale ${plain[0]} changes the host's tailnet access`);
   }
 }
 
-// `docker exec C env`, `printenv`, or `sh -c 'env | ...'`: prints every secret the container holds.
-function execDumpsEnv(args, flavor) {
-  const withArg = new Set(['-e', '--env', '-u', '--user', '-w', '--workdir', '--env-file', '--index']);
-  const texts = args.map((a) => a.text);
-  const at = texts.findIndex((t) => t === 'exec');
-  const pos = [];
-  for (let i = at + 1; i < texts.length; i++) {
-    if (texts[i].startsWith('-')) { if (withArg.has(texts[i])) i++; } else pos.push(texts[i]);
+// The program texts an interpreter's options hand it. A script option's text is the rest of its
+// word or the next word; when the rest is not empty the next word is read as well, because node
+// takes `-pe` as two options where perl and python take `-e'...'` as attached text.
+function interpreterScripts(texts, lang) {
+  const scripts = [];
+  for (let k = 0; k < texts.length; k++) {
+    if (!texts[k].startsWith('-') || texts[k] === '-') continue;
+    const { letters, arg, used } = readOption(texts, k, lang);
+    const last = letters.at(-1);
+    if (last && lang.script.includes(last)) {
+      if (arg) scripts.push(arg);
+      if (used === 1 && texts[k + 1] != null) { scripts.push(texts[k + 1]); continue; }
+    }
+    k += used - 1;
   }
-  void flavor;
-  const [, first, ...tail] = pos;
-  if (!first) return false;
-  const name = base(first);
+  return scripts;
+}
+
+// The command `docker exec` and `docker compose exec` run: the words after exec's own options and
+// the container or service. Docker reads no options of its own after that name.
+function execCommand(after) {
+  const texts = after.map((w) => w.text);
+  let k = 0;
+  while (k < texts.length && texts[k].startsWith('-')) k += readOption(texts, k, DOCKER_EXEC).used;
+  return after.slice(k + 1);
+}
+
+// Whether a command prints its whole environment, which holds a container's secrets: printenv,
+// env with no command after its options and NAME=value words, or a shell script that runs either.
+function dumpsEnv(words) {
+  if (!words.length) return false;
+  const name = base(words[0].text);
   if (name === 'printenv') return true;
-  if (name === 'env') return !tail.some((t) => !t.startsWith('-'));
+  if (name === 'env') {
+    const { at } = wrapperEnd('env', words, {});
+    return at >= words.length || dumpsEnv(words.slice(at));
+  }
   if (SHELLS.has(name)) {
-    const ci = texts.findIndex((t) => /^-[a-z]*c$/.test(t));
-    return ci >= 0 && /(^|[;&|\s(`])(env|printenv)\s*($|[;&|>)`])/.test(texts[ci + 1] ?? '');
+    const script = shellScript(words.slice(1).map((w) => w.text));
+    return script != null && scriptDumpsEnv(script);
   }
   return false;
+}
+
+function scriptDumpsEnv(text) {
+  return parseShell(text).some((seg) => dumpsEnv(seg.words) || seg.nested.some(scriptDumpsEnv));
 }
 
 function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules }) {
@@ -450,7 +524,7 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules }) {
   // Global options before the subcommand.
   let k = 0; let project = null; let flagDaemon = null;
   const globalWithArg = new Set(['-H', '--host', '-c', '--context', '--config', '-l', '--log-level', '-p', '--project-name', '-f', '--file', '--profile', '--env-file', '--project-directory']);
-  const sub = [];
+  const sub = []; const subAt = [];
   while (k < texts.length) {
     const t = texts[k];
     if (t.startsWith('-')) {
@@ -459,7 +533,7 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules }) {
       if (t === '-p' || t === '--project-name') project = texts[k + 1]; else if (t.startsWith('--project-name=')) project = t.split('=')[1];
       k += globalWithArg.has(t) ? 2 : 1; continue;
     }
-    sub.push(t); k++;
+    sub.push(t); subAt.push(k); k++;
   }
   const isCompose = cmd === 'docker-compose' || sub[0] === 'compose';
   const verbs = cmd === 'docker-compose' ? sub : (sub[0] === 'compose' ? sub.slice(1) : sub);
@@ -468,35 +542,36 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules }) {
   const where = flagDaemon ?? daemon;
   if (where === 'isolated') return;
   const prod = where === 'remote' || hostRules;
-  const verb0 = isCompose ? verbs[0] : (verbs[0] === 'container' ? verbs[1] : verbs[0]);
-  if (verb0 === 'exec' && execDumpsEnv(args, isCompose ? 'compose' : 'docker')) v.add('secret', 'docker exec prints the container\'s environment, which holds its secrets');
+  const vi = cmd !== 'docker-compose' && (sub[0] === 'compose' || sub[0] === 'container') ? 1 : 0;
+  const verb0 = sub[vi];
+  if (verb0 === 'exec' && dumpsEnv(execCommand(args.slice(subAt[vi] + 1)))) v.add('docker exec prints the container\'s environment, which holds its secrets');
   if (['run', 'create'].includes(verb0)) {
     // Handing a secret path (or a directory holding one) to a container is a read of it.
-    for (const a of args) for (const p of argPaths(a, env, cwd)) { const hit = secretHit(p, env, { recursive: true }); if (hit) v.add('secret', `mounts ${p}, which holds secret path ${hit}, into a container`); }
+    for (const a of args) for (const p of argPaths(a, env, cwd)) { const hit = secretHit(p, env, { recursive: true }); if (hit) v.add(`mounts ${p}, which holds secret path ${hit}, into a container`); }
   }
   if (!prod) return;
   if (isCompose) {
     if (['up', 'down', 'stop', 'restart', 'rm', 'kill'].includes(verbs[0]) && !(project && scratch(project))) {
-      v.add('host', `docker compose ${verbs[0]} changes the containers of a compose project${project ? ` (${project})` : ''}`);
+      v.add(`docker compose ${verbs[0]} changes the containers of a compose project${project ? ` (${project})` : ''}`);
     }
-    if (verbs[0] === 'down' && texts.some((t) => t === '-v' || t === '--volumes') && !(project && scratch(project))) v.add('data', 'docker compose down -v deletes the project\'s volumes');
+    if (verbs[0] === 'down' && texts.some((t) => t === '-v' || t === '--volumes') && !(project && scratch(project))) v.add('docker compose down -v deletes the project\'s volumes');
     return;
   }
   if (verbs[0] === 'volume' && ['rm', 'remove', 'prune'].includes(verbs[1])) {
     const names = rest(2);
     const dynamic = args.some((a) => a.dynamic);
     if (verbs[1] === 'prune' || dynamic || !names.length || names.some((n) => !POLICY.cacheVolumes.some((g) => fnmatch(g, n)))) {
-      v.add('data', `docker volume ${verbs[1]} ${names.join(' ')}`.trim() + ' deletes a volume outside the cache volumes');
+      v.add(`docker volume ${verbs[1]} ${names.join(' ')}`.trim() + ' deletes a volume outside the cache volumes');
     }
     return;
   }
-  if (verbs[0] === 'system' && verbs[1] === 'prune' && texts.some((t) => t === '--volumes')) { v.add('data', 'docker system prune --volumes deletes unused volumes'); return; }
+  if (verbs[0] === 'system' && verbs[1] === 'prune' && texts.some((t) => t === '--volumes')) { v.add('docker system prune --volumes deletes unused volumes'); return; }
   const cverb = verbs[0] === 'container' ? verbs[1] : verbs[0];
   if (['stop', 'restart', 'rm', 'kill'].includes(cverb)) {
     const skip = verbs[0] === 'container' ? 2 : 1;
     const names = rest(skip);
     const dynamic = args.some((a) => a.dynamic);
-    if (dynamic || !names.length || names.some((n) => !scratch(n))) v.add('host', `docker ${cverb} ${names.join(' ')}`.trim() + ' stops or removes a container');
+    if (dynamic || !names.length || names.some((n) => !scratch(n))) v.add(`docker ${cverb} ${names.join(' ')}`.trim() + ' stops or removes a container');
   }
 }
 
@@ -509,29 +584,31 @@ function underData(p, env) {
   return null;
 }
 
-function judgePaths(cmd, args, texts, seg, env, cwd, v, hostRules) {
-  const recursiveFlag = hasShort(args, 'rRa') || hasLong(args, '--recursive', '--archive', '--dereference-recursive');
+const recursiveFlag = (args) => hasShort(args, 'rRa') || hasLong(args, '--recursive', '--archive', '--dereference-recursive');
 
-  // Production data: rm -r, mv, truncation.
+// Production data: rm -r, mv, truncation.
+function judgeData(cmd, args, texts, env, cwd, v) {
   const dataTargets = () => args.filter((a) => !a.text.startsWith('-')).map((a) => toPath(a, env, cwd)).filter(Boolean);
-  if (!hostRules) { /* production data lives on the VPS, not on a PC */ } else if (cmd === 'rm' && recursiveFlag) {
-    for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add('data', `rm -r ${p} deletes production data under ${r}`); }
+  if (cmd === 'rm' && recursiveFlag(args)) {
+    for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add(`rm -r ${p} deletes production data under ${r}`); }
   } else if (cmd === 'mv') {
     const targetDir = texts.findIndex((t) => t === '-t' || t === '--target-directory');
     const srcs = dataTargets().slice(0, targetDir >= 0 ? undefined : -1);
-    for (const p of srcs) { const r = underData(p, env); if (r) v.add('data', `mv moves production data ${p} out of ${r}`); }
+    for (const p of srcs) { const r = underData(p, env); if (r) v.add(`mv moves production data ${p} out of ${r}`); }
   } else if (cmd === 'truncate' || cmd === 'shred' || cmd === 'unlink') {
-    for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add('data', `${cmd} destroys production data ${p} under ${r}`); }
+    for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add(`${cmd} destroys production data ${p} under ${r}`); }
   } else if (cmd === 'dd') {
-    for (const a of args) { const m = /^of=(.+)$/.exec(a.text); const p = m && toPath({ text: m[1], dynamic: a.dynamic }, env, cwd); const r = p && underData(p, env); if (r) v.add('data', `dd overwrites ${p} under ${r}`); }
+    for (const a of args) { const m = /^of=(.+)$/.exec(a.text); const p = m && toPath({ text: m[1], dynamic: a.dynamic }, env, cwd); const r = p && underData(p, env); if (r) v.add(`dd overwrites ${p} under ${r}`); }
   } else if (cmd === 'tee' && !hasShort(args, 'a')) {
-    for (const p of dataTargets()) { const r = underData(p, env); if (r && relate(p, r) === 'inside') v.add('data', `tee overwrites ${p} under ${r}`); }
+    for (const p of dataTargets()) { const r = underData(p, env); if (r && relate(p, r) === 'inside') v.add(`tee overwrites ${p} under ${r}`); }
   } else if (cmd === 'find' && (texts.includes('-delete') || texts.includes('-exec') || texts.includes('-execdir'))) {
     const execRm = texts.some((t, k) => (t === '-exec' || t === '-execdir') && ['rm', 'shred', 'unlink'].includes(base(texts[k + 1] ?? '')));
-    if (texts.includes('-delete') || execRm) for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add('data', `find -delete or -exec rm under ${p} deletes production data under ${r}`); }
+    if (texts.includes('-delete') || execRm) for (const p of dataTargets()) { const r = underData(p, env); if (r) v.add(`find -delete or -exec rm under ${p} deletes production data under ${r}`); }
   }
+}
 
-  // Secrets: any argument that resolves into a secret path, unless the command only names it.
+// Secrets: any argument that resolves into a secret path, unless the command only names it.
+function judgePaths(cmd, args, texts, env, cwd, v) {
   const findExec = cmd === 'find' && (texts.includes('-exec') || texts.includes('-execdir'));
   if (POLICY.nameOnly.includes(cmd) && !findExec) return;
   if (cmd === 'ssh-keygen' && (hasShort(args, 'ly'))) return;
@@ -539,19 +616,17 @@ function judgePaths(cmd, args, texts, seg, env, cwd, v, hostRules) {
     if (hasShort(args, 'lLcq') || hasLong(args, '--files-with-matches', '--files-without-match', '--count', '--quiet')) return;
   }
   const recursive = POLICY.recursiveTools.includes(cmd)
-    || (['cp', 'grep', 'egrep', 'fgrep', 'scp', 'chmod', 'chown'].includes(cmd) && recursiveFlag && cmd !== 'chmod' && cmd !== 'chown')
+    || (['cp', 'grep', 'egrep', 'fgrep', 'scp'].includes(cmd) && recursiveFlag(args))
     || (cmd === 'find' && (texts.includes('-exec') || texts.includes('-execdir')))
     || (cmd === 'grep' && hasLong(args, '--directories=recurse'));
   const sshLike = ['ssh', 'scp', 'sftp'].includes(cmd);
   for (let i = 0; i < args.length; i++) {
     if (sshLike && texts[i - 1] === '-i') continue;
-    if (cmd === 'find' && args[i].text.startsWith('-') && !['-exec', '-execdir'].includes(args[i].text)) { /* option */ }
     for (const p of argPaths(args[i], env, cwd)) {
       const hit = secretHit(p, env, { recursive });
-      if (hit) { v.add('secret', `${cmd} reads secret path ${p} (${hit})`); }
+      if (hit) { v.add(`${cmd} reads secret path ${p} (${hit})`); }
     }
   }
-  void seg;
 }
 
 // Judges the commands a script visibly runs and the paths it names.
@@ -565,7 +640,7 @@ function judgeScript(script, ctx, v) {
       if (!piece.startsWith('/') && !piece.startsWith('~')) continue;
       const p = makeEnvPath(piece, ctx.env);
       const hit = secretHit(p, ctx.env, { recursive: false });
-      if (hit) v.add('secret', `a script names secret path ${p} (${hit})`);
+      if (hit) v.add(`a script names secret path ${p} (${hit})`);
     }
     judgeText(lit, ctx, v);
   }
@@ -577,14 +652,11 @@ function makeEnvPath(piece, env) { return norm(piece.replace(/^~(?=\/|$)/, env.h
 export function judgeText(text, ctx, v) {
   if ((ctx.depth = (ctx.depth ?? 0) + 1) > 8) return;
   const sub = { ...ctx, cwd: ctx.cwd, assignments: { ...ctx.assignments } };
-  const owned = [];
   for (const seg of parseShell(text)) {
-    owned.push(seg);
     for (const n of seg.nested) judgeText(n, sub, v);
     judgeSegment(seg, sub, v);
   }
   ctx.depth -= 1;
-  return owned;
 }
 
 // ---------- hook entry ----------
@@ -594,21 +666,21 @@ export function evaluate(input, { home = os.homedir(), platform = process.platfo
   const ti = input.tool_input ?? {};
   const cwd = input.cwd || process.cwd();
   const env = makeEnv(home, cwd);
-  const v = new Verdict();
+  const v = new Set();
   const ctx = { env, cwd: env.cwd, assignments: {}, daemon: daemonOf(process.env.DOCKER_HOST), hostRules: platform !== 'win32', depth: 0 };
   if (tool === 'Bash' && typeof ti.command === 'string') judgeText(ti.command, ctx, v);
   else if (tool === 'Read' || tool === 'NotebookRead') {
     const p = ti.file_path ?? ti.notebook_path;
-    if (typeof p === 'string') { const abs = toPath({ text: p, dynamic: false }, env, env.cwd); const hit = abs && secretHit(abs, env); if (hit) v.add('secret', `the Read tool reads secret path ${abs} (${hit})`); }
+    if (typeof p === 'string') { const abs = toPath({ text: p, dynamic: false }, env, env.cwd); const hit = abs && secretHit(abs, env); if (hit) v.add(`the Read tool reads secret path ${abs} (${hit})`); }
   } else if (tool === 'Grep') {
-    if (typeof ti.path === 'string') { const abs = toPath({ text: ti.path, dynamic: false }, env, env.cwd); const hit = abs && secretHit(abs, env, { recursive: true }); if (hit) v.add('secret', `the Grep tool searches ${abs}, which holds secret path ${hit}`); }
+    if (typeof ti.path === 'string') { const abs = toPath({ text: ti.path, dynamic: false }, env, env.cwd); const hit = abs && secretHit(abs, env, { recursive: true }); if (hit) v.add(`the Grep tool searches ${abs}, which holds secret path ${hit}`); }
   }
-  return v.items;
+  return [...v];
 }
 
 export function answer(items) {
   if (!items.length) return null;
-  const why = items.map((x) => x.reason).join('; ');
+  const why = items.join('; ');
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',

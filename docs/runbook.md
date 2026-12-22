@@ -5533,9 +5533,11 @@ It asks on:
   `*-rehearsal*`, `*-test-*`, or the daemon is another unix socket than `/var/run/docker.sock`
   and `/run/docker.sock`), `systemctl stop|restart|disable|mask|kill|isolate|rescue|emergency|
   suspend|hibernate`, `reboot`, `shutdown`, `mkfs`, `dd of=/dev/...`, `tailscale serve`,
-  `funnel`, `down`, `logout`, `up` and `set`, and `sudo -i`. `docker compose up` asks because
-  `compose/docker-compose.yml` has no `name:`: from any checkout it recreates the production
-  project. A `docker exec` that prints the container's environment (`env`, `printenv`) asks too.
+  `funnel`, `down`, `logout`, `up` and `set`, and a shell through `sudo -i` or `-s` (`--login`,
+  `--shell`). `docker compose up` asks because `compose/docker-compose.yml` has no `name:`: from
+  any checkout it recreates the production project. A `docker exec` that prints the container's
+  environment asks too: `printenv`, or `env` with no command after its options and `NAME=value`
+  words, run directly or in a shell's `-c` script.
 - **Secret read:** reading, copying or decoding `/srv/lifekit-secrets`, `~/.config/sops`,
   `~/.ssh` (not `*.pub`, `known_hosts`), `~/.config/lifekit`, `~/.claude/.credentials.json`,
   `/etc/shadow`, `/etc/gshadow`, `/root/.ssh`, `/proc/*/environ`, `/srv/openclaw/secret-key`,
@@ -5553,13 +5555,17 @@ unmerged code is stopped.
 
 Commands are split the way the shell splits them: `bash -c`, `eval`, `$(...)`, heredocs and
 here-strings fed to a shell, and the commands an inline `python3 -c` or `node -e` script
-visibly runs. The lists are the `POLICY` object at the top of the script.
+visibly runs. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of
+the interpreters are read from each tool's own option table, long forms and clusters included, so
+`sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. The
+lists are the `POLICY` object at the top of the script.
 
 **It stops mistakes, not a determined agent.** The crewmate account has passwordless sudo and
 the hook reads only the command text. A script it writes to disk and runs, a variable built
-from pieces, an encoded payload or a tool the hook does not match walks past it. A crewmate
-that means to get around it can. The consent card guards against the careless
-`docker volume rm` or the `cat` of a key file, which is what the fleet's own logs show.
+from pieces, an encoded payload, an abbreviated long option (`sudo --sh`) or a tool the hook
+does not match walks past it. A crewmate that means to get around it can. The consent card
+guards against the careless `docker volume rm` or the `cat` of a key file, which is what the
+fleet's own logs show.
 
 **Why a script, not destructive_command_guard.** It was evaluated first
 (github.com/Dicklesworthstone/destructive_command_guard, v0.18.1). It can answer `ask` per
