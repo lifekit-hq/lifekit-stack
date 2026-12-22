@@ -647,7 +647,7 @@ agent to take it from a returned `appUrl`.
 **The ledger-pulse gate.** The row is gated by a trigger script, so a run with nothing to do costs
 no model turn (the token-cost audit, `docs/token-cost-audit.md`: about 0.44 USD a run, most runs ending in
 `NO_REPLY`). `scripts/finance-pulse-gate/gate.js` is stored in the row and runs
-`pulse_gate.py check` in the gateway; that read-only check calls two finance-sentry MCP tools, plus the payday line's one below,
+`pulse_gate.py check` in the gateway; that read-only check calls two finance-sentry MCP tools, plus the payday line's two below,
 (`get_pending_companion_events` with held events included, `get_sync_health`) with the gateway's
 `FINANCE_SENTRY_MCP_TOKEN`, and acknowledges or records nothing. It wakes the agent when the run starts at
 or before 09:22 Europe/Dublin (the checklist's coverage-memo step, and the Sunday weekly digest), when any
@@ -659,10 +659,12 @@ unchanged: the checklist is still its whole task list. A wake also carries the o
 line in the wake reason and never fails the gate.
 
 **The payday line.** On the morning slot of the month's last working day (weekends counted, holidays not), the
-check also calls `get_cashflow_report` and adds `payday: Cash buffer: ...` to its wake reasons; the checklist's
-step 8 sends it with any call parked until payday. The target is 3 times the median outflow of the last three
-complete months with no coverage gap: all outflow, since finance-sentry has no essential split, and no progress,
-since it reports no savings balance. To print the line by hand on any day:
+check also calls `get_cashflow_report` and `get_account_summary` and adds `payday: Cash buffer: ...` to its wake
+reasons; the checklist's step 8 sends it with any call parked until payday. The target is 3 times the median
+`essentialOutflow` of the last three complete months with no coverage gap, a floor, since finance-sentry counts a
+recurring cost it has not detected as other outflow. Progress is the balance of each bank account whose
+`accountType` is `savings`, with its share of the target only when every such balance is in USD. To print the line
+by hand on any day:
 `docker exec openclaw-openclaw-gateway-1 python3 /home/node/.openclaw/gates/ledger-pulse/pulse_gate.py payday`.
 `scripts/ensure-finance-pulse.sh` installs the two
 gate files to `/srv/openclaw/config/gates/ledger-pulse/` and sets the row's `--trigger-script`, only when

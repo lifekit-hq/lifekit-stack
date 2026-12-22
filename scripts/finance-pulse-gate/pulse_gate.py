@@ -52,8 +52,12 @@ MORNING_CUTOFF = (9, 22)  # the checklist's "at or before 09:22 Europe/Dublin"
 STALE_AFTER = timedelta(hours=24)
 HELD_REASON = "ledger-pulse gate check"
 TIMEOUT = 20
-# The vault's finance page: an off-book buffer of this many months of outflow.
+# The vault's finance page: an off-book buffer of this many months of essential
+# outflow.
 BUFFER_MONTHS = 3
+# finance-sentry's accountType for a savings account (TrueLayer SAVINGS and
+# Monobank savings both map to it).
+SAVINGS_TYPE = "savings"
 # finance-sentry's default window is 6 months, too short to keep BUFFER_MONTHS
 # complete ones once a sync gap has marked the recent months.
 HISTORY = timedelta(days=366)
@@ -209,6 +213,25 @@ def last_working_day(at: datetime) -> bool:
     return day == last
 
 
+def savings_accounts() -> list[tuple[str, float, str]]:
+    """(currency, balance, label) for each bank account finance-sentry types as savings."""
+    value = call_tool("get_account_summary", {})
+    if not isinstance(value, list):
+        raise Fault("get_account_summary answered in an unknown shape")
+    try:
+        found = []
+        for entry in value:
+            if str(entry.get("accountType") or "").lower() != SAVINGS_TYPE:
+                continue
+            label = str(entry["name"])
+            if entry.get("accountNumberLast4"):
+                label += f" ...{entry['accountNumberLast4']}"
+            found.append((str(entry["currency"]), float(entry["balance"]), label))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise Fault("get_account_summary answered in an unknown shape") from exc
+    return found
+
+
 def payday_line(at: datetime) -> str:
     today = at.astimezone(TZ).date()
     value = call_tool(
@@ -219,7 +242,7 @@ def payday_line(at: datetime) -> str:
     try:
         # A month with a coverage gap is missing spend, not a cheap month.
         full = sorted(
-            (str(m["period"]), float(m["outflow"]))
+            (str(m["period"]), float(m["essentialOutflow"]))
             for m in value
             if not m["coverageGap"] and str(m["period"]) < today.isoformat()[:7]
         )[-BUFFER_MONTHS:]
@@ -228,20 +251,32 @@ def payday_line(at: datetime) -> str:
         )
     except (KeyError, TypeError, ValueError, IndexError) as exc:
         raise Fault("get_cashflow_report answered in an unknown shape") from exc
+    total = None
     if len(full) < BUFFER_MONTHS:
         target = (
             f"no target yet, {len(full)} of {BUFFER_MONTHS} complete months "
             "of spend in finance-sentry"
         )
     else:
-        total = BUFFER_MONTHS * statistics.median(outflow for _, outflow in full)
+        total = BUFFER_MONTHS * statistics.median(essential for _, essential in full)
         target = (
             f"target about USD {total:,.0f} ({BUFFER_MONTHS} x median monthly "
-            f"outflow of {names}; all outflow, not only essential)"
+            f"essential outflow of {names}; a floor, as finance-sentry counts "
+            "only the recurring costs it has detected)"
         )
-    return (
-        f"Cash buffer: {target}. Progress: finance-sentry reports no savings balance."
+    savings = savings_accounts()
+    if not savings:
+        return (
+            f"Cash buffer: {target}. Progress: finance-sentry lists no savings account."
+        )
+    progress = " and ".join(
+        f"{currency} {balance:,.0f} in {label}" for currency, balance, label in savings
     )
+    # A share of the target only where no currency conversion is needed: the
+    # agent repeats the line and does no arithmetic of its own.
+    if total and all(currency == "USD" for currency, _, _ in savings):
+        progress += f", {sum(b for _, b, _ in savings) / total:.0%} of target"
+    return f"Cash buffer: {target}. Progress: {progress}."
 
 
 def check() -> list[str]:
