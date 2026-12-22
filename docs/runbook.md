@@ -5591,8 +5591,8 @@ only under the first mate's own home. The script is one dependency-free file in 
 **Install on lifekit-vps** (as the `denys` account, from a checkout of this repo):
 
 ```bash
-node scripts/guard/install.mjs --check   # reports; exit 1 when something is missing
-node scripts/guard/install.mjs           # copies the hook, adds one PreToolUse entry
+node scripts/guard/install.mjs --check   # reports; exit 1 when something is missing or executable
+node scripts/guard/install.mjs           # copies the hook (mode 0644), adds one PreToolUse entry
 ```
 
 The installer reads `~/.claude/settings.json`, adds the entry only when absent, keeps every
@@ -5622,7 +5622,15 @@ when that line shows.
 `node ~/.claude/hooks/lifekit-guard.mjs`: node is the only program it needs, the file
 names no shell syntax and reads home from `os.homedir()`. Infinitary has no per-computer
 switch: one Turn on in Settings, General, Hooks carries the hook to every computer that runs
-crew work, so check `where node` on the PC before anyone turns it on at all. A PC task that
+crew work, so check `where node` on the PC before anyone turns it on at all.
+The `~` in the command never reaches `cmd.exe`: Infinitary runs the kept copy's absolute path
+in its place. The PC runs that copy from the set Infinitary sends it. The set's fingerprint
+includes each file's executable bit, and Windows keeps none. An executable hook file makes the PC
+refuse the whole set, so every call the hook covers stops there with its copy missing. The
+installer therefore writes the hook 0644 and clears an executable bit an earlier install left;
+`--check` reports such a file as `executable`. After that change, turn the row on again, since the
+mode is part of what it approved. The home's journal (`journalctl --user | grep 'could not send
+the personal instructions'`) names a set the PC refused. A PC task that
 still runs after turning it on is the proof.
 On Windows only the secret-read rules and remote-daemon docker rules apply: production data
 and units are on the VPS, not on the PC.
