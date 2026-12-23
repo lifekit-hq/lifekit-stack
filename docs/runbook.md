@@ -5106,9 +5106,14 @@ resolves `claude-oauth-token` inside the production gateway (`docker exec` into 
 resolver the gateway's wrapper uses) and hands it to quota-axi as `CLAUDE_CODE_OAUTH_TOKEN`,
 with `CLAUDE_CONFIG_DIR` at an empty folder so no stored login is read. A one-year setup
 token has no usage scope, so quota-axi reads the quota with one bounded inference request
-(`--allow-claude-inference`) per hour; that request is the cost of the reading. If the token
-does not resolve, both sections fail and keep their files, and the staleness alert fires
-about two hours after the last good `claude_quota.prom` (the hourly threshold).
+(`--allow-claude-inference`) per hour; that request is the cost of the reading. The request
+starts Claude Code, which quota-axi finds only on `PATH`, so the collector puts the admin
+account's `~/.local/bin` (where Claude Code's native installer puts `claude`) on its `PATH`,
+beside nvm's bin directories for quota-axi itself: a systemd unit's `PATH` has neither. If the
+token does not resolve, or quota-axi fails (the journal line `quota-axi exited N: <error>`
+gives the error quota-axi reported), both sections fail and keep their files, and the
+staleness alert fires about two hours after the last good `claude_quota.prom` (the hourly
+threshold).
 
 One section failing does not stop the others: it keeps its previous file, the
 journal names it (`lifekit-gauges: section failed: <section> (exit N)`), and the
