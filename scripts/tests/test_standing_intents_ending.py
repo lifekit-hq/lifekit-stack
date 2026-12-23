@@ -106,3 +106,31 @@ def test_never_writes_to_the_store(tmp_path):
     assert run(tmp_path).returncode == 0
     assert kit.read_bytes() == before
     assert not list(kit.parent.glob("*-journal")) and not list(kit.parent.glob("*-wal"))
+
+
+def test_the_deploy_installs_it_in_kits_workspace_beside_the_watch_list(tmp_path):
+    # The Sunday review runs it from Kit's workspace, where Kit's exec allowlist
+    # names it (scripts/agents/manifest.yaml); watch.py must be in the gates folder.
+    state = tmp_path / "config"
+    (state / "agents/kit/workspace").mkdir(parents=True)
+    r = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1" && watch_list_install',
+            "-",
+            str(SCRIPT.parents[1] / "lib/deploy-common.sh"),
+        ],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "REPO_DIR": str(SCRIPT.parents[2]),
+            "OPENCLAW_CONFIG_DIR": str(state),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stderr
+    installed = state / "agents/kit/workspace/scripts/standing-intents-ending.py"
+    assert installed.read_bytes() == SCRIPT.read_bytes()
+    assert installed.stat().st_mode & 0o777 == 0o755
+    assert (state / "gates/watch-list/watch.py").exists()
