@@ -18,8 +18,8 @@ Firstmate runs in the Infinitary app. Every note goes to the app's Inbox, where 
    A handoff (Kit's AGENTS.md, "Anything else") sends `task: ` followed by his message verbatim; the prefix is the only thing added.
    A relayed ask (Kit's AGENTS.md: his reply to another agent's ask, his answer to a Needs-you card, or an edit to another agent's instructions) sends `task: ` followed by his words verbatim, then one line `> context: <the pending ask or card question> (repo: <repo>)`. Nothing else is added.
    A skill proposal (his ask needs a ClawHub skill that is not on the pinned list; Kit's AGENTS.md, "Links, repos and tools") is a relayed ask whose context line is `> context: proposed skill @owner/slug@version`; never install the skill.
-2. Write it with the Write tool to `/tmp/secondmate-relay/body.txt` (never through a shell echo/heredoc).
-3. Run `sh {baseDir}/relay.sh note /tmp/secondmate-relay/body.txt`. It takes no home word.
+2. Write it with the Write tool to `secondmate-relay/body.txt` in your workspace (never through a shell echo/heredoc).
+3. Run `sh {baseDir}/relay.sh note secondmate-relay/body.txt`, with that relative path (any other path asks the owner first). It takes no home word.
 4. Stdout is two JSON lines: first `kit-relay-received.v1` (`bytes`, `sha256` of what the host got), then the note result (`outcome`, `id`, `announced`). Show the result in one line:
    - `created`, announced true → "Sent to firstmate's Infinitary Inbox as <id>."
    - `created`, announced false → "In firstmate's Infinitary Inbox as <id>, but nothing there is set to pick it up yet."
@@ -32,8 +32,8 @@ A script (never his chat turn) may send a note with the envelope as flags: `rela
 ## Hold
 A held item is one he asks you to keep for later ("tomorrow", "after the trip", "on my go") that names a task for firstmate or another owner who is not you. Send it at the moment you hold it, on the same turn, so firstmate has it; never leave it only in your daily note, where no script reads it.
 A held item that is only a reminder to you (you will raise it with him, you will look again) is not sent: it stays in the daily note as a `for kit:` line (your AGENTS.md, "Daily notes").
-1. Write his words, unchanged, to `/tmp/secondmate-relay/held.txt` with the Write tool.
-2. Run `sh {baseDir}/relay.sh hold /tmp/secondmate-relay/held.txt --origin <where he said it, e.g. telegram 2026-11-25> --owner <who acts next: firstmate, devclaw, ...> --class <dev | ops | finance | life | unclear> --fingerprint <a short stable id for the item, the same words each time it comes up, e.g. coach-learnclaw-context> --acceptance <what done looks like, one line> --thread <the conversation it belongs to>`. All six are required. It is a note with source `kit-held`, so the output is the same three lines as a script's note.
+1. Write his words, unchanged, to `secondmate-relay/held.txt` in your workspace with the Write tool.
+2. Run `sh {baseDir}/relay.sh hold secondmate-relay/held.txt --origin <where he said it, e.g. telegram 2026-11-25> --owner <who acts next: firstmate, devclaw, ...> --class <dev | ops | finance | life | unclear> --fingerprint <a short stable id for the item, the same words each time it comes up, e.g. coach-learnclaw-context> --acceptance <what done looks like, one line> --thread <the conversation it belongs to>`. All six are required. It is a note with source `kit-held`, so the output is the same three lines as a script's note.
 3. Put `(shaping: <id>)`, with the receipt's `id`, at the end of the item's line in the daily note, and tell him in one line: state `submitted` → "Held for firstmate as <id>." `working` → "Already sent today as <id>."
 4. exit 65 with "reminder to Kit itself": keep it in the note as `for kit:`. Any other failure: say "Not held: <stderr line>." (Failures below), and write the item in the note without a `(shaping: ...)` mark.
 

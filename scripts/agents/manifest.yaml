@@ -64,17 +64,19 @@ agents:
     workspace: /home/node/.openclaw/agents/kit/workspace
     model: anthropic/claude-opus-5-5
     tools: defaults/agents/kit/agent.json
-    # Kit's exec asks the owner on Telegram for any command off this list. Two
+    # Kit's exec asks the owner on Telegram for any command off this list. Three
     # groups. First, every command its cron prompts run (scripts/cron/messages
     # plus the owner-edited ones, scripts/tests/fixtures/kit-cron-commands.txt):
-    # a cron run cannot be asked, so anything off the list is denied there. Each
-    # script is granted by its exact path with any arguments (an argument is
-    # data after OpenClaw's shell parse), never a folder, because Kit can write
-    # into its own skills and scripts folders and third-party skills install
-    # there; the seven files in Kit's workspace stay editable by Kit. Second, the
-    # routine reads of chat that stay in the agents' space (the owner's choice
-    # on review: summarize on a web address, ClawHub search, read-only gh), each
-    # by exact verb. An argument is data after OpenClaw's own shell parse.
+    # a cron run cannot be asked, so anything off the list is denied there.
+    # Second, every script of a skill Kit sees (its rows in
+    # scripts/skills/manifest.yaml; test_agents_reconcile fails on one with no
+    # grant). Each script is granted by its exact path, with any arguments
+    # unless its row pins them (an argument is data after OpenClaw's shell
+    # parse), never a folder, because Kit can write into its own skills and
+    # scripts folders and third-party skills install there; the nine files in
+    # Kit's workspace stay editable by Kit. Third, the routine reads of chat that stay in the agents' space (the
+    # owner's choice on review: summarize on a web address, ClawHub search,
+    # read-only gh), each by exact verb.
     exec_grants:
       - pattern: python3
         argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/standing-intents-ending\.py( .+)?$'
@@ -102,6 +104,18 @@ agents:
       # The Sunday review's health targets.
       - pattern: grep
         argPattern: '^kcal target\|protein target /home/node/memory/domains/health\.md$'
+      # The skill scripts no cron prompt runs. youtube-transcript is a managed
+      # skill, outside Kit's workspace.
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/transcript\.py( .+)?$'
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/video-eval/video\.py( .+)?$'
+      # The relay sends a file's bytes to the Infinitary Inbox, so only the two
+      # files its skill writes in Kit's workspace, never a path Kit is handed.
+      - pattern: sh
+        argPattern: >-
+          ^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/relay\.sh
+          (note secondmate-relay/body\.txt|hold secondmate-relay/held\.txt( .+)?|receipts( [A-Za-z0-9._:-]+)?)$
       # Routine reads in chat. A web address only: summarize of a local path would send a file to a provider.
       # The host needs a lowercase name ending in letters (a name in capitals
       # asks), so an IP literal in any notation, a single-label name (container,
@@ -118,6 +132,8 @@ agents:
         argPattern: '^(pr|issue) (list|view|status|checks|diff)( [A-Za-z0-9_.,:=/#@-]+)*$'
       - pattern: gh
         argPattern: '^(repo|run) (list|view)( [A-Za-z0-9_.,:=/#@-]+)*$'
+      - pattern: gh
+        argPattern: '^release (list|view)( [A-Za-z0-9_.,:=/#@-]+)*$'
       - pattern: gh
         argPattern: '^search (prs|issues|repos|code)( [A-Za-z0-9_.,:=/#@-]+)*$'
 

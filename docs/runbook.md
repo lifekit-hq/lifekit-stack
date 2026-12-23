@@ -388,17 +388,27 @@ the nine scheduled scripts, each by its exact path
 with any arguments (`python3` or `node` on one file, so a meal log with a JSON list and
 `needs_you.py list`, `open`, `close` and `reply` run unasked in chat too; an argument is data after
 OpenClaw's own shell parse, and a chained command or redirect is checked per segment or asks). A
-script Kit writes or edits elsewhere asks first; the seven files inside Kit's own workspace stay
+script Kit writes or edits elsewhere asks first; the nine files inside Kit's own workspace stay
 editable by Kit, which the allowlist cannot see),
 `openclaw cron runs <mail reader id> --limit 1 --sort desc --json` and the one `grep` of the health page,
-each with its exact arguments. Routine reads run unasked: `summarize` on a web address (a lowercase name ending in letters, so a host in capitals asks: an IP literal in any
+each with its exact arguments. Every script of a skill Kit sees (its rows in `scripts/skills/manifest.yaml`)
+runs unasked the same way: `transcript.py` of `youtube-transcript` and `video.py` of `video-eval` with any
+arguments, and the relay's `relay.sh` only on the two files its skill writes in Kit's workspace
+(`note secondmate-relay/body.txt`, `hold secondmate-relay/held.txt ...`, `receipts`), because it sends a
+file's bytes to the Inbox. The skills teach each command without a redirect or heredoc: the transcript
+comes back as the exec result (a long one shows its start and end and names OpenClaw's full-output file,
+which `read` opens), and a `video-eval` report is written to `intake-report.md` in the workspace and passed by
+that path. Routine reads run unasked: `summarize` on a web address (a lowercase name ending in letters, so a host in capitals asks: an IP literal in any
 notation, `localhost`, a `.internal` name such as `host.docker.internal` and a single-label host such as a container
 name ask; a public name that resolves to an internal address, or a public page that redirects to one, is not seen), `clawhub search`
-and read-only `gh` verbs (list, view, status, checks, diff, search); `gh api`, writes, merges and
+and read-only `gh` verbs (list, view, status, checks, diff, search, and `release list` and `view`); `gh api`, writes, merges and
 `clawhub install` still ask. Each prompt
 command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
 `scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
-traversal or off-list command matches one, or when a cron message carries a heredoc. `reconcile.py
+traversal or off-list command matches one, when a cron message carries a heredoc, when a file with an
+execute bit in a skill Kit sees has no grant for its shebang's interpreter, or when a command such a skill's
+`SKILL.md` teaches (a line or code span running `{baseDir}/<file>`) matches none. A skill that gains a
+script adds its grant in the same pull request. `reconcile.py
 apply` adds a missing grant with `openclaw approvals set --gateway --stdin` and only then patches
 Kit's `tools.exec`, so Kit never asks before its jobs are granted; `ensure-agents.sh` therefore is the
 one that switches Kit to `ask`, and a hand patch of `agent.json` ahead of it would leave Kit asking
@@ -425,11 +435,39 @@ after Allow once. Then run the digest once (`openclaw cron run <needs-you-digest
 Roll back in this order: (1) on the host, `openclaw config patch` Kit's `tools.exec` to
 `{"mode":"full"}` (dry-run first); (2) in a pull request, set `agent.json`'s `tools.exec.mode` to `full`,
 delete Kit's `exec_grants` (a row with grants and `full` fails the manifest check) and set
-`execApprovals.enabled` to `false`; (3) after the merge, remove Kit's `python3`, `node`, `openclaw`,
+`execApprovals.enabled` to `false`; (3) after the merge, remove Kit's `python3`, `node`, `sh`, `openclaw`,
 `gh`, `summarize`, `clawhub` and `grep` entries (`openclaw approvals allowlist remove --agent kit <pattern>`), or leave them
 unused. Reverting the pull request alone leaves Kit live on `ask`: the reverted reconciler never
 writes `tools.exec`. The whole order ran once on a scratch copy of the gateway state before the merge
 (Kit back to `full` and `off`).
+
+To take back single grants, revert the pull request that added them and then remove them live:
+`apply` adds a missing grant and never removes one, so a grant the manifest drops stays on the live
+allowlist, and `allowlist remove <pattern>` removes every row of that executable (all of Kit's `python3`
+grants). Drop only the rows by their `argPattern`, each one in single quotes with the value the manifest
+gives it (a folded `>-` value is its lines joined by one space), then check that `reconcile.py --check` still passes:
+
+```bash
+G=openclaw-openclaw-gateway-1
+F=$(mktemp)
+docker exec "$G" openclaw approvals get --json | python3 -c '
+import json, sys
+text, at = sys.stdin.read(), 0
+while "file" not in (got := json.JSONDecoder().raw_decode(text, text.index("{", at)))[0]:
+    at = got[1]
+doc = got[0]["file"]
+doc.pop("socket", None)
+kit = doc["agents"]["kit"]
+kit["allowlist"] = [r for r in kit["allowlist"] if r.get("argPattern") not in sys.argv[1:]]
+print(json.dumps(doc))
+' '<argPattern>' '<argPattern>' > "$F"
+docker exec -i "$G" openclaw approvals set --gateway --stdin < "$F" && rm "$F"
+```
+
+The read and the write run one after the other: piped into each other, the two CLI calls start together
+and the approvals store refuses one of them. This undo ran once on a scratch copy of the live approvals
+before the merge that added Kit's skill-script grants (with a local `set --stdin`, since no gateway runs
+there): the four rows that merge adds came off and the allowlist read the same as before.
 
 ### The diagnostics-prometheus plugin
 
