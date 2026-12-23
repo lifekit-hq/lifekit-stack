@@ -7,13 +7,11 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## lifekit-credential-expiry.service
 
-Runs `claude auth status --json` as each declared Claude home's user, once more under each
-`~/.claude-infinitary-*` folder Infinitary keeps for the admin account, and `cswap list --json` as
-the admin account, through `setpriv`; both print the sign-in end date and no token, and only
-`loginExpiresAt`, `accounts[].number`, `accounts[].disabled` are read. `cswap list` keeps a usage
-cache and lock and a log under its own state directory (a cache and a log, not stores; the sandbox
-grants the cache directory and the log file by name), and unlinks its migration flag in
-`~/.local/share`, which the sandbox makes an empty private tmpfs (issue 1021).
+Runs `claude auth status --json` once under each `~/.claude-infinitary-*` folder Infinitary keeps
+for the admin account, through `setpriv`; it prints the sign-in end date and no token, and only
+`loginExpiresAt` is read. The admin account's own Claude login and its claude-swap slots are no
+longer read (SCR-225): the unit names neither, and its sandbox grants no cswap path. The
+declared-date file is read from the installed copy.
 It also reads the root-owned copy of the repo's declared-dates file (`/usr/local/lib/lifekit/credential-fixed-dates.json`, installed from `fixed-dates.json`): dates and their sources for credentials no command can date, never a token.
 
 ### Writes

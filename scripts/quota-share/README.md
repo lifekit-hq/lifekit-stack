@@ -16,7 +16,8 @@ python3 scripts/quota-share/quota_share.py --json      # machine-readable
 ```
 
 Runs on the VPS as the `lifekit` (or `denys`) account. Needs `quota-axi` on
-`PATH`; reads the OpenClaw gateway's session logs directly if the account can
+`PATH` unless `QUOTA_AXI_REPORT` names a `quota-axi --full --json` reading, which the host
+gauge passes after its hourly read on the gateway's setup token (SCR-225); reads the OpenClaw gateway's session logs directly if the account can
 (`/home/lifekit/.claude/projects`), else falls back to `docker exec` into
 the gateway container of the `openclaw` compose project (found by its compose
 labels). Any of those being unavailable

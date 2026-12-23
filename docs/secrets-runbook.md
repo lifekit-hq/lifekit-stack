@@ -321,11 +321,10 @@ lifekit-vps are in a different state:
 - The lifekit-unrouted check's `claude -p` runs inside the gateway through
   `scripts/unrouted/gateway-claude.sh`, on the setup token, not on the admin account's
   login. The unit uses it once `install-unrouted.sh` has run on the host.
-- The admin account's login and its claude-swap slot end 2027-01-09. Renew them before
-  then, and again at each later end, while `lifekit-gauges.service` reads that login with
-  quota-axi. The captain chose on 2026-12-20 to keep renewing them. If the login lapses,
-  the `claude_quota_*` series and the claude-quota rules stop. Moving the quota read to
-  a sign-in that stays is a separate change.
+- The admin account's own Claude login and its claude-swap slots are retired. Nothing
+  reads them any more, and the expiry watch no longer names them. The quota gauge reads
+  the gateway's setup token instead (docs/runbook.md, "Host textfile gauges"), so the
+  `claude_quota_*` series and the claude-quota rules do not depend on that login.
 - The inline `anthropic:setup-token` in OpenClaw's shared store is handled
   separately.
 
@@ -494,8 +493,6 @@ textfile directory (both installed by `scripts/host-gauge/install-host-gauges.sh
 
 | Credential | `credential`, `home`, `slot` | How it is read | Warns |
 | --- | --- | --- | --- |
-| Admin account's Claude Code login | `claude-login`, the user, `""` | `claude auth status --json` as the user (`--home`) | 7 days ahead |
-| Admin account's claude-swap slots | `cswap-slot`, the user, the slot number | `cswap list --json` (`--cswap`). A slot cswap holds out of rotation shows no date and is skipped | 7 days ahead |
 | Infinitary's Claude sign-ins | `infinitary-login`, the user, the account id | `claude auth status --json` with `CLAUDE_CONFIG_DIR` set to each `~/.claude-infinitary-<account>` folder of the user (`--infinitary`). It reads the saved sign-in and renews nothing | 7 days ahead |
 | The gateway's Claude setup token | `setup-token`, `lifekit-stack/agents`, `""` | Declared in `fixed-dates.json` (below) | 30 days ahead |
 | OpenClaw's Anthropic auth profiles with an expiry | `openclaw-profile`, `openclaw`, the profile id | `openclaw models status --json` in the gateway | 30 days ahead |

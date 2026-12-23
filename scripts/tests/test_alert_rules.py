@@ -806,9 +806,9 @@ def test_quota_runway_alert_gates_on_the_limiting_windows_reset(series, fires):
 @pytest.mark.parametrize(
     ("file", "eval_time", "fires"),
     [
-        # 5-minute files go stale after 15 minutes
-        ("claude_quota.prom", "10m", False),
-        ("claude_quota.prom", "20m", True),
+        # the Claude quota file is hourly too (SCR-225: one inference read an hour)
+        ("claude_quota.prom", "100m", False),
+        ("claude_quota.prom", "130m", True),
         # the hourly share file is judged on its own cadence: three missed hourly runs
         ("claude_quota_share.prom", "20m", False),
         ("claude_quota_share.prom", "100m", False),

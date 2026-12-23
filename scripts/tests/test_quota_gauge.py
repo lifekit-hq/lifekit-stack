@@ -1,5 +1,6 @@
 """The quota and quota-share sections of scripts/host-gauge/lifekit-gauges.sh against a
-fake quota-axi / quota_share."""
+fake quota-axi, a fake gateway (docker) and a fake quota_share. The quota is read on
+the gateway's setup token, with one inference read and no admin login (issue SCR-225)."""
 
 from __future__ import annotations
 
@@ -41,16 +42,24 @@ def env(tmp_path):
     bindir, out = tmp_path / "bin", tmp_path / "out"
     bindir.mkdir()
     out.mkdir()
-    return (
-        {
-            **os.environ,
-            "HOME": str(tmp_path),
-            "PATH": f"{bindir}:{os.environ['PATH']}",
-            "FAKE_DIR": str(tmp_path),
-        },
+    (tmp_path / "quota.json").write_text(json.dumps(payload()))
+    e = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "FAKE_DIR": str(tmp_path),
+        "DOCKER": str(bindir / "docker"),
+    }
+    fake(bindir, "docker", FAKE_DOCKER)
+    # Records the token, the config folder and the arguments quota-axi was given.
+    fake(
         bindir,
-        out,
+        "quota-axi",
+        'printf \'%s\\n\' "$CLAUDE_CODE_OAUTH_TOKEN" "$CLAUDE_CONFIG_DIR" "$@" '
+        '> "$FAKE_DIR/quota-call.txt"\n'
+        'cat "$FAKE_DIR/quota.json"\n',
     )
+    return e, bindir, out
 
 
 def fake(bindir, name, body):
@@ -64,15 +73,51 @@ def prom(path):
     return [ln for ln in path.read_text().splitlines() if ln]
 
 
-def run_gauge(env, bindir, out, data):
+# The gateway answers the one lookup the quota read makes: the SOPS resolver for
+# claude-oauth-token. TOKEN_FAIL makes the resolver fail.
+FAKE_DOCKER = """#!/usr/bin/env bash
+case "$1" in
+  ps) echo 09e4c10841ca ;;
+  exec)
+    cat > /dev/null
+    [[ -z "${TOKEN_FAIL:-}" ]] || exit 1
+    echo '{"values":{"claude-oauth-token":"fake-setup-token"}}'
+    ;;
+esac
+"""
+
+
+def run_gauge(env, bindir, out, data, **extra):
     (Path(env["FAKE_DIR"]) / "quota.json").write_text(json.dumps(data))
-    fake(bindir, "quota-axi", 'cat "$FAKE_DIR/quota.json"\n')
     return subprocess.run(
         ["bash", str(COLLECTOR), "--only", "quota", str(out)],
-        env=env,
+        env={**env, **extra},
         capture_output=True,
         text=True,
     )
+
+
+def test_quota_is_read_on_the_setup_token_with_one_inference_and_no_admin_login(env):
+    e, bindir, out = env
+    assert run_gauge(e, bindir, out, payload()).returncode == 0
+    token, config_dir, *args = (
+        (Path(e["FAKE_DIR"]) / "quota-call.txt").read_text().splitlines()
+    )
+    assert token == "fake-setup-token"
+    assert config_dir != str(Path(e["HOME"]) / ".claude")
+    assert "--allow-claude-inference" in args
+    assert "--no-credential-refresh" in args
+    assert "fake-setup-token" not in args
+
+
+def test_an_unresolved_setup_token_keeps_the_previous_file_and_reads_nothing(env):
+    e, bindir, out = env
+    (out / "claude_quota.prom").write_text("old 1\n")
+    result = run_gauge(e, bindir, out, payload(), TOKEN_FAIL="1")
+    assert result.returncode == 1
+    assert "setup token did not resolve" in result.stderr
+    assert (out / "claude_quota.prom").read_text() == "old 1\n"
+    assert not (Path(e["FAKE_DIR"]) / "quota-call.txt").exists()
 
 
 def test_runway_metrics_exported(env):

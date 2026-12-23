@@ -688,16 +688,17 @@ groups:
               # Age of each textfile-collector file; every gauge that writes one (each
               # section of the lifekit-gauges collector - its failed section keeps its
               # old file - and the Ledger drift check) rewrites it every 5 minutes, so 15 minutes is
-              # three missed runs. The hourly files (quota share, Claude auth expiry, credential
-              # expiry, the capability gauge) are the
+              # three missed runs. The hourly files (the Claude quota and its share, Claude
+              # auth expiry, credential expiry, the capability gauge) are the
               # exception: their age has 6600s taken off, so the same 900 threshold means
               # three missed hourly runs.
               expr: >-
-                (time() - node_textfile_mtime_seconds{file!~".*(quota_share|auth_expiry|credential_expiry|lifekit_capability)\\.prom",
+                (time() - node_textfile_mtime_seconds{
+                file!~".*(claude_quota|quota_share|auth_expiry|credential_expiry|lifekit_capability)\\.prom",
                 file!~".*lifekit_openclaw_audit\\.prom"})
                 or
                 (time() - node_textfile_mtime_seconds{
-                file=~".*(quota_share|auth_expiry|credential_expiry|lifekit_capability|lifekit_openclaw_audit)\\.prom"}
+                file=~".*(claude_quota|quota_share|auth_expiry|credential_expiry|lifekit_capability|lifekit_openclaw_audit)\\.prom"}
                 - 6600)
               instant: true
               intervalMs: 1000
@@ -836,8 +837,9 @@ groups:
       # subscription serves every consumer on the box (the operator's sessions,
       # firstmate, all OpenClaw agents), and every other guard only
       # watches its own corner. scripts/host-gauge writes claude_quota_* from
-      # `quota-axi --json` through node-exporter's textfile collector every
-      # 5 minutes; the first two rules watch the weekly window itself, the third
+      # `quota-axi --json` through node-exporter's textfile collector once an hour
+      # (the reading runs on the gateway's setup token, which has no usage scope, so
+      # each read is one bounded inference request); the first two rules watch the weekly window itself, the third
       # (claude-quota-runway-short) the account-wide runway. No five-hour-window
       # rule on purpose.
       - uid: claude-quota-behind-pace
