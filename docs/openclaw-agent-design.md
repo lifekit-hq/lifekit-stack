@@ -112,6 +112,51 @@ The agent entry and its system-owned `skill-collection-review-devclaw` cron are 
 
 ---
 
+## North star: Grok Bot
+
+Grok Bot is the agent product in the Grok line (grok.com/product/bot, beta since August 2026). It is not the Grok chat on grok.com or the Grok apps. We aim our OpenClaw agents at its fifteen abilities as inspiration, follow OpenClaw's documentation for how to build each one, and state every documented limit and caveat here instead of claiming more than the agents do.
+
+**These ratings are for OpenClaw 2026.12.14 and are dated 2026-12-23.** They go stale when OpenClaw or the fleet changes. Re-rate a row when either does.
+
+States: **Reachable** runs on the box today. **Partly** runs in part, with the gap named in the row. **Out of reach** has no documented path on our setup. Maturity levels are OpenClaw's, from [the maturity taxonomy](https://docs.openclaw.ai/maturity/taxonomy). Team-only features of Grok Bot are not rated, because this stack serves one owner.
+
+| Grok Bot ability | Our state | Held by | OpenClaw docs that bound it | Documented caveat (maturity) | Open work |
+| --- | --- | --- | --- | --- | --- |
+| A computer with your sign-ins | Partly | kit | [Browser profiles](https://docs.openclaw.ai/tools/browser/profiles) | Take control ends after 5 minutes idle and skips node browsers (browser: M3 Beta). Computer use is a Labs feature, off by default | A Windows PC node with its own browser profile and sign-ins |
+| Learns a task by watching you | Out of reach | none | [Skill Workshop](https://docs.openclaw.ai/tools/skill-workshop) | Learns from the conversation or named sources only; background review does not run on claude-cli | Capturing a person's steps as a skill; OpenClaw documents no such path |
+| Memory and skills learned from chat | Partly | kit | [Memory](https://docs.openclaw.ai/concepts/memory) | "Does not enforce policy"; the knowledge flush never runs for CLI sessions (memory: M3 Beta) | Skill capture from chat under claude-cli, unproven; Skill Workshop is off |
+| Connectors to your apps | Reachable | kit, finance | [MCP](https://docs.openclaw.ai/tools/mcp) | Per-person sign-in needs a public HTTPS origin (external apps: M2 Alpha) | Per-person sign-in for connectors, which needs a public origin we do not run |
+| Routines on a schedule | Reachable | kit, finance, learnclaw, reader | [Cron jobs](https://docs.openclaw.ai/automation/cron-jobs/how-it-works) | The Gateway must run for schedules to fire; scheduled runs get no approval prompt, so off-list commands are denied (automation: M3 Beta) | Tool-limit canaries for kit, finance and learnclaw, as reader has |
+| Starts when mail or an event arrives | Partly | reader, finance | [Gmail](https://docs.openclaw.ai/automation/cron-jobs/gmail), [IMAP](https://docs.openclaw.ai/automation/imap) | Gmail push needs a public HTTPS endpoint; IMAP needs none but only reads (event ingress: M3 Beta) | A mail-arrival trigger over IMAP, which needs no public endpoint |
+| Chat where you already are | Reachable | kit, finance, learnclaw, Control UI | [Telegram](https://docs.openclaw.ai/channels/telegram) | Telegram uses long polling, so no public URL (Telegram: M3 Beta). Teams cannot reach localhost (M2 Alpha) | A second chat place such as Slack, which needs no public URL; not set up |
+| Voice notes and live talk | Partly | kit | [Talk](https://docs.openclaw.ai/nodes/talk), [TTS](https://docs.openclaw.ai/tools/tts) | Realtime talk needs an OpenAI or Google key; voice wake runs only in the phone and Mac apps (voice: M2 Alpha) | Live talk through a provider that fits the free-tier rule; none is documented |
+| Phone calls and meetings | Out of reach | none | [Voice Call](https://docs.openclaw.ai/plugins/voice-call), [meeting plugins](https://docs.openclaw.ai/plugins/meeting-plugins) | Voice Call needs paid telephony and a public webhook (M1 Experimental); talking back in a meeting fails headless | A telephony provider and a meeting-audio path, both paid or desktop-bound |
+| Agents that hand work to each other | Reachable | kit, finance, learnclaw | [Multi-agent routing](https://docs.openclaw.ai/concepts/multi-agent), [subagent tools](https://docs.openclaw.ai/tools/subagents/tool-reference) | Background CLI work stops at the parent's timeout; native child agents are not tracked (agent runtime: M3 Beta) | Background work that outlives one turn; none is set up |
+| Asks before risky actions | Partly | kit, mail gate | [Exec approvals](https://docs.openclaw.ai/tools/exec-approvals), [CLI backends](https://docs.openclaw.ai/gateway/cli-backends) | Approvals are "not a per-user auth boundary"; they do not gate Claude's own tools; the prompt-injection screen is off by default (approvals: M3 Beta) | Approvals for the finance and learnclaw shell; a prompt-injection screen; tool-limit canaries |
+| Buys, books and pays for you | Out of reach | none | [Browser profiles](https://docs.openclaw.ai/tools/browser/profiles) | No shopping or payment feature is documented; a checkout is handed to a person to review | None planned: the owner presses pay |
+| Answers about money and health | Partly | finance (money), kit (food, workouts) | [HealthKit](https://docs.openclaw.ai/platforms/ios-healthkit) | Health needs an iOS node, and "multi-day and historical summaries are not supported" (iOS: M4 Stable) | An iPhone node that is online to supply health data |
+| Builds and publishes apps | Partly | kit, which asks firstmate to build | [Show widget](https://docs.openclaw.ai/tools/show-widget), [portals](https://docs.openclaw.ai/gateway/portals) | Widgets do not reach Telegram; portals use Serve, never Funnel; Canvas is macOS only; no publishing feature is documented | A public publishing path; none is documented for us |
+| Phone, watch and desktop apps | Partly | none; the iPhone nodes are paired but offline | [Nodes](https://docs.openclaw.ai/nodes), [iOS](https://docs.openclaw.ai/platforms/ios) | The loopback bind is not reachable from a phone; Tailscale identity does not authenticate a node (iOS: M4 Stable) | Bring the iPhone nodes online; pair a Windows PC node |
+
+Count: 4 reachable, 8 partly, 3 out of reach.
+
+**Where the docs are silent for claude-cli.** Treat these as unknown, not as working:
+
+- Whether Take control works in a headless browser: the browser login page says a headless shell "cannot show a login window".
+- Whether Goal turns continue automatically on claude-cli: the Goal page says other external runtimes do not start them and does not name claude-cli.
+- Whether memory-core's pre-compaction flush runs when Claude compacts natively.
+- Whether deep research's "configured search/fetch tools" include Claude Code's own WebSearch.
+
+**Limits every agent shares on our runtime.** All agents run on the `claude-cli` runtime, which loads none of Claude's own settings, hooks, plugins or auto-memory ([CLI backends](https://docs.openclaw.ai/gateway/cli-backends)). Claude's own tools pass OpenClaw's hooks but skip its approvals, so the mail gate hook still holds where approvals do not. Per-agent tool limits are proven only for reader, by a canary run on a real managed turn; every other entry is unverified until it has one.
+
+**Limits of Grok Bot itself, for the same comparison.** Its rules are a prompt checked by a review model, so it trusts the model to follow them. A site signed in by one Bot is reachable by all Bots. It has no separate spend cap, and a busy routine can use a week of usage in a day. It is paid only.
+
+**Sources for Grok Bot:** the [product page](https://grok.com/product/bot), the [changelog](https://grok.com/product/bot/changelog), and the guides [Grok Bot 101](https://grok.com/guides/bot/grok-bot-101), [Grok Bot for Admins](https://grok.com/guides/bot/grok-bot-for-admins), [Grok Bot for Work](https://grok.com/guides/bot/grok-bot-for-work) and [Giving Grok Bot a Voice](https://grok.com/guides/bot/giving-grok-bot-a-voice). Read on 2026-12-23.
+
+**Rule.** A change that claims a new agent ability updates its row in this table in the same pull request. The row cites the OpenClaw docs page that bounds the ability and one real-turn proof: a transcript or log from an actual agent turn on the box, not a unit test.
+
+---
+
 ## Further reading
 
 - `docs/runbook.md` - host-config patches, cron recreation, backups
