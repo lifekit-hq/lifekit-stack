@@ -378,7 +378,8 @@ denied (`askFallback` stays `deny`). The prompt goes to the owner's Telegram DM 
 `channels.telegram.execApprovals` in `compose/openclaw-gateway/platform.patch.json`: `approvers` is
 `${LIFEKIT_TELEGRAM_CHAT}` (the owner's numeric Telegram user id, the same value the video drop door
 uses; the gateway and the CLI both receive it from compose), `target` is `dm`, so nobody else can approve.
-An allow-always in that prompt adds a per-command entry to Kit's allowlist, and the deploy keeps it.
+An allow-always in that prompt adds a per-command entry to Kit's allowlist, which OpenClaw marks
+`source: allow-always`, and the deploy keeps it.
 
 Kit's scheduled jobs run unattended, and OpenClaw sends no automation approval to a chat: a command
 off the list is denied at once, and a heredoc or redirect in a command is always sent for approval, so
@@ -409,14 +410,16 @@ traversal or off-list command matches one, when a cron message carries a heredoc
 execute bit in a skill Kit sees has no grant for its shebang's interpreter, or when a command such a skill's
 `SKILL.md` teaches (a line or code span running `{baseDir}/<file>`) matches none. A skill that gains a
 script adds its grant in the same pull request. `reconcile.py
-apply` adds a missing grant with `openclaw approvals set --gateway --stdin` and only then patches
-Kit's `tools.exec`, so Kit never asks before its jobs are granted; `ensure-agents.sh` therefore is the
-one that switches Kit to `ask`, and a hand patch of `agent.json` ahead of it would leave Kit asking
+apply` converges Kit's allowlist with one `openclaw approvals set --gateway --stdin`: it adds each missing
+grant and removes each row no grant declares that has no `source` (a manual row; the owner's allow-always
+rows stay), and only then patches Kit's `tools.exec`, so Kit never asks before its jobs are granted;
+`ensure-agents.sh` therefore is the one that switches Kit to `ask`, and a hand patch of `agent.json` ahead of it would leave Kit asking
 with no grants. A cron prompt that learns a new command adds its grant and fixture line in the same
 pull request. Kit's owner-owned jobs (`create: false` in `scripts/cron/manifest.yaml`, such as `today-brief`
 and `sunday-review`) are edited live, and the fixture holds their commands as read once: a command the
 owner adds to one of those prompts is denied in its scheduled run until a pull request grants it, so
-say so before editing such a prompt. `--check` reports a missing grant; entries the owner allowed always are not drift.
+say so before editing such a prompt. `--check` reports a missing grant and a manual row no grant declares;
+entries the owner allowed always are not drift.
 
 `browser`, `computer` and mail have no per-action prompt. Kit's `AGENTS.md` covers them with CORE
 rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
@@ -437,37 +440,20 @@ Roll back in this order: (1) on the host, `openclaw config patch` Kit's `tools.e
 delete Kit's `exec_grants` (a row with grants and `full` fails the manifest check) and set
 `execApprovals.enabled` to `false`; (3) after the merge, remove Kit's `python3`, `node`, `sh`, `openclaw`,
 `gh`, `summarize`, `clawhub` and `grep` entries (`openclaw approvals allowlist remove --agent kit <pattern>`), or leave them
-unused. Reverting the pull request alone leaves Kit live on `ask`: the reverted reconciler never
-writes `tools.exec`. The whole order ran once on a scratch copy of the gateway state before the merge
+unused: with no `exec_grants` the reconciler no longer manages Kit's allowlist and removes nothing.
+Reverting the pull request alone leaves Kit live on `ask`: the reverted reconciler never writes `tools.exec`. The whole order ran once on a scratch copy of the gateway state before the merge
 (Kit back to `full` and `off`).
 
-To take back single grants, revert the pull request that added them and then remove them live:
-`apply` adds a missing grant and never removes one, so a grant the manifest drops stays on the live
-allowlist, and `allowlist remove <pattern>` removes every row of that executable (all of Kit's `python3`
-grants). Drop only the rows by their `argPattern`, each one in single quotes with the value the manifest
-gives it (a folded `>-` value is its lines joined by one space), then check that `reconcile.py --check` still passes:
-
-```bash
-G=openclaw-openclaw-gateway-1
-F=$(mktemp)
-docker exec "$G" openclaw approvals get --json | python3 -c '
-import json, sys
-text, at = sys.stdin.read(), 0
-while "file" not in (got := json.JSONDecoder().raw_decode(text, text.index("{", at)))[0]:
-    at = got[1]
-doc = got[0]["file"]
-doc.pop("socket", None)
-kit = doc["agents"]["kit"]
-kit["allowlist"] = [r for r in kit["allowlist"] if r.get("argPattern") not in sys.argv[1:]]
-print(json.dumps(doc))
-' '<argPattern>' '<argPattern>' > "$F"
-docker exec -i "$G" openclaw approvals set --gateway --stdin < "$F" && rm "$F"
-```
-
-The read and the write run one after the other: piped into each other, the two CLI calls start together
-and the approvals store refuses one of them. This undo ran once on a scratch copy of the live approvals
-before the merge that added Kit's skill-script grants (with a local `set --stdin`, since no gateway runs
-there): the four rows that merge adds came off and the allowlist read the same as before.
+To take back single grants, revert the pull request that added them, or drop them from `exec_grants` in
+a new one. `scripts/agents/` is an OpenClaw path, so the deploy after the merge runs `ensure-agents.sh`, which
+removes each row the manifest no longer declares; until then `--check` names it under `exec grants no longer
+declared`. Do not take one off with `allowlist remove <pattern>`: that removes every row of the executable
+(all of Kit's `python3` grants), and the next deploy adds the declared ones back. A row added by hand
+(`openclaw approvals allowlist add --agent kit ...`) is manual too, so the next deploy removes it: grant the
+command in the manifest, or let the owner allow it always in the prompt. The removal ran once before its
+merge, on a scratch copy of the live approvals with OpenClaw's own CLI: the manifest from before the
+skill-script grants took those four rows off Kit, the current one put them back, and an allow-always row
+stayed through both.
 
 ### The diagnostics-prometheus plugin
 
@@ -4272,7 +4258,8 @@ creates no agent and deletes none.
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
   `tools.agentToAgent.send` for the others, plus Kit's `tools.profile`, `tools.alsoAllow`, `tools.exec` and `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
-  extra one), or for a row with `exec_grants` (Kit) one that lacks a grant (extra entries are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
+  extra one), or for a row with `exec_grants` (Kit) one that lacks a grant or holds a manual row no grant
+  declares (the owner's allow-always rows are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
   (`enabled: false`) agent still live; or an allow list that is unset, reaches the reader or differs
   from the declared one. Exit 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest
@@ -4283,7 +4270,8 @@ creates no agent and deletes none.
   blocks) and creates the declared directories, for an agent with a live entry or a workspace; sets
   the allow list and each live agent's `send` with one `openclaw config patch`; then allowlists the
   declared exec commands, only on an entry that is the declared cap. For a row with `exec_grants`
-  (Kit) it adds the missing grants with `openclaw approvals set`, then patches that entry's
+  (Kit) it adds the missing grants and removes the manual rows no grant declares with one
+  `openclaw approvals set`, keeping the owner's allow-always rows, then patches that entry's
   `tools.exec` to the tools file's, in that order and never the second after a failed first. It writes
   no other key, and a second run writes nothing. It runs the check after; it exits 4 when a step failed, and
   touches nothing when two gateways match.

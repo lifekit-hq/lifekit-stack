@@ -6,9 +6,10 @@
 # contract file (defaults/agents/<id>/workspace; learnclaw's and the reader's)
 # over the live workspace, keeping the shared persona blocks in SOUL.md, makes
 # the declared workspace dirs, adds the declared exec allowlist paths (the
-# reader's door script), and converges agent-to-agent (each live agent's
-# tools.agentToAgent.send, and the global allow list when it is on) with
-# `openclaw config patch`. It never creates, edits or deletes an agent entry
+# reader's door script), converges Kit's exec grants (adds the declared ones and
+# removes every other row but the owner's allow-always ones), and converges
+# agent-to-agent (each live agent's tools.agentToAgent.send, and the global
+# allow list when it is on) with `openclaw config patch`. It never creates, edits or deletes an agent entry
 # otherwise (host state). Only when every step succeeded does it stamp the
 # `agents` component (scripts/lib/install-stamp.sh; the release gauge reads it).
 #

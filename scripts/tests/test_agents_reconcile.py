@@ -16,6 +16,7 @@ import re
 import shlex
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -646,6 +647,61 @@ def test_what_the_owner_allows_always_is_not_drift_and_survives_apply(tmp_path):
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
     assert extra in box.get()["_approvals"]["kit"]
+
+
+def test_a_grant_the_manifest_no_longer_declares_comes_off_live_at_apply(tmp_path):
+    # Reverting the pull request that added a grant undoes it live at the next
+    # deploy, and the owner's allow-always rows stay (docs/runbook.md, "Kit's
+    # exec asks the owner on Telegram").
+    grants = ROWS["kit"]["exec_grants"]
+    (release,) = [g for g in grants if g["argPattern"].startswith("^release ")]
+    (transcript,) = [g for g in grants if "/transcript\\.py" in g["argPattern"]]
+    # Rows as OpenClaw stores them: each with an id, a used one with its last
+    # command, which the deploy log must not show (docs/PRIVATE.md).
+    used = "gh release view v2026.12.14 --repo openclaw/openclaw"
+    live = [
+        {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, g["argPattern"])), **g}
+        for g in grants
+        if g is not transcript
+    ]
+    for row in live:
+        if row["argPattern"] == release["argPattern"]:
+            row.update(
+                lastUsedAt=1798003200000,
+                lastUsedCommand=used,
+                lastResolvedPath="/usr/bin/gh",
+            )
+    owners = {
+        "id": "0b5e1c7a-3f0d-4d55-9a57-2f0a8e6c1d94",
+        "pattern": "/usr/bin/ls",
+        "argPattern": "sha256:argv:9f2c4e",
+        "source": "allow-always",
+        "lastUsedAt": 1798003500000,
+        "lastResolvedPath": "/usr/bin/ls",
+    }
+    box = Box(tmp_path)
+    box.edit(lambda c: c["_approvals"].update(kit=[*live, owners]))
+    reverted = manifest_with(
+        tmp_path, kit={"exec_grants": [g for g in grants if g is not release]}
+    )
+    r = box.run("--check", "kit", AGENTS_MANIFEST=str(reverted))
+    assert r.returncode == 1
+    assert (
+        f"exec grants no longer declared: gh {release['argPattern']} "
+        "(scripts/ensure-agents.sh removes them)" in line(r.stdout, "kit")
+    )
+    assert used not in r.stdout + r.stderr
+    r = box.run("apply", AGENTS_MANIFEST=str(reverted))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert line(r.stdout, "kit").split()[1] == "ok"
+    assert used not in r.stdout + r.stderr
+    kept = [row for row in live if row["argPattern"] != release["argPattern"]]
+    assert box.get()["_approvals"]["kit"] == [*kept, owners, transcript]
+    # The grant that was missing and the row no grant declares: one write.
+    assert [c[:2] for c in box.writes()].count(["approvals", "set"]) == 1
+    before = len(box.writes())
+    assert box.run("apply", AGENTS_MANIFEST=str(reverted)).returncode == 0
+    assert ["approvals", "set"] not in [c[:2] for c in box.writes()[before:]]
 
 
 # --- agent-to-agent -----------------------------------------------------------
