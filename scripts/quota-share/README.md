@@ -2,7 +2,7 @@
 
 Divides quota-axi's account-wide "percent used" across the consumers of the
 shared Claude Max account (captain, crew, OpenClaw), using
-evidence that already exists — Claude Code's own session JSONL — with no new
+evidence that already exists — Claude Code's own session logs — with no new
 instrumentation.
 
 Background: `guard-45-agent-registry-quota/report.md` Part B (the scout that
@@ -26,10 +26,24 @@ config-mismatch `notes` separate, the table prints both as `note:` lines on stde
 and the hourly share gauge keeps its previous file while `warnings` is non-empty) —
 it never crashes the whole report.
 
-In each session-log folder it reads every `.jsonl` below `projects/`: the session
-transcripts and the ones a session's subagents write below it
-(`<project>/<session>/subagents/agent-*.jsonl`), which count under that
-session's consumer.
+In each session-log folder it reads two kinds of file below `projects/`, and
+counts both under the session's consumer, each request once:
+
+- every `.jsonl`: the session transcripts and the ones a session's subagents
+  write below it (`<project>/<session>/subagents/agent-*.jsonl`);
+- the model calls Claude Code records outside any transcript
+  (`<project>/<session>/subagents/model-calls/*.record`; the oldest seen came
+  from Claude Code 2.1.339). A compaction call is recorded there with its usage; its model
+  is in the call's `sent` record. Over a week of crew usage in December 2026,
+  compaction was about 1.5% of crew's weighted units.
+
+It leaves out the web-search and web-fetch calls that the same records list:
+their records carry no usage. Only native telemetry counts them, about 0.1% of
+crew's weighted units over that week.
+
+Both kinds are Claude Code's own undocumented files, not the Infinitary app's
+(sessions started from the `claude` command write model-calls records too), so
+a Claude Code update can change either.
 
 It prints percentages and, with `--json`, each measured consumer's weighted
 7-day units (`weightedUnits`, the sum the shares divide): no raw token counts,
@@ -70,7 +84,9 @@ exit code call "over".
 `crew_agreement.py` checks that crew's native usage (the Prometheus series
 with `consumer=crew`) agrees with the crew's transcripts, day by day, within 2%.
 It reads every transcript under `~/.claude-infinitary-*/projects`, subagent
-transcripts included, the same set `quota_share.py`'s crew figure reads. Run it as
+transcripts included: the transcripts `quota_share.py`'s crew figure reads,
+without the compaction calls that figure also counts from model-calls records,
+because step 5 compares native usage with the transcripts. Run it as
 the admin account on the VPS, once the window has ended:
 
 ```bash
@@ -84,8 +100,9 @@ ended, and exits 2 when Prometheus or the transcripts cannot be read.
 ## Tests
 
 `tests/test_quota_share.py` covers the pure logic (usage weighting, JSONL
-dedup, consumer matching, share math) and which transcript files each source
-reads, on temporary folders, with no external calls. Run with the
+dedup, consumer matching, share math) and which files each source reads, on
+temporary folders, with no external calls: the gateway's container fallback runs
+its `find` on the folder in place of `docker exec`. Run with the
 project's pytest command (see the repo root `AGENTS.md`), or directly:
 
 ```bash

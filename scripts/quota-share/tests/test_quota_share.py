@@ -2,13 +2,15 @@
 """Tests for scripts/quota-share/quota_share.py.
 
 Covers the pure logic only: usage weighting, JSONL dedup/parsing, consumer
-matching, and share math, plus which transcript files each source reads (on
-temporary folders) and the gateway container lookup against a stubbed
-subprocess. Nothing here calls quota-axi, docker, or Prometheus.
+matching, and share math, plus which files each source reads (on temporary
+folders; the container fallback's `find` runs on the folder in place of
+`docker exec`) and the gateway container lookup against a stubbed subprocess.
+Nothing here calls quota-axi, docker, or Prometheus.
 """
 
 import importlib.util
 import os
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -221,6 +223,200 @@ class SubagentTranscriptTests(unittest.TestCase):
                         [
                             (cwd, round(session_weight, 6)),
                             (cwd, round(subagent_weight, 6)),
+                        ]
+                    ),
+                )
+
+
+class ModelCallRecordTests(unittest.TestCase):
+    """Bug fixed: every source skipped the compaction calls Claude Code records
+    outside the transcripts, in <session>/subagents/model-calls/*.record, about
+    1.5% of crew's weighted units over a week of real usage. Their records list
+    web-search calls too, with no usage, so those count nothing."""
+
+    SESSION_ID = "105d1365-bfc3-46dd-b9be-ea710a0f1a49"
+    # Token readings from a real crew session and a real crew compaction call.
+    SESSION_USAGE = {
+        "input_tokens": 2,
+        "output_tokens": 407,
+        "cache_creation_input_tokens": 29033,
+        "cache_read_input_tokens": 6733,
+    }
+    COMPACT_USAGE = {
+        "input_tokens": 1895,
+        "output_tokens": 6155,
+        "cache_creation_input_tokens": 71,
+        "cache_read_input_tokens": 298260,
+    }
+
+    def _write_session(self, projects, cwd):
+        import json
+
+        when = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        common = {
+            "cwd": cwd,
+            "sessionId": self.SESSION_ID,
+            "timestamp": when.replace("+00:00", "Z"),
+            "entrypoint": "cli",
+            "version": "2.1.348",
+        }
+        call = {**common, "isSidechain": True, "agentId": "model-calls"}
+        project = projects / "-srv-worktrees-task-1"
+        model_calls = project / self.SESSION_ID / "subagents" / "model-calls"
+        model_calls.mkdir(parents=True)
+        (project / f"{self.SESSION_ID}.jsonl").write_text(
+            json.dumps(
+                {
+                    **common,
+                    "type": "assistant",
+                    "uuid": "89de6b04-80ae-47b9-a18d-ed2932c38cdb",
+                    "message": {
+                        "id": "msg_01Sess",
+                        "model": "claude-opus-5-5",
+                        "role": "assistant",
+                        "usage": self.SESSION_USAGE,
+                    },
+                    "requestId": "req_01Sess",
+                }
+            )
+            + "\n"
+        )
+        records = [
+            {
+                **call,
+                "type": "attachment",
+                "uuid": "6b9ba47a-520f-4995-a120-7c6ad879c7b4",
+                "parentUuid": None,
+                "attachment": {
+                    "type": "model_call",
+                    "source": "compact",
+                    "sent": {"model": "claude-opus-5-5", "max_tokens": 128000},
+                },
+            },
+            {
+                **call,
+                "type": "user",
+                "uuid": "2d1fd034-8e92-409a-acc5-93cf469bff9b",
+                "parentUuid": "6b9ba47a-520f-4995-a120-7c6ad879c7b4",
+                "isMeta": True,
+                "message": {
+                    "role": "user",
+                    "content": "Summarize the conversation so far.",
+                },
+            },
+            {
+                **call,
+                "type": "attachment",
+                "uuid": "1f0e6a55-3f2c-4b7e-9d41-2c8a7b6e5d10",
+                "parentUuid": "2d1fd034-8e92-409a-acc5-93cf469bff9b",
+                "attachment": {
+                    "type": "model_call",
+                    "source": "compact",
+                    "came": {
+                        "requestId": "req_01Compact",
+                        "stop_reason": "end_turn",
+                        "isAborted": False,
+                        "isAnswered": True,
+                        "usage": self.COMPACT_USAGE,
+                    },
+                },
+            },
+            {
+                **call,
+                "type": "attachment",
+                "uuid": "4b8e2f71-6c0d-4e3a-8f95-7a1d2c3b4e5f",
+                "parentUuid": None,
+                "attachment": {
+                    "type": "model_call",
+                    "source": "WebSearch",
+                    "sent": {"model": "claude-haiku-5-5", "headerOnly": "tool hook"},
+                },
+            },
+            {
+                **call,
+                "type": "attachment",
+                "uuid": "23425bb3-a786-41d3-b411-3bde6d4b7409",
+                "parentUuid": "4b8e2f71-6c0d-4e3a-8f95-7a1d2c3b4e5f",
+                "attachment": {
+                    "type": "model_call",
+                    "source": "WebSearch",
+                    "came": {
+                        "requestId": "req_01Search",
+                        "stop_reason": "end_turn",
+                        "isAborted": False,
+                        "isAnswered": True,
+                    },
+                },
+            },
+        ]
+        (model_calls / "calls.jsonl.record").write_text(
+            "".join(json.dumps(r) + "\n" for r in records)
+        )
+
+    def test_every_source_counts_compaction_calls_with_their_model(self):
+        import tempfile
+
+        cwd = "/srv/worktrees/task-1"
+        session_weight = (2 + 5 * 407 + 1.25 * 29033 + 0.1 * 6733) * 5 / 3
+        compact_weight = (1895 + 5 * 6155 + 1.25 * 71 + 0.1 * 298260) * 5 / 3
+        since = datetime.now(timezone.utc) - timedelta(days=7)
+        run = subprocess.run
+
+        def local(projects):
+            with mock.patch.object(quota_share, "LOCAL_PROJECTS_DIR", projects):
+                return quota_share.local_sessions(since)
+
+        def crew(projects):
+            with mock.patch.object(
+                quota_share.Path, "home", return_value=projects.parent.parent
+            ):
+                return quota_share.crew_sessions(since)
+
+        def gateway(projects):
+            with mock.patch.object(quota_share, "GATEWAY_PROJECTS_DIR", projects):
+                sessions, warning = quota_share.gateway_sessions(since)
+            self.assertIsNone(warning)
+            return sessions
+
+        def gateway_container(projects):
+            # The container's own `find ... -exec cat` runs here on the folder.
+            def docker(argv, **kwargs):
+                if argv[:2] == ["docker", "ps"]:
+                    return mock.Mock(returncode=0, stdout="abc123\n", stderr="")
+                self.assertEqual(argv[:3], ["docker", "exec", "abc123"])
+                return run(argv[3:], **kwargs)
+
+            with (
+                mock.patch.object(
+                    quota_share, "GATEWAY_PROJECTS_DIR", projects / "absent"
+                ),
+                mock.patch.object(
+                    quota_share, "GATEWAY_PROJECTS_IN_CONTAINER", str(projects)
+                ),
+                mock.patch.object(quota_share.subprocess, "run", side_effect=docker),
+            ):
+                sessions, warning = quota_share.gateway_sessions(since)
+            self.assertIsNone(warning)
+            return sessions
+
+        for name, read in (
+            ("local", local),
+            ("crew", crew),
+            ("gateway", gateway),
+            ("gateway container", gateway_container),
+        ):
+            with self.subTest(source=name), tempfile.TemporaryDirectory() as tmp:
+                projects = (
+                    quota_share.Path(tmp) / ".claude-infinitary-acct" / "projects"
+                )
+                self._write_session(projects, cwd)
+                sessions = read(projects)
+                self.assertEqual(
+                    sorted((s.cwd, s.model, round(s.weight, 6)) for s in sessions),
+                    sorted(
+                        [
+                            (cwd, "claude-opus-5-5", round(session_weight, 6)),
+                            (cwd, "claude-opus-5-5", round(compact_weight, 6)),
                         ]
                     ),
                 )
