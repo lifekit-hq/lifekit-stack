@@ -35,6 +35,7 @@
       "web-readability",
       "video-drop-door",
       "intake-door",
+      "mail-gate",
       "searxng"
     ],
     "slots": {
@@ -50,6 +51,9 @@
       },
       "fleet-gate": null,
       "intake-door": {
+        "enabled": true
+      },
+      "mail-gate": {
         "enabled": true
       },
       "diagnostics-prometheus": {

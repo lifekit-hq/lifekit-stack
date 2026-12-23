@@ -1,0 +1,431 @@
+"""The mail-gate gateway plugin and its ensure script (docs/runbook.md, "Mail gate").
+
+Intent: the owner's choice that a mail goes only after their Send tap on Kit's
+ask, which names every address the mail goes to: one tap covers one mail within
+an hour in the chat where Kit asked; a reply-all that takes its addresses from
+the thread is refused; the check covers every agent.
+
+The plugin is loaded in node against a stand-in plugin API that keeps its two
+hooks; each step plays one hook event. An answered ask_user result is built the
+way OpenClaw 2026.12.14's ask_user builds it (`answeredResult`): the text
+`<header>: <labels>` and details `{status: "answered", answers: {answers:
+{<question id>: [labels]}}}`, the shape `question.resolve` takes. The ask is the
+needs-you skill's reply ask as `needs_you.py reply` writes it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+PLUGIN = REPO / "compose/openclaw-gateway/plugins/mail-gate"
+ENSURE = REPO / "scripts/ensure-mail-gate.sh"
+PATCH = json.loads((REPO / "compose/openclaw-gateway/platform.patch.json").read_text())
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
+
+# Plays steps against the plugin: [hook, event, ctx, nowMs]; prints each result.
+RUNNER = r"""
+const [plugin, steps] = process.argv.slice(1);
+const hooks = {};
+const realNow = Date.now;
+(await import(plugin)).default.register({
+  on: (name, fn) => { hooks[name] = fn; },
+  logger: { info() {}, warn() {} },
+});
+const out = [];
+for (const [hook, event, ctx, now] of JSON.parse(steps)) {
+  Date.now = now === null ? realNow : () => now;
+  out.push((await hooks[hook](event, ctx)) ?? null);
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+KIT = {"agentId": "kit", "sessionKey": "agent:kit:main"}
+T0 = 1_798_020_000_000
+MINUTE = 60_000
+ADDRESS = "ana@example.com"
+QUESTION = (
+    "Reply to Ana <ana@example.com> — Ana's lease? Proposed reply: Friday works. "
+    "// See you then. (call reply-18f3a0b1c2d3e4f5)"
+)
+SEND = "google-workspace__send_gmail_message"
+
+
+def ask(answer, question=QUESTION, qid="reply_18f3", tool="ask_user", **q):
+    """One finished ask_user call; answer None is a question nobody answered."""
+    params = {
+        "questions": [
+            {
+                "id": qid,
+                "header": "Mail reply",
+                "question": question,
+                "options": [{"label": "Send (Recommended)"}, {"label": "Skip"}],
+                **q,
+            }
+        ]
+    }
+    if answer is None:
+        details = {"status": "no_answer"}
+        text = "The user did not answer.\n\n" + json.dumps(details)
+    else:
+        details = {"status": "answered", "answers": {"answers": {qid: [answer]}}}
+        text = f"Mail reply: {answer}\n\n" + json.dumps(details)
+    result = {"content": [{"type": "text", "text": text}], "details": details}
+    return {"toolName": tool, "params": params, "result": result}
+
+
+def send(to=f"Ana <{ADDRESS}>", tool=SEND, **params):
+    return {
+        "toolName": tool,
+        "params": {
+            "user_google_email": "owner@example.com",
+            "to": to,
+            "subject": "Re: Ana's lease",
+            "body": "Friday works.\nSee you then.",
+            "thread_id": "18f3a0b1c2d3e4a9",
+            **params,
+        },
+    }
+
+
+def after(event, ctx=KIT, now=T0):
+    return ["after_tool_call", event, ctx, now]
+
+
+def before(event, ctx=KIT, now=T0 + MINUTE):
+    return ["before_tool_call", event, ctx, now]
+
+
+def play(*steps):
+    r = subprocess.run(
+        [
+            NODE,
+            "--input-type=module",
+            "-e",
+            RUNNER,
+            (PLUGIN / "index.js").as_uri(),
+            json.dumps(steps),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def refused(result):
+    return (
+        isinstance(result, dict)
+        and result.get("block") is True
+        and result["blockReason"].startswith("mail-gate refused this send")
+    )
+
+
+@needs_node
+def test_a_send_with_no_send_answer_is_refused_and_says_how_to_ask():
+    (got,) = play(before(send()))
+    assert refused(got)
+    assert "Nothing was sent" in got["blockReason"]
+    assert "ask_user" in got["blockReason"]
+
+
+@needs_node
+def test_one_send_tap_lets_exactly_one_mail_to_the_named_address_through():
+    first, second = play(
+        after(ask("Send (Recommended)")), before(send()), before(send())
+    )[1:]
+    assert first is None
+    assert refused(second)
+
+
+@needs_node
+def test_a_typed_send_answer_counts_and_the_address_is_matched_without_case():
+    got = play(after(ask("send")), before(send(to="ANA@Example.com")))
+    assert got[1] is None
+
+
+@pytest.mark.parametrize(
+    "answer", ["Skip", "Send it to everyone", "Send nothing", None]
+)
+@needs_node
+def test_any_answer_but_send_lets_nothing_through(answer):
+    assert refused(play(after(ask(answer)), before(send()))[1])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"cc": "boss@example.com"},
+        {"bcc": "Boss <boss@example.com>"},
+        {"to": f"Ana <{ADDRESS}>, boss@example.com"},
+    ],
+    ids=["cc", "bcc", "second-to"],
+)
+@needs_node
+def test_an_address_the_ask_did_not_name_is_refused(extra):
+    assert refused(play(after(ask("Send")), before(send(**extra)))[1])
+
+
+@needs_node
+def test_every_address_the_ask_names_may_be_used_together():
+    question = "Send the lease note to ana@example.com, cc boss@example.com? (call x)"
+    got = play(
+        after(ask("Send", question=question)),
+        before(send(cc="boss@example.com")),
+    )
+    assert got[1] is None
+
+
+@needs_node
+def test_reply_all_is_refused_even_after_a_send_tap():
+    got = play(after(ask("Send")), before(send(reply_all=True)))
+    assert refused(got[1]) and "reply_all" in got[1]["blockReason"]
+
+
+@pytest.mark.parametrize(
+    "to",
+    ["", "the sender", "ana@exämple.com", "ana@example.com; bob@@example.com"],
+    ids=["empty", "no-address", "unreadable", "broken-second"],
+)
+@needs_node
+def test_a_recipient_the_gate_cannot_read_is_refused(to):
+    assert refused(play(after(ask("Send")), before(send(to=to)))[1])
+
+
+@needs_node
+def test_a_send_tap_is_kept_for_one_hour():
+    got = play(
+        after(ask("Send")),
+        before(send(), now=T0 + 59 * MINUTE),
+        after(ask("Send")),
+        before(send(), now=T0 + 61 * MINUTE),
+    )
+    assert got[1] is None
+    assert refused(got[3])
+
+
+@pytest.mark.parametrize(
+    "ctx",
+    [
+        {"agentId": "kit", "sessionKey": "agent:kit:telegram:direct:424242"},
+        {"agentId": "finance", "sessionKey": "agent:kit:main"},
+        {"agentId": "kit"},
+    ],
+    ids=["other-chat", "other-agent", "no-session"],
+)
+@needs_node
+def test_a_tap_covers_only_the_chat_and_agent_where_it_was_asked(ctx):
+    assert refused(play(after(ask("Send")), before(send(), ctx=ctx))[1])
+
+
+@needs_node
+def test_another_agents_send_is_held_too():
+    finance = {"agentId": "finance", "sessionKey": "agent:finance:main"}
+    got = play(before(send(), ctx=finance))
+    assert refused(got[0])
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "mcp__google-workspace__send_gmail_message",
+        "workspace-two__send_gmail_message",
+        "send_gmail_message",
+    ],
+)
+@needs_node
+def test_a_send_through_any_connector_name_is_held(tool):
+    assert refused(play(before(send(tool=tool)))[0])
+
+
+@needs_node
+def test_an_ask_user_tool_from_an_mcp_server_is_no_answer():
+    got = play(after(ask("Send", tool="mailbox__ask_user")), before(send()))
+    assert refused(got[1])
+
+
+@needs_node
+def test_a_multiple_choice_question_is_no_send_tap():
+    got = play(after(ask("Send", multiSelect=True)), before(send()))
+    assert refused(got[1])
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {
+            "toolName": "google-workspace__search_gmail_messages",
+            "params": {"query": "x"},
+        },
+        {"toolName": "google-workspace__draft_gmail_message", "params": {"to": "x"}},
+        {"toolName": "exec", "params": {"command": "ls"}},
+        {"toolName": None},
+        None,
+    ],
+    ids=["gmail-read", "draft", "exec", "no-name", "no-event"],
+)
+@needs_node
+def test_every_other_tool_call_passes_untouched(event):
+    assert play(["before_tool_call", event, KIT, T0]) == [None]
+
+
+@needs_node
+def test_a_broken_ask_result_is_ignored_and_never_throws():
+    answered = ask("Send")["result"]
+    no_questions = {
+        "toolName": "ask_user",
+        "params": {"questions": "x"},
+        "result": answered,
+    }
+    no_answers = {
+        **ask("Send"),
+        "result": {"details": {"status": "answered", "answers": None}},
+    }
+    got = play(
+        after(no_questions),
+        after(no_answers),
+        after({"toolName": "ask_user"}),
+        before(send()),
+    )
+    assert got[:3] == [None, None, None] and refused(got[3])
+
+
+# --- the platform patch and the ensure script ------------------------------------
+
+
+def test_the_platform_patch_allows_and_enables_the_gate():
+    assert "mail-gate" in PATCH["plugins"]["allow"]
+    assert PATCH["plugins"]["entries"]["mail-gate"] == {"enabled": True}
+    manifest = json.loads((PLUGIN / "openclaw.plugin.json").read_text())
+    package = json.loads((PLUGIN / "package.json").read_text())
+    assert manifest["id"] == "mail-gate"
+    assert manifest["activation"] == {"onStartup": True}
+    assert package["openclaw"]["extensions"] == ["./index.js"]
+
+
+FILES = ("index.js", "gate.js", "openclaw.plugin.json", "package.json")
+ENABLED = {
+    "plugins": {"allow": ["mail-gate"], "entries": {"mail-gate": {"enabled": True}}}
+}
+
+
+def _ensure(tmp_path, *args, live_config=None, listing=None, gateway="gw1"):
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    docker = bindir / "docker"
+    docker.write_text(
+        '#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\n'
+        'case "$1" in\n'
+        '  ps) [ -n "$GATEWAY" ] && echo "$GATEWAY" ;;\n'
+        '  exec) case "$*" in *"plugins list --json"*) cat "$LISTING" ;; esac ;;\n'
+        "esac\nexit 0\n"
+    )
+    docker.chmod(0o755)
+    config = tmp_path / "config"
+    (config / "extensions").mkdir(parents=True, exist_ok=True)
+    if live_config is not None:
+        (config / "openclaw.json").write_text(json.dumps(live_config))
+    (tmp_path / "listing.json").write_text(
+        listing if isinstance(listing, str) else json.dumps(listing or {})
+    )
+    log = tmp_path / "docker.log"
+    log.write_text("")
+    r = subprocess.run(
+        ["bash", str(ENSURE), *args],
+        env={
+            **os.environ,
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "OPENCLAW_CONFIG_DIR": str(config),
+            "DOCKER_LOG": str(log),
+            "LISTING": str(tmp_path / "listing.json"),
+            "GATEWAY": gateway,
+            "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return r, config / "extensions/mail-gate", log.read_text()
+
+
+def test_ensure_installs_the_plugin_readable_and_not_writable_by_others(tmp_path):
+    r, dest, _ = _ensure(tmp_path, live_config={})
+    assert r.returncode == 0, r.stderr
+    for f in FILES:
+        assert (dest / f).read_bytes() == (PLUGIN / f).read_bytes()
+        assert stat.S_IMODE((dest / f).stat().st_mode) == 0o644
+    assert stat.S_IMODE(dest.stat().st_mode) == 0o755
+    assert "not enabled in the live config yet" in r.stdout
+
+
+def test_ensure_reloads_an_enabled_plugin_only_when_it_changed(tmp_path):
+    r, _, docker = _ensure(tmp_path, live_config=ENABLED)
+    assert r.returncode == 0, r.stderr
+    assert "exec gw1 openclaw plugins reload mail-gate" in docker
+    r, _, docker = _ensure(tmp_path, live_config=ENABLED)
+    assert "unchanged" in r.stdout and "reload" not in docker
+
+
+# The rows as the 2026.12.14 gateway's `openclaw plugins list --json` prints them.
+def _row(**kw):
+    return {
+        "id": "mail-gate",
+        "enabled": True,
+        "status": "loaded",
+        "origin": "global",
+        "error": None,
+        **kw,
+    }
+
+
+def test_check_passes_when_the_gateway_runs_the_gate(tmp_path):
+    r, _, docker = _ensure(tmp_path, "--check", listing={"plugins": [_row()]})
+    assert r.returncode == 0, r.stderr
+    assert "exec gw1 openclaw plugins list --json" in docker
+    assert "enabled and loaded" in r.stdout
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        {"plugins": []},
+        {"plugins": [_row(enabled=False)]},
+        {"plugins": [_row(status="error", error="SyntaxError: Unexpected token")]},
+        "not json",
+    ],
+    ids=["missing", "disabled", "failed-to-load", "unreadable"],
+)
+def test_check_fails_when_the_gate_is_not_running(tmp_path, listing):
+    r, _, _ = _ensure(tmp_path, "--check", listing=listing)
+    assert r.returncode != 0
+    assert "mail gate:" in r.stderr
+
+
+def test_check_fails_when_no_gateway_runs(tmp_path):
+    r, _, _ = _ensure(tmp_path, "--check", gateway="")
+    assert r.returncode != 0 and "not checked" in r.stderr
+
+
+def test_a_change_to_the_installer_alone_runs_the_openclaw_deploy():
+    paths = REPO / "scripts/lib/openclaw-paths.sh"
+    r = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"source {paths}; openclaw_path_matches scripts/ensure-mail-gate.sh",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0

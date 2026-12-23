@@ -1,0 +1,54 @@
+// mail-gate - no mail leaves through the Google Workspace connector without the
+// owner's Send answer (docs/runbook.md, "Mail gate").
+//
+// after_tool_call watches OpenClaw's ask_user: a question the owner answered
+// with Send is remembered, with the addresses its text names, for one hour in
+// that agent session. before_tool_call refuses every send_gmail_message, from
+// any agent and any MCP server, that no such answer covers (gate.js decides).
+// Nothing is written to disk, so a gateway restart forgets earlier answers.
+//
+// The host blocks a call whose before_tool_call handler throws or times out, so
+// a fault on a send refuses it. Every other tool returns before any work that
+// could fail: a bug here must never stop the fleet's other calls.
+
+import { Gate, isAskTool, isSendTool, refusal, sendAnswers } from "./gate.js";
+
+function register(api) {
+  const gate = new Gate();
+  const log = (msg) => api.logger?.info?.(`mail-gate: ${msg}`);
+
+  api.on("after_tool_call", (event, ctx) => {
+    try {
+      if (!isAskTool(event?.toolName) || event?.error) return;
+      const n = gate.record(ctx?.agentId, ctx?.sessionKey, sendAnswers(event.params, event.result));
+      if (n > 0) log(`kept ${n} Send answer(s) for agent ${ctx.agentId}`);
+    } catch (err) {
+      api.logger?.warn?.(`mail-gate: could not read an ask_user answer: ${String(err)}`);
+    }
+  });
+
+  api.on("before_tool_call", (event, ctx) => {
+    let send = false;
+    try {
+      send = isSendTool(event?.toolName);
+    } catch {
+      return undefined;
+    }
+    if (!send) return undefined;
+    try {
+      const d = gate.decide(ctx?.agentId, ctx?.sessionKey, event?.params);
+      log(`${d.allow ? "allowed" : "refused"} a send by agent ${ctx?.agentId ?? "unknown"}`);
+      return d.allow ? undefined : { block: true, blockReason: d.reason };
+    } catch (err) {
+      api.logger?.warn?.(`mail-gate: check failed on a send: ${String(err)}`);
+      return { block: true, blockReason: refusal("the gate could not check it") };
+    }
+  });
+}
+
+export default {
+  id: "mail-gate",
+  name: "Mail gate",
+  description: "Refuses every Gmail send that the owner did not answer Send to on an ask naming its addresses",
+  register,
+};

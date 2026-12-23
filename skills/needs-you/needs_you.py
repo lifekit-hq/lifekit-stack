@@ -222,7 +222,8 @@ def cmd_reply(args: argparse.Namespace) -> dict:
         entries.append(
             {
                 "id": entry_id,
-                "ask": f"Reply to {sender} — {subject}? Proposed reply: {proposed}",
+                # The mail gate lets a reply go only to an address its ask names.
+                "ask": f"Reply to {sender} <{address}> — {subject}? Proposed reply: {proposed}",
                 "options": ["Send", "Skip"],
                 "origin": "main",
                 "context": f"ref: msg={msg} thread={thread} to={address}",

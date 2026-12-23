@@ -598,17 +598,16 @@ recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
 # ═══ configure ═══════════════════════════════════════════════════════════════
 openclaw_phase_configure() {
 
-# ─── video drop door plugin ──────────────────────────────────────────────────
+# ─── video drop door and mail gate plugins ───────────────────────────────────
 #
-# compose/openclaw-gateway/plugins/video-drop-door is a gateway plugin, loaded
-# from the global extensions directory; platform.patch.json below allows and
-# enables it. It is installed first, so the restart that patch asks for when it
-# first enables the plugin finds the files. The script converges and reloads
-# the plugin in the running gateway only when its files changed
-# (docs/runbook.md, "Video drop door").
+# Gateway plugins from compose/openclaw-gateway/plugins, enabled by platform.patch.json
+# below. They go in first, so the patch's restart on first enable finds the files;
+# each reloads only when its files changed (runbook "Video drop door", "Mail gate").
 say "video drop door plugin -> ${OPENCLAW_CONFIG_DIR}/extensions"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-drop-door.sh" \
   || fail_later "video drop door plugin install failed (output above)"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-mail-gate.sh" \
+  || fail_later "mail gate plugin install failed (output above)"
 
 # ─── intake door plugin files ────────────────────────────────────────────────
 #
@@ -793,6 +792,7 @@ if [[ "${STATE_PLUGINS_INSTALLED}" -eq 1 && "${GATEWAY_RECREATED}" -ne 1 ]]; the
   openclaw_compose \
     up -d --no-deps --force-recreate openclaw-gateway
 fi
+"${REPO_DIR}/scripts/ensure-mail-gate.sh" --check || fail_later "mail gate is not running in the gateway; Gmail sends are not held (output above; runbook \"Mail gate\")"
 
 # ─── Reload and audit the gateway's SOPS-backed secrets ─────────────────────
 #
