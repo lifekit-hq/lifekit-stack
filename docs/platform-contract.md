@@ -32,6 +32,24 @@ read-only). Its docstring is the label reference.
 
   Both runner users (`lifekit`, `denys`) can read `/srv/lifekit-stack`.
 
+### Decrypting with your own key
+
+A deploy that decrypts a SOPS file calls `/srv/lifekit-stack/scripts/sops-one-key.sh`
+instead of `sops`. It runs sops with only the key it names: `SOPS_AGE_KEY=<key>` or
+`--key-file <path>`. It drops the other key sources (`SOPS_AGE_KEY_CMD`, the SSH key
+sources) and gives sops an empty `HOME` and config home. Plain `sops` also tries
+the default `keys.txt` under the config home and, from 3.10, `~/.ssh/id_ed25519`, so
+on the admin account a deploy's own key is never tested: the owner's entry opens
+the file.
+
+```bash
+SOPS_AGE_KEY="$(cat "${KEY_FILE}")" /srv/lifekit-stack/scripts/sops-one-key.sh -d --input-type dotenv --output-type dotenv docker/.env.sops
+```
+
+`set-secret.sh` (crew modes), `render-stack-env.sh` and `scripts/identity/fleet-agent.sh`
+use it. The owner's key-file mode of `set-secret.sh` and `scripts/secrets/edit.sh`
+keep the default key file on purpose.
+
 ## Declaring a service
 
 Put service `labels:` in the product's own compose file:

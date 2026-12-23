@@ -55,6 +55,8 @@ def box(tmp_path):
         check=True,
     )
     (checkout / "secrets/lifekit.env.sops").write_text(enc.stdout)
+    (checkout / "scripts").mkdir()
+    shutil.copy(REPO / "scripts/sops-one-key.sh", checkout / "scripts")
     # An approved run starts a user-writable script from a private copy.
     private = tmp_path / "private-run" / "a" / "b"
     private.mkdir(parents=True)

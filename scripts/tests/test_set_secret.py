@@ -407,6 +407,8 @@ def test_publish_works_from_a_copy_of_the_script(box):
     # An approved run starts a user-writable script from a private copy.
     copy = box.scratch / "set-secret.sh"
     shutil.copy(SCRIPT, copy)
+    (box.work / "scripts").mkdir()
+    shutil.copy(SCRIPT.parent / "sops-one-key.sh", box.work / "scripts")
     env = {
         **box.env,
         "SOPS_AGE_KEY": (box.root / "key.txt").read_text(),

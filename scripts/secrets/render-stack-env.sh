@@ -51,33 +51,37 @@ elif [[ "${SECRETS_DIR}" == /srv/* ]] || [[ -d "${SECRETS_DIR}" && ! -w "${SECRE
 fi
 
 SOPS="$(command -v sops || true)"
+KEY_ARGS=()
 if [[ -n "${SOPS_AGE_KEY:-}" ]]; then
-  # sops also tries the key file at its default location; an empty config home
-  # leaves the given key as the only one.
-  unset SOPS_AGE_KEY_FILE SOPS_AGE_KEY_CMD
-  scratch="$(mktemp -d)"
-  trap 'rm -rf -- "${scratch}"' EXIT
-  export XDG_CONFIG_HOME="${scratch}"
   [[ -n "${SOPS}" ]] || SOPS="${HOME:-}/.local/bin/sops"
 else
   if [[ -z "${SOPS_AGE_KEY_FILE:-}" && -n "${SUDO_USER:-}" ]]; then
     SOPS_AGE_KEY_FILE="$(getent passwd "${SUDO_USER}" | cut -d: -f6)/.config/sops/age/keys.txt"
   fi
-  export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-/root/.config/sops/age/keys.txt}"
+  SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-/root/.config/sops/age/keys.txt}"
   if [[ ! -r "${SOPS_AGE_KEY_FILE}" ]]; then
     echo "render-stack-env: no operator age key at ${SOPS_AGE_KEY_FILE} (set SOPS_AGE_KEY in an approved run, or restore the captain's key file from KeePassXC)." >&2
     exit 1
   fi
+  KEY_ARGS=(--key-file "${SOPS_AGE_KEY_FILE}")
   if [[ -z "${SOPS}" && -n "${SUDO_USER:-}" ]]; then
     SOPS="$(getent passwd "${SUDO_USER}" | cut -d: -f6)/.local/bin/sops"
   fi
 fi
 [[ -x "${SOPS}" ]] || { echo "render-stack-env: sops not found" >&2; exit 1; }
+# The helper finds sops on PATH.
+sops_dir="$(dirname "${SOPS}")"
+export PATH="${sops_dir}:${PATH}"
+# An approved run starts this script from a private copy; the helper is then
+# in the working folder's checkout.
+ONE_KEY="$(dirname "$0")/../sops-one-key.sh"
+[[ -x "${ONE_KEY}" ]] || ONE_KEY="${PWD}/scripts/sops-one-key.sh"
+[[ -x "${ONE_KEY}" ]] || { echo "render-stack-env: scripts/sops-one-key.sh not found" >&2; exit 1; }
 [[ -s "${MASTER}" ]] || { echo "render-stack-env: ${MASTER} is missing" >&2; exit 1; }
 
 # Decrypted before anything is installed: piped straight into `install`, a key
 # that does not open the file would replace stack.env with an empty one.
-if ! plain="$("${SOPS}" --decrypt --input-type dotenv --output-type dotenv "${MASTER}")"; then
+if ! plain="$("${ONE_KEY}" "${KEY_ARGS[@]}" --decrypt --input-type dotenv --output-type dotenv "${MASTER}")"; then
   echo "render-stack-env: ${MASTER} did not decrypt; ${OUT} left as it was" >&2
   exit 1
 fi
