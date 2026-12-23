@@ -1,7 +1,4 @@
-"""Read and validate scripts/skills/manifest.yaml for reconcile.py.
-
-Split out of reconcile.py to keep both under the repository's file-length limit.
-"""
+"""Read and validate scripts/skills/manifest.yaml for reconcile.py."""
 
 from __future__ import annotations
 
