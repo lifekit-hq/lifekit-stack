@@ -44,11 +44,6 @@
 # `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
 set -euo pipefail
 
-GATEWAY_LIB="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/openclaw-gateway.sh"
-[[ -r "$GATEWAY_LIB" ]] || GATEWAY_LIB=/usr/local/lib/lifekit/openclaw-gateway.sh
-# shellcheck source=scripts/lib/openclaw-gateway.sh
-source "$GATEWAY_LIB"
-
 SECTIONS=(host-group tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit)
 ONLY=""
 if [[ "${1:-}" == --only ]]; then
@@ -363,6 +358,11 @@ section_installed() {
 # function and into the environment of quota-axi, never to argv or a log.
 quota_setup_token() {
   local gateway request reply
+  local lib
+  lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/openclaw-gateway.sh"
+  [[ -r "$lib" ]] || lib=/usr/local/lib/lifekit/openclaw-gateway.sh
+  # shellcheck source=scripts/lib/openclaw-gateway.sh
+  source "$lib"
   gateway="$(openclaw_gateway_id)" || return 1
   [[ -n "$gateway" ]] || {
     echo "lifekit-gauges: quota: no production openclaw-gateway running" >&2
@@ -653,6 +653,11 @@ section_intake_spool() {
 # that did not run are never written as clean.
 section_openclaw_audit() {
   local docker="${DOCKER:-docker}" gateway gauge
+  local lib
+  lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/openclaw-gateway.sh"
+  [[ -r "$lib" ]] || lib=/usr/local/lib/lifekit/openclaw-gateway.sh
+  # shellcheck source=scripts/lib/openclaw-gateway.sh
+  source "$lib"
   # `work` and `tmp` are globals: the EXIT trap runs after this function returned.
   gauge="${OPENCLAW_AUDIT_GAUGE:-/srv/lifekit-stack/scripts/openclaw-audit-gauge.py}"
   gateway="$(openclaw_gateway_id)" || return 1
