@@ -479,6 +479,19 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
         "grep x /etc/passwd",
         "grep -r x /home/node/.openclaw /home/node/memory/domains/health.md",
         "grep -a . /proc/1/environ /home/node/memory/domains/health.md",
+        "gh release download v1.0.0 -R lifekit-hq/lifekit",
+        "gh release create v9.9.9",
+        "gh release delete v1.0.0 -R lifekit-hq/lifekit --yes",
+        "gh release edit v1.0.0 --draft",
+        "python3 /home/node/.openclaw/skills/youtube-transcript/transcript.py abc > /tmp/x.txt",
+        "python3 /home/node/.openclaw/skills/youtube-transcript/../../x.py",
+        "python3 /home/node/.openclaw/skills/other-skill/transcript.py",
+        "python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video.py link --origin kit <<'R'",
+        "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh note /home/node/.openclaw/openclaw.json",
+        "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh note ../../openclaw.json",
+        "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh hold ../held.txt --origin x",
+        "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh receipts; rm x",
+        "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/other.sh receipts",
     ],
 )
 def test_a_grant_does_not_cover_an_off_list_command(command):
@@ -502,12 +515,94 @@ def test_a_grant_does_not_cover_an_off_list_command(command):
         "gh run view 123456 -R lifekit-hq/lifekit-stack",
         "gh repo view lifekit-hq/lifekit",
         "gh search issues openclaw approvals --limit 5",
+        "gh release list -R openclaw/openclaw --limit 20",
+        "gh release view v2026.12.16 -R openclaw/openclaw",
     ],
 )
 def test_the_routine_reads_the_owner_chose_run_unasked(command):
     # The owner's choice on the review of this change: summarize on a web
     # address, ClawHub search and read-only gh are not worth a tap each.
+    # gh release list and view joined on Dec 23, 2026: a real Kit turn asked for
+    # this week's OpenClaw releases and its only read of them was denied.
     assert granted(command)
+
+
+# --- Kit's skill scripts: a real Kit turn on Dec 23, 2026 was refused
+# youtube-transcript's transcript.py, which no grant named ---------------------
+
+SKILLS = yaml.safe_load((REPO / "scripts/skills/manifest.yaml").read_text())["skills"]
+TRANSCRIPT = "/home/node/.openclaw/skills/youtube-transcript/transcript.py"
+
+
+def kit_skills() -> list[tuple[dict, str]]:
+    """Each skill row Kit sees, with its directory in the gateway."""
+    out = []
+    for row in SKILLS:
+        agents = row["agent"] if isinstance(row["agent"], list) else [row["agent"]]
+        if "kit" in agents and row["enabled"]:
+            base = (
+                f"/home/node/.openclaw/skills/{row['name']}"
+                if row["source"] == "managed"
+                else f"{ROWS['kit']['workspace']}/skills/{row['name']}"
+            )
+            out.append((row, base))
+    return out
+
+
+def _script_named(arg_pattern: str) -> str:
+    """The literal path an argPattern starts with: the script its grant names."""
+    m = re.match(r"\^((?:\\.|[^\\()\[\]{}?*+|$^ ])*)", arg_pattern)
+    return re.sub(r"\\(.)", r"\1", m.group(1)) if m else ""
+
+
+def test_every_script_of_a_skill_kit_sees_has_a_grant():
+    # The skill's own files with an execute bit, as the manifest installs them,
+    # each run by its shebang's interpreter. A fetch (yt-dlp) is a tool the
+    # skill's script runs, never Kit.
+    named = {
+        (g["pattern"], _script_named(g["argPattern"]))
+        for g in ROWS["kit"]["exec_grants"]
+    }
+    scripts = []
+    for row, base in kit_skills():
+        for name, mode in (row.get("files") or {}).items():
+            if int(mode, 8) & 0o111:
+                with (REPO / "skills" / row["name"] / name).open() as f:
+                    interpreter = f.readline().split()[-1].rsplit("/", 1)[-1]
+                scripts.append((interpreter, f"{base}/{name}"))
+    assert ("python3", TRANSCRIPT) in scripts  # a stale read finds none
+    assert [s for s in scripts if s not in named] == []
+
+
+TAUGHT = re.compile(r"(?:python3|node|sh) (?:\{baseDir\}|<this skill's dir>)/\S")
+
+
+def kit_skill_commands() -> list[str]:
+    """Each command a skill the repo ships for Kit teaches in its SKILL.md (a
+    fenced line, or an inline code span, that runs a file of the skill),
+    placeholders such as `<one line>` filled in. A ClawHub skill ships no file
+    to run."""
+    found = []
+    for row, base in kit_skills():
+        if "clawhub" in row:
+            continue
+        text = (REPO / "skills" / row["name"] / "SKILL.md").read_text()
+        fence = re.compile(r"^\s*```[^\n]*\n(.*?)^\s*```", re.M | re.S)
+        lines = [ln.strip() for b in fence.findall(text) for ln in b.splitlines()]
+        spans = re.findall(r"`([^`\n]+)`", fence.sub("", text))
+        for cmd in lines + spans:
+            if TAUGHT.match(cmd):
+                cmd = re.sub(r"\{baseDir\}|<this skill's dir>", base, cmd)
+                found.append(re.sub(r"<[^<>\n]+>", "x", cmd))
+    return found
+
+
+def test_each_command_a_skill_kit_sees_teaches_runs_unasked():
+    # A redirect, heredoc or chain never matches a grant, and a grant that pins
+    # its arguments must fit what the skill says to run.
+    cmds = kit_skill_commands()
+    assert any(c.startswith(f"python3 {TRANSCRIPT} ") for c in cmds)  # not stale
+    assert [c for c in cmds if not granted(c)] == []
 
 
 def test_a_kit_with_neither_grants_nor_the_ask_policy_gets_the_grants_first(tmp_path):
