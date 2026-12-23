@@ -14,7 +14,7 @@
 # The entry itself is host state: apply never creates, edits or deletes one
 # beyond the agent-to-agent keys below, tools.fs.workspaceOnly of an agent whose
 # tools file ships it (Kit, issue 1096) and tools.exec of an agent with
-# exec_grants (Kit), which it sets only after the grants. Creating an agent is an operator step
+# exec_grants (Kit, Ledger, learnclaw), which it sets only after the grants. Creating an agent is an operator step
 # (`openclaw config patch` with its tools file, docs/runbook.md "Agent
 # declarations check"); retiring one is `openclaw agents delete <id>`.
 #
@@ -143,11 +143,19 @@ agents:
 
   # Ledger. Its AGENTS.md is composed from finance-sentry
   # (scripts/ledger-persona), so the workspace id is that installer's.
+  # Its exec asks the owner on Telegram like Kit's (docs/runbook.md, "Ledger and
+  # learnclaw ask on exec"). Its pulse and chat work through the finance-sentry
+  # MCP tools, so the one command it is taught is the vault's log line.
   - name: finance
     enabled: true
     workspace: /home/node/.openclaw/agents/finance/workspace
     model: anthropic/claude-sonnet-5-5
     tools: defaults/agents/finance/agent.json
+    exec_grants:
+      - pattern: /home/node/memory/bin/log.sh
+        argPattern: '^.*$'
+      - pattern: sh
+        argPattern: '^/home/node/memory/bin/log\.sh( .+)?$'
 
   # Paused (career-weekly is off), but the entry and its bot stay.
   - name: career
@@ -168,6 +176,17 @@ agents:
     contract: [AGENTS.md, SOUL.md, IDENTITY.md, skills/README.md]
     dirs:
       learnharness-mirror: "0750"
+    # Its exec asks the owner on Telegram like Kit's. Granted by exact path, never
+    # a folder, as Kit's are: the two repo scripts of its skills (the leetcode-daily
+    # cron runs daily.py too) and the pinned LearnHarness readers, with or without
+    # python's -B.
+    exec_grants:
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/agents/learnclaw/workspace/skills/learning-record/record\.py( .+)?$'
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily\.py( .+)?$'
+      - pattern: python3
+        argPattern: '^(-B )?/home/node/\.openclaw/agents/learnclaw/workspace/skills/learnharness/scripts/(sessions|graph)\.py( .+)?$'
 
   # The one agent that reads untrusted text (docs/runbook.md, "Reader agent").
   # Its tools file is the whole tool cap, proved by scripts/reader-canary/run.sh

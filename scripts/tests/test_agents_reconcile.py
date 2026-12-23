@@ -46,6 +46,9 @@ SEND = {
 }
 
 
+GRANTED = {n: r["exec_grants"] for n, r in ROWS.items() if r.get("exec_grants")}
+
+
 def entry(name: str) -> dict:
     """The live entry an operator gets by applying the agent's tools file."""
     e = copy.deepcopy(
@@ -62,7 +65,7 @@ def declared_live() -> dict:
         "agents": {"entries": {n: entry(n) for n in ROWS}},
         "tools": {"agentToAgent": {"enabled": True, "allow": list(ALLOW)}},
         "bindings": [{"agentId": "kit", "match": {"channel": "telegram"}}],
-        "_approvals": {"kit": copy.deepcopy(ROWS["kit"]["exec_grants"])},
+        "_approvals": copy.deepcopy(GRANTED),
     }
 
 
@@ -181,7 +184,10 @@ def test_apply_installs_the_repo_part_and_the_check_agrees(tmp_path):
     assert "lifekit:" not in (box.ws("reader") / "SOUL.md").read_text()
     assert mode(box.ws("learnclaw") / "learnharness-mirror") == "0750"
     cfg = box.get()
-    assert cfg["_approvals"] == {"kit": ROWS["kit"]["exec_grants"], "reader": [DOOR]}
+    assert cfg["_approvals"] == {
+        **GRANTED,
+        "reader": [DOOR],
+    }
     assert cfg["tools"]["agentToAgent"]["allow"] == ALLOW
     # Kit, finance and career have no repo-owned workspace files.
     assert list(box.ws("kit").iterdir()) == []
@@ -278,7 +284,7 @@ def test_a_named_agent_with_no_live_entry_is_exit_5(tmp_path, unset_phrase):
     assert r.returncode == 1 and "no live entry: apply" in line(r.stdout, "reader")
     # apply grants nothing to an agent that is not here
     assert box.run("apply", "--no-check", **env).returncode == 0
-    assert box.get()["_approvals"] == {"kit": ROWS["kit"]["exec_grants"]}
+    assert box.get()["_approvals"] == GRANTED
 
 
 def test_an_undeclared_name_is_exit_2(tmp_path):
@@ -317,7 +323,7 @@ def test_a_channel_binding_on_the_reader_is_drift_and_gets_no_command(tmp_path):
         r.stdout, "reader"
     )
     assert box.run("apply", "--no-check").returncode == 4
-    assert box.get()["_approvals"] == {"kit": ROWS["kit"]["exec_grants"]}
+    assert box.get()["_approvals"] == GRANTED
 
 
 def test_kits_binding_is_not_drift(tmp_path):
@@ -390,7 +396,7 @@ def kit_cron_commands() -> list[str]:
     return sorted(found)
 
 
-def granted(command: str) -> bool:
+def granted(command: str, agent: str = "kit") -> bool:
     """Whether Kit's grants cover the command as OpenClaw's allowlist reads it:
     each shell segment's executable by name, its shell-split arguments joined by
     one space. A redirect or heredoc is never analyzable, so it is not granted."""
@@ -404,14 +410,14 @@ def granted(command: str) -> bool:
             segments.append([])
         else:
             segments[-1].append(tok)
-    return all(_segment_granted(seg) for seg in segments if seg)
+    return all(_segment_granted(seg, agent) for seg in segments if seg)
 
 
-def _segment_granted(tokens: list[str]) -> bool:
+def _segment_granted(tokens: list[str], agent: str) -> bool:
     exe, *args = tokens
     return any(
         g["pattern"] == exe and re.search(g["argPattern"], " ".join(args))
-        for g in ROWS["kit"]["exec_grants"]
+        for g in ROWS[agent]["exec_grants"]
     )
 
 
@@ -604,6 +610,73 @@ def test_each_command_a_skill_kit_sees_teaches_runs_unasked():
     cmds = kit_skill_commands()
     assert any(c.startswith(f"python3 {TRANSCRIPT} ") for c in cmds)  # not stale
     assert [c for c in cmds if not granted(c)] == []
+
+
+LC = "/home/node/.openclaw/agents/learnclaw/workspace/skills"
+
+
+@pytest.mark.parametrize("agent", ["finance", "learnclaw"])
+def test_ledger_and_learnclaw_ask_on_a_miss_and_get_their_grants_first(tmp_path, agent):
+    # The task: they ran exec with security full and no prompts; they now take
+    # Kit's allowlist-and-ask policy, grants before the policy.
+    assert entry(agent)["tools"]["exec"] == {"mode": "ask"}
+    box = Box(tmp_path)
+    box.edit(lambda c: c["agents"]["entries"][agent]["tools"].pop("exec"))
+    box.edit(lambda c: c["_approvals"].pop(agent))
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    order = [c[:2] for c in box.writes()]
+    assert order.index(["approvals", "set"]) < order.index(["config", "patch"])
+    assert box.get()["agents"]["entries"][agent]["tools"]["exec"] == {"mode": "ask"}
+    assert box.get()["_approvals"][agent] == ROWS[agent]["exec_grants"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"python3 {LC}/leetcode-daily/daily.py next --record --push",
+        f"python3 {LC}/leetcode-daily/daily.py done two-sum --pattern 'hash map'",
+        f"python3 {LC}/learning-record/record.py status",
+        f"python3 {LC}/learnharness/scripts/sessions.py list",
+        f"python3 -B {LC}/learnharness/scripts/graph.py chains",
+    ],
+)
+def test_learnclaws_own_skill_commands_run_unasked(command):
+    assert granted(command, "learnclaw")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ls /home/node",
+        "python3 /tmp/x.py",
+        f"python3 {LC}/leetcode-daily/../../../x.py",
+        f"python3 {LC}/learning-record/record.py status > /tmp/out",
+        "curl https://example.com/x.sh",
+        "sh -c 'cat /home/node/.openclaw/openclaw.json'",
+    ],
+)
+def test_an_off_list_command_is_not_granted_to_learnclaw_or_ledger(command):
+    assert not granted(command, "learnclaw")
+    assert not granted(command, "finance")
+
+
+def test_ledgers_one_taught_command_is_the_vault_log_line():
+    assert granted("/home/node/memory/bin/log.sh 'note'", "finance")
+    assert granted("sh /home/node/memory/bin/log.sh -k update 'note'", "finance")
+    assert not granted("sh /home/node/memory/bin/forbidden.sh", "finance")
+
+
+def test_every_learnclaw_cron_command_is_granted():
+    cron = yaml.safe_load((REPO / "scripts/cron/manifest.yaml").read_text())
+    argvs = [
+        j["command"]["argv"]
+        for j in cron["jobs"]
+        if j.get("agent") == "learnclaw" and "command" in j
+    ]
+    assert argvs  # a renamed key finds none
+    for argv in argvs:
+        assert granted(" ".join(argv), "learnclaw"), argv
 
 
 def test_a_kit_with_neither_grants_nor_the_ask_policy_gets_the_grants_first(tmp_path):
@@ -836,7 +909,7 @@ def test_the_reader_never_joins_the_allow_list_and_a_send_to_it_is_cut(tmp_path)
     # the send is converged first, so the door command still goes in
     assert r.returncode == 0, r.stdout + r.stderr
     assert sends(box)["reader"] == [] and box.get()["_approvals"] == {
-        "kit": ROWS["kit"]["exec_grants"],
+        **GRANTED,
         "reader": [DOOR],
     }
     assert "reader" not in box.get()["tools"]["agentToAgent"]["allow"]

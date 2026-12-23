@@ -455,6 +455,35 @@ merge, on a scratch copy of the live approvals with OpenClaw's own CLI: the mani
 skill-script grants took those four rows off Kit, the current one put them back, and an allow-always row
 stayed through both.
 
+### Ledger and learnclaw ask on exec
+
+Ledger (`finance`) and `learnclaw` took Kit's policy: `tools.exec.mode` is `ask` in their tools files
+(`defaults/agents/finance/agent.json`, `defaults/agents/learnclaw/agent.json`), so a command off their
+allowlist raises the same Telegram approval to the owner as Kit's ("Kit's exec asks the owner on
+Telegram") and is denied after 30 minutes without an answer. Before this they ran exec with
+`security full` and no prompt. The prompt route (`channels.telegram.execApprovals`) is shared; the grants
+are each agent's `exec_grants` in `scripts/agents/manifest.yaml`, set by `reconcile.py apply` before the policy:
+
+- learnclaw: `record.py` and `daily.py` by exact path with any arguments (the `leetcode-daily` cron runs
+  `daily.py next --record --push`), and the pinned LearnHarness `sessions.py` and `graph.py`, with or
+  without `python3 -B`. The other cron, `learnclaw-morning`, has only the read tool.
+- Ledger: the vault's `bin/log.sh`, direct or through `sh`. Its pulse and chat read through the
+  finance-sentry MCP tools, which exec approvals do not cover.
+
+A command either agent learns later adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py`
+fails when a learnclaw cron command is not granted. Both agents can write into their own skills folder, as Kit can,
+so a grant on a script there does not stop an edited script.
+
+Prove it after the deploy: `openclaw exec-policy show --agent learnclaw` (and `finance`) reads `ask on miss`;
+`openclaw approvals get --json` lists the grants; then in the agent's chat ask for a command off the list
+(for example `ls /home/node`): the prompt arrives in the owner's DM. Run `leetcode-daily` once
+(`openclaw cron run <id>`) to see its command granted.
+
+Roll back as for Kit: revert the pull request. The reverted reconciler never writes `tools.exec`, so also
+`openclaw config patch` the agent's `tools.exec` to `{"mode":"full"}` on the host; the reverted manifest has no
+grants, so the reconciler leaves their rows, which stay unused. The removal of a declared grant is proven by
+`test_a_grant_the_manifest_no_longer_declares_comes_off_live_at_apply`.
+
 ### The diagnostics-prometheus plugin
 
 `@openclaw/diagnostics-prometheus` is an official plugin in the state dir at
