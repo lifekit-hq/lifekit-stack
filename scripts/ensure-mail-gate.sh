@@ -44,11 +44,13 @@ if [ "${1:-}" = "--check" ]; then
     echo "mail gate: the gateway's plugin list could not be read; not checked" >&2
     exit 1
   fi
-  PLUGIN_LISTING="$listing" python3 - "$PLUGIN" <<'PY'
-import json, os, sys
+  # The listing goes on stdin: the live one is larger than one environment
+  # variable or argument may be (about 150 KB with 88 plugins; Linux caps one at 128 KiB).
+  check="$(cat <<'PY'
+import json, sys
 name = sys.argv[1]
 try:
-    plugins = json.loads(os.environ["PLUGIN_LISTING"]).get("plugins", [])
+    plugins = json.load(sys.stdin).get("plugins", [])
 except ValueError:
     sys.exit("mail gate: the gateway's plugin list is not JSON; not checked")
 row = next((p for p in plugins if p.get("id") == name), None)
@@ -59,6 +61,8 @@ if enabled is not True or status != "loaded" or error:
     sys.exit(f"mail gate: {name} is enabled={enabled} status={status} error={error}; Gmail sends are not held")
 print(f"mail gate: {name} is enabled and loaded in the gateway")
 PY
+)"
+  python3 -c "$check" "$PLUGIN" <<<"$listing"
   exit $?
 fi
 
