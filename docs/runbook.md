@@ -9189,16 +9189,18 @@ Other providers are accepted, but no official SLA in v0.x.
 Claude Code's built-in OTLP export replaces, once the numbers agree, the
 hand-made `claude_quota_share_percent` path (`scripts/quota-share`, which
 parses session transcripts, + the `quota-share` section of `scripts/host-gauge/lifekit-gauges.sh`).
-**That path is not retired yet**: keep it running until firstmate's
-absolute weighted 7-day usage agrees between the two for a full week (step 5).
+**The firstmate part of that path is retired** (2026-12-23): `quota-shares.json`
+has no firstmate consumer, so the gauge publishes no firstmate share.
+**The rest is not retired yet**: keep it running for crew and OpenClaw until
+crew's native usage agrees with its transcripts each day for a full week (step 5).
 The "Claude Code usage" dashboard
 (`compose/observability/grafana/provisioning/dashboards/lifekit/claude-code.json`)
 puts native (left) and transcript-derived (`claude_quota_share_percent`, right)
 side by side on its top row, but the two bars divide by different consumer
 sets: the native share divides by the consumers that export OTel only
-(firstmate, and `crew` once step 3's crew tag is set), the transcript share by
-every consumer the parser measures. Their bars do not match and are not
-compared; only firstmate is, as weighted units.
+(firstmate and `crew`), the transcript share by the consumers the parser
+measures (`crew` and OpenClaw). Their bars do not match and are not compared;
+only crew is, as weighted units (step 5).
 
 Path: Claude Code (host) -> `127.0.0.1:4318` (otel-collector, loopback bind).
 Metrics -> `metrics` pipeline (arrival-time stamp, `deltatocumulative`) -> `prometheus` exporter
@@ -9248,8 +9250,8 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
 2. Set the environment at user scope on the host, in the admin account's
    `~/.claude/settings.json` `env` block (it covers every Claude Code session
    that account starts: the fleet homes, their workers and no-mistakes runs).
-   `consumer=firstmate` matches the quota-share consumer those sessions belong
-   to:
+   `consumer=firstmate` names the fleet's sessions (quota-share stopped
+   measuring them on 2026-12-23):
 
    ```bash
    jq '.env += {
@@ -9334,38 +9336,38 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
    Grafana Explore (Loki), `{service_name="claude-code"} | fm_home="<home>"`
    shows one home's events; `event_name` (e.g. `api_request`, `tool_result`)
    is structured metadata.
-5. Once the export has run for a full week (`increase(...[7d])` only counts
-   from its start), compare firstmate's absolute weighted 7-day units, native
-   against transcript-derived, as the admin account on the VPS:
+5. Once the export has run for a full week, compare crew's native usage with
+   the crew's transcripts, day by day, as the admin account on the VPS:
 
    ```bash
    cd /srv/lifekit-stack
-   q="$(jq -r '.panels[] | select(.title == "Share of weighted 7-day usage by consumer") | .targets[0].expr | split(" / scalar(")[0]' compose/observability/grafana/provisioning/dashboards/lifekit/claude-code.json)"
-   curl -s http://127.0.0.1:9090/api/v1/query --data-urlencode "query=$q" | jq -r '.data.result[] | select(.metric.consumer == "firstmate") | .value[1]'
-   python3 scripts/quota-share/quota_share.py --json | jq '.consumers[] | select(.name == "firstmate") | .weightedUnits'
+   python3 scripts/quota-share/crew_agreement.py --start 2026-12-17T00:00:00Z --days 7
    ```
 
-   The first is the native figure (the numerator of "Share of weighted 7-day
-   usage by consumer"), the second the transcript parser's. They count the
-   same sessions only while the Infinitary app's crew sessions carry their own
-   consumer (`consumer=crew`, step 3); a week that includes crew sessions
-   exported as `consumer=firstmate` cannot pass:
-   - Native counts every Claude Code session on the admin account that exports
-     with `consumer=firstmate`: the two home mains and their secondaries (with
-     `fm_home`), worker sessions in their own worktrees (no `fm_home`), and the
-     Infinitary app's crew sessions from any config directory that lacks step 3's
-     crew tag (their transcripts live in `~/.claude-infinitary-<account>/projects`).
-     A session that started before the env change exports nothing until it
-     restarts, so a home main that has not restarted since then adds nothing.
-   - The parser counts sessions in the `~/.claude/projects` of the account it
-     runs as, whose working directory matches the `firstmate` globs in
-     `scripts/quota-share/quota-shares.json` (the two home directories,
-     `~/.treehouse/*`, `~/.no-mistakes/worktrees/*`). It counts the crew folder
-     as its own `crew` consumer (`crew:*` in the config), so crew usage stays
-     out of `firstmate` on its side too.
-   Only when the two agree each day for a week: retire the firstmate part of
-   the gauge and `scripts/quota-share` in a separate change (OpenClaw keeps the
-   parser until its sessions export).
+   Per day it prints the native figure (the weighted increase of
+   `claude_code_token_usage_tokens_total{consumer="crew"}` over that day,
+   weighted as the dashboard weights it), the transcript figure (every request
+   in the crew config directories' transcripts, subagent transcripts included,
+   each counted once) and the difference as a share of the transcript figure.
+   It exits 0 only when every day is within 2% either way, 1 when a day is
+   outside 2%, and 2 when a source cannot be read or the week has not ended.
+
+   Start the week at the first UTC midnight after every crew session that began
+   before step 3's tag went live has ended. Until then those sessions export as
+   `consumer=firstmate`, so their requests are missing from the crew series. On
+   this deployment the last of them ended at 2026-12-16 23:09 UTC, so the week
+   starts 2026-12-17 00:00 UTC. A run that starts earlier counts those requests
+   on the transcript side only.
+
+   The check reads the transcripts itself, subagent transcripts included, the same
+   set `quota_share.py`'s crew figure reads. Native may count requests that no
+   transcript records, so it may run above the transcripts; the 2% is the margin
+   for that.
+
+   The firstmate figure is no longer compared: the firstmate consumer left
+   `quota-shares.json` on 2026-12-23. When crew agrees for a week, retiring the
+   crew part of `scripts/quota-share` is a separate change; OpenClaw keeps the
+   parser until its sessions export.
 
 Notes: the `devclaw_tokens_total` input went with devclaw (2026-12-17); the
 script has no metric-based consumer now.

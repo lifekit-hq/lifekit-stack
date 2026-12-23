@@ -1,18 +1,9 @@
 {
-  "_comment": "Placeholder shares from guard-45-agent-registry-quota/report.md Part B. quota-share runs read-only for a week (from 2026-09-16) before the captain sets real numbers; shares here are not enforced by anything.",
+  "_comment": "Placeholder shares from guard-45-agent-registry-quota/report.md Part B. quota-share runs read-only for a week (from 2026-09-16) before the captain sets real numbers; shares here are not enforced by anything. firstmate has no entry since 2026-12-23: its share is retired (docs/runbook.md, Claude Code OpenTelemetry, step 5).",
   "consumers": {
     "captain": {
       "share": 35,
       "match": "residual"
-    },
-    "firstmate": {
-      "share": 30,
-      "match": [
-        "~/firstmate",
-        "~/fm-vps",
-        "~/.treehouse/*",
-        "~/.no-mistakes/worktrees/*"
-      ]
     },
     "crew": {
       "share": null,

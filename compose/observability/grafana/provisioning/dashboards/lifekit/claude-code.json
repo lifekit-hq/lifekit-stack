@@ -13,13 +13,13 @@
     "from": "now-7d",
     "to": "now"
   },
-  "description": "Claude Code's built-in OpenTelemetry export next to the transcript-derived share (scripts/quota-share), weighted the same way. The two top panels divide by different consumer sets, so only firstmate's absolute weighted 7-day usage is comparable; the transcript parser is retired only once that figure agrees for a week (docs/runbook.md \"Claude Code OpenTelemetry\").",
+  "description": "Claude Code's built-in OpenTelemetry export next to the transcript-derived share (scripts/quota-share), weighted the same way. The two top panels divide by different consumer sets, so only crew's absolute weighted 7-day usage is comparable; the transcript share for crew stays until crew's native usage agrees with its transcripts each day for a week (docs/runbook.md \"Claude Code OpenTelemetry\").",
   "panels": [
     {
       "id": 2,
       "title": "Imputed share of the account's used quota (native)",
       "type": "bargauge",
-      "description": "Measured share x the account's used percent (100 - claude_quota_percent_remaining). The share divides by the consumers that export OTel only (firstmate, and crew once tagged), while claude_quota_share_percent on the right divides by every consumer the transcript parser measures. The bars are not comparable; compare firstmate's absolute weighted 7-day units instead (docs/runbook.md \"Claude Code OpenTelemetry\", step 5).",
+      "description": "Measured share x the account's used percent (100 - claude_quota_percent_remaining). The share divides by the consumers that export OTel only (firstmate and crew), while claude_quota_share_percent on the right divides by every consumer the transcript parser measures. The bars are not comparable; compare crew's absolute weighted 7-day units instead (docs/runbook.md \"Claude Code OpenTelemetry\", step 5).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -64,7 +64,7 @@
       "id": 6,
       "title": "Imputed share of the account's used quota (transcript-derived)",
       "type": "bargauge",
-      "description": "claude_quota_share_percent from scripts/quota-share (session transcripts, refreshed hourly), the same series as the Box dashboard's quota share panel. It divides by firstmate + devclaw + openclaw, the native panel on the left by the exporting consumers only (firstmate), so the bars do not match; compare firstmate's absolute weighted 7-day units instead (docs/runbook.md \"Claude Code OpenTelemetry\", step 5).",
+      "description": "claude_quota_share_percent from scripts/quota-share (session transcripts, refreshed hourly), the same series as the Box dashboard's quota share panel. It divides by crew + openclaw, the native panel on the left by the exporting consumers only (firstmate and crew), so the bars do not match; compare crew's absolute weighted 7-day units instead (docs/runbook.md \"Claude Code OpenTelemetry\", step 5).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -109,7 +109,7 @@
       "id": 1,
       "title": "Share of weighted 7-day usage by consumer",
       "type": "bargauge",
-      "description": "Same weights as scripts/quota-share: input + 5*output + 1.25*cacheCreation + 0.1*cacheRead, x5/3 Opus/Fable, x1/3 Haiku. Share of the consumers that export OTel only (firstmate, and crew once tagged), not of every consumer the transcript parser measures, as in the transcript-derived panel (the captain's PC is measured by neither). The numerator, before the division, is each consumer's absolute weighted 7-day units.",
+      "description": "Same weights as scripts/quota-share: input + 5*output + 1.25*cacheCreation + 0.1*cacheRead, x5/3 Opus/Fable, x1/3 Haiku. Share of the consumers that export OTel only (firstmate and crew), not of every consumer the transcript parser measures, as in the transcript-derived panel (the captain's PC is measured by neither). The numerator, before the division, is each consumer's absolute weighted 7-day units.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

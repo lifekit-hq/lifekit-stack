@@ -1,7 +1,7 @@
 # quota-share
 
 Divides quota-axi's account-wide "percent used" across the consumers of the
-shared Claude Max account (captain, firstmate, OpenClaw), using
+shared Claude Max account (captain, crew, OpenClaw), using
 evidence that already exists — Claude Code's own session JSONL — with no new
 instrumentation.
 
@@ -57,10 +57,29 @@ below) and `match` globs that identify that consumer's sessions.
 
 The `share` numbers currently in the file are the placeholders from the
 report's Part B proposal (captain 35 / firstmate 30 / devclaw 20 / openclaw
-15; the devclaw consumer was removed 2026-12-17). Per the captain's intent (2026-09-16): run this as a report only for a
+15; the devclaw consumer was removed 2026-12-17, and firstmate's entry, share
+30 included, was removed 2026-12-23: its sessions are no longer attributed to
+any consumer, and the notes line counts their units).
+Per the captain's intent (2026-09-16): run this as a report only for a
 week before setting real numbers — this tool enforces nothing regardless of
 what `share` says, so changing the numbers only changes what the table and
 exit code call "over".
+
+## Crew agreement (runbook step 5)
+
+`crew_agreement.py` checks that crew's native usage (the Prometheus series
+with `consumer=crew`) agrees with the crew's transcripts, day by day, within 2%.
+It reads every transcript under `~/.claude-infinitary-*/projects`, subagent
+transcripts included, the same set `quota_share.py`'s crew figure reads. Run it as
+the admin account on the VPS, once the window has ended:
+
+```bash
+cd /srv/lifekit-stack
+python3 scripts/quota-share/crew_agreement.py --start 2026-12-17T00:00:00Z --days 7
+```
+
+It exits 0 only when every day is within 2%. It refuses a window that has not
+ended, and exits 2 when Prometheus or the transcripts cannot be read.
 
 ## Tests
 
