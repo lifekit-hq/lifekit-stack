@@ -82,12 +82,14 @@ exit code call "over".
 ## Crew agreement (runbook step 5)
 
 `crew_agreement.py` checks that crew's native usage (the Prometheus series
-with `consumer=crew`) agrees with the crew's transcripts, day by day, within 2%.
-It reads every transcript under `~/.claude-infinitary-*/projects`, subagent
-transcripts included: the transcripts `quota_share.py`'s crew figure reads,
-without the compaction calls that figure also counts from model-calls records,
-because step 5 compares native usage with the transcripts. Run it as
-the admin account on the VPS, once the window has ended:
+with `consumer=crew`) agrees with the crew's session logs, day by day, within 2%.
+Its transcript side is every request `quota_share.py`'s crew figure counts
+under `~/.claude-infinitary-*/projects`, read through that script's own file
+set and parser: the transcripts, subagent transcripts and model-calls records
+above. Native counts compaction calls too; leaving them out would put native
+above the transcripts by each day's compaction share (about 1.5% that week),
+which hides up to that much native loss. Run it as the admin account on the
+VPS, once the window has ended:
 
 ```bash
 cd /srv/lifekit-stack

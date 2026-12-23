@@ -58,6 +58,9 @@ GATEWAY_CONTAINER_FILTERS = (
     "label=com.docker.compose.service=openclaw-gateway",
 )
 GATEWAY_PROJECTS_IN_CONTAINER = "/home/node/.claude/projects"
+# Below the home dir: the config dir of each Claude account the Infinitary app
+# runs its crew on (CLAUDE_CONFIG_DIR), one per account.
+CREW_CONFIG_GLOB = ".claude-infinitary-*/projects"
 PROMETHEUS_URL = "http://127.0.0.1:9090"
 WINDOW_DAYS = 7
 QUOTA_AXI_WINDOW_ID = "seven_day"
@@ -139,10 +142,19 @@ def request_usage(
     )
 
 
-def parse_sessions(
-    lines: list[str], since: datetime, seen: set[tuple[str, str]]
-) -> list[Session]:
-    sessions = []
+@dataclass
+class Request:
+    when: datetime
+    usage: dict
+    model: str
+    dedup_key: tuple[str, str]
+    cwd: str
+
+
+def iter_requests(lines: list[str]) -> Iterator[Request]:
+    """Every request with usage and a timestamp in one file's lines (or one
+    stream of whole files). crew_agreement.py reads through this too, so the
+    step 5 check and the crew figure cannot count different requests."""
     call_models: dict[str, str] = {}
     for line in lines:
         line = line.strip()
@@ -152,6 +164,8 @@ def parse_sessions(
             record = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if not isinstance(record, dict):
+            continue
         usage, model, dedup_key = request_usage(record, call_models)
         if not usage:
             continue
@@ -160,16 +174,27 @@ def parse_sessions(
             when = datetime.fromisoformat((timestamp or "").replace("Z", "+00:00"))
         except ValueError:
             continue
-        if when < since:
+        yield Request(when, usage, model, dedup_key, record.get("cwd", ""))
+
+
+def parse_sessions(
+    lines: list[str], since: datetime, seen: set[tuple[str, str]]
+) -> list[Session]:
+    sessions = []
+    for request in iter_requests(lines):
+        if request.when < since:
             continue
-        if dedup_key in seen:
+        if request.dedup_key in seen:
             continue
-        seen.add(dedup_key)
-        cwd = record.get("cwd", "")
-        if not cwd:
+        seen.add(request.dedup_key)
+        if not request.cwd:
             continue
         sessions.append(
-            Session(cwd=cwd, model=model, weight=usage_weight(usage, model))
+            Session(
+                cwd=request.cwd,
+                model=request.model,
+                weight=usage_weight(request.usage, request.model),
+            )
         )
     return sessions
 
@@ -217,7 +242,7 @@ def crew_sessions(since: datetime) -> list[Session]:
     ~/.claude/projects, so local_sessions never sees them."""
     seen: set[tuple[str, str]] = set()
     sessions: list[Session] = []
-    for projects in sorted(Path.home().glob(".claude-infinitary-*/projects")):
+    for projects in sorted(Path.home().glob(CREW_CONFIG_GLOB)):
         if not projects.is_dir():
             continue
         for path in usage_files(projects):
