@@ -62,6 +62,11 @@ for s in ${ONLY//,/ }; do
   }
 done
 for d in "$HOME"/.nvm/versions/node/*/bin; do PATH="$d:$PATH"; done # quota-axi is an nvm-installed npm CLI
+# quota-axi's inference read starts Claude Code, which it finds only on PATH, and
+# Claude Code's native installer puts `claude` in ~/.local/bin: a systemd unit's
+# PATH lacks it, so without this the read fails in the unit while a by-hand run
+# from a shell works.
+PATH="$HOME/.local/bin:$PATH"
 
 # Each section keeps its temp file in the global `tmp` (and quota-share its
 # report in `report`), never a local: its EXIT trap runs after the function has
@@ -394,6 +399,14 @@ quota_read() {
     timeout 120 quota-axi --provider claude --no-credential-refresh \
     --allow-claude-inference --full --json > "$1" || rc=$?
   rm -rf "$empty"
+  # quota-axi --json gives its reason in the provider's state on stdout and
+  # leaves stderr empty, so without this line the journal names no cause.
+  if ((rc != 0)); then
+    jq -er --arg rc "$rc" '.providers[]? | select(.provider == "claude") | .state |
+      "lifekit-gauges: quota: quota-axi exited \($rc): \(.error // "no error given") (auth \(.authStatus // "unknown"))"' \
+      "$1" >&2 2> /dev/null \
+      || echo "lifekit-gauges: quota: quota-axi exited $rc with no readable report" >&2
+  fi
   return "$rc"
 }
 

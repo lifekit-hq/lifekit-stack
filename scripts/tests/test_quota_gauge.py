@@ -63,6 +63,7 @@ def env(tmp_path):
 
 
 def fake(bindir, name, body):
+    bindir.mkdir(parents=True, exist_ok=True)
     path = bindir / name
     path.write_text("#!/usr/bin/env bash\n" + body)
     path.chmod(0o755)
@@ -118,6 +119,65 @@ def test_an_unresolved_setup_token_keeps_the_previous_file_and_reads_nothing(env
     assert "setup token did not resolve" in result.stderr
     assert (out / "claude_quota.prom").read_text() == "old 1\n"
     assert not (Path(e["FAKE_DIR"]) / "quota-call.txt").exists()
+
+
+# systemd's PATH for a system service (`systemctl show-environment` on the host), the
+# one lifekit-gauges.service runs with: no ~/.local/bin, no nvm.
+SYSTEMD_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"
+
+
+def test_quota_axi_finds_claude_code_under_the_units_path(env):
+    # Bug: quota-axi's inference read starts Claude Code, found only on PATH. Under
+    # the unit's PATH it found none, so every hourly read failed on the host while a
+    # by-hand run from a shell worked. The host's layout: quota-axi under nvm, and
+    # `claude` from Claude Code's native installer in ~/.local/bin.
+    e, bindir, out = env
+    home = Path(e["HOME"])
+    fake(
+        home / ".nvm/versions/node/v22.23.2/bin",
+        "quota-axi",
+        'command -v claude > "$FAKE_DIR/claude-found.txt"\ncat "$FAKE_DIR/quota.json"\n',
+    )
+    claude = fake(home / ".local/bin", "claude", "exit 0\n")
+    result = run_gauge(e, bindir, out, payload(), PATH=SYSTEMD_PATH)
+    assert result.returncode == 0, result.stderr
+    found = (Path(e["FAKE_DIR"]) / "claude-found.txt").read_text().strip()
+    assert found == str(claude)
+
+
+# quota-axi's --json reading of an expired admin login, as the host's unit got it
+# (2026-12-23): exit 1, the reason only in the provider's state, stderr empty.
+EXPIRED_READING = {
+    "generatedAt": "2026-12-23T22:03:10.223Z",
+    "schemaVersion": 5,
+    "providers": [
+        {
+            "provider": "claude",
+            "windows": [],
+            "state": {
+                "status": "unavailable",
+                "stale": False,
+                "error": "Claude credential expired",
+                "authStatus": "expired_refreshable",
+            },
+            "quotaSemantics": {"status": "unknown", "effectiveAvailability": []},
+            "accountKeys": ["default"],
+        }
+    ],
+}
+
+
+def test_a_failed_read_names_quota_axis_reason_in_the_journal(env):
+    # Bug: the journal said only that the section failed, so a two-day outage
+    # carried no cause; quota-axi gives its reason on stdout, not stderr.
+    e, bindir, out = env
+    fake(bindir, "quota-axi", 'cat "$FAKE_DIR/quota.json"\nexit 1\n')
+    result = run_gauge(e, bindir, out, EXPIRED_READING)
+    assert result.returncode == 1
+    assert (
+        "quota-axi exited 1: Claude credential expired (auth expired_refreshable)"
+        in result.stderr
+    )
 
 
 def test_runway_metrics_exported(env):
