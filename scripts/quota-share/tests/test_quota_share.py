@@ -461,5 +461,13 @@ class GatewaySessionsTests(unittest.TestCase):
         self.assertIn("compose project openclaw", warning)
 
 
+class ShippedConfigTests(unittest.TestCase):
+    # Intent (2026-12-23): the firstmate share is retired, so the shipped config
+    # measures only captain, crew and openclaw. Reads the real file, no stand-in.
+    def test_shipped_config_measures_captain_crew_and_openclaw_only(self):
+        config = quota_share.load_config(quota_share.DEFAULT_CONFIG)
+        self.assertEqual(set(config["consumers"]), {"captain", "crew", "openclaw"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -168,7 +168,7 @@ def test_null_resets_at_skips_only_that_series(env):
 
 REPORT = {
     "consumers": [
-        {"name": "firstmate", "imputedUsedPct": 12.5},
+        {"name": "crew", "imputedUsedPct": 12.5},
         {"name": "captain", "imputedUsedPct": None, "residual": True},
         {"name": "devclaw", "imputedUsedPct": 0},
     ]
@@ -192,7 +192,7 @@ def test_share_metric_skips_residual_consumer(env):
     e, bindir, out = env
     assert run_share(e, bindir, out, 0).returncode == 0
     assert prom(out / "claude_quota_share.prom") == [
-        'claude_quota_share_percent{consumer="firstmate"} 12.5',
+        'claude_quota_share_percent{consumer="crew"} 12.5',
         'claude_quota_share_percent{consumer="devclaw"} 0',
     ]
 

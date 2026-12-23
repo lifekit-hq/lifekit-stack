@@ -108,7 +108,7 @@ cat "$QUOTA_JSON"
 FAKE_SHARE = """import json, os, sys
 with open(os.environ["SHARE_CALLS"], "a") as f:
     f.write("call\\n")
-print(json.dumps({"consumers": [{"name": "firstmate", "imputedUsedPct": 12.5}]}))
+print(json.dumps({"consumers": [{"name": "crew", "imputedUsedPct": 12.5}]}))
 """
 QUOTA = {
     "providers": [
@@ -217,7 +217,7 @@ def test_a_full_run_writes_every_kept_file_and_nothing_else(box):
         out / "claude_quota.prom"
     )
     assert series(out / "claude_quota_share.prom") == [
-        'claude_quota_share_percent{consumer="firstmate"} 12.5'
+        'claude_quota_share_percent{consumer="crew"} 12.5'
     ]
     assert series(out / "weekly_release.prom") == [
         'weekly_release_blocked{repo="lifekit-hq/a",pr_url="",run_url=""} 0',
