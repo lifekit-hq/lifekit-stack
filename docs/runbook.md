@@ -421,8 +421,8 @@ owner adds to one of those prompts is denied in its scheduled run until a pull r
 say so before editing such a prompt. `--check` reports a missing grant and a manual row no grant declares;
 entries the owner allowed always are not drift.
 
-`browser`, `computer` and mail have no per-action prompt. Kit's `AGENTS.md` covers them with CORE
-rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
+`browser` and `computer` have no per-action prompt; a mail send waits for the owner's Send tap
+("Mail gate"). Kit's `AGENTS.md` covers them with CORE rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
 number or code, and leaves the final pay button to the owner. Kit's persona is host state: install
 `defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (work from the live
 file's text, merge any rule only the live file has into the repo default, then install it as `lifekit`,
@@ -1955,7 +1955,8 @@ turn only. The Workspace MCP exposes exactly one write tool, `send_gmail_message
 (`WORKSPACE_MCP_PERMISSIONS` + `WORKSPACE_MCP_DISABLED_TOOLS` in
 `compose/openclaw/docker-compose.yml`, see `docs/google-mcp-setup.md`), so the server
 does not stop a run from sending: the reader's allow-list leaves it out, the reader's
-prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, and the
+prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, the gateway's mail
+gate refuses a send in any run with no Send answer from the owner ("Mail gate"), and the
 `agent-mail-sent` alert pings the owner's phone on any send (`severity: critical`). A lapsed Google sign-in, a failed reader
 run or one more than an hour old shows as a `mail unavailable:` line, and the other
 parts still post.
@@ -2002,12 +2003,14 @@ send) passes each such line to `needs_you.py reply --json '<object>'` as one sin
 approval, which a cron run cannot get. The script checks the ids and the address, refuses a
 message already proposed (open or closed), and opens `reply-<message id>`: a proposed reply of a few
 lines written from the reader's summary alone, the options `Send` and `Skip`, and a `ref:`
-context that `needs-you-digest.mjs` hides. The digest prints a reply entry's ask word for word.
+context that `needs-you-digest.mjs` hides. The ask names the address the reply goes to. The
+digest prints a reply entry's ask word for word.
 The owner answers `<n> A` or gives their own wording; only then does Kit's main session read
 the message by id, check the address and thread against it, call `send_gmail_message` in the same
-thread (`skills/needs-you/SKILL.md`, "Mail replies"), close the entry and log it. Nothing is sent
-unasked, drafts stay blocked in `compose/openclaw/docker-compose.yml`, and the `agent-mail-sent`
-alert pages on every send. A mail that needs a fact the summary lacks gets a proposed question back.
+thread (`skills/needs-you/SKILL.md`, "Mail replies"), close the entry and log it. The send goes
+only after a Send answer to an `ask_user` naming the address ("Mail gate"), so an answer typed in
+chat gets one Send button first. Drafts stay blocked in `compose/openclaw/docker-compose.yml`, and
+the `agent-mail-sent` alert pages on every send. A mail that needs a fact the summary lacks gets a proposed question back.
 The deploy only runs `reconcile.py --check`: after merge, run `python3 scripts/cron/reconcile.py apply`
 as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts onto the live rows.
 
@@ -2916,6 +2919,47 @@ link inside prose included, reaches Kit's model unchanged.
   `platform.patch.json` (a PR), or, at once, `docker exec "$G" openclaw config patch` with
   `{"plugins":{"entries":{"video-drop-door":{"enabled":false}}}}`; Kit then takes every message
   again.
+
+### Mail gate
+
+No mail leaves through a Google Workspace connector without the owner's Send tap. The gateway
+refuses every `send_gmail_message` call, from any agent, unless the owner answered Send to an
+`ask_user` question, in the same agent session within the last hour, whose text names every
+address in the call's `to`, `cc` and `bcc`. One Send answer lets one mail through. A refused call
+reaches no connector, and the agent reads why (`mail-gate refused this send: ...`).
+
+- **Seam:** the `mail-gate` gateway plugin (`compose/openclaw-gateway/plugins/mail-gate`; the
+  decision is `gate.js`). `after_tool_call` reads each finished `ask_user` call: a question
+  answered with the single label `Send` (a trailing note such as `(Recommended)` is ignored, a
+  typed `send` counts) is kept with the addresses in its question text. `before_tool_call`
+  refuses a send no kept answer covers, and uses the answer up. It fires under `claude-cli`,
+  where Claude Code reaches the gateway's tools and the connectors through the gateway's MCP
+  loopback. Only OpenClaw's own `ask_user` counts; a tool of that name on an MCP server
+  (`<server>__ask_user`) does not.
+- **Always refused:** `reply_all` (the connector then takes the recipients from the thread,
+  where the gate cannot see them); a recipient field with no address or one the gate cannot read
+  whole; a call with no session; any send in a run that has no `ask_user` (a scheduled run, a
+  subagent). A refused send is no outage: Kit asks, then sends.
+- **What it does not check:** the mail's text. It holds who a mail goes to, not what it says.
+  Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
+  them and Kit asks again.
+- **The asks it matches:** `needs_you.py reply` writes the address into a reply entry's ask
+  (`Reply to <sender> <address> — ...`), so the main session's `ask_user` names it. An answer the
+  owner types in chat instead (`1 A`, their own wording) gets one `ask_user` with `Send` and
+  `Skip` before the send (`skills/needs-you/SKILL.md`, "Mail replies").
+- **Install:** the deploy. The configure phase runs `scripts/ensure-mail-gate.sh`, which copies
+  the plugin to `/srv/openclaw/config/extensions/mail-gate` (0644) before `platform.patch.json`
+  allows and enables `mail-gate`, then `scripts/ensure-mail-gate.sh --check` after the patch: a
+  gate that is missing, off or failed to load turns the deploy red (`mail gate is not running in
+  the gateway`), since a plugin that does not load refuses nothing. Later plugin changes are
+  applied with `openclaw plugins reload mail-gate`.
+- **Verify:** `scripts/ensure-mail-gate.sh --check` prints `enabled and loaded`. Ask Kit, in a
+  fresh session, to send a mail to the owner's own address without asking: Kit says the gate
+  refused it, `docker logs openclaw-google-workspace-mcp-1 --since 10m | grep send_gmail_message`
+  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`.
+- **Turn it off** (only with the owner's yes: every agent can then send unasked): remove
+  `mail-gate` from `plugins.allow` and its entry in `platform.patch.json` (a PR). The deploy's
+  check then fails until the check is removed in the same PR.
 
 ### Intake door
 
@@ -8899,7 +8943,7 @@ the rule, labels, what was done and the verification result:
 | `prometheus-tsdb-compaction-failing` (warning) | Logs and `df` | Anything on the `prometheus_data` volume | Second firing |
 | `prometheus-notifications-dropped` (critical) | Logs | | R1 |
 | `weekly-release-not-merged` (warning) | `gh-axi run view <run id from the alert's run_url> -R <repo> --log-failed`. A flaky run: `gh-axi workflow run weekly-release.yml --ref main -R <repo>`. A real failure: fix the release PR's failing check | | Unmerged after 2 re-runs or 7 days |
-| `agent-mail-sent` (critical, Loki) | `docker logs --since 1h openclaw-google-workspace-mcp-1 \| grep send_gmail_message`; match each send to an explicit request | | Any send with no matching request: R4 (security) |
+| `agent-mail-sent` (critical, Loki) | `docker logs --since 1h openclaw-google-workspace-mcp-1 \| grep send_gmail_message`; match each send to an explicit request and to a `mail-gate: allowed a send` line in `docker logs --since 1h openclaw-openclaw-gateway-1` ("Mail gate") | | Any send with no matching request, or with no gate line (it went around the gate): R4 (security) |
 | `external-heartbeat-watchdog` | None: it fires by design (`heartbeat.yml.tmpl`) and carries no signal | | Never |
 
 A remedy that is not in the table is not unattended: report up with the diagnosis.

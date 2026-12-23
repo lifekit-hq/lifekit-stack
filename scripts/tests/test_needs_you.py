@@ -351,7 +351,7 @@ def test_reply_opens_a_send_skip_entry_and_keeps_shell_text_inert(tmp_path):
     (e,) = json.loads((tmp_path / "needs-you/open.json").read_text())
     assert e["options"] == ["Send", "Skip"] and e["origin"] == "main"
     assert e["ask"] == (
-        'Reply to Ana — Lease `id` $(touch pwned) "Friday"? '
+        'Reply to Ana <ana@example.com> — Lease `id` $(touch pwned) "Friday"? '
         "Proposed reply: Friday works. // See you then."
     )
     assert e["context"] == (
@@ -381,7 +381,7 @@ def test_reply_takes_the_object_as_an_argument_too(tmp_path):
     )
     assert p.returncode == 0, p.stdout + p.stderr
     (e,) = json.loads((tmp_path / "needs-you/open.json").read_text())
-    assert e["ask"].startswith("Reply to Ana — Ana's lease?")
+    assert e["ask"].startswith("Reply to Ana <ana@example.com> — Ana's lease?")
 
 
 def test_a_reply_object_that_is_not_json_names_the_argument(tmp_path):

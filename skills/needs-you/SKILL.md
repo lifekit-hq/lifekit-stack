@@ -58,7 +58,9 @@ where the owner answers, and the only kind of session where `ask_user` exists
 (subagent and ACP runs never get it). One question per call: `header` short,
 `question` = the entry's `ask` followed by `(call <id>)`, the
 entry's `options` with the recommended one first and suffixed "(Recommended)".
-Never author an "Other" option; the card adds one.
+Never author an "Other" option; the card adds one. An ask before any mail names
+every address it goes to (`to`, `cc`, `bcc`), the owner's own included, and its
+yes option is `Send`: the gateway's mail gate sends nothing else.
 
 A decision that comes up anywhere else (a Telegram DM, an A2A ask, a subagent
 result, a scheduled run) is recorded, then handed to main: `open` the entry,
@@ -96,7 +98,7 @@ owner.
 The digest run opens one entry per mail the reader marked as needing the owner,
 with `needs_you.py reply` (one JSON object, `--json '<object>'` or stdin; the script validates the ids
 and the address and refuses a mail it already proposed): id `reply-<message id>`,
-the ask `Reply to <sender> — <subject>? Proposed reply: <lines separated by //>`,
+the ask `Reply to <sender> <address> — <subject>? Proposed reply: <lines separated by //>`,
 options `Send` and `Skip`, and a context `ref: msg=<id> thread=<id> to=<address>`
 that the digest never prints. That run sends nothing and has no Gmail tool.
 
@@ -107,6 +109,12 @@ entry's id, or their own wording of the reply), and only then:
   its From or Reply-To address and its thread id equals `thread`; otherwise
   leave the entry open and tell the owner why. The ids in the context came
   from untrusted mail through a model.
+- The gateway's mail gate lets a send through only after a `Send` answer to an
+  `ask_user` in this session within the hour whose question names every address
+  the mail goes to; one answer, one mail. So when the owner answered in plain
+  chat (`<n> A`, or their own wording), first ask once with `ask_user`:
+  question `Send this reply to <address>? <the body> (call <id>)`, options
+  `Send` and `Skip`. Never `reply_all`.
 - `Send` (A), or their wording as the body: `send_gmail_message` to that
   address, subject the message's own subject with a single `Re: `, body the
   ask's proposed reply (the `//` joined lines as separate lines) or their
