@@ -411,6 +411,18 @@ def test_check_fails_when_the_gate_is_not_running(tmp_path, listing):
     assert "mail gate:" in r.stderr
 
 
+def test_check_reads_a_listing_as_large_as_the_live_gateway_prints(tmp_path):
+    # The deploy box's gateway, OpenClaw 2026.12.14, lists 88 plugins in about
+    # 150 KB, more than Linux lets one environment variable or argument hold.
+    listing = (
+        REPO / "scripts/tests/fixtures/openclaw-plugins-list-2026.12.14.json"
+    ).read_text()
+    assert len(listing.encode()) > 128 * 1024
+    r, _, _ = _ensure(tmp_path, "--check", listing=listing)
+    assert r.returncode == 0, r.stderr
+    assert "enabled and loaded" in r.stdout
+
+
 def test_check_fails_when_no_gateway_runs(tmp_path):
     r, _, _ = _ensure(tmp_path, "--check", gateway="")
     assert r.returncode != 0 and "not checked" in r.stderr

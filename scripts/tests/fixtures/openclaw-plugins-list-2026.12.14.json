@@ -1,0 +1,5069 @@
+{
+  "workspaceDir": "/home/node/.openclaw/agents/kit/workspace",
+  "workspaceScope": "selected",
+  "registry": {
+    "source": "derived",
+    "diagnostics": [
+      {
+        "level": "warn",
+        "code": "persisted-registry-stale-policy",
+        "message": "Persisted plugin registry policy does not match current config; projecting current policy over the persisted inventory. Run `openclaw plugins registry --refresh` to update the persisted registry."
+      }
+    ]
+  },
+  "plugins": [
+    {
+      "id": "a2a",
+      "name": "A2A",
+      "version": "2026.12.14",
+      "description": "A2A v1.0 Agent-to-Agent protocol channel plugin.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/a2a/index.js",
+      "rootDir": "/app/dist/extensions/a2a",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [
+        "a2a"
+      ],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "active-memory",
+      "name": "Active Memory",
+      "description": "Runs bounded pre-reply memory retrieval and implements per-agent Remember across conversations for eligible private conversations.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/active-memory/index.js",
+      "rootDir": "/app/dist/extensions/active-memory",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "admin-http-rpc",
+      "name": "@openclaw/admin-http-rpc",
+      "version": "2026.12.14",
+      "description": "OpenClaw admin HTTP RPC endpoint",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/admin-http-rpc/index.js",
+      "rootDir": "/app/dist/extensions/admin-http-rpc",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "gatewayMethodDispatch": [
+          "authenticated-request"
+        ]
+      }
+    },
+    {
+      "id": "advisor",
+      "name": "Advisor",
+      "version": "2026.12.14",
+      "description": "Reviews ongoing agent work on the session's own model and offers one short correction.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/advisor/index.js",
+      "rootDir": "/app/dist/extensions/advisor",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "agent-guidance",
+      "name": "Agent Guidance",
+      "version": "2026.12.14",
+      "description": "Shares instruction files across selected agents without editing their workspace files.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/agent-guidance/index.js",
+      "rootDir": "/app/dist/extensions/agent-guidance",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "agentsapi",
+      "name": "OpenAI Agents API",
+      "version": "2026.12.14",
+      "description": "OpenAI Agents API harness with hosted or self-hosted sessions.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/agentsapi/index.js",
+      "rootDir": "/app/dist/extensions/agentsapi",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-agent-harness-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "alibaba",
+      "name": "@openclaw/alibaba-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw Alibaba Model Studio video provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/alibaba/index.js",
+      "rootDir": "/app/dist/extensions/alibaba",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [
+        "alibaba"
+      ],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "videoGenerationProviders": [
+          "alibaba"
+        ]
+      }
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "version": "2026.12.14",
+      "description": "Anthropic models, Claude CLI, and native Claude session catalog.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/anthropic/index.js",
+      "rootDir": "/app/dist/extensions/anthropic",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [
+        "claude-cli"
+      ],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [
+        "claude-cli"
+      ],
+      "providerIds": [
+        "anthropic"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "anthropic"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "mediaUnderstandingProviders": [
+          "anthropic"
+        ],
+        "usageProviders": [
+          "anthropic"
+        ]
+      }
+    },
+    {
+      "id": "apple-fm",
+      "name": "Apple Foundation Models",
+      "version": "2026.12.14",
+      "description": "On-device Apple Intelligence inference for lightweight setup and short tasks.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/apple-fm/index.js",
+      "rootDir": "/app/dist/extensions/apple-fm",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [
+        "apple-fm"
+      ],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "apple-fm"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "autoreview",
+      "name": "Auto Review",
+      "version": "2026.12.14",
+      "description": "Review changes in the current sandbox with the installed Auto Review helper.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/autoreview/index.js",
+      "rootDir": "/app/dist/extensions/autoreview",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "autoreview"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "autoreview"
+        ]
+      }
+    },
+    {
+      "id": "azure-speech",
+      "name": "Azure Speech",
+      "version": "2026.12.14",
+      "description": "Azure AI Speech text-to-speech (MP3, native Ogg/Opus voice notes, PCM telephony).",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/azure-speech/index.js",
+      "rootDir": "/app/dist/extensions/azure-speech",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [
+        "azure-speech",
+        "azure"
+      ],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "speechProviders": [
+          "azure-speech",
+          "azure"
+        ]
+      }
+    },
+    {
+      "id": "beam",
+      "name": "@openclaw/beam",
+      "version": "2026.12.14",
+      "description": "Receive coding-session snapshots for viewing and Team handoff",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/beam/index.js",
+      "rootDir": "/app/dist/extensions/beam",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint",
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "beam"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "gatewayMethodDispatch": [
+          "authenticated-request"
+        ]
+      }
+    },
+    {
+      "id": "bifrost",
+      "name": "@openclaw/bifrost-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw Bifrost provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/bifrost/index.js",
+      "rootDir": "/app/dist/extensions/bifrost",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "bifrost"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "bonjour",
+      "name": "Bonjour Gateway Discovery",
+      "version": "2026.12.14",
+      "description": "Advertise the local OpenClaw gateway over Bonjour/mDNS.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/bonjour/index.js",
+      "rootDir": "/app/dist/extensions/bonjour",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "browser",
+      "name": "@openclaw/browser-plugin",
+      "version": "2026.12.14",
+      "description": "OpenClaw browser tool plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/browser/index.js",
+      "rootDir": "/app/dist/extensions/browser",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [
+        "browser"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "browser"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "browser"
+        ]
+      }
+    },
+    {
+      "id": "canvas",
+      "name": "Canvas",
+      "version": "2026.12.14",
+      "description": "Presents hosted widget documents on paired macOS panels.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/canvas/index.js",
+      "rootDir": "/app/dist/extensions/canvas",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [
+        "canvas"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "canvas"
+        ]
+      }
+    },
+    {
+      "id": "clawrouter",
+      "name": "@openclaw/clawrouter",
+      "version": "2026.12.14",
+      "description": "OpenClaw ClawRouter plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/clawrouter/index.js",
+      "rootDir": "/app/dist/extensions/clawrouter",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "clawrouter"
+      ],
+      "embeddingProviderIds": [
+        "clawrouter"
+      ],
+      "speechProviderIds": [
+        "clawrouter"
+      ],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "clawrouter"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "clawrouter"
+      ],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [
+        "clawrouter"
+      ],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "decisionProviders": [
+          "clawrouter"
+        ],
+        "embeddingProviders": [
+          "clawrouter"
+        ],
+        "speechProviders": [
+          "clawrouter"
+        ],
+        "mediaUnderstandingProviders": [
+          "clawrouter"
+        ],
+        "imageGenerationProviders": [
+          "clawrouter"
+        ],
+        "webSearchProviders": [
+          "clawrouter"
+        ],
+        "usageProviders": [
+          "clawrouter"
+        ]
+      }
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "version": "2026.12.14",
+      "description": "Cloudflare R2 storage for named OpenClaw storage locations.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/cloudflare/index.js",
+      "rootDir": "/app/dist/extensions/cloudflare",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "storageProviders": [
+          "r2"
+        ]
+      }
+    },
+    {
+      "id": "code-mode-quickjs",
+      "name": "QuickJS Code Mode",
+      "version": "2026.12.14",
+      "description": "Hardened JavaScript execution for Code Mode using QuickJS in WebAssembly.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/code-mode-quickjs/index.js",
+      "rootDir": "/app/dist/extensions/code-mode-quickjs",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "codeModeExecutors": [
+          "quickjs"
+        ]
+      }
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "version": "2026.12.14",
+      "description": "Codex app-server harness and native session catalog.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/codex/index.js",
+      "rootDir": "/app/dist/extensions/codex",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-agent-harness-hint",
+        "activation-command-hint",
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [
+        "codex"
+      ],
+      "status": "disabled",
+      "toolNames": [
+        "codex_threads",
+        "codex_plugins",
+        "codex_endpoint_probe",
+        "codex_sessions_list",
+        "codex_session_read",
+        "codex_session_send",
+        "codex_session_interrupt"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "codex"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "codex"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [
+        "codex"
+      ],
+      "migrationProviderIds": [
+        "codex"
+      ],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "codex"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "mediaUnderstandingProviders": [
+          "codex"
+        ],
+        "webSearchProviders": [
+          "codex"
+        ],
+        "migrationProviders": [
+          "codex"
+        ],
+        "tools": [
+          "codex_threads",
+          "codex_plugins",
+          "codex_endpoint_probe",
+          "codex_sessions_list",
+          "codex_session_read",
+          "codex_session_send",
+          "codex_session_interrupt"
+        ]
+      },
+      "dependencyStatus": {
+        "hasDependencies": true,
+        "installed": true,
+        "requiredInstalled": true,
+        "optionalInstalled": true,
+        "missing": [],
+        "missingOptional": [],
+        "dependencies": [
+          {
+            "name": "@openai/codex",
+            "spec": "0.178.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/codex/node_modules/@openai/codex"
+          },
+          {
+            "name": "@openclaw/fs-safe",
+            "spec": "0.28.2",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/codex/node_modules/@openclaw/fs-safe"
+          },
+          {
+            "name": "acorn",
+            "spec": "8.19.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/codex/node_modules/acorn"
+          },
+          {
+            "name": "semver",
+            "spec": "7.8.6",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/codex/node_modules/semver"
+          },
+          {
+            "name": "smol-toml",
+            "spec": "1.9.1",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/codex/node_modules/smol-toml"
+          },
+          {
+            "name": "typebox",
+            "spec": "1.4.5",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/codex/node_modules/typebox"
+          },
+          {
+            "name": "ws",
+            "spec": "8.23.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/codex/node_modules/ws"
+          },
+          {
+            "name": "zod",
+            "spec": "4.6.7",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/codex/node_modules/zod"
+          }
+        ],
+        "optionalDependencies": []
+      }
+    },
+    {
+      "id": "copilot-proxy",
+      "name": "@openclaw/copilot-proxy",
+      "version": "2026.12.14",
+      "description": "OpenClaw Copilot Proxy provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/copilot-proxy/index.js",
+      "rootDir": "/app/dist/extensions/copilot-proxy",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "copilot-proxy"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "crabbox",
+      "name": "Crabbox Worker Provider",
+      "version": "2026.12.14",
+      "description": "Cloud worker provider and lease-backed sandbox backend for the Crabbox CLI.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/crabbox/index.js",
+      "rootDir": "/app/dist/extensions/crabbox",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint",
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "crabbox"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "crabbox"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "workerProviders": [
+          "crabbox"
+        ],
+        "workerProfileSuggestions": [
+          "crabbox"
+        ],
+        "tools": [
+          "crabbox"
+        ]
+      }
+    },
+    {
+      "id": "cua-computer",
+      "name": "CUA Computer",
+      "version": "2026.12.14",
+      "description": "Experimental CUA Driver computer control for macOS, Windows, and Linux node hosts.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/cua-computer/index.js",
+      "rootDir": "/app/dist/extensions/cua-computer",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "deep-research",
+      "name": "Deep Research",
+      "version": "2026.12.14",
+      "description": "Bounded research with source-backed findings and explicit gaps.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/deep-research/index.js",
+      "rootDir": "/app/dist/extensions/deep-research",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "deep_research"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "deep_research"
+        ]
+      }
+    },
+    {
+      "id": "deepgram",
+      "name": "@openclaw/deepgram-provider",
+      "version": "2026.12.14",
+      "description": "Deepgram audio transcription with Nova and Flux models, plus realtime speech recognition.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/deepgram/index.js",
+      "rootDir": "/app/dist/extensions/deepgram",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [
+        "deepgram"
+      ],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "deepgram"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "realtimeTranscriptionProviders": [
+          "deepgram"
+        ],
+        "mediaUnderstandingProviders": [
+          "deepgram"
+        ]
+      }
+    },
+    {
+      "id": "device-pair",
+      "name": "Device Pairing",
+      "description": "Generate setup codes and approve device pairing requests.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/device-pair/index.js",
+      "rootDir": "/app/dist/extensions/device-pair",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "pair"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "diagnostics-otel",
+      "name": "Diagnostics OpenTelemetry",
+      "version": "2026.12.14",
+      "description": "OpenClaw diagnostics OpenTelemetry exporter for metrics, traces, and logs.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/diagnostics-otel/index.js",
+      "rootDir": "/app/dist/extensions/diagnostics-otel",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "dependencyStatus": {
+        "hasDependencies": true,
+        "installed": true,
+        "requiredInstalled": true,
+        "optionalInstalled": true,
+        "missing": [],
+        "missingOptional": [],
+        "dependencies": [
+          {
+            "name": "@opentelemetry/api",
+            "spec": "1.9.1",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/api"
+          },
+          {
+            "name": "@opentelemetry/api-logs",
+            "spec": "0.223.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/api-logs"
+          },
+          {
+            "name": "@opentelemetry/context-async-hooks",
+            "spec": "2.12.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/context-async-hooks"
+          },
+          {
+            "name": "@opentelemetry/core",
+            "spec": "2.12.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/core"
+          },
+          {
+            "name": "@opentelemetry/exporter-logs-otlp-proto",
+            "spec": "0.223.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/exporter-logs-otlp-proto"
+          },
+          {
+            "name": "@opentelemetry/exporter-metrics-otlp-proto",
+            "spec": "0.223.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/exporter-metrics-otlp-proto"
+          },
+          {
+            "name": "@opentelemetry/exporter-trace-otlp-proto",
+            "spec": "0.223.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/exporter-trace-otlp-proto"
+          },
+          {
+            "name": "@opentelemetry/propagator-b3",
+            "spec": "2.12.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/propagator-b3"
+          },
+          {
+            "name": "@opentelemetry/propagator-jaeger",
+            "spec": "2.12.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/propagator-jaeger"
+          },
+          {
+            "name": "@opentelemetry/resources",
+            "spec": "2.12.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/resources"
+          },
+          {
+            "name": "@opentelemetry/sdk-logs",
+            "spec": "0.223.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/sdk-logs"
+          },
+          {
+            "name": "@opentelemetry/sdk-metrics",
+            "spec": "2.12.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/sdk-metrics"
+          },
+          {
+            "name": "@opentelemetry/sdk-trace-base",
+            "spec": "2.12.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/sdk-trace-base"
+          },
+          {
+            "name": "@opentelemetry/semantic-conventions",
+            "spec": "1.44.0",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/app/dist/extensions/diagnostics-otel/node_modules/@opentelemetry/semantic-conventions"
+          }
+        ],
+        "optionalDependencies": []
+      }
+    },
+    {
+      "id": "document-extract",
+      "name": "Document Extraction",
+      "version": "2026.12.14",
+      "description": "Extract text and fallback page images from local document attachments.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/document-extract/index.js",
+      "rootDir": "/app/dist/extensions/document-extract",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "documentExtractors": [
+          "pdf"
+        ]
+      }
+    },
+    {
+      "id": "elevenlabs",
+      "name": "@openclaw/elevenlabs-speech",
+      "version": "2026.12.14",
+      "description": "OpenClaw ElevenLabs speech plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/elevenlabs/index.js",
+      "rootDir": "/app/dist/extensions/elevenlabs",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [
+        "elevenlabs"
+      ],
+      "realtimeTranscriptionProviderIds": [
+        "elevenlabs"
+      ],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "elevenlabs"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "speechProviders": [
+          "elevenlabs"
+        ],
+        "realtimeTranscriptionProviders": [
+          "elevenlabs"
+        ],
+        "mediaUnderstandingProviders": [
+          "elevenlabs"
+        ]
+      }
+    },
+    {
+      "id": "fal",
+      "name": "@openclaw/fal-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw fal provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/fal/index.js",
+      "rootDir": "/app/dist/extensions/fal",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "fal"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "fal"
+      ],
+      "videoGenerationProviderIds": [
+        "fal"
+      ],
+      "musicGenerationProviderIds": [
+        "fal"
+      ],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "imageGenerationProviders": [
+          "fal"
+        ],
+        "videoGenerationProviders": [
+          "fal"
+        ],
+        "musicGenerationProviders": [
+          "fal"
+        ]
+      }
+    },
+    {
+      "id": "file-transfer",
+      "name": "File Transfer",
+      "version": "2026.12.14",
+      "description": "Fetch, list, and write files on paired nodes via dedicated node commands. Bypasses bash stdout truncation by using base64 over node.invoke for binaries up to 16 MB.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/file-transfer/index.js",
+      "rootDir": "/app/dist/extensions/file-transfer",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [
+        "file_fetch",
+        "dir_list",
+        "dir_fetch",
+        "file_write"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "file_fetch",
+          "dir_list",
+          "dir_fetch",
+          "file_write"
+        ]
+      }
+    },
+    {
+      "id": "geolocation",
+      "name": "Geolocation",
+      "version": "2026.12.14",
+      "description": "Resolves client IP addresses to a coarse city using a locally cached IP-geolocation database.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/geolocation/index.js",
+      "rootDir": "/app/dist/extensions/geolocation",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "version": "2026.12.14",
+      "description": "Public GitHub link previews and document reader.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/github/index.js",
+      "rootDir": "/app/dist/extensions/github",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [
+        "github_read",
+        "github_search"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "gatewayMethodDispatch": [
+          "authenticated-request"
+        ],
+        "tools": [
+          "github_read",
+          "github_search"
+        ]
+      }
+    },
+    {
+      "id": "github-copilot",
+      "name": "@openclaw/github-copilot-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw GitHub Copilot provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/github-copilot/index.js",
+      "rootDir": "/app/dist/extensions/github-copilot",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "github-copilot"
+      ],
+      "embeddingProviderIds": [
+        "github-copilot"
+      ],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "embeddingProviders": [
+          "github-copilot"
+        ],
+        "usageProviders": [
+          "github-copilot"
+        ]
+      }
+    },
+    {
+      "id": "google",
+      "name": "@openclaw/google-plugin",
+      "version": "2026.12.14",
+      "description": "OpenClaw Google plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/google/index.js",
+      "rootDir": "/app/dist/extensions/google",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [
+        "google-gemini-cli"
+      ],
+      "providerIds": [
+        "google",
+        "google-gemini-cli",
+        "google-vertex"
+      ],
+      "embeddingProviderIds": [
+        "gemini",
+        "google"
+      ],
+      "speechProviderIds": [
+        "google"
+      ],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [
+        "google"
+      ],
+      "mediaUnderstandingProviderIds": [
+        "google"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "google"
+      ],
+      "videoGenerationProviderIds": [
+        "google"
+      ],
+      "musicGenerationProviderIds": [
+        "google"
+      ],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [
+        "gemini"
+      ],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "decisionProviders": [
+          "google"
+        ],
+        "embeddingProviders": [
+          "gemini",
+          "google"
+        ],
+        "speechProviders": [
+          "google"
+        ],
+        "realtimeVoiceProviders": [
+          "google"
+        ],
+        "mediaUnderstandingProviders": [
+          "google"
+        ],
+        "imageGenerationProviders": [
+          "google"
+        ],
+        "videoGenerationProviders": [
+          "google"
+        ],
+        "musicGenerationProviders": [
+          "google"
+        ],
+        "webSearchProviders": [
+          "gemini"
+        ],
+        "usageProviders": [
+          "google"
+        ]
+      }
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "version": "2026.12.14",
+      "description": "Inference Providers and optional Hub tools for models, datasets, Spaces, and papers.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/huggingface/index.js",
+      "rootDir": "/app/dist/extensions/huggingface",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "huggingface"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "imap",
+      "name": "IMAP email trigger",
+      "version": "2026.12.14",
+      "description": "Watch IMAP mailboxes and dispatch authenticated incoming email to isolated agent sessions.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/imap/index.js",
+      "rootDir": "/app/dist/extensions/imap",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "kie",
+      "name": "@openclaw/kie-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw Kie AI video provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/kie/index.js",
+      "rootDir": "/app/dist/extensions/kie",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "kie"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [
+        "kie"
+      ],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "videoGenerationProviders": [
+          "kie"
+        ]
+      }
+    },
+    {
+      "id": "knowledge",
+      "name": "Knowledge",
+      "version": "2026.12.14",
+      "description": "Evidence-backed knowledge, inspectable in OpenClaw.",
+      "format": "openclaw",
+      "kind": "memory",
+      "source": "/app/dist/extensions/knowledge/index.js",
+      "rootDir": "/app/dist/extensions/knowledge",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "knowledge_grep",
+        "knowledge_record",
+        "knowledge_remember",
+        "knowledge_lookup",
+        "knowledge_source_check",
+        "knowledge_status",
+        "knowledge_mutation",
+        "knowledge_ontology",
+        "knowledge_annotate",
+        "knowledge_attach",
+        "knowledge_attach_file",
+        "knowledge_attachment",
+        "knowledge_connections",
+        "knowledge_correct",
+        "knowledge_create_claim",
+        "knowledge_create_relationship",
+        "knowledge_edit_body",
+        "knowledge_evidence_read",
+        "knowledge_extract_section",
+        "knowledge_finish_conversation",
+        "knowledge_history",
+        "knowledge_memory_import_progress",
+        "knowledge_merge",
+        "knowledge_plan_conversations",
+        "knowledge_publish_batch",
+        "knowledge_recall",
+        "knowledge_reconcile_evidence",
+        "knowledge_records",
+        "knowledge_relink",
+        "knowledge_resume",
+        "knowledge_save_page",
+        "knowledge_scribe_checkpoint",
+        "knowledge_supersede",
+        "knowledge_timeline",
+        "knowledge_verify",
+        "knowledge_withdraw"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "knowledge_grep",
+          "knowledge_record",
+          "knowledge_remember",
+          "knowledge_lookup",
+          "knowledge_source_check",
+          "knowledge_status",
+          "knowledge_mutation",
+          "knowledge_ontology",
+          "knowledge_annotate",
+          "knowledge_attach",
+          "knowledge_attach_file",
+          "knowledge_attachment",
+          "knowledge_connections",
+          "knowledge_correct",
+          "knowledge_create_claim",
+          "knowledge_create_relationship",
+          "knowledge_edit_body",
+          "knowledge_evidence_read",
+          "knowledge_extract_section",
+          "knowledge_finish_conversation",
+          "knowledge_history",
+          "knowledge_memory_import_progress",
+          "knowledge_merge",
+          "knowledge_plan_conversations",
+          "knowledge_publish_batch",
+          "knowledge_recall",
+          "knowledge_reconcile_evidence",
+          "knowledge_records",
+          "knowledge_relink",
+          "knowledge_resume",
+          "knowledge_save_page",
+          "knowledge_scribe_checkpoint",
+          "knowledge_supersede",
+          "knowledge_timeline",
+          "knowledge_verify",
+          "knowledge_withdraw"
+        ]
+      }
+    },
+    {
+      "id": "linux-node",
+      "name": "Linux Node",
+      "version": "2026.12.14",
+      "description": "Desktop notifications, camera capture, and location for Linux node hosts.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/linux-node/index.js",
+      "rootDir": "/app/dist/extensions/linux-node",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "litellm",
+      "name": "@openclaw/litellm-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw LiteLLM provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/litellm/index.js",
+      "rootDir": "/app/dist/extensions/litellm",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "litellm"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "litellm"
+      ],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "imageGenerationProviders": [
+          "litellm"
+        ]
+      }
+    },
+    {
+      "id": "llama-cpp",
+      "name": "llama.cpp Provider",
+      "version": "2026.12.14",
+      "description": "Managed and external llama.cpp servers for GGUF chat, embeddings and local images.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/llama-cpp/index.js",
+      "rootDir": "/app/dist/extensions/llama-cpp",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [
+        "llama-cpp",
+        "llama-app"
+      ],
+      "status": "disabled",
+      "toolNames": [
+        "local_image"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "llama-cpp",
+        "llama-app"
+      ],
+      "embeddingProviderIds": [
+        "local"
+      ],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "llama-cpp"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "embeddingProviders": [
+          "local"
+        ],
+        "mediaUnderstandingProviders": [
+          "llama-cpp"
+        ],
+        "tools": [
+          "local_image"
+        ]
+      }
+    },
+    {
+      "id": "llm-task",
+      "name": "LLM Task",
+      "version": "2026.12.14",
+      "description": "Generic JSON-only LLM tool for structured tasks callable from workflows.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/llm-task/index.js",
+      "rootDir": "/app/dist/extensions/llm-task",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "llm-task"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "llm-task"
+        ]
+      }
+    },
+    {
+      "id": "llmman",
+      "name": "@openclaw/llmman-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw llmman provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/llmman/index.js",
+      "rootDir": "/app/dist/extensions/llmman",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "llmman"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "lmstudio",
+      "name": "@openclaw/lmstudio-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw LM Studio provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/lmstudio/index.js",
+      "rootDir": "/app/dist/extensions/lmstudio",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [
+        "lmstudio"
+      ],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "lmstudio"
+      ],
+      "embeddingProviderIds": [
+        "lmstudio"
+      ],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "embeddingProviders": [
+          "lmstudio"
+        ]
+      }
+    },
+    {
+      "id": "logbook",
+      "name": "Logbook",
+      "version": "2026.12.14",
+      "description": "Automatic work journal: captures periodic screen snapshots from a paired node and turns them into a reviewable timeline of your day.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/logbook/index.js",
+      "rootDir": "/app/dist/extensions/logbook",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "mcp-events",
+      "name": "MCP Events",
+      "version": "2026.12.14",
+      "description": "Subscribe to events from configured MCP accounts and trigger authored automations.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/mcp-events/index.js",
+      "rootDir": "/app/dist/extensions/mcp-events",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "mcp_events"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "mcp_events"
+        ]
+      }
+    },
+    {
+      "id": "mcp-relay",
+      "name": "MCP Relay",
+      "version": "2026.12.14",
+      "description": "Connect remote MCP clients to your OpenClaw Gateway",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/mcp-relay/index.js",
+      "rootDir": "/app/dist/extensions/mcp-relay",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "memory-core",
+      "name": "OpenClaw Memory",
+      "version": "2026.12.14",
+      "description": "OpenClaw core memory search plugin",
+      "format": "openclaw",
+      "kind": "memory",
+      "source": "/app/dist/extensions/memory-core/index.js",
+      "rootDir": "/app/dist/extensions/memory-core",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [
+        "intent",
+        "memory_get",
+        "memory_search"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "dreaming"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "intent",
+          "memory_get",
+          "memory_search"
+        ]
+      }
+    },
+    {
+      "id": "memory-wiki",
+      "name": "Memory Wiki",
+      "version": "2026.12.14",
+      "description": "Persistent wiki compiler and Obsidian-friendly knowledge vault for OpenClaw.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/memory-wiki/index.js",
+      "rootDir": "/app/dist/extensions/memory-wiki",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "wiki_apply",
+        "wiki_get",
+        "wiki_lint",
+        "wiki_search",
+        "wiki_status"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "wiki"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "wiki_apply",
+          "wiki_get",
+          "wiki_lint",
+          "wiki_search",
+          "wiki_status"
+        ]
+      }
+    },
+    {
+      "id": "microsoft",
+      "name": "@openclaw/microsoft-speech",
+      "version": "2026.12.14",
+      "description": "OpenClaw Microsoft speech plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/microsoft/index.js",
+      "rootDir": "/app/dist/extensions/microsoft",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [
+        "microsoft",
+        "edge"
+      ],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "speechProviders": [
+          "microsoft",
+          "edge"
+        ]
+      }
+    },
+    {
+      "id": "microsoft-foundry",
+      "name": "@openclaw/microsoft-foundry",
+      "version": "2026.12.14",
+      "description": "OpenClaw Microsoft Foundry provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/microsoft-foundry/index.js",
+      "rootDir": "/app/dist/extensions/microsoft-foundry",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "microsoft-foundry"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "microsoft-foundry"
+      ],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "imageGenerationProviders": [
+          "microsoft-foundry"
+        ]
+      }
+    },
+    {
+      "id": "migrate-claude",
+      "name": "Claude Migration",
+      "version": "2026.12.14",
+      "description": "Imports Claude Code and Claude Desktop instructions, MCP servers, skills, and safe configuration into OpenClaw.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/migrate-claude/index.js",
+      "rootDir": "/app/dist/extensions/migrate-claude",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [
+        "claude"
+      ],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "migrationProviders": [
+          "claude"
+        ]
+      }
+    },
+    {
+      "id": "migrate-hermes",
+      "name": "Hermes Migration",
+      "version": "2026.12.14",
+      "description": "Imports Hermes configuration, memories, skills, and supported credentials into OpenClaw.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/migrate-hermes/index.js",
+      "rootDir": "/app/dist/extensions/migrate-hermes",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [
+        "hermes"
+      ],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "migrationProviders": [
+          "hermes"
+        ]
+      }
+    },
+    {
+      "id": "minimax",
+      "name": "@openclaw/minimax-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw MiniMax provider and OAuth plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/minimax/index.js",
+      "rootDir": "/app/dist/extensions/minimax",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "minimax",
+        "minimax-portal"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [
+        "minimax"
+      ],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "minimax",
+        "minimax-portal"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "minimax",
+        "minimax-portal"
+      ],
+      "videoGenerationProviderIds": [
+        "minimax",
+        "minimax-portal"
+      ],
+      "musicGenerationProviderIds": [
+        "minimax",
+        "minimax-portal"
+      ],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [
+        "minimax"
+      ],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "speechProviders": [
+          "minimax"
+        ],
+        "mediaUnderstandingProviders": [
+          "minimax",
+          "minimax-portal"
+        ],
+        "imageGenerationProviders": [
+          "minimax",
+          "minimax-portal"
+        ],
+        "videoGenerationProviders": [
+          "minimax",
+          "minimax-portal"
+        ],
+        "musicGenerationProviders": [
+          "minimax",
+          "minimax-portal"
+        ],
+        "webSearchProviders": [
+          "minimax"
+        ],
+        "usageProviders": [
+          "minimax"
+        ]
+      }
+    },
+    {
+      "id": "nvidia",
+      "name": "@openclaw/nvidia-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw NVIDIA provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/nvidia/index.js",
+      "rootDir": "/app/dist/extensions/nvidia",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "nvidia"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "oc-path",
+      "name": "OC Path",
+      "version": "2026.12.14",
+      "description": "Adds the openclaw path CLI for oc:// workspace file addressing.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/oc-path/index.js",
+      "rootDir": "/app/dist/extensions/oc-path",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "path"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "ollama",
+      "name": "@openclaw/ollama-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw Ollama provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/ollama/index.js",
+      "rootDir": "/app/dist/extensions/ollama",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [
+        "ollama"
+      ],
+      "status": "disabled",
+      "toolNames": [
+        "node_inference"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "ollama",
+        "ollama-cloud"
+      ],
+      "embeddingProviderIds": [
+        "ollama"
+      ],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [
+        "ollama"
+      ],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "embeddingProviders": [
+          "ollama"
+        ],
+        "webSearchProviders": [
+          "ollama"
+        ],
+        "usageProviders": [
+          "ollama"
+        ],
+        "tools": [
+          "node_inference"
+        ]
+      }
+    },
+    {
+      "id": "omlx",
+      "name": "@openclaw/omlx-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw oMLX provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/omlx/index.js",
+      "rootDir": "/app/dist/extensions/omlx",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [
+        "omlx"
+      ],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "omlx"
+      ],
+      "embeddingProviderIds": [
+        "omlx"
+      ],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "embeddingProviders": [
+          "omlx"
+        ]
+      }
+    },
+    {
+      "id": "onepassword",
+      "name": "1Password",
+      "version": "2026.12.14",
+      "description": "1Password SecretRef resolver and curated agent broker with approval policy and SQLite audit history.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/onepassword/index.js",
+      "rootDir": "/app/dist/extensions/onepassword",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint",
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "onepassword"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "onepassword"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "onepassword"
+        ]
+      }
+    },
+    {
+      "id": "openai",
+      "name": "@openclaw/openai-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw OpenAI provider plugins",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/openai/index.js",
+      "rootDir": "/app/dist/extensions/openai",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "openai"
+      ],
+      "embeddingProviderIds": [
+        "openai"
+      ],
+      "speechProviderIds": [
+        "openai"
+      ],
+      "realtimeTranscriptionProviderIds": [
+        "openai"
+      ],
+      "realtimeVoiceProviderIds": [
+        "openai"
+      ],
+      "mediaUnderstandingProviderIds": [
+        "openai"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "openai"
+      ],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "decisionProviders": [
+          "openai"
+        ],
+        "embeddingProviders": [
+          "openai"
+        ],
+        "speechProviders": [
+          "openai"
+        ],
+        "realtimeTranscriptionProviders": [
+          "openai"
+        ],
+        "realtimeVoiceProviders": [
+          "openai"
+        ],
+        "mediaUnderstandingProviders": [
+          "openai"
+        ],
+        "imageGenerationProviders": [
+          "openai"
+        ],
+        "usageProviders": [
+          "openai"
+        ]
+      }
+    },
+    {
+      "id": "opencode-go",
+      "name": "@openclaw/opencode-go-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw OpenCode Go provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/opencode-go/index.js",
+      "rootDir": "/app/dist/extensions/opencode-go",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "opencode-go"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "opencode-go"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "mediaUnderstandingProviders": [
+          "opencode-go"
+        ]
+      }
+    },
+    {
+      "id": "openrouter",
+      "name": "@openclaw/openrouter-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw OpenRouter provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/openrouter/index.js",
+      "rootDir": "/app/dist/extensions/openrouter",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "openrouter"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [
+        "openrouter"
+      ],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "openrouter"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "openrouter"
+      ],
+      "videoGenerationProviderIds": [
+        "openrouter"
+      ],
+      "musicGenerationProviderIds": [
+        "openrouter"
+      ],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "decisionProviders": [
+          "openrouter"
+        ],
+        "speechProviders": [
+          "openrouter"
+        ],
+        "mediaUnderstandingProviders": [
+          "openrouter"
+        ],
+        "imageGenerationProviders": [
+          "openrouter"
+        ],
+        "videoGenerationProviders": [
+          "openrouter"
+        ],
+        "musicGenerationProviders": [
+          "openrouter"
+        ],
+        "usageProviders": [
+          "openrouter"
+        ]
+      }
+    },
+    {
+      "id": "policy",
+      "name": "Policy",
+      "version": "2026.12.14",
+      "description": "Adds policy-backed doctor checks for workspace conformance.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/policy/index.js",
+      "rootDir": "/app/dist/extensions/policy",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "policy"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "reef",
+      "name": "Reef",
+      "version": "2026.12.14",
+      "description": "Guarded end-to-end encrypted claw channel",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/reef/index.js",
+      "rootDir": "/app/dist/extensions/reef",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [
+        "reef"
+      ],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "reef"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "requesty",
+      "name": "@openclaw/requesty-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw Requesty provider plugin.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/requesty/index.js",
+      "rootDir": "/app/dist/extensions/requesty",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "requesty"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "rerank",
+      "name": "Rerank",
+      "version": "2026.12.14",
+      "description": "Use any /rerank endpoint as a Decision model.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/rerank/index.js",
+      "rootDir": "/app/dist/extensions/rerank",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "rerank"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "decisionProviders": [
+          "rerank"
+        ]
+      }
+    },
+    {
+      "id": "runway",
+      "name": "@openclaw/runway-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw Runway video provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/runway/index.js",
+      "rootDir": "/app/dist/extensions/runway",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [
+        "runway"
+      ],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "videoGenerationProviders": [
+          "runway"
+        ]
+      }
+    },
+    {
+      "id": "senseaudio",
+      "name": "@openclaw/senseaudio-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw SenseAudio media-understanding provider",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/senseaudio/index.js",
+      "rootDir": "/app/dist/extensions/senseaudio",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [
+        "senseaudio"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "mediaUnderstandingProviders": [
+          "senseaudio"
+        ]
+      }
+    },
+    {
+      "id": "session-share",
+      "name": "@openclaw/session-share",
+      "version": "2026.12.14",
+      "description": "Read-only OpenClaw sessions on paired gateways",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/session-share/index.js",
+      "rootDir": "/app/dist/extensions/session-share",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-config-path-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "sglang",
+      "name": "@openclaw/sglang-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw SGLang provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/sglang/index.js",
+      "rootDir": "/app/dist/extensions/sglang",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "sglang"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "skill-workshop",
+      "name": "Skill Workshop",
+      "version": "2026.12.14",
+      "description": "Learned skills each agent saves from its own work.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/skill-workshop/index.js",
+      "rootDir": "/app/dist/extensions/skill-workshop",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "skill_workshop"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "skill_workshop"
+        ]
+      }
+    },
+    {
+      "id": "talk-voice",
+      "name": "Talk Voice",
+      "description": "Manage Talk voice selection (list/set).",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/talk-voice/index.js",
+      "rootDir": "/app/dist/extensions/talk-voice",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [
+        "talk_voice"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "voice"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "talk_voice"
+        ]
+      }
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "version": "2026.12.14",
+      "description": "OpenClaw Telegram channel plugin.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/telegram/index.js",
+      "rootDir": "/app/dist/extensions/telegram",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [
+        "telegram"
+      ],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "together",
+      "name": "@openclaw/together-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw Together provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/together/index.js",
+      "rootDir": "/app/dist/extensions/together",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "together"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [
+        "together"
+      ],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "videoGenerationProviders": [
+          "together"
+        ]
+      }
+    },
+    {
+      "id": "tts-local-cli",
+      "name": "@openclaw/tts-local-cli",
+      "version": "2026.12.14",
+      "description": "OpenClaw local CLI TTS plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/tts-local-cli/index.js",
+      "rootDir": "/app/dist/extensions/tts-local-cli",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [
+        "tts-local-cli",
+        "cli"
+      ],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "speechProviders": [
+          "tts-local-cli",
+          "cli"
+        ]
+      }
+    },
+    {
+      "id": "vault",
+      "name": "Vault",
+      "version": "2026.12.14",
+      "description": "HashiCorp Vault SecretRef provider integration.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/vault/index.js",
+      "rootDir": "/app/dist/extensions/vault",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "vault"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "vllm",
+      "name": "@openclaw/vllm-provider",
+      "version": "2026.12.14",
+      "description": "OpenClaw vLLM provider plugin",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/vllm/index.js",
+      "rootDir": "/app/dist/extensions/vllm",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "vllm"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [
+        "vllm-omni-duplex"
+      ],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "realtimeVoiceProviders": [
+          "vllm-omni-duplex"
+        ]
+      }
+    },
+    {
+      "id": "web-readability",
+      "name": "Web Readability Extraction",
+      "version": "2026.12.14",
+      "description": "Extract readable article content from local HTML web fetch responses.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/web-readability/index.js",
+      "rootDir": "/app/dist/extensions/web-readability",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "webContentExtractors": [
+          "readability"
+        ]
+      }
+    },
+    {
+      "id": "workboard",
+      "name": "Workboard",
+      "version": "2026.12.14",
+      "description": "Dashboard workboard for agent-owned issues and sessions.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/workboard/index.js",
+      "rootDir": "/app/dist/extensions/workboard",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [
+        "activation-command-hint"
+      ],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "workboard_list",
+        "workboard_create",
+        "workboard_link",
+        "workboard_read",
+        "workboard_claim",
+        "workboard_heartbeat",
+        "workboard_complete",
+        "workboard_attachment_add",
+        "workboard_attachment_read",
+        "workboard_attachment_delete",
+        "workboard_block",
+        "workboard_boards",
+        "workboard_board_create",
+        "workboard_board_archive",
+        "workboard_board_delete",
+        "workboard_sessions_board_read",
+        "workboard_sessions_board_update",
+        "workboard_sessions_board_move",
+        "workboard_stats",
+        "workboard_runs",
+        "workboard_specify",
+        "workboard_decompose",
+        "workboard_notify_subscribe",
+        "workboard_notify_list",
+        "workboard_notify_events",
+        "workboard_notify_advance",
+        "workboard_notify_unsubscribe",
+        "workboard_promote",
+        "workboard_reassign",
+        "workboard_reclaim",
+        "workboard_dispatch",
+        "workboard_release",
+        "workboard_comment",
+        "workboard_proof",
+        "workboard_verify",
+        "workboard_worker_log",
+        "workboard_protocol_violation",
+        "workboard_unblock",
+        "workboard_move"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "workboard"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "workboard_list",
+          "workboard_create",
+          "workboard_link",
+          "workboard_read",
+          "workboard_claim",
+          "workboard_heartbeat",
+          "workboard_complete",
+          "workboard_attachment_add",
+          "workboard_attachment_read",
+          "workboard_attachment_delete",
+          "workboard_block",
+          "workboard_boards",
+          "workboard_board_create",
+          "workboard_board_archive",
+          "workboard_board_delete",
+          "workboard_sessions_board_read",
+          "workboard_sessions_board_update",
+          "workboard_sessions_board_move",
+          "workboard_stats",
+          "workboard_runs",
+          "workboard_specify",
+          "workboard_decompose",
+          "workboard_notify_subscribe",
+          "workboard_notify_list",
+          "workboard_notify_events",
+          "workboard_notify_advance",
+          "workboard_notify_unsubscribe",
+          "workboard_promote",
+          "workboard_reassign",
+          "workboard_reclaim",
+          "workboard_dispatch",
+          "workboard_release",
+          "workboard_comment",
+          "workboard_proof",
+          "workboard_verify",
+          "workboard_worker_log",
+          "workboard_protocol_violation",
+          "workboard_unblock",
+          "workboard_move"
+        ]
+      }
+    },
+    {
+      "id": "x",
+      "name": "X (Twitter)",
+      "version": "2026.12.14",
+      "description": "Allowlisted X mentions and public replies",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/x/index.js",
+      "rootDir": "/app/dist/extensions/x",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [
+        "x"
+      ],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true
+    },
+    {
+      "id": "xai",
+      "name": "xAI (Grok)",
+      "version": "2026.12.14",
+      "description": "xAI provider for Grok models, Grok web and X search, code execution, speech, and media generation.",
+      "format": "openclaw",
+      "source": "/app/dist/extensions/xai/index.js",
+      "rootDir": "/app/dist/extensions/xai",
+      "origin": "bundled",
+      "trust": {
+        "reason": "bundled",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "bundled"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [
+        "xai"
+      ],
+      "status": "disabled",
+      "toolNames": [
+        "code_execution",
+        "x_search"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [
+        "xai"
+      ],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [
+        "xai"
+      ],
+      "realtimeTranscriptionProviderIds": [
+        "xai"
+      ],
+      "realtimeVoiceProviderIds": [
+        "xai",
+        "grok-voice",
+        "xai-realtime-voice"
+      ],
+      "mediaUnderstandingProviderIds": [
+        "xai"
+      ],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [
+        "xai"
+      ],
+      "videoGenerationProviderIds": [
+        "xai"
+      ],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [
+        "grok"
+      ],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "speechProviders": [
+          "xai"
+        ],
+        "realtimeTranscriptionProviders": [
+          "xai"
+        ],
+        "realtimeVoiceProviders": [
+          "xai",
+          "grok-voice",
+          "xai-realtime-voice"
+        ],
+        "mediaUnderstandingProviders": [
+          "xai"
+        ],
+        "imageGenerationProviders": [
+          "xai"
+        ],
+        "videoGenerationProviders": [
+          "xai"
+        ],
+        "webSearchProviders": [
+          "grok"
+        ],
+        "usageProviders": [
+          "xai"
+        ],
+        "tools": [
+          "code_execution",
+          "x_search"
+        ]
+      }
+    },
+    {
+      "id": "diagnostics-prometheus",
+      "name": "Diagnostics Prometheus",
+      "version": "2026.12.14",
+      "description": "OpenClaw diagnostics Prometheus exporter for runtime metrics.",
+      "format": "openclaw",
+      "source": "/home/node/.openclaw/extensions/diagnostics-prometheus/dist/index.js",
+      "rootDir": "/home/node/.openclaw/extensions/diagnostics-prometheus",
+      "origin": "global",
+      "trustedOfficialInstall": true,
+      "trust": {
+        "reason": "trusted-official",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "global",
+        "installSource": "clawhub",
+        "installSpec": "clawhub:@openclaw/diagnostics-prometheus@2026.12.14"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "dependencyStatus": {
+        "hasDependencies": false,
+        "installed": true,
+        "requiredInstalled": true,
+        "optionalInstalled": true,
+        "missing": [],
+        "missingOptional": [],
+        "dependencies": [],
+        "optionalDependencies": []
+      }
+    },
+    {
+      "id": "lossless-claw",
+      "name": "Lossless Context Management",
+      "version": "1.2.0",
+      "description": "Lossless Context Management plugin for OpenClaw — DAG-based conversation summarization with threshold compaction",
+      "format": "openclaw",
+      "kind": "context-engine",
+      "source": "/home/node/.openclaw/extensions/lossless-claw/dist/index.js",
+      "rootDir": "/home/node/.openclaw/extensions/lossless-claw",
+      "origin": "global",
+      "trust": {
+        "reason": "provenance-invalid",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "global",
+        "installSource": "clawhub",
+        "installSpec": "clawhub:@martian-engineering/lossless-claw"
+      },
+      "enabled": false,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "disabled",
+      "toolNames": [
+        "lcm_grep",
+        "lcm_describe",
+        "lcm_expand",
+        "lcm_expand_query"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [
+        "lossless",
+        "lcm"
+      ],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "lcm_grep",
+          "lcm_describe",
+          "lcm_expand",
+          "lcm_expand_query"
+        ]
+      },
+      "dependencyStatus": {
+        "hasDependencies": true,
+        "installed": true,
+        "requiredInstalled": true,
+        "optionalInstalled": true,
+        "missing": [],
+        "missingOptional": [],
+        "dependencies": [
+          {
+            "name": "@sinclair/typebox",
+            "spec": "0.34.48",
+            "installed": true,
+            "optional": false,
+            "resolvedPath": "/home/node/.openclaw/extensions/lossless-claw/node_modules/@sinclair/typebox"
+          }
+        ],
+        "optionalDependencies": []
+      }
+    },
+    {
+      "id": "searxng",
+      "name": "@openclaw/searxng-plugin",
+      "version": "2026.12.14",
+      "description": "OpenClaw SearXNG plugin",
+      "format": "openclaw",
+      "source": "/home/node/.openclaw/extensions/searxng/dist/index.js",
+      "rootDir": "/home/node/.openclaw/extensions/searxng",
+      "origin": "global",
+      "trustedOfficialInstall": true,
+      "trust": {
+        "reason": "trusted-official",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "global",
+        "installSource": "clawhub",
+        "installSpec": "clawhub:@openclaw/searxng-plugin@2026.12.14"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [
+        "searxng"
+      ],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "webSearchProviders": [
+          "searxng"
+        ]
+      },
+      "dependencyStatus": {
+        "hasDependencies": false,
+        "installed": true,
+        "requiredInstalled": true,
+        "optionalInstalled": true,
+        "missing": [],
+        "missingOptional": [],
+        "dependencies": [],
+        "optionalDependencies": []
+      }
+    },
+    {
+      "id": "intake-door",
+      "name": "Intake door",
+      "version": "0.1.0",
+      "description": "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off",
+      "format": "openclaw",
+      "source": "/home/node/.openclaw/extensions/intake-door/index.js",
+      "rootDir": "/home/node/.openclaw/extensions/intake-door",
+      "origin": "global",
+      "trust": {
+        "reason": "record-missing",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "global"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [
+        "file_intake"
+      ],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "contracts": {
+        "tools": [
+          "file_intake"
+        ]
+      },
+      "dependencyStatus": {
+        "hasDependencies": false,
+        "installed": true,
+        "requiredInstalled": true,
+        "optionalInstalled": true,
+        "missing": [],
+        "missingOptional": [],
+        "dependencies": [],
+        "optionalDependencies": []
+      }
+    },
+    {
+      "id": "mail-gate",
+      "name": "Mail gate",
+      "version": "0.1.0",
+      "description": "Refuses every Gmail send that the owner did not answer Send to on an ask naming its addresses",
+      "format": "openclaw",
+      "source": "/home/node/.openclaw/extensions/mail-gate/index.js",
+      "rootDir": "/home/node/.openclaw/extensions/mail-gate",
+      "origin": "global",
+      "trust": {
+        "reason": "record-missing",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "global"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "dependencyStatus": {
+        "hasDependencies": false,
+        "installed": true,
+        "requiredInstalled": true,
+        "optionalInstalled": true,
+        "missing": [],
+        "missingOptional": [],
+        "dependencies": [],
+        "optionalDependencies": []
+      }
+    },
+    {
+      "id": "video-drop-door",
+      "name": "Video drop door",
+      "version": "0.1.0",
+      "description": "Answers a bare video link or video file sent to Kit with the retired reply, before the model",
+      "format": "openclaw",
+      "source": "/home/node/.openclaw/extensions/video-drop-door/index.js",
+      "rootDir": "/home/node/.openclaw/extensions/video-drop-door",
+      "origin": "global",
+      "trust": {
+        "reason": "record-missing",
+        "registryPath": "/home/node/.openclaw/state/openclaw.sqlite",
+        "origin": "global"
+      },
+      "enabled": true,
+      "compat": [],
+      "syntheticAuthRefs": [],
+      "status": "loaded",
+      "toolNames": [],
+      "hookNames": [],
+      "channelIds": [],
+      "cliBackendIds": [],
+      "providerIds": [],
+      "embeddingProviderIds": [],
+      "speechProviderIds": [],
+      "realtimeTranscriptionProviderIds": [],
+      "realtimeVoiceProviderIds": [],
+      "mediaUnderstandingProviderIds": [],
+      "transcriptSourceProviderIds": [],
+      "imageGenerationProviderIds": [],
+      "videoGenerationProviderIds": [],
+      "musicGenerationProviderIds": [],
+      "webFetchProviderIds": [],
+      "webSearchProviderIds": [],
+      "migrationProviderIds": [],
+      "cliCommands": [],
+      "services": [],
+      "gatewayDiscoveryServiceIds": [],
+      "commands": [],
+      "httpRoutes": 0,
+      "hookCount": 0,
+      "configSchema": true,
+      "dependencyStatus": {
+        "hasDependencies": false,
+        "installed": true,
+        "requiredInstalled": true,
+        "optionalInstalled": true,
+        "missing": [],
+        "missingOptional": [],
+        "dependencies": [],
+        "optionalDependencies": []
+      }
+    }
+  ],
+  "diagnostics": []
+}
