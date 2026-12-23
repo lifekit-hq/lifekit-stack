@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -75,6 +76,10 @@ COMMAND_KEYS = {
     "no_output_timeout_seconds",
     "output_max_bytes",
 }
+
+
+AGENTS_MANIFEST = REPO / "scripts/agents/manifest.yaml"
+MEMORY_ROOT = "/home/node/memory/"
 
 
 class Unavailable(Exception):
@@ -535,6 +540,46 @@ def compare(
     return drift, refusals
 
 
+def exec_grants(agent: str) -> list[dict]:
+    data = yaml.safe_load(AGENTS_MANIFEST.read_text())
+    for row in data.get("agents") or []:
+        if row.get("name") == agent:
+            return row.get("exec_grants") or []
+    return []
+
+
+def command_granted(command: str, grants: list[dict]) -> bool:
+    """Whether the grants cover one shell command as OpenClaw's allowlist reads
+    it: the executable by name, its shell-split arguments joined by one space.
+    Anything with a pipe, redirect or list operator is not analyzable here."""
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    try:
+        tokens = list(lex)
+    except ValueError:
+        return False
+    if not tokens or any(set(t) <= set(";&|()<>") for t in tokens):
+        return False
+    exe, args = tokens[0], " ".join(tokens[1:])
+    return any(
+        g["pattern"] == exe and re.search(g.get("argPattern") or "", args)
+        for g in grants
+    )
+
+
+def unreachable_memory_lines(message: str, grants: list[dict]) -> list[str]:
+    """The lines naming a vault path that no tool of a cron turn reaches: read is
+    confined to the workspace, and exec runs only what a grant covers."""
+    out = []
+    for ln in message.splitlines():
+        if MEMORY_ROOT not in ln or "memory_get" in ln:
+            continue
+        spans = re.findall(r"`([^`]+)`", ln)
+        if not any(command_granted(sp, grants) for sp in spans):
+            out.append(ln.strip())
+    return out
+
+
 def rule_findings(
     rows: list[dict], rules: dict, declared: dict, ctx: dict
 ) -> list[tuple[str, str, str, dict]]:
@@ -543,6 +588,7 @@ def rule_findings(
     channels = rules.get("delivery_channels")
     retired = rules.get("retired_names") or []
     agents = rules.get("cron_model_agents") or []
+    memory_agents = rules.get("memory_path_agents") or []
     for row in rows:
         name = row.get("name") or row.get("id")
         enabled = row.get("enabled") is not False
@@ -580,6 +626,20 @@ def rule_findings(
         agent = (
             row.get("agentId") or row.get("agent") or (agents[0] if agents else None)
         )
+        if agent in memory_agents and payload.get("kind") == "agentTurn":
+            bad = unreachable_memory_lines(
+                payload.get("message") or "", exec_grants(agent)
+            )
+            if bad:
+                out.append(
+                    (
+                        name,
+                        "drift",
+                        f"a line names a {MEMORY_ROOT} path with neither memory_get nor a granted command: {bad[0][:60]!r}"
+                        " (rule memory_path_agents)",
+                        row,
+                    )
+                )
         own_model = "model" in ((declared.get(name) or {}).get("turn") or {})
         if agent in agents and payload.get("kind") == "agentTurn" and not own_model:
             if payload.get("model") != ctx["model"]:

@@ -111,7 +111,10 @@ Runs as: kit
 
 The repo owns two removals from the owner's prompt: the retired day check, and step 5
 (Fleet and week), whose only call is relay.sh status. The week sheet pointer came with
-that call and goes with it. It adds no read and no write. No store.
+that call and goes with it. The repo also owns step 3, Priorities and rules: the row reads
+the two vault pages (`system/goals.md`, `domains/career.md`) through memory_get and runs no
+command, since the read tool is confined to the workspace and a cron run cannot ask for exec.
+It adds no write. No store.
 
 ## today-brief
 

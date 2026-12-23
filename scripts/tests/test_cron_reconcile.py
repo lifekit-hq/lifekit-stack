@@ -495,6 +495,92 @@ def test_apply_takes_the_fleet_and_week_step_out_of_the_evening_note(tmp_path, m
     assert again.run("--check").returncode == 0
 
 
+EVENING_STEP3_OLD = (
+    "3. Priorities and rules: read /home/node/memory/system/goals.md and "
+    "/home/node/memory/domains/career.md when it exists. These are the durable "
+    "priorities; do not copy them into the note, only apply them."
+)
+EVENING_STEP3_NEW = (
+    "3. Priorities and rules: read /home/node/memory/system/goals.md and "
+    "/home/node/memory/domains/career.md (when it exists) with memory_get, the only "
+    "tool that reaches them; call it again with from when a page comes back cut "
+    "short. This job runs no command: never call exec, and use read only for files "
+    "in the workspace. These are the durable priorities; do not copy them into the "
+    "note, only apply them."
+)
+
+
+def evening_with_step3(step3: str) -> str:
+    return f'Evening note.\n\nGather:\n2. Calendar: read it.\n{step3}\n4. Tasks.\n\nNote format: "## Plan" (blocks).'
+
+
+def test_apply_turns_the_evening_note_step_three_into_a_memory_get_read(tmp_path):
+    # LIS-260: Kit's read refuses the vault pages, so step 3 sent it to exec cat,
+    # which a cron run cannot ask for.
+    box = evening_box(tmp_path, evening_with_step3(EVENING_STEP3_OLD))
+    r = box.run("--check")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert table(r)["evening-plan-note"][0] == "drift"
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    payload = box.jobs()["evening-plan-note"]["payload"]
+    assert payload["message"] == evening_with_step3(EVENING_STEP3_NEW)
+
+
+def test_an_evening_note_with_the_memory_get_step_agrees(tmp_path):
+    box = evening_box(tmp_path, evening_with_step3(EVENING_STEP3_NEW))
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def kit_memory_box(tmp_path: Path, message: str) -> Box:
+    box = Box(
+        tmp_path,
+        manifest="rules: {memory_path_agents: [kit]}\njobs: []\n",
+    )
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "probe",
+            "agentId": "kit",
+            "payload": {"kind": "agentTurn", "message": message},
+        }
+    )
+    return box
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Run `cat /home/node/memory/system/goals.md`.",
+        "Read /home/node/memory/domains/career.md with read.",
+        "Run `grep kcal /home/node/memory/domains/health.md`.",
+    ],
+)
+def test_a_kit_row_naming_a_vault_path_without_memory_get_or_a_grant_is_drift(
+    tmp_path, line
+):
+    r = kit_memory_box(tmp_path, f"Gather:\n{line}\n").run("--check")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert table(r)["probe (rule)"][0] == "drift"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Read /home/node/memory/system/goals.md with memory_get.",
+        'Run `grep "kcal target|protein target" /home/node/memory/domains/health.md`.',
+        "Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week` and take targets from /home/node/memory/domains/health.md.",
+        "No vault path here.",
+    ],
+)
+def test_a_kit_row_reaching_a_vault_path_by_memory_get_or_a_grant_agrees(
+    tmp_path, line
+):
+    r = kit_memory_box(tmp_path, f"Gather:\n{line}\n").run("--check")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 # --- the check cannot run ---------------------------------------------------------
 
 
