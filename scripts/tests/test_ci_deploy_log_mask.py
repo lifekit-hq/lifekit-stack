@@ -1,4 +1,4 @@
-"""The CI deploy step masks personal identifiers before its log goes public.
+"""The deploy workflow masks personal identifiers before its log goes public.
 
 This repository is public, so the Deploy to VPS job log is readable by anyone.
 Main deploys printed the OpenAI OAuth auth profile id, `openai:<account
@@ -18,10 +18,10 @@ import pytest
 
 yaml = pytest.importorskip("yaml")
 
-CI = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
+DEPLOY_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/deploy.yml"
 STEP = next(
     s
-    for s in yaml.safe_load(CI.read_text())["jobs"]["deploy"]["steps"]
+    for s in yaml.safe_load(DEPLOY_WORKFLOW.read_text())["jobs"]["deploy"]["steps"]
     if s.get("name") == "Deploy"
 )
 CLONE = "/srv/lifekit-stack"

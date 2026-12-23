@@ -1,10 +1,10 @@
-"""The CI deploy job's `if:` must survive a skipped ancestor in its needs chain.
+"""The deploy workflow runs only for a passed CI run of a push or dispatch on main.
 
-`changes` runs on pull requests only, so on push/dispatch it is skipped and
-`secrets-gateway-decrypt` (always()) succeeds behind it. A `deploy.if` without
-a status function is skipped by GitHub because of that skipped ancestor, which
-silently stopped every deploy from 2026-09-30 (#252). This evaluates the real
-expression against job-result scenarios, so that class stays caught.
+The live deploy used to be a job in ci.yml, so a red push ran a failed deploy
+and main went weeks with no passing CI run (lifekit-stack deploy-in-CI audit,
+SCR-412 fix 1). deploy.yml now starts from CI's `workflow_run` and its `if:`
+alone decides whether the deploy job runs. This evaluates the real expression
+against run scenarios, and checks ci.yml no longer deploys.
 """
 
 from __future__ import annotations
@@ -16,90 +16,66 @@ import pytest
 
 yaml = pytest.importorskip("yaml")
 
-CI = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
-JOBS = yaml.safe_load(CI.read_text())["jobs"]
-DEPLOY = JOBS["deploy"]
-NEEDED = DEPLOY["needs"]
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
+CI = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())
+DEPLOY = yaml.safe_load((WORKFLOWS / "deploy.yml").read_text())
+# PyYAML reads the bare key `on` as True.
+TRIGGER = DEPLOY.get("on", DEPLOY.get(True))
+JOB = DEPLOY["jobs"]["deploy"]
 
 
-def ancestors(job):
-    seen = set()
-    todo = list(JOBS[job].get("needs", []))
-    while todo:
-        name = todo.pop()
-        if name not in seen:
-            seen.add(name)
-            todo.extend(JOBS[name].get("needs", []))
-    return seen
-
-
-def deploys(*, ref, event, results, cancelled=False):
-    """Mirror GitHub's gate: a job with no status function in its `if:` is
-    skipped when any ancestor in its needs chain did not succeed; otherwise
-    the expression decides. `results` covers the whole chain."""
-    expr = str(DEPLOY["if"]).strip().removeprefix("${{").removesuffix("}}").strip()
-    has_status_fn = bool(re.search(r"\b(always|success|failure|cancelled)\(\)", expr))
-    if not has_status_fn and any(results[a] != "success" for a in ancestors("deploy")):
-        return False
-    py = re.sub(r"needs\.([\w-]+)\.result", r"needs['\1']", expr)
+def deploys(*, conclusion, branch, event):
+    expr = str(JOB["if"]).strip().removeprefix("${{").removesuffix("}}").strip()
+    py = re.sub(r"github\.event\.workflow_run\.(\w+)", r"run['\1']", expr)
     py = py.replace("&&", " and ").replace("||", " or ")
-    py = py.replace("!cancelled()", "(not cancelled)").replace("always()", "True")
-    py = py.replace("github.ref", "ref").replace("github.event_name", "event")
     return bool(
-        eval(
+        eval(  # noqa: S307 - trusted workflow text
             py,
             {"__builtins__": {}},
-            {  # noqa: S307 - trusted workflow text
-                "needs": results,
-                "ref": ref,
-                "event": event,
-                "cancelled": cancelled,
-            },
+            {"run": {"conclusion": conclusion, "head_branch": branch, "event": event}},
         )
     )
 
 
-def all_ok(**over):
-    results = {job: "success" for job in ancestors("deploy")}
-    results["changes"] = "skipped"
-    results.update(over)
-    return results
+def test_deploy_starts_only_from_a_completed_ci_run_on_main():
+    assert TRIGGER["workflow_run"] == {
+        "workflows": [CI["name"]],
+        "types": ["completed"],
+        "branches": ["main"],
+    }
 
 
-def test_deploy_needs_the_skipped_changes_chain():
-    # Guards the premise: the chain really has a PR-only ancestor.
-    assert "changes" in JOBS["secrets-gateway-decrypt"]["needs"]
-    assert "changes" in ancestors("deploy")
-    assert "secrets-gateway-decrypt" in NEEDED
+def test_ci_no_longer_deploys():
+    assert "deploy" not in CI["jobs"]
+    assert not any(
+        "deploy.sh" in str(step.get("run", ""))
+        for job in CI["jobs"].values()
+        for step in job.get("steps", [])
+    )
 
 
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_deploys_on_main_when_every_needed_job_succeeded(event):
-    assert deploys(ref="refs/heads/main", event=event, results=all_ok())
+def test_deploys_after_ci_passed_on_main(event):
+    assert deploys(conclusion="success", branch="main", event=event)
 
 
-@pytest.mark.parametrize("job", NEEDED)
-@pytest.mark.parametrize("result", ["failure", "skipped", "cancelled"])
-def test_no_deploy_when_a_needed_job_did_not_succeed(job, result):
-    assert not deploys(
-        ref="refs/heads/main", event="push", results=all_ok(**{job: result})
-    )
-
-
-def test_no_deploy_when_cancelled():
-    assert not deploys(
-        ref="refs/heads/main", event="push", results=all_ok(), cancelled=True
-    )
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped", None])
+def test_no_deploy_when_ci_did_not_pass(conclusion):
+    assert not deploys(conclusion=conclusion, branch="main", event="push")
 
 
 @pytest.mark.parametrize(
-    ("ref", "event"),
+    ("branch", "event"),
     [
-        ("refs/heads/main", "pull_request"),
-        ("refs/heads/main", "schedule"),
-        ("refs/heads/release-please--branches--main", "workflow_dispatch"),
-        ("refs/pull/1/merge", "pull_request"),
+        ("main", "schedule"),
+        ("main", "pull_request"),
+        ("release-please--branches--main", "workflow_dispatch"),
     ],
 )
-def test_never_deploys_off_main_push_or_dispatch(ref, event):
-    assert not deploys(ref=ref, event=event, results=all_ok())
+def test_never_deploys_off_main_push_or_dispatch(branch, event):
+    assert not deploys(conclusion="success", branch=branch, event=event)
+
+
+def test_deploys_the_commit_ci_passed_on():
+    step = next(s for s in JOB["steps"] if s.get("name") == "Deploy")
+    assert step["env"]["DEPLOY_REF"] == "${{ github.event.workflow_run.head_sha }}"

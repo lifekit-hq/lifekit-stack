@@ -194,7 +194,7 @@ or `validate-state-maintenance-timeout` after `LINT_WAIT` s (default 600). The
 race is never tolerated, by path or message.
 
 Skill/vault/compose changes without an OpenClaw bump deploy the same way:
-merge to `main`, CI deploys. Direct on the VPS only when CI is down:
+merge to `main`, and the Deploy workflow runs once CI has passed. Direct on the VPS only when CI is down:
 
 ```bash
 ssh <your-vps-tailscale-name>
@@ -4639,8 +4639,8 @@ always on `workflow_dispatch` or a manual `bash scripts/deploy.sh`
 
 ## Deploy log masking
 
-This repository is public, so the Deploy to VPS job log is too. The CI Deploy
-step (`.github/workflows/ci.yml`) pipes `deploy.sh`'s stdout and stderr through
+This repository is public, so the Deploy to VPS job log is too. The Deploy step of
+`.github/workflows/deploy.yml` pipes `deploy.sh`'s stdout and stderr through
 a `sed` that rewrites two kinds of personal identifier before a line reaches
 GitHub:
 
