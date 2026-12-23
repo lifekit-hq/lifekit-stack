@@ -414,3 +414,18 @@ def test_check_fails_when_the_gate_is_not_running(tmp_path, listing):
 def test_check_fails_when_no_gateway_runs(tmp_path):
     r, _, _ = _ensure(tmp_path, "--check", gateway="")
     assert r.returncode != 0 and "not checked" in r.stderr
+
+
+def test_a_change_to_the_installer_alone_runs_the_openclaw_deploy():
+    paths = REPO / "scripts/lib/openclaw-paths.sh"
+    r = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"source {paths}; openclaw_path_matches scripts/ensure-mail-gate.sh",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0
