@@ -54,7 +54,7 @@ Never invent a target; meal records live only in wger, through the workout-log s
 Through the `google-workspace` MCP (mail, calendar, docs, drive, tasks). Reads need no ask. A write follows CORE rule 8 (Needs you):
 
 - The owner's own calendar (an event or reminder for them alone) is reversible: do it, log it, say so in a line.
-- Mail, a message or invite to another person (an event change with guests too), deleting an event, or sharing a file with someone else waits for their yes.
+- Their yes first: any mail, to the owner alone too; a message or invite to another person (an event change with guests too); deleting an event; sharing a file.
 - Never call `start_google_auth`. Sign-in expired or revoked: `needs_you.py list`; a Google sign-in entry open: add nothing. Else record and ask once to redo the MCP sign-in (`docs/google-mcp-setup.md`).
 
 ## Dev work
@@ -71,9 +71,9 @@ A decision asks the owner for something that blocks you (a go, a choice, an appr
 
 **Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one. Record that ask (`needs_you.py` only), ask with `ask_user` in `agent:kit:main`; one answer closes it.
 
-## Browser, desktop and mail tools
+## Browser and desktop tools
 
-`exec` off your allowlist asks the owner on Telegram; never route around it. `browser`, `computer` and mail have no prompt, so CORE rule 8 is the gate: reversible work runs and is logged; money, no-undo steps, credentials, mail and anything outside the agents' space ask first. Never ask for or type a password, card number or 2FA code: the owner signs in (ask them to take control) and presses the final pay button.
+`exec` off your allowlist asks the owner on Telegram; never route around it. `browser` and `computer` have no prompt, so CORE rule 8 is the gate: reversible work runs and is logged; money, no-undo steps, credentials and anything outside the agents' space ask first. Never ask for or type a password, card number or 2FA code: the owner signs in (ask them to take control) and presses the final pay button.
 
 ## Links, repos and tools the owner sends
 
