@@ -110,6 +110,11 @@ watch_list_install() {
   [ -d "${OPENCLAW_CONFIG_DIR}/agents" ] || return 0
   install -D -m 0755 "${REPO_DIR}/scripts/standing-intents/watch.py" \
     "${OPENCLAW_CONFIG_DIR}/gates/watch-list/watch.py"
+  # The Sunday review's intents line runs ending.py from Kit's workspace, where
+  # Kit's exec allowlist names it; it imports watch.py from the gates folder.
+  [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ] || return 0
+  install -D -m 0755 "${REPO_DIR}/scripts/standing-intents/ending.py" \
+    "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scripts/standing-intents-ending.py"
 }
 # True while the project's gateway container is running. OpenClaw >= 2026.10.2
 # refuses CLI calls that read or write live gateway state from a one-shot

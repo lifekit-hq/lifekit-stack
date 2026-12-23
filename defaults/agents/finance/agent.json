@@ -3,6 +3,15 @@
     "entries": {
       "finance": {
         "tools": {
+          "profile": "coding",
+          "alsoAllow": [
+            "message",
+            "sessions_send",
+            "sessions_list",
+            "sessions_history",
+            "file_intake",
+            "intent"
+          ],
           "agentToAgent": { "send": ["kit"] },
           "exec": { "mode": "ask" }
         }
