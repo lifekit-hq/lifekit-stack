@@ -50,13 +50,16 @@ STORE="${FLEET_AGENT_SOPS:-${HOME}/.config/firstmate/fleet-agent.env.sops}"
 RESOURCE="${FLEET_RESOURCE:-https://fleet.lifekit.internal/api}"
 # No default key file: sops would otherwise fall back to the captain's key, so a
 # run with neither SOPS_AGE_KEY nor SOPS_AGE_KEY_FILE refuses here.
-# sops refuses a SOPS_AGE_KEY_FILE that does not exist, even beside SOPS_AGE_KEY.
+# sops-one-key.sh runs every decrypt with the named key alone.
+ONE_KEY="${HERE}/../sops-one-key.sh"
+[[ -x "${ONE_KEY}" ]] || ONE_KEY="${PWD}/scripts/sops-one-key.sh"
+KEY_ARGS=()
 if [[ -z "${SOPS_AGE_KEY:-}" ]]; then
   if [[ -z "${SOPS_AGE_KEY_FILE:-}" ]]; then
     echo "fleet-agent: no age key: pass SOPS_AGE_KEY from an approved Infinitary Secrets run" >&2
     exit 1
   fi
-  export SOPS_AGE_KEY_FILE
+  KEY_ARGS=(--key-file "${SOPS_AGE_KEY_FILE}")
 fi
 
 # One scope per action class. Apps check the scope their endpoint needs.
@@ -96,7 +99,7 @@ scratch() {
 # Read one key out of a SOPS dotenv without printing anything else.
 store_get() {
   local file="$1" key="$2"
-  sops decrypt --input-type dotenv --output-type dotenv "${file}" 2>/dev/null |
+  "${ONE_KEY}" "${KEY_ARGS[@]}" decrypt --input-type dotenv --output-type dotenv "${file}" 2>/dev/null |
     sed -n "s/^${key}=//p" | head -1
 }
 

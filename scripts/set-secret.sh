@@ -98,6 +98,14 @@ from_env() {
   # A script given to an approved run starts from a private copy, so the
   # checkout is the working folder or --repo, never the folder of $0. The run
   # passes a folder argument as it is, so --repo writes in place.
+  # sops-one-key.sh runs sops with SOPS_AGE_KEY alone: a wrong key must not pass
+  # because an operator's key file sits at sops's default location. A private
+  # copy of this script has no sibling, so the checkout's helper is the fallback.
+  local one_key
+  one_key="$(dirname "$0")/sops-one-key.sh"
+  [[ -x "${one_key}" ]] || one_key="${SET_SECRET_ROOT:-${PWD}}/scripts/sops-one-key.sh"
+  [[ -x "${one_key}" ]] || fail 17 "scripts/sops-one-key.sh not found"
+  one_key="$(cd "$(dirname "${one_key}")" && pwd)/sops-one-key.sh"
   if [[ -n "${SET_SECRET_ROOT:-}" ]]; then cd "${SET_SECRET_ROOT}"; fi
   local path="${dir}${file}"
   if [[ -z "${dir}" ]]; then
@@ -108,17 +116,9 @@ from_env() {
   PATH="${PATH}:${HOME:-}/.local/bin"
   command -v sops >/dev/null 2>&1 || fail 17 "sops not on PATH"
 
-  # sops also tries the key file at its default location, so a wrong
-  # SOPS_AGE_KEY would pass wherever an operator's key file sits. An empty
-  # config home leaves the given key as the only one.
-  unset SOPS_AGE_KEY_FILE SOPS_AGE_KEY_CMD
-  SCRATCH="$(mktemp -d)"
-  trap 'rm -rf -- "${SCRATCH}"' EXIT
-  export XDG_CONFIG_HOME="${SCRATCH}"
-
   local plain line new="" differs=0
   local -A seen=()
-  plain="$(sops -d --input-type dotenv --output-type dotenv "${path}" 2>/dev/null)" \
+  plain="$("${one_key}" -d --input-type dotenv --output-type dotenv "${path}" 2>/dev/null)" \
     || fail 14 "SOPS_AGE_KEY does not open ${path}"
   # Infinitary hands an existing path to the script as a read-only private
   # copy, where the names would never reach the caller.
@@ -151,11 +151,11 @@ from_env() {
   fi
 
   local enc back
-  enc="$(printf '%s' "${new}" | sops -e --config "${dir}.sops.yaml" --filename-override "${file}" \
+  enc="$(printf '%s' "${new}" | "${one_key}" -e --config "${dir}.sops.yaml" --filename-override "${file}" \
     --input-type dotenv --output-type dotenv /dev/stdin)" || fail 15 "re-encryption failed; ${path} left untouched"
   # Read back with the same key before writing: a file this key cannot open
   # again, or that lost an entry, must not replace the current one.
-  back="$(printf '%s\n' "${enc}" | sops -d --input-type dotenv --output-type dotenv /dev/stdin 2>/dev/null)" \
+  back="$(printf '%s\n' "${enc}" | "${one_key}" -d --input-type dotenv --output-type dotenv /dev/stdin 2>/dev/null)" \
     || fail 15 "the re-encrypted file does not open with SOPS_AGE_KEY; ${path} left untouched"
   [[ "${back}" == "${new%$'\n'}" ]] || fail 15 "the re-encrypted file reads back differently; ${path} left untouched"
   printf '%s\n' "${enc}" >"${path}"
