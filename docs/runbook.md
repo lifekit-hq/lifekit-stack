@@ -444,11 +444,12 @@ writes `tools.exec`. The whole order ran once on a scratch copy of the gateway s
 To take back single grants, revert the pull request that added them and then remove them live:
 `apply` adds a missing grant and never removes one, so a grant the manifest drops stays on the live
 allowlist, and `allowlist remove <pattern>` removes every row of that executable (all of Kit's `python3`
-grants). Drop only the rows by their `argPattern`, each one single-quoted as the manifest writes it, then
-check that `reconcile.py --check` still passes:
+grants). Drop only the rows by their `argPattern`, each one in single quotes with the value the manifest
+gives it (a folded `>-` value is its lines joined by one space), then check that `reconcile.py --check` still passes:
 
 ```bash
 G=openclaw-openclaw-gateway-1
+F=$(mktemp)
 docker exec "$G" openclaw approvals get --json | python3 -c '
 import json, sys
 text, at = sys.stdin.read(), 0
@@ -459,8 +460,14 @@ doc.pop("socket", None)
 kit = doc["agents"]["kit"]
 kit["allowlist"] = [r for r in kit["allowlist"] if r.get("argPattern") not in sys.argv[1:]]
 print(json.dumps(doc))
-' '<argPattern>' '<argPattern>' | docker exec -i "$G" openclaw approvals set --gateway --stdin
+' '<argPattern>' '<argPattern>' > "$F"
+docker exec -i "$G" openclaw approvals set --gateway --stdin < "$F" && rm "$F"
 ```
+
+The read and the write run one after the other: piped into each other, the two CLI calls start together
+and the approvals store refuses one of them. This undo ran once on a scratch copy of the live approvals
+before the merge that added Kit's skill-script grants (with a local `set --stdin`, since no gateway runs
+there): the four rows that merge adds came off and the allowlist read the same as before.
 
 ### The diagnostics-prometheus plugin
 

@@ -23,4 +23,4 @@ Run it as it is: no redirect, pipe or chained command, which the exec allowlist 
 - **Exit 1** with `transcript failed: ...` on stderr (private or removed video, YouTube changed): report the line as it is. It is not proof the video has no captions; a later retry may work.
 - **Exit 2**: the argument was not a YouTube URL or id.
 
-Human-written captions are English by default (`en.*`). To prefer another language set `YT_TRANSCRIPT_LANGS` (a yt-dlp `--sub-langs` pattern, e.g. `uk.*`) in front of the command. Auto-generated captions are always the video's own language, whatever this is set to.
+Human-written captions are English by default (`en.*`). To prefer another language set `YT_TRANSCRIPT_LANGS` (a yt-dlp `--sub-langs` pattern, e.g. `uk.*`) in front of the command; that form asks the owner first, since the exec allowlist does not read a variable set before a command. Auto-generated captions are always the video's own language, whatever this is set to.
