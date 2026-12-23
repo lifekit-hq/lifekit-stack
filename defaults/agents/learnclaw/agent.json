@@ -3,7 +3,8 @@
     "entries": {
       "learnclaw": {
         "tools": {
-          "agentToAgent": { "send": ["kit"] }
+          "agentToAgent": { "send": ["kit"] },
+          "exec": { "mode": "ask" }
         }
       }
     }
