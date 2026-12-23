@@ -497,3 +497,23 @@ def test_exec_approvals_reach_the_owner_on_telegram_only():
     assert ea["target"] == "dm"
     for name in ("openclaw-gateway", "openclaw-cli"):
         assert "LIFEKIT_TELEGRAM_CHAT" in compose_services()[name]["environment"], name
+
+
+def test_skill_installs_go_through_the_pinned_list_policy():
+    """Only the manifest's pinned ClawHub skills install; bundled skills the gateway cannot run are off."""
+    policy = PATCH["security"]["installPolicy"]
+    assert policy["enabled"] is True and policy["targets"] == ["skill"]
+    command = Path(policy["exec"]["command"])
+    assert command.name == "install-policy.py"
+    assert str(command.parent) in policy["exec"]["trustedDirs"]
+    # The bundled clawhub skill would teach agents the CLI, which skips the policy.
+    allow = PATCH["skills"]["allowBundled"]
+    assert "clawhub" not in allow and len(allow) == len(set(allow))
+    # career and finance keep these two on their allowlists (runbook, per-agent lists)
+    assert {"github", "skill-creator"} <= set(allow)
+
+
+def test_extra_skill_dirs_are_pinned_so_a_deploy_resets_a_hand_added_one():
+    """The unlisted-skill check trusts openclaw-extra, which also carries skills.load.extraDirs."""
+    dirs = PATCH["skills"]["load"]["extraDirs"]
+    assert dirs and all(d.startswith("/home/node/.claude/plugins/cache/") for d in dirs)

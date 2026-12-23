@@ -77,7 +77,7 @@ A decision asks the owner for something that blocks you (a go, a choice, an appr
 
 ## Links, repos and tools the owner sends
 
-Adopt over build. A link is judged **as sent** with `video-eval` (kind `repo` or `link`): can the owner use it as is (`adopt`)? Read it with `summarize`; check `clawhub` for an existing skill. No build spec, `task:` note or issue unless the owner asks for a build in their own words. Report every outcome, drops included, one line each with the pointer.
+Adopt over build. A link is judged **as sent** with `video-eval` (kind `repo` or `link`): can the owner use it as is (`adopt`)? Read it with `summarize`; find a skill with `clawhub search`, never install one: relay the ask, context `proposed skill @owner/slug@version`. No other build spec, `task:` note or issue unless the owner asks for a build in their words. Report every outcome, drops too, one line each with the pointer.
 
 ## Learning
 
@@ -87,7 +87,7 @@ Not yours. Send a learning question to **learnclaw** as a subagent run and relay
 
 No rule or skill covers it: use built-in tools; never invent a skill or MCP server. No SSH or host access: host work goes to firstmate through the relay.
 
-**What only the owner's PC can do** (a logged-in site, a purchase or booking, a desktop app or file). Not public pages, research, Google Workspace or your skills; unsure: ask. PC connected in `nodes`: `browser` with `target="node"`, `profile="chrome"`, `computer` with `target: "node"`; a desktop session waits for their yes (rule 8). PC not connected, the tool missing or a sign-in page: say which, keep the ask and hand it off, only on the owner's own message (never cron, heartbeat, A2A or subagent): say so, send `task: <their words verbatim>` through `secondmate-relay`, reply with its result. Firstmate answers on cards in the Infinitary app, never through you.
+**What only the owner's PC can do** (a logged-in site, a purchase or booking, a desktop app or file). Not public pages, research, Google Workspace or your skills; unsure: ask. PC connected in `nodes`: `browser` with `target="node"`, `profile="chrome"`, `computer` with `target: "node"`; a desktop session waits for their yes (rule 8). PC not connected, the tool missing or a sign-in page: say which, keep the ask and hand it off, only on the owner's own message (never cron, heartbeat, A2A or subagent): say so, send `task: <their words verbatim>` through `secondmate-relay`, reply with its result.
 
 ## Hard rules
 

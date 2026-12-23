@@ -6,8 +6,10 @@
 #   reconcile.py --check   read-only; deploy.sh runs it on every deploy and goes
 #                          red on drift
 #   reconcile.py apply     installs the declared files (and fetches, upstream
-#                          copies, setup), then checks; the deploy's OpenClaw
-#                          phase runs it through scripts/ensure-skills.sh
+#                          copies, setup, the pinned ClawHub skills and the
+#                          install-policy list), prunes vanished lock records,
+#                          then checks; the deploy's OpenClaw phase runs it
+#                          through scripts/ensure-skills.sh
 #   reconcile.py --list    the declared rows, with no gateway
 #
 # Which skills an agent sees is its allowlist, agents.entries.<id>.skills: host
@@ -15,7 +17,8 @@
 # declared skill the agent cannot see, and prints the patch that would fix it.
 #
 # Field reference:
-#   name      the skill's name, its directory under skills/ (unique)
+#   name      the skill's name (unique): its directory under skills/, or the
+#             slug of a clawhub row
 #   agent     the agent that sees it, or a list of agents
 #   source    workspace: <state>/agents/<agent>/workspace/skills/<name>, one
 #             copy per agent; managed: <state>/skills/<name>, one shared copy
@@ -23,10 +26,22 @@
 #             requirement met); false: installed, but the agent must not see it
 #   files     {<file under skills/<name>>: <mode>}, copied byte for byte
 #   fetch     [{file, url, sha256, mode}]: a pinned download beside the files
+#   clawhub   {ref: "@owner/slug", version}: a third-party ClawHub skill, the only
+#             way an agent gains one. name is the slug and no files, fetch,
+#             upstream or setup go with it. apply writes the list the install
+#             policy reads, then per agent verifies the version
+#             (`openclaw skills verify --agent --card`), installs it
+#             (`openclaw skills install --version --agent`), verifies the copy
+#             and pins it (`clawhub pin`) in .clawhub/lock.json; --check reads
+#             that lock. A skill joins the list in a PR, on a real ask.
 #   upstream  {url, prefix, commit, files: {<path>: <sha256>}}: the skill is a
 #             pinned upstream tarball's directory, installed unedited; prefix
 #             is that directory inside the tarball, and a .commit file records
 #             the commit installed
+#   unmanaged (a top-level list beside skills) [{name, agent, why}]: a skill an
+#             agent sees that the repo does not install. --check goes red on any
+#             visible workspace or managed skill that no row and no entry names,
+#             so a skill put in by hand never goes unnoticed.
 #   setup     [{why, run, optional}]: argv run in the gateway after the files,
 #             on apply only; a failure fails the apply unless optional
 #   probe     [{why, run, if_exists}]: a read-only argv run in the gateway on
@@ -92,7 +107,7 @@ skills:
   # PC"), with the pinned yt-dlp zipapp beside it. The sum is the release's
   # SHA2-256SUMS line for yt-dlp.
   - name: youtube-transcript
-    agent: [kit, career, finance]
+    agent: [kit, career, finance, reader]
     source: managed
     enabled: true
     files:
@@ -190,3 +205,24 @@ skills:
         scripts/_data.py: fb4abe3f3e99133a9f5a6e28a0733437d1ec37b5e92ba8413102911145cd2883
         scripts/graph.py: 95d05acebef77764a215439a95b39b1bc0a81d2595c67349d90053e548e236ed
         scripts/sessions.py: 864368dfde5a8c7550ebf80ec77671d9f159f80c0859b248cce20fe799b95dc7
+
+  # Third-party skills from ClawHub: the pinned list (docs/runbook.md, "ClawHub
+  # skills"). security.installPolicy in platform.patch.json blocks any other
+  # install, so Kit proposes a new one to the owner instead of installing it.
+  - name: github
+    agent: kit
+    source: workspace
+    enabled: true
+    clawhub:
+      ref: "@steipete/github"
+      version: "1.0.0"
+
+# Skills on the server that the repo does not install. Each leaves this list when
+# it gets a row.
+unmanaged:
+  - name: flat-pdf-form-fill
+    agent: kit
+    why: written on the server in November 2026; not on ClawHub, no origin or lock record, no source in the repo
+  - name: problem-routine
+    agent: learnclaw
+    why: written by the learnclaw agent through the skill workshop in November 2026 (agent/workshop-skills), no source in the repo

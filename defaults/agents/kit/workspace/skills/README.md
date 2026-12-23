@@ -12,13 +12,7 @@ npm install -g life-state
 
 ## Adding more skills
 
-Each new capability that Kit should be able to invoke as a discrete tool gets its own installable skill. Sources accepted by `openclaw skills install`:
-
-- `<slug>` — ClawHub skill
-- `git:owner/repo@ref` — Git repo
-- `./path/to/skill` — local directory containing `SKILL.md`
-
-After install, the skill lives at `<workspace>/skills/<name>/SKILL.md` and Kit auto-discovers it on next gateway start.
+A third-party skill comes only from the pinned ClawHub list: a `clawhub:` row (`@owner/slug`, exact version) in `scripts/skills/manifest.yaml`, which the deploy verifies, installs and pins. `security.installPolicy` blocks every other `openclaw skills install`, so Kit proposes a skill instead of installing it. A skill the repo itself ships is a directory under `skills/` plus its row.
 
 ## Naming
 

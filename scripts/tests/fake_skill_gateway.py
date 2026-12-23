@@ -11,6 +11,16 @@ It answers `ps` and, under `exec <gw>`:
   from FAKE_CONFIG. An agent with neither a workspace nor a config entry is
   unknown (exit 1).
 - `openclaw config get agents.entries.<id>.skills --json`: that list, or exit 1.
+- `openclaw skills verify <ref> ...`: exit 1 without --agent (as the real CLI does with
+  several agents) or when FAKE_VERIFY_FAIL names its slug.
+  With --json it prints ClawHub's envelope as FAKE_REVERIFY says: unset or
+  `pass`; `flag` (decision fail); `gone` (error: skill not found); `offline`
+  (error: getaddrinfo EAI_AGAIN); `silent` (nothing).
+- `openclaw skills install @owner/slug --version V --agent <id> --force`: the
+  policy the real gateway runs (install-policy.py, from <state>/install-policy)
+  decides first; an allowed skill gets a workspace folder and a .clawhub/lock.json
+  record (version, ownerHandle) the way the real CLI writes them.
+- `sh -c 'cd <ws> && clawhub pin <slug>'`: marks that lock record pinned.
 - anything else (a setup step or a probe): recorded, exit 0, or exit 1 when an
   argument contains FAKE_EXEC_FAIL.
 
@@ -21,6 +31,7 @@ lists nothing), FAKE_INELIGIBLE (comma-separated skill names missing a bin).
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -47,6 +58,7 @@ def skills_list(agent: str) -> int:
     for src, root in (
         ("openclaw-managed", state / "skills"),
         ("openclaw-workspace", ws / "skills"),
+        ("agents-skills-project", ws / ".agents" / "skills"),
     ):
         for md in sorted(root.glob("*/SKILL.md")):
             found[md.parent.name] = src
@@ -99,6 +111,60 @@ def config_get(path: str) -> int:
     return 0
 
 
+def skills_install(cmd: list[str]) -> int:
+    ref, version, agent = (
+        cmd[3],
+        cmd[cmd.index("--version") + 1],
+        cmd[cmd.index("--agent") + 1],
+    )
+    owner, slug = ref[1:].split("/")
+    state = Path(os.environ["FAKE_STATE"])
+    policy = state / "install-policy" / "install-policy.py"
+    ask = {
+        "targetType": "skill",
+        "origin": {
+            "type": "clawhub",
+            "ownerHandle": owner,
+            "slug": slug,
+            "version": version,
+        },
+    }
+    out = subprocess.run(
+        [sys.executable, str(policy)],
+        input=json.dumps(ask),
+        capture_output=True,
+        text=True,
+    )
+    verdict = json.loads(out.stdout) if out.returncode == 0 else {"decision": "block"}
+    if verdict["decision"] != "allow":
+        print(f"install policy: {verdict.get('reason', 'blocked')}", file=sys.stderr)
+        return 0  # the real CLI prints the refusal and still exits 0
+    ws = state / "agents" / agent / "workspace"
+    (ws / "skills" / slug).mkdir(parents=True, exist_ok=True)
+    (ws / "skills" / slug / "SKILL.md").write_text(f"# {slug}\n")
+    lock = ws / ".clawhub" / "lock.json"
+    lock.parent.mkdir(exist_ok=True)
+    data = (
+        json.loads(lock.read_text()) if lock.exists() else {"version": 1, "skills": {}}
+    )
+    data["skills"][slug] = {"version": version, "ownerHandle": owner}
+    lock.write_text(json.dumps(data))
+    return 0
+
+
+def skills_pin(ws: str, slug: str) -> int:
+    lock = (
+        Path(os.environ["FAKE_STATE"])
+        / Path(ws).relative_to(CONTAINER_STATE)
+        / ".clawhub"
+        / "lock.json"
+    )
+    data = json.loads(lock.read_text())
+    data["skills"][slug]["pinned"] = True
+    lock.write_text(json.dumps(data))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if calls := os.environ.get("FAKE_CALLS"):
         with open(calls, "a") as f:
@@ -115,6 +181,45 @@ def main(argv: list[str]) -> int:
         return skills_list(cmd[3])
     if cmd[:3] == ["openclaw", "config", "get"] and cmd[4:] == ["--json"]:
         return config_get(cmd[3])
+    if cmd[:3] == ["openclaw", "skills", "verify"] and "--agent" not in cmd:
+        # The real CLI refuses a verify with no owner once more than one agent exists.
+        print(
+            "Multiple agents are configured, but the skills command has no explicit"
+            " owner. Pass --agent <id>.",
+            file=sys.stderr,
+        )
+        return 1
+    if cmd[:3] == ["openclaw", "skills", "verify"] and "--json" in cmd:
+        mode = os.environ.get("FAKE_REVERIFY", "pass")
+        envelope = {
+            "pass": {"ok": True, "decision": "pass", "reasons": []},
+            "flag": {"ok": False, "decision": "fail", "reasons": ["malware"]},
+            "gone": {
+                "ok": False,
+                "error": {
+                    "type": "cli_error",
+                    "message": 'Skill "github" not found on ClawHub.',
+                },
+            },
+            "offline": {
+                "ok": False,
+                "error": {
+                    "type": "cli_error",
+                    "message": "getaddrinfo EAI_AGAIN clawhub.ai",
+                },
+            },
+            "silent": None,
+        }[mode]
+        if envelope is not None:
+            print(json.dumps(envelope))
+        return 0 if mode == "pass" else 1
+    if cmd[:3] == ["openclaw", "skills", "verify"]:
+        slug = cmd[3].split("/")[-1]
+        return 1 if slug in os.environ.get("FAKE_VERIFY_FAIL", "").split(",") else 0
+    if cmd[:3] == ["openclaw", "skills", "install"]:
+        return skills_install(cmd)
+    if cmd[:2] == ["sh", "-c"] and "clawhub pin" in cmd[2]:
+        return skills_pin(cmd[4], cmd[5])
     fail = os.environ.get("FAKE_EXEC_FAIL")
     return 1 if fail and any(fail in a for a in cmd) else 0
 

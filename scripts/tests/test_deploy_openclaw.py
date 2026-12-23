@@ -1451,8 +1451,7 @@ def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None):
     holding YT_PAYLOAD and pinned to `yt_sha` (YT_PAYLOAD's sum by default). It
     also carries the real shared persona block installer and its blocks, or
     `blocks` as the installer's body, and `doc_door` as the doc-door job
-    script's body. The gateway state dir holds a stale copy
-    of the skill and an openclaw.json.
+    script's body. The gateway state dir holds a stale skill copy and openclaw.json.
     """
     bin_dir = Path(env["PATH"].split(":")[0])
     stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
@@ -1462,9 +1461,10 @@ def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None):
     fake = tmp_path / "ytt-repo"
     shutil.copytree(REPO / "skills", fake / "skills", dirs_exist_ok=True)
     (fake / "scripts/skills").mkdir(parents=True, exist_ok=True)
-    shutil.copy(REPO / "scripts/skills/reconcile.py", fake / "scripts/skills")
+    for name in ("reconcile.py", "skill_manifest.py", "install-policy.py"):
+        shutil.copy(REPO / "scripts/skills" / name, fake / "scripts/skills")
     rows = yaml.safe_load((REPO / "scripts/skills/manifest.yaml").read_text())["skills"]
-    rows = [r for r in rows if "upstream" not in r]
+    rows = [r for r in rows if "upstream" not in r and "clawhub" not in r]
     for r in rows:
         if r["name"] == "youtube-transcript":
             (fetch,) = r["fetch"]

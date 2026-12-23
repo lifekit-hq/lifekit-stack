@@ -10,9 +10,11 @@ repo's manifest itself.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -265,7 +267,7 @@ def fetch_manifest(url: str, sha: str) -> str:
     return f"""
 skills:
   - name: youtube-transcript
-    agent: kit
+    agent: [kit, career]
     source: managed
     enabled: true
     files:
@@ -480,11 +482,23 @@ def test_no_gateway_is_exit_3_for_the_check_but_files_still_install(tmp_path):
         ),
         (
             "skills:\n  - {name: needs-you, agent: kit, source: workspace, enabled: true}\n",
-            "files or an upstream",
+            "files, an upstream or a clawhub pin",
         ),
         (
             "skills:\n  - {name: needs-you, agent: kit, source: workspace, enabled: true, files: {SKILL.md: '0644'}}\n  - {name: needs-you, agent: kit, source: workspace, enabled: true, files: {SKILL.md: '0644'}}\n",
             "declared twice",
+        ),
+        (
+            "skills:\n  - {name: github, agent: kit, source: workspace, enabled: true, clawhub: {ref: '@steipete/weather', version: '1.0.0'}}\n",
+            "clawhub.ref wants @owner/github",
+        ),
+        (
+            "skills:\n  - {name: github, agent: kit, source: workspace, enabled: true, clawhub: {ref: '@steipete/github', version: latest}}\n",
+            "exact version",
+        ),
+        (
+            "skills:\n  - {name: github, agent: kit, source: managed, enabled: true, clawhub: {ref: '@steipete/github', version: '1.0.0'}}\n",
+            "workspace copy",
         ),
         (
             "skills:\n  - {name: video-eval, agent: kit, source: managed, enabled: true, files: {SKILL.md: '0644'}, probe: [{why: x, run: [ls, '{workspace}']}]}\n",
@@ -542,7 +556,13 @@ def test_the_repo_manifest_loads_and_declares_every_skill_dir():
     )
     assert r.returncode == 0, r.stderr
     rows = [ln.split("\t") for ln in r.stdout.splitlines()]
-    names = {row[0] for row in rows} - {"learnharness"}  # upstream's, not in skills/
+    # upstream and ClawHub skills are not directories of skills/
+    clawhub = {
+        r["name"]
+        for r in yaml.safe_load(MANIFEST.read_text())["skills"]
+        if "clawhub" in r
+    }
+    names = {row[0] for row in rows} - {"learnharness"} - clawhub
     assert names == {d.name for d in (REPO / "skills").iterdir() if d.is_dir()}
 
 
@@ -575,3 +595,295 @@ def test_the_repo_manifest_installs_into_a_scratch_state_dir(tmp_path):
     box = Box(tmp_path, yaml.safe_dump({"skills": local}), agents=agents)
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# --- the pinned ClawHub list --------------------------------------------------
+
+PINNED = """
+skills:
+  - name: github
+    agent: kit
+    source: workspace
+    enabled: true
+    clawhub:
+      ref: "@steipete/github"
+      version: "1.0.0"
+"""
+
+
+def installs(box: Box) -> list[list[str]]:
+    calls = [json.loads(line) for line in box.calls.read_text().splitlines()]
+    return [c[2:] for c in calls if c[2:5] == ["openclaw", "skills", "install"]]
+
+
+def lock(box: Box, agent="kit") -> dict:
+    path = box.state / "agents" / agent / "workspace" / ".clawhub" / "lock.json"
+    return json.loads(path.read_text())["skills"]
+
+
+def test_a_listed_clawhub_skill_is_verified_installed_pinned_and_checks_clean(tmp_path):
+    box = Box(tmp_path, PINNED)
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "installed, verified, pinned" in r.stdout
+    assert lock(box)["github"] == {
+        "version": "1.0.0",
+        "ownerHandle": "steipete",
+        "pinned": True,
+    }
+    calls = [json.loads(line)[2:] for line in box.calls.read_text().splitlines()]
+    steps = [
+        c[2] for c in calls if c[:2] == ["openclaw", "skills"] and c[2] != "--agent"
+    ]
+    # a pass gates the install; the check apply ends with asks ClawHub once more
+    assert steps == ["verify", "install", "verify", "verify"]
+    verifies = [c for c in calls if c[:3] == ["openclaw", "skills", "verify"]]
+    assert "--json" in verifies[-1] and "--json" not in verifies[-2]
+    # with several agents the real CLI refuses a verify that names none
+    assert all(c[c.index("--agent") + 1] == "kit" for c in verifies)
+    assert box.run("--check").returncode == 0
+
+
+def test_a_second_apply_of_the_pinned_list_installs_nothing(tmp_path):
+    box = Box(tmp_path, PINNED)
+    assert box.run("apply").returncode == 0
+    before = len(installs(box))
+    assert box.run("apply").returncode == 0
+    assert len(installs(box)) == before
+
+
+def test_a_failed_verify_installs_nothing_and_fails_apply(tmp_path):
+    box = Box(tmp_path, PINNED)
+    r = box.run("apply", FAKE_VERIFY_FAIL="github")
+    assert r.returncode == 4
+    assert "verify before install failed" in r.stderr
+    assert installs(box) == []
+    assert not box.ws("kit", "github").exists()
+
+
+def test_apply_writes_the_policy_list_from_the_manifest_over_a_stale_one(tmp_path):
+    box = Box(tmp_path, PINNED)
+    listing = box.state / "install-policy" / "allowed.json"
+    listing.parent.mkdir(parents=True)
+    listing.write_text('[{"owner": "x", "slug": "old", "version": "9.9.9"}]')
+    assert box.run("apply").returncode == 0
+    assert json.loads(listing.read_text()) == [
+        {"owner": "steipete", "slug": "github", "version": "1.0.0"}
+    ]
+    assert mode(box.state / "install-policy" / "install-policy.py") == "0755"
+
+
+def test_the_check_names_an_unpinned_or_wrong_version_lock(tmp_path):
+    box = Box(tmp_path, PINNED)
+    box.run("apply")
+    path = box.state / "agents/kit/workspace/.clawhub/lock.json"
+    data = json.loads(path.read_text())
+    data["skills"]["github"].update(version="0.9.0", pinned=False)
+    path.write_text(json.dumps(data))
+    r = box.run("--check")
+    assert r.returncode == 1
+    assert "locked at 0.9.0, want 1.0.0" in r.stdout
+    assert "not pinned" in r.stdout
+
+
+def test_apply_prunes_lock_records_whose_skill_folder_is_gone_and_keeps_them(tmp_path):
+    box = Box(tmp_path, PINNED)
+    box.run("apply")
+    path = box.state / "agents/kit/workspace/.clawhub/lock.json"
+    data = json.loads(path.read_text())
+    data["skills"]["gog"] = {"version": "1.0.0", "installedAt": 1}
+    path.write_text(json.dumps(data))
+    r = box.run("--check")
+    assert r.returncode == 1 and "lock records skills with no folder: gog" in r.stdout
+    assert box.run("apply").returncode == 0
+    assert set(lock(box)) == {"github"}
+    kept = json.loads((path.parent / "lock.pruned.json").read_text())
+    assert kept == {"gog": {"version": "1.0.0", "installedAt": 1}}
+    # The undo: merge the kept records back and the lock is as it was before the prune.
+    restored = json.loads(path.read_text())
+    restored["skills"].update(kept)
+    assert restored == data
+    assert box.run("--check").returncode == 0
+
+
+# The stdin OpenClaw 2026.12.14 gave the policy for `skills install @steipete/github
+# --version 1.0.0` (captured in a scratch gateway container).
+def policy(tmp_path: Path, allowed: list[dict], request: dict) -> dict:
+    (tmp_path / "allowed.json").write_text(json.dumps(allowed))
+    shutil.copy(
+        REPO / "scripts/skills/install-policy.py", tmp_path / "install-policy.py"
+    )
+    out = subprocess.run(
+        [sys.executable, str(tmp_path / "install-policy.py")],
+        input=json.dumps(request),
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+CLAWHUB_ASK = {
+    "protocolVersion": 1,
+    "openclawVersion": "2026.12.14",
+    "targetName": "github",
+    "targetType": "skill",
+    "origin": {
+        "type": "clawhub",
+        "registry": "https://clawhub.ai",
+        "slug": "github",
+        "ownerHandle": "steipete",
+        "version": "1.0.0",
+    },
+    "request": {
+        "kind": "skill-install",
+        "requestedSpecifier": "clawhub:@steipete/github@1.0.0",
+    },
+}
+LISTED = [{"owner": "steipete", "slug": "github", "version": "1.0.0"}]
+
+
+@pytest.mark.parametrize(
+    "allowed, change, decision",
+    [
+        (LISTED, {}, "allow"),
+        ([], {}, "block"),  # no list allows nothing
+        (LISTED, {"origin": {**CLAWHUB_ASK["origin"], "version": "1.0.1"}}, "block"),
+        (
+            LISTED,
+            {"origin": {**CLAWHUB_ASK["origin"], "ownerHandle": "someone"}},
+            "block",
+        ),
+        (LISTED, {"origin": {"type": "git", "slug": "github"}}, "block"),
+        (
+            LISTED,
+            {"targetType": "plugin", "origin": {"type": "npm"}},
+            "allow",
+        ),  # plugins have their own list
+    ],
+)
+def test_the_install_policy_allows_only_the_pinned_list(
+    tmp_path, allowed, change, decision
+):
+    got = policy(tmp_path, allowed, {**CLAWHUB_ASK, **change})
+    assert got["protocolVersion"] == 1 and got["decision"] == decision
+    assert decision == "allow" or got["reason"]
+
+
+def test_a_pin_that_times_out_is_an_error_for_that_skill_not_a_crash(
+    tmp_path, monkeypatch
+):
+    # scripts/cron has a reconcile.py too, so a bare import can return that one.
+    spec = importlib.util.spec_from_file_location(
+        "skills_reconcile", REPO / "scripts/skills/reconcile.py"
+    )
+    reconcile = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reconcile)
+
+    box = Box(tmp_path, PINNED)
+    monkeypatch.setattr(reconcile, "MANIFEST", box.manifest)
+    monkeypatch.setattr(reconcile, "state_dir", lambda: box.state)
+    real = reconcile.gw_exec
+
+    def slow_pin(gw, argv, timeout=180):
+        if argv[:2] == ["sh", "-c"] and "clawhub pin" in argv[2]:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return real(gw, argv, timeout)
+
+    monkeypatch.setattr(reconcile, "gw_exec", slow_pin)
+    monkeypatch.setattr(reconcile, "gateway_id", lambda: "gw1")
+    monkeypatch.setenv("PATH", box.env["PATH"])
+    monkeypatch.setenv("FAKE_STATE", box.env["FAKE_STATE"])
+    monkeypatch.setenv("FAKE_CONFIG", box.env["FAKE_CONFIG"])
+    rows = reconcile.load_manifest(box.manifest)
+    reconcile.write_policy(rows)
+    assert reconcile.install_clawhub(rows[0], "kit", "gw1") == [
+        "@steipete/github@1.0.0: clawhub pin timed out"
+    ]
+
+
+@pytest.mark.parametrize(
+    "mode, code, said",
+    [
+        ("pass", 0, "installed, the agent sees it"),
+        (
+            "flag",
+            1,
+            "ClawHub verify now says fail for @steipete/github@1.0.0 (malware)",
+        ),
+        ("gone", 1, "ClawHub no longer verifies @steipete/github@1.0.0"),
+        (
+            "offline",
+            0,
+            "ClawHub unreachable, not re-verified",
+        ),  # a registry outage is a note
+        ("silent", 1, "ClawHub verify gave no answer for @steipete/github@1.0.0"),
+    ],
+)
+def test_the_check_asks_clawhub_again_about_each_pinned_skill(
+    tmp_path, mode, code, said
+):
+    box = Box(tmp_path, PINNED)
+    assert box.run("apply").returncode == 0
+    r = box.run("--check", FAKE_REVERIFY=mode)
+    assert r.returncode == code, r.stdout
+    assert said in r.stdout
+
+
+def put_by_hand(box: Box, name: str, managed: bool = False) -> None:
+    """A skill folder on the server with no lock record and no manifest row."""
+    root = (
+        box.state / "skills" if managed else box.state / "agents/kit/workspace/skills"
+    )
+    (root / name).mkdir(parents=True)
+    (root / name / "SKILL.md").write_text(f"# {name}\n")
+
+
+@pytest.mark.parametrize("where", ["workspace", "managed", "agents-dir"])
+def test_the_check_flags_a_skill_the_agent_sees_that_no_row_names(tmp_path, where):
+    box = Box(tmp_path, PINNED)
+    box.run("apply")
+    if where == "agents-dir":  # a root OpenClaw loads above the bundled skills
+        root = box.state / "agents/kit/workspace/.agents/skills/skill-vetter"
+        root.mkdir(parents=True)
+        (root / "SKILL.md").write_text("# skill-vetter\n")
+    else:
+        put_by_hand(box, "skill-vetter", where == "managed")
+    r = box.run("--check")
+    assert r.returncode == 1
+    assert "skill-vetter @kit (unlisted skill)" in r.stdout
+
+
+def test_a_skill_the_manifest_lists_as_unmanaged_is_not_flagged(tmp_path):
+    box = Box(
+        tmp_path,
+        PINNED
+        + "unmanaged:\n  - {name: flat-pdf-form-fill, agent: kit, why: placed by hand}\n",
+    )
+    box.run("apply")
+    put_by_hand(box, "flat-pdf-form-fill")
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout
+
+
+def test_an_unlisted_clawhub_skill_the_agent_cannot_see_is_not_flagged(tmp_path):
+    box = Box(tmp_path, PINNED)
+    box.run("apply")
+    put_by_hand(box, "life-state")
+    box.set_config({"skills": {"entries": {"life-state": {"enabled": False}}}})
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout
+
+
+def test_the_policy_directory_is_not_group_writable_under_the_deploy_umask(tmp_path):
+    """OpenClaw refuses a policy command whose parent directory a group can write."""
+    box = Box(tmp_path, PINNED)
+    r = subprocess.run(
+        [sys.executable, str(RECONCILE), "apply", "--no-check"],
+        env=box.env,
+        capture_output=True,
+        text=True,
+        preexec_fn=lambda: os.umask(0o002),
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert mode(box.state / "install-policy") == "0755"

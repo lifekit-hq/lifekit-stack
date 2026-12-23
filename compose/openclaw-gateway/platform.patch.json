@@ -246,6 +246,28 @@
     }
   },
   "skills": {
+    "load": {
+      "extraDirs": [
+        "/home/node/.claude/plugins/cache/claude-for-financial-services/equity-research/0.1.2/skills",
+        "/home/node/.claude/plugins/cache/claude-for-financial-services/financial-analysis/0.1.1/skills"
+      ]
+    },
+    "allowBundled": [
+      "diagram-maker",
+      "gh-issues",
+      "github",
+      "healthcheck",
+      "meme-maker",
+      "node-connect",
+      "node-inspect-debugger",
+      "notion",
+      "openai-whisper",
+      "python-debugpy",
+      "skill-creator",
+      "spike",
+      "summarize",
+      "weather"
+    ],
     "entries": {
       "workout-log": {
         "apiKey": {
@@ -298,6 +320,16 @@
     }
   },
   "security": {
+    "installPolicy": {
+      "enabled": true,
+      "targets": ["skill"],
+      "exec": {
+        "source": "exec",
+        "command": "/home/node/.openclaw/install-policy/install-policy.py",
+        "trustedDirs": ["/home/node/.openclaw/install-policy"],
+        "timeoutMs": 20000
+      }
+    },
     "audit": {
       "suppressions": [
         {
@@ -319,12 +351,6 @@
           "titleIncludes": "\"video-drop-door\"",
           "detailIncludes": "found 1 critical issue(s)",
           "reason": "The one critical pattern is index.js execFile of python3 video.py with the message as one argument; it stays until SCR-157 removes the video glue. A second critical pattern raises the count and brings the finding back."
-        },
-        {
-          "checkId": "skills.code_safety",
-          "titleIncludes": "\"skill-vetter\"",
-          "detailIncludes": "found 1 critical issue(s)",
-          "reason": "The one critical pattern is the text 'Uses eval() or exec()' in a SKILL.md checklist, a false positive in a code-free skill; SCR-153 removes the skill."
         },
         {
           "checkId": "tools.exec.fs_tools_disabled_but_exec_enabled",
