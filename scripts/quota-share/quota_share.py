@@ -43,6 +43,7 @@ import os
 import subprocess
 import sys
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -145,12 +146,20 @@ def parse_sessions(
     return sessions
 
 
+def transcript_files(projects: Path) -> Iterator[Path]:
+    """A session's subagents write their own transcripts below it
+    (<project>/<session>/subagents/agent-*.jsonl) with the session's cwd and
+    their own request ids, so they count under the session's consumer. The
+    gateway's container fallback reads the same set with `find -name '*.jsonl'`."""
+    return projects.rglob("*.jsonl")
+
+
 def local_sessions(since: datetime) -> list[Session]:
     seen: set[tuple[str, str]] = set()
     sessions: list[Session] = []
     if not LOCAL_PROJECTS_DIR.is_dir():
         return sessions
-    for jsonl in LOCAL_PROJECTS_DIR.glob("*/*.jsonl"):
+    for jsonl in transcript_files(LOCAL_PROJECTS_DIR):
         sessions.extend(parse_sessions(iter_jsonl_lines(jsonl), since, seen))
     return sessions
 
@@ -164,7 +173,7 @@ def crew_sessions(since: datetime) -> list[Session]:
     for projects in sorted(Path.home().glob(".claude-infinitary-*/projects")):
         if not projects.is_dir():
             continue
-        for jsonl in projects.glob("*/*.jsonl"):
+        for jsonl in transcript_files(projects):
             sessions.extend(parse_sessions(iter_jsonl_lines(jsonl), since, seen))
     return sessions
 
@@ -180,7 +189,7 @@ def gateway_sessions(since: datetime) -> tuple[list[Session], str | None]:
         readable = False
     if readable:
         sessions: list[Session] = []
-        for jsonl in GATEWAY_PROJECTS_DIR.glob("*/*.jsonl"):
+        for jsonl in transcript_files(GATEWAY_PROJECTS_DIR):
             sessions.extend(parse_sessions(iter_jsonl_lines(jsonl), since, seen))
         return sessions, None
 
