@@ -281,13 +281,23 @@ def test_every_other_tool_call_passes_untouched(event):
 
 @needs_node
 def test_a_broken_ask_result_is_ignored_and_never_throws():
-    broken = {
+    answered = ask("Send")["result"]
+    no_questions = {
         "toolName": "ask_user",
         "params": {"questions": "x"},
+        "result": answered,
+    }
+    no_answers = {
+        **ask("Send"),
         "result": {"details": {"status": "answered", "answers": None}},
     }
-    got = play(after(broken), after({"toolName": "ask_user"}), before(send()))
-    assert got[:2] == [None, None] and refused(got[2])
+    got = play(
+        after(no_questions),
+        after(no_answers),
+        after({"toolName": "ask_user"}),
+        before(send()),
+    )
+    assert got[:3] == [None, None, None] and refused(got[3])
 
 
 # --- the platform patch and the ensure script ------------------------------------
