@@ -9,8 +9,10 @@ as scripts/quota-share and the Claude Code dashboard weight them.
 
 Transcript side: every transcript under the crew config dirs
 (~/.claude-infinitary-*/projects), including subagent transcripts (projects/
-<dir>/<session>/subagents/*.jsonl), the same set quota_share.py's crew figure
-reads. This check does not use that figure: it compares per day, not over 7 days.
+<dir>/<session>/subagents/*.jsonl): the transcripts quota_share.py's crew figure
+reads, without the compaction calls that figure also counts from model-calls
+records, because step 5 compares native usage with the transcripts. This check
+does not use that figure: it compares per day, not over 7 days.
 
 Days are the 24 h slices from --start. Start after every crew session that began
 before the crew tag went live has ended: until then those sessions export as

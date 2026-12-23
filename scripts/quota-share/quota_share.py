@@ -9,7 +9,7 @@ only reports the account as a whole - one number for "5h window" and one for
 (crew + no-mistakes review), and every OpenClaw agent all draw on
 the same Max account, and the 7-day pace was already projecting exhaustion
 ahead of the weekly reset. This tool answers "who is actually spending the
-budget" from evidence that already exists (Claude Code's own session JSONL)
+budget" from evidence that already exists (Claude Code's own session logs)
 without adding any new instrumentation, control plane, or daemon.
 
 It is read-only and reports only: it never enforces a cap, and it never
@@ -106,10 +106,44 @@ def iter_jsonl_lines(path: Path) -> list[str]:
         return []
 
 
+def request_usage(
+    record: dict, call_models: dict[str, str]
+) -> tuple[dict | None, str, tuple[str, str]]:
+    """(usage, model, dedup key) of the request a record reports; usage is
+    None for a record that reports none.
+
+    A model call's `came` record holds its usage and request id but not its
+    model, which only its `sent` record names. The `came` record's parentUuid
+    leads back to the `sent` record, directly or through the prompt record
+    between them, so `call_models` maps each record of a call to its model as
+    the lines go by: a file lists a call's `sent` record before its `came`."""
+    attachment = record.get("attachment") or {}
+    if attachment.get("type") == "model_call":
+        if "sent" in attachment:
+            call_models[record.get("uuid", "")] = (attachment["sent"] or {}).get(
+                "model", ""
+            )
+            return None, "", ("", "")
+        came = attachment.get("came") or {}
+        model = call_models.get(record.get("parentUuid") or "", "")
+        return came.get("usage"), model, ("", came.get("requestId", ""))
+    call_model = call_models.get(record.get("parentUuid") or "")
+    if call_model is not None:
+        call_models[record.get("uuid", "")] = call_model
+    message = record.get("message") or {}
+    model = message.get("model", "")
+    return (
+        message.get("usage"),
+        model,
+        (message.get("id", ""), record.get("requestId", "")),
+    )
+
+
 def parse_sessions(
     lines: list[str], since: datetime, seen: set[tuple[str, str]]
 ) -> list[Session]:
     sessions = []
+    call_models: dict[str, str] = {}
     for line in lines:
         line = line.strip()
         if not line:
@@ -118,8 +152,7 @@ def parse_sessions(
             record = json.loads(line)
         except json.JSONDecodeError:
             continue
-        message = record.get("message") or {}
-        usage = message.get("usage")
+        usage, model, dedup_key = request_usage(record, call_models)
         if not usage:
             continue
         timestamp = record.get("timestamp")
@@ -129,7 +162,6 @@ def parse_sessions(
             continue
         if when < since:
             continue
-        dedup_key = (message.get("id", ""), record.get("requestId", ""))
         if dedup_key in seen:
             continue
         seen.add(dedup_key)
@@ -137,21 +169,36 @@ def parse_sessions(
         if not cwd:
             continue
         sessions.append(
-            Session(
-                cwd=cwd,
-                model=message.get("model", ""),
-                weight=usage_weight(usage, message.get("model", "")),
-            )
+            Session(cwd=cwd, model=model, weight=usage_weight(usage, model))
         )
     return sessions
 
 
-def transcript_files(projects: Path) -> Iterator[Path]:
+# Below a projects folder, every file that reports request usage: the session
+# transcripts and their subagents' transcripts (*.jsonl), and the model calls
+# Claude Code keeps outside any transcript, compaction among them
+# (<project>/<session>/subagents/model-calls/*.record). The direct reads glob
+# these and the gateway's container fallback finds them, so both read one set.
+TRANSCRIPT_GLOB = "*.jsonl"
+MODEL_CALLS_GLOB = "**/model-calls/*.record"
+USAGE_FILE_FIND = (
+    "(",
+    "-name",
+    "*.jsonl",
+    "-o",
+    "-path",
+    "*/model-calls/*.record",
+    ")",
+)
+
+
+def usage_files(projects: Path) -> Iterator[Path]:
     """A session's subagents write their own transcripts below it
-    (<project>/<session>/subagents/agent-*.jsonl) with the session's cwd and
-    their own request ids, so they count under the session's consumer. The
-    gateway's container fallback reads the same set with `find -name '*.jsonl'`."""
-    return projects.rglob("*.jsonl")
+    (<project>/<session>/subagents/agent-*.jsonl), and its model-calls records
+    sit beside them; both carry the session's cwd and their own request ids, so
+    they count under the session's consumer, each request once."""
+    yield from projects.rglob(TRANSCRIPT_GLOB)
+    yield from projects.glob(MODEL_CALLS_GLOB)
 
 
 def local_sessions(since: datetime) -> list[Session]:
@@ -159,8 +206,8 @@ def local_sessions(since: datetime) -> list[Session]:
     sessions: list[Session] = []
     if not LOCAL_PROJECTS_DIR.is_dir():
         return sessions
-    for jsonl in transcript_files(LOCAL_PROJECTS_DIR):
-        sessions.extend(parse_sessions(iter_jsonl_lines(jsonl), since, seen))
+    for path in usage_files(LOCAL_PROJECTS_DIR):
+        sessions.extend(parse_sessions(iter_jsonl_lines(path), since, seen))
     return sessions
 
 
@@ -173,8 +220,8 @@ def crew_sessions(since: datetime) -> list[Session]:
     for projects in sorted(Path.home().glob(".claude-infinitary-*/projects")):
         if not projects.is_dir():
             continue
-        for jsonl in transcript_files(projects):
-            sessions.extend(parse_sessions(iter_jsonl_lines(jsonl), since, seen))
+        for path in usage_files(projects):
+            sessions.extend(parse_sessions(iter_jsonl_lines(path), since, seen))
     return sessions
 
 
@@ -189,8 +236,8 @@ def gateway_sessions(since: datetime) -> tuple[list[Session], str | None]:
         readable = False
     if readable:
         sessions: list[Session] = []
-        for jsonl in transcript_files(GATEWAY_PROJECTS_DIR):
-            sessions.extend(parse_sessions(iter_jsonl_lines(jsonl), since, seen))
+        for path in usage_files(GATEWAY_PROJECTS_DIR):
+            sessions.extend(parse_sessions(iter_jsonl_lines(path), since, seen))
         return sessions, None
 
     try:
@@ -210,8 +257,10 @@ def gateway_sessions(since: datetime) -> tuple[list[Session], str | None]:
 
     # One docker exec for every file (there can be 1000+) is too slow; batch
     # the reads into a single `find -exec cat +` inside the container. Each
-    # JSONL line is self-contained (cwd, message.id, requestId, timestamp),
-    # so nothing is lost by not tracking which file a line came from.
+    # transcript line is self-contained (cwd, message.id, requestId,
+    # timestamp), and cat keeps each model-calls file whole and in order, so a
+    # call's `sent` record still comes before its `came` record; nothing is
+    # lost by not tracking which file a line came from.
     try:
         cat = subprocess.run(
             [
@@ -220,8 +269,7 @@ def gateway_sessions(since: datetime) -> tuple[list[Session], str | None]:
                 container,
                 "find",
                 GATEWAY_PROJECTS_IN_CONTAINER,
-                "-name",
-                "*.jsonl",
+                *USAGE_FILE_FIND,
                 "-exec",
                 "cat",
                 "{}",
