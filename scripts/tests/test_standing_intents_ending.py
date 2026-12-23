@@ -5,6 +5,7 @@ intents that end in the next 7 days and says "renew". The stores are built with
 OpenClaw 2026.12.14's own standing_intents table.
 """
 
+import json
 import sqlite3
 import subprocess
 import sys
@@ -134,3 +135,15 @@ def test_the_deploy_installs_it_in_kits_workspace_beside_the_watch_list(tmp_path
     assert installed.read_bytes() == SCRIPT.read_bytes()
     assert installed.stat().st_mode & 0o777 == 0o755
     assert (state / "gates/watch-list/watch.py").exists()
+
+
+def test_kit_and_ledger_may_call_the_intent_tool_their_standing_intents_rule_names():
+    # Their coding profile leaves out optional plugin tools: on 2026-12-21 Kit
+    # could not create the dentist intent because `intent` was not in alsoAllow.
+    defaults = SCRIPT.parents[2] / "defaults/agents"
+    for name in ("kit", "finance"):
+        tools = json.loads((defaults / name / "agent.json").read_text())["agents"][
+            "entries"
+        ][name]["tools"]
+        assert tools["profile"] == "coding"
+        assert "intent" in tools["alsoAllow"]
