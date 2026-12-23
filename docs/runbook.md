@@ -4239,7 +4239,10 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   every model-turn row on Kit runs on exactly the cron model (`scripts/lib/cron-model.sh`); a row pinned to an
   account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts").
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
-  `workout-claw`, `gym.js`) is drift, enabled or not.
+  `workout-claw`, `gym.js`) is drift, enabled or not. `memory_path_agents`: a Kit row with a line that names a
+  `/home/node/memory/` path with neither `memory_get` nor a command Kit's exec grants cover is drift, enabled or not
+  (`read` is confined to the workspace and a cron run cannot ask for `exec`). `apply` never fixes it: change the row's
+  prompt, by a declared `message_patch` or by hand.
 - A declared trigger script calls only tools its row's `toolsAllow` grants, since OpenClaw gives the script no
   other ("What gating the mail reader takes"). The reconciler reads the script's calls as OpenClaw's save check
   does, in every branch (a bare `name(...)` the script does not declare and JavaScript does not define, and

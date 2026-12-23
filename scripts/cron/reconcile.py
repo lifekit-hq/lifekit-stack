@@ -567,16 +567,20 @@ def command_granted(command: str, grants: list[dict]) -> bool:
     )
 
 
-def unreachable_memory_lines(message: str, grants: list[dict]) -> list[str]:
-    """The lines naming a vault path that no tool of a cron turn reaches: read is
-    confined to the workspace, and exec runs only what a grant covers."""
+def unreachable_memory_lines(
+    message: str, grants: list[dict]
+) -> list[tuple[int, str]]:
+    """(line number, the vault path) for each line naming one that no tool of a
+    cron turn reaches: read is confined to the workspace, and exec runs only
+    what a grant covers. The prompt text itself never leaves the row: the check
+    table is printed into the public deploy log."""
     out = []
-    for ln in message.splitlines():
+    for no, ln in enumerate(message.splitlines(), 1):
         if MEMORY_ROOT not in ln or "memory_get" in ln:
             continue
         spans = re.findall(r"`([^`]+)`", ln)
         if not any(command_granted(sp, grants) for sp in spans):
-            out.append(ln.strip())
+            out.append((no, re.search(rf"{MEMORY_ROOT}[^\s`'\",;)]*", ln).group(0)))
     return out
 
 
@@ -635,8 +639,8 @@ def rule_findings(
                     (
                         name,
                         "drift",
-                        f"a line names a {MEMORY_ROOT} path with neither memory_get nor a granted command: {bad[0][:60]!r}"
-                        " (rule memory_path_agents)",
+                        f"line {bad[0][0]} names {bad[0][1]} with neither memory_get"
+                        " nor a granted command (rule memory_path_agents)",
                         row,
                     )
                 )

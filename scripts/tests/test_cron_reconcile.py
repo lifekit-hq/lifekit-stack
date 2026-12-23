@@ -416,7 +416,7 @@ EVENING_NOTE_FIXED = (
 )
 
 
-def evening_box(tmp_path: Path, message: str) -> Box:
+def evening_box(tmp_path: Path, message: str, agent: str = "reader") -> Box:
     """The repo's evening-plan-note declaration alone, over one live row."""
     repo = reconcile.load_manifest(REPO / "scripts/cron/manifest.yaml")
     job = next(j for j in repo["jobs"] if j["name"] == "evening-plan-note")
@@ -425,7 +425,7 @@ def evening_box(tmp_path: Path, message: str) -> Box:
         {
             "id": "x1",
             "name": "evening-plan-note",
-            "agentId": "reader",
+            "agentId": agent,
             "payload": {
                 "kind": "agentTurn",
                 "message": message,
@@ -517,7 +517,7 @@ def evening_with_step3(step3: str) -> str:
 def test_apply_turns_the_evening_note_step_three_into_a_memory_get_read(tmp_path):
     # LIS-260: Kit's read refuses the vault pages, so step 3 sent it to exec cat,
     # which a cron run cannot ask for.
-    box = evening_box(tmp_path, evening_with_step3(EVENING_STEP3_OLD))
+    box = evening_box(tmp_path, evening_with_step3(EVENING_STEP3_OLD), agent="kit")
     r = box.run("--check")
     assert r.returncode == 1, r.stdout + r.stderr
     assert table(r)["evening-plan-note"][0] == "drift"
@@ -528,7 +528,7 @@ def test_apply_turns_the_evening_note_step_three_into_a_memory_get_read(tmp_path
 
 
 def test_an_evening_note_with_the_memory_get_step_agrees(tmp_path):
-    box = evening_box(tmp_path, evening_with_step3(EVENING_STEP3_NEW))
+    box = evening_box(tmp_path, evening_with_step3(EVENING_STEP3_NEW), agent="kit")
     r = box.run("--check")
     assert r.returncode == 0, r.stdout + r.stderr
 
@@ -562,7 +562,10 @@ def test_a_kit_row_naming_a_vault_path_without_memory_get_or_a_grant_is_drift(
 ):
     r = kit_memory_box(tmp_path, f"Gather:\n{line}\n").run("--check")
     assert r.returncode == 1, r.stdout + r.stderr
-    assert table(r)["probe (rule)"][0] == "drift"
+    state, detail = table(r)["probe (rule)"]
+    assert state == "drift"
+    assert "line 2 names /home/node/memory/" in detail
+    assert line not in detail
 
 
 @pytest.mark.parametrize(

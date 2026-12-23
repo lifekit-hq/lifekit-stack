@@ -114,7 +114,14 @@ The repo owns two removals from the owner's prompt: the retired day check, and s
 that call and goes with it. The repo also owns step 3, Priorities and rules: the row reads
 the two vault pages (`system/goals.md`, `domains/career.md`) through memory_get and runs no
 command, since the read tool is confined to the workspace and a cron run cannot ask for exec.
-It adds no write. No store.
+It adds no write.
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| vault | `/srv/memory/system/goals.md` | md |
+| vault | `/srv/memory/domains/career.md` | md |
 
 ## today-brief
 
