@@ -171,7 +171,7 @@ jobs:
     with:
       waivers: |
         F4: VISION.md lands with the backlog and milestones, planned separately
-        S2: the deploy is infrastructure with no web app or smoke user for the shared Playwright smoke; deploy.yml ends with a compose service-state check
+        S2: infrastructure deploy with no web app or smoke user for the Playwright smoke
       k3-exceptions: |
         scripts/tests/test_deploy_openclaw.py=2568
         scripts/tests/test_wger_skill.py=1883
