@@ -567,9 +567,7 @@ def command_granted(command: str, grants: list[dict]) -> bool:
     )
 
 
-def unreachable_memory_lines(
-    message: str, grants: list[dict]
-) -> list[tuple[int, str]]:
+def unreachable_memory_lines(message: str, grants: list[dict]) -> list[tuple[int, str]]:
     """(line number, the vault path) for each line naming one that no tool of a
     cron turn reaches: read is confined to the workspace, and exec runs only
     what a grant covers. The prompt text itself never leaves the row: the check
