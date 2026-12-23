@@ -2,8 +2,9 @@
 """Tests for scripts/quota-share/quota_share.py.
 
 Covers the pure logic only: usage weighting, JSONL dedup/parsing, consumer
-matching, and share math, plus the gateway container lookup against a
-stubbed subprocess. Nothing here calls quota-axi, docker, or Prometheus.
+matching, and share math, plus which transcript files each source reads (on
+temporary folders) and the gateway container lookup against a stubbed
+subprocess. Nothing here calls quota-axi, docker, or Prometheus.
 """
 
 import importlib.util
@@ -119,6 +120,110 @@ class ParseSessionsTests(unittest.TestCase):
             ["not json"], datetime.now(timezone.utc) - timedelta(days=7), set()
         )
         self.assertEqual(sessions, [])
+
+
+class SubagentTranscriptTests(unittest.TestCase):
+    """Bug fixed: each source read only <project>/<session>.jsonl and skipped the
+    transcripts a session's subagents write below it, so the crew figure ran
+    3.3% under the crew transcripts over a week of real usage."""
+
+    # Token readings from one real crew session and one of its subagents.
+    SESSION_USAGE = {
+        "input_tokens": 2,
+        "output_tokens": 407,
+        "cache_creation_input_tokens": 29033,
+        "cache_read_input_tokens": 6733,
+    }
+    SUBAGENT_USAGE = {
+        "input_tokens": 2,
+        "output_tokens": 360,
+        "cache_creation_input_tokens": 13318,
+        "cache_read_input_tokens": 0,
+    }
+
+    def _record(self, msg_id, request_id, usage, cwd, **extra):
+        import json
+
+        when = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        return json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "id": msg_id,
+                    "model": "claude-opus-5-5",
+                    "role": "assistant",
+                    "usage": usage,
+                },
+                "requestId": request_id,
+                "cwd": cwd,
+                "sessionId": "7c1e2a4b-0d3f-4e5a-9b6c-8d7e6f5a4b3c",
+                "timestamp": when.replace("+00:00", "Z"),
+                **extra,
+            }
+        )
+
+    def _write_session(self, projects, cwd):
+        project = projects / "-srv-worktrees-task-1"
+        subagents = project / "7c1e2a4b-0d3f-4e5a-9b6c-8d7e6f5a4b3c" / "subagents"
+        subagents.mkdir(parents=True)
+        (project / "7c1e2a4b-0d3f-4e5a-9b6c-8d7e6f5a4b3c.jsonl").write_text(
+            self._record("msg_01Sess", "req_01Sess", self.SESSION_USAGE, cwd) + "\n"
+        )
+        (subagents / "agent-a1b2c3d4e5f6a7b8c.jsonl").write_text(
+            self._record(
+                "msg_01Sub",
+                "req_01Sub",
+                self.SUBAGENT_USAGE,
+                cwd,
+                isSidechain=True,
+                agentId="a1b2c3d4e5f6a7b8c",
+            )
+            + "\n"
+        )
+        (subagents / "agent-a1b2c3d4e5f6a7b8c.meta.json").write_text(
+            '{"agentType":"fork","finished":true}'
+        )
+
+    def test_every_source_counts_subagent_transcripts_with_their_session(self):
+        import tempfile
+
+        cwd = "/srv/worktrees/task-1"
+        session_weight = (2 + 5 * 407 + 1.25 * 29033 + 0.1 * 6733) * 5 / 3
+        subagent_weight = (2 + 5 * 360 + 1.25 * 13318) * 5 / 3
+        since = datetime.now(timezone.utc) - timedelta(days=7)
+
+        def local(projects):
+            with mock.patch.object(quota_share, "LOCAL_PROJECTS_DIR", projects):
+                return quota_share.local_sessions(since)
+
+        def crew(projects):
+            with mock.patch.object(
+                quota_share.Path, "home", return_value=projects.parent.parent
+            ):
+                return quota_share.crew_sessions(since)
+
+        def gateway(projects):
+            with mock.patch.object(quota_share, "GATEWAY_PROJECTS_DIR", projects):
+                sessions, warning = quota_share.gateway_sessions(since)
+            self.assertIsNone(warning)
+            return sessions
+
+        for name, read in (("local", local), ("crew", crew), ("gateway", gateway)):
+            with self.subTest(source=name), tempfile.TemporaryDirectory() as tmp:
+                projects = (
+                    quota_share.Path(tmp) / ".claude-infinitary-acct" / "projects"
+                )
+                self._write_session(projects, cwd)
+                sessions = read(projects)
+                self.assertEqual(
+                    sorted((s.cwd, round(s.weight, 6)) for s in sessions),
+                    sorted(
+                        [
+                            (cwd, round(session_weight, 6)),
+                            (cwd, round(subagent_weight, 6)),
+                        ]
+                    ),
+                )
 
 
 class MatchingTests(unittest.TestCase):

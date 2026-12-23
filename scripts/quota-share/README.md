@@ -26,6 +26,11 @@ config-mismatch `notes` separate, the table prints both as `note:` lines on stde
 and the hourly share gauge keeps its previous file while `warnings` is non-empty) —
 it never crashes the whole report.
 
+In each session-log folder it reads every `.jsonl` below `projects/`: the session
+transcripts and the ones a session's subagents write below it
+(`<project>/<session>/subagents/agent-*.jsonl`), which count under that
+session's consumer.
+
 It prints percentages and, with `--json`, each measured consumer's weighted
 7-day units (`weightedUnits`, the sum the shares divide): no raw token counts,
 no credentials.
@@ -60,7 +65,8 @@ exit code call "over".
 ## Tests
 
 `tests/test_quota_share.py` covers the pure logic (usage weighting, JSONL
-dedup, consumer matching, share math) with no external calls. Run with the
+dedup, consumer matching, share math) and which transcript files each source
+reads, on temporary folders, with no external calls. Run with the
 project's pytest command (see the repo root `AGENTS.md`), or directly:
 
 ```bash
