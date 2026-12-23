@@ -45,7 +45,7 @@ jobs:
     # Inlined from lifekit-hq/.github python-ci.yml@v1, whose job hard-codes
     # timeout-minutes: 15. The full suite takes about 14 minutes on a hosted
     # runner (831s on run 46402229642) and has been cancelled at 15 (runs
-    # 46404883116, 46378422334), which skips the deploy that needs this job.
+    # 46404883116, 46378422334), which skips the deploy workflow, since it runs only after CI succeeds.
     # 45 leaves headroom over the ~36 minutes measured on a loaded machine.
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -247,7 +247,7 @@ jobs:
 
   data-flow:
     name: Data flow (every store has a vault row, every unit sandboxes its writes)
-    # Pull requests only, and deploy does not need it: the gate reads the vault's
+    # Pull requests only, and the deploy workflow does not wait on it: the gate reads the vault's
     # `## Data flow` table (system/system-map.md, dsdevq/memory main) at run time,
     # so a vault edit must never be able to stop a main deploy. Self-hosted because
     # dsdevq/memory is private and the runner account holds the read credential.
@@ -277,96 +277,3 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/census-venv"
           "$RUNNER_TEMP/census-venv/bin/pip" install --quiet pyyaml
           "$RUNNER_TEMP/census-venv/bin/python" scripts/lint/metrics-census.py
-
-  deploy:
-    name: Deploy to VPS
-    needs: [lint, pytest, notify-relay-tests, guard-tests, gitleaks-full, secrets-gateway-decrypt]
-    # main only: Weekly Release dispatches this workflow on the release-please branch to
-    # get the required checks onto the release PR (#176), and that must never deploy.
-    # `changes` is skipped on every non-PR event, and GitHub skips a job whose
-    # needs chain holds a skipped ancestor unless the `if:` carries a status
-    # function - so !cancelled() plus an explicit success check per needed job
-    # (a bare always() would deploy past a failed check).
-    if: >-
-      ${{ !cancelled()
-      && github.ref == 'refs/heads/main'
-      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-      && needs.lint.result == 'success'
-      && needs.pytest.result == 'success'
-      && needs.notify-relay-tests.result == 'success'
-      && needs.guard-tests.result == 'success'
-      && needs.gitleaks-full.result == 'success'
-      && needs.secrets-gateway-decrypt.result == 'success' }}
-    runs-on: self-hosted
-    # gh run list (the superseded check below) reads the workflow's runs.
-    permissions:
-      actions: read
-      contents: read
-    concurrency:
-      group: deploy-vps
-      cancel-in-progress: false
-    steps:
-      # Four merges within ~50 minutes on 2026-09-13 queued four deploys on
-      # this concurrency group; each one deployed whatever origin/main was at
-      # ITS start, not the commit that triggered it (#147). Killing an
-      # in-progress deploy mid-migration is not acceptable
-      # (cancel-in-progress: true), so instead: if a newer run is already
-      # queued behind us, it will deploy a newer SHA moments after we finish —
-      # deploying now is wasted work, skip it. GitHub reports a run blocked by
-      # this concurrency group as "queued" at the run level, which is what
-      # this checks.
-      - name: Skip if superseded
-        id: superseded
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          newer=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow ci.yml --branch main \
-            --status queued --json databaseId \
-            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID})] | length")
-          if [[ "${newer}" -gt 0 ]]; then
-            echo "Superseded by a newer queued run for main; skipping deploy."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Deploy
-        if: steps.superseded.outputs.skip != 'true'
-        env:
-          # Deploy the SHA that triggered this run, not "origin/main right
-          # now" — see the comment above and DEPLOY_REF in deploy.sh.
-          DEPLOY_REF: ${{ github.sha }}
-          # A push deploys the platform always and the OpenClaw phases only when
-          # an OpenClaw path changed since the last successful deploy (the path
-          # list and the gate: scripts/lib/openclaw-paths.sh, decided inside
-          # deploy.sh). workflow_dispatch deploys everything.
-          LIFEKIT_DEPLOY_OPENCLAW: ${{ github.event_name == 'push' && 'auto' || 'always' }}
-        # This repository is public, so this log is too. OpenClaw's secrets
-        # audit and doctor name an OAuth auth profile by its account email
-        # (`openai:<address>`), and doctor names a Telegram direct chat by the
-        # person's user id; the sed masks both before a line leaves the box
-        # (docs/runbook.md "Deploy log masking"). It lives in this step, not in
-        # scripts/, because the step starts before deploy.sh pulls the commit
-        # it deploys. An address's last label must be letters, so a version pin
-        # such as codex@2026.12.2 is not taken for one. The step's default shell
-        # has no pipefail, without which a failed deploy would end green.
-        run: |
-          set -o pipefail
-          cd /srv/lifekit-stack
-          bash scripts/deploy.sh 2>&1 | sed -u -E \
-            -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/<email>/g' \
-            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g'
-
-      - name: Smoke check
-        if: steps.superseded.outputs.skip != 'true'
-        run: |
-          cd /srv/lifekit-stack
-          docker compose -f compose/docker-compose.yml --env-file /srv/lifekit-secrets/stack.env ps \
-            --format "table {{.Service}}\t{{.State}}\t{{.Status}}"
-
-      # (The post-deploy devclaw eval smoke was retired 2026-08-16: it targeted
-      # the devclaw-mcp service in THIS compose file, which left with spec 005 —
-      # every main deploy failed on "no such service" once the network was
-      # healed. It was cross-entity anyway (this stack smoke-testing devclaw
-      # against OpenClaw's env file); if revived, it belongs in devclaw's own
-      # deploy.yml as a post-deploy step against the `devclaw` project.)

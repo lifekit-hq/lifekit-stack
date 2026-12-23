@@ -1,0 +1,101 @@
+name: Deploy
+
+# The live deploy runs here, not as a job in ci.yml, and only after CI has
+# passed on main. As a CI job it made every red push run a failed deploy and
+# left main with no passing CI run for weeks; now a CI failure is only a red
+# CI run and a deploy failure is only a red deploy run.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# Read-only for every job; a job that writes or reads more declares it itself.
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to VPS
+    # `branches` filters on the head branch of the CI run, so the release-please
+    # branch CI that Weekly Release dispatches never reaches here. CI's weekly
+    # schedule run on main must not deploy either, hence the event check.
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_branch == 'main'
+      && (github.event.workflow_run.event == 'push'
+      || github.event.workflow_run.event == 'workflow_dispatch') }}
+    runs-on: self-hosted
+    # gh run list (the superseded check below) reads the workflow's runs.
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: deploy-vps
+      cancel-in-progress: false
+    steps:
+      # Four merges within ~50 minutes on 2026-09-13 queued four deploys on
+      # this concurrency group; each one deployed whatever origin/main was at
+      # ITS start, not the commit that triggered it (#147). Killing an
+      # in-progress deploy mid-migration is not acceptable
+      # (cancel-in-progress: true), so instead: if a newer run is already
+      # queued behind us, it will deploy a newer SHA moments after we finish -
+      # deploying now is wasted work, skip it. GitHub reports a run blocked by
+      # this concurrency group as "queued" at the run level, which is what
+      # this checks.
+      - name: Skip if superseded
+        id: superseded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newer=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow deploy.yml \
+            --status queued --json databaseId \
+            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID})] | length")
+          if [[ "${newer}" -gt 0 ]]; then
+            echo "Superseded by a newer queued run for main; skipping deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy
+        if: steps.superseded.outputs.skip != 'true'
+        env:
+          # Deploy the SHA CI passed on, not "origin/main right now" and not
+          # github.sha (which here is the default branch's latest commit) - see
+          # the comment above and DEPLOY_REF in deploy.sh.
+          DEPLOY_REF: ${{ github.event.workflow_run.head_sha }}
+          # A push deploys the platform always and the OpenClaw phases only when
+          # an OpenClaw path changed since the last successful deploy (the path
+          # list and the gate: scripts/lib/openclaw-paths.sh, decided inside
+          # deploy.sh). A dispatched CI run deploys everything.
+          LIFEKIT_DEPLOY_OPENCLAW: ${{ github.event.workflow_run.event == 'push' && 'auto' || 'always' }}
+        # This repository is public, so this log is too. OpenClaw's secrets
+        # audit and doctor name an OAuth auth profile by its account email
+        # (`openai:<address>`), and doctor names a Telegram direct chat by the
+        # person's user id; the sed masks both before a line leaves the box
+        # (docs/runbook.md "Deploy log masking"). It lives in this step, not in
+        # scripts/, because the step starts before deploy.sh pulls the commit
+        # it deploys. An address's last label must be letters, so a version pin
+        # such as codex@2026.12.2 is not taken for one. The step's default shell
+        # has no pipefail, without which a failed deploy would end green.
+        run: |
+          set -o pipefail
+          cd /srv/lifekit-stack
+          bash scripts/deploy.sh 2>&1 | sed -u -E \
+            -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/<email>/g' \
+            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g'
+
+      - name: Smoke check
+        if: steps.superseded.outputs.skip != 'true'
+        run: |
+          cd /srv/lifekit-stack
+          docker compose -f compose/docker-compose.yml --env-file /srv/lifekit-secrets/stack.env ps \
+            --format "table {{.Service}}\t{{.State}}\t{{.Status}}"
+
+      # (The post-deploy devclaw eval smoke was retired 2026-08-16: it targeted
+      # the devclaw-mcp service in THIS compose file, which left with spec 005 —
+      # every main deploy failed on "no such service" once the network was
+      # healed. It was cross-entity anyway (this stack smoke-testing devclaw
+      # against OpenClaw's env file); if revived, it belongs in devclaw's own
+      # deploy.yml as a post-deploy step against the `devclaw` project.)
