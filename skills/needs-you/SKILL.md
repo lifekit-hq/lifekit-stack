@@ -26,7 +26,8 @@ Before any question to the owner that is a decision, sort the step by CORE rule 
   first: a decision already open is never recorded or asked twice.
 - **Agreed work needs no ask**: a step that carries out what the owner already
   approved (a `task:` note on their own message, a go they gave, a merged runbook
-  step) is done.
+  step) is done. Mail is never agreed work: every send waits for its own yes, even
+  one the owner asked for or one only to their own address.
 
 ## The ledger is the one record
 
