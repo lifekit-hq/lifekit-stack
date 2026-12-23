@@ -10,8 +10,10 @@
                                    dirs (of an agent with a live entry or a
                                    workspace), converge agent-to-agent,
                                    allowlist the declared exec paths (only on
-                                   an entry that is the declared cap), then
-                                   check (unless --no-check)
+                                   an entry that is the declared cap), converge
+                                   the declared exec grants (add the missing
+                                   ones, drop the rows they no longer declare),
+                                   then check (unless --no-check)
     reconcile.py --list            print "<agent>\t<workspace>\t<model>\t<tools>\t<enabled>"
                                    per declared row, with no gateway
 
@@ -19,7 +21,8 @@
 summary line. Exit codes: 0 everything agrees; 1 drift (an entry that is
 missing, retired but live, or differs from its row or its tools file; a
 workspace file that differs from git; an exec allowlist that is not exactly the
-declared one, or one missing a declared grant; a binding on an unbound agent; an agent-to-agent allow list or
+declared one, or one missing a declared grant or holding a row no grant
+declares that is not the owner's allow-always; a binding on an unbound agent; an agent-to-agent allow list or
 send that differs from the declarations); 2 bad usage or a bad manifest; 3 the
 check could not run (no gateway, two matched, a read failed; apply then
 writes nothing when two matched); 5 (with agent names only) a
@@ -34,8 +37,9 @@ with `openclaw approvals get --json`, inside the gateway container that
 scripts/lib/openclaw-gateway.sh picks. An entry is host state: apply writes
 only each live agent's tools.agentToAgent.send, the global
 tools.agentToAgent.allow, tools.fs.workspaceOnly of an agent whose tools file
-ships it (Kit), and, for an agent with exec_grants (Kit), those grants and then
-its tools.exec. Workspace files are compared and written on the host,
+ships it (Kit), and, for an agent with exec_grants (Kit), its allowlist (the
+missing grants added, rows no grant declares removed, the owner's allow-always
+rows kept) and then its tools.exec. Workspace files are compared and written on the host,
 under OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
 
 deploy.sh runs --check on every deploy (scripts/check-agent-declarations.sh);
@@ -426,6 +430,20 @@ class Live:
         have = {(r.get("pattern"), r.get("argPattern")) for r in self.allow_rows(agent)}
         return [g for g in grants if (g["pattern"], g.get("argPattern")) not in have]
 
+    def undeclared_grants(self, agent: str, grants: list[dict]) -> list[dict]:
+        """Live rows that neither the grants nor an owner's approval account for.
+        OpenClaw stamps the rows allow-always writes with source "allow-always"
+        (its store admits no other source) and leaves manual rows, which apply
+        writes, without one; so a row without a source that no grant declares is
+        one a removed or reverted grant left behind."""
+        want = {(g["pattern"], g.get("argPattern")) for g in grants}
+        return [
+            r
+            for r in self.allow_rows(agent)
+            if not r.get("source")
+            and (r.get("pattern"), r.get("argPattern")) not in want
+        ]
+
 
 # --- the check --------------------------------------------------------------
 
@@ -446,6 +464,14 @@ def entry_drift(want: dict, live: dict, at: str = "") -> list[str]:
         elif _norm(w) != _norm(h):
             drift.append(f"{at}{k}={json.dumps(h)}, shipped {json.dumps(w)}")
     return drift
+
+
+def grant_list(rows: list[dict]) -> str:
+    """Pattern and argPattern only: a live row's lastUsedCommand can hold what
+    the agent ran, and this text reaches the deploy log."""
+    return ", ".join(
+        f"{r.get('pattern')} {r.get('argPattern') or ''}".strip() for r in rows
+    )
 
 
 def model_of(entry: dict):
@@ -509,11 +535,12 @@ def agent_drift(row: dict, live: Live) -> tuple[list[str], bool]:
             )
     if row.get("exec_grants"):
         if missing := live.missing_grants(name, row["exec_grants"]):
+            drift.append("exec grants missing: " + grant_list(missing))
+        if stale := live.undeclared_grants(name, row["exec_grants"]):
             drift.append(
-                "exec grants missing: "
-                + ", ".join(
-                    f"{g['pattern']} {g.get('argPattern', '')}".strip() for g in missing
-                )
+                "exec grants no longer declared: "
+                + grant_list(stale)
+                + " (scripts/ensure-agents.sh removes them)"
             )
     drift += file_drift(row)
     return drift, True
@@ -679,10 +706,10 @@ def a2a_patch(rows: list[dict], live: Live) -> dict:
 
 
 def exec_grant_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
-    """Add each declared grant an agent lacks, then its tools.exec policy, in that
-    order: an agent that asks on a miss before its scheduled commands are
-    allowlisted would have every cron run denied (no chat receives an
-    automation's approval)."""
+    """Add each declared grant an agent lacks and drop each row no grant declares
+    any more, then set its tools.exec policy, in that order: an agent that asks on
+    a miss before its scheduled commands are allowlisted would have every cron
+    run denied (no chat receives an automation's approval)."""
     failed = []
     for row in rows:
         grants, name = row.get("exec_grants"), row["name"]
@@ -694,12 +721,18 @@ def exec_grant_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
                 f"{name}: no live entry, no exec grants (apply {row['tools']}: {RUNBOOK})"
             )
             continue
-        if missing := live.missing_grants(name, grants):
+        missing = live.missing_grants(name, grants)
+        stale = live.undeclared_grants(name, grants)
+        if missing or stale:
             doc = json.loads(json.dumps(live.approvals()))
             doc.pop("socket", None)  # the client's own path, never policy
-            doc.setdefault("agents", {}).setdefault(name, {}).setdefault(
-                "allowlist", []
-            ).extend(dict(g) for g in missing)
+            agent = doc.setdefault("agents", {}).setdefault(name, {})
+            # One write for both: `approvals set` replaces the whole document,
+            # so an allow-always the owner gives between a read and its write is
+            # lost; each extra write is one more such window.
+            agent["allowlist"] = [
+                r for r in agent.get("allowlist") or [] if r not in stale
+            ] + [dict(g) for g in missing]
             r = gw_exec(
                 gw,
                 ["openclaw", "approvals", "set", "--gateway", "--stdin"],
@@ -712,7 +745,10 @@ def exec_grant_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
                 )
                 continue
             live._approvals = None
-            print(f"{name}: exec grants added: {json.dumps(missing)}")
+            if missing:
+                print(f"{name}: exec grants added: {json.dumps(missing)}")
+            if stale:
+                print(f"{name}: exec grants removed: {grant_list(stale)}")
         want = row["entry"]["tools"]["exec"]
         if entry_drift({"tools": {"exec": want}}, entry, "agents.entries."):
             r = gw_exec(

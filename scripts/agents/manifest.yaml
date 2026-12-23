@@ -41,12 +41,15 @@
 #              the exact exec allowlist (`openclaw approvals`) of the agent:
 #              apply adds each path, and --check wants nothing else
 #   exec_grants
-#              allowlist entries the agent must hold, others (what the owner
-#              approves with allow-always) welcome: [{pattern, argPattern}].
-#              apply adds the missing ones, then converges the agent's
-#              tools.exec from its tools file; it never does the second without
-#              the first, because an agent that asks on a miss with no grant for
-#              its scheduled commands gets every cron run denied
+#              allowlist entries the agent must hold: [{pattern, argPattern}].
+#              Beside them it holds only what the owner approves with
+#              allow-always (rows OpenClaw marks source allow-always). apply
+#              adds the missing ones and removes any other row without that
+#              source, so a grant dropped here comes off live. Then it
+#              converges the agent's tools.exec from its tools file; it never
+#              does the second without the first, because an agent that asks on
+#              a miss with no grant for its scheduled commands gets every cron
+#              run denied
 #   unbound    true: no channel binding; the agent runs only from cron jobs
 #
 # Agent-to-agent (when tools.agentToAgent.enabled is on): the global
