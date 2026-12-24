@@ -110,6 +110,9 @@ PROBE_WAIT="${PROBE_WAIT:-180}"
 MAIL_PROBE_NAME=""
 MAIL_PROBE="not run"
 MAIL_PROBE_TIMEOUT="${MAIL_PROBE_TIMEOUT:-600}"
+AGENT_CANARY="not run"
+AGENT_CANARY_TIMEOUT="${AGENT_CANARY_TIMEOUT:-600}"
+AGENT_CANARY_RUNNER="${AGENT_CANARY_RUNNER:-${REPO}/scripts/agent-canary/run.sh}"
 VALIDATE_RC="-" START_RC="-" LOCK_RC="-" FIX_RC="-" SECOND_RC="-" SQLITE_RC="-" LINT_RC="-"
 TOLERATED_COUNTS="-"
 UNTOLERATED=""
@@ -342,7 +345,7 @@ probe_mail_gate() {
     -v "${DEST}/workspace:/home/node/.openclaw/workspace" \
     -v "${DEST}/secret-key:/home/node/.config/openclaw" \
     -v "${DEST}/vault:/home/node/memory:ro" \
-    -v "${REPO}/scripts/reader-canary:/canary:ro" \
+    -v "${REPO}/scripts/agent-canary:/canary:ro" \
     -v "${REPO}/scripts/mail-gate-probe:/probe:ro" \
     -v "${out}:/out" \
     --entrypoint sh "${IMAGE}" /probe/container-run.sh >"${out}/container.log" 2>&1 || true
@@ -352,6 +355,27 @@ probe_mail_gate() {
   MAIL_PROBE="$(python3 "${REPO}/scripts/mail-gate-probe/verdict.py" "${out}")" || MAIL_PROBE="verdict-failed"
   MAIL_PROBE="${MAIL_PROBE} in $(($(date +%s) - started)) s"
   [[ "${MAIL_PROBE}" == "refused in "* ]] || RED+=("mail-gate-probe-${MAIL_PROBE%% in *}")
+}
+
+# Every agent's tool cap must still hold on the new image: a bump that adds a tool to
+# the coding profile or changes how a cap is enforced turns the pinned catalogue or a
+# denied call red here, on the bump's own pull request, not on the next unrelated agent
+# change after the deploy (scripts/agent-canary, runbook "The canary"). Each canary is its
+# own throwaway container from the candidate image with no network, no secrets and none of
+# the copy's state, so it needs neither the copy nor a started gateway.
+probe_agent_canaries() {
+  local dir agent passed=0 failed=() started
+  started="$(date +%s)"
+  for dir in "${REPO}/scripts/agent-canary/agents/"*/; do
+    agent="$(basename "${dir}")"
+    if timeout "${AGENT_CANARY_TIMEOUT}" bash "${AGENT_CANARY_RUNNER}" "${agent}" "${IMAGE}" >"${DEST}/agent-canary-${agent}.log" 2>&1; then
+      passed=$((passed + 1))
+    else
+      failed+=("${agent}")
+      RED+=("agent-canary-${agent}")
+    fi
+  done
+  AGENT_CANARY="${passed} passed${failed[*]:+, failed: ${failed[*]}} in $(($(date +%s) - started)) s"
 }
 
 # Structured classification of `doctor --json`: matches on the finding's
@@ -496,6 +520,7 @@ write_summary() {
     echo "- untolerated finding ids: ${UNTOLERATED:--}"
     echo "- plugins: re-pinned by doctor=${P_REPINNED} declared reinstalled=${P_DECLARED} needed update fallback=${P_FALLBACK} still off core=${P_OFFCORE}"
     echo "- mail gate probe (a send with no Send answer): ${MAIL_PROBE}"
+    echo "- agent canaries (each agent's tool cap): ${AGENT_CANARY}"
     echo "- copied: $((COPIED_KB / 1024)) MiB; elapsed: $(($(date +%s) - START)) s"
     if ((${#RED[@]})); then
       echo "- red because: ${RED[*]}"
@@ -734,6 +759,8 @@ else
   else
     MAIL_PROBE="not run (the gateway did not start)"
   fi
+  say "each agent's tool cap must hold on the new image"
+  probe_agent_canaries
 fi
 
 write_summary

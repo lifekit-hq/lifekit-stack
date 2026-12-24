@@ -76,6 +76,7 @@ MANIFEST = Path(
 )
 DEFS = REPO / "defaults/agents"
 CONTAINER_STATE = "/home/node/.openclaw"
+GLOBAL_TOOLS = REPO / "scripts/agent-canary/global-tools.json"
 RUNBOOK = 'docs/runbook.md, "Agent declarations check"'
 CONTRACT_MODE = "0644"
 NOT_INSTALLED = 5
@@ -432,6 +433,7 @@ class Live:
 
     def __init__(self, gw: str):
         self.gw = gw
+        self.tools = config_get(gw, "tools", dict) or {}
         self.entries = config_get(gw, "agents.entries", dict) or {}
         self.a2a_on = bool(config_get(gw, "tools.agentToAgent.enabled", bool))
         self.allow = config_get(gw, "tools.agentToAgent.allow", list)
@@ -604,6 +606,30 @@ def a2a_drift(rows: list[dict], live: Live) -> list[str]:
     return []
 
 
+def global_tools_drift(live: Live) -> list[str]:
+    """The global tools.profile and tools.allow are host state every agent's tools are
+    cut from; the agent canary proves each cap against scripts/agent-canary/global-tools.json,
+    so a live list that differs means the canary proves a list nobody runs."""
+    want = json.loads(GLOBAL_TOOLS.read_text())
+    drift = []
+    if live.tools.get("profile") != want["profile"]:
+        drift.append(
+            f"tools.profile {live.tools.get('profile')!r}, want {want['profile']!r}"
+        )
+    have = live.tools.get("allow")
+    if not isinstance(have, list) or sorted(have) != sorted(want["allow"]):
+        have = have if isinstance(have, list) else []
+        extra, gone = (
+            sorted(set(have) - set(want["allow"])),
+            sorted(set(want["allow"]) - set(have)),
+        )
+        drift.append(
+            f"tools.allow differs from {GLOBAL_TOOLS.relative_to(REPO)}: extra {extra}, missing {gone}"
+            " (refresh the file once the canaries pass on the new list)"
+        )
+    return drift
+
+
 def check(
     rows: list[dict], live: Live, every: list[dict]
 ) -> tuple[list[tuple[str, str, str]], list[str]]:
@@ -623,6 +649,15 @@ def check(
         else "off: no agent can message another"
     )
     lines.append(("agent-to-agent", "drift" if drift else "ok", "; ".join(drift) or ok))
+    drift = global_tools_drift(live)
+    lines.append(
+        (
+            "global-tools",
+            "drift" if drift else "ok",
+            "; ".join(drift)
+            or "tools.profile and tools.allow as the canaries prove them",
+        )
+    )
     return lines, absent
 
 

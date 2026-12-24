@@ -3741,10 +3741,13 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   (`catalogue`) and a list of calls with the way each must go. A change that widens an entry shows as a tool
   beyond the pin or a denied call that ran, and fails. A change that narrows one fails an `allow` case. Calls that today reach
   more than the design intends are pinned `allowed (open gap)`, so closing a gap is a deliberate edit of the case,
-  never a silent change: finance and learnclaw read and write files outside their workspace (their entries set no
-  `tools.fs.workspaceOnly`), career runs any command (its entry sets no `tools.exec`), and kit, finance, learnclaw
-  and career can all reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Exec on
-  an agent that asks has no approver in the canary, so it proves no command ran unasked, not what the owner is asked. After an
+  never a silent change: finance, learnclaw and career read and write files outside their workspace and use Claude's own web search (their entries set no
+  `tools.fs.workspaceOnly` and limit no web tool), career runs any command (its entry sets no `tools.exec`), and kit, finance, learnclaw
+  and career can all reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Each canary applies its manifest row's
+  `exec_grants` and has one granted command that runs, a granted command chained with another that is refused, and an inline interpreter call that is refused, so a grant
+  widened to cover them fails; with no approver, an ungranted command is refused, which proves none ran unasked, not what the owner is asked. The deploy's `reconcile.py --check` reads the live global `tools.profile` and `tools.allow` and reports a
+  difference from `global-tools.json` as drift (row `global-tools`), so a live widening fails the check; after an intended change, run the canaries on the new list, then refresh the file. The OpenClaw bump rehearsal
+  runs every canary against the candidate image, so a bump that adds a tool goes red on its own pull request. After an
   OpenClaw bump the pin may need a new tool name: read the name, then add it on purpose.
 - **Design A, not B.** The exec allowlist limited to `door.py` held in the canary with no leak, so the
   door needs no trigger-script gate for its exec cap (the alternative in #528; the gates above only save model turns). If a future gateway version leaks a denied call

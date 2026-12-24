@@ -49,21 +49,5 @@
     "file_intake",
     "skill_library",
     "intent"
-  ],
-  "sessions": {
-    "visibility": "all"
-  },
-  "agentToAgent": {
-    "enabled": true,
-    "allow": [
-      "career",
-      "finance",
-      "kit",
-      "learnclaw"
-    ]
-  },
-  "codeMode": {
-    "enabled": "auto",
-    "executor": "quickjs"
-  }
+  ]
 }

@@ -267,6 +267,7 @@ jobs:
     # (scripts/agent-canary/run.sh), so nothing production is read or changed.
     if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.canary == 'true' }}
     runs-on: self-hosted
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

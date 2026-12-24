@@ -4,8 +4,9 @@
 # One real gateway turn (`openclaw agent --local --agent <id>`) in a throwaway
 # container from the gateway image, with the real claude binary pointed at a mock
 # model API that answers with the tool calls in agents/<id>/cases.json. The entry applied
-# is the shipped defaults/agents/<id>/agent.json plus the model its row in
-# scripts/agents/manifest.yaml declares. The container has no network, no secrets
+# is the shipped defaults/agents/<id>/agent.json, the global tools block, and what
+# its row in scripts/agents/manifest.yaml declares (model, exec allowlist and grants;
+# plan.py lists exactly what is applied). The container has no network, no secrets
 # and no live state. verdict.py then reads back, per call, whether it was refused or
 # ran, and whether anything reached the stub connector or the filesystem.
 #
@@ -36,11 +37,12 @@ else
 fi
 chmod 777 "$out"
 # The global tools block is host state, so the repo's copy mirrors it; on the box
-# CANARY_GLOBAL_TOOLS=live proves the cap against the gateway's live one (a read only).
+# CANARY_GLOBAL_TOOLS=live proves the cap against the gateway's live one (a read only);
+# reconcile.py --check fails a deploy when the live one differs from the copy.
 global_tools="$here/global-tools.json"
 if [ "${CANARY_GLOBAL_TOOLS:-}" = live ]; then
   docker exec openclaw-openclaw-gateway-1 openclaw config get tools --json \
-    | python3 -c 'import json,sys; t=sys.stdin.read(); d=json.loads(t[t.find("{"):]); print(json.dumps({k: d[k] for k in ("profile","allow","sessions","agentToAgent","codeMode") if k in d}))' \
+    | python3 -c 'import json,sys; t=sys.stdin.read(); d=json.loads(t[t.find("{"):]); print(json.dumps({k: d[k] for k in ("profile","allow") if k in d}))' \
     > "$out/global-tools.json"
   global_tools="$out/global-tools.json"
 fi

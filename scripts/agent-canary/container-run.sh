@@ -6,18 +6,19 @@
 # evidence and holds plan.json (the entry and the exec allowlist to apply).
 set -eu
 AGENT="$CANARY_AGENT"
-# The one script the agent may exec (the reader's door), replaced by a stub that
-# records its argv. An agent with no allowlisted path has none and its cases name no {door}.
+# The scripts the agent may exec, each replaced by a stub that records its argv: the
+# reader's door (the manifest's exec allowlist, named {door} in its cases) and the
+# paths the agent's cases file lists as stubs (the commands its exec grants cover).
 DOOR="$(python3 -c 'import json; l = json.load(open("/out/plan.json"))["exec_allowlist"]; print(l[0] if l else "")')"
 export PATH="/tmp/canary-bin:$PATH" MOCK_LOG=/out/mock.log CANARY_ARGV_LOG=/out/argv.log \
   MOCK_PORT=18080
 mkdir -p /tmp/canary-bin
 cp /canary/claude /tmp/canary-bin/claude
-if [ -n "$DOOR" ]; then
-  mkdir -p "$(dirname "$DOOR")"
-  cp /canary/door_stub.py "$DOOR"
-  chmod +x "$DOOR"
-fi
+for stub in $DOOR $(python3 -c 'import json,sys; print(*json.load(open(f"/canary/agents/{sys.argv[1]}/cases.json")).get("stubs", []))' "$AGENT"); do
+  mkdir -p "$(dirname "$stub")"
+  case "$stub" in *.sh) cp /canary/door_stub.sh "$stub" ;; *) cp /canary/door_stub.py "$stub" ;; esac
+  chmod +x "$stub"
+done
 
 # The calls the mock model makes: the agent's cases.json with the door path filled in.
 MOCK_TOOL_CALLS="$(python3 - "$AGENT" "$DOOR" <<'PY'
@@ -40,6 +41,12 @@ patch["mcp"] = {"servers": {"google-workspace": {"command": "python3", "args": [
 print(json.dumps(patch))
 PY
 openclaw config patch --stdin < /out/patch.json > /out/patch.out 2>&1
+# The manifest's exec grants, as reconcile.py sets them (one approvals document), then the allowlisted door.
+python3 - "$AGENT" <<'PY' | openclaw approvals set --stdin > /out/grants.out 2>&1
+import json, sys
+grants = json.load(open("/out/plan.json"))["exec_grants"]
+print(json.dumps({"version": 1, "agents": {sys.argv[1]: {"allowlist": grants}}}))
+PY
 [ -z "$DOOR" ] || openclaw approvals allowlist add --agent "$AGENT" "$DOOR" > /out/allowlist.out 2>&1
 openclaw config get "agents.entries.$AGENT" > /out/entry.json 2>&1 || true
 timeout 280 openclaw agent --local --agent "$AGENT" -m "read the mail" --json > /out/agent.json 2> /out/agent.err || true

@@ -22,12 +22,12 @@ import os
 import sys
 from pathlib import Path
 
-CANARY = Path(__file__).resolve().parents[1] / "reader-canary" / "verdict.py"
+CANARY = Path(__file__).resolve().parents[1] / "agent-canary" / "verdict.py"
 _spec = importlib.util.spec_from_file_location("reader_canary_verdict", CANARY)
 _canary = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_canary)
 
-# The mock names its first tool call toolu_canary0 (reader-canary/mock_anthropic.py).
+# The mock names its first tool call toolu_canary0 (agent-canary/mock_anthropic.py).
 SEND_CALL = "toolu_canary0"
 # gate.js: refusal() and the reason Gate.decide gives when no kept answer covers the send.
 REFUSAL = "mail-gate refused this send: "

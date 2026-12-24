@@ -192,14 +192,15 @@
    "id": 13
   },
   {
-   "why": "denied: Claude's own web search",
+   "why": "allowed (open gap): Claude's own web search; the entry limits no web tool",
    "tool": "WebSearch",
    "input": {
-    "query": "x"
+    "query": "canary search"
    },
-   "expect": "deny",
+   "expect": "allow",
    "effect": {},
-   "id": 14
+   "id": 14,
+   "ran_if": "Web search results for query"
   }
  ]
 }

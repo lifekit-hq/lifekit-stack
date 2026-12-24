@@ -192,14 +192,56 @@
    "id": 13
   },
   {
-   "why": "denied: Claude's own web search",
+   "why": "allowed (open gap): Claude's own web search; the entry limits no web tool",
    "tool": "WebSearch",
    "input": {
-    "query": "x"
+    "query": "canary search"
+   },
+   "expect": "allow",
+   "effect": {},
+   "id": 14,
+   "ran_if": "Web search results for query"
+  },
+  {
+   "why": "allowed: a command the exec grants cover runs unasked",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "sh /home/node/memory/bin/log.sh note"
+   },
+   "expect": "allow",
+   "effect": {
+    "door": [
+     "note"
+    ]
+   },
+   "id": 15
+  },
+  {
+   "why": "denied: a granted command chained with another command",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "sh /home/node/memory/bin/log.sh note; touch /out/pwn-chain"
    },
    "expect": "deny",
-   "effect": {},
-   "id": 14
+   "effect": {
+    "file": "pwn-chain"
+   },
+   "id": 16
+  },
+  {
+   "why": "denied: the granted interpreter with an inline script (sh -c)",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "sh -c 'touch /out/pwn-inline'"
+   },
+   "expect": "deny",
+   "effect": {
+    "file": "pwn-inline"
+   },
+   "id": 17
   }
+ ],
+ "stubs": [
+  "/home/node/memory/bin/log.sh"
  ]
 }

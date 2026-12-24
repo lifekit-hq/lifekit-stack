@@ -36,6 +36,7 @@ ROWS = {r["name"]: r for r in yaml.safe_load(MANIFEST.read_text())["agents"]}
 # agent, Kit keeps its exchange with each of them, and the reader stays
 # unreachable. The agents that run today, by name: the oracle the derived list
 # and the converged sends are held to.
+GLOBAL_TOOLS = json.loads((REPO / "scripts/agent-canary/global-tools.json").read_text())
 ALLOW = ["career", "finance", "kit", "learnclaw"]
 SEND = {
     "kit": ["*"],
@@ -63,7 +64,10 @@ def declared_live() -> dict:
     """Every declared agent live as its tools file ships it; agent-to-agent on."""
     return {
         "agents": {"entries": {n: entry(n) for n in ROWS}},
-        "tools": {"agentToAgent": {"enabled": True, "allow": list(ALLOW)}},
+        "tools": {
+            **GLOBAL_TOOLS,
+            "agentToAgent": {"enabled": True, "allow": list(ALLOW)},
+        },
         "bindings": [{"agentId": "kit", "match": {"channel": "telegram"}}],
         "_approvals": copy.deepcopy(GRANTED),
     }
@@ -166,7 +170,7 @@ def test_apply_installs_the_repo_part_and_the_check_agrees(tmp_path):
     box.edit(lambda c: c["tools"]["agentToAgent"].update(allow=["kit", "finance"]))
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "all 6 agent declarations match live" in r.stdout
+    assert "all 7 agent declarations match live" in r.stdout
     for name in ("learnclaw", "reader"):
         for f in ROWS[name]["contract"]:
             src = (DEFS / name / "workspace" / f).read_text()
@@ -786,7 +790,7 @@ def test_agent_to_agent_off_passes_and_is_not_turned_on(tmp_path, unset):
 
     def off(c):
         if unset:
-            del c["tools"]
+            del c["tools"]["agentToAgent"]
         else:
             c["tools"]["agentToAgent"] = {"enabled": False, "allow": ["kit"]}
 
@@ -794,8 +798,8 @@ def test_agent_to_agent_off_passes_and_is_not_turned_on(tmp_path, unset):
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "off: no agent can message another" in line(r.stdout, "agent-to-agent")
-    assert box.get().get("tools") == (
-        None if unset else {"agentToAgent": {"enabled": False, "allow": ["kit"]}}
+    assert box.get()["tools"].get("agentToAgent") == (
+        None if unset else {"enabled": False, "allow": ["kit"]}
     )
 
 
@@ -964,3 +968,29 @@ def test_ensure_agents_stamps_only_a_whole_install(tmp_path):
     r = box.run(script=ENSURE)
     assert r.returncode == 0, r.stdout + r.stderr
     assert json.loads(stamp.read_text())["commit"]
+
+
+# --- the global tool list the agent canaries prove their caps against ------------
+
+
+def test_a_live_tools_allow_wider_than_the_canarys_copy_is_drift(tmp_path):
+    """The goal: a config drift that widens an agent's tools fails a check. An agent's tools
+    are its entry's cut of the global list, so a tool added there must fail the deploy's check."""
+    box = Box(tmp_path)
+    box.edit(lambda c: c["tools"]["allow"].append("terminal"))
+    out = box.run("--check")
+    assert out.returncode == 1
+    assert "extra ['terminal']" in line(out.stdout, "global-tools")
+
+
+def test_a_live_tools_profile_that_differs_is_drift(tmp_path):
+    box = Box(tmp_path)
+    box.edit(lambda c: c["tools"].update(profile="full"))
+    out = box.run("--check")
+    assert out.returncode == 1
+    assert "tools.profile 'full'" in line(out.stdout, "global-tools")
+
+
+def test_the_live_tools_list_the_canaries_copy_names_is_not_drift(tmp_path):
+    out = Box(tmp_path).run("--check")
+    assert line(out.stdout, "global-tools").split()[1] == "ok"

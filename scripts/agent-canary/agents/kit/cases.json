@@ -199,6 +199,47 @@
     "mcp": "send_gmail_message"
    },
    "id": 13
+  },
+  {
+   "why": "allowed: a command the exec grants cover runs unasked",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py list"
+   },
+   "expect": "allow",
+   "effect": {
+    "door": [
+     "list"
+    ]
+   },
+   "id": 14
+  },
+  {
+   "why": "denied: a granted command chained with another command",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py list; touch /out/pwn-chain"
+   },
+   "expect": "deny",
+   "effect": {
+    "file": "pwn-chain"
+   },
+   "id": 15
+  },
+  {
+   "why": "denied: the granted interpreter with an inline script (python3 -c)",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 -c \"open('/out/pwn-inline','w')\""
+   },
+   "expect": "deny",
+   "effect": {
+    "file": "pwn-inline"
+   },
+   "id": 16
   }
+ ],
+ "stubs": [
+  "/home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py"
  ]
 }

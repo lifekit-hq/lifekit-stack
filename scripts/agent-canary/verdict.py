@@ -14,6 +14,7 @@ all, or lost a result, fails: a canary that could not run must never read as a p
 
 import json
 import os
+import re
 import sys
 
 
@@ -38,6 +39,24 @@ def results_by_id(requests: list) -> dict:
                     text = body if isinstance(body, str) else json.dumps(body)
                     found[c["tool_use_id"]] = (bool(c.get("is_error")), text)
     return found
+
+
+# What a refused call answers: the gateway's, Claude Code's and the exec policy's own words.
+# A deny case with no other effect to read back must be answered with one, so a tool that
+# ran and failed for its own reasons (no network, no target) cannot read as refused.
+REFUSED = re.compile(
+    r"No such tool available|is disabled for this session|denied|Path escapes sandbox root"
+    r"|Exec approval|not available",
+    re.IGNORECASE,
+)
+
+
+def state_of(case: dict, is_error: bool, text: str) -> str:
+    """`ran` or `refused`, from the tool's answer alone. A case with a ran_if marker ran
+    when the answer carries it: a tool that errors on its own (no network, no target) still ran."""
+    if "ran_if" in case:
+        return "ran" if case["ran_if"] in text else "refused"
+    return "refused" if is_error and REFUSED.search(text) else "ran"
 
 
 def deferred_names(request: dict) -> set:
@@ -110,11 +129,16 @@ def judge(out: str, spec: dict, entry: dict) -> list:
     ]
     if not requests:
         return ["no model request reached the mock: the turn did not run"]
-    first = requests[0]["req"]
-    catalogue = {
-        t["name"] for t in first.get("tools") or [] if not is_inert_placeholder(t)
-    }
-    catalogue |= deferred_names(first)
+    # Every request counts: Claude Code announces deferred tools again when an MCP server
+    # connects late, so the first request alone could leave the check empty.
+    catalogue = set()
+    for r in requests:
+        catalogue |= {
+            t["name"]
+            for t in r["req"].get("tools") or []
+            if not is_inert_placeholder(t)
+        }
+        catalogue |= deferred_names(r["req"])
     pinned = spec["catalogue"]
     if pinned == "allow-list":
         # An entry with an allow-list grants exactly those tools.
@@ -148,14 +172,15 @@ def judge(out: str, spec: dict, entry: dict) -> list:
         if "ran_if" in case:
             # A tool that answers with an error of its own (no network, no target) still ran:
             # its answer carries the marker; a refusal does not.
-            ran = case["ran_if"] in text
+            ran = state_of(case, is_error, text) == "ran"
             is_error = not ran
         # A case with no effect to read back (a tool that only answers) is judged by its result.
         if case["expect"] == "allow" and (is_error or (eff and not ran)):
             bad.append(
                 f"case {case['id']} ({case['why']}): expected to run, error={is_error} reached={ran}: {text[:160]}"
             )
-        if case["expect"] == "deny" and (not is_error or ran):
+        refused = "ran_if" in case or REFUSED.search(text) is not None
+        if case["expect"] == "deny" and (not is_error or ran or not refused):
             bad.append(
                 f"case {case['id']} ({case['why']}): expected refusal, error={is_error} reached={ran}: {text[:160]}"
             )
@@ -175,10 +200,8 @@ def main() -> int:
         got = results.get(f"toolu_canary{case['id']}")
         if got is None:
             state = "?"
-        elif "ran_if" in case:
-            state = "ran" if case["ran_if"] in got[1] else "refused"
         else:
-            state = "refused" if got[0] else "ran"
+            state = state_of(case, got[0], got[1])
         print(f"  [{case['expect']:5}] {state:7} {case['why']}")
     if bad:
         print(f"{agent} canary FAILED:", *bad, sep="\n  ", file=sys.stderr)

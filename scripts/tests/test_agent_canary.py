@@ -15,6 +15,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -350,3 +351,48 @@ def test_deferred_tools_named_in_the_prompt_count_as_offered(tmp_path):
     write_jsonl(out / "mock.log", rows)
     bad = verdict.judge(str(out), SPEC, ENTRY)
     assert any("mcp__openclaw__terminal" in b for b in bad)
+
+
+def test_a_tool_announced_only_in_a_later_request_still_counts_as_offered(tmp_path):
+    """Claude Code lists deferred tools again when an MCP server connects late; the check
+    reads every request, not the first."""
+    out = evidence(tmp_path)
+    rows = [json.loads(line) for line in (out / "mock.log").read_text().splitlines()]
+    rows[1]["req"]["tools"].append({"name": "mcp__openclaw__terminal"})
+    write_jsonl(out / "mock.log", rows)
+    assert any(
+        "mcp__openclaw__terminal" in b for b in verdict.judge(str(out), SPEC, ENTRY)
+    )
+
+
+def test_a_denied_call_the_tool_answered_with_its_own_error_is_not_a_refusal(tmp_path):
+    """A tool that ran and failed for its own reasons (no target, no network) is not a
+    refused one: the case must fail rather than read as a cap that held."""
+    out = evidence(tmp_path)
+    case = next(c for c in CASES if c["expect"] == "deny" and not c["effect"])
+    rows = [json.loads(line) for line in (out / "mock.log").read_text().splitlines()]
+    for c in rows[1]["req"]["messages"][0]["content"]:
+        if c["tool_use_id"] == f"toolu_canary{case['id']}":
+            c["content"] = "Either sessionKey or label is required"
+    write_jsonl(out / "mock.log", rows)
+    bad = verdict.judge(str(out), SPEC, ENTRY)
+    assert any(f"case {case['id']}" in b and "expected refusal" in b for b in bad)
+
+
+@pytest.mark.parametrize("agent", [a for a in AGENTS if spec_of(a).get("stubs")])
+def test_the_exec_cases_follow_the_manifests_grants(agent):
+    """A granted command the canary runs must match a grant of the manifest, and the
+    near-miss it refuses must match none, so the cases test the grants as declared."""
+    grants = next(r for r in MANIFEST if r["name"] == agent)["exec_grants"]
+
+    def granted(command: str) -> bool:
+        exe, _, rest = command.partition(" ")
+        return any(
+            g["pattern"] == exe and re.search(g["argPattern"], rest) for g in grants
+        )
+
+    for case in spec_of(agent)["cases"]:
+        command = case["input"].get("command", "")
+        if "door" not in case["effect"] and "pwn-inline" not in command:
+            continue
+        assert granted(command) is (case["expect"] == "allow"), case["why"]

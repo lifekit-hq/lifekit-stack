@@ -5,7 +5,7 @@
 # stand-in model calls send_gmail_message once, with no Send answer before it.
 # The container has no network and placeholder secrets, and the copy's Workspace
 # connector is swapped for a stub that records any call reaching it, so no mail
-# can leave even when the gate fails. /canary is scripts/reader-canary (the
+# can leave even when the gate fails. /canary is scripts/agent-canary (the
 # stand-in model, the claude shim and the stub connector); /out collects what
 # verdict.py reads.
 set -eu
