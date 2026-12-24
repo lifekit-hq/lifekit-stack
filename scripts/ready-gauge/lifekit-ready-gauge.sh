@@ -20,13 +20,21 @@
 # directory label; `compose run` one-offs are not the serving instance) with
 # the label, running or not. A path declared `lifekit.contract.ready.via: edge`
 # answers only an attributed proxy and is skipped, as in the platform contract.
-# Two containers of one service read 1 when either is ready. If docker itself
-# errors the script exits nonzero without touching lifekit_ready.prom, so the
-# oneshot goes failed and the textfile-stale rule fires instead of a stale file
-# reading as current.
+# Two containers of one service read 1 when either is ready. A container removed
+# between the listing and the inspect is skipped (scripts/lib/docker-inspect-listed.sh).
+# If docker itself errors the script exits nonzero without touching
+# lifekit_ready.prom, so the oneshot goes failed and the textfile-stale rule
+# fires instead of a stale file reading as current.
 set -euo pipefail
 OUT_DIR="${1:-/var/lib/node_exporter/textfile}"
 DOCKER="${DOCKER:-docker}"
+# The checkout's lib, or where install-host-gauges.sh puts it beside the
+# /usr/local/bin copy (/usr/local/lib/lifekit).
+HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+INSPECT_LIB="$HERE/../lib/docker-inspect-listed.sh"
+[[ -r "$INSPECT_LIB" ]] || INSPECT_LIB="$HERE/../lib/lifekit/docker-inspect-listed.sh"
+# shellcheck source=scripts/lib/docker-inspect-listed.sh
+source "$INSPECT_LIB"
 CURL="${CURL:-curl}"
 TIMEOUT="${READY_TIMEOUT:-4}"
 
@@ -37,7 +45,7 @@ ids="$("$DOCKER" ps -aq --filter label=lifekit.contract.ready)" || {
 rows=""
 if [[ -n "$ids" ]]; then
   # shellcheck disable=SC2086 # one id per word
-  inspect="$("$DOCKER" inspect $ids)" || {
+  inspect="$(docker_inspect_listed $ids)" || {
     echo "lifekit-ready-gauge: docker inspect failed" >&2
     exit 1
   }

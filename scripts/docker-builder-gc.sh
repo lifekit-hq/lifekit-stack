@@ -117,6 +117,8 @@
 #   DOCKER_BUILDER_CACHE_CAP   the cap written to builder.gc (default below)
 
 set -euo pipefail
+# shellcheck source=scripts/lib/docker-inspect-listed.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/docker-inspect-listed.sh"
 
 DEFAULT_CACHE_CAP=50GB
 # The json-file defaults every container gets at creation (see Log opts above).
@@ -148,13 +150,14 @@ UNDETERMINED=2
 
 # Running json-file containers missing any of the log opts' keys, one name per
 # line. Key presence, not value: a compose service may set its own max-size and
-# still carries the opts; a container on another log driver never gets them.
+# still carries the opts; a container on another log driver never gets them. A
+# container removed since the listing is skipped.
 predating_log_opts() {
   local ids
   ids="$(docker ps -q)" || return 1
   [[ -n "${ids}" ]] || return 0
   # shellcheck disable=SC2086 # one id per word
-  docker inspect ${ids} | jq -r --argjson opts "${LOG_OPTS}" '
+  docker_inspect_listed ${ids} | jq -r --argjson opts "${LOG_OPTS}" '
     .[] | select(.HostConfig.LogConfig.Type == "json-file")
     | select((.HostConfig.LogConfig.Config // {}) as $c | [$opts | keys[] | in($c) | not] | any)
     | .Name | ltrimstr("/")'

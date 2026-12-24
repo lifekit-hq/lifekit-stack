@@ -62,6 +62,9 @@ else
   runuser -u "$ADMIN_USER" -- mkdir -p "$ADMIN_HOME/.cache/quota-axi"
 fi
 install -d -m 755 "$BIN_DIR" "$UNIT_DIR"
+# lifekit-ready-gauge.sh sources the shared inspect of listed containers; it
+# lands before the gauge, so a timer firing mid-install never misses it.
+install -D -m 644 "$SCRIPTS_DIR/lib/docker-inspect-listed.sh" "$LIB_DIR/docker-inspect-listed.sh"
 for gauge in host-gauge/lifekit-gauges ledger-drift/lifekit-ledger-drift \
   openclaw-auth/lifekit-openclaw-spend-guard openclaw-auth/lifekit-claude-auth-expiry \
   ready-gauge/lifekit-ready-gauge capability-gauge/lifekit-capability-gauge; do
