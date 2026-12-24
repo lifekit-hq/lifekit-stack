@@ -555,6 +555,7 @@ def kit_memory_box(tmp_path: Path, message: str) -> Box:
         "Run `cat /home/node/memory/system/goals.md`.",
         "Read /home/node/memory/domains/career.md with read.",
         "Run `grep kcal /home/node/memory/domains/health.md`.",
+        "Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week` and take targets from /home/node/memory/domains/health.md.",
     ],
 )
 def test_a_kit_row_naming_a_vault_path_without_memory_get_or_a_grant_is_drift(
@@ -573,7 +574,6 @@ def test_a_kit_row_naming_a_vault_path_without_memory_get_or_a_grant_is_drift(
     [
         "Read /home/node/memory/system/goals.md with memory_get.",
         'Run `grep "kcal target|protein target" /home/node/memory/domains/health.md`.',
-        "Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week` and take targets from /home/node/memory/domains/health.md.",
         "No vault path here.",
     ],
 )
@@ -582,6 +582,52 @@ def test_a_kit_row_reaching_a_vault_path_by_memory_get_or_a_grant_agrees(
 ):
     r = kit_memory_box(tmp_path, f"Gather:\n{line}\n").run("--check")
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_the_sunday_review_gym_and_food_step_reads_the_health_page_with_memory_get(
+    tmp_path,
+):
+    # The captain's answer to the LIS-263 review: tighten the class check and
+    # point the Sunday review's targets at memory_get in the same change.
+    step = reconcile.repo_text("scripts/cron/messages/sunday-review/gym-food-step.md")
+    assert "memory_get" in step
+    assert kit_memory_box(tmp_path, step).run("--check").returncode == 0
+    old = "targets in the yaml block of /home/node/memory/domains/health.md). If"
+    (tmp_path / "old").mkdir()
+    assert kit_memory_box(tmp_path / "old", old).run("--check").returncode == 1
+
+
+SUNDAY_OLD_STEP = (
+    "1. Gym and food last 7 days: run `python3 /home/node/.openclaw/agents/kit/"
+    "workspace/skills/workout-log/gym.py week`. Food line: targets in the "
+    "```yaml health-declared block of /home/node/memory/domains/health.md). "
+    "If 0 days logged, say so."
+)
+
+
+def test_apply_replaces_the_old_sunday_review_gym_and_food_step(tmp_path):
+    repo = reconcile.load_manifest(REPO / "scripts/cron/manifest.yaml")
+    job = next(j for j in repo["jobs"] if j["name"] == "sunday-review")
+    job["turn"].pop("message_block")
+    box = Box(tmp_path, manifest=json.dumps({"rules": repo["rules"], "jobs": [job]}))
+    box.add_raw(
+        {
+            "id": "x1",
+            "name": "sunday-review",
+            "agentId": "kit",
+            "payload": {
+                "kind": "agentTurn",
+                "message": f"Sunday review.\n\n{SUNDAY_OLD_STEP}\n2. Meal prep.\n",
+                "model": reconcile.cron_model(),
+            },
+        }
+    )
+    assert box.run("--check").returncode == 1
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    step = reconcile.repo_text("scripts/cron/messages/sunday-review/gym-food-step.md")
+    msg = box.jobs()["sunday-review"]["payload"]["message"]
+    assert msg == f"Sunday review.\n\n{step}\n2. Meal prep.\n"
 
 
 # --- the check cannot run ---------------------------------------------------------

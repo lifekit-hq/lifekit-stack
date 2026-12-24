@@ -237,6 +237,10 @@ jobs:
         fixes:
           - replace:
               - {line: "1. Food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
+          # A row carrying the step as an earlier version of this file worded it,
+          # which read the health page through a grep grant no vault read needs.
+          - replace:
+              - {line: "1. Gym and food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
       message_block:
         start: <<STANDING-INTENTS
         end: STANDING-INTENTS>>

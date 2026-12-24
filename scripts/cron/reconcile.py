@@ -577,7 +577,9 @@ def unreachable_memory_lines(message: str, grants: list[dict]) -> list[tuple[int
         if MEMORY_ROOT not in ln or "memory_get" in ln:
             continue
         spans = re.findall(r"`([^`]+)`", ln)
-        if not any(command_granted(sp, grants) for sp in spans):
+        # A granted command clears the line only when it names the vault path
+        # itself: an unrelated one (gym.py) on the same line reads nothing there.
+        if not any(MEMORY_ROOT in sp and command_granted(sp, grants) for sp in spans):
             out.append((no, re.search(rf"{MEMORY_ROOT}[^\s`'\",;)]*", ln).group(0)))
     return out
 

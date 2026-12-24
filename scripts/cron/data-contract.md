@@ -149,4 +149,10 @@ The repo declares only the row's model. Its prompt lives on the gateway, not in 
 
 Runs as: kit
 
-The repo declares only the row's model. Its prompt lives on the gateway, not in the repo, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
+The repo declares the row's model and its first step, which reads the health page (`domains/health.md`) through memory_get; the rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| vault | `/srv/memory/domains/health.md` | md |
