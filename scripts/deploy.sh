@@ -524,30 +524,9 @@ else
 fi
 
 # ─── memory-mcp: compose project `memory-mcp`, up -d ────────────────────────
-#
-# The chat apps' one door into Infinitary (compose/memory-mcp/, docs/runbook.md
-# "memory-mcp (the chat apps' connector)"). Skipped with a warning until
-# MEMORY_MCP_TOKEN is rendered into the env file and the connector's relay key
-# is installed (scripts/mcp-relay/install-mcp-relay.sh --check), so merging its
-# files starts nothing and turns no deploy red. Its Prometheus targets file
-# follows the project, as learn-mcp's. Generating the token, installing the key
-# and publishing the Funnel path are operator steps in the runbook.
-say "memory-mcp (compose project ${MEMORY_MCP_PROJECT})"
-if ! grep -qE '^[[:space:]]*MEMORY_MCP_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
-  warn "memory-mcp: MEMORY_MCP_TOKEN is not in ${ENV_FILE}; project ${MEMORY_MCP_PROJECT} not brought up (docs/runbook.md \"memory-mcp (the chat apps' connector)\")"
-  rm -f "${MEMORY_MCP_TARGETS_FILE}"
-elif ! bash "${REPO_DIR}/scripts/mcp-relay/install-mcp-relay.sh" --check; then
-  warn "memory-mcp: its relay key is not installed; project ${MEMORY_MCP_PROJECT} not brought up (as root: sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/mcp-relay/install-mcp-relay.sh)"
-  rm -f "${MEMORY_MCP_TARGETS_FILE}"
-elif memory_mcp_compose up -d --build --wait --wait-timeout 120; then
-  recreate_predating_log_opts "${MEMORY_MCP_PROJECT}" memory_mcp_compose
-  recreate_on_config_change "${MEMORY_MCP_PROJECT}" memory_mcp_compose
-  printf '[{"targets": ["memory-mcp:8098"]}]\n' >"${MEMORY_MCP_TARGETS_FILE}"
-  chmod 644 "${MEMORY_MCP_TARGETS_FILE}"
-else
-  rm -f "${MEMORY_MCP_TARGETS_FILE}"
-  fail_later "memory-mcp: project ${MEMORY_MCP_PROJECT} did not come up healthy (memory_mcp_compose ps / logs memory-mcp)"
-fi
+# deploy_memory_mcp (scripts/lib/deploy-common.sh) skips with a warning until its
+# token and relay key exist, so merging its files starts nothing.
+deploy_memory_mcp
 
 # ─── OpenClaw: move out of the platform project (once), up -d ───────────────
 #
