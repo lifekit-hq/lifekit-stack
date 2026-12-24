@@ -13,7 +13,8 @@
 // connector cannot limit itself, since calendar:full is its only writing level.
 // Only action "create" can pass, with no attendees, after an Add answer to an
 // ask_user question in the same session within the hour whose text names the
-// event's title and start time. One Add answer lets one event through. Update,
+// event's title and its start as the ask prints it (28 Dec 2026 10:30), with no
+// recurrence. One Add answer lets one event through. Update,
 // delete and RSVP are refused outright: the owner changes those in Calendar.
 
 export const SEND_TOOL = "send_gmail_message";
@@ -126,6 +127,16 @@ export function addAnswers(params, result) {
   return out;
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+// The start as the appointment ask prints it (needs_you.py, "%d %b %Y %H:%M"),
+// so one Add answer covers that start and no other day or time.
+function startWords(startTime) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(String(startTime ?? ""));
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  return month ? `${m[3]} ${month} ${m[1]} ${m[4]}` : "";
+}
+
 export class Gate {
   constructor(now = () => Date.now()) {
     this.now = now;
@@ -176,21 +187,24 @@ export class Gate {
       return { allow: false, reason: calendarRefusal("it has attendees, and an invitation goes to other people") };
     }
     const title = squash(p.summary);
-    const time = /T(\d{2}:\d{2})/.exec(String(p.start_time ?? ""))?.[1];
-    if (!title || !time) {
-      return { allow: false, reason: calendarRefusal("it has no summary or no start_time with a clock time") };
+    if (Array.isArray(p.recurrence) ? p.recurrence.length > 0 : p.recurrence !== undefined && p.recurrence !== null && p.recurrence !== "") {
+      return { allow: false, reason: calendarRefusal("it repeats, and one Add answer allows one event") };
+    }
+    const start = startWords(p.start_time);
+    if (!title || !start) {
+      return { allow: false, reason: calendarRefusal("it has no summary or no start_time with a date and clock time") };
     }
     const key = this.#key(agentId, sessionKey);
     if (!key) return { allow: false, reason: calendarRefusal("the call carries no agent session to match an answer in") };
     const list = this.#fresh(key, this.adds);
     for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i].text.includes(title) && list[i].text.includes(time)) {
+      if (list[i].text.includes(title) && list[i].text.includes(start)) {
         list.splice(i, 1);
         if (list.length === 0) this.adds.delete(key);
         return { allow: true };
       }
     }
-    return { allow: false, reason: calendarRefusal("no Add answer from the owner in this session in the last hour names its title and start time") };
+    return { allow: false, reason: calendarRefusal("no Add answer from the owner in this session in the last hour names its title and start") };
   }
 
   decide(agentId, sessionKey, params) {
@@ -224,7 +238,7 @@ export function calendarRefusal(why) {
   return (
     `mail-gate refused this calendar write: ${why}. An event goes only after the owner answers Add to an ` +
     "ask_user question in this same session, asked within the hour, whose question text names the event's " +
-    "title and its start time as HH:MM (options Add and Skip). One Add answer allows one event, as one " +
+    "title and its start as DD Mon YYYY HH:MM, such as 28 Dec 2026 10:30 (options Add and Skip). One Add answer allows one event, as one " +
     "manage_event call with action create and no attendees. Nothing was written. Ask that question, then " +
     "create once. A run without ask_user (a scheduled run or a subagent) cannot write the calendar: leave " +
     "the entry in needs-you for the main session."

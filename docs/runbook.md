@@ -3139,7 +3139,8 @@ The same gate holds every `manage_event` call, because the connector cannot: cal
 only writing level, and `manage_event` creates, updates, deletes and answers invitations. A call
 passes only when its `action` is `create`, it has no `attendees`, and the owner answered `Add` to
 an `ask_user` question, in the same agent session within the last hour, whose text names the
-event's title and its start as `HH:MM`. One Add answer lets one event through. Update, delete and
+event's title and its start as the appointment ask prints it (`28 Dec 2026 10:30`); a call with
+`recurrence` is refused. One Add answer lets one event through. Update, delete and
 answering an invitation are always refused (the owner does those in Calendar); a refusal reads
 `mail-gate refused this calendar write: ...`. A run with no `ask_user` (a scheduled run, a
 subagent) cannot write the calendar. An appointment entry's answer typed in chat gets one
@@ -3188,7 +3189,7 @@ subagent) cannot write the calendar. An appointment entry's answer typed in chat
   (the hook event lost the call or its session, so every allowed send would be refused too),
   `not-refused-by-the-gate`, `no-result` or `turn-did-not-run`. The evidence stays in the copy's
   `mail-probe/`, which a red run keeps.
-- **Turn it off** (only with the owner's yes: every agent can then send unasked): remove
+- **Turn it off** (only with the owner's yes: every agent can then send mail and write the calendar unasked): remove
   `mail-gate` from `plugins.allow` and its entry in `platform.patch.json` (a PR). The deploy's
   check then fails until the check is removed in the same PR.
 

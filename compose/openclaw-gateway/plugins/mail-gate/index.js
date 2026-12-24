@@ -9,7 +9,7 @@
 // Nothing is written to disk, so a gateway restart forgets earlier answers.
 //
 // The host blocks a call whose before_tool_call handler throws or times out, so
-// a fault on a send refuses it. Every other tool returns before any work that
+// a fault on a send or a calendar write refuses it. Every other tool returns before any work that
 // could fail: a bug here must never stop the fleet's other calls.
 
 import { addAnswers, calendarRefusal, Gate, isAskTool, isCalendarTool, isSendTool, refusal, sendAnswers } from "./gate.js";
@@ -64,6 +64,6 @@ function register(api) {
 export default {
   id: "mail-gate",
   name: "Mail gate",
-  description: "Refuses every Gmail send that the owner did not answer Send to on an ask naming its addresses",
+  description: "Refuses every Gmail send and every calendar write that the owner did not answer Send or Add to on an ask naming it",
   register,
 };

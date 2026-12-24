@@ -443,8 +443,7 @@ def test_a_change_to_the_installer_alone_runs_the_openclaw_deploy():
     assert r.returncode == 0
 
 
-# Calendar writes: the owner's decision (card "hold calendar writes for your tap,
-# as mail sends are held") that every manage_event waits for their Add tap.
+# Calendar writes: the owner's choice that every manage_event waits for their Add tap.
 EVENT_QUESTION = (
     "Add to your calendar: Dentist check-up, Mon 28 Dec 2026 10:30-11:30 "
     "Europe/Dublin? (call appt-18f3a0b1c2d3e4f5)"
@@ -514,10 +513,21 @@ def test_any_answer_but_add_lets_no_event_through(answer):
     [
         {"summary": "Board dinner"},
         {"start_time": "2026-12-28T14:00:00"},
+        {"start_time": "2026-12-29T10:30:00"},
+        {"start_time": "2026-12-28T11:30:00"},
+        {"recurrence": ["RRULE:FREQ=DAILY"]},
         {"start_time": "2026-12-28"},
         {"summary": ""},
     ],
-    ids=["other-title", "other-time", "no-clock-time", "no-title"],
+    ids=[
+        "other-title",
+        "other-time",
+        "other-day",
+        "end-time",
+        "recurrence",
+        "no-clock-time",
+        "no-title",
+    ],
 )
 @needs_node
 def test_an_event_the_ask_did_not_name_is_refused(extra):
@@ -543,8 +553,17 @@ def test_only_a_create_without_attendees_can_pass_even_after_an_add_tap(extra):
 
 @needs_node
 def test_an_add_answer_does_not_cover_a_send_and_a_send_answer_does_not_cover_an_event():
-    assert refused(play(after(add_ask("Add")), before(send()))[1])
-    assert event_refused(play(after(ask("Send")), before(event()))[1])
+    # One question names the address, the title and the start, so only the label differs.
+    both = (
+        "Ana <ana@example.com>: Dentist check-up, Mon 28 Dec 2026 10:30-11:30 "
+        "Europe/Dublin?"
+    )
+    add = add_ask("Add", question=both)
+    send_ask = ask("Send", question=both)
+    assert refused(play(after(add), before(send()))[1])
+    assert event_refused(play(after(send_ask), before(event()))[1])
+    assert play(after(add), before(event()))[1] is None
+    assert play(after(send_ask), before(send()))[1] is None
 
 
 @needs_node
