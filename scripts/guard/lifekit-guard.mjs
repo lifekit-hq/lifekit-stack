@@ -99,6 +99,95 @@ const LAUNCHERS = new Set([
   'open', 'capture2', 'capture2e', 'capture3', 'popen2', 'popen2e', 'popen3', 'pipeline', 'pipeline_r', 'pipeline_w',
   'pipeline_rw', 'pipeline_start', 'passthru', 'shell_exec', 'proc_open', 'pcntl_exec',
 ]);
+// Calls that only answer whether text holds their argument, per interpreter: a bool or a count. One
+// that answers a match or a position (re.search, find, indexOf, match, strpos, preg_match, Perl's
+// index and =~) is not, since a script can cut the command it found out of the line and run it.
+// `methods` need a receiver (l.startswith), `functions` stand alone (str_contains); none takes a function.
+const TEST_CALLS = {
+  python: { methods: ['startswith', 'endswith', 'count'], functions: [] },
+  node: { methods: ['includes', 'startsWith', 'endsWith', 'has'], functions: [] },
+  ruby: { methods: ['include?', 'start_with?', 'end_with?', 'match?', 'member?', 'key?', 'count'], functions: [] },
+  perl: { methods: [], functions: [] },
+  php: { methods: [], functions: ['str_contains', 'str_starts_with', 'str_ends_with', 'in_array', 'substr_count'] },
+};
+// What makes an interpreter call read-only: it starts no process, evaluates no code, writes no file
+// and loads only modules that do neither, so its text can go only to its output. Only there is a
+// literal the script compares against left unread, since a script that can launch can run the line
+// it narrowed down (c == "sudo reboot" and os.system(c)). Per interpreter: `options` and `long`, the
+// options it may use (the others load code from elsewhere, as python -m and -W, node -r and perl -I
+// do, edit files in place, as perl -i does, or read settings, as php -c does); `moduleOption`, the
+// letters that load a module (perl -M, ruby -r), held to `modules`; `quiet`, writes to the standard
+// streams, removed before `runs` is read; `runs`, text that starts a process, evaluates code, reaches
+// a name or module chosen at run time, writes a file or reaches a database or the network, read over
+// the whole script with its literals and comments, so a launcher's name kept in a string
+// (getattr(os, "system")) counts; `opens`, whether each open() reads; `imports`, the modules the
+// script loads, held to `modules`, null for one named at run time; `files`, whether the operands are
+// files the interpreter opens (perl -n, ruby -n), which must be plain names (Perl runs one ending in |).
+const READ_ONLY = {
+  python: {
+    options: 'cuBEIsSPqbOR', opens: pythonOpens, imports: pythonImports,
+    modules: new Set(['sys', 're', 'json', 'collections', 'itertools', 'functools', 'math', 'statistics', 'datetime', 'time', 'string',
+      'textwrap', 'csv', 'pathlib', 'os', 'glob', 'fnmatch', 'hashlib', 'base64', 'binascii', 'heapq', 'bisect', 'typing', 'dataclasses', 'enum',
+      'decimal', 'fractions', 'random', 'unicodedata', 'difflib', 'pprint', 'argparse', 'zlib', 'html', 'copy', 'struct', 'calendar', 'zoneinfo',
+      'shlex', 'tomllib']),
+    quiet: /sys\s*\.\s*std(?:out|err)\s*\.\s*write(?![\w$])|file\s*=\s*sys\s*\.\s*std(?:out|err)(?![\w$])/g,
+    runs: new RegExp([
+      String.raw`(?<![\w$])(?:subprocess|system|popen\w*|spawn\w*|posix_spawn\w*|exec\w*|fork\w*|startfile|getoutput|getstatusoutput|check_call|check_output`,
+      String.raw`call|run|Popen|create_subprocess_\w+|eval|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|help|methodcaller|attrgetter|Formatter`,
+      String.raw`get_field|pty|ctypes|importlib|pickle|marshal|shelve|yaml|multiprocessing|pexpect|shutil|dump|fdopen|pwrite\w*|FileType|stream|chdir|write\w*)(?![\w$])`,
+      String.raw`(?<![\w$])__\w+__|sys\s*\.\s*path|(?<![\w$])file\s*=(?!=)`,
+    ].join('|')),
+  },
+  node: {
+    options: 'ep', long: ['eval', 'print', 'input-type'],
+    modules: new Set(['fs', 'path', 'readline', 'util', 'os', 'zlib', 'crypto', 'url', 'querystring', 'string_decoder', 'events', 'assert', 'buffer']),
+    quiet: /process\s*\.\s*std(?:out|err)\s*\.\s*write(?![\w$])/g,
+    runs: /child_process|exec|spawn|fork|eval|Function|constructor|prototype|__proto__|\bvm\b|[Ww]orker|binding|dlopen|mainModule|import|inspector|\brepl\b|append|[Ww]rite|Reflect|Proxy|global|module|process\s*\[|this\s*\[|cluster|wasi|chdir|fetch|WebSocket/,
+    imports: (text) => [...text.matchAll(/(?<![\w$])require(?![\w$])(?:\s*\(\s*(["'])(?:node:)?([\w/]+)\1\s*\))?/g)].map((m) => m[2] ?? null),
+  },
+  perl: {
+    options: 'eEnplaF0123456789wWtTCsMm', moduleOption: 'Mm', files: true,
+    modules: new Set(['strict', 'warnings', 'utf8', 'feature', 'constant', 'JSON::PP', 'List::Util', 'Scalar::Util', 'Data::Dumper', 'Time::Local',
+      'Time::Piece', 'File::Basename', 'Getopt::Long', 'Text::Wrap', 'Encode']),
+    // s///e evaluates its replacement. Any bracketed s{...}{...} counts, flags unread: brackets nest,
+    // and reading them with a pattern backtracks without bound on a long line.
+    runs: new RegExp([
+      String.raw`(?<![\w$@%&])(?:system|exec|qx|readpipe|open|sysopen|pipe|fork|eval|syscall|syswrite|truncate|dbmopen|tie|lib|socket|connect|send)(?![\w$])`,
+      String.raw`ARGV|[@%$]INC(?![\w$])|(?<![\w$@%&])do(?![\w$])(?!\s*\{)|\x60|(?<!&)&(?!&)\s*[{$]|\*\{`,
+      String.raw`(?<![\w$@%&])s\s*([^\w\s{(<\[])(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[a-z]*e|(?<![\w$@%&])s\s*[{(<\[]`,
+    ].join('|')),
+    imports: (text) => [...text.matchAll(/(?<![\w$@%&])(?:use|no|require)\s+([^\s;()]+)/g)].map((m) => (/^v?\d/.test(m[1]) ? 'strict' : m[1])),
+  },
+  ruby: {
+    options: 'enplaF0123456789wWvEUsr', moduleOption: 'r', files: true,
+    modules: new Set(['json', 'set', 'time', 'date', 'csv', 'pp', 'digest', 'base64', 'stringio', 'optparse', 'uri', 'strscan', 'English', 'zlib']),
+    quiet: /(?:\$std(?:out|err)|STD(?:OUT|ERR))\s*\.\s*write(?![\w$])/g,
+    runs: new RegExp([
+      String.raw`(?<![\w$@])(?:system|exec|spawn|fork|open|sysopen|popen\w*|reopen|Open3|PTY|IO|Kernel|Process|ObjectSpace|Signal|eval|\w*_eval|\w*_exec|send`,
+      String.raw`public_send|__send__|method|methods|define_method|instance_method|binding|require_relative|load|autoload|syscall|const_get|trap|at_exit`,
+      String.raw`syswrite|binwrite|write\w*)(?![\w$?!])|File\s*(?:\.|::)\s*new|\x60|%x|\$LOAD_PATH|\$LOADED_FEATURES|\$:|\$"`,
+      String.raw`(?:ARGV|\$\*)\s*(?:<<|=(?!=)|\[[^\]]*\]\s*=(?!=)|\.\s*(?:push|unshift|replace|concat|insert|prepend|append|clear|fill|map!|collect!))`,
+    ].join('|')),
+    imports: (text) => [...text.matchAll(/(?<![\w$@])require(?![\w$])(?:\s*(?:\(\s*)?(["'])([\w/]+)\1)?/g)].map((m) => m[2] ?? null),
+  },
+  php: {
+    options: 'rnq', quiet: /f(?:write|puts|printf)\s*\(\s*STD(?:OUT|ERR)(?![\w$])/g,
+    runs: new RegExp([
+      String.raw`(?<![\w$])(?:exec|shell_exec|system|passthru|proc_\w+|popen|pcntl_\w+|posix_\w+|mail|mb_send_mail|eval|assert|create_function|call_user_func\w*`,
+      String.raw`forward_static_call\w*|include\w*|require\w*|file_put_contents|fwrite|fputs|fputcsv|fprintf|fopen|tempnam|tmpfile|putenv|ini_set|ini_alter`,
+      String.raw`set_include_path|dl|imap_open|error_log|Reflection\w*|Closure|FFI|SplFileObject|SplTempFileObject|ZipArchive|Phar\w*|copy|rename|symlink|link`,
+      String.raw`touch|chmod|register_\w+|set_\w+_handler|ob_start|extract|parse_str|unserialize|chdir|expect|PDO|mysqli\w*|SQLite3|pg_\w+|curl_\w+|fsockopen`,
+      String.raw`stream_socket_\w+|socket_\w+)(?![\w$])|\x60|\$\s*\{|\$\$|\$\w+\s*\(|[)\]]\s*\(|->\s*\$|::\s*\$|new\s+\$|(?<![\w$])\w+:\/\/(?!std(?:in|out|err)(?![\w$]))`,
+    ].join('|')),
+  },
+};
+// Commands that may share a command line with a read-only call: none runs what it reads or writes a
+// file (sort -o and uniq's second operand are refused below). Read as typed, so never after a wrapper.
+const PRINT_ONLY = new Set(['cd', 'pushd', 'popd', 'echo', 'printf', 'true', 'false', ':', 'head', 'tail', 'wc', 'cut', 'tr', 'nl', 'column', 'fold',
+  'cat', 'grep', 'egrep', 'fgrep', 'sort', 'uniq', 'jq', 'date', 'pwd', 'ls']);
+const QUIET_TARGETS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty']);
+// Words that never stand in a for loop's target, so an `in` after one is a membership test.
+const NOT_LOOP_TARGET = new Set(['in', 'if', 'and', 'or', 'not', 'is', 'else', 'lambda', 'for', 'while', 'return', 'yield']);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // ---------- shell tokenizer ----------
@@ -445,8 +534,10 @@ function judgeSegment(seg, ctx, v) {
   const lang = Object.hasOwn(INTERPRETERS, key) ? INTERPRETERS[key] : null;
   if (lang) {
     const scripts = interpreterScripts(texts, lang);
-    if (!scripts.length && seg.heredoc != null) scripts.push(seg.heredoc);
-    for (const script of scripts) judgeScript(script, ctx, v);
+    const fromHeredoc = !scripts.length && seg.heredoc != null;
+    if (fromHeredoc) scripts.push(seg.heredoc);
+    const readOnly = scripts.length > 0 && readOnlyCall(seg, words, ctx, key, scripts, fromHeredoc);
+    for (const script of scripts) judgeScript(script, ctx, v, key, readOnly);
     return;
   }
   if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules });
@@ -643,75 +734,219 @@ function judgePaths(cmd, args, texts, env, cwd, v) {
   }
 }
 
-// The argument lists a script hands a process, each as the words of one command line: string
-// literals in a row, with only commas and spaces between them, inside a list or tuple literal, a
-// launcher's parentheses, or after a launcher's name (Perl's and Ruby's system "sudo", "reboot").
-// A row that opens a list goes on into it, as in spawnSync("sudo", ["systemctl", "stop", "docker"]).
-// Any other code between two literals ends the row, so print("tailscale", "serve") and
-// `'tailscale' in l and 'serve' in l` are never one command line. A list or tuple counts wherever it
-// stands, because a script can keep one in a variable and run it later. Brackets are counted in the
-// text between literals, comments and regular expressions included: the hook reads text, not code.
-function argumentLists(script, matches) {
-  const lists = [];
-  const frames = [false]; // per open bracket: whether its items are an argument list
+// The name that ends just before code[j]: `word` as a launcher is read (letters, digits, _ and $),
+// `name` with Ruby's ? or ! suffix as well (include?), and whether a dot puts it on a receiver.
+function nameBefore(code, j) {
+  const e = /[?!]/.test(code[j - 1] ?? '') ? j - 1 : j;
+  let k = e; while (k > 0 && /[\w$]/.test(code[k - 1])) k--;
+  return { word: e === j ? code.slice(k, j) : '', name: code.slice(k, j), dot: code[k - 1] === '.' };
+}
+
+const testCall = (calls, { name, dot }) => Boolean(name) && (dot ? calls.methods : calls.functions).includes(name);
+
+// Whether the `in` at code[at] ends a for loop's header (for c in [...], for (const k in o)),
+// whose items the loop may run, rather than a membership test. A loop target holds only names,
+// commas and parentheses. The scan back stops after 120 characters, and one that found no `for`
+// there with more text before it reads a loop, the side that asks. It also stops at the start of
+// `code`, where a literal ends, which no target holds.
+function loopHeader(code, at) {
+  const stop = Math.max(0, at - 120);
+  let p = at; while (p > stop && /[\w$\s,()*]/.test(code[p - 1])) p--;
+  const region = code.slice(p, at);
+  const fors = [...region.matchAll(/(?<![\w$])for(?![\w$])/g)];
+  if (!fors.length) return p === stop && stop > 0;
+  return (region.slice(fors.at(-1).index + 3).match(/[\w$]+/g) ?? []).every((w) => !NOT_LOOP_TARGET.has(w));
+}
+
+// What the `in` that ends the code before code[j] (with no space before j) starts: a membership
+// test's container ('test'), a for loop's source ('loop'), or null when no `in` ends it.
+function afterIn(code, j) {
+  if (!(j >= 2 && code[j - 1] === 'n' && code[j - 2] === 'i' && !/[\w$]/.test(code[j - 3] ?? ''))) return null;
+  return loopHeader(code, j - 2) ? 'loop' : 'test';
+}
+
+// What the items of the bracket at code[i] are: an argument list ('argv'), text the script only
+// compares against ('test': a string-test call, a container after a membership `in`, a tuple or list
+// directly inside either), or other code. A loop's source is never a test, even inside one. A
+// parenthesis after a name is a call (or if, in, return); a bare one is a tuple. The name is read
+// backwards from the bracket, so a long script costs one pass.
+function bracketKind(code, i, top, calls) {
+  let j = i; while (j > 0 && /\s/.test(code[j - 1])) j--;
+  const after = afterIn(code, j);
+  if (after === 'test') return 'test';
+  if (code[i] === '{') return 'code';
+  if (code[i] === '[') return top === 'test' && !after ? 'test' : 'argv';
+  const before = nameBefore(code, j);
+  if (testCall(calls, before)) return 'test';
+  if (!before.word) return top === 'test' ? 'test' : 'argv';
+  return LAUNCHERS.has(before.word) ? 'argv' : 'code';
+}
+
+// Whether the script only compares text against a literal: one directly inside a test bracket, one
+// after ==, !=, ===, !==, Perl's eq and ne, a membership `in` or a string-test name without parentheses
+// (Ruby's l.include? "x"), or one before any of those. None assigns (x = "a", => "a") or leaves a match
+// behind, as =~ does in $& and $~. TEST_AFTER is sticky: it reads only at lastIndex, the literal's end.
+const TEST_AFTER = /\s*(?:[=!]==?|(?:eq|ne|(?:not\s+)?in)(?![\w$]))/y;
+function testOperand(script, m, code, top, calls) {
+  let j = code.length; while (j > 0 && /\s/.test(code[j - 1])) j--;
+  const after = afterIn(code, j);
+  if (after) return after === 'test';
+  if (top === 'test' || testCall(calls, nameBefore(code, j))) return true;
+  if (/(?:[=!]==?|(?<![\w$])(?:eq|ne))$/.test(code.slice(Math.max(0, j - 4), j))) return true;
+  TEST_AFTER.lastIndex = m.index + m[0].length;
+  return TEST_AFTER.test(script);
+}
+
+// How a script uses its string literals, read from the text around each:
+// - `lists`: the argument lists it hands a process, each as the words of one command line: string
+//   literals in a row, with only commas and spaces between them, inside a list or tuple literal, a
+//   launcher's parentheses, or after a launcher's name (Perl's and Ruby's system "sudo", "reboot").
+//   A row that opens a list goes on into it, as in spawnSync("sudo", ["systemctl", "stop", "docker"]).
+//   Any other code between two literals ends the row, so print("tailscale", "serve") and
+//   `'tailscale' in l and 'serve' in l` are never one command line. A list or tuple counts wherever
+//   it stands, because a script can keep one in a variable and run it later.
+// - `tests`: the indexes in `matches` of literals the script only compares text against, such as
+//   "tailscale serve" in l or x.includes("reboot"), whose value never reaches a process.
+// Brackets are counted in the text between literals, comments and regular expressions included:
+// the hook reads text, not code.
+function readLiterals(script, matches, lang) {
+  const calls = TEST_CALLS[lang] ?? { methods: [], functions: [] };
+  const lists = []; const tests = new Set();
+  const frames = ['code']; // per open bracket: what its items are, from bracketKind
   let row = null;
   const end = () => { if (row?.length > 1) lists.push(row); row = null; };
   let from = 0;
-  for (const m of [...matches, null]) {
+  for (let n = 0; n <= matches.length; n++) {
+    const m = matches[n];
     // A string prefix (Python's f"", r"", b"") belongs to the literal after it.
     const code = script.slice(from, m ? m.index : script.length).replace(/(?<![\w$])[rRbBuUfF]{1,2}$/, '');
     for (let i = 0; i < code.length; i++) {
       const c = code[i];
       if (c === ',' || /\s/.test(c)) continue;
       if (c === '[' || c === '(' || c === '{') {
-        let argv = c === '[';
-        if (c === '(') {
-          // A parenthesis after a name is a call (or if, in, return); a bare one is a tuple. The
-          // name is read backwards from the parenthesis, so a long script costs one pass.
-          let j = i; while (j > 0 && /\s/.test(code[j - 1])) j--;
-          let k = j; while (k > 0 && /[\w$]/.test(code[k - 1])) k--;
-          argv = k === j || LAUNCHERS.has(code.slice(k, j));
-        }
-        if (!(row && argv)) end();
-        frames.push(argv);
+        const kind = bracketKind(code, i, frames.at(-1), calls);
+        if (!(row && kind === 'argv')) end();
+        frames.push(kind);
       } else {
         end();
         if ((c === ')' || c === ']' || c === '}') && frames.length > 1) frames.pop();
       }
     }
     if (!m) break;
+    if (testOperand(script, m, code, frames.at(-1), calls)) tests.add(n);
     const lit = m[1] ?? m[2];
     if (row) row.push(lit);
-    else if (frames.at(-1) || LAUNCHERS.has(/(?:^|[^\w$])([A-Za-z_]\w*)\s+$/.exec(code)?.[1])) row = [lit];
+    else if (frames.at(-1) === 'argv' || LAUNCHERS.has(/(?:^|[^\w$])([A-Za-z_]\w*)\s+$/.exec(code)?.[1])) row = [lit];
     from = m.index + m[0].length;
   }
   end();
-  return lists;
+  return { lists, tests };
 }
 
-// Judges the commands a script visibly runs and the paths it names. Each literal is read as a
-// command line on its own, since os.system("sudo reboot") or a variable holding it runs it.
-function judgeScript(script, ctx, v) {
+// The arguments of the call whose parenthesis opens at text[at], split at top-level commas outside
+// quotes, or null when it does not close within 1,000 characters, which counts as a write: the bound
+// keeps nested calls (open(open(open(...)))) from costing quadratic time.
+function callArgs(text, at) {
+  const args = []; let depth = 0; let from = at + 1;
+  for (let i = at; i < Math.min(text.length, at + 1000); i++) {
+    const c = text[i];
+    if (c === '"' || c === "'") { const q = c; i++; while (i < text.length && text[i] !== q) { if (text[i] === '\\') i++; i++; } continue; }
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') { if (--depth === 0) { args.push(text.slice(from, i).trim()); return args.filter(Boolean); } }
+    else if (c === ',' && depth === 1) { args.push(text.slice(from, i).trim()); from = i + 1; }
+  }
+  return null;
+}
+
+// Whether every open() in a Python script only reads: the builtin with a read mode ('r', 'rb', 'rt')
+// or none, or a method (Path.open, io.open, os.open) whose every positional argument is a read mode.
+// The method form cannot tell a mode from a path or flags, so os.open(p, os.O_WRONLY) and
+// gzip.open(p) count as writes. A bare `open` handed on as a value (partial(open, mode="w")) does too.
+function pythonOpens(text) {
+  const readMode = (a) => /^["'][rbtU]*["']$/.test(a);
+  const keyword = /^(\w+)\s*=(?!=)\s*([^]*)$/;
+  const kept = ([, name, value]) => ['encoding', 'errors', 'newline', 'buffering'].includes(name) || (name === 'mode' && readMode(value));
+  for (const m of text.matchAll(/(\.\s*)?(?<![\w$])open(?![\w$])(\s*\()?/g)) {
+    const args = m[2] && callArgs(text, m.index + m[0].length - 1);
+    if (!args || args.map((a) => keyword.exec(a)).some((k) => k && !kept(k))) return false;
+    const positional = args.filter((a) => !keyword.test(a));
+    if (m[1] ? !positional.every(readMode) : positional.length > 2 || (positional[1] != null && !readMode(positional[1]))) return false;
+  }
+  return true;
+}
+
+// The top-level module of each import in a Python script: `import a.b as c, d` and `from a.b import
+// c`. A relative import (from . import x) names '' and so is never one of the read-only modules.
+function pythonImports(text) {
+  return [...text.matchAll(/(?<![\w$.])(?:from\s+([\w.]+)\s+)?import(?![\w$])([ \t\w,.]*)/g)]
+    .flatMap((m) => (m[1] != null ? [m[1]] : m[2].split(',').map((part) => part.trim().split(/\s+/)[0]))).map((n) => n.split('.')[0]);
+}
+
+// Reads, writes to another descriptor (2>&1), closing one (>&-) or a device that keeps nothing; `> -` is a file.
+const safeRedirects = (seg) => seg.redirs.every((r) => r.op === '<' || r.op === '<<<'
+  || (r.op === '>&' && /^(?:\d+|-)$/.test(r.target.text)) || QUIET_TARGETS.has(r.target.text));
+
+// Whether a segment beside a read-only call leaves its output as output: a PRINT_ONLY command with
+// no command substitution and no write to a file.
+function printOnly(seg) {
+  const [first, ...rest] = seg.words.map((w) => w.text);
+  if (seg.nested.length || !safeRedirects(seg) || (first != null && !PRINT_ONLY.has(first))) return false;
+  if (first === 'sort') return !rest.some((t) => /^-[^-]*o|^--(?:o|c)/.test(t));
+  return first !== 'uniq' || rest.filter((t) => t === '-' || !t.startsWith('-')).length <= 1;
+}
+
+// Whether an interpreter call can do nothing with its scripts but print: typed first on a command
+// line of its own (not inside $(...), bash -c, eval or a heredoc fed to a shell, not after a wrapper
+// or a NAME=value word such as PYTHONPATH=.), beside print-only commands, with read-only options and
+// scripts. A heredoc is the script only when no script file comes first: `python3 run.py <<EOF`.
+function readOnlyCall(seg, words, ctx, key, scripts, fromHeredoc) {
+  const ro = READ_ONLY[key];
+  if (ctx.depth !== 1 || words[0] !== seg.words[0] || seg.nested.length || !safeRedirects(seg)) return false;
+  if (!(ctx.segments ?? []).every((s) => s === seg || printOnly(s))) return false;
+  const args = words.slice(1); const texts = args.map((a) => a.text); const operands = [];
+  for (let k = 0; k < texts.length; k++) {
+    const t = texts[k];
+    if (!t.startsWith('-') || t === '-') { operands.push(args[k]); continue; }
+    if (t.startsWith('--') && !(ro.long ?? []).includes(t.slice(2).split('=')[0])) return false;
+    const { letters, arg, used } = readOption(texts, k, INTERPRETERS[key]);
+    if (!t.startsWith('--') && letters.some((l) => !ro.options.includes(l))) return false;
+    if (ro.moduleOption?.includes(letters.at(-1)) && !ro.modules.has(String(arg).replace(/^-/, '').split('=')[0])) return false;
+    k += used - 1;
+  }
+  if (fromHeredoc && operands.length && operands[0].text !== '-') return false;
+  if (ro.files && !operands.every((w) => w.text === '-' || (!w.dynamic && !w.glob && /^[\w./@%+=,:~-]+$/.test(w.text)))) return false;
+  return scripts.every((script) => {
+    const text = ro.quiet ? script.replace(ro.quiet, ' ') : script;
+    return !ro.runs.test(text) && (!ro.opens || ro.opens(text)) && (ro.imports?.(text) ?? []).every((m) => ro.modules.has(m));
+  });
+}
+
+// Judges the commands a script visibly runs and the paths it names. Each literal is read as a command
+// line, since os.system("sudo reboot") or a variable holding it runs it, unless a read-only call only
+// compares text against it. Each is read for secret paths, and backticks and Perl's qx always run.
+function judgeScript(script, ctx, v, lang, readOnly) {
   const quoted = [...script.matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)];
-  const literals = quoted.map((m) => m[1] ?? m[2]);
-  for (const m of script.matchAll(/qx\s*[{(\[<]([^})\]>]*)[})\]>]|`([^`]*)`/g)) literals.push(m[1] ?? m[2]);
-  for (const lit of literals) {
-    for (const piece of lit.split(/[\s:,]+/)) {
+  const { lists, tests } = readLiterals(script, quoted, lang);
+  const literals = quoted.map((m, n) => ({ text: m[1] ?? m[2], runs: !(readOnly && tests.has(n)) }));
+  for (const m of script.matchAll(/qx\s*[{(\[<]([^})\]>]*)[})\]>]|`([^`]*)`/g)) literals.push({ text: m[1] ?? m[2], runs: true });
+  for (const { text, runs } of literals) {
+    for (const piece of text.split(/[\s:,]+/)) {
       if (!piece.startsWith('/') && !piece.startsWith('~')) continue;
       const p = makeEnvPath(piece, ctx.env);
       const hit = secretHit(p, ctx.env, { recursive: false });
       if (hit) v.add(`a script names secret path ${p} (${hit})`);
     }
-    judgeText(lit, ctx, v);
+    if (runs) judgeText(text, ctx, v);
   }
-  for (const words of argumentLists(script, quoted)) judgeText(words.join(' '), ctx, v);
+  for (const words of lists) judgeText(words.join(' '), ctx, v);
 }
 function makeEnvPath(piece, env) { return norm(piece.replace(/^~(?=\/|$)/, env.home).replace(/\$HOME|\$\{HOME\}/g, env.home)); }
 
 export function judgeText(text, ctx, v) {
   if ((ctx.depth = (ctx.depth ?? 0) + 1) > 8) return;
-  const sub = { ...ctx, cwd: ctx.cwd, assignments: { ...ctx.assignments } };
-  for (const seg of parseShell(text)) {
+  const segments = parseShell(text);
+  const sub = { ...ctx, cwd: ctx.cwd, assignments: { ...ctx.assignments }, segments };
+  for (const seg of segments) {
     for (const n of seg.nested) judgeText(n, sub, v);
     judgeSegment(seg, sub, v);
   }
