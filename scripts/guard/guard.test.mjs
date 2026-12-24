@@ -3,7 +3,8 @@
 // read-only commands. Commands are real ones from fleet-policy's tests (fixtures.json).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, existsSync } from 'node:fs';
+import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { evaluate, answer } from './lifekit-guard.mjs';
@@ -122,4 +123,40 @@ test('installer as a process: leaves the hook without an executable bit, and cle
   assert.equal(execBits(), 0);
   assert.equal(go('--check').status, 0);
   assert.ok(readFileSync(hook).equals(readFileSync(script)), 'the hook bytes are the source bytes');
+});
+
+// Intent: crew npm runs in Denys-PC's WSL never pick up the captain's gh token (the WSL home has a
+// ~/.local/bin/npm shim that exports `gh auth token`), enforced in one entry rather than by each crewmate.
+const crewWsl = fileURLToPath(new URL('./crew-wsl.sh', import.meta.url));
+test('crew-wsl: runs a command with no inherited tokens and a PATH without ~/.local/bin', { skip: process.platform === 'win32' }, () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'crew-wsl-'));
+  try {
+    mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    mkdirSync(path.join(home, '.nvm', 'versions', 'node', 'v22.24.0', 'bin'), { recursive: true });
+    mkdirSync(path.join(home, '.nvm', 'versions', 'node', 'v24.21.0', 'bin'), { recursive: true });
+    const r = spawnSync('sh', [crewWsl, 'env'], {
+      encoding: 'utf8',
+      env: { PATH: `${home}/.local/bin:/usr/bin:/bin`, HOME: home, NODE_AUTH_TOKEN: 'leak1', GH_TOKEN: 'leak2', GITHUB_TOKEN: 'leak3', NPM_TOKEN: 'leak4' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /leak\d|NODE_AUTH_TOKEN|GH_TOKEN=leak|GITHUB_TOKEN/);
+    const vars = Object.fromEntries(r.stdout.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    assert.equal(vars.PATH, `${home}/.nvm/versions/node/v24.21.0/bin:/usr/local/bin:/usr/bin:/bin`);
+    assert.equal(vars.GIT_CONFIG_GLOBAL, '/dev/null');
+    assert.ok(vars.GH_CONFIG_DIR && !vars.GH_CONFIG_DIR.startsWith(home));
+    assert.ok(!existsSync(vars.GH_CONFIG_DIR), 'scratch directory is removed after the command');
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('crew-wsl: --node picks a version, the command status passes through, no command is a usage error', { skip: process.platform === 'win32' }, () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'crew-wsl-'));
+  try {
+    mkdirSync(path.join(home, '.nvm', 'versions', 'node', 'v22.24.0', 'bin'), { recursive: true });
+    mkdirSync(path.join(home, '.nvm', 'versions', 'node', 'v24.21.0', 'bin'), { recursive: true });
+    const env = { PATH: '/usr/bin:/bin', HOME: home };
+    const pick = spawnSync('sh', [crewWsl, '--node', 'v22.24.0', 'sh', '-c', 'echo $PATH; exit 3'], { encoding: 'utf8', env });
+    assert.equal(pick.status, 3);
+    assert.ok(pick.stdout.startsWith(`${home}/.nvm/versions/node/v22.24.0/bin:`));
+    assert.equal(spawnSync('sh', [crewWsl], { encoding: 'utf8', env }).status, 64);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

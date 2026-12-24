@@ -25,7 +25,20 @@
    "find /srv/finance-sentry/backups -name '*.db' -delete",
    "rm -rf /srv/lifekit-secrets/gateway"
   ],
-  "host-change": [
+  "wsl-credentials": [
+  "wsl.exe -e bash -lc 'npm ci'",
+  "wsl -d Ubuntu -e bash /mnt/c/work/run.sh",
+  "wsl.exe -d Ubuntu --cd ~ -- npm test",
+  "wsl.exe -u root -e sh -c 'gh auth token'",
+  "wsl.exe --shutdown",
+  "wsl.exe -e /home/dsdevqq/.local/bin/npm ci",
+  "wsl.exe -e bash -c '/home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm ci'",
+  "bash -c 'wsl.exe -e bash script.sh'",
+  "MSYS_NO_PATHCONV=1 wsl.exe -e bash script.sh",
+  "wsl.exe",
+  "wsl.exe -e \"$P\" npm ci"
+ ],
+ "host-change": [
    "sudo systemctl restart nginx",
    "systemctl restart nginx",
    "sudo systemctl stop docker",
@@ -234,6 +247,12 @@
   ]
  },
  "allow": [
+  "wsl.exe -l -v",
+  "wsl --list --verbose",
+  "wsl.exe --status",
+  "wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm ci",
+  "MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu --cd /mnt/c/work -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl --node v22.24.0 npm test",
+  "wsl.exe -d Ubuntu -- /home/dsdevqq/.local/share/lifekit-crew/crew-wsl git status",
   "systemctl status nginx",
   "sudo -n systemctl status docker",
   "systemctl --user restart foo",

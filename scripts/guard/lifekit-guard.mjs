@@ -548,6 +548,27 @@ function judgeSegment(seg, ctx, v) {
   judgePaths(cmd, args, texts, env, cwd, v);
 }
 
+// WSL on a PC holds the captain's own logins, so a command run there may send them. Only the
+// scrubbing entry (scripts/guard/crew-wsl.sh) runs without a card; wsl.exe's own listing and
+// version flags run nothing in a distribution. Options of wsl.exe's own that take an argument.
+const WSL_WITH_ARG = new Set(['-d', '--distribution', '-u', '--user', '--cd', '--distribution-id']);
+const WSL_LISTING = new Set(['-l', '--list', '-v', '--verbose', '-q', '--quiet', '--all', '--running', '-o', '--online', '--version', '--status', '-h', '--help']);
+function judgeWsl(texts, v) {
+  if (texts.length && texts.every((t) => WSL_LISTING.has(t))) return;
+  let i = 0;
+  while (i < texts.length) {
+    const t = texts[i];
+    if (WSL_WITH_ARG.has(t)) i += 2;
+    else if (t === '-e' || t === '--exec' || t === '--system' || t === '--shell-type') i += t === '--shell-type' ? 2 : 1;
+    else if (t === '--') { i += 1; break; }
+    else if (t.startsWith('-') && t.length > 1) i += 1;
+    else break;
+  }
+  const program = texts[i];
+  if (program != null && base(program) === 'crew-wsl' && !/\$|`/.test(program)) return;
+  v.add('wsl.exe runs a command in WSL, where the captain\'s own gh, git and npm logins are reachable; go through crew-wsl');
+}
+
 function judgeHost(cmd, args, texts, v, hostRules) {
   const plain = texts.filter((t) => !t.startsWith('-'));
   if (cmd === 'sops') {
@@ -556,6 +577,7 @@ function judgeHost(cmd, args, texts, v, hostRules) {
     if (decode && files.length) v.add(`sops decodes ${files[0]}`);
     return;
   }
+  if (cmd === 'wsl' || cmd === 'wsl.exe') { judgeWsl(texts, v); return; }
   if (!hostRules) return;
   if (cmd === 'systemctl') {
     if (texts.includes('--user')) return;
