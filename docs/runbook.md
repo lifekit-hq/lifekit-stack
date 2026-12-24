@@ -3343,11 +3343,13 @@ the agents check guards it.
   `LIFEKIT_REQUIRE_CANARY=1`). Evidence stays in `CANARY_OUT=<dir>`, one directory per agent.
   `CANARY_AGENTS=<id>` runs one agent and `CANARY_AGENT_JSON=<file>` swaps its tools file: career's
   file without the deny fails on the writer (checked when this shipped). It takes about
-  CANARY_MINUTES minutes.
+  fifteen minutes, three per agent.
 - **What it does not cover:** the live config's global `tools.profile` and `tools.allow` (host state):
   the canary's base config is empty. OpenClaw's rule is that deny always wins over every earlier layer
   ([Multi-agent sandbox and tools](https://docs.openclaw.ai/tools/multi-agent-sandbox-tools)), and
-  LIVE_GLOBAL_SENTENCE What the profile and `alsoAllow` grant beside the writer is not under test.
+  when this shipped the canary also passed for each agent with the live global `tools.profile` and
+  `tools.allow` added to its config. What the profile and `alsoAllow` grant beside the writer is not
+  under test.
 - **Install:** the deploy. `reconcile.py apply` (the OpenClaw phase's `ensure-agents.sh`) adds each
   `tools.deny` entry a tools file ships that the live entry lacks, in its one `openclaw config patch`
   (no gateway restart), and `--check` reports a live entry without it as drift ("Agent declarations
