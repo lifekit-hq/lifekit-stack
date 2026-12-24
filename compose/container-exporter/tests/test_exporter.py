@@ -32,8 +32,11 @@ def inspect_doc(
     started="2026-09-13T09:23:03.800309061Z",
     project="docker",
     service=None,
+    oneoff=None,
 ):
     labels = {"com.docker.compose.project": project} if project else {}
+    if oneoff is not None:
+        labels["com.docker.compose.oneoff"] = oneoff
     if service:
         labels["com.docker.compose.service"] = service
     state = {
@@ -66,6 +69,10 @@ def stats_doc(usage, inactive_file, limit):
             "stats": {"inactive_file": inactive_file},
         }
     }
+
+
+def cpu_stats_doc(total_usage_ns):
+    return {"cpu_stats": {"cpu_usage": {"total_usage": total_usage_ns}}}
 
 
 def sample(samples, metric, name):
@@ -143,6 +150,7 @@ class ContainerSamplesTests(unittest.TestCase):
                 "project": "docker",
                 "service": "api",
                 "image": "ghcr.io/example/app:1",
+                "oneoff": "false",
             },
         )
 
@@ -160,6 +168,7 @@ class ContainerSamplesTests(unittest.TestCase):
                 "project": "",
                 "service": "",
                 "image": "ghcr.io/example/app:1",
+                "oneoff": "false",
             },
         )
 
@@ -211,6 +220,30 @@ class ContainerSamplesTests(unittest.TestCase):
         )
         unread = exporter.container_samples(inspect_doc("gw", "running"))
         self.assertIsNone(sample(unread, "docker_container_memory_swap_bytes", "gw"))
+
+    def test_oneoff_label_marks_a_compose_run_container(self):
+        # Intent: a `docker compose run` of the gateway is not the live
+        # service, so the memory budget leaves it out (docs/resource-budget.md).
+        for value, expected in (("True", "true"), ("False", "false"), (None, "false")):
+            samples = exporter.container_samples(
+                inspect_doc("gw", "running", oneoff=value)
+            )
+            (labels,) = [
+                lab for m, lab, _ in samples if m == "docker_container_running"
+            ]
+            self.assertEqual(labels["oneoff"], expected, value)
+
+    def test_cpu_seconds_total_is_the_daemons_cpu_time_in_seconds(self):
+        # Intent: per-container CPU for the Box dashboard; stats report
+        # nanoseconds, a counter's rate() is cores.
+        samples = exporter.container_samples(
+            inspect_doc("gw", "running"), cpu_stats_doc(2_500_000_000)
+        )
+        self.assertEqual(
+            sample(samples, "docker_container_cpu_seconds_total", "gw"), 2.5
+        )
+        stopped = exporter.container_samples(inspect_doc("gw", "exited"))
+        self.assertIsNone(sample(stopped, "docker_container_cpu_seconds_total", "gw"))
 
     def test_image_label_names_the_container_image(self):
         samples = exporter.container_samples(

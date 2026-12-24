@@ -474,7 +474,7 @@
     {
       "id": 37,
       "title": "Memory by group vs budget (30-minute average)",
-      "description": "Each group's 30-minute average resident memory (lifekit:group_memory_bytes). A bar turns red at its group's budget in docs/resource-budget.md; the budgets are documentation, not alerts.",
+      "description": "Each group's 30-minute average resident memory (lifekit:group_memory_bytes). A bar turns red at its group's budget in docs/resource-budget.md, and a group that stays over it for 2 hours tells the owner once. Crew sessions and crew containers have no budget and never alert.",
       "type": "bargauge",
       "gridPos": {
         "x": 0,
@@ -542,7 +542,7 @@
                     },
                     {
                       "color": "red",
-                      "value": 1610612736
+                      "value": 1879048192
                     }
                   ]
                 }
@@ -566,7 +566,7 @@
                     },
                     {
                       "color": "red",
-                      "value": 1342177280
+                      "value": 1610612736
                     }
                   ]
                 }
@@ -576,7 +576,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "dashboard"
+              "options": "identity and edge"
             },
             "properties": [
               {
@@ -590,7 +590,7 @@
                     },
                     {
                       "color": "red",
-                      "value": 268435456
+                      "value": 536870912
                     }
                   ]
                 }
@@ -600,7 +600,31 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "xui"
+              "options": "wger"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 536870912
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "basket"
             },
             "properties": [
               {
@@ -638,7 +662,7 @@
                     },
                     {
                       "color": "red",
-                      "value": 96636764
+                      "value": 268435456
                     }
                   ]
                 }
@@ -648,7 +672,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "basket"
+              "options": "lifekit-dashboard"
             },
             "properties": [
               {
@@ -662,7 +686,7 @@
                     },
                     {
                       "color": "red",
-                      "value": 225485783
+                      "value": 268435456
                     }
                   ]
                 }
@@ -672,7 +696,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "identity"
+              "options": "learn-mcp and reminder-bot"
             },
             "properties": [
               {
@@ -686,55 +710,7 @@
                     },
                     {
                       "color": "red",
-                      "value": 536870912
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "operator sessions"
-            },
-            "properties": [
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "red",
-                      "value": 7301444403
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "CI runners"
-            },
-            "properties": [
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "red",
-                      "value": 1503238554
+                      "value": 268435456
                     }
                   ]
                 }
@@ -758,7 +734,7 @@
                     },
                     {
                       "color": "red",
-                      "value": 1073741824
+                      "value": 1610612736
                     }
                   ]
                 }
@@ -768,7 +744,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "burst pool"
+              "options": "CI runners"
             },
             "properties": [
               {
@@ -818,13 +794,337 @@
       ]
     },
     {
+      "id": 44,
+      "title": "CPU, swap and disk",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 38,
+      "title": "CPU by container (cores, top 10)",
+      "description": "Cores each container used over 5 minutes (docker_container_cpu_seconds_total from the container exporter).",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "topk(10, sum by (name) (rate(docker_container_cpu_seconds_total[5m])))",
+          "legendFormat": "{{name}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "title": "Host CPU busy and load average",
+      "description": "Cores busy (all CPU modes but idle) beside the 1, 5 and 15 minute load average.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(node_cpu_seconds_total{mode!=\"idle\"}[5m]))",
+          "legendFormat": "cores busy",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "node_load1",
+          "legendFormat": "load 1m",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "node_load5",
+          "legendFormat": "load 5m",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "node_load15",
+          "legendFormat": "load 15m",
+          "refId": "D"
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "title": "Pressure stall (share of time)",
+      "description": "Kernel pressure stall information: the share of the last 5 minutes tasks waited on CPU, memory or disk.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(node_pressure_cpu_waiting_seconds_total[5m])",
+          "legendFormat": "cpu waiting",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(node_pressure_memory_waiting_seconds_total[5m])",
+          "legendFormat": "memory waiting",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(node_pressure_memory_stalled_seconds_total[5m])",
+          "legendFormat": "memory stalled",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(node_pressure_io_waiting_seconds_total[5m])",
+          "legendFormat": "io waiting",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(node_pressure_io_stalled_seconds_total[5m])",
+          "legendFormat": "io stalled",
+          "refId": "E"
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "title": "Swap held by containers",
+      "description": "Bytes each compose project's containers have swapped out (docker_container_memory_swap_bytes; empty project is containers compose did not start).",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (project) (docker_container_memory_swap_bytes)",
+          "legendFormat": "{{project}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "title": "Disk by owner",
+      "description": "Where the disk went, from the daily disk gauge: Docker build cache, images and volumes, each home folder, /srv, /tmp.",
+      "type": "bargauge",
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "disk_owner_bytes",
+          "legendFormat": "{{owner}}",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "title": "Disk by group vs budget",
+      "description": "Each group's disk use as a share of its disk budget in docs/resource-budget.md; red at 100%, and a group over it for a day tells the owner once.",
+      "type": "bargauge",
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "disk_group_bytes / on(group) lifekit:group_disk_budget_bytes",
+          "legendFormat": "{{group}}",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
       "id": 12,
       "type": "row",
       "title": "Shared Claude account",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 50,
         "w": 24,
         "h": 1
       },
@@ -836,7 +1136,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 51,
         "w": 20,
         "h": 7
       },
@@ -870,7 +1170,7 @@
       "type": "stat",
       "gridPos": {
         "x": 20,
-        "y": 28,
+        "y": 51,
         "w": 4,
         "h": 7
       },
@@ -915,7 +1215,7 @@
       "type": "stat",
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 58,
         "w": 24,
         "h": 7
       },
@@ -1090,7 +1390,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 42,
+        "y": 65,
         "w": 24,
         "h": 1
       },
@@ -1102,7 +1402,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 18,
-        "y": 43,
+        "y": 66,
         "w": 6,
         "h": 7
       },
@@ -1135,7 +1435,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 73,
         "w": 24,
         "h": 1
       },
@@ -1147,7 +1447,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 74,
         "w": 24,
         "h": 6
       },
@@ -1180,7 +1480,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 57,
+        "y": 80,
         "w": 24,
         "h": 1
       },
@@ -1193,7 +1493,7 @@
       "type": "table",
       "gridPos": {
         "x": 0,
-        "y": 58,
+        "y": 81,
         "w": 24,
         "h": 9
       },
@@ -1312,7 +1612,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 67,
+        "y": 90,
         "w": 24,
         "h": 1
       },
@@ -1324,7 +1624,7 @@
       "type": "alertlist",
       "gridPos": {
         "x": 0,
-        "y": 68,
+        "y": 91,
         "w": 24,
         "h": 9
       },

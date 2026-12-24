@@ -324,6 +324,24 @@ def test_a_failed_share_run_retries_on_the_next_pass(box):
     assert share_calls() == 1
 
 
+def test_the_daily_disk_section_runs_only_when_named_and_keeps_its_file_on_failure(
+    box, tmp_path
+):
+    # Intent (the budget-alerts task): the disk-by-owner gauge reads the whole disk,
+    # so it has its own daily timer and a full 5-minute run never starts it.
+    run, out, _ = box
+    stub = tmp_path / "disk-stub.py"
+    stub.write_text("print('disk_owner_bytes{owner=\"tmp\"} 7')\n")
+    run(DISK_OWNER_GAUGE=str(stub))
+    assert not (out / "disk_owner.prom").exists()
+    run("--only", "disk-owner", DISK_OWNER_GAUGE=str(stub))
+    assert series(out / "disk_owner.prom") == ['disk_owner_bytes{owner="tmp"} 7']
+    stub.write_text("raise SystemExit(1)\n")
+    proc = run("--only", "disk-owner", expect=1, DISK_OWNER_GAUGE=str(stub))
+    assert "section failed: disk-owner" in proc.stderr
+    assert series(out / "disk_owner.prom") == ['disk_owner_bytes{owner="tmp"} 7']
+
+
 def test_only_runs_just_the_sections_named(box):
     run, out, _ = box
     run("--only", "tmp,host-group")
@@ -420,6 +438,31 @@ def test_the_installer_installs_the_collector_and_retires_the_six_old_gauges(tmp
         assert collector.stat().st_mode & stat.S_IXUSR
         assert collector.read_bytes() == SCRIPT.read_bytes()
 
+        # The daily disk gauge: root, read-only everywhere but the textfile
+        # directory, idle I/O priority, and a root-owned copy of what it runs.
+        disk = _unit(units / "lifekit-disk-owner.service")["Service"]
+        assert disk["User"] == "root"
+        assert disk["IOSchedulingClass"] == "idle"
+        assert disk["ProtectSystem"] == "strict"
+        assert disk["ReadWritePaths"] == "/var/lib/node_exporter/textfile"
+        assert disk["ExecStart"].split() == [
+            "/usr/local/bin/lifekit-gauges.sh",
+            "--only",
+            "disk-owner",
+            "/var/lib/node_exporter/textfile",
+        ]
+        assert (
+            _unit(units / "lifekit-disk-owner.timer")["Timer"]["Persistent"] == "true"
+        )
+        lib = root / "usr/local/lib/lifekit"
+        for name in (
+            "disk-by-owner.py",
+            "deployed_projects.py",
+            "deployed-projects.json",
+        ):
+            assert (lib / name).is_file(), name
+
         enable = next(c for c in calls if c[:2] == ["enable", "--now"])
         assert "lifekit-gauges.timer" in enable[2:]
+        assert "lifekit-disk-owner.timer" in enable[2:]
         assert not any(f"{name}.timer" in enable for name in RETIRED)

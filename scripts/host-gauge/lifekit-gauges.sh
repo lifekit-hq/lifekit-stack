@@ -30,6 +30,9 @@
 #   openclaw-audit lifekit_openclaw_audit.prom: unsuppressed critical findings
 #                of OpenClaw's deep security audit and secrets findings the
 #                deploy's list does not accept; hourly like quota-share
+#   disk-owner   disk_owner.prom: disk bytes by owner and by budget group; daily,
+#                from its own root timer (lifekit-disk-owner.timer) at idle I/O
+#                priority, so a full run never runs it (only --only disk-owner)
 #
 # Every section runs on its own: a failed one leaves its previous file in place
 # and the others still write; the script then names each failed section on
@@ -44,7 +47,7 @@
 # `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
 set -euo pipefail
 
-SECTIONS=(host-group tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit)
+SECTIONS=(host-group tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit disk-owner)
 ONLY=""
 if [[ "${1:-}" == --only ]]; then
   [[ -n "${2:-}" ]] || {
@@ -485,6 +488,7 @@ selected() {
     quota) hourly_due claude_quota.prom GAUGES_QUOTA_EVERY_SECONDS ;;
     quota-share) hourly_due claude_quota_share.prom GAUGES_SHARE_EVERY_SECONDS ;;
     openclaw-audit) hourly_due lifekit_openclaw_audit.prom GAUGES_SHARE_EVERY_SECONDS ;;
+    disk-owner) return 1 ;;
     *) return 0 ;;
   esac
 }
@@ -694,6 +698,24 @@ section_openclaw_audit() {
     return 1
   }
   publish "$tmp" lifekit_openclaw_audit
+}
+
+# --- disk-owner: where the disk went, and each budget group's share --------
+# Reads every home folder, /srv, /tmp and `docker system df -v`, which takes
+# minutes at idle I/O priority, so it has its own daily root timer
+# (lifekit-disk-owner.timer; root because the home folders and /srv/openclaw
+# are not readable by the admin account) and a full run skips it. The reader is
+# the root-owned copy install-host-gauges.sh makes next to the project list
+# (docs/resource-budget.md "Disk budgets"). A failed read keeps yesterday's file.
+section_disk_owner() {
+  local gauge="${DISK_OWNER_GAUGE:-/usr/local/lib/lifekit/disk-by-owner.py}"
+  tmp="$(mktemp "$OUT_DIR/.disk_owner.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  python3 "$gauge" > "$tmp" || {
+    echo "lifekit-gauges: disk-owner: the disk reading failed" >&2
+    return 1
+  }
+  publish "$tmp" disk_owner
 }
 
 # One quota-axi reading serves both quota sections of a run, so the hourly

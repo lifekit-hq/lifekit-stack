@@ -16,8 +16,10 @@ sample. prometheus-net/docker_exporter has no arm64 image. So: ~150 lines of
 stdlib, read-only GETs on the socket, tested in tests/.
 
 Metrics (labels: name, project, service - the compose project/service labels,
-empty for containers compose did not start - and image, the container's
-Config.Image, so an uncapped transient container traces to an owner):
+empty for containers compose did not start - image, the container's
+Config.Image, so an uncapped transient container traces to an owner, and
+oneoff, "true" for a `docker compose run` container, which is not the
+service's live container and so is left out of a memory budget):
   docker_container_running              1 when State.Status == "running"
   docker_container_restarting           1 while the daemon is between restarts
   docker_container_restart_count        the daemon's RestartCount (counter)
@@ -29,6 +31,8 @@ Config.Image, so an uncapped transient container traces to an owner):
   docker_container_memory_limit_bytes   the same numbers `docker stats` shows
   docker_container_memory_swap_bytes    swapped-out bytes, from the container's cgroup v2
                                         memory.swap.current (read-only); absent if unreadable
+  docker_container_cpu_seconds_total    CPU time the container has used (counter), running
+                                        containers; rate() of it is cores
   docker_exporter_scrape_errors         containers this scrape could not read
   docker_exporter_scrape_duration_seconds
 """
@@ -88,6 +92,10 @@ METRICS = {
     "docker_container_memory_swap_bytes": (
         "gauge",
         "Bytes the container has swapped out (cgroup v2 memory.swap.current), running containers only.",
+    ),
+    "docker_container_cpu_seconds_total": (
+        "counter",
+        "CPU time the container has used, user and kernel, running containers only.",
     ),
     "docker_exporter_scrape_errors": (
         "gauge",
@@ -163,6 +171,9 @@ def container_samples(
         "project": compose.get("com.docker.compose.project", ""),
         "service": compose.get("com.docker.compose.service", ""),
         "image": (inspect.get("Config") or {}).get("Image", ""),
+        "oneoff": "true"
+        if compose.get("com.docker.compose.oneoff") == "True"
+        else "false",
     }
     state = inspect.get("State") or {}
     # State.Running stays true while the daemon is between restarts, so a crash
@@ -218,6 +229,11 @@ def container_samples(
             samples.append(
                 ("docker_container_memory_limit_bytes", labels, float(memory["limit"]))
             )
+    cpu_ns = (
+        ((stats or {}).get("cpu_stats") or {}).get("cpu_usage", {}).get("total_usage")
+    )
+    if cpu_ns is not None:
+        samples.append(("docker_container_cpu_seconds_total", labels, cpu_ns / 1e9))
     if swap is not None:
         samples.append(("docker_container_memory_swap_bytes", labels, swap))
     return samples

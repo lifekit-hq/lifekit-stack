@@ -185,29 +185,31 @@ groups:
               # not between restarts; (2) a (project, service) that had a running
               # series 30 minutes ago and has none now - label_replace gives
               # it a `name` (the service) so the alert and its recovery line
-              # carry a subject. Today's unscraped services this covers:
-              # google-workspace-mcp, google-workspace-mcp-fleet, finance-sentry-postgres,
-              # xui-web, xui-db. Not covered:
-              # openclaw-cli (an on-demand profile service) and one-shot
-              # projects outside the regex.
+              # carry a subject. The projects are the deployed-project list,
+              # scripts/lib/deployed-projects.json (test_deployed_projects.py
+              # holds this regex to it), so a project joins the alert by
+              # joining the list. Not covered: openclaw-cli (an on-demand
+              # profile service) and one-shot projects outside the list.
               # A deliberate service retirement fires once, for about 30
               # minutes: the vanished leg ends when the 30m offset window
               # passes the removal. A removal is not worth a second page.
               # The vanished leg only counts while the container-exporter
               # scrape is up: an exporter outage makes every series vanish at
               # once, and that is target-down's alarm, not twenty of these.
+              # yamllint disable rule:line-length
               expr: >-
-                ((1 - docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"})
-                  * (1 - docker_container_restarting{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"}))
+                ((1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot", service!="openclaw-cli"})
+                  * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot", service!="openclaw-cli"}))
                 or
                 label_replace(
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"} offset 30m)
+                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot", service!="openclaw-cli"} offset 30m)
                   unless
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|docker|dashboard|xui", service!="openclaw-cli"}),
+                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot", service!="openclaw-cli"}),
                   "name", "$1", "service", "(.*)")
                 and on() (max(up{job="containers"}) == 1)
+              # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -691,15 +693,19 @@ groups:
               # three missed runs. The hourly files (the Claude quota and its share, Claude
               # auth expiry, credential expiry, the capability gauge) are the
               # exception: their age has 6600s taken off, so the same 900 threshold means
-              # three missed hourly runs.
+              # three missed hourly runs. The daily disk-owner file has 92700s taken off,
+              # so the same threshold fires at 26 hours: one missed daily run.
               expr: >-
                 (time() - node_textfile_mtime_seconds{
                 file!~".*(claude_quota|quota_share|auth_expiry|credential_expiry|lifekit_capability)\\.prom",
-                file!~".*lifekit_openclaw_audit\\.prom"})
+                file!~".*(lifekit_openclaw_audit|disk_owner)\\.prom"})
                 or
                 (time() - node_textfile_mtime_seconds{
                 file=~".*(claude_quota|quota_share|auth_expiry|credential_expiry|lifekit_capability|lifekit_openclaw_audit)\\.prom"}
                 - 6600)
+                or
+                (time() - node_textfile_mtime_seconds{file=~".*disk_owner\\.prom"}
+                - 92700)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -1221,6 +1227,154 @@ groups:
             out to swap too (docs/runbook.md "Moving /tmp off RAM"). Never
             stop a compose-managed container, the Docker daemon, or a Claude
             session to free it.
+
+      - uid: memory-over-budget
+        title: a group is over its memory budget
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # The group's 30-minute average (what the Box panel draws) over its
+              # budget, from lifekit:group_memory_budget_bytes. Crew sessions and
+              # crew containers have no budget series, so the join drops them and
+              # they never alert. `for` is the 2 hours the budget is sized on.
+              expr: >-
+                avg_over_time(lifekit:group_memory_bytes[30m]) / on(name) lifekit:group_memory_budget_bytes
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [1]}
+        noDataState: OK
+        execErrState: Error
+        for: 2h
+        labels:
+          severity: warning
+          notify: once
+        annotations:
+          summary: "{{ $labels.name }} has been over its memory budget for 2 hours"
+          description: >-
+            {{ $labels.name }} has used {{ humanizePercentage $values.B.Value }} of
+            its memory budget (30-minute average, page cache excluded) for 2 hours.
+            docs/resource-budget.md lists the budget and the members. `docker stats
+            --no-stream` shows each container; the Box dashboard's "Memory by group vs
+            budget" panel shows the history. Either find what grew, or move the budget
+            there on the evidence. This message is sent once, when the breach starts,
+            and once when it ends.
+
+      - uid: disk-over-budget
+        title: a project is over its disk budget
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # The group's disk use over its budget, from
+              # lifekit:group_disk_budget_bytes; disk_group_bytes comes from the
+              # daily disk gauge (scripts/host-gauge/disk-by-owner.py), so `for`
+              # of a day means the breach held for a day of readings.
+              expr: >-
+                disk_group_bytes / on(group) lifekit:group_disk_budget_bytes
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [1]}
+        noDataState: OK
+        execErrState: Error
+        for: 24h
+        labels:
+          severity: warning
+          notify: once
+        annotations:
+          summary: "{{ $labels.group }} has been over its disk budget for a day"
+          description: >-
+            {{ $labels.group }} holds {{ humanizePercentage $values.B.Value }} of its
+            disk budget (docs/resource-budget.md "Disk budgets") for a day. `docker system df -v`
+            shows volume sizes, and the Box dashboard's "Disk by owner" panel shows
+            where the rest of the disk is. This message is sent once, when the breach starts,
+            and once when it ends.
+
+      - uid: disk-fills-within-14-days
+        title: the disk will fill within 14 days
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Free space on / extrapolated 14 days ahead from the past week's
+              # trend (a least-squares line through the 7 days of samples). The
+              # 85%-used rule says the disk is nearly full now; this says when it
+              # will be. Below zero means the line crosses empty inside 14 days.
+              expr: >-
+                predict_linear(node_filesystem_avail_bytes{mountpoint="/"}[7d], 14 * 86400)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: lt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 6h
+        labels:
+          severity: warning
+        annotations:
+          summary: "the root filesystem would fill within 14 days at the past week's pace"
+          description: >-
+            At the pace of the past 7 days the root filesystem has no free space left 14
+            days from now (`predict_linear` over node_filesystem_avail_bytes for /). `df -h /`,
+            then the Box dashboard's "Disk by owner" panel for what holds it (Docker build
+            cache, images, volumes, home folders, /srv, /tmp). The 85%-used rule
+            ("root filesystem is low on free space") is the later line.
 
   - orgId: 1
     name: notify-relay-deadman
