@@ -180,9 +180,3 @@ RUN mkdir /usr/lib/lifekit-gh \
 COPY --chmod=0755 gh-app-token.sh /usr/bin/gh
 USER node
 RUN gh --version | grep -q '^gh version'
-
-# Keep label for scripts/docker-prune-policy.sh: deploy.sh retags the image that
-# ran the previous version as lifekit-openclaw:prev, and `docker image prune
-# -a` would delete it (no container uses it). Metadata only, so no layer
-# re-runs; the value is the one in scripts/docker-prune-policy.sh.
-LABEL lifekit.keep="rollback"

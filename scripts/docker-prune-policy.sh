@@ -43,19 +43,19 @@
 #
 # Rollback images: `image prune -a` removes every image no container uses,
 # which includes lifekit-openclaw:prev (the one-rollback rule) once it is
-# older than the age floor. The gateway Dockerfile stamps the keep label on
-# the image, so the `label!=` filter skips it and any image that carries the
-# label. :prev is a retag of the image that ran the previous version, so it
-# carries the label only once that image was built from a Dockerfile that has
-# it. An unlabelled *:prev is therefore refused: the image prune is skipped,
-# the builder and volume prunes still run, and the unit fails so the journal
-# says why.
+# older than the age floor. The deploy adds the keep label when it makes
+# :prev (openclaw_tag_prev, scripts/lib/deploy-common.sh), so the `label!=`
+# filter skips it; no other image gets the label, so a gateway image under
+# any other tag ages out like any other image. An unlabelled *:prev is
+# refused: the image prune is skipped, the builder and volume prunes still
+# run, and the unit fails so the journal says why (docs/runbook.md "Rollback
+# images" has the fix).
 #
-# The label is on every image built from the gateway Dockerfile, so the
-# filter also skips the untagged image a gateway rebuild leaves behind. After
-# the image prune, `docker rmi` removes each image that carries the label, has
-# no tag, is older than the age floor and that no container (running or
-# stopped) uses. A tagged image, :prev included, is never a candidate.
+# The filter also skips an image that carries the label but lost its tag,
+# such as an old :prev the deploy could not remove. After the image prune,
+# `docker rmi` removes each such image that is older than the age floor and
+# that no container (running or stopped) uses. A tagged image, :prev
+# included, is never a candidate.
 #
 # Modes:
 #   (default)  write the prune copy and units, enable the timer (root;

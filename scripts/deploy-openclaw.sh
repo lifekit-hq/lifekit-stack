@@ -377,11 +377,11 @@ openclaw_phase_build() {
 # re-tags lifekit-openclaw:local to the new image, and from then on the old
 # image - which the running gateway still uses - is gone for `docker tag`
 # ("No such image: sha256:...", the 2026-10-07 deploy of #280). A pin tag
-# keeps it addressable across the build; on a version change it becomes
-# :prev below, and it is removed on every deploy either way. The container's
-# own image reference is the source, not :local: :local can already point
-# at a build the gateway is not running (an earlier deploy that built and
-# then died).
+# keeps it addressable across the build; on a version change :prev is built
+# from it below, and every deploy removes it once no container uses it. The
+# container's own image reference is the source, not :local: :local can
+# already point at a build the gateway is not running (an earlier deploy that
+# built and then died).
 OPENCLAW_PIN_TAG="lifekit-openclaw:pin"
 docker rmi "${OPENCLAW_PIN_TAG}" >/dev/null 2>&1 || true
 PIN_ID=""
@@ -442,10 +442,15 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
     say "running image not pinnable; keeping existing :prev (OpenClaw ${PREV_VER}) as the rollback image"
   else
     OLD_PREV_IMAGE="$(docker images -q lifekit-openclaw:prev 2>/dev/null || true)"
-    say "tagging running image ${PIN_ID} as :prev"
-    docker tag "${OPENCLAW_PIN_TAG}" lifekit-openclaw:prev
+    say "keeping running image ${PIN_ID} as :prev, with the rollback keep label"
+    if ! openclaw_tag_prev "${OPENCLAW_PIN_TAG}"; then
+      echo "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: could not build lifekit-openclaw:prev from the running image ${PIN_ID} (output above). Refusing to replace the gateway without a rollback image; the gateway was not touched." >&2
+      exit 1
+    fi
+    # :prev is built from the pin, so the pin is the running image's last tag:
+    # docker keeps it while the gateway uses it, and the next deploy removes it.
     docker rmi "${OPENCLAW_PIN_TAG}" >/dev/null 2>&1 || true
-    if [[ -n "${OLD_PREV_IMAGE}" && "${OLD_PREV_IMAGE}" != "${PIN_ID}" ]]; then
+    if [[ -n "${OLD_PREV_IMAGE}" && "${OLD_PREV_IMAGE}" != "$(docker images -q lifekit-openclaw:prev 2>/dev/null)" ]]; then
       OLD_PREV_TAGS="$(docker inspect --format '{{json .RepoTags}}' "${OLD_PREV_IMAGE}" 2>/dev/null || echo '[]')"
       OLD_PREV_IN_USE="$(docker ps -a -q --filter "ancestor=${OLD_PREV_IMAGE}" 2>/dev/null || true)"
       if [[ "${OLD_PREV_TAGS}" == "[]" && -z "${OLD_PREV_IN_USE}" ]]; then

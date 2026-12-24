@@ -157,6 +157,20 @@ openclaw_wait_gateway_ready() {
   return 1
 }
 
+# Makes the image tag $1 names lifekit-openclaw:prev, carrying the keep label
+# scripts/docker-prune-policy.sh skips (the value is the one there);
+# deploy-openclaw.sh calls it on a version change. The label marks the
+# rollback role, so it goes on here and not in the gateway Dockerfile, where
+# every build would carry it and no other gateway tag would ever age out. An
+# image's labels cannot change, so this builds a new image from $1 with only
+# the label added: the same layers, the same config otherwise. BuildKit takes
+# FROM by name only, and finds a local-only name in the image store without a
+# pull.
+openclaw_tag_prev() {
+  printf 'FROM %s\nLABEL lifekit.keep=rollback\n' "$1" |
+    docker build -q -t lifekit-openclaw:prev - >/dev/null
+}
+
 # The org identity provider (Logto + its Postgres) is compose project
 # `identity` (compose/identity/), brought up by deploy.sh once its secret is
 # in ENV_FILE. Same one-place rule as openclaw_compose.
