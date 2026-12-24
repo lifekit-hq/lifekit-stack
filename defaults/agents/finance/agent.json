@@ -14,7 +14,8 @@
           ],
           "agentToAgent": { "send": ["kit"] },
           "exec": { "mode": "ask" },
-          "fs": { "workspaceOnly": true }
+          "fs": { "workspaceOnly": true },
+          "deny": ["google-workspace__manage_event"]
         }
       }
     }

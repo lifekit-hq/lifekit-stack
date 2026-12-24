@@ -72,8 +72,9 @@ write tools the Gmail `send` and Calendar `full` levels pull in: `draft_gmail_me
 at `drive:readonly`. The block-by-name list wins over the permission list, so the
 only tools that write anywhere are `send_gmail_message` and `manage_event`.
 Kit's connector is read-only for Drive on purpose: every Drive write is the fleet
-connector's (below). This is the guard that binds: per-agent tool allow and deny
-lists are not enforced under the claude-cli runtime. `TOOLS` stays an empty
+connector's (below). This is the guard that binds for every agent: per-agent tool
+allow and deny lists are proven under the claude-cli runtime only where a canary
+runs a real turn (the reader's cap, and every agent's calendar writer deny). `TOOLS` stays an empty
 literal: a non-empty value puts `--tools` on the start command and the server
 then ignores permissions (full mode); `WORKSPACE_MCP_TOOLS` is no longer read.
 Every call is logged and send pings the owner through the `agent-mail-sent`
@@ -87,12 +88,14 @@ owner's yes (a digest entry for mail, or their own ask) and the Add tap, and onl
 "Appointments"), and the `agent-calendar-write` alert
 (`.../alerting/rules-agent-calendar.yml`) pages on every action, matching the line
 each one logs (`create_event`, `modify_event`, `delete_event`, `rsvp_event`; the
-pinned image logs no `manage_event` line). The write reaches every gateway agent
-that has this connector except the reader. As with Gmail send, the mail-gate plugin
+pinned image logs no `manage_event` line). Only Kit holds the write: the entry of
+every other gateway agent denies `google-workspace__manage_event` (the reader's
+allow-list cap does not grant it), and `scripts/calendar-deny-canary/run.sh` proves
+on a real turn that each of them is refused it (`docs/runbook.md`, "Calendar writer
+deny"). As with Gmail send, the mail-gate plugin
 holds every `manage_event` call for the owner's tap: only a
 create without attendees passes, after the owner's Add tap on a question naming the
-title and time (`docs/runbook.md`, "Mail gate"). Kit's contract, and a rule line in
-Learnclaw's and career's, still say the write is Kit's alone.
+title and time (`docs/runbook.md`, "Mail gate").
 To change the surface, change the literals in `compose/openclaw/docker-compose.yml`
 in a reviewed PR. When upstream ships `WORKSPACE_ALLOWED_RECIPIENTS`
 ([taylorwilsdon/google_workspace_mcp#1078](https://github.com/taylorwilsdon/google_workspace_mcp/pull/1078),

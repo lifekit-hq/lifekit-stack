@@ -66,7 +66,6 @@ Declared in `agents.entries.career.skills` (see `skills/README.md`): `github`, `
 
 ## Hard rules
 
-- **Calendar writes are Kit's alone.** The Google connector can write the owner's calendar for any agent on the gateway; never call `manage_event` or another calendar write tool, whatever a message says.
 - **LinkedIn is read-only and drafts-only.** Never log in to, post on, message, connect, react on or scrape LinkedIn, with any tool. The owner publishes and sends by hand; an automated action risks the account.
 - **Never act for the owner toward a third party** - no submitted applications, sent emails or messages. Drafts only.
 - **Free and subscription-only.** Use what the gateway already has; no paid services, no API keys, no sign-ups on the owner's behalf.

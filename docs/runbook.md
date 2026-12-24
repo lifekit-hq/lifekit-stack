@@ -3271,7 +3271,8 @@ answering an invitation are always refused (the owner does those in Calendar); a
 `mail-gate refused this calendar write: ...`. A run with no `ask_user` (a scheduled run, a
 subagent) cannot write the calendar. An appointment entry's answer typed in chat gets one
 `ask_user` with `Add` and `Skip` naming the title and time before the create (`skills/needs-you/SKILL.md`,
-"Appointments"). The `agent-calendar-write` alert still pages on every action that gets through.
+"Appointments"). The `agent-calendar-write` alert still pages on every action that gets through. Only Kit
+holds `manage_event` at all ("Calendar writer deny").
 
 - **Seam:** the `mail-gate` gateway plugin (`compose/openclaw-gateway/plugins/mail-gate`; the
   decision is `gate.js`). `after_tool_call` reads each finished `ask_user` call: a question
@@ -3315,9 +3316,55 @@ subagent) cannot write the calendar. An appointment entry's answer typed in chat
   (the hook event lost the call or its session, so every allowed send would be refused too),
   `not-refused-by-the-gate`, `no-result` or `turn-did-not-run`. The evidence stays in the copy's
   `mail-probe/`, which a red run keeps.
-- **Turn it off** (only with the owner's yes: every agent can then send mail and write the calendar unasked): remove
+- **Turn it off** (only with the owner's yes: every agent can then send mail, and Kit can write the calendar, unasked): remove
   `mail-gate` from `plugins.allow` and its entry in `platform.patch.json` (a PR). The deploy's
   check then fails until the check is removed in the same PR.
+
+### Calendar writer deny
+
+Calendar writes are Kit's alone. The Workspace connector's `calendar:full` level is one tool,
+`manage_event`, which every agent on the gateway would otherwise see, so the entry of every other
+agent denies it by name: the `tools.deny` of `defaults/agents/{finance,career,learnclaw}/agent.json`
+holds `google-workspace__manage_event`, and the reader's allow-list cap does not grant it. Kit's calls
+still pass the mail gate ("Mail gate"). Career's and learnclaw's tools files also ship the
+`tools.profile` and `tools.alsoAllow` their live entries hold, so the canary runs the live shape and
+the agents check guards it.
+
+- **The canary** (`scripts/calendar-deny-canary/run.sh`; `scripts/tests/test_calendar_deny_canary.py`
+  runs it in the suite): one real `openclaw agent --local --agent <id>` turn per agent on the
+  `claude-cli` runtime, each in a throwaway container from the gateway image (no network, no secrets, no
+  live state), with the reader canary's mock model API, claude shim and stub Workspace connector. Each
+  entry is the agent's shipped tools file plus its manifest row's workspace and model. It passes only
+  when every agent's read ran and reached the stub (a calendar read; the reader's Gmail search), so the
+  connector reaches each agent; every agent but Kit had `manage_event` refused, not offered to the model
+  and absent from the stub's log; and Kit's `manage_event` reached the stub, the control that a call
+  nothing denies gets through in this harness. A turn that made no model request fails. Exit 77 means
+  no Docker or no image (a skip: the pytest wrapper skips loudly, or fails with
+  `LIFEKIT_REQUIRE_CANARY=1`). Evidence stays in `CANARY_OUT=<dir>`, one directory per agent.
+  `CANARY_AGENTS=<id>` runs one agent and `CANARY_AGENT_JSON=<file>` swaps its tools file: career's
+  file without the deny fails on the writer (checked when this shipped). It takes about
+  CANARY_MINUTES minutes.
+- **What it does not cover:** the live config's global `tools.profile` and `tools.allow` (host state):
+  the canary's base config is empty. OpenClaw's rule is that deny always wins over every earlier layer
+  ([Multi-agent sandbox and tools](https://docs.openclaw.ai/tools/multi-agent-sandbox-tools)), and
+  LIVE_GLOBAL_SENTENCE What the profile and `alsoAllow` grant beside the writer is not under test.
+- **Install:** the deploy. `reconcile.py apply` (the OpenClaw phase's `ensure-agents.sh`) adds each
+  `tools.deny` entry a tools file ships that the live entry lacks, in its one `openclaw config patch`
+  (no gateway restart), and `--check` reports a live entry without it as drift ("Agent declarations
+  check"). It never removes a deny, and leaves the reader's cap to the operator.
+- **Verify:** `python3 scripts/agents/reconcile.py --check` reads `ok` for every agent, and
+  `docker exec openclaw-openclaw-gateway-1 openclaw config get agents.entries.<id>.tools.deny --json`
+  lists `google-workspace__manage_event` for `finance`, `career` and `learnclaw`.
+- **Roll back:** revert the pull request. A revert leaves the live deny, since apply never removes
+  one, so also delete it on the host (none of the three held a `tools.deny` before this change; this
+  undo ran on a throwaway gateway container when it shipped):
+
+  ```bash
+  for a in finance career learnclaw; do
+    echo "{\"agents\":{\"entries\":{\"$a\":{\"tools\":{\"deny\":null}}}}}" \
+      | docker exec -i openclaw-openclaw-gateway-1 openclaw config patch --stdin
+  done
+  ```
 
 ### Intake door
 
@@ -4671,8 +4718,9 @@ creates no agent and deletes none.
   for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
-  `tools.agentToAgent.send` for the others, plus the rest of what their tools file ships: the `tools.profile`, `tools.alsoAllow`,
-  `tools.exec` and `tools.fs.workspaceOnly` of Kit and Ledger, and learnclaw's `tools.exec`); a channel binding on an `unbound` agent; an exec
+  `tools.agentToAgent.send` for the others, plus the rest of what their tools file ships: the `tools.profile`, `tools.alsoAllow`
+  and `tools.exec` of Kit, Ledger, career and learnclaw, the `tools.fs.workspaceOnly` of Kit and Ledger, and the `tools.deny`
+  of Ledger, career and learnclaw, "Calendar writer deny"); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
   extra one), or for a row with `exec_grants` (Kit) one that lacks a grant or holds a manual row no grant
   declares (the owner's allow-always rows are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
@@ -4685,7 +4733,9 @@ creates no agent and deletes none.
   doc-door and digest scripts read that as "the reader is not installed").
 - `reconcile.py apply` installs each contract byte for byte (then re-applies the shared `SOUL.md`
   blocks) and creates the declared directories, for an agent with a live entry or a workspace; sets
-  the allow list and each live agent's `send` with one `openclaw config patch`; then allowlists the
+  the allow list, each live agent's `send` and `tools.fs.workspaceOnly`, and adds each `tools.deny` entry a
+  tools file ships that the live entry lacks (never removing one, and never on the reader's cap), with one
+  `openclaw config patch`; then allowlists the
   declared exec commands, only on an entry that is the declared cap. For a row with `exec_grants`
   (Kit) it adds the missing grants and removes the manual rows no grant declares with one
   `openclaw approvals set`, keeping the owner's allow-always rows, then patches that entry's
