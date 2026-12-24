@@ -27,7 +27,7 @@
 # Relative paths resolve from this directory (compose/wger/).
 #
 # Settings come from the host env file (scripts/lib/deploy-common.sh passes
-# --env-file); only names are here. scripts/deploy.sh brings the project up
+# --env-file); only names are here. scripts/deploy-project.sh brings the project up
 # only once WGER_SECRET_KEY and WGER_DB_PASSWORD are in it (and fails it when
 # WGER_JWT_PRIVATE_KEY / WGER_JWT_PUBLIC_KEY / WGER_POWERSYNC_STORAGE_PASSWORD
 # are not, check-wger-compose.py). An ad-hoc call:
@@ -146,7 +146,7 @@ services:
       # the service's own storage setting: the same string, one password.
       POWERSYNC_URL_PATH: ps
       PS_STORAGE_PG_URI: postgres://powersync_storage:${WGER_POWERSYNC_STORAGE_PASSWORD:-}@db:5432/wger
-      # The public URL (https://<host>.<tailnet>.ts.net:8480). deploy.sh
+      # The public URL (https://<host>.<tailnet>.ts.net:8480). deploy-project.sh
       # derives it from the tailnet name unless WGER_SITE_URL is set.
       SITE_URL: ${WGER_SITE_URL:-}
       CSRF_TRUSTED_ORIGINS: ${WGER_SITE_URL:-}
@@ -334,7 +334,7 @@ networks:
   backend:
     internal: true
   # nginx <-> the OpenClaw gateway only. External and internal (no route off the
-  # box): scripts/deploy.sh creates it (wger_gateway_network_ensure) before either
+  # box): scripts/deploy.sh and scripts/deploy-project.sh create it (wger_gateway_network_ensure) before either
   # project's `up`, and compose/openclaw/docker-compose.yml declares it too.
   wger-gateway:
     external: true

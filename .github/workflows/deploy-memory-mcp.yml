@@ -1,0 +1,27 @@
+name: Deploy memory-mcp
+
+# Deploys memory-mcp, the chat apps' connector
+# on the VPS, apart from the platform: scripts/deploy-project.sh memory-mcp, through the
+# reusable deploy-project.yml. Its own workflow and concurrency group, so a
+# failure here is only this run (docs/runbook.md "Per-project deploys").
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy memory-mcp
+    # actions: write is for the reusable workflow's superseded-run cancel.
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/deploy-project.yml
+    with:
+      project: memory-mcp
+      workflow: deploy-memory-mcp.yml

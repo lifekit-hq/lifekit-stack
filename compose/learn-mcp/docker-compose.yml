@@ -3,7 +3,7 @@
 # (the study coach's connector)"). Two tools: `learning_context` (read) and
 # `record_artefact` (one row through skills/learning-record/record.py).
 #
-# OFF until its token is placed: scripts/deploy.sh brings this project up only
+# OFF until its token is placed: scripts/deploy-project.sh brings this project up only
 # once LEARN_MCP_TOKEN is in the env file, and warns and skips otherwise (the
 # study-door precedent), so merging this file starts nothing. The token is
 # generated on the server by scripts/learn-mcp/token.sh, never typed here.

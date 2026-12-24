@@ -10,6 +10,9 @@
 #       actual top-level `services:` key count (soft check — warning only
 #       when the pattern is absent).
 #
+#   (c) every project that deploys on its own (scripts/lib/deployed-projects.json,
+#       "deploys") is named, in backticks, in the README's `## Services` intro.
+#
 # Exits 0 on agreement, 1 with a human-readable message otherwise.
 #
 # Pure mechanism — no LLM. Do NOT generalize this script. See
@@ -149,5 +152,14 @@ if [ "$readme_count" -ne "$compose_count" ]; then
   echo "$msg" >&2
   fail=1
 fi
+
+# (c) README names every separately deployed project.
+services_intro="$(awk '/^## Services[[:space:]]*$/ { in_svc = 1; next } in_svc && /^(\| |## )/ { exit } in_svc { print }' "$readme_file")"
+for project in $(python3 "${repo_root}/scripts/lib/deployed_projects.py" deploys); do
+  if ! grep -qF "\`${project}\`" <<<"$services_intro"; then
+    echo "doc-drift: README's Services intro does not name the separately deployed project \`${project}\`" >&2
+    fail=1
+  fi
+done
 
 exit "$fail"

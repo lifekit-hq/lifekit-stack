@@ -5024,6 +5024,64 @@ starting, and a deploy ends red. A manual run on the box takes the lock too.
   (`fuser` is in Debian's `psmisc` package). The lock ends when its holder exits,
   so there is no file to delete after a crash.
 
+## Per-project deploys
+
+wger, learn-mcp, memory-mcp and reminder-bot each deploy through their own
+workflow, so a failure turns only that project's run red and never the platform's
+(`deploy.yml`, which deploys the platform, identity and edge).
+
+- `scripts/deploy-project.sh <project>` is the one entry. In order: the host
+  lock, the pull to `DEPLOY_REF` and a re-exec, the shared networks the project
+  declares external, the compose label check (`platform-contract.py --static`;
+  wger adds `check-wger-compose.py`), the project's `up` with the recreate
+  helpers of `scripts/lib/deploy-common.sh`, then its own checks: wger, PowerSync
+  through nginx and the health-page copies; learn-mcp, its Prometheus targets
+  file and the contract check of its running containers (retried once after the
+  targets refresh); memory-mcp, its targets file; reminder-bot, the hand-built
+  image of `scripts/reminder-bot/build-image.sh`. A project whose token is not
+  rendered is skipped with a warning, as before.
+- Which compose file and which repo paths belong to a project is the `deploys`
+  object of `scripts/lib/deployed-projects.json`, read by
+  `scripts/lib/deployed_projects.py` (`compose-file <project>`, `files
+  <project>`). Every project also redeploys when `deploy_common_files` change.
+  learn-mcp lists `skills/learning-record` and `compose/mcp-gate`, memory-mcp
+  lists `compose/mcp-gate`, reminder-bot lists `scripts/reminder-bot` (a PIN
+  bump deploys it). memory-mcp has a `deploys` entry but no budget row, so it is
+  not in `projects` yet.
+- `.github/workflows/deploy-<project>.yml` is a thin caller of the reusable
+  `deploy-project.yml`, one concurrency group per project (`deploy-<project>`).
+  After CI passes on `main`, a GitHub-hosted job runs
+  `scripts/deploy-project-changed.sh`: it diffs the project's files between
+  HEAD and the commit of that workflow's last green run, and only a change
+  starts the lifekit-vps job. No green run, a last green commit that is not an
+  ancestor, or an unreadable diff deploys. `workflow_dispatch` (and a dispatched
+  CI run) always deploys. Run one by hand: `gh workflow run deploy-wger.yml`.
+- A run that finds a newer run queued behind it skips the deploy and cancels
+  itself, so it is never green: a green run is what the next diff starts from,
+  and this one's commit was not deployed. A failed run stays red for the same
+  reason, so its change is inside the next diff.
+- The log masking is the platform's (`deploy.yml`, "Deploy log masking"); the
+  mask rules are identical, and `test_deploy_project_workflows.py` fails when
+  they differ.
+- One host lock, `deploy.lock` in `/var/lib/lifekit` (`flock`, held on fd 9),
+  keeps `deploy.sh` and every `deploy-project.sh` from overlapping on the one
+  checkout. A script waits up to `LIFEKIT_DEPLOY_LOCK_WAIT` seconds (default
+  3600) and then fails without changing anything.
+- Each project keeps `/var/lib/lifekit/deploy-state-<project>.json`
+  (`scripts/lib/deploy-state.sh`), so one project's failure never overwrites
+  another's record; the platform's stays `deploy-state.json`. Only that one has
+  host steps.
+- The shared networks stay created by every script that needs them:
+  `deploy.sh` makes `lifekit-shared`, `wger-gateway`, `openclaw-ingress` and
+  `identity-oidc`; `deploy-project.sh` makes the ones its project declares
+  external.
+- First deploy after this split: the workflows run the script already on the
+  box, so until the platform deploy of the merge has put `deploy-project.sh` in
+  `/srv/lifekit-stack` a project run fails with a missing file. Dispatch it
+  again once `deploy.yml` is green.
+- The host lock covers scripts, not hand work: `docker compose` by hand while a
+  deploy runs is still yours to time.
+
 ## Deploy log masking
 
 This repository is public, so the Deploy to VPS job log is too. The Deploy step of
@@ -5041,7 +5099,8 @@ To see a real value, run the command that printed it on the VPS, for example
 `docker exec openclaw-openclaw-gateway-1 openclaw secrets audit --allow-exec`;
 a manual `bash scripts/deploy.sh` there prints unmasked, to your own terminal.
 A new kind of identifier in deploy output gets its own `-e` rule in that step
-and a case in `scripts/tests/test_ci_deploy_log_mask.py`.
+and a case in `scripts/tests/test_ci_deploy_log_mask.py`, and the same rule in
+`.github/workflows/deploy-project.yml` (see "Per-project deploys").
 
 ## Recurring openclaw CLI calls (idle CPU)
 
@@ -8215,9 +8274,10 @@ bash scripts/reminder-bot/build-image.sh --check    # exit 1 if the tag is absen
 
 **Build before the merge that adds or bumps the pin**, then deploy. A pin bump
 is a PR that edits `PIN`; the new tag is a different image, so the old one stays
-for rollback until a prune. `deploy.sh` runs the `--check` before it brings the
+for rollback until a prune. `deploy-project.sh reminder-bot` runs the `--check` before it brings the
 project up: with the image absent it prints a red failure naming the build
-command, leaves the other projects as they were, and goes red at the end. It
+command, leaves the other projects as they were, and turns only the
+reminder-bot run red. It
 skips the project with a yellow warning while `REMINDER_BOT_TOKEN` is not yet in
 the rendered env file (`docs/secrets.md`).
 
@@ -8267,7 +8327,7 @@ declared the same way and recreate only their own service.
 **Setup.** The secrets (`WGER_SECRET_KEY`, `WGER_DB_PASSWORD`, the sign-in pair below and the PowerSync storage password, "PowerSync" below) are keys in the master
 file with inventory rows in `docs/secrets.md`, so the next deploy renders them into the
 env file and brings the project up; until `WGER_SECRET_KEY` and `WGER_DB_PASSWORD` are
-present `deploy.sh` prints a warning and skips it. Values never in git. To rotate one, set a fresh value and redeploy (the
+present `deploy-project.sh wger` prints a warning and skips it. Values never in git. To rotate one, set a fresh value and redeploy (the
 database password also needs the role changed, see the inventory row):
 
 Mint each with a `bring` whose source runs `openssl rand -hex 32`
@@ -8462,7 +8522,7 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
   browser and phone use `https://<host>.<tailnet>.ts.net:8480`, the tailnet-only Tailscale
   Serve front (above); that URL is not reachable from inside the gateway container (checked
   2026-11-23: connection refused). So the external network `wger-gateway` (internal, no
-  route off the box; `scripts/deploy.sh` creates it before either project's `up`) carries
+  route off the box; `scripts/deploy.sh` and `scripts/deploy-project.sh wger` create it before either project's `up`) carries
   the call: `compose/wger/docker-compose.yml` puts nginx on it and
   `compose/openclaw/docker-compose.yml` puts the gateway on it, and nothing else joins it.
   No new published port, wger stays tailnet-only; `web`, `db` and `cache` stay on their own
@@ -8656,7 +8716,7 @@ source IP, method, status, and the JSON-RPC method and tool name. A successful
 are never logged.
 
 **Off until the token exists.** Merging changes nothing for the service:
-`deploy.sh` brings the project up only once `LEARN_MCP_TOKEN` is non-empty in
+`deploy-project.sh learn-mcp` brings the project up only once `LEARN_MCP_TOKEN` is non-empty in
 the rendered env file, and warns and skips otherwise. Its Prometheus targets
 file is rendered only while it runs, so an absent service fires no
 target-down. The edge's entrypoint goes live on the
@@ -8786,7 +8846,7 @@ the bearer, with no Funnel in between. The note leaves over SSH with the key in
 `/srv/lifekit-secrets/mcp-relay` (mounted read-only at `/run/lifekit/mcp-relay`)
 to the root-owned kit-relay forced command.
 
-**Off until the token and the relay key exist.** `deploy.sh` brings the project
+**Off until the token and the relay key exist.** `deploy-project.sh memory-mcp` brings the project
 up only when `MEMORY_MCP_TOKEN` is in the env file and
 `scripts/mcp-relay/install-mcp-relay.sh --check` passes; otherwise it warns and
 skips, and no deploy goes red. The Prometheus targets file is rendered only

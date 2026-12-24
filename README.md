@@ -58,7 +58,7 @@ Every merge to `main` deploys through the `deploy` job on the host's self-hosted
 
 ## Services
 
-Compose project `compose` ([`compose/docker-compose.yml`](./compose/docker-compose.yml)) defines these services. OpenClaw, identity and edge run as their own compose projects; the reference lists them.
+Compose project `compose` ([`compose/docker-compose.yml`](./compose/docker-compose.yml)) defines these services. OpenClaw, identity and edge run as their own compose projects, and so do `wger`, `learn-mcp`, `memory-mcp` and `reminder-bot`, each deployed by its own workflow so one project's failed deploy never turns another's red; the reference lists them.
 
 | Service | Role |
 | --- | --- |

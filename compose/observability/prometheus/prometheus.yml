@@ -86,7 +86,7 @@ scrape_configs:
   # learn-mcp's request and tool-call counters (platform contract). Its own
   # project, reached over lifekit-shared. file_sd, not static: the service is
   # off until its token is placed, and a static target for an absent service
-  # would fire the critical target-down alert. scripts/deploy.sh writes the
+  # would fire the critical target-down alert. scripts/deploy-project.sh writes the
   # targets file only while it is up (gitignored, rendered).
   - job_name: memory-mcp
     metrics_path: /metrics

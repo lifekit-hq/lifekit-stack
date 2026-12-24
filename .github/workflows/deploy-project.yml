@@ -1,0 +1,137 @@
+name: Deploy project
+
+# The one deploy workflow behind deploy-wger.yml, deploy-learn-mcp.yml,
+# deploy-memory-mcp.yml and deploy-reminder-bot.yml, each of which calls it
+# with its project. Each caller is its own workflow with its own concurrency
+# group, so a project that fails to deploy turns that project's run red and
+# nothing else; deploy.yml (the platform, identity and edge) never sees it.
+#
+# After CI passes on main, a GitHub-hosted job decides whether the project's
+# files changed since this workflow's last green run; only then does the
+# lifekit-vps runner deploy it. A dispatch always deploys.
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: A key of scripts/lib/deployed-projects.json "deploys"
+        type: string
+        required: true
+      workflow:
+        description: File name of the calling workflow, whose runs the diff reads
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Changed since the last green run
+    # The caller's `workflow_run` trigger filters on CI's head branch, so the
+    # release-please branch CI that Weekly Release dispatches never reaches
+    # here; CI's weekly schedule run on main must not deploy either, hence the
+    # event check. A dispatch runs on the ref it was started from: main only.
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_branch == 'main'
+      && (github.event.workflow_run.event == 'push'
+      || github.event.workflow_run.event == 'workflow_dispatch')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - name: Commit to deploy
+        id: sha
+        env:
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: echo "sha=${WORKFLOW_RUN_SHA:-${GITHUB_SHA}}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
+          fetch-depth: 0  # the last green run's commit may be any age
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ inputs.project }}
+          WORKFLOW: ${{ inputs.workflow }}
+          HEAD_SHA: ${{ steps.sha.outputs.sha }}
+          # A dispatch, or a dispatched CI run, deploys whatever it names.
+          MODE: >-
+            ${{ (github.event_name == 'workflow_dispatch'
+            || github.event.workflow_run.event == 'workflow_dispatch') && 'always' || 'auto' }}
+        run: bash scripts/deploy-project-changed.sh
+
+  deploy:
+    name: Deploy ${{ inputs.project }} to VPS
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: self-hosted
+    # gh run list (the superseded check below) reads the caller's runs.
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: deploy-${{ inputs.project }}
+      cancel-in-progress: false
+    outputs:
+      superseded: ${{ steps.superseded.outputs.skip }}
+    steps:
+      # Same rule as deploy.yml: a run queued behind this group's current one
+      # deploys a newer commit moments after, so deploying now is wasted work.
+      # GitHub reports a run blocked by the group as "queued". The run is then
+      # cancelled (job `superseded`) rather than left green: its commit was
+      # never deployed, and a green run is what the next run diffs against.
+      - name: Skip if superseded
+        id: superseded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ inputs.workflow }}
+        run: |
+          newer=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow "${WORKFLOW}" \
+            --status queued --json databaseId \
+            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID})] | length")
+          if [[ "${newer}" -gt 0 ]]; then
+            echo "Superseded by a newer queued run for main; skipping deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy
+        if: steps.superseded.outputs.skip != 'true'
+        env:
+          # The commit CI passed on (or the dispatched main), not "origin/main
+          # right now": see DEPLOY_REF in scripts/deploy.sh.
+          DEPLOY_REF: ${{ needs.changes.outputs.sha }}
+          PROJECT: ${{ inputs.project }}
+        # This repository is public, so this log is too: the same masking as
+        # deploy.yml (docs/runbook.md "Deploy log masking"). The step's default
+        # shell has no pipefail, without which a failed deploy would end green.
+        run: |
+          set -o pipefail
+          cd /srv/lifekit-stack
+          bash scripts/deploy-project.sh "${PROJECT}" 2>&1 | sed -u -E \
+            -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/<email>/g' \
+            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g'
+
+  superseded:
+    name: Cancel a superseded run
+    needs: deploy
+    if: needs.deploy.outputs.superseded == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}"

@@ -1,0 +1,27 @@
+name: Deploy wger
+
+# Deploys the workout manager (wger, nginx, Postgres, Redis, PowerSync)
+# on the VPS, apart from the platform: scripts/deploy-project.sh wger, through the
+# reusable deploy-project.yml. Its own workflow and concurrency group, so a
+# failure here is only this run (docs/runbook.md "Per-project deploys").
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy wger
+    # actions: write is for the reusable workflow's superseded-run cancel.
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/deploy-project.yml
+    with:
+      project: wger
+      workflow: deploy-wger.yml

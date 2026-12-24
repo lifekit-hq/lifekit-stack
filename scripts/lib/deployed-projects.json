@@ -1,5 +1,5 @@
 {
-  "_comment": "The deployed projects on lifekit-vps: the one list the memory-budget recording rules (scripts/render-budget-rules.py), the long-running-container-stopped alert, the disk gauge (scripts/host-gauge/disk-by-owner.py) and the crew-limits part all read. A project joins here, in docs/resource-budget.md's tables and nowhere else. Read it through scripts/lib/deployed_projects.py.",
+  "_comment": "The deployed projects on lifekit-vps: the one list the memory-budget recording rules (scripts/render-budget-rules.py), the long-running-container-stopped alert, the disk gauge (scripts/host-gauge/disk-by-owner.py), the crew-limits part and the project deploys (scripts/deploy-project.sh) all read. A project joins `projects` in docs/resource-budget.md's tables and nowhere else. `deploys` holds what a project's own deploy needs: its compose file and the repo paths that change it; memory-mcp has a deploy but no budget row yet, so it is there only. Read it through scripts/lib/deployed_projects.py.",
   "projects": [
     {
       "project": "compose",
@@ -17,7 +17,9 @@
         "google-workspace-mcp",
         "google-workspace-mcp-fleet"
       ],
-      "stopped_ignores_services": ["openclaw-cli"],
+      "stopped_ignores_services": [
+        "openclaw-cli"
+      ],
       "srv_dirs": [
         "openclaw",
         "openclaw-config",
@@ -29,13 +31,17 @@
       "project": "finance-sentry",
       "memory_group": "finance-sentry",
       "disk_group": "finance-sentry",
-      "srv_dirs": ["finance-sentry"]
+      "srv_dirs": [
+        "finance-sentry"
+      ]
     },
     {
       "project": "dashboard",
       "memory_group": "lifekit-dashboard",
       "disk_group": "lifekit-dashboard",
-      "srv_dirs": ["dashboard"]
+      "srv_dirs": [
+        "dashboard"
+      ]
     },
     {
       "project": "backstage",
@@ -77,5 +83,58 @@
       "memory_group": "memory-mcp",
       "disk_group": "memory-mcp"
     }
-  ]
+  ],
+  "deploy_common_files": [
+    ".github/workflows/deploy-project.yml",
+    "scripts/deploy-project.sh",
+    "scripts/lib/deploy-common.sh",
+    "scripts/lib/deploy-state.sh",
+    "scripts/lib/deployed-projects.json",
+    "scripts/lib/deployed_projects.py",
+    "scripts/platform-contract.py"
+  ],
+  "deploys": {
+    "wger": {
+      "workflow": "deploy-wger.yml",
+      "compose_file": "compose/wger/docker-compose.yml",
+      "files": [
+        "compose/wger",
+        "scripts/check-wger-compose.py",
+        "scripts/check-wger-powersync.py",
+        "scripts/check-health-declarations.sh",
+        "scripts/health",
+        ".github/workflows/deploy-wger.yml"
+      ]
+    },
+    "learn-mcp": {
+      "workflow": "deploy-learn-mcp.yml",
+      "compose_file": "compose/learn-mcp/docker-compose.yml",
+      "files": [
+        "compose/learn-mcp",
+        "compose/mcp-gate",
+        "skills/learning-record",
+        "skills/leetcode-daily",
+        ".github/workflows/deploy-learn-mcp.yml"
+      ]
+    },
+    "memory-mcp": {
+      "workflow": "deploy-memory-mcp.yml",
+      "compose_file": "compose/memory-mcp/docker-compose.yml",
+      "files": [
+        "compose/memory-mcp",
+        "compose/mcp-gate",
+        "scripts/mcp-relay",
+        ".github/workflows/deploy-memory-mcp.yml"
+      ]
+    },
+    "reminder-bot": {
+      "workflow": "deploy-reminder-bot.yml",
+      "compose_file": "compose/reminder-bot/docker-compose.yml",
+      "files": [
+        "compose/reminder-bot",
+        "scripts/reminder-bot",
+        ".github/workflows/deploy-reminder-bot.yml"
+      ]
+    }
+  }
 }

@@ -19,13 +19,18 @@ python3 -m venv .venv && .venv/bin/pip install --quiet -r requirements.txt
 bash scripts/check-doc-drift.sh            # README <-> compose service-count parity
 ```
 
-Deploy is not a laptop command. Every merge to `main` deploys through the CI `deploy` job on the
-VPS self-hosted runner (`git reset --hard origin/main && bash scripts/deploy.sh` in
-`/srv/lifekit-stack`, as the `lifekit` account). The platform part always runs; the OpenClaw phases
-run on a push only when an OpenClaw path changed (`scripts/lib/openclaw-paths.sh`, runbook
-"Path-gated OpenClaw deploys"). Manual paths: `workflow_dispatch` on CI, or `scripts/deploy.sh` on
-the VPS, which runs everything and is idempotent. Host-level changes use the `denys` account (sudo);
-see `docs/stack-reference.md` "VPS users".
+Deploy is not a laptop command. Every merge to `main` deploys through CI workflows on the VPS
+self-hosted runner. `deploy.yml` runs `deploy.sh` (`git reset --hard` to the commit CI passed on) for
+the platform, identity and edge, as the `lifekit` account; its OpenClaw phases run on a push only when
+an OpenClaw path changed (`scripts/lib/openclaw-paths.sh`, runbook "Path-gated OpenClaw deploys").
+wger, learn-mcp, memory-mcp and reminder-bot each deploy in their own workflow
+(`deploy-<project>.yml`, one reusable `deploy-project.yml`) through `scripts/deploy-project.sh
+<project>`: a GitHub-hosted job diffs the project's files (`scripts/lib/deployed-projects.json`,
+"deploys") against that workflow's last green run, and only a change starts the VPS job, so a failure
+turns only that project's run red (runbook "Per-project deploys"). One host lock keeps the deploy
+scripts from overlapping. Manual paths: `workflow_dispatch` on a workflow (always deploys), or
+`scripts/deploy.sh` and `scripts/deploy-project.sh <project>` on the VPS, which are idempotent.
+Host-level changes use the `denys` account (sudo); see `docs/stack-reference.md` "VPS users".
 
 ## Where truth lives
 
@@ -36,7 +41,7 @@ see `docs/stack-reference.md` "VPS users".
   `deploy.sh` reload after merge. Any other service that reads a mounted config file only at start
   names it in its `lifekit.config-files` label, and the deploy recreates the service when that file changes.
 - `scripts/`: `deploy.sh` (idempotent redeploy; sources `deploy-openclaw.sh` and
-  `lib/deploy-common.sh`), `bootstrap-vps.sh`, `check-doc-drift.sh`, `host-firewall.sh` (nftables,
+  `lib/deploy-common.sh`), `deploy-project.sh` (one project's deploy, same library), `bootstrap-vps.sh`, `check-doc-drift.sh`, `host-firewall.sh` (nftables,
   runbook "Host firewall (nftables)"), `docker-builder-gc.sh` and `tmp-scratch-policy.sh` (both need
   an operator step, see the runbook), `memory-audit/`, `quota-share/` (read-only report; see its
   README), `identity/` (scripted Logto admin), `ledger-persona/`.

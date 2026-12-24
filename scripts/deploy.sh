@@ -95,10 +95,7 @@ deploy_lock_acquire
 # the remote's default branch, for running this directly on the VPS.
 
 say "git pull"
-STACK_DEFAULT="$(git remote show origin | sed -n 's/.*HEAD branch: //p' | head -1)"
-STACK_DEFAULT="${STACK_DEFAULT:-main}"
-git fetch -q origin "${STACK_DEFAULT}"
-git reset -q --hard "${DEPLOY_REF:-origin/${STACK_DEFAULT}}"
+deploy_pull_ref
 
 # The `main` wrapper above stops THIS run from corrupting on the hard-reset,
 # but it was still parsed from whatever revision was on disk when the caller
@@ -300,22 +297,8 @@ identity_compose config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
 edge_compose config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
-reminder_bot_compose config --format json \
-  | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
-wger_compose config --format json \
-  | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
-# Pinned images, persistent database and media, loopback-only ports; and, once
-# wger is meant to be up (its signing key is rendered), its secrets all set
-# (the JWT pair and the PowerSync storage password among them).
-WGER_CHECK_ARGS=()
-if grep -qE '^[[:space:]]*WGER_SECRET_KEY=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}" 2>/dev/null; then
-  WGER_CHECK_ARGS=(--require-secrets)
-fi
-wger_compose config --format json | python3 "${REPO_DIR}/scripts/check-wger-compose.py" "${WGER_CHECK_ARGS[@]}" -
-learn_mcp_compose config --format json \
-  | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
-memory_mcp_compose config --format json \
-  | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
+# wger, learn-mcp, memory-mcp and reminder-bot declare theirs in their own deploy
+# (scripts/deploy-project.sh), so a broken one never stops this one.
 
 # ─── Build + start ───────────────────────────────────────────────────────────
 
@@ -447,87 +430,11 @@ else
   fi
 fi
 
-# ─── Reminder bot: compose project `reminder-bot`, up -d ────────────────────
+# ─── wger, learn-mcp, memory-mcp, reminder-bot: their own deploys ────────────
 #
-# One Telegram long-polling worker (compose/reminder-bot/, docs/runbook.md
-# "Reminder bot"). Its source repo is private and the deploy account cannot
-# read it, so the image is built by an operator (scripts/reminder-bot/
-# build-image.sh) and this step only runs the pinned local tag. Until the
-# token is rendered the project is skipped with a warning; once it is, a
-# missing image or a failed `up` queues a red failure at the end of the
-# deploy and leaves every other project as it was.
-say "reminder bot (compose project ${REMINDER_BOT_PROJECT})"
-if ! grep -qE '^[[:space:]]*REMINDER_BOT_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
-  warn "reminder-bot: REMINDER_BOT_TOKEN is not in ${ENV_FILE}; project ${REMINDER_BOT_PROJECT} not brought up (docs/runbook.md \"Reminder bot\")"
-elif ! bash "${REMINDER_BOT_BUILD}" --check; then
-  fail_later "reminder-bot: image reminder-bot:$(bash "${REMINDER_BOT_BUILD}" --tag) is not built; project ${REMINDER_BOT_PROJECT} not brought up. As the operator account: bash scripts/reminder-bot/build-image.sh, then redeploy"
-elif ! reminder_bot_compose up -d --wait --wait-timeout 120; then
-  fail_later "reminder-bot: project ${REMINDER_BOT_PROJECT} did not come up (reminder_bot_compose ps / logs reminder-bot)"
-else
-  recreate_predating_log_opts "${REMINDER_BOT_PROJECT}" reminder_bot_compose
-  recreate_on_config_change "${REMINDER_BOT_PROJECT}" reminder_bot_compose
-fi
-
-# ─── Workout manager: compose project `wger`, up -d ─────────────────────────
-#
-# wger + nginx + Postgres + Redis + the PowerSync sync service (compose/wger/,
-# docs/runbook.md "Workout manager (wger)"). Skipped with a warning until WGER_SECRET_KEY and
-# WGER_DB_PASSWORD are rendered into the env file. Publishing it on the
-# tailnet (`tailscale serve`), the exercise sync and the owner's account are
-# operator steps in the runbook; the deploy never runs them.
-say "workout manager (compose project ${WGER_PROJECT})"
-if ! grep -qE '^[[:space:]]*WGER_SECRET_KEY=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}" \
-  || ! grep -qE '^[[:space:]]*WGER_DB_PASSWORD=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
-  warn "wger: WGER_SECRET_KEY / WGER_DB_PASSWORD are not both in ${ENV_FILE}; project ${WGER_PROJECT} not brought up (docs/runbook.md \"Workout manager (wger)\")"
-else
-  WGER_SITE_URL="$(wger_site_url)"
-  if [[ -z "${WGER_SITE_URL}" ]]; then
-    fail_later "wger: site URL undecidable (no tailnet name, WGER_SITE_URL unset); project ${WGER_PROJECT} not brought up"
-  else
-    export WGER_SITE_URL
-    echo "wger: site ${WGER_SITE_URL}"
-    if wger_compose up -d --wait --wait-timeout 420; then
-      recreate_predating_log_opts "${WGER_PROJECT}" wger_compose
-      recreate_on_config_change "${WGER_PROJECT}" wger_compose
-    else
-      fail_later "wger: project ${WGER_PROJECT} did not come up healthy (wger_compose ps / logs web)"
-    fi
-    # The phone app's sync service, through nginx's /ps/ proxy: live, ready
-    # (replicating from Postgres), and wger serving the key it verifies tokens
-    # with. Readiness lags `up` on a first start, hence the wait.
-    python3 "${REPO_DIR}/scripts/check-wger-powersync.py" "http://127.0.0.1:${WGER_PORT}" --wait 120 \
-      || fail_later "wger: the PowerSync endpoint does not answer through nginx (docs/runbook.md \"Workout manager (wger)\", PowerSync; wger_compose logs powersync)"
-  fi
-fi
-
-# ─── learn-mcp: compose project `learn-mcp`, up -d ──────────────────────────
-#
-# The study coach's claude.ai connector (compose/learn-mcp/, docs/runbook.md
-# "learn-mcp (the study coach's connector)"). Skipped with a warning until
-# LEARN_MCP_TOKEN is rendered into the env file, so merging its files starts
-# nothing. While it is skipped its Prometheus targets file is removed (a
-# target for an absent service would fire target-down); once it is up the
-# file is rendered, and file_sd picks it up without a reload. Generating the
-# token is an operator step in the runbook. Its public path is declared in
-# compose/edge/funnel.json; the "public Funnel" step below checks it.
-say "learn-mcp (compose project ${LEARN_MCP_PROJECT})"
-if ! grep -qE '^[[:space:]]*LEARN_MCP_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
-  warn "learn-mcp: LEARN_MCP_TOKEN is not in ${ENV_FILE}; project ${LEARN_MCP_PROJECT} not brought up (docs/runbook.md \"learn-mcp (the study coach's connector)\")"
-  rm -f "${LEARN_MCP_TARGETS_FILE}"
-elif learn_mcp_compose up -d --build --wait --wait-timeout 120; then
-  recreate_predating_log_opts "${LEARN_MCP_PROJECT}" learn_mcp_compose
-  recreate_on_config_change "${LEARN_MCP_PROJECT}" learn_mcp_compose
-  printf '[{"targets": ["learn-mcp:8099"]}]\n' >"${LEARN_MCP_TARGETS_FILE}"
-  chmod 644 "${LEARN_MCP_TARGETS_FILE}"
-else
-  rm -f "${LEARN_MCP_TARGETS_FILE}"
-  fail_later "learn-mcp: project ${LEARN_MCP_PROJECT} did not come up healthy (learn_mcp_compose ps / logs learn-mcp)"
-fi
-
-# ─── memory-mcp: compose project `memory-mcp`, up -d ────────────────────────
-# deploy_memory_mcp (scripts/lib/deploy-common.sh) skips with a warning until its
-# token and relay key exist, so merging its files starts nothing.
-deploy_memory_mcp
+# scripts/deploy-project.sh <project>, run by one workflow each
+# (.github/workflows/deploy-<project>.yml), so a failure there is that
+# project's red run and not this one's (docs/runbook.md "Per-project deploys").
 
 # ─── OpenClaw: move out of the platform project (once), up -d ───────────────
 #
@@ -623,8 +530,8 @@ openclaw_phase smoke
 # deploy from their own repos and run this same script on their own project.
 say "platform contract: running containers"
 python3 "${REPO_DIR}/scripts/platform-contract.py" --enforce "${STACK_PROJECT}" --enforce "${OPENCLAW_PROJECT}" \
-  --enforce "${IDENTITY_PROJECT}" --enforce "${EDGE_PROJECT}" --enforce "${LEARN_MCP_PROJECT}" \
-  || fail_later "platform contract: ${STACK_PROJECT}, ${OPENCLAW_PROJECT}, ${IDENTITY_PROJECT}, ${EDGE_PROJECT} or ${LEARN_MCP_PROJECT} containers fail it (table above)"
+  --enforce "${IDENTITY_PROJECT}" --enforce "${EDGE_PROJECT}" \
+  || fail_later "platform contract: ${STACK_PROJECT}, ${OPENCLAW_PROJECT}, ${IDENTITY_PROJECT} or ${EDGE_PROJECT} containers fail it (table above)"
 
 # ─── Ledger persona: install the pinned finance-sentry persona, then check ──
 #
@@ -719,19 +626,6 @@ say "agent declarations: declared agents match live"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
   bash "${REPO_DIR}/scripts/check-agent-declarations.sh" \
   || fail_later "agent declarations: an agent does not match scripts/agents/manifest.yaml (table above); run bash scripts/ensure-agents.sh, re-apply the agent's defaults/agents/<id>/agent.json, undo a live tools.allow edit or refresh scripts/agent-canary/global-tools.json once the canaries pass (a global-tools line), or fix the manifest per docs/runbook.md \"Agent declarations check\""
-
-# ─── Health declarations: every copy of a health-page value holds it ───────
-#
-# scripts/check-health-declarations.sh runs scripts/health/reconcile.py --check
-# (writes nothing): one line per copy scripts/health/manifest.yaml declares
-# (the wger plan and routine), compared with the block on
-# the vault health page. It prints field names and the fix, never a value: this
-# log is public. A page edit triggers no deploy, so a daily timer runs the same
-# check. Drift, or a check that could not run, goes red after the rest of the
-# deploy like the checks above (docs/runbook.md, "Health declarations check").
-say "health declarations: copies of health-page values match the page"
-bash "${REPO_DIR}/scripts/check-health-declarations.sh" \
-  || fail_later "health declarations: a copy does not match the block on the vault health page (lines above); run the printed fix, or correct the block per docs/runbook.md \"Health declarations check\""
 
 # ─── Kit's vault pages: Kit sees each page's current text ────────────────────
 #

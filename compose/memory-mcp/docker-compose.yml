@@ -5,7 +5,7 @@
 # `vault_read` (knowledge pages, read-only). The vault is written only by
 # Infinitary's memory tasks, never by this service.
 #
-# OFF until its token and its relay key are placed: scripts/deploy.sh brings
+# OFF until its token and its relay key are placed: scripts/deploy-project.sh brings
 # this project up only once MEMORY_MCP_TOKEN is in the env file and
 # scripts/mcp-relay/install-mcp-relay.sh --check passes, and warns and skips
 # otherwise (the learn-mcp precedent), so merging this file starts nothing. The

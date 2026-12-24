@@ -1,0 +1,27 @@
+name: Deploy reminder-bot
+
+# Deploys the reminder bot, from its hand-built image (a PIN bump deploys it)
+# on the VPS, apart from the platform: scripts/deploy-project.sh reminder-bot, through the
+# reusable deploy-project.yml. Its own workflow and concurrency group, so a
+# failure here is only this run (docs/runbook.md "Per-project deploys").
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy reminder-bot
+    # actions: write is for the reusable workflow's superseded-run cancel.
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/deploy-project.yml
+    with:
+      project: reminder-bot
+      workflow: deploy-reminder-bot.yml

@@ -1,0 +1,27 @@
+name: Deploy learn-mcp
+
+# Deploys learn-mcp, the study coach's connector
+# on the VPS, apart from the platform: scripts/deploy-project.sh learn-mcp, through the
+# reusable deploy-project.yml. Its own workflow and concurrency group, so a
+# failure here is only this run (docs/runbook.md "Per-project deploys").
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy learn-mcp
+    # actions: write is for the reusable workflow's superseded-run cancel.
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/deploy-project.yml
+    with:
+      project: learn-mcp
+      workflow: deploy-learn-mcp.yml
