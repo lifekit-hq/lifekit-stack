@@ -56,14 +56,15 @@ def host(tmp_path):
     return run
 
 
-def test_prune_runs_image_builder_volume_with_the_keep_label_and_builder_age_floor(host):
+def test_prune_runs_image_builder_volume_with_the_age_floor_and_keep_label(host):
     result = host("--prune")
 
     assert result.returncode == 0, result.stderr
     calls = host.log.read_text().splitlines()
     assert [c for c in calls if " prune " in c] == [
         (
-            "docker image prune -af --filter label!=lifekit.keep=rollback"
+            "docker image prune -af --filter until=336h"
+            " --filter label!=lifekit.keep=rollback"
         ),
         "docker builder prune -af --filter until=336h",
         "docker volume prune -f",
@@ -201,7 +202,7 @@ def images(tmp_path):
     return go
 
 
-def test_rollback_image_survives_while_unused_unlabelled_images_go_at_any_age(images):
+def test_old_rollback_image_survives_while_old_unlabelled_image_goes(images):
     result, left, _ = images(
         [
             image("lifekit-openclaw:prev", days=30, keep=True),
@@ -215,6 +216,7 @@ def test_rollback_image_survives_while_unused_unlabelled_images_go_at_any_age(im
     assert left == [
         "lifekit-openclaw:prev",
         "lifekit-openclaw:local",
+        "fresh/thing:1",
     ]
 
 
