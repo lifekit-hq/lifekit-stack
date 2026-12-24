@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -167,6 +168,32 @@ def test_any_other_relay_exit_fails_the_unit(files, relay):
 def test_a_deploy_that_left_no_steps_sends_nothing(files, relay):
     files[0].write_text(json.dumps({**STATE, "state": "ok", "steps": []}))
     assert run(files, relay) == 0
+    assert sent(relay) == []
+
+
+def test_a_host_before_its_first_deploy_has_nothing_to_send(files, relay):
+    """Intent: the unit "exits 0 with nothing to send when
+    /var/lib/lifekit/deploy-state.json is missing", as on a host that bootstrap-vps.sh
+    set up and no deploy.sh has run on yet. Run as the unit runs it."""
+    state, stamps = files
+    state.unlink()
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(REPO / "scripts/deploy-state/host_steps_inbox.py"),
+            "--state",
+            str(state),
+            "--stamps",
+            str(stamps),
+            "--relay",
+            str(relay.wrapper),
+        ],
+        env={"HOME": relay.env["HOME"], "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (proc.returncode, proc.stderr) == (0, "")
     assert sent(relay) == []
 
 

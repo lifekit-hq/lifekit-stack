@@ -12,7 +12,8 @@ The request id names the component, the commit its install stamp holds (12 hex,
 the pass keeps no state: it sends what is pending every hour, a repeat is a
 no-op, and a step nobody ran comes again the next week. A step whose component
 was stamped after the state file was written is already installed: it is skipped
-until the next deploy rewrites the file.
+until the next deploy rewrites the file. With no state file yet (a host before
+its first deploy) there is nothing to send, and the pass exits 0.
 
 Runs hourly as the admin account (lifekit-host-steps-inbox.timer). Stdlib only.
 """
@@ -91,7 +92,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stamps", type=Path, default=STAMPS)
     parser.add_argument("--relay", default=RELAY)
     args = parser.parse_args(argv)
-    state = json.loads(args.state.read_text())
+    try:
+        state = json.loads(args.state.read_text())
+    except FileNotFoundError:
+        # A host before its first deploy: bootstrap-vps.sh enables this timer and
+        # only deploy.sh writes the file. An unreadable or malformed file still
+        # fails the unit, since that is a broken host rather than a new one.
+        print(f"no deploy state yet ({args.state}): nothing to send")
+        return 0
     year, week, _ = datetime.now(UTC).isocalendar()
     failed = False
     for rid, body in notes(state, args.stamps, f"{year}-W{week:02d}"):

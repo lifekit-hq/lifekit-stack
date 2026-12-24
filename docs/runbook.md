@@ -5767,8 +5767,10 @@ Infinitary Inbox note per pending step, in any state, through kit-relay's `deplo
 request id is `dep-<component>-<12 hex of the component's install stamp, or none>-<ISO week>`, so
 a step is one note a week until installed, and a closed app is retried the next hour (kit-relay
 exit 75; any other exit fails the unit). A step whose install stamp is newer than the file's `at`
-is skipped. The first mate files a task to run the step, or skips it when an open task already names
-the component. Nothing is installed by the sender; after merge, install kit-relay and the host
+is skipped. With no state file yet (a host `bootstrap-vps.sh` set up before its first deploy) the
+pass sends nothing and exits 0; an unreadable or malformed file still fails the unit. The first mate
+files a task to run the step, or skips it when an open task already names the component. Nothing is
+installed by the sender; after merge, install kit-relay and the host
 gauges (`install-kit-relay.sh`, `install-host-gauges.sh`) once, then
 `journalctl -u lifekit-host-steps-inbox.service -n 20` and
 `journalctl -t kit-relay | grep source=deploy`.
