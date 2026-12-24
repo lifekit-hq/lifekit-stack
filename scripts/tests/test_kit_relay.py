@@ -338,7 +338,6 @@ def test_installer_installs_only_as_root(relay):
             "exp-setup-token-expiring-0a1b2c-1797537052",
             "credential-expiry",
         ),
-        (("deploy",), "dep-oc-relay-36facf78a1b2-2026-W52", "deploy"),
     ],
 )
 def test_each_sender_notes_the_inbox_under_its_own_source(relay, sender, rid, source):
@@ -540,7 +539,6 @@ def test_the_old_home_word_is_refused_with_what_to_do_instead(relay, cmd):
         (("openclaw",), "oc-"),
         (("devclaw",), "dc-"),
         (("expiry",), "exp-"),
-        (("deploy",), "dep-"),
     ],
 )
 def test_no_key_can_decide(relay, sender, prefix):

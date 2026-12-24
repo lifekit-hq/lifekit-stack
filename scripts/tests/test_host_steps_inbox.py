@@ -34,16 +34,36 @@ STATE = {
     "commit": COMMIT,
     "at": DEPLOY_AT,
     "steps": [
-        {"component": "github-app-mint", "why": "unstamped", "kind": "host",
-         "command": "sudo bash /srv/lifekit-stack/scripts/github-app/install-github-app-mint.sh"},
-        {"component": "oc-relay", "why": "behind", "kind": "host",
-         "command": "sudo bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh"},
-        {"component": "yt-tunnel", "why": "unstamped", "kind": "host",
-         "command": "as the admin account: bash /srv/lifekit-stack/scripts/yt-tunnel/install-yt-tunnel.sh"},
-        {"component": "kit-relay", "why": "behind", "kind": "host",
-         "command": "sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh"},
-        {"component": "scout", "why": "behind", "kind": "host",
-         "command": "sudo bash /srv/lifekit-stack/scripts/scout/install-scout.sh"},
+        {
+            "component": "github-app-mint",
+            "why": "unstamped",
+            "kind": "host",
+            "command": "sudo bash /srv/lifekit-stack/scripts/github-app/install-github-app-mint.sh",
+        },
+        {
+            "component": "oc-relay",
+            "why": "behind",
+            "kind": "host",
+            "command": "sudo bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh",
+        },
+        {
+            "component": "yt-tunnel",
+            "why": "unstamped",
+            "kind": "host",
+            "command": "as the admin account: bash /srv/lifekit-stack/scripts/yt-tunnel/install-yt-tunnel.sh",
+        },
+        {
+            "component": "kit-relay",
+            "why": "behind",
+            "kind": "host",
+            "command": "sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh",
+        },
+        {
+            "component": "scout",
+            "why": "behind",
+            "kind": "host",
+            "command": "sudo bash /srv/lifekit-stack/scripts/scout/install-scout.sh",
+        },
     ],
     "failures": [],
 }
@@ -127,7 +147,9 @@ def test_each_pending_step_reaches_the_inbox_as_source_deploy_once_a_week(files,
     assert len(relay.events()) == 4  # the second pass repeated ids: no new events
 
 
-def test_a_closed_app_is_retried_next_pass_without_failing_the_unit(files, relay, capsys):
+def test_a_closed_app_is_retried_next_pass_without_failing_the_unit(
+    files, relay, capsys
+):
     relay.set_mode("closed")
     assert run(files, relay) == 0
     assert capsys.readouterr().err.count("not sent (75)") == 4
@@ -146,3 +168,12 @@ def test_a_deploy_that_left_no_steps_sends_nothing(files, relay):
     files[0].write_text(json.dumps({**STATE, "state": "ok", "steps": []}))
     assert run(files, relay) == 0
     assert sent(relay) == []
+
+
+def test_the_deploy_sender_takes_only_dep_ids_under_its_own_source(files, relay):
+    """Intent: kit-relay gains a local sender `deploy` (source deploy, ids dep-*)."""
+    wrong = relay.run("note exp-oc-relay-none-2026-W52", b"x\n", ("deploy",))
+    assert wrong.returncode == 64
+    right = relay.run("note dep-oc-relay-none-2026-W52", b"x\n", ("deploy",))
+    assert right.returncode == 0, right.stderr
+    assert relay.events()[0]["source"] == "deploy"

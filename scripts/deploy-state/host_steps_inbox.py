@@ -41,7 +41,7 @@ def stamp(stamps: Path, component: str) -> tuple[str, float | None]:
     """(commit, installed-at epoch) of a component's install stamp; ("none", None) when unusable."""
     try:
         data = json.loads((stamps / component).read_text())
-        at = datetime.fromisoformat(data["at"].replace("Z", "+00:00")).timestamp()
+        at = datetime.fromisoformat(data["at"]).timestamp()
         commit = data["commit"]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "none", None
