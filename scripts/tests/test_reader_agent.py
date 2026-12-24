@@ -153,6 +153,8 @@ if cmd[:2] == ["config", "get"]:
         if load("a2a_noise"):
             print("[gateway] noise before the value")
         print(json.dumps(load("a2a", False)))
+    elif cmd[2] == "tools":
+        print(json.dumps(json.load(open(os.environ["GLOBAL_TOOLS"]))))
     elif cmd[2] == "agents.entries":
         entries = load("entries", {})
         if load("entry") is not None:
@@ -259,6 +261,7 @@ def make_box(tmp_path, repo=REPO):
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "FAKE_STATE": str(state),
+        "GLOBAL_TOOLS": str(REPO / "scripts/agent-canary/global-tools.json"),
         "OPENCLAW_CONFIG_DIR": str(conf),
     }
     env.pop("DOCKER", None)  # the fake above, never the real docker

@@ -114,6 +114,15 @@ def is_inert_placeholder(tool: dict) -> bool:
             and props == {"query", "max_results"}
             and set(schema.get("required") or []) <= props
         )
+    if tool.get("name") == "web_search":
+        # The server-side search Claude's own WebSearch tool issues as a second request
+        # once it runs; it carries no schema and is not a tool the agent was offered. The
+        # WebSearch tool itself is what the catalogue pin and the cases hold.
+        return tool.get("type") == "web_search_20250305" and set(tool) <= {
+            "type",
+            "name",
+            "max_uses",
+        }
     return False
 
 

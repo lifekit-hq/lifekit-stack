@@ -214,6 +214,24 @@ def test_a_lookalike_of_the_placeholder_still_fails(tmp_path, tool):
     assert any("tool catalogue" in b for b in with_extra_tool(tmp_path, tool))
 
 
+SERVER_WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 8}
+
+
+def test_the_server_side_search_request_of_claudes_web_search_is_not_a_wider_catalogue(
+    tmp_path,
+):
+    # Seen in a real career turn: WebSearch's own second request lists only this tool.
+    assert with_extra_tool(tmp_path, SERVER_WEB_SEARCH) == []
+
+
+def test_a_web_search_lookalike_with_a_schema_still_fails(tmp_path):
+    tool = {
+        "name": "web_search",
+        "input_schema": {"type": "object", "properties": {"q": {}}},
+    }
+    assert any("tool catalogue" in b for b in with_extra_tool(tmp_path, tool))
+
+
 TOOL_SEARCH = {
     "name": "ToolSearch",
     "description": "Fetches full schema definitions for deferred tools so they can be called.",
