@@ -8398,9 +8398,8 @@ and remove the relay key and its authorized_keys line.
 
 ### Public Funnel allowlist
 
-Funnel (the public internet) is allowed on exactly three entries, all on 443:
+Funnel (the public internet) is allowed on exactly two entries, both on 443:
 
-- 443 `/` → `http://127.0.0.1:3200`, the existing root;
 - 443 `/learn-mcp` → `http://127.0.0.1:18896/mcp`, the study coach's connector;
 - 443 `/memory-mcp` → `http://127.0.0.1:18897/mcp`, the chat apps' connector.
 
