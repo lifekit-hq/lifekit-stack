@@ -85,10 +85,6 @@ compose/observability/grafana/provisioning/alerting/contact-points.yml
 compose/observability/grafana/provisioning/alerting/policies.yml
 compose/observability/grafana/provisioning/alerting/heartbeat.yml
 
-# devclaw per-goal checkouts (boilerplate revision 2) — one goal, one clone
-# under the project workspace; never this repo's own content.
-.goals/
-
 # Sandbox placeholder files (zero-byte stand-ins an agent sandbox recreates in
 # the worktree); never tracked.
 /.bash_profile

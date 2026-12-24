@@ -66,7 +66,7 @@ class JobsTests(unittest.TestCase):
             "-home-denys-treehouse-demo",
             "w.jsonl",
             [
-                user("see firstmate/state/demo-job.inbox now", iso(3)),
+                user("see fm-vps/state/demo-job.inbox now", iso(3)),
                 asst("w1", iso(2)),
             ],
         )
@@ -78,6 +78,19 @@ class JobsTests(unittest.TestCase):
         rows = jobs.scan_host(str(self.proj), self.cut)
         self.assertEqual(rows[("workers", "task:demo-job")], [1, 10.0])
         self.assertEqual(rows[("workers", "recurring:nightly-weekly")], [1, 10.0])
+
+    def test_retired_firstmate_inbox_path_names_no_task(self):
+        self.write(
+            "-home-denys-treehouse-demo",
+            "w.jsonl",
+            [
+                user("see firstmate/state/demo-job.inbox now", iso(3)),
+                asst("w1", iso(2)),
+            ],
+        )
+        rows = jobs.scan_host(str(self.proj), self.cut)
+        self.assertEqual(rows[("workers", "task:(no task id)")], [1, 10.0])
+        self.assertNotIn(("workers", "task:demo-job"), rows)
 
     def test_old_files_and_nomistakes_dirs_skipped(self):
         self.write("-home-denys-no-mistakes-x", "n.jsonl", [asst("n1", iso(1))])
