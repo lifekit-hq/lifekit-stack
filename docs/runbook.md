@@ -1647,7 +1647,9 @@ discovery rules, exclusions and matching in its docstring. Two checks use it:
   and the first-level entries of `/var/lib/lifekit`, `/var/lib/lifekit-*`, `~/.local/state`,
   `~/clip-data` and each firstmate home's `state/` and `data/`. It writes unmatched stores and
   stale rows to `audits/latest.md`. It runs as `lifekit`, which cannot read the admin home, so
-  those roots are listed under "Not scanned" rather than guessed.
+  those roots are listed under "Not scanned" rather than guessed. A container removed between
+  the listing and the inspect is skipped; when the inspect itself fails, rows naming a
+  container are listed as unverifiable, never as stale.
 
 The same CI job runs the actor contracts gate (`scripts/lint/actor-contracts.py`, next section):
 the data-flow lint asks that every store has a row; the contracts ask that every actor writes only
@@ -5686,9 +5688,11 @@ minutes from `lifekit-ready-gauge.timer` as the admin account and writes
 port and reads 1 for a 2xx that is not HTML. The Docker healthcheck may probe a
 different path (notify-relay's is `/health`), which is why the container rules
 alone missed a 503 `/ready`. A stopped container also fires
-`container-stopped-or-vanished`; the two resolve together. If `docker` errors
-the script exits nonzero without rewriting the file and *textfile metrics are
-stale* fires instead.
+`container-stopped-or-vanished`; the two resolve together. A container removed
+between the probe's `docker ps` and `docker inspect` is skipped like one never
+listed (`scripts/lib/docker-inspect-listed.sh`, shared by every script that
+inspects the containers it listed). Any other `docker` error makes the script exit nonzero without
+rewriting the file, and *textfile metrics are stale* fires instead.
 
 **Check after a live install:** run on the box, as the admin account:
 

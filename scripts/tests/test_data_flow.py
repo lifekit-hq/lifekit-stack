@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -415,6 +416,101 @@ def test_rows_naming_volumes_or_containers_are_unverifiable_when_docker_is_unrea
     assert "### Stale rows (0)" in text
     assert "### Rows this account cannot verify (2)" in text
     assert "docker unreachable" in text
+
+
+# Fake docker for discover_live_docker: `ps -aq` lists Grafana and a test
+# container removed since, `volume ls -q` Grafana's volume; `inspect` answers
+# as Docker 29.8.2 did on the box: the containers still there on stdout and an
+# error line per removed id, exit 1. With STATE_DIR/daemon_gone the daemon went
+# away between the listing and the inspect.
+LIVE_DOCKER = r"""#!/usr/bin/env python3
+import json, os, sys
+state = os.environ["STATE_DIR"]
+args = sys.argv[1:]
+if args[:2] == ["ps", "-aq"]:
+    print("5d2318866758\n30d12e1bdc19")
+elif args[:3] == ["volume", "ls", "-q"]:
+    print("docker_grafana_data")
+elif args[0] == "inspect" and os.path.exists(os.path.join(state, "daemon_gone")):
+    print("[]")
+    sys.exit("failed to connect to the docker API at unix:///var/run/docker.sock")
+elif args[0] == "inspect":
+    print(json.dumps(json.load(open(os.path.join(state, "grafana.json"))), indent=4))
+    if "--type" in args:
+        sys.exit("Error response from daemon: No such container: 30d12e1bdc19")
+    sys.exit("error: no such object: 30d12e1bdc19")
+"""
+
+# compose-grafana-1's name, project and mounts as `docker inspect` printed them.
+GRAFANA = {
+    "Name": "/compose-grafana-1",
+    "Config": {"Labels": {"com.docker.compose.project": "compose"}},
+    "Mounts": [
+        {
+            "Type": "bind",
+            "Source": "/srv/lifekit-stack/compose/observability/grafana/provisioning",
+            "Destination": "/etc/grafana/provisioning",
+            "Mode": "ro",
+            "RW": False,
+        },
+        {
+            "Type": "volume",
+            "Name": "docker_grafana_data",
+            "Source": "/var/lib/docker/volumes/docker_grafana_data/_data",
+            "Destination": "/var/lib/grafana",
+            "Driver": "local",
+            "Mode": "rw",
+            "RW": True,
+        },
+    ],
+}
+
+
+@pytest.fixture
+def live_docker(tmp_path, monkeypatch):
+    fake = tmp_path / "docker"
+    fake.write_text(LIVE_DOCKER)
+    fake.chmod(0o755)
+    (tmp_path / "grafana.json").write_text(json.dumps([GRAFANA]))
+    monkeypatch.setattr(df, "DOCKER", str(fake))
+    monkeypatch.setenv("STATE_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_a_container_removed_after_the_listing_leaves_the_rest_discovered(
+    live_docker,
+):
+    # The inspect's exit 1 for a container that ended after the listing read
+    # as no containers at all: no docker store was discovered.
+    notes: list[str] = []
+    stores, _, volumes, containers = df.discover_live_docker(notes)
+    assert [s.path for s in stores] == ["docker_grafana_data"]
+    assert containers == {"compose-grafana-1"}
+    assert volumes == {"docker_grafana_data"}
+    assert notes == []
+
+
+def test_rows_naming_containers_are_unverifiable_when_the_inspect_fails(live_docker):
+    (live_docker / "daemon_gone").touch()
+    notes: list[str] = []
+    stores, mounts, volumes, containers = df.discover_live_docker(notes)
+    assert containers is None
+    rows = df.parse_table(
+        map_with(["| db | `dashboard-db / dashboard` | pg | a | a | private | x |"])
+    )
+    text = df.render(
+        stores,
+        rows,
+        df.Context(mounts=mounts),
+        volumes,
+        containers,
+        notes,
+        TODAY,
+        {"stores": {}},
+    )
+    assert "### Stale rows (0)" in text
+    assert "### Rows this account cannot verify (1)" in text
+    assert "could not be inspected" in text
 
 
 def test_the_live_report_never_fails_its_caller(tmp_path):

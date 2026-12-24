@@ -8,6 +8,8 @@
 
 [[ -z "${_LIFEKIT_DEPLOY_COMMON:-}" ]] || return 0
 _LIFEKIT_DEPLOY_COMMON=1
+# shellcheck source=scripts/lib/docker-inspect-listed.sh
+source "$(dirname "${BASH_SOURCE[0]}")/docker-inspect-listed.sh"
 
 REPO_DIR="${REPO_DIR:-/srv/lifekit-stack}"
 ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
@@ -350,7 +352,7 @@ recreate_predating_log_opts() {
     --filter "label=com.docker.compose.oneoff=False" 2>/dev/null || true)"
   [[ -n "${ids}" ]] || return 0
   # shellcheck disable=SC2086 # one id per word
-  mapfile -t services < <(docker inspect ${ids} 2>/dev/null | python3 -c '
+  mapfile -t services < <(docker_inspect_listed ${ids} 2>/dev/null | python3 -c '
 import json, sys
 only = set(sys.argv[1:])
 for c in json.load(sys.stdin):
@@ -382,7 +384,8 @@ for c in json.load(sys.stdin):
 # unrelated recreate. Git rewrites a file only when its content changes, so a
 # declared file newer than the container's start is one it has not read.
 # Call after the project's `up -d`; a container `up` just made is newer than
-# every file and is left alone. A service that depends on a recreated one with
+# every file and is left alone, and one removed since the listing is skipped.
+# A service that depends on a recreated one with
 # `restart: true` is recreated with it: Compose restarts such a dependent only
 # when the same `up` includes it, which --no-deps prevents, and wger's nginx
 # resolves `web` once at start, so it would keep proxying to the removed
@@ -395,7 +398,7 @@ recreate_on_config_change() {
     --filter "label=lifekit.config-files" 2>/dev/null || true)"
   [[ -n "${ids}" ]] || return 0
   # shellcheck disable=SC2086 # one id per word
-  if ! stale="$(docker inspect ${ids} | python3 -c '
+  if ! stale="$(docker_inspect_listed ${ids} | python3 -c '
 import json, os, sys
 from datetime import datetime
 
