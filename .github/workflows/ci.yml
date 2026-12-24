@@ -191,7 +191,6 @@ jobs:
         skills/video-eval/video.py=1060
         scripts/lint/metrics-census.py=1043
         scripts/unrouted/unrouted.py=1025
-        scripts/guard/lifekit-guard.mjs=1563
 
   # Decides whether a pull request touches the decrypt check's inputs. Every
   # other event (push to main, dispatch, weekly schedule) always runs the check.

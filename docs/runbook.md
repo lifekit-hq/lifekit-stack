@@ -6019,7 +6019,7 @@ it is meant for the fresh box `bootstrap-vps.sh` sets up.
 
 ## Guard hook (production and secret files)
 
-`scripts/guard/lifekit-guard.mjs` is a Claude Code `PreToolUse` hook. Before a crewmate
+`scripts/guard/lifekit-guard.mjs` (with `lifekit-guard-shell.mjs` and `lifekit-guard-judge.mjs` beside it, each under the 1,000-line cap) is a Claude Code `PreToolUse` hook. Before a crewmate
 deletes production data, changes the host outside a deploy or reads a secret file, it
 answers `ask`, so Infinitary raises a consent card for that exact call. It never answers
 `deny` or exits 2. A read-only command prints nothing and runs with no card.
@@ -6178,7 +6178,7 @@ only under the first mate's own home. The script is one dependency-free file in 
 
 ```bash
 node scripts/guard/install.mjs --check   # reports; exit 1 when something is missing or executable
-node scripts/guard/install.mjs           # copies the hook (mode 0644), adds one PreToolUse entry
+node scripts/guard/install.mjs           # copies the hook's three files (mode 0644), adds one PreToolUse entry
 ```
 
 The installer reads `~/.claude/settings.json`, adds the entry only when absent, keeps every
@@ -6194,10 +6194,10 @@ the captain turns it on: Settings, General, Hooks, Turn on for the `lifekit-guar
 it on keeps a copy, which then runs; re-run the installer after a change to the hook and
 turn it on again.
 
-**Remove it.** Delete the `PreToolUse` group whose command is
+**Remove it.** Delete the `PreToolUse` group whose command starts
 `node ~/.claude/hooks/lifekit-guard.mjs` from `~/.claude/settings.json` (the
-`.bak-lifekit-guard` copy holds the file as it was before the install), delete
-`~/.claude/hooks/lifekit-guard.mjs`, and turn the row off in Settings, General, Hooks.
+`.bak-lifekit-guard` copy holds the file as it was before the install), delete the three
+`~/.claude/hooks/lifekit-guard*.mjs` files, and turn the row off in Settings, General, Hooks.
 
 **When the hook itself breaks** (an exception, unreadable input) it lets the call run and exits
 1 with `lifekit-guard: NOT GUARDING this call: ...`, which the crewmate reads. Fix the hook
@@ -6205,8 +6205,12 @@ when that line shows.
 
 **The PC.** Infinitary runs a hook on the computer that runs the crewmate, through
 `cmd.exe` on Windows, and a hook that cannot start stops every call there. The command is
-`node ~/.claude/hooks/lifekit-guard.mjs`: node is the only program it needs, the file
-names no shell syntax and reads home from `os.homedir()`. Infinitary has no per-computer
+`node ~/.claude/hooks/lifekit-guard.mjs ~/.claude/hooks/lifekit-guard-shell.mjs ~/.claude/hooks/lifekit-guard-judge.mjs`:
+node is the only program it needs, the files name no shell syntax and read home from `os.homedir()`.
+Infinitary keeps a copy of each file the command names, each in a folder of its own, and puts those
+paths in the command, so the hook finds its two modules by name among its arguments, not by a
+relative import. A module missing from the command makes the hook fail to start, which stops the
+call visibly rather than letting it pass. Infinitary has no per-computer
 switch: one Turn on in Settings, General, Hooks carries the hook to every computer that runs
 crew work, so check `where node` on the PC before anyone turns it on at all.
 The `~` in the command never reaches `cmd.exe`: Infinitary runs the kept copy's absolute path

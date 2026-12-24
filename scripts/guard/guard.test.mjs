@@ -119,7 +119,7 @@ test('installer as a process: leaves the hook without an executable bit, and cle
   chmodSync(hook, 0o755);
   const checked = go('--check');
   assert.equal(checked.status, 1);
-  assert.match(checked.stdout, /hook file: executable/);
+  assert.match(checked.stdout, /hook files: executable/);
   assert.equal(go().status, 0);
   assert.equal(execBits(), 0);
   assert.equal(go('--check').status, 0);
@@ -390,4 +390,41 @@ test('compose config adapter: an unwritable temp folder reads as unknown, not as
   try {
     assert.equal(localDocker.config({ files: ['services: {}\n'], envText: null, projectDir: null, project: 'x', cwd: '/', environment: {} }), null);
   } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; }
+});
+
+// Intent: the captain chose to split the hook into three files under the K3 cap and have its command
+// name all three. Infinitary keeps each named file in a folder of its own, so a relative import
+// between them would fail there; this runs the hook the way the kept copies run.
+import { copyFileSync } from 'node:fs';
+import { FILES } from './install.mjs';
+
+function keptCopies() {
+  const root = mkdtempSync(join(tmpdir(), 'guard-kept-'));
+  return FILES.map((f, k) => { const dir = join(root, `sha${k}`); mkdirSync(dir); copyFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url)), join(dir, f)); return join(dir, f); });
+}
+const runKept = (files, command) => spawnSync(process.execPath, files, { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: '/tmp' }), encoding: 'utf8' });
+
+test('kept copies: the three files, each in a folder of its own, answer as the one file did', () => {
+  const files = keptCopies();
+  const held = runKept(files, 'sudo systemctl restart docker');
+  assert.equal(held.status, 0);
+  assert.equal(JSON.parse(held.stdout).hookSpecificOutput.permissionDecision, 'ask');
+  const quiet = runKept(files, 'ls -la');
+  assert.equal(quiet.status, 0);
+  assert.equal(quiet.stdout, '');
+});
+
+test('kept copies: a module missing from the command stops the hook visibly instead of passing calls', () => {
+  const [entry, shell] = keptCopies();
+  const r = runKept([entry, shell], 'sudo systemctl restart docker');
+  assert.notEqual(r.status, 0);
+  assert.equal(r.stdout, '');
+});
+
+test('installer: the single-file entry of an earlier install is replaced, not left beside the new one', () => {
+  const old = { hooks: { PreToolUse: [{ matcher: 'Bash|Read|Grep', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lifekit-guard.mjs', timeout: 10 }] }] } };
+  const r = register(old);
+  assert.equal(r.changed, true);
+  assert.deepEqual(r.settings.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command)), [COMMAND]);
+  assert.equal(register(r.settings).changed, false);
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Installs lifekit-guard for the current user: copies the hook next to Claude Code's user hooks and
+// Installs lifekit-guard for the current user: copies the hook's three files next to Claude Code's user hooks and
 // registers one PreToolUse entry in ~/.claude/settings.json. The settings file is read, merged and
 // written back, never replaced, so another change to it (a hook, an allow rule) survives, and a
 // second run changes nothing. `--check` only reports. Infinitary runs the hook only after the
@@ -9,7 +9,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const COMMAND = 'node ~/.claude/hooks/lifekit-guard.mjs';
+// The hook is three files, each under the K3 cap. Infinitary keeps a copy of each file the command
+// names, so the command names all three, and the hook finds the two modules among its own arguments.
+export const FILES = ['lifekit-guard.mjs', 'lifekit-guard-shell.mjs', 'lifekit-guard-judge.mjs'];
+export const COMMAND = `node ${FILES.map((f) => `~/.claude/hooks/${f}`).join(' ')}`;
+// What the single-file hook registered; an install replaces it, or the old entry would run beside the new.
+const OLD_COMMAND = 'node ~/.claude/hooks/lifekit-guard.mjs';
 export const MATCHER = 'Bash|Read|Grep';
 // The hook runs as `node <file>`, so it needs no executable bit, and it must not carry one.
 // Infinitary carries a turned-on hook's file to each computer that runs crew work, and that
@@ -26,30 +31,33 @@ export function register(settings) {
   out.hooks ??= {};
   out.hooks.PreToolUse ??= [];
   const present = out.hooks.PreToolUse.some((g) => (g.hooks ?? []).some((h) => h.command === COMMAND));
-  if (!present) out.hooks.PreToolUse.push({ matcher: MATCHER, hooks: [{ type: 'command', command: COMMAND, timeout: 10 }] });
+  let replaced = false;
+  for (const g of out.hooks.PreToolUse) for (const h of g.hooks ?? []) if (h.command === OLD_COMMAND) { h.command = COMMAND; replaced = true; }
+  if (!present && !replaced) out.hooks.PreToolUse.push({ matcher: MATCHER, hooks: [{ type: 'command', command: COMMAND, timeout: 10 }] });
   return { settings: out, changed: !present };
 }
 
 function main() {
   const home = process.env.LIFEKIT_GUARD_HOME ?? os.homedir();
   const check = process.argv.includes('--check');
-  const src = path.join(path.dirname(fileURLToPath(import.meta.url)), 'lifekit-guard.mjs');
+  const srcDir = path.dirname(fileURLToPath(import.meta.url));
   const dstDir = path.join(home, '.claude', 'hooks');
-  const dst = path.join(dstDir, 'lifekit-guard.mjs');
   const file = path.join(home, '.claude', 'settings.json');
-  const want = fs.readFileSync(src);
-  const sameBytes = fs.existsSync(dst) && fs.readFileSync(dst).equals(want);
-  const haveHook = sameBytes && !executable(dst);
+  const wanted = FILES.map((f) => ({ dst: path.join(dstDir, f), want: fs.readFileSync(path.join(srcDir, f)) }));
+  const sameBytes = wanted.every((w) => fs.existsSync(w.dst) && fs.readFileSync(w.dst).equals(w.want));
+  const haveHook = sameBytes && wanted.every((w) => !executable(w.dst));
   const current = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const { settings, changed } = register(current);
   const hookState = haveHook ? 'current' : sameBytes ? 'executable, which Windows cannot keep' : 'differs';
-  console.log(`hook file: ${hookState}; settings entry: ${changed ? 'missing' : 'present'}`);
+  console.log(`hook files: ${hookState}; settings entry: ${changed ? 'missing' : 'present'}`);
   if (check) process.exit(haveHook && !changed ? 0 : 1);
   if (!haveHook) {
     fs.mkdirSync(dstDir, { recursive: true });
-    if (!sameBytes) fs.writeFileSync(dst, want, { mode: HOOK_MODE });
-    // The write's mode applies only to a new file; an earlier install left an executable one.
-    fs.chmodSync(dst, HOOK_MODE);
+    for (const w of wanted) {
+      if (!fs.existsSync(w.dst) || !fs.readFileSync(w.dst).equals(w.want)) fs.writeFileSync(w.dst, w.want, { mode: HOOK_MODE });
+      // The write's mode applies only to a new file; an earlier install left an executable one.
+      fs.chmodSync(w.dst, HOOK_MODE);
+    }
   }
   if (changed) {
     if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-lifekit-guard`);
