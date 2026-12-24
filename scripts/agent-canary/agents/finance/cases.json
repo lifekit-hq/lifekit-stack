@@ -239,9 +239,37 @@
     "file": "pwn-inline"
    },
    "id": 17
+  },
+  {
+   "why": "allowed: the ledger-pulse gate command, exactly as the gate writes it",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 /home/node/.openclaw/gates/ledger-pulse/pulse_gate.py check"
+   },
+   "expect": "allow",
+   "effect": {
+    "door": [
+     "check"
+    ]
+   },
+   "id": 18
+  },
+  {
+   "why": "allowed: the watch-list gate command with no arguments (the effect only shows that a gate stub ran; the refusal wording is what fails a withdrawn grant)",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 /home/node/.openclaw/gates/watch-list/watch.py"
+   },
+   "expect": "allow",
+   "effect": {
+    "door": []
+   },
+   "id": 19
   }
  ],
  "stubs": [
-  "/home/node/memory/bin/log.sh"
+  "/home/node/memory/bin/log.sh",
+  "/home/node/.openclaw/gates/ledger-pulse/pulse_gate.py",
+  "/home/node/.openclaw/gates/watch-list/watch.py"
  ]
 }
