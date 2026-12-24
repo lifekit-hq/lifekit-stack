@@ -6123,11 +6123,15 @@ line or list of held words that the script prints or keeps in a variable without
 it (`print("sudo reboot")`, `words = ["tailscale", "serve"]`), since only a comparison is left
 unread. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of
 the interpreters are read from each tool's own option table, long forms and clusters included, so
-`sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. The
+`sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. A
+shell's options are read as bash, dash and busybox `sh` read them: every word that starts with `-`
+or `+` up to a `-` or `--`, with `-o` (and bash's `-O`) taking the next word. So `-c`'s script is
+its first word after them, and `bash -c -e 'sudo reboot'`, `sh -c -- 'docker volume rm x'` and
+`bash -c -o pipefail 'sudo reboot'` ask as `bash -c 'sudo reboot'` does. The
 lists are the `POLICY` object at the top of the script.
 
 The words a script gets as its own arguments are read as well. A shell's `-c` script gets the
-words after it as `$0`, `$1`, ... (and `-s` the words after it as `$1`, ...): the hook puts them
+words after it as `$0`, `$1`, ... (and `-s` the words after its options as `$1`, ...): the hook puts them
 in place of the script's positional parameters and reads the result as if typed, so
 `bash -c '"$@"' _ sudo systemctl restart docker`, `sh -c 'eval "$1"' _ 'docker volume rm x'` and
 `sh -c 'rm -rf "$1"' _ /srv/memory/vault` ask, while `sh -c 'echo "$1"' _ 'sudo reboot'` runs

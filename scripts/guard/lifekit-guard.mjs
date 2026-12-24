@@ -448,11 +448,21 @@ function stripWrappers(words, assignments) {
   return { words: w, assignments };
 }
 
-// Where the script a shell runs with -c stands (bash -lc, sh -ec, bash -o pipefail -c), or -1. Callers
-// pass only the words after the shell's own name, so another tool's -c (docker's context flag) is never read.
-function shellScriptAt(texts) {
-  const ci = texts.findIndex((t) => /^-[a-z]*c[a-z]*$/.test(t));
-  return ci >= 0 && ci + 1 < texts.length ? ci + 1 : -1;
+// A shell's option letters and where its operands start, as bash, dash and busybox sh read them: words
+// starting with - or + hold options up to a `-` or `--`, so -c's script is the first operand (bash -c -e
+// 'x', bash +c 'x'). Each o in a cluster, and bash's O, takes the next word (bash -co pipefail 'x'); zsh and
+// ksh read it as getopt does. Callers pass the words after the shell's name, so docker's -c is never read.
+function shellOptions(name, texts) {
+  let k = 0; let letters = '';
+  while (/^[-+]/.test(texts[k]) && texts[k] !== '-' && texts[k] !== '--') {
+    const t = texts[k++];
+    if (t.startsWith('--')) { if (t === '--rcfile' || t === '--init-file') k++; continue; }
+    for (let i = 1; i < t.length; i++) {
+      letters += t[i];
+      if (t[i] === 'o' || (t[i] === 'O' && name === 'bash')) { if ((name === 'zsh' || name === 'ksh') && i + 1 < t.length) break; k++; }
+    }
+  }
+  return { letters, at: texts[k] === '-' || texts[k] === '--' ? k + 1 : k };
 }
 const shQuote = (t) => `'${t.replace(/'/g, "'\\''")}'`;
 
@@ -523,13 +533,13 @@ function judgeSegment(seg, ctx, v) {
   if (cmd === 'sudo-shell') { v.add('opens a root shell through sudo, whose commands the hook cannot read'); return; }
 
   if (SHELLS.has(cmd)) {
-    // -c's script gets the words after it as $0, $1, ...; -s reads its script from stdin and gets the
-    // words after it as $1, ...; with neither, the first operand is a script file, which the hook cannot read.
-    const at = shellScriptAt(texts); const si = at < 0 ? texts.findIndex((t) => /^-[a-z]*s[a-z]*$/.test(t)) : -1;
-    const script = at >= 0 ? texts[at] : seg.heredoc ?? seg.herestring;
-    const params = at >= 0 ? args.slice(at + 1) : si >= 0 ? [words[0], ...args.slice(si + 1).filter((w, k) => k || w.text !== '--')] : [];
+    // -c's script gets the operands after it as $0, $1, ...; -s reads its script from stdin and gets the
+    // operands as $1, ...; with neither, the first operand is a script file, which the hook cannot read.
+    const { letters, at } = shellOptions(cmd, texts); const c = letters.includes('c'); const stdin = !c && letters.includes('s');
+    const script = c ? texts[at] : seg.heredoc ?? seg.herestring;
+    const params = c ? args.slice(at + 1) : stdin ? [words[0], ...args.slice(at)] : [];
     if (script != null) for (const s of [script, ...withParams(script, params)]) judgeText(s, ctx, v);
-    if (at < 0 && si < 0) judgePaths(cmd, args, texts, env, cwd, v);
+    if (!c && !stdin) judgePaths(cmd, args, texts, env, cwd, v);
     return;
   }
   if (cmd === 'eval') { judgeText(texts.join(' '), ctx, v); return; }
@@ -626,8 +636,8 @@ function dumpsEnv(words) {
   if (name === 'printenv') return true;
   if (name === 'env') { const { at } = wrapperEnd('env', words, {}); return at >= words.length || dumpsEnv(words.slice(at)); }
   if (SHELLS.has(name)) {
-    const texts = words.slice(1).map((w) => w.text); const at = shellScriptAt(texts);
-    return at >= 0 && [texts[at], ...withParams(texts[at], words.slice(at + 2))].some(scriptDumpsEnv);
+    const texts = words.slice(1).map((w) => w.text); const { letters, at } = shellOptions(name, texts);
+    return letters.includes('c') && at < texts.length && [texts[at], ...withParams(texts[at], words.slice(at + 2))].some(scriptDumpsEnv);
   }
   return false;
 }
