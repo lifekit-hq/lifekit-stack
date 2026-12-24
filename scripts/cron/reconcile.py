@@ -31,12 +31,12 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import yaml
+from memory_paths import exec_grants, unreachable_memory_lines
 from trigger_tools import trigger_tool_gaps
 
 REPO = Path(__file__).resolve().parents[2]
@@ -76,10 +76,6 @@ COMMAND_KEYS = {
     "no_output_timeout_seconds",
     "output_max_bytes",
 }
-
-
-AGENTS_MANIFEST = REPO / "scripts/agents/manifest.yaml"
-MEMORY_ROOT = "/home/node/memory/"
 
 
 class Unavailable(Exception):
@@ -538,50 +534,6 @@ def compare(
                     bad("refuse", why)
                     refusals.append(why)
     return drift, refusals
-
-
-def exec_grants(agent: str) -> list[dict]:
-    data = yaml.safe_load(AGENTS_MANIFEST.read_text())
-    for row in data.get("agents") or []:
-        if row.get("name") == agent:
-            return row.get("exec_grants") or []
-    return []
-
-
-def command_granted(command: str, grants: list[dict]) -> bool:
-    """Whether the grants cover one shell command as OpenClaw's allowlist reads
-    it: the executable by name, its shell-split arguments joined by one space.
-    Anything with a pipe, redirect or list operator is not analyzable here."""
-    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lex.whitespace_split = True
-    try:
-        tokens = list(lex)
-    except ValueError:
-        return False
-    if not tokens or any(set(t) <= set(";&|()<>") for t in tokens):
-        return False
-    exe, args = tokens[0], " ".join(tokens[1:])
-    return any(
-        g["pattern"] == exe and re.search(g.get("argPattern") or "", args)
-        for g in grants
-    )
-
-
-def unreachable_memory_lines(message: str, grants: list[dict]) -> list[tuple[int, str]]:
-    """(line number, the vault path) for each line naming one that no tool of a
-    cron turn reaches: read is confined to the workspace, and exec runs only
-    what a grant covers. The prompt text itself never leaves the row: the check
-    table is printed into the public deploy log."""
-    out = []
-    for no, ln in enumerate(message.splitlines(), 1):
-        if MEMORY_ROOT not in ln or "memory_get" in ln:
-            continue
-        spans = re.findall(r"`([^`]+)`", ln)
-        # A granted command clears the line only when it names the vault path
-        # itself: an unrelated one (gym.py) on the same line reads nothing there.
-        if not any(MEMORY_ROOT in sp and command_granted(sp, grants) for sp in spans):
-            out.append((no, re.search(rf"{MEMORY_ROOT}[^\s`'\",;)]*", ln).group(0)))
-    return out
 
 
 def rule_findings(
