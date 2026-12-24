@@ -206,6 +206,11 @@ test('containers: a list piped into xargs is judged by the containers it names',
     "docker ps --format '{{.ID}} {{.Names}}' | grep --extended-regexp 'scratch|grafana' | awk '{print $1}' | xargs docker stop",
     "docker ps --format '{{.ID}} {{.Names}}' | grep '[[:alpha:]]*grafana' | awk '{print $1}' | xargs docker stop",
     "docker ps --format '{{.ID}} {{.Names}}' | grep grafana | cut -d' ' -f1 | xargs docker stop",
+    "docker ps --format '{{.Names}}' | grep -E 'compose-[a-z]{,20}-1' | xargs docker stop",
+    "docker ps --format '{{.Names}}' | grep 'nothing\ncompose-grafana-1' | xargs docker stop",
+    "docker ps --format '{{.Names}}' | grep compose | uniq -c | xargs docker stop",
+    "docker ps --format '{{.Names}}' | grep compose | head -c 40 | xargs docker stop",
+    "docker ps --format '{{.Names}}' | grep -f /srv/lifekit-secrets/x | xargs docker stop",
     'docker ps -q --filter network=edge | xargs -r docker stop',
   ]) assert.ok(onHost(c, TASK).length, c);
 });
@@ -256,6 +261,13 @@ test('containers: a compose file of the task folder that names a production proj
   assert.ok(mounts('    env_file: /srv/lifekit-secrets/stack.env\n').length, 'env_file');
   assert.ok(mounts('    volumes:\n      - ${CFG:-./x}:/cfg\n').length === 0, 'default inside');
   assert.ok(run(`${up}CFG=/srv/openclaw/config docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes:\n      - ${CFG:-./x}:/cfg\n')).length, 'variable replaces the default');
+  const external = (body) => run(`${up}docker compose up -d`, withFile(`services:\n  a:\n    image: alpine\n    volumes:\n      - data:/d\n${body}`));
+  assert.ok(external('volumes:\n  data:\n    external: true\n').length, 'external volume');
+  assert.ok(external('volumes:\n  data:\n    name: docker_grafana_data\n').length, 'volume given a name');
+  assert.ok(run(`${up}docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes_from:\n      - compose-grafana-1\n')).length, 'volumes_from');
+  assert.ok(mounts('    volumes: [/srv/openclaw/config:/c]\n').length, 'flow list');
+  assert.ok(mounts('    volumes:\n      - {type: bind, source: /srv/openclaw/config, target: /c}\n').length, 'flow item');
+  assert.deepEqual(external('volumes:\n  data: {}\n'), [], 'plain project volume');
   assert.deepEqual(mounts('    volumes:\n      - ./data:/data\n      - cache:/c\n    ports:\n      - "8080:80"\n'), []);
   assert.ok(run(`docker compose run -v ~:/h svc`).length, 'compose run mounts home');
 });
@@ -286,6 +298,11 @@ test('shell state: HOME and stand-ins count only where the command line made the
   assert.deepEqual(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH systemctl stop docker`, TASK), []);
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH sudo systemctl stop docker`, TASK).length, 'behind sudo');
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH env systemctl stop docker`, TASK).length, 'behind env');
+  assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH sudo bash -c 'systemctl restart docker'`, TASK).length, 'sudo script');
+  assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; export PATH=$S/bin:$PATH; sudo bash -c 'systemctl restart docker'`, TASK).length, 'exported before sudo');
+  assert.ok(onHost(`HOME=$S sudo sops --decrypt docker/.env.sops`, TASK).length, 'sops under sudo');
+  assert.ok(onHost(`S=${TEMP}/h; export HOME=$S; sudo sops --decrypt docker/.env.sops`, TASK).length, 'exported home under sudo');
+  assert.ok(onHost(`cd ${TEMP}/compose && COMPOSE_PROJECT_NAME=inf-ok sudo docker compose down`, TASK).length, 'project name under sudo');
   assert.ok(onHost(`S=${TEMP}/h; XDG_CONFIG_HOME=$S sops --decrypt docker/.env.sops`, TASK).length, 'home stays real');
   assert.ok(onHost(`S=${TEMP}/h; SOPS_AGE_KEY_FILE=/srv/k bash -c 'HOME=$S sops --decrypt x.env.sops'`, TASK).length, 'wrapper assignment');
   assert.ok(onHost(`S=${TEMP}/h; SOPS_AGE_KEY=x HOME=$S sops --decrypt a.env.sops`, TASK).length, 'inline key');

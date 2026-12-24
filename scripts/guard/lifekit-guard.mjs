@@ -466,7 +466,7 @@ function wrapperEnd(name, w, assignments) {
 }
 
 function stripWrappers(words, assignments) {
-  let w = words.slice();
+  let w = words.slice(); let sudo = false;
   for (;;) {
     while (w.length && ASSIGNMENT.test(w[0].text)) { assign(assignments, w[0].text); w = w.slice(1); }
     if (!w.length) break;
@@ -475,11 +475,13 @@ function stripWrappers(words, assignments) {
     if (!TRANSPARENT.has(name)) break;
     if (name === 'time' || name === 'command' || name === 'exec' || name === 'builtin' || ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '{', '!'].includes(name)) { w = w.slice(1); continue; }
     const { at, shell, edit } = wrapperEnd(name, w, assignments);
-    if (shell) return { words: [{ text: 'sudo-shell' }], assignments };
-    if (edit) return { words: [{ text: 'sudoedit' }, ...w.slice(at)], assignments };
+    if (shell) return { words: [{ text: 'sudo-shell' }], assignments, sudo: true };
+    if (edit) return { words: [{ text: 'sudoedit' }, ...w.slice(at)], assignments, sudo: true };
+    // sudo resets the environment (PATH, HOME and the rest), so what was set before it never reaches the command.
+    if (name === 'sudo') { sudo = true; for (const k of Object.keys(assignments)) delete assignments[k]; }
     w = w.slice(at);
   }
-  return { words: w, assignments };
+  return { words: w, assignments, sudo };
 }
 
 // Where the script a shell runs with -c stands (bash -lc, sh -ec, bash -o pipefail -c), or -1. Callers
@@ -541,11 +543,11 @@ function expandWord(w, vars) {
   return { ...w, text, dynamic: !whole };
 }
 const SETTERS = new Set(['export', 'declare', 'typeset', 'readonly', 'local']);
+const UNREADABLE_IS_REMOTE = new Set(['DOCKER_HOST', 'DOCKER_CONTEXT', 'COMPOSE_FILE']);
+const SUBSTITUTION = /\$\(\.\.\.\)|`\.\.`/g;
 // Whether the one `$(...)` that is this assignment's whole value is a single command that prints the id
 // of a container it made. Nested commands are matched to words in order, and a segment whose
 // substitutions the words do not account for one to one matches none.
-const UNREADABLE_IS_REMOTE = new Set(['DOCKER_HOST', 'DOCKER_CONTEXT', 'COMPOSE_FILE']);
-const SUBSTITUTION = /\$\(\.\.\.\)|`\.\.`/g;
 function capturesCreated(seg, word) {
   const counts = seg.words.map((x) => (x.text.match(SUBSTITUTION) ?? []).length);
   if (counts.reduce((a, b) => a + b, 0) !== seg.nested.length) return false;
@@ -600,11 +602,13 @@ function standsIn(seg, words, assignments, ctx) {
 function judgeSegment(seg, ctx, v) {
   trackVariables(seg, ctx);
   const { env } = ctx;
-  const { words, assignments } = stripWrappers(seg.words, { ...ctx.assignments });
+  const { words, assignments, sudo } = stripWrappers(seg.words, { ...ctx.assignments });
+  // What the shell exported before a sudo is not in the environment sudo gives its command.
+  const view = sudo ? { ...ctx, vars: Object.fromEntries(Object.entries(ctx.vars).filter(([k]) => !/^(PATH|HOME|XDG_CONFIG_HOME|SOPS_\w+|COMPOSE_\w+)$/.test(k))) } : ctx;
   const named = (n) => assignments[n] ?? ctx.vars[n];
   const daemon = named('DOCKER_CONTEXT') != null ? 'remote' : named('DOCKER_HOST') != null ? daemonOf(named('DOCKER_HOST')) : ctx.daemon;
   // What a shell wrapper or `eval` runs inherits the assignments written before it.
-  const inherit = { ...ctx, assignments: { ...ctx.assignments, ...assignments }, daemon };
+  const inherit = { ...view, assignments: sudo ? { ...assignments } : { ...ctx.assignments, ...assignments }, daemon };
   const cwd = ctx.cwd;
 
   // Redirections: a read from a secret path, or any `>` overwrite of data under a production root.
@@ -658,11 +662,11 @@ function judgeSegment(seg, ctx, v) {
   }
   if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') {
     const viaXargs = seg.words.some((w) => base(w.text) === 'xargs');
-    judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules, ctx, seg, viaXargs, assignments });
+    judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules, ctx: view, seg, viaXargs, assignments });
   }
 
   if (standsIn(seg, words, assignments, ctx)) return;
-  judgeHost(cmd, args, texts, v, ctx.hostRules, scratchKeys(assignments, ctx));
+  judgeHost(cmd, args, texts, v, ctx.hostRules, !sudo && scratchKeys(assignments, ctx));
   // Production data lives on the VPS, not on a PC.
   if (ctx.hostRules) judgeData(cmd, args, texts, env, cwd, v);
   judgePaths(cmd, args, texts, env, cwd, v);
@@ -864,25 +868,14 @@ function grepOperands(args) {
 // What a grep stage keeps of the lines it is given, read the way grep reads its pattern; null when the
 // stage does anything else (a file operand, -o, -c, -l, a regular expression JavaScript cannot read).
 function grepKeeps(rest, lines) {
-  const { patterns, rest: operands, invert } = grepOperands(rest);
+  const { rest: operands, patterns } = grepOperands(rest);
   const options = rest.filter((w) => w.text.startsWith('-') && !patterns.includes(w));
-  // A long option (--ignore-case, --count, --only-matching) changes what grep prints; only the short
-  // letters below are applied. Anything in a pattern that JavaScript reads differently from grep
-  // (a backslash form, a POSIX class) makes the stage unknown.
-  if (options.some((w) => w.text.startsWith('--') || w.text === '-')) return null;
-  const letters = options.map((w) => w.text.slice(1)).join('');
-  if (operands.length || !patterns.length || /[^ivEFwxe]/.test(letters) || rest.some((w) => w.dynamic)) return null;
-  if (patterns.some((w) => /\\|\[[:.=]/.test(w.text))) return null;
-  const bre = (p) => p.replace(/\\([|(){}+?])|([|(){}+?])/g, (all, esc, bare) => (esc ? esc : `\\${bare}`));
-  let res;
-  try {
-    res = patterns.map((w) => {
-      let src = letters.includes('F') ? w.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : letters.includes('E') ? w.text : bre(w.text);
-      if (letters.includes('x')) src = `^(?:${src})$`; else if (letters.includes('w')) src = `\\b(?:${src})\\b`;
-      return new RegExp(src, letters.includes('i') ? 'i' : '');
-    });
-  } catch { return null; }
-  return lines.filter((l) => res.some((re) => re.test(l)) !== invert);
+  // Options that make grep read a file or a folder; everything else it does to its input is its own.
+  const reads = (t) => (t.startsWith('--') ? /^--(file|recursive|dereference-recursive|directories|exclude-from|devices)\b/.test(t) : /^-[A-Za-z0-9]*[frRdD]/.test(t));
+  if (operands.length || !patterns.length || rest.some((w) => w.dynamic) || options.some((w) => w.text === '-' || reads(w.text))) return null;
+  const r = spawnSync('grep', rest.map((w) => w.text), { input: `${lines.join('\n')}\n`, encoding: 'utf8', timeout: 2000 });
+  if (r.error || (r.status !== 0 && r.status !== 1)) return null;
+  return r.stdout.split('\n').filter(Boolean);
 }
 
 // Whether every container a `docker ps ... | grep ... | xargs docker rm -f` pipeline hands on is the
@@ -915,7 +908,11 @@ function xargsListIsOwn(ctx, seg, env) {
       const n = words.length === 2 && !words[1].dynamic ? /^\{\s*print\s+\$(\d)\s*\}$/.exec(words[1].text)?.[1] : null;
       if (n == null) return false;
       lines = lines.map((l) => (n === '0' ? l : l.trim().split(/\s+/)[Number(n) - 1] ?? '')).filter(Boolean);
-    } else if (!['sort', 'uniq', 'head', 'tail'].includes(name)) return false;
+    } else if (['head', 'tail'].includes(name)) {
+      // Only a line count: -c and -z would change the text, not drop lines.
+      const rest = words.slice(1).map((w) => w.text);
+      if (words.some((w) => w.dynamic) || !(rest.length === 0 || rest.join(' ').match(/^(-\d+|-n ?\d+)$/))) return false;
+    } else if (!['sort', 'uniq'].includes(name) || words.length > 1) return false;
   }
   const all = ctx.docker.all();
   if (!all) return false;
@@ -983,7 +980,9 @@ function composeMountsOwn(files, projectDir, env, cwd, ctx, assignments) {
   if (src.unknown || assignments.COMPOSE_FILE != null || ctx.vars.COMPOSE_FILE != null || process.env.COMPOSE_FILE != null) return false;
   const set = (n) => assignments[n] != null || ctx.vars[n] != null || process.env[n] != null || new RegExp(`^${n}=`, 'm').test(src.envText ?? '');
   for (const text of src.texts) {
-    if (/^\s*(?:env_file|include|extends)\s*:/m.test(text)) return false;
+    // Pulls in files, existing volumes or other containers' volumes, or is written where the list is not read line by line.
+    if (/^\s*(?:env_file|include|extends|volumes_from)\s*:/m.test(text) || /^\s*external\s*:\s*(?!false\b)\S/m.test(text) || /^\s+name\s*:/m.test(text)
+      || /^\s*volumes\s*:\s*[[{]/m.test(text) || /^\s*-\s*\{/m.test(text)) return false;
     let unknown = false;
     const expanded = text.replace(/\$\{([A-Za-z_]\w*)(?::?-([^}]*))?\}|\$([A-Za-z_]\w*)/g, (all, braced, dflt, bare) => {
       if (set(braced ?? bare)) unknown = true;

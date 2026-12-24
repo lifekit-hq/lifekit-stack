@@ -6110,10 +6110,11 @@ the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.j
   and a name holding `$` are unknown and ask. `up`, `create` and `run` of such a project also ask unless
   every bind source, device and file source in its files is inside the task's folders (a
   `${VAR:-default}` reads as its default, a set variable and any `env_file`, `include` or `extends` are
-  unknown). A list fed to `xargs` is judged by what it holds: the hook runs the `docker ps` again and
-  passes the lines through the stages (a `grep` with short options only, `awk '{print $N}'`, `sort`,
-  `uniq`, `head`, `tail`; any other stage asks), and every word left must be a container of the task's
-  own. The daemon is asked only for the local `docker`;
+  unknown; so are an external or `name:`d volume, `volumes_from` and a flow-style volume list). A list
+  fed to `xargs` is judged by what it holds: the hook runs the `docker ps` again and passes the lines
+  through the stages (the real `grep` with no file or folder option, `awk '{print $N}'`, `sort` and
+  `uniq` with no option, `head` and `tail` with only a line count; any other stage asks), and every word
+  left must be a container of the task's own. The daemon is asked only for the local `docker`;
   a remote one (`-H`, `--context`, `DOCKER_HOST` or `DOCKER_CONTEXT` in the line, exported, or before
   a `bash -c`) and `podman` follow the production rules. A detached `docker run` and `docker create`
   print the id a variable then holds; an attached run prints text and does not count. A daemon that does not answer reads as "not known" and asks. Containers of another task that
@@ -6122,9 +6123,9 @@ the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.j
   no code and names no path outside the task's working copy, its temp folder and `/tmp`, run from one of
   those folders and printing only to the terminal, is not read for commands: the new text of a
   README or a test is text it writes. A `sops` call whose key sources are all under the task's folders
-  (`HOME` always, and `XDG_CONFIG_HOME` and `SOPS_AGE_KEY_FILE` when set; assignments before a `bash -c` count; `SOPS_AGE_KEY_CMD` and the SSH key variables never do) decodes a throwaway file. A command that
+  (`HOME` always, and `XDG_CONFIG_HOME` and `SOPS_AGE_KEY_FILE` when set; assignments before a `bash -c` count, but nothing set before `sudo` does, and a `sops` under `sudo` always asks; `SOPS_AGE_KEY_CMD` and the SSH key variables never do) decodes a throwaway file. A command that
   writes a stand-in into a folder of the task, makes it executable and puts that folder first on
-  `PATH` runs the stand-in, unless `sudo`, `env` or another wrapper sits before the name. `export`, `declare` and
+  `PATH` runs the stand-in, unless `sudo`, `env` or another wrapper sits before the name; `sudo` also hides a `PATH`, `HOME` or `COMPOSE_*` set before it from the script or command it runs. `export`, `declare` and
   `readonly` only name a path. `HOME=` and other plain variables set in the command line are read when a
   later word uses them.
 - *A grep or a help read.* The pattern of `grep`, `egrep`, `fgrep` and `rg` is text, not a file
