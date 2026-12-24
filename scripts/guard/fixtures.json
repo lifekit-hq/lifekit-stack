@@ -1,5 +1,5 @@
 {
- "_source": "Commands taken from fleet-policy's tests/run.sh (P2 hook cases, fleet-policy#11); production container, sops, tailscale and review-finding rows are written from this stack's own names.",
+ "_source": "Commands taken from fleet-policy's tests/run.sh (P2 hook cases, fleet-policy#11); production container, sops, tailscale and review-finding rows are written from this stack's own names. The argument-lists rows, and the allow rows of inline scripts that name held words only in separate string literals, come from a read-only log filter the hook once held because it joined every literal of the script into one command line.",
  "ask": {
   "data-deletion": [
    "docker volume rm finance-sentry_pgdata",
@@ -167,6 +167,15 @@
    "perl -pi -e 'system(\"sudo reboot\")' x.txt",
    "perl -e 'print 1' -e 'system(\"sudo reboot\")'",
    "ruby -rtime -e 'system(\"docker volume rm foo\")'"
+  ],
+  "argument-lists": [
+   "python3 - <<'PY'\nimport subprocess\ncmd = [\"sudo\", \"systemctl\", \"restart\", \"docker\"]\nsubprocess.run(cmd, check=True)\nPY",
+   "python3 -c 'import subprocess; cmd = (\"sudo\", \"systemctl\", \"restart\", \"docker\"); subprocess.run(cmd)'",
+   "python3 -c 'import subprocess; subprocess.run([SUDO, \"systemctl\", \"restart\", \"docker\"])'",
+   "python3 -c 'import subprocess; subprocess.run([\"sudo\", \"rm\", \"-rf\", f\"/srv/memory/{name}\"])'",
+   "python3 -c 'import asyncio; asyncio.run(asyncio.create_subprocess_exec(\"tailscale\", \"funnel\", \"443\", \"on\"))'",
+   "perl -e 'system \"docker\", \"volume\", \"rm\", \"finance-sentry_pgdata\"'",
+   "perl -e 'open(my $ps, \"-|\", \"docker\", \"compose\", \"down\") or die; print <$ps>'"
   ]
  },
  "allow": [
@@ -241,6 +250,11 @@
   "python3 -c 'print(\"hello world\")'",
   "python3 -c 'import json,sys; print(json.dumps({\"command\": sys.argv[1]}))' x",
   "python3 - <<'PY'\ntext = \"\"\"run sudo systemctl restart docker\nin a doc\"\"\"\nopen(\"x.md\", \"w\").write(text)\nPY",
+  "python3 -c 'print(\"tailscale\", \"serve\")'",
+  "node -e 'console.log(\"tailscale\", \"serve\")'",
+  "python3 - <<'PY'\nimport json, sys\nfor l in open(sys.argv[1]):\n    if 'tailscale' in l and 'serve' in l:\n        print(json.loads(l).get(\"timestamp\"), l[:160])\nPY",
+  "python3 -c 'import sys; print([l for l in sys.stdin if \"tailscale\" in l and \"serve\" in l])' < session.jsonl",
+  "python3 -c 'import sys; print([l for l in sys.stdin if l.split()[0] in (\"tailscale\", \"funnel\")])' < session.jsonl",
   "sh -c 'set -e; ls'",
   "node -e 'console.log(process.version)'",
   "git status && cat README.md",
