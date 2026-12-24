@@ -102,6 +102,12 @@ sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" 
   > "$UNIT_DIR/lifekit-expiry-inbox.service"
 install -m 644 "$SCRIPTS_DIR/credential-expiry/lifekit-expiry-inbox.timer" \
   "$UNIT_DIR/lifekit-expiry-inbox.timer"
+# The sender of the last deploy's pending host steps to the Inbox; same state path.
+sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" \
+  "$SCRIPTS_DIR/deploy-state/lifekit-host-steps-inbox.service" \
+  > "$UNIT_DIR/lifekit-host-steps-inbox.service"
+install -m 644 "$SCRIPTS_DIR/deploy-state/lifekit-host-steps-inbox.timer" \
+  "$UNIT_DIR/lifekit-host-steps-inbox.timer"
 for name in "${RETIRED[@]}"; do
   systemctl disable --now "$name.timer" 2> /dev/null || true
   rm -f "$UNIT_DIR/$name.timer" "$UNIT_DIR/$name.service" "$BIN_DIR/$name.sh"
@@ -109,7 +115,7 @@ done
 systemctl daemon-reload
 systemctl reset-failed "${RETIRED[@]/%/.service}" 2> /dev/null || true
 systemctl enable --now lifekit-gauges.timer lifekit-ledger-drift.timer lifekit-openclaw-spend-guard.timer \
-  lifekit-claude-auth-expiry.timer lifekit-credential-expiry.timer lifekit-expiry-inbox.timer \
+  lifekit-claude-auth-expiry.timer lifekit-credential-expiry.timer lifekit-expiry-inbox.timer lifekit-host-steps-inbox.timer \
   lifekit-ready-gauge.timer \
   lifekit-capability-gauge.timer
 

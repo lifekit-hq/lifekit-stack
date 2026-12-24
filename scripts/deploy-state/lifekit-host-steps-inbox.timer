@@ -1,0 +1,12 @@
+[Unit]
+Description=Run lifekit-host-steps-inbox hourly
+
+# The deploy rewrites the state file at most a few times a day; an hourly pass
+# is the retry for a note the Inbox did not confirm.
+[Timer]
+OnBootSec=20min
+OnUnitActiveSec=1h
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

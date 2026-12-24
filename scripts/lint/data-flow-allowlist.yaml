@@ -106,7 +106,7 @@ rows:
   - store: kit-relay
     path: ~/.local/state/lifekit-kit-relay
     format: files
-    reason: kit-relay's sent request ids and locks (lifekit-expiry-inbox writes them)
+    reason: kit-relay's sent request ids and locks (lifekit-expiry-inbox and lifekit-host-steps-inbox write them)
     remove_by: 2027-02-26
   - store: identity-backups
     path: /srv/openclaw/backups/identity

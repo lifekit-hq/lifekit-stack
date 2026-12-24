@@ -1,0 +1,20 @@
+[Unit]
+Description=Send pending host steps of the last deploy to the Infinitary Inbox
+
+[Service]
+Type=oneshot
+# The admin account: it runs the Infinitary app, whose Inbox kit-relay sends to.
+# The code is the deploy checkout's, so a merge is live on the next pass
+# (docs/runbook.md, "Deploy ends needs host step"). The state file and the
+# install stamps are world-readable.
+User=__ADMIN_USER__
+ExecStart=/usr/bin/python3 /srv/lifekit-stack/scripts/deploy-state/host_steps_inbox.py
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# kit-relay keeps its sent ids and its lock under the sender's home.
+ReadWritePaths=__ADMIN_HOME__/.local/state/lifekit-kit-relay
+
+[Install]
+WantedBy=multi-user.target
