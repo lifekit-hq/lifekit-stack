@@ -147,7 +147,9 @@ agents:
   # (scripts/ledger-persona), so the workspace id is that installer's.
   # Its exec asks the owner on Telegram like Kit's (docs/runbook.md, "Ledger and
   # learnclaw ask on exec"). Its pulse and chat work through the finance-sentry
-  # MCP tools, so the one command it is taught is the vault's log line. Its
+  # MCP tools, and it is taught no command: the vault is read-only to it, so a
+  # durable fact goes through file_intake (scripts/lint/persona-writes.py fails
+  # a grant of the vault's log.sh, which could only be refused). Its
   # grants name files outside its workspace, so its tools file confines its file
   # tools there (reconcile.py refuses the row otherwise): it cannot rewrite what
   # they run unasked.
@@ -157,10 +159,6 @@ agents:
     model: anthropic/claude-sonnet-5-5
     tools: defaults/agents/finance/agent.json
     exec_grants:
-      - pattern: /home/node/memory/bin/log.sh
-        argPattern: '^.*$'
-      - pattern: sh
-        argPattern: '^/home/node/memory/bin/log\.sh( .+)?$'
       # The ledger-pulse gate (scripts/finance-pulse-gate/gate.js) runs these two as
       # Ledger, each exactly as the gate writes it; scripts/cron/reconcile.py refuses
       # a trigger command no grant here covers.

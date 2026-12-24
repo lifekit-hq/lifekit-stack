@@ -478,12 +478,14 @@ are each agent's `exec_grants` in `scripts/agents/manifest.yaml`, set by `reconc
 - learnclaw: `record.py` and `daily.py` by exact path with any arguments (the `leetcode-daily` cron runs
   `daily.py next --record --push`), and the pinned LearnHarness `sessions.py` and `graph.py`, with or
   without `python3 -B`. The other cron, `learnclaw-morning`, has only the read tool.
-- Ledger: the vault's `bin/log.sh`, direct or through `sh`, and the two commands of the `ledger-pulse` gate,
-  each exactly as `scripts/finance-pulse-gate/gate.js` writes it: `pulse_gate.py check` and the watch list's
-  `watch.py`, both through `python3`. A trigger script's exec runs under its row agent's policy and cannot wait
-  for an approval: from 23 to 24 December 2026, with only the log line granted, every pulse tick ended in
+- Ledger: the two commands of the `ledger-pulse` gate, each exactly as `scripts/finance-pulse-gate/gate.js`
+  writes it: `pulse_gate.py check` and the watch list's `watch.py`, both through `python3`. A trigger script's
+  exec runs under its row agent's policy and cannot wait for an approval: from 23 to 24 December 2026, with only
+  the vault's `bin/log.sh` granted, every pulse tick ended in
   `exec denied: Automation runs cannot wait for interactive exec approval` and sent nothing. Its pulse and chat
-  read through the finance-sentry MCP tools, which exec approvals do not cover.
+  read through the finance-sentry MCP tools, which exec approvals do not cover. It holds no `bin/log.sh` grant
+  any more: the vault is read-only to it, so the script's append could only be refused
+  ([Actor data contracts](#actor-data-contracts), "Persona writes").
 
 A command either agent learns later adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py`
 fails when a learnclaw cron command is not granted, and `scripts/cron/reconcile.py` refuses a declared trigger
@@ -501,8 +503,10 @@ confinement leaves Ledger:
 
 - The vault through `memory_search` and `memory_get`, which memory-core serves outside the file-tool policy
   (a confined Kit's `memory_get` opens vault pages). `read` of a vault page is refused, and the shared
-  `MEMORY.md` pointer (`defaults/workspace-pointers/`) says to open vault pages with `memory_get`. Its
-  persona's vault writes were refused before too: the gateway mounts the vault read-only.
+  `MEMORY.md` pointer (`defaults/workspace-pointers/`) says to open vault pages with `memory_get`. It writes
+  no vault path: its daily and watch notes go to `memory/` in its workspace, and a durable fact or decision
+  goes through `file_intake` with project `vault` ("Persona writes" under
+  [Actor data contracts](#actor-data-contracts)).
 - Its skills: a confined `read` still opens a bundled skill's `SKILL.md` under `/app/skills`.
 - Web search through SearXNG, not Claude's native `WebSearch`
   ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)).
@@ -1709,6 +1713,21 @@ section for the actor.
 (`logged: false`); the host's `lifekit-vault-log-flush.timer` runs `door.py log-flush`, which appends
 it to the vault's root `log.md` through `bin/log.sh` (issue 917, "Vault writer (host timers)"). The
 flush unit declares the vault write; the reader agent and the `doc-door` cron row declare none.
+
+**Persona writes.** The gate above holds an agent's contract and the gateway's mounts in step;
+`scripts/lint/persona-writes.py` (the same CI job, a step of its own; locally
+`python3 scripts/lint/persona-writes.py`, which needs gh's login) holds what the agent is told and
+granted to the contract. It reads every `.md` under each `defaults/agents/<id>/workspace/`, Ledger's
+persona composed at `scripts/ledger-persona/PIN` (fetched as the deploy's install fetches it), and
+each agent's `exec_grants` and `exec_allowlist` in `scripts/agents/manifest.yaml`, and fails when
+one names a vault write the agent's `### Writes` does not cover. The files several agents share
+(`defaults/agents/shared/`, `defaults/workspace-pointers/`) may name none. It recognises the
+vault's own write commands (`log.sh`, `index.sh`, `normalize.sh`, bare or by path) and paths in its
+agent-notes tree (`~/memory/agents/<id>/memory`); a page edit asked for in prose is not seen, and
+the read-only mount still refuses it. Ledger's persona sends its daily and watch notes to `memory/`
+in its workspace and a durable fact or decision to `file_intake` with project `vault`. A finding
+on Ledger's persona is fixed in finance-sentry's `agent/ledger/` and lands here as a `PIN` bump;
+`--ledger-source <agent/ledger folder>` checks a draft before it merges there.
 
 Enforcement is by mechanism, strongest first: the mount mode (the vault is read-only in the
 gateway and CLI; `domains/learning/` is read-write over it for learnclaw's `record.py`, and
@@ -8388,8 +8407,11 @@ gate as the Sunday digest), and stays silent when nothing changed.
 
 Every deploy runs `install` and then `check` as `lifekit` (no sudo; a step near
 the end of `scripts/deploy.sh`), so a merged `PIN` bump reaches the live persona
-without a manual step. `install` is idempotent: when `AGENTS.md` already equals
-the composed persona it reports `unchanged` and writes nothing. A failed
+without a manual step. Before that, the pull request's `data-flow` job composes the
+persona at the new `PIN` and fails it when it names a vault write Ledger's contract
+does not declare ([Actor data contracts](#actor-data-contracts), "Persona writes").
+`install` is idempotent: when `AGENTS.md` already equals the composed persona it
+reports `unchanged` and writes nothing. A failed
 `install` (exit 2: fetch, pin, oversize or workspace error) skips the `check`
 and turns the deploy red once the rest of it has run; a `check` that cannot run
 (exit 2) does the same. A `check` exit 1 after a successful install can only be a
