@@ -9671,7 +9671,10 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
    transcripts by each day's compaction share (about 1.5% of crew in December
    2026), which hides up to that much native loss. Native also counts the
    web-search and web-fetch calls, whose records carry no usage (about 0.1%),
-   so it may run above the transcripts; the 2% is the margin for that.
+   so it may run above the transcripts. Lost metric batches push it below:
+   a batch the collector never receives takes its units out of native, and
+   nothing adds them back. The 2% margin must absorb both the native-only
+   calls and the lost batches. A light day can fail on losses alone.
 
    The firstmate figure is no longer compared: the firstmate consumer left
    `quota-shares.json` on 2026-12-23. When crew agrees for a week, retiring the
@@ -9686,7 +9689,21 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
    that stayed quiet for more than 24 hours restarted at the collector and
    lost one compaction call's units, because the collector's stale-series limit
    was shorter than the exporter's expiry (since fixed: the `max_stale` note
-   below). The 2026-12-18 gap has no cause yet (a follow-up is open). The week
+   below). The 2026-12-18 gap is lost metric batches. Twelve of Claude Code's
+   metric batches never reached the collector that day: eight periodic 60-second
+   batches mid-session and four final flushes at process exit, 1,382,528 units
+   together. The loss is in the first hop, between the Claude Code process and
+   the app's loopback receiver: the log events of the same requests arrived, so
+   only the metric batch was lost mid-session. Why that hop drops them is not
+   established; the collector shows no drop, and the receiver's forward to it
+   explains only a few. Native-only calls (about 219,000 units that day) offset
+   part of the loss, leaving -2.83%. Lost batches by UTC day, as units and share
+   of the transcripts: 17 December 2,153,519 (1.2%, 23 batches); 18 December
+   1,382,528 (3.4%, 12); 20 December 2,161,316 (2.3%, 37); 21 December
+   3,770,400 (1.3%, 82); 22 December 2,529,245 (0.7%, 46); 23 December
+   1,934,013 (0.7%, 29). On 19 December one batch of 103,672 units (3.8%) was
+   lost too; net of native-only calls that is the 98,819 units the stale-series
+   explanation above gives, so the 19 December cause is not yet settled. The week
    does not agree, so the
    crew part of `scripts/quota-share` stays in place until a full week agrees.
 
