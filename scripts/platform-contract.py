@@ -118,9 +118,9 @@ TRACE_KEYS = re.compile(
 )
 LABEL = "lifekit.contract"
 INGRESS = ("edge", "internal")
-# The stderr line `docker inspect --type container` writes for each id it no
-# longer finds; Docker 29.8.2: "Error response from daemon: No such container: <id>".
-REMOVED = re.compile(r"no such container: (\S+)", re.IGNORECASE)
+INSPECT_LISTED = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "lib", "docker-inspect-listed.sh"
+)
 
 
 def label(labels: dict, key: str = "") -> str:
@@ -207,29 +207,25 @@ def get(url: str, headers: dict | None = None) -> tuple[int, str]:
 def inspect_listed(ids: list[str]) -> list[dict]:
     """`docker inspect` of the ids `docker ps` listed, less those removed since.
 
-    The listing is box-wide and test containers start and end all day. When
-    one is removed before the inspect, docker still prints every other
-    container but exits 1 (2026-12-24: that exit crashed the deploy's check).
-    A removed container is not running, so it is skipped like one the listing
-    never showed, in any project. Any other inspect error still fails the run.
+    The listing is box-wide and test containers start and end all day; one
+    removed before the inspect crashed the deploy's check on 2026-12-24.
+    scripts/lib/docker-inspect-listed.sh skips it and keeps any other inspect
+    error, which still fails the run. A removed container is not running, so
+    it prints as ENDED and is not checked, in any project.
     """
     res = subprocess.run(
-        ["docker", "inspect", "--type", "container", *ids],
-        check=False,
-        capture_output=True,
-        text=True,
+        ["bash", INSPECT_LISTED, *ids], check=False, capture_output=True, text=True
     )
     if res.returncode:
-        errors = [ln for ln in res.stderr.splitlines() if ln.strip()]
-        removed = [m.group(1) for ln in errors if (m := REMOVED.search(ln))]
-        if not removed or len(removed) != len(errors):
-            sys.stderr.write(res.stderr)
-            raise subprocess.CalledProcessError(
-                res.returncode, res.args, res.stdout, res.stderr
-            )
-        for cid in removed:
+        sys.stderr.write(res.stderr)
+        res.check_returncode()
+    found = json.loads(res.stdout)
+    # `docker ps -q` prints the 12-character short id; inspect's Id is the full one.
+    still_there = {c["Id"][:12] for c in found}
+    for cid in ids:
+        if cid[:12] not in still_there:
             print(f"{cid:34} ENDED  removed between docker ps and docker inspect")
-    return json.loads(res.stdout)
+    return found
 
 
 def containers(projects: list[str]) -> list[dict]:
