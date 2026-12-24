@@ -17,7 +17,7 @@
 # create/update/delete log before the Calendar API is hit; rsvp logs after it,
 # and only once a valid response got through. The match is anchored on those
 # shapes so Loki's own query log, which holds the escaped query text, cannot
-# match. A pinned-image bump re-checks the four lines (test_alert_rules.py).
+# match. A pinned-image bump re-checks the four lines (test_agent_calendar_alert.py).
 # Nothing from the log line is forwarded: the alert says THAT a write happened;
 # the calendar's own history holds what.
 #
