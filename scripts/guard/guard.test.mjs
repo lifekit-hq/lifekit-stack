@@ -377,8 +377,8 @@ test('grep patterns and help reads: a pattern names no file, a path operand stil
   assert.ok(onHost('sudo tailscale serve --bg http://127.0.0.1:1', TASK).length);
 });
 
-// Review finding compose-config-tmp-fails-open: a scratch folder that cannot be made reads as
-// unknown (null), never an exception that main turns into a silent allow.
+// A scratch folder that cannot be made reads as unknown (null) and so asks; an exception would reach
+// main, which lets a broken hook through.
 test('compose config adapter: an unwritable temp folder reads as unknown, not as a crash', () => {
   const was = process.env.TMPDIR;
   process.env.TMPDIR = '/nonexistent/lkg-no-tmp';
