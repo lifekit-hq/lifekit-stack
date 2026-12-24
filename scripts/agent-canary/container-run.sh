@@ -3,7 +3,7 @@
 # entry, starts the mock model API, and drives one real `openclaw agent --local` turn
 # for the agent in $CANARY_AGENT on the claude-cli runtime. The container has no
 # network, no secrets and no live state; /canary is this directory, /out collects the
-# evidence and holds plan.json (the entry and the exec allowlist to apply).
+# evidence and holds plan.json (the entry, the global tools block, the exec allowlist and the exec grants to apply).
 set -eu
 AGENT="$CANARY_AGENT"
 # The scripts the agent may exec, each replaced by a stub that records its argv: the

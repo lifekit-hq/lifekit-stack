@@ -4806,7 +4806,7 @@ The rest of an entry (identity, skills allowlist, channels, auth) stays host sta
 creates no agent and deletes none.
 
 - `reconcile.py --check [<name>...]` writes nothing. It prints one line per declared agent and one
-  for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
+  for agent-to-agent and one for `global-tools`: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
   `tools.agentToAgent.send` for the others, plus the rest of what their tools file ships: the `tools.profile`, `tools.alsoAllow`
@@ -4817,7 +4817,8 @@ creates no agent and deletes none.
   declares (the owner's allow-always rows are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
   (`enabled: false`) agent still live; or an allow list that is unset, reaches the reader or differs
-  from the declared one. Exit 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest
+  from the declared one; or (row `global-tools`) a live `tools.profile` or `tools.allow` that differs
+  from `scripts/agent-canary/global-tools.json`, the list the agent canaries prove every cap against. Exit 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest
   (including an `agent.json` with no row, or an exec grant on a file outside the workspace of an agent
   whose tools file does not confine its file tools there), 3 when it could not run (no gateway container, the lookup
   matched two, or a read failed), 5 when an agent named on the command line has no live entry (the
@@ -4846,6 +4847,10 @@ exit. A red deploy here means git and live disagree:
   first: `docker exec -i "$G" openclaw config patch --stdin --dry-run < defaults/agents/<id>/agent.json`,
   then without `--dry-run`; unbind with `openclaw agents unbind`. Then `ensure-agents.sh`, which
   allowlists the reader's door only after that.
+- **`global-tools` drifted** (`ensure-agents.sh` does not fix it: the list is host state): if the live
+  edit was a mistake, undo it (`openclaw config patch` with the old list); if it is intended, run the
+  canaries on the new list (`CANARY_GLOBAL_TOOLS=live scripts/agent-canary/run.sh <id>` for each agent),
+  then refresh `scripts/agent-canary/global-tools.json` in a pull request.
 - **No live entry**: create the agent as its own section says, or set the row's `enabled: false` in a
   PR once it is retired; a retired agent still live is removed with `openclaw agents delete <id>`.
 - **Live is the intended design**: change the manifest or the agent's `agent.json` in a PR.

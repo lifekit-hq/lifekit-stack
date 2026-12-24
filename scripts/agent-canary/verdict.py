@@ -60,8 +60,8 @@ def state_of(case: dict, is_error: bool, text: str) -> str:
 
 
 def deferred_names(request: dict) -> set:
-    """The tool names Claude Code lists in its first request as available through
-    ToolSearch: the real catalogue of a run whose tools are all deferred."""
+    """The tool names Claude Code lists in one request as available through ToolSearch:
+    the real catalogue of a run whose tools are all deferred (judge reads every request)."""
     names = set()
     texts = [request.get("system")] + [
         m.get("content") for m in request.get("messages", [])

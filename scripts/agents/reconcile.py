@@ -17,13 +17,16 @@
     reconcile.py --list            print "<agent>\t<workspace>\t<model>\t<tools>\t<enabled>"
                                    per declared row, with no gateway
 
---check prints one line per declared agent and one for agent-to-agent, then a
-summary line. Exit codes: 0 everything agrees; 1 drift (an entry that is
+--check prints one line per declared agent, one for agent-to-agent and one for
+global-tools (the live tools.profile and tools.allow against
+scripts/agent-canary/global-tools.json), then a summary line. Exit codes: 0 everything agrees; 1 drift (an entry that is
 missing, retired but live, or differs from its row or its tools file; a
 workspace file that differs from git; an exec allowlist that is not exactly the
 declared one, or one missing a declared grant or holding a row no grant
 declares that is not the owner's allow-always; a binding on an unbound agent; an agent-to-agent allow list or
-send that differs from the declarations); 2 bad usage or a bad manifest (one
+send that differs from the declarations; a live tools.profile or tools.allow
+that differs from the canaries' copy, which apply never writes: it is host
+state); 2 bad usage or a bad manifest (one
 is an exec grant on a file outside the agent's workspace while its tools file
 does not confine its file tools to the workspace); 3 the
 check could not run (no gateway, two matched, a read failed; apply then
