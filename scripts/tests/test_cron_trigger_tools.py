@@ -173,3 +173,88 @@ return {
 )
 def test_the_calls_a_trigger_makes_are_read_against_tools_allow(script, allow, gaps):
     assert trigger_tools.trigger_tool_gaps(script, allow) == gaps
+
+
+# --- a trigger's exec commands, held to its agent's exec grants ---------------
+# The bug: Ledger went to ask on a miss on Dec 23, 2026 with exec grants for the
+# vault's log.sh only, so every ledger-pulse tick had the gate's exec denied
+# ("exec denied: Automation runs cannot wait for interactive exec approval")
+# and the pulse sent nothing; no check read the commands a trigger runs.
+
+PULSE = "python3 /home/node/.openclaw/gates/ledger-pulse/pulse_gate.py check"
+WATCH = "python3 /home/node/.openclaw/gates/watch-list/watch.py"
+GATE = "scripts/finance-pulse-gate/gate.js"
+
+
+def pulse_box(tmp_path, row_edit=lambda row: None) -> Box:
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "ledger-pulse"]
+    row_edit(row)
+    return Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
+
+
+def agents_as_when_the_pulse_was_denied(tmp_path) -> str:
+    """scripts/agents/manifest.yaml with Ledger's grants as they stood from
+    Dec 23, 2026: the vault's log.sh, direct or through sh."""
+    data = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())
+    (ledger,) = [a for a in data["agents"] if a["name"] == "finance"]
+    ledger["exec_grants"] = [
+        g
+        for g in ledger["exec_grants"]
+        if "/home/node/memory/bin/log"
+        in g["pattern"] + g["argPattern"].replace("\\", "")
+    ]
+    assert len(ledger["exec_grants"]) == 2  # a reworded grant finds none
+    path = tmp_path / "agents.yaml"
+    path.write_text(yaml.safe_dump(data))
+    return str(path)
+
+
+def test_a_trigger_command_its_agents_grants_do_not_cover_is_a_bad_manifest(tmp_path):
+    box = pulse_box(tmp_path)
+    agents = agents_as_when_the_pulse_was_denied(tmp_path)
+    for mode in ("--check", "apply"):
+        r = box.run(mode, AGENTS_MANIFEST=agents)
+        assert r.returncode == 2, r.stdout + r.stderr
+        assert (
+            f"ledger-pulse: trigger {GATE} runs {PULSE!r}, {WATCH!r}, which no exec"
+            " grant of agent finance in scripts/agents/manifest.yaml covers"
+        ) in r.stderr, r.stderr
+    assert box.writes() == []
+    assert list(box.state.iterdir()) == []
+
+
+def test_a_row_whose_trigger_runs_exec_names_its_agent(tmp_path):
+    # ledger-pulse as declared before this check: a hand-made row naming no agent,
+    # so no grants could be read for its gate.
+    box = pulse_box(tmp_path, lambda row: row.pop("agent"))
+    r = box.run("--check")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert (
+        f"ledger-pulse: trigger {GATE} runs exec, so the row names its agent"
+        in r.stderr
+    )
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "exec({ command: `python3 ${PULSE_GATE} check` })",
+        'exec({ command: "python3 " + PULSE_GATE + " check" })',
+        "exec({ command: cmd })",
+        "exec(cmd)",
+    ],
+)
+def test_an_exec_command_the_check_cannot_read_is_never_taken_as_granted(call):
+    # Built at run time, the command is the granted one, so only a check that
+    # refuses what it cannot read keeps a denied command out.
+    source = (
+        'const PULSE_GATE = "/home/node/.openclaw/gates/ledger-pulse/pulse_gate.py";\n'
+        "const cmd = `python3 ${PULSE_GATE} check`;\n"
+        f"const res = await {call};\n"
+        "return { fire: false };\n"
+    )
+    grants = [{"pattern": "python3", "argPattern": PULSE.split(" ", 1)[1]}]
+    assert trigger_tools.trigger_exec_gaps(source, grants) == [
+        "an exec command that is not one plain string"
+    ]

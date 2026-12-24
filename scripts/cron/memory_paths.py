@@ -1,8 +1,10 @@
 """The vault-read rule of reconcile.py (memory_path_agents): which prompt lines
-name a /home/node/memory/ path that no tool of a cron turn reaches."""
+name a /home/node/memory/ path that no tool of a cron turn reaches. Its reading
+of an agent's exec grants is the trigger exec check's too (trigger_tools.py)."""
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from pathlib import Path
@@ -10,15 +12,20 @@ from pathlib import Path
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-AGENTS_MANIFEST = REPO / "scripts/agents/manifest.yaml"
+AGENTS_MANIFEST = Path(
+    os.environ.get("AGENTS_MANIFEST") or REPO / "scripts/agents/manifest.yaml"
+)
 MEMORY_ROOT = "/home/node/memory/"
 
 
 def exec_grants(agent: str) -> list[dict]:
+    """The allowlist entries the agents manifest declares for the agent: its
+    exec_grants, then each exec_allowlist path, which takes any arguments."""
     data = yaml.safe_load(AGENTS_MANIFEST.read_text())
     for row in data.get("agents") or []:
         if row.get("name") == agent:
-            return row.get("exec_grants") or []
+            paths = row.get("exec_allowlist") or []
+            return (row.get("exec_grants") or []) + [{"pattern": p} for p in paths]
     return []
 
 

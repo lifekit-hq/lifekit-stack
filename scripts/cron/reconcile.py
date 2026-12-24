@@ -23,7 +23,8 @@ through `openclaw cron add|edit|enable|disable|rm`. The owner chat id
 Environment: ENV_FILE (default /srv/lifekit-secrets/stack.env),
 OPENCLAW_CONFIG_DIR (the gateway state dir on the host, default
 /srv/openclaw/config), DOCKER (the docker binary), CRON_MANIFEST (another
-manifest, for tests), CRON_MODEL_PATCH (as in scripts/lib/cron-model.sh).
+manifest, for tests), AGENTS_MANIFEST (the agents manifest whose exec grants
+it reads, for tests), CRON_MODEL_PATCH (as in scripts/lib/cron-model.sh).
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from pathlib import Path
 
 import yaml
 from memory_paths import exec_grants, unreachable_memory_lines
-from trigger_tools import trigger_tool_gaps
+from trigger_tools import trigger_exec_refusal, trigger_tool_gaps
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = Path(os.environ.get("CRON_MANIFEST") or REPO / "scripts/cron/manifest.yaml")
@@ -130,6 +131,11 @@ def load_manifest(path: Path = MANIFEST) -> dict:
                     f"{path}: {name}: trigger {trig['source']} calls"
                     f" {', '.join(gaps)}, which turn.tools {tools} does not grant"
                 )
+        why = isinstance(trig, dict) and trigger_exec_refusal(
+            repo_text(trig["source"]), job.get("agent")
+        )
+        if why:
+            raise BadManifest(f"{path}: {name}: trigger {trig['source']} {why}")
     data.setdefault("rules", {})
     return data
 
