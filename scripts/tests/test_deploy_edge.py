@@ -144,6 +144,7 @@ def with_public(paths, port=443):
 
 ROOT = {"/": "http://127.0.0.1:3200"}
 LEARN = {"/learn-mcp": "http://127.0.0.1:18896/mcp"}
+MEMORY = {"/memory-mcp": "http://127.0.0.1:18897/mcp"}
 
 
 def test_check_reports_learn_mcp_as_the_only_public_addition(run):
@@ -155,7 +156,23 @@ def test_check_reports_learn_mcp_as_the_only_public_addition(run):
 def test_check_is_green_before_learn_mcp_is_published_and_says_so(run):
     r = run("check", serve=with_public(ROOT), env_lines=GOOD_ENV)
     assert r.returncode == 0, r.stdout
-    assert "public paths :443/; learn-mcp not published" in r.stdout
+    assert (
+        "public paths :443/; learn-mcp not published; memory-mcp not published"
+        in r.stdout
+    )
+
+
+def test_check_allows_memory_mcp_on_its_own_entrypoint_only(run):
+    r = run("check", serve=with_public({**ROOT, **LEARN, **MEMORY}), env_lines=GOOD_ENV)
+    assert r.returncode == 0, r.stdout
+    assert "public paths :443/, :443/learn-mcp, :443/memory-mcp" in r.stdout
+    wrong = run(
+        "check",
+        serve=with_public({**ROOT, "/memory-mcp": "http://127.0.0.1:18896/mcp"}),
+        env_lines=GOOD_ENV,
+    )
+    assert wrong.returncode == 1
+    assert "tailscale funnel :443/memory-mcp -> " in wrong.stdout
 
 
 @pytest.mark.parametrize(

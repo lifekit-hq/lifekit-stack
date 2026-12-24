@@ -279,6 +279,29 @@ def test_learn_mcp_entrypoint_is_loopback_published_and_keeps_funnels_client_add
     assert [p for p in traefik["ports"] if "18896" in p] == ["127.0.0.1:18896:18896"]
 
 
+def test_memory_mcp_route_passes_only_the_mcp_path_to_the_service():
+    r = ROUTERS["memory-mcp"]
+    assert r["entryPoints"] == ["memory-mcp"]
+    assert _rule("memory-mcp") == (
+        "Path(`/mcp`) && (Method(`POST`) || Method(`GET`) || Method(`DELETE`))"
+    )
+    assert r["middlewares"] == ["memory-mcp-no-identity"]
+    assert MIDDLEWARES["memory-mcp-no-identity"] == MIDDLEWARES["learn-mcp-no-identity"]
+    assert HTTP["services"]["memory-mcp"] == {
+        "loadBalancer": {"servers": [{"url": "http://memory-mcp:8098"}]}
+    }
+    assert set(_entrypoint_routers("memory-mcp")) == {"memory-mcp"}
+
+
+def test_memory_mcp_entrypoint_is_loopback_published_and_keeps_funnels_client_address():
+    traefik = COMPOSE["services"]["traefik"]
+    cmd = traefik["command"]
+    assert "--entrypoints.memory-mcp.address=:18897" in cmd
+    assert "--entrypoints.memory-mcp.http.aliasHeadersStrategy=delete" in cmd
+    assert "--entrypoints.memory-mcp.forwardedHeaders.insecure=true" in cmd
+    assert [p for p in traefik["ports"] if "18897" in p] == ["127.0.0.1:18897:18897"]
+
+
 # --- node-host enrolment (#558) ------------------------------------------
 
 NODE_ROUTES = ("openclaw-node-join", "openclaw-node-socket", "openclaw-node-worker")

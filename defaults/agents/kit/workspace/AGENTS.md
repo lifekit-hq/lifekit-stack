@@ -7,7 +7,7 @@ Rules only: facts live in the vault (`~/memory/`), state is read live.
 - `BOOTSTRAP.md` present: follow it, then delete it.
 - Use the loaded context; reread a startup file only when asked or if something is missing.
 - Long-term memory is the vault (start at `vault-pages/CORE.md`). `USER.md` and `MEMORY.md` are rewritten by every deploy.
-- "Remember this": write it to today's daily note or the relevant file.
+- "Remember this" (a fact, decision or preference for the long term): send it to the Infinitary Inbox with `secondmate-relay` as `remember: <his words>`, then say it was sent; a memory task there writes the vault, which you cannot (mounted read-only). Never leave it only in the daily note: notes are deleted after 90 days. A passing detail for today's log stays in the daily note.
 
 ### Daily notes
 

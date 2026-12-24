@@ -140,7 +140,10 @@ def _copied_files(instructions):
 def test_the_image_puts_the_repos_skills_where_the_server_resolves_them():
     # server.py and context.py live in /app and resolve record.py, daily.py
     # (and so problems.json, daily.py's sibling) under HERE / "skills/...".
-    assert SVC["build"]["additional_contexts"] == {"skills": "../../skills"}
+    assert SVC["build"]["additional_contexts"] == {
+        "skills": "../../skills",
+        "gate": "../mcp-gate",
+    }
     files = _copied_files(_instructions((SERVICE_DIR / "Dockerfile").read_text()))
     want = {
         (
@@ -154,10 +157,15 @@ def test_the_image_puts_the_repos_skills_where_the_server_resolves_them():
         ): "/app/skills/leetcode-daily/problems.json",
         (".", "server.py"): "/app/server.py",
         (".", "context.py"): "/app/context.py",
+        ("gate", "gate.py"): "/app/gate.py",
     }
     for key, dest in want.items():
         assert files.get(key) == dest, key
-    contexts = {"skills": REPO / "skills", ".": SERVICE_DIR}
+    contexts = {
+        "skills": REPO / "skills",
+        "gate": REPO / "compose/mcp-gate",
+        ".": SERVICE_DIR,
+    }
     for ctx, src in want:
         assert (contexts[ctx] / src).is_file(), src
 

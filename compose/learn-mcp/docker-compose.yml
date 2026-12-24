@@ -46,6 +46,8 @@ services:
       # The repo's skills: the image carries record.py and daily.py as merged.
       additional_contexts:
         skills: ../../skills
+        # The gate learn-mcp and memory-mcp share (compose/mcp-gate/gate.py).
+        gate: ../mcp-gate
     image: learn-mcp:local
     # Contract: ingress `edge` means reached through the edge's Traefik, with
     # no published port. The edge routes it by file (learn-mcp.yml), not by

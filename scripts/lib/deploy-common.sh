@@ -228,6 +228,18 @@ learn_mcp_compose() {
   docker compose -p "${LEARN_MCP_PROJECT}" --env-file "${ENV_FILE}" -f "${LEARN_MCP_COMPOSE_FILE}" "$@"
 }
 
+# memory-mcp, the chat apps' one door into Infinitary (compose/memory-mcp/,
+# docs/runbook.md "memory-mcp (the chat apps' connector)"), is compose project
+# `memory-mcp`, brought up by deploy.sh once MEMORY_MCP_TOKEN is in ENV_FILE and
+# its relay key is installed. Until then the project is not touched.
+MEMORY_MCP_PROJECT="memory-mcp"
+MEMORY_MCP_COMPOSE_FILE="${REPO_DIR}/compose/memory-mcp/docker-compose.yml"
+# shellcheck disable=SC2034 # used by deploy.sh, which sources this file
+MEMORY_MCP_TARGETS_FILE="${REPO_DIR}/compose/observability/prometheus/memory-mcp-targets.json"
+memory_mcp_compose() {
+  docker compose -p "${MEMORY_MCP_PROJECT}" --env-file "${ENV_FILE}" -f "${MEMORY_MCP_COMPOSE_FILE}" "$@"
+}
+
 # CURRENT_STEP is read by the callers' EXIT traps.
 # shellcheck disable=SC2034
 CURRENT_STEP="startup"

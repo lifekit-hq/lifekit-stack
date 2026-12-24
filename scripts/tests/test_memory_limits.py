@@ -23,6 +23,7 @@ COMPOSE_DIRS = [
     COMPOSE / "identity",
     COMPOSE / "edge",
     COMPOSE / "learn-mcp",
+    COMPOSE / "memory-mcp",
 ]
 
 pytestmark = pytest.mark.skipif(

@@ -6,6 +6,7 @@ wizard.yaml
 
 # Prometheus file_sd targets scripts/deploy.sh renders while learn-mcp runs
 compose/observability/prometheus/learn-mcp-targets.json
+compose/observability/prometheus/memory-mcp-targets.json
 
 # Rendered templates (output of jinja2 render — local artefact)
 *.rendered
