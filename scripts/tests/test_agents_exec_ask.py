@@ -4,9 +4,14 @@ manifest rows and Kit's command reader are test_agents_reconcile's."""
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 import yaml
 from test_agents_reconcile import REPO, ROWS, Box, entry, granted
+
+sys.path.insert(0, str(REPO / "scripts/cron"))
+import trigger_tools  # noqa: E402
 
 
 LC = "/home/node/.openclaw/agents/learnclaw/workspace/skills"
@@ -62,6 +67,15 @@ def test_ledgers_one_taught_command_is_the_vault_log_line():
     assert granted("/home/node/memory/bin/log.sh 'note'", "finance")
     assert granted("sh /home/node/memory/bin/log.sh -k update 'note'", "finance")
     assert not granted("sh /home/node/memory/bin/forbidden.sh", "finance")
+
+
+def test_ledgers_pulse_gate_runs_both_its_commands_unasked():
+    # The bug: from Dec 23, 2026 Ledger asked on a miss and no grant covered its
+    # gate, so every ledger-pulse tick was denied and the pulse sent nothing.
+    gate = (REPO / "scripts/finance-pulse-gate/gate.js").read_text()
+    cmds = trigger_tools.trigger_exec_commands(gate)
+    assert len(cmds) == 2  # the check, then the watch list on a wake
+    assert [c for c in cmds if not granted(c, "finance")] == []
 
 
 def test_every_learnclaw_cron_command_is_granted():

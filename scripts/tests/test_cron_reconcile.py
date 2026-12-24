@@ -595,7 +595,10 @@ def test_the_repo_manifest_lists_every_row_with_its_agent(tmp_path):
     # Both rows that read untrusted mail run as the reader agent (issue 528).
     assert agents["needs-you-mail-reader"] == "reader"
     assert agents["doc-door"] == "reader"
-    assert agents["ledger-pulse"] == ""
+    # ledger-pulse names Ledger, whose exec grants its gate's commands need; a
+    # hand-made row that names no agent lists none.
+    assert agents["ledger-pulse"] == "finance"
+    assert agents["sunday-review"] == ""
 
 
 def test_the_repo_manifest_applies_to_an_empty_store(tmp_path):

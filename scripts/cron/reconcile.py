@@ -23,7 +23,9 @@ through `openclaw cron add|edit|enable|disable|rm`. The owner chat id
 Environment: ENV_FILE (default /srv/lifekit-secrets/stack.env),
 OPENCLAW_CONFIG_DIR (the gateway state dir on the host, default
 /srv/openclaw/config), DOCKER (the docker binary), CRON_MANIFEST (another
-manifest, for tests), CRON_MODEL_PATCH (as in scripts/lib/cron-model.sh).
+manifest, for tests), AGENTS_MANIFEST (another agents manifest, whose exec
+grants the trigger and vault-read checks read; for tests), CRON_MODEL_PATCH (as
+in scripts/lib/cron-model.sh).
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ from pathlib import Path
 
 import yaml
 from memory_paths import exec_grants, unreachable_memory_lines
-from trigger_tools import trigger_tool_gaps
+from trigger_tools import trigger_exec_commands, trigger_exec_gaps, trigger_tool_gaps
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = Path(os.environ.get("CRON_MANIFEST") or REPO / "scripts/cron/manifest.yaml")
@@ -130,6 +132,8 @@ def load_manifest(path: Path = MANIFEST) -> dict:
                     f"{path}: {name}: trigger {trig['source']} calls"
                     f" {', '.join(gaps)}, which turn.tools {tools} does not grant"
                 )
+        if isinstance(trig, dict):
+            check_trigger_exec(path, name, job.get("agent"), trig["source"])
     data.setdefault("rules", {})
     return data
 
@@ -145,6 +149,26 @@ def cron_model() -> str:
     if model not in allow:
         raise BadManifest(f"cron model {model} is not in modelPolicy.allow {allow}")
     return model
+
+
+def check_trigger_exec(path: Path, name: str, agent: str | None, source: str) -> None:
+    """Refuse a trigger whose exec commands its agent's grants do not cover: a
+    trigger run cannot wait for an approval, so such a command is denied on
+    every tick that runs it."""
+    script = repo_text(source)
+    if not trigger_exec_commands(script):
+        return
+    if not agent:
+        raise BadManifest(
+            f"{path}: {name}: trigger {source} runs exec, so the row names its"
+            " agent, whose exec grants in scripts/agents/manifest.yaml must cover it"
+        )
+    gaps = trigger_exec_gaps(script, exec_grants(agent))
+    if gaps:
+        raise BadManifest(
+            f"{path}: {name}: trigger {source} runs {', '.join(gaps)}, which no exec"
+            f" grant of agent {agent} in scripts/agents/manifest.yaml covers"
+        )
 
 
 def repo_text(rel: str) -> str:

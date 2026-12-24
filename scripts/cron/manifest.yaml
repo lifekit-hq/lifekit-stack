@@ -34,7 +34,12 @@
 #                   The script gets only the tools the row's toolsAllow grants:
 #                   a call turn.tools does not grant is a bad manifest; on a
 #                   row that leaves its tools to live, a call the live list
-#                   (with tools_include) does not grant is drift apply skips
+#                   (with tools_include) does not grant is drift apply skips.
+#                   Its exec runs under the row agent's exec policy and cannot
+#                   wait for an approval, so a script that runs exec names its
+#                   agent, and each command must be one plain string that the
+#                   agent's exec grants (scripts/agents/manifest.yaml) cover;
+#                   anything else is a bad manifest
 #
 # timeout_seconds bounds the command or turn only. A trigger's 30 s and an
 # agent's 60 s setup are OpenClaw's fixed limits that no field sets
@@ -251,8 +256,10 @@ jobs:
   # The gate adds the watch list of standing intents to every wake; the deploy
   # installs the watch.py it runs, not this row.
   # Successful pulse runs take 100-170 s: 300 s is about 1.75x the slowest.
+  # The gate's two commands run under Ledger's exec grants (scripts/agents/manifest.yaml).
   - name: ledger-pulse
     create: false
+    agent: finance
     turn:
       message: {file: scripts/cron/messages/ledger-pulse.md}
       model: "{{cron_model}}"

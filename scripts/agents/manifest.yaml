@@ -156,6 +156,13 @@ agents:
         argPattern: '^.*$'
       - pattern: sh
         argPattern: '^/home/node/memory/bin/log\.sh( .+)?$'
+      # The ledger-pulse gate (scripts/finance-pulse-gate/gate.js) runs these two as
+      # Ledger, each exactly as the gate writes it; scripts/cron/reconcile.py refuses
+      # a trigger command no grant here covers.
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/gates/ledger-pulse/pulse_gate\.py check$'
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/gates/watch-list/watch\.py$'
 
   # Paused (career-weekly is off), but the entry and its bot stay.
   - name: career

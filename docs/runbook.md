@@ -474,12 +474,18 @@ are each agent's `exec_grants` in `scripts/agents/manifest.yaml`, set by `reconc
 - learnclaw: `record.py` and `daily.py` by exact path with any arguments (the `leetcode-daily` cron runs
   `daily.py next --record --push`), and the pinned LearnHarness `sessions.py` and `graph.py`, with or
   without `python3 -B`. The other cron, `learnclaw-morning`, has only the read tool.
-- Ledger: the vault's `bin/log.sh`, direct or through `sh`. Its pulse and chat read through the
-  finance-sentry MCP tools, which exec approvals do not cover.
+- Ledger: the vault's `bin/log.sh`, direct or through `sh`, and the two commands of the `ledger-pulse` gate,
+  each exactly as `scripts/finance-pulse-gate/gate.js` writes it: `pulse_gate.py check` and the watch list's
+  `watch.py`, both through `python3`. A trigger script's exec runs under its row agent's policy and cannot wait
+  for an approval: from 23 to 24 December 2026, with only the log line granted, every pulse tick ended in
+  `exec denied: Automation runs cannot wait for interactive exec approval` and sent nothing. Its pulse and chat
+  read through the finance-sentry MCP tools, which exec approvals do not cover.
 
 A command either agent learns later adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py`
-fails when a learnclaw cron command is not granted. Both agents can write into their own skills folder, as Kit can,
-so a grant on a script there does not stop an edited script.
+fails when a learnclaw cron command is not granted, and `scripts/cron/reconcile.py` refuses a declared trigger
+script whose exec command no grant of its row's agent covers ("Cron declarations check"). Both agents can write into their own skills folder, as Kit can,
+so a grant on a script there does not stop an edited script. Ledger's file tools are not confined to its workspace
+(its tools file sets no `tools.fs.workspaceOnly`), so the same holds for the two gate scripts in the state dir.
 
 Prove it after the deploy: `openclaw exec-policy show --agent learnclaw` (and `finance`) reads `ask on miss`;
 `openclaw approvals get --json` lists the grants; then in the agent's chat ask for a command off the list
@@ -871,7 +877,8 @@ agent to take it from a returned `appUrl`.
 **The ledger-pulse gate.** The row is gated by a trigger script, so a run with nothing to do costs
 no model turn (the token-cost audit, `docs/token-cost-audit.md`: about 0.44 USD a run, most runs ending in
 `NO_REPLY`). `scripts/finance-pulse-gate/gate.js` is stored in the row and runs
-`pulse_gate.py check` in the gateway; that read-only check calls two finance-sentry MCP tools, plus the payday line's two below,
+`pulse_gate.py check` in the gateway, as Ledger and under Ledger's exec grants ("Ledger and learnclaw ask on
+exec"); that read-only check calls two finance-sentry MCP tools, plus the payday line's two below,
 (`get_pending_companion_events` with held events included, `get_sync_health`) with the gateway's
 `FINANCE_SENTRY_MCP_TOKEN`, and acknowledges or records nothing. It wakes the agent when the run starts at
 or before 09:22 Europe/Dublin (the checklist's coverage-memo step, and the Sunday weekly digest), when any
@@ -4269,6 +4276,11 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   opens an MCP server). A call the row's declared `tools` does not grant makes the manifest bad (exit 2),
   before `apply` writes anything; on a row that leaves its tools to live (`ledger-pulse`), a call the live list
   and `tools_include` do not grant is drift that `apply` skips.
+- A declared trigger script's exec runs under its row agent's exec policy, and a trigger run cannot wait for an
+  approval. So a row whose script calls `exec` names its `agent`, and each `exec({command: ...})` is one plain
+  string that the agent's `exec_grants` (or the reader's `exec_allowlist`) in `scripts/agents/manifest.yaml`
+  cover, read as the allowlist reads them (the executable by name, the shell-split arguments joined by one
+  space). A command no grant covers, one built at run time, or no agent makes the manifest bad (exit 2).
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
   adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
   payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never
