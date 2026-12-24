@@ -274,7 +274,7 @@ def test_host_memory_pressure_message_lists_the_top_three_groups():
     groups = {
         "openclaw": 3.6 * GIB,
         "platform": 1.3 * GIB,
-        "operator sessions": 4.3 * GIB,
+        "crew sessions": 4.3 * GIB,
         "CI runners": 0.4 * GIB,
         "OS and daemons": 0.75 * GIB,
     }
@@ -284,7 +284,7 @@ def test_host_memory_pressure_message_lists_the_top_three_groups():
         assert by_ref[f"R{n}"]["expression"] == f"G{n}"
         (name,) = rank_of(by_ref[f"G{n}"]["expr"], groups)
         names[f"R{n}"] = name
-    assert list(names.values()) == ["operator sessions", "openclaw", "platform"]
+    assert list(names.values()) == ["crew sessions", "openclaw", "platform"]
     rendered = re.sub(
         r"\{\{ \$values\.(R\d)\.Labels\.name \}\}",
         lambda m: names[m[1]],
@@ -294,7 +294,11 @@ def test_host_memory_pressure_message_lists_the_top_three_groups():
     assert ranks == list(names.values())
     prom = yaml.safe_load(PROM_RULES.read_text())
     recorded = {r["record"] for g in prom["groups"] for r in g["rules"]}
-    assert set(re.findall(r"topk\(\d, ([\w:]+)\)", by_ref["G1"]["expr"])) == recorded
+    assert (
+        set(re.findall(r"topk\(\d, ([\w:]+)\)", by_ref["G1"]["expr"]))
+        == {"lifekit:group_memory_bytes"}
+        <= recorded
+    )
 
 
 def test_claude_token_declared_date_matches_the_documented_date():
@@ -326,43 +330,6 @@ def test_the_token_date_is_not_written_into_a_rule():
     assert not [
         uid for uid, r in RULES.items() if any("1822262400" in e for e in queries(r))
     ]
-
-
-def group_memory_expr():
-    """The `lifekit:group_memory_bytes` recording rule's expression."""
-    rules = yaml.safe_load(PROM_RULES.read_text())
-    return rules["groups"][0]["rules"][0]["expr"]
-
-
-def squash(text):
-    return re.sub(r"\s+", "", text)
-
-
-def named_group_selectors():
-    """Group name -> squashed member selector, from the recording rule's own
-    `label_replace(..., "name", ...)` branches (the burst pool's is not one)."""
-    return {
-        name: squash(selector)
-        for selector, name in re.findall(
-            r'docker_container_memory_usage_bytes\{([^}]*)\}\),\s*"name", "([^"]+)"',
-            group_memory_expr(),
-        )
-    }
-
-
-def test_burst_pool_subtracts_every_named_group():
-    """The burst pool is everything minus the named groups, so a group missing
-    from its `unless` list is counted twice - once in its own series and once in
-    the pool. The branch regex above cannot see this list: it matches only the
-    `label_replace(..., "name", ...)` branches."""
-    block = group_memory_expr().split("unless (", 1)[1].split("))", 1)[0]
-    subtracted = {
-        squash(sel)
-        for sel in re.findall(r"docker_container_memory_usage_bytes\{([^}]*)\}", block)
-    }
-    named = named_group_selectors()
-    assert "openclaw" in named and "burst pool" not in named
-    assert subtracted == set(named.values())
 
 
 def test_finance_job_age_rules_wait_an_hour_and_stay_quiet_without_data():
@@ -563,7 +530,7 @@ STOPPED = "container-stopped-or-vanished"
 
 
 def promtool_expr_alerts(
-    expr: str, series: list[tuple[str, str]], eval_time: str
+    expr: str, series: list[tuple[str, str]], eval_time: str, interval: str = "1m"
 ) -> tuple[int, str]:
     """Run an expression in promtool; `series` is (selector, values) pairs at 1m steps."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -578,10 +545,10 @@ def promtool_expr_alerts(
             yaml.safe_dump(
                 {
                     "rule_files": ["rules.yml"],
-                    "evaluation_interval": "1m",
+                    "evaluation_interval": interval,
                     "tests": [
                         {
-                            "interval": "1m",
+                            "interval": interval,
                             "input_series": [
                                 {"series": s, "values": v} for s, v in series
                             ],
@@ -639,9 +606,9 @@ def test_container_stopped_or_vanished_fires_on_stop_or_removal(
     code, output = promtool_expr_alerts(
         f"({expr}) > 0",
         [
-            (_series("xui", "xui-db", "docker_container_running"), series["running"]),
+            (_series("wger", "db", "docker_container_running"), series["running"]),
             (
-                _series("xui", "xui-db", "docker_container_restarting"),
+                _series("wger", "db", "docker_container_restarting"),
                 series["restarting"],
             ),
             (UP, "1x90"),
@@ -690,13 +657,13 @@ def test_container_unhealthy_skips_the_bump_rehearsal_image(image, fires):
         assert code == 0, output
 
 
-@pytest.mark.parametrize("project", ["finance-sentry", "openclaw"])
+@pytest.mark.parametrize("project", ["devclaw", "openclaw"])
 @pytest.mark.parametrize("running", ["0x60", "1x20 _x40"])
 def test_container_stopped_or_vanished_ignores_other_projects_and_openclaw_cli(
     project, running
 ):
     (expr,) = queries(RULES[STOPPED])
-    service = "api" if project == "finance-sentry" else "openclaw-cli"
+    service = "devclaw-mcp" if project == "devclaw" else "openclaw-cli"
     series = [
         (UP, "1x90"),
         (_series(project, service, "docker_container_running"), running),
@@ -710,10 +677,10 @@ def test_container_stopped_or_vanished_ignores_other_projects_and_openclaw_cli(
 def test_container_stopped_or_vanished_silent_during_exporter_outage(up):
     (expr,) = queries(RULES[STOPPED])
     series = [(UP, up)]
-    for service in ("xui-db", "xui-web"):
+    for service in ("db", "web"):
         series += [
-            (_series("xui", service, "docker_container_running"), "1x20 _x40"),
-            (_series("xui", service, "docker_container_restarting"), "0x20 _x40"),
+            (_series("wger", service, "docker_container_running"), "1x20 _x40"),
+            (_series("wger", service, "docker_container_restarting"), "0x20 _x40"),
         ]
     code, output = promtool_expr_alerts(f"({expr}) > 0", series, "30m")
     assert code == 0, output
@@ -822,6 +789,10 @@ def test_quota_runway_alert_gates_on_the_limiting_windows_reset(series, fires):
         # and so is the capability gauge (issue 796)
         ("lifekit_capability.prom", "100m", False),
         ("lifekit_capability.prom", "130m", True),
+        # the daily disk gauge (a root timer, once a day): one missed run is 26 hours
+        ("disk_owner.prom", "20h", False),
+        ("disk_owner.prom", "25h", False),
+        ("disk_owner.prom", "27h", True),
         # the spend guard (10 minutes) keeps the 15-minute threshold
         ("openclaw_api_spend.prom", "20m", True),
     ],
@@ -834,7 +805,7 @@ def test_textfile_staleness_is_per_file_cadence(file, eval_time, fires):
     series = [
         (
             f'node_textfile_mtime_seconds{{file="/var/lib/node_exporter/textfile/{file}"}}',
-            "0x200",
+            "0x2000",
         )
     ]
     code, output = promtool_expr_alerts(f"({expr}) > {limit}", series, eval_time)

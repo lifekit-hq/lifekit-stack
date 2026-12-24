@@ -509,11 +509,21 @@ export function stripWrappers(words, assignments) {
 }
 
 
-// Where the script a shell runs with -c stands (bash -lc, sh -ec, bash -o pipefail -c), or -1. Callers
-// pass only the words after the shell's own name, so another tool's -c (docker's context flag) is never read.
-export function shellScriptAt(texts) {
-  const ci = texts.findIndex((t) => /^-[a-z]*c[a-z]*$/.test(t));
-  return ci >= 0 && ci + 1 < texts.length ? ci + 1 : -1;
+// A shell's option letters and where its operands start, as bash, dash and busybox sh read them: words
+// starting with - or + hold options up to a `-` or `--`, so -c's script is the first operand (bash -c -e
+// 'x', bash +c 'x'). Each o in a cluster, and bash's O, takes the next word (bash -co pipefail 'x'); zsh and
+// ksh read it as getopt does. Callers pass the words after the shell's name, so docker's -c is never read.
+export function shellOptions(name, texts) {
+  let k = 0; let letters = '';
+  while (/^[-+]/.test(texts[k]) && texts[k] !== '-' && texts[k] !== '--') {
+    const t = texts[k++];
+    if (t.startsWith('--')) { if (t === '--rcfile' || t === '--init-file') k++; continue; }
+    for (let i = 1; i < t.length; i++) {
+      letters += t[i];
+      if (t[i] === 'o' || (t[i] === 'O' && name === 'bash')) { if ((name === 'zsh' || name === 'ksh') && i + 1 < t.length) break; k++; }
+    }
+  }
+  return { letters, at: texts[k] === '-' || texts[k] === '--' ? k + 1 : k };
 }
 
 export const shQuote = (t) => `'${t.replace(/'/g, "'\\''")}'`;

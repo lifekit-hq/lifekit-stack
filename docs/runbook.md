@@ -1647,7 +1647,9 @@ discovery rules, exclusions and matching in its docstring. Two checks use it:
   and the first-level entries of `/var/lib/lifekit`, `/var/lib/lifekit-*`, `~/.local/state`,
   `~/clip-data` and each firstmate home's `state/` and `data/`. It writes unmatched stores and
   stale rows to `audits/latest.md`. It runs as `lifekit`, which cannot read the admin home, so
-  those roots are listed under "Not scanned" rather than guessed.
+  those roots are listed under "Not scanned" rather than guessed. A container removed between
+  the listing and the inspect is skipped; when the inspect itself fails, rows naming a
+  container are listed as unverifiable, never as stale.
 
 The same CI job runs the actor contracts gate (`scripts/lint/actor-contracts.py`, next section):
 the data-flow lint asks that every store has a row; the contracts ask that every actor writes only
@@ -5013,7 +5015,8 @@ rolled back to the old container, which kept its id.
 `bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check` is read-only and
 can be run at any later time to confirm the cap still holds.
 
-The cap is the build-cache policy (issue #788). dockerd reads 50GB as 50 GiB
+The cap is the daemon's build-cache policy (issue #788); the nightly prune
+adds a tighter 25 GB size pass of its own (below). dockerd reads 50GB as 50 GiB
 (53.7 GB), and it is a garbage-collection threshold, not a quota: builds grow
 the cache past it until a GC pass runs, so a `docker buildx du` total above
 the cap is not drift by itself, and neither is a large "Reclaimable" figure,
@@ -5078,25 +5081,33 @@ of random delay; `Persistent=true` catches up a missed run) as root:
 ```bash
 docker image prune -af --filter "until=336h" --filter "label!=lifekit.keep=rollback"
 docker builder prune -af --filter "until=336h"
+docker builder prune -af --max-used-space 25000000000
 docker volume prune -f
+# plus: crew test volumes matched by CREW_VOLUME_RE that are dangling and have
+# no com.docker.compose.project label are removed with docker volume rm
 ```
 
+The two builder passes are separate on purpose: in one command the age filter
+and the size cap are ANDed, so a single pass deletes nothing while private
+cache is under the cap.
+
 Each prune prints its own `Total reclaimed space` line, tagged `[image]`,
-`[builder]` or `[volume]`; read them with `journalctl -u
+`[builder]` or `[volume]`; the crew test volume removal logs one `[crew-volume]`
+line per volume it removes, with no total. Read them with `journalctl -u
 lifekit-docker-prune.service`. The unit fails if any prune fails or is
 refused, after attempting the rest. It never touches networks or named
-volumes (`volume prune` without `--all` removes anonymous volumes only), and
-it restarts neither dockerd nor a container.
+volumes (`volume prune` without `--all` removes anonymous volumes only), other
+than the crew test volumes named above; and it restarts neither dockerd nor a
+container. The 25 GB pass counts only records no image shares, so the total on
+disk can sit above it, and it can evict build cache a next build would reuse -
+the risk `docker-builder-gc.sh` documents.
 
-How it fits with the cache cap above: the cap is a size ceiling, this is an age
-floor. `until=336h` only touches build-cache records idle for two weeks
+How the two builder passes fit: the age pass is an age floor, and the 25 GB pass is a
+size ceiling. `until=336h` only touches build-cache records idle for two weeks
 (BuildKit refreshes the last-used time on every cache hit), so it cannot evict
-the working set the cap's rationale protects; it reclaims the long tail the cap
-would otherwise hold until the ceiling is reached. Two consequences to expect:
-`until` on images is the image's creation time, so an image older than 14 days
-that no container (running or stopped) references is removed and pulled or
-rebuilt on next use - for instance the image of a profile-gated service
-while its container does not exist; and a build stage nobody has run in two
+the working set the cap's rationale protects. On the containerd image store `until` tests the image's recorded arrival time on this daemon, not the build time `docker image ls` shows as CREATED: the time is set when the name first arrives here; a re-pull or a rebuild under the same name keeps it, and only a docker tag or a name new to this daemon sets a fresh one. Measured on lifekit-vps on 2026-12-24: the nightly selection matched 23 images, all used by a container, and busybox:stable, built in 2023, was not selected. An unused image is removed once its recorded arrival is older than 14 days,
+and is pulled or rebuilt on next use - for instance the image of a profile-gated
+service while its container does not exist. A build stage nobody has run in two
 weeks re-runs.
 
 **Rollback images.** `image prune -a` removes every image no container uses,
@@ -5210,6 +5221,26 @@ lifekit-tmp-scratch-sweep.timer` stops the sweep; removing the drop-in, the
 sweep copy and the two unit files (paths printed by `--check`) followed by `sudo systemctl
 daemon-reload` restores the distro defaults.
 
+## Box CPU, swap and disk panels
+
+The Box at a glance dashboard's "CPU, swap and disk" row answers "what is the box doing
+and where did the disk go" without a shell. Each panel reads one series family:
+
+| Panel | Reads | Use |
+| --- | --- | --- |
+| CPU by container | `docker_container_cpu_seconds_total` (container exporter), its 5-minute rate | which container holds the cores; the crew's containers and CI runs show here too |
+| Host CPU busy and load average | `node_cpu_seconds_total`, `node_load1`, `node_load5`, `node_load15` | cores busy beside the load average, from node-exporter's `cpu` and `loadavg` collectors |
+| Pressure stall | `node_pressure_*_seconds_total` | the share of time tasks waited on CPU, memory or disk (the `pressure` collector) |
+| Swap held by containers | `docker_container_memory_swap_bytes` | who sits in swap; the host-wide swap rule is "host swap is over 75% used" |
+| Disk by owner | `disk_owner_bytes` | Docker build cache, images and volumes, each home folder, `/srv`, `/tmp`; written daily by the `disk-owner` section (below) |
+| Disk by group vs budget | `disk_group_bytes` against `lifekit:group_disk_budget_bytes` | each group's share of its disk budget; the "a project is over its disk budget" rule reads the same ratio |
+
+The three node-exporter collectors and the container swap series were dropped from the
+scrape by the 2026-12-07 metrics census because nothing read them, and Prometheus has kept no
+CPU, load or pressure history since. They are scraped again because these panels read them.
+`docs/resource-budget.md` has the budgets and the alerts: memory over budget for 2 hours, disk over
+budget for a day, and "the disk will fill within 14 days" beside the 85% rule.
+
 ## Host textfile gauges
 
 `scripts/host-gauge/lifekit-gauges.sh` is the one collector for the host gauges
@@ -5230,6 +5261,7 @@ series are the ones the alerts and the dashboard already read:
 | `unrouted` | `lifekit_unrouted.prom` | `lifekit_unrouted_last_run_timestamp_seconds`, or `lifekit_unrouted_installed_timestamp_seconds` before a first run | "Daily unrouted check" |
 | `intake-spool` | `lifekit_intake_spool.prom` | `lifekit_intake_spool_oldest_timestamp_seconds`, while a hand-off waits | "Intake door" |
 | `openclaw-audit` | `lifekit_openclaw_audit.prom` | `lifekit_openclaw_audit_critical_count` and `lifekit_openclaw_audit_secrets_unaccepted_count` (scraped; the file carries four more), hourly (skipped while the file is under 55 minutes old) | "OpenClaw audit gauge" |
+| `disk-owner` | `disk_owner.prom` | `disk_owner_bytes{owner}`, `disk_group_bytes{group}`, daily from `lifekit-disk-owner.timer` as root at idle I/O priority (a full run of the collector skips it) | `docs/resource-budget.md` "Disk budgets" |
 
 **Claude quota reading (SCR-225).** The `quota` and `quota-share` sections share one
 `quota-axi --provider claude --full --json` reading per hourly pass, not one per section.
@@ -5656,9 +5688,11 @@ minutes from `lifekit-ready-gauge.timer` as the admin account and writes
 port and reads 1 for a 2xx that is not HTML. The Docker healthcheck may probe a
 different path (notify-relay's is `/health`), which is why the container rules
 alone missed a 503 `/ready`. A stopped container also fires
-`container-stopped-or-vanished`; the two resolve together. If `docker` errors
-the script exits nonzero without rewriting the file and *textfile metrics are
-stale* fires instead.
+`container-stopped-or-vanished`; the two resolve together. A container removed
+between the probe's `docker ps` and `docker inspect` is skipped like one never
+listed (`scripts/lib/docker-inspect-listed.sh`, shared by every script that
+inspects the containers it listed). Any other `docker` error makes the script exit nonzero without
+rewriting the file, and *textfile metrics are stale* fires instead.
 
 **Check after a live install:** run on the box, as the admin account:
 
@@ -6093,7 +6127,11 @@ line or list of held words that the script prints or keeps in a variable without
 it (`print("sudo reboot")`, `words = ["tailscale", "serve"]`), since only a comparison is left
 unread. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of
 the interpreters are read from each tool's own option table, long forms and clusters included, so
-`sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. The
+`sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. A
+shell's options are read as bash, dash and busybox `sh` read them: every word that starts with `-`
+or `+` up to a `-` or `--`, with `-o` (and bash's `-O`) taking the next word. So `-c`'s script is
+its first word after them, and `bash -c -e 'sudo reboot'`, `sh -c -- 'docker volume rm x'` and
+`bash -c -o pipefail 'sudo reboot'` ask as `bash -c 'sudo reboot'` does. The
 lists are the `POLICY` object at the top of the script.
 
 **The crew's own work runs with no card.** Three kinds of call that the lists above would hold are
@@ -6136,7 +6174,7 @@ the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.j
   (`-f` still names one). `--help` on `tailscale`, `systemctl` and the docker verbs reads help.
 
 The words a script gets as its own arguments are read as well. A shell's `-c` script gets the
-words after it as `$0`, `$1`, ... (and `-s` the words after it as `$1`, ...): the hook puts them
+words after it as `$0`, `$1`, ... (and `-s` the words after its options as `$1`, ...): the hook puts them
 in place of the script's positional parameters and reads the result as if typed, so
 `bash -c '"$@"' _ sudo systemctl restart docker`, `sh -c 'eval "$1"' _ 'docker volume rm x'` and
 `sh -c 'rm -rf "$1"' _ /srv/memory/vault` ask, while `sh -c 'echo "$1"' _ 'sudo reboot'` runs
@@ -9427,7 +9465,7 @@ logs/inspect/stats`, `journalctl`, `systemctl status` — at no cost.
 
 **Production test for containers.** A container is production only if its
 compose project label is one of `compose openclaw identity edge reminder-bot finance-sentry
-dashboard backstage basket devclaw xui` **and** its name starts with that project:
+dashboard backstage basket wger learn-mcp devclaw` **and** its name starts with that project:
 
 ```bash
 docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{.Name}}' <container>

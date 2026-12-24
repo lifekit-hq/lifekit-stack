@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // beside this file when the hook runs from the repository (the tests).
 const sibling = (name) => import(pathToFileURL(process.argv.find((a) => path.basename(a) === name) ?? path.join(path.dirname(fileURLToPath(import.meta.url)), name)).href);
 
-const { DOCKER_EXEC, DOCKER_GLOBAL_WITH_ARG, INTERPRETERS, LAUNCHERS, NOT_LOOP_TARGET, POLICY, PRINT_ONLY, QUIET_TARGETS, READ_ONLY, SHELLS, TEST_CALLS, argPaths, base, daemonOf, fnmatch, hasLong, hasShort, insideAny, nodeRuns, norm, parseShell, pythonRuns, readOption, relate, secretHit, shellScriptAt, stripWrappers, toPath, withParams, wrapperEnd } = await sibling('lifekit-guard-shell.mjs');
+const { DOCKER_EXEC, DOCKER_GLOBAL_WITH_ARG, INTERPRETERS, LAUNCHERS, NOT_LOOP_TARGET, POLICY, PRINT_ONLY, QUIET_TARGETS, READ_ONLY, SHELLS, TEST_CALLS, argPaths, base, daemonOf, fnmatch, hasLong, hasShort, insideAny, nodeRuns, norm, parseShell, pythonRuns, readOption, relate, secretHit, shellOptions, stripWrappers, toPath, withParams, wrapperEnd } = await sibling('lifekit-guard-shell.mjs');
 
 // The command `docker exec` and `docker compose exec` run: the words after exec's own options and
 // the container or service. Docker reads no options of its own after that name.
@@ -31,8 +31,8 @@ function dumpsEnv(words) {
   if (name === 'printenv') return true;
   if (name === 'env') { const { at } = wrapperEnd('env', words, {}); return at >= words.length || dumpsEnv(words.slice(at)); }
   if (SHELLS.has(name)) {
-    const texts = words.slice(1).map((w) => w.text); const at = shellScriptAt(texts);
-    return at >= 0 && [texts[at], ...withParams(texts[at], words.slice(at + 2))].some(scriptDumpsEnv);
+    const texts = words.slice(1).map((w) => w.text); const { letters, at } = shellOptions(name, texts);
+    return letters.includes('c') && at < texts.length && [texts[at], ...withParams(texts[at], words.slice(at + 2))].some(scriptDumpsEnv);
   }
   return false;
 }

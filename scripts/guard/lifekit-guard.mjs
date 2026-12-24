@@ -26,9 +26,9 @@ const sibling = (name) => import(pathToFileURL(process.argv.find((a) => path.bas
 // A module that is missing or will not load must not end the process before main: node's exit 1 lets the
 // call go on unguarded, so the failure is kept and main answers ask on every call.
 let loadError = null;
-let { ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellScriptAt, standsIn, stripWrappers, toPath, trackVariables, withParams, editCall, judgeData, judgeDocker, judgePaths, localDocker, makeEnvPath, memoDocker, readLiterals, readOnlyCall, readText, underData } = {};
+let { ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams, editCall, judgeData, judgeDocker, judgePaths, localDocker, makeEnvPath, memoDocker, readLiterals, readOnlyCall, readText, underData } = {};
 try {
-  ({ ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellScriptAt, standsIn, stripWrappers, toPath, trackVariables, withParams } = await sibling('lifekit-guard-shell.mjs'));
+  ({ ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams } = await sibling('lifekit-guard-shell.mjs'));
   ({ editCall, judgeData, judgeDocker, judgePaths, localDocker, makeEnvPath, memoDocker, readLiterals, readOnlyCall, readText, underData } = await sibling('lifekit-guard-judge.mjs'));
 } catch (e) { loadError = e; }
 export { POLICY, localDocker, makeEnv, parseShell, relate };
@@ -74,13 +74,13 @@ function judgeSegment(seg, ctx, v) {
   if (cmd === 'sudo-shell') { v.add('opens a root shell through sudo, whose commands the hook cannot read'); return; }
 
   if (SHELLS.has(cmd)) {
-    // -c's script gets the words after it as $0, $1, ...; -s reads its script from stdin and gets the
-    // words after it as $1, ...; with neither, the first operand is a script file, which the hook cannot read.
-    const at = shellScriptAt(texts); const si = at < 0 ? texts.findIndex((t) => /^-[a-z]*s[a-z]*$/.test(t)) : -1;
-    const script = at >= 0 ? texts[at] : seg.heredoc ?? seg.herestring;
-    const params = at >= 0 ? args.slice(at + 1) : si >= 0 ? [words[0], ...args.slice(si + 1).filter((w, k) => k || w.text !== '--')] : [];
+    // -c's script gets the operands after it as $0, $1, ...; -s reads its script from stdin and gets the
+    // operands as $1, ...; with neither, the first operand is a script file, which the hook cannot read.
+    const { letters, at } = shellOptions(cmd, texts); const c = letters.includes('c'); const stdin = !c && letters.includes('s');
+    const script = c ? texts[at] : seg.heredoc ?? seg.herestring;
+    const params = c ? args.slice(at + 1) : stdin ? [words[0], ...args.slice(at)] : [];
     if (script != null) for (const s of [script, ...withParams(script, params)]) judgeText(s, inherit, v);
-    if (at < 0 && si < 0) judgePaths(cmd, args, texts, env, cwd, v);
+    if (!c && !stdin) judgePaths(cmd, args, texts, env, cwd, v);
     return;
   }
   if (cmd === 'eval') { judgeText(texts.join(' '), inherit, v); return; }

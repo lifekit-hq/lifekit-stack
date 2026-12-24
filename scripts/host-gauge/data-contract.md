@@ -33,3 +33,23 @@ a store) and GitHub over `gh`.
 | Store | Path |
 | --- | --- |
 | vault | `/srv/memory` |
+
+## lifekit-disk-owner.service
+
+Reads the Docker API through `docker system df` and `docker inspect` (not a store), and the
+sizes of the home folders, `/srv` and `/tmp` through `du` (file sizes only, never contents; no
+Data flow row). Runs as root at idle I/O priority because the home folders and `/srv/openclaw`
+are unreadable to the admin account. It also reads a root-owned copy of the repo's
+deployed-project list (repo code, not a store).
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| gauges | `/var/lib/node_exporter/textfile` | prom text | lifekit-gauges.sh (disk_owner .prom) |
+
+### Never touches
+
+| Store | Path |
+| --- | --- |
+| vault | `/srv/memory` |

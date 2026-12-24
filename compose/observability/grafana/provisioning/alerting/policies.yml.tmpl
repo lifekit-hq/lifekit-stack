@@ -26,6 +26,12 @@ policies:
     repeat_interval: 4h
     routes:
 __HEARTBEAT_ROUTES__
+      # The budget alerts (docs/resource-budget.md) tell the owner once: a repeat
+      # interval of a year, so the start and the resolution are the only messages.
+      - receiver: telegram-lifekit
+        object_matchers:
+          - ["notify", "=", "once"]
+        repeat_interval: 8760h
       - receiver: telegram-lifekit
         object_matchers:
           - ["severity", "=", "critical"]

@@ -47,7 +47,7 @@ def test_dashboard_shape(path):
 def test_box_dashboard_covers_rows():
     d = json.loads((PROV / "dashboards/lifekit/box.json").read_text())
     assert d["uid"] == "lifekit-box"
-    assert sum(p["type"] == "row" for p in d["panels"]) == 7
+    assert sum(p["type"] == "row" for p in d["panels"]) == 8
     assert any(p["type"] == "alertlist" for p in d["panels"])
     exprs = " ".join(t["expr"] for p in d["panels"] for t in p.get("targets", []))
     for metric in (
@@ -153,9 +153,9 @@ def test_node_exporter_collectors():
         "--collector.meminfo",
     ):
         assert flag in command
-    # dropped by the metrics census (docs/metrics-census.md): nothing read them
-    for flag in ("--collector.loadavg", "--collector.pressure"):
-        assert flag not in command
+    # restored for the CPU, load and pressure panels on Box (docs/runbook.md)
+    for flag in ("--collector.loadavg", "--collector.pressure", "--collector.cpu"):
+        assert flag in command
 
 
 def test_box_dashboard_has_runway_and_series_panels():

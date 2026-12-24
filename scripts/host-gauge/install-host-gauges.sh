@@ -62,6 +62,9 @@ else
   runuser -u "$ADMIN_USER" -- mkdir -p "$ADMIN_HOME/.cache/quota-axi"
 fi
 install -d -m 755 "$BIN_DIR" "$UNIT_DIR"
+# lifekit-ready-gauge.sh sources the shared inspect of listed containers; it
+# lands before the gauge, so a timer firing mid-install never misses it.
+install -D -m 644 "$SCRIPTS_DIR/lib/docker-inspect-listed.sh" "$LIB_DIR/docker-inspect-listed.sh"
 for gauge in host-gauge/lifekit-gauges ledger-drift/lifekit-ledger-drift \
   openclaw-auth/lifekit-openclaw-spend-guard openclaw-auth/lifekit-claude-auth-expiry \
   ready-gauge/lifekit-ready-gauge capability-gauge/lifekit-capability-gauge; do
@@ -108,6 +111,15 @@ sed -e "s|__ADMIN_USER__|${ADMIN_USER}|g" -e "s|__ADMIN_HOME__|${ADMIN_HOME}|g" 
   > "$UNIT_DIR/lifekit-host-steps-inbox.service"
 install -m 644 "$SCRIPTS_DIR/deploy-state/lifekit-host-steps-inbox.timer" \
   "$UNIT_DIR/lifekit-host-steps-inbox.timer"
+# The daily disk-owner gauge runs as root, so root runs root-owned copies of its
+# reader and the project list, never the checkout's (same rule as the capability
+# gauge above).
+for f in host-gauge/disk-by-owner.py lib/deployed_projects.py; do
+  install -D "${root_owner[@]}" -m 755 "$SCRIPTS_DIR/$f" "$LIB_DIR/$(basename "$f")"
+done
+install -D "${root_owner[@]}" -m 644 "$SCRIPTS_DIR/lib/deployed-projects.json" "$LIB_DIR/deployed-projects.json"
+install -m 644 "$SCRIPTS_DIR/host-gauge/lifekit-disk-owner.service" "$UNIT_DIR/lifekit-disk-owner.service"
+install -m 644 "$SCRIPTS_DIR/host-gauge/lifekit-disk-owner.timer" "$UNIT_DIR/lifekit-disk-owner.timer"
 for name in "${RETIRED[@]}"; do
   systemctl disable --now "$name.timer" 2> /dev/null || true
   rm -f "$UNIT_DIR/$name.timer" "$UNIT_DIR/$name.service" "$BIN_DIR/$name.sh"
@@ -117,7 +129,7 @@ systemctl reset-failed "${RETIRED[@]/%/.service}" 2> /dev/null || true
 systemctl enable --now lifekit-gauges.timer lifekit-ledger-drift.timer lifekit-openclaw-spend-guard.timer \
   lifekit-claude-auth-expiry.timer lifekit-credential-expiry.timer lifekit-expiry-inbox.timer lifekit-host-steps-inbox.timer \
   lifekit-ready-gauge.timer \
-  lifekit-capability-gauge.timer
+  lifekit-capability-gauge.timer lifekit-disk-owner.timer
 
 # Record the installed commit (issue 689; lifekit-gauges reads it).
 bash "$(dirname "${BASH_SOURCE[0]}")/../lib/install-stamp.sh" host-gauges

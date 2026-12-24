@@ -3,8 +3,9 @@ the deploy's one-time recreate of containers that predate the log opts
 (recreate_predating_log_opts in scripts/lib/deploy-common.sh).
 
 `docker` is a stub on PATH that answers from files the test writes: running
-container ids, their `docker inspect` JSON, and the log config a container
-created now would get. Its `docker info` reports the address pools in the
+container ids, their `docker inspect` JSON, ids removed since the listing
+(answered with Docker 29.8.2's error line and exit 1), and the log config a
+container created now would get. Its `docker info` reports the address pools in the
 daemon.json it was pointed at, the way dockerd reports them once restarted on
 that file, unless the test writes the pools a daemon still runs with. No test
 runs a real docker command; daemon.json is a temp path (DOCKER_DAEMON_JSON).
@@ -56,7 +57,14 @@ case "$1" in
     case "$*" in
       *"{{.Image}}"*) echo sha256:img ;;
       *"{{json .HostConfig.LogConfig}}"*) cat "$STATE/probe" ;;
-      *) cat "$STATE/inspect" ;;
+      *) cat "$STATE/inspect"
+        if [ -s "$STATE/removed" ]; then
+          case "$*" in
+            *--type*) sed 's/^/Error response from daemon: No such container: /' "$STATE/removed" >&2 ;;
+            *) sed 's/^/error: no such object: /' "$STATE/removed" >&2 ;;
+          esac
+          exit 1
+        fi ;;
     esac ;;
 esac
 """
@@ -97,6 +105,12 @@ def box(tmp_path):
         def containers(self, *cs):
             (state / "ps").write_text("".join(f"c{i}\n" for i in range(len(cs))))
             (state / "inspect").write_text(json.dumps(list(cs)))
+
+        def removed(self, *ids):
+            """Ids the listing names that are gone by the inspect."""
+            with (state / "ps").open("a") as ps:
+                ps.write("".join(f"{i}\n" for i in ids))
+            (state / "removed").write_text("".join(f"{i}\n" for i in ids))
 
         def probe(self, opts):
             (state / "probe").write_text(
@@ -207,6 +221,20 @@ def test_check_names_containers_created_before_the_log_opts(box):
     assert "2 running json-file container(s) without the log opts" in result.stdout
     assert "devclaw-devclaw-mcp-1 old-1" in result.stdout
     assert "new-1" not in result.stdout
+
+
+def test_check_reads_the_rest_when_a_listed_container_was_removed(box):
+    # A container that ended between --check's docker ps and docker inspect
+    # made it print "could not read their log opts" for the whole box.
+    box.run()
+    box.containers(container("old-1", opts=None), container("new-1", opts=LOG_OPTS))
+    box.removed("c9")
+
+    result = box.run("--check")
+
+    assert result.returncode == 1
+    assert "1 running json-file container(s) without the log opts" in result.stdout
+    assert "(created before them): old-1" in result.stdout
 
 
 def test_check_fails_on_a_daemon_json_without_the_log_opts(box):

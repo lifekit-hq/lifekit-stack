@@ -140,9 +140,11 @@ scrape_configs:
       - source_labels: [exported_job, exported_instance, __name__]
         action: keep
         regex: "[^;].*|;[^;].*|;;(?:\
+          docker_container_cpu_seconds_total|\
           docker_container_exit_code|\
           docker_container_healthy|\
           docker_container_memory_limit_bytes|\
+          docker_container_memory_swap_bytes|\
           docker_container_memory_usage_bytes|\
           docker_container_oom_killed|\
           docker_container_restart_count|\
@@ -169,6 +171,8 @@ scrape_configs:
           claude_quota_resets_at_seconds|\
           claude_quota_runway_seconds|\
           claude_quota_runway_status|\
+          disk_group_bytes|\
+          disk_owner_bytes|\
           host_group_memory_bytes|\
           host_unit_active|\
           host_unit_failed|\
@@ -188,12 +192,21 @@ scrape_configs:
           lifekit_ready|\
           lifekit_unrouted_installed_timestamp_seconds|\
           lifekit_unrouted_last_run_timestamp_seconds|\
+          node_cpu_seconds_total|\
           node_filesystem_avail_bytes|\
           node_filesystem_size_bytes|\
+          node_load1|\
+          node_load15|\
+          node_load5|\
           node_memory_MemAvailable_bytes|\
           node_memory_MemTotal_bytes|\
           node_memory_SwapFree_bytes|\
           node_memory_SwapTotal_bytes|\
+          node_pressure_cpu_waiting_seconds_total|\
+          node_pressure_io_stalled_seconds_total|\
+          node_pressure_io_waiting_seconds_total|\
+          node_pressure_memory_stalled_seconds_total|\
+          node_pressure_memory_waiting_seconds_total|\
           node_textfile_mtime_seconds|\
           node_textfile_scrape_error|\
           openclaw_api_credit_used_percent|\

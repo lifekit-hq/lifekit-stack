@@ -1,0 +1,23 @@
+[Unit]
+Description=Export disk use by owner and by budget group (docker cache, images, volumes, home folders, /srv, /tmp) to node-exporter
+
+[Service]
+Type=oneshot
+# Root, because the home folders and /srv/openclaw are closed to the admin
+# account, held to read-only access to everything and to writing the textfile
+# directory alone. The reading is slow and heavy on the disk, so it runs at the
+# lowest CPU and idle I/O priority (the script adds `ionice -c3` for by-hand runs).
+User=root
+ExecStart=/usr/local/bin/lifekit-gauges.sh --only disk-owner /var/lib/node_exporter/textfile
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+TimeoutStartSec=3h
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/node_exporter/textfile
+
+[Install]
+WantedBy=multi-user.target

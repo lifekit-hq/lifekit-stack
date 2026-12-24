@@ -67,6 +67,7 @@ def test_prune_runs_image_builder_volume_with_the_age_floor_and_keep_label(host)
             " --filter label!=lifekit.keep=rollback"
         ),
         "docker builder prune -af --filter until=336h",
+        "docker builder prune -af --max-used-space 25000000000",
         "docker volume prune -f",
     ]
     assert "  [image] Total reclaimed space: 1GB" in result.stdout
@@ -159,6 +160,22 @@ elif args[:3] == ["image", "prune", "-af"]:
     print("Total reclaimed space: 1GB")
 elif args[:2] in (["builder", "prune"], ["volume", "prune"]):
     print("Total reclaimed space: 0B")
+elif args[:2] == ["volume", "ls"]:
+    if os.path.exists(state + "/volume-ls-fails"):
+        sys.exit(1)
+    if args[2:] != ["--filter", "dangling=true", "--format", "{{.Name}}"]:
+        sys.exit(1)
+    for v in json.load(open(state + "/volumes.json")):
+        if v["dangling"]:
+            print(v["name"])
+elif args[:2] == ["volume", "inspect"]:
+    for v in json.load(open(state + "/volumes.json")):
+        if v["name"] == args[-1]:
+            print(v["project"])
+elif args[:2] == ["volume", "rm"]:
+    vols = json.load(open(state + "/volumes.json"))
+    json.dump([v for v in vols if v["name"] != args[2]], open(state + "/volumes.json", "w"))
+    print(args[2])
 else:
     sys.exit(99)
 """
@@ -181,7 +198,10 @@ def images(tmp_path):
     (bin_dir / "docker").write_text(FAKE_DOCKER)
     (bin_dir / "docker").chmod(0o755)
 
-    def go(stock):
+    def go(stock, volumes=(), list_fails=False):
+        (tmp_path / "volumes.json").write_text(json.dumps(list(volumes)))
+        if list_fails:
+            (tmp_path / "volume-ls-fails").write_text("")
         (tmp_path / "images.json").write_text(json.dumps(stock))
         (tmp_path / "calls").write_text("")
         result = subprocess.run(
@@ -250,6 +270,42 @@ def test_unlabelled_prev_is_refused_not_pruned(images):
     assert not any(c.startswith("image prune") for c in calls)
     assert any(c.startswith("builder prune") for c in calls)
     assert "volume prune -f" in calls
+
+
+def test_crew_test_volumes_go_while_owned_and_used_volumes_stay(images):
+    # Names all match CREW_VOLUME_RE, so each "stays" case fails if its own check breaks.
+    volumes = [
+        {"name": "fs-1229-nuget", "dangling": True, "project": ""},
+        {"name": "nugetcache-p8", "dangling": True, "project": ""},
+        {"name": "fs-1230-nuget", "dangling": False, "project": ""},
+        {"name": "nugetcache-x", "dangling": True, "project": "xui"},
+        {
+            "name": "devclaw-toolchains-devclaw-d6048d57",
+            "dangling": True,
+            "project": "",
+        },
+    ]
+    result, _, calls = images(
+        [image("lifekit-openclaw:prev", days=1, keep=True)], volumes
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "volume rm fs-1229-nuget" in calls
+    assert "volume rm nugetcache-p8" in calls
+    assert "volume rm fs-1230-nuget" not in calls
+    assert "volume rm nugetcache-x" not in calls
+    assert "volume rm devclaw-toolchains-devclaw-d6048d57" not in calls
+
+
+def test_crew_volume_listing_failure_fails_the_prune(images, tmp_path):
+    result, _, calls = images(
+        [image("lifekit-openclaw:prev", days=1, keep=True)],
+        [{"name": "fs-1229-nuget", "dangling": True, "project": ""}],
+        list_fails=True,
+    )
+
+    assert result.returncode == 1
+    assert not any(c.startswith("volume rm") for c in calls)
 
 
 def test_apply_installs_units_then_check_passes(host):

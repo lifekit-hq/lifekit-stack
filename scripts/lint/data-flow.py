@@ -36,7 +36,7 @@ mounts it (`<container> / <db>`), or lists its project or first name word before
 `volumes` ("prometheus, loki, tempo, grafana volumes"). A row nothing discovered
 matches, whose path no longer exists on the host, is stale (live mode); a parent store
 does not vouch for the rows beneath it. A row the host cannot check (an unreadable
-ancestor, or a volume/container row while docker cannot list them) is unverifiable.
+ancestor, or a volume/container row while docker cannot list or inspect them) is unverifiable.
 
 Modes:
   default (CI gate)  static discovery over the repo (sources 1, 2, 4) plus the unit
@@ -76,6 +76,7 @@ MAP_PATH = "system/system-map.md"
 DEPLOY_ROOT = "/srv/lifekit-stack"  # where relative compose binds resolve on the host
 SERVICE_HOMES = ("/home/lifekit", "/root")  # never what `~` or `<home>` stands for
 DOCKER = os.environ.get("DOCKER", "docker")
+INSPECT_LISTED = REPO / "scripts/lib/docker-inspect-listed.sh"
 SYSTEMCTL = os.environ.get("SYSTEMCTL", "systemctl")
 CMD_TIMEOUT = 30
 
@@ -739,15 +740,14 @@ def discover_live_docker(
             "docker: no containers listed (docker unreachable or none present)"
         )
         return [], [], volumes, None if listed is None else set()
-    raw = _run([DOCKER, "inspect", *ids])
-    try:
-        info = json.loads(raw) if raw else []
-    except json.JSONDecodeError:
-        info = []
+    raw = _run(["env", f"DOCKER={DOCKER}", "bash", str(INSPECT_LISTED), *ids])
+    if raw is None:
+        notes.append("docker: the listed containers could not be inspected")
+        return [], [], volumes, None
     stores: dict[str, Store] = {}
     mounts: list[Mount] = []
     names: set[str] = set()
-    for c in info:
+    for c in json.loads(raw):
         name = (c.get("Name") or "").lstrip("/")
         labels = (c.get("Config") or {}).get("Labels") or {}
         project = labels.get("com.docker.compose.project", "")

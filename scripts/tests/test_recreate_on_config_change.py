@@ -8,7 +8,8 @@ unread by the running container. A service names such files in its
 time with the container's start.
 
 `docker` is a stub on PATH that answers `ps` and `inspect` from files the test
-writes; the compose call is a shell function that logs and answers `config`
+writes, a container removed since the listing with Docker 29.8.2's error line
+and exit 1; the compose call is a shell function that logs and answers `config`
 from a file the test writes. No test runs docker.
 
 The last three tests hold the compose files to the rule in AGENTS.md: a repo file
@@ -40,7 +41,14 @@ DOCKER_STUB = """#!/bin/sh
 echo "docker $*" >> "$DOCKER_LOG"
 case "$1" in
   ps) cat "$STATE/ps" 2>/dev/null ;;
-  inspect) cat "$STATE/inspect" ;;
+  inspect) cat "$STATE/inspect"
+    if [ -s "$STATE/removed" ]; then
+      case "$*" in
+        *--type*) sed 's/^/Error response from daemon: No such container: /' "$STATE/removed" >&2 ;;
+        *) sed 's/^/error: no such object: /' "$STATE/removed" >&2 ;;
+      esac
+      exit 1
+    fi ;;
 esac
 """
 
@@ -112,6 +120,12 @@ def box(tmp_path):
                 services.setdefault(name, {})["depends_on"] = deps
             (state / "config").write_text(json.dumps({"services": services}))
 
+        def removed(self, *ids):
+            """Ids the listing names that are gone by the inspect."""
+            with (state / "ps").open("a") as ps:
+                ps.write("".join(f"{i}\n" for i in ids))
+            (state / "removed").write_text("".join(f"{i}\n" for i in ids))
+
         def run(self):
             return subprocess.run(
                 ["bash", "-c", HELPER, "helper", str(REPO), str(LIB)],
@@ -138,6 +152,20 @@ def test_a_config_file_written_after_the_start_recreates_only_its_service(box):
         container("searxng", box.workdir, "searxng/settings.yml"),
         container("other", box.workdir, "other/conf.yml"),
     )
+
+    r = box.run()
+
+    assert r.returncode == 0, r.stderr
+    assert "failures=0" in r.stdout
+    assert box.recreates() == ["compose up -d --no-deps --force-recreate searxng"]
+
+
+def test_a_container_removed_after_the_listing_fails_nothing(box):
+    # Under pipefail, docker's exit 1 for a container that ended between the
+    # listing and the inspect queued a deploy failure for the project.
+    box.file("searxng/settings.yml", 3600)
+    box.containers(container("searxng", box.workdir, "searxng/settings.yml"))
+    box.removed("c9")
 
     r = box.run()
 
