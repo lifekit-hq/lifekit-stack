@@ -303,7 +303,14 @@ def patch_message(msg: str, spec: dict, ctx: dict) -> tuple[str | None, str]:
     )
 
 
-def block_message(msg: str, spec: dict, ctx: dict) -> tuple[str | None, str]:
+def block_message(msg: str, spec: dict | list, ctx: dict) -> tuple[str | None, str]:
+    # A list declares several marked blocks, each added or replaced in turn.
+    if isinstance(spec, list):
+        for one in spec:
+            msg, why = block_message(msg, one, ctx)
+            if msg is None:
+                return None, why
+        return msg, ""
     start, end = spec["start"], spec["end"]
     block = text(spec["text"], ctx)
     has_start, has_end = start in msg, end in msg

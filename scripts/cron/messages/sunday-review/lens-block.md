@@ -1,0 +1,3 @@
+<<LENS
+Lens: read the owner's lens page /home/node/memory/concepts/gavin-cook-lens.md with memory_get (call it again with from when it comes back cut short), then the "## Journal" section of each of the last 7 daily notes, /home/node/.openclaw/agents/kit/workspace/memory/<YYYY-MM-DD>.md, with read. Add a "Lens" section of at most 3 lines, beyond the line cap above: the week's wins and how far he has come (credit, never guilt); the Type 3 time the journal names, if any; one keep-or-drop call on a habit the journal shows working or not. No journal entries this week: the one line "Lens: no journal this week", nothing more.
+LENS>>

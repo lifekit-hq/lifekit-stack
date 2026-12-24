@@ -885,5 +885,35 @@ def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prom
     gym = reconcile.repo_text("scripts/cron/messages/today-brief/gym-step.md")
     block = reconcile.repo_text("scripts/cron/messages/today-brief/watch-block.md")
     assert gym in msg and "gym.js" not in msg
-    assert msg.endswith("NO_REPLY.\n\n" + block)
+    lens = reconcile.repo_text("scripts/cron/messages/today-brief/lens-block.md")
+    assert msg.endswith("NO_REPLY.\n\n" + block + "\n\n" + lens)
     assert table(box.run("--check"))["today-brief"] == ("ok", "agrees (tb1)")
+
+
+# --- several marked blocks on one row (watch list plus lens) -----------------
+
+
+def test_a_list_of_blocks_adds_each_once_and_is_stable():
+    ctx: dict = {}
+    spec = [
+        {"start": "<<A", "end": "A>>", "text": "<<A\none\nA>>"},
+        {"start": "<<B", "end": "B>>", "text": "<<B\ntwo\nB>>"},
+    ]
+    new, why = reconcile.block_message("Prompt.\n", spec, ctx)
+    assert why == "" and new == "Prompt.\n\n<<A\none\nA>>\n\n<<B\ntwo\nB>>"
+    again, _ = reconcile.block_message(new, spec, ctx)
+    assert again == new
+    stale = new.replace("one", "old")
+    fixed, _ = reconcile.block_message(stale, spec, ctx)
+    assert fixed == new
+    broken, why = reconcile.block_message("Prompt <<B only\n", spec, ctx)
+    assert broken is None and "<<B" in why
+
+
+def test_the_declared_lens_blocks_reach_the_today_brief_and_sunday_review():
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    rows = {j["name"]: j for j in declared["jobs"]}
+    for name in ("today-brief", "sunday-review"):
+        starts = [b["start"] for b in rows[name]["turn"]["message_block"]]
+        assert "<<LENS" in starts, name
+    assert rows["evening-journal"]["agent"] == "kit"

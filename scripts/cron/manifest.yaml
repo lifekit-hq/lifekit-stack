@@ -95,6 +95,27 @@ jobs:
     delivery: {channel: telegram, account: default, to: owner}
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
+  # The owner's one daily prompt: two journal lines, answered in Kit's chat
+  # ("j: ..."), kept in Kit's daily note and read by the Sunday review's lens.
+  - name: evening-journal
+    agent: kit
+    enabled: true
+    display_name: Evening journal prompt
+    description: >-
+      21:30 daily: asks for two journal lines (what happened, how it felt); the
+      answer is kept under "## Journal" in Kit's daily note (Kit AGENTS.md).
+      Source: lifekit-stack.
+    schedule: {cron: "30 21 * * *", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/evening-journal.md}
+      model: "{{cron_model}}"
+      tools: [read]
+      light_context: true
+      timeout_seconds: 120
+    delivery: {channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
   - name: learnclaw-morning
     agent: learnclaw
     enabled: true
@@ -248,9 +269,13 @@ jobs:
           - replace:
               - {line: "1. Gym and food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
       message_block:
-        start: <<STANDING-INTENTS
-        end: STANDING-INTENTS>>
-        text: {file: scripts/cron/messages/sunday-review-intents-block.md}
+        - start: <<STANDING-INTENTS
+          end: STANDING-INTENTS>>
+          text: {file: scripts/cron/messages/sunday-review-intents-block.md}
+        # The owner's lens section: wins, Type 3 time, keep or drop a habit.
+        - start: <<LENS
+          end: LENS>>
+          text: {file: scripts/cron/messages/sunday-review/lens-block.md}
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
@@ -300,10 +325,14 @@ jobs:
       model: "{{cron_model}}"
       light_context: true
       message_block:
-        start: <<WATCH-LIST
-        end: WATCH-LIST>>
-        text: {file: scripts/cron/messages/today-brief/watch-block.md}
-      tools_include: [exec]
+        - start: <<WATCH-LIST
+          end: WATCH-LIST>>
+          text: {file: scripts/cron/messages/today-brief/watch-block.md}
+        # The owner's lens line (vault concepts/gavin-cook-lens.md).
+        - start: <<LENS
+          end: LENS>>
+          text: {file: scripts/cron/messages/today-brief/lens-block.md}
+      tools_include: [exec, memory_get]
       message_patch:
         require:
           - &google "{{file:scripts/cron/messages/today-brief/google-rule.md}}"
