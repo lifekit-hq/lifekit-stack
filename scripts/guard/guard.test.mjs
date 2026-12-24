@@ -153,7 +153,9 @@ const daemon = (extra = {}) => {
       const format = /--format\s+(\S.*?)(?= -|$)/.exec(joined)?.[1]?.replace(/^['"]|['"]$/g, '');
       const only = /label=|network=/.test(joined) ? all.filter((r) => r.project) : all;
       const cell = (r, k) => ({ ID: r.id, Names: r.name, Image: r.image, Status: r.project ? 'Up 3 hours' : 'Up 1 minute' })[k];
-      return only.map((r) => (format ? format.replace(/\{\{\.(\w+)\}\}/g, (_, k) => cell(r, k)) : r.id)).join('\n');
+      const quiet = /(^| )-\w*q|--quiet/.test(joined);
+      const table = (r) => `${r.id} ${r.image} "cmd" 1 hour ago ${cell(r, 'Status')} ${r.name}`;
+      return only.map((r) => (format ? format.replace(/\{\{\.(\w+)\}\}/g, (_, k) => cell(r, k)) : quiet ? r.id : table(r))).join('\n');
     },
   };
 };
@@ -187,6 +189,8 @@ test('containers: a daemon that does not answer, a remote one and an unreadable 
   for (const c of [
     'docker --context vps stop compose-grafana-1', 'docker -H ssh://root@box stop scratch-a', 'DOCKER_HOST=ssh://root@box docker stop scratch-a',
     'DOCKER_CONTEXT=vps docker rm -f scratch-a', 'podman stop compose-grafana-1',
+    'export DOCKER_HOST=ssh://root@box; docker rm -f scratch-a', 'export DOCKER_CONTEXT=vps; docker rm -f scratch-a',
+    "DOCKER_HOST=ssh://root@box bash -c 'docker rm -f scratch-a'", 'DOCKER_HOST=$REMOTE docker rm -f scratch-a',
   ]) assert.ok(onHost(c, TASK).length, c);
 });
 
@@ -197,6 +201,11 @@ test('containers: a list piped into xargs is judged by the containers it names',
     "docker ps --format '{{.ID}} {{.Names}}' | grep 'openclaw.*gateway' | awk '{print $1}' | xargs docker stop",
     "docker ps --format '{{.Names}} {{.Status}}' | grep Up | awk '{print $1}' | xargs docker stop",
     'docker ps -q --filter label=com.docker.compose.project=compose | xargs -r docker stop',
+    'docker ps -a | grep alpine | xargs -r docker rm -f',
+    "docker ps --format '{{.ID}} {{.Names}}' | grep --ignore-case GRAFANA | awk '{print $1}' | xargs docker stop",
+    "docker ps --format '{{.ID}} {{.Names}}' | grep --extended-regexp 'scratch|grafana' | awk '{print $1}' | xargs docker stop",
+    "docker ps --format '{{.ID}} {{.Names}}' | grep '[[:alpha:]]*grafana' | awk '{print $1}' | xargs docker stop",
+    "docker ps --format '{{.ID}} {{.Names}}' | grep grafana | cut -d' ' -f1 | xargs docker stop",
     'docker ps -q --filter network=edge | xargs -r docker stop',
   ]) assert.ok(onHost(c, TASK).length, c);
 });
@@ -227,6 +236,27 @@ test('containers: a compose file of the task folder that names a production proj
   assert.ok(run(`cd ${dir} && cat > docker-compose.yml <<'EOF'\nname: compose\nservices: {}\nEOF\ndocker compose up -d`).length, 'heredoc');
   assert.ok(run('docker rm -f compose-grafana-1; docker run -d --name compose-grafana-1 alpine sleep 1').length, 'name reused');
   assert.ok(run('cid=$(docker run -d alpine sleep 1); cid=compose-grafana-1; docker stop $cid').length, 'variable reset');
+  assert.ok(run('cid=$(docker run --rm alpine echo compose-grafana-1); docker stop $cid').length, 'attached run prints text');
+  assert.ok(run('a=$(docker run -d alpine) b=$(echo compose-grafana-1); docker stop $b').length, 'another substitution of the segment');
+  assert.deepEqual(run('a=$(docker run -d alpine) b=x; docker stop $a'), [], 'detached run prints the id');
+  const plain = withFile('services:\n  a:\n    image: alpine\n');
+  const up = `cd ${dir} && `;
+  assert.ok(run(`${up}COMPOSE_PROJECT_NAME=openclaw docker compose up -d`, plain).length, 'name in the line');
+  assert.ok(run(`${up}export COMPOSE_PROJECT_NAME=openclaw; docker compose up -d`, plain).length, 'exported name');
+  assert.ok(run(`${up}COMPOSE_FILE=/srv/lifekit-stack/compose/openclaw-gateway/docker-compose.yml docker compose up -d`, plain).length, 'COMPOSE_FILE');
+  assert.ok(run(`${up}docker compose --env-file /srv/x.env up -d`, plain).length, '--env-file');
+  assert.ok(run(`${up}docker compose up -d`, withFile('name: ${P}\nservices: {}\n')).length, 'name with a variable');
+  assert.ok(run(`cd ${TEMP}/_compose && docker compose up -d`, { readText: () => 'services: {}\n' }).length, 'folder name compose rewrites');
+  assert.deepEqual(run(`${up}COMPOSE_PROJECT_NAME=inf-ok docker compose up -d`, plain), []);
+  const mounts = (body) => run(`${up}docker compose up -d`, withFile(`services:\n  a:\n    image: alpine\n${body}`));
+  assert.ok(mounts('    volumes:\n      - /srv/openclaw/config:/cfg\n').length, 'bind outside');
+  assert.ok(mounts('    volumes:\n      - ${CFG:-/srv/openclaw/config}:/cfg\n').length, 'default outside');
+  assert.ok(mounts('    volumes:\n      - ../../../../../../srv/lifekit-secrets:/s\n').length, 'climbing relative');
+  assert.ok(mounts('    volumes:\n      - type: bind\n        source: /srv/openclaw/workspace\n        target: /w\n').length, 'long form');
+  assert.ok(mounts('    env_file: /srv/lifekit-secrets/stack.env\n').length, 'env_file');
+  assert.ok(mounts('    volumes:\n      - ${CFG:-./x}:/cfg\n').length === 0, 'default inside');
+  assert.ok(run(`${up}CFG=/srv/openclaw/config docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes:\n      - ${CFG:-./x}:/cfg\n')).length, 'variable replaces the default');
+  assert.deepEqual(mounts('    volumes:\n      - ./data:/data\n      - cache:/c\n    ports:\n      - "8080:80"\n'), []);
   assert.ok(run(`docker compose run -v ~:/h svc`).length, 'compose run mounts home');
 });
 
@@ -256,6 +286,9 @@ test('shell state: HOME and stand-ins count only where the command line made the
   assert.deepEqual(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH systemctl stop docker`, TASK), []);
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH sudo systemctl stop docker`, TASK).length, 'behind sudo');
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH env systemctl stop docker`, TASK).length, 'behind env');
+  assert.ok(onHost(`S=${TEMP}/h; XDG_CONFIG_HOME=$S sops --decrypt docker/.env.sops`, TASK).length, 'home stays real');
+  assert.ok(onHost(`S=${TEMP}/h; SOPS_AGE_KEY_FILE=/srv/k bash -c 'HOME=$S sops --decrypt x.env.sops'`, TASK).length, 'wrapper assignment');
+  assert.ok(onHost(`S=${TEMP}/h; SOPS_AGE_KEY=x HOME=$S sops --decrypt a.env.sops`, TASK).length, 'inline key');
   assert.ok(onHost(`S=${TEMP}/h; SOPS_AGE_KEY_CMD='cat /srv/lifekit-secrets/age.key' HOME=$S sops --decrypt a.env.sops`, TASK).length, 'key command');
 });
 

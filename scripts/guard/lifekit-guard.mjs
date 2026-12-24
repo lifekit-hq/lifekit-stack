@@ -541,6 +541,20 @@ function expandWord(w, vars) {
   return { ...w, text, dynamic: !whole };
 }
 const SETTERS = new Set(['export', 'declare', 'typeset', 'readonly', 'local']);
+// Whether the one `$(...)` that is this assignment's whole value is a single command that prints the id
+// of a container it made. Nested commands are matched to words in order, and a segment whose
+// substitutions the words do not account for one to one matches none.
+const UNREADABLE_IS_REMOTE = new Set(['DOCKER_HOST', 'DOCKER_CONTEXT', 'COMPOSE_FILE']);
+const SUBSTITUTION = /\$\(\.\.\.\)|`\.\.`/g;
+function capturesCreated(seg, word) {
+  const counts = seg.words.map((x) => (x.text.match(SUBSTITUTION) ?? []).length);
+  if (counts.reduce((a, b) => a + b, 0) !== seg.nested.length) return false;
+  const at = seg.words.indexOf(word);
+  const first = counts.slice(0, at).reduce((a, b) => a + b, 0);
+  const segs = parseShell(seg.nested[first]);
+  return segs.length === 1 && createsContainer(segs[0].words);
+}
+
 function trackVariables(seg, ctx) {
   seg.words = seg.words.map((w) => expandWord(w, ctx.vars));
   seg.redirs = seg.redirs.map((r) => ({ ...r, target: expandWord(r.target, ctx.vars) }));
@@ -561,9 +575,10 @@ function trackVariables(seg, ctx) {
   for (const w of sets) {
     if (!ASSIGNMENT.test(w.text)) continue;
     const [name, ...rest] = w.text.split('='); const value = rest.join('=');
-    if (w.dynamic) delete ctx.vars[name]; else ctx.vars[name] = value;
+    // A daemon or compose file chosen by a value the hook cannot read is another one than the local default.
+    if (w.dynamic) { if (UNREADABLE_IS_REMOTE.has(name)) ctx.vars[name] = 'unknown:'; else delete ctx.vars[name]; } else ctx.vars[name] = value;
     // A variable holds a container the task made only until it is set again to anything else.
-    if (/^\$\(\.\.\.\)$/.test(value) && seg.nested.some((n) => parseShell(n).some((x) => createsContainer(x.words)))) ctx.created.vars.add(name);
+    if (value === '$(...)' && capturesCreated(seg, w)) ctx.created.vars.add(name);
     else ctx.created.vars.delete(name);
     // HOME decides where `~` and $HOME point, and so which secret paths a command names.
     if (name === 'HOME' && value.startsWith('/') && !w.dynamic) ctx.env = { ...ctx.env, home: norm(value) };
@@ -586,8 +601,10 @@ function judgeSegment(seg, ctx, v) {
   trackVariables(seg, ctx);
   const { env } = ctx;
   const { words, assignments } = stripWrappers(seg.words, { ...ctx.assignments });
-  const daemon = assignments.DOCKER_CONTEXT != null || ctx.vars.DOCKER_CONTEXT != null ? 'remote'
-    : assignments.DOCKER_HOST != null ? daemonOf(assignments.DOCKER_HOST) : ctx.daemon;
+  const named = (n) => assignments[n] ?? ctx.vars[n];
+  const daemon = named('DOCKER_CONTEXT') != null ? 'remote' : named('DOCKER_HOST') != null ? daemonOf(named('DOCKER_HOST')) : ctx.daemon;
+  // What a shell wrapper or `eval` runs inherits the assignments written before it.
+  const inherit = { ...ctx, assignments: { ...ctx.assignments, ...assignments }, daemon };
   const cwd = ctx.cwd;
 
   // Redirections: a read from a secret path, or any `>` overwrite of data under a production root.
@@ -610,16 +627,13 @@ function judgeSegment(seg, ctx, v) {
   if (cmd === 'sudo-shell') { v.add('opens a root shell through sudo, whose commands the hook cannot read'); return; }
 
   if (SHELLS.has(cmd)) {
-    // -c's script gets the words after it as $0, $1, ...; -s reads its script from stdin and gets the
-    // words after it as $1, ...; with neither, the first operand is a script file, which the hook cannot read.
-    const at = shellScriptAt(texts); const si = at < 0 ? texts.findIndex((t) => /^-[a-z]*s[a-z]*$/.test(t)) : -1;
-    const script = at >= 0 ? texts[at] : seg.heredoc ?? seg.herestring;
-    const params = at >= 0 ? args.slice(at + 1) : si >= 0 ? [words[0], ...args.slice(si + 1).filter((w, k) => k || w.text !== '--')] : [];
-    if (script != null) for (const s of [script, ...withParams(script, params)]) judgeText(s, ctx, v);
-    if (at < 0 && si < 0) judgePaths(cmd, args, texts, env, cwd, v);
+    const script = shellScript(texts);
+    if (script != null) judgeText(script, inherit, v);
+    else if (seg.heredoc != null) judgeText(seg.heredoc, inherit, v);
+    else if (seg.herestring != null) judgeText(seg.herestring, inherit, v);
     return;
   }
-  if (cmd === 'eval') { judgeText(texts.join(' '), ctx, v); return; }
+  if (cmd === 'eval') { judgeText(texts.join(' '), inherit, v); return; }
   if (cmd === 'cd' || cmd === 'pushd') {
     const target = args.find((a) => !a.text.startsWith('-')); const p = target && toPath(target, env, cwd);
     if (p) ctx.cwd = p;
@@ -644,7 +658,7 @@ function judgeSegment(seg, ctx, v) {
   }
   if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') {
     const viaXargs = seg.words.some((w) => base(w.text) === 'xargs');
-    judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules, ctx, seg, viaXargs });
+    judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules, ctx, seg, viaXargs, assignments });
   }
 
   if (standsIn(seg, words, assignments, ctx)) return;
@@ -668,8 +682,9 @@ function scratchKeys(assignments, ctx) {
   // Any other place sops takes a key from (an inline key, a command, an SSH key), set here or in the hook's own environment.
   if (['SOPS_AGE_KEY', 'SOPS_AGE_KEY_CMD', 'SOPS_AGE_SSH_PRIVATE_KEY_FILE', 'SOPS_AGE_SSH_PRIVATE_KEY_CMD'].some((n) => value(n) != null || process.env[n] != null)
     || (keyFile != null && !own(keyFile))) return false;
+  // From 3.10 sops also tries ~/.ssh/id_ed25519 under HOME, so HOME is the task's own whatever else is set.
   const xdg = value('XDG_CONFIG_HOME');
-  return xdg != null ? own(xdg) : own(assignments.HOME ?? ctx.env.home);
+  return own(assignments.HOME ?? ctx.env.home) && (xdg == null || own(xdg));
 }
 
 function judgeHost(cmd, args, texts, v, hostRules, scratchKey) {
@@ -795,7 +810,8 @@ function containerIsOwn(info, env) {
   return !elsewhere && (info.restart === '' || info.restart === 'no');
 }
 
-// Whether a command is a `docker run` or `create`, which prints the id of the container it makes.
+// Whether a command prints the id of a container it makes: `create`, or a detached `run`. An attached
+// run prints what the container writes, which can be any text.
 function createsContainer(words) {
   const { words: w } = stripWrappers(words, {});
   if (!w.length || !['docker', 'podman'].includes(base(w[0].text))) return false;
@@ -804,7 +820,8 @@ function createsContainer(words) {
     if (texts[k].startsWith('-')) { if (DOCKER_GLOBAL_WITH_ARG.has(texts[k])) k++; continue; }
     sub.push(texts[k]);
   }
-  return ['run', 'create'].includes(sub[0] === 'container' ? sub[1] : sub[0]);
+  const verb = sub[0] === 'container' ? sub[1] : sub[0];
+  return verb === 'create' || (verb === 'run' && texts.some((t) => t === '--detach' || t === '--detach=true' || /^-[A-Za-z]*d[A-Za-z]*$/.test(t)));
 }
 
 // The words after a docker stop, restart, kill or rm verb that name containers.
@@ -848,8 +865,14 @@ function grepOperands(args) {
 // stage does anything else (a file operand, -o, -c, -l, a regular expression JavaScript cannot read).
 function grepKeeps(rest, lines) {
   const { patterns, rest: operands, invert } = grepOperands(rest);
-  const letters = rest.filter((w) => /^-[^-]/.test(w.text) && !patterns.includes(w)).map((w) => w.text.slice(1)).join('');
+  const options = rest.filter((w) => w.text.startsWith('-') && !patterns.includes(w));
+  // A long option (--ignore-case, --count, --only-matching) changes what grep prints; only the short
+  // letters below are applied. Anything in a pattern that JavaScript reads differently from grep
+  // (a backslash form, a POSIX class) makes the stage unknown.
+  if (options.some((w) => w.text.startsWith('--') || w.text === '-')) return null;
+  const letters = options.map((w) => w.text.slice(1)).join('');
   if (operands.length || !patterns.length || /[^ivEFwxe]/.test(letters) || rest.some((w) => w.dynamic)) return null;
+  if (patterns.some((w) => /\\|\[[:.=]/.test(w.text))) return null;
   const bre = (p) => p.replace(/\\([|(){}+?])|([|(){}+?])/g, (all, esc, bare) => (esc ? esc : `\\${bare}`));
   let res;
   try {
@@ -863,10 +886,11 @@ function grepKeeps(rest, lines) {
 }
 
 // Whether every container a `docker ps ... | grep ... | xargs docker rm -f` pipeline hands on is the
-// crew's own. The ps is run again (read only), the grep stages are applied to its lines the way grep
-// applies them, each line left is matched to a container by its id or name, and the daemon is asked
-// about each. A pipeline of anything else, joined by anything but `|`, with a stage that changes lines
-// before a grep, or with a line that names no container, is not known.
+// crew's own. The ps is run again (read only) and its lines go through the stages the way the shell
+// would: a grep with short options only, `awk '{print $N}'`, and sort, uniq, head or tail (which only
+// drop or reorder lines, so the list stays a superset). Every word left on a line must be the name or
+// the full 12-character id prefix of a container, since xargs hands on all of them, and the daemon is
+// asked about each. Any other stage, any link but `|`, or a word that names no container is not known.
 function xargsListIsOwn(ctx, seg, env) {
   const line = ctx.segments ?? [];
   const stages = []; let k = line.indexOf(seg);
@@ -880,23 +904,24 @@ function xargsListIsOwn(ctx, seg, env) {
   if (!['ps', 'ls'].includes(verb) || texts.some((t) => t === '-H' || t === '--host' || t === '-c' || t === '--context' || t.startsWith('--host=') || t.startsWith('--context='))) return false;
   const out = ctx.docker.ps(texts.slice(at + (texts[at] === 'container' ? 2 : 1)));
   if (out == null) return false;
-  let lines = out.split('\n').filter(Boolean); let grepping = true;
+  let lines = out.split('\n').filter(Boolean);
   for (const stage of stages.slice(1)) {
     const { words } = stripWrappers(stage.words, {}); const name = base(words[0]?.text ?? '');
     if (['grep', 'egrep', 'fgrep'].includes(name)) {
-      if (!grepping) return false;
       const rest = name === 'grep' ? words.slice(1) : [{ text: name === 'egrep' ? '-E' : '-F', dynamic: false }, ...words.slice(1)];
       lines = grepKeeps(rest, lines);
       if (!lines) return false;
-    } else if (['awk', 'cut', 'tr', 'sort', 'uniq', 'head', 'tail'].includes(name)) grepping = false;
-    else return false;
+    } else if (name === 'awk') {
+      const n = words.length === 2 && !words[1].dynamic ? /^\{\s*print\s+\$(\d)\s*\}$/.exec(words[1].text)?.[1] : null;
+      if (n == null) return false;
+      lines = lines.map((l) => (n === '0' ? l : l.trim().split(/\s+/)[Number(n) - 1] ?? '')).filter(Boolean);
+    } else if (!['sort', 'uniq', 'head', 'tail'].includes(name)) return false;
   }
   const all = ctx.docker.all();
   if (!all) return false;
   const names = [];
-  for (const l of lines) {
-    const tokens = l.split(/[\s|]+/).filter(Boolean);
-    const hit = all.find((c) => tokens.some((t) => t === c.name || (t.length >= 12 && c.id.startsWith(t))));
+  for (const token of lines.flatMap((l) => l.split(/\s+/).filter(Boolean))) {
+    const hit = all.find((c) => token === c.name || (token.length >= 12 && c.id.startsWith(token)));
     if (!hit) return false;
     names.push(hit.name);
   }
@@ -904,36 +929,78 @@ function xargsListIsOwn(ctx, seg, env) {
   return Boolean(info) && names.every((n) => containerIsOwn(info[n], env));
 }
 
-// The name compose gives a project, in the order compose takes it: -p, COMPOSE_PROJECT_NAME, an `.env`
-// next to the project, the top-level `name:` of the last compose file, the project folder's name. A
-// file this command line writes with a heredoc counts as on disk. Null when a file cannot be read.
-function composeProjectName(files, project, projectDir, ctx, cwd) {
+// What compose reads for a project: the folder it resolves paths against, the texts of its files (the
+// ones named, else the first of the default names and its override), and whether any is unreadable. A
+// file this command line writes with a heredoc counts as on disk; one written any other way has no
+// text yet and is unknown.
+function composeSources(files, projectDir, ctx, cwd) {
   const abs = (f) => norm(f.startsWith('/') ? f : `${cwd}/${f}`);
   const dir = projectDir ? abs(projectDir) : files.length ? path.posix.dirname(abs(files[0])) : cwd;
   const read = (f) => ctx.heredocs.get(f) ?? ctx.readText(f);
-  const given = project ?? ctx.assignments.COMPOSE_PROJECT_NAME ?? ctx.vars.COMPOSE_PROJECT_NAME;
-  if (given) return given.toLowerCase();
-  const env = read(`${dir}/.env`)?.match(/^COMPOSE_PROJECT_NAME=["']?([^\s"']+)/m)?.[1];
-  if (env) return env.toLowerCase();
-  const candidates = files.length ? files.map(abs) : ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].map((f) => `${dir}/${f}`);
-  // A file this command line writes by any means but a heredoc has no text to read yet, so its name is unknown.
-  if ([...candidates, `${dir}/.env`].some((f) => ctx.written.has(f) && !ctx.heredocs.has(f))) return null;
-  const texts = candidates.map(read).filter((t) => t != null);
-  if (files.length && texts.length < files.length) return null;
-  const named = texts.map((t) => t.match(/^name:\s*["']?([^\s"'#]+)/m)?.[1]).filter(Boolean).at(-1);
-  return (named ?? path.posix.basename(dir)).toLowerCase();
+  const first = (names) => names.map((n) => `${dir}/${n}`).find((f) => ctx.written.has(f) || read(f) != null);
+  const paths = files.length ? files.map(abs)
+    : [first(['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml']), first(['compose.override.yaml', 'compose.override.yml', 'docker-compose.override.yaml', 'docker-compose.override.yml'])].filter(Boolean);
+  const texts = paths.map((f) => (ctx.written.has(f) && !ctx.heredocs.has(f) ? null : read(f)));
+  const envText = ctx.written.has(`${dir}/.env`) && !ctx.heredocs.has(`${dir}/.env`) ? null : read(`${dir}/.env`);
+  const unknown = texts.some((t) => t == null) || (ctx.written.has(`${dir}/.env`) && envText == null);
+  return { dir, texts, envText, unknown };
 }
 
-// Whether a compose project's files sit in the task's temp folder and its name is no production project's.
-function composeIsOwn(files, project, projectDir, env, cwd, ctx) {
+// Compose lowercases a project name and drops what a name may not hold.
+const composeName = (n) => n.toLowerCase().replace(/[^a-z0-9_-]/g, '').replace(/^[_-]+/, '');
+
+// The name compose gives a project, in the order compose takes it: -p, COMPOSE_PROJECT_NAME, an `.env`
+// next to the project, the top-level `name:` of the last compose file, the project folder's name. Null
+// when something that sets it cannot be read: COMPOSE_FILE or --env-file choose other files, and a
+// name holding `$` is expanded by compose from a place the hook does not read.
+function composeProjectName(src, project, projectDir, ctx, assignments, otherFiles) {
+  const value = (n) => assignments[n] ?? ctx.vars[n] ?? process.env[n];
+  if (otherFiles || value('COMPOSE_FILE') != null || /^COMPOSE_FILE=/m.test(src.envText ?? '')) return null;
+  const given = project ?? value('COMPOSE_PROJECT_NAME') ?? src.envText?.match(/^COMPOSE_PROJECT_NAME=["']?([^\s"']+)/m)?.[1];
+  const named = given ?? src.texts.map((t) => t.match(/^name:\s*["']?([^\s"'#]+)/m)?.[1]).filter(Boolean).at(-1) ?? path.posix.basename(src.dir);
+  return named.includes('$') ? null : composeName(named);
+}
+
+// Whether the project a compose command acts on is the task's own: every file in a folder of the task's
+// temp folder, readable, and named differently from every project a production container runs under.
+function composeIsOwn(files, project, projectDir, env, cwd, ctx, assignments, otherFiles) {
+  const src = composeSources(files, projectDir, ctx, cwd);
   const abs = (f) => norm(f.startsWith('/') ? f : `${cwd}/${f}`);
-  const dirs = files.length ? files.map((f) => path.posix.dirname(abs(f))) : [projectDir ? abs(projectDir) : cwd];
-  if (projectDir) dirs.push(abs(projectDir));
-  if (!dirs.every((d) => insideAny(d, env.ownTemp))) return false;
-  const name = composeProjectName(files, project, projectDir, ctx, cwd);
+  const dirs = [src.dir, ...files.map((f) => path.posix.dirname(abs(f)))];
+  if (src.unknown || !dirs.every((d) => insideAny(d, env.ownTemp))) return false;
+  const name = composeProjectName(src, project, projectDir, ctx, assignments, otherFiles);
   const live = ctx.docker.all();
   if (!name || !live) return false;
-  return !live.some((c) => c.project.toLowerCase() === name && !insideAny(norm(c.dir), env.ownTemp));
+  return !live.some((c) => c.project !== '' && composeName(c.project) === name && !insideAny(norm(c.dir), env.ownTemp));
+}
+
+// Whether what compose files would bind into a container is all inside the task's folders: every bind
+// source, device and file source, resolved against the project folder with ${VAR:-default} read as its
+// default. include, extends and env_file pull in further files, and a variable that is set (in the
+// command, the shell, or `.env`) may replace a default, so those are unknown.
+function composeMountsOwn(files, projectDir, env, cwd, ctx, assignments) {
+  const src = composeSources(files, projectDir, ctx, cwd);
+  if (src.unknown || assignments.COMPOSE_FILE != null || ctx.vars.COMPOSE_FILE != null || process.env.COMPOSE_FILE != null) return false;
+  const set = (n) => assignments[n] != null || ctx.vars[n] != null || process.env[n] != null || new RegExp(`^${n}=`, 'm').test(src.envText ?? '');
+  for (const text of src.texts) {
+    if (/^\s*(?:env_file|include|extends)\s*:/m.test(text)) return false;
+    let unknown = false;
+    const expanded = text.replace(/\$\{([A-Za-z_]\w*)(?::?-([^}]*))?\}|\$([A-Za-z_]\w*)/g, (all, braced, dflt, bare) => {
+      if (set(braced ?? bare)) unknown = true;
+      return dflt ?? '';
+    });
+    if (unknown || /\$\{/.test(expanded)) return false;
+    const resolve = (w) => (/^[/~.]/.test(w) ? norm(w.replace(/^~(?=\/|$)/, env.home).replace(/^(?!\/)/, `${src.dir}/`)) : null);
+    const sources = [
+      ...[...expanded.matchAll(/^\s*-\s+["']?([^\s"':]+):(?!\/\/)/gm)].map((m) => m[1]),
+      ...[...expanded.matchAll(/^\s*(?:source|file|device)\s*:\s*["']?([^\s"'#]+)/gm)].map((m) => m[1]),
+    ];
+    for (const w of sources) {
+      const p = resolve(w);
+      if (p && !insideAny(p, env.own)) return false;
+    }
+  }
+  return true;
 }
 
 // The host paths a docker run or create hands the container: -v and --volume sources, --mount sources,
@@ -953,11 +1020,11 @@ function runHostPaths(args, env, cwd) {
   return out;
 }
 
-function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules, ctx, seg, viaXargs }) {
+function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules, ctx, seg, viaXargs, assignments }) {
   const texts = args.map((a) => a.text);
   const scratch = (n) => POLICY.scratchContainers.some((g) => fnmatch(g, n));
   // Global options before the subcommand.
-  let k = 0; let project = null; let flagDaemon = null; let projectDir = null; const files = [];
+  let k = 0; let project = null; let flagDaemon = null; let projectDir = null; let otherFiles = false; const files = [];
   const sub = []; const subAt = [];
   while (k < texts.length) {
     const t = texts[k];
@@ -966,6 +1033,7 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules, ctx, seg, viaX
       else if (t === '-c' || t === '--context' || t.startsWith('--context=')) flagDaemon = 'remote';
       if (t === '-p' || t === '--project-name') project = texts[k + 1]; else if (t.startsWith('--project-name=')) project = t.split('=')[1];
       if ((t === '-f' || t === '--file') && texts[k + 1]) files.push(texts[k + 1]); else if (t.startsWith('--file=')) files.push(t.slice(7));
+      if (t === '--env-file' || t.startsWith('--env-file=')) otherFiles = true;
       if (t === '--project-directory') projectDir = texts[k + 1]; else if (t.startsWith('--project-directory=')) projectDir = t.slice(20);
       k += DOCKER_GLOBAL_WITH_ARG.has(t) ? 2 : 1; continue;
     }
@@ -992,7 +1060,10 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules, ctx, seg, viaX
     const verb = verbs[0];
     if (texts.includes('--help')) return;
     const mine = project && scratch(project);
-    const own = () => mine || (local && composeIsOwn(files, project, projectDir, env, cwd, ctx));
+    const own = () => mine || (local && composeIsOwn(files, project, projectDir, env, cwd, ctx, assignments, otherFiles));
+    if (['up', 'create', 'run'].includes(verb) && own() && !composeMountsOwn(files, projectDir, env, cwd, ctx, assignments)) {
+      v.add(`docker compose ${verb} mounts a path outside the task's folders or one the hook cannot read`);
+    }
     if (STOPPING_VERBS.concat(['up', 'down']).includes(verb) && !own()) {
       v.add(`docker compose ${verb} changes the containers of a compose project${project ? ` (${project})` : ''}`);
     }

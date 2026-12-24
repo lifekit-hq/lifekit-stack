@@ -6104,18 +6104,25 @@ the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.j
   command created (`--name x`, `cid=$(docker run ...)`, until the variable is set again), that the
   local daemon has no record of, or that has no restart policy and is no compose service. Every
   production container runs under compose with a restart policy. A compose service counts only when its
-  project folder is in the task's temp folder and the project name (`-p`, `COMPOSE_PROJECT_NAME`, `.env`,
-  the file's `name:`, then the folder name) is not one a production container runs under. A list fed to
-  `xargs` is judged by what it holds: the hook runs the `docker ps` again, applies the `grep` stages,
-  and every container left must be one of the task's own. The daemon is asked only for the local `docker`;
-  a remote one (`-H`, `--context`, `DOCKER_HOST`, `DOCKER_CONTEXT`) and `podman` follow the production
-  rules. A daemon that does not answer reads as "not known" and asks. Containers of another task that
+  project folder is in the task's temp folder, its files are readable, and the project name (`-p`,
+  `COMPOSE_PROJECT_NAME` in the line or `.env`, the file's `name:`, then the folder name, each cleaned
+  the way compose cleans it) is not one a production container runs under. `COMPOSE_FILE`, `--env-file`
+  and a name holding `$` are unknown and ask. `up`, `create` and `run` of such a project also ask unless
+  every bind source, device and file source in its files is inside the task's folders (a
+  `${VAR:-default}` reads as its default, a set variable and any `env_file`, `include` or `extends` are
+  unknown). A list fed to `xargs` is judged by what it holds: the hook runs the `docker ps` again and
+  passes the lines through the stages (a `grep` with short options only, `awk '{print $N}'`, `sort`,
+  `uniq`, `head`, `tail`; any other stage asks), and every word left must be a container of the task's
+  own. The daemon is asked only for the local `docker`;
+  a remote one (`-H`, `--context`, `DOCKER_HOST` or `DOCKER_CONTEXT` in the line, exported, or before
+  a `bash -c`) and `podman` follow the production rules. A detached `docker run` and `docker create`
+  print the id a variable then holds; an attached run prints text and does not count. A daemon that does not answer reads as "not known" and asks. Containers of another task that
   were started the same way are not told apart from the calling task's own.
 - *An edit inside the task's own folders.* A Python or Node script that starts no process, evaluates
   no code and names no path outside the task's working copy, its temp folder and `/tmp`, run from one of
   those folders and printing only to the terminal, is not read for commands: the new text of a
   README or a test is text it writes. A `sops` call whose key sources are all under the task's folders
-  (`HOME`, `XDG_CONFIG_HOME` and `SOPS_AGE_KEY_FILE` set there) decodes a throwaway file. A command that
+  (`HOME` always, and `XDG_CONFIG_HOME` and `SOPS_AGE_KEY_FILE` when set; assignments before a `bash -c` count; `SOPS_AGE_KEY_CMD` and the SSH key variables never do) decodes a throwaway file. A command that
   writes a stand-in into a folder of the task, makes it executable and puts that folder first on
   `PATH` runs the stand-in, unless `sudo`, `env` or another wrapper sits before the name. `export`, `declare` and
   `readonly` only name a path. `HOME=` and other plain variables set in the command line are read when a
