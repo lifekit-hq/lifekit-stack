@@ -541,14 +541,15 @@ function judgeSegment(seg, ctx, v) {
   const key = Object.hasOwn(INTERPRETERS, cmd) ? cmd : cmd.replace(/[0-9.]+$/, '');
   const lang = Object.hasOwn(INTERPRETERS, key) ? INTERPRETERS[key] : null;
   if (lang) {
-    const { scripts, at, end } = interpreterScripts(texts, lang);
-    const fromHeredoc = !scripts.length && seg.heredoc != null;
-    if (fromHeredoc) scripts.push(seg.heredoc);
-    const readOnly = scripts.length > 0 && readOnlyCall(seg, words, ctx, key, scripts, fromHeredoc);
+    // With no script option the interpreter reads its script from stdin: a heredoc or a here-string.
+    const { scripts, at, end } = interpreterScripts(texts, lang); const stdin = seg.heredoc ?? seg.herestring;
+    const fromStdin = !scripts.length && stdin != null;
+    if (fromStdin) scripts.push(stdin);
+    const readOnly = scripts.length > 0 && readOnlyCall(seg, words, ctx, key, scripts, fromStdin);
     for (const script of scripts) judgeScript(script, ctx, v, key, readOnly);
     // An inline script's arguments follow its text, or the `-` that reads it from stdin. A read-only
     // call can only print them. Every word but the script's text is read for paths, as any command's.
-    const dash = fromHeredoc ? texts.indexOf('-') : -1;
+    const dash = fromStdin ? texts.indexOf('-') : -1;
     if (!readOnly) judgeArgs(end ? args.slice(end) : dash >= 0 ? args.slice(dash + 1) : [], ctx, v);
     const rest = args.filter((_, k) => !at.has(k));
     judgePaths(cmd, rest, rest.map((a) => a.text), env, cwd, v);
@@ -897,8 +898,8 @@ function printOnly(seg) {
 // Whether an interpreter call can do nothing with its scripts but print: typed first on a command
 // line of its own (not inside $(...), bash -c, eval or a heredoc fed to a shell, not after a wrapper
 // or a NAME=value word such as PYTHONPATH=.), beside print-only commands, with read-only options and
-// scripts. A heredoc is the script only when no script file comes first: `python3 run.py <<EOF`.
-function readOnlyCall(seg, words, ctx, key, scripts, fromHeredoc) {
+// scripts. A heredoc or here-string is the script only when no script file comes first: `python3 run.py <<EOF`.
+function readOnlyCall(seg, words, ctx, key, scripts, fromStdin) {
   const ro = READ_ONLY[key];
   if (ctx.depth !== 1 || words[0] !== seg.words[0] || seg.nested.length || !safeRedirects(seg)) return false;
   if (!(ctx.segments ?? []).every((s) => s === seg || printOnly(s))) return false;
@@ -912,7 +913,7 @@ function readOnlyCall(seg, words, ctx, key, scripts, fromHeredoc) {
     if (ro.moduleOption?.includes(letters.at(-1)) && !ro.modules.has(String(arg).replace(/^-/, '').split('=')[0])) return false;
     k += used - 1;
   }
-  if (fromHeredoc && operands.length && operands[0].text !== '-') return false;
+  if (fromStdin && operands.length && operands[0].text !== '-') return false;
   if (ro.files && !operands.every((w) => w.text === '-' || (!w.dynamic && !w.glob && /^[\w./@%+=,:~-]+$/.test(w.text)))) return false;
   return scripts.every((script) => {
     const text = ro.quiet ? script.replace(ro.quiet, ' ') : script;
