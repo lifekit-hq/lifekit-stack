@@ -1,5 +1,5 @@
 [Unit]
-Description=Export the host textfile gauges (memory groups, /tmp, units, installed drift, Claude quota and share, weekly release, unrouted check, intake spool, OpenClaw audits) to node-exporter
+Description=Export the host textfile gauges (Infinitary door, memory groups, /tmp, units, installed drift, Claude quota and share, weekly release, unrouted check, intake spool, OpenClaw audits) to node-exporter
 After=network-online.target
 Wants=network-online.target
 

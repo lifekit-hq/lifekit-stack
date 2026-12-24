@@ -3368,6 +3368,73 @@ the agents check guards it.
   done
   ```
 
+### Infinitary door
+
+The Infinitary app's local door is the box's one way into the Infinitary Inbox: every
+`infinitary-axi` call (Kit's relay and each sender behind it, the unrouted check's receipts
+read) is a loopback TLS request to the running app, answered on the app's main thread. The
+app can keep running while its door stops answering. The launcher then prints
+`code: NO_CHANNEL` once its curl gives up (`Operation timed out after 120002 milliseconds with
+0 bytes received`), Kit's relay logs `refused: not confirmed by the Infinitary Inbox
+(Infinitary did not answer in 15s)` (`journalctl -t kit-relay`), and the intake door spools
+every hand-off.
+
+- **Gauge:** the `app-door` section of the host gauges ("Host textfile gauges") asks the door
+  one read that changes nothing every 5 minutes, `infinitary-axi receipts --after 2147483647
+  --json` (a receipts page past the Inbox's end), and waits the relay's own 15 seconds for it.
+  It writes `lifekit_app_door_answer_seconds` (the Box dashboard's *Infinitary door answer
+  time* panel) and, while reads go unanswered, `lifekit_app_door_unanswered_since_timestamp_seconds`,
+  when the first of them went out. Any answer counts, a refusal too (the Inbox switched off);
+  NO_CHANNEL and the 15-second limit do not. A shell the app starts for its own agents carries
+  `INFINITARY_AXI_KEY`, which the launcher refuses, so the section fails there rather than
+  read that refusal as an answer: run it from the timer or the admin account's own login.
+- **Alert:** `app-door-unanswered` (critical, `rules.yml` group `owner-captures`) pages once the
+  reads 0, 5 and 10 minutes into a run all went unanswered; its `for: 2m` lets an answer to the
+  10-minute read that lands a minute late clear it first. It clears at the first answered
+  read. A closed app fires it too, since nothing reaches the Inbox then either.
+- **Cause** (Linux, Infinitary 0.8.19 and 0.8.20, measured on the reference arm64 box):
+  - The app's main thread starts every child process: `git`, a command process per tool call,
+    each agent. The libuv its Electron ships (1.52) starts them with `fork()` on that thread,
+    which copies the whole process's page tables and then takes a copy-on-write fault for each
+    page it touches, about 3,600 main-thread faults per child. A replay in a 556 MB Node
+    process took 213 ms per start (105 MB: 54 ms). The app started 26 to 89 children a minute,
+    so its main thread was on a CPU 35% of the time, 43% of that in the kernel, and waited for
+    a CPU another 9%.
+  - The process grows with uptime (a 3.1 GB peak after three days), and each start with it.
+  - Each door request first finds its caller by reading every process's open files one after
+    another (about 840 processes and 10,700 links here: 1 to 2 seconds even in a separate
+    process), then starts its own command process, one more fork.
+  - The box's CPUs were oversubscribed (load 45 to 62 on 10 cores), so all of it queued.
+    Answers passed the relay's 15 seconds, then curl's 120; on the worst day the relay timed
+    out on every note for over 11 hours, until the app restarted.
+  - The ticker's slow-pass lines (`[ticker] presentation-refresh: N ms synchronous`) are real
+    but smaller: at most about 4% of wall time.
+
+  Upstream: [issue 2086](https://github.com/infinitary-labs/infinitary-apps/issues/2086) (a fork on every child start), [issue 2323](https://github.com/infinitary-labs/infinitary-apps/issues/2323) (the
+  door's caller check), [issue 1845](https://github.com/infinitary-labs/infinitary-apps/issues/1845) and [issue 2134](https://github.com/infinitary-labs/infinitary-apps/issues/2134) (main-thread load
+  that grows with uptime), [issue 2651](https://github.com/infinitary-labs/infinitary-apps/issues/2651) (presentation-refresh).
+- **Workaround:**
+  1. The preload library from issue 2086 turns libuv's `fork()` into a vfork start. It lives
+     in the admin account's `~/.local/share/infinitary-workarounds/fast-spawn/` (its README
+     holds the source, the build line and the undo) and loads through the user unit drop-in
+     `~/.config/systemd/user/com.getinfinitary.infinitary.run.service.d/fast-spawn.conf`. A
+     child start of a 790 MB process then takes 1 to 3 ms instead of 36 to 63 ms. It turns
+     itself off once the app ships libuv 1.53 or later. To check that it is loaded, as the
+     admin account:
+
+     ```bash
+     grep -c libfast-spawn "/proc/$(systemctl --user show -p MainPID --value com.getinfinitary.infinitary.run.service)/maps"
+     ```
+
+  2. When the door stays unanswered anyway, restart the app as the admin account. A fresh
+     process is small, so starts are cheap again. The restart ends the app's work in flight;
+     the spooled hand-offs file on the intake door's next retry, or at once with
+     `spool.mjs retry` ("Intake door").
+
+     ```bash
+     systemctl --user restart com.getinfinitary.infinitary.run.service
+     ```
+
 ### Intake door
 
 Every agent with a door files to intake through one tool that cannot refuse: `file_intake`,
@@ -3409,8 +3476,8 @@ triages it, so a filing that cannot be sent is never the owner's to forward.
   the oldest hand-off has waited 6 hours: the ten-minute retry keeps failing, so an owner
   capture has reached no queue. Read the reason with
   `docker exec "$G" grep -rho '"last_reason":"[^"]*"' /home/node/.openclaw/intake-spool`; once
-  the cause is fixed (the Infinitary app closed, its Inbox off, the relay unreachable), the
-  next retry files it, or `spool.mjs retry` below files it now. A spool the gauge cannot
+  the cause is fixed (the Infinitary app closed or its door not answering, "Infinitary door";
+  its Inbox off; the relay unreachable), the next retry files it, or `spool.mjs retry` below files it now. A spool the gauge cannot
   read (no running gateway, a failing count) fails its section and keeps the previous file,
   so *textfile metrics are stale* reports it, never an empty spool.
 - **Install:** `platform.patch.json` allows and enables the plugin. The deploy's configure phase
@@ -5415,6 +5482,7 @@ series are the ones the alerts and the dashboard already read:
 
 | Section | File | Series | Runbook |
 | --- | --- | --- | --- |
+| `app-door` | `lifekit_app_door.prom` | `lifekit_app_door_answer_seconds`, and `lifekit_app_door_unanswered_since_timestamp_seconds` while reads go unanswered | "Infinitary door" |
 | `host-group` | `host_group.prom` | `host_group_memory_bytes{group}`, `host_vmstat_pswpin_pages_total` | "Host group memory gauge" |
 | `tmp` | `tmp_usage.prom` | `tmp_filesystem_size_bytes`, `tmp_filesystem_avail_bytes` | "/tmp usage alert" |
 | `unit` | `host_unit.prom` | `host_unit_active{unit}`, `host_unit_failed{unit}` | "Host unit gauge" |
@@ -9763,6 +9831,7 @@ the rule, labels, what was done and the verification result:
 | `finance-job-consecutive-failures` (warning) | Grep the job in the API logs; a provider outage or rate limit is log-only; a code cause: ISSUE | An expired bank consent or API key | A credential cause: report. Failing over 24 h |
 | `unrouted-check-stale` (critical) | "Daily unrouted check": `unrouted.py --check` for the missed day, `systemctl status lifekit-unrouted.timer lifekit-unrouted.service`, `journalctl -u lifekit-unrouted.service -n 50`. A failed run whose cause is fixed (the gateway was down, a sign-in refreshed): `sudo systemctl start lifekit-unrouted.service` once; verify `unrouted.py --check` exits 0 | Re-installing the timer, a sign-in for `claude`, `gh` or the Infinitary app | First firing: owner captures wait unchecked |
 | `intake-spool-stuck` (critical) | "Intake door": read each spooled file's `last_reason`. With the cause fixed, `spool.mjs retry` once (the Inbox records a request id once, so a retry files nothing twice); verify `spool.mjs count` shows `pending` 0 | Opening the Infinitary app, switching its Inbox on, repairing the `oc-relay` key | First firing: an owner capture has reached no queue |
+| `app-door-unanswered` (critical) | "Infinitary door": `journalctl -t kit-relay -n 20` for the relay's refusals; as the admin account `systemctl --user status com.getinfinitary.infinitary.run.service`, `ps -o pid,etime,rss,pcpu -C infinitary` and the `[ticker]` lines of `journalctl --user -u com.getinfinitary.infinitary.run.service -n 200`; check the preload library is loaded. Verify the next read answers (`lifekit_app_door.prom` has no `unanswered_since` line) | Restarting the app (it ends the app's work in flight), installing or removing the preload library | First firing: no hand-off reaches the Inbox |
 | `service-not-ready` (critical) | "Readiness alert": `docker ps -a`, `docker logs --tail 100 <c>`, then `curl` the `lifekit.contract.ready` path on the container address; a service retired by a merge clears itself in 30 min | Production restart | First firing: R3 |
 | `grafana-notification-delivery-failing` (critical) | `docker logs compose-grafana-1 --since 30m \| grep -i notif` | Repairing the Telegram bot setup | R1: R4 (the phone path is blind) |
 | `grafana-rule-evaluation-failing` (critical) | Grafana's log names the rule uid; ISSUE: a fix PR to the rule file (the deploy reloads Grafana) | | R2, or over 2 h |

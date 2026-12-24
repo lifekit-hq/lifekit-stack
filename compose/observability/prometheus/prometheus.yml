@@ -186,6 +186,8 @@ scrape_configs:
           lifekit_claude_code_auth_method|\
           lifekit_capability_declared|\
           lifekit_capability_ok|\
+          lifekit_app_door_answer_seconds|\
+          lifekit_app_door_unanswered_since_timestamp_seconds|\
           lifekit_intake_spool_oldest_timestamp_seconds|\
           lifekit_openclaw_audit_critical_count|\
           lifekit_openclaw_audit_secrets_unaccepted_count|\

@@ -2749,6 +2749,63 @@ groups:
             `docker exec openclaw-openclaw-gateway-1 node /home/node/.openclaw/extensions/intake-door/spool.mjs retry`.
             Runbook: docs/runbook.md "Intake door", line "intake-spool-stuck".
 
+      - uid: app-door-unanswered
+        title: the Infinitary app's local door has not answered for 10 minutes
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Seconds since the first of the door reads that have gone unanswered in
+              # a row (lifekit-gauges.sh app-door, every 5 minutes, 15 seconds each).
+              # Over 600, the reads 0, 5 and 10 minutes in all went unanswered. The
+              # series is absent while the door answers.
+              expr: time() - lifekit_app_door_unanswered_since_timestamp_seconds
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [600]}
+        # No series: the door answered its last read. A gauge that cannot read the
+        # door keeps its previous file, so textfile-collector-stale reports that.
+        noDataState: OK
+        execErrState: Error
+        # The 10-minute read lands up to a minute late (the run's start, its 15
+        # seconds, the scrape and the rule's own minute); 2 minutes lets an answer
+        # there clear the series before it pages.
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "the Infinitary app's local door has not answered for {{ humanizeDuration $values.B.Value }}"
+          description: >-
+            Every read of the Infinitary app's local door for {{ humanizeDuration $values.B.Value }}
+            went unanswered within 15 seconds, so Kit's relay cannot hand notes to the Infinitary
+            Inbox: the intake door spools them and the unrouted check cannot read receipts.
+            Either the app is closed, or it runs with its main process too busy to answer
+            (`journalctl --user -u com.getinfinitary.infinitary.run.service` as the admin
+            account shows `[ticker]` slow passes; `ps -o pid,etime,rss,pcpu -C infinitary`
+            its size and load). Restarting the app as the admin account
+            (`systemctl --user restart com.getinfinitary.infinitary.run.service`) frees the
+            door; the spooled notes then file on their next retry. Runbook: docs/runbook.md
+            "Infinitary door", line "app-door-unanswered".
+
       - uid: openclaw-audit-critical
         title: OpenClaw's deep security audit shows an unsuppressed critical finding
         condition: C

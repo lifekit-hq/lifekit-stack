@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
+from test_app_door_gauge import FAKE_AXI
 
 REPO = Path(__file__).resolve().parents[2]
 GAUGE_DIR = REPO / "scripts/host-gauge"
@@ -23,6 +24,7 @@ SCRIPT = GAUGE_DIR / "lifekit-gauges.sh"
 INSTALLER = GAUGE_DIR / "install-host-gauges.sh"
 
 FILES = {
+    "app-door": "lifekit_app_door.prom",
     "host-group": "host_group.prom",
     "tmp": "tmp_usage.prom",
     "unit": "host_unit.prom",
@@ -99,8 +101,10 @@ SECRETS_ACCEPTED = {
         }
     ],
 }
-# quota-axi reads its answer from QUOTA_JSON; QUOTA_FAIL makes it fail.
+# quota-axi reads its answer from QUOTA_JSON; QUOTA_FAIL makes it fail. It
+# marks its call in CALLS, beside the door reads of test_app_door_gauge's stand-in.
 FAKE_QUOTA_AXI = """#!/usr/bin/env bash
+echo quota-axi >> "$CALLS"
 [[ -n "${QUOTA_FAIL:-}" ]] && { echo "quota-axi: no credentials" >&2; exit 1; }
 cat "$QUOTA_JSON"
 """
@@ -137,12 +141,14 @@ def box(tmp_path):
         ("gh", FAKE_GH),
         ("docker", FAKE_DOCKER),
         ("quota-axi", FAKE_QUOTA_AXI),
+        ("infinitary-axi", FAKE_AXI),
     ):
         (bindir / name).write_text(body)
         (bindir / name).chmod(0o755)
     (tmp_path / "quota_share.py").write_text(FAKE_SHARE)
     (tmp_path / "quota.json").write_text(json.dumps(QUOTA))
     (tmp_path / "vmstat").write_text("pswpin 7\n")
+    (tmp_path / "axi-mode").write_text("on")
     (tmp_path / "security.json").write_text(json.dumps(SECURITY_CLEAN))
     (tmp_path / "secrets.json").write_text(json.dumps(SECRETS_ACCEPTED))
 
@@ -171,6 +177,9 @@ def box(tmp_path):
         "AUDIT_SECURITY": str(tmp_path / "security.json"),
         "AUDIT_SECRETS": str(tmp_path / "secrets.json"),
         "OPENCLAW_AUDIT_GAUGE": str(REPO / "scripts/openclaw-audit-gauge.py"),
+        "INFINITARY_AXI": str(bindir / "infinitary-axi"),
+        "AXI_MODE": str(tmp_path / "axi-mode"),
+        "CALLS": str(tmp_path / "calls"),
     }
 
     def run(*args, expect=0, **extra):
@@ -188,6 +197,7 @@ def box(tmp_path):
         calls = tmp_path / "share_calls"
         return len(calls.read_text().splitlines()) if calls.exists() else 0
 
+    run.calls = tmp_path / "calls"
     return run, out, share_calls
 
 
@@ -208,6 +218,9 @@ def test_a_full_run_writes_every_kept_file_and_nothing_else(box):
     assert [ln.split()[0] for ln in series(out / "tmp_usage.prom")] == [
         "tmp_filesystem_size_bytes",
         "tmp_filesystem_avail_bytes",
+    ]
+    assert [ln.split()[0] for ln in series(out / "lifekit_app_door.prom")] == [
+        "lifekit_app_door_answer_seconds"
     ]
     assert series(out / "host_unit.prom") == []
     assert series(out / "lifekit_installed.prom") == [
@@ -284,6 +297,18 @@ def test_every_failing_section_is_named(box):
         "lifekit-gauges: section failed: quota (exit 1)",
     ]
     assert sorted(p.name for p in out.iterdir()) == ["tmp_usage.prom"]
+
+
+def test_the_door_is_read_before_the_hourly_quota_read(box):
+    # The quota read can take two minutes; ahead of the door read it would stretch
+    # the gap between door reads past the five minutes app-door-unanswered's
+    # "for" allows (test_alert_rules.py).
+    run, _, _ = box
+    run()
+    assert run.calls.read_text().splitlines() == [
+        "receipts --after 2147483647 --json",
+        "quota-axi",
+    ]
 
 
 def test_quota_share_runs_hourly_on_a_full_run_but_always_with_only(box):
