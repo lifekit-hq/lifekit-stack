@@ -258,13 +258,15 @@ archive copies each live store page by page, unused space included, so the
 off-box sets hold the value until they age out of retention after the purge
 (7 daily and 4 weekly sets, runbook "Off-box backup (R2)"). The three full
 `openclaw backup create` archives in `/srv/openclaw/backups` (2026-09-13 and two
-of 2026-12-16) held it too. On 2026-12-22 the copies and the three archives
-were deleted and both stores compacted (Purge, above); the hand-made folders
-in `/srv/openclaw/backups` held no Claude token. The Gate now reads every
-store and every copy beside one, unused space included. It does not read
-`/srv/openclaw/backups`: an archive there keeps every credential the stores
-held when it was taken, so one that holds a removed credential is deleted
-once its restore is no longer needed.
+of 2026-12-16) held it too. On 2026-12-22, 11 of the copies and the three
+archives were deleted and both stores compacted (Purge, above); the hand-made
+folders in `/srv/openclaw/backups` held no Claude token. The last copy, kept to
+test the value, was deleted on 2026-12-24. The value still worked on
+2026-12-22 and was not revoked, by the owner's choice; it stops working a year
+after it was made. The Gate now reads every store and every copy beside one,
+unused space included. It does not read `/srv/openclaw/backups`: an archive
+there keeps every credential the stores held when it was taken, so one that
+holds a removed credential is deleted once its restore is no longer needed.
 
 ## Gate
 
