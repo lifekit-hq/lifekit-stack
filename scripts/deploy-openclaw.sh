@@ -261,15 +261,10 @@ chmod 2775 "${STATE_DST}/scout-candidates"
 if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
   mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scout-candidates"
 fi
-# The vault pages Kit reads (the ai-brief's two, and the two its persona
-# names), mounted read-only as files in Kit's workspace (compose/openclaw/docker-compose.yml). A file bind needs its
-# mountpoint to be a file already; Docker would make a root-owned directory.
+# The mountpoint of the vault-page copies Kit reads (scripts/vault-pages,
+# compose/openclaw/docker-compose.yml), made before the `up` for the same reason.
 if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
   mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages"
-  for page in career goals CORE health; do
-    [ -e "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages/${page}.md" ] ||
-      : > "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages/${page}.md"
-  done
 fi
 
 # ─── memory-audit: sync cron assets to the gateway workspace ─────────────────

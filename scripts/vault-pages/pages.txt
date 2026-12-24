@@ -1,0 +1,10 @@
+# The vault pages Kit reads, one vault-relative path per line. Each is copied to
+# its file name in the folder the gateway mounts read-only at Kit's
+# workspace/vault-pages, so names must not repeat. career and goals: the two the
+# ai-brief judges against (video-eval reads goals too). CORE and health: the two
+# Kit's persona names as vault-pages/<file>. install-vault-pages.sh renders the
+# path unit's watch list from this file, so a change here needs that root step.
+domains/career.md
+system/goals.md
+CORE.md
+domains/health.md

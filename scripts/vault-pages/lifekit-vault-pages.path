@@ -1,0 +1,12 @@
+# Rendered by install-vault-pages.sh: it writes one PathChanged= line per page
+# in pages.txt in place of __PATH_CHANGED__. PathChanged= also fires when a
+# page is replaced by rename, which is how the vault saves one.
+[Unit]
+Description=Copy a vault page Kit reads as soon as it is saved
+
+[Path]
+__PATH_CHANGED__
+Unit=lifekit-vault-pages.service
+
+[Install]
+WantedBy=paths.target

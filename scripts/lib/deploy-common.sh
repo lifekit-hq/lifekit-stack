@@ -116,6 +116,16 @@ watch_list_install() {
   install -D -m 0755 "${REPO_DIR}/scripts/standing-intents/ending.py" \
     "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scripts/standing-intents-ending.py"
 }
+# The copies of the vault pages Kit reads (scripts/vault-pages), which the
+# gateway mounts read-only into Kit's workspace. Made on every deploy, gated or
+# not, before anything runs the gateway's image, so the bind source exists and
+# holds each page's current text. Between deploys lifekit-vault-pages.path
+# copies a page when it is saved. A page not copied leaves Kit its last copy;
+# the check after the `up` turns that red.
+vault_pages_sync() {
+  bash "${REPO_DIR}/scripts/vault-pages/vault-pages.sh" sync \
+    || warn "vault pages: a page Kit reads was not copied (lines above); Kit reads its last copy (docs/runbook.md \"Kit's vault pages\")"
+}
 # True while the project's gateway container is running. OpenClaw >= 2026.10.2
 # refuses CLI calls that read or write live gateway state from a one-shot
 # `run --rm` container ("cannot verify Gateway ownership from this process

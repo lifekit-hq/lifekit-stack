@@ -1,0 +1,25 @@
+# Rendered by install-vault-pages.sh: __LIFEKIT_USER__ and __REPO_DIR__ (the
+# deploy checkout) are filled in at install time. The unit runs vault-pages.sh
+# from the checkout in place, so a merge changes the next run with nothing to
+# reinstall (docs/runbook.md "Kit's vault pages").
+[Unit]
+Description=Copy the vault pages Kit reads into its read-only folder and check Kit's view
+After=docker.service
+
+[Service]
+Type=oneshot
+# The deploy account: it owns /srv/openclaw, reads the vault, and is in the
+# docker group, which reads Kit's view inside the gateway (docker exec).
+User=__LIFEKIT_USER__
+Group=__LIFEKIT_USER__
+ExecStart=/bin/bash __REPO_DIR__/scripts/vault-pages/vault-pages.sh run
+# 2: no vault, or the gateway is not running (a deploy recreating it), so
+# nothing was judged. A stale or failed copy exits 1 and fails the unit, which
+# the unit gauge reports (alert "host systemd unit is down or failed").
+SuccessExitStatus=2
+TimeoutStartSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# The copies only: a cache, rebuilt from the vault on every run.
+ReadWritePaths=/srv/openclaw/cache/kit-vault-pages

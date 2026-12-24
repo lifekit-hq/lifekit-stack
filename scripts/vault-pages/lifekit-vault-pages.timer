@@ -1,0 +1,13 @@
+[Unit]
+Description=Copy and check the vault pages Kit reads every 5 minutes
+
+# The backstop to the path unit: a save that lands while a run is still going
+# starts no second run, and the check also catches a mount that stopped showing
+# the copies. The unit gauge watches the service through this timer.
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

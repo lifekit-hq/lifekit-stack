@@ -363,6 +363,7 @@ def full_deploy(
     identity=None,
     edge=None,
     oc_relay="#!/bin/sh\nexit 0\n",
+    vault_pages="#!/bin/sh\nexit 0\n",
 ):
     """Run deploy.sh end to end in a scratch repo; return (result, trace, repo).
 
@@ -370,7 +371,7 @@ def full_deploy(
     deploy calls only once LOGTO_DB_PASSWORD is in the env file; `edge` the
     body of a stub scripts/deploy-edge.sh, called only once identity is up
     and the edge's three secrets are in it; `oc_relay` the body of
-    scripts/oc-relay/install-oc-relay.sh.
+    scripts/oc-relay/install-oc-relay.sh; `vault_pages` that of vault-pages.sh.
     """
     fake = tmp_path / "repo"
     (fake / "scripts/lib").mkdir(parents=True)
@@ -395,6 +396,7 @@ def full_deploy(
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", oc_relay)
+    stub(fake / "scripts/vault-pages/vault-pages.sh", vault_pages)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
     stub(fake / "scripts/reminder-bot/build-image.sh", REMINDER_BUILD_SH)
@@ -1226,16 +1228,9 @@ def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
     share = tmp_path / "state/state/scout-candidates"
     assert share.stat().st_mode & 0o7777 == 0o2775
     assert (workspace / "scout-candidates").is_dir()
-    # The vault pages Kit's workspace mounts read-only: file mountpoints,
-    # so Docker does not create them as root-owned directories (issue 1096).
-    pages = workspace / "vault-pages"
-    assert all(p.is_file() for p in pages.iterdir())
-    assert sorted(p.name for p in pages.iterdir()) == [
-        "CORE.md",
-        "career.md",
-        "goals.md",
-        "health.md",
-    ]
+    # The mountpoint of the vault-page copies (issue 1096): made by the deploy
+    # account, so Docker does not create it as root.
+    assert (workspace / "vault-pages").is_dir()
 
 
 def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path):
@@ -2204,6 +2199,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", "#!/bin/sh\nexit 0\n")
+    stub(fake / "scripts/vault-pages/vault-pages.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
     stub(

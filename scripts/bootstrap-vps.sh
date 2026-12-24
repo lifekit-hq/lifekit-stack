@@ -317,6 +317,15 @@ LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/ledger-persona/install-ledg
 say "Installing health declarations check systemd units"
 LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/health/install-health-declarations.sh"
 
+# ─── Kit's vault pages ────────────────────────────────────────────────────────
+# As the deploy account, on each save of a page Kit reads and every 5 minutes:
+# copy it into the folder the gateway mounts read-only in Kit's workspace and
+# check Kit's view; a stale page fails the unit, which the unit gauge reports.
+# See scripts/vault-pages/ and docs/runbook.md "Kit's vault pages".
+
+say "Installing Kit's vault pages systemd units"
+LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/vault-pages/install-vault-pages.sh"
+
 # ─── GitHub Actions self-hosted runner ────────────────────────────────────────
 
 if [[ -n "$RUNNER_REG_TOKEN" ]]; then
