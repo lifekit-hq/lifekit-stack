@@ -6109,7 +6109,7 @@ the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.j
   the way compose cleans it) is not one a production container runs under. `COMPOSE_FILE`, `--env-file`
   and a name holding `$` are unknown and ask. `up`, `create` and `run` of such a project also ask unless
   `docker compose config --format json` (read only, every profile on, given the compose and `.env` text the
-  hook judged and a stand-in path for each variable it could not read) shows every bind source, device
+  hook judged and a stand-in path for each variable set from a value it could not read) shows every bind source, device
   and secret or config file inside the task's folders, no existing volume (external, named other than
   compose names it, or with a driver), no `volumes_from`, no build whose context, extra context or
   Dockerfile is outside them or forwards ssh, and a project name no production container runs under.

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { evaluate, answer } from './lifekit-guard.mjs';
+import { evaluate, answer, localDocker } from './lifekit-guard.mjs';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8'));
 const HOME = '/home/denys';
@@ -375,4 +375,14 @@ test('grep patterns and help reads: a pattern names no file, a path operand stil
   assert.ok(onHost('grep -f /home/denys/.ssh/id_ed25519 notes.txt', TASK).length);
   assert.ok(onHost('rg token /srv/lifekit-secrets', TASK).length);
   assert.ok(onHost('sudo tailscale serve --bg http://127.0.0.1:1', TASK).length);
+});
+
+// Review finding compose-config-tmp-fails-open: a scratch folder that cannot be made reads as
+// unknown (null), never an exception that main turns into a silent allow.
+test('compose config adapter: an unwritable temp folder reads as unknown, not as a crash', () => {
+  const was = process.env.TMPDIR;
+  process.env.TMPDIR = '/nonexistent/lkg-no-tmp';
+  try {
+    assert.equal(localDocker.config({ files: ['services: {}\n'], envText: null, projectDir: null, project: 'x', cwd: '/', environment: {} }), null);
+  } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; }
 });

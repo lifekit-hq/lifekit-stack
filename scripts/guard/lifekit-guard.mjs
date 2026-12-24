@@ -808,8 +808,9 @@ export const localDocker = {
   // yet), with `--project-directory` the real folder; null when compose cannot (a missing file, a
   // variable it needs, an unreadable include).
   config({ files, envText, projectDir, project, cwd, environment }) {
-    const scratch = mkdtempSync(path.join(os.tmpdir(), 'lkg-'));
+    let scratch = null;
     try {
+      scratch = mkdtempSync(path.join(os.tmpdir(), 'lkg-'));
       const flags = [];
       files.forEach((text, k) => { const f = path.join(scratch, `${k}.yml`); writeFileSync(f, text); flags.push('-f', f); });
       if (envText != null) { const f = path.join(scratch, 'env'); writeFileSync(f, envText); flags.push('--env-file', f); }
@@ -817,7 +818,7 @@ export const localDocker = {
         { encoding: 'utf8', timeout: 3000, cwd: files.length ? scratch : cwd, env: environment, maxBuffer: 4 << 20 });
       if (r.status !== 0) return null;
       return JSON.parse(r.stdout);
-    } catch { return null; } finally { rmSync(scratch, { recursive: true, force: true }); }
+    } catch { return null; } finally { if (scratch) rmSync(scratch, { recursive: true, force: true }); }
   },
 };
 
