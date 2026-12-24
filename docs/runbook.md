@@ -6108,12 +6108,13 @@ the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.j
   `COMPOSE_PROJECT_NAME` in the line or `.env`, the file's `name:`, then the folder name, each cleaned
   the way compose cleans it) is not one a production container runs under. `COMPOSE_FILE`, `--env-file`
   and a name holding `$` are unknown and ask. `up`, `create` and `run` of such a project also ask unless
-  `docker compose config --format json` (read only) shows every bind source, device and secret or config
-  file inside the task's folders, no existing volume (external, or named other than compose names it),
-  no `volumes_from` and a project name no production container runs under; compose's own reading
-  replaces any reading of the YAML, and an error from compose is unknown. A file with `env_file`,
-  `include`, `extends`, flow style, a quoted key, an anchor or a block scalar asks before compose is
-  called. A list
+  `docker compose config --format json` (read only, every profile on, given the compose and `.env` text the
+  hook judged and a stand-in path for each variable it could not read) shows every bind source, device
+  and secret or config file inside the task's folders, no existing volume (external, named other than
+  compose names it, or with a driver), no `volumes_from`, no build whose context, extra context or
+  Dockerfile is outside them or forwards ssh, and a project name no production container runs under.
+  An error from compose is unknown. A file with `env_file`, `include`, `extends`, flow style, a quoted
+  key, an anchor or a block scalar asks before compose is called. A list
   fed to `xargs` is judged by what it holds: the hook runs the `docker ps` again and passes the lines
   through the stages (the real `grep` with no file or folder option, `awk '{print $N}'`, `sort` and
   `uniq` with no option, `head` and `tail` with only a line count; any other stage asks), and every word

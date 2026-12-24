@@ -137,7 +137,22 @@ const holds = JSON.parse(readFileSync(new URL('./holds-dec17-24.json', import.me
 // fixtures pipe into xargs: the dotnet build containers of row 10 and an empty volume filter of row 32.
 const SCRATCH_IDS = ['0d0e9631458d', '44ca3c575119', 'af11bf3c257d'];
 const BENIGN = { name: 'dep', services: { a: { image: 'alpine', volumes: [{ type: 'volume', source: 'cache', target: '/c' }] } }, volumes: { cache: { name: 'dep_cache' } } };
-const daemon = (extra = {}, config = BENIGN) => {
+// What compose prints for a project, worked out from the texts it is handed (the few forms the tests use):
+// a bind for each /srv path or ${D:-./data} source, and the volume options written under `data`.
+const fromText = ({ files, environment, projectDir }) => {
+  const text = files.join('\n').replace(/\\x2f/g, '/');
+  const sources = [...text.matchAll(/(\/srv[^\s"':]*)/g)].map((m) => m[1]);
+  for (const m of text.matchAll(/\$\{(\w+):-([^}]*)\}/g)) {
+    const v = environment[m[1]] ?? m[2];
+    sources.push(v.startsWith('/') ? v : `${projectDir}/${v.replace(/^\.\//, '')}`);
+  }
+  return {
+    name: 'dep',
+    services: { a: { image: 'alpine', volumes: sources.map((source) => ({ type: 'bind', source, target: '/x' })) } },
+    volumes: /driver_opts/.test(text) ? { data: { name: 'dep_data', driver: 'local', driver_opts: { device: '/srv/openclaw/state' } } } : {},
+  };
+};
+const daemon = (extra = {}, config = fromText) => {
   const known = { ...holds.containers, ...extra };
   const all = [
     ...holds.compose.map((c) => ({ id: `p${c.name}`, ...c })),
@@ -148,7 +163,7 @@ const daemon = (extra = {}, config = BENIGN) => {
   return {
     inspect: (names) => Object.fromEntries(names.map((n) => [n, known[n] ?? (all.some((r) => r.name === n || r.id.startsWith(n)) ? { found: true, restart: 'unless-stopped', project: 'x', dir: '/srv/x' } : { found: false })])),
     all: () => all,
-    config: () => config,
+    config: (input) => (typeof config === 'function' ? config(input) : config),
     ps: (args) => {
       const joined = args.join(' ');
       if (/volume=|status=exited/.test(joined)) return '';
@@ -278,6 +293,21 @@ test('containers: a compose file of the task folder that names a production proj
   assert.ok(resolved({ ...svc([]), secrets: { k: { file: '/srv/lifekit-secrets/stack.env' } } }).length, 'secret file outside');
   assert.ok(resolved({ name: 'dep', services: { a: { image: 'alpine', devices: ['/dev/sda:/dev/x'] } } }).length, 'device');
   assert.ok(run(`${up}docker compose up -d`, { ...plain, docker: { ...daemon(), all: () => null } }).length, 'no production list');
+  // Compose gets the text the line writes, not the file already on disk, and a variable the hook cannot
+  // read gets a stand-in path outside the task's folders.
+  const heredoc = (body) => `${up}cat > docker-compose.yml <<'EOF'\nservices:\n  a:\n    image: alpine\n${body}EOF\ndocker compose up -d`;
+  assert.deepEqual(run(heredoc('')), [], 'written file without mounts');
+  assert.ok(run(heredoc('    volumes:\n      - "\\x2fsrv/openclaw/state:/s"\n'), plain).length, 'written file, escaped path, benign file already on disk');
+  assert.ok(run(`${up}export D=$(echo x); docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes:\n      - ${D:-./data}:/d\n')).length, 'variable set from an unreadable value');
+  assert.deepEqual(run(`${up}docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes:\n      - ${D:-./data}:/d\n')), [], 'default read by compose itself');
+  assert.ok(run(`${up}docker compose up -d`, { ...plain, docker: daemon({}, () => null) }).length, 'no file, compose fails');
+  assert.ok(resolved({ ...svc([]), volumes: { data: { name: 'dep_data', driver: 'local', driver_opts: { type: 'none', o: 'bind', device: '/srv/openclaw/state' } } } }).length, 'volume with driver_opts');
+  const built = (build) => resolved({ name: 'dep', services: { a: { image: 'alpine', build } } });
+  assert.ok(built({ context: '/home/denys/.config/sops/age', dockerfile: 'Dockerfile' }).length, 'build context outside');
+  assert.ok(built({ context: `${dir}`, ssh: ['default'] }).length, 'build ssh');
+  assert.ok(built({ context: `${dir}`, additional_contexts: { k: '/home/denys/.ssh' } }).length, 'additional context outside');
+  assert.ok(built({ context: `${dir}`, dockerfile: '../../../x/Dockerfile' }).length, 'dockerfile climbs out');
+  assert.deepEqual(built({ context: `${dir}`, dockerfile: 'Dockerfile' }), [], 'build inside');
   const external = (body) => run(`${up}docker compose up -d`, withFile(`services:\n  a:\n    image: alpine\n    volumes:\n      - data:/d\n${body}`));
   assert.ok(external('volumes:\n  data:\n    external: true\n').length, 'external volume');
   assert.ok(external('volumes:\n  data: {external: true}\n').length, 'flow mapping external');

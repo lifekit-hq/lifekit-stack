@@ -15,7 +15,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 // Edit here, not in the engine below. `~` is the hook user's home.
 export const POLICY = {
@@ -578,7 +578,7 @@ function trackVariables(seg, ctx) {
     if (!ASSIGNMENT.test(w.text)) continue;
     const [name, ...rest] = w.text.split('='); const value = rest.join('=');
     // A daemon or compose file chosen by a value the hook cannot read is another one than the local default.
-    if (w.dynamic) { if (UNREADABLE_IS_REMOTE.has(name)) ctx.vars[name] = 'unknown:'; else delete ctx.vars[name]; } else ctx.vars[name] = value;
+    if (w.dynamic) { ctx.unreadable.add(name); if (UNREADABLE_IS_REMOTE.has(name)) ctx.vars[name] = 'unknown:'; else delete ctx.vars[name]; } else { ctx.unreadable.delete(name); ctx.vars[name] = value; }
     // A variable holds a container the task made only until it is set again to anything else.
     if (value === '$(...)' && capturesCreated(seg, w)) ctx.created.vars.add(name);
     else ctx.created.vars.delete(name);
@@ -803,12 +803,21 @@ export const localDocker = {
     const r = dockerOut(['ps', ...args]);
     return r.status === 0 ? r.stdout : null;
   },
-  // What compose itself makes of the project's files; null when it cannot (a missing file, a variable
-  // it needs, an unreadable include).
-  config(args, cwd, environment) {
-    const r = spawnSync('docker', ['compose', ...args, 'config', '--format', 'json'], { encoding: 'utf8', timeout: 3000, cwd, env: environment, maxBuffer: 4 << 20 });
-    if (r.status !== 0) return null;
-    try { return JSON.parse(r.stdout); } catch { return null; }
+  // What compose itself makes of the project, read only, with every profile on. The texts the hook
+  // judged go to compose as files of a scratch folder (a file this command line writes is not on disk
+  // yet), with `--project-directory` the real folder; null when compose cannot (a missing file, a
+  // variable it needs, an unreadable include).
+  config({ files, envText, projectDir, project, cwd, environment }) {
+    const scratch = mkdtempSync(path.join(os.tmpdir(), 'lkg-'));
+    try {
+      const flags = [];
+      files.forEach((text, k) => { const f = path.join(scratch, `${k}.yml`); writeFileSync(f, text); flags.push('-f', f); });
+      if (envText != null) { const f = path.join(scratch, 'env'); writeFileSync(f, envText); flags.push('--env-file', f); }
+      const r = spawnSync('docker', ['compose', '--profile', '*', ...flags, ...(project ? ['-p', project] : []), ...(projectDir ? ['--project-directory', projectDir] : []), 'config', '--format', 'json'],
+        { encoding: 'utf8', timeout: 3000, cwd: files.length ? scratch : cwd, env: environment, maxBuffer: 4 << 20 });
+      if (r.status !== 0) return null;
+      return JSON.parse(r.stdout);
+    } catch { return null; } finally { rmSync(scratch, { recursive: true, force: true }); }
   },
 };
 
@@ -947,7 +956,7 @@ function composeSources(files, projectDir, ctx, cwd) {
   const texts = paths.map((f) => (ctx.written.has(f) && !ctx.heredocs.has(f) ? null : read(f)));
   const envText = ctx.written.has(`${dir}/.env`) && !ctx.heredocs.has(`${dir}/.env`) ? null : read(`${dir}/.env`);
   const unknown = texts.some((t) => t == null) || (ctx.written.has(`${dir}/.env`) && envText == null);
-  return { dir, texts, envText, unknown };
+  return { dir, paths, texts, envText, unknown };
 }
 
 // Compose lowercases a project name and drops what a name may not hold.
@@ -978,19 +987,18 @@ function composeIsOwn(files, project, projectDir, env, cwd, ctx, assignments, ot
   return !live.some((c) => c.project !== '' && composeName(c.project) === name && !insideAny(norm(c.dir), env.ownTemp));
 }
 
-// Whether what compose files would bind into a container is all inside the task's folders: every bind
-// source, device and file source, resolved against the project folder with ${VAR:-default} read as its
-// default. include, extends and env_file pull in further files, and a variable that is set (in the
-// command, the shell, or `.env`) may replace a default, so those are unknown.
-// Whether the project as compose resolves it (`docker compose config`, read only) mounts nothing outside
-// the task's folders: every bind source, device and secret or config file inside them, no volume that
-// already exists (external, or named other than compose names it), no volumes_from, and a project name
-// no production container runs under. Compose's own reading replaces any reading of the YAML here, so
-// no spelling of a path, anchor, tag or scalar gets past it; an error from compose is unknown.
-function composeConfigIsOwn(files, project, projectDir, env, cwd, ctx, assignments) {
-  const flags = [...files.flatMap((f) => ['-f', f]), ...(project ? ['-p', project] : []), ...(projectDir ? ['--project-directory', projectDir] : [])];
-  const environment = { ...process.env, ...Object.fromEntries(Object.entries(ctx.vars).filter(([, x]) => typeof x === 'string')), ...assignments };
-  const cfg = ctx.docker.config(flags, cwd, environment);
+// Whether the project as compose resolves it (`docker compose config`, read only, every profile) mounts
+// nothing outside the task's folders: every bind source, device and secret or config file inside them,
+// no volume that already exists (external, named other than compose names it, or with a driver), no
+// volumes_from, no build whose context, extra contexts or Dockerfile lies outside them or forwards ssh,
+// and a project name no production container runs under. Compose is given the texts the hook judged and
+// a stand-in path outside the task's folders for each variable the hook could not read. An error from
+// compose is unknown.
+function composeConfigIsOwn(src, project, projectDir, env, cwd, ctx, assignments) {
+  const unreadable = (text) => /[$`]/.test(text);
+  const standIns = Object.fromEntries([...ctx.unreadable, ...Object.entries(assignments).filter(([, x]) => unreadable(x)).map(([k]) => k)].map((k) => [k, `/nonexistent/unreadable/${k}`]));
+  const environment = { ...process.env, ...Object.fromEntries(Object.entries(ctx.vars).filter(([, x]) => typeof x === 'string')), ...assignments, ...standIns };
+  const cfg = ctx.docker.config({ files: src.texts, envText: src.envText, projectDir: src.dir, project, cwd, environment });
   const live = ctx.docker.all();
   if (!cfg || typeof cfg !== 'object' || !live || typeof cfg.name !== 'string') return false;
   const inside = (p) => typeof p === 'string' && p.startsWith('/') && insideAny(norm(p), env.own);
@@ -999,9 +1007,16 @@ function composeConfigIsOwn(files, project, projectDir, env, cwd, ctx, assignmen
     if (svc.volumes_from?.length || svc.env_file || svc.extends) return false;
     for (const vol of svc.volumes ?? []) if (vol.type === 'bind' && !inside(vol.source)) return false;
     for (const dev of svc.devices ?? []) if (!inside(typeof dev === 'string' ? dev.split(':')[0] : dev.source)) return false;
+    const build = svc.build;
+    if (build) {
+      const context = typeof build === 'string' ? build : build.context;
+      const dockerfile = typeof build === 'object' && build.dockerfile ? (build.dockerfile.startsWith('/') ? build.dockerfile : `${context}/${build.dockerfile}`) : context;
+      const extra = typeof build === 'object' ? Object.values(build.additional_contexts ?? {}) : [];
+      if (![context, dockerfile, ...extra].every(inside) || (typeof build === 'object' && build.ssh)) return false;
+    }
   }
   for (const [key, vol] of Object.entries(cfg.volumes ?? {})) {
-    if (vol?.external || (vol?.name != null && vol.name !== `${cfg.name}_${key}`)) return false;
+    if (vol?.external || vol?.driver || vol?.driver_opts || (vol?.name != null && vol.name !== `${cfg.name}_${key}`)) return false;
   }
   for (const group of [cfg.secrets, cfg.configs]) {
     for (const item of Object.values(group ?? {})) if (item?.external || (item?.file != null && !inside(item.file))) return false;
@@ -1009,6 +1024,10 @@ function composeConfigIsOwn(files, project, projectDir, env, cwd, ctx, assignmen
   return true;
 }
 
+// Whether what a compose project mounts is the task's own. The compose files are first read here for the
+// forms that make compose fetch or read more (include, env_file, extends) or that this reader cannot
+// follow (flow style, quoted keys, anchors, block scalars), which ask without calling compose; a bind
+// source this reader reads outside the task's folders asks too. Then compose is asked what it resolves.
 function composeMountsOwn(files, project, projectDir, env, cwd, ctx, assignments) {
   const src = composeSources(files, projectDir, ctx, cwd);
   if (src.unknown || assignments.COMPOSE_FILE != null || ctx.vars.COMPOSE_FILE != null || process.env.COMPOSE_FILE != null) return false;
@@ -1037,8 +1056,7 @@ function composeMountsOwn(files, project, projectDir, env, cwd, ctx, assignments
       if (p && !insideAny(p, env.own)) return false;
     }
   }
-  if (!src.texts.length) return true;
-  return composeConfigIsOwn(files, project, projectDir, env, cwd, ctx, assignments);
+  return composeConfigIsOwn(src, project, projectDir, env, cwd, ctx, assignments);
 }
 
 // The host paths a docker run or create hands the container: -v and --volume sources, --mount sources,
@@ -1507,7 +1525,7 @@ export function evaluate(input, { home = os.homedir(), platform = process.platfo
   const env = makeEnv(home, cwd);
   const v = new Set();
   const ctx = { env, cwd: env.cwd, assignments: {}, vars: {}, daemon: process.env.DOCKER_CONTEXT ? 'remote' : daemonOf(process.env.DOCKER_HOST), hostRules: platform !== 'win32', depth: 0, docker: memoDocker(docker), readText: read, written: new Set(), executable: new Set(), heredocs: new Map(),
-    created: { vars: new Set() } };
+    created: { vars: new Set() }, unreadable: new Set() };
   if (tool === 'Bash' && typeof ti.command === 'string') judgeText(ti.command, ctx, v);
   else if (tool === 'Read' || tool === 'NotebookRead') {
     const p = ti.file_path ?? ti.notebook_path;
