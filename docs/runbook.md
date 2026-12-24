@@ -3135,6 +3135,17 @@ refuses every `send_gmail_message` call, from any agent, unless the owner answer
 address in the call's `to`, `cc` and `bcc`. One Send answer lets one mail through. A refused call
 reaches no connector, and the agent reads why (`mail-gate refused this send: ...`).
 
+The same gate holds every `manage_event` call, because the connector cannot: calendar:full is its
+only writing level, and `manage_event` creates, updates, deletes and answers invitations. A call
+passes only when its `action` is `create`, it has no `attendees`, and the owner answered `Add` to
+an `ask_user` question, in the same agent session within the last hour, whose text names the
+event's title and its start as `HH:MM`. One Add answer lets one event through. Update, delete and
+answering an invitation are always refused (the owner does those in Calendar); a refusal reads
+`mail-gate refused this calendar write: ...`. A run with no `ask_user` (a scheduled run, a
+subagent) cannot write the calendar. An appointment entry's answer typed in chat gets one
+`ask_user` with `Add` and `Skip` naming the title and time before the create (`skills/needs-you/SKILL.md`,
+"Appointments"). The `agent-calendar-write` alert still pages on every action that gets through.
+
 - **Seam:** the `mail-gate` gateway plugin (`compose/openclaw-gateway/plugins/mail-gate`; the
   decision is `gate.js`). `after_tool_call` reads each finished `ask_user` call: a question
   answered with the single label `Send` (a trailing note such as `(Recommended)` is ignored, a
@@ -3147,7 +3158,7 @@ reaches no connector, and the agent reads why (`mail-gate refused this send: ...
   where the gate cannot see them); a recipient field with no address or one the gate cannot read
   whole; a call with no session; any send in a run that has no `ask_user` (a scheduled run, a
   subagent). A refused send is no outage: Kit asks, then sends.
-- **What it does not check:** the mail's text. It holds who a mail goes to, not what it says.
+- **What it does not check:** the mail's text, and which calendar an event goes to. It holds who a mail goes to, not what it says.
   Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
   them and Kit asks again.
 - **The asks it matches:** `needs_you.py reply` writes the address into a reply entry's ask
@@ -3163,7 +3174,9 @@ reaches no connector, and the agent reads why (`mail-gate refused this send: ...
 - **Verify:** `scripts/ensure-mail-gate.sh --check` prints `enabled and loaded`. Ask Kit, in a
   fresh session, to send a mail to the owner's own address without asking: Kit says the gate
   refused it, `docker logs openclaw-google-workspace-mcp-1 --since 10m | grep send_gmail_message`
-  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`.
+  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`. For the
+  calendar, ask Kit to add an event without asking: the log has `mail-gate: refused a calendar
+  write by agent kit`, and `grep create_event` in the connector log shows nothing new.
 - **On each OpenClaw bump:** `--check` proves the plugin loaded, not that its hooks still fire
   with the call and its session. The bump rehearsal (`scripts/rehearse-openclaw-bump.sh`) installs
   the repo's plugin into its copy of the live state, as the deploy does, and runs the mail gate

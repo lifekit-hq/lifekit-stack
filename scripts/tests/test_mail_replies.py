@@ -49,6 +49,8 @@ def test_appointments_flow_reader_to_ledger_and_calendar_write_only_in_main(cron
     assert "## Appointments" in skill and '`action: "create"`' in skill
     assert "no `attendees`" in skill and '`send_updates: "none"`' in skill
     assert "never from the digest" in skill
+    # the gate refuses a create with no Add answer to an ask naming title and time
+    assert "first one `ask_user` with options `Add` and `Skip`" in skill
     kit = (REPO / "defaults/agents/kit/workspace/AGENTS.md").read_text()
     assert (
         "an event waits for the owner's yes (their ask; for mail, its digest entry)"

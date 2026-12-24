@@ -479,12 +479,11 @@ services:
       # Drive write goes through google-workspace-mcp-fleet below. Calendar has
       # only readonly|full, and full is manage_event, which creates, updates,
       # deletes and answers invitations, so "create only" cannot be enforced
-      # here: the rule is Kit's (skills/needs-you/SKILL.md, "Appointments") and
-      # the `agent-calendar-write` alert pages on every call. The write reaches
-      # every gateway agent that has this connector except the reader; unlike
-      # Gmail send (held by the mail-gate plugin), only words and the alert
-      # guard it; Learnclaw's and career's AGENTS.md carry the rule, and
-      # Ledger's persona (finance-sentry) and a per-agent deny are follow-ups. The wider levels
+      # here: the mail-gate gateway plugin holds every manage_event call from
+      # every agent for the owner's Add tap and lets only a create without
+      # attendees through (docs/runbook.md, "Mail gate"), and the
+      # `agent-calendar-write` alert pages on every call that gets through.
+      # The wider levels
       # need their one-time consent (docs/google-mcp-setup.md, "Widening the
       # consent"); the token works with the older narrower config too.
       WORKSPACE_MCP_PERMISSIONS: "gmail:send drive:readonly calendar:full docs:readonly sheets:readonly tasks:readonly"

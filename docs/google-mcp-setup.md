@@ -83,15 +83,16 @@ Grafana alert
 Calendar has only two levels, `readonly` and `full`, and `full` is `manage_event`:
 one tool that creates, updates, deletes and answers invitations, so create-only
 cannot be enforced here. What holds instead: Kit adds an event only after the
-owner's yes (a digest entry for mail, or their own ask) and only as a create (`skills/needs-you/SKILL.md`,
+owner's yes (a digest entry for mail, or their own ask) and the Add tap, and only as a create (`skills/needs-you/SKILL.md`,
 "Appointments"), and the `agent-calendar-write` alert
 (`.../alerting/rules-agent-calendar.yml`) pages on every action, matching the line
 each one logs (`create_event`, `modify_event`, `delete_event`, `rsvp_event`; the
 pinned image logs no `manage_event` line). The write reaches every gateway agent
-that has this connector except the reader. Unlike Gmail send, which the mail-gate
-plugin holds for the owner's tap, nothing holds it but words and the alert: Kit's
-contract, and a rule line in Learnclaw's and career's, say it is Kit's alone; Ledger's persona
-lives in finance-sentry.
+that has this connector except the reader. As with Gmail send, the mail-gate plugin
+holds every `manage_event` call for the owner's tap: only a
+create without attendees passes, after the owner's Add tap on a question naming the
+title and time (`docs/runbook.md`, "Mail gate"). Kit's contract, and a rule line in
+Learnclaw's and career's, still say the write is Kit's alone.
 To change the surface, change the literals in `compose/openclaw/docker-compose.yml`
 in a reviewed PR. When upstream ships `WORKSPACE_ALLOWED_RECIPIENTS`
 ([taylorwilsdon/google_workspace_mcp#1078](https://github.com/taylorwilsdon/google_workspace_mcp/pull/1078),
