@@ -79,14 +79,23 @@ def scratch_repo(tmp_path: Path) -> Path:
 
 def run(repo: Path, source: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(SCRIPT), "--repo", str(repo), "--ledger-source", str(source)],
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--repo",
+            str(repo),
+            "--ledger-source",
+            str(source),
+        ],
         capture_output=True,
         text=True,
     )
 
 
 def fails(r: subprocess.CompletedProcess) -> list[str]:
-    return [ln.strip()[5:] for ln in r.stdout.splitlines() if ln.strip().startswith("FAIL ")]
+    return [
+        ln.strip()[5:] for ln in r.stdout.splitlines() if ln.strip().startswith("FAIL ")
+    ]
 
 
 def test_this_repo_with_ledgers_workspace_notes_line_is_clean(tmp_path):
@@ -144,7 +153,9 @@ def test_a_shared_file_may_name_no_vault_write(tmp_path):
     repo = scratch_repo(tmp_path)
     pointer = repo / "defaults/workspace-pointers/MEMORY.md"
     lines = pointer.read_text().splitlines()
-    pointer.write_text("\n".join(lines + ["- An event: one `sh bin/log.sh` line."]) + "\n")
+    pointer.write_text(
+        "\n".join(lines + ["- An event: one `sh bin/log.sh` line."]) + "\n"
+    )
     r = run(repo, ledger_source(tmp_path, NEW_MEMORY))
     assert r.returncode == 1, r.stdout + r.stderr
     assert fails(r) == [
