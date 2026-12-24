@@ -279,9 +279,15 @@ def test_crew_test_volumes_go_while_owned_and_used_volumes_stay(images):
         {"name": "nugetcache-p8", "dangling": True, "project": ""},
         {"name": "fs-1230-nuget", "dangling": False, "project": ""},
         {"name": "nugetcache-x", "dangling": True, "project": "xui"},
-        {"name": "devclaw-toolchains-devclaw-d6048d57", "dangling": True, "project": ""},
+        {
+            "name": "devclaw-toolchains-devclaw-d6048d57",
+            "dangling": True,
+            "project": "",
+        },
     ]
-    result, _, calls = images([image("lifekit-openclaw:prev", days=1, keep=True)], volumes)
+    result, _, calls = images(
+        [image("lifekit-openclaw:prev", days=1, keep=True)], volumes
+    )
 
     assert result.returncode == 0, result.stderr
     assert "volume rm fs-1229-nuget" in calls
