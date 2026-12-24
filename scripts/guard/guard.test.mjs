@@ -10,7 +10,9 @@ import { evaluate, answer } from './lifekit-guard.mjs';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8'));
 const HOME = '/home/denys';
-const call = (command, cwd = '/home/denys/work') => evaluate({ tool_name: 'Bash', tool_input: { command }, cwd }, { home: HOME });
+// The stand-in daemon lists lifekit-vps's production containers, so a fixture naming one asks as it does live.
+const production = () => daemon({ 'identity-logto-1': { found: true, restart: 'unless-stopped', project: 'identity', dir: '/srv/lifekit-stack/identity' } });
+const call = (command, cwd = '/home/denys/work') => evaluate({ tool_name: 'Bash', tool_input: { command }, cwd }, { home: HOME, docker: production() });
 
 for (const [kind, cmds] of Object.entries(fx.ask)) {
   for (const c of cmds) test(`asks (${kind}): ${c.split('\n')[0]}`, () => assert.ok(call(c).length > 0, `no ask for: ${c}`));
@@ -130,11 +132,31 @@ test('installer as a process: leaves the hook without an executable bit, and cle
 // data-root deletes and secret-file reads keep asking. The fixtures are the 75 holds of Dec 17 to Dec 24
 // (holds-dec17-24.json): 44 false holds and 31 real ones.
 const holds = JSON.parse(readFileSync(new URL('./holds-dec17-24.json', import.meta.url), 'utf8'));
-// A daemon's answers in the shape `docker inspect` and `docker ps` give; a name it does not list is unreachable.
-const daemon = (extra = {}) => ({
-  inspect: (name) => ({ ...holds.containers, ...extra })[name] ?? null,
-  compose: () => holds.compose,
-});
+// A daemon's answers in the shape the adapter returns. `containers` are the throwaway ones of the fixtures and
+// the production ones of lifekit-vps; a name it does not list is not found. `ps` answers the two listings the
+// fixtures pipe into xargs: the dotnet build containers of row 10 and an empty volume filter of row 32.
+const SCRATCH_IDS = ['0d0e9631458d', '44ca3c575119', 'af11bf3c257d'];
+const daemon = (extra = {}) => {
+  const known = { ...holds.containers, ...extra };
+  const all = [
+    ...holds.compose.map((c) => ({ id: `p${c.name}`, ...c })),
+    ...Object.entries(known).filter(([, v]) => v.found && !v.project).map(([name, v]) => ({
+      id: SCRATCH_IDS.includes(name) ? name : `s${name}`, name, image: SCRATCH_IDS.includes(name) ? 'mcr.microsoft.com/dotnet/sdk:8.0' : 'alpine', project: '', dir: '',
+    })),
+  ];
+  return {
+    inspect: (names) => Object.fromEntries(names.map((n) => [n, known[n] ?? (all.some((r) => r.name === n || r.id.startsWith(n)) ? { found: true, restart: 'unless-stopped', project: 'x', dir: '/srv/x' } : { found: false })])),
+    all: () => all,
+    ps: (args) => {
+      const joined = args.join(' ');
+      if (/volume=|status=exited/.test(joined)) return '';
+      const format = /--format\s+(\S.*?)(?= -|$)/.exec(joined)?.[1]?.replace(/^['"]|['"]$/g, '');
+      const only = /label=|network=/.test(joined) ? all.filter((r) => r.project) : all;
+      const cell = (r, k) => ({ ID: r.id, Names: r.name, Image: r.image, Status: r.project ? 'Up 3 hours' : 'Up 1 minute' })[k];
+      return only.map((r) => (format ? format.replace(/\{\{\.(\w+)\}\}/g, (_, k) => cell(r, k)) : r.id)).join('\n');
+    },
+  };
+};
 const onHost = (command, cwd, docker = daemon()) => evaluate({ tool_name: 'Bash', tool_input: { command }, cwd }, { home: HOME, docker });
 const TASK = '/home/denys/.config/infinitary/worktrees/dc49229c';
 const TEMP = '/home/denys/.config/infinitary/crewmates/dc49229c/temp';
@@ -150,13 +172,33 @@ test('containers: production ones, unknown ones and unnarrowed lists still ask',
   for (const c of [
     'docker stop compose-grafana-1', 'docker rm -f openclaw-openclaw-gateway-1', 'docker restart finance-sentry-postgres',
     'docker stop -t 5 compose-grafana-1', 'docker kill -s KILL openclaw-openclaw-gateway-1',
-    'docker stop some-name-the-daemon-did-not-answer-for',
-    'docker ps -q | xargs -r docker rm -f', 'docker ps -q --filter status=exited | xargs docker rm -f',
+    'docker ps -q | xargs -r docker rm -f',
     'docker ps -q --filter name=grafana | xargs docker stop', 'docker ps --format "{{.ID}} {{.Names}}" | grep openclaw | awk \'{print $1}\' | xargs docker stop',
     'docker ps --format "{{.ID}} {{.Image}}" | grep -v alpine | xargs docker stop',
     'docker rm -f $(docker ps -aq)', 'docker stop $OTHER', 'cid=$(docker ps -q | head -1); docker stop $cid',
     `cd ${TEMP} && docker compose -p compose up -d`, `docker compose -f ${TASK}/compose/docker-compose.yml up -d`,
   ]) assert.ok(onHost(c, TASK).length > 0, c);
+});
+
+test('containers: a daemon that does not answer, a remote one and an unreadable list ask', () => {
+  const silent = { inspect: () => null, all: () => null, ps: () => null };
+  assert.ok(onHost('docker stop scratch-a', TASK, silent).length, 'no answer');
+  assert.ok(onHost('docker ps -q | xargs -r docker rm -f', TASK, silent).length, 'no list');
+  for (const c of [
+    'docker --context vps stop compose-grafana-1', 'docker -H ssh://root@box stop scratch-a', 'DOCKER_HOST=ssh://root@box docker stop scratch-a',
+    'DOCKER_CONTEXT=vps docker rm -f scratch-a', 'podman stop compose-grafana-1',
+  ]) assert.ok(onHost(c, TASK).length, c);
+});
+
+test('containers: a list piped into xargs is judged by the containers it names', () => {
+  for (const c of [
+    'docker ps -aq | xargs -I{} docker rm -f {}', 'docker ps -aq | xargs -n1 docker stop',
+    "docker ps --format '{{.ID}} {{.Names}}' | grep -i GRAFANA | awk '{print $1}' | xargs docker stop",
+    "docker ps --format '{{.ID}} {{.Names}}' | grep 'openclaw.*gateway' | awk '{print $1}' | xargs docker stop",
+    "docker ps --format '{{.Names}} {{.Status}}' | grep Up | awk '{print $1}' | xargs docker stop",
+    'docker ps -q --filter label=com.docker.compose.project=compose | xargs -r docker stop',
+    'docker ps -q --filter network=edge | xargs -r docker stop',
+  ]) assert.ok(onHost(c, TASK).length, c);
 });
 
 test('containers: names the command creates, ids it captures and no-longer-existing names run', () => {
@@ -173,6 +215,19 @@ test('containers: a compose service of the task\'s own temp folder runs, one of 
   const own = daemon({ 'inf-x-front-1': { found: true, restart: 'no', project: 'inf-x', dir: `${TEMP}/depstest` } });
   assert.deepEqual(onHost('docker stop inf-x-front-1', TASK, own), []);
   assert.ok(onHost('docker stop compose-grafana-1', TASK, own).length);
+});
+
+test('containers: a compose file of the task folder that names a production project, a name reused or a variable reset asks', () => {
+  const dir = `${TEMP}/dep`;
+  const withFile = (text) => ({ readText: (f) => (f === `${dir}/docker-compose.yml` ? text : null) });
+  const run = (command, opts = {}) => evaluate({ tool_name: 'Bash', tool_input: { command }, cwd: TASK }, { home: HOME, docker: daemon(), ...opts });
+  assert.deepEqual(run(`cd ${dir} && docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n')), []);
+  assert.ok(run(`cd ${dir} && docker compose up -d`, withFile('name: compose\nservices:\n  a:\n    image: alpine\n')).length, 'name: of the file');
+  assert.ok(run(`cd ${dir} && printf 'name: openclaw\\n' > docker-compose.yml && docker compose up -d`).length, 'written in the same line');
+  assert.ok(run(`cd ${dir} && cat > docker-compose.yml <<'EOF'\nname: compose\nservices: {}\nEOF\ndocker compose up -d`).length, 'heredoc');
+  assert.ok(run('docker rm -f compose-grafana-1; docker run -d --name compose-grafana-1 alpine sleep 1').length, 'name reused');
+  assert.ok(run('cid=$(docker run -d alpine sleep 1); cid=compose-grafana-1; docker stop $cid').length, 'variable reset');
+  assert.ok(run(`docker compose run -v ~:/h svc`).length, 'compose run mounts home');
 });
 
 test('edit scripts: the same text in a script that launches, leaves the task folders or runs elsewhere still asks', () => {
@@ -195,8 +250,13 @@ test('shell state: HOME and stand-ins count only where the command line made the
   assert.ok(onHost('F=/srv/lifekit-secrets/stack.env; cat $F', TASK).length);
   assert.ok(onHost(`S=${TEMP}/h; sops --decrypt docker/.env.sops`, TASK).length, 'default key place');
   assert.ok(onHost(`S=${TEMP}/h; HOME=$S SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt sops --decrypt a.env.sops`, TASK).length, 'real key file');
+  const stub = `S=${TEMP}/h; mkdir -p $S/bin; printf 'exit 0' > $S/bin/systemctl`;
   assert.ok(onHost(`S=${TEMP}/h; mkdir -p $S/bin; PATH=$S/bin:$PATH systemctl stop docker`, TASK).length, 'no stand-in written');
-  assert.deepEqual(onHost(`S=${TEMP}/h; mkdir -p $S/bin; printf 'exit 0' > $S/bin/systemctl; PATH=$S/bin:$PATH systemctl stop docker`, TASK), []);
+  assert.ok(onHost(`${stub}; PATH=$S/bin:$PATH systemctl stop docker`, TASK).length, 'not executable');
+  assert.deepEqual(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH systemctl stop docker`, TASK), []);
+  assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH sudo systemctl stop docker`, TASK).length, 'behind sudo');
+  assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH env systemctl stop docker`, TASK).length, 'behind env');
+  assert.ok(onHost(`S=${TEMP}/h; SOPS_AGE_KEY_CMD='cat /srv/lifekit-secrets/age.key' HOME=$S sops --decrypt a.env.sops`, TASK).length, 'key command');
 });
 
 test('grep patterns and help reads: a pattern names no file, a path operand still does', () => {

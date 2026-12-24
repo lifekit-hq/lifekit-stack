@@ -6101,19 +6101,23 @@ the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.j
 `scripts/guard` has the 75 holds of one week they were drawn from, 44 of them false):
 
 - *A container the task started.* `docker stop|restart|kill|rm` of a name or id that the same
-  command created (`--name x`, `cid=$(docker run ...)`), that the local daemon has no record of, or that
-  has no restart policy and is no compose service. Every production container runs under compose with a
-  restart policy. A compose service counts only when its project folder is in the task's temp folder. A
-  list fed to `xargs` (`docker ps -q --filter volume=... | xargs docker rm -f`) counts only when the
-  pipeline narrows it by a volume, image, name or label that no compose-managed container's name or image
-  holds. A daemon that does not answer reads as "not known" and asks. Containers of another task that
+  command created (`--name x`, `cid=$(docker run ...)`, until the variable is set again), that the
+  local daemon has no record of, or that has no restart policy and is no compose service. Every
+  production container runs under compose with a restart policy. A compose service counts only when its
+  project folder is in the task's temp folder and the project name (`-p`, `COMPOSE_PROJECT_NAME`, `.env`,
+  the file's `name:`, then the folder name) is not one a production container runs under. A list fed to
+  `xargs` is judged by what it holds: the hook runs the `docker ps` again, applies the `grep` stages,
+  and every container left must be one of the task's own. The daemon is asked only for the local `docker`;
+  a remote one (`-H`, `--context`, `DOCKER_HOST`, `DOCKER_CONTEXT`) and `podman` follow the production
+  rules. A daemon that does not answer reads as "not known" and asks. Containers of another task that
   were started the same way are not told apart from the calling task's own.
 - *An edit inside the task's own folders.* A Python or Node script that starts no process, evaluates
   no code and names no path outside the task's working copy, its temp folder and `/tmp`, run from one of
   those folders and printing only to the terminal, is not read for commands: the new text of a
   README or a test is text it writes. A `sops` call whose key sources are all under the task's folders
   (`HOME`, `XDG_CONFIG_HOME` and `SOPS_AGE_KEY_FILE` set there) decodes a throwaway file. A command that
-  has a stand-in written first in a folder on `PATH` runs the stand-in. `export`, `declare` and
+  writes a stand-in into a folder of the task, makes it executable and puts that folder first on
+  `PATH` runs the stand-in, unless `sudo`, `env` or another wrapper sits before the name. `export`, `declare` and
   `readonly` only name a path. `HOME=` and other plain variables set in the command line are read when a
   later word uses them.
 - *A grep or a help read.* The pattern of `grep`, `egrep`, `fgrep` and `rg` is text, not a file

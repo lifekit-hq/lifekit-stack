@@ -15,6 +15,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 // Edit here, not in the engine below. `~` is the hook user's home.
 export const POLICY = {
@@ -545,34 +546,48 @@ function trackVariables(seg, ctx) {
   seg.redirs = seg.redirs.map((r) => ({ ...r, target: expandWord(r.target, ctx.vars) }));
   for (const r of seg.redirs) {
     const p = ['>', '>>', '>|'].includes(r.op) && !r.target.dynamic && toPath(r.target, ctx.env, ctx.cwd);
-    if (p) ctx.written.add(p);
+    if (p) { ctx.written.add(p); if (r.op !== '>>' && seg.heredoc != null) ctx.heredocs.set(p, seg.heredoc); }
   }
-  const first = seg.words[0]?.text;
-  const sets = SETTERS.has(first) ? seg.words.slice(1) : seg.words;
+  // A mode that sets an execute bit on a file this command line wrote.
+  if (seg.words[0]?.text === 'chmod' && seg.words.length > 2 && /^(?:[0-7]*[1357][0-7]{0,2}|[ugoa]*[+=][rwXst]*x[rwXst]*)(?:,.*)?$/.test(seg.words[1].text)) {
+    for (const w of seg.words.slice(2)) { const p = !w.dynamic && !w.text.startsWith('-') && toPath(w, ctx.env, ctx.cwd); if (p) ctx.executable.add(p); }
+  }
+  // A compound command's keyword leads the segment (`do cid=$(...)`) and sets nothing itself.
+  const lead = seg.words.findIndex((w) => !/^(?:do|then|else|elif|if|while|until|\{|!)$/.test(w.text));
+  const body = lead < 0 ? [] : seg.words.slice(lead);
+  const first = body[0]?.text;
+  const sets = SETTERS.has(first) ? body.slice(1) : body;
   if (!sets.length || !sets.every((w) => ASSIGNMENT.test(w.text) || (SETTERS.has(first) && w.text.startsWith('-')))) return;
   for (const w of sets) {
     if (!ASSIGNMENT.test(w.text)) continue;
     const [name, ...rest] = w.text.split('='); const value = rest.join('=');
     if (w.dynamic) delete ctx.vars[name]; else ctx.vars[name] = value;
+    // A variable holds a container the task made only until it is set again to anything else.
+    if (/^\$\(\.\.\.\)$/.test(value) && seg.nested.some((n) => parseShell(n).some((x) => createsContainer(x.words)))) ctx.created.vars.add(name);
+    else ctx.created.vars.delete(name);
     // HOME decides where `~` and $HOME point, and so which secret paths a command names.
     if (name === 'HOME' && value.startsWith('/') && !w.dynamic) ctx.env = { ...ctx.env, home: norm(value) };
   }
 }
 
-// Whether a bare command name runs a stand-in this command line wrote into a folder of the task and
-// put first on PATH (PATH=$R/bin:$PATH systemctl ...), so the host's own program never runs.
-function standsIn(name, assignments, ctx) {
+// Whether a bare command name runs a stand-in this command line wrote into a folder of the task, made
+// executable and put first on PATH (PATH=$R/bin:$PATH systemctl ...), so the host's own program never
+// runs. Behind sudo or any other wrapper it does not count: sudo looks the program up on its own PATH.
+function standsIn(seg, words, assignments, ctx) {
+  const name = words[0].text;
+  const lead = seg.words.findIndex((w) => !ASSIGNMENT.test(w.text));
   const first = (assignments.PATH ?? ctx.vars.PATH ?? '').split(':')[0];
-  if (name.includes('/') || !first.startsWith('/')) return false;
+  if (name.includes('/') || !first.startsWith('/') || seg.words[lead] !== words[0]) return false;
   const p = norm(`${first}/${name}`);
-  return ctx.written.has(p) && insideAny(p, ctx.env.own);
+  return ctx.written.has(p) && ctx.executable.has(p) && insideAny(p, ctx.env.own);
 }
 
 function judgeSegment(seg, ctx, v) {
   trackVariables(seg, ctx);
   const { env } = ctx;
   const { words, assignments } = stripWrappers(seg.words, { ...ctx.assignments });
-  const daemon = assignments.DOCKER_HOST != null ? daemonOf(assignments.DOCKER_HOST) : ctx.daemon;
+  const daemon = assignments.DOCKER_CONTEXT != null || ctx.vars.DOCKER_CONTEXT != null ? 'remote'
+    : assignments.DOCKER_HOST != null ? daemonOf(assignments.DOCKER_HOST) : ctx.daemon;
   const cwd = ctx.cwd;
 
   // Redirections: a read from a secret path, or any `>` overwrite of data under a production root.
@@ -627,17 +642,16 @@ function judgeSegment(seg, ctx, v) {
     judgePaths(cmd, rest, rest.map((a) => a.text), env, cwd, v);
     return;
   }
-  let handledPaths = false;
   if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') {
     const viaXargs = seg.words.some((w) => base(w.text) === 'xargs');
-    handledPaths = judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules, ctx, seg, viaXargs });
+    judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules, ctx, seg, viaXargs });
   }
 
-  if (standsIn(words[0].text, assignments, ctx)) return;
+  if (standsIn(seg, words, assignments, ctx)) return;
   judgeHost(cmd, args, texts, v, ctx.hostRules, scratchKeys(assignments, ctx));
   // Production data lives on the VPS, not on a PC.
   if (ctx.hostRules) judgeData(cmd, args, texts, env, cwd, v);
-  if (!handledPaths) judgePaths(cmd, args, texts, env, cwd, v);
+  judgePaths(cmd, args, texts, env, cwd, v);
 }
 
 // Whether every place sops looks for an age key is the task's own: the key file it was handed (if any)
@@ -651,7 +665,9 @@ function scratchKeys(assignments, ctx) {
   };
   const value = (name) => assignments[name] ?? ctx.vars[name];
   const keyFile = value('SOPS_AGE_KEY_FILE');
-  if (value('SOPS_AGE_KEY') != null || (keyFile != null && !own(keyFile))) return false;
+  // Any other place sops takes a key from (an inline key, a command, an SSH key), set here or in the hook's own environment.
+  if (['SOPS_AGE_KEY', 'SOPS_AGE_KEY_CMD', 'SOPS_AGE_SSH_PRIVATE_KEY_FILE', 'SOPS_AGE_SSH_PRIVATE_KEY_CMD'].some((n) => value(n) != null || process.env[n] != null)
+    || (keyFile != null && !own(keyFile))) return false;
   const xdg = value('XDG_CONFIG_HOME');
   return xdg != null ? own(xdg) : own(assignments.HOME ?? ctx.env.home);
 }
@@ -735,25 +751,37 @@ const DOCKER_GLOBAL_WITH_ARG = new Set(['-H', '--host', '-c', '--context', '--co
 const CONTAINER_VERB_WITH_ARG = new Set(['-t', '--time', '-s', '--signal']);
 const STOPPING_VERBS = ['stop', 'restart', 'rm', 'kill'];
 
-// What the hook may ask the local Docker daemon, read only: whether a container is one the crew
-// started (no compose project, no restart policy) and which containers are compose-managed. The
-// daemon being unreachable answers null, which the caller reads as "not known", so the call asks.
+// What the hook may ask the local Docker daemon, read only. Every answer null means the daemon did not
+// answer, which the callers read as "not known" and so ask. `inspect(names)`: per name, `{ found: false }`
+// for one the daemon has no record of, else its restart policy and compose project and folder (one call
+// for all names). `all()`: every container with its id, name, image and compose project. `ps(args)`: the
+// output of `docker ps` with those arguments. Each call is bounded, and the hook has 10 seconds in all.
 const LABEL_PROJECT = 'com.docker.compose.project';
 const LABEL_DIR = 'com.docker.compose.project.working_dir';
+const dockerOut = (args) => spawnSync('docker', args, { encoding: 'utf8', timeout: 3000 });
 export const localDocker = {
-  inspect(name) {
-    const r = spawnSync('docker', ['inspect', '--type', 'container', '--format',
-      `{{.HostConfig.RestartPolicy.Name}}|{{index .Config.Labels "${LABEL_PROJECT}"}}|{{index .Config.Labels "${LABEL_DIR}"}}`, name],
-    { encoding: 'utf8', timeout: 5000 });
-    if (r.status === 0) { const [restart = '', project = '', dir = ''] = r.stdout.trim().split('|'); return { found: true, restart, project, dir }; }
-    return /No such (?:object|container)/i.test(r.stderr ?? '') ? { found: false } : null;
+  inspect(names) {
+    if (!names.length) return {};
+    const r = dockerOut(['inspect', '--type', 'container', '--format',
+      `{{.Name}}|{{.Id}}|{{.HostConfig.RestartPolicy.Name}}|{{index .Config.Labels "${LABEL_PROJECT}"}}|{{index .Config.Labels "${LABEL_DIR}"}}`, ...names]);
+    const lines = (r.stdout ?? '').split('\n').filter(Boolean).map((l) => l.split('|'));
+    const missing = (r.stderr ?? '').split('\n').filter(Boolean);
+    if (r.status == null || (r.status !== 0 && !(missing.length && missing.every((l) => /No such (?:object|container)/i.test(l))))) return null;
+    const out = {};
+    for (const n of names) {
+      const hit = lines.find(([name, id]) => name === `/${n}` || id.startsWith(n));
+      out[n] = hit ? { found: true, restart: hit[2], project: hit[3] ?? '', dir: hit[4] ?? '' } : { found: false };
+    }
+    return out;
   },
-  compose() {
-    const r = spawnSync('docker', ['ps', '-a', '--format', `{{.Names}}|{{.Image}}|{{.Label "${LABEL_PROJECT}"}}|{{.Label "${LABEL_DIR}"}}`],
-      { encoding: 'utf8', timeout: 5000 });
+  all() {
+    const r = dockerOut(['ps', '-a', '--no-trunc', '--format', `{{.ID}}|{{.Names}}|{{.Image}}|{{.Label "${LABEL_PROJECT}"}}|{{.Label "${LABEL_DIR}"}}`]);
     if (r.status !== 0) return null;
-    return r.stdout.split('\n').filter(Boolean).map((l) => { const [name, image, project = '', dir = ''] = l.split('|'); return { name, image, project, dir }; })
-      .filter((c) => c.project);
+    return r.stdout.split('\n').filter(Boolean).map((l) => { const [id, name, image, project = '', dir = ''] = l.split('|'); return { id, name, image, project, dir }; });
+  },
+  ps(args) {
+    const r = dockerOut(['ps', ...args]);
+    return r.status === 0 ? r.stdout : null;
   },
 };
 
@@ -767,39 +795,16 @@ function containerIsOwn(info, env) {
   return !elsewhere && (info.restart === '' || info.restart === 'no');
 }
 
-// The containers a command line creates itself: names given with --name and variables that hold
-// the id `docker run` printed (cid=$(docker run -d ...)). Read from the whole command before any of
-// it is judged, because a name is removed before it is created again (docker rm -f x; docker run --name x).
+// Whether a command is a `docker run` or `create`, which prints the id of the container it makes.
 function createsContainer(words) {
   const { words: w } = stripWrappers(words, {});
-  if (!w.length || !['docker', 'podman'].includes(base(w[0].text))) return null;
+  if (!w.length || !['docker', 'podman'].includes(base(w[0].text))) return false;
   const texts = w.slice(1).map((x) => x.text); const sub = [];
   for (let k = 0; k < texts.length; k++) {
     if (texts[k].startsWith('-')) { if (DOCKER_GLOBAL_WITH_ARG.has(texts[k])) k++; continue; }
-    sub.push(k);
+    sub.push(texts[k]);
   }
-  let at = 0; if (texts[sub[0]] === 'container') at = 1;
-  if (!['run', 'create'].includes(texts[sub[at]])) return null;
-  const names = [];
-  for (let k = sub[at] + 1; k < texts.length; k++) {
-    if (texts[k] === '--name') names.push(texts[k + 1]); else if (texts[k].startsWith('--name=')) names.push(texts[k].slice(7));
-  }
-  return names;
-}
-function collectCreated(text, out = { names: new Set(), vars: new Set() }, depth = 0) {
-  if (depth > 8) return out;
-  for (const seg of parseShell(text)) {
-    for (const n of seg.nested) collectCreated(n, out, depth + 1);
-    const made = createsContainer(seg.words);
-    if (made) for (const n of made) out.names.add(n);
-    const first = base(seg.words[0]?.text ?? '');
-    if (SHELLS.has(first)) { const script = shellScript(seg.words.slice(1).map((x) => x.text)); if (script != null) collectCreated(script, out, depth + 1); }
-    for (const w of seg.words) {
-      const m = /^([A-Za-z_]\w*)=\$\(\.\.\.\)$/.exec(w.text);
-      if (m && seg.nested.some((n) => parseShell(n).some((s) => createsContainer(s.words)))) out.vars.add(m[1]);
-    }
-  }
-  return out;
+  return ['run', 'create'].includes(sub[0] === 'container' ? sub[1] : sub[0]);
 }
 
 // The words after a docker stop, restart, kill or rm verb that name containers.
@@ -839,49 +844,96 @@ function grepOperands(args) {
   return { patterns, rest, invert };
 }
 
-// Whether the containers a `docker ps ... | grep ... | xargs docker rm -f` pipeline picks can only be
-// the crew's own: the pipeline narrows by something that no compose-managed container's name or image
-// holds (a volume path of the task's own folders, a test image), and the daemon answered.
-function xargsTargetsAreOwn(ctx, seg, env) {
-  const segs = ctx.segments ?? []; const idx = segs.indexOf(seg);
-  if (idx < 1) return false;
-  const tokens = [];
-  for (let j = idx - 1; j >= 0; j--) {
-    const { words } = stripWrappers(segs[j].words, {});
-    const name = base(words[0]?.text ?? ''); const rest = words.slice(1);
-    if (name === 'docker') {
-      const texts = rest.map((w) => w.text);
-      if (!(texts.includes('ps') || (texts.includes('container') && (texts.includes('ls') || texts.includes('ps'))))) return false;
-      for (let k = 0; k < texts.length; k++) {
-        const m = texts[k] === '--filter' || texts[k] === '-f' ? texts[k + 1] : /^--filter=(.*)$/.exec(texts[k])?.[1];
-        if (m == null) continue;
-        const [key, ...val] = m.split('='); const value = val.join('=');
-        if (!['name', 'ancestor', 'volume', 'network', 'label'].includes(key) || !value) return false;
-        tokens.push(value);
-      }
-      break;
-    }
+// What a grep stage keeps of the lines it is given, read the way grep reads its pattern; null when the
+// stage does anything else (a file operand, -o, -c, -l, a regular expression JavaScript cannot read).
+function grepKeeps(rest, lines) {
+  const { patterns, rest: operands, invert } = grepOperands(rest);
+  const letters = rest.filter((w) => /^-[^-]/.test(w.text) && !patterns.includes(w)).map((w) => w.text.slice(1)).join('');
+  if (operands.length || !patterns.length || /[^ivEFwxe]/.test(letters) || rest.some((w) => w.dynamic)) return null;
+  const bre = (p) => p.replace(/\\([|(){}+?])|([|(){}+?])/g, (all, esc, bare) => (esc ? esc : `\\${bare}`));
+  let res;
+  try {
+    res = patterns.map((w) => {
+      let src = letters.includes('F') ? w.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : letters.includes('E') ? w.text : bre(w.text);
+      if (letters.includes('x')) src = `^(?:${src})$`; else if (letters.includes('w')) src = `\\b(?:${src})\\b`;
+      return new RegExp(src, letters.includes('i') ? 'i' : '');
+    });
+  } catch { return null; }
+  return lines.filter((l) => res.some((re) => re.test(l)) !== invert);
+}
+
+// Whether every container a `docker ps ... | grep ... | xargs docker rm -f` pipeline hands on is the
+// crew's own. The ps is run again (read only), the grep stages are applied to its lines the way grep
+// applies them, each line left is matched to a container by its id or name, and the daemon is asked
+// about each. A pipeline of anything else, joined by anything but `|`, with a stage that changes lines
+// before a grep, or with a line that names no container, is not known.
+function xargsListIsOwn(ctx, seg, env) {
+  const line = ctx.segments ?? [];
+  const stages = []; let k = line.indexOf(seg);
+  if (k < 0) return false;
+  while (line[k].pipeIn) { k--; if (k < 0) return false; stages.unshift(line[k]); }
+  const head = stripWrappers(stages[0]?.words ?? [], {}).words;
+  if (head.length < 2 || base(head[0].text) !== 'docker' || head.some((w) => w.dynamic)) return false;
+  const texts = head.slice(1).map((w) => w.text);
+  const at = texts.findIndex((t) => !t.startsWith('-'));
+  const verb = texts[at] === 'container' ? texts[at + 1] : texts[at];
+  if (!['ps', 'ls'].includes(verb) || texts.some((t) => t === '-H' || t === '--host' || t === '-c' || t === '--context' || t.startsWith('--host=') || t.startsWith('--context='))) return false;
+  const out = ctx.docker.ps(texts.slice(at + (texts[at] === 'container' ? 2 : 1)));
+  if (out == null) return false;
+  let lines = out.split('\n').filter(Boolean); let grepping = true;
+  for (const stage of stages.slice(1)) {
+    const { words } = stripWrappers(stage.words, {}); const name = base(words[0]?.text ?? '');
     if (['grep', 'egrep', 'fgrep'].includes(name)) {
-      const { patterns, invert } = grepOperands(rest);
-      if (!invert) for (const p of patterns) tokens.push(...p.text.split(/\\?\|/).map((t) => t.replace(/\\(.)/g, '$1').replace(/^[\^.*]+|[$.*]+$/g, '')));
-    } else if (!['awk', 'cut', 'tr', 'sort', 'uniq', 'head', 'tail', 'sed', 'xargs'].includes(name)) return false;
-    if (j === 0) return false;
+      if (!grepping) return false;
+      const rest = name === 'grep' ? words.slice(1) : [{ text: name === 'egrep' ? '-E' : '-F', dynamic: false }, ...words.slice(1)];
+      lines = grepKeeps(rest, lines);
+      if (!lines) return false;
+    } else if (['awk', 'cut', 'tr', 'sort', 'uniq', 'head', 'tail'].includes(name)) grepping = false;
+    else return false;
   }
-  if (!tokens.length || tokens.some((t) => !t)) return false;
-  const live = ctx.docker.compose();
-  if (!live) return false;
-  const production = live.filter((c) => !insideAny(norm(c.dir), env.ownTemp));
-  return !tokens.some((t) => production.some((c) => c.name.includes(t) || c.image.includes(t) || t.includes(c.name)));
+  const all = ctx.docker.all();
+  if (!all) return false;
+  const names = [];
+  for (const l of lines) {
+    const tokens = l.split(/[\s|]+/).filter(Boolean);
+    const hit = all.find((c) => tokens.some((t) => t === c.name || (t.length >= 12 && c.id.startsWith(t))));
+    if (!hit) return false;
+    names.push(hit.name);
+  }
+  const info = ctx.docker.inspect(names);
+  return Boolean(info) && names.every((n) => containerIsOwn(info[n], env));
+}
+
+// The name compose gives a project, in the order compose takes it: -p, COMPOSE_PROJECT_NAME, an `.env`
+// next to the project, the top-level `name:` of the last compose file, the project folder's name. A
+// file this command line writes with a heredoc counts as on disk. Null when a file cannot be read.
+function composeProjectName(files, project, projectDir, ctx, cwd) {
+  const abs = (f) => norm(f.startsWith('/') ? f : `${cwd}/${f}`);
+  const dir = projectDir ? abs(projectDir) : files.length ? path.posix.dirname(abs(files[0])) : cwd;
+  const read = (f) => ctx.heredocs.get(f) ?? ctx.readText(f);
+  const given = project ?? ctx.assignments.COMPOSE_PROJECT_NAME ?? ctx.vars.COMPOSE_PROJECT_NAME;
+  if (given) return given.toLowerCase();
+  const env = read(`${dir}/.env`)?.match(/^COMPOSE_PROJECT_NAME=["']?([^\s"']+)/m)?.[1];
+  if (env) return env.toLowerCase();
+  const candidates = files.length ? files.map(abs) : ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].map((f) => `${dir}/${f}`);
+  // A file this command line writes by any means but a heredoc has no text to read yet, so its name is unknown.
+  if ([...candidates, `${dir}/.env`].some((f) => ctx.written.has(f) && !ctx.heredocs.has(f))) return null;
+  const texts = candidates.map(read).filter((t) => t != null);
+  if (files.length && texts.length < files.length) return null;
+  const named = texts.map((t) => t.match(/^name:\s*["']?([^\s"'#]+)/m)?.[1]).filter(Boolean).at(-1);
+  return (named ?? path.posix.basename(dir)).toLowerCase();
 }
 
 // Whether a compose project's files sit in the task's temp folder and its name is no production project's.
-function composeIsOwn(files, project, env, cwd, ctx) {
-  const dirs = files.length ? files.map((f) => norm(path.posix.dirname(f.startsWith('/') ? f : `${cwd}/${f}`))) : [cwd];
+function composeIsOwn(files, project, projectDir, env, cwd, ctx) {
+  const abs = (f) => norm(f.startsWith('/') ? f : `${cwd}/${f}`);
+  const dirs = files.length ? files.map((f) => path.posix.dirname(abs(f))) : [projectDir ? abs(projectDir) : cwd];
+  if (projectDir) dirs.push(abs(projectDir));
   if (!dirs.every((d) => insideAny(d, env.ownTemp))) return false;
-  const live = ctx.docker.compose();
-  if (!live) return false;
-  const name = project ?? path.posix.basename(dirs[0]);
-  return !live.some((c) => c.project === name && !insideAny(norm(c.dir), env.ownTemp));
+  const name = composeProjectName(files, project, projectDir, ctx, cwd);
+  const live = ctx.docker.all();
+  if (!name || !live) return false;
+  return !live.some((c) => c.project.toLowerCase() === name && !insideAny(norm(c.dir), env.ownTemp));
 }
 
 // The host paths a docker run or create hands the container: -v and --volume sources, --mount sources,
@@ -905,7 +957,7 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules, ctx, seg, viaX
   const texts = args.map((a) => a.text);
   const scratch = (n) => POLICY.scratchContainers.some((g) => fnmatch(g, n));
   // Global options before the subcommand.
-  let k = 0; let project = null; let flagDaemon = null; const files = [];
+  let k = 0; let project = null; let flagDaemon = null; let projectDir = null; const files = [];
   const sub = []; const subAt = [];
   while (k < texts.length) {
     const t = texts[k];
@@ -914,6 +966,7 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules, ctx, seg, viaX
       else if (t === '-c' || t === '--context' || t.startsWith('--context=')) flagDaemon = 'remote';
       if (t === '-p' || t === '--project-name') project = texts[k + 1]; else if (t.startsWith('--project-name=')) project = t.split('=')[1];
       if ((t === '-f' || t === '--file') && texts[k + 1]) files.push(texts[k + 1]); else if (t.startsWith('--file=')) files.push(t.slice(7));
+      if (t === '--project-directory') projectDir = texts[k + 1]; else if (t.startsWith('--project-directory=')) projectDir = t.slice(20);
       k += DOCKER_GLOBAL_WITH_ARG.has(t) ? 2 : 1; continue;
     }
     sub.push(t); subAt.push(k); k++;
@@ -922,51 +975,54 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules, ctx, seg, viaX
   const verbs = cmd === 'docker-compose' ? sub : (sub[0] === 'compose' ? sub.slice(1) : sub);
 
   const where = flagDaemon ?? daemon;
-  if (where === 'isolated') return false;
+  if (where === 'isolated') return;
   const prod = where === 'remote' || hostRules;
+  // The daemon is asked only when the command reaches the local one; any other (a remote host, a
+  // context, podman) keeps the plain rule, since the local daemon knows nothing of its containers.
+  const local = where === 'local' && cmd !== 'podman';
   const vi = cmd !== 'docker-compose' && (sub[0] === 'compose' || sub[0] === 'container') ? 1 : 0;
   const verb0 = sub[vi];
   if (verb0 === 'exec' && dumpsEnv(execCommand(args.slice(subAt[vi] + 1)))) v.add('docker exec prints the container\'s environment, which holds its secrets');
-  if (['run', 'create'].includes(verb0) && !isCompose) {
+  if (['run', 'create'].includes(verb0)) {
     // Handing a secret path (or a directory holding one) to a container is a read of it.
     for (const p of runHostPaths(args.slice(subAt[vi] + 1), env, cwd)) { const hit = secretHit(p, env, { recursive: true }); if (hit) v.add(`mounts ${p}, which holds secret path ${hit}, into a container`); }
   }
-  const handledPaths = ['run', 'create'].includes(verb0) && !isCompose;
-  if (!prod) return handledPaths;
+  if (!prod) return;
   if (isCompose) {
     const verb = verbs[0];
-    if (texts.includes('--help')) return false;
+    if (texts.includes('--help')) return;
     const mine = project && scratch(project);
-    if (STOPPING_VERBS.concat(['up', 'down']).includes(verb) && !mine && !composeIsOwn(files, project, env, cwd, ctx)) {
+    const own = () => mine || (local && composeIsOwn(files, project, projectDir, env, cwd, ctx));
+    if (STOPPING_VERBS.concat(['up', 'down']).includes(verb) && !own()) {
       v.add(`docker compose ${verb} changes the containers of a compose project${project ? ` (${project})` : ''}`);
     }
-    if (verb === 'down' && texts.some((t) => t === '-v' || t === '--volumes') && !mine && !composeIsOwn(files, project, env, cwd, ctx)) v.add('docker compose down -v deletes the project\'s volumes');
-    return false;
+    if (verb === 'down' && texts.some((t) => t === '-v' || t === '--volumes') && !own()) v.add('docker compose down -v deletes the project\'s volumes');
+    return;
   }
   if (verbs[0] === 'volume' && ['rm', 'remove', 'prune'].includes(verbs[1])) {
-    if (texts.includes('--help')) return false;
+    if (texts.includes('--help')) return;
     const names = args.filter((a) => !a.text.startsWith('-')).map((a) => a.text).slice(2);
     const dynamic = args.some((a) => a.dynamic);
     if (verbs[1] === 'prune' || dynamic || !names.length || names.some((n) => !POLICY.cacheVolumes.some((g) => fnmatch(g, n)))) {
       v.add(`docker volume ${verbs[1]} ${names.join(' ')}`.trim() + ' deletes a volume outside the cache volumes');
     }
-    return false;
+    return;
   }
-  if (verbs[0] === 'system' && verbs[1] === 'prune' && texts.some((t) => t === '--volumes')) { v.add('docker system prune --volumes deletes unused volumes'); return false; }
+  if (verbs[0] === 'system' && verbs[1] === 'prune' && texts.some((t) => t === '--volumes')) { v.add('docker system prune --volumes deletes unused volumes'); return; }
   const cverb = verbs[0] === 'container' ? verbs[1] : verbs[0];
   if (STOPPING_VERBS.includes(cverb)) {
-    if (texts.includes('--help')) return false;
+    if (texts.includes('--help')) return;
     const skip = verbs[0] === 'container' ? 2 : 1;
-    const targets = containerTargets(args, subAt[skip - 1] + 1);
-    const created = ctx.created;
+    // Under xargs a word like {} stands for what the pipeline hands on, which is judged below.
+    const targets = containerTargets(args, subAt[skip - 1] + 1).filter((w) => !(viaXargs && /\{[^}]*\}/.test(w.text)));
+    const info = local ? ctx.docker.inspect(targets.filter((w) => !w.dynamic && !scratch(w.text)).map((w) => w.text)) : null;
     const own = (w) => {
-      if (w.dynamic) { const m = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(w.text); return Boolean(m) && created.vars.has(m[1]); }
-      return scratch(w.text) || created.names.has(w.text) || containerIsOwn(ctx.docker.inspect(w.text), env);
+      if (w.dynamic) { const m = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(w.text); return local && Boolean(m) && ctx.created.vars.has(m[1]); }
+      return scratch(w.text) || (local && containerIsOwn(info?.[w.text], env));
     };
-    const bad = targets.length ? !targets.every(own) : !(viaXargs && xargsTargetsAreOwn(ctx, seg, env));
+    const bad = !targets.every(own) || (viaXargs ? !(local && xargsListIsOwn(ctx, seg, env)) : !targets.length);
     if (bad) v.add(`docker ${cverb} ${targets.map((t) => t.text).join(' ')}`.trim() + ' stops or removes a container');
   }
-  return false;
 }
 
 // The production data root a path is under or above, unless it is a cache volume.
@@ -1328,15 +1384,22 @@ export function judgeText(text, ctx, v) {
 
 // ---------- hook entry ----------
 
-export function evaluate(input, { home = os.homedir(), platform = process.platform, docker = localDocker } = {}) {
+// The daemon's answers cost a process each, so `all` is asked once per call of the hook.
+function memoDocker(docker) {
+  let all;
+  return { inspect: (names) => docker.inspect(names), ps: (args) => docker.ps(args), all: () => (all === undefined ? (all = docker.all()) : all) };
+}
+const readText = (f) => { try { return readFileSync(f, 'utf8'); } catch { return null; } };
+
+export function evaluate(input, { home = os.homedir(), platform = process.platform, docker = localDocker, readText: read = readText } = {}) {
   const tool = input.tool_name;
   const ti = input.tool_input ?? {};
   const cwd = input.cwd || process.cwd();
   const env = makeEnv(home, cwd);
   const v = new Set();
-  const ctx = { env, cwd: env.cwd, assignments: {}, vars: {}, daemon: daemonOf(process.env.DOCKER_HOST), hostRules: platform !== 'win32', depth: 0, docker, written: new Set(),
-    created: { names: new Set(), vars: new Set() } };
-  if (tool === 'Bash' && typeof ti.command === 'string') { ctx.created = collectCreated(ti.command); judgeText(ti.command, ctx, v); }
+  const ctx = { env, cwd: env.cwd, assignments: {}, vars: {}, daemon: process.env.DOCKER_CONTEXT ? 'remote' : daemonOf(process.env.DOCKER_HOST), hostRules: platform !== 'win32', depth: 0, docker: memoDocker(docker), readText: read, written: new Set(), executable: new Set(), heredocs: new Map(),
+    created: { vars: new Set() } };
+  if (tool === 'Bash' && typeof ti.command === 'string') judgeText(ti.command, ctx, v);
   else if (tool === 'Read' || tool === 'NotebookRead') {
     const p = ti.file_path ?? ti.notebook_path;
     if (typeof p === 'string') { const abs = toPath({ text: p, dynamic: false }, env, env.cwd); const hit = abs && secretHit(abs, env); if (hit) v.add(`the Read tool reads secret path ${abs} (${hit})`); }
