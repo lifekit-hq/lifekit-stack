@@ -67,7 +67,9 @@ def test_prune_runs_image_builder_volume_with_the_age_floor_and_keep_label(host)
             " --filter label!=lifekit.keep=rollback"
         ),
         "docker builder prune -af --filter until=336h",
-        "docker builder prune -af --max-used-space 25000000000",
+        # The cap pass without -a: with it, BuildKit deletes shared records the
+        # cap does not count and stops above 25 GB (lifekit-vps, 2026-12-24).
+        "docker builder prune -f --max-used-space 25000000000",
         "docker volume prune -f",
     ]
     assert "  [image] Total reclaimed space: 1GB" in result.stdout

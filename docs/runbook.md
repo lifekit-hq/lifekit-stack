@@ -5081,7 +5081,7 @@ of random delay; `Persistent=true` catches up a missed run) as root:
 ```bash
 docker image prune -af --filter "until=336h" --filter "label!=lifekit.keep=rollback"
 docker builder prune -af --filter "until=336h"
-docker builder prune -af --max-used-space 25000000000
+docker builder prune -f --max-used-space 25000000000
 docker volume prune -f
 # plus: crew test volumes matched by CREW_VOLUME_RE that are dangling and have
 # no com.docker.compose.project label are removed with docker volume rm
@@ -5090,6 +5090,16 @@ docker volume prune -f
 The two builder passes are separate on purpose: in one command the age filter
 and the size cap are ANDed, so a single pass deletes nothing while private
 cache is under the cap.
+
+The 25 GB pass runs without `--all` on purpose. BuildKit (v0.33.1 in Docker
+29.8.2) sums only records no image shares toward `--max-used-space`, but with
+`--all` it also deletes shared records and subtracts their size from that sum,
+so it stops while private cache is still above the cap. Deleting a shared leaf
+also makes its parent records private, so the private total can rise. On
+lifekit-vps on 2026-12-24 a pass with `--all` removed 626 MB and private cache
+went from 25.58 GB to 26.47 GB. Without `--all` the pass skips records an image
+shares, so every byte it subtracts is a private byte. It also skips
+frontend and internal records, about 80 MB on lifekit-vps.
 
 Each prune prints its own `Total reclaimed space` line, tagged `[image]`,
 `[builder]` or `[volume]`; the crew test volume removal logs one `[crew-volume]`
