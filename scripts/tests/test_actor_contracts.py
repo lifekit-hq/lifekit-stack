@@ -841,7 +841,7 @@ def test_this_repo_gives_every_actor_a_contract_and_keeps_the_vault_read_only():
     assert fails == []
 
 
-def test_this_repo_registers_firstmate_workers_and_devclaw_sessions():
+def test_this_repo_registers_no_external_actor_so_nothing_is_fetched():
     fetched = []
 
     def fetch(repo, ref, path):
@@ -849,13 +849,9 @@ def test_this_repo_registers_firstmate_workers_and_devclaw_sessions():
         return None
 
     ext, orphans = ac.load_external(ac.EXTERNAL, {}, TODAY, fetch)
-    assert sorted(ext) == ["devclaw-session", "firstmate-worker"]
+    assert ext == {}
     assert orphans == []
-    assert ("lifekit-hq/devclaw", "main", "devclaw/data-contract.md") in fetched
-    assert ("dsdevq/fleet-policy", "main", "data-contract.md") in fetched
-    # Both tables are live, so a missing one fails.
-    assert ext["firstmate-worker"].awaiting == ""
-    assert ext["devclaw-session"].awaiting == ""
+    assert fetched == []
 
 
 def test_this_repo_gateway_mounts_the_vault_read_only_with_one_write_path():

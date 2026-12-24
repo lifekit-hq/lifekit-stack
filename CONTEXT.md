@@ -65,7 +65,7 @@ The stable key a door derives per item (per alert, per problem) so a repeat coun
 The only renderer of owner notifications. Producers `POST /notify` an envelope and it sends Telegram HTML; its `level` (`act`, `wait`, `good`, `info`) answers "do I act, now?".
 
 **Decision**:
-A typed ask that needs the owner (`docs/decision-contract.md`, with options and a recommended one). Open ones live in Kit's needs-you ledger (`needs-you/open.json`) and are asked with `ask_user` in the OpenClaw app, not Telegram.
+A typed ask that needs the owner, with options and a recommended one. Open ones live in Kit's needs-you ledger (`needs-you/open.json`) and are asked with `ask_user` in the OpenClaw app, not Telegram.
 
 **Relay**:
 A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send.
@@ -87,7 +87,7 @@ A provisioned Grafana rule in `compose/observability/grafana/provisioning/alerti
 - A **Relay** carries the owner's words from **Kit** to firstmate's Infinitary Inbox.
 
 ## Flagged ambiguities
-- "Contract" names three things: the **Platform contract** (`docs/platform-contract.md`), an agent's contract in git (`docs/openclaw-agent-design.md`, "A contract in git"), and the decision contract (`docs/decision-contract.md`).
+- "Contract" names two things: the **Platform contract** (`docs/platform-contract.md`) and an agent's contract in git (`docs/openclaw-agent-design.md`, "A contract in git"). The typed decision contract was retired with notify-relay's `/decision` route; Infinitary cards replace it.
 - "Envelope" names two payloads: the notification envelope (`docs/message-format.md`, "The envelope (v1)") and the door intake envelope (`docs/runbook.md`, "Envelope and receipt").
 - The finance agent is both **Ledger** and `finance` (`docs/openclaw-agent-design.md`, "Finance data and Ledger": "Ledger (agent id `finance`)").
 - The supervising agent is "second mate" (`docs/runbook.md`, "Asking another agent"), "secondmate" (skill `skills/secondmate-relay`, `kit-relay` script) and "firstmate"/"captain inbox" (`docs/runbook.md`); the relation between them is not defined in this repo.

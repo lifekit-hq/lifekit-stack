@@ -89,7 +89,7 @@ def sops_rules() -> dict[str, set[str]]:
 def require(boundary: str) -> Path:
     path = FILES[boundary]
     assert path.is_file(), (
-        f"{path.relative_to(REPO)} is missing: run scripts/secrets/import-legacy-env.sh "
+        f"{path.relative_to(REPO)} is missing: the secrets split is not in the repo "
         "(docs/secrets-runbook.md, cutover) - no secret may live outside the two files"
     )
     return path

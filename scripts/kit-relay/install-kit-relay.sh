@@ -14,11 +14,11 @@
 # Root owns the installed copy, so the key's holder cannot rewrite what the
 # key runs. Re-running converges.
 #
-# One installed script serves five authorized keys, told apart by the argument
+# One installed script serves four authorized keys, told apart by the argument
 # pinned in each authorized_keys command=: none (Kit's key, kit- request ids),
 # "dashboard" (the dashboard's key, dash- ids), "finance-sentry"
-# (finance-sentry's key, fs- ids), "openclaw" (the gateway's own key, oc- ids)
-# or "devclaw" (devclaw's key, dc- ids). Installing does
+# (finance-sentry's key, fs- ids) or "openclaw" (the gateway's own key, oc- ids).
+# Installing does
 # not touch authorized_keys; the operator adds each line (runbook).
 
 set -euo pipefail

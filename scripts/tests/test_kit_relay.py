@@ -332,7 +332,6 @@ def test_installer_installs_only_as_root(relay):
         (("dashboard",), "dash-20261217-abc", "dashboard"),
         (("finance-sentry",), "fs-report-42", "finance-sentry"),
         (("openclaw",), "oc-20261217-abc", "openclaw"),
-        (("devclaw",), "dc-20261217-abc", "devclaw"),
         (
             ("expiry",),
             "exp-setup-token-expiring-0a1b2c-1797537052",
@@ -537,7 +536,6 @@ def test_the_old_home_word_is_refused_with_what_to_do_instead(relay, cmd):
         (("dashboard",), "dash-"),
         (("finance-sentry",), "fs-"),
         (("openclaw",), "oc-"),
-        (("devclaw",), "dc-"),
         (("expiry",), "exp-"),
     ],
 )
@@ -569,7 +567,6 @@ def test_the_hold_verb_points_at_note(relay, cmd):
         (("dashboard",), "kit-held-1", "dash-"),
         (("finance-sentry",), "dash-1", "fs-"),
         (("openclaw",), "fs-1", "oc-"),
-        (("devclaw",), "oc-1", "dc-"),
     ],
 )
 def test_each_sender_refuses_the_others_prefix(relay, sender, rid, must_match):
@@ -579,8 +576,12 @@ def test_each_sender_refuses_the_others_prefix(relay, sender, rid, must_match):
     assert relay.calls() == []
 
 
-def test_unknown_sender_is_refused_before_anything_runs(relay):
-    result = relay.run("note kit-1", b"body\n", ("root",))
+# devclaw is retired (Infinitary's crewmates replace it), so its old key argument is no sender.
+@pytest.mark.parametrize(
+    ("sender", "rid"), [(("root",), "kit-1"), (("devclaw",), "dc-20261217-abc")]
+)
+def test_unknown_sender_is_refused_before_anything_runs(relay, sender, rid):
+    result = relay.run(f"note {rid}", b"body\n", sender)
     assert result.returncode == 78
     assert "unknown sender" in result.stderr.decode()
     assert relay.calls() == []
@@ -597,7 +598,6 @@ def test_unknown_sender_is_refused_before_anything_runs(relay):
         (("dashboard",), "dash-"),
         (("finance-sentry",), "fs-"),
         (("openclaw",), "oc-"),
-        (("devclaw",), "dc-"),
     ],
 )
 def test_rate_limit_refuses_a_new_note_after_thirty_in_an_hour(relay, sender, prefix):
@@ -703,11 +703,10 @@ def test_receipts_keep_their_shape_with_no_replies(relay):
         (("dashboard",), ["dash-a"]),
         (("finance-sentry",), ["fs-report-1"]),
         (("openclaw",), ["oc-a"]),
-        (("devclaw",), ["dc-a"]),
     ],
 )
 def test_receipts_are_filtered_to_the_senders_prefix(relay, sender, own):
-    for rid in ["kit-a", "kit-held-b", "dash-a", "fs-report-1", "oc-a", "dc-a"]:
+    for rid in ["kit-a", "kit-held-b", "dash-a", "fs-report-1", "oc-a"]:
         relay.add(rid, "x")
     relay.add("alert-1", "grafana", handled=True)
     [out] = lines(relay.run("receipts", sender=sender))

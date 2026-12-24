@@ -10,7 +10,7 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 Runs `claude auth status --json` once under each `~/.claude-infinitary-*` folder Infinitary keeps
 for the admin account, through `setpriv`; it prints the sign-in end date and no token, and only
 `loginExpiresAt` is read. The admin account's own Claude login and its claude-swap slots are no
-longer read (SCR-225): the unit names neither, and its sandbox grants no cswap path. The
+longer read (SCR-225): the unit names neither, and the exporter has no path for either. The
 declared-date file is read from the installed copy.
 It also reads the root-owned copy of the repo's declared-dates file (`/usr/local/lib/lifekit/credential-fixed-dates.json`, installed from `fixed-dates.json`): dates and their sources for credentials no command can date, never a token.
 

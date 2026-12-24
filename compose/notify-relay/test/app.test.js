@@ -211,8 +211,8 @@ test("a Telegram error is a 502 and counts as a failed send; a success counts as
   }
 });
 
-test("POST /devclaw and POST /text are retired: 404 with zero outbound calls", async () => {
-  for (const path of ["/devclaw", "/devclaw/callback?task=1", "/text"]) {
+test("POST /devclaw, POST /text and the retired /decision routes are 404 with zero outbound calls", async () => {
+  for (const path of ["/devclaw", "/devclaw/callback?task=1", "/text", "/decision", "/decision/clear"]) {
     const res = await fetch(`${origin}${path}`, {
       method: "POST",
       body: JSON.stringify({ text: "x", task_id: "abc", status: "done" }),

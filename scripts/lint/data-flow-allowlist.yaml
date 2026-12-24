@@ -123,11 +123,6 @@ rows:
     format: jsonl
     reason: an agent's scout rejected and source-health logs, rotated by memory-rotate
     remove_by: 2027-02-26
-  - store: fm-deliverables
-    path: <home>/data/<task>/.lavish/board.html
-    format: html
-    reason: the call board firstmate-worker's contract (dsdevq/fleet-policy) still declares; drop it once that line goes
-    remove_by: 2027-02-26
   - store: learnharness-copy
     path: /var/lib/lifekit/learnharness
     reason: learnharness-sync's sandbox grants the copy's parent directory

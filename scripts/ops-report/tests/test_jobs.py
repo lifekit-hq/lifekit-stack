@@ -61,68 +61,6 @@ class JobsTests(unittest.TestCase):
         d.mkdir(parents=True, exist_ok=True)
         (d / name).write_text("\n".join(lines) + "\n")
 
-    def test_trigger_classes(self):
-        t = jobs.trigger
-        self.assertEqual(
-            t("x needs a handling turn now. check: process-event y"),
-            "wake:check:process-event",
-        )
-        self.assertEqual(
-            t("needs a handling turn now. supervision-host: cycle"),
-            "wake:supervision-host:cycle-boundary",
-        )
-        self.assertEqual(
-            t("This session is being continued from a previous"), "compaction-resume"
-        )
-        self.assertEqual(t("MAIN DIALOG MIRROR ..."), "supervision-host-engine")
-        self.assertEqual(t("<task-notification>done"), "bg-task-notice")
-        self.assertEqual(
-            t("<system-reminder>only</system-reminder>"), "system-reminder"
-        )
-        self.assertEqual(t("hello there"), "captain/other")
-
-    def test_text_of_skips_tool_results(self):
-        msg = {"content": [{"type": "tool_result", "content": "x"}]}
-        self.assertIsNone(jobs.text_of(msg))
-        self.assertEqual(
-            jobs.text_of({"content": [{"type": "text", "text": "hi"}]}), "hi"
-        )
-
-    def test_supervisor_calls_charged_to_trigger_and_cold_cache(self):
-        self.write(
-            "-home-denys-firstmate",
-            "s.jsonl",
-            [
-                user("needs a handling turn now. check: process-event", iso(30)),
-                asst("r1", iso(29.9)),
-                asst("r2", iso(2), out=0, cw=1_000_000),  # >1h idle: cold cache
-                user("hello", iso(1.6)),
-                asst("r3", iso(1.5)),
-                asst("r3", iso(1.5)),  # duplicate requestId counts once
-            ],
-        )
-        rows, cold = jobs.scan_host(str(self.proj), self.cut)
-        wake = rows[("main", "wake:check:process-event")]
-        self.assertAlmostEqual(wake[1], 10.0 + 2 * 2.0)
-        self.assertAlmostEqual(rows[("main", "captain/other")][1], 10.0)
-        self.assertEqual(cold["main"][0], 1)
-        self.assertAlmostEqual(cold["main"][1], 4.0)
-
-    def test_count_triggers_counts_turns(self):
-        self.write(
-            "-home-denys-fm-vps",
-            "s.jsonl",
-            [
-                user("a", iso(5)),
-                asst("r1", iso(4.9)),
-                user("b", iso(3)),
-                user("old", iso(500)),
-            ],
-        )
-        rows, _ = jobs.scan_host(str(self.proj), self.cut)
-        jobs.count_triggers(str(self.proj), self.cut, rows)
-        self.assertEqual(rows[("vps", "captain/other")][0], 2)
-
     def test_task_sessions_charged_to_task_id(self):
         self.write(
             "-home-denys-treehouse-demo",
@@ -137,36 +75,15 @@ class JobsTests(unittest.TestCase):
             "x.jsonl",
             [user("fm-vps/state/nightly-weekly.inbox", iso(3)), asst("x1", iso(2))],
         )
-        rows, _ = jobs.scan_host(str(self.proj), self.cut)
+        rows = jobs.scan_host(str(self.proj), self.cut)
         self.assertEqual(rows[("workers", "task:demo-job")], [1, 10.0])
         self.assertEqual(rows[("workers", "recurring:nightly-weekly")], [1, 10.0])
 
     def test_old_files_and_nomistakes_dirs_skipped(self):
         self.write("-home-denys-no-mistakes-x", "n.jsonl", [asst("n1", iso(1))])
-        self.write("-home-denys-firstmate", "o.jsonl", [asst("o1", iso(24 * 20))])
-        rows, _ = jobs.scan_host(str(self.proj), self.cut)
+        self.write("-home-denys-treehouse-demo", "o.jsonl", [asst("o1", iso(24 * 20))])
+        rows = jobs.scan_host(str(self.proj), self.cut)
         self.assertEqual(len(rows), 0)
-
-    def test_supervisor_subagent_spend_follows_parent_trigger(self):
-        self.write(
-            "-home-denys-firstmate",
-            "s.jsonl",
-            [
-                user("needs a handling turn now. check: process-event", iso(10)),
-                asst("p1", iso(9.9)),
-                user("hello", iso(5)),
-                asst("p2", iso(4.9)),
-            ],
-        )
-        sub = self.proj / "-home-denys-firstmate" / "s" / "subagents"
-        sub.mkdir(parents=True)
-        (sub / "a.jsonl").write_text(
-            "\n".join([asst("a1", iso(9.5)), asst("a2", iso(4.5))]) + "\n"
-        )
-        rows, _ = jobs.scan_host(str(self.proj), self.cut)
-        self.assertNotIn(("main", "start"), rows)
-        self.assertAlmostEqual(rows[("main", "wake:check:process-event")][1], 20.0)
-        self.assertAlmostEqual(rows[("main", "captain/other")][1], 20.0)
 
     def run_oc_script(self, root):
         r = subprocess.run(
@@ -254,22 +171,21 @@ class JobsTests(unittest.TestCase):
 
     def test_render_folds_small_rows_and_hides_tokens(self):
         rows = {
-            ("main", "big"): [2, 10.0],
-            ("main", "tiny"): [1, 0.2],
-            ("main", "tiny2"): [1, 0.3],
+            ("workers", "big"): [2, 10.0],
+            ("workers", "tiny"): [1, 0.2],
+            ("workers", "tiny2"): [1, 0.3],
         }
-        out = jobs.render(rows, {"main": [1, 1.0]}, 7, NOW, 1.0, False)
+        out = jobs.render(rows, 7, NOW, 1.0, False)
         lines = out.splitlines()
         self.assertTrue(lines[0].startswith("jobs 7d to "))
-        self.assertIn("main,big,2,10.0,5.00", out)
-        self.assertIn("main,other(<min),2,0.5,0.25", out)
-        self.assertIn("cold_cache[1]{consumer,calls,usd,share}:", out)
-        self.assertIn("  main,1,1.0,10%", out)
+        self.assertIn("workers,big,2,10.0,5.00", out)
+        self.assertIn("workers,other(<min),2,0.5,0.25", out)
+        self.assertNotIn("cold_cache", out)
         self.assertTrue(lines[-1].endswith("(openclaw n/a)"))
 
     def test_main_end_to_end(self):
         self.write(
-            "-home-denys-firstmate",
+            "-home-denys-treehouse-demo",
             "s.jsonl",
             [user("hello", iso(2)), asst("r1", iso(1.9))],
         )
@@ -289,7 +205,7 @@ class JobsTests(unittest.TestCase):
             )  # fmt: skip
         out = buf.getvalue()
         self.assertEqual(rc, 0)
-        self.assertIn("main,captain/other,1,10.0,10.00", out)
+        self.assertIn("workers,task:(no task id),1,10.0,10.00", out)
         self.assertIn("clip,pipeline-runs,0,3.5,0.00", out)
         self.assertIn("total: 14 (openclaw n/a)", out)
 

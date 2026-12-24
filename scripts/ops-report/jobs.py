@@ -6,23 +6,16 @@ WHAT inside each consumer recurs, so a token-diet verdict can be checked week ov
 
     jobs 7d to 2026-11-03 list-USD (list-price weighting, not spend)
     jobs[N]{consumer,job,runs,usd,per_run}:
-      main,wake:check:process-event,27,31.4,1.16
+      workers,task:example-task,3,2.5,0.83
       openclaw,cron:ledger-pulse,8,2.5,0.32
       no-mistakes,test/test,47,17.6,0.37
       ...
-    cold_cache[2]{consumer,calls,usd,share}:
-      main,24,31.6,34%
     total: 812
 
 Rows under --min-usd fold into one <consumer>,other(<min) row per consumer; the total
 includes them. "(openclaw n/a)" is appended when the gateway container scan is unavailable.
 
 Rows:
-- main / vps (supervisor sessions): every assistant call is charged to the last real user
-  message before it, classified as a supervision wake class (the Stop-hook "needs a handling
-  turn now. <class>" text), compaction resume, background-task notice, or captain/other.
-  cold_cache is an "of which" overlay: the cache-write part of calls that came after more
-  than an hour idle in the same session (the whole context re-written at 2x input).
 - task: crewmate sessions, charged to the Firstmate task id found in the session
   (`state/<task>.inbox`); recurring ones (`*-weekly`, `*scout-YYYY-MM-DD*`) show as such.
 - no-mistakes: agent_invocations by step/purpose.
@@ -37,7 +30,6 @@ Usage: python3 scripts/ops-report/jobs.py [--days 7] [--min-usd 1] [--no-opencla
 from __future__ import annotations
 
 import argparse
-import bisect
 import glob
 import json
 import os
@@ -49,61 +41,17 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from consumers import PRICES, bucket, clip_pipeline, usd  # noqa: E402
+from consumers import bucket, clip_pipeline, usd  # noqa: E402
 
 TASK = re.compile(r"(?:fm-vps|firstmate)/state/([a-z0-9][a-z0-9.-]+?)\.inbox")
-WAKE = re.compile(
-    r"needs a handling turn now\. (check: [a-z-]+|signal: \S+|supervision-host: [a-z-]+|[a-z-]+:)"
-)
-SR = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
-
-
-def text_of(msg):
-    c = (msg or {}).get("content")
-    if isinstance(c, list):
-        if any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c):
-            return None  # a tool result, not a turn trigger
-        c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
-    return str(c or "")
-
-
-def trigger(t):
-    """Classify the user message that started a supervisor turn."""
-    flat = re.sub(r"\s+", " ", t)
-    m = WAKE.search(flat)
-    if m:
-        k = m.group(1).replace(": ", ":").rstrip(":")
-        k = {"supervision-host:cycle": "supervision-host:cycle-boundary"}.get(k, k)
-        if k.startswith("signal:"):
-            name = os.path.basename(k[7:]).split(".")[0]
-            k = "signal:" + (name if name in ("vps", "pc") else "worker-status")
-        return "wake:" + k
-    t = re.sub(r"\s+", " ", SR.sub("", t)).strip()
-    if not t:
-        return "system-reminder"
-    if t.startswith("This session is being continued"):
-        return "compaction-resume"
-    if t.startswith("MAIN DIALOG MIRROR"):
-        return "supervision-host-engine"
-    if t.startswith("<task-notification>"):
-        return "bg-task-notice"
-    if "operational input waiting" in t[:200]:
-        return "fm-operational-inbox"
-    return "captain/other"
 
 
 def recurring(task):
     return bool(re.search(r"-weekly$|scout-\d{4}-\d{2}-\d{2}|ideas-scout", task))
 
 
-def model_rate_write(model):
-    fam = next((k for k in PRICES if k in (model or "")), None)
-    return PRICES[fam][0] * 2 / 1e6 if fam else 0.0
-
-
 def scan_host(root, cut):
     rows = defaultdict(lambda: [0, 0.0])  # (consumer, job) -> [runs, usd]
-    cold = defaultdict(lambda: [0, 0.0])
     seen = set()
     for p in glob.glob(root + "/*/*.jsonl"):
         try:
@@ -115,77 +63,30 @@ def scan_host(root, cut):
         b = bucket(proj)
         if not b:
             continue
-        sup = b in ("main", "vps")
-        if not sup:
-            with open(p, errors="replace") as fh:
-                m = TASK.search(fh.read(400000))
-            tid = m.group(1) if m else "(no task id)"
-            job = ("recurring:" if recurring(tid) else "task:") + tid
-            consumer = b
-        files = [p] + glob.glob(p[:-6] + "/subagents/*.jsonl")
+        with open(p, errors="replace") as fh:
+            m = TASK.search(fh.read(400000))
+        tid = m.group(1) if m else "(no task id)"
+        job = ("recurring:" if recurring(tid) else "task:") + tid
         spent = False
-        trigs = []  # parent's (timestamp, trigger) pairs, in file order
-        for f in files:
-            trig, last_t = "start", None
+        for f in [p] + glob.glob(p[:-6] + "/subagents/*.jsonl"):
             for line in open(f, errors="replace"):
                 try:
                     d = json.loads(line)
                 except ValueError:
                     continue
-                ty = d.get("type")
-                if ty == "user" and sup and f == p:
-                    t = text_of(d.get("message"))
-                    if t is not None and t.strip():
-                        trig = trigger(t)
-                        trigs.append((d.get("timestamp") or "", trig))
-                    continue
-                if ty != "assistant":
+                if d.get("type") != "assistant":
                     continue
                 mm = d.get("message") or {}
                 k = d.get("requestId") or mm.get("id")
                 ts = d.get("timestamp") or ""
                 if k in seen or ts < cut.isoformat():
                     continue
-                if sup and f != p:
-                    i = bisect.bisect_right(trigs, (ts, "\U0010ffff"))
-                    trig = trigs[i - 1][1] if i else "start"
                 seen.add(k)
-                u = mm.get("usage") or {}
-                c = usd(mm.get("model"), u)
-                key = (b, trig) if sup else (consumer, job)
-                rows[key][1] += c
+                rows[(b, job)][1] += usd(mm.get("model"), mm.get("usage") or {})
                 spent = True
-                tt = datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-                if sup and last_t is not None and tt - last_t > 3600:
-                    cw = (u.get("cache_creation_input_tokens") or 0) * model_rate_write(
-                        mm.get("model")
-                    )
-                    cold[b][0] += 1
-                    cold[b][1] += cw
-                last_t = tt
-        if spent and not sup:
-            rows[(consumer, job)][0] += 1  # sessions
-    return rows, cold
-
-
-def count_triggers(root, cut, rows):
-    """Supervisor rows count triggers (turns started), not sessions."""
-    for b, proj in (("main", "-home-denys-firstmate"), ("vps", "-home-denys-fm-vps")):
-        for p in glob.glob(f"{root}/{proj}/*.jsonl"):
-            if os.path.getmtime(p) < cut.timestamp():
-                continue
-            for line in open(p, errors="replace"):
-                if '"type":"user"' not in line.replace(" ", ""):
-                    continue
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    continue
-                if (d.get("timestamp") or "") < cut.isoformat():
-                    continue
-                t = text_of(d.get("message"))
-                if t is not None and t.strip():
-                    rows[(b, trigger(t))][0] += 1
+        if spent:
+            rows[(b, job)][0] += 1  # sessions
+    return rows
 
 
 def nm_rows(db, cut, rows):
@@ -271,7 +172,7 @@ def oc_rows(cut, rows):
         return False
 
 
-def render(rows, cold, days, now, min_usd, oc_ok):
+def render(rows, days, now, min_usd, oc_ok):
     shown, folded = [], defaultdict(lambda: [0, 0.0])
     for (consumer, job), (n, c) in rows.items():
         if c >= min_usd:
@@ -289,12 +190,6 @@ def render(rows, cold, days, now, min_usd, oc_ok):
     ]
     for consumer, job, n, c in shown:
         out.append(f"  {consumer},{job},{n},{c:.1f},{(c / n if n else 0):.2f}")
-    sup = defaultdict(float)
-    for (consumer, _), (_, c) in rows.items():
-        sup[consumer] += c
-    out.append(f"cold_cache[{len(cold)}]{{consumer,calls,usd,share}}:")
-    for b, (n, c) in sorted(cold.items()):
-        out.append(f"  {b},{n},{c:.1f},{100 * c / max(sup[b], 1e-9):.0f}%")
     out.append(f"total: {total:.0f}" + ("" if oc_ok else " (openclaw n/a)"))
     return "\n".join(out)
 
@@ -311,14 +206,13 @@ def main(argv=None):
     now = datetime.now(timezone.utc)
     cut = now - timedelta(days=a.days)
     root = os.path.expanduser(a.claude_projects)
-    rows, cold = scan_host(root, cut)
-    count_triggers(root, cut, rows)
+    rows = scan_host(root, cut)
     nm_rows(os.path.expanduser(a.nm_db), cut, rows)
     clip = clip_pipeline(os.path.expanduser(a.clip_data), cut)
     if clip:
         rows[("clip", "pipeline-runs")] = [0, clip]
     oc_ok = False if a.no_openclaw else oc_rows(cut, rows)
-    print(render(rows, cold, a.days, now, a.min_usd, oc_ok))
+    print(render(rows, a.days, now, a.min_usd, oc_ok))
     return 0
 
 

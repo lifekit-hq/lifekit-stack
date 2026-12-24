@@ -462,8 +462,6 @@ services:
       # retirement) and falls back to the main bot/chat when they are unset.
       TELEGRAM_BOT_TOKEN: ${DEVCLAW_BOT_TOKEN:-${TELEGRAM_BOT_TOKEN:-}}
       LIFEKIT_TELEGRAM_CHAT: ${DEVCLAW_CHAT:-${LIFEKIT_TELEGRAM_CHAT:-}}
-      NOTIFY_BOARD_BASE_URL: ${NOTIFY_BOARD_BASE_URL:-}
-      NOTIFY_DASHBOARD_BASE_URL: ${NOTIFY_DASHBOARD_BASE_URL:-}
       TZ: ${OPENCLAW_TZ:-UTC}
     expose:
       - "8090"
