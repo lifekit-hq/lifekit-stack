@@ -269,6 +269,12 @@ test('containers: a compose file of the task folder that names a production proj
   assert.ok(external('volumes:\n  data:\n    name: docker_grafana_data\n').length, 'volume given a name');
   assert.ok(run(`${up}docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes_from:\n      - compose-grafana-1\n')).length, 'volumes_from');
   assert.ok(mounts('    volumes: [/srv/openclaw/config:/c]\n').length, 'flow list');
+  assert.ok(mounts('    volumes:\n      - source: /srv/openclaw/state\n        type: bind\n        target: /s\n').length, 'source-first item');
+  assert.ok(mounts('    volumes:\n      - "source": /srv/openclaw/state\n').length, 'quoted key in an item');
+  assert.ok(run(`${up}docker compose up -d`, withFile('x-state: &state /srv/openclaw/state:/s\nservices:\n  a:\n    image: alpine\n    volumes:\n      - *state\n')).length, 'anchor and alias');
+  assert.ok(mounts('    <<: *common\n').length, 'merge key');
+  assert.ok(mounts('    command: |\n      sh -c x\n').length, 'block scalar');
+  assert.deepEqual(mounts('    volumes:\n      - type: volume\n        source: cache\n        target: /c\n'), [], 'named source item');
   assert.ok(mounts('    volumes:\n      - {type: bind, source: /srv/openclaw/config, target: /c}\n').length, 'flow item');
   assert.deepEqual(external('volumes:\n  data: {}\n'), [], 'plain project volume');
   assert.deepEqual(mounts('    volumes:\n      - ./data:/data\n      - cache:/c\n    ports:\n      - "8080:80"\n'), []);

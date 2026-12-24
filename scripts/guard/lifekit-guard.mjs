@@ -980,9 +980,13 @@ function composeMountsOwn(files, projectDir, env, cwd, ctx, assignments) {
   if (src.unknown || assignments.COMPOSE_FILE != null || ctx.vars.COMPOSE_FILE != null || process.env.COMPOSE_FILE != null) return false;
   const set = (n) => assignments[n] != null || ctx.vars[n] != null || process.env[n] != null || new RegExp(`^${n}=`, 'm').test(src.envText ?? '');
   for (const text of src.texts) {
-    // Pulls in files, existing volumes or other containers' volumes, or is written in flow style or with quoted keys, which the line patterns below do not read.
-    if (/^\s*(?:env_file|include|extends|volumes_from)\s*:/m.test(text) || /^\s*external\s*:\s*(?!false\b)\S/m.test(text) || /^\s+name\s*:/m.test(text)
-      || /^\s*volumes\s*:\s*\[/m.test(text) || /(?<!\$)\{(?!\})/.test(text) || /^\s*["'][^"']+["']\s*:/m.test(text)) return false;
+    // Pulls in files, existing volumes or other containers' volumes, or is written where the line patterns
+    // below do not read it: flow style, quoted keys, anchors, aliases, merge keys and block scalars. A key
+    // may also open a list item ("- source: ...").
+    const key = '^\\s*(?:-\\s+)?';
+    if (new RegExp(`${key}(?:env_file|include|extends|volumes_from)\\s*:`, 'm').test(text) || new RegExp(`${key}external\\s*:\\s*(?!false\\b)\\S`, 'm').test(text) || /^\s+(?:-\s+)?name\s*:/m.test(text)
+      || /^\s*volumes\s*:\s*\[/m.test(text) || /(?<!\$)\{(?!\})/.test(text) || new RegExp(`${key}["'][^"']+["']\\s*:`, 'm').test(text)
+      || /(?:^|[\s[,:])[&*][\w-]/m.test(text) || /^\s*<<\s*:/m.test(text) || /:\s*[|>][+-]?\d?\s*(?:#.*)?$/m.test(text)) return false;
     let unknown = false;
     const expanded = text.replace(/\$\{([A-Za-z_]\w*)(?::?-([^}]*))?\}|\$([A-Za-z_]\w*)/g, (all, braced, dflt, bare) => {
       if (set(braced ?? bare)) unknown = true;
@@ -992,7 +996,7 @@ function composeMountsOwn(files, projectDir, env, cwd, ctx, assignments) {
     const resolve = (w) => (/^[/~.]/.test(w) ? norm(w.replace(/^~(?=\/|$)/, env.home).replace(/^(?!\/)/, `${src.dir}/`)) : null);
     const sources = [
       ...[...expanded.matchAll(/^\s*-\s+["']?([^\s"':]+):(?!\/\/)/gm)].map((m) => m[1]),
-      ...[...expanded.matchAll(/^\s*(?:source|file|device)\s*:\s*["']?([^\s"'#]+)/gm)].map((m) => m[1]),
+      ...[...expanded.matchAll(/^\s*(?:-\s+)?(?:source|file|device)\s*:\s*["']?([^\s"'#]+)/gm)].map((m) => m[1]),
     ];
     for (const w of sources) {
       const p = resolve(w);
