@@ -382,9 +382,14 @@ for c in json.load(sys.stdin):
 # unrelated recreate. Git rewrites a file only when its content changes, so a
 # declared file newer than the container's start is one it has not read.
 # Call after the project's `up -d`; a container `up` just made is newer than
-# every file and is left alone.
+# every file and is left alone. A service that depends on a recreated one with
+# `restart: true` is recreated with it: Compose restarts such a dependent only
+# when the same `up` includes it, which --no-deps prevents, and wger's nginx
+# resolves `web` once at start, so it would keep proxying to the removed
+# container. scripts/tests/test_recreate_on_config_change.py fails for a
+# mounted repo file that no label declares and no reload covers.
 recreate_on_config_change() {
-  local project="$1" compose_fn="$2" ids stale services
+  local project="$1" compose_fn="$2" ids stale services dependents also
   ids="$(docker ps -q --filter "label=com.docker.compose.project=${project}" \
     --filter "label=com.docker.compose.oneoff=False" \
     --filter "label=lifekit.config-files" 2>/dev/null || true)"
@@ -412,7 +417,25 @@ sys.exit(1 if bad else 0)')"; then
   fi
   mapfile -t services < <(sort -u <<<"${stale}" | sed '/^$/d')
   ((${#services[@]})) || return 0
+  if ! dependents="$("${compose_fn}" config --format json | python3 -c '
+import json, sys
+
+services = json.load(sys.stdin).get("services") or {}
+todo = sys.argv[1:]
+seen = set(todo)
+while todo:
+    parent = todo.pop()
+    for name, svc in services.items():
+        if name not in seen and ((svc.get("depends_on") or {}).get(parent) or {}).get("restart"):
+            seen.add(name)
+            todo.append(name)
+            print(name)' "${services[@]}")"; then
+    fail_later "${project}: could not read which services restart with ${services[*]} (output above)"
+    dependents=""
+  fi
+  mapfile -t also < <(sed '/^$/d' <<<"${dependents}" | sort)
   say "${project}: recreating ${services[*]}: a mounted config file changed since it started"
-  "${compose_fn}" up -d --no-deps --force-recreate "${services[@]}" \
-    || fail_later "${project}: recreating ${services[*]} for a changed config file failed (output above)"
+  ((${#also[@]} == 0)) || echo "${project}: also recreating ${also[*]}, which depend on it with restart: true"
+  "${compose_fn}" up -d --no-deps --force-recreate "${services[@]}" "${also[@]}" \
+    || fail_later "${project}: recreating ${services[*]} ${also[*]} for a changed config file failed (output above)"
 }

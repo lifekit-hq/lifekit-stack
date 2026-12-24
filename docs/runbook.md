@@ -7447,19 +7447,18 @@ the last 30 days and its rule.
   (keep-list `[^;].*|;[^;].*|;;(?:<names>)` on `exported_job`, `exported_instance`,
   `__name__`; `*unread` drops only series with neither). The lint fails a job whose
   relabelling would drop them.
-- **Loki retention after the merge.** `loki-config.yml` is a single-file bind mount
-  and the deploy does not restart Loki, so the merge deploy leaves it on the old
-  retention. Once the deploy is green, recreate it on the VPS:
-  `docker compose -p compose --env-file /srv/lifekit-secrets/stack.env -f /srv/lifekit-stack/compose/docker-compose.yml up -d --force-recreate loki`,
-  then check `curl -s http://127.0.0.1:3100/config | grep retention_period` shows 7
+- **Loki retention.** Loki reads `loki-config.yml` only at start; the deploy
+  recreates it when the file changes (its `lifekit.config-files` label; both changes
+  here once needed a recreate by hand). Check
+  `curl -s http://127.0.0.1:3100/config | grep retention_period` shows 7
   days (`1w`), not 14.
-- **Dashboard opens after the merge (issue #908).** The merge deploy recreates
-  Grafana with router logging on (its environment changed), but not Loki or the OTel
-  collector, whose configs are bind mounts. Until both are recreated, the collector
+- **Dashboard opens (issue #908).** Grafana logs every request (router logging), and
+  Loki and the OTel collector keep each dashboard open as its own stream; the deploy
+  recreates both when their configs change (their `lifekit.config-files` labels).
+  Until both run the current config, the collector
   ships every new request line to Grafana's own 7-day stream and no open reaches the
-  31-day one. Once the deploy is green, on the VPS:
-  `docker compose -p compose --env-file /srv/lifekit-secrets/stack.env -f /srv/lifekit-stack/compose/docker-compose.yml up -d --force-recreate loki otel-collector`,
-  then check `curl -s http://127.0.0.1:3100/config | grep -A4 retention_stream` shows
+  31-day one. Check
+  `curl -s http://127.0.0.1:3100/config | grep -A4 retention_stream` shows
   the `grafana-dashboard-opens` selector at 31 days (`4w3d`), and, after opening a dashboard,
   `curl -s -G http://127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={service_name="grafana-dashboard-opens"}'`
   returns its line.
@@ -7595,7 +7594,11 @@ depends on `web` with `restart: true`: compose stops nginx before it recreates
 waits for nginx's fresh healthcheck. Without it, nginx turns unhealthy while
 `web` starts (about 105 s) and the deploy fails at once on that stale state.
 While a recreated `web` starts, all of wger answers nothing on 8480, `/ps/`,
-static and media included.
+static and media included. An edit to `compose/wger/lifekit/` recreates `web` this
+way too: its `lifekit.config-files` label names both modules, and the deploy's
+`recreate_on_config_change` recreates nginx with it, since a `--no-deps` recreate
+leaves Compose's `restart: true` unapplied. `nginx.conf` and `powersync/` are
+declared the same way and recreate only their own service.
 
 **Setup.** The secrets (`WGER_SECRET_KEY`, `WGER_DB_PASSWORD`, the sign-in pair below and the PowerSync storage password, "PowerSync" below) are keys in the master
 file with inventory rows in `docs/secrets.md`, so the next deploy renders them into the
@@ -7708,8 +7711,8 @@ syncs its offline copy through the separate PowerSync service. Without that serv
 the app stops on "Sync service unreachable". `powersync` is
 `journeyapps/powersync-service` (pinned, `start -r unified`), configured with
 upstream wger's own files in `compose/wger/powersync/` (`powersync.yaml`,
-`sync_rules.yaml` unchanged; the service does not watch them, a change needs a
-redeploy). How it hangs together:
+`sync_rules.yaml` unchanged; the service does not watch them, and the deploy
+recreates it when one changes, through its `lifekit.config-files` label). How it hangs together:
 
 - **Address.** wger returns `SITE_URL/ps/` (`POWERSYNC_URL_PATH=ps`, `POWERSYNC_URL`
   unset); nginx proxies `/ps/` to `powersync:8080`. So the app reaches it on the same

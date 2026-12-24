@@ -72,6 +72,7 @@ services:
     # no /metrics, no JSON logs with trace ids. Health is the healthchecks here.
     labels:
       lifekit.contract: "none"  # upstream app, not a product (scripts/platform-contract.py)
+      lifekit.config-files: "nginx.conf"
     ports:
       - "127.0.0.1:8480:8080"
     volumes:
@@ -126,6 +127,10 @@ services:
     image: wger/server:2.7.0
     labels:
       lifekit.contract: "none"  # upstream app, not a product (scripts/platform-contract.py)
+      # Python modules imported when gunicorn starts, never re-read on change.
+      # A recreated web takes nginx with it (depends_on restart: true below,
+      # recreate_on_config_change in scripts/lib/deploy-common.sh).
+      lifekit.config-files: "lifekit/lifekit_settings.py lifekit/lifekit_urls.py"
     environment:
       SECRET_KEY: ${WGER_SECRET_KEY:-}
       # The RS256 keypair the mobile app's token login (allauth headless JWT)
@@ -283,6 +288,7 @@ services:
     image: journeyapps/powersync-service:1.29.1
     labels:
       lifekit.contract: "none"  # upstream service, not a product (scripts/platform-contract.py)
+      lifekit.config-files: "powersync/powersync.yaml powersync/sync_rules.yaml"
     command: ["start", "-r", "unified"]
     environment:
       POWERSYNC_CONFIG_PATH: /config/powersync.yaml
