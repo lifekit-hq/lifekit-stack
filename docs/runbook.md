@@ -6135,6 +6135,27 @@ the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.j
 - *A grep or a help read.* The pattern of `grep`, `egrep`, `fgrep` and `rg` is text, not a file
   (`-f` still names one). `--help` on `tailscale`, `systemctl` and the docker verbs reads help.
 
+The words a script gets as its own arguments are read as well. A shell's `-c` script gets the
+words after it as `$0`, `$1`, ... (and `-s` the words after it as `$1`, ...): the hook puts them
+in place of the script's positional parameters and reads the result as if typed, so
+`bash -c '"$@"' _ sudo systemctl restart docker`, `sh -c 'eval "$1"' _ 'docker volume rm x'` and
+`sh -c 'rm -rf "$1"' _ /srv/memory/vault` ask, while `sh -c 'echo "$1"' _ 'sudo reboot'` runs
+with no card, as `echo 'sudo reboot'` does. The script as written is still read too, so a
+parameter where a name must be known (`docker volume rm "$1"`) asks whatever it holds. A
+`shift` or a `${@:2}` slice is followed up to eight places. An inline `python3 -c`, `node -e`,
+`perl -e`, `ruby -e` or `php -r` script, or one read from stdin after `-`, cannot be followed
+that way. So unless the call is read-only (above), each of its argument words is read as a
+command line, as is the value of an option word (`--cmd=...`), and the words from each of the
+first eight to the end are read as one command. `python3 -c 'import os, sys; os.system(sys.argv[1])'
+'sudo reboot'`, `subprocess.run(sys.argv[1:])` with `sudo systemctl restart docker` and
+`perl -e 'system @ARGV' sudo reboot` ask, while the same calls with `ls -la` run with no card. A
+read-only call can only print its arguments, so `python3 -c 'import sys; print(sys.argv[1])'
+'sudo reboot'` runs with no card. Every word an interpreter or a shell script file gets, other
+than the inline script's own text, is read for secret paths as any command's words are, so
+`python3 x.py ~/.ssh/id_ed25519` and `perl -ne 'print' ~/.ssh/id_ed25519` ask as
+`cat ~/.ssh/id_ed25519` does. Not followed: `getopts`, `${!n}`, an `eval` of an escaped `\$1`,
+and quotes inside a `$(...)` in the script.
+
 **It stops mistakes, not a determined agent.** The crewmate account has passwordless sudo and
 the hook reads only the command text. A script it writes to disk and runs, a variable built
 from pieces, an encoded payload, an abbreviated long option (`sudo --sh`) or a tool the hook

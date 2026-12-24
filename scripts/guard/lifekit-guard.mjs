@@ -631,10 +631,13 @@ function judgeSegment(seg, ctx, v) {
   if (cmd === 'sudo-shell') { v.add('opens a root shell through sudo, whose commands the hook cannot read'); return; }
 
   if (SHELLS.has(cmd)) {
-    const script = shellScript(texts);
-    if (script != null) judgeText(script, inherit, v);
-    else if (seg.heredoc != null) judgeText(seg.heredoc, inherit, v);
-    else if (seg.herestring != null) judgeText(seg.herestring, inherit, v);
+    // -c's script gets the words after it as $0, $1, ...; -s reads its script from stdin and gets the
+    // words after it as $1, ...; with neither, the first operand is a script file, which the hook cannot read.
+    const at = shellScriptAt(texts); const si = at < 0 ? texts.findIndex((t) => /^-[a-z]*s[a-z]*$/.test(t)) : -1;
+    const script = at >= 0 ? texts[at] : seg.heredoc ?? seg.herestring;
+    const params = at >= 0 ? args.slice(at + 1) : si >= 0 ? [words[0], ...args.slice(si + 1).filter((w, k) => k || w.text !== '--')] : [];
+    if (script != null) for (const s of [script, ...withParams(script, params)]) judgeText(s, inherit, v);
+    if (at < 0 && si < 0) judgePaths(cmd, args, texts, env, cwd, v);
     return;
   }
   if (cmd === 'eval') { judgeText(texts.join(' '), inherit, v); return; }
@@ -646,10 +649,11 @@ function judgeSegment(seg, ctx, v) {
   const key = Object.hasOwn(INTERPRETERS, cmd) ? cmd : cmd.replace(/[0-9.]+$/, '');
   const lang = Object.hasOwn(INTERPRETERS, key) ? INTERPRETERS[key] : null;
   if (lang) {
-    const scripts = interpreterScripts(texts, lang);
-    const fromHeredoc = !scripts.length && seg.heredoc != null;
-    if (fromHeredoc) scripts.push(seg.heredoc);
-    const readOnly = scripts.length > 0 && readOnlyCall(seg, words, ctx, key, scripts, fromHeredoc);
+    // With no script option the interpreter reads its script from stdin: a heredoc or a here-string.
+    const { scripts, at, end } = interpreterScripts(texts, lang); const stdin = seg.heredoc ?? seg.herestring;
+    const fromStdin = !scripts.length && stdin != null;
+    if (fromStdin) scripts.push(stdin);
+    const readOnly = scripts.length > 0 && readOnlyCall(seg, words, ctx, key, scripts, fromStdin);
     if (scripts.length > 0 && !readOnly && editCall(seg, words, ctx, key, scripts)) return;
     for (const script of scripts) judgeScript(script, ctx, v, key, readOnly);
     // An inline script's arguments follow its text, or the `-` that reads it from stdin. A read-only
@@ -1371,7 +1375,7 @@ function printOnly(seg) {
 // Whether an interpreter call can do nothing with its scripts but print: typed first on a command
 // line of its own (not inside $(...), bash -c, eval or a heredoc fed to a shell, not after a wrapper
 // or a NAME=value word such as PYTHONPATH=.), beside print-only commands, with read-only options and
-// scripts. A heredoc is the script only when no script file comes first: `python3 run.py <<EOF`.
+// scripts. A heredoc or here-string is the script only when no script file comes first: `python3 run.py <<EOF`.
 function scriptOperands(words, key) {
   const ro = READ_ONLY[key];
   const args = words.slice(1); const texts = args.map((a) => a.text); const operands = [];
@@ -1387,13 +1391,13 @@ function scriptOperands(words, key) {
   return operands;
 }
 
-function readOnlyCall(seg, words, ctx, key, scripts, fromHeredoc) {
+function readOnlyCall(seg, words, ctx, key, scripts, fromStdin) {
   const ro = READ_ONLY[key];
   if (ctx.depth !== 1 || words[0] !== seg.words[0] || seg.nested.length || !safeRedirects(seg)) return false;
   if (!(ctx.segments ?? []).every((s) => s === seg || printOnly(s))) return false;
   const operands = scriptOperands(words, key);
   if (!operands) return false;
-  if (fromHeredoc && operands.length && operands[0].text !== '-') return false;
+  if (fromStdin && operands.length && operands[0].text !== '-') return false;
   if (ro.files && !operands.every((w) => w.text === '-' || (!w.dynamic && !w.glob && /^[\w./@%+=,:~-]+$/.test(w.text)))) return false;
   return scripts.every((script) => {
     const text = ro.quiet ? script.replace(ro.quiet, ' ') : script;
