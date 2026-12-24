@@ -95,10 +95,14 @@ def main() -> int:
         for agent, bad in failed.items():
             print(*(f"  {agent}: {b}" for b in bad), sep="\n", file=sys.stderr)
         return 1
+    said = []
+    if refused := [a for a in verdicts if a != "kit"]:
+        said.append("was refused to " + ", ".join(refused))
+    if "kit" in verdicts:
+        said.append("reached the connector for kit")
     print(
-        "calendar deny canary passed: the calendar writer was refused to "
-        + ", ".join(a for a in verdicts if a != "kit")
-        + (" and reached the connector for kit" if "kit" in verdicts else "")
+        "calendar deny canary passed: the calendar writer "
+        + " and ".join(said)
         + "; every read ran"
     )
     return 0
