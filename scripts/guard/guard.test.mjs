@@ -123,3 +123,89 @@ test('installer as a process: leaves the hook without an executable bit, and cle
   assert.equal(go('--check').status, 0);
   assert.ok(readFileSync(hook).equals(readFileSync(script)), 'the hook bytes are the source bytes');
 });
+
+// Intent: the captain's ask (SCR-434, part guard-hook-scratch) that the hook stops holding the crew's
+// own throwaway work: containers the task started, edits inside the task's own folders whose text names
+// a held path or command, and greps or help reads whose pattern names one. Real production changes,
+// data-root deletes and secret-file reads keep asking. The fixtures are the 75 holds of Dec 17 to Dec 24
+// (holds-dec17-24.json): 44 false holds and 31 real ones.
+const holds = JSON.parse(readFileSync(new URL('./holds-dec17-24.json', import.meta.url), 'utf8'));
+// A daemon's answers in the shape `docker inspect` and `docker ps` give; a name it does not list is unreachable.
+const daemon = (extra = {}) => ({
+  inspect: (name) => ({ ...holds.containers, ...extra })[name] ?? null,
+  compose: () => holds.compose,
+});
+const onHost = (command, cwd, docker = daemon()) => evaluate({ tool_name: 'Bash', tool_input: { command }, cwd }, { home: HOME, docker });
+const TASK = '/home/denys/.config/infinitary/worktrees/dc49229c';
+const TEMP = '/home/denys/.config/infinitary/crewmates/dc49229c/temp';
+
+for (const h of holds.falseHolds) {
+  test(`false hold ${h.row} (${h.task}, ${h.kind}) runs without a card`, () => assert.deepEqual(onHost(h.command, h.cwd), []));
+}
+for (const h of holds.realHolds) {
+  test(`real hold ${h.row} (${h.task}, ${h.kind}) still asks`, () => assert.ok(onHost(h.command, h.cwd).length > 0, h.command));
+}
+
+test('containers: production ones, unknown ones and unnarrowed lists still ask', () => {
+  for (const c of [
+    'docker stop compose-grafana-1', 'docker rm -f openclaw-openclaw-gateway-1', 'docker restart finance-sentry-postgres',
+    'docker stop -t 5 compose-grafana-1', 'docker kill -s KILL openclaw-openclaw-gateway-1',
+    'docker stop some-name-the-daemon-did-not-answer-for',
+    'docker ps -q | xargs -r docker rm -f', 'docker ps -q --filter status=exited | xargs docker rm -f',
+    'docker ps -q --filter name=grafana | xargs docker stop', 'docker ps --format "{{.ID}} {{.Names}}" | grep openclaw | awk \'{print $1}\' | xargs docker stop',
+    'docker ps --format "{{.ID}} {{.Image}}" | grep -v alpine | xargs docker stop',
+    'docker rm -f $(docker ps -aq)', 'docker stop $OTHER', 'cid=$(docker ps -q | head -1); docker stop $cid',
+    `cd ${TEMP} && docker compose -p compose up -d`, `docker compose -f ${TASK}/compose/docker-compose.yml up -d`,
+  ]) assert.ok(onHost(c, TASK).length > 0, c);
+});
+
+test('containers: names the command creates, ids it captures and no-longer-existing names run', () => {
+  for (const c of [
+    'docker run -d --name scratch-a alpine sleep 9; docker stop scratch-a',
+    'docker rm -f x1 2>/dev/null; docker run -d --name x1 alpine sleep 9',
+    'cid=$(docker create alpine); docker rm $cid',
+    'docker stop -t 2 4362350a02cb',
+    'docker container rm -f quizzical_bell',
+  ]) assert.deepEqual(onHost(c, TASK), [], c);
+});
+
+test('containers: a compose service of the task\'s own temp folder runs, one of production does not', () => {
+  const own = daemon({ 'inf-x-front-1': { found: true, restart: 'no', project: 'inf-x', dir: `${TEMP}/depstest` } });
+  assert.deepEqual(onHost('docker stop inf-x-front-1', TASK, own), []);
+  assert.ok(onHost('docker stop compose-grafana-1', TASK, own).length);
+});
+
+test('edit scripts: the same text in a script that launches, leaves the task folders or runs elsewhere still asks', () => {
+  const edit = (body, extra = '') => `python3 - ${extra}<<'EOF'\n${body}\nEOF`;
+  const text = "s = 'sudo tailscale funnel --bg localhost:3200 and /home/denys/.ssh/id_ed25519'\nopen('notes.md', 'w').write(s)";
+  assert.deepEqual(onHost(edit(text), TASK), []);
+  assert.ok(onHost(edit(text), '/home/denys/work').length, 'outside the task folders');
+  assert.ok(onHost(edit(`import os\nos.system('sudo tailscale funnel --bg localhost:3200')`), TASK).length, 'launches');
+  assert.ok(onHost(edit(`import subprocess\nsubprocess.run(['sudo', 'tailscale', 'funnel'])`), TASK).length, 'launches a list');
+  assert.ok(onHost(edit(`open('/srv/openclaw/state.json', 'w').write('sudo systemctl stop docker')`), TASK).length, 'writes outside the task folders');
+  assert.ok(onHost(edit(`print(open('/home/denys/.ssh/id_ed25519').read())`), TASK).length, 'reads a secret path');
+  assert.ok(onHost(`python3 - <<'EOF' | bash\n${text}\nEOF`, TASK).length, 'fed to a shell');
+  assert.ok(onHost(edit(text, '/srv/openclaw/state.json '), TASK).length, 'operand outside');
+  assert.ok(onHost(`node -e "require('fs').writeFileSync('a.txt', 'x'); require('child_process').execSync('sudo reboot')"`, TASK).length, 'node launches');
+});
+
+test('shell state: HOME and stand-ins count only where the command line made them', () => {
+  assert.deepEqual(onHost(`S=${TEMP}/h; export HOME=$S; cat ~/.config/sops/age/keys.txt`, TASK), []);
+  assert.ok(onHost('export HOME=/srv; cat ~/lifekit-secrets/stack.env', TASK).length);
+  assert.ok(onHost('F=/srv/lifekit-secrets/stack.env; cat $F', TASK).length);
+  assert.ok(onHost(`S=${TEMP}/h; sops --decrypt docker/.env.sops`, TASK).length, 'default key place');
+  assert.ok(onHost(`S=${TEMP}/h; HOME=$S SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt sops --decrypt a.env.sops`, TASK).length, 'real key file');
+  assert.ok(onHost(`S=${TEMP}/h; mkdir -p $S/bin; PATH=$S/bin:$PATH systemctl stop docker`, TASK).length, 'no stand-in written');
+  assert.deepEqual(onHost(`S=${TEMP}/h; mkdir -p $S/bin; printf 'exit 0' > $S/bin/systemctl; PATH=$S/bin:$PATH systemctl stop docker`, TASK), []);
+});
+
+test('grep patterns and help reads: a pattern names no file, a path operand still does', () => {
+  assert.deepEqual(onHost("grep -rn -e '/srv/lifekit-secrets' -e '~/.ssh' .", TASK), []);
+  assert.deepEqual(onHost("grep -rn '/home/denys/.config/sops' docs", TASK), []);
+  assert.deepEqual(onHost('tailscale serve --help; tailscale funnel --help | head', TASK), []);
+  assert.deepEqual(onHost('docker stop --help; docker volume rm --help', TASK), []);
+  assert.ok(onHost("grep -rn pattern /home/denys/.config/sops", TASK).length);
+  assert.ok(onHost('grep -f /home/denys/.ssh/id_ed25519 notes.txt', TASK).length);
+  assert.ok(onHost('rg token /srv/lifekit-secrets', TASK).length);
+  assert.ok(onHost('sudo tailscale serve --bg http://127.0.0.1:1', TASK).length);
+});
