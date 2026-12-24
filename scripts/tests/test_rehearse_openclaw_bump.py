@@ -14,6 +14,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/rehearse-openclaw-bump.sh"
+# Evidence of real mail gate probe runs (test_mail_gate_probe.py reads the same).
+MAIL_PROBE_RUNS = REPO / "scripts/tests/fixtures/mail-gate-probe"
 # The declared state-dir plugins, as the rehearsal reads them.
 STATE_PLUGIN_IDS = [
     line.split()[0]
@@ -59,6 +61,11 @@ args=" $* "
 case "$args" in
   *" --entrypoint id "*) echo "${STUB_IMAGE_UID:-$(id -u)}"; exit 0 ;;
   *" --version "*) echo "OpenClaw 2026.9.5 (abc)"; exit 0 ;;
+  *" /probe/container-run.sh "*)
+    # The mail gate probe: a recorded run's evidence lands in its /out mount.
+    out=$(printf '%s' "$*" | grep -o '[^ ]*:/out ' | cut -d: -f1)
+    [ -z "${STUB_MAIL_PROBE:-}" ] || cp "$STUB_MAIL_PROBE"/* "$out"/
+    exit 0 ;;
   *" gateway run "*)
     # The probe gateway takes ownership of the copy and is only ever
     # force-removed, so its record stays until recover-lock clears it.
@@ -332,6 +339,7 @@ def run(rig, *args, extra_env=None):
         "STUB_PLUGINS_AFTER": plugins,
         "ENV_FILE": str(rig["env_file"]),
         "REHEARSAL_ROOT": str(rig["tmp"] / "rehearsal"),
+        "STUB_MAIL_PROBE": str(MAIL_PROBE_RUNS / "refused"),
         **(extra_env or {}),
     }
     cmd = [
@@ -919,3 +927,48 @@ def test_gateway_that_never_answers_is_red_and_container_removed(rig):
     assert r.returncode == 1
     assert "gateway-start-failed" in r.stdout
     assert any(c.startswith("rm -f rehearsal-gateway-") for c in calls(rig))
+
+
+# The mail gate probe: the rehearsal goes red unless mail-gate refuses one send
+# made with no Send answer (runbook "Mail gate").
+def mail_probe_call(rig):
+    return next(c for c in calls(rig) if c.endswith(" /probe/container-run.sh"))
+
+
+def test_the_mail_gate_probe_runs_on_the_copy_with_no_network(rig):
+    r = run(rig, "--keep", extra_env={"PROBE_WAIT": "4"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    probe = mail_probe_call(rig) + " "
+    assert " --network none " in probe and " lifekit-openclaw:rehearse " in probe
+    assert f"{rig['dest']}/config:/home/node/.openclaw " in probe
+    assert any(c.startswith("rm -f rehearsal-mail-probe-") for c in calls(rig))
+    assert "mail gate probe (a send with no Send answer): refused in " in r.stdout
+    # The repo's plugin, installed into the copy as the deploy installs it.
+    plugin = REPO / "compose/openclaw-gateway/plugins/mail-gate"
+    for src in plugin.iterdir():
+        dest = rig["dest"] / "config/extensions/mail-gate" / src.name
+        assert dest.read_bytes() == src.read_bytes()
+        assert dest.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_send_the_gate_let_through_makes_the_rehearsal_red(rig):
+    r = run(
+        rig,
+        extra_env={
+            "PROBE_WAIT": "4",
+            "STUB_MAIL_PROBE": str(MAIL_PROBE_RUNS / "gate-off"),
+        },
+    )
+    assert r.returncode == 1
+    assert "red because: mail-gate-probe-send-reached-connector" in r.stdout
+    assert rig["dest"].is_dir()
+
+
+def test_no_mail_gate_probe_runs_when_the_gateway_did_not_start(rig):
+    r = run(rig, extra_env={"STUB_HEALTH_RC": "1", "PROBE_WAIT": "2"})
+    assert r.returncode == 1
+    assert not any(c.endswith(" /probe/container-run.sh") for c in calls(rig))
+    assert (
+        "mail gate probe (a send with no Send answer): not run (the gateway did not start)"
+        in r.stdout
+    )
