@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 
-from memory_paths import command_granted
+from memory_paths import command_granted, exec_grants
 
 JS_STRING = re.compile(
     r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`", re.S
@@ -164,3 +164,22 @@ def trigger_exec_gaps(source: str, grants: list[dict]) -> list[str]:
         elif not command_granted(command, grants):
             gaps.append(repr(command))
     return gaps
+
+
+def trigger_exec_refusal(source: str, agent: str | None) -> str:
+    """Why the reconciler refuses a declared trigger script for the exec it runs
+    as its row's agent, or "" when every command is granted."""
+    if not trigger_exec_commands(source):
+        return ""
+    if not agent:
+        return (
+            "runs exec, so the row names its agent, whose exec grants in"
+            " scripts/agents/manifest.yaml must cover it"
+        )
+    gaps = trigger_exec_gaps(source, exec_grants(agent))
+    if not gaps:
+        return ""
+    return (
+        f"runs {', '.join(gaps)}, which no exec grant of agent {agent} in"
+        " scripts/agents/manifest.yaml covers"
+    )
