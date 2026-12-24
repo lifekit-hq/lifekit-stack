@@ -35,7 +35,15 @@ GO = (
     r"[0-9]+(?:\.[0-9]*)?|\.[0-9]+",
 )
 PROMETHEUS_DURATION = (
-    {"y": 365 * 86400, "w": 7 * 86400, "d": 86400, "h": 3600, "m": 60, "s": 1, "ms": 1e-3},
+    {
+        "y": 365 * 86400,
+        "w": 7 * 86400,
+        "d": 86400,
+        "h": 3600,
+        "m": 60,
+        "s": 1,
+        "ms": 1e-3,
+    },
     r"[0-9]+",
 )
 
@@ -54,9 +62,7 @@ def test_collector_keeps_a_stream_until_the_exporter_stops_serving_it():
     prometheus = yaml.safe_load(PROMETHEUS.read_text())
     max_stale = seconds(collector["processors"]["deltatocumulative"]["max_stale"], GO)
     expiration = seconds(collector["exporters"]["prometheus"]["metric_expiration"], GO)
-    (job,) = [
-        j for j in prometheus["scrape_configs"] if j["job_name"] == EXPORTER_JOB
-    ]
+    (job,) = [j for j in prometheus["scrape_configs"] if j["job_name"] == EXPORTER_JOB]
     scrape = seconds(
         job.get("scrape_interval", prometheus["global"]["scrape_interval"]),
         PROMETHEUS_DURATION,
