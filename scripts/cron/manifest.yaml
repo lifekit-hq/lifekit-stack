@@ -63,7 +63,7 @@ rules:
   delivery_channels: [telegram]
   cron_model_agents: [kit]
   # A row of these agents that names a /home/node/memory/ path on a line with neither
-  # memory_get nor a command the agent's exec grants cover is drift: read confines to the
+  # memory_get nor a granted exec command that names the path itself is drift: read confines to the
   # workspace and a cron run cannot ask for exec.
   memory_path_agents: [kit]
   retired_names: [day-check.sh, nudge.sh, workout-claw, gym.js, "relay.sh status"]
@@ -238,7 +238,7 @@ jobs:
           - replace:
               - {line: "1. Food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
           # A row carrying the step as an earlier version of this file worded it,
-          # which read the health page through a grep grant no vault read needs.
+          # which named the health page with no tool that reaches it.
           - replace:
               - {line: "1. Gym and food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
       message_block:

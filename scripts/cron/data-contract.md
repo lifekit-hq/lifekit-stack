@@ -149,10 +149,12 @@ The repo declares only the row's model. Its prompt lives on the gateway, not in 
 
 Runs as: kit
 
-The repo declares the row's model and its first step, which reads the health page (`domains/health.md`) through memory_get; the rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
+The repo declares the row's model, its first step and one block. The step runs `gym.py week` and `wger.py meals` and reads the health page (`domains/health.md`) through memory_get. The block lists the standing intents ending within 7 days, read through `ending.py`, read-only. The rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
 
 ### Reads
 
 | Store | Path | Format |
 | --- | --- | --- |
+| wger | `wger-db-1 / wger` | postgres |
+| openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
 | vault | `/srv/memory/domains/health.md` | md |
