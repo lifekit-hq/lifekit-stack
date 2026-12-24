@@ -88,6 +88,17 @@ const INTERPRETERS = {
   ruby: { script: 'e', withArg: 'eCEIr', attached: 'FiKTWx', long: {} },
   php: { script: 'r', withArg: 'rcdFfStz', long: {} },
 };
+// Calls whose arguments are a command a process runs: Python's subprocess, os.system, os.exec*,
+// os.spawn*, pty.spawn and asyncio's create_subprocess_*; Node's child_process; Perl's and Ruby's
+// system, exec, spawn and pipe open; Ruby's Open3; PHP's exec family.
+const LAUNCHERS = new Set([
+  'run', 'call', 'check_call', 'check_output', 'Popen', 'getoutput', 'getstatusoutput', 'system', 'popen',
+  'execl', 'execle', 'execlp', 'execlpe', 'execv', 'execve', 'execvp', 'execvpe', 'spawnl', 'spawnle', 'spawnlp',
+  'spawnlpe', 'spawnv', 'spawnve', 'spawnvp', 'spawnvpe', 'posix_spawn', 'posix_spawnp', 'create_subprocess_exec',
+  'create_subprocess_shell', 'exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync', 'fork', 'readpipe',
+  'open', 'capture2', 'capture2e', 'capture3', 'popen2', 'popen2e', 'popen3', 'pipeline', 'pipeline_r', 'pipeline_w',
+  'pipeline_rw', 'pipeline_start', 'passthru', 'shell_exec', 'proc_open', 'pcntl_exec',
+]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // ---------- shell tokenizer ----------
@@ -632,12 +643,58 @@ function judgePaths(cmd, args, texts, env, cwd, v) {
   }
 }
 
-// Judges the commands a script visibly runs and the paths it names.
+// The argument lists a script hands a process, each as the words of one command line: string
+// literals in a row, with only commas and spaces between them, inside a list or tuple literal, a
+// launcher's parentheses, or after a launcher's name (Perl's and Ruby's system "sudo", "reboot").
+// A row that opens a list goes on into it, as in spawnSync("sudo", ["systemctl", "stop", "docker"]).
+// Any other code between two literals ends the row, so print("tailscale", "serve") and
+// `'tailscale' in l and 'serve' in l` are never one command line. A list or tuple counts wherever it
+// stands, because a script can keep one in a variable and run it later. Brackets are counted in the
+// text between literals, comments and regular expressions included: the hook reads text, not code.
+function argumentLists(script, matches) {
+  const lists = [];
+  const frames = [false]; // per open bracket: whether its items are an argument list
+  let row = null;
+  const end = () => { if (row?.length > 1) lists.push(row); row = null; };
+  let from = 0;
+  for (const m of [...matches, null]) {
+    // A string prefix (Python's f"", r"", b"") belongs to the literal after it.
+    const code = script.slice(from, m ? m.index : script.length).replace(/(?<![\w$])[rRbBuUfF]{1,2}$/, '');
+    for (let i = 0; i < code.length; i++) {
+      const c = code[i];
+      if (c === ',' || /\s/.test(c)) continue;
+      if (c === '[' || c === '(' || c === '{') {
+        let argv = c === '[';
+        if (c === '(') {
+          // A parenthesis after a name is a call (or if, in, return); a bare one is a tuple. The
+          // name is read backwards from the parenthesis, so a long script costs one pass.
+          let j = i; while (j > 0 && /\s/.test(code[j - 1])) j--;
+          let k = j; while (k > 0 && /[\w$]/.test(code[k - 1])) k--;
+          argv = k === j || LAUNCHERS.has(code.slice(k, j));
+        }
+        if (!(row && argv)) end();
+        frames.push(argv);
+      } else {
+        end();
+        if ((c === ')' || c === ']' || c === '}') && frames.length > 1) frames.pop();
+      }
+    }
+    if (!m) break;
+    const lit = m[1] ?? m[2];
+    if (row) row.push(lit);
+    else if (frames.at(-1) || LAUNCHERS.has(/(?:^|[^\w$])([A-Za-z_]\w*)\s+$/.exec(code)?.[1])) row = [lit];
+    from = m.index + m[0].length;
+  }
+  end();
+  return lists;
+}
+
+// Judges the commands a script visibly runs and the paths it names. Each literal is read as a
+// command line on its own, since os.system("sudo reboot") or a variable holding it runs it.
 function judgeScript(script, ctx, v) {
-  const literals = [];
-  for (const m of script.matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)) literals.push(m[1] ?? m[2]);
+  const quoted = [...script.matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)];
+  const literals = quoted.map((m) => m[1] ?? m[2]);
   for (const m of script.matchAll(/qx\s*[{(\[<]([^})\]>]*)[})\]>]|`([^`]*)`/g)) literals.push(m[1] ?? m[2]);
-  if (!literals.length) return;
   for (const lit of literals) {
     for (const piece of lit.split(/[\s:,]+/)) {
       if (!piece.startsWith('/') && !piece.startsWith('~')) continue;
@@ -647,8 +704,7 @@ function judgeScript(script, ctx, v) {
     }
     judgeText(lit, ctx, v);
   }
-  // Argument lists such as ["sudo", "systemctl", "restart", "docker"] run as one command.
-  for (let k = 0; k < Math.min(literals.length, 40); k++) judgeText(literals.slice(k).join(' '), ctx, v);
+  for (const words of argumentLists(script, quoted)) judgeText(words.join(' '), ctx, v);
 }
 function makeEnvPath(piece, env) { return norm(piece.replace(/^~(?=\/|$)/, env.home).replace(/\$HOME|\$\{HOME\}/g, env.home)); }
 

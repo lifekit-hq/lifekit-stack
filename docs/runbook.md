@@ -5939,7 +5939,16 @@ unmerged code is stopped.
 
 Commands are split the way the shell splits them: `bash -c`, `eval`, `$(...)`, heredocs and
 here-strings fed to a shell, and the commands an inline `python3 -c` or `node -e` script
-visibly runs. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of
+visibly runs. In such a script each string literal is read as a command line of its own, since
+`os.system` or a variable can run it. String literals in a row are read as one command line only
+where they form an argument list: a list or tuple literal, the arguments of a call that starts a
+process (`subprocess.run`, `os.execvp`, `create_subprocess_exec`, `spawnSync`, `execFile`, `system`,
+`exec`, a pipe `open`, Ruby's `Open3`, PHP's `proc_open`), or Perl's and Ruby's `system "docker",
+"volume", "rm", "x"`. So `["sudo", "systemctl", "restart", "docker"]` asks, also when a variable
+holds it, while `print("tailscale", "serve")` and a log filter with `'tailscale' in l and 'serve'
+in l` run with no card. Two readings still ask on a read-only script: a literal that is itself a
+held command line (`"reboot"`, `"tailscale serve"`), and a list or tuple of held words that the
+script never runs. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of
 the interpreters are read from each tool's own option table, long forms and clusters included, so
 `sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. The
 lists are the `POLICY` object at the top of the script.
