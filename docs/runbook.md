@@ -5980,16 +5980,26 @@ unmerged code is stopped.
 Commands are split the way the shell splits them: `bash -c`, `eval`, `$(...)`, heredocs and
 here-strings fed to a shell, and the commands an inline `python3 -c` or `node -e` script
 visibly runs. In such a script each string literal is read as a command line of its own, since
-`os.system` or a variable can run it, unless the script only compares text against it: either
-side of `in` or `not in` (a list, tuple or set after it included), either side of `==`, `!=`,
-`===`, `!==`, `=~`, `!~` or Perl's `eq` and `ne`, and the argument of a string test (Python's
-`startswith`, `endswith`, `find`, `index`, `count` and `re.search`, Node's `includes`,
-`startsWith`, `indexOf`, `match` and `has`, Ruby's `include?` and `start_with?`, Perl's `index`,
-PHP's `strpos`, `str_contains` and `in_array`; the full lists are `TEST_CALLS` in the script). A
-loop's source (`for c in [...]`) is not a comparison, since the loop body may run each item. So
-`"tailscale serve" in l` and `x.includes("reboot")` run with no card, while
-`cmd = "sudo reboot"; os.system(cmd)` asks. Every literal is still read for the secret paths it
-names, and backticks and Perl's `qx` always run. String literals in a row are read as one command
+`os.system` or a variable can run it. The one exception is a literal that a read-only call only
+compares text against: either side of `in` or `not in` (a list, tuple or set after it included),
+either side of `==`, `!=`, `===`, `!==` or Perl's `eq` and `ne`, and the argument of a test that
+answers a bool or a count (Python's `startswith`, `endswith` and `count`, Node's `includes`,
+`startsWith` and `has`, Ruby's `include?` and `start_with?`, PHP's `str_contains` and `in_array`;
+the full lists are `TEST_CALLS` in the script). A call that answers a match or a position
+(`re.search`, `find`, `indexOf`, `match`, `strpos`, `preg_match`, Perl's `index` and `=~`) is not
+a comparison, since the script can cut the command it found out of the line, and neither is a
+loop's source (`for c in [...]`). A call is read-only when its script starts no process, evaluates
+no code, reaches no name chosen at run time (`getattr`, `__import__`, `send`), writes no file and
+imports only modules on a short list, with none of the options that read other code or edit files
+(`python3 -m` or `-i`, `perl -i` or `-I`, `node -r`). It must also stand first on its command
+line, beside commands that only print (`head`, `sort`, `uniq`, `grep`, `jq`), with no `$(...)`,
+wrapper, `NAME=value` word or redirect to a file. The lists are `READ_ONLY` and `PRINT_ONLY` in
+the script. A script that can launch could run the line it narrowed down, and output fed to `sh`
+runs too. So `"tailscale serve" in l` in a log filter runs with no card, while
+`cmd = "sudo reboot"; os.system(cmd)`, `os.system(re.search("sudo reboot", t).group())`,
+`c == "sudo reboot" and os.system(c)` and a filter whose output goes to `| sh` or `> run.sh` ask.
+Every literal is still read for the secret paths it names, and backticks and Perl's `qx` always
+run. String literals in a row are read as one command
 line only where they form an argument list: a list or tuple literal, the arguments of a call that
 starts a process (`subprocess.run`, `os.execvp`, `create_subprocess_exec`, `spawnSync`, `execFile`,
 `system`, `exec`, a pipe `open`, Ruby's `Open3`, PHP's `proc_open`), or Perl's and Ruby's
@@ -5997,8 +6007,8 @@ starts a process (`subprocess.run`, `os.execvp`, `create_subprocess_exec`, `spaw
 when a variable holds it, while `print("tailscale", "serve")` and a log filter with `'tailscale' in
 l and 'serve' in l` run with no card. One reading still asks on a read-only script: a held command
 line or list of held words that the script prints or keeps in a variable without comparing against
-it (`print("sudo reboot")`, `words = ["tailscale", "serve"]`), since the hook cannot tell whether
-the script runs it later. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of
+it (`print("sudo reboot")`, `words = ["tailscale", "serve"]`), since only a comparison is left
+unread. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of
 the interpreters are read from each tool's own option table, long forms and clusters included, so
 `sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. The
 lists are the `POLICY` object at the top of the script.
