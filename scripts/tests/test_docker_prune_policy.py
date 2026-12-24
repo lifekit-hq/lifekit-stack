@@ -66,7 +66,7 @@ def test_prune_runs_image_builder_volume_with_the_age_floor_and_keep_label(host)
             "docker image prune -af --filter until=336h"
             " --filter label!=lifekit.keep=rollback"
         ),
-        "docker builder prune -af --filter until=336h",
+        "docker builder prune -af --filter until=336h --max-used-space 25GB",
         "docker volume prune -f",
     ]
     assert "  [image] Total reclaimed space: 1GB" in result.stdout
@@ -159,6 +159,17 @@ elif args[:3] == ["image", "prune", "-af"]:
     print("Total reclaimed space: 1GB")
 elif args[:2] in (["builder", "prune"], ["volume", "prune"]):
     print("Total reclaimed space: 0B")
+elif args[:2] == ["volume", "ls"]:
+    for v in json.load(open(state + "/volumes.json")):
+        if "dangling=true" in args and not v["dangling"]:
+            continue
+        if "label!=com.docker.compose.project" in args and v["project"]:
+            continue
+        print(v["name"])
+elif args[:2] == ["volume", "rm"]:
+    vols = json.load(open(state + "/volumes.json"))
+    json.dump([v for v in vols if v["name"] != args[2]], open(state + "/volumes.json", "w"))
+    print(args[2])
 else:
     sys.exit(99)
 """
@@ -181,7 +192,8 @@ def images(tmp_path):
     (bin_dir / "docker").write_text(FAKE_DOCKER)
     (bin_dir / "docker").chmod(0o755)
 
-    def go(stock):
+    def go(stock, volumes=()):
+        (tmp_path / "volumes.json").write_text(json.dumps(list(volumes)))
         (tmp_path / "images.json").write_text(json.dumps(stock))
         (tmp_path / "calls").write_text("")
         result = subprocess.run(
@@ -250,6 +262,24 @@ def test_unlabelled_prev_is_refused_not_pruned(images):
     assert not any(c.startswith("image prune") for c in calls)
     assert any(c.startswith("builder prune") for c in calls)
     assert "volume prune -f" in calls
+
+
+def test_crew_test_volumes_go_while_owned_and_used_volumes_stay(images):
+    volumes = [
+        {"name": "fs-1229-nuget", "dangling": True, "project": ""},
+        {"name": "nugetcache-p8", "dangling": True, "project": ""},
+        {"name": "nm-nuget-cache", "dangling": False, "project": ""},
+        {"name": "xui_xui-storage", "dangling": True, "project": "xui"},
+        {"name": "devclaw-toolchains-devclaw-d6048d57", "dangling": True, "project": ""},
+    ]
+    result, _, calls = images([image("lifekit-openclaw:prev", days=1, keep=True)], volumes)
+
+    assert result.returncode == 0, result.stderr
+    assert "volume rm fs-1229-nuget" in calls
+    assert "volume rm nugetcache-p8" in calls
+    assert "volume rm nm-nuget-cache" not in calls
+    assert "volume rm xui_xui-storage" not in calls
+    assert "volume rm devclaw-toolchains-devclaw-d6048d57" not in calls
 
 
 def test_apply_installs_units_then_check_passes(host):

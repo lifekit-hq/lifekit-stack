@@ -5012,11 +5012,16 @@ floor. `until=336h` only touches build-cache records idle for two weeks
 (BuildKit refreshes the last-used time on every cache hit), so it cannot evict
 the working set the cap's rationale protects; it reclaims the long tail the cap
 would otherwise hold until the ceiling is reached. Two consequences to expect:
-`until` on images is the image's creation time, so an image older than 14 days
-that no container (running or stopped) references is removed and pulled or
-rebuilt on next use - for instance the image of a profile-gated service
-while its container does not exist; and a build stage nobody has run in two
-weeks re-runs.
+on the containerd image store `until` on images tests the time the daemon
+recorded for the image name, not the build time `docker image ls` shows as
+CREATED: that time is set when the name first arrives on this daemon, a re-pull
+keeps it, and a build or retag to a new digest resets it. Measured on
+lifekit-vps (read-only, 2026-12-24): the nightly selection matched 23 images,
+all used by a container, and busybox:stable, built in 2023 and not pulled
+recently, was not selected. An unused image is removed once that recorded time
+is older than 14 days, and is pulled or rebuilt on next use - for instance the
+image of a profile-gated service while its container does not exist. A build
+stage nobody has run in two weeks re-runs.
 
 **Rollback images.** `image prune -a` removes every image no container uses,
 which includes `lifekit-openclaw:prev` (the [one-rollback

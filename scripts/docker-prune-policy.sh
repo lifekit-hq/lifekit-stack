@@ -20,10 +20,14 @@
 # keep until the ceiling is hit. The two compose: the cap bounds the worst
 # case, this reclaims the long tail. Caveats that follow from the flags:
 #   - `image prune -a` skips any image a container (running or stopped)
-#     uses, but `until` filters on image CREATION time, not last use: an image
-#     built or published more than 14 days ago that no container currently
-#     references is removed, and pulled or rebuilt on next use (for example
-#     a profile-gated service's image while its container does not exist).
+#     uses. On the containerd image store `until` tests the time the daemon
+#     recorded for the image name (set when the name first arrives on this
+#     daemon, kept by a re-pull, reset by a build or retag to a new digest),
+#     not the build time that `docker image ls` shows as CREATED. Measured on
+#     lifekit-vps: the nightly selection matched 23 images, all used by a
+#     container, and an image built in 2023 but pulled recently was not
+#     selected. An unused image is removed only once its recorded time is
+#     older than the floor, and is pulled or rebuilt on next use.
 #   - `builder prune -a` removes all unused cache, including records shared
 #     with images, once they are 14 days idle; a stage nobody has built in
 #     two weeks re-runs on the next build.
@@ -75,6 +79,14 @@ DEFAULT_UNTIL=336h
 PRUNE_UNIT_DIR="${PRUNE_UNIT_DIR:-/etc/systemd/system}"
 PRUNE_BIN="${PRUNE_BIN:-/usr/local/bin/lifekit-docker-prune.sh}"
 PRUNE_UNTIL="${DOCKER_PRUNE_UNTIL:-${DEFAULT_UNTIL}}"
+# Build-cache ceiling for the nightly prune. dockerd counts only the cache
+# records no image shares (measured: 24.66 GB private under a 25 GB cap while
+# 11.84 GB shared stayed), so the total on disk can sit above it.
+PRUNE_CACHE_CAP="${DOCKER_PRUNE_CACHE_CAP:-25GB}"
+# Named volumes left by crew test runs: no container uses them and no
+# compose project owns them. Matched by name; a volume with a compose project
+# label is never a candidate, whatever its name.
+CREW_VOLUME_RE='^(fs-.*-nuget|nugetcache-.*|nm-trivy-cache)$'
 PRUNE_UNIT=lifekit-docker-prune
 KEEP_LABEL_KEY=lifekit.keep
 KEEP_LABEL="${KEEP_LABEL_KEY}=rollback"
@@ -88,7 +100,7 @@ want_service() {
   cat <<EOF
 # Managed by lifekit-stack scripts/docker-prune-policy.sh — do not hand-edit.
 [Unit]
-Description=Prune Docker images and build cache unused for 14 days, and anonymous volumes
+Description=Prune Docker images and build cache unused for 14 days, and anonymous and crew test volumes
 
 [Service]
 Type=oneshot
@@ -176,6 +188,18 @@ run_prune() {
   docker "${kind}" prune "$@" 2>&1 | sed "s/^/  [${kind}] /"
 }
 
+# Removes the crew test volumes named above that no container uses.
+remove_crew_test_volumes() {
+  local name failed=0
+  while read -r name; do
+    [[ "${name}" =~ ${CREW_VOLUME_RE} ]] || continue
+    echo "docker volume rm ${name}"
+    docker volume rm "${name}" 2>&1 | sed 's/^/  [crew-volume] /' || failed=1
+  done < <(docker volume ls --filter dangling=true \
+    --filter 'label!=com.docker.compose.project' --format '{{.Name}}') || return 1
+  return "${failed}"
+}
+
 prune() {
   local failed=0 bad
   bad="$(unlabelled_rollbacks)"
@@ -186,7 +210,8 @@ prune() {
     run_prune image -af --filter "until=${PRUNE_UNTIL}" --filter "label!=${KEEP_LABEL}" || failed=1
     remove_untagged_kept || failed=1
   fi
-  run_prune builder -af --filter "until=${PRUNE_UNTIL}" || failed=1
+  run_prune builder -af --filter "until=${PRUNE_UNTIL}" --max-used-space "${PRUNE_CACHE_CAP}" || failed=1
+  remove_crew_test_volumes || failed=1
   run_prune volume -f || failed=1
   return "${failed}"
 }
