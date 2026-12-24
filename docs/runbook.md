@@ -5219,6 +5219,26 @@ lifekit-tmp-scratch-sweep.timer` stops the sweep; removing the drop-in, the
 sweep copy and the two unit files (paths printed by `--check`) followed by `sudo systemctl
 daemon-reload` restores the distro defaults.
 
+## Box CPU, swap and disk panels
+
+The Box at a glance dashboard's "CPU, swap and disk" row answers "what is the box doing
+and where did the disk go" without a shell. Each panel reads one series family:
+
+| Panel | Reads | Use |
+| --- | --- | --- |
+| CPU by container | `docker_container_cpu_seconds_total` (container exporter), its 5-minute rate | which container holds the cores; the crew's containers and CI runs show here too |
+| Host CPU busy and load average | `node_cpu_seconds_total`, `node_load1`, `node_load5`, `node_load15` | cores busy beside the load average, from node-exporter's `cpu` and `loadavg` collectors |
+| Pressure stall | `node_pressure_*_seconds_total` | the share of time tasks waited on CPU, memory or disk (the `pressure` collector) |
+| Swap held by containers | `docker_container_memory_swap_bytes` | who sits in swap; the host-wide swap rule is "host swap is over 75% used" |
+| Disk by owner | `disk_owner_bytes` | Docker build cache, images and volumes, each home folder, `/srv`, `/tmp`; written daily by the `disk-owner` section (below) |
+| Disk by group vs budget | `disk_group_bytes` against `lifekit:group_disk_budget_bytes` | each group's share of its disk budget; the "a project is over its disk budget" rule reads the same ratio |
+
+The three node-exporter collectors and the container swap series were dropped from the
+scrape by the 2026-12-07 metrics census because nothing read them, and Prometheus has kept no
+CPU, load or pressure history since. They are scraped again because these panels read them.
+`docs/resource-budget.md` has the budgets and the alerts: memory over budget for 2 hours, disk over
+budget for a day, and "the disk will fill within 14 days" beside the 85% rule.
+
 ## Host textfile gauges
 
 `scripts/host-gauge/lifekit-gauges.sh` is the one collector for the host gauges
@@ -5239,6 +5259,7 @@ series are the ones the alerts and the dashboard already read:
 | `unrouted` | `lifekit_unrouted.prom` | `lifekit_unrouted_last_run_timestamp_seconds`, or `lifekit_unrouted_installed_timestamp_seconds` before a first run | "Daily unrouted check" |
 | `intake-spool` | `lifekit_intake_spool.prom` | `lifekit_intake_spool_oldest_timestamp_seconds`, while a hand-off waits | "Intake door" |
 | `openclaw-audit` | `lifekit_openclaw_audit.prom` | `lifekit_openclaw_audit_critical_count` and `lifekit_openclaw_audit_secrets_unaccepted_count` (scraped; the file carries four more), hourly (skipped while the file is under 55 minutes old) | "OpenClaw audit gauge" |
+| `disk-owner` | `disk_owner.prom` | `disk_owner_bytes{owner}`, `disk_group_bytes{group}`, daily from `lifekit-disk-owner.timer` as root at idle I/O priority (a full run of the collector skips it) | `docs/resource-budget.md` "Disk budgets" |
 
 **Claude quota reading (SCR-225).** The `quota` and `quota-share` sections share one
 `quota-axi --provider claude --full --json` reading per hourly pass, not one per section.
@@ -9393,7 +9414,7 @@ logs/inspect/stats`, `journalctl`, `systemctl status` — at no cost.
 
 **Production test for containers.** A container is production only if its
 compose project label is one of `compose openclaw identity edge reminder-bot finance-sentry
-dashboard backstage basket devclaw xui` **and** its name starts with that project:
+dashboard backstage basket wger learn-mcp devclaw` **and** its name starts with that project:
 
 ```bash
 docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{.Name}}' <container>

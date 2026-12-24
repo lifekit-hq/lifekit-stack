@@ -114,7 +114,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512m
+          memory: 768m
           pids: 512
     networks:
       - default
@@ -128,7 +128,7 @@ services:
     command:
       - --config.file=/etc/prometheus/lifekit/prometheus.yml
       - --storage.tsdb.retention.time=30d
-      - --storage.tsdb.retention.size=5GB
+      - --storage.tsdb.retention.size=8GB
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
@@ -159,10 +159,12 @@ services:
     # Host metrics - the box has none today (2026-09-15: root fs hit 85% used
     # unnoticed, no node_filesystem_* series existed to alert on it). Root fs
     # mounted read-only for filesystem stats only; --collector.disable-defaults
-    # + enabling just `filesystem` and `meminfo` keeps this narrow, matching
-    # container-exporter's narrow-scope shape. `loadavg` and `pressure` (PSI)
-    # went with the metrics census (docs/metrics-census.md): nothing read
-    # them. Loopback-bound, no
+    # + enabling just `filesystem`, `meminfo`, `loadavg`, `pressure` (PSI) and
+    # `cpu` keeps this narrow, matching container-exporter's narrow-scope
+    # shape. The last three went with the metrics census (2026-12-07) because
+    # nothing read them, and the box then had no CPU, load or pressure history
+    # to size anything on; the Box dashboard's CPU, load and pressure panels
+    # read them again. Loopback-bound, no
     # --net=host: the filesystem collector reads its own /proc/self/mountinfo,
     # which does not require host PID/network namespaces.
     image: prom/node-exporter:v1.8.2
@@ -173,6 +175,9 @@ services:
       - --collector.disable-defaults
       - --collector.filesystem
       - --collector.meminfo
+      - --collector.loadavg
+      - --collector.pressure
+      - --collector.cpu
       - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/lib/containers/storage/.+|host/(dev|proc|sys|run))($|/)
       - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$
       # Textfile collector: host timers drop *.prom files here (the gauges
