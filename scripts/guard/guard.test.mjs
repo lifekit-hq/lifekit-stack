@@ -392,6 +392,19 @@ test('compose config adapter: an unwritable temp folder reads as unknown, not as
   } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; }
 });
 
+// Intent: a container the task started itself is stopped with no card. A plain `docker run` container
+// carries no labels, and docker prints `<no value>` for an indexed label of such a container.
+test('docker inspect adapter: a container with no labels has no compose project', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'lkg-docker-'));
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\necho "/scratch|abc123|no|<no value>|<no value>"\n');
+  chmodSync(join(bin, 'docker'), 0o755);
+  const was = process.env.PATH;
+  process.env.PATH = `${bin}:${was}`;
+  try {
+    assert.deepEqual(localDocker.inspect(['scratch']), { scratch: { found: true, restart: 'no', project: '', dir: '' } });
+  } finally { process.env.PATH = was; }
+});
+
 // Intent: the captain chose to split the hook into three files under the K3 cap and have its command
 // name all three. Infinitary keeps each named file in a folder of its own, so a relative import
 // between them would fail there; this runs the hook the way the kept copies run.

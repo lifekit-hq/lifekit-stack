@@ -60,6 +60,9 @@ const LABEL_DIR = 'com.docker.compose.project.working_dir';
 
 const dockerOut = (args) => spawnSync('docker', args, { encoding: 'utf8', timeout: 3000 });
 
+// A container with no labels at all prints `<no value>` for an indexed label, not an empty string.
+const label = (text) => (text == null || text === '<no value>' ? '' : text);
+
 export const localDocker = {
   inspect(names) {
     if (!names.length) return {};
@@ -71,7 +74,7 @@ export const localDocker = {
     const out = {};
     for (const n of names) {
       const hit = lines.find(([name, id]) => name === `/${n}` || id.startsWith(n));
-      out[n] = hit ? { found: true, restart: hit[2], project: hit[3] ?? '', dir: hit[4] ?? '' } : { found: false };
+      out[n] = hit ? { found: true, restart: hit[2], project: label(hit[3]), dir: label(hit[4]) } : { found: false };
     }
     return out;
   },
