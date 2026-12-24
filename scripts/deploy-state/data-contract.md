@@ -10,6 +10,7 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 Reads the last deploy's state file (`/var/lib/lifekit/deploy-state.json`) and the install stamps
 (`/var/lib/lifekit/installed/<component>`), both world-readable, and sends one note per pending
 host step through `/usr/local/libexec/kit-relay` to the Infinitary Inbox. It installs nothing.
+With no state file yet (a host before its first deploy) it sends nothing.
 
 ### Writes
 
