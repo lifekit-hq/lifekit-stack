@@ -3,13 +3,13 @@
 
 Read-only, stdlib only. Prints exactly one line:
 
-    7d to <date> list-USD main N | vps N | workers N | clip N | no-mistakes N | memory N | openclaw N|n/a | total N
+    7d to <date> list-USD workers N | clip N | no-mistakes N | memory N | openclaw N|n/a | total N
 
 The figures are list-price weighting of logged token usage, NOT spend (the
 prices below are public list prices, cache write counted at the input rate x2;
 OpenClaw uses its own table and x1.25). Sources, one per figure:
 
-- main / vps / workers / memory / clip: Claude Code session logs,
+- workers / memory / clip: Claude Code session logs,
   <claude-projects>/<project-dir>/*.jsonl and subagents/*.jsonl, de-duplicated
   by requestId and bucketed by project-dir name. no-mistakes project dirs are
   skipped here (counted from its own database, so nothing is counted twice).
@@ -70,10 +70,6 @@ def usd(model, u, prices=PRICES, write_mult=2.0):
 
 
 def bucket(proj):
-    if proj.startswith("-home-denys-firstmate"):
-        return "main"
-    if proj == "-home-denys-fm-vps":
-        return "vps"
     if "no-mistakes" in proj:
         return None
     if "clip" in proj or "science-shorts" in proj:
@@ -246,8 +242,7 @@ def cost_line(
     total = sum(c.values()) + (oc or 0.0)
     g = lambda k: f"{c.get(k, 0.0):.0f}"  # noqa: E731
     return (
-        f"{days}d to {now.strftime('%Y-%m-%d')} list-USD main {g('main')} | "
-        f"vps {g('vps')} | workers {g('workers')} | clip {g('clip')} | "
+        f"{days}d to {now.strftime('%Y-%m-%d')} list-USD workers {g('workers')} | clip {g('clip')} | "
         f"no-mistakes {g('nm')} | memory {g('memory')} | "
         f"openclaw {'n/a' if oc is None else f'{oc:.0f}'} | total {total:.0f}"
     )

@@ -1495,9 +1495,7 @@ groups:
             The {{ $labels.credential }} sign-in of {{ $labels.home }}
             {{ $labels.slot }} ends in {{ printf "%.1f" $values.B.Value }} days
             (negative: already ended). A Claude `/login` ends on a hard date
-            and using it does not extend it. claude-login and cswap-slot: sign
-            in again as that user (`claude auth login`), and for the admin
-            account run `cswap add` after. infinitary-login: sign in to that
+            and using it does not extend it. infinitary-login: sign in to that
             account again in Infinitary's settings. claude-code-login: the
             gateway's Claude Code fell back from the setup token; fix the token
             instead of signing in. docs/secrets-runbook.md, "Credential expiry".

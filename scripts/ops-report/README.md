@@ -13,6 +13,5 @@ python3 -I scripts/ops-report/jobs.py --days 7 --min-usd 2
 
 Flags: `--days`, `--min-usd` (rows below it fold into `<consumer>,other(<min)`), `--no-openclaw`
 (skip the gateway-container scan), `--claude-projects`, `--clip-data`, `--nm-db`. Figures are
-list-price weighting, not spend. Output is one `jobs[N]{consumer,job,runs,usd,per_run}` table,
-a `cold_cache` overlay (cache writes after more than an hour idle) and a total; it carries job
+list-price weighting, not spend. Output is one `jobs[N]{consumer,job,runs,usd,per_run}` table and a total; it carries job
 names and dollar figures only, never message text, tokens or chat ids. It is not scheduled.

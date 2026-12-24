@@ -5,15 +5,7 @@
 # row fails here. `awaiting` (reason, remove_by) holds an actor whose table has not
 # landed yet: the gate prints it on every run, flags it once expired, and says when
 # the table is in place and the entry can go.
-actors:
-  # Firstmate workers (crewmates). Their definition is the firstmate home config:
-  # config/brief-include.md, the brief section every worker gets, generated from the
-  # operator-private fleet-policy repository.
-  - actor: firstmate-worker
-    repo: dsdevq/fleet-policy
-    path: data-contract.md
-  # devclaw sessions. Their definition is devclaw's project row
-  # (devclaw/project_registry.py, the `projects` table).
-  - actor: devclaw-session
-    repo: lifekit-hq/devclaw
-    path: devclaw/data-contract.md
+# No external actor is registered: the firstmate workers and devclaw sessions that
+# filled this list are retired. An entry goes here with its repo, ref and path once
+# another repository defines an actor this repo's gate must check.
+actors: []

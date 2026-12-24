@@ -3,17 +3,8 @@
 
 Issue 1011 (parent 1009): the admin account's Claude `/login` runs firstmate
 and every worker and ends on a hard 30-day date that nothing watched. Neither
-`claude auth status --json` nor `cswap list --json` prints a token, and both
-print the sign-in end (`loginExpiresAt`, the earlier of a login's two end
+`claude auth status --json` prints no token, and it prints the sign-in end (`loginExpiresAt`, the earlier of a login's two end
 dates). This exporter reads exactly that field and nothing else:
-
-- `claude auth status --json`, run as each declared Claude home's user
-  (`--home NAME[:USER]`, repeatable) -> credential="claude-login", home=NAME,
-  slot="".
-- `cswap list --json`, run as `--cswap-user` -> credential="cswap-slot",
-  home=<that user>, slot=<number>. A slot cswap holds out of rotation
-  (`disabled`) keeps no date, so it is skipped; one that is enabled but shows no
-  date is "unknown".
 
 - `--infinitary USER`: Infinitary keeps each Claude account it is signed in to
   in a Claude Code folder of its own, `~USER/.claude-infinitary-<account>`. Each
@@ -44,7 +35,7 @@ credential value is read: only the status fields are parsed, and nothing the
 commands print is logged.
 
 Runs as root (a unit from scripts/credential-expiry), dropping to each user
-with `setpriv` to run that user's own `claude` and `cswap`; as any other user it
+with `setpriv` to run that user's own `claude`; as any other user it
 can only run its own homes. Stdlib only. Installed by
 scripts/host-gauge/install-host-gauges.sh as lifekit-credential-expiry.timer
 (docs/secrets-runbook.md "Credential expiry").
@@ -70,8 +61,6 @@ RETRY_SLEEP_S = 5
 EXPIRY = "lifekit_credential_expiry_timestamp_seconds"
 KNOWN = "lifekit_credential_expiry_known"
 SOURCE_UP = "lifekit_credential_source_up"
-CLAUDE_LOGIN = "claude-login"
-CSWAP_SLOT = "cswap-slot"
 INFINITARY_LOGIN = "infinitary-login"
 INFINITARY_PREFIX = ".claude-infinitary-"
 INFINITARY_SOURCE = "infinitary-auth-status"
@@ -164,19 +153,6 @@ def run_json(user: str, cmd: list[str], setpriv: str):
     return None
 
 
-def claude_login_samples(home: str, status: dict | None) -> list[Sample]:
-    """One home's `claude auth status` reply -> samples; None = source down."""
-    source = {"source": "claude-auth-status", "home": home}
-    if status is None:
-        return [(SOURCE_UP, source, 0)]
-    labels = {"credential": CLAUDE_LOGIN, "home": home, "slot": ""}
-    out: list[Sample] = [(SOURCE_UP, source, 1)]
-    expires = epoch_seconds(status.get("loginExpiresAt"))
-    if expires is None:
-        return [*out, (KNOWN, labels, 0)]
-    return [*out, (EXPIRY, labels, expires), (KNOWN, labels, 1)]
-
-
 def infinitary_samples(user: str, statuses: dict[str, dict | None]) -> list[Sample]:
     """Each Infinitary account folder's `claude auth status` reply -> samples.
 
@@ -197,28 +173,6 @@ def infinitary_samples(user: str, statuses: dict[str, dict | None]) -> list[Samp
             out.append((KNOWN, labels, 0))
         else:
             out += [(EXPIRY, labels, expires), (KNOWN, labels, 1)]
-    return out
-
-
-def cswap_samples(user: str, listing: dict | None) -> list[Sample]:
-    """`cswap list --json` -> one set of samples per slot; None = source down."""
-    source = {"source": "cswap-list", "home": user}
-    accounts = listing.get("accounts") if isinstance(listing, dict) else None
-    if not isinstance(accounts, list):
-        return [(SOURCE_UP, source, 0)]
-    out: list[Sample] = [(SOURCE_UP, source, 1)]
-    for account in accounts:
-        if not isinstance(account, dict):
-            continue
-        number = account.get("number")
-        if isinstance(number, bool) or not isinstance(number, int):
-            return [(SOURCE_UP, source, 0)]
-        labels = {"credential": CSWAP_SLOT, "home": user, "slot": str(number)}
-        expires = epoch_seconds(account.get("loginExpiresAt"))
-        if expires is not None:
-            out += [(EXPIRY, labels, expires), (KNOWN, labels, 1)]
-        elif account.get("disabled") is not True:
-            out.append((KNOWN, labels, 0))
     return out
 
 
@@ -305,20 +259,11 @@ def write_atomic(path: Path, text: str) -> None:
 
 
 def collect(
-    homes: list[str],
-    cswap_user: str | None,
     setpriv: str,
     fixed_dates: Path | None = None,
     infinitary_user: str | None = None,
 ) -> list[Sample]:
     samples: list[Sample] = []
-    for spec in homes:
-        name, _, user = spec.partition(":")
-        status = run_json(user or name, ["claude", "auth", "status", "--json"], setpriv)
-        samples += claude_login_samples(name, status)
-    if cswap_user:
-        listing = run_json(cswap_user, ["cswap", "list", "--json"], setpriv)
-        samples += cswap_samples(cswap_user, listing)
     if infinitary_user:
         samples += infinitary_samples(
             infinitary_user,
@@ -348,16 +293,6 @@ def main(argv: list[str] | None = None) -> int:
         "--textfile", required=True, help="node-exporter textfile directory"
     )
     parser.add_argument(
-        "--home",
-        action="append",
-        default=[],
-        metavar="NAME[:USER]",
-        help="a Claude home to date, run as USER (default NAME); repeatable",
-    )
-    parser.add_argument(
-        "--cswap-user", help="the account whose cswap slots to date (none: skip)"
-    )
-    parser.add_argument(
         "--infinitary",
         metavar="USER",
         help="the account whose Infinitary Claude sign-ins to date (none: skip)",
@@ -369,9 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--setpriv", default=os.environ.get("SETPRIV", "setpriv"))
     args = parser.parse_args(argv)
-    samples = collect(
-        args.home, args.cswap_user, args.setpriv, args.fixed_dates, args.infinitary
-    )
+    samples = collect(args.setpriv, args.fixed_dates, args.infinitary)
     write_atomic(Path(args.textfile) / PROM_NAME, render_prom(samples))
     healthy = all(v for n, _, v in samples if n == SOURCE_UP) and all(
         v for n, _, v in samples if n == KNOWN

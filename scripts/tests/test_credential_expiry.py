@@ -1,13 +1,13 @@
 """Issues 1011 and 1012: the host credential-expiry gauge and its Grafana rules.
 
-credential_expiry.py runs against fake `claude` and `cswap` binaries that print
+credential_expiry.py runs against a fake `claude` binary that prints
 canned status JSON, a token-shaped value included, to prove that only the end
 dates are read and nothing the commands print is exported or logged. The rules
 are evaluated by promtool over the exporter's own textfile output: a login 6
 days out fires, 8 days out does not, and a source that did not answer is
 "unknown" (its own rule fires), never "fine". Issue 1012 adds credentials no
 command can date: their end date is declared in the repo
-(`fixed-dates.json`), exported beside the logins and Infinitary's own sign-ins, and the setup-token rule
+(`fixed-dates.json`), exported beside Infinitary's own sign-ins, and the setup-token rule
 fires 30 days ahead (29 days out fires, 31 does not).
 """
 
@@ -64,22 +64,6 @@ def status(epoch: float | None) -> dict:
     }
 
 
-def listing(*slots: tuple[int, float | None, bool]) -> dict:
-    return {
-        "activeAccountNumber": 1,
-        "accounts": [
-            {
-                "number": n,
-                "active": n == 1,
-                "disabled": disabled,
-                "loginExpiresAt": None if end is None else iso(end),
-                "accessToken": SECRET,
-            }
-            for n, end, disabled in slots
-        ],
-    }
-
-
 def lines(samples) -> list[str]:
     return [
         line
@@ -97,77 +81,6 @@ def series(samples) -> list[tuple[str, float]]:
 
 
 # ── the exporter ──────────────────────────────────────────────────────────────
-
-
-def test_a_login_end_date_is_exported_with_its_labels():
-    end = AT + 6 * DAY_S
-    samples = ce.claude_login_samples("denys", status(end))
-    assert (
-        f'lifekit_credential_expiry_timestamp_seconds{{credential="claude-login",home="denys",slot=""}} {end}'
-        in lines(samples)
-    )
-    assert (
-        'lifekit_credential_expiry_known{credential="claude-login",home="denys",slot=""} 1'
-        in lines(samples)
-    )
-    assert (
-        'lifekit_credential_source_up{source="claude-auth-status",home="denys"} 1'
-        in lines(samples)
-    )
-
-
-def test_cswap_slots_are_dated_per_slot_and_a_disabled_slot_without_a_date_is_skipped():
-    end = AT + 10 * DAY_S
-    samples = ce.cswap_samples(
-        "denys",
-        listing(
-            (1, end, False), (3, None, True), (4, end + DAY_S, True), (5, None, False)
-        ),
-    )
-    text = "\n".join(lines(samples))
-    assert f'credential="cswap-slot",home="denys",slot="1"}} {end}' in text
-    # A disabled slot that still shows a date is watched too (a stale one is seen).
-    assert f'credential="cswap-slot",home="denys",slot="4"}} {end + DAY_S}' in text
-    # Disabled, no date: cswap keeps none, nothing to watch.
-    assert 'slot="3"' not in text
-    # Enabled, no date: unknown.
-    assert (
-        'lifekit_credential_expiry_known{credential="cswap-slot",home="denys",slot="5"} 0'
-        in text
-    )
-    assert (
-        'expiry_timestamp_seconds{credential="cswap-slot",home="denys",slot="5"}'
-        not in text
-    )
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [None, {"loggedIn": False}, {"loginExpiresAt": "soon"}, {"loginExpiresAt": ""}],
-)
-def test_a_home_with_no_readable_date_is_unknown_never_a_date(reply):
-    text = "\n".join(lines(ce.claude_login_samples("fmcrew", reply)))
-    assert "expiry_timestamp_seconds" not in text
-    if reply is None:
-        assert (
-            'lifekit_credential_source_up{source="claude-auth-status",home="fmcrew"} 0'
-            in text
-        )
-    else:
-        assert (
-            'lifekit_credential_expiry_known{credential="claude-login",home="fmcrew",slot=""} 0'
-            in text
-        )
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [None, {}, {"accounts": "none"}, {"accounts": [{"loginExpiresAt": iso(AT)}]}],
-)
-def test_an_unreadable_cswap_listing_is_unknown_never_empty(reply):
-    text = "\n".join(lines(ce.cswap_samples("denys", reply)))
-    assert 'lifekit_credential_source_up{source="cswap-list",home="denys"} 0' in text
-    assert "expiry" not in text
 
 
 # ── Infinitary's own Claude sign-ins ──────────────────────────────────────────
@@ -220,7 +133,7 @@ def test_each_infinitary_account_folder_is_dated_from_its_own_status(
             "0badf00d": json.dumps(status(None)),
         },
     )
-    text = "\n".join(lines(ce.collect([], None, "setpriv", infinitary_user="denys")))
+    text = "\n".join(lines(ce.collect("setpriv", infinitary_user="denys")))
     assert (
         'lifekit_credential_expiry_timestamp_seconds{credential="infinitary-login",'
         'home="denys",slot="4a1c096b"} 1799924969.552'
@@ -236,7 +149,7 @@ def test_each_infinitary_account_folder_is_dated_from_its_own_status(
 
 def test_an_infinitary_folder_that_does_not_answer_is_down(tmp_path, monkeypatch):
     infinitary_home(tmp_path, monkeypatch, {"4a1c096b": "not json"})
-    samples = ce.collect([], None, "setpriv", infinitary_user="denys")
+    samples = ce.collect("setpriv", infinitary_user="denys")
     assert lines(samples) == [
         'lifekit_credential_source_up{source="infinitary-auth-status",home="denys/4a1c096b"} 0'
     ]
@@ -245,38 +158,17 @@ def test_an_infinitary_folder_that_does_not_answer_is_down(tmp_path, monkeypatch
 
 def test_no_infinitary_folder_at_all_is_down_not_silently_absent(tmp_path, monkeypatch):
     infinitary_home(tmp_path, monkeypatch, {})
-    samples = ce.collect([], None, "setpriv", infinitary_user="denys")
+    samples = ce.collect("setpriv", infinitary_user="denys")
     assert lines(samples) == [
         'lifekit_credential_source_up{source="infinitary-auth-status",home="denys"} 0'
     ]
 
 
-def fake_binaries(tmp_path: Path, claude_out: str, cswap_out: str) -> None:
-    for name, out in (("claude", claude_out), ("cswap", cswap_out)):
-        path = tmp_path / name
-        path.write_text(f"#!/bin/sh\ncat <<'JSON'\n{out}\nJSON\nexit 1\n")
-        path.chmod(path.stat().st_mode | stat.S_IXUSR)
-
-
-def run_main(tmp_path, monkeypatch, capsys, claude_out, cswap_out, *extra):
-    fake_binaries(tmp_path, claude_out, cswap_out)
-    monkeypatch.setattr(
-        ce, "as_user", lambda user, cmd, setpriv: [str(tmp_path / cmd[0]), *cmd[1:]]
-    )
-    monkeypatch.setattr(ce, "RETRY_SLEEP_S", 0)
+def run_main(tmp_path, monkeypatch, capsys, ends, *extra):
+    infinitary_home(tmp_path, monkeypatch, ends)
     textfile = tmp_path / "textfile"
     textfile.mkdir()
-    code = ce.main(
-        [
-            "--textfile",
-            str(textfile),
-            "--home",
-            "denys",
-            "--cswap-user",
-            "denys",
-            *extra,
-        ]
-    )
+    code = ce.main(["--textfile", str(textfile), "--infinitary", "denys", *extra])
     captured = capsys.readouterr()
     return code, (textfile / "credential_expiry.prom").read_text(), captured
 
@@ -284,13 +176,8 @@ def run_main(tmp_path, monkeypatch, capsys, claude_out, cswap_out, *extra):
 def test_the_pass_exports_dates_and_no_token(tmp_path, monkeypatch, capsys):
     end = AT + 8 * DAY_S
     code, prom, captured = run_main(
-        tmp_path,
-        monkeypatch,
-        capsys,
-        json.dumps(status(end)),
-        json.dumps(listing((1, end, False))),
+        tmp_path, monkeypatch, capsys, {"4a1c096b": json.dumps(status(end))}
     )
-    # The fake commands exit 1 like a signed-out `claude auth status`: the JSON still counts.
     assert code == 0
     assert str(end) in prom
     assert SECRET not in prom + captured.out + captured.err
@@ -301,11 +188,10 @@ def test_a_source_that_does_not_answer_fails_the_pass_and_says_unknown(
     tmp_path, monkeypatch, capsys
 ):
     code, prom, captured = run_main(
-        tmp_path, monkeypatch, capsys, "not json at all " + SECRET, ""
+        tmp_path, monkeypatch, capsys, {"4a1c096b": "not json at all " + SECRET}
     )
     assert code == 1
-    assert 'source_up{source="claude-auth-status",home="denys"} 0' in prom
-    assert 'source_up{source="cswap-list",home="denys"} 0' in prom
+    assert 'source_up{source="infinitary-auth-status",home="denys/4a1c096b"} 0' in prom
     assert "expiry_timestamp_seconds{" not in prom
     assert SECRET not in prom + captured.out + captured.err
 
@@ -318,10 +204,10 @@ def test_another_user_is_unreachable_without_root_and_reads_unknown(monkeypatch)
 
 def test_as_root_each_account_runs_in_a_clean_environment(monkeypatch):
     monkeypatch.setattr(os, "geteuid", lambda: 0)
-    argv = ce.as_user("nobody", ["cswap", "list", "--json"], "setpriv")
+    argv = ce.as_user("nobody", ["claude", "auth", "status", "--json"], "setpriv")
     assert argv[0] == "setpriv" and "--init-groups" in argv
     assert argv[argv.index("env") + 1] == "-i"
-    assert argv[-3:] == ["cswap", "list", "--json"]
+    assert argv[-4:] == ["claude", "auth", "status", "--json"]
     assert not any("TOKEN" in a for a in argv)
 
 
@@ -356,21 +242,9 @@ def test_the_unit_runs_the_root_owned_copy_and_no_longer_dates_the_admin_login(
     # The installed copy is the repo's declaration.
     args[args.index("--fixed-dates") + 1] = str(FIXED)
     assert args[args.index("--infinitary") + 1] == "denys"
-    monkeypatch.setattr(ce, "infinitary_folders", lambda user: {"4a1c096b": "/unread"})
-    fake_binaries(
-        tmp_path,
-        json.dumps(status(AT + 8 * DAY_S)),
-        json.dumps(listing((1, AT + 8 * DAY_S, False))),
+    infinitary_home(
+        tmp_path, monkeypatch, {"4a1c096b": json.dumps(status(AT + 8 * DAY_S))}
     )
-    monkeypatch.setattr(
-        ce,
-        "as_user",
-        lambda user, cmd, setpriv: [
-            str(tmp_path / part) if part in ("claude", "cswap") else part
-            for part in (["env", *cmd] if "=" in cmd[0] else cmd)
-        ],
-    )
-    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     (tmp_path / "textfile").mkdir()
     assert ce.main(args) == 0
     prom = (tmp_path / "textfile" / "credential_expiry.prom").read_text()
@@ -378,10 +252,7 @@ def test_the_unit_runs_the_root_owned_copy_and_no_longer_dates_the_admin_login(
     # have no `claude` on the host, so declaring them failed every pass.
     # SCR-225: the admin login and its claude-swap slots are retired from the watch.
     assert "--home" not in argv and "--cswap-user" not in argv
-    assert 'credential="claude-login"' not in prom
-    assert 'credential="cswap-slot"' not in prom
     assert 'home="lifekit"' not in prom and 'home="fmcrew"' not in prom
-    assert 'source="cswap-list"' not in prom
     assert (
         'lifekit_credential_source_up{source="fixed-dates",home="declared"} 1' in prom
     )
@@ -436,7 +307,7 @@ def test_the_unit_grants_on_disk_only_the_textfile_directory():
     assert granted == {TEXTFILE_DIR}
 
 
-def test_the_admin_login_and_its_cswap_slots_are_not_watched():
+def test_the_unit_names_no_admin_home_login_and_no_cswap_listing():
     # Issue SCR-225: the admin login is retired and the quota gauge reads the setup
     # token, so the expiry unit names no admin home login and no cswap listing.
     exec_start = unit_model()["ExecStart"][0]
@@ -455,8 +326,8 @@ def test_the_admin_login_and_its_cswap_slots_are_not_watched():
     ],
 )
 def test_logins_and_what_the_commands_run_from_stay_read_only(path):
-    # Read-only, not hidden: cswap's venv and Claude Code's versions are bound
-    # back over the tmpfs, and no login can be rotated from a pass.
+    # Read-only, not hidden: Claude Code's versions are bound back over the tmpfs,
+    # and no login can be rotated from a pass.
     assert lands_on(path) == "ro"
 
 
@@ -469,7 +340,8 @@ def test_the_prom_replaces_the_old_one_readable_by_node_exporter_whatever_the_um
     old = os.umask(0o077)
     try:
         ce.write_atomic(
-            prom, ce.render_prom(ce.claude_login_samples("denys", status(AT)))
+            prom,
+            ce.render_prom(ce.infinitary_samples("denys", {"4a1c096b": status(AT)})),
         )
     finally:
         os.umask(old)
@@ -509,9 +381,9 @@ def fires(rule: dict, samples, op: str, limit: float) -> bool:
 
 
 def host_samples(days: float, other_days: float = 30):
-    return ce.claude_login_samples(
-        "denys", status(AT + days * DAY_S)
-    ) + ce.claude_login_samples("lifekit", status(AT + other_days * DAY_S))
+    return ce.infinitary_samples(
+        "denys", {"4a1c096b": status(AT + days * DAY_S)}
+    ) + ce.infinitary_samples("lifekit", {"0badf00d": status(AT + other_days * DAY_S)})
 
 
 @pytest.mark.parametrize(("days", "expect"), [(6, True), (8, False), (-1, True)])
@@ -519,32 +391,13 @@ def test_a_login_inside_seven_days_fires_and_one_outside_does_not(days, expect):
     assert fires(EXPIRING, host_samples(days), "<", 7) is expect
 
 
-def test_a_cswap_slot_inside_seven_days_fires_even_when_the_login_is_fine():
-    samples = host_samples(30) + ce.cswap_samples(
-        "denys", listing((1, AT + 30 * DAY_S, False), (4, AT + 6 * DAY_S, True))
-    )
-    assert fires(EXPIRING, samples, "<", 7) is True
-
-
 @pytest.mark.parametrize(
     ("samples", "expect"),
     [
-        (ce.claude_login_samples("denys", status(AT + 30 * DAY_S)), False),
-        (ce.claude_login_samples("denys", None), True),
-        (ce.claude_login_samples("denys", status(None)), True),
-        (ce.cswap_samples("denys", None), True),
-        (
-            ce.cswap_samples(
-                "denys", listing((1, AT + 30 * DAY_S, False), (5, None, False))
-            ),
-            True,
-        ),
-        (
-            ce.cswap_samples(
-                "denys", listing((1, AT + 30 * DAY_S, False), (3, None, True))
-            ),
-            False,
-        ),
+        (ce.infinitary_samples("denys", {"4a1c096b": status(AT + 30 * DAY_S)}), False),
+        (ce.infinitary_samples("denys", {"4a1c096b": None}), True),
+        (ce.infinitary_samples("denys", {"4a1c096b": status(None)}), True),
+        (ce.infinitary_samples("denys", {}), True),
     ],
 )
 def test_a_missing_or_unreadable_source_is_unknown_never_fine(samples, expect):
@@ -552,7 +405,7 @@ def test_a_missing_or_unreadable_source_is_unknown_never_fine(samples, expect):
 
 
 def test_an_unreadable_source_does_not_fire_the_expiring_rule_so_the_unknown_rule_must():
-    samples = ce.claude_login_samples("denys", None)
+    samples = ce.infinitary_samples("denys", {"4a1c096b": None})
     assert fires(EXPIRING, samples, "<", 7) is False
     assert fires(UNKNOWN, samples, ">", 0) is True
 
@@ -649,8 +502,7 @@ def test_the_setup_token_rule_fires_29_days_out_and_not_31(
         tmp_path,
         monkeypatch,
         capsys,
-        json.dumps(status(AT + 60 * DAY_S)),
-        json.dumps(listing((1, AT + 60 * DAY_S, False))),
+        {"4a1c096b": json.dumps(status(AT + 60 * DAY_S))},
         "--fixed-dates",
         str(declared_file),
     )

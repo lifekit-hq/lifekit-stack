@@ -22,7 +22,7 @@ SPEC.loader.exec_module(consumers)
 
 NOW = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
 LINE_RE = re.compile(
-    r"^7d to 2026-11-01 list-USD main \d+ \| vps \d+ \| workers \d+ \| clip \d+ "
+    r"^7d to 2026-11-01 list-USD workers \d+ \| clip \d+ "
     r"\| no-mistakes \d+ \| memory \d+ \| openclaw (\d+|n/a) \| total \d+$"
 )
 
@@ -66,23 +66,21 @@ class ConsumersTests(unittest.TestCase):
 
     def test_bucketing_and_dedupe(self):
         # sonnet output = $10/M, so 1M tokens = 10
-        self.write("-home-denys-firstmate", "a.jsonl", [entry("r1"), entry("r1")])
-        self.write("-home-denys-fm-vps", "a.jsonl", [entry("r2")])
-        self.write("x-lifekit-stack-1", "a.jsonl", [entry("r3")])
+        self.write("x-lifekit-stack-1", "a.jsonl", [entry("r1"), entry("r1")])
         self.write("-home-denys-memory", "a.jsonl", [entry("r4")])
         self.write("-home-denys-no-mistakes-x", "a.jsonl", [entry("r5")])
         line = self.line()
         self.assertRegex(line, LINE_RE)
-        self.assertIn("main 10 | vps 10 | workers 10 | clip 0", line)
-        self.assertIn("no-mistakes 0 | memory 10 | openclaw n/a | total 40", line)
+        self.assertIn("workers 10 | clip 0", line)
+        self.assertIn("no-mistakes 0 | memory 10 | openclaw n/a | total 20", line)
 
     def test_subagent_logs_and_window(self):
-        sub = self.proj / "-home-denys-firstmate" / "s" / "subagents"
+        sub = self.proj / "x-lifekit-stack-1" / "s" / "subagents"
         sub.mkdir(parents=True)
         (sub / "b.jsonl").write_text(
             entry("r1") + "\n" + entry("old", ts="2026-01-01T00:00:00+00:00") + "\n"
         )
-        self.assertIn("main 10 |", self.line())
+        self.assertIn("workers 10 |", self.line())
 
     def test_clip_pipeline_skips_judge_duplicates(self):
         for rel, cost in (("a/run.json", 5), ("_judge/render/run.json", 99)):

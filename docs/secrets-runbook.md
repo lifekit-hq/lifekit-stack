@@ -164,13 +164,14 @@ purge finished 2026-09-29. Not rotated - accepted as debt by the captain
 compromise or at the first scheduled key rotation (the gateway age key
 yearly review above, first 2027-09-19).
 
-## One-time cutover on lifekit-vps (in this order)
+## One-time cutover on lifekit-vps (done; in this order)
 
 1. `sudo bash scripts/secrets/init-gateway-key.sh` on the box; put the
    printed recipient into `.sops.yaml` (gateway rule).
-2. `scripts/secrets/import-legacy-env.sh /srv/openclaw/config/.env` as the
-   admin account (captain key): writes the two `.sops` files, prints key
-   names only. Compare the names with the inventory, commit, PR, merge.
+2. The one-time split of the legacy plaintext env into the two `.sops` files
+   ran as the admin account (captain key) and its script is removed; the
+   history before that removal holds it. The names were compared with the
+   inventory. Nothing repeats it: the two `.sops` files are the source.
 3. `sudo bash scripts/secrets/render-stack-env.sh` (`/srv/lifekit-secrets/stack.env`).
 4. The merge deploys: `up -d` recreates the gateway with the mounts, the
    platform patch adds the `sops` provider and the enabled accounts' `botToken` refs after
@@ -483,9 +484,8 @@ textfile directory (both installed by `scripts/host-gauge/install-host-gauges.sh
 
 - `lifekit-credential-expiry.timer` runs
   `scripts/credential-expiry/credential_expiry.py` as root and writes
-  `credential_expiry.prom`: the host's sign-ins and the declared dates. It becomes
-  each declared account with `setpriv` to run that account's own `claude` or
-  `cswap`.
+  `credential_expiry.prom`: Infinitary's sign-ins and the declared dates. It
+  becomes the admin account with `setpriv` to run that account's own `claude`.
 - `lifekit-claude-auth-expiry.timer` runs
   `scripts/openclaw-auth/claude_auth_expiry.py` and writes
   `claude_auth_expiry.prom`: the OpenClaw gateway's credentials and the refresh
@@ -506,7 +506,7 @@ No command in the list prints or keeps a token.
 | Series | Labels | Meaning |
 | --- | --- | --- |
 | `lifekit_credential_expiry_timestamp_seconds` | `credential`, `home`, `slot` | When the credential ends |
-| `lifekit_credential_expiry_known` | the same, host file only | 1 a date was read, 0 not (signed out, a token with no login end, an enabled slot without a date) |
+| `lifekit_credential_expiry_known` | the same, host file only | 1 a date was read, 0 not (signed out, a token with no login end) |
 | `lifekit_credential_refresh_ok` | the same | 1 Google issued an access token for the grant, 0 it refused it (`invalid_grant` or a refused OAuth client) |
 | `lifekit_credential_source_up` | `source`, `home` | 1 the source answered, 0 not (missing binary, unreadable home, stopped container, no verdict from Google) |
 
@@ -515,19 +515,17 @@ container that already holds the grant: one refresh-token request to Google's
 token endpoint, whose access token is dropped unread. Nothing is written back,
 and only the verdict leaves the container.
 
-The declared homes are the `--home` arguments in
-`scripts/credential-expiry/lifekit-credential-expiry.service`: only `denys`,
-which is also the cswap and Infinitary user. The gateway's `lifekit` and the
-workers' `fmcrew` have no `claude` binary on this host, so they are not declared:
-a home whose command can never answer would fail every pass (issue 1021). A new
-account is a reviewed edit there.
+The host unit names one account, `--infinitary denys` in
+`scripts/credential-expiry/lifekit-credential-expiry.service`, and the declared
+dates file. The admin account's own Claude login and its claude-swap slots are not
+read (SCR-225), so no `cswap` command runs and no other home is declared: a home
+whose command can never answer would fail every pass (issue 1021). A new account
+is a reviewed edit there.
 
 **The rules**, all `warning`:
 
 - `credential-expiring`: a dated sign-in less than 7 days away (negative: already
-  ended). Renew a Claude login as its user with `claude auth login` (`/login`);
-  for the admin account run `cswap add` after. Renew an Infinitary sign-in in
-  Infinitary.
+  ended). Renew an Infinitary sign-in in Infinitary.
 - `setup-token-expiring`: a `setup-token` or `openclaw-profile` less than 30 days
   away, so a renewal PR cycle fits. Renewing one is not `claude auth login`: for
   the gateway's token see "Claude service token"; an OpenClaw profile is renewed
@@ -611,8 +609,8 @@ inputs (`scripts/bootstrap-vps.sh` header).
 
 **Dry run, 2026-09-19.** Exercised in a scratch clone with scratch keys
 (nothing on the host, no production value): `init`-equivalent keygen,
-`.sops.yaml` with the scratch recipients, `import-legacy-env.sh` on a
-synthetic legacy env, `pytest scripts/tests/test_secrets.py` green against
+`.sops.yaml` with the scratch recipients, the one-time split (since removed)
+on a synthetic legacy env, `pytest scripts/tests/test_secrets.py` green against
 those files, `render-stack-env.sh` into a scratch `LIFEKIT_SECRETS_DIR`
 (`PARKED_*` absent from the output), and the resolver answering the exact
 five ids the platform patch carries with the scratch gateway key.

@@ -1660,8 +1660,6 @@ it never touches, in the words of the vault's `## Data flow` table (store, path,
 | OpenClaw agent `<id>` | `defaults/agents/<id>/data-contract.md`, section `## <id>` |
 | Cron row of `scripts/cron/manifest.yaml` | `scripts/cron/data-contract.md`, section `## <name>` |
 | Host unit `scripts/<dir>/<unit>.service` | `scripts/<dir>/data-contract.md`, section `## <unit>.service` |
-| Firstmate worker (defined by the firstmate home config, `config/brief-include.md`) | `data-contract.md` in dsdevq/fleet-policy, section `## firstmate-worker` |
-| devclaw session (defined by devclaw's project row, `devclaw/project_registry.py`) | `devclaw/data-contract.md` in lifekit-hq/devclaw, section `## devclaw-session` |
 
 A section holds up to three tables: `### Reads` and `### Never touches` (Store, Path, Format)
 and `### Writes` (Store, Path, Format, Writer: the script or tool that does the write, blank for
@@ -1670,11 +1668,12 @@ under `### Pending writes` (the Writes columns plus Reason, which names the foll
 gate prints it as a `pending:` note and counts it as no write anywhere else, so it unlocks no
 read-write mount, covers no cron row's real write and is never a smoke's allowed path. A cron
 row's pending write must be its agent's pending write too. A cron row writes as its agent; a row the manifest gives no agent
-names one in a `Runs as: <agent>` line. Firstmate workers and devclaw sessions are defined in
-their own repos and carry their contracts there: `scripts/lint/external-contracts.yaml` names
-each one's repository, ref (default `main`) and path, and the gate reads the file from there and
-checks it with the same vocabulary, never-touches and pending rules (the mount, unit, cron and
-tool rules are this repo's mechanisms and do not apply). While an actor's table has not landed,
+names one in a `Runs as: <agent>` line. An actor defined in another repository carries its contract there:
+`scripts/lint/external-contracts.yaml` names each one's repository, ref (default `main`) and
+path, and the gate reads the file from there and checks it with the same vocabulary,
+never-touches and pending rules (the mount, unit, cron and tool rules are this repo's
+mechanisms and do not apply). The list is empty: the firstmate workers and devclaw sessions it
+held are retired. While an actor's table has not landed,
 its row carries `awaiting` (a reason and a `remove_by` date): the gate prints it on every run,
 flags it once expired, and says when the table is in place and the entry can go. Before landing
 a table in its repo, check it from a lifekit-stack checkout with
@@ -2337,8 +2336,7 @@ The dashboard can queue a `proposal:` or `task:` note for firstmate while Claude
 exhausted (Kit shares that login, so its relay cannot run then). It is a second authorized
 key on the same root-owned forced command, not a second script. A note or `receipts` that
 names a home is refused (exit 64), which includes lifekit-dashboard's older
-answer-a-decision path ([`decision-contract.md`](./decision-contract.md), "Answering a
-decision").
+answer-a-decision path (the retired decision contract's `POST /decision`).
 
 - **Key:** `/srv/lifekit-secrets/dashboard-relay/` (`id_ed25519`, pinned `known_hosts`,
   `ssh_config`, the same shape as `kit-relay/`), mounted read-only into the dashboard
@@ -9411,7 +9409,7 @@ the rule, labels, what was done and the verification result:
 | `notify-relay-cannot-deliver` (critical) | `docker logs compose-notify-relay-1 --tail 100` | Repairing the Telegram bot setup | At once: R4 (the owner's incident path is down) |
 | `openclaw-run-failed` (critical) | `docker exec openclaw-openclaw-gateway-1 openclaw cron list --all`, `cron runs <id> --limit 5`, `tasks list --status failed`. Timeouts and "receipt authority unavailable" are transient: log-only (the next scheduled run is the retry). An MCP-start failure (error `Claude Code started without the OpenClaw MCP server`): re-run that job once, `cron run <id> --wait --wait-timeout 10m`, only when the failed run is the job's latest and no re-run of it was made yet; verify the re-run ended ok in `cron runs <id> --limit 2` ("MCP-start failures" below). A config or code cause: ISSUE | A gateway restart; any other manual re-run of a job that announces to the owner | The same job fails 3 in a row, or one error class 3 or more times in 7 days: ISSUE and report. An auth-class error: report |
 | `claude-code-off-setup-token` (warning) | `docker exec openclaw-openclaw-gateway-1 claude auth status --json` (authMethod, no token value) and the wrapper's "setup token unavailable" line in the gateway log (`docs/secrets-runbook.md`, "Claude service token") | Fixing the SOPS mount, the gateway age key or the value, then a gateway restart | First firing |
-| `credential-expiring` (warning) | The labels say which sign-in; read its date with `claude auth status --json \| jq .loginExpiresAt` as the named home's user (for `infinitary-login` with `CLAUDE_CONFIG_DIR` set to the account folder), or `cswap list --json \| jq '.accounts[] \| {number, loginExpiresAt}'` (dates, no token; `docs/secrets-runbook.md`, "Credential expiry") | Nothing: renewing a sign-in is the owner's | First firing: the admin login runs firstmate and every worker, so an owner report at once; an already ended one: R4 |
+| `credential-expiring` (warning) | The labels say which sign-in; read its date with `claude auth status --json \| jq .loginExpiresAt` as the named home's user (for `infinitary-login` with `CLAUDE_CONFIG_DIR` set to the account folder; dates, no token; `docs/secrets-runbook.md`, "Credential expiry") | Nothing: renewing a sign-in is the owner's | First firing: the admin login runs firstmate and every worker, so an owner report at once; an already ended one: R4 |
 | `setup-token-expiring` (warning) | The labels name the credential and its home; a `setup-token`'s date is declared in `scripts/credential-expiry/fixed-dates.json` (no command dates it; prepare the branch with the date edits, `docs/secrets-runbook.md`, "Claude service token") | Renewing the token or profile | First firing: it ends on a hard date, so an owner report at once with the days left; an already ended one: R4 |
 | `credential-refresh-failing` (warning) | `journalctl -u lifekit-claude-auth-expiry.service -n 30`; the labels name the grant (`docs/secrets-runbook.md`, "Credential expiry") | Authorizing the grant again | First firing: an owner report at once |
 | `credential-expiry-unknown` (warning) | `sudo systemctl start lifekit-credential-expiry.service lifekit-claude-auth-expiry.service`, then both units' `journalctl -u <unit> -n 30` and the `.prom` lines with value 0 | A signed-out home: the owner signs in as that user, or a PR removes its `--home` from the unit | Firing 24 h |

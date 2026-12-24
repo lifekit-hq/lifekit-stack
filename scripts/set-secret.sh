@@ -188,7 +188,7 @@ for tool in sops git gh; do
 done
 KEYFILE="${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"
 [[ -f "${KEYFILE}" ]] || die "no age key at ${KEYFILE} (restore it from KeePassXC)"
-[[ -s "${FILE}" ]] || die "${FILE} does not exist (scripts/secrets/import-legacy-env.sh)"
+[[ -s "${FILE}" ]] || die "${FILE} does not exist (docs/secrets-runbook.md, cutover)"
 export SOPS_AGE_KEY_FILE="${KEYFILE}"
 [[ -z "$(git status --porcelain)" ]] || die "working tree is not clean; commit or stash first"
 
