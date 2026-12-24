@@ -39,13 +39,8 @@ a store) and GitHub over `gh`.
 Reads the Docker API through `docker system df` and `docker inspect` (not a store), and the
 sizes of the home folders, `/srv` and `/tmp` through `du` (file sizes only, never contents; no
 Data flow row). Runs as root at idle I/O priority because the home folders and `/srv/openclaw`
-are unreadable to the admin account.
-
-### Reads
-
-| Store | Path | Format |
-| --- | --- | --- |
-| deployed projects | `/usr/local/lib/lifekit/deployed-projects.json` | json (root-owned copy of the repo's project list) |
+are unreadable to the admin account. It also reads a root-owned copy of the repo's
+deployed-project list (repo code, not a store).
 
 ### Writes
 
