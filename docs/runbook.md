@@ -2144,6 +2144,7 @@ through it: firstmate's questions are cards in the Infinitary app, answered ther
   | `openclaw` | `oc-*` | `openclaw` |
   | `devclaw` | `dc-*` | `devclaw` |
   | `expiry` (no key: the admin account's own `lifekit-expiry-inbox.timer` runs the relay, `docs/secrets-runbook.md` "Credential expiry") | `exp-*` | `credential-expiry` |
+  | `deploy` (no key: the admin account's `lifekit-host-steps-inbox.timer` runs the relay, "Deploy ends needs host step") | `dep-*` | `deploy` |
   | `scout` (no key: the admin account's `lifekit-scout.service` runs the relay for the scout's alerts, `scripts/scout/README.md`) | `scout-*` | `scout` |
 
 - **Key:** `/srv/lifekit-secrets/kit-relay/` (`id_ed25519`, pinned `known_hosts`,
@@ -5706,6 +5707,18 @@ next deploy or re-run it:
 ```bash
 python3 -m json.tool /var/lib/lifekit/deploy-state.json   # state, commit, steps[].command
 ```
+
+Who hears the state: `lifekit-host-steps-inbox.timer` (hourly, as the admin account, installed by
+`install-host-gauges.sh`) runs `scripts/deploy-state/host_steps_inbox.py`, which sends one
+Infinitary Inbox note per pending step, in any state, through kit-relay's `deploy` sender. The
+request id is `dep-<component>-<12 hex of the component's install stamp, or none>-<ISO week>`, so
+a step is one note a week until installed, and a closed app is retried the next hour (kit-relay
+exit 75; any other exit fails the unit). A step whose install stamp is newer than the file's `at`
+is skipped. The first mate files a task to run the step, or skips it when an open task already names
+the component. Nothing is installed by the sender; after merge, install kit-relay and the host
+gauges (`install-kit-relay.sh`, `install-host-gauges.sh`) once, then
+`journalctl -u lifekit-host-steps-inbox.service -n 20` and
+`journalctl -t kit-relay | grep source=deploy`.
 
 The file is `/var/lib/lifekit/deploy-state.json`, readable by the admin account through the
 `lifekit` group. A file the deploy account cannot write warns in the deploy log and leaves the
