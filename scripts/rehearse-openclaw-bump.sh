@@ -520,16 +520,23 @@ write_summary() {
 # doctor's memory-provenance check words it "undergoing offline maintenance";
 # on 2026.12.10 a config read words it "schema lock held by sqlite-maintenance
 # process", which the doctor reports as core/doctor/final-config-validation and
-# `config validate` as an invalid config. Neither is a finding about the bump:
-# re-run the lint and the validate until the message is gone, bounded, and
-# never tolerate it - a result that still shows it after LINT_WAIT seconds is
-# red with <step>-state-maintenance-timeout.
+# `config validate` as an invalid config, and `doctor --session-sqlite dry-run`
+# exits 1 on it. None is a finding about the bump: re-run the lint, the
+# validate and the dry-run until the message is gone, bounded, and never
+# tolerate it - a result that still shows it after LINT_WAIT seconds is red
+# with <step>-state-maintenance-timeout.
 LINT_WAIT="${LINT_WAIT:-600}"
 LINT_POLL="${LINT_POLL:-15}"
 STATE_LEASE_RACE='undergoing offline maintenance|schema lock held by sqlite-maintenance process'
 
+# raced_state_lease <stdout-file> <stderr-file>
+# Both streams: a --json result carries the message on stdout, but a plain run
+# logs it at error level, which the CLI writes to stderr (the session-sqlite
+# dry-run on 2026.12.14).
+raced_state_lease() { grep -qE "${STATE_LEASE_RACE}" "$1" "$2"; }
+
 # run_past_state_lease <step> <stdout-file> <stderr-file> -- <command...>
-# Returns the last run's exit code; the step's stdout file is the last run's.
+# Returns the last run's exit code; the step's output files are the last run's.
 run_past_state_lease() {
   local step="$1" out="$2" err="$3" start rc
   shift 4
@@ -537,7 +544,7 @@ run_past_state_lease() {
   while :; do
     rc=0
     "$@" >"${out}" 2>"${err}" || rc=$?
-    grep -qE "${STATE_LEASE_RACE}" "${out}" || break
+    raced_state_lease "${out}" "${err}" || break
     if (($(date +%s) - start >= LINT_WAIT)); then
       RED+=("${step}-state-maintenance-timeout")
       break
@@ -654,8 +661,14 @@ else
 
   say "doctor --session-sqlite dry-run"
   SQLITE_RC=0
-  oc_copy doctor --session-sqlite dry-run >"${DEST}/doctor-sqlite.log" 2>&1 || SQLITE_RC=$?
-  ((SQLITE_RC == 0)) || RED+=("session-sqlite-exit-${SQLITE_RC}")
+  run_past_state_lease session-sqlite "${DEST}/doctor-sqlite.log" "${DEST}/doctor-sqlite.err" -- \
+    oc_copy doctor --session-sqlite dry-run || SQLITE_RC=$?
+  # A dry-run that never got past the lease already named its timeout; it
+  # stopped before reading any session, so its exit code says nothing about
+  # the migration.
+  if ((SQLITE_RC != 0)) && ! raced_state_lease "${DEST}/doctor-sqlite.log" "${DEST}/doctor-sqlite.err"; then
+    RED+=("session-sqlite-exit-${SQLITE_RC}")
+  fi
 
   say "doctor --json lint on the migrated copy"
   run_lint "" "${DEST}/config" "${DEST}/workspace" "${DEST}/secret-key"
@@ -666,7 +679,7 @@ else
     oc_copy config validate --json || VALIDATE_RC=$?
   # A validate that never got past the lease already named its timeout; it
   # read no config, so it says nothing about the config being invalid.
-  if ((VALIDATE_RC != 0)) && ! grep -qE "${STATE_LEASE_RACE}" "${DEST}/config-validate.json"; then
+  if ((VALIDATE_RC != 0)) && ! raced_state_lease "${DEST}/config-validate.json" "${DEST}/config-validate.err"; then
     RED+=("config-invalid-exit-${VALIDATE_RC}")
   fi
 

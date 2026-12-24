@@ -107,7 +107,11 @@ case "$args" in
     if [ "$n" -le "${STUB_VALIDATE_BUSY_CALLS:-0}" ]; then cat "$STUB_STATE/validate-busy.json"; exit 1; fi
     exit "${STUB_VALIDATE_RC:-0}" ;;
   *" exec "*) exit "${STUB_HEALTH_RC:-0}" ;;
-  *" --session-sqlite "*) exit "${STUB_SQLITE_RC:-0}" ;;
+  *" --session-sqlite "*)
+    n=$(cat "$STUB_STATE/sqlite-calls" 2>/dev/null || echo 0); n=$((n + 1))
+    echo "$n" > "$STUB_STATE/sqlite-calls"
+    if [ "$n" -le "${STUB_SQLITE_BUSY_CALLS:-0}" ]; then cat "$STUB_STATE/sqlite-busy.log" >&2; exit 1; fi
+    exit "${STUB_SQLITE_RC:-0}" ;;
   *" doctor --json "*)
     n=$(cat "$STUB_STATE/lint-calls" 2>/dev/null || echo 0); n=$((n + 1))
     echo "$n" > "$STUB_STATE/lint-calls"
@@ -237,6 +241,17 @@ VALIDATE_SCHEMA_LOCK = {
     "path": "/home/node/.openclaw/openclaw.json",
     "issues": [{"path": "<root>", "message": SCHEMA_LOCK_MESSAGE}],
 }
+# `doctor --session-sqlite dry-run` (exit 1) on the same race, as rehearsal run
+# 51557039366 (2026.12.14) logged it: one error-level line, which the CLI
+# writes to stderr, and nothing on stdout.
+SESSION_SQLITE_SCHEMA_LOCK = (
+    '{"time":"2026-12-24T09:47:30.147+00:00","level":"error","message":"OpenClaw state '
+    "has a schema lock held by sqlite-maintenance process 47, started "
+    "2026-12-24T09:47:30.044Z; retry when it finishes. For update progress, run "
+    "`openclaw update status --json`. Database: /home/node/.openclaw/state/openclaw.sqlite. "
+    "holder 47 at 9b426cef7791/pid-ns 4026534057, last renewed 0 s ago. "
+    'The holder 47 is alive on this host, stop it first."}\n'
+)
 CLEAN_LINT = {
     "findings": [
         MCP_UNRESOLVED,
@@ -920,6 +935,43 @@ def test_validate_that_never_leaves_the_schema_lock_is_red_after_the_wait(rig):
     assert "config-invalid" not in r.stdout  # it never read the config
     assert 2 <= len(validate_calls(rig)) <= 4  # bounded: it gave up, it did not spin
     assert rig["dest"].is_dir()  # the red copy is kept for inspection
+
+
+def sqlite_calls(rig):
+    return [c for c in calls(rig) if " doctor --session-sqlite " in f" {c} "]
+
+
+def test_session_sqlite_waits_out_the_schema_lock_race(rig):
+    # The 2026.12.14 rehearsal went red on this race alone.
+    (rig["state"] / "sqlite-busy.log").write_text(SESSION_SQLITE_SCHEMA_LOCK)
+    r = run(
+        rig,
+        extra_env={"STUB_SQLITE_BUSY_CALLS": "2", "LINT_WAIT": "60", "LINT_POLL": "1"},
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(sqlite_calls(rig)) == 3  # two raced runs, then the clean one
+    assert "session-sqlite raced a state database maintenance lease" in r.stderr
+    assert "session-sqlite=0" in r.stdout
+
+
+def test_session_sqlite_that_never_leaves_the_schema_lock_is_red_after_the_wait(rig):
+    (rig["state"] / "sqlite-busy.log").write_text(SESSION_SQLITE_SCHEMA_LOCK)
+    r = run(
+        rig,
+        extra_env={"STUB_SQLITE_BUSY_CALLS": "999", "LINT_WAIT": "2", "LINT_POLL": "1"},
+    )
+    assert r.returncode == 1
+    # The timeout alone: a dry-run stuck at the lease read no session.
+    assert "red because: session-sqlite-state-maintenance-timeout\n" in r.stdout
+    assert 2 <= len(sqlite_calls(rig)) <= 4  # bounded: it gave up, it did not spin
+    assert rig["dest"].is_dir()  # the red copy is kept for inspection
+
+
+def test_failed_session_sqlite_dry_run_is_red_and_not_retried(rig):
+    r = run(rig, extra_env={"STUB_SQLITE_RC": "1", "LINT_WAIT": "60", "LINT_POLL": "1"})
+    assert r.returncode == 1
+    assert "red because: session-sqlite-exit-1\n" in r.stdout
+    assert len(sqlite_calls(rig)) == 1
 
 
 def test_gateway_that_never_answers_is_red_and_container_removed(rig):
