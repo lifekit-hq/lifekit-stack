@@ -19,7 +19,9 @@ read-only). Its docstring is the label reference.
     failure turns the deploy red; the containers are already up, like every
     other post-deploy assertion. The rest of the box prints as a census that
     never fails this deploy. Undeclared containers of other projects are
-    reported only.
+    reported only. A container removed between the check's `docker ps` and
+    `docker inspect` prints as `ENDED` and is not checked, whatever its
+    project; any other `docker inspect` error still fails the run.
 - **Each product's deploy** runs the same script on its own project. The call
   lands in the PR that makes that product conform, never before:
 
