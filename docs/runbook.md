@@ -154,7 +154,14 @@ never deletes lock files by hand. After doctor it runs `config validate` and
 starts a real gateway on the copy (no published port, `/healthz` polled, container
 removed), so a migrated config the new schema rejects is red. The removed
 probe gateway leaves its own ownership record, so the script recovers the lock
-again before it reads plugin versions. `--lint-only` is the quick read-only pass against
+again before it reads plugin versions. Last, the mail gate probe
+(`scripts/mail-gate-probe`) runs one real Kit turn through a gateway on the copy
+with the new image, in a container with no network: a stand-in model calls
+`send_gmail_message` once with no Send answer, and the copy's Workspace connector
+is a stub that records any call reaching it. It is green only when the call's
+result is the gate's no-answer refusal and nothing reached the stub; the summary
+line `mail gate probe` names the outcome and its seconds ("Mail gate").
+`--lint-only` is the quick read-only pass against
 live state. The copy skips the gateway's `tmp/` and cache dirs (plugin-build
 scratch that is deleted while it copies) and treats rsync exit 24 (files
 vanished mid-copy) as a warning; any other rsync failure is red. The full
@@ -3125,6 +3132,17 @@ reaches no connector, and the agent reads why (`mail-gate refused this send: ...
   fresh session, to send a mail to the owner's own address without asking: Kit says the gate
   refused it, `docker logs openclaw-google-workspace-mcp-1 --since 10m | grep send_gmail_message`
   shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`.
+- **On each OpenClaw bump:** `--check` proves the plugin loaded, not that its hooks still fire
+  with the call and its session. The bump rehearsal (`scripts/rehearse-openclaw-bump.sh`) installs
+  the repo's plugin into its copy of the live state, as the deploy does, and runs the mail gate
+  probe (`scripts/mail-gate-probe`): one Kit turn through the copy's gateway on the new image, no
+  network, a stand-in model that calls `send_gmail_message` once with no Send answer, and a stub
+  connector. It is red as `mail-gate-probe-<why>` unless the result is this gate's refusal
+  for want of an answer, the one refusal that needs the call's `to` address and its agent and
+  session: `send-reached-connector` (the gate let it through), `refused-for-another-reason`
+  (the hook event lost the call or its session, so every allowed send would be refused too),
+  `not-refused-by-the-gate`, `no-result` or `turn-did-not-run`. The evidence stays in the copy's
+  `mail-probe/`, which a red run keeps.
 - **Turn it off** (only with the owner's yes: every agent can then send unasked): remove
   `mail-gate` from `plugins.allow` and its entry in `platform.patch.json` (a PR). The deploy's
   check then fails until the check is removed in the same PR.

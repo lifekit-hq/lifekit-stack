@@ -100,6 +100,9 @@ COPIED_KB=0
 P_REPINNED=0 P_FALLBACK=0 P_OFFCORE=0 P_DECLARED=0
 PROBE_NAME=""
 PROBE_WAIT="${PROBE_WAIT:-180}"
+MAIL_PROBE_NAME=""
+MAIL_PROBE="not run"
+MAIL_PROBE_TIMEOUT="${MAIL_PROBE_TIMEOUT:-600}"
 VALIDATE_RC="-" START_RC="-" LOCK_RC="-" FIX_RC="-" SECOND_RC="-" SQLITE_RC="-" LINT_RC="-"
 TOLERATED_COUNTS="-"
 UNTOLERATED=""
@@ -109,6 +112,7 @@ cleanup() {
   local rc=$?
   trap - EXIT
   [[ -z "${PROBE_NAME}" ]] || docker rm -f "${PROBE_NAME}" >/dev/null 2>&1 || true
+  [[ -z "${MAIL_PROBE_NAME}" ]] || docker rm -f "${MAIL_PROBE_NAME}" >/dev/null 2>&1 || true
   if ((BUILT)); then
     docker rmi "${REHEARSE_TAG}" >/dev/null 2>&1 || true
   fi
@@ -311,6 +315,38 @@ probe_gateway_start() {
   return 1
 }
 
+# The mail gate must still refuse a send on the new image: the deploy's
+# ensure-mail-gate.sh --check sees the plugin loaded, not its hooks firing with
+# the event it reads. One real Kit turn through the copy's gateway, in which a
+# stand-in model calls send_gmail_message with no Send answer
+# (scripts/mail-gate-probe; runbook "Mail gate"). The repo's plugin goes into
+# the copy first, as the deploy's configure phase installs it. No network, and
+# the copy's Workspace connector is a stub, so nothing can be sent. Run last:
+# its gateway leaves an ownership record nothing after it needs cleared.
+probe_mail_gate() {
+  local out="${DEST}/mail-probe" started
+  started="$(date +%s)"
+  mkdir -p "${out}" "${DEST}/config/extensions/mail-gate"
+  install -m 0644 "${REPO}/compose/openclaw-gateway/plugins/mail-gate/"* "${DEST}/config/extensions/mail-gate/"
+  MAIL_PROBE_NAME="rehearsal-mail-probe-$$"
+  timeout "${MAIL_PROBE_TIMEOUT}" docker run --rm --name "${MAIL_PROBE_NAME}" --network none --memory 3g \
+    --env-file "${DEST}/env.rehearsal" \
+    -v "${DEST}/config:/home/node/.openclaw" \
+    -v "${DEST}/workspace:/home/node/.openclaw/workspace" \
+    -v "${DEST}/secret-key:/home/node/.config/openclaw" \
+    -v "${DEST}/vault:/home/node/memory:ro" \
+    -v "${REPO}/scripts/reader-canary:/canary:ro" \
+    -v "${REPO}/scripts/mail-gate-probe:/probe:ro" \
+    -v "${out}:/out" \
+    --entrypoint sh "${IMAGE}" /probe/container-run.sh >"${out}/container.log" 2>&1 || true
+  # timeout stops the docker client, not the container.
+  docker rm -f "${MAIL_PROBE_NAME}" >/dev/null 2>&1 || true
+  MAIL_PROBE_NAME=""
+  MAIL_PROBE="$(python3 "${REPO}/scripts/mail-gate-probe/verdict.py" "${out}")" || MAIL_PROBE="verdict-failed"
+  MAIL_PROBE="${MAIL_PROBE} in $(($(date +%s) - started)) s"
+  [[ "${MAIL_PROBE}" == "refused in "* ]] || RED+=("mail-gate-probe-${MAIL_PROBE%% in *}")
+}
+
 # Structured classification of `doctor --json`: matches on the finding's
 # `checkId` plus a structured field (`path`, `requirement`), never on free
 # text - with one anchored message prefix, below, for a finding that carries
@@ -452,6 +488,7 @@ write_summary() {
     echo "- tolerated findings: ${TOLERATED_COUNTS}"
     echo "- untolerated finding ids: ${UNTOLERATED:--}"
     echo "- plugins: re-pinned by doctor=${P_REPINNED} declared reinstalled=${P_DECLARED} needed update fallback=${P_FALLBACK} still off core=${P_OFFCORE}"
+    echo "- mail gate probe (a send with no Send answer): ${MAIL_PROBE}"
     echo "- copied: $((COPIED_KB / 1024)) MiB; elapsed: $(($(date +%s) - START)) s"
     if ((${#RED[@]})); then
       echo "- red because: ${RED[*]}"
@@ -667,6 +704,13 @@ else
       say "plugins still off core ${CORE_VER}: ${MISMATCH//$'\n'/, }"
       RED+=("plugins-off-core")
     fi
+  fi
+
+  if ((START_RC == 0)); then
+    say "mail gate must refuse a send with no Send answer"
+    probe_mail_gate
+  else
+    MAIL_PROBE="not run (the gateway did not start)"
   fi
 fi
 
