@@ -1,7 +1,9 @@
 # OTLP receiver fan-in (issue #144): apps send OTLP/HTTP or OTLP/gRPC here
 # instead of each picking its own backend; the collector batches and forwards
 # to Tempo. Mounted as a directory (no hot reload — same reasoning as the
-# prometheus dir mount): a config change means a recreate.
+# prometheus dir mount): a config change means a recreate, which the deploy
+# runs when this file changes (its lifekit.config-files label in
+# compose/docker-compose.yml).
 #
 # Console-log capture: the filelog/docker receiver tails every container's
 # json-file log (mounted read-only) and ships it to Loki's native OTLP endpoint,
@@ -87,8 +89,15 @@ receivers:
 processors:
   # Claude Code exports delta counters by default; the prometheus exporter
   # needs cumulative ones.
+  # max_stale outlives the exporter's metric_expiration. A stream dropped here
+  # while the exporter still serves its last value would restart at its next
+  # delta, and Prometheus would count that delta minus the served value (the
+  # whole delta only when it is lower, as a reset). The extra hour covers the
+  # exporter, which removes an expired series only at its next scrape, with
+  # room for missed scrapes. scripts/tests/test_otel_collector_stream_life.py
+  # holds the order.
   deltatocumulative:
-    max_stale: 24h
+    max_stale: 193h  # the exporter's metric_expiration + 1h
   # deltatocumulative assumes one writer per stream: it drops a delta point
   # that starts before the stream's first point (older-start) or whose time
   # is not after the last point it added (out-of-order). Concurrent Claude

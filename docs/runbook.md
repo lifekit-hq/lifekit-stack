@@ -9369,9 +9369,10 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
 
 ### Operator steps
 
-1. Merge the PR; the `deploy` job reloads Grafana provisioning but leaves the
-   running collector alone (only its mounted config changed, and it has no hot
-   reload). Recreate it on the VPS:
+1. Merge the PR; the `deploy` job reloads Grafana provisioning and recreates
+   the collector, which has no hot reload: its `lifekit.config-files` label
+   names its config file, and the deploy recreates it when that file is newer
+   than the running container. To recreate it by hand on the VPS:
 
    ```bash
    cd /srv/lifekit-stack
@@ -9525,6 +9526,19 @@ Notes: the `devclaw_tokens_total` input went with devclaw (2026-12-17); the
 script has no metric-based consumer now.
 `metric_expiration` is 8d, so a consumer that stops reporting disappears from
 the dashboard after a week. Events keep Loki's 7-day retention.
+`deltatocumulative` keeps a quiet stream an hour longer than that (`max_stale`
+193h; `scripts/tests/test_otel_collector_stream_life.py` holds the order), so a
+series that resumes within 8 days adds to the value Prometheus already holds.
+Before 2026-12-24 `max_stale` was 24h: a series quiet for more than a day
+restarted at its next delta while the exporter still served its old value, and
+Prometheus counted only the new value minus the old one (about 175,500 crew
+units from 2026-12-16 to 12-24, 0.015% of crew, but one compaction call's
+98,819 units on 12-19). A series quiet for more than 8 days disappears from
+Prometheus; when it returns, `increase()` over a range that starts after it
+disappeared takes its first value as the baseline. Recreating the collector
+empties both, so each series restarts at its next delta: Prometheus reads a
+drop as a reset and counts it whole, but a delta at or above the old value
+counts only the difference.
 
 The metrics census (`docs/metrics-census.md`, issue #802) found no
 `claude_code_*` series in the 30 days to 2026-12-07 and kept this path on

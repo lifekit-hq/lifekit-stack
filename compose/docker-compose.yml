@@ -203,10 +203,12 @@ services:
     # exports OTLP/HTTP here already (finance-sentry PR 628). Same cross-project
     # seam as loki/prometheus: default for in-project DNS (-> tempo), lifekit-shared
     # so finance-sentry-api (compose_default there) can reach us. No hot reload -> config mounted as a directory, same as
-    # prometheus; a config change means a recreate.
+    # prometheus; a config change means a recreate, which the deploy runs for
+    # the file its lifekit.config-files label names.
     image: otel/opentelemetry-collector-contrib:0.110.0
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
+      lifekit.config-files: "observability/otel-collector/otel-collector-config.yml"
     command:
       - --config=/etc/otel/otel-collector-config.yml
     # Also tails every container's json-file log into Loki (filelog/docker in
