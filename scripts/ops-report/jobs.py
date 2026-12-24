@@ -16,8 +16,8 @@ Rows under --min-usd fold into one <consumer>,other(<min) row per consumer; the 
 includes them. "(openclaw n/a)" is appended when the gateway container scan is unavailable.
 
 Rows:
-- task: crewmate sessions, charged to the Firstmate task id found in the session
-  (`state/<task>.inbox`); recurring ones (`*-weekly`, `*scout-YYYY-MM-DD*`) show as such.
+- task: crewmate sessions, charged to the task id found in the session
+  (`fm-vps/state/<task>.inbox`); recurring ones (`*-weekly`, `*scout-YYYY-MM-DD*`) show as such.
 - no-mistakes: agent_invocations by step/purpose.
 - clip: pipeline run.json cost_usd (dev sessions are task rows).
 - openclaw: gateway claude-cli logs, by cron job name, companion-signal kind, deploy smoke,
@@ -43,7 +43,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from consumers import bucket, clip_pipeline, usd  # noqa: E402
 
-TASK = re.compile(r"(?:fm-vps|firstmate)/state/([a-z0-9][a-z0-9.-]+?)\.inbox")
+TASK = re.compile(r"fm-vps/state/([a-z0-9][a-z0-9.-]+?)\.inbox")
 
 
 def recurring(task):
