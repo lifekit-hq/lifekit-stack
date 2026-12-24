@@ -153,6 +153,7 @@ wger_gateway_network_ensure
 # The watch list script (lib/deploy-common.sh) is one file copy, so every deploy
 # makes it, gated or not.
 watch_list_install
+vault_pages_sync
 openclaw_phase prepare
 
 # Grafana's frame-ancestors origin: an explicit GRAFANA_EMBED_ORIGIN wins,
@@ -722,6 +723,26 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
 say "health declarations: copies of health-page values match the page"
 bash "${REPO_DIR}/scripts/check-health-declarations.sh" \
   || fail_later "health declarations: a copy does not match the block on the vault health page (lines above); run the printed fix, or correct the block per docs/runbook.md \"Health declarations check\""
+
+# ─── Kit's vault pages: Kit sees each page's current text ────────────────────
+#
+# scripts/vault-pages/vault-pages.sh run copies the pages Kit reads, compares
+# each as Kit sees it inside the gateway with the vault, and copies again. It
+# prints page names, never text. A stale page goes red after the rest of the
+# deploy; a check that could not run (no gateway, no vault) only warns. The
+# path, timer and service that keep the copies current between deploys are a
+# root step, reported here like the host facts below (docs/runbook.md "Kit's
+# vault pages").
+say "Kit's vault pages: Kit sees each page's current text"
+VAULT_PAGES_STATUS=0
+bash "${REPO_DIR}/scripts/vault-pages/vault-pages.sh" run || VAULT_PAGES_STATUS=$?
+case "${VAULT_PAGES_STATUS}" in
+  0) ;;
+  2) warn "Kit's vault pages: Kit's view was not checked (lines above)" ;;
+  *) fail_later "Kit's vault pages: Kit does not see a vault page's current text (lines above); see docs/runbook.md \"Kit's vault pages\"" ;;
+esac
+bash "${REPO_DIR}/scripts/vault-pages/install-vault-pages.sh" --check \
+  || printf "\033[1;31m✗ Kit's vault pages: the box has not converged on the repository units, so a saved page reaches Kit only at the next deploy; apply them with the root step in docs/runbook.md \"Kit's vault pages\"\033[0m\n" >&2
 
 # ─── Persona layers: AGENTS.md and SOUL.md hold rules only ──────────────────
 #

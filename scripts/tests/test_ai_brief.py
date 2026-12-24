@@ -154,22 +154,20 @@ def gateway_mounts(service):
 
 
 WORKSPACE = "/home/node/.openclaw/agents/kit/workspace"
-PAGES = {
-    f"{WORKSPACE}/vault-pages/career.md": "/srv/memory/domains/career.md",
-    f"{WORKSPACE}/vault-pages/goals.md": "/srv/memory/system/goals.md",
-    f"{WORKSPACE}/vault-pages/CORE.md": "/srv/memory/CORE.md",
-    f"{WORKSPACE}/vault-pages/health.md": "/srv/memory/domains/health.md",
-}
+PAGES_TXT = REPO / "scripts/vault-pages/pages.txt"
 
 
-def test_the_vault_pages_are_read_only_file_mounts_in_kits_workspace_and_nothing_else():
-    """Issue 1096: Kit's file tools stay in its workspace, so the pages are mounted in."""
+def test_the_vault_pages_are_one_read_only_folder_of_copies_in_kits_workspace():
+    """Issue 1096: Kit's file tools stay in its workspace, so the pages are mounted in.
+    As one folder of copies, not a file bind per page: a file bind keeps the inode it
+    saw, so a page the vault saved by rename stayed old in Kit's view."""
     gateway = gateway_mounts("openclaw-gateway")
-    for target, source in PAGES.items():
-        assert gateway[target] == (source, ["ro"])
-        assert target.endswith(".md") and source.endswith(".md")  # files, no directory
-    vault_pages = [t for t in gateway if t.startswith(f"{WORKSPACE}/vault-pages")]
-    assert sorted(vault_pages) == sorted(PAGES)
+    vault_pages = {
+        t: m for t, m in gateway.items() if t.startswith(f"{WORKSPACE}/vault-pages")
+    }
+    assert vault_pages == {
+        f"{WORKSPACE}/vault-pages": ("/srv/openclaw/cache/kit-vault-pages", ["ro"])
+    }
     # Only the gateway carries them; no other service of the project got them.
     compose = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
     for name in compose["services"]:
@@ -185,11 +183,14 @@ def test_kits_file_tools_are_confined_and_no_other_agent_is():
         assert fs == want, agent_json
 
 
-def test_every_mounted_page_has_a_data_flow_row_for_its_workspace_copy():
+def test_every_copied_page_has_a_data_flow_row_for_its_workspace_copy():
     allow = yaml.safe_load(
         (REPO / "scripts/lint/data-flow-allowlist.yaml").read_text()
     )["rows"]
     rows = {r["path"] for r in allow if r.get("store") == "vault" and "path" in r}
-    for target in PAGES:
-        host = target.replace("/home/node/.openclaw", "/srv/openclaw/config")
-        assert host in rows
+    lines = PAGES_TXT.read_text().splitlines()
+    pages = [x.strip() for x in lines if x.strip() and not x.lstrip().startswith("#")]
+    assert pages
+    for page in pages:
+        name = page.rsplit("/", 1)[-1]
+        assert f"/srv/openclaw/config/agents/kit/workspace/vault-pages/{name}" in rows

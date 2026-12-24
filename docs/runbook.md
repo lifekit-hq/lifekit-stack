@@ -5267,16 +5267,14 @@ text: it opens no link, so each pick comes from its candidate line and carries t
 Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.workspaceOnly`, issue 1096;
 `defaults/agents/kit/agent.json`, which `scripts/agents/reconcile.py apply` converges and `--check` compares),
 so the row's `read` cannot open gateway config. The vault pages Kit reads reach that workspace as read-only
-single-file mounts at `workspace/vault-pages/`: `career.md` and `goals.md` (`domains/career.md`, `system/goals.md`; the
-two the brief judges against) and `CORE.md` and `health.md` (`CORE.md`, `domains/health.md`; the two Kit's persona
-names, as `vault-pages/<file>`, so a
-confined Kit keeps its vault reads; the `video-eval` skill reads `goals.md` there too). Only those four files, not the vault, and no directory (a symlink out of the
+copies in one folder mounted at `workspace/vault-pages/` ("Kit's vault pages" below): `career.md` and `goals.md`
+(`domains/career.md`, `system/goals.md`; the two the brief judges against) and `CORE.md` and `health.md` (`CORE.md`,
+`domains/health.md`; the two Kit's persona names, as `vault-pages/<file>`, so a confined Kit keeps its vault reads;
+the `video-eval` skill reads `goals.md` there too). Only those four pages, not the vault (a symlink out of the
 workspace would fail the confinement; the rest of the vault `CORE.md` points at is not reachable by Kit's file tools).
 Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
-so the live `AGENTS.md` alone needs the same two path edits (CORE, health) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy. The deploy
-creates the mountpoint files before it recreates the gateway. A single-file mount keeps the inode it saw: after a page
-is replaced by a rename (a vault sync, an editor's save), the workspace copy shows the old text until the gateway
-is recreated, so recreate it after a page changes that the brief must see. Running `scripts/ensure-ai-brief.sh` converges a live row that
+so the live `AGENTS.md` alone needs the same two path edits (CORE, health) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy.
+A saved page reaches Kit's copy within seconds, with no gateway recreate. Running `scripts/ensure-ai-brief.sh` converges a live row that
 still holds `web_fetch` to `read` only and fails if the read-back differs. It also runs `cron enable`, so the deploy
 re-enables a row an operator disabled on the host, as the manifest declares (`enabled: true`).
 
@@ -5311,6 +5309,54 @@ Check 2 stays as a re-check after any gateway or OpenClaw change. It failed on t
 (issue 1096). If a check fails, disable the row again (`openclaw cron disable <id>`) before the next Monday 08:30 run.
 
 Undo of the brief: revert the change, then `openclaw cron rm <id>` in the gateway and remove the directory.
+
+## Kit's vault pages
+
+Kit's file tools stay in its workspace (`tools.fs.workspaceOnly`), so the vault pages Kit reads reach it as copies:
+`scripts/vault-pages/pages.txt` names them, `scripts/vault-pages/vault-pages.sh` copies them into
+`/srv/openclaw/cache/kit-vault-pages`, and the gateway mounts that folder read-only at Kit's `workspace/vault-pages/`.
+A folder, not a bind per page: a single-file bind keeps the inode it saw, and the vault saves a page by rename
+(memory-sync's rebase, an editor), so Kit read a page's old text until the gateway was recreated. A folder mount
+shows each renamed copy at once. The folder is a cache of the vault, rebuilt from it on every run; nothing else
+writes there.
+
+Three units, installed by `scripts/vault-pages/install-vault-pages.sh` (root), run `vault-pages.sh run` from the
+deploy checkout as the deploy account: `lifekit-vault-pages.path` on each save of a listed page, and
+`lifekit-vault-pages.timer` every 5 minutes as the backstop (a save that lands during a run starts no second
+run). `run` copies each changed page by temp file and rename, so Kit never reads half a page; compares each page
+as Kit sees it inside the gateway (`docker exec … sha256sum`) with the vault; then copies again. It prints page
+names, never text.
+
+| Exit | Meaning | Who sees it |
+| --- | --- | --- |
+| 0 | every page Kit sees matches the vault (a save under 60 seconds old counts as not copied yet) | nothing |
+| 1 | Kit sees a page that differs from one saved 60 seconds ago or more, a page is missing from the vault, or a copy failed | the unit fails: the "host systemd unit is down or failed" alert after 10 minutes; a deploy goes red at the end |
+| 2 | nothing judged: no vault, or the gateway is not running or cannot be read | a deploy prints a warning; the unit stays green |
+
+`deploy.sh` copies the pages before anything runs the gateway's image (the folder is the gateway's bind source:
+Docker would create a missing one as root), runs `vault-pages.sh run` after the gateway is up, and reports in red,
+without failing, when the installed units are not what the checkout renders (`install-vault-pages.sh --check`).
+A merge that changes a unit file or `pages.txt` needs the root step; a change to `vault-pages.sh` goes live with
+the deploy.
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/vault-pages/install-vault-pages.sh      # install or update; runs one check
+bash /srv/lifekit-stack/scripts/vault-pages/vault-pages.sh check             # as lifekit; read-only
+journalctl -u lifekit-vault-pages.service -n 20                              # the last runs, page names only
+```
+
+**A red check.** The line names the page. `vault-pages.sh run` fixes a copy that was behind. If Kit still sees
+old text, the gateway is not mounting the folder (a container from before the mount changed): recreate it with a
+deploy. A page missing from the vault is a moved or renamed page: fix `pages.txt` and the instructions that name
+it (`test_every_vault_page_kits_instructions_name_is_a_copy_it_gets` lists them), then run the root step.
+
+**A new page.** Add its vault path to `pages.txt`, name it as `vault-pages/<file>` in Kit's instructions, add the
+provisional `rows:` entry for its workspace copy (`scripts/lint/data-flow-allowlist.yaml`), and run the root step
+after merge. Two pages may not share a file name.
+
+**Removing the units.** `sudo bash /srv/lifekit-stack/scripts/vault-pages/install-vault-pages.sh --uninstall`
+stops and removes them and the install stamp. The gateway still mounts the folder, so the copies then change only
+at a deploy. The folder stays until removed by hand; it holds only copies of vault pages.
 
 ## Scout alerts
 

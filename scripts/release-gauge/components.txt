@@ -36,6 +36,7 @@ scout scripts/scout/install-scout.sh scripts/scout/lifekit-scout.service scripts
 unrouted scripts/unrouted/install-unrouted.sh scripts/unrouted/lifekit-unrouted.service scripts/unrouted/lifekit-unrouted.timer
 vault-writer scripts/vault-writer/install-vault-writer.sh scripts/vault-writer/lifekit-vault-model-pass.service scripts/vault-writer/lifekit-vault-model-pass.timer scripts/vault-writer/lifekit-vault-owner-calls.service scripts/vault-writer/lifekit-vault-log-flush.service scripts/vault-writer/lifekit-vault-log-flush.timer
 vault-audit scripts/memory-audit/install-vault-audit.sh scripts/memory-audit/lifekit-vault-audit.service scripts/memory-audit/lifekit-vault-audit.timer
+vault-pages scripts/vault-pages/install-vault-pages.sh scripts/vault-pages/pages.txt scripts/vault-pages/lifekit-vault-pages.service scripts/vault-pages/lifekit-vault-pages.path scripts/vault-pages/lifekit-vault-pages.timer
 workspace-pointers scripts/workspace-pointers defaults/workspace-pointers
 yt-tunnel scripts/yt-tunnel/install-yt-tunnel.sh scripts/yt-tunnel/yt-tunnel.service scripts/yt-tunnel/yt-relay.service
 
