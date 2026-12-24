@@ -9518,8 +9518,9 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
    below the transcripts. The 2026-12-19 gap is explained: a native token series
    that stayed quiet for more than 24 hours restarted at the collector and
    lost one compaction call's units, because the collector's stale-series limit
-   is shorter than the exporter's expiry (a follow-up is open). The 2026-12-18
-   gap has no cause yet (a follow-up is open). The week does not agree, so the
+   was shorter than the exporter's expiry (since fixed: the `max_stale` note
+   below). The 2026-12-18 gap has no cause yet (a follow-up is open). The week
+   does not agree, so the
    crew part of `scripts/quota-share` stays in place until a full week agrees.
 
 Notes: the `devclaw_tokens_total` input went with devclaw (2026-12-17); the
