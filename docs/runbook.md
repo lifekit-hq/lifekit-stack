@@ -9510,6 +9510,17 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
    crew part of `scripts/quota-share` is a separate change; OpenClaw keeps the
    parser until its sessions export.
 
+   Record, 2026-12-24: step 5 fails for the week 2026-12-17 to 2026-12-24 UTC.
+   The check ran on main at 874e4751, after the change that counts compaction
+   calls on the transcript side, and exited 1. Five of seven days are within
+   2%. Two are outside: 2026-12-18 at -2.83% and 2026-12-19 at -3.65%, native
+   below the transcripts. The 2026-12-19 gap is explained: a native token series
+   that stayed quiet for more than 24 hours restarted at the collector and
+   lost one compaction call's units, because the collector's stale-series limit
+   is shorter than the exporter's expiry (a follow-up is open). The 2026-12-18
+   gap has no cause yet (a follow-up is open). The week does not agree, so the
+   crew part of `scripts/quota-share` stays in place until a full week agrees.
+
 Notes: the `devclaw_tokens_total` input went with devclaw (2026-12-17); the
 script has no metric-based consumer now.
 `metric_expiration` is 8d, so a consumer that stops reporting disappears from
