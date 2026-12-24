@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # docker-builder-gc.sh — the repository's half of /etc/docker/daemon.json:
 # cap BuildKit's on-box build cache via dockerd's own builder.gc policy (a size
-# ceiling; the age-based nightly prune in scripts/docker-prune-policy.sh is the
-# complement, not a substitute), keep containers running across the daemon
+# ceiling; the nightly prune in scripts/docker-prune-policy.sh adds an age floor
+# and a tighter 25 GB pass, and is the complement, not a substitute), keep containers running across the daemon
 # restart that applies it (live-restore), give every container the same
 # json-file log opts (log-opts, below), and carve the address space new
 # networks come from into /24s (default-address-pools, below). Evidence: 179 GB

@@ -75,7 +75,7 @@
 #   PRUNE_UNIT_DIR      where the units go (default /etc/systemd/system)
 #   PRUNE_BIN           where the prune copy goes (default /usr/local/bin/lifekit-docker-prune.sh)
 #   DOCKER_PRUNE_UNTIL  age floor passed as the `until` filter (default below)
-#   DOCKER_PRUNE_CACHE_CAP  build-cache ceiling of the second builder pass (default 25GB)
+#   DOCKER_PRUNE_CACHE_CAP  build-cache ceiling of the second builder pass, in bytes (default 25000000000)
 
 set -euo pipefail
 
@@ -88,8 +88,10 @@ PRUNE_BIN="${PRUNE_BIN:-/usr/local/bin/lifekit-docker-prune.sh}"
 PRUNE_UNTIL="${DOCKER_PRUNE_UNTIL:-${DEFAULT_UNTIL}}"
 # Build-cache ceiling for the nightly prune. dockerd counts only the cache
 # records no image shares (measured: 24.66 GB private under a 25 GB cap while
-# 11.84 GB shared stayed), so the total on disk can sit above it.
-PRUNE_CACHE_CAP="${DOCKER_PRUNE_CACHE_CAP:-25GB}"
+# 11.84 GB shared stayed), so the total on disk can sit above it. Written in
+# bytes: docker builder prune hands --max-used-space to the buildx plugin, which
+# reads a GB suffix as GiB (25GB is 26.8 GB), so 25000000000 is the 25 GB meant.
+PRUNE_CACHE_CAP="${DOCKER_PRUNE_CACHE_CAP:-25000000000}"
 # Named volumes left by crew test runs: no container uses them and no
 # compose project owns them. Matched by name; a volume with a compose project
 # label is never a candidate, whatever its name.

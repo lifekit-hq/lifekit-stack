@@ -208,7 +208,8 @@ bash "$REPO_DIR/scripts/tmp-scratch-policy.sh"
 
 # ─── Docker image + build-cache prune ──────────────────────────────────────────
 # Installs a nightly timer that prunes images and build cache unused for 14
-# days, keeping rollback-labelled images, plus anonymous volumes
+# days, caps build cache at 25 GB, keeps rollback-labelled images, and removes
+# anonymous volumes and crew test volumes no container uses
 # (scripts/docker-prune-policy.sh). It only writes units and enables the
 # timer; it never prunes at bootstrap and never touches dockerd. deploy.sh runs
 # the same script with --check and only reports whether the box has converged.

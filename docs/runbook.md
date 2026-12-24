@@ -4932,7 +4932,8 @@ rolled back to the old container, which kept its id.
 `bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check` is read-only and
 can be run at any later time to confirm the cap still holds.
 
-The cap is the build-cache policy (issue #788). dockerd reads 50GB as 50 GiB
+The cap is the daemon's build-cache policy (issue #788); the nightly prune
+adds a tighter 25 GB size pass of its own (below). dockerd reads 50GB as 50 GiB
 (53.7 GB), and it is a garbage-collection threshold, not a quota: builds grow
 the cache past it until a GC pass runs, so a `docker buildx du` total above
 the cap is not drift by itself, and neither is a large "Reclaimable" figure,
@@ -4997,7 +4998,7 @@ of random delay; `Persistent=true` catches up a missed run) as root:
 ```bash
 docker image prune -af --filter "until=336h" --filter "label!=lifekit.keep=rollback"
 docker builder prune -af --filter "until=336h"
-docker builder prune -af --max-used-space 25GB
+docker builder prune -af --max-used-space 25000000000
 docker volume prune -f
 # plus: crew test volumes matched by CREW_VOLUME_RE that are dangling and have
 # no com.docker.compose.project label are removed with docker volume rm
@@ -5008,7 +5009,8 @@ and the size cap are ANDed, so a single pass deletes nothing while private
 cache is under the cap.
 
 Each prune prints its own `Total reclaimed space` line, tagged `[image]`,
-`[builder]` or `[volume]`; read them with `journalctl -u
+`[builder]` or `[volume]`; the crew test volume removal logs one `[crew-volume]`
+line per volume it removes, with no total. Read them with `journalctl -u
 lifekit-docker-prune.service`. The unit fails if any prune fails or is
 refused, after attempting the rest. It never touches networks or named
 volumes (`volume prune` without `--all` removes anonymous volumes only), other
@@ -5017,8 +5019,8 @@ container. The 25 GB pass counts only records no image shares, so the total on
 disk can sit above it, and it can evict build cache a next build would reuse -
 the risk `docker-builder-gc.sh` documents.
 
-How it fits with the cache cap above: the cap is a size ceiling, this is an age
-floor. `until=336h` only touches build-cache records idle for two weeks
+How the two builder passes fit: the age pass is an age floor, and the 25 GB pass is a
+size ceiling. `until=336h` only touches build-cache records idle for two weeks
 (BuildKit refreshes the last-used time on every cache hit), so it cannot evict
 the working set the cap's rationale protects. On the containerd image store `until` tests the image's recorded arrival time on this daemon, not the build time `docker image ls` shows as CREATED: the time is set when the name first arrives here; a re-pull or a rebuild under the same name keeps it, and only a docker tag or a name new to this daemon sets a fresh one. Measured on lifekit-vps on 2026-12-24: the nightly selection matched 23 images, all used by a container, and busybox:stable, built in 2023, was not selected. An unused image is removed once its recorded arrival is older than 14 days,
 and is pulled or rebuilt on next use - for instance the image of a profile-gated
