@@ -83,13 +83,14 @@ Grafana alert
 Calendar has only two levels, `readonly` and `full`, and `full` is `manage_event`:
 one tool that creates, updates, deletes and answers invitations, so create-only
 cannot be enforced here. What holds instead: Kit adds an event only after the
-owner's yes on a digest entry and only as a create (`skills/needs-you/SKILL.md`,
+owner's yes (a digest entry for mail, or their own ask) and only as a create (`skills/needs-you/SKILL.md`,
 "Appointments"), and the `agent-calendar-write` alert
 (`.../alerting/rules-agent-calendar.yml`) pages on every action, matching the line
 each one logs (`create_event`, `modify_event`, `delete_event`, `rsvp_event`; the
 pinned image logs no `manage_event` line). The write reaches every gateway agent
-that has this connector except the reader, as Gmail send does: Kit's contract, and
-a rule line in Learnclaw's and career's, say it is Kit's alone; Ledger's persona
+that has this connector except the reader. Unlike Gmail send, which the mail-gate
+plugin holds for the owner's tap, nothing holds it but words and the alert: Kit's
+contract, and a rule line in Learnclaw's and career's, say it is Kit's alone; Ledger's persona
 lives in finance-sentry.
 To change the surface, change the literals in `compose/openclaw/docker-compose.yml`
 in a reviewed PR. When upstream ships `WORKSPACE_ALLOWED_RECIPIENTS`

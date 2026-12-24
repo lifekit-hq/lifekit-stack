@@ -54,6 +54,7 @@ def test_appointments_flow_reader_to_ledger_and_calendar_write_only_in_main(cron
         "an event waits for the owner's yes (their ask; for mail, its digest entry)"
         in kit
     )
+    assert "Never update, delete or RSVP unasked." in kit
     # no other line exempts scheduling from the owner's yes
     assert "Scheduling and agreed work are done" not in kit
     assert "own calendar (an event or reminder for them alone) is reversible" not in kit
