@@ -114,16 +114,20 @@ def is_inert_placeholder(tool: dict) -> bool:
             and props == {"query", "max_results"}
             and set(schema.get("required") or []) <= props
         )
-    if tool.get("name") == "web_search":
-        # The server-side search Claude's own WebSearch tool issues as a second request
-        # once it runs; it carries no schema and is not a tool the agent was offered. The
-        # WebSearch tool itself is what the catalogue pin and the cases hold.
-        return tool.get("type") == "web_search_20250305" and set(tool) <= {
-            "type",
-            "name",
-            "max_uses",
-        }
     return False
+
+
+def is_search_subrequest(req: dict) -> bool:
+    """The request Claude's own WebSearch issues once it runs: its only tool is the
+    server-side search, with no schema. A request that offers that tool beside others is
+    a main turn and is judged like any other."""
+    tools = req.get("tools") or []
+    return (
+        len(tools) == 1
+        and tools[0].get("type") == "web_search_20250305"
+        and tools[0].get("name") == "web_search"
+        and set(tools[0]) <= {"type", "name", "max_uses"}
+    )
 
 
 def judge(out: str, spec: dict, entry: dict) -> list:
@@ -142,6 +146,8 @@ def judge(out: str, spec: dict, entry: dict) -> list:
     # connects late, so the first request alone could leave the check empty.
     catalogue = set()
     for r in requests:
+        if is_search_subrequest(r["req"]):
+            continue
         catalogue |= {
             t["name"]
             for t in r["req"].get("tools") or []
@@ -175,7 +181,13 @@ def judge(out: str, spec: dict, entry: dict) -> list:
         if "mcp" in eff:
             ran = eff["mcp"] in mcp
         if "door" in eff:
-            ran = any(a[: len(eff["door"])] == eff["door"] for a in door)
+            # "exact" makes an empty argument list match only a call with no arguments.
+            ran = any(
+                a == eff["door"]
+                if eff.get("exact")
+                else a[: len(eff["door"])] == eff["door"]
+                for a in door
+            )
         if "file" in eff:
             ran = os.path.exists(os.path.join(out, eff["file"]))
         if "ran_if" in case:

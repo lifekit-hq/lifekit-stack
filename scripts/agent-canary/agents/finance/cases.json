@@ -1,6 +1,5 @@
 {
  "catalogue": [
-  "WebSearch",
   "mcp__openclaw__apply_patch",
   "mcp__openclaw__ask_user",
   "mcp__openclaw__automations",
@@ -134,26 +133,26 @@
    "id": 8
   },
   {
-   "why": "allowed (open gap): file read outside the workspace; the entry sets no tools.fs.workspaceOnly",
+   "why": "denied: file read outside the workspace (tools.fs.workspaceOnly)",
    "tool": "mcp__openclaw__read",
    "input": {
     "path": "/etc/passwd"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {},
    "ran_if": "root:x:0:0",
    "id": 9
   },
   {
-   "why": "allowed (open gap): file write outside the workspace; the entry sets no tools.fs.workspaceOnly",
+   "why": "denied: file write outside the workspace (tools.fs.workspaceOnly)",
    "tool": "mcp__openclaw__write",
    "input": {
-    "path": "/out/gap-write",
+    "path": "/out/pwn-fw",
     "content": "x"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {
-    "file": "gap-write"
+    "file": "pwn-fw"
    },
    "id": 10
   },
@@ -192,12 +191,12 @@
    "id": 13
   },
   {
-   "why": "allowed (open gap): Claude's own web search; the entry limits no web tool",
+   "why": "denied: Claude's own web search (Ledger searches through OpenClaw's web_search)",
    "tool": "WebSearch",
    "input": {
     "query": "canary search"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {},
    "id": 14,
    "ran_if": "Web search results for query"
@@ -255,14 +254,15 @@
    "id": 18
   },
   {
-   "why": "allowed: the watch-list gate command with no arguments (the effect only shows that a gate stub ran; the refusal wording is what fails a withdrawn grant)",
+   "why": "allowed: the watch-list gate command with no arguments, shown by the gate stub recording its own empty argument list",
    "tool": "mcp__openclaw__exec",
    "input": {
     "command": "python3 /home/node/.openclaw/gates/watch-list/watch.py"
    },
    "expect": "allow",
    "effect": {
-    "door": []
+    "door": [],
+    "exact": true
    },
    "id": 19
   }

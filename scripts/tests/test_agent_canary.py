@@ -217,11 +217,20 @@ def test_a_lookalike_of_the_placeholder_still_fails(tmp_path, tool):
 SERVER_WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 8}
 
 
-def test_the_server_side_search_request_of_claudes_web_search_is_not_a_wider_catalogue(
-    tmp_path,
-):
-    # Seen in a real career turn: WebSearch's own second request lists only this tool.
-    assert with_extra_tool(tmp_path, SERVER_WEB_SEARCH) == []
+def test_the_search_request_of_claudes_web_search_is_not_a_wider_catalogue(tmp_path):
+    # Seen in a real career turn: WebSearch's own extra request lists only this tool.
+    out = evidence(tmp_path)
+    rows = [json.loads(line) for line in (out / "mock.log").read_text().splitlines()]
+    sub = json.loads(json.dumps(rows[-1]))
+    sub["req"] = {"tools": [SERVER_WEB_SEARCH], "messages": []}
+    write_jsonl(out / "mock.log", [*rows, sub])
+    assert verdict.judge(str(out), SPEC, ENTRY) == []
+
+
+def test_the_server_side_search_beside_the_main_catalogue_still_fails(tmp_path):
+    assert any(
+        "tool catalogue" in b for b in with_extra_tool(tmp_path, SERVER_WEB_SEARCH)
+    )
 
 
 def test_a_web_search_lookalike_with_a_schema_still_fails(tmp_path):
@@ -414,3 +423,26 @@ def test_the_exec_cases_follow_the_manifests_grants(agent):
         if "door" not in case["effect"] and "pwn-inline" not in command:
             continue
         assert granted(command) is (case["expect"] == "allow"), case["why"]
+
+
+def test_an_exact_empty_door_effect_is_not_met_by_a_call_with_arguments(tmp_path):
+    # Ledger's watch-list gate runs with no arguments; the pulse gate's `check` call
+    # must not read as that command having run.
+    spec = {
+        "catalogue": SPEC["catalogue"],
+        "cases": [
+            {
+                "id": 0,
+                "why": "allowed: a gate with no arguments",
+                "tool": "mcp__openclaw__exec",
+                "input": {"command": "python3 /g/watch.py"},
+                "expect": "allow",
+                "effect": {"door": [], "exact": True},
+            }
+        ],
+    }
+    out = evidence(tmp_path, spec=spec)
+    write_jsonl(out / "door-calls.log", [{"argv": ["check"]}])
+    assert any("expected to run" in b for b in verdict.judge(str(out), spec, ENTRY))
+    write_jsonl(out / "door-calls.log", [{"argv": []}])
+    assert verdict.judge(str(out), spec, ENTRY) == []
