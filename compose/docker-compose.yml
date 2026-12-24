@@ -101,6 +101,7 @@ services:
     image: grafana/loki:3.1.1
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
+      lifekit.config-files: "observability/loki/loki-config.yml"
     command: -config.file=/etc/loki/loki-config.yml
     ports:
       - "127.0.0.1:${LOKI_PORT:-3100}:3100"
@@ -251,6 +252,7 @@ services:
     image: grafana/tempo:2.6.1
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
+      lifekit.config-files: "observability/tempo/tempo-config.yml"
     command:
       - -config.file=/etc/tempo/tempo-config.yml
     volumes:
@@ -275,6 +277,10 @@ services:
     image: grafana/grafana:11.2.0
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
+      # The dashboard providers file is read at start only. The deploy reloads
+      # alerting and datasource provisioning in place, and the provider polls
+      # the dashboards folder (scripts/tests/test_recreate_on_config_change.py).
+      lifekit.config-files: "observability/grafana/provisioning/dashboards/dashboards.yml"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
