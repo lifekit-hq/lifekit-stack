@@ -42,12 +42,13 @@
 #
 # Rollback images: `image prune -a` removes every image no container uses,
 # which includes lifekit-openclaw:prev (the one-rollback rule) once it is
-# older than the age floor. deploy-openclaw.sh adds the keep label when it
-# makes :prev (openclaw_tag_prev), so the `label!=` filter skips it; no other
-# image gets the label, so a gateway image under any other tag ages out like
-# any other image. An unlabelled *:prev is refused: the image prune is
-# skipped, the builder and volume prunes still run, and the unit fails so the
-# journal says why (docs/runbook.md "Rollback images" has the fix).
+# older than the age floor. The deploy adds the keep label when it makes
+# :prev (openclaw_tag_prev, scripts/lib/deploy-common.sh), so the `label!=`
+# filter skips it; no other image gets the label, so a gateway image under
+# any other tag ages out like any other image. An unlabelled *:prev is
+# refused: the image prune is skipped, the builder and volume prunes still
+# run, and the unit fails so the journal says why (docs/runbook.md "Rollback
+# images" has the fix).
 #
 # The filter also skips an image that carries the label but lost its tag,
 # such as an old :prev the deploy could not remove. After the image prune,

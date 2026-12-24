@@ -231,19 +231,6 @@ openclaw_state_plugins_todo() {
     "${REPO_DIR}/compose/openclaw-gateway/state-plugins.txt" "$1"
 }
 
-# Makes the image tag $1 names lifekit-openclaw:prev, carrying the keep label
-# scripts/docker-prune-policy.sh skips (the value is the one there). The label
-# marks the rollback role, so it goes on here and not in the gateway
-# Dockerfile, where every build would carry it and no other gateway tag would
-# ever age out. An image's labels cannot change, so this builds a new image
-# from $1 with only the label added: the same layers, the same config
-# otherwise. BuildKit takes FROM by name only, and finds a local-only name in
-# the image store without a pull.
-openclaw_tag_prev() {
-  printf 'FROM %s\nLABEL lifekit.keep=rollback\n' "$1" |
-    docker build -q -t lifekit-openclaw:prev - >/dev/null
-}
-
 # ═══ prepare ═════════════════════════════════════════════════════════════════
 openclaw_phase_prepare() {
 # ─── claw state: /srv/memory/state -> /var/lib/lifekit/state (one-time move) ─────
@@ -457,16 +444,13 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
     OLD_PREV_IMAGE="$(docker images -q lifekit-openclaw:prev 2>/dev/null || true)"
     say "keeping running image ${PIN_ID} as :prev, with the rollback keep label"
     if ! openclaw_tag_prev "${OPENCLAW_PIN_TAG}"; then
-      echo "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: could not build lifekit-openclaw:prev from the running gateway image ${PIN_ID} (output above)." >&2
-      echo "Refusing to replace the gateway without a rollback image; the gateway was not touched. Fix the cause, then re-run." >&2
+      echo "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: could not build lifekit-openclaw:prev from the running image ${PIN_ID} (output above). Refusing to replace the gateway without a rollback image; the gateway was not touched." >&2
       exit 1
     fi
-    # :prev is a new image built from the pin, so the pin is the running
-    # image's last tag: docker refuses to untag it while the gateway
-    # container uses it, and the next deploy removes it.
+    # :prev is built from the pin, so the pin is the running image's last tag:
+    # docker keeps it while the gateway uses it, and the next deploy removes it.
     docker rmi "${OPENCLAW_PIN_TAG}" >/dev/null 2>&1 || true
-    NEW_PREV_IMAGE="$(docker images -q lifekit-openclaw:prev 2>/dev/null || true)"
-    if [[ -n "${OLD_PREV_IMAGE}" && "${OLD_PREV_IMAGE}" != "${NEW_PREV_IMAGE}" ]]; then
+    if [[ -n "${OLD_PREV_IMAGE}" && "${OLD_PREV_IMAGE}" != "$(docker images -q lifekit-openclaw:prev 2>/dev/null)" ]]; then
       OLD_PREV_TAGS="$(docker inspect --format '{{json .RepoTags}}' "${OLD_PREV_IMAGE}" 2>/dev/null || echo '[]')"
       OLD_PREV_IN_USE="$(docker ps -a -q --filter "ancestor=${OLD_PREV_IMAGE}" 2>/dev/null || true)"
       if [[ "${OLD_PREV_TAGS}" == "[]" && -z "${OLD_PREV_IN_USE}" ]]; then

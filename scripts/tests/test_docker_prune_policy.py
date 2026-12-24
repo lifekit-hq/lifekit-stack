@@ -11,7 +11,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/docker-prune-policy.sh"
-DEPLOY_OPENCLAW = REPO / "scripts/deploy-openclaw.sh"
+DEPLOY_COMMON = REPO / "scripts/lib/deploy-common.sh"
 
 
 @pytest.fixture
@@ -226,12 +226,12 @@ def images(tmp_path):
             "STATE": str(tmp_path),
         }
         if prev_from:
-            # deploy-openclaw.sh's own step that makes :prev on a version bump.
+            # The deploy's own step that makes :prev on a version bump.
             stamp = subprocess.run(
                 [
                     "bash",
                     "-c",
-                    f'source {DEPLOY_OPENCLAW} && openclaw_tag_prev "$1"',
+                    f'source {DEPLOY_COMMON} && openclaw_tag_prev "$1"',
                     "_",
                     prev_from,
                 ],
