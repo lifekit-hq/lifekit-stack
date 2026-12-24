@@ -295,7 +295,7 @@ file appears in one of the two inventory tables.
 | finance-sentry's values | their one home is finance-sentry's `docker/.env.sops`, same operator keys (captain and firstmate), governed by that repo's own `.sops.yaml` | that repo; a new value is written by this repo's `set-secret.sh --publish --repo` ([runbook, "Replacing a value"](./secrets-runbook.md#replacing-a-value)) |
 | devclaw's delivery secrets (`CLAUDE_CODE_OAUTH_TOKEN`, `GH_TOKEN`, `NODE_AUTH_TOKEN`) | GitHub Actions secrets of the devclaw repo; its deploy writes them | `gh secret set` in that repo |
 | lifekit-dashboard's env (`/srv/dashboard/.env`) | that repo's deploy owns it; it carries a pair of `OPENCLAW_GATEWAY_TOKEN` and of `RELAY_EDGE_PROOF` | that repo |
-| XUI (`/etc/xui/.env`) | not lifekit; ruled out 2026-09-16 | its own backup |
+| XUI (`/etc/xui/.env`) | not lifekit; ruled out 2026-09-16. xui stopped on lifekit-vps 2026-12-24; this file stays on the host until its removal is approved | its own backup |
 | The admin account's own tool logins (`gh`; its Claude Code login is retired and no longer read) | personal operator tooling | re-login |
 
 ## Boundary rule, for the next secret
