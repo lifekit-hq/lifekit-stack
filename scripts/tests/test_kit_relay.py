@@ -576,16 +576,12 @@ def test_each_sender_refuses_the_others_prefix(relay, sender, rid, must_match):
     assert relay.calls() == []
 
 
-def test_unknown_sender_is_refused_before_anything_runs(relay):
-    result = relay.run("note kit-1", b"body\n", ("root",))
-    assert result.returncode == 78
-    assert "unknown sender" in result.stderr.decode()
-    assert relay.calls() == []
-
-
-def test_retired_devclaw_sender_is_refused_before_anything_runs(relay):
-    # devclaw is retired (Infinitary's crewmates replace it), so its key's argument is no sender.
-    result = relay.run("note dc-20261217-abc", b"body\n", ("devclaw",))
+# devclaw is retired (Infinitary's crewmates replace it), so its old key argument is no sender.
+@pytest.mark.parametrize(
+    ("sender", "rid"), [(("root",), "kit-1"), (("devclaw",), "dc-20261217-abc")]
+)
+def test_unknown_sender_is_refused_before_anything_runs(relay, sender, rid):
+    result = relay.run(f"note {rid}", b"body\n", sender)
     assert result.returncode == 78
     assert "unknown sender" in result.stderr.decode()
     assert relay.calls() == []
