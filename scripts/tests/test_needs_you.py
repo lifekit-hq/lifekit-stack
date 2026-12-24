@@ -418,3 +418,78 @@ def test_reply_proposes_a_mail_once_even_after_it_is_closed(tmp_path):
     run(tmp_path, "close", "--id", "reply-18f3a0b1c2d3e4f5", "--answer", "Skip")
     rc, r = run_reply(tmp_path, REPLY)
     assert rc == 1 and "already proposed" in r["error"]
+
+
+APPT = {
+    "message_id": "18f3a0b1c2d3e4f5",
+    "title": 'Dentist `id` $(touch pwned) "check-up"',
+    "start": "2026-12-28T10:30",
+    "end": "2026-12-28T11:30",
+    "location": "Main Street 4",
+}
+
+
+def run_appointment(tmp_path, payload):
+    env = dict(os.environ, NEEDS_YOU_DIR=str(tmp_path / "needs-you"))
+    p = subprocess.run(
+        [sys.executable, str(SCRIPT), "appointment"],
+        env=env,
+        input=payload if isinstance(payload, str) else json.dumps(payload),
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    return p.returncode, json.loads(p.stdout)
+
+
+def test_appointment_opens_an_add_skip_entry_and_keeps_shell_text_inert(tmp_path):
+    rc, r = run_appointment(tmp_path, APPT)
+    assert rc == 0 and r["id"] == "appt-18f3a0b1c2d3e4f5"
+    (e,) = json.loads((tmp_path / "needs-you/open.json").read_text())
+    assert e["options"] == ["Add", "Skip"] and e["origin"] == "main"
+    assert e["ask"] == (
+        'Add to your calendar: Dentist `id` $(touch pwned) "check-up", '
+        "Mon 28 Dec 2026 10:30-11:30 Europe/Dublin, Main Street 4?"
+    )
+    assert e["context"] == (
+        "ref: msg=18f3a0b1c2d3e4f5 start=2026-12-28T10:30 "
+        "end=2026-12-28T11:30 tz=Europe/Dublin"
+    )
+    assert not (tmp_path / "pwned").exists()
+
+
+def test_appointment_across_midnight_names_both_days(tmp_path):
+    rc, _ = run_appointment(
+        tmp_path,
+        dict(APPT, start="2026-12-31T22:00", end="2027-01-01T01:00", location=None),
+    )
+    assert rc == 0
+    (e,) = json.loads((tmp_path / "needs-you/open.json").read_text())
+    assert e["ask"].endswith("Thu 31 Dec 2026 22:00 to Fri 01 Jan 01:00 Europe/Dublin?")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"message_id": "x; rm -rf /"},
+        {"start": "2026-12-28 10:30"},
+        {"start": "2026-12-8T9:30", "end": "2026-12-08T10:30"},
+        {"start": "2026-02-30T10:30"},
+        {"end": "2026-12-28T10:30"},
+        {"end": "2026-12-28T09:00"},
+        {"end": "2026-12-30T10:30"},
+        {"title": " "},
+    ],
+)
+def test_appointment_refuses_ids_and_times_that_are_not_plain(tmp_path, change):
+    rc, r = run_appointment(tmp_path, dict(APPT, **change))
+    assert rc == 1 and not r["ok"]
+    assert not (tmp_path / "needs-you/open.json").exists()
+
+
+def test_appointment_proposes_a_mail_once_even_after_it_is_closed(tmp_path):
+    assert run_appointment(tmp_path, APPT)[0] == 0
+    assert run_appointment(tmp_path, APPT)[0] == 1
+    run(tmp_path, "close", "--id", "appt-18f3a0b1c2d3e4f5", "--answer", "Skip")
+    rc, r = run_appointment(tmp_path, APPT)
+    assert rc == 1 and "already proposed" in r["error"]

@@ -441,3 +441,142 @@ def test_a_change_to_the_installer_alone_runs_the_openclaw_deploy():
         check=False,
     )
     assert r.returncode == 0
+
+
+# Calendar writes: the owner's choice that every manage_event waits for their Add tap.
+EVENT_QUESTION = (
+    "Add to your calendar: Dentist check-up, Mon 28 Dec 2026 10:30-11:30 "
+    "Europe/Dublin? (call appt-18f3a0b1c2d3e4f5)"
+)
+EVENT = "google-workspace__manage_event"
+
+
+def add_ask(answer, question=EVENT_QUESTION):
+    got = ask(answer, question=question, qid="appt_18f3", header="Calendar")
+    got["params"]["questions"][0]["options"] = [{"label": "Add"}, {"label": "Skip"}]
+    return got
+
+
+def event(tool=EVENT, **params):
+    return {
+        "toolName": tool,
+        "params": {
+            "user_google_email": "owner@example.com",
+            "action": "create",
+            "summary": "Dentist check-up",
+            "start_time": "2026-12-28T10:30:00",
+            "end_time": "2026-12-28T11:30:00",
+            "timezone": "Europe/Dublin",
+            "calendar_id": "primary",
+            "send_updates": "none",
+            **params,
+        },
+    }
+
+
+def event_refused(result):
+    return (
+        isinstance(result, dict)
+        and result.get("block") is True
+        and result["blockReason"].startswith("mail-gate refused this calendar write")
+    )
+
+
+@needs_node
+def test_a_calendar_write_with_no_add_answer_is_refused_and_says_how_to_ask():
+    (got,) = play(before(event()))
+    assert event_refused(got)
+    assert "Nothing was written" in got["blockReason"]
+
+
+@needs_node
+def test_one_add_tap_lets_exactly_one_event_with_that_title_and_time_through():
+    got = play(after(add_ask("Add")), before(event()), before(event()))
+    assert got[1] is None
+    assert event_refused(got[2])
+
+
+@needs_node
+def test_the_connector_name_with_or_without_the_server_prefix_is_held():
+    for name in ("manage_event", "mcp__openclaw__manage_event", EVENT):
+        assert event_refused(play(before(event(tool=name)))[0]), name
+
+
+@pytest.mark.parametrize("answer", ["Skip", "Add it twice", "Send", None])
+@needs_node
+def test_any_answer_but_add_lets_no_event_through(answer):
+    assert event_refused(play(after(add_ask(answer)), before(event()))[1])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"summary": "Board dinner"},
+        {"start_time": "2026-12-28T14:00:00"},
+        {"start_time": "2026-12-29T10:30:00"},
+        {"start_time": "2026-12-28T11:30:00"},
+        {"recurrence": ["RRULE:FREQ=DAILY"]},
+        {"timezone": "Pacific/Auckland"},
+        {"timezone": ""},
+        {"start_time": "2026-12-28T10:30:00+13:00"},
+        {"start_time": "2026-12-28T10:30:00Z"},
+        {"start_time": "2026-12-28"},
+        {"summary": ""},
+    ],
+    ids=[
+        "other-title",
+        "other-time",
+        "other-day",
+        "end-time",
+        "recurrence",
+        "other-zone",
+        "no-zone",
+        "offset",
+        "utc",
+        "no-clock-time",
+        "no-title",
+    ],
+)
+@needs_node
+def test_an_event_the_ask_did_not_name_is_refused(extra):
+    assert event_refused(play(after(add_ask("Add")), before(event(**extra)))[1])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"action": "update", "event_id": "abc123"},
+        {"action": "delete", "event_id": "abc123"},
+        {"action": "rsvp", "event_id": "abc123", "response": "accepted"},
+        {"action": ""},
+        {"attendees": ["ana@example.com"]},
+        {"attendees": "ana@example.com"},
+    ],
+    ids=["update", "delete", "rsvp", "no-action", "attendee-list", "attendee-text"],
+)
+@needs_node
+def test_only_a_create_without_attendees_can_pass_even_after_an_add_tap(extra):
+    assert event_refused(play(after(add_ask("Add")), before(event(**extra)))[1])
+
+
+@needs_node
+def test_an_add_answer_does_not_cover_a_send_and_a_send_answer_does_not_cover_an_event():
+    # One question names the address, the title and the start, so only the label differs.
+    both = (
+        "Ana <ana@example.com>: Dentist check-up, Mon 28 Dec 2026 10:30-11:30 "
+        "Europe/Dublin?"
+    )
+    add = add_ask("Add", question=both)
+    send_ask = ask("Send", question=both)
+    assert refused(play(after(add), before(send()))[1])
+    assert event_refused(play(after(send_ask), before(event()))[1])
+    assert play(after(add), before(event()))[1] is None
+    assert play(after(send_ask), before(send()))[1] is None
+
+
+@needs_node
+def test_an_add_answer_in_another_session_or_over_an_hour_old_does_not_count():
+    other = {"agentId": "kit", "sessionKey": "agent:kit:cron-1"}
+    assert event_refused(play(after(add_ask("Add")), before(event(), ctx=other))[1])
+    stale = before(event(), now=T0 + 61 * MINUTE)
+    assert event_refused(play(after(add_ask("Add")), stale)[1])

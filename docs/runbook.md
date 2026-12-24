@@ -2026,7 +2026,7 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 `summary` is all of the run's text, kept from the head and cut at 2000 characters. The
 reader writes no text but its final reply, a mail section of under 1500 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
-The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
+The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply and appointment entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
 (installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the mail section and the final message.
 The digest, allowed only `read`, `exec` and `process` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
@@ -2099,6 +2099,21 @@ chat gets one Send button first. Drafts stay blocked in `compose/openclaw/docker
 the `agent-mail-sent` alert pages on every send. A mail that needs a fact the summary lacks gets a proposed question back.
 The deploy only runs `reconcile.py --check`: after merge, run `python3 scripts/cron/reconcile.py apply`
 as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts onto the live rows.
+
+**Appointments.** The reader adds a line `Appointment: <title>, <when> [appt <message id> <start> <end>]`
+(Europe/Dublin, an end the mail lacks is one hour on) for each mail that names a date and clock time, and the
+digest lists it in its mail section. The digest turn passes each such line to `needs_you.py appointment`
+(`--json` with one single-quoted JSON object, ids and times validated, a mail proposed once) and the ledger gets
+`appt-<message id>` with the options `Add` and `Skip`. Only after the owner's yes in Kit's main session does Kit
+read the message, check it against the entry and call `manage_event` with `action: create` on the primary
+calendar, with no guests and `send_updates: none` (`skills/needs-you/SKILL.md`, "Appointments"). Kit's connector is
+at `calendar:full`, the only writing level, and that level also updates, deletes and answers invitations, so
+create-only is Kit's rule and not the connector's: `create_calendar`, `manage_out_of_office` and
+`manage_focus_time` are blocked by name, and the critical `agent-calendar-write` alert pages on every create,
+update, delete or invitation answer (`rules-agent-calendar.yml`; the pinned image logs the action's own name, not
+`manage_event`). Operator steps after merge: redo the Google consent with `calendar:full` (`docs/google-mcp-setup.md`,
+"Widening the consent"), then run `python3 scripts/cron/reconcile.py apply` as `lifekit` for the new reader and
+digest prompts. Until the consent is in, an Add fails at Google, nothing is created, and Kit says so.
 
 Operator steps, once per host. None of them restarts the gateway:
 
@@ -3153,6 +3168,18 @@ refuses every `send_gmail_message` call, from any agent, unless the owner answer
 address in the call's `to`, `cc` and `bcc`. One Send answer lets one mail through. A refused call
 reaches no connector, and the agent reads why (`mail-gate refused this send: ...`).
 
+The same gate holds every `manage_event` call, because the connector cannot: calendar:full is its
+only writing level, and `manage_event` creates, updates, deletes and answers invitations. A call
+passes only when its `action` is `create`, it has no `attendees`, and the owner answered `Add` to
+an `ask_user` question, in the same agent session within the last hour, whose text names the
+event's title and its start as the appointment ask prints it (`28 Dec 2026 10:30`) and its timezone; a call with
+`recurrence`, no `timezone` or an offset in `start_time` is refused. One Add answer lets one event through. Update, delete and
+answering an invitation are always refused (the owner does those in Calendar); a refusal reads
+`mail-gate refused this calendar write: ...`. A run with no `ask_user` (a scheduled run, a
+subagent) cannot write the calendar. An appointment entry's answer typed in chat gets one
+`ask_user` with `Add` and `Skip` naming the title and time before the create (`skills/needs-you/SKILL.md`,
+"Appointments"). The `agent-calendar-write` alert still pages on every action that gets through.
+
 - **Seam:** the `mail-gate` gateway plugin (`compose/openclaw-gateway/plugins/mail-gate`; the
   decision is `gate.js`). `after_tool_call` reads each finished `ask_user` call: a question
   answered with the single label `Send` (a trailing note such as `(Recommended)` is ignored, a
@@ -3165,7 +3192,7 @@ reaches no connector, and the agent reads why (`mail-gate refused this send: ...
   where the gate cannot see them); a recipient field with no address or one the gate cannot read
   whole; a call with no session; any send in a run that has no `ask_user` (a scheduled run, a
   subagent). A refused send is no outage: Kit asks, then sends.
-- **What it does not check:** the mail's text. It holds who a mail goes to, not what it says.
+- **What it does not check:** the mail's text, and which calendar an event goes to. It holds who a mail goes to, not what it says.
   Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
   them and Kit asks again.
 - **The asks it matches:** `needs_you.py reply` writes the address into a reply entry's ask
@@ -3181,7 +3208,9 @@ reaches no connector, and the agent reads why (`mail-gate refused this send: ...
 - **Verify:** `scripts/ensure-mail-gate.sh --check` prints `enabled and loaded`. Ask Kit, in a
   fresh session, to send a mail to the owner's own address without asking: Kit says the gate
   refused it, `docker logs openclaw-google-workspace-mcp-1 --since 10m | grep send_gmail_message`
-  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`.
+  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`. For the
+  calendar, ask Kit to add an event without asking: the log has `mail-gate: refused a calendar
+  write by agent kit`, and `grep create_event` in the connector log shows nothing new.
 - **On each OpenClaw bump:** `--check` proves the plugin loaded, not that its hooks still fire
   with the call and its session. The bump rehearsal (`scripts/rehearse-openclaw-bump.sh`) installs
   the repo's plugin into its copy of the live state, as the deploy does, and runs the mail gate
@@ -3193,7 +3222,7 @@ reaches no connector, and the agent reads why (`mail-gate refused this send: ...
   (the hook event lost the call or its session, so every allowed send would be refused too),
   `not-refused-by-the-gate`, `no-result` or `turn-did-not-run`. The evidence stays in the copy's
   `mail-probe/`, which a red run keeps.
-- **Turn it off** (only with the owner's yes: every agent can then send unasked): remove
+- **Turn it off** (only with the owner's yes: every agent can then send mail and write the calendar unasked): remove
   `mail-gate` from `plugins.allow` and its entry in `platform.patch.json` (a PR). The deploy's
   check then fails until the check is removed in the same PR.
 

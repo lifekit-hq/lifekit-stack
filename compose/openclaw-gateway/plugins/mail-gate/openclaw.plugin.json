@@ -1,7 +1,7 @@
 {
   "id": "mail-gate",
   "name": "Mail gate",
-  "description": "Refuses every Gmail send that the owner did not answer Send to on an ask naming its addresses",
+  "description": "Refuses every Gmail send and every calendar write that the owner did not answer Send or Add to on an ask naming it",
   "activation": {
     "onStartup": true
   },

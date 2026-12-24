@@ -1,0 +1,83 @@
+# Provisioned alert rule: an agent wrote to the owner's calendar through the
+# google-workspace MCP. Same shape and routing as rules-agent-mail.yml (critical,
+# so it reaches Telegram).
+#
+# Why it pages: Calendar has only readonly|full levels, and full exposes
+# `manage_event`, which creates, updates, deletes and answers invitations, so
+# "create only" cannot be enforced by the connector. The rule for Kit is that it
+# only creates, after the owner's yes (skills/needs-you/SKILL.md, "Appointments");
+# this alert is the check that it did nothing else.
+#
+# `manage_event` logs no line of its own; each action logs under its
+# implementation's name, taken from the pinned image (2.1.0):
+#   [create_event] Invoked. Email: '<account>', summary_len=N      create
+#   [modify_event] Invoked. Email: '<account>', Event ID: <id>     update
+#   [delete_event] Invoked. Email: '<account>', Event ID: <id>     delete
+#   [rsvp_event] RSVP for event <id> set to '<response>' for ...   answer an invitation
+# create/update/delete log before the Calendar API is hit; rsvp logs after it,
+# and only once a valid response got through. The match is anchored on those
+# shapes so Loki's own query log, which holds the escaped query text, cannot
+# match. A pinned-image bump re-checks the four lines (test_agent_calendar_alert.py).
+# Nothing from the log line is forwarded: the alert says THAT a write happened;
+# the calendar's own history holds what.
+#
+# Window 2m, evaluated every 1m, as in rules-agent-mail.yml: the count is a
+# floor ("at least N"), and repeats inside one firing episode do not notify
+# again before the 4h repeat (policies.yml.tmpl).
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: agent-calendar
+    folder: lifekit
+    interval: 1m
+    rules:
+      - uid: agent-calendar-write
+        title: agent wrote to the calendar
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: loki
+            model:
+              refId: A
+              expr: >-
+                sum(count_over_time({service_name=~".+"}
+                |~ "\\[(create_event|modify_event|delete_event)\\] Invoked\\. Email: |\\[rsvp_event\\] RSVP for event "
+                [2m]))
+              queryType: instant
+              instant: true
+              editorMode: code
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          service: google-workspace-mcp
+          severity: critical
+        annotations:
+          summary: "an agent wrote to the calendar"
+          description: >-
+            Agents made {{ printf "%.0f" $values.B.Value }} calendar write(s)
+            in the last 2 minutes (create, update, delete or an invitation
+            answer). Check the calendar for what changed. Calls are in the
+            container log: `docker logs --since 1h
+            openclaw-google-workspace-mcp-1 | grep -E
+            '(create|modify|delete|rsvp)_event'`.
