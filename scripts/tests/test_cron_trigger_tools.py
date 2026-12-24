@@ -199,12 +199,9 @@ def agents_as_when_the_pulse_was_denied(tmp_path) -> str:
     data = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())
     (ledger,) = [a for a in data["agents"] if a["name"] == "finance"]
     ledger["exec_grants"] = [
-        g
-        for g in ledger["exec_grants"]
-        if "/home/node/memory/bin/log"
-        in g["pattern"] + g["argPattern"].replace("\\", "")
+        {"pattern": "/home/node/memory/bin/log.sh", "argPattern": "^.*$"},
+        {"pattern": "sh", "argPattern": r"^/home/node/memory/bin/log\.sh( .+)?$"},
     ]
-    assert len(ledger["exec_grants"]) == 2  # a reworded grant finds none
     path = tmp_path / "agents.yaml"
     path.write_text(yaml.safe_dump(data))
     return str(path)

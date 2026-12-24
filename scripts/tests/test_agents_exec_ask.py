@@ -63,10 +63,11 @@ def test_an_off_list_command_is_not_granted_to_learnclaw_or_ledger(command):
     assert not granted(command, "finance")
 
 
-def test_ledgers_one_taught_command_is_the_vault_log_line():
-    assert granted("/home/node/memory/bin/log.sh 'note'", "finance")
-    assert granted("sh /home/node/memory/bin/log.sh -k update 'note'", "finance")
-    assert not granted("sh /home/node/memory/bin/forbidden.sh", "finance")
+def test_ledger_is_granted_no_vault_log_line():
+    # The bug: Ledger was granted the vault's log.sh, whose append the read-only
+    # vault mount refuses; it now files a durable fact through file_intake.
+    assert not granted("/home/node/memory/bin/log.sh 'note'", "finance")
+    assert not granted("sh /home/node/memory/bin/log.sh -k update 'note'", "finance")
 
 
 def test_ledgers_pulse_gate_runs_both_its_commands_unasked():

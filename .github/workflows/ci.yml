@@ -272,6 +272,14 @@ jobs:
         run: |
           "$RUNNER_TEMP/data-flow-venv/bin/python" scripts/lint/actor-contracts.py
 
+      # Persona writes (docs/runbook.md "Actor data contracts"): every vault write an
+      # agent's persona or exec grants name is one its contract declares. Ledger's
+      # persona is fetched at scripts/ledger-persona/PIN with the runner account's gh
+      # login, as the deploy's install fetches it, so a PIN bump is checked here.
+      - name: Persona writes gate
+        run: |
+          "$RUNNER_TEMP/data-flow-venv/bin/python" scripts/lint/persona-writes.py
+
       # The metrics census's lint (docs/runbook.md "Metrics census"): a new exporter or
       # textfile gauge with no reader row fails here as well as in pre-commit.
       - name: Metrics census gate
