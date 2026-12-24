@@ -1,5 +1,5 @@
 {
- "_source": "Commands taken from fleet-policy's tests/run.sh (P2 hook cases, fleet-policy#11); production container, sops, tailscale and review-finding rows are written from this stack's own names. The argument-lists rows, and the allow rows of inline scripts that name held words only in separate string literals, come from a read-only log filter the hook once held because it joined every literal of the script into one command line. The test-operands rows, and the allow rows of scripts that compare a line against a held command, come from read-only log filters the hook held because it read a literal the script only compares against, such as \"tailscale serve\" in l, as a command line. The read-only-calls rows are the ways such a script could still run the line it found: a match or a search result, a line narrowed by a comparison, a launcher reached by a name chosen at run time, output fed to a shell or a file, and code loaded from elsewhere. The inline-arguments rows come from a probe of the forms that ran with no card because the hook never read the words after an inline script's text or a shell's -c script: a held command or a secret path handed to the script as its arguments, then run or read. The allow rows of scripts and shells handed words as arguments are the same forms with read-only words, read-only calls that only print their arguments, shell scripts that only print or search theirs, and real commands from crewmate session logs.",
+ "_source": "Commands taken from fleet-policy's tests/run.sh (P2 hook cases, fleet-policy#11); production container, sops, tailscale and review-finding rows are written from this stack's own names. The argument-lists rows, and the allow rows of inline scripts that name held words only in separate string literals, come from a read-only log filter the hook once held because it joined every literal of the script into one command line. The test-operands rows, and the allow rows of scripts that compare a line against a held command, come from read-only log filters the hook held because it read a literal the script only compares against, such as \"tailscale serve\" in l, as a command line. The read-only-calls rows are the ways such a script could still run the line it found: a match or a search result, a line narrowed by a comparison, a launcher reached by a name chosen at run time, output fed to a shell or a file, and code loaded from elsewhere. The inline-arguments rows come from a probe of the forms that ran with no card because the hook never read the words after an inline script's text or a shell's -c script: a held command or a secret path handed to the script as its arguments, then run or read. The allow rows of scripts and shells handed words as arguments are the same forms with read-only words, read-only calls that only print their arguments, shell scripts that only print or search theirs, and real commands from crewmate session logs. The here-string-scripts rows come from a probe of the forms that ran with no card because the hook read an interpreter's script from -c, -e, -r or a heredoc but never from a here-string. The allow rows of here-string scripts are one real command from a crewmate session log and read-only log filters written as here-strings, the same filters as the allow rows that read a file with -c, -e or -r.",
  "ask": {
   "data-deletion": [
    "docker volume rm finance-sentry_pgdata",
@@ -274,6 +274,24 @@
    "bash x.sh ~/.ssh/id_ed25519",
    "sh -c 'cat \"$1\"' _ ~/.ssh/id_ed25519",
    "sh -c 'cat \"$1\"' _ \"$HOME/.ssh/id_ed25519\""
+  ],
+  "here-string-scripts": [
+   "python3 <<< 'import os; os.system(\"sudo reboot\")'",
+   "node <<< 'require(\"child_process\").execSync(\"sudo systemctl stop docker\")'",
+   "perl <<< 'system(\"sudo reboot\")'",
+   "ruby <<< 'system(\"sudo systemctl restart docker\")'",
+   "php <<< '<?php shell_exec(\"docker volume rm finance-sentry_pgdata\");'",
+   "python3 <<< \"import subprocess; subprocess.run(['sudo', 'systemctl', 'restart', 'docker'])\"",
+   "python3 -u <<< 'import os; os.system(\"sudo reboot\")'",
+   "node --input-type=module <<< 'import { execSync } from \"node:child_process\"; execSync(\"sudo reboot\")'",
+   "perl <<< 'print qx{sudo systemctl stop docker}'",
+   "sudo python3 <<< 'import os; os.system(\"rm -rf /srv/memory/vault\")'",
+   "python3 - 'sudo reboot' <<< 'import os, sys; os.system(sys.argv[1])'",
+   "ruby - sudo reboot <<< 'system(*ARGV)'",
+   "python3 <<< 'print(open(\"/srv/lifekit-secrets/stack.env\").read())'",
+   "python3 <<< 'print(\"sudo reboot\" == \"x\")' | sh",
+   "bash -c \"python3 <<< 'import os; os.system(\\\"sudo reboot\\\")'\"",
+   "python3 run.py <<< 'print(\"sudo reboot\" == \"x\")'"
   ]
  },
  "allow": [
@@ -419,6 +437,13 @@
   "bash -c 'for i in 1 2 3; do a=$(cd \"$0/tests/hooks\" && python3 -m unittest -q test_hooks 2>&1 | grep -E \"^(Ran|OK|FAILED)\"); echo \"run $i | hooks: $a\"; done' \"$W\"",
   "python3 -I -c '\nimport zipfile,sys\nfor z,d in zip(sys.argv[1::2], sys.argv[2::2]): zipfile.ZipFile(z).extractall(d)\n' artifacts/run-unfixed.zip \"$T/art-unfixed\" artifacts/run-fixed.zip \"$T/art-fixed\"",
   "python3 -c 'import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]; print(\"yaml ok\")' .github/workflows/ci.yml .yamllint.yaml",
-  "for e in brave bing mojeek; do curl -s -m 30 \"http://127.0.0.1:8080/search?q=python+release+notes&format=json&engines=$e\" | python3 -c '\nimport json,sys\ne=sys.argv[1]\ntry:\n  d=json.load(sys.stdin)\n  print(e,\"results:\",len(d[\"results\"]),\"unresponsive:\",d.get(\"unresponsive_engines\"))\nexcept Exception as x: print(e,\"err\",x)\n' $e; done"
+  "for e in brave bing mojeek; do curl -s -m 30 \"http://127.0.0.1:8080/search?q=python+release+notes&format=json&engines=$e\" | python3 -c '\nimport json,sys\ne=sys.argv[1]\ntry:\n  d=json.load(sys.stdin)\n  print(e,\"results:\",len(d[\"results\"]),\"unresponsive:\",d.get(\"unresponsive_engines\"))\nexcept Exception as x: print(e,\"err\",x)\n' $e; done",
+  "python3 <<< 'print(\"here-string script ran\")'",
+  "python3 <<< 'import sys; print(sys.version)'",
+  "python3 - session.jsonl <<< 'import sys; print(sum(\"tailscale serve\" in l for l in open(sys.argv[1])))'",
+  "node <<< 'console.log(require(\"fs\").readFileSync(\"session.log\", \"utf8\").includes(\"sudo systemctl restart docker\"))'",
+  "perl - session.log <<< 'while (<>) { chomp; print \"$.\\n\" if $_ eq \"sudo reboot\" }'",
+  "ruby <<< 'puts File.read(\"session.log\").include?(\"docker compose down\")'",
+  "php <<< '<?php echo str_contains(file_get_contents(\"session.log\"), \"sudo reboot\") ? \"yes\" : \"no\";'"
  ]
 }

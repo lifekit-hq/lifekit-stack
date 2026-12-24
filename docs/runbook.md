@@ -6041,7 +6041,9 @@ unmerged code is stopped.
 
 Commands are split the way the shell splits them: `bash -c`, `eval`, `$(...)`, heredocs and
 here-strings fed to a shell, and the commands an inline `python3 -c` or `node -e` script
-visibly runs. In such a script each string literal is read as a command line of its own, since
+visibly runs. A heredoc or here-string fed to `python3`, `node`, `perl`, `ruby` or `php` with no
+script option is read as that inline script, so `python3 <<< 'import os; os.system("sudo reboot")'`
+asks as the same script after `-c` does. In such a script each string literal is read as a command line of its own, since
 `os.system` or a variable can run it. The one exception is a literal that a read-only call only
 compares text against: either side of `in` or `not in` (a list, tuple or set after it included),
 either side of `==`, `!=`, `===`, `!==` or Perl's `eq` and `ne`, and the argument of a test that
