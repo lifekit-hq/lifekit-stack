@@ -69,6 +69,8 @@ Thumbs.db
 # Logs
 *.log
 logs/
+# Recorded mail gate probe runs the tests read back, under the probe's own file names.
+!scripts/tests/fixtures/mail-gate-probe/**/*.log
 
 # Local-only personal data (defensive — should never get this far)
 .life/
