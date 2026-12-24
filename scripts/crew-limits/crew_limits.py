@@ -48,8 +48,36 @@ ONEOFF_LABEL = "com.docker.compose.oneoff"
 DEFAULT_LIST = Path(__file__).resolve().parents[1] / "lib" / "deployed-projects.json"
 
 
+def _deploy_names(deploys) -> set[str]:
+    """Project names a "deploys" entry of the list names, whether it is an object keyed by project or a list."""
+    if isinstance(deploys, dict):
+        return set(deploys)
+    names: set[str] = set()
+    for entry in deploys if isinstance(deploys, list) else []:
+        if isinstance(entry, str):
+            names.add(entry)
+        elif isinstance(entry, dict):
+            names.update(str(entry[k]) for k in ("project", "name") if k in entry)
+    return names
+
+
+def _compose_names(compose_dir: Path) -> set[str]:
+    names: set[str] = set()
+    for file in compose_dir.glob("*/docker-compose.yml"):
+        m = re.search(r"^name:\s*(\S+)", file.read_text(), re.MULTILINE)
+        if m:
+            names.add(m.group(1).strip("\"'"))
+    return names
+
+
 def load_projects(path: Path) -> set[str]:
-    """The deployed compose project names, through the one reader of the list."""
+    """The compose projects deployed on the box.
+
+    The budget part's "projects" list, the projects its "deploys" object adds
+    (a project deployed on its own, such as memory-mcp, that holds no budget
+    group), and the `name:` of every compose file in the checkout beside the
+    list, so a deployed project is never limited because one list lags it.
+    """
     sys.path.insert(0, str(path.parent))
     try:
         import deployed_projects
@@ -59,7 +87,8 @@ def load_projects(path: Path) -> set[str]:
     names = {p["project"] for p in deployed_projects.load(path)}
     if not names:
         raise ValueError(f"{path}: no deployed projects listed")
-    return names
+    names |= _deploy_names(json.loads(path.read_text()).get("deploys"))
+    return names | _compose_names(path.parents[2] / "compose")
 
 
 def is_crew(info: dict, projects: set[str]) -> bool:

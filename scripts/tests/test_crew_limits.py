@@ -133,6 +133,48 @@ def test_the_list_is_read_through_the_budget_part_reader():
     assert {"compose", "openclaw", "finance-sentry", "learn-mcp"} <= PROJECTS
 
 
+def test_memory_mcp_is_deployed_and_never_crew():
+    # memory-mcp deploys on its own and is in no budget group, so the list's
+    # "projects" array does not name it; its compose file does.
+    assert "memory-mcp" not in {
+        p["project"] for p in json.loads(LIST.read_text())["projects"]
+    }
+    assert "memory-mcp" in PROJECTS
+    labels = {
+        "com.docker.compose.project": "memory-mcp",
+        "com.docker.compose.oneoff": "False",
+    }
+    assert not crew.is_crew(container(labels=labels), PROJECTS)
+    assert crew.plan(container(labels=labels)) != (
+        [],
+        [],
+    )  # the limits would apply to crew
+
+
+@pytest.mark.parametrize(
+    "deploys",
+    [
+        {"memory-mcp": {"workflow": "x"}},
+        ["memory-mcp"],
+        [{"project": "memory-mcp"}],
+        [{"name": "memory-mcp"}],
+    ],
+)
+def test_a_project_the_deploys_object_names_is_deployed(tmp_path, deploys):
+    lib = tmp_path / "scripts" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "deployed_projects.py").write_text(
+        (REPO / "scripts/lib/deployed_projects.py").read_text()
+    )
+    (lib / "deployed-projects.json").write_text(
+        json.dumps({"projects": [{"project": "compose"}], "deploys": deploys})
+    )
+    assert crew.load_projects(lib / "deployed-projects.json") == {
+        "compose",
+        "memory-mcp",
+    }
+
+
 def test_an_empty_list_is_refused(tmp_path):
     empty = tmp_path / "deployed-projects.json"
     empty.write_text('{"projects": []}')
