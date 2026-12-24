@@ -384,7 +384,8 @@ for c in json.load(sys.stdin):
 # unrelated recreate. Git rewrites a file only when its content changes, so a
 # declared file newer than the container's start is one it has not read.
 # Call after the project's `up -d`; a container `up` just made is newer than
-# every file and is left alone, and one removed since the listing is skipped. A service that depends on a recreated one with
+# every file and is left alone, and one removed since the listing is skipped.
+# A service that depends on a recreated one with
 # `restart: true` is recreated with it: Compose restarts such a dependent only
 # when the same `up` includes it, which --no-deps prevents, and wger's nginx
 # resolves `web` once at start, so it would keep proxying to the removed
