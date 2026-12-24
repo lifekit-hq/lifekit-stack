@@ -677,7 +677,8 @@ function judgeSegment(seg, ctx, v) {
 // decodes was encrypted to a throwaway key, so no secret of the owner is read.
 function scratchKeys(assignments, ctx) {
   const own = (text) => {
-    if (!text) return false;
+    // A value with an expansion the hook could not make names no known path.
+    if (!text || /[$`]/.test(text)) return false;
     const p = toPath({ text, dynamic: false }, ctx.env, ctx.cwd);
     return Boolean(p) && insideAny(p, ctx.env.own);
   };
@@ -844,7 +845,7 @@ function containerTargets(args, from) {
 const GREP_WITH_ARG = new Set(['-m', '-A', '-B', '-C', '-d', '-D', '--max-count', '--after-context', '--before-context', '--context', '--directories', '--devices',
   '--binary-files', '--include', '--exclude', '--exclude-dir', '--exclude-from', '--label', '--max-depth', '-g', '--glob', '-t', '--type', '-T', '--type-not']);
 function grepOperands(args) {
-  const patterns = []; const rest = []; let explicit = false; let invert = false;
+  const patterns = []; const rest = []; let explicit = false;
   for (let k = 0; k < args.length; k++) {
     const t = args[k].text;
     if (t === '--') { rest.push(...args.slice(k + 1)); break; }
@@ -852,8 +853,6 @@ function grepOperands(args) {
     if (t.startsWith('--regexp=')) { explicit = true; patterns.push({ ...args[k], text: t.slice(9) }); continue; }
     if (t === '-f' || t === '--file') { explicit = true; if (args[k + 1]) rest.push(args[k + 1]); k++; continue; }
     if (t.startsWith('-')) {
-      if (!t.startsWith('--') && /v/.test(t)) invert = true;
-      if (t === '--invert-match') invert = true;
       if (GREP_WITH_ARG.has(t)) k++;
       else if (/^-[A-Za-z]*e$/.test(t)) { explicit = true; if (args[k + 1]) patterns.push(args[k + 1]); k++; }
       else if (/^-[A-Za-z]*f$/.test(t)) { explicit = true; if (args[k + 1]) rest.push(args[k + 1]); k++; }
@@ -862,11 +861,12 @@ function grepOperands(args) {
     rest.push(args[k]);
   }
   if (!explicit && rest.length) patterns.push(rest.shift());
-  return { patterns, rest, invert };
+  return { patterns, rest };
 }
 
-// What a grep stage keeps of the lines it is given, read the way grep reads its pattern; null when the
-// stage does anything else (a file operand, -o, -c, -l, a regular expression JavaScript cannot read).
+// What a grep stage prints for the lines it is given: the real grep runs on them. Null when it would
+// read a file or folder (an operand, -f, -r, -R, -d and their long forms), takes a value the hook could
+// not expand, or fails.
 function grepKeeps(rest, lines) {
   const { rest: operands, patterns } = grepOperands(rest);
   const options = rest.filter((w) => w.text.startsWith('-') && !patterns.includes(w));
@@ -880,8 +880,8 @@ function grepKeeps(rest, lines) {
 
 // Whether every container a `docker ps ... | grep ... | xargs docker rm -f` pipeline hands on is the
 // crew's own. The ps is run again (read only) and its lines go through the stages the way the shell
-// would: a grep with short options only, `awk '{print $N}'`, and sort, uniq, head or tail (which only
-// drop or reorder lines, so the list stays a superset). Every word left on a line must be the name or
+// would: the real grep, `awk '{print $N}'`, sort and uniq with no option, and head or tail with only a
+// line count (which only drop or reorder lines, so the list stays a superset). Every word left on a line must be the name or
 // the full 12-character id prefix of a container, since xargs hands on all of them, and the daemon is
 // asked about each. Any other stage, any link but `|`, or a word that names no container is not known.
 function xargsListIsOwn(ctx, seg, env) {
@@ -980,9 +980,9 @@ function composeMountsOwn(files, projectDir, env, cwd, ctx, assignments) {
   if (src.unknown || assignments.COMPOSE_FILE != null || ctx.vars.COMPOSE_FILE != null || process.env.COMPOSE_FILE != null) return false;
   const set = (n) => assignments[n] != null || ctx.vars[n] != null || process.env[n] != null || new RegExp(`^${n}=`, 'm').test(src.envText ?? '');
   for (const text of src.texts) {
-    // Pulls in files, existing volumes or other containers' volumes, or is written where the list is not read line by line.
+    // Pulls in files, existing volumes or other containers' volumes, or is written in flow style or with quoted keys, which the line patterns below do not read.
     if (/^\s*(?:env_file|include|extends|volumes_from)\s*:/m.test(text) || /^\s*external\s*:\s*(?!false\b)\S/m.test(text) || /^\s+name\s*:/m.test(text)
-      || /^\s*volumes\s*:\s*[[{]/m.test(text) || /^\s*-\s*\{/m.test(text)) return false;
+      || /^\s*volumes\s*:\s*\[/m.test(text) || /(?<!\$)\{(?!\})/.test(text) || /^\s*["'][^"']+["']\s*:/m.test(text)) return false;
     let unknown = false;
     const expanded = text.replace(/\$\{([A-Za-z_]\w*)(?::?-([^}]*))?\}|\$([A-Za-z_]\w*)/g, (all, braced, dflt, bare) => {
       if (set(braced ?? bare)) unknown = true;

@@ -263,6 +263,9 @@ test('containers: a compose file of the task folder that names a production proj
   assert.ok(run(`${up}CFG=/srv/openclaw/config docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes:\n      - ${CFG:-./x}:/cfg\n')).length, 'variable replaces the default');
   const external = (body) => run(`${up}docker compose up -d`, withFile(`services:\n  a:\n    image: alpine\n    volumes:\n      - data:/d\n${body}`));
   assert.ok(external('volumes:\n  data:\n    external: true\n').length, 'external volume');
+  assert.ok(external('volumes:\n  data: {external: true}\n').length, 'flow mapping external');
+  assert.ok(external('volumes:\n  data: {name: docker_grafana_data}\n').length, 'flow mapping name');
+  assert.ok(external("volumes:\n  data:\n    'external': true\n").length, 'quoted key');
   assert.ok(external('volumes:\n  data:\n    name: docker_grafana_data\n').length, 'volume given a name');
   assert.ok(run(`${up}docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes_from:\n      - compose-grafana-1\n')).length, 'volumes_from');
   assert.ok(mounts('    volumes: [/srv/openclaw/config:/c]\n').length, 'flow list');
@@ -300,7 +303,8 @@ test('shell state: HOME and stand-ins count only where the command line made the
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH env systemctl stop docker`, TASK).length, 'behind env');
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH sudo bash -c 'systemctl restart docker'`, TASK).length, 'sudo script');
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; export PATH=$S/bin:$PATH; sudo bash -c 'systemctl restart docker'`, TASK).length, 'exported before sudo');
-  assert.ok(onHost(`HOME=$S sudo sops --decrypt docker/.env.sops`, TASK).length, 'sops under sudo');
+  assert.ok(onHost(`S=${TEMP}/h; HOME=$S sudo sops --decrypt docker/.env.sops`, TASK).length, 'sops under sudo');
+  assert.ok(onHost(`S=${TEMP}/h; SOPS_AGE_KEY_FILE=$KEY HOME=$S sops --decrypt docker/.env.sops`, TASK).length, 'key file the hook cannot read');
   assert.ok(onHost(`S=${TEMP}/h; export HOME=$S; sudo sops --decrypt docker/.env.sops`, TASK).length, 'exported home under sudo');
   assert.ok(onHost(`cd ${TEMP}/compose && COMPOSE_PROJECT_NAME=inf-ok sudo docker compose down`, TASK).length, 'project name under sudo');
   assert.ok(onHost(`S=${TEMP}/h; XDG_CONFIG_HOME=$S sops --decrypt docker/.env.sops`, TASK).length, 'home stays real');
