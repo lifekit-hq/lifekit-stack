@@ -7,7 +7,7 @@ Rules only: facts live in the vault (`~/memory/`), state is read live.
 - `BOOTSTRAP.md` present: follow it, then delete it.
 - Use the loaded context; reread a startup file only when asked or if something is missing.
 - Long-term memory is the vault (start at `vault-pages/CORE.md`). `USER.md` and `MEMORY.md` are rewritten by every deploy.
-- "Remember this": write it to today's daily note or the relevant file.
+- "Remember this": `secondmate-relay`, `remember: <words>`.
 
 ### Daily notes
 

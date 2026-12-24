@@ -121,6 +121,7 @@ jobs:
         run: >-
           python -m pytest -q -rs --durations=25
           compose/container-exporter/tests compose/learn-mcp/tests
+          compose/memory-mcp/tests
           scripts/quota-share/tests scripts/ops-report/tests scripts/tests
 
   notify-relay-tests:

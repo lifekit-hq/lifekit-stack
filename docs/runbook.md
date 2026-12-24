@@ -2389,6 +2389,13 @@ authorized key on the same root-owned forced command.
   (every deploy then goes red again until the installer is re-run). The other relays are
   untouched.
 
+#### connector sender
+
+memory-mcp sends the chat apps' notes as `cn-*` request ids with source `connector`,
+its own rate bucket and receipts view, over a key of its own
+(`scripts/mcp-relay/install-mcp-relay.sh`). Its setup and rollback are in "memory-mcp
+(the chat apps' connector)".
+
 #### Kit as the owner's line to firstmate (note, hold, receipts)
 
 Kit's `secondmate-relay` skill is how the owner reaches firstmate without opening the app.
@@ -8075,12 +8082,108 @@ the old bearer in its env: `docker compose -p learn-mcp down`. Then remove the
 connector in claude.ai. The rows it saved stay:
 they are the owner's record.
 
+## memory-mcp (the chat apps' connector)
+
+One door for every chat app (MEMO-26): a chat app sends what to remember into
+the Infinitary Inbox and reads vault pages through one custom MCP connector, and
+only Infinitary's memory tasks write the vault. The vault stays read-only for
+every chat app. It sits beside learn-mcp (compose project `memory-mcp`,
+`compose/memory-mcp/`), behind the same gate (`compose/mcp-gate/gate.py`, shared:
+bearer, client range, rate limit, body cap, JSON access log, no arguments or
+results logged), and reverses vault decision 0020's refusal of a general vault
+server, at the owner's choice of "send and read".
+
+Three tools and nothing else:
+
+| Tool | What it does |
+|---|---|
+| `send_to_infinitary(note)` | One note (at most 8000 characters) to the Inbox through the host's kit-relay `connector` sender: request id `cn-<UTC day>-<16 hex of the note's digest>`, so the same words on the same day send once; source `connector`; 30 notes an hour. The first mate reads it fenced as data and starts a memory task (standing direction: a chat's note to remember starts a memory task at once). |
+| `vault_search(query, limit)` | Pages holding every word of the query (one to eight words), a path match first; path, line and snippet per page. |
+| `vault_read(path)` | One page, at most 60,000 characters. |
+
+The two reads open knowledge pages only: `CORE.md`, `index.md`, `log.md`,
+`README.md` and `domains/`, `concepts/`, `system/`, `projects/`. Agents' daily
+notes, `archive/`, `audits/`, `sources/`, `inbox.md`, `bin/` and `.git` are not
+reachable, `..` and links that leave the list read nothing, and the vault is
+mounted read-only. The service holds no git, no shell tool and no write path;
+its only way out is the relay's `note` verb.
+
+**Way in.** A chat app → `https://<host>.<tailnet>.ts.net/memory-mcp` (Funnel on
+443, path `/memory-mcp`) → edge entrypoint `memory-mcp`, `127.0.0.1:18897`
+(`compose/edge/traefik/memory-mcp.yml`, `/mcp` only) → the service on `:8098`.
+Infinitary on the same host may use `http://127.0.0.1:18897/mcp` directly with
+the bearer, with no Funnel in between. The note leaves over SSH with the key in
+`/srv/lifekit-secrets/mcp-relay` (mounted read-only at `/run/lifekit/mcp-relay`)
+to the root-owned kit-relay forced command.
+
+**Off until the token and the relay key exist.** `deploy.sh` brings the project
+up only when `MEMORY_MCP_TOKEN` is in the env file and
+`scripts/mcp-relay/install-mcp-relay.sh --check` passes; otherwise it warns and
+skips, and no deploy goes red. The Prometheus targets file is rendered only
+while it runs.
+
+**Apply (once, on the server).**
+
+1. Install the relay key (root, once; re-runnable). This is the `connector`
+   sender of the same forced command as the other relays, so reinstall
+   kit-relay first; the installer prints no key:
+
+   ```bash
+   sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
+   sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/mcp-relay/install-mcp-relay.sh
+   ```
+
+   Verify: `docker exec -i memory-mcp-memory-mcp-1 ssh -F /run/lifekit/mcp-relay/ssh_config relay 'note cn-smoke-<day>' <<< 'relay smoke test - ignore'`
+   answers outcome `created`, and `... relay 'note kit-x' </dev/null` is
+   refused with exit 64. Rollback: delete that authorized_keys line and remove
+   the key directory.
+2. Generate the token as for learn-mcp: `bash scripts/memory-mcp/token.sh` from
+   the admin account's clone with an operator age key, or the crew route
+   (`bring` `openssl rand -hex 32` as `MEMORY_MCP_TOKEN`, then `--publish master
+   MEMORY_MCP_TOKEN` in an approved run, which also writes the owner-only token
+   file at mode 0600). After the secrets PR merges, render the env and
+   redeploy; `docker compose -p memory-mcp ps` should show the service healthy.
+   In the same PR move its `docs/secrets.md` row from "Outside the two files, or
+   not set yet" to the master table: the inventory test fails until it does.
+3. Publish the path on the existing 443 Funnel:
+
+   ```bash
+   sudo tailscale serve --bg --https=443 --set-path=/memory-mcp http://127.0.0.1:18897/mcp
+   tailscale serve status        # 443: /, /learn-mcp and /memory-mcp, "(Funnel on)"
+   ```
+
+**Add it to the apps (owner).**
+
+- claude.ai: Settings → Connectors → add a custom connector, URL
+  `https://<host>.<tailnet>.ts.net/memory-mcp`, request header
+  `Authorization: Bearer <the token file's value>`; permissions: `vault_search`
+  and `vault_read` always allowed, `send_to_infinitary` ask every time until the
+  owner trusts it.
+- Infinitary: add an MCP server with URL `http://127.0.0.1:18897/mcp` and the
+  same bearer.
+- ChatGPT stays read-only for now (custom MCP servers need Business or
+  Enterprise/Edu). Adding it later is the same address and bearer, plus its
+  outbound range in `MEMORY_MCP_ALLOW_CIDRS`.
+
+**Verify.** Through the public path with no token: 401, or 403 from outside the
+allowed ranges. From claude.ai: ask it to remember one fact; an Inbox note with
+source `connector` appears in Infinitary and a memory task writes the page. The
+access log (`docker logs memory-mcp-memory-mcp-1`) shows the tool name and no
+note text. learn-mcp's client-address gap applies here as well: read
+`client_address` in the first lines.
+
+**Rotate, pause, retire** are learn-mcp's with the names changed: re-run the
+token step; stop the Funnel path with `--set-path=/memory-mcp off` and
+`docker compose -p memory-mcp down`; to retire, also empty `MEMORY_MCP_TOKEN`
+and remove the relay key and its authorized_keys line.
+
 ### Public Funnel allowlist
 
-Funnel (the public internet) is allowed on exactly two entries, both on 443:
+Funnel (the public internet) is allowed on exactly three entries, all on 443:
 
 - 443 `/` → `http://127.0.0.1:3200`, the existing root;
-- 443 `/learn-mcp` → `http://127.0.0.1:18896/mcp`, this connector.
+- 443 `/learn-mcp` → `http://127.0.0.1:18896/mcp`, the study coach's connector;
+- 443 `/memory-mcp` → `http://127.0.0.1:18897/mcp`, the chat apps' connector.
 
 Any other public path, a different target behind either path, or Funnel on any
 other port turns `scripts/deploy-edge.sh check` red. The deploy then prints

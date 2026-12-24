@@ -129,6 +129,9 @@ that ships that piece. SKIP is never set per product.
   `/ready` or `/metrics` is logged only when it carries a `traceparent`. Its
   connector traffic is rare, so the checker's traced probe is usually the
   line that meets `logs` right after a deploy rebuilds it.
+- **memory-mcp** (its own compose project) meets the contract with the same
+  gate as learn-mcp (`compose/mcp-gate/gate.py`), so its log, probe and metrics
+  behave as described above.
 - **openclaw-gateway** meets the contract through one host step and one file
   in this repo:
   1. **Plugins, once per host.** The `diagnostics-prometheus` and

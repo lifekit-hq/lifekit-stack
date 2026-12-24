@@ -93,6 +93,9 @@ services:
       # the client address Funnel sets in X-Forwarded-For, so that header is
       # kept (forwardedHeaders.insecure below).
       - --entrypoints.learn-mcp.address=:18896
+      # memory-mcp's way in, the same shape (traefik/memory-mcp.yml): Funnel's
+      # 443 path /memory-mcp, and Infinitary on this host directly.
+      - --entrypoints.memory-mcp.address=:18897
       # Tailscale Serve terminates HTTPS and sends X-Forwarded-Proto/-Host;
       # oauth2-proxy builds its callback URL from them. These ports bind only
       # to loopback, so only Serve (or a local process) can send them. The
@@ -101,12 +104,14 @@ services:
       - --entrypoints.dashboard.forwardedHeaders.insecure=true
       - --entrypoints.openclaw.forwardedHeaders.insecure=true
       - --entrypoints.learn-mcp.forwardedHeaders.insecure=true
+      - --entrypoints.memory-mcp.forwardedHeaders.insecure=true
       # Drop headers whose names alias the ones Traefik and oauth2-proxy set
       # (X_Forwarded_User for X-Forwarded-User), so a client cannot spoof them.
       - --entrypoints.dashboard.http.aliasHeadersStrategy=delete
       - --entrypoints.openclaw.http.aliasHeadersStrategy=delete
       - --entrypoints.openclaw-internal.http.aliasHeadersStrategy=delete
       - --entrypoints.learn-mcp.http.aliasHeadersStrategy=delete
+      - --entrypoints.memory-mcp.http.aliasHeadersStrategy=delete
       - --entrypoints.ping.address=:8082
       - --ping.entrypoint=ping
       # Prometheus metrics on a dedicated entrypoint (Traefik serves them
@@ -133,6 +138,7 @@ services:
       - "127.0.0.1:18890:18890"
       - "127.0.0.1:18892:18892"
       - "127.0.0.1:18896:18896"
+      - "127.0.0.1:18897:18897"
     volumes:
       # A directory, not the file: git replaces the file on deploy, and a
       # single-file bind mount would keep the old inode.

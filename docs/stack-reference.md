@@ -8,7 +8,7 @@
 - **[lifekit](https://github.com/lifekit-hq/lifekit)** — the Python framework that owns your `~/.life/` knowledge layer and the wizard.
 - **Workspace skills** — opt-in skills bundled with this template (morning brief, learning coach, brainstorm, calendar/gmail integration, and more — see [`skills/`](../skills/)).
 - **Docker Compose + a single bash bootstrap script** — infrastructure-as-code. Reproducible from `git clone`.
-- **Mesh-VPN + loopback-only** — no public ingress but one opt-in Tailscale Funnel path (learn-mcp, the study coach's connector), no domain, no TLS to manage. Outbound long-polling only.
+- **Mesh-VPN + loopback-only** — no public ingress but two opt-in Tailscale Funnel paths (learn-mcp, the study coach's connector, and memory-mcp, the chat apps' connector), no domain, no TLS to manage. Outbound long-polling only.
 
 The design is provider-neutral by construction: every swappable component sits behind an adapter port — `RuntimeGateway`, `BuildEngine`, `Sandbox`, `LocalLLM` — documented in [`docs/architecture.md`](./architecture.md). The [Reference deployment](#reference-deployment) section below names the exact tested combination, but each component is a swap-point, not a hard requirement.
 

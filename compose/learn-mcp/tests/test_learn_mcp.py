@@ -10,6 +10,7 @@ Starlette's TestClient; record_artefact runs the real record.py.
 
 from __future__ import annotations
 
+import hmac
 import importlib.util
 import json
 import logging
@@ -27,8 +28,10 @@ HERE = Path(__file__).resolve().parent
 SERVICE = HERE.parent
 REPO = SERVICE.parents[1]
 sys.path.insert(0, str(SERVICE))
+sys.path.insert(0, str(REPO / "compose/mcp-gate"))
 
 import context  # noqa: E402
+import gate  # noqa: E402
 import server  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
@@ -294,13 +297,13 @@ def test_no_token_configured_refuses_everything(env, monkeypatch):
 
 def test_the_token_is_compared_in_constant_time(client, monkeypatch):
     seen = []
-    real = server.hmac.compare_digest
+    real = hmac.compare_digest
 
     def spy(a, b):
         seen.append((a, b))
         return real(a, b)
 
-    monkeypatch.setattr(server.hmac, "compare_digest", spy)
+    monkeypatch.setattr(hmac, "compare_digest", spy)
     assert rpc(client, "tools/list").status_code == 200
     assert seen == [(f"Bearer {TOKEN}".encode(), f"Bearer {TOKEN}".encode())]
 
@@ -336,7 +339,7 @@ def test_an_absent_client_address_is_decided_by_the_bearer_alone_and_logged(
     assert rpc(client, "tools/list", headers={**AUTH, **hop_only}).status_code == 200
     assert rpc(client, "tools/list", headers=hop_only).status_code == 401
     lines = [
-        json.loads(server.JsonFormatter().format(r))
+        json.loads(gate.JsonFormatter().format(r))
         for r in caplog.records
         if r.name == "learn-mcp"
     ]
@@ -347,7 +350,7 @@ def test_an_absent_client_address_is_decided_by_the_bearer_alone_and_logged(
     # with an address, the line carries the client and no absence marker
     caplog.clear()
     rpc(client, "tools/list", headers={**AUTH, "x-forwarded-for": via_funnel(INSIDE)})
-    line = json.loads(server.JsonFormatter().format(caplog.records[-1]))
+    line = json.loads(gate.JsonFormatter().format(caplog.records[-1]))
     assert line["src"] == INSIDE and "client_address" not in line
 
 
@@ -613,7 +616,7 @@ def test_the_access_log_has_time_source_and_tool_and_never_the_arguments(
     )
     rpc(client, "tools/list", headers={"authorization": "Bearer nope"})
     lines = [
-        json.loads(server.JsonFormatter().format(r))
+        json.loads(gate.JsonFormatter().format(r))
         for r in caplog.records
         if r.name == "learn-mcp"
     ]
@@ -645,7 +648,7 @@ def test_a_traced_probe_is_logged_with_its_trace_id_and_an_untraced_one_is_not(
         client.get("/health", headers={"traceparent": "not-a-trace"}).status_code == 200
     )
     lines = [
-        json.loads(server.JsonFormatter().format(r))
+        json.loads(gate.JsonFormatter().format(r))
         for r in caplog.records
         if r.name == "learn-mcp"
     ]

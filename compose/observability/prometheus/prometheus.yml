@@ -88,6 +88,13 @@ scrape_configs:
   # off until its token is placed, and a static target for an absent service
   # would fire the critical target-down alert. scripts/deploy.sh writes the
   # targets file only while it is up (gitignored, rendered).
+  - job_name: memory-mcp
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ['/etc/prometheus/lifekit/memory-mcp-targets.json']
+        refresh_interval: 30s
+    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
+
   - job_name: learn-mcp
     metrics_path: /metrics
     file_sd_configs:

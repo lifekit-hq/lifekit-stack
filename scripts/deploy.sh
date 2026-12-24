@@ -313,6 +313,8 @@ fi
 wger_compose config --format json | python3 "${REPO_DIR}/scripts/check-wger-compose.py" "${WGER_CHECK_ARGS[@]}" -
 learn_mcp_compose config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
+memory_mcp_compose config --format json \
+  | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
 
 # ─── Build + start ───────────────────────────────────────────────────────────
 
@@ -520,6 +522,11 @@ else
   rm -f "${LEARN_MCP_TARGETS_FILE}"
   fail_later "learn-mcp: project ${LEARN_MCP_PROJECT} did not come up healthy (learn_mcp_compose ps / logs learn-mcp)"
 fi
+
+# ─── memory-mcp: compose project `memory-mcp`, up -d ────────────────────────
+# deploy_memory_mcp (scripts/lib/deploy-common.sh) skips with a warning until its
+# token and relay key exist, so merging its files starts nothing.
+deploy_memory_mcp
 
 # ─── OpenClaw: move out of the platform project (once), up -d ───────────────
 #

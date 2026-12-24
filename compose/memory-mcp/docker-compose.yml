@@ -1,0 +1,120 @@
+# memory-mcp compose project (`memory-mcp`): the chat apps' one door into
+# Infinitary, a custom MCP connector (docs/runbook.md, "memory-mcp (the chat
+# apps' connector)"). Three tools: `send_to_infinitary` (a note to the
+# Infinitary Inbox through the kit-relay `connector` sender), `vault_search` and
+# `vault_read` (knowledge pages, read-only). The vault is written only by
+# Infinitary's memory tasks, never by this service.
+#
+# OFF until its token and its relay key are placed: scripts/deploy.sh brings
+# this project up only once MEMORY_MCP_TOKEN is in the env file and
+# scripts/mcp-relay/install-mcp-relay.sh --check passes, and warns and skips
+# otherwise (the learn-mcp precedent), so merging this file starts nothing. The
+# token is generated on the server by scripts/memory-mcp/token.sh, never typed
+# here.
+#
+# Way in: a chat app's connector -> Tailscale Funnel on 443, path /memory-mcp ->
+# the edge's loopback entrypoint `memory-mcp` (:18897,
+# compose/edge/traefik/memory-mcp.yml, POST/GET/DELETE on /mcp only) -> this
+# service on :8098. Infinitary on the same host may use the entrypoint directly
+# (http://127.0.0.1:18897/mcp) with the bearer. The service publishes no host
+# port, so /health, /ready and /metrics stay on lifekit-shared for Prometheus
+# and the platform contract.
+#
+# The x-policy anchor is a copy of the platform file's (YAML anchors do not
+# cross files); keep the two in step.
+---
+name: memory-mcp
+
+x-policy:
+  policy: &policy
+    init: true
+    restart: on-failure:5
+    logging:
+      driver: json-file
+      options:
+        max-size: '50m'
+        max-file: '3'
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          pids: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+services:
+  memory-mcp:
+    <<: *policy
+    build:
+      context: .
+      # The gate learn-mcp and memory-mcp share.
+      additional_contexts:
+        gate: ../mcp-gate
+    image: memory-mcp:local
+    # Contract: ingress `edge` means reached through the edge's Traefik, with
+    # no published port. The edge routes it by file (memory-mcp.yml), not by
+    # these labels, so traefik.enable only states the intent the contract
+    # checks for.
+    labels:
+      lifekit.contract: "v1"
+      lifekit.contract.port: "8098"
+      lifekit.contract.health: /health
+      lifekit.contract.ready: /ready
+      lifekit.contract.metrics: /metrics
+      lifekit.contract.ingress: edge
+      traefik.enable: "true"
+    networks:
+      - default
+      - lifekit-shared
+    # The relay key directory is owned by uid 1000 (install-mcp-relay.sh); the
+    # image says the same, this keeps it if it changes.
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          pids: 128
+    # The host, by a stable name, for the relay's ssh_config (HostName
+    # host.docker.internal): docker0's address, which the host firewall accepts
+    # and sshd listens on.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      MEMORY_MCP_PORT: "8098"
+      # The bearer, by name only; the value comes from the env file.
+      MEMORY_MCP_TOKEN: ${MEMORY_MCP_TOKEN:-}
+      # Anthropic's published outbound ranges: a request through the Funnel
+      # from anywhere else gets 403 before the bearer is checked. Add another
+      # chat app's ranges here when it joins.
+      MEMORY_MCP_ALLOW_CIDRS: ${MEMORY_MCP_ALLOW_CIDRS:-160.79.104.0/21,153.61.208.0/20}
+      MEMORY_MCP_RATE_PER_MIN: ${MEMORY_MCP_RATE_PER_MIN:-60}
+      MEMORY_VAULT: /vault
+    volumes:
+      # The vault, read-only and nothing writable: the two read tools open
+      # knowledge pages (vault.py's allowlist); notes leave over SSH.
+      - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/vault:ro
+      # The relay key, ssh_config and pinned host key
+      # (scripts/mcp-relay/install-mcp-relay.sh). Read-only, its own directory.
+      - ${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/mcp-relay:/run/lifekit/mcp-relay:ro
+    expose:
+      - "8098"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8098/health', timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  default: {}
+  lifekit-shared:
+    external: true

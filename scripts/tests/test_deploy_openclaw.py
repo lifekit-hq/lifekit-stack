@@ -245,13 +245,7 @@ DEPLOY_ORDER = [
     "embed-origin",
     "openclaw:modules",
     "render-heartbeat",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
+    *["contract-static"] * 8,
     "openclaw:build",
     "compose-up",
     "openclaw:up",
@@ -396,6 +390,10 @@ def full_deploy(
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", oc_relay)
+    stub(
+        fake / "scripts/mcp-relay/install-mcp-relay.sh",
+        "#!/bin/sh\nexit ${MCP_RELAY_RC:-0}\n",
+    )
     stub(fake / "scripts/vault-pages/vault-pages.sh", vault_pages)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
