@@ -682,8 +682,15 @@ OpenClaw 2026.10.5 retired Skill Workshop proposals and removed
 `skills.workshop.approvalPolicy` (and `maxPending`) from the schema; the patch
 dry run rejects it as `Unrecognized key`, and a rejected dry run applies none of
 the file. There is no equivalent key: with no proposal flow there is nothing for
-the owner to approve, so the platform file sets no `skills` key. Automatic
-learning is `skills.workshop.autonomous.mode`, off on this host and host state.
+the owner to approve, so the platform file sets no `skills` key.
+
+Since OpenClaw 2026.11.10, Skill Workshop is a bundled plugin, and automatic
+learning is `plugins.entries.skill-workshop.config.autonomous.mode` (`off`,
+`propose` or `auto`), off on this host and host state. `skills.workshop` is a
+legacy key: `openclaw doctor --fix` moves it there, and the 2026.12.14 schema
+has no such path. `off` stops background review, unused-skill cleanup and the
+skill diet; a save the owner asks for and `/learn` still work. In `propose`
+mode, background reviews save drafts the owner reviews with `/learn drafts`.
 
 #### Telegram bot tokens: enabled accounts only
 
