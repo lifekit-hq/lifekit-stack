@@ -416,7 +416,7 @@ EVENING_NOTE_FIXED = (
 )
 
 
-def evening_box(tmp_path: Path, message: str) -> Box:
+def evening_box(tmp_path: Path, message: str, agent: str = "reader") -> Box:
     """The repo's evening-plan-note declaration alone, over one live row."""
     repo = reconcile.load_manifest(REPO / "scripts/cron/manifest.yaml")
     job = next(j for j in repo["jobs"] if j["name"] == "evening-plan-note")
@@ -425,7 +425,7 @@ def evening_box(tmp_path: Path, message: str) -> Box:
         {
             "id": "x1",
             "name": "evening-plan-note",
-            "agentId": "reader",
+            "agentId": agent,
             "payload": {
                 "kind": "agentTurn",
                 "message": message,

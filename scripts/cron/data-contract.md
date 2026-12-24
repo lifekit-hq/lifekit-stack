@@ -111,7 +111,17 @@ Runs as: kit
 
 The repo owns two removals from the owner's prompt: the retired day check, and step 5
 (Fleet and week), whose only call is relay.sh status. The week sheet pointer came with
-that call and goes with it. It adds no read and no write. No store.
+that call and goes with it. The repo also owns step 3, Priorities and rules: the row reads
+the two vault pages (`system/goals.md`, `domains/career.md`) through memory_get and runs no
+command, since the read tool is confined to the workspace and a cron run cannot ask for exec.
+It adds no write.
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| vault | `/srv/memory/system/goals.md` | md |
+| vault | `/srv/memory/domains/career.md` | md |
 
 ## today-brief
 
@@ -139,4 +149,12 @@ The repo declares only the row's model. Its prompt lives on the gateway, not in 
 
 Runs as: kit
 
-The repo declares only the row's model. Its prompt lives on the gateway, not in the repo, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
+The repo declares the row's model, its first step and one block. The step runs `gym.py week` and `wger.py meals` and reads the health page (`domains/health.md`) through memory_get. The block lists the standing intents ending within 7 days, read through `ending.py`, read-only. The rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| wger | `wger-db-1 / wger` | postgres |
+| openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
+| vault | `/srv/memory/domains/health.md` | md |

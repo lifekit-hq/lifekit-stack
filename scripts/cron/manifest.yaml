@@ -62,6 +62,10 @@
 rules:
   delivery_channels: [telegram]
   cron_model_agents: [kit]
+  # A row of these agents that names a /home/node/memory/ path on a line with neither
+  # memory_get nor a granted exec command that names the path itself is drift: read confines to the
+  # workspace and a cron run cannot ask for exec.
+  memory_path_agents: [kit]
   retired_names: [day-check.sh, nudge.sh, workout-claw, gym.js, "relay.sh status"]
 
 jobs:
@@ -233,6 +237,10 @@ jobs:
         fixes:
           - replace:
               - {line: "1. Food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
+          # A row carrying the step as an earlier version of this file worded it,
+          # which named the health page with no tool that reaches it.
+          - replace:
+              - {line: "1. Gym and food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
       message_block:
         start: <<STANDING-INTENTS
         end: STANDING-INTENTS>>
@@ -317,12 +325,22 @@ jobs:
   # Fleet and week, whose only call is relay.sh status. The week sheet pointer
   # came with that call, so the whole line goes. The second fix takes the line
   # the first fix left on live rows, which kept the pointer, by its prefix.
+  # Step 3 sent Kit to read two vault pages with read, which its workspace-only
+  # confinement refuses; it fell back to exec cat, which a cron run cannot ask
+  # for and so was denied. memory_get is the tool that reaches the pages.
   - name: evening-plan-note
     create: false
     turn:
       model: "{{cron_model}}"
       message_patch:
-        forbid: [Day check, day-check.sh, workout-claw, "relay.sh status", "Fleet and week:", "keep the week sheet pointer"]
+        forbid:
+          - Day check
+          - day-check.sh
+          - workout-claw
+          - "relay.sh status"
+          - "Fleet and week:"
+          - "keep the week sheet pointer"
+          - "career.md when it exists"
         fixes:
           - replace:
               - {line: "1. Day check:", new: ""}
@@ -331,3 +349,11 @@ jobs:
               - {line: "5. Fleet and week:", new: ""}
           - replace:
               - {line: "5. Week: keep the week sheet pointer", new: ""}
+          - replace:
+              - line: "3. Priorities and rules:"
+                new: >
+                  3. Priorities and rules: read /home/node/memory/system/goals.md and
+                  /home/node/memory/domains/career.md (when it exists) with memory_get, the only tool
+                  that reaches them; call it again with from when a page comes back cut short. This job
+                  runs no command: never call exec, and use read only for files in the workspace. These
+                  are the durable priorities; do not copy them into the note, only apply them.
