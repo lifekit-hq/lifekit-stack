@@ -3139,8 +3139,8 @@ The same gate holds every `manage_event` call, because the connector cannot: cal
 only writing level, and `manage_event` creates, updates, deletes and answers invitations. A call
 passes only when its `action` is `create`, it has no `attendees`, and the owner answered `Add` to
 an `ask_user` question, in the same agent session within the last hour, whose text names the
-event's title and its start as the appointment ask prints it (`28 Dec 2026 10:30`); a call with
-`recurrence` is refused. One Add answer lets one event through. Update, delete and
+event's title and its start as the appointment ask prints it (`28 Dec 2026 10:30`) and its timezone; a call with
+`recurrence`, no `timezone` or an offset in `start_time` is refused. One Add answer lets one event through. Update, delete and
 answering an invitation are always refused (the owner does those in Calendar); a refusal reads
 `mail-gate refused this calendar write: ...`. A run with no `ask_user` (a scheduled run, a
 subagent) cannot write the calendar. An appointment entry's answer typed in chat gets one

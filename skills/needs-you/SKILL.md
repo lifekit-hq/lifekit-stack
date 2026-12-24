@@ -150,7 +150,7 @@ entry's id, or their own wording of the time), and only then:
   through a model; when the mail does not match, leave the entry open and tell
   the owner why.
 - `Add` (A): first one `ask_user` with options `Add` and `Skip`, its question
-  naming the title and the start as the entry's ask prints it (`28 Dec 2026 10:30`) (the gateway's mail-gate refuses
+  naming the title and the start as the entry's ask prints it (`28 Dec 2026 10:30`) and the timezone (`Europe/Dublin`) (the gateway's mail-gate refuses
   a `manage_event` call without the owner's Add answer to such a question, in this
   session within the hour, and passes one call per answer). Then one `manage_event` call with `action: "create"`, the entry's title
   as `summary`, `start_time` and `end_time` as in the context, `timezone` from
