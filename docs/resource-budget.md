@@ -69,7 +69,7 @@ no history under that name (wger, learn-mcp and reminder-bot).
 
 Membership is by compose project (and, for openclaw, service) from the deployed-project
 list, so a container in no listed project is a crew container until its project is
-added there. xui has no row: it is no longer hosted on this box.
+added there.
 
 ## Disk budgets
 
