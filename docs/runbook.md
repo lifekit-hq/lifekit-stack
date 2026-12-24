@@ -1717,7 +1717,7 @@ flush unit declares the vault write; the reader agent and the `doc-door` cron ro
 **Persona writes.** The gate above holds an agent's contract and the gateway's mounts in step;
 `scripts/lint/persona-writes.py` (the same CI job, a step of its own; locally
 `python3 scripts/lint/persona-writes.py`, which needs gh's login) holds what the agent is told and
-granted to the contract. It reads each agent's `defaults/agents/<id>/workspace/*.md`, Ledger's
+granted to the contract. It reads every `.md` under each `defaults/agents/<id>/workspace/`, Ledger's
 persona composed at `scripts/ledger-persona/PIN` (fetched as the deploy's install fetches it), and
 each agent's `exec_grants` and `exec_allowlist` in `scripts/agents/manifest.yaml`, and fails when
 one names a vault write the agent's `### Writes` does not cover. The files several agents share
