@@ -9483,8 +9483,8 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
    Per day it prints the native figure (the weighted increase of
    `claude_code_token_usage_tokens_total{consumer="crew"}` over that day,
    weighted as the dashboard weights it), the transcript figure (every request
-   in the crew config directories' transcripts, subagent transcripts included,
-   each counted once) and the difference as a share of the transcript figure.
+   in the crew config directories' session logs, each counted once) and the
+   difference as a share of the transcript figure.
    It exits 0 only when every day is within 2% either way, 1 when a day is
    outside 2%, and 2 when a source cannot be read or the week has not ended.
 
@@ -9495,10 +9495,15 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
    starts 2026-12-17 00:00 UTC. A run that starts earlier counts those requests
    on the transcript side only.
 
-   The check reads the transcripts itself, subagent transcripts included, the same
-   set `quota_share.py`'s crew figure reads. Native may count requests that no
-   transcript records, so it may run above the transcripts; the 2% is the margin
-   for that.
+   The check reads the session logs through `quota_share.py`'s own reader, so
+   it counts the requests that script's crew figure counts: the transcripts,
+   subagent transcripts, and the compaction calls Claude Code keeps in
+   model-calls records (`scripts/quota-share/README.md`). Native counts those
+   compaction calls too; leaving them out would put native above the
+   transcripts by each day's compaction share (about 1.5% of crew in December
+   2026), which hides up to that much native loss. Native also counts the
+   web-search and web-fetch calls, whose records carry no usage (about 0.1%),
+   so it may run above the transcripts; the 2% is the margin for that.
 
    The firstmate figure is no longer compared: the firstmate consumer left
    `quota-shares.json` on 2026-12-23. When crew agrees for a week, retiring the

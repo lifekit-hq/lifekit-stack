@@ -7,12 +7,14 @@ Native side: each day's weighted units are the increase of
 claude_code_token_usage_tokens_total{consumer="crew"} over that day, weighted
 as scripts/quota-share and the Claude Code dashboard weight them.
 
-Transcript side: every transcript under the crew config dirs
-(~/.claude-infinitary-*/projects), including subagent transcripts (projects/
-<dir>/<session>/subagents/*.jsonl): the transcripts quota_share.py's crew figure
-reads, without the compaction calls that figure also counts from model-calls
-records, because step 5 compares native usage with the transcripts. This check
-does not use that figure: it compares per day, not over 7 days.
+Transcript side: every request quota_share.py's crew figure counts under the
+crew config dirs (~/.claude-infinitary-*/projects), read through its own file
+set and parser: the session transcripts, their subagents' transcripts, and the
+compaction calls Claude Code keeps in model-calls records. Native counts those
+compaction calls too, so leaving them out would put native above the
+transcripts by each day's compaction share (about 1.5% of crew over a December
+week), which hides up to that much native loss. This check does not use the crew figure
+itself: it compares per day, not over 7 days.
 
 Days are the 24 h slices from --start. Start after every crew session that began
 before the crew tag went live has ended: until then those sessions export as
@@ -35,12 +37,17 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from quota_share import iter_jsonl_lines, usage_weight
+from quota_share import (
+    CREW_CONFIG_GLOB,
+    iter_jsonl_lines,
+    iter_requests,
+    usage_files,
+    usage_weight,
+)
 
 PROMETHEUS_URL = "http://127.0.0.1:9090"
 TOLERANCE_PCT = 2.0
 DAY = timedelta(days=1)
-CREW_CONFIG_GLOB = ".claude-infinitary-*/projects"
 # The dashboard's token types, as Claude Code labels them, mapped to the usage
 # keys usage_weight reads. Any other type is an error, not a silent zero.
 TOKEN_TYPE_TO_USAGE_KEY = {
@@ -110,43 +117,16 @@ def transcript_units_by_day(
     totals = [0.0] * days
     seen: set[tuple[str, str]] = set()
     for projects in projects_dirs:
-        for jsonl in sorted(projects.rglob("*.jsonl")):
-            for line in iter_jsonl_lines(jsonl):
-                record = _record(line)
-                if record is None:
+        for path in sorted(usage_files(projects)):
+            for request in iter_requests(iter_jsonl_lines(path)):
+                if not start <= request.when < end:
                     continue
-                message = record.get("message") or {}
-                usage = message.get("usage")
-                if not usage:
+                if request.dedup_key in seen:
                     continue
-                when = _timestamp(record.get("timestamp"))
-                if when is None or not start <= when < end:
-                    continue
-                key = (message.get("id", ""), record.get("requestId", ""))
-                if key in seen:
-                    continue
-                seen.add(key)
-                day = int((when - start) // DAY)
-                totals[day] += usage_weight(usage, message.get("model", ""))
+                seen.add(request.dedup_key)
+                day = int((request.when - start) // DAY)
+                totals[day] += usage_weight(request.usage, request.model)
     return totals
-
-
-def _record(line: str) -> dict | None:
-    line = line.strip()
-    if not line:
-        return None
-    try:
-        record = json.loads(line)
-    except json.JSONDecodeError:
-        return None
-    return record if isinstance(record, dict) else None
-
-
-def _timestamp(value: str | None) -> datetime | None:
-    try:
-        return datetime.fromisoformat((value or "").replace("Z", "+00:00"))
-    except ValueError:
-        return None
 
 
 def check_window_has_ended(start: datetime, days: int, now: datetime) -> None:
