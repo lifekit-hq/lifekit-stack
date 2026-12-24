@@ -51,21 +51,15 @@ export const POLICY = {
 // argument and has no short form; an unlisted long option reads as a flag. A long option must be
 // spelled out: getopt_long's abbreviations are not read.
 const WRAPPERS = {
-  sudo: {
-    withArg: 'aCcDghpRrTtUu',
-    long: {
-      askpass: 'A', 'auth-type': 'a', background: 'b', bell: 'B', 'close-from': 'C', 'login-class': 'c', chdir: 'D',
-      'preserve-env': 'E', edit: 'e', group: 'g', 'set-home': 'H', help: '', host: 'h', login: 'i', 'remove-timestamp': 'K',
-      'reset-timestamp': 'k', list: 'l', 'no-update': 'N', 'non-interactive': 'n', 'preserve-groups': 'P', prompt: 'p',
-      chroot: 'R', role: 'r', stdin: 'S', shell: 's', type: 't', 'other-user': 'U', 'command-timeout': 'T', user: 'u',
-      version: 'V', validate: 'v',
-    },
-  },
+  sudo: { withArg: 'aCcDghpRrTtUu', long: {
+    askpass: 'A', 'auth-type': 'a', background: 'b', bell: 'B', 'close-from': 'C', 'login-class': 'c', chdir: 'D',
+    'preserve-env': 'E', edit: 'e', group: 'g', 'set-home': 'H', help: '', host: 'h', login: 'i', 'remove-timestamp': 'K',
+    'reset-timestamp': 'k', list: 'l', 'no-update': 'N', 'non-interactive': 'n', 'preserve-groups': 'P', prompt: 'p',
+    chroot: 'R', role: 'r', stdin: 'S', shell: 's', type: 't', 'other-user': 'U', 'command-timeout': 'T', user: 'u',
+    version: 'V', validate: 'v',
+  } },
   timeout: { withArg: 'ks', long: { 'kill-after': 'k', signal: 's' } },
-  xargs: {
-    withArg: 'adEILnPs',
-    long: { 'arg-file': 'a', delimiter: 'd', 'max-args': 'n', 'max-procs': 'P', 'max-chars': 's', 'process-slot-var': '=' },
-  },
+  xargs: { withArg: 'adEILnPs', long: { 'arg-file': 'a', delimiter: 'd', 'max-args': 'n', 'max-procs': 'P', 'max-chars': 's', 'process-slot-var': '=' } },
   nice: { withArg: 'n', long: { adjustment: 'n' } },
   ionice: { withArg: 'cnpPu', long: { class: 'c', classdata: 'n', pid: 'p', pgid: 'P', uid: 'u' } },
   env: { withArg: 'CPSu', long: { chdir: 'C', 'split-string': 'S', unset: 'u' } },
@@ -78,8 +72,9 @@ const TRANSPARENT = new Set(['sudo', 'env', 'timeout', 'nice', 'ionice', 'nohup'
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'ash']);
 // `script`: the options whose argument is program text. Perl's -l and -0 take at most digits, so
 // they stay flags and `-le` still reads -e; -i takes only attached text, so `-pi -e` does too.
+// `ends`: the first script ends the options, so every word after it is the script's argument.
 const INTERPRETERS = {
-  python: { script: 'c', withArg: 'cmQWX', long: {} },
+  python: { script: 'c', withArg: 'cmQWX', long: {}, ends: true },
   node: {
     script: 'ep', withArg: 'eprC',
     long: { eval: 'e', print: 'p', require: 'r', conditions: 'C', import: '=', loader: '=', 'experimental-loader': '=', 'input-type': '=' },
@@ -191,20 +186,12 @@ const NOT_LOOP_TARGET = new Set(['in', 'if', 'and', 'or', 'not', 'is', 'else', '
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // ---------- shell tokenizer ----------
-
 // Splits a command line the way the shell does for the facts we judge: simple commands, their
 // words, redirections, heredoc bodies and the text inside $(...) or backticks. Not a full parser.
 export function parseShell(src) {
   const text = src.replace(/\r\n?/g, '\n');
-  const segments = [];
-  let seg = newSeg();
-  let cur = '';
-  let started = false;
-  let glob = false;
-  let dynamic = false;
-  let pendingRedir = null;
-  const pendingHeredocs = [];
-  let i = 0;
+  const segments = []; const pendingHeredocs = [];
+  let seg = newSeg(); let cur = ''; let started = false; let glob = false; let dynamic = false; let pendingRedir = null; let i = 0;
 
   function newSeg() { return { words: [], redirs: [], heredoc: null, herestring: null, nested: [] }; }
   function endWord() {
@@ -328,7 +315,6 @@ export function parseShell(src) {
 }
 
 // ---------- path facts ----------
-
 const norm = (p) => path.posix.normalize(p.replace(/\\/g, '/').replace(/^[A-Za-z]:(?=\/)/, '')).replace(/(.)\/$/, '$1');
 
 function globToRegExp(g) {
@@ -359,14 +345,7 @@ export function relate(p, root) {
 export function makeEnv(home = os.homedir(), cwd = process.cwd()) {
   const h = norm(home);
   const expand = (p) => norm(p.replace(/^~(?=\/|$)/, h));
-  return {
-    home: h,
-    cwd: norm(cwd),
-    secrets: POLICY.secretPaths.map(expand),
-    dataRoots: POLICY.dataRoots.map(expand),
-    volRoot: expand(POLICY.dockerVolumeRoot),
-    expand,
-  };
+  return { home: h, cwd: norm(cwd), secrets: POLICY.secretPaths.map(expand), dataRoots: POLICY.dataRoots.map(expand), volRoot: expand(POLICY.dockerVolumeRoot), expand };
 }
 
 // A word to an absolute path, or null when it cannot be one.
@@ -383,10 +362,7 @@ function secretHit(p, env, { recursive = false } = {}) {
   const base = p.split('/').pop();
   for (const root of env.secrets) {
     const rel = relate(p, root);
-    if (rel === 'inside') {
-      if (POLICY.secretPublic.some((g) => fnmatch(g, base)) && p.split('/').length > root.split('/').length) continue;
-      return root;
-    }
+    if (rel === 'inside' && !(POLICY.secretPublic.some((g) => fnmatch(g, base)) && p.split('/').length > root.split('/').length)) return root;
     if (rel === 'above' && recursive) return root;
   }
   return null;
@@ -394,18 +370,12 @@ function secretHit(p, env, { recursive = false } = {}) {
 
 // Candidate paths inside one argument: `-v SRC:DST`, `--mount source=SRC`, `--opt=PATH`.
 function argPaths(word, env, cwd) {
-  const out = [];
-  const whole = toPath(word, env, cwd); if (whole) out.push(whole);
   const t = word.text.replace(/~HOME~/g, env.home);
-  for (const part of t.split(/[=:,]/)) {
-    if (part === t || !part) continue;
-    const p = toPath({ text: part, dynamic: false }, env, cwd); if (p && p.startsWith('/')) out.push(p);
-  }
-  return [...new Set(out)];
+  const parts = t.split(/[=:,]/).filter((part) => part !== t && part).map((part) => toPath({ text: part, dynamic: false }, env, cwd)).filter((p) => p?.startsWith('/'));
+  return [...new Set([toPath(word, env, cwd), ...parts].filter(Boolean))];
 }
 
 // ---------- the judge ----------
-
 const base = (s) => s.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
 const flagsOf = (args) => args.filter((a) => a.text.startsWith('-')).map((a) => a.text);
 const hasShort = (args, letters) => flagsOf(args).some((f) => !f.startsWith('--') && [...letters].some((l) => f.includes(l)));
@@ -414,10 +384,8 @@ const hasLong = (args, ...names) => flagsOf(args).some((f) => names.some((n) => 
 // Which Docker daemon a DOCKER_HOST or -H value names: the local one, another unix socket
 // (a throwaway daemon), or a remote ssh:// or tcp:// one, which is production-like.
 function daemonOf(value) {
-  if (!value) return 'local';
-  const m = /^unix:\/\/(\/.*)$/.exec(value);
-  if (!m) return 'remote';
-  return POLICY.dockerSockets.includes(path.posix.normalize(m[1])) ? 'local' : 'isolated';
+  const m = value && /^unix:\/\/(\/.*)$/.exec(value);
+  return !value ? 'local' : !m ? 'remote' : POLICY.dockerSockets.includes(path.posix.normalize(m[1])) ? 'local' : 'isolated';
 }
 
 // One option word read like getopt, against an option table above. A long option reads as the
@@ -442,19 +410,14 @@ function readOption(texts, k, spec) {
   return { letters: letters.slice(0, at + 1), arg: texts[k + 1], used: 2 };
 }
 
-function assign(assignments, text) {
-  const [k, ...v] = text.split('=');
-  assignments[k] = v.join('=');
-}
+const assign = (assignments, text) => { const [k, ...v] = text.split('='); assignments[k] = v.join('='); };
 
 // Where the command a wrapper runs starts, after the wrapper's own options (and env's NAME=value
 // words, and timeout's duration). sudo -i and -s run a shell in place of a command; -l, -v and -V
 // run none; -e is sudoedit, so the words after its options are files it opens, not a command.
 function wrapperEnd(name, w, assignments) {
-  const spec = WRAPPERS[name] ?? NO_OPTIONS;
-  const texts = w.map((x) => x.text);
-  let k = 1;
-  let edit = false;
+  const spec = WRAPPERS[name] ?? NO_OPTIONS; const texts = w.map((x) => x.text);
+  let k = 1; let edit = false;
   while (k < texts.length) {
     if (name === 'env' && ASSIGNMENT.test(texts[k])) { assign(assignments, texts[k]); k++; continue; }
     if (texts[k] === '--') { k++; break; }
@@ -485,11 +448,53 @@ function stripWrappers(words, assignments) {
   return { words: w, assignments };
 }
 
-// The script a shell runs with -c (bash -lc, sh -ec, bash -o pipefail -c). Callers pass only the
-// words after the shell's own name, so another tool's -c (docker's context flag) is never read.
-function shellScript(texts) {
+// Where the script a shell runs with -c stands (bash -lc, sh -ec, bash -o pipefail -c), or -1. Callers
+// pass only the words after the shell's own name, so another tool's -c (docker's context flag) is never read.
+function shellScriptAt(texts) {
   const ci = texts.findIndex((t) => /^-[a-z]*c[a-z]*$/.test(t));
-  return ci >= 0 && ci + 1 < texts.length ? texts[ci + 1] : null;
+  return ci >= 0 && ci + 1 < texts.length ? ci + 1 : -1;
+}
+const shQuote = (t) => `'${t.replace(/'/g, "'\\''")}'`;
+
+// A shell script with the words handed to it put in place of its positional parameters ($0 to $9,
+// ${N}, $@, $*), so a command they make is read as if typed: escaped inside double quotes, and outside
+// them split at blanks, as the shell splits an unquoted expansion, each field single-quoted. An operator
+// such as ${1:-x} or ${@:2} reads as the whole value, the side that asks, and a script that shifts or
+// slices them is read once per shift, up to ARG_STARTS. Quotes inside $(...) are not tracked. Empty
+// when the script names no parameter.
+function withParams(script, params) {
+  const dq = (t) => t.replace(/[\\"$`]/g, '\\$&');
+  const shifts = !params.length ? -1 : /(?<![\w$])shift(?![\w$])|\$\{[@*]:/.test(script) ? Math.min(params.length - 1, ARG_STARTS) : 0;
+  const out = [];
+  for (let s = 0; s <= shifts; s++) {
+    const p = [params[0], ...params.slice(s + 1)].map((w) => w.text);
+    let text = ''; let quoted = false; let hit = false;
+    for (let i = 0; i < script.length; i++) {
+      const c = script[i]; const m = c === '$' && /^\$(?:([0-9@*])|\{([0-9]+|[@*])[^}]*\})/.exec(script.slice(i, i + 200));
+      if (c === "'" && !quoted) { const e = script.indexOf("'", i + 1); const end = e < 0 ? script.length : e; text += script.slice(i, end + 1); i = end; continue; }
+      if (c === '\\') { text += script.slice(i, i + 2); i++; continue; }
+      if (!m) { text += c; if (c === '"') quoted = !quoted; continue; }
+      const name = m[1] ?? m[2]; const values = name === '@' || name === '*' ? p.slice(1) : [p[Number(name)] ?? ''];
+      text += quoted ? (name === '@' ? values.map(dq).join('" "') : dq(values.join(' '))) : values.flatMap((x) => x.split(/[ \t\n]+/).filter(Boolean)).map(shQuote).join(' ');
+      hit = true; i += m[0].length - 1;
+    }
+    if (hit) out.push(text);
+  }
+  return out;
+}
+
+// The words an inline script gets as its arguments, which it can run (os.system(sys.argv[1]),
+// subprocess.run(sys.argv[2:]), system @ARGV, " ".join(sys.argv[1:])): each word as a command line,
+// as is the value of an option word (--cmd=...), and the words from each of the first ARG_STARTS to
+// the end as one command, quoted as typed and joined as they are. Reading from every word costs time
+// by the square of their number: 1,000 words took 32 seconds.
+const ARG_STARTS = 8;
+function judgeArgs(words, ctx, v) {
+  words.forEach(({ text }, k) => {
+    const rest = words.slice(k); const lines = [text, /^-[^=]*=/.test(text) && text.replace(/^-[^=]*=/, '')];
+    if (k < ARG_STARTS) lines.push(rest.map((w) => (w.dynamic ? w.text : shQuote(w.text))).join(' '), rest.map((w) => w.text).join(' '));
+    for (const line of lines) if (line) judgeText(line, ctx, v);
+  });
 }
 
 function judgeSegment(seg, ctx, v) {
@@ -518,10 +523,13 @@ function judgeSegment(seg, ctx, v) {
   if (cmd === 'sudo-shell') { v.add('opens a root shell through sudo, whose commands the hook cannot read'); return; }
 
   if (SHELLS.has(cmd)) {
-    const script = shellScript(texts);
-    if (script != null) judgeText(script, ctx, v);
-    else if (seg.heredoc != null) judgeText(seg.heredoc, ctx, v);
-    else if (seg.herestring != null) judgeText(seg.herestring, ctx, v);
+    // -c's script gets the words after it as $0, $1, ...; -s reads its script from stdin and gets the
+    // words after it as $1, ...; with neither, the first operand is a script file, which the hook cannot read.
+    const at = shellScriptAt(texts); const si = at < 0 ? texts.findIndex((t) => /^-[a-z]*s[a-z]*$/.test(t)) : -1;
+    const script = at >= 0 ? texts[at] : seg.heredoc ?? seg.herestring;
+    const params = at >= 0 ? args.slice(at + 1) : si >= 0 ? [words[0], ...args.slice(si + 1).filter((w, k) => k || w.text !== '--')] : [];
+    if (script != null) for (const s of [script, ...withParams(script, params)]) judgeText(s, ctx, v);
+    if (at < 0 && si < 0) judgePaths(cmd, args, texts, env, cwd, v);
     return;
   }
   if (cmd === 'eval') { judgeText(texts.join(' '), ctx, v); return; }
@@ -533,11 +541,17 @@ function judgeSegment(seg, ctx, v) {
   const key = Object.hasOwn(INTERPRETERS, cmd) ? cmd : cmd.replace(/[0-9.]+$/, '');
   const lang = Object.hasOwn(INTERPRETERS, key) ? INTERPRETERS[key] : null;
   if (lang) {
-    const scripts = interpreterScripts(texts, lang);
+    const { scripts, at, end } = interpreterScripts(texts, lang);
     const fromHeredoc = !scripts.length && seg.heredoc != null;
     if (fromHeredoc) scripts.push(seg.heredoc);
     const readOnly = scripts.length > 0 && readOnlyCall(seg, words, ctx, key, scripts, fromHeredoc);
     for (const script of scripts) judgeScript(script, ctx, v, key, readOnly);
+    // An inline script's arguments follow its text, or the `-` that reads it from stdin. A read-only
+    // call can only print them. Every word but the script's text is read for paths, as any command's.
+    const dash = fromHeredoc ? texts.indexOf('-') : -1;
+    if (!readOnly) judgeArgs(end ? args.slice(end) : dash >= 0 ? args.slice(dash + 1) : [], ctx, v);
+    const rest = args.filter((_, k) => !at.has(k));
+    judgePaths(cmd, rest, rest.map((a) => a.text), env, cwd, v);
     return;
   }
   if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules });
@@ -562,35 +576,36 @@ function judgeHost(cmd, args, texts, v, hostRules) {
     const verb = plain[0];
     if (POLICY.restartVerbs.includes(verb)) v.add(`systemctl ${verb} ${plain.slice(1).join(' ')}`.trim() + ' changes a host unit');
     else if (POLICY.powerVerbs.includes(verb)) v.add(`systemctl ${verb} takes the host down`);
-  } else if (cmd === 'service' && plain.length >= 2 && POLICY.restartVerbs.includes(plain[1])) {
-    v.add(`service ${plain[0]} ${plain[1]} changes a host service`);
-  } else if (['reboot', 'shutdown', 'poweroff', 'halt'].includes(cmd) && !texts.includes('-c') && !texts.includes('--help')) {
-    v.add(`${cmd} takes the host down`);
-  } else if (/^mkfs(\.|$)/.test(cmd)) {
-    v.add(`${cmd} formats a device`);
-  } else if (cmd === 'dd' && texts.some((t) => /^of=\/dev\//.test(t))) {
-    v.add('dd writes to a device');
-  } else if (cmd === 'tailscale' && ['serve', 'funnel', 'down', 'logout', 'up', 'set'].includes(plain[0]) && !plain.includes('status')) {
-    v.add(`tailscale ${plain[0]} changes the host's tailnet access`);
-  }
+  } else if (cmd === 'service' && plain.length >= 2 && POLICY.restartVerbs.includes(plain[1])) v.add(`service ${plain[0]} ${plain[1]} changes a host service`);
+  else if (['reboot', 'shutdown', 'poweroff', 'halt'].includes(cmd) && !texts.includes('-c') && !texts.includes('--help')) v.add(`${cmd} takes the host down`);
+  else if (/^mkfs(\.|$)/.test(cmd)) v.add(`${cmd} formats a device`);
+  else if (cmd === 'dd' && texts.some((t) => /^of=\/dev\//.test(t))) v.add('dd writes to a device');
+  else if (cmd === 'tailscale' && ['serve', 'funnel', 'down', 'logout', 'up', 'set'].includes(plain[0]) && !plain.includes('status')) v.add(`tailscale ${plain[0]} changes the host's tailnet access`);
 }
 
 // The program texts an interpreter's options hand it. A script option's text is the rest of its
 // word or the next word; when the rest is not empty the next word is read as well, because node
-// takes `-pe` as two options where perl and python take `-e'...'` as attached text.
+// takes `-pe` as two options where perl and python take `-e'...'` as attached text. Also returns
+// which words hold script text (`at`) and where the script's arguments start (`end`): after attached
+// text the next word may be either, unless the text is only option letters, as node's -pe is.
 function interpreterScripts(texts, lang) {
-  const scripts = [];
+  const scripts = []; const at = new Set(); let end = 0;
   for (let k = 0; k < texts.length; k++) {
     if (!texts[k].startsWith('-') || texts[k] === '-') continue;
     const { letters, arg, used } = readOption(texts, k, lang);
     const last = letters.at(-1);
     if (last && lang.script.includes(last)) {
-      if (arg) scripts.push(arg);
-      if (used === 1 && texts[k + 1] != null) { scripts.push(texts[k + 1]); continue; }
+      const first = !(lang.ends && end);
+      if (arg) { scripts.push(arg); at.add(k + used - 1); if (first) end = k + used; }
+      if (used === 1 && texts[k + 1] != null) {
+        scripts.push(texts[k + 1]);
+        if ([...arg].every((l) => lang.script.includes(l))) { at.add(k + 1); if (first) end = k + 2; }
+        continue;
+      }
     }
     k += used - 1;
   }
-  return scripts;
+  return { scripts, at, end };
 }
 
 // The command `docker exec` and `docker compose exec` run: the words after exec's own options and
@@ -608,13 +623,10 @@ function dumpsEnv(words) {
   if (!words.length) return false;
   const name = base(words[0].text);
   if (name === 'printenv') return true;
-  if (name === 'env') {
-    const { at } = wrapperEnd('env', words, {});
-    return at >= words.length || dumpsEnv(words.slice(at));
-  }
+  if (name === 'env') { const { at } = wrapperEnd('env', words, {}); return at >= words.length || dumpsEnv(words.slice(at)); }
   if (SHELLS.has(name)) {
-    const script = shellScript(words.slice(1).map((w) => w.text));
-    return script != null && scriptDumpsEnv(script);
+    const texts = words.slice(1).map((w) => w.text); const at = shellScriptAt(texts);
+    return at >= 0 && [texts[at], ...withParams(texts[at], words.slice(at + 2))].some(scriptDumpsEnv);
   }
   return false;
 }
@@ -656,34 +668,26 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules }) {
   }
   if (!prod) return;
   if (isCompose) {
-    if (['up', 'down', 'stop', 'restart', 'rm', 'kill'].includes(verbs[0]) && !(project && scratch(project))) {
-      v.add(`docker compose ${verbs[0]} changes the containers of a compose project${project ? ` (${project})` : ''}`);
-    }
+    if (['up', 'down', 'stop', 'restart', 'rm', 'kill'].includes(verbs[0]) && !(project && scratch(project))) v.add(`docker compose ${verbs[0]} changes the containers of a compose project${project ? ` (${project})` : ''}`);
     if (verbs[0] === 'down' && texts.some((t) => t === '-v' || t === '--volumes') && !(project && scratch(project))) v.add('docker compose down -v deletes the project\'s volumes');
     return;
   }
   if (verbs[0] === 'volume' && ['rm', 'remove', 'prune'].includes(verbs[1])) {
-    const names = rest(2);
-    const dynamic = args.some((a) => a.dynamic);
-    if (verbs[1] === 'prune' || dynamic || !names.length || names.some((n) => !POLICY.cacheVolumes.some((g) => fnmatch(g, n)))) {
-      v.add(`docker volume ${verbs[1]} ${names.join(' ')}`.trim() + ' deletes a volume outside the cache volumes');
-    }
+    const names = rest(2); const dynamic = args.some((a) => a.dynamic);
+    if (verbs[1] === 'prune' || dynamic || !names.length || names.some((n) => !POLICY.cacheVolumes.some((g) => fnmatch(g, n)))) v.add(`docker volume ${verbs[1]} ${names.join(' ')}`.trim() + ' deletes a volume outside the cache volumes');
     return;
   }
   if (verbs[0] === 'system' && verbs[1] === 'prune' && texts.some((t) => t === '--volumes')) { v.add('docker system prune --volumes deletes unused volumes'); return; }
   const cverb = verbs[0] === 'container' ? verbs[1] : verbs[0];
   if (['stop', 'restart', 'rm', 'kill'].includes(cverb)) {
-    const skip = verbs[0] === 'container' ? 2 : 1;
-    const names = rest(skip);
-    const dynamic = args.some((a) => a.dynamic);
+    const names = rest(verbs[0] === 'container' ? 2 : 1); const dynamic = args.some((a) => a.dynamic);
     if (dynamic || !names.length || names.some((n) => !scratch(n))) v.add(`docker ${cverb} ${names.join(' ')}`.trim() + ' stops or removes a container');
   }
 }
 
 // The production data root a path is under or above, unless it is a cache volume.
 function underData(p, env) {
-  const depth = env.volRoot.split('/').filter(Boolean).length;
-  const segs = p.split('/').filter(Boolean);
+  const depth = env.volRoot.split('/').filter(Boolean).length; const segs = p.split('/').filter(Boolean);
   if (relate(p, env.volRoot) === 'inside' && segs.length > depth && POLICY.cacheVolumes.some((g) => fnmatch(g, segs[depth]))) return null;
   for (const r of [...env.dataRoots, env.volRoot]) if (relate(p, r)) return r;
   return null;
@@ -717,9 +721,7 @@ function judgePaths(cmd, args, texts, env, cwd, v) {
   const findExec = cmd === 'find' && (texts.includes('-exec') || texts.includes('-execdir'));
   if (POLICY.nameOnly.includes(cmd) && !findExec) return;
   if (cmd === 'ssh-keygen' && (hasShort(args, 'ly'))) return;
-  if (cmd === 'grep' || cmd === 'egrep' || cmd === 'fgrep' || cmd === 'rg') {
-    if (hasShort(args, 'lLcq') || hasLong(args, '--files-with-matches', '--files-without-match', '--count', '--quiet')) return;
-  }
+  if (['grep', 'egrep', 'fgrep', 'rg'].includes(cmd) && (hasShort(args, 'lLcq') || hasLong(args, '--files-with-matches', '--files-without-match', '--count', '--quiet'))) return;
   const recursive = POLICY.recursiveTools.includes(cmd)
     || (['cp', 'grep', 'egrep', 'fgrep', 'scp'].includes(cmd) && recursiveFlag(args))
     || (cmd === 'find' && (texts.includes('-exec') || texts.includes('-execdir')))
@@ -727,10 +729,7 @@ function judgePaths(cmd, args, texts, env, cwd, v) {
   const sshLike = ['ssh', 'scp', 'sftp'].includes(cmd);
   for (let i = 0; i < args.length; i++) {
     if (sshLike && texts[i - 1] === '-i') continue;
-    for (const p of argPaths(args[i], env, cwd)) {
-      const hit = secretHit(p, env, { recursive });
-      if (hit) { v.add(`${cmd} reads secret path ${p} (${hit})`); }
-    }
+    for (const p of argPaths(args[i], env, cwd)) { const hit = secretHit(p, env, { recursive }); if (hit) v.add(`${cmd} reads secret path ${p} (${hit})`); }
   }
 }
 
@@ -954,13 +953,9 @@ export function judgeText(text, ctx, v) {
 }
 
 // ---------- hook entry ----------
-
 export function evaluate(input, { home = os.homedir(), platform = process.platform } = {}) {
-  const tool = input.tool_name;
-  const ti = input.tool_input ?? {};
-  const cwd = input.cwd || process.cwd();
-  const env = makeEnv(home, cwd);
-  const v = new Set();
+  const tool = input.tool_name; const ti = input.tool_input ?? {}; const cwd = input.cwd || process.cwd();
+  const env = makeEnv(home, cwd); const v = new Set();
   const ctx = { env, cwd: env.cwd, assignments: {}, daemon: daemonOf(process.env.DOCKER_HOST), hostRules: platform !== 'win32', depth: 0 };
   if (tool === 'Bash' && typeof ti.command === 'string') judgeText(ti.command, ctx, v);
   else if (tool === 'Read' || tool === 'NotebookRead') {
@@ -974,14 +969,8 @@ export function evaluate(input, { home = os.homedir(), platform = process.platfo
 
 export function answer(items) {
   if (!items.length) return null;
-  const why = items.join('; ');
-  return {
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'ask',
-      permissionDecisionReason: `lifekit-guard: ${why}. Needs the captain's yes for this exact call.`,
-    },
-  };
+  const reason = `lifekit-guard: ${items.join('; ')}. Needs the captain's yes for this exact call.`;
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } };
 }
 
 async function main() {
