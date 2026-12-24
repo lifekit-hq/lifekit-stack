@@ -52,6 +52,18 @@ def test_an_evening_note_with_the_memory_get_step_agrees(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
+def test_the_vault_read_rule_covers_every_agent_whose_file_tools_stay_in_its_workspace():
+    # The rule exists because read is confined to the workspace, so its agents are
+    # exactly those whose tools file ships tools.fs.workspaceOnly true (Kit, Ledger).
+    rules = reconcile.load_manifest(REPO / "scripts/cron/manifest.yaml")["rules"]
+    confined = []
+    for f in (REPO / "defaults/agents").glob("*/agent.json"):
+        entry = json.loads(f.read_text())["agents"]["entries"][f.parent.name]
+        if ((entry.get("tools") or {}).get("fs") or {}).get("workspaceOnly") is True:
+            confined.append(f.parent.name)
+    assert sorted(rules["memory_path_agents"]) == sorted(confined)
+
+
 def kit_memory_box(tmp_path: Path, message: str) -> Box:
     box = Box(
         tmp_path,

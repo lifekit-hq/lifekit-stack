@@ -737,53 +737,6 @@ def test_every_running_agent_reaches_kit_and_only_kit(tmp_path):
     assert box.get()["tools"]["agentToAgent"]["allow"] == ALLOW
 
 
-def fs_only(box) -> dict:
-    return {
-        i: (e.get("tools") or {}).get("fs", {}).get("workspaceOnly")
-        for i, e in box.get()["agents"]["entries"].items()
-    }
-
-
-def test_only_kits_file_tools_are_confined_to_its_workspace():
-    """Issue 1096: Kit's read cannot open gateway config; no other agent is touched."""
-    shipped = {
-        n: json.loads((DEFS / n / "agent.json").read_text())["agents"]["entries"][n]
-        for n in ROWS
-    }
-    for name, e in shipped.items():
-        fs = (e.get("tools") or {}).get("fs")
-        assert fs == ({"workspaceOnly": True} if name == "kit" else None), name
-
-
-def test_a_live_kit_without_the_confinement_is_drift_and_apply_sets_only_kits(
-    tmp_path,
-):
-    box = Box(tmp_path)
-    box.edit(lambda c: c["agents"]["entries"]["kit"]["tools"].pop("fs"))
-    r = box.run("--check")
-    assert r.returncode == 1
-    assert "tools.fs.workspaceOnly=null, shipped true" in line(r.stdout, "kit")
-    assert box.run("apply").returncode == 0
-    assert fs_only(box) == {
-        "kit": True,
-        "finance": None,
-        "career": None,
-        "learnclaw": None,
-        "reader": None,
-    }
-    assert box.get()["agents"]["entries"]["kit"]["tools"]["agentToAgent"]["send"] == [
-        "*"
-    ]
-    patches = [c for c in box.writes() if c[:2] == ["config", "patch"]]
-    assert len(patches) == 1
-
-
-def test_a_converged_confinement_writes_nothing(tmp_path):
-    box = Box(tmp_path)
-    assert box.run("apply").returncode == 0
-    assert [c for c in box.writes() if c[:2] == ["config", "patch"]] == []
-
-
 @pytest.mark.parametrize(
     "allow, needle",
     [

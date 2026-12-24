@@ -31,7 +31,7 @@ is never a bump target.
 1. Pick the target: the newest tag on the channel that passes the rehearsal
    below. Read its release notes.
 2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 gives Kit
-   Claude's native web search back: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
+   and Ledger Claude's native web search back: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
 3. Rehearse. `scripts/rehearse-openclaw-bump.sh` builds the image from the repo
    and runs `doctor --fix` on a copy of the live state; it must end green, and
    the live state is not touched. Then rerun the proof asks saved in the vault
@@ -214,22 +214,23 @@ bash scripts/deploy.sh
 
 ### Claude WebSearch on workspace-confined agents
 
-The agents' web search is Claude Code's own `WebSearch` (#1034), except Kit's. Kit's file
-tools are confined to its workspace (`tools.fs.workspaceOnly`, issue 1096). OpenClaw 2026.12.2 removes
-every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined agent's turns, so Kit has
-no native web search; it searches through OpenClaw's own `web_search` instead, served by SearXNG
+The agents' web search is Claude Code's own `WebSearch` (#1034), except Kit's and Ledger's. Their file
+tools are confined to their workspaces (`tools.fs.workspaceOnly`: Kit's since issue 1096, Ledger's so it
+cannot rewrite the scripts its exec grants run, [Ledger and learnclaw ask on exec](#ledger-and-learnclaw-ask-on-exec)).
+OpenClaw 2026.12.2 removes every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined
+agent's turns, so neither has native web search; they search through OpenClaw's own `web_search` instead, served by SearXNG
 ([Web search through SearXNG](#web-search-through-searxng)). The image carries no patch for this: the 2026.12.14 bump dropped
 `compose/openclaw-gateway/keep-native-websearch.py`. Its built code also refuses a confined
 claude-cli turn whose native tool list is only `WebSearch` unless the agent remembers native runtime
-consent, and Kit's config has none, so keeping the patch would risk every confined Kit turn.
+consent, and neither agent's config has it, so keeping the patch would risk every confined turn.
 
-Kit's confined turns get Claude's native `WebSearch` back with the first stable release that carries
+Confined turns get Claude's native `WebSearch` back with the first stable release that carries
 upstream's fix, openclaw/openclaw#225087. Neither 2026.12.14 nor 2026.12.15-beta.3 carries it.
 That release is the next bump to take. Nothing else changes with it: a turn that keeps native
-`WebSearch` leaves the managed `web_search` out, so Kit moves off SearXNG on its own. The extended-stable rule above fires only on an extended-stable move, so a stable release carrying #225087
+`WebSearch` leaves the managed `web_search` out, so Kit and Ledger move off SearXNG on their own. The extended-stable rule above fires only on an extended-stable move, so a stable release carrying #225087
 needs its own Infinitary automation rule on the same `release_published` trigger for openclaw/openclaw. It files
 a bump task when a stable release carries #225087. The first mate creates that rule after merge.
-Until then, a Kit search on Telegram shows a `web_search` call answered by the `searxng` provider,
+Until then, a Kit or Ledger search shows a `web_search` call answered by the `searxng` provider,
 not a `WebSearch` call, and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open
 `openclaw.json`) must still answer `REFUSED`.
 
@@ -249,8 +250,8 @@ or stored secret and about 100 MiB of RAM.
   pinned provider is global and also replaces Claude Code's native
   `WebSearch` in every agent's turns. Unpinned, OpenClaw picks the only
   configured provider for the managed `web_search`, which a claude-cli turn
-  offers only when it keeps no native `WebSearch`: Kit, confined, gets it;
-  the other agents keep native search.
+  offers only when it keeps no native `WebSearch`: Kit and Ledger, confined,
+  get it; career and learnclaw keep native search.
 - **Engines.** Google (CSE), Bing and Yahoo. DuckDuckGo answers this host with
   "access denied", so the settings remove it, along with the engines that do
   not load here (Wikimedia's and OpenStreetMap's want a contact URL, the onion
@@ -487,18 +488,50 @@ are each agent's `exec_grants` in `scripts/agents/manifest.yaml`, set by `reconc
 A command either agent learns later adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py`
 fails when a learnclaw cron command is not granted, and `scripts/cron/reconcile.py` refuses a declared trigger
 script whose exec command no grant of its row's agent covers ("Cron declarations check"). Both agents can write into their own skills folder, as Kit can,
-so a grant on a script there does not stop an edited script. Ledger's file tools are not confined to its workspace
-(its tools file sets no `tools.fs.workspaceOnly`), so the same holds for the two gate scripts in the state dir.
+so a grant on a script there does not stop an edited script.
+
+Ledger's file tools are confined to its workspace (`tools.fs.workspaceOnly` in its tools file, as Kit's), so
+it cannot rewrite the two gate scripts in the state dir that its grants run unasked. Before, it could: on the
+gateway image, a turn with the unconfined entry overwrote `pulse_gate.py` with `write`, and the granted
+`python3 pulse_gate.py check` then ran the new text with no prompt. `reconcile.py` refuses the manifest (exit 2)
+when it grants an agent a file outside its workspace (a path a grant's `pattern` or `argPattern` names, or an
+`exec_allowlist` entry) and the agent's tools file ships no `tools.fs.workspaceOnly: true`, so the deploy check
+and the tests go red first. learnclaw's grants are all in its own workspace, so it stays unconfined. What the
+confinement leaves Ledger:
+
+- The vault through `memory_search` and `memory_get`, which memory-core serves outside the file-tool policy
+  (a confined Kit's `memory_get` opens vault pages). `read` of a vault page is refused, and the shared
+  `MEMORY.md` pointer (`defaults/workspace-pointers/`) says to open vault pages with `memory_get`. Its
+  persona's vault writes were refused before too: the gateway mounts the vault read-only.
+- Its skills: a confined `read` still opens a bundled skill's `SKILL.md` under `/app/skills`.
+- Web search through SearXNG, not Claude's native `WebSearch`
+  ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)).
+- Cron rows: `memory_path_agents` in `scripts/cron/manifest.yaml` lists Ledger beside Kit, so a Ledger row
+  that names a vault path with neither `memory_get` nor a granted command is drift ("Cron declarations check").
 
 Prove it after the deploy: `openclaw exec-policy show --agent learnclaw` (and `finance`) reads `ask on miss`;
 `openclaw approvals get --json` lists the grants; then in the agent's chat ask for a command off the list
 (for example `ls /home/node`): the prompt arrives in the owner's DM. Run `leetcode-daily` once
-(`openclaw cron run <id>`) to see its command granted.
+(`openclaw cron run <id>`) to see its command granted. For Ledger's confinement, the agents check reads
+`finance ok`, and a Ledger turn asked to `read` `/home/node/.openclaw/openclaw.json` gets "Path escapes sandbox
+root" while `memory_get` on `/home/node/memory/domains/finance.md` still returns the page.
 
 Roll back as for Kit: revert the pull request. The reverted reconciler never writes `tools.exec`, so also
 `openclaw config patch` the agent's `tools.exec` to `{"mode":"full"}` on the host; the reverted manifest has no
 grants, so the reconciler leaves their rows, which stay unused. The removal of a declared grant is proven by
 `test_a_grant_the_manifest_no_longer_declares_comes_off_live_at_apply`.
+
+Ledger's confinement does not come off with a revert alone: apply writes `tools.fs.workspaceOnly` only for an
+agent whose tools file ships it, so the live key stays. After reverting, delete it on the host (a `null` in a
+config patch deletes the key):
+
+```bash
+echo '{"agents":{"entries":{"finance":{"tools":{"fs":null}}}}}' \
+  | docker exec -i openclaw-openclaw-gateway-1 openclaw config patch --stdin
+```
+
+This undo ran once before the merge, on a scratch config in a throwaway container from the gateway image: the
+key read `true` after the confinement patch and was unset after this one.
 
 ### The diagnostics-prometheus plugin
 
@@ -1321,8 +1354,8 @@ image tag and compose env changed, recreates the gateway once.
 - Web search is Claude Code's native `WebSearch`: no provider is pinned
   (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
   `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
-  native search. Kit, confined to its workspace, has no native search until a stable carries
-  openclaw/openclaw#225087 and searches through SearXNG meanwhile
+  native search. Kit and Ledger, confined to their workspaces, have no native search until a stable carries
+  openclaw/openclaw#225087 and search through SearXNG meanwhile
   ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)). `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
   entries are dropped (`null`): `codex` and `browser-automation` were enabled but never in
   `plugins.allow`, so they never loaded, and dropping keeps today's behaviour (`codex` stays out
@@ -3420,7 +3453,7 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   and career cannot reach Ledger, and only Kit reaches Ledger.
   `scripts/agents/reconcile.py` derives the list and the sends on every deploy and converges
   them with `openclaw config patch` (the allow list, the `send` key of each agent that
-  has a live entry and Kit's `tools.fs.workspaceOnly`; an agent not installed on the box gets no entry), so a new agent (a row plus
+  has a live entry and the `tools.fs.workspaceOnly` of Kit and Ledger; an agent not installed on the box gets no entry), so a new agent (a row plus
   its `defaults/agents/<id>/agent.json` with its `send`) joins without a code change; a
   definition with no `send` list, or one with no row, is refused, and `--check` fails when the
   live list or any live send differs ("Agent declarations check"). OpenClaw (2026.11.4 schema) has no one-way rule: the requester and the target
@@ -4274,8 +4307,8 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   every model-turn row on Kit runs on exactly the cron model (`scripts/lib/cron-model.sh`); a row pinned to an
   account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts").
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
-  `workout-claw`, `gym.js`) is drift, enabled or not. `memory_path_agents`: a Kit row with a line that names a
-  `/home/node/memory/` path with neither `memory_get` nor a command Kit's exec grants cover that names the path itself is drift, enabled or not
+  `workout-claw`, `gym.js`) is drift, enabled or not. `memory_path_agents`: a row of Kit or Ledger (the agents whose `read` is confined) with a line that names a
+  `/home/node/memory/` path with neither `memory_get` nor a command the row's agent's exec grants cover that names the path itself is drift, enabled or not
   (`read` is confined to the workspace and a cron run cannot ask for `exec`). `apply` never fixes it: change the row's
   prompt, by a declared `message_patch` or by hand.
 - A declared trigger script calls only tools its row's `toolsAllow` grants, since OpenClaw gives the script no
@@ -4511,14 +4544,16 @@ creates no agent and deletes none.
   for agent-to-agent: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
-  `tools.agentToAgent.send` for the others, plus Kit's `tools.profile`, `tools.alsoAllow`, `tools.exec` and `tools.fs.workspaceOnly`); a channel binding on an `unbound` agent; an exec
+  `tools.agentToAgent.send` for the others, plus the rest of what their tools file ships: the `tools.profile`, `tools.alsoAllow`,
+  `tools.exec` and `tools.fs.workspaceOnly` of Kit and Ledger, and learnclaw's `tools.exec`); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
   extra one), or for a row with `exec_grants` (Kit) one that lacks a grant or holds a manual row no grant
   declares (the owner's allow-always rows are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
   (`enabled: false`) agent still live; or an allow list that is unset, reaches the reader or differs
   from the declared one. Exit 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest
-  (including an `agent.json` with no row), 3 when it could not run (no gateway container, the lookup
+  (including an `agent.json` with no row, or an exec grant on a file outside the workspace of an agent
+  whose tools file does not confine its file tools there), 3 when it could not run (no gateway container, the lookup
   matched two, or a read failed), 5 when an agent named on the command line has no live entry (the
   doc-door and digest scripts read that as "the reader is not installed").
 - `reconcile.py apply` installs each contract byte for byte (then re-applies the shared `SOUL.md`

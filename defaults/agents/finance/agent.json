@@ -13,7 +13,8 @@
             "intent"
           ],
           "agentToAgent": { "send": ["kit"] },
-          "exec": { "mode": "ask" }
+          "exec": { "mode": "ask" },
+          "fs": { "workspaceOnly": true }
         }
       }
     }

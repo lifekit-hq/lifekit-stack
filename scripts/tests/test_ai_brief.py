@@ -175,12 +175,10 @@ def test_the_vault_pages_are_one_read_only_folder_of_copies_in_kits_workspace():
             assert not [t for t in gateway_mounts(name) if "vault-pages" in t], name
 
 
-def test_kits_file_tools_are_confined_and_no_other_agent_is():
-    for agent_json in (REPO / "defaults/agents").glob("*/agent.json"):
-        entries = json.loads(agent_json.read_text())["agents"]["entries"]
-        fs = [(e.get("tools") or {}).get("fs") for e in entries.values()]
-        want = [{"workspaceOnly": True}] if agent_json.parent.name == "kit" else [None]
-        assert fs == want, agent_json
+def test_kits_file_tools_are_confined():
+    """Issue 1096: the row's read cannot open gateway config."""
+    kit = json.loads((REPO / "defaults/agents/kit/agent.json").read_text())
+    assert kit["agents"]["entries"]["kit"]["tools"]["fs"] == {"workspaceOnly": True}
 
 
 def test_every_copied_page_has_a_data_flow_row_for_its_workspace_copy():

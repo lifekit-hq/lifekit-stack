@@ -69,8 +69,9 @@ rules:
   cron_model_agents: [kit]
   # A row of these agents that names a /home/node/memory/ path on a line with neither
   # memory_get nor a granted exec command that names the path itself is drift: read confines to the
-  # workspace and a cron run cannot ask for exec.
-  memory_path_agents: [kit]
+  # workspace and a cron run cannot ask for exec. Every agent whose tools file ships
+  # tools.fs.workspaceOnly true (test_cron_memory_rule.py holds the two lists equal).
+  memory_path_agents: [kit, finance]
   retired_names: [day-check.sh, nudge.sh, workout-claw, gym.js, "relay.sh status"]
 
 jobs:
