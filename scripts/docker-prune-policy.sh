@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # docker-prune-policy.sh — the repository's one scheduled Docker prune: a
-# nightly `docker image prune -af` and two `docker builder prune -af` passes (the
-# first with a 14-day age floor, the second capping build cache at 25 GB), plus
+# nightly `docker image prune -af`, a `docker builder prune -af` pass with a
+# 14-day age floor and a `docker builder prune -f` pass capping build cache at
+# 25 GB, plus
 # `docker volume prune -f` (anonymous volumes only) and the removal of the crew
 # test volumes named in CREW_VOLUME_RE, run by a systemd timer as root. The image prune also skips every image labelled
 # lifekit.keep=rollback (see "Rollback images" below).
@@ -17,8 +18,8 @@
 # axis, AGE: `until=336h` only touches records and images unused for two
 # weeks, and BuildKit refreshes a record's last-used time on every cache hit,
 # so anything a build reached in the last 14 days is outside the filter.
-# The 25 GB pass is a second, size-only axis: it counts only records no image
-# shares and can evict build cache a next build would reuse, the risk
+# The 25 GB pass is a second, size-only axis: it counts and removes only records
+# no image shares and can evict build cache a next build would reuse, the risk
 # docker-builder-gc.sh documents. The age pass cannot evict the hot working
 # set; it retires what the cap would otherwise keep until the ceiling is hit. The two compose: the cap bounds the worst
 # case, this reclaims the long tail. Caveats that follow from the flags:
@@ -227,7 +228,12 @@ prune() {
     remove_untagged_kept || failed=1
   fi
   run_prune builder -af --filter "until=${PRUNE_UNTIL}" || failed=1
-  run_prune builder -af --max-used-space "${PRUNE_CACHE_CAP}" || failed=1
+  # No -a on the cap pass. BuildKit sums only records no image shares toward
+  # --max-used-space, but with --all it also deletes shared ones and subtracts
+  # their size, so it stops above the cap, and removing a shared leaf turns its
+  # parents private. Without --all it deletes only records it counts. Measured
+  # on lifekit-vps on 2026-12-24 with -a: 25.58 GB private before, 26.47 after.
+  run_prune builder -f --max-used-space "${PRUNE_CACHE_CAP}" || failed=1
   remove_crew_test_volumes || failed=1
   run_prune volume -f || failed=1
   return "${failed}"
