@@ -1,0 +1,142 @@
+{
+ "AllowFunnel": {
+  "box.example.ts.net:443": true
+ },
+ "TCP": {
+  "18789": {
+   "HTTPS": true
+  },
+  "18790": {
+   "HTTPS": true
+  },
+  "18810": {
+   "HTTPS": true
+  },
+  "3000": {
+   "HTTPS": true
+  },
+  "3001": {
+   "HTTPS": true
+  },
+  "3002": {
+   "HTTPS": true
+  },
+  "3310": {
+   "HTTPS": true
+  },
+  "4200": {
+   "HTTPS": true
+  },
+  "4387": {
+   "HTTPS": true
+  },
+  "443": {
+   "HTTPS": true
+  },
+  "5001": {
+   "HTTPS": true
+  },
+  "8303": {
+   "HTTPS": true
+  },
+  "8480": {
+   "HTTPS": true
+  }
+ },
+ "Web": {
+  "box.example.ts.net:18789": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:18892"
+    }
+   }
+  },
+  "box.example.ts.net:18790": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:18890"
+    }
+   }
+  },
+  "box.example.ts.net:18810": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:18810"
+    }
+   }
+  },
+  "box.example.ts.net:3000": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:3000"
+    }
+   }
+  },
+  "box.example.ts.net:3001": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:3001"
+    }
+   }
+  },
+  "box.example.ts.net:3002": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:3002"
+    }
+   }
+  },
+  "box.example.ts.net:3310": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:3310"
+    }
+   }
+  },
+  "box.example.ts.net:4200": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:8080"
+    }
+   }
+  },
+  "box.example.ts.net:4387": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:4387"
+    }
+   }
+  },
+  "box.example.ts.net:443": {
+   "Handlers": {
+    "/learn-mcp": {
+     "Proxy": "http://127.0.0.1:18896/mcp"
+    },
+    "/memory-mcp": {
+     "Proxy": "http://127.0.0.1:18897/mcp"
+    }
+   }
+  },
+  "box.example.ts.net:5001": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:8080"
+    }
+   }
+  },
+  "box.example.ts.net:8303": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:8303"
+    }
+   }
+  },
+  "box.example.ts.net:8480": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:8480"
+    }
+   }
+  }
+ }
+}

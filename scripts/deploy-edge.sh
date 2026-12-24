@@ -15,10 +15,9 @@
 #            tailnet-only, NOT through Funnel);
 #            RELAY_EDGE_PROOF is set, or the dashboard's relay endpoint answers
 #            503 (it has no proof to check).
-#            Also: Funnel (public) serves nothing but 443 `/` (the existing
-#            public root), 443 `/learn-mcp` -> 127.0.0.1:18896/mcp and 443
-#            `/memory-mcp` -> 127.0.0.1:18897/mcp.
 #            Exit 0 when all hold, 1 otherwise; each line on stdout says which.
+#            What Funnel serves is scripts/funnel/install-funnel.sh --check's
+#            (compose/edge/funnel.json, docs/runbook.md "Public Funnel").
 #
 # Exercised with a stubbed `tailscale` in scripts/tests/test_deploy_edge.py.
 
@@ -110,49 +109,6 @@ sys.exit(0 if ok else 1)
 ' "${GATED_PORTS}"; then
     status=1
   fi
-
-  # Funnel (public internet) is allowed on one port and two paths only: learn-mcp
-  # (the study coach's connector) and memory-mcp (the chat apps' connector)
-  # (docs/runbook.md "Public Funnel allowlist"). Anything else public is red.
-  if ! printf '%s' "${serve}" | python3 -c '
-import json, re, sys
-try:
-    cfg = json.loads(sys.stdin.read() or "{}")
-except Exception:
-    sys.exit(0)  # already reported unreadable above
-ALLOWED = {
-    ("443", "/learn-mcp"): r"http://(127\.0\.0\.1|localhost):18896/mcp",
-    ("443", "/memory-mcp"): r"http://(127\.0\.0\.1|localhost):18897/mcp",
-}
-ok, public = True, []
-for key, on in sorted(cfg.get("AllowFunnel", {}).items()):
-    if not on:
-        continue
-    port = key.rpartition(":")[2]
-    handlers = {
-        path: h.get("Proxy") or "(not a proxy)"
-        for k, web in cfg.get("Web", {}).items()
-        if k.rpartition(":")[2] == port
-        for path, h in web.get("Handlers", {}).items()
-    }
-    for path, target in sorted(handlers.items()):
-        want = ALLOWED.get((port, path))
-        if want and re.fullmatch(want, target):
-            public.append(f":{port}{path}")
-        else:
-            print(f"  tailscale funnel :{port}{path} -> {target}: PUBLIC and not on the allowlist")
-            ok = False
-    if not handlers:
-        print(f"  tailscale funnel :{port}: PUBLIC and not on the allowlist")
-        ok = False
-missing = [n for n in ("learn-mcp", "memory-mcp") if ":443/" + n not in public]
-print("  tailscale funnel: public paths " + (", ".join(public) or "none")
-      + "".join("; " + n + " not published" for n in missing))
-sys.exit(0 if ok else 1)
-'; then
-    status=1
-  fi
-
 
   if [[ -n "$(env_value RELAY_EDGE_PROOF)" ]]; then
     echo "  dashboard relay proof: RELAY_EDGE_PROOF set"

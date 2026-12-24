@@ -1,0 +1,9 @@
+{
+  "_doc": "The whole public Tailscale Funnel: port -> path -> loopback target. Nothing else is public. scripts/funnel/install-funnel.sh applies it in one write; the deploy checks it every run. docs/runbook.md \"Public Funnel\".",
+  "funnel": {
+    "443": {
+      "/learn-mcp": "http://127.0.0.1:18896/mcp",
+      "/memory-mcp": "http://127.0.0.1:18897/mcp"
+    }
+  }
+}

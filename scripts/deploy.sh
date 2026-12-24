@@ -507,8 +507,8 @@ fi
 # nothing. While it is skipped its Prometheus targets file is removed (a
 # target for an absent service would fire target-down); once it is up the
 # file is rendered, and file_sd picks it up without a reload. Generating the
-# token and publishing the Funnel path are operator steps in the runbook; the
-# deploy never runs them. The edge check below reports what Funnel serves.
+# token is an operator step in the runbook. Its public path is declared in
+# compose/edge/funnel.json; the "public Funnel" step below checks it.
 say "learn-mcp (compose project ${LEARN_MCP_PROJECT})"
 if ! grep -qE '^[[:space:]]*LEARN_MCP_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
   warn "learn-mcp: LEARN_MCP_TOKEN is not in ${ENV_FILE}; project ${LEARN_MCP_PROJECT} not brought up (docs/runbook.md \"learn-mcp (the study coach's connector)\")"
@@ -924,6 +924,54 @@ PY
     ;;
 esac
 
+# ─── Public Funnel: the declaration against the live node, report-only ──────
+#
+# compose/edge/funnel.json is the whole public Funnel (docs/runbook.md "Public
+# Funnel"). Applying it needs root, since tailscaled takes a path handler from
+# root only, so it is the `funnel` host step, listed above whenever the
+# declaration changed on main after its last apply. This compares the live
+# Funnel with the declaration on every deploy. A declared path that is not
+# public, Funnel off on a declared port, anything public that is not declared,
+# or another target behind a path adds the same host step, so the deploy ends
+# in "needs host step" and the step reaches the inbox: a hand-run `tailscale
+# serve` that drops a path or turns Funnel off is never a silent green deploy.
+say "public Funnel (host fact, report-only)"
+FUNNEL_STATUS=0
+LIFEKIT_STACK_DIR="${LIFEKIT_STACK_DIR:-/srv/lifekit-stack}"
+bash "${REPO_DIR}/scripts/funnel/install-funnel.sh" --check || FUNNEL_STATUS=$?
+case "${FUNNEL_STATUS}" in
+  0) ;;
+  1)
+    printf '\033[1;31m✗ public Funnel: the live Funnel differs from compose/edge/funnel.json (lines above); see docs/runbook.md "Public Funnel"\033[0m\n' >&2
+    FUNNEL_STEPS="$(python3 - "${INSTALLED_STEPS}" "${HOST_STEPS}" "sudo bash ${LIFEKIT_STACK_DIR}/scripts/funnel/install-funnel.sh" << 'PY'
+import json
+import sys
+
+path, count, command = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+try:
+    with open(path) as f:
+        steps = json.load(f)
+except (OSError, ValueError):
+    steps = []
+if not any(s.get("component") == "funnel" for s in steps):
+    why = "the live Funnel differs from compose/edge/funnel.json"
+    steps.append({"component": "funnel", "why": why, "kind": "host", "command": command})
+    with open(path, "w") as f:
+        json.dump(steps, f)
+    count += 1
+    print(f"  needs host step:\n    # funnel: {why}\n    {command}", file=sys.stderr)
+print(count)
+PY
+    )" || FUNNEL_STEPS=""
+    if [[ "${FUNNEL_STEPS}" =~ ^[0-9]+$ ]]; then
+      HOST_STEPS="${FUNNEL_STEPS}"
+    else
+      warn "public Funnel: could not record its host step in the deploy state"
+    fi
+    ;;
+  *) warn "public Funnel: could not compare the live Funnel with compose/edge/funnel.json (lines above); drift undetermined" ;;
+esac
+
 # ─── Identity provider: host facts, report-only ─────────────────────────────
 #
 # Publishing the identity ports on the tailnet (`tailscale serve`) and the
@@ -947,16 +995,13 @@ fi
 # (`tailscale serve`) is the operator's cutover (docs/runbook.md "Tailnet
 # sign-in gate"): the deploy account cannot run it. It reports, in red, while
 # Serve still sends the dashboard straight to the app, or when its port is
-# public through Funnel. A public path off the Funnel allowlist points at the runbook's "Public Funnel
-# allowlist" instead. Same shape as the identity check above; skipped while the project is not up.
+# public through Funnel. What else Funnel serves is the "public Funnel" step
+# above. Same shape as the identity check above; skipped while the project is not up.
 if [[ "${EDGE_UP}" == 1 ]]; then
   say "sign-in gate (host facts, report-only)"
   EDGE_CHECK_STATUS=0
-  EDGE_CHECK_OUT="$(ENV_FILE="${ENV_FILE}" bash "${REPO_DIR}/scripts/deploy-edge.sh" check)" || EDGE_CHECK_STATUS=$?
-  printf '%s\n' "${EDGE_CHECK_OUT}"
-  if [[ "${EDGE_CHECK_STATUS}" != 0 ]] && grep -q 'PUBLIC and not on the allowlist' <<<"${EDGE_CHECK_OUT}"; then
-    printf '\033[1;31m✗ public Funnel: a path or port off the allowlist is public (lines above); see docs/runbook.md "Public Funnel allowlist"\033[0m\n' >&2
-  elif [[ "${EDGE_CHECK_STATUS}" != 0 ]]; then
+  ENV_FILE="${ENV_FILE}" bash "${REPO_DIR}/scripts/deploy-edge.sh" check || EDGE_CHECK_STATUS=$?
+  if [[ "${EDGE_CHECK_STATUS}" != 0 ]]; then
     printf '\033[1;31m✗ sign-in gate: not yet converged (lines above); apply the operator steps in docs/runbook.md "Tailnet sign-in gate"\033[0m\n' >&2
   fi
 fi

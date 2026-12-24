@@ -66,13 +66,13 @@ def test_the_vault_is_read_only_and_the_only_other_mount_is_the_relay_key_read_o
     ]
 
 
-def test_the_edge_route_and_the_funnel_allowlist_name_the_same_entrypoint_port():
+def test_the_edge_route_and_entrypoint_publish_memory_mcp_on_loopback():
+    # Its public Funnel path's target is test_funnel.py's.
     route = (REPO / "compose/edge/traefik/memory-mcp.yml").read_text()
     assert "http://memory-mcp:8098" in route
     edge = (REPO / "compose/edge/docker-compose.yml").read_text()
     assert "--entrypoints.memory-mcp.address=:18897" in edge
     assert '"127.0.0.1:18897:18897"' in edge
-    assert "18897/mcp" in (REPO / "scripts/deploy-edge.sh").read_text()
 
 
 def test_the_image_carries_the_shared_gate_the_server_and_an_ssh_client():

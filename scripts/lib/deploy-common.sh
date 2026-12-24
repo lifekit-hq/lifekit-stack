@@ -265,8 +265,9 @@ deploy_memory_mcp() {
   # MEMORY_MCP_TOKEN is rendered into the env file and the connector's relay key
   # is installed (scripts/mcp-relay/install-mcp-relay.sh --check), so merging its
   # files starts nothing and turns no deploy red. Its Prometheus targets file
-  # follows the project, as learn-mcp's. Generating the token, installing the key
-  # and publishing the Funnel path are operator steps in the runbook.
+  # follows the project, as learn-mcp's. Generating the token and installing the
+  # key are operator steps in the runbook; its public path is declared in
+  # compose/edge/funnel.json.
   say "memory-mcp (compose project ${MEMORY_MCP_PROJECT})"
   if ! grep -qE '^[[:space:]]*MEMORY_MCP_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
     warn "memory-mcp: MEMORY_MCP_TOKEN is not in ${ENV_FILE}; project ${MEMORY_MCP_PROJECT} not brought up (docs/runbook.md \"memory-mcp (the chat apps' connector)\")"
