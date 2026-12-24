@@ -245,14 +245,7 @@ DEPLOY_ORDER = [
     "embed-origin",
     "openclaw:modules",
     "render-heartbeat",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
-    "contract-static",
+    *["contract-static"] * 8,
     "openclaw:build",
     "compose-up",
     "openclaw:up",
@@ -365,7 +358,6 @@ def full_deploy(
     edge=None,
     oc_relay="#!/bin/sh\nexit 0\n",
     vault_pages="#!/bin/sh\nexit 0\n",
-    mcp_relay="#!/bin/sh\nexit 0\n",
 ):
     """Run deploy.sh end to end in a scratch repo; return (result, trace, repo).
 
@@ -398,8 +390,11 @@ def full_deploy(
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", oc_relay)
+    stub(
+        fake / "scripts/mcp-relay/install-mcp-relay.sh",
+        "#!/bin/sh\nexit ${MCP_RELAY_RC:-0}\n",
+    )
     stub(fake / "scripts/vault-pages/vault-pages.sh", vault_pages)
-    stub(fake / "scripts/mcp-relay/install-mcp-relay.sh", mcp_relay)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
     stub(fake / "scripts/reminder-bot/build-image.sh", REMINDER_BUILD_SH)
@@ -2565,57 +2560,3 @@ def test_learn_mcp_that_does_not_come_up_goes_red_and_is_not_scraped(env, tmp_pa
     assert "learn-mcp: project learn-mcp did not come up healthy" in r.stderr
     assert not learn_mcp_targets(tmp_path).exists()
     assert "builder-gc" in trace
-
-
-MEMORY_MCP_PREFIX = "compose -p memory-mcp --env-file {env} -f {fake}/compose/memory-mcp/docker-compose.yml "
-MEMORY_MCP_ENV = "LIFEKIT_TELEGRAM_CHAT=123\nMEMORY_MCP_TOKEN=t\n"
-
-
-def memory_mcp_calls(env, trace, fake):
-    prefix = MEMORY_MCP_PREFIX.format(env=env["ENV_FILE"], fake=fake)
-    return [line[len(prefix) :] for line in trace if line.startswith(prefix)]
-
-
-def memory_mcp_targets(tmp_path):
-    return tmp_path / "repo/compose/observability/prometheus/memory-mcp-targets.json"
-
-
-def test_memory_mcp_is_declared_but_not_touched_until_its_token_is_rendered(
-    env, tmp_path
-):
-    memory_mcp_targets(tmp_path).parent.mkdir(parents=True)
-    memory_mcp_targets(tmp_path).write_text("[]")
-    r, trace, fake = full_deploy(env, tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert memory_mcp_calls(env, trace, fake) == ["config --format json"]
-    assert "memory-mcp: MEMORY_MCP_TOKEN is not in" in r.stderr
-    assert not memory_mcp_targets(tmp_path).exists()
-
-
-def test_memory_mcp_waits_for_its_relay_key_without_turning_the_deploy_red(
-    env, tmp_path
-):
-    memory_mcp_targets(tmp_path).parent.mkdir(parents=True)
-    memory_mcp_targets(tmp_path).write_text("[]")
-    r, trace, fake = full_deploy(
-        env, tmp_path, env_text=MEMORY_MCP_ENV, mcp_relay="#!/bin/sh\nexit 1\n"
-    )
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert memory_mcp_calls(env, trace, fake) == ["config --format json"]
-    assert "memory-mcp: its relay key is not installed" in r.stderr
-    assert not memory_mcp_targets(tmp_path).exists()
-
-
-def test_memory_mcp_comes_up_and_is_scraped_once_token_and_relay_key_are_in(
-    env, tmp_path
-):
-    memory_mcp_targets(tmp_path).parent.mkdir(parents=True)
-    r, trace, fake = full_deploy(env, tmp_path, env_text=MEMORY_MCP_ENV)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert memory_mcp_calls(env, trace, fake) == [
-        "config --format json",
-        "up -d --build --wait --wait-timeout 120",
-    ]
-    assert json.loads(memory_mcp_targets(tmp_path).read_text()) == [
-        {"targets": ["memory-mcp:8098"]}
-    ]

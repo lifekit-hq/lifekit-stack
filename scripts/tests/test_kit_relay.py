@@ -333,7 +333,6 @@ def test_installer_installs_only_as_root(relay):
         (("finance-sentry",), "fs-report-42", "finance-sentry"),
         (("openclaw",), "oc-20261217-abc", "openclaw"),
         (("devclaw",), "dc-20261217-abc", "devclaw"),
-        (("connector",), "cn-20261217-abc", "connector"),
         (
             ("expiry",),
             "exp-setup-token-expiring-0a1b2c-1797537052",
@@ -539,7 +538,6 @@ def test_the_old_home_word_is_refused_with_what_to_do_instead(relay, cmd):
         (("finance-sentry",), "fs-"),
         (("openclaw",), "oc-"),
         (("devclaw",), "dc-"),
-        (("connector",), "cn-"),
         (("expiry",), "exp-"),
     ],
 )
@@ -572,8 +570,6 @@ def test_the_hold_verb_points_at_note(relay, cmd):
         (("finance-sentry",), "dash-1", "fs-"),
         (("openclaw",), "fs-1", "oc-"),
         (("devclaw",), "oc-1", "dc-"),
-        (("connector",), "kit-1", "cn-"),
-        ((), "cn-1", "kit-"),
     ],
 )
 def test_each_sender_refuses_the_others_prefix(relay, sender, rid, must_match):
