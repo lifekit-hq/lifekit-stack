@@ -11,6 +11,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/docker-prune-policy.sh"
+DEPLOY_OPENCLAW = REPO / "scripts/deploy-openclaw.sh"
 
 
 @pytest.fixture
@@ -84,11 +85,6 @@ def test_prune_attempts_the_rest_and_fails_when_one_fails(host):
     assert "docker volume prune" in log
 
 
-def test_gateway_image_carries_the_keep_label():
-    dockerfile = (REPO / "compose/openclaw-gateway/Dockerfile").read_text()
-    assert 'LABEL lifekit.keep="rollback"' in dockerfile
-
-
 # A docker stand-in that keeps images in a JSON file and applies the `until`
 # and `label!=` filters the way dockerd does (ANDed: an image is removed only
 # when no container uses it, it is older than `until`, and it lacks the
@@ -158,6 +154,26 @@ elif args[:3] == ["image", "prune", "-af"]:
     images[:] = [i for i in images if not removed(i)]
     json.dump(images, open(state + "/images.json", "w"))
     print("Total reclaimed space: 1GB")
+elif args[0] == "build":
+    # Dockerfile on stdin: FROM a tag in the store, then LABEL key=value lines.
+    # The new image starts as old as its source, so a test reads it as it
+    # stands once the age floor has passed.
+    lines = sys.stdin.read().splitlines()
+    ref = next(l.split()[1] for l in lines if l.startswith("FROM "))
+    src = next(i for i in images if ref in i["tags"])
+    labels = dict(src["labels"])
+    for l in lines:
+        if l.startswith("LABEL "):
+            key, _, val = l.split(None, 1)[1].partition("=")
+            labels[key] = val
+    tag = args[args.index("-t") + 1]
+    for i in images:
+        if tag in i["tags"]:
+            i["tags"].remove(tag)
+    images.append({"id": "built-from-" + src["id"], "tags": [tag],
+                   "labels": labels, "used": False, "age_h": src["age_h"]})
+    json.dump(images, open(state + "/images.json", "w"))
+    print("sha256:built-from-" + src["id"])
 elif args[:2] in (["builder", "prune"], ["volume", "prune"]):
     print("Total reclaimed space: 0B")
 elif args[:2] == ["volume", "ls"]:
@@ -198,19 +214,36 @@ def images(tmp_path):
     (bin_dir / "docker").write_text(FAKE_DOCKER)
     (bin_dir / "docker").chmod(0o755)
 
-    def go(stock, volumes=(), list_fails=False):
+    def go(stock, volumes=(), list_fails=False, prev_from=None):
         (tmp_path / "volumes.json").write_text(json.dumps(list(volumes)))
         if list_fails:
             (tmp_path / "volume-ls-fails").write_text("")
         (tmp_path / "images.json").write_text(json.dumps(stock))
         (tmp_path / "calls").write_text("")
+        env = {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "STATE": str(tmp_path),
+        }
+        if prev_from:
+            # deploy-openclaw.sh's own step that makes :prev on a version bump.
+            stamp = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    f'source {DEPLOY_OPENCLAW} && openclaw_tag_prev "$1"',
+                    "_",
+                    prev_from,
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert stamp.returncode == 0, stamp.stderr
         result = subprocess.run(
             ["bash", str(SCRIPT), "--prune"],
-            env={
-                **os.environ,
-                "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                "STATE": str(tmp_path),
-            },
+            env=env,
             capture_output=True,
             text=True,
             check=False,
@@ -237,6 +270,28 @@ def test_old_rollback_image_survives_while_old_unlabelled_image_goes(images):
         "lifekit-openclaw:prev",
         "lifekit-openclaw:local",
         "fresh/thing:1",
+    ]
+
+
+def test_prev_the_deploy_makes_survives_while_old_gateway_test_tags_go(images):
+    # The image the old gateway ran, pinned and made :prev by the deploy, and
+    # gateway builds under other tags, none of them labelled by their build.
+    result, left, calls = images(
+        [
+            image("lifekit-openclaw:pin", days=30, id="sha256:oldgateway"),
+            image("lifekit-openclaw:local", days=30, used=True),
+            image("lifekit-openclaw:rehearse", days=30),
+            image("lifekit-openclaw:fix-test", days=3),
+        ],
+        prev_from="lifekit-openclaw:pin",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "build -q -t lifekit-openclaw:prev -" in calls
+    assert left == [
+        "lifekit-openclaw:local",
+        "lifekit-openclaw:fix-test",
+        "built-from-sha256:oldgateway",
     ]
 
 

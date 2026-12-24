@@ -4213,28 +4213,33 @@ from `/srv/lifekit-stack` applies the `today-brief` half of the operator step ab
 ### The one-rollback rule
 
 `deploy.sh` keeps exactly one fallback image, `lifekit-openclaw:prev`: the
-image that ran the previous version, retagged only on a version change (so
-later deploys of the same version do not overwrite it). When the retag
-moves `:prev` to a new image, `deploy.sh` also drops the image the old
-`:prev` pointed to, once nothing else tags or runs it - one rollback deep,
-never more. Left unchecked (pre-2026.9, `deploy.sh` also stamped an ad-hoc
-`pre-<version>` tag on every bump) these pile up at ~14 GB apiece and sit on
-the box for months; don't reintroduce a second standing tag for this. If you
-need to keep a bad build around past its rollback window - for a bug report,
-or to compare two versions by hand - tag it explicitly for that one purpose
-and untag it yourself once you're done; `deploy.sh` will not do that
-bookkeeping for you.
+image that ran the previous version, with the keep label the nightly prune
+skips ([Rollback images](#scheduled-docker-image-and-build-cache-prune)),
+made only on a version change (so later deploys of the same version do not
+overwrite it). When it moves `:prev` to a new image, `deploy.sh` also drops
+the image the old `:prev` pointed to, once nothing else tags or runs it - one
+rollback deep, never more. Left unchecked (pre-2026.9, `deploy.sh` also
+stamped an ad-hoc `pre-<version>` tag on every bump) these pile up at ~14 GB
+apiece and sit on the box for months; don't reintroduce a second standing tag
+for this. If you need to keep a bad build around past its rollback window -
+for a bug report, or to compare two versions by hand - tag it explicitly for
+that one purpose and untag it yourself once you're done; `deploy.sh` will not
+do that bookkeeping for you. Such a tag carries no keep label, so the nightly
+prune removes it 14 days after you tag it unless a container uses it.
 
 The old image is pinned before the build, not tagged after it. Under the
 containerd image store (the VPS's) an image id is addressable only while a tag
 references it, and `docker compose build` moves `lifekit-openclaw:local` to the
 new image, so the image the gateway is still running would be unreachable by
 then (the 2026-10-07 deploy of #280 failed that way). `deploy.sh` therefore
-tags the gateway container's image `lifekit-openclaw:pin` first, promotes the
-pin to `:prev` on a version change, and removes it on every deploy. When the
-running image cannot be pinned, the deploy accepts an existing `:prev` only if
-it reports the running version; otherwise it stops before touching the gateway.
-Rebuild that version from its commit and tag it `:prev` to unblock it.
+tags the gateway container's image `lifekit-openclaw:pin` first, builds
+`:prev` from the pin with the keep label on a version change (and stops before
+touching the gateway if that build fails), and removes the pin once no
+container uses it. When the running image cannot be pinned, the deploy accepts
+an existing `:prev` only if it reports the running version; otherwise it stops
+before touching the gateway. Rebuild that version from its commit, tag it
+`:prev` and add the keep label ([Rollback
+images](#scheduled-docker-image-and-build-cache-prune)) to unblock it.
 
 If the new version misbehaves after the deploy checks passed, and the bump did
 not migrate databases (otherwise use the restore below):
@@ -5112,21 +5117,30 @@ weeks re-runs.
 
 **Rollback images.** `image prune -a` removes every image no container uses,
 which includes `lifekit-openclaw:prev` (the [one-rollback
-rule](#the-one-rollback-rule)) once it is older than 14 days. The gateway
-Dockerfile stamps `LABEL lifekit.keep="rollback"` and `:prev` is a retag of
-the image that ran the previous version, so the `label!=` filter skips it. An
-image built before the label existed does not carry it, and a label cannot be
-added to an existing image: if any `*:prev` image lacks the label the script
-skips the image prune, still runs the builder and volume prunes, and fails the
-unit with the image names on stderr. To clear it, rebuild the running version
-from its commit (with the label) and tag it `:prev`.
+rule](#the-one-rollback-rule)) once it is older than 14 days. Only `:prev`
+carries the `lifekit.keep=rollback` label, so the `label!=` filter skips it
+and nothing else: the gateway Dockerfile stamps no label, and `deploy.sh`
+adds it when it makes `:prev`. A gateway image under any other tag, such as a
+test build, is pruned like any other image once no container uses it and it
+is older than 14 days. A label cannot be added to an existing image, so the
+deploy builds `:prev` as a new image from the one it keeps, with only the
+label added: it shares every layer and takes no disk of its own.
 
-Every image built from the gateway Dockerfile carries the label, so the
-`label!=` filter also skips the untagged image a gateway rebuild leaves
-behind. After the image prune the script `docker rmi`s each image that carries
-the label, has no tag, is older than 14 days and that no container (running or
-stopped) uses; its output is tagged `[rmi]`. A tagged image, `:prev`
-included, is never removed this way.
+If any `*:prev` image lacks the label the script skips the image prune, still
+runs the builder and volume prunes, and fails the unit with the image names on
+stderr. To clear it, add the label to the image in place (the same build the
+deploy runs; rehearsed with a throwaway tag on the VPS on 2026-12-24):
+
+```bash
+printf 'FROM lifekit-openclaw:prev\nLABEL lifekit.keep=rollback\n' |
+  docker build -q -t lifekit-openclaw:prev -
+```
+
+The `label!=` filter also skips an image that carries the label but lost its
+tag, such as an old `:prev` the deploy could not remove. After the image prune
+the script `docker rmi`s each such image that is older than 14 days and that
+no container (running or stopped) uses; its output is tagged `[rmi]`. A
+tagged image, `:prev` included, is never removed this way.
 
 `bootstrap-vps.sh` installs it (root): the script writes a root-owned copy to
 `/usr/local/bin/lifekit-docker-prune.sh`, two units, and enables the timer. It

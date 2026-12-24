@@ -99,6 +99,21 @@ case "$1" in
   images)
     resolve "$3" || true
     exit 0 ;;
+  build)
+    # The keep-label build: a Dockerfile on stdin, FROM a tag in this store.
+    # The new image's id is the source's with its first five characters
+    # replaced by 1abe1, and its Dockerfile is kept in $S/.dockerfile-<id>.
+    [ -z "$STAMP_FAILS" ] || { echo "ERROR: failed to solve" >&2; exit 1; }
+    dockerfile="$(cat)"
+    from="$(printf '%s\\n' "$dockerfile" | sed -n 's/^FROM //p')"
+    src="$(resolve "$from")" || { echo "ERROR: $from: not found" >&2; exit 1; }
+    new="1abe1${src#?????}"
+    tag="" last=""
+    for a in "$@"; do [ "$last" != -t ] || tag="$a"; last="$a"; done
+    echo "$new" > "$S/$(key "$tag")"
+    printf '%s\\n' "$dockerfile" > "$S/.dockerfile-$new"
+    echo "sha256:$new"
+    exit 0 ;;
   inspect)
     case " $* " in
       *" {{.Image}} "*) echo "sha256:${RUN_IMAGE}000000000000"; exit 0 ;;
@@ -310,6 +325,7 @@ def env(tmp_path):
         "HEALTHZ_FAILS": "",
         "HEALTHZ_COUNT": str(tmp_path / "healthz-count"),
         "RUN_UNADDRESSABLE": "",
+        "STAMP_FAILS": "",
         "PLUGINS_FIXED": str(tmp_path / "plugins-fixed"),
         "PLUGINS_STUCK": "",
         "PLUGINS_LIST_BROKEN": "",
@@ -950,6 +966,16 @@ def image_tags(env):
     }
 
 
+def labelled(image_id):
+    """The id the stub gives an image `docker build` makes from image_id."""
+    return "1abe1" + image_id[5:]
+
+
+def built_from(env, image_id):
+    """The Dockerfile the stub's `docker build` made image_id from."""
+    return (Path(env["IMG_STATE"]) / f".dockerfile-{image_id}").read_text()
+
+
 def build_phase(env, extra_env=None):
     script = f"""
 set -euo pipefail
@@ -1043,7 +1069,7 @@ def test_build_with_an_unreadable_plugin_list_queues_a_failure_and_installs_noth
 def test_build_keeps_the_running_image_as_prev_across_the_build_that_moves_local(env):
     # The 2026-10-07 failure: `compose build` re-tags :local to the new image,
     # and under the containerd store the running image is then unaddressable
-    # by id. The pin tag taken before the build is what :prev is promoted from.
+    # by id. The pin tag taken before the build is what :prev is built from.
     r = build_phase(env)
     assert r.returncode == 0, r.stdout + r.stderr
     calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
@@ -1055,21 +1081,40 @@ def test_build_keeps_the_running_image_as_prev_across_the_build_that_moves_local
     build = next(
         i for i, c in enumerate(calls) if c.endswith(" build openclaw-gateway")
     )
-    promote = calls.index("tag lifekit-openclaw:pin lifekit-openclaw:prev")
+    promote = calls.index("build -q -t lifekit-openclaw:prev -")
     stop = next(
         i for i, c in enumerate(calls) if "stop openclaw-cli openclaw-gateway" in c
     )
     assert pin < build < promote < stop
+    prev = labelled(env["RUN_IMAGE"])
+    assert built_from(env, prev) == (
+        "FROM lifekit-openclaw:pin\nLABEL lifekit.keep=rollback\n"
+    )
+    # The pin is the running image's last tag, which docker keeps while the
+    # gateway container uses it.
     assert image_tags(env) == {
         "lifekit-openclaw:local": env["NEW_IMAGE"],
-        "lifekit-openclaw:prev": env["RUN_IMAGE"],
+        "lifekit-openclaw:prev": prev,
+        "lifekit-openclaw:pin": env["RUN_IMAGE"],
     }
+
+
+def test_build_stops_before_the_gateway_when_prev_cannot_be_built(env):
+    r = build_phase(env, {"STAMP_FAILS": "1", "PREV_IMAGE": "0ld0ld0ld0ld"})
+    assert r.returncode == 1, r.stdout + r.stderr  # `exit 1` leaves the shell
+    assert "could not build lifekit-openclaw:prev" in r.stderr
+    assert "gateway was not touched" in r.stderr
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
+    assert " stop " not in calls
+    assert "doctor --fix" not in calls
+    assert "rmi 0ld0ld0ld0ld" not in calls.splitlines()
+    assert image_tags(env)["lifekit-openclaw:prev"] == "0ld0ld0ld0ld"
 
 
 def test_build_promotion_drops_the_image_the_old_prev_pointed_to(env):
     r = build_phase(env, {"PREV_IMAGE": "0ld0ld0ld0ld"})
     assert r.returncode == 0, r.stdout + r.stderr
-    assert image_tags(env)["lifekit-openclaw:prev"] == env["RUN_IMAGE"]
+    assert image_tags(env)["lifekit-openclaw:prev"] == labelled(env["RUN_IMAGE"])
     assert "rmi 0ld0ld0ld0ld" in Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
 
 
@@ -1114,8 +1159,8 @@ def test_build_clears_a_stale_pin_before_pinning_again(env):
     r = build_phase(env)
     assert r.returncode == 0, r.stdout + r.stderr
     tags = image_tags(env)
-    assert "lifekit-openclaw:pin" not in tags
-    assert tags["lifekit-openclaw:prev"] == env["RUN_IMAGE"]
+    assert tags["lifekit-openclaw:pin"] == env["RUN_IMAGE"]
+    assert tags["lifekit-openclaw:prev"] == labelled(env["RUN_IMAGE"])
 
 
 def test_build_stops_before_the_gateway_when_the_running_image_cannot_be_pinned(env):
@@ -1987,8 +2032,8 @@ def test_version_bump_on_the_cutover_deploy_reads_and_stops_the_old_gateway(env)
     assert r.returncode == 0, r.stdout + r.stderr
     calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
     assert "inspect --format {{.Image}} g1" in calls
-    assert "tag lifekit-openclaw:pin lifekit-openclaw:prev" in calls
-    assert image_tags(env)["lifekit-openclaw:prev"] == env["RUN_IMAGE"]
+    assert "build -q -t lifekit-openclaw:prev -" in calls
+    assert image_tags(env)["lifekit-openclaw:prev"] == labelled(env["RUN_IMAGE"])
     assert calls.index("stop g1") < next(
         i for i, c in enumerate(calls) if "doctor --fix" in c
     )
