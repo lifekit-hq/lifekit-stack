@@ -208,6 +208,8 @@ test('containers: a daemon that does not answer, a remote one and an unreadable 
     'DOCKER_CONTEXT=vps docker rm -f scratch-a', 'podman stop compose-grafana-1',
     'export DOCKER_HOST=ssh://root@box; docker rm -f scratch-a', 'export DOCKER_CONTEXT=vps; docker rm -f scratch-a',
     "DOCKER_HOST=ssh://root@box bash -c 'docker rm -f scratch-a'", 'DOCKER_HOST=$REMOTE docker rm -f scratch-a',
+    "DOCKER_HOST=ssh://root@box python3 -c 'import os, sys; os.system(sys.argv[1])' 'docker rm -f scratch-a'",
+    `DOCKER_HOST=ssh://root@box python3 -c 'import os; os.system("docker rm -f scratch-a")'`,
   ]) assert.ok(onHost(c, TASK).length, c);
 });
 
@@ -356,6 +358,9 @@ test('shell state: HOME and stand-ins count only where the command line made the
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH env systemctl stop docker`, TASK).length, 'behind env');
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH sudo bash -c 'systemctl restart docker'`, TASK).length, 'sudo script');
   assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; export PATH=$S/bin:$PATH; sudo bash -c 'systemctl restart docker'`, TASK).length, 'exported before sudo');
+  // sudo's secure_path hides the stand-in from an interpreter's script and its argument words too.
+  assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH bash -c 'sudo python3 -c "import os; os.system(\\"systemctl restart docker\\")"'`, TASK).length, 'sudo interpreter script');
+  assert.ok(onHost(`${stub}; chmod +x $S/bin/systemctl; PATH=$S/bin:$PATH bash -c "sudo python3 -c 'import os, sys; os.system(sys.argv[1])' 'systemctl restart docker'"`, TASK).length, 'sudo interpreter argument');
   assert.ok(onHost(`S=${TEMP}/h; HOME=$S sudo sops --decrypt docker/.env.sops`, TASK).length, 'sops under sudo');
   assert.ok(onHost(`S=${TEMP}/h; SOPS_AGE_KEY_FILE=$KEY HOME=$S sops --decrypt docker/.env.sops`, TASK).length, 'key file the hook cannot read');
   assert.ok(onHost(`S=${TEMP}/h; export HOME=$S; sudo sops --decrypt docker/.env.sops`, TASK).length, 'exported home under sudo');

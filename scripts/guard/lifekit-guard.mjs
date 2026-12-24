@@ -655,11 +655,11 @@ function judgeSegment(seg, ctx, v) {
     if (fromStdin) scripts.push(stdin);
     const readOnly = scripts.length > 0 && readOnlyCall(seg, words, ctx, key, scripts, fromStdin);
     if (scripts.length > 0 && !readOnly && editCall(seg, words, ctx, key, scripts)) return;
-    for (const script of scripts) judgeScript(script, ctx, v, key, readOnly);
+    for (const script of scripts) judgeScript(script, inherit, v, key, readOnly);
     // An inline script's arguments follow its text, or the `-` that reads it from stdin. A read-only
     // call can only print them. Every word but the script's text is read for paths, as any command's.
     const dash = fromStdin ? texts.indexOf('-') : -1;
-    if (!readOnly) judgeArgs(end ? args.slice(end) : dash >= 0 ? args.slice(dash + 1) : [], ctx, v);
+    if (!readOnly) judgeArgs(end ? args.slice(end) : dash >= 0 ? args.slice(dash + 1) : [], inherit, v);
     const rest = args.filter((_, k) => !at.has(k));
     judgePaths(cmd, rest, rest.map((a) => a.text), env, cwd, v);
     return;
