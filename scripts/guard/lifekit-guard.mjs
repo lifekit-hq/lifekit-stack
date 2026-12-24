@@ -3,7 +3,8 @@
 //   - deletes production data (docker volumes, files under the data roots),
 //   - changes the production host outside a deploy (stop/restart of production
 //     containers and units, reboot, mkfs, dd to a device, tailscale serve, funnel, down, logout,
-//     up and set, docker compose up), or
+//     up and set, docker compose up),
+//   - runs a command in WSL outside crew-wsl, where the captain's own logins are reachable, or
 //   - reads, copies or decodes a secret file.
 // Read-only commands answer nothing, so the call runs. It never answers deny or exits 2:
 // the captain's yes on Infinitary's consent card lets the exact call through, once.
