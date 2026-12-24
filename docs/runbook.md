@@ -8143,6 +8143,8 @@ while it runs.
    MEMORY_MCP_TOKEN` in an approved run, which also writes the owner-only token
    file at mode 0600). After the secrets PR merges, render the env and
    redeploy; `docker compose -p memory-mcp ps` should show the service healthy.
+   In the same PR move its `docs/secrets.md` row from "Outside the two files, or
+   not set yet" to the master table: the inventory test fails until it does.
 3. Publish the path on the existing 443 Funnel:
 
    ```bash

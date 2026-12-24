@@ -14,6 +14,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
+# ssh refuses to run as a uid with no passwd entry ("No user exists for uid").
+RUN useradd --uid 1000 --no-create-home --home-dir /tmp --shell /usr/sbin/nologin memory
+
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
