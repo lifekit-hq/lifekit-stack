@@ -212,11 +212,36 @@ def history(tmp_path):
     return repo
 
 
-def decide(repo, project, *, green=None, mode="auto", head=None, tmp=None):
-    """Run the decider with a `gh` that answers `green` as the last green commit."""
+def decide(
+    repo,
+    project,
+    *,
+    green=None,
+    mode="auto",
+    head=None,
+    tmp=None,
+    title=None,
+    run_head=None,
+):
+    """Run the decider with a `gh` whose last green run deployed `green`.
+
+    Like GitHub, the stand-in answers `displayTitle` with the run's title (the
+    caller's run-name, ending in the commit it deployed) and `headSha` with
+    `run_head`: the main tip when the run was triggered, newer than `green`
+    whenever a merge landed while CI ran.
+    """
     tmp = tmp or repo.parent
     bin_dir = tmp / "bin"
-    stub(bin_dir / "gh", f'#!/bin/sh\necho "{green or ""}"\n')
+    if title is None and green is not None:
+        title = f"Deploy {project} {green}" if green else ""
+    run_head = run_head or green or ""
+    stub(
+        bin_dir / "gh",
+        '#!/bin/sh\ncase "$*" in\n'
+        f'  *displayTitle*) echo "{title or ""}" ;;\n'
+        f'  *headSha*) echo "{run_head}" ;;\n'
+        "esac\n",
+    )
     out = tmp / "github-output"
     out.write_text("")
     r = subprocess.run(
@@ -310,3 +335,28 @@ def test_a_last_green_commit_that_is_not_an_ancestor_deploys(history):
 
 def test_a_green_commit_missing_from_the_checkout_deploys(history):
     assert decide(history, "wger", green="0" * 40)[0] == "true"
+
+
+def test_the_base_is_the_commit_a_run_deployed_not_the_tip_it_was_triggered_at(history):
+    """A run triggered by CI records main's tip (headSha), newer than what it deployed."""
+    deployed = git(history, "rev-parse", "HEAD")
+    commit(history, "compose/wger/docker-compose.yml")  # merged while CI ran
+    tip = commit(history, "docs/unrelated.md")  # main's tip when that run started
+    assert decide(history, "wger", green=deployed, run_head=tip)[0] == "true"
+
+
+def test_a_last_green_run_whose_title_names_no_commit_deploys(history):
+    tip = git(history, "rev-parse", "HEAD")
+    verdict, reason, _ = decide(history, "wger", title="Deploy wger", run_head=tip)
+    assert verdict == "true"
+    assert "no deployed commit" in reason
+
+
+@pytest.mark.parametrize("project", PROJECTS)
+def test_each_caller_titles_its_run_with_the_commit_it_deploys(project):
+    """The decider reads the deployed commit from this title."""
+    run_name = yaml.safe_load((WORKFLOWS / f"deploy-{project}.yml").read_text())[
+        "run-name"
+    ]
+    assert run_name.startswith(f"Deploy {project} ")
+    assert run_name.endswith("${{ github.event.workflow_run.head_sha || github.sha }}")

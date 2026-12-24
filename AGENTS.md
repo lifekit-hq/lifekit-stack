@@ -28,8 +28,9 @@ wger, learn-mcp, memory-mcp and reminder-bot each deploy in their own workflow
 <project>`: a GitHub-hosted job diffs the project's files (`scripts/lib/deployed-projects.json`,
 "deploys") against that workflow's last green run, and only a change starts the VPS job, so a failure
 turns only that project's run red (runbook "Per-project deploys"). One host lock keeps the deploy
-scripts from overlapping. Manual paths: `workflow_dispatch` on a workflow (always deploys), or
-`scripts/deploy.sh` and `scripts/deploy-project.sh <project>` on the VPS, which are idempotent.
+scripts from overlapping. Manual paths: `workflow_dispatch` on CI (deploys the platform and every project) or on a project's
+workflow (always deploys it), or `scripts/deploy.sh` and `scripts/deploy-project.sh <project>` on the
+VPS, which are idempotent.
 Host-level changes use the `denys` account (sudo); see `docs/stack-reference.md` "VPS users".
 
 ## Where truth lives

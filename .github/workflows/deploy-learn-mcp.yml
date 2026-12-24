@@ -1,4 +1,5 @@
 name: Deploy learn-mcp
+run-name: Deploy learn-mcp ${{ github.event.workflow_run.head_sha || github.sha }}
 
 # Deploys learn-mcp, the study coach's connector
 # on the VPS, apart from the platform: scripts/deploy-project.sh learn-mcp, through the

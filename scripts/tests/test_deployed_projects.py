@@ -7,8 +7,8 @@ memory recording rule (whose own freshness test_resource_budget.py owns).
 
 from __future__ import annotations
 
+import json
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -126,25 +126,19 @@ def test_a_project_without_a_deploy_entry_is_refused_by_the_command_line():
     assert "no entry under deploys" in r.stderr
 
 
-def test_the_readme_names_every_separately_deployed_project(tmp_path):
-    """check-doc-drift.sh, run on a copy whose README forgets one of them."""
-    for rel in (
-        "scripts/check-doc-drift.sh",
-        "scripts/lib/deployed_projects.py",
-        "scripts/lib/deployed-projects.json",
-        "compose/docker-compose.yml",
-        "README.md",
-    ):
-        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(REPO / rel, tmp_path / rel)
-    run = lambda: subprocess.run(  # noqa: E731
-        ["bash", str(tmp_path / "scripts/check-doc-drift.sh")],
-        capture_output=True,
-        text=True,
-    )
-    assert run().returncode == 0
-    readme = tmp_path / "README.md"
-    readme.write_text(readme.read_text().replace("`memory-mcp`", "memory-mcp"))
-    r = run()
-    assert r.returncode == 1
-    assert "`memory-mcp`" in r.stderr
+def test_every_library_the_deploy_scripts_source_is_a_deploy_common_file():
+    """A change to a sourced library must redeploy the four projects; the list is
+    what the workflows diff against."""
+    sourced = set()
+    for script in ("scripts/lib/deploy-common.sh", "scripts/deploy-project.sh"):
+        for line in (REPO / script).read_text().splitlines():
+            m = re.match(r'source .*/([\w.-]+\.sh)"$', line)
+            if m:
+                sourced.add(
+                    next((REPO / "scripts/lib").glob(m.group(1)))
+                    .relative_to(REPO)
+                    .as_posix()
+                )
+    assert "scripts/lib/docker-inspect-listed.sh" in sourced
+    listed = json.loads((REPO / "scripts/lib/deployed-projects.json").read_text())
+    assert sourced <= set(listed["deploy_common_files"])

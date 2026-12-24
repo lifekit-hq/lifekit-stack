@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # scripts/lib/deploy-common.sh — config defaults and helpers shared by
-# scripts/deploy.sh and scripts/deploy-openclaw.sh.
+# scripts/deploy.sh, scripts/deploy-openclaw.sh and scripts/deploy-project.sh.
 #
-# Sourced, never executed. Sourcing it a second time is a no-op, so both
-# scripts source it and deploy.sh can also source deploy-openclaw.sh without
+# Sourced, never executed. Sourcing it a second time is a no-op, so each
+# script sources it and deploy.sh can also source deploy-openclaw.sh without
 # resetting the step name or the queued failures.
 
 [[ -z "${_LIFEKIT_DEPLOY_COMMON:-}" ]] || return 0
@@ -288,13 +288,22 @@ learning_dir_ensure() {
 
 # Resets the checkout to the commit being deployed. DEPLOY_REF pins it to the
 # commit the workflow started from (deploy.sh's "Pull latest" explains why);
-# unset, it follows the remote's default branch.
+# unset, it follows the remote's default branch. With `--forward-only` the
+# checkout is never moved backward: the workflows of the platform and of each
+# project are not ordered against each other, so one pinned to an older commit
+# can start after another has already put a newer one on disk, and resetting to
+# the older one would put older platform files and host-timer scripts back.
 deploy_pull_ref() {
-  local default
+  local default ref
   default="$(git remote show origin | sed -n 's/.*HEAD branch: //p' | head -1)"
   default="${default:-main}"
   git fetch -q origin "${default}"
-  git reset -q --hard "${DEPLOY_REF:-origin/${default}}"
+  ref="${DEPLOY_REF:-origin/${default}}"
+  if [[ "${1:-}" == --forward-only ]] && git merge-base --is-ancestor "${ref}" HEAD 2>/dev/null; then
+    say "checkout already at or past ${ref:0:7}; not moving it back"
+    return 0
+  fi
+  git reset -q --hard "${ref}"
 }
 
 deploy_require_env_file() {

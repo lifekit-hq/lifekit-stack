@@ -1,4 +1,5 @@
 name: Deploy wger
+run-name: Deploy wger ${{ github.event.workflow_run.head_sha || github.sha }}
 
 # Deploys the workout manager (wger, nginx, Postgres, Redis, PowerSync)
 # on the VPS, apart from the platform: scripts/deploy-project.sh wger, through the

@@ -1,4 +1,5 @@
 name: Deploy reminder-bot
+run-name: Deploy reminder-bot ${{ github.event.workflow_run.head_sha || github.sha }}
 
 # Deploys the reminder bot, from its hand-built image (a PIN bump deploys it)
 # on the VPS, apart from the platform: scripts/deploy-project.sh reminder-bot, through the

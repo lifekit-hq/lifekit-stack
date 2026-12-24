@@ -4,9 +4,9 @@
 #
 # Run by .github/workflows/deploy-<project>.yml (one reusable workflow, four
 # thin callers), so a failure here is that project's red run and never
-# deploy.sh's. Per project it does what deploy.sh did for it before: the
-# compose label check, the project's `up` with the recreate helpers of
-# scripts/lib/deploy-common.sh, then its own post-deploy checks:
+# deploy.sh's. Per project it runs the compose label check, the project's `up`
+# with the recreate helpers of scripts/lib/deploy-common.sh, then its own
+# post-deploy checks:
 #   wger          PowerSync through nginx, the health-page copies
 #   learn-mcp     its Prometheus targets file, its platform contract check
 #   memory-mcp    its Prometheus targets file
@@ -129,7 +129,12 @@ project_check_learn_mcp() {
   learn_mcp_compose config --format json \
     | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
 }
-project_networks_learn_mcp() { lifekit_shared_network_ensure; }
+# The networks, and the learning page's directory it binds read-write: compose
+# would create it empty and root-owned in the vault (learning_dir_ensure).
+project_networks_learn_mcp() {
+  lifekit_shared_network_ensure
+  learning_dir_ensure
+}
 project_up_learn_mcp() {
   if ! env_has LEARN_MCP_TOKEN; then
     warn "learn-mcp: LEARN_MCP_TOKEN is not in ${ENV_FILE}; project ${LEARN_MCP_PROJECT} not brought up (docs/runbook.md \"learn-mcp (the study coach's connector)\")"
@@ -227,7 +232,7 @@ main() {
   deploy_lock_acquire
 
   say "git pull"
-  deploy_pull_ref
+  deploy_pull_ref --forward-only
   # Run the revision just pulled, as deploy.sh does.
   if [[ -z "${LIFEKIT_DEPLOY_REEXEC:-}" ]]; then
     say "re-executing deploy-project.sh at $(git rev-parse --short HEAD) (post-pull)"

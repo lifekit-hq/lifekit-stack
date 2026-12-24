@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -77,7 +78,9 @@ exit "${%s:-0}"
 """
 
 
-def project_deploy(env, tmp_path, project, env_text="", extra_env=None):
+def project_deploy(
+    env, tmp_path, project, env_text="", extra_env=None, lock_fd=None, git_sh=None
+):
     """Run deploy-project.sh <project> in a scratch repo; return (result, trace, repo)."""
     fake = tmp_path / "repo"
     (fake / "scripts/lib").mkdir(parents=True)
@@ -85,6 +88,7 @@ def project_deploy(env, tmp_path, project, env_text="", extra_env=None):
     for lib in (
         "deploy-common.sh",
         "deploy-state.sh",
+        "docker-inspect-listed.sh",
         "deployed_projects.py",
         "deployed-projects.json",
     ):
@@ -107,7 +111,10 @@ def project_deploy(env, tmp_path, project, env_text="", extra_env=None):
     stub(fake / "scripts/docker-builder-gc.sh", "#!/bin/sh\nexit 1\n")
     (fake / "compose/observability/prometheus").mkdir(parents=True, exist_ok=True)
     bin_dir = tmp_path / "bin"
-    stub(bin_dir / "git", '#!/bin/sh\necho "  HEAD branch: main"\n')
+    stub(
+        bin_dir / "git",
+        git_sh or '#!/bin/sh\necho "  HEAD branch: main"\n',
+    )
     state_dir = tmp_path / "state"
     state_dir.mkdir(exist_ok=True)
     Path(env["ENV_FILE"]).write_text(env_text)
@@ -125,6 +132,9 @@ def project_deploy(env, tmp_path, project, env_text="", extra_env=None):
         capture_output=True,
         text=True,
         check=False,
+        # A pass the first one re-executed inherits the lock on descriptor 9.
+        pass_fds=(lock_fd,) if lock_fd is not None else (),
+        preexec_fn=(lambda: os.dup2(lock_fd, 9)) if lock_fd is not None else None,
     )
     return r, Path(env["DOCKER_CALL_LOG"]).read_text().splitlines(), fake
 
@@ -220,6 +230,19 @@ def test_learn_mcp_comes_up_is_scraped_and_checked_against_the_contract(env, tmp
         {"targets": ["learn-mcp:8099"]}
     ]
     assert "contract-project learn-mcp enforce learn-mcp" in trace
+
+
+def test_learn_mcp_gets_its_learning_page_directory_before_compose_can_create_it(
+    env, tmp_path
+):
+    """The directory is a read-write bind; compose would create it root-owned and empty."""
+    page_dir = tmp_path / "memory/domains/learning"
+    (page_dir / "learning.md").unlink()
+    page_dir.rmdir()
+    r, _, _ = project_deploy(env, tmp_path, "learn-mcp", TOKEN_VAR["learn-mcp"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert page_dir.is_dir()
+    assert "learning.md is missing" in r.stderr
 
 
 def test_learn_mcp_that_does_not_come_up_goes_red_and_is_not_scraped(env, tmp_path):
@@ -449,8 +472,27 @@ def test_the_platform_deploy_takes_the_same_lock(env, tmp_path):
         held.close()
 
 
-def test_the_reexec_does_not_wait_on_the_lock_its_first_pass_holds(env, tmp_path):
-    r, trace, _ = project_deploy(
+def test_the_second_pass_does_not_wait_on_the_lock_its_first_pass_holds(env, tmp_path):
+    """The re-exec after the pull inherits the lock held on descriptor 9; opening the
+    lock file again would queue behind it and fail the deploy after the wait."""
+    locked, held = hold(tmp_path)
+    try:
+        r, trace, _ = project_deploy(
+            {**env, **locked},
+            tmp_path,
+            "reminder-bot",
+            TOKEN_VAR["reminder-bot"],
+            extra_env={"LIFEKIT_DEPLOY_LOCK_HELD": "1"},
+            lock_fd=held.fileno(),
+        )
+    finally:
+        held.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "waiting for the host deploy lock" not in r.stdout
+
+
+def test_the_first_pass_re_executes_itself_at_the_pulled_revision(env, tmp_path):
+    r, _, _ = project_deploy(
         env,
         tmp_path,
         "reminder-bot",
@@ -459,7 +501,48 @@ def test_the_reexec_does_not_wait_on_the_lock_its_first_pass_holds(env, tmp_path
     )
     assert r.returncode == 0, r.stdout + r.stderr
     assert "re-executing deploy-project.sh" in r.stdout
-    assert "waiting for the host deploy lock" not in r.stdout
+
+
+# ── the checkout never moves backward ───────────────────────────────────────
+
+# Stands in for git: `merge-base --is-ancestor` answers per ANCESTOR_RC, and a
+# reset is logged so a test sees whether the checkout was moved.
+GIT_ANCESTOR_SH = """#!/bin/sh
+case "$*" in
+  "remote show origin") echo "  HEAD branch: main" ;;
+  merge-base*) exit "${ANCESTOR_RC:-0}" ;;
+  reset*) echo "git $*" >> "$DOCKER_CALL_LOG" ;;
+esac
+"""
+
+
+def test_a_project_deploy_pinned_to_an_older_commit_leaves_a_newer_checkout_alone(
+    env, tmp_path
+):
+    r, trace, _ = project_deploy(
+        {**env, "DEPLOY_REF": "a" * 40, "ANCESTOR_RC": "0"},
+        tmp_path,
+        "reminder-bot",
+        TOKEN_VAR["reminder-bot"],
+        git_sh=GIT_ANCESTOR_SH,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "not moving it back" in r.stdout
+    assert not [t for t in trace if t.startswith("git reset")]
+
+
+def test_a_project_deploy_pinned_to_a_newer_commit_moves_the_checkout_forward(
+    env, tmp_path
+):
+    r, trace, _ = project_deploy(
+        {**env, "DEPLOY_REF": "b" * 40, "ANCESTOR_RC": "1"},
+        tmp_path,
+        "reminder-bot",
+        TOKEN_VAR["reminder-bot"],
+        git_sh=GIT_ANCESTOR_SH,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"git reset -q --hard {'b' * 40}" in trace
 
 
 def test_a_project_not_in_the_list_is_refused(env, tmp_path):

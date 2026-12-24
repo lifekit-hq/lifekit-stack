@@ -1,4 +1,5 @@
 name: Deploy memory-mcp
+run-name: Deploy memory-mcp ${{ github.event.workflow_run.head_sha || github.sha }}
 
 # Deploys memory-mcp, the chat apps' connector
 # on the VPS, apart from the platform: scripts/deploy-project.sh memory-mcp, through the

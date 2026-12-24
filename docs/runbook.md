@@ -4904,8 +4904,8 @@ public: a routine day that differs is named by its position under `gym:`. Exit 0
 1 on drift, 2 on bad usage or a bad manifest, 3 when something could not be read (the page or its
 block, the wger database). A box with no `wger` compose project has no wger copy.
 
-Two callers run it. `deploy.sh` runs `scripts/check-health-declarations.sh` on every deploy and
-fails the deploy at the end on any non-zero exit. A page edit triggers no deploy, so
+Two callers run it. The wger deploy (`scripts/deploy-project.sh wger`) runs `scripts/check-health-declarations.sh` and
+fails that run at the end on any non-zero exit. A page edit triggers no deploy, so
 `lifekit-health-declarations.timer` runs `scripts/health/drift-alert.py` daily: silent on
 agreement, one notify-relay message on drift (again each day until fixed), and a failed unit
 (the "host systemd unit is down or failed" rule) when the check cannot run or the message is
@@ -5052,8 +5052,11 @@ workflow, so a failure turns only that project's run red and never the platform'
   `deploy-project.yml`, one concurrency group per project (`deploy-<project>`).
   After CI passes on `main`, a GitHub-hosted job runs
   `scripts/deploy-project-changed.sh`: it diffs the project's files between
-  HEAD and the commit of that workflow's last green run, and only a change
-  starts the lifekit-vps job. No green run, a last green commit that is not an
+  HEAD and the commit that workflow's last green run deployed, and only a change
+  starts the lifekit-vps job. Each caller's `run-name` ends with that commit
+  (`workflow_run.head_sha`, else `github.sha`) and the script reads it from the
+  run's title: a run's own `headSha` is main's tip when CI triggered it, newer
+  than what it deployed when a merge landed while CI ran. No green run, a last green commit that is not an
   ancestor, or an unreadable diff deploys. `workflow_dispatch` (and a dispatched
   CI run) always deploys. Run one by hand: `gh workflow run deploy-wger.yml`.
 - A run that finds a newer run queued behind it skips the deploy and cancels
@@ -5065,7 +5068,9 @@ workflow, so a failure turns only that project's run red and never the platform'
   they differ.
 - One host lock, `deploy.lock` in `/var/lib/lifekit` (`flock`, held on fd 9),
   keeps `deploy.sh` and every `deploy-project.sh` from overlapping on the one
-  checkout. A script waits up to `LIFEKIT_DEPLOY_LOCK_WAIT` seconds (default
+  checkout. `deploy-project.sh` never moves the checkout backward: pinned to
+  a commit the checkout already contains (a platform deploy of a later commit
+  ran first), it leaves it where it is. A script waits up to `LIFEKIT_DEPLOY_LOCK_WAIT` seconds (default
   3600) and then fails without changing anything.
 - Each project keeps `/var/lib/lifekit/deploy-state-<project>.json`
   (`scripts/lib/deploy-state.sh`), so one project's failure never overwrites
@@ -5274,11 +5279,9 @@ gh workflow run ci.yml --ref main -R lifekit-hq/lifekit-stack # full deploy, rec
 bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check  # exit 0: Max Used Space 50GiB, live-restore true, /24 pools, log opts everywhere
 ```
 
-Log opts apply at container creation only. After the restart, the next full
-deploy (`workflow_dispatch`, or `scripts/deploy.sh` on the box; a push that
-skips the OpenClaw phases leaves the `openclaw` project for a later full one)
-recreates every running container of this repository's projects that lacks the
-log tag, project by project right after that project's `up`, with
+Log opts apply at container creation only. After the restart, the next deploy
+of each project (a dispatched CI run starts all five deploy workflows) recreates its running containers that lack the log
+tag, right after that project's `up`, with
 `up -d --no-deps --force-recreate <services>`. Before the restart it only
 prints which services are waiting (`--log-opts-live` exits 1), so no deploy
 recreates for nothing; once every container carries the tag it is a no-op.
@@ -8748,7 +8751,7 @@ every run (see "Public Funnel", below).
    (`"reads":"value"`, `"trim":"newline"`, `"replace"` its reference), so the
    store holds what the file does.
 2. After that PR merges, render the env (`docs/secrets-runbook.md` "The four moves", move 2) and redeploy,
-   then re-run the CI deploy.
+   then re-run the learn-mcp deploy (`gh workflow run deploy-learn-mcp.yml --ref main`).
    Then `docker compose -p learn-mcp ps` should show the service healthy.
 3. Publish the path: 443 `/learn-mcp` → `http://127.0.0.1:18896/mcp` is
    declared in `compose/edge/funnel.json`. Apply the declaration as root; it
