@@ -25,11 +25,11 @@
 #   - `image prune -a` skips any image a container (running or stopped) uses.
 #     On the containerd image store `until` tests the image's recorded arrival
 #     time on this daemon, not the build time `docker image ls` shows as
-#     CREATED: the time is set when the name first arrives here, a re-pull
-#     keeps it, and a build or retag to a new digest resets it. Measured on
-#     lifekit-vps on 2026-12-24 (transcript: evidence/until-measurement-readings.txt):
-#     the nightly selection matched 23 images, all used by a container, and
-#     busybox:stable, built in 2023, was not selected.
+#     CREATED. That time is set when the name first arrives here; a re-pull or
+#     a rebuild under the same name keeps it, and only a docker tag or a name
+#     new to this daemon sets a fresh one. Measured on lifekit-vps on
+#     2026-12-24: the nightly selection matched 23 images, all used by a
+#     container, and busybox:stable, built in 2023, was not selected.
 #     An unused image is removed once its recorded arrival is older than the
 #     floor, and is pulled or rebuilt on next use.
 #   - `builder prune -a` removes all unused cache, including records shared

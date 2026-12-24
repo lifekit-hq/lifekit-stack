@@ -5020,7 +5020,7 @@ the risk `docker-builder-gc.sh` documents.
 How it fits with the cache cap above: the cap is a size ceiling, this is an age
 floor. `until=336h` only touches build-cache records idle for two weeks
 (BuildKit refreshes the last-used time on every cache hit), so it cannot evict
-the working set the cap's rationale protects. On the containerd image store `until` tests the image's recorded arrival time on this daemon, not the build time `docker image ls` shows as CREATED: the time is set when the name first arrives here, a re-pull keeps it, and a build or retag to a new digest resets it. Measured on lifekit-vps on 2026-12-24 (transcript: evidence/until-measurement-readings.txt): the nightly selection matched 23 images, all used by a container, and busybox:stable, built in 2023, was not selected. An unused image is removed once its recorded arrival is older than 14 days,
+the working set the cap's rationale protects. On the containerd image store `until` tests the image's recorded arrival time on this daemon, not the build time `docker image ls` shows as CREATED: the time is set when the name first arrives here; a re-pull or a rebuild under the same name keeps it, and only a docker tag or a name new to this daemon sets a fresh one. Measured on lifekit-vps on 2026-12-24: the nightly selection matched 23 images, all used by a container, and busybox:stable, built in 2023, was not selected. An unused image is removed once its recorded arrival is older than 14 days,
 and is pulled or rebuilt on next use - for instance the image of a profile-gated
 service while its container does not exist. A build stage nobody has run in two
 weeks re-runs.
