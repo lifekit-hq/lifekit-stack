@@ -99,6 +99,22 @@ const LAUNCHERS = new Set([
   'open', 'capture2', 'capture2e', 'capture3', 'popen2', 'popen2e', 'popen3', 'pipeline', 'pipeline_r', 'pipeline_w',
   'pipeline_rw', 'pipeline_start', 'passthru', 'shell_exec', 'proc_open', 'pcntl_exec',
 ]);
+// Calls that only compare text against their arguments, per interpreter: string searches and
+// pattern tests, whose answer is a bool, a position, a count or a match. `methods` need a receiver
+// (l.startswith), `functions` stand alone (Perl's index, PHP's strpos). None takes a function among
+// its arguments, so no code runs inside their parentheses.
+const TEST_CALLS = {
+  python: { methods: ['startswith', 'endswith', 'find', 'rfind', 'index', 'rindex', 'count', 'search', 'match', 'fullmatch'], functions: [] },
+  node: { methods: ['includes', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'search', 'match', 'test', 'has'], functions: [] },
+  ruby: { methods: ['include?', 'start_with?', 'end_with?', 'match?', 'match', 'index', 'rindex', 'count', 'member?', 'key?'], functions: [] },
+  perl: { methods: [], functions: ['index', 'rindex'] },
+  php: {
+    methods: [],
+    functions: ['strpos', 'stripos', 'strrpos', 'strripos', 'str_contains', 'str_starts_with', 'str_ends_with', 'preg_match', 'in_array', 'substr_count'],
+  },
+};
+// Words that never stand in a for loop's target, so an `in` after one is a membership test.
+const NOT_LOOP_TARGET = new Set(['in', 'if', 'and', 'or', 'not', 'is', 'else', 'lambda', 'for', 'while', 'return', 'yield']);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // ---------- shell tokenizer ----------
@@ -446,7 +462,7 @@ function judgeSegment(seg, ctx, v) {
   if (lang) {
     const scripts = interpreterScripts(texts, lang);
     if (!scripts.length && seg.heredoc != null) scripts.push(seg.heredoc);
-    for (const script of scripts) judgeScript(script, ctx, v);
+    for (const script of scripts) judgeScript(script, ctx, v, key);
     return;
   }
   if (cmd === 'docker' || cmd === 'podman' || cmd === 'docker-compose') judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules: ctx.hostRules });
@@ -643,68 +659,136 @@ function judgePaths(cmd, args, texts, env, cwd, v) {
   }
 }
 
-// The argument lists a script hands a process, each as the words of one command line: string
-// literals in a row, with only commas and spaces between them, inside a list or tuple literal, a
-// launcher's parentheses, or after a launcher's name (Perl's and Ruby's system "sudo", "reboot").
-// A row that opens a list goes on into it, as in spawnSync("sudo", ["systemctl", "stop", "docker"]).
-// Any other code between two literals ends the row, so print("tailscale", "serve") and
-// `'tailscale' in l and 'serve' in l` are never one command line. A list or tuple counts wherever it
-// stands, because a script can keep one in a variable and run it later. Brackets are counted in the
-// text between literals, comments and regular expressions included: the hook reads text, not code.
-function argumentLists(script, matches) {
+// The name that ends just before code[j]: `word` as a launcher is read (letters, digits, _ and $),
+// `name` with Ruby's ? or ! suffix as well (include?), and whether a dot puts it on a receiver.
+function nameBefore(code, j) {
+  const e = /[?!]/.test(code[j - 1] ?? '') ? j - 1 : j;
+  let k = e; while (k > 0 && /[\w$]/.test(code[k - 1])) k--;
+  return { word: e === j ? code.slice(k, j) : '', name: code.slice(k, j), dot: code[k - 1] === '.' };
+}
+
+const testCall = (calls, { name, dot }) => Boolean(name) && (dot ? calls.methods : calls.functions).includes(name);
+
+// Whether the `in` at code[at] ends a for loop's header (for c in [...], for (const k in o)),
+// whose items the loop may run, rather than a membership test. A loop target holds only names,
+// commas and parentheses. The scan back stops after 120 characters, and one that found no `for`
+// there with more text before it reads a loop, the side that asks. It also stops at the start of
+// `code`, where a literal ends, which no target holds.
+function loopHeader(code, at) {
+  const stop = Math.max(0, at - 120);
+  let p = at; while (p > stop && /[\w$\s,()*]/.test(code[p - 1])) p--;
+  const region = code.slice(p, at);
+  const fors = [...region.matchAll(/(?<![\w$])for(?![\w$])/g)];
+  if (!fors.length) return p === stop && stop > 0;
+  return (region.slice(fors.at(-1).index + 3).match(/[\w$]+/g) ?? []).every((w) => !NOT_LOOP_TARGET.has(w));
+}
+
+// What the `in` that ends the code before code[j] (with no space before j) starts: a membership
+// test's container ('test'), a for loop's source ('loop'), or null when no `in` ends it.
+function afterIn(code, j) {
+  if (!(j >= 2 && code[j - 1] === 'n' && code[j - 2] === 'i' && !/[\w$]/.test(code[j - 3] ?? ''))) return null;
+  return loopHeader(code, j - 2) ? 'loop' : 'test';
+}
+
+// What the items of the bracket at code[i] are: an argument list ('argv'), text the script only
+// compares against ('test': a string-test call, a container after a membership `in`, a tuple or list
+// directly inside either), or other code. A loop's source is never a test, even inside one. A
+// parenthesis after a name is a call (or if, in, return); a bare one is a tuple. The name is read
+// backwards from the bracket, so a long script costs one pass.
+function bracketKind(code, i, top, calls) {
+  let j = i; while (j > 0 && /\s/.test(code[j - 1])) j--;
+  const after = afterIn(code, j);
+  if (after === 'test') return 'test';
+  if (code[i] === '{') return 'code';
+  if (code[i] === '[') return top === 'test' && !after ? 'test' : 'argv';
+  const before = nameBefore(code, j);
+  if (testCall(calls, before)) return 'test';
+  if (!before.word) return top === 'test' ? 'test' : 'argv';
+  return LAUNCHERS.has(before.word) ? 'argv' : 'code';
+}
+
+// Whether the script only compares text against a literal: one directly inside a test bracket, one
+// after ==, !=, ===, !==, =~, !~, Perl's eq and ne, a membership `in` or a string-test name without
+// parentheses (Ruby's l.include? "x"), or one before any of those operators. None of them assigns,
+// so `x = "sudo reboot"` and `=> "sudo reboot"` are not tests. TEST_AFTER is sticky: it reads only
+// at lastIndex, the end of the literal.
+const TEST_AFTER = /\s*(?:[=!]==?|[=!]~|(?:eq|ne|(?:not\s+)?in)(?![\w$]))/y;
+function testOperand(script, m, code, top, calls) {
+  let j = code.length; while (j > 0 && /\s/.test(code[j - 1])) j--;
+  const after = afterIn(code, j);
+  if (after) return after === 'test';
+  if (top === 'test' || testCall(calls, nameBefore(code, j))) return true;
+  if (/(?:[=!]==?|[=!]~|(?<![\w$])(?:eq|ne))$/.test(code.slice(Math.max(0, j - 4), j))) return true;
+  TEST_AFTER.lastIndex = m.index + m[0].length;
+  return TEST_AFTER.test(script);
+}
+
+// How a script uses its string literals, read from the text around each:
+// - `lists`: the argument lists it hands a process, each as the words of one command line: string
+//   literals in a row, with only commas and spaces between them, inside a list or tuple literal, a
+//   launcher's parentheses, or after a launcher's name (Perl's and Ruby's system "sudo", "reboot").
+//   A row that opens a list goes on into it, as in spawnSync("sudo", ["systemctl", "stop", "docker"]).
+//   Any other code between two literals ends the row, so print("tailscale", "serve") and
+//   `'tailscale' in l and 'serve' in l` are never one command line. A list or tuple counts wherever
+//   it stands, because a script can keep one in a variable and run it later.
+// - `tests`: the indexes in `matches` of literals the script only compares text against, such as
+//   "tailscale serve" in l or x.includes("reboot"), whose value never reaches a process.
+// Brackets are counted in the text between literals, comments and regular expressions included:
+// the hook reads text, not code.
+function readLiterals(script, matches, lang) {
+  const calls = TEST_CALLS[lang] ?? { methods: [], functions: [] };
   const lists = [];
-  const frames = [false]; // per open bracket: whether its items are an argument list
+  const tests = new Set();
+  const frames = ['code']; // per open bracket: what its items are, from bracketKind
   let row = null;
   const end = () => { if (row?.length > 1) lists.push(row); row = null; };
   let from = 0;
-  for (const m of [...matches, null]) {
+  for (let n = 0; n <= matches.length; n++) {
+    const m = matches[n];
     // A string prefix (Python's f"", r"", b"") belongs to the literal after it.
     const code = script.slice(from, m ? m.index : script.length).replace(/(?<![\w$])[rRbBuUfF]{1,2}$/, '');
     for (let i = 0; i < code.length; i++) {
       const c = code[i];
       if (c === ',' || /\s/.test(c)) continue;
       if (c === '[' || c === '(' || c === '{') {
-        let argv = c === '[';
-        if (c === '(') {
-          // A parenthesis after a name is a call (or if, in, return); a bare one is a tuple. The
-          // name is read backwards from the parenthesis, so a long script costs one pass.
-          let j = i; while (j > 0 && /\s/.test(code[j - 1])) j--;
-          let k = j; while (k > 0 && /[\w$]/.test(code[k - 1])) k--;
-          argv = k === j || LAUNCHERS.has(code.slice(k, j));
-        }
-        if (!(row && argv)) end();
-        frames.push(argv);
+        const kind = bracketKind(code, i, frames.at(-1), calls);
+        if (!(row && kind === 'argv')) end();
+        frames.push(kind);
       } else {
         end();
         if ((c === ')' || c === ']' || c === '}') && frames.length > 1) frames.pop();
       }
     }
     if (!m) break;
+    if (testOperand(script, m, code, frames.at(-1), calls)) tests.add(n);
     const lit = m[1] ?? m[2];
     if (row) row.push(lit);
-    else if (frames.at(-1) || LAUNCHERS.has(/(?:^|[^\w$])([A-Za-z_]\w*)\s+$/.exec(code)?.[1])) row = [lit];
+    else if (frames.at(-1) === 'argv' || LAUNCHERS.has(/(?:^|[^\w$])([A-Za-z_]\w*)\s+$/.exec(code)?.[1])) row = [lit];
     from = m.index + m[0].length;
   }
   end();
-  return lists;
+  return { lists, tests };
 }
 
 // Judges the commands a script visibly runs and the paths it names. Each literal is read as a
-// command line on its own, since os.system("sudo reboot") or a variable holding it runs it.
-function judgeScript(script, ctx, v) {
+// command line on its own, since os.system("sudo reboot") or a variable holding it runs it, unless
+// the script only compares text against it. Every literal is read for the secret paths it names,
+// and backticks and Perl's qx always run.
+function judgeScript(script, ctx, v, lang) {
   const quoted = [...script.matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)];
-  const literals = quoted.map((m) => m[1] ?? m[2]);
-  for (const m of script.matchAll(/qx\s*[{(\[<]([^})\]>]*)[})\]>]|`([^`]*)`/g)) literals.push(m[1] ?? m[2]);
-  for (const lit of literals) {
-    for (const piece of lit.split(/[\s:,]+/)) {
+  const { lists, tests } = readLiterals(script, quoted, lang);
+  const literals = quoted.map((m, n) => ({ text: m[1] ?? m[2], runs: !tests.has(n) }));
+  for (const m of script.matchAll(/qx\s*[{(\[<]([^})\]>]*)[})\]>]|`([^`]*)`/g)) literals.push({ text: m[1] ?? m[2], runs: true });
+  for (const { text, runs } of literals) {
+    for (const piece of text.split(/[\s:,]+/)) {
       if (!piece.startsWith('/') && !piece.startsWith('~')) continue;
       const p = makeEnvPath(piece, ctx.env);
       const hit = secretHit(p, ctx.env, { recursive: false });
       if (hit) v.add(`a script names secret path ${p} (${hit})`);
     }
-    judgeText(lit, ctx, v);
+    if (runs) judgeText(text, ctx, v);
   }
-  for (const words of argumentLists(script, quoted)) judgeText(words.join(' '), ctx, v);
+  for (const words of lists) judgeText(words.join(' '), ctx, v);
 }
 function makeEnvPath(piece, env) { return norm(piece.replace(/^~(?=\/|$)/, env.home).replace(/\$HOME|\$\{HOME\}/g, env.home)); }
 
