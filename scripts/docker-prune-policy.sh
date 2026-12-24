@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # docker-prune-policy.sh — the repository's one scheduled Docker prune: a
-# nightly `docker image prune -af` and `docker builder prune -af`, both with a
-# 14-day age floor, plus `docker volume prune -f` (anonymous volumes only), run
+# nightly `docker image prune -af` (no age floor: `until` tests creation time,
+# and every gateway deploy rebuilds images, so a 14-day floor matched none of
+# them; the keep label and running containers are the guards) and
+# `docker builder prune -af` with a 14-day floor, plus `docker volume prune -f` (anonymous volumes only), run
 # by a systemd timer as root. The image prune also skips every image labelled
 # lifekit.keep=rollback (see "Rollback images" below).
 #
@@ -183,7 +185,7 @@ prune() {
     echo "refusing image prune: rollback image(s) without ${KEEP_LABEL}: ${bad//$'\n'/ }" >&2
     failed=1
   else
-    run_prune image -af --filter "until=${PRUNE_UNTIL}" --filter "label!=${KEEP_LABEL}" || failed=1
+    run_prune image -af --filter "label!=${KEEP_LABEL}" || failed=1
     remove_untagged_kept || failed=1
   fi
   run_prune builder -af --filter "until=${PRUNE_UNTIL}" || failed=1
