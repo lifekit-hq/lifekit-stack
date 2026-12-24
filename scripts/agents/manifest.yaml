@@ -13,7 +13,7 @@
 #
 # The entry itself is host state: apply never creates, edits or deletes one
 # beyond the agent-to-agent keys below, tools.fs.workspaceOnly of an agent whose
-# tools file ships it (Kit, issue 1096) and tools.exec of an agent with
+# tools file ships it (Kit, issue 1096; Ledger) and tools.exec of an agent with
 # exec_grants (Kit, Ledger, learnclaw), which it sets only after the grants. Creating an agent is an operator step
 # (`openclaw config patch` with its tools file, docs/runbook.md "Agent
 # declarations check"); retiring one is `openclaw agents delete <id>`.
@@ -49,7 +49,9 @@
 #              converges the agent's tools.exec from its tools file; it never
 #              does the second without the first, because an agent that asks on
 #              a miss with no grant for its scheduled commands gets every cron
-#              run denied
+#              run denied. A grant or exec_allowlist path naming a file outside
+#              the workspace needs the tools file to ship
+#              tools.fs.workspaceOnly true, or the manifest is bad (exit 2)
 #   unbound    true: no channel binding; the agent runs only from cron jobs
 #
 # Agent-to-agent (when tools.agentToAgent.enabled is on): the global
@@ -145,7 +147,10 @@ agents:
   # (scripts/ledger-persona), so the workspace id is that installer's.
   # Its exec asks the owner on Telegram like Kit's (docs/runbook.md, "Ledger and
   # learnclaw ask on exec"). Its pulse and chat work through the finance-sentry
-  # MCP tools, so the one command it is taught is the vault's log line.
+  # MCP tools, so the one command it is taught is the vault's log line. Its
+  # grants name files outside its workspace, so its tools file confines its file
+  # tools there (reconcile.py refuses the row otherwise): it cannot rewrite what
+  # they run unasked.
   - name: finance
     enabled: true
     workspace: /home/node/.openclaw/agents/finance/workspace

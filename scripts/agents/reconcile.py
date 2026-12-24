@@ -23,7 +23,9 @@ missing, retired but live, or differs from its row or its tools file; a
 workspace file that differs from git; an exec allowlist that is not exactly the
 declared one, or one missing a declared grant or holding a row no grant
 declares that is not the owner's allow-always; a binding on an unbound agent; an agent-to-agent allow list or
-send that differs from the declarations); 2 bad usage or a bad manifest; 3 the
+send that differs from the declarations); 2 bad usage or a bad manifest (one
+is an exec grant on a file outside the agent's workspace while its tools file
+does not confine its file tools to the workspace); 3 the
 check could not run (no gateway, two matched, a read failed; apply then
 writes nothing when two matched); 5 (with agent names only) a
 named agent has no live entry, so it is not installed on this box: callers that
@@ -37,7 +39,8 @@ with `openclaw approvals get --json`, inside the gateway container that
 scripts/lib/openclaw-gateway.sh picks. An entry is host state: apply writes
 only each live agent's tools.agentToAgent.send, the global
 tools.agentToAgent.allow, tools.fs.workspaceOnly of an agent whose tools file
-ships it (Kit), and, for an agent with exec_grants (Kit), its allowlist (the
+ships it (Kit, Ledger), and, for an agent with exec_grants (Kit, Ledger,
+learnclaw), its allowlist (the
 missing grants added, rows no grant declares removed, the owner's allow-always
 rows kept) and then its tools.exec. Workspace files are compared and written on the host,
 under OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
@@ -135,6 +138,26 @@ def fs_only_of(entry: dict):
     return ((entry.get("tools") or {}).get("fs") or {}).get("workspaceOnly")
 
 
+# A path an argPattern names literally: regex-escaped dots, up to the first
+# character a path here never holds (a URL's // is not one). An unescaped dot
+# ends it early, which only makes the path read as outside the workspace (the
+# safe side).
+ARG_PATH = re.compile(r"(?<![\w.\\/~:-])/(?:[\w~-]|\\\.)(?:[\w~-]|\\\.|/)*")
+
+
+def granted_paths(row: dict) -> list[str]:
+    """Each absolute path the row's exec grants and allowlist name: what runs, or is
+    read, without asking."""
+    paths = list(row.get("exec_allowlist") or [])
+    for g in row.get("exec_grants") or []:
+        if g["pattern"].startswith("/"):
+            paths.append(g["pattern"])
+        paths += [
+            m.replace("\\.", ".") for m in ARG_PATH.findall(g.get("argPattern", ""))
+        ]
+    return paths
+
+
 def _check_row(path: Path, row) -> dict:
     name = row.get("name") if isinstance(row, dict) else None
     if not isinstance(name, str) or not NAME.fullmatch(name):
@@ -230,6 +253,16 @@ def _check_row(path: Path, row) -> dict:
                 f"{where}: exec_grants without a tools.exec.mode that reads the allowlist "
                 f"in {row['tools']}"
             )
+    outside = [
+        p for p in granted_paths(row) if not p.startswith(row["workspace"] + "/")
+    ]
+    # Ask-on-a-miss holds only while the agent cannot rewrite what its grants run.
+    if outside and fs_only_of(entry) is not True:
+        raise BadManifest(
+            f"{where}: exec grants name {outside[0]}, outside the agent's workspace, "
+            f"and {row['tools']} ships no tools.fs.workspaceOnly true: its file tools "
+            "could rewrite what runs unasked"
+        )
     if "unbound" in row and not isinstance(row["unbound"], bool):
         raise BadManifest(f"{where}: unbound wants true or false")
     return {**row, "entry": entry}
@@ -668,8 +701,8 @@ def install_files(row: dict) -> list[str]:
 
 def a2a_patch(rows: list[dict], live: Live) -> dict:
     """The config patch for each live agent's send and, when on, the allow list;
-    also tools.fs.workspaceOnly for an agent whose tools file ships it (Kit's
-    file tools stay in its workspace, issue 1096)."""
+    also tools.fs.workspaceOnly for an agent whose tools file ships it (Kit's and
+    Ledger's file tools stay in their workspaces, issue 1096)."""
     patch = {}
     sends = {
         r["name"]: send_of(r["entry"])
