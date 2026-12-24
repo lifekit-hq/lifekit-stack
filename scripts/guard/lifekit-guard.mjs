@@ -803,6 +803,13 @@ export const localDocker = {
     const r = dockerOut(['ps', ...args]);
     return r.status === 0 ? r.stdout : null;
   },
+  // What compose itself makes of the project's files; null when it cannot (a missing file, a variable
+  // it needs, an unreadable include).
+  config(args, cwd, environment) {
+    const r = spawnSync('docker', ['compose', ...args, 'config', '--format', 'json'], { encoding: 'utf8', timeout: 3000, cwd, env: environment, maxBuffer: 4 << 20 });
+    if (r.status !== 0) return null;
+    try { return JSON.parse(r.stdout); } catch { return null; }
+  },
 };
 
 // A container the task started itself: one the daemon has no record of (nothing to stop), or one
@@ -975,7 +982,34 @@ function composeIsOwn(files, project, projectDir, env, cwd, ctx, assignments, ot
 // source, device and file source, resolved against the project folder with ${VAR:-default} read as its
 // default. include, extends and env_file pull in further files, and a variable that is set (in the
 // command, the shell, or `.env`) may replace a default, so those are unknown.
-function composeMountsOwn(files, projectDir, env, cwd, ctx, assignments) {
+// Whether the project as compose resolves it (`docker compose config`, read only) mounts nothing outside
+// the task's folders: every bind source, device and secret or config file inside them, no volume that
+// already exists (external, or named other than compose names it), no volumes_from, and a project name
+// no production container runs under. Compose's own reading replaces any reading of the YAML here, so
+// no spelling of a path, anchor, tag or scalar gets past it; an error from compose is unknown.
+function composeConfigIsOwn(files, project, projectDir, env, cwd, ctx, assignments) {
+  const flags = [...files.flatMap((f) => ['-f', f]), ...(project ? ['-p', project] : []), ...(projectDir ? ['--project-directory', projectDir] : [])];
+  const environment = { ...process.env, ...Object.fromEntries(Object.entries(ctx.vars).filter(([, x]) => typeof x === 'string')), ...assignments };
+  const cfg = ctx.docker.config(flags, cwd, environment);
+  const live = ctx.docker.all();
+  if (!cfg || typeof cfg !== 'object' || !live || typeof cfg.name !== 'string') return false;
+  const inside = (p) => typeof p === 'string' && p.startsWith('/') && insideAny(norm(p), env.own);
+  if (live.some((c) => c.project !== '' && composeName(c.project) === composeName(cfg.name) && !insideAny(norm(c.dir), env.ownTemp))) return false;
+  for (const svc of Object.values(cfg.services ?? {})) {
+    if (svc.volumes_from?.length || svc.env_file || svc.extends) return false;
+    for (const vol of svc.volumes ?? []) if (vol.type === 'bind' && !inside(vol.source)) return false;
+    for (const dev of svc.devices ?? []) if (!inside(typeof dev === 'string' ? dev.split(':')[0] : dev.source)) return false;
+  }
+  for (const [key, vol] of Object.entries(cfg.volumes ?? {})) {
+    if (vol?.external || (vol?.name != null && vol.name !== `${cfg.name}_${key}`)) return false;
+  }
+  for (const group of [cfg.secrets, cfg.configs]) {
+    for (const item of Object.values(group ?? {})) if (item?.external || (item?.file != null && !inside(item.file))) return false;
+  }
+  return true;
+}
+
+function composeMountsOwn(files, project, projectDir, env, cwd, ctx, assignments) {
   const src = composeSources(files, projectDir, ctx, cwd);
   if (src.unknown || assignments.COMPOSE_FILE != null || ctx.vars.COMPOSE_FILE != null || process.env.COMPOSE_FILE != null) return false;
   const set = (n) => assignments[n] != null || ctx.vars[n] != null || process.env[n] != null || new RegExp(`^${n}=`, 'm').test(src.envText ?? '');
@@ -1003,7 +1037,8 @@ function composeMountsOwn(files, projectDir, env, cwd, ctx, assignments) {
       if (p && !insideAny(p, env.own)) return false;
     }
   }
-  return true;
+  if (!src.texts.length) return true;
+  return composeConfigIsOwn(files, project, projectDir, env, cwd, ctx, assignments);
 }
 
 // The host paths a docker run or create hands the container: -v and --volume sources, --mount sources,
@@ -1064,7 +1099,7 @@ function judgeDocker(cmd, args, env, cwd, v, { daemon, hostRules, ctx, seg, viaX
     if (texts.includes('--help')) return;
     const mine = project && scratch(project);
     const own = () => mine || (local && composeIsOwn(files, project, projectDir, env, cwd, ctx, assignments, otherFiles));
-    if (['up', 'create', 'run'].includes(verb) && own() && !composeMountsOwn(files, projectDir, env, cwd, ctx, assignments)) {
+    if (['up', 'create', 'run'].includes(verb) && own() && !composeMountsOwn(files, project, projectDir, env, cwd, ctx, assignments)) {
       v.add(`docker compose ${verb} mounts a path outside the task's folders or one the hook cannot read`);
     }
     if (STOPPING_VERBS.concat(['up', 'down']).includes(verb) && !own()) {
@@ -1461,7 +1496,7 @@ export function judgeText(text, ctx, v) {
 // The daemon's answers cost a process each, so `all` is asked once per call of the hook.
 function memoDocker(docker) {
   let all;
-  return { inspect: (names) => docker.inspect(names), ps: (args) => docker.ps(args), all: () => (all === undefined ? (all = docker.all()) : all) };
+  return { inspect: (names) => docker.inspect(names), ps: (args) => docker.ps(args), config: (...a) => docker.config(...a), all: () => (all === undefined ? (all = docker.all()) : all) };
 }
 const readText = (f) => { try { return readFileSync(f, 'utf8'); } catch { return null; } };
 

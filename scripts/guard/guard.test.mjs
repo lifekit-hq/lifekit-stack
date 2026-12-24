@@ -136,7 +136,8 @@ const holds = JSON.parse(readFileSync(new URL('./holds-dec17-24.json', import.me
 // the production ones of lifekit-vps; a name it does not list is not found. `ps` answers the two listings the
 // fixtures pipe into xargs: the dotnet build containers of row 10 and an empty volume filter of row 32.
 const SCRATCH_IDS = ['0d0e9631458d', '44ca3c575119', 'af11bf3c257d'];
-const daemon = (extra = {}) => {
+const BENIGN = { name: 'dep', services: { a: { image: 'alpine', volumes: [{ type: 'volume', source: 'cache', target: '/c' }] } }, volumes: { cache: { name: 'dep_cache' } } };
+const daemon = (extra = {}, config = BENIGN) => {
   const known = { ...holds.containers, ...extra };
   const all = [
     ...holds.compose.map((c) => ({ id: `p${c.name}`, ...c })),
@@ -147,6 +148,7 @@ const daemon = (extra = {}) => {
   return {
     inspect: (names) => Object.fromEntries(names.map((n) => [n, known[n] ?? (all.some((r) => r.name === n || r.id.startsWith(n)) ? { found: true, restart: 'unless-stopped', project: 'x', dir: '/srv/x' } : { found: false })])),
     all: () => all,
+    config: () => config,
     ps: (args) => {
       const joined = args.join(' ');
       if (/volume=|status=exited/.test(joined)) return '';
@@ -261,6 +263,21 @@ test('containers: a compose file of the task folder that names a production proj
   assert.ok(mounts('    env_file: /srv/lifekit-secrets/stack.env\n').length, 'env_file');
   assert.ok(mounts('    volumes:\n      - ${CFG:-./x}:/cfg\n').length === 0, 'default inside');
   assert.ok(run(`${up}CFG=/srv/openclaw/config docker compose up -d`, withFile('services:\n  a:\n    image: alpine\n    volumes:\n      - ${CFG:-./x}:/cfg\n')).length, 'variable replaces the default');
+  // The stand-in answers what compose prints for spellings the YAML checks cannot read (an escaped or
+  // tagged path, a block scalar item, a long source that climbs out of the folder); the hook judges that.
+  const resolved = (cfg) => run(`${up}docker compose up -d`, { ...plain, docker: daemon({}, cfg) });
+  const svc = (volumes) => ({ name: 'dep', services: { a: { image: 'alpine', volumes } } });
+  assert.ok(resolved(svc([{ type: 'bind', source: '/srv/openclaw/state', target: '/s' }])).length, 'bind outside, however spelled');
+  assert.deepEqual(resolved(svc([{ type: 'bind', source: `${dir}/data`, target: '/s' }])), []);
+  assert.ok(resolved(null).length, 'compose cannot read the project');
+  assert.ok(resolved({ ...svc([]), name: 'compose' }).length, 'resolved name of production');
+  assert.ok(resolved({ ...svc([]), volumes: { data: { name: 'docker_grafana_data', external: true } } }).length, 'external volume');
+  assert.ok(resolved({ ...svc([]), volumes: { data: { name: 'docker_grafana_data' } } }).length, 'volume named elsewhere');
+  assert.deepEqual(resolved({ ...svc([]), volumes: { data: { name: 'dep_data' } } }), []);
+  assert.ok(resolved({ name: 'dep', services: { a: { image: 'alpine', volumes_from: ['compose-grafana-1'] } } }).length, 'volumes_from');
+  assert.ok(resolved({ ...svc([]), secrets: { k: { file: '/srv/lifekit-secrets/stack.env' } } }).length, 'secret file outside');
+  assert.ok(resolved({ name: 'dep', services: { a: { image: 'alpine', devices: ['/dev/sda:/dev/x'] } } }).length, 'device');
+  assert.ok(run(`${up}docker compose up -d`, { ...plain, docker: { ...daemon(), all: () => null } }).length, 'no production list');
   const external = (body) => run(`${up}docker compose up -d`, withFile(`services:\n  a:\n    image: alpine\n    volumes:\n      - data:/d\n${body}`));
   assert.ok(external('volumes:\n  data:\n    external: true\n').length, 'external volume');
   assert.ok(external('volumes:\n  data: {external: true}\n').length, 'flow mapping external');
