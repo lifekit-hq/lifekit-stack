@@ -205,4 +205,9 @@ def test_every_declared_config_file_exists_and_is_mounted(compose_file):
         }
         for rel in str(labels.get("lifekit.config-files", "")).split():
             assert (compose_file.parent / rel).is_file(), f"{name}: {rel}"
-            assert os.path.normpath(rel) in mounted, f"{name}: {rel} is not mounted"
+            # A folder mount covers the files in it: the otel-collector mounts
+            # its config folder, not the file.
+            path = os.path.normpath(rel)
+            assert any(
+                path == m or path.startswith(m + os.sep) for m in mounted
+            ), f"{name}: {rel} is not mounted"
