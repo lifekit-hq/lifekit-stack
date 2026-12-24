@@ -5027,7 +5027,7 @@ with images out of the pass, so it can free 0B while the total is over the cap.
 Why the order matters: `live-restore` is on dockerd's SIGHUP reload list and
 `builder.*` is not. A restart before live-restore reads `true` stops every
 container on the box (this stack's `restart: on-failure` services do not come
-back on their own; finance-sentry, devclaw, the dashboard and xui
+back on their own; finance-sentry, devclaw and the dashboard
 go down with them). With live-restore active first, the restart is a no-op
 for running containers.
 
