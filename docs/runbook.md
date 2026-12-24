@@ -5434,6 +5434,73 @@ sudo rm -f /usr/local/bin/lifekit-docker-weekly-prune.sh \
 sudo systemctl daemon-reload
 ```
 
+## Crew container limits
+
+Containers no deployed project owns - crew builds, tests, rehearsals, testcontainers and
+one-off compose runs (`com.docker.compose.oneoff`) - run below every service: CPU weight 20
+(the gateway has 532, other services 100), at most 4 processors, 3 GiB of memory and 1 GiB
+of swap, keeping any lower limit the container already sets. Evidence, 2026-12-20 to 24:
+crew and CI containers used 2.4 cores on average, more than all services together, and 284
+of 784 .NET containers had no memory limit.
+
+**Why a service.** Checked first, unchanged: dockerd has no per-label default limit, only
+`cgroup-parent`, which would move every container, services too, and every `daemon.json`
+key needs a daemon restart; a systemd slice caps a cgroup tree, but dockerd creates each
+container's cgroup, so a slice cannot tell crew from service; and the containers come from
+five other repositories' CI and tests, so a compose-file default is not one change. So
+`scripts/crew-limits/crew_limits.py` watches `docker events` and runs `docker update` on each
+new crew container. It needs no daemon restart.
+
+**What it leaves alone.** A container with a compose project in
+`scripts/lib/deployed-projects.json` and not a one-off. The list is the budget part's,
+read on every decision: a project joins it in one place (`docs/resource-budget.md`, "A new
+project"), and one that is missing is limited until it is added. A list that cannot be
+read or is empty limits nothing. A one-off run of a deployed project, such as `openclaw-cli`,
+is crew and gets the limits.
+
+**Install, check, undo** (root; `bootstrap-vps.sh` runs the first):
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/crew-limits/install-crew-limits.sh              # install or update; idempotent
+bash /srv/lifekit-stack/scripts/crew-limits/install-crew-limits.sh --check           # what deploy.sh reports; exit 0 only when converged
+sudo bash /srv/lifekit-stack/scripts/crew-limits/install-crew-limits.sh --uninstall  # new containers start unlimited again
+```
+
+`--check` fails when the installed copy or unit differs from the checkout, the service is not
+enabled and active, or a running crew container exceeds a limit. Uninstalling leaves limits
+already applied on running containers until they are recreated. `deploy.sh` prints the check
+as a report-only line.
+
+**Proof.** CI's "Crew limits" job runs `scripts/crew-limits/prove.sh` on a hosted runner's own
+Docker and systemd: install twice, `--check`, containers inside and outside the list, lower
+limits kept, a container already running swept at service start, uninstall twice, `--check`
+failing, and a new container starting unlimited. It reads the cgroup weight, not
+`docker inspect`: runc converts `--cpu-shares 126` to cgroup v2 weight 20.
+
+**Behaviour to know.**
+
+- The limits apply just after the start event, so a container is unlimited for a moment.
+- A container already running when the service starts is limited the same way, except
+  that a memory limit is not written below the container's current use: the kernel would
+  kill it. It is left unlimited and the next start of that container applies it.
+- Docker refuses some updates (a swap limit on a kernel without swap accounting); the
+  journal line says `refused` and the CPU and memory updates are tried independently.
+- `journalctl -u lifekit-crew-limits` lists each container it limited.
+
+**Placement rule** (for the first mate's standing direction for lifekit-vps; the limiter
+holds the boxes of what runs, this rule decides what runs there):
+
+> On lifekit-vps, the full test suites of lifekit-stack and finance-sentry run on their
+> GitHub-hosted CI, through the pull request or a `tmp/` branch. A task on lifekit-vps runs
+> only the tests its change touches, declares each heavy run with `infinitary-load-axi`, and
+> runs at most 2 heavy runs at once. Where a project's test script calls
+> `/srv/lifekit-stack/scripts/nm-heavy-slot.sh`, it uses that existing lock for the 2 slots.
+
+"Gateway processor waits" are the gateway container's cgroup `cpu.pressure` (`some` line,
+share of time at least one of its tasks waited for a processor): read
+`/sys/fs/cgroup/system.slice/docker-<container id>.scope/cpu.pressure` and compare the
+`total` (microseconds) over an interval.
+
 ## Moving /tmp off RAM (agent scratch)
 
 `scripts/tmp-scratch-policy.sh` owns the repository's half of getting
