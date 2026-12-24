@@ -2070,7 +2070,7 @@ as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts ont
 **Appointments.** The reader adds a line `Appointment: <title>, <when> [appt <message id> <start> <end>]`
 (Europe/Dublin, an end the mail lacks is one hour on) for each mail that names a date and clock time, and the
 digest lists it in its mail section. The digest turn passes each such line to `needs_you.py appointment`
-(JSON on stdin behind a quoted heredoc, ids and times validated, a mail proposed once) and the ledger gets
+(`--json` with one single-quoted JSON object, ids and times validated, a mail proposed once) and the ledger gets
 `appt-<message id>` with the options `Add` and `Skip`. Only after the owner's yes in Kit's main session does Kit
 read the message, check it against the entry and call `manage_event` with `action: create` on the primary
 calendar, with no guests and `send_updates: none` (`skills/needs-you/SKILL.md`, "Appointments"). Kit's connector is

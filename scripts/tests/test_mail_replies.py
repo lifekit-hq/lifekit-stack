@@ -42,7 +42,7 @@ def test_appointments_flow_reader_to_ledger_and_calendar_write_only_in_main(cron
         t.startswith("google-workspace")
         for t in cron_rows["needs-you-digest"]["payload"]["toolsAllow"]
     )
-    assert "needs_you.py appointment <<'APPT_JSON'" in digest
+    assert "needs_you.py appointment --json '" in digest
     assert "[appt <message id> <start> <end>]" in digest
     assert "you never call a calendar tool" in digest
     skill = " ".join((REPO / "skills/needs-you/SKILL.md").read_text().split())
@@ -51,7 +51,9 @@ def test_appointments_flow_reader_to_ledger_and_calendar_write_only_in_main(cron
     assert "never from the digest" in skill
     kit = (REPO / "defaults/agents/kit/workspace/AGENTS.md").read_text()
     assert (
-        "an event waits for the owner's yes (their ask, or for mail its digest entry"
+        "an event waits for the owner's yes (their ask; for mail, its digest entry)"
         in kit
     )
-    assert "Agreed work is done and logged." in kit
+    # no other line exempts scheduling from the owner's yes
+    assert "Scheduling and agreed work are done" not in kit
+    assert "own calendar (an event or reminder for them alone) is reversible" not in kit

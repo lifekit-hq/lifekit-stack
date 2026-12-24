@@ -135,7 +135,7 @@ blocked.
 
 The reader lists each mail that names a date and clock time as an `Appointment:`
 line in the digest's mail section. For each, the digest run opens one entry with
-`needs_you.py appointment` (one JSON object on stdin: message id, title, start,
+`needs_you.py appointment` (one JSON object as `--json`: message id, title, start,
 end, optional location; the script validates them and refuses a mail it already
 proposed): id `appt-<message id>`, the ask `Add to your calendar: <title>, <when>
 Europe/Dublin?`, options `Add` and `Skip`, and a context
