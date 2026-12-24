@@ -118,6 +118,9 @@ TRACE_KEYS = re.compile(
 )
 LABEL = "lifekit.contract"
 INGRESS = ("edge", "internal")
+# The stderr line `docker inspect --type container` writes for each id it no
+# longer finds; Docker 29.8.2: "Error response from daemon: No such container: <id>".
+REMOVED = re.compile(r"no such container: (\S+)", re.IGNORECASE)
 
 
 def label(labels: dict, key: str = "") -> str:
@@ -201,6 +204,34 @@ def get(url: str, headers: dict | None = None) -> tuple[int, str]:
         return 0, ""
 
 
+def inspect_listed(ids: list[str]) -> list[dict]:
+    """`docker inspect` of the ids `docker ps` listed, less those removed since.
+
+    The listing is box-wide and test containers start and end all day. When
+    one is removed before the inspect, docker still prints every other
+    container but exits 1 (2026-12-24: that exit crashed the deploy's check).
+    A removed container is not running, so it is skipped like one the listing
+    never showed, in any project. Any other inspect error still fails the run.
+    """
+    res = subprocess.run(
+        ["docker", "inspect", "--type", "container", *ids],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode:
+        errors = [ln for ln in res.stderr.splitlines() if ln.strip()]
+        removed = [m.group(1) for ln in errors if (m := REMOVED.search(ln))]
+        if not removed or len(removed) != len(errors):
+            sys.stderr.write(res.stderr)
+            raise subprocess.CalledProcessError(
+                res.returncode, res.args, res.stdout, res.stderr
+            )
+        for cid in removed:
+            print(f"{cid:34} ENDED  removed between docker ps and docker inspect")
+    return json.loads(res.stdout)
+
+
 def containers(projects: list[str]) -> list[dict]:
     ids = subprocess.run(
         ["docker", "ps", "-q", "--filter", "label=com.docker.compose.project"],
@@ -210,11 +241,7 @@ def containers(projects: list[str]) -> list[dict]:
     ).stdout.split()
     if not ids:
         return []
-    found = json.loads(
-        subprocess.run(
-            ["docker", "inspect", *ids], check=True, capture_output=True, text=True
-        ).stdout
-    )
+    found = inspect_listed(ids)
     # Compose bakes its project/service labels into the images it builds, so a
     # bare `docker run` of such an image carries them too (2026-09-16: worker
     # test containers and a 3-month-old dashboard one-shot). Only compose sets

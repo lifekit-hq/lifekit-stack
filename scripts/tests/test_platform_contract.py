@@ -414,3 +414,87 @@ def test_unrecorded_project_is_still_undeclared(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "UNDECLARED" in out
     assert "OUT-OF-CONTRACT" not in out
+
+
+# ─── listing race ────────────────────────────────────────────────────────────
+#
+# Deploy of 2026-12-24 (commit b2e8039) went red, blaming every enforced
+# project: a container removed between `docker ps` and `docker inspect` made
+# the inspect exit 1 and crashed the check. The stand-in answers as Docker
+# 29.8.2 did for the same calls on the box: the containers it still has on
+# stdout, one stderr line per removed id (worded by `--type`), exit 1.
+
+REMOVED_ID = "0feaa04aeb6b"  # a compose container that deploy listed, since removed
+DAEMON_GONE = (
+    "failed to connect to the docker API at unix:///var/run/docker.sock; check if"
+    " the path is correct and if the daemon is running: dial unix"
+    " /var/run/docker.sock: connect: no such file or directory\n"
+)
+
+
+def serving():
+    labels = {
+        **V1,
+        "com.docker.compose.project": "compose",
+        "com.docker.compose.project.working_dir": "/srv/lifekit-stack/compose",
+    }
+    return container(labels)
+
+
+@pytest.fixture
+def docker(box, monkeypatch):
+    """`docker ps`, `inspect` and `logs` over running and removed containers."""
+    state = {"running": [], "removed": [], "inspect_error": ""}
+
+    def answer(verb, args):
+        if verb == "ps":
+            ids = [c["Id"] for c in state["running"]] + state["removed"]
+            return 0, "".join(f"{i}\n" for i in ids), ""
+        if verb == "inspect":
+            if state["inspect_error"]:
+                return 1, "[]\n", state["inspect_error"]
+            found = [c for c in state["running"] if c["Id"] in args]
+            err = "".join(
+                f"Error response from daemon: No such container: {i}\n"
+                if "--type" in args
+                else f"error: no such object: {i}\n"
+                for i in args
+                if i in state["removed"]
+            )
+            return (1 if err else 0), json.dumps(found, indent=4), err
+        if verb == "logs":
+            return 0, "\n".join(box["logs"]), ""
+        raise AssertionError(f"unexpected docker call {verb} {args}")
+
+    def run(cmd, check=False, **kwargs):
+        res = subprocess.CompletedProcess(cmd, *answer(cmd[1], cmd[2:]))
+        if check:
+            res.check_returncode()
+        return res
+
+    monkeypatch.setattr(pc.subprocess, "run", run)
+    monkeypatch.setattr(pc, "prometheus_targets", lambda: [target("notify-relay:8090")])
+    return state
+
+
+def rows(out):
+    return [line.split() for line in out.splitlines()]
+
+
+def test_a_container_removed_after_the_listing_does_not_fail_the_run(docker, capsys):
+    docker["running"] = [serving()]
+    docker["removed"] = [REMOVED_ID]
+    assert pc.run_runtime([], ["compose"], False) == 0
+    out = capsys.readouterr().out
+    assert [REMOVED_ID, "ENDED"] in [r[:2] for r in rows(out)]
+    # Skipping the whole listing would also exit 0: the row shows the
+    # container that is still there was checked.
+    assert ["compose-notify-relay-1", "health", "PASS"] in [r[:3] for r in rows(out)]
+
+
+def test_any_other_inspect_error_still_fails_the_run(docker, capsys):
+    docker["running"] = [serving()]
+    docker["inspect_error"] = DAEMON_GONE
+    with pytest.raises(subprocess.CalledProcessError):
+        pc.run_runtime([], ["compose"], False)
+    assert DAEMON_GONE in capsys.readouterr().err
