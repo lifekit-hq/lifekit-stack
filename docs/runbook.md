@@ -6172,7 +6172,7 @@ compiled binary to install and keep current on two computers, one of them behind
 fleet-policy's own P2 hook (`~/.claude/settings.json`, `fleet-policy hook p2`) covered most of
 this scope until this stack retired it, so it was the first thing to reuse; it was not reused
 because it was a 9,000-line Python tool in another project that the plan retired, and it ran
-only under the first mate's own home. The script is one dependency-free file in this repo that does all three.
+only under the first mate's own home. The script is three dependency-free files in this repo that do all three.
 
 **Install on lifekit-vps** (as the `denys` account, from a checkout of this repo):
 
@@ -6181,7 +6181,7 @@ node scripts/guard/install.mjs --check   # reports; exit 1 when something is mis
 node scripts/guard/install.mjs           # copies the hook's three files (mode 0644), adds one PreToolUse entry
 ```
 
-The installer reads `~/.claude/settings.json`, adds the entry only when absent, keeps every
+The installer reads `~/.claude/settings.json`, adds the entry only when absent (it turns the single-file entry of an earlier install into the three-file one in place, not a second entry), keeps every
 other key, and writes a `.bak-lifekit-guard` copy first. Read-merge-write keeps edits made
 before it runs; an edit made by another tool between its read and its write is lost, and the
 backup is how to recover it. Another tool that rewrites the file must keep the
@@ -6209,8 +6209,8 @@ when that line shows.
 node is the only program it needs, the files name no shell syntax and read home from `os.homedir()`.
 Infinitary keeps a copy of each file the command names, each in a folder of its own, and puts those
 paths in the command, so the hook finds its two modules by name among its arguments, not by a
-relative import. A module missing from the command makes the hook fail to start, which stops the
-call visibly rather than letting it pass. Infinitary has no per-computer
+relative import. A module missing from the command or failing to load makes the hook answer ask on every
+call, naming the module, rather than letting calls pass. Infinitary has no per-computer
 switch: one Turn on in Settings, General, Hooks carries the hook to every computer that runs
 crew work, so check `where node` on the PC before anyone turns it on at all.
 The `~` in the command never reaches `cmd.exe`: Infinitary runs the kept copy's absolute path

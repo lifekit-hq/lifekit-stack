@@ -23,8 +23,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // beside this file when the hook runs from the repository (the tests).
 const sibling = (name) => import(pathToFileURL(process.argv.find((a) => path.basename(a) === name) ?? path.join(path.dirname(fileURLToPath(import.meta.url)), name)).href);
 
-const { ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellScriptAt, standsIn, stripWrappers, toPath, trackVariables, withParams } = await sibling('lifekit-guard-shell.mjs');
-const { editCall, judgeData, judgeDocker, judgePaths, localDocker, makeEnvPath, memoDocker, readLiterals, readOnlyCall, readText, underData } = await sibling('lifekit-guard-judge.mjs');
+// A module that is missing or will not load must not end the process before main: node's exit 1 lets the
+// call go on unguarded, so the failure is kept and main answers ask on every call.
+let loadError = null;
+let { ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellScriptAt, standsIn, stripWrappers, toPath, trackVariables, withParams, editCall, judgeData, judgeDocker, judgePaths, localDocker, makeEnvPath, memoDocker, readLiterals, readOnlyCall, readText, underData } = {};
+try {
+  ({ ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellScriptAt, standsIn, stripWrappers, toPath, trackVariables, withParams } = await sibling('lifekit-guard-shell.mjs'));
+  ({ editCall, judgeData, judgeDocker, judgePaths, localDocker, makeEnvPath, memoDocker, readLiterals, readOnlyCall, readText, underData } = await sibling('lifekit-guard-judge.mjs'));
+} catch (e) { loadError = e; }
 export { POLICY, localDocker, makeEnv, parseShell, relate };
 
 function judgeArgs(words, ctx, v) {
@@ -183,7 +189,8 @@ async function main() {
   let input;
   try { input = JSON.parse(raw); } catch (e) { return failOpen(`unreadable hook input (${e.message})`); }
   let out = null;
-  try { out = answer(evaluate(input)); } catch (e) { return failOpen(e?.message ?? String(e)); }
+  if (loadError) out = answer([`a module of the hook did not load (${loadError.message}), so this call cannot be judged`]);
+  else try { out = answer(evaluate(input)); } catch (e) { return failOpen(e?.message ?? String(e)); }
   if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 

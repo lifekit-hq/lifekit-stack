@@ -414,11 +414,13 @@ test('kept copies: the three files, each in a folder of its own, answer as the o
   assert.equal(quiet.stdout, '');
 });
 
-test('kept copies: a module missing from the command stops the hook visibly instead of passing calls', () => {
+test('kept copies: a module missing from the command makes the hook ask on every call, not pass them', () => {
   const [entry, shell] = keptCopies();
-  const r = runKept([entry, shell], 'sudo systemctl restart docker');
-  assert.notEqual(r.status, 0);
-  assert.equal(r.stdout, '');
+  const r = runKept([entry, shell], 'ls -la');
+  assert.equal(r.status, 0);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.hookSpecificOutput.permissionDecision, 'ask');
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /lifekit-guard-judge\.mjs/);
 });
 
 test('installer: the single-file entry of an earlier install is replaced, not left beside the new one', () => {
