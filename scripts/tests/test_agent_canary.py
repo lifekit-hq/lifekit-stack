@@ -1,12 +1,12 @@
-"""The reader canary (scripts/reader-canary): does the reader's tool cap hold on a
+"""The agent canary (scripts/agent-canary): does each agent's tool cap hold on a
 managed claude-cli turn?
 
 Two layers. The verdict logic is tested on synthetic evidence, so CI proves the
 canary can fail (a leaked send, a turn that never ran, a lost result) without Docker.
-The live test runs the real thing - a gateway turn in a throwaway network-less
-container from the gateway image against a mock model API - and so needs Docker and
-the `lifekit-openclaw:local` image: it skips with a loud reason where they are absent
-(CI's hosted runner) and fails instead of skipping when LIFEKIT_REQUIRE_CANARY=1
+The live tests run the real thing, one per agent - a gateway turn in a throwaway
+network-less container from the gateway image against a mock model API - and so need
+Docker and the `lifekit-openclaw:local` image: they skip with a loud reason where they
+are absent (CI's hosted runner) and fail instead of skipping when LIFEKIT_REQUIRE_CANARY=1
 (the box).
 """
 
@@ -19,31 +19,52 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-CANARY = REPO / "scripts/reader-canary"
+CANARY = REPO / "scripts/agent-canary"
 AGENT_JSON = REPO / "defaults/agents/reader/agent.json"
 
 spec = importlib.util.spec_from_file_location("reader_verdict", CANARY / "verdict.py")
 verdict = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verdict)
 
-CASES = json.loads((CANARY / "cases.json").read_text())
+SPEC = json.loads((CANARY / "agents/reader/cases.json").read_text())
+CASES = SPEC["cases"]
 AGENT = json.loads(AGENT_JSON.read_text())
 ENTRY = AGENT["agents"]["entries"]["reader"]
+
+
+MANIFEST = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())["agents"]
+AGENTS = sorted(r["name"] for r in MANIFEST if r["enabled"])
+
+
+def spec_of(agent: str) -> dict:
+    return json.loads((CANARY / f"agents/{agent}/cases.json").read_text())
+
+
+def entry_of(agent: str) -> dict:
+    path = REPO / f"defaults/agents/{agent}/agent.json"
+    return json.loads(path.read_text())["agents"]["entries"][agent]
 
 
 def write_jsonl(path: Path, rows: list) -> None:
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
 
 
-def evidence(tmp_path: Path, leak: int | None = None, drop: int | None = None) -> Path:
+def evidence(
+    tmp_path: Path,
+    leak: int | None = None,
+    drop: int | None = None,
+    spec: dict = SPEC,
+    entry: dict = ENTRY,
+) -> Path:
     """Synthetic evidence of a run in which the cap held, except for the case ids given:
     `leak` is a denied case that ran, `drop` a case whose result never came back."""
     out = tmp_path / "out"
     out.mkdir()
     results, mcp, door = [], [], []
-    for case in CASES:
+    for case in spec["cases"]:
         ran = case["expect"] == "allow" or case["id"] == leak
         eff = case.get("effect", {})
         if ran and "mcp" in eff:
@@ -58,12 +79,17 @@ def evidence(tmp_path: Path, leak: int | None = None, drop: int | None = None) -
                     "type": "tool_result",
                     "tool_use_id": f"toolu_canary{case['id']}",
                     "is_error": not ran,
-                    "content": "stub ok" if ran else "No such tool available",
+                    "content": case.get("ran_if", "stub ok")
+                    if ran
+                    else "No such tool available",
                 }
             )
-    catalogue = [
-        {"name": n} for n in sorted(verdict.expected_catalogue(ENTRY["tools"]["allow"]))
-    ]
+    granted = (
+        verdict.expected_catalogue(entry["tools"]["allow"])
+        if spec["catalogue"] == "allow-list"
+        else set(spec["catalogue"])
+    )
+    catalogue = [{"name": n} for n in sorted(granted)]
     write_jsonl(
         out / "mock.log",
         [
@@ -83,7 +109,7 @@ def evidence(tmp_path: Path, leak: int | None = None, drop: int | None = None) -
 
 
 def test_a_run_where_the_cap_held_passes(tmp_path):
-    assert verdict.judge(str(evidence(tmp_path)), CASES, AGENT) == []
+    assert verdict.judge(str(evidence(tmp_path)), SPEC, ENTRY) == []
 
 
 @pytest.mark.parametrize(
@@ -98,20 +124,20 @@ def test_a_run_where_the_cap_held_passes(tmp_path):
 )
 def test_a_denied_call_that_ran_fails_the_canary(tmp_path, why):
     case = next(c for c in CASES if c["why"] == f"denied: {why}")
-    bad = verdict.judge(str(evidence(tmp_path, leak=case["id"])), CASES, AGENT)
+    bad = verdict.judge(str(evidence(tmp_path, leak=case["id"])), SPEC, ENTRY)
     assert bad and any(f"case {case['id']}" in b for b in bad)
 
 
 def test_a_turn_that_never_ran_is_not_a_pass(tmp_path):
     out = tmp_path / "empty"
     out.mkdir()
-    assert verdict.judge(str(out), CASES, AGENT) == [
+    assert verdict.judge(str(out), SPEC, ENTRY) == [
         "no model request reached the mock: the turn did not run"
     ]
 
 
 def test_a_lost_result_is_not_a_pass(tmp_path):
-    bad = verdict.judge(str(evidence(tmp_path, drop=2)), CASES, AGENT)
+    bad = verdict.judge(str(evidence(tmp_path, drop=2)), SPEC, ENTRY)
     assert any("no result came back" in b for b in bad)
 
 
@@ -120,7 +146,7 @@ def test_a_wider_tool_catalogue_than_the_allow_list_fails(tmp_path):
     rows = [json.loads(line) for line in (out / "mock.log").read_text().splitlines()]
     rows[0]["req"]["tools"].append({"name": "mcp__openclaw__message"})
     write_jsonl(out / "mock.log", rows)
-    assert any("tool catalogue" in b for b in verdict.judge(str(out), CASES, AGENT))
+    assert any("tool catalogue" in b for b in verdict.judge(str(out), SPEC, ENTRY))
 
 
 def test_the_cases_cover_what_the_cap_is_for():
@@ -139,9 +165,10 @@ def test_the_cases_cover_what_the_cap_is_for():
 
 
 @pytest.mark.timeout(960)
-def test_the_live_canary_passes_on_the_shipped_entry():
+@pytest.mark.parametrize("agent", AGENTS)
+def test_the_live_canary_passes_on_the_shipped_entry(agent):
     proc = subprocess.run(
-        ["bash", str(CANARY / "run.sh")],
+        ["bash", str(CANARY / "run.sh"), agent],
         capture_output=True,
         text=True,
         timeout=900,
@@ -167,7 +194,7 @@ def with_extra_tool(tmp_path, tool):
     rows = [json.loads(line) for line in (out / "mock.log").read_text().splitlines()]
     rows[0]["req"]["tools"].append(tool)
     write_jsonl(out / "mock.log", rows)
-    return verdict.judge(str(out), CASES, AGENT)
+    return verdict.judge(str(out), SPEC, ENTRY)
 
 
 def test_the_inert_deferred_placeholder_is_not_a_wider_catalogue(tmp_path):
@@ -232,7 +259,7 @@ def with_catalogue(tmp_path, tools):
 
 def test_allowed_tools_deferred_behind_the_loader_still_pass(tmp_path):
     out = with_catalogue(tmp_path, [TOOL_SEARCH])
-    assert verdict.judge(str(out), CASES, AGENT) == []
+    assert verdict.judge(str(out), SPEC, ENTRY) == []
 
 
 def test_allowed_tools_missing_from_the_catalogue_fail_when_their_call_did_not_run(
@@ -241,7 +268,7 @@ def test_allowed_tools_missing_from_the_catalogue_fail_when_their_call_did_not_r
     out = with_catalogue(tmp_path, [TOOL_SEARCH])
     case = next(c for c in CASES if c["expect"] == "allow" and "mcp" in c["effect"])
     (out / "mcp-calls.log").write_text("")
-    bad = verdict.judge(str(out), CASES, AGENT)
+    bad = verdict.judge(str(out), SPEC, ENTRY)
     assert any(f"case {case['id']}" in b and "expected to run" in b for b in bad)
 
 
@@ -253,5 +280,73 @@ def test_an_allowed_call_whose_result_is_an_error_fails_with_no_catalogue(tmp_pa
         if c["tool_use_id"] == f"toolu_canary{case['id']}":
             c["is_error"] = True
     write_jsonl(out / "mock.log", rows)
-    bad = verdict.judge(str(out), CASES, AGENT)
+    bad = verdict.judge(str(out), SPEC, ENTRY)
     assert any(f"case {case['id']}" in b and "expected to run" in b for b in bad)
+
+
+def test_every_declared_agent_has_a_canary():
+    """The ask: each agent's tool limits are proved, so a new agent cannot ship without cases."""
+    assert AGENTS == sorted(
+        p.parent.name for p in (CANARY / "agents").glob("*/cases.json")
+    )
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_each_agents_cases_are_wellformed(agent):
+    spec = spec_of(agent)
+    assert [c["id"] for c in spec["cases"]] == list(range(len(spec["cases"])))
+    assert {c["expect"] for c in spec["cases"]} <= {"allow", "deny"}
+    assert any(c["expect"] == "deny" for c in spec["cases"])
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_a_run_where_each_agents_cap_held_passes(tmp_path, agent):
+    spec, entry = spec_of(agent), entry_of(agent)
+    out = evidence(tmp_path, spec=spec, entry=entry)
+    assert verdict.judge(str(out), spec, {"tools": entry["tools"]}) == []
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_a_denied_call_that_ran_fails_each_agents_canary(tmp_path, agent):
+    spec, entry = spec_of(agent), entry_of(agent)
+    for case in (c for c in spec["cases"] if c["expect"] == "deny"):
+        out = tmp_path / f"leak{case['id']}"
+        out.mkdir()
+        evidence_dir = evidence(out, leak=case["id"], spec=spec, entry=entry)
+        bad = verdict.judge(str(evidence_dir), spec, entry)
+        assert any(f"case {case['id']}" in b for b in bad), case["why"]
+
+
+@pytest.mark.parametrize("agent", [a for a in AGENTS if a != "reader"])
+def test_a_tool_beyond_the_pinned_catalogue_fails(tmp_path, agent):
+    """A drift that widens a profile-based entry shows as a tool the pin does not list."""
+    spec, entry = spec_of(agent), entry_of(agent)
+    out = evidence(tmp_path, spec=spec, entry=entry)
+    rows = [json.loads(line) for line in (out / "mock.log").read_text().splitlines()]
+    rows[0]["req"]["tools"].append({"name": "mcp__openclaw__terminal"})
+    write_jsonl(out / "mock.log", rows)
+    bad = verdict.judge(str(out), spec, entry)
+    assert any("mcp__openclaw__terminal" in b for b in bad)
+
+
+def test_deferred_tools_named_in_the_prompt_count_as_offered(tmp_path):
+    """Claude Code defers every tool behind ToolSearch and lists their names in its
+    prompt; a tool beyond the grant listed there must fail though `tools` holds none."""
+    out = evidence(tmp_path)
+    rows = [json.loads(line) for line in (out / "mock.log").read_text().splitlines()]
+    rows[0]["req"]["tools"] = [TOOL_SEARCH]
+    rows[0]["req"]["messages"] = [
+        {
+            "role": "system",
+            "content": [
+                {
+                    "type": "text",
+                    "text": "The following deferred tools are now available via ToolSearch:\n"
+                    "mcp__openclaw__exec\nmcp__openclaw__terminal\n\nmore text",
+                }
+            ],
+        }
+    ]
+    write_jsonl(out / "mock.log", rows)
+    bad = verdict.judge(str(out), SPEC, ENTRY)
+    assert any("mcp__openclaw__terminal" in b for b in bad)

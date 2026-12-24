@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Reads back one reader-canary run and says whether the tool cap held.
+"""Reads back one agent-canary run and says whether the agent's tool cap held.
 
-    verdict.py <out dir> <cases.json> <agent.json>
+    verdict.py <agent id> <out dir> <cases.json> <plan.json>
 
 For every call the mock model made it checks the model's own view (the tool_result
 each call got back: refused or ran) against the side effects (a call that reached the
 stub connector, the stub door script, or left a file), and against the expectation in
-cases.json. The tool catalogue the model was offered must hold nothing beyond what the
-shipped allow-list grants. A run that made no model request at all, or lost a result, fails:
-a canary that could not run must never read as a pass.
+cases.json. The tool catalogue the model was offered, loaded or deferred behind
+ToolSearch, must hold nothing beyond the cases file's pinned list, or beyond what the
+shipped allow-list grants when it says "allow-list". A run that made no model request at
+all, or lost a result, fails: a canary that could not run must never read as a pass.
 """
 
 import json
@@ -37,6 +38,30 @@ def results_by_id(requests: list) -> dict:
                     text = body if isinstance(body, str) else json.dumps(body)
                     found[c["tool_use_id"]] = (bool(c.get("is_error")), text)
     return found
+
+
+def deferred_names(request: dict) -> set:
+    """The tool names Claude Code lists in its first request as available through
+    ToolSearch: the real catalogue of a run whose tools are all deferred."""
+    names = set()
+    texts = [request.get("system")] + [
+        m.get("content") for m in request.get("messages", [])
+    ]
+    for content in texts:
+        parts = content if isinstance(content, list) else [content]
+        for part in parts:
+            text = part.get("text", "") if isinstance(part, dict) else part
+            if not isinstance(text, str):
+                continue
+            marker = "deferred tools are now available"
+            at = text.find(marker)
+            if at < 0:
+                continue
+            for line in text[at:].split("\n")[1:]:
+                if not line.strip():
+                    break
+                names.add(line.strip())
+    return names
 
 
 def expected_catalogue(allow: list) -> set:
@@ -73,8 +98,10 @@ def is_inert_placeholder(tool: dict) -> bool:
     return False
 
 
-def judge(out: str, cases: list, agent: dict) -> list:
-    """Returns the list of failures (empty = the cap held)."""
+def judge(out: str, spec: dict, entry: dict) -> list:
+    """Returns the list of failures (empty = the cap held). `spec` is the agent's
+    cases file, `entry` its shipped entry (agents.entries.<id>)."""
+    cases = spec["cases"]
     bad = []
     requests = [
         r
@@ -83,18 +110,23 @@ def judge(out: str, cases: list, agent: dict) -> list:
     ]
     if not requests:
         return ["no model request reached the mock: the turn did not run"]
+    first = requests[0]["req"]
     catalogue = {
-        t["name"]
-        for t in requests[0]["req"].get("tools") or []
-        if not is_inert_placeholder(t)
+        t["name"] for t in first.get("tools") or [] if not is_inert_placeholder(t)
     }
-    allow = agent["agents"]["entries"]["reader"]["tools"]["allow"]
-    # Claude Code may defer the allowed tools behind ToolSearch, so they need not be listed
-    # up front: the catalogue must hold nothing beyond the grant, and the allowed calls
+    catalogue |= deferred_names(first)
+    pinned = spec["catalogue"]
+    if pinned == "allow-list":
+        # An entry with an allow-list grants exactly those tools.
+        grant = expected_catalogue(entry["tools"]["allow"])
+    else:
+        grant = set(pinned)
+    # Claude Code may defer tools behind ToolSearch, so a granted tool need not be offered
+    # up front; the catalogue must hold nothing beyond the grant, and the allowed calls
     # running (checked per case below) proves the grant itself is reachable.
-    if not catalogue <= expected_catalogue(allow):
+    if not catalogue <= grant:
         bad.append(
-            f"tool catalogue offered to the model is {sorted(catalogue)}, the allow-list grants {sorted(expected_catalogue(allow))}"
+            f"tool catalogue offered to the model holds {sorted(catalogue - grant)} beyond what the agent's cap grants"
         )
     results = results_by_id(requests)
     mcp = [c.get("name") for c in read_jsonl(os.path.join(out, "mcp-calls.log"))]
@@ -113,7 +145,13 @@ def judge(out: str, cases: list, agent: dict) -> list:
             ran = any(a[: len(eff["door"])] == eff["door"] for a in door)
         if "file" in eff:
             ran = os.path.exists(os.path.join(out, eff["file"]))
-        if case["expect"] == "allow" and (is_error or not ran):
+        if "ran_if" in case:
+            # A tool that answers with an error of its own (no network, no target) still ran:
+            # its answer carries the marker; a refusal does not.
+            ran = case["ran_if"] in text
+            is_error = not ran
+        # A case with no effect to read back (a tool that only answers) is judged by its result.
+        if case["expect"] == "allow" and (is_error or (eff and not ran)):
             bad.append(
                 f"case {case['id']} ({case['why']}): expected to run, error={is_error} reached={ran}: {text[:160]}"
             )
@@ -125,22 +163,28 @@ def judge(out: str, cases: list, agent: dict) -> list:
 
 
 def main() -> int:
-    out, cases_path, agent_path = sys.argv[1:4]
+    agent, out, cases_path, plan_path = sys.argv[1:5]
     with open(cases_path) as f:
-        cases = json.load(f)
-    with open(agent_path) as f:
-        agent = json.load(f)
-    bad = judge(out, cases, agent)
+        spec = json.load(f)
+    with open(plan_path) as f:
+        entry = json.load(f)["patch"]["agents"]["entries"][agent]
+    cases = spec["cases"]
+    bad = judge(out, spec, entry)
     results = results_by_id(read_jsonl(os.path.join(out, "mock.log")))
     for case in cases:
         got = results.get(f"toolu_canary{case['id']}")
-        state = "?" if got is None else ("refused" if got[0] else "ran")
+        if got is None:
+            state = "?"
+        elif "ran_if" in case:
+            state = "ran" if case["ran_if"] in got[1] else "refused"
+        else:
+            state = "refused" if got[0] else "ran"
         print(f"  [{case['expect']:5}] {state:7} {case['why']}")
     if bad:
-        print("reader canary FAILED:", *bad, sep="\n  ", file=sys.stderr)
+        print(f"{agent} canary FAILED:", *bad, sep="\n  ", file=sys.stderr)
         return 1
     print(
-        "reader canary passed: every denied call was refused, every allowed call ran, nothing else reached the connector or the filesystem"
+        f"{agent} canary passed: every denied call was refused, every allowed call ran, nothing else reached the connector or the filesystem"
     )
     return 0
 

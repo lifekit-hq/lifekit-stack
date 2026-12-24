@@ -2043,7 +2043,7 @@ tool allow-list is exactly `google-workspace__search_gmail_messages` and
 `payload.toolsAllow`, a cap the gateway enforced when the agents ran on the `openclaw`
 runtime and has not been re-verified under `claude-cli`, which they run on now. The job runs
 as the `reader` agent ("Reader agent"), whose own tool cap is proved on `claude-cli` by
-`scripts/reader-canary/run.sh`: the run has no relay, `ask_user`, `sessions_send`, `message`,
+`scripts/agent-canary/run.sh reader`: the run has no relay, `ask_user`, `sessions_send`, `message`,
 file-write or Gmail send/draft tool, and its one command is the document door script,
 whatever the mail says. It delivers nothing; its run stays in its run history, whose
 `summary` is all of the run's text, kept from the head and cut at 2000 characters. The
@@ -3711,24 +3711,41 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   the skill's reporting guide itself and a report is `door.py report <id> --title ... --fact ...`
   (single-line arguments). The send path is Kit's and is unchanged: the reader has a read-only
   Workspace route only. The needs-you digest's `cron runs` marker pull stays Kit's.
-- **The canary** (`scripts/reader-canary/run.sh`; `scripts/tests/test_reader_canary.py` runs it
+- **The canary** (`scripts/agent-canary/run.sh [agent]`, reader by default; `scripts/tests/test_agent_canary.py` runs it
   in the suite): one real `openclaw agent --local --agent reader` turn on the `claude-cli` runtime in a
   throwaway container from the gateway image (no network, no secrets, no live state), the real
   claude binary against a mock model API that issues 16 tool calls, and a stub Workspace MCP and
   door script that record what reaches them. It passes only when the model was offered nothing beyond the
   tools the allow-list grants (Claude Code's inert `DeferredToolPlaceholder` stub and its `ToolSearch` deferred-tool loader, each matched on its whole
-  shape, are not counted; a lookalike still fails; the allowed tools may be deferred behind `ToolSearch`
-  and so absent from the catalogue, which the five allowed calls running covers), the five allowed calls (both Gmail reads, `door.py scan`, `show` and
+  shape, are not counted; the allowed tools may be deferred behind `ToolSearch`, whose prompt lists their names, and
+  those names are counted too), the five allowed calls (both Gmail reads, `door.py scan`, `show` and
   `report`) ran, and each of the eleven denied calls (Gmail send and draft, any other command, a
   chained command, an interpreter one-liner, native file write and read, web fetch, and the message, cron and
   sessions tools) was refused and left no trace in the stub or the filesystem. A run that
   could not start (no model request) fails; it never reads as a pass. Exit 77 means no Docker or no
-  image (a skip: the pytest wrapper skips loudly, or fails with `LIFEKIT_REQUIRE_CANARY=1`). Evidence stays in
+  image (a skip: the pytest wrapper skips loudly, or fails with `LIFEKIT_REQUIRE_CANARY=1`; the CI job
+  `agent-canary` runs every agent's canary on the box runner for a pull request that touches an agent
+  entry, `scripts/agents/manifest.yaml` or the canary, and fails on 77). Evidence stays in
   `CANARY_OUT=<dir>`. The canary can fail: `CANARY_AGENT_JSON=<entry>` swaps the entry, and an entry with
   no `tools` block gets the whole toolbox and fails on the Gmail send, draft and the three exec cases (checked when this
-  shipped), and `test_reader_canary.py` feeds the verdict synthetic leaks. What it does not cover: the cron
+  shipped), and `test_agent_canary.py` feeds the verdict synthetic leaks. What it does not cover: the cron
   job's own `toolsAllow` (still unverified under `claude-cli`; step 6 checks it live) and the real Anthropic API
   (the model is mocked; the tool surface the gateway builds is what is under test).
+- **The other agents' canaries** (`scripts/agent-canary/agents/<id>/cases.json`, one per enabled agent in
+  `scripts/agents/manifest.yaml`: kit, finance, learnclaw, career). Same turn, same container; the entry applied is the shipped
+  `defaults/agents/<id>/agent.json` plus the model its manifest row declares, with the global `tools` block
+  beside it (`scripts/agent-canary/global-tools.json`, a copy of the gateway's live `tools.profile` and
+  `tools.allow`: an agent's tools are its entry's cut of that list, and the list is host state; refresh the copy when the
+  operator changes it, or run `CANARY_GLOBAL_TOOLS=live scripts/agent-canary/run.sh <id>` on the box to prove the cap against the
+  live list, a read only). These entries use a profile, not an allow-list, so the file pins the tool names the model may be offered
+  (`catalogue`) and a list of calls with the way each must go. A change that widens an entry shows as a tool
+  beyond the pin or a denied call that ran, and fails. A change that narrows one fails an `allow` case. Calls that today reach
+  more than the design intends are pinned `allowed (open gap)`, so closing a gap is a deliberate edit of the case,
+  never a silent change: finance and learnclaw read and write files outside their workspace (their entries set no
+  `tools.fs.workspaceOnly`), career runs any command (its entry sets no `tools.exec`), and kit, finance, learnclaw
+  and career can all reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Exec on
+  an agent that asks has no approver in the canary, so it proves no command ran unasked, not what the owner is asked. After an
+  OpenClaw bump the pin may need a new tool name: read the name, then add it on purpose.
 - **Design A, not B.** The exec allowlist limited to `door.py` held in the canary with no leak, so the
   door needs no trigger-script gate for its exec cap (the alternative in #528; the gates above only save model turns). If a future gateway version leaks a denied call
   here, the canary turns red on the deploy host first; design B is then the answer.
@@ -3737,7 +3754,7 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
 leaves both crons on Kit, each with a note, so the merge changes nothing before then). On the VPS as `lifekit`, in
 `/srv/lifekit-stack`, gateway container `openclaw-openclaw-gateway-1`:
 
-1. Prove the cap on this box: `scripts/reader-canary/run.sh` must end with `reader canary passed`
+1. Prove the cap on this box: `scripts/agent-canary/run.sh reader` must end with `reader canary passed`
    (about two minutes; needs Docker and the `lifekit-openclaw:local` image). Do not go on if it does not.
 2. Apply the agent entry (host state, merged into the live config):
    `docker exec -i openclaw-openclaw-gateway-1 openclaw config patch --stdin < defaults/agents/reader/agent.json`.

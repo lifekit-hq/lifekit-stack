@@ -194,7 +194,7 @@ jobs:
         scripts/lint/metrics-census.py=1043
         scripts/unrouted/unrouted.py=1025
 
-  # Decides whether a pull request touches the decrypt check's inputs. Every
+  # Decides whether a pull request touches the decrypt check's or the agent canary's inputs. Every
   # other event (push to main, dispatch, weekly schedule) always runs the check.
   changes:
     name: Changes (decrypt check inputs)
@@ -204,6 +204,7 @@ jobs:
       contents: read
     outputs:
       decrypt: ${{ steps.filter.outputs.decrypt }}
+      canary: ${{ steps.filter.outputs.canary }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -219,6 +220,14 @@ jobs:
             echo "decrypt=true" >> "$GITHUB_OUTPUT"
           else
             echo "decrypt=false" >> "$GITHUB_OUTPUT"
+          fi
+          # The agent canary's inputs: an agent's shipped entry, the declarations that
+          # name its model and exec allowlist, the canary itself and this job.
+          if git diff --name-only "${BASE_SHA}...HEAD" | grep -qE \
+            '^(defaults/agents/[a-z]+/agent\.json|scripts/agent-canary/|scripts/agents/manifest\.yaml$|\.github/workflows/ci\.yml$)'; then
+            echo "canary=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "canary=false" >> "$GITHUB_OUTPUT"
           fi
 
   secrets-gateway-decrypt:
@@ -248,6 +257,32 @@ jobs:
         run: |
           sops --input-type dotenv --output-type dotenv --decrypt \
             secrets/lifekit-gateway.env.sops > /dev/null
+
+  agent-canary:
+    name: Agent canary (each agent's tool cap holds on a real claude-cli turn)
+    needs: [changes]
+    # Pull requests that touch a canary input only; the deploy workflow does not wait on it.
+    # Self-hosted because the gateway image (lifekit-openclaw:local) lives on the box; each
+    # run is a throwaway container with no network, no secrets and no live state
+    # (scripts/agent-canary/run.sh), so nothing production is read or changed.
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.canary == 'true' }}
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run every agent's canary
+        run: |
+          python3 -m venv "$RUNNER_TEMP/canary-venv"
+          "$RUNNER_TEMP/canary-venv/bin/pip" install --quiet pyyaml
+          export PATH="$RUNNER_TEMP/canary-venv/bin:$PATH"
+          # Exit 77 (no docker or image) fails here: a canary that could not run is no pass.
+          status=0
+          for agent in $(ls scripts/agent-canary/agents); do
+            echo "::group::$agent canary"
+            bash scripts/agent-canary/run.sh "$agent" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
 
   data-flow:
     name: Data flow (every store has a vault row, every unit sandboxes its writes)

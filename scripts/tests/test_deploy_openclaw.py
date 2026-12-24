@@ -1907,7 +1907,7 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("scripts/check-agent-declarations.sh", False),
         ("scripts/ensure-doc-door.sh", True),
         ("defaults/agents/reader/agent.json", True),
-        ("scripts/reader-canary/run.sh", False),
+        ("scripts/agent-canary/run.sh", False),
         ("scripts/ensure-dev-problem-block.sh", True),
         ("compose/openclaw-gateway/plugins/video-drop-door/index.js", True),
         ("compose/openclaw-gateway/plugins/intake-door/door.js", True),
