@@ -4997,31 +4997,33 @@ of random delay; `Persistent=true` catches up a missed run) as root:
 ```bash
 docker image prune -af --filter "until=336h" --filter "label!=lifekit.keep=rollback"
 docker builder prune -af --filter "until=336h"
+docker builder prune -af --max-used-space 25GB
 docker volume prune -f
+# plus: crew test volumes matched by CREW_VOLUME_RE that are dangling and have
+# no com.docker.compose.project label are removed with docker volume rm
 ```
+
+The two builder passes are separate on purpose: in one command the age filter
+and the size cap are ANDed, so a single pass deletes nothing while private
+cache is under the cap.
 
 Each prune prints its own `Total reclaimed space` line, tagged `[image]`,
 `[builder]` or `[volume]`; read them with `journalctl -u
 lifekit-docker-prune.service`. The unit fails if any prune fails or is
 refused, after attempting the rest. It never touches networks or named
-volumes (`volume prune` without `--all` removes anonymous volumes only), and
-it restarts neither dockerd nor a container.
+volumes (`volume prune` without `--all` removes anonymous volumes only), other
+than the crew test volumes named above; and it restarts neither dockerd nor a
+container. The 25 GB pass counts only records no image shares, so the total on
+disk can sit above it, and it can evict build cache a next build would reuse -
+the risk `docker-builder-gc.sh` documents.
 
 How it fits with the cache cap above: the cap is a size ceiling, this is an age
 floor. `until=336h` only touches build-cache records idle for two weeks
 (BuildKit refreshes the last-used time on every cache hit), so it cannot evict
-the working set the cap's rationale protects; it reclaims the long tail the cap
-would otherwise hold until the ceiling is reached. Two consequences to expect:
-on the containerd image store `until` on images tests the time the daemon
-recorded for the image name, not the build time `docker image ls` shows as
-CREATED: that time is set when the name first arrives on this daemon, a re-pull
-keeps it, and a build or retag to a new digest resets it. Measured on
-lifekit-vps (read-only, 2026-12-24): the nightly selection matched 23 images,
-all used by a container, and busybox:stable, built in 2023 and not pulled
-recently, was not selected. An unused image is removed once that recorded time
-is older than 14 days, and is pulled or rebuilt on next use - for instance the
-image of a profile-gated service while its container does not exist. A build
-stage nobody has run in two weeks re-runs.
+the working set the cap's rationale protects. On the containerd image store `until` tests the image's recorded arrival time on this daemon, not the build time `docker image ls` shows as CREATED: the time is set when the name first arrives here, a re-pull keeps it, and a build or retag to a new digest resets it. Measured on lifekit-vps on 2026-12-24 (transcript: evidence/until-measurement-readings.txt): the nightly selection matched 23 images, all used by a container, and busybox:stable, built in 2023, was not selected. An unused image is removed once its recorded arrival is older than 14 days,
+and is pulled or rebuilt on next use - for instance the image of a profile-gated
+service while its container does not exist. A build stage nobody has run in two
+weeks re-runs.
 
 **Rollback images.** `image prune -a` removes every image no container uses,
 which includes `lifekit-openclaw:prev` (the [one-rollback

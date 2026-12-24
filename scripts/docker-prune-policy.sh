@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # docker-prune-policy.sh — the repository's one scheduled Docker prune: a
-# nightly `docker image prune -af` and `docker builder prune -af`, both with a
-# 14-day age floor, plus `docker volume prune -f` (anonymous volumes only), run
-# by a systemd timer as root. The image prune also skips every image labelled
+# nightly `docker image prune -af` and two `docker builder prune -af` passes (the
+# first with a 14-day age floor, the second capping build cache at 25 GB), plus
+# `docker volume prune -f` (anonymous volumes only) and the removal of the crew
+# test volumes named in CREW_VOLUME_RE, run by a systemd timer as root. The image prune also skips every image labelled
 # lifekit.keep=rollback (see "Rollback images" below).
 #
 # Evidence: an ordinary `docker image prune` / `docker builder prune` dry
@@ -15,24 +16,29 @@
 # evict layers the next build needs on every pass. This prune is the other
 # axis, AGE: `until=336h` only touches records and images unused for two
 # weeks, and BuildKit refreshes a record's last-used time on every cache hit,
-# so anything a build reached in the last 14 days is outside the filter. It
-# cannot evict the hot working set; it retires what the cap would otherwise
-# keep until the ceiling is hit. The two compose: the cap bounds the worst
+# so anything a build reached in the last 14 days is outside the filter.
+# The 25 GB pass is a second, size-only axis: it counts only records no image
+# shares and can evict build cache a next build would reuse, the risk
+# docker-builder-gc.sh documents. The age pass cannot evict the hot working
+# set; it retires what the cap would otherwise keep until the ceiling is hit. The two compose: the cap bounds the worst
 # case, this reclaims the long tail. Caveats that follow from the flags:
-#   - `image prune -a` skips any image a container (running or stopped)
-#     uses. On the containerd image store `until` tests the time the daemon
-#     recorded for the image name (set when the name first arrives on this
-#     daemon, kept by a re-pull, reset by a build or retag to a new digest),
-#     not the build time that `docker image ls` shows as CREATED. Measured on
-#     lifekit-vps: the nightly selection matched 23 images, all used by a
-#     container, and an image built in 2023 but pulled recently was not
-#     selected. An unused image is removed only once its recorded time is
-#     older than the floor, and is pulled or rebuilt on next use.
+#   - `image prune -a` skips any image a container (running or stopped) uses.
+#     On the containerd image store `until` tests the image's recorded arrival
+#     time on this daemon, not the build time `docker image ls` shows as
+#     CREATED: the time is set when the name first arrives here, a re-pull
+#     keeps it, and a build or retag to a new digest resets it. Measured on
+#     lifekit-vps on 2026-12-24 (transcript: evidence/until-measurement-readings.txt):
+#     the nightly selection matched 23 images, all used by a container, and
+#     busybox:stable, built in 2023, was not selected.
+#     An unused image is removed once its recorded arrival is older than the
+#     floor, and is pulled or rebuilt on next use.
 #   - `builder prune -a` removes all unused cache, including records shared
 #     with images, once they are 14 days idle; a stage nobody has built in
 #     two weeks re-runs on the next build.
 #   - `volume prune` without --all removes anonymous volumes no container
-#     (running or stopped) uses; named volumes and networks are never touched.
+#     (running or stopped) uses. The crew test volumes matched by
+#     CREW_VOLUME_RE are removed when dangling and without a compose project
+#     label. Networks and every other named volume are never touched.
 #
 # Rollback images: `image prune -a` removes every image no container uses,
 # which includes lifekit-openclaw:prev (the one-rollback rule) once it is
@@ -69,6 +75,7 @@
 #   PRUNE_UNIT_DIR      where the units go (default /etc/systemd/system)
 #   PRUNE_BIN           where the prune copy goes (default /usr/local/bin/lifekit-docker-prune.sh)
 #   DOCKER_PRUNE_UNTIL  age floor passed as the `until` filter (default below)
+#   DOCKER_PRUNE_CACHE_CAP  build-cache ceiling of the second builder pass (default 25GB)
 
 set -euo pipefail
 
@@ -112,7 +119,7 @@ want_timer() {
   cat <<EOF
 # Managed by lifekit-stack scripts/docker-prune-policy.sh — do not hand-edit.
 [Unit]
-Description=Nightly Docker image, build-cache and anonymous-volume prune
+Description=Nightly Docker image, build-cache, anonymous and crew test volume prune
 
 [Timer]
 OnCalendar=*-*-* 03:30:00
@@ -188,15 +195,22 @@ run_prune() {
   docker "${kind}" prune "$@" 2>&1 | sed "s/^/  [${kind}] /"
 }
 
-# Removes the crew test volumes named above that no container uses.
+# Removes the crew test volumes named above that no container uses. The list
+# takes only the dangling filter, which dockerd's volume ls accepts; the
+# compose label is read per candidate, since ls rejects a label! filter.
 remove_crew_test_volumes() {
-  local name failed=0
+  local names name project failed=0
+  names="$(docker volume ls --filter dangling=true --format '{{.Name}}')" || return 1
   while read -r name; do
-    [[ "${name}" =~ ${CREW_VOLUME_RE} ]] || continue
+    [[ -n "${name}" && "${name}" =~ ${CREW_VOLUME_RE} ]] || continue
+    project="$(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}' "${name}")" || {
+      failed=1
+      continue
+    }
+    [[ -z "${project}" ]] || continue
     echo "docker volume rm ${name}"
     docker volume rm "${name}" 2>&1 | sed 's/^/  [crew-volume] /' || failed=1
-  done < <(docker volume ls --filter dangling=true \
-    --filter 'label!=com.docker.compose.project' --format '{{.Name}}') || return 1
+  done <<< "${names}"
   return "${failed}"
 }
 
@@ -210,7 +224,8 @@ prune() {
     run_prune image -af --filter "until=${PRUNE_UNTIL}" --filter "label!=${KEEP_LABEL}" || failed=1
     remove_untagged_kept || failed=1
   fi
-  run_prune builder -af --filter "until=${PRUNE_UNTIL}" --max-used-space "${PRUNE_CACHE_CAP}" || failed=1
+  run_prune builder -af --filter "until=${PRUNE_UNTIL}" || failed=1
+  run_prune builder -af --max-used-space "${PRUNE_CACHE_CAP}" || failed=1
   remove_crew_test_volumes || failed=1
   run_prune volume -f || failed=1
   return "${failed}"
