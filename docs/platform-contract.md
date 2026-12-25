@@ -10,7 +10,9 @@ read-only). Its docstring is the label reference.
 ## Who runs it
 
 - **This repo's `deploy.sh`** runs it twice on each of its own four compose
-  projects, `compose` (the platform), `openclaw`, `identity` and `edge`:
+  projects, `compose` (the platform), `openclaw`, `identity` and `edge`.
+  `deploy-project.sh <project>` runs it the same way on wger, learn-mcp,
+  memory-mcp and reminder-bot, each in its own workflow:
   - Before `up`, `--static` checks the `docker compose config` declaration. A
     service with a missing or inconsistent declaration stops the deploy before
     anything changes.

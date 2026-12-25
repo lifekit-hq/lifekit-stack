@@ -11,8 +11,8 @@
 # The image is not built by the deploy: the source repo is private and the
 # deploy account holds no access to it. An operator builds it once per pin
 # (scripts/reminder-bot/build-image.sh, the commit is scripts/reminder-bot/PIN)
-# and scripts/deploy.sh checks the tag exists before it brings this project up.
-# deploy.sh exports REMINDER_BOT_TAG from that script; an ad-hoc compose call
+# and scripts/deploy-project.sh checks the tag exists before it brings this project up.
+# deploy-project.sh exports REMINDER_BOT_TAG from that script; an ad-hoc compose call
 # needs it set by hand:
 #   REMINDER_BOT_TAG=$(scripts/reminder-bot/build-image.sh --tag) \
 #   docker compose -p reminder-bot --env-file /srv/lifekit-secrets/stack.env \
@@ -51,7 +51,7 @@ services:
     <<: *policy
     # Built by scripts/reminder-bot/build-image.sh from the pinned commit; no
     # `build:` key, so a deploy never tries to reach the private repo.
-    image: reminder-bot:${REMINDER_BOT_TAG:?set by scripts/deploy.sh (scripts/reminder-bot/build-image.sh --tag)}
+    image: reminder-bot:${REMINDER_BOT_TAG:?set by scripts/deploy-project.sh (scripts/reminder-bot/build-image.sh --tag)}
     # Platform contract (scripts/platform-contract.py, docs/platform-contract.md):
     # `none`. A v1 service answers health, readiness and /metrics over HTTP;
     # a long-polling worker has no listener to declare them on. Health is the

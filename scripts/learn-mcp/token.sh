@@ -61,7 +61,7 @@ main() {
 learn-mcp token written to ${token_file} (mode 0600; this script printed it nowhere).
 After the secrets PR above merges:
   1. render the env (docs/secrets-runbook.md "The four moves", move 2)
-  2. redeploy (re-run the CI deploy, or scripts/deploy.sh as lifekit): learn-mcp is
+  2. redeploy (dispatch the project's deploy workflow, or scripts/deploy-project.sh learn-mcp as lifekit): learn-mcp is
      recreated with the new token
   3. paste the file's value into the claude.ai connector's Authorization header
      as "Bearer <value>" (docs/runbook.md "learn-mcp (the study coach's connector)")

@@ -18,7 +18,7 @@ app takes, through nginx, and exits 1 with one line per failed check:
 --wait keeps retrying for that many seconds (a fresh start takes a while to
 become ready); default 0, one attempt. No credentials are sent or needed, and
 nothing but status lines is printed. Standard library only, so it runs on the
-host as is: scripts/deploy.sh runs it after bringing wger up, and
+host as is: scripts/deploy-project.sh wger runs it after bringing wger up, and
 docs/runbook.md "Workout manager (wger)" lists it among the verify steps.
 """
 

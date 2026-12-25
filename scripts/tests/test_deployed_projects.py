@@ -7,7 +7,9 @@ memory recording rule (whose own freshness test_resource_budget.py owns).
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -71,3 +73,72 @@ def test_the_runbook_production_test_names_every_listed_project():
     )
     assert set(deployed_projects.project_names()) <= set(sentence.split())
     assert "xui" not in sentence.split()
+
+
+# The project deploys (scripts/deploy-project.sh) read the same file's "deploys".
+# Intent: "Each project's compose file and file list come from LIS-304's
+# deployed-project list; learn-mcp's list includes skills/learning-record and
+# compose/mcp-gate, memory-mcp's the shared gate."
+DEPLOYED_ON_THEIR_OWN = ["wger", "learn-mcp", "memory-mcp", "reminder-bot"]
+
+
+def test_the_four_projects_each_have_a_deploy_entry():
+    assert list(deployed_projects.deploys()) == DEPLOYED_ON_THEIR_OWN
+
+
+@pytest.mark.parametrize("project", DEPLOYED_ON_THEIR_OWN)
+def test_a_deploy_entry_names_a_compose_file_and_files_that_exist(project):
+    entry = deployed_projects.deploys()[project]
+    assert (REPO / entry["compose_file"]).is_file()
+    for path in deployed_projects.deploy_files(project):
+        assert (REPO / path).exists(), path
+    assert (REPO / ".github/workflows" / entry["workflow"]).is_file()
+
+
+@pytest.mark.parametrize("project", DEPLOYED_ON_THEIR_OWN)
+def test_the_compose_file_of_the_list_is_the_one_the_helpers_default_to(project):
+    helper = (REPO / "scripts/lib/deploy-common.sh").read_text()
+    var = project.upper().replace("-", "_") + "_COMPOSE_FILE"
+    (default,) = re.findall(rf'^{var}="\$\{{REPO_DIR\}}/([^"]+)"', helper, re.M)
+    assert default == deployed_projects.deploys()[project]["compose_file"]
+
+
+def test_the_gate_and_the_learning_record_are_in_the_files_that_use_them():
+    files = {p: deployed_projects.deploy_files(p) for p in DEPLOYED_ON_THEIR_OWN}
+    assert {"skills/learning-record", "compose/mcp-gate"} <= set(files["learn-mcp"])
+    assert "compose/mcp-gate" in files["memory-mcp"]
+    assert "scripts/reminder-bot" in files["reminder-bot"]
+    assert "compose/mcp-gate" not in files["wger"]
+
+
+def test_a_project_without_a_deploy_entry_is_refused_by_the_command_line():
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(REPO / "scripts/lib/deployed_projects.py"),
+            "files",
+            "nope",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode != 0
+    assert "no entry under deploys" in r.stderr
+
+
+def test_every_library_the_deploy_scripts_source_is_a_deploy_common_file():
+    """A change to a sourced library must redeploy the four projects; the list is
+    what the workflows diff against."""
+    sourced = set()
+    for script in ("scripts/lib/deploy-common.sh", "scripts/deploy-project.sh"):
+        for line in (REPO / script).read_text().splitlines():
+            m = re.match(r'source .*/([\w.-]+\.sh)"$', line)
+            if m:
+                sourced.add(
+                    next((REPO / "scripts/lib").glob(m.group(1)))
+                    .relative_to(REPO)
+                    .as_posix()
+                )
+    assert "scripts/lib/docker-inspect-listed.sh" in sourced
+    listed = json.loads((REPO / "scripts/lib/deployed-projects.json").read_text())
+    assert sourced <= set(listed["deploy_common_files"])

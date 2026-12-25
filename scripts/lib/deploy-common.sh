@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # scripts/lib/deploy-common.sh — config defaults and helpers shared by
-# scripts/deploy.sh and scripts/deploy-openclaw.sh.
+# scripts/deploy.sh, scripts/deploy-openclaw.sh and scripts/deploy-project.sh.
 #
-# Sourced, never executed. Sourcing it a second time is a no-op, so both
-# scripts source it and deploy.sh can also source deploy-openclaw.sh without
+# Sourced, never executed. Sourcing it a second time is a no-op, so each
+# script sources it and deploy.sh can also source deploy-openclaw.sh without
 # resetting the step name or the queued failures.
 
 [[ -z "${_LIFEKIT_DEPLOY_COMMON:-}" ]] || return 0
@@ -71,7 +71,8 @@ openclaw_compose() {
 # a project boundary (platform, openclaw, edge, learn-mcp) declares it
 # external, and so do the product projects deployed from their own repos.
 # This repo owns it: created here, before the OpenClaw prepare phase's onboard
-# `run` and every `up`. A plain bridge with Docker's default address pool,
+# `run` and every `up`, by every script that runs an `up` of a project that
+# declares it (deploy.sh, and deploy-project.sh for learn-mcp and memory-mcp). A plain bridge with Docker's default address pool,
 # neither internal nor labelled, the shape the network has on the box.
 # Created outside compose, so no compose project's `down` can remove it.
 LIFEKIT_SHARED_NETWORK="lifekit-shared"
@@ -99,7 +100,8 @@ openclaw_ingress_network_ensure() {
 # The one network between the OpenClaw gateway and wger's nginx
 # (compose/wger/docker-compose.yml, compose/openclaw/docker-compose.yml), so Kit's
 # wger client reaches http://wger-nginx-1:8080. Internal (no route out); nothing but
-# those two containers joins it. Created once, before either project's `up`.
+# those two containers joins it. Created once, before either project's `up`, by
+# deploy.sh (the gateway side) and deploy-project.sh wger.
 WGER_GATEWAY_NETWORK="wger-gateway"
 wger_gateway_network_ensure() {
   docker network inspect "${WGER_GATEWAY_NETWORK}" >/dev/null 2>&1 \
@@ -194,7 +196,7 @@ edge_compose() {
 # The reminder bot (one Telegram long-polling worker) is compose project
 # `reminder-bot` (compose/reminder-bot/). Its image is built by an operator
 # (scripts/reminder-bot/build-image.sh), not by the deploy; the compose file
-# takes the tag from REMINDER_BOT_TAG, which deploy.sh sets from that script.
+# takes the tag from REMINDER_BOT_TAG, which reminder_bot_compose sets from that script.
 REMINDER_BOT_PROJECT="reminder-bot"
 REMINDER_BOT_COMPOSE_FILE="${REPO_DIR}/compose/reminder-bot/docker-compose.yml"
 REMINDER_BOT_BUILD="${REPO_DIR}/scripts/reminder-bot/build-image.sh"
@@ -205,7 +207,7 @@ reminder_bot_compose() {
 
 # The workout manager (wger: app, nginx, Postgres, Redis) is compose project
 # `wger` (compose/wger/, docs/runbook.md "Workout manager (wger)"), brought up
-# by deploy.sh once WGER_SECRET_KEY and WGER_DB_PASSWORD are in ENV_FILE. Its
+# by scripts/deploy-project.sh once WGER_SECRET_KEY and WGER_DB_PASSWORD are in ENV_FILE. Its
 # public URL is the tailnet name on the Serve port, unless WGER_SITE_URL is set.
 WGER_PROJECT="wger"
 WGER_COMPOSE_FILE="${REPO_DIR}/compose/wger/docker-compose.yml"
@@ -232,7 +234,7 @@ if re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)
 
 # learn-mcp, the study coach's claude.ai connector (compose/learn-mcp/,
 # docs/runbook.md "learn-mcp (the study coach's connector)"), is compose
-# project `learn-mcp`, brought up by deploy.sh once LEARN_MCP_TOKEN is in
+# project `learn-mcp`, brought up by scripts/deploy-project.sh once LEARN_MCP_TOKEN is in
 # ENV_FILE. Until then the project is not touched: merging the files starts
 # nothing.
 LEARN_MCP_PROJECT="learn-mcp"
@@ -240,7 +242,7 @@ LEARN_MCP_COMPOSE_FILE="${REPO_DIR}/compose/learn-mcp/docker-compose.yml"
 # Prometheus file_sd targets for it, rendered only while it runs
 # (compose/observability/prometheus/prometheus.yml job `learn-mcp`). A static
 # target for an absent service would fire the critical target-down alert.
-# shellcheck disable=SC2034 # used by deploy.sh, which sources this file
+# shellcheck disable=SC2034 # used by deploy-project.sh, which sources this file
 LEARN_MCP_TARGETS_FILE="${REPO_DIR}/compose/observability/prometheus/learn-mcp-targets.json"
 learn_mcp_compose() {
   docker compose -p "${LEARN_MCP_PROJECT}" --env-file "${ENV_FILE}" -f "${LEARN_MCP_COMPOSE_FILE}" "$@"
@@ -248,44 +250,14 @@ learn_mcp_compose() {
 
 # memory-mcp, the chat apps' one door into Infinitary (compose/memory-mcp/,
 # docs/runbook.md "memory-mcp (the chat apps' connector)"), is compose project
-# `memory-mcp`, brought up by deploy.sh once MEMORY_MCP_TOKEN is in ENV_FILE and
+# `memory-mcp`, brought up by scripts/deploy-project.sh once MEMORY_MCP_TOKEN is in ENV_FILE and
 # its relay key is installed. Until then the project is not touched.
 MEMORY_MCP_PROJECT="memory-mcp"
 MEMORY_MCP_COMPOSE_FILE="${REPO_DIR}/compose/memory-mcp/docker-compose.yml"
-# shellcheck disable=SC2034 # used by deploy.sh, which sources this file
+# shellcheck disable=SC2034 # used by deploy-project.sh, which sources this file
 MEMORY_MCP_TARGETS_FILE="${REPO_DIR}/compose/observability/prometheus/memory-mcp-targets.json"
 memory_mcp_compose() {
   docker compose -p "${MEMORY_MCP_PROJECT}" --env-file "${ENV_FILE}" -f "${MEMORY_MCP_COMPOSE_FILE}" "$@"
-}
-
-# The memory-mcp deploy step, called by deploy.sh (compose/memory-mcp/, docs/runbook.md
-# "memory-mcp (the chat apps' connector)"). It lives here, not in deploy.sh, which has
-# a line cap.
-deploy_memory_mcp() {
-  # The chat apps' one door into Infinitary (compose/memory-mcp/, docs/runbook.md
-  # "memory-mcp (the chat apps' connector)"). Skipped with a warning until
-  # MEMORY_MCP_TOKEN is rendered into the env file and the connector's relay key
-  # is installed (scripts/mcp-relay/install-mcp-relay.sh --check), so merging its
-  # files starts nothing and turns no deploy red. Its Prometheus targets file
-  # follows the project, as learn-mcp's. Generating the token and installing the
-  # key are operator steps in the runbook; its public path is declared in
-  # compose/edge/funnel.json.
-  say "memory-mcp (compose project ${MEMORY_MCP_PROJECT})"
-  if ! grep -qE '^[[:space:]]*MEMORY_MCP_TOKEN=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
-    warn "memory-mcp: MEMORY_MCP_TOKEN is not in ${ENV_FILE}; project ${MEMORY_MCP_PROJECT} not brought up (docs/runbook.md \"memory-mcp (the chat apps' connector)\")"
-    rm -f "${MEMORY_MCP_TARGETS_FILE}"
-  elif ! bash "${REPO_DIR}/scripts/mcp-relay/install-mcp-relay.sh" --check; then
-    warn "memory-mcp: its relay key is not installed; project ${MEMORY_MCP_PROJECT} not brought up (as root: sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/mcp-relay/install-mcp-relay.sh)"
-    rm -f "${MEMORY_MCP_TARGETS_FILE}"
-  elif memory_mcp_compose up -d --build --wait --wait-timeout 120; then
-    recreate_predating_log_opts "${MEMORY_MCP_PROJECT}" memory_mcp_compose
-    recreate_on_config_change "${MEMORY_MCP_PROJECT}" memory_mcp_compose
-    printf '[{"targets": ["memory-mcp:8098"]}]\n' >"${MEMORY_MCP_TARGETS_FILE}"
-    chmod 644 "${MEMORY_MCP_TARGETS_FILE}"
-  else
-    rm -f "${MEMORY_MCP_TARGETS_FILE}"
-    fail_later "memory-mcp: project ${MEMORY_MCP_PROJECT} did not come up healthy (memory_mcp_compose ps / logs memory-mcp)"
-  fi
 }
 
 # CURRENT_STEP is read by the callers' EXIT traps.
@@ -312,6 +284,31 @@ learning_dir_ensure() {
   elif [[ ! -f "${dir}/learning.md" ]]; then
     warn "learning record: ${dir}/learning.md is missing; learnclaw's record writes fail until the page moves there (docs/runbook.md \"Actor data contracts\", the learning page's directory)"
   fi
+}
+
+# Resets the checkout to the commit being deployed. DEPLOY_REF pins it to the
+# commit the workflow started from (deploy.sh's "Pull latest" explains why);
+# unset, it follows the remote's default branch. With `--forward-only` the
+# checkout is never moved backward: the workflows of the platform and of each
+# project are not ordered against each other, so one pinned to an older commit
+# can start after another has already put a newer one on disk, and resetting to
+# the older one would put older platform files and host-timer scripts back.
+# `--exact` (deploy.sh) resets to the ref whatever HEAD is.
+deploy_pull_ref() {
+  local default ref
+  default="$(git remote show origin | sed -n 's/.*HEAD branch: //p' | head -1)"
+  default="${default:-main}"
+  git fetch -q origin "${default}"
+  ref="${DEPLOY_REF:-origin/${default}}"
+  # Only a HEAD that is itself on the default branch counts as newer: a box
+  # left on an unmerged commit must go back to the pinned one, never run it.
+  if [[ "${1:-}" == --forward-only ]] \
+    && git merge-base --is-ancestor "${ref}" HEAD 2>/dev/null \
+    && git merge-base --is-ancestor HEAD "origin/${default}" 2>/dev/null; then
+    say "checkout already at or past ${ref:0:7}; not moving it back"
+    ref=HEAD
+  fi
+  git reset -q --hard "${ref}"
 }
 
 deploy_require_env_file() {

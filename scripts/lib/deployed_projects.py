@@ -4,6 +4,12 @@ Every reader goes through here so a project is added in one file: the budget
 rules renderer, the stopped-container alert's test, the disk gauge and the
 crew-limits part. `python3 scripts/lib/deployed_projects.py projects` prints
 the compose project names, one per line, for shell callers.
+
+The `deploys` object holds what scripts/deploy-project.sh and its workflows
+need per project; `compose-file <project>` and `files <project>` print them.
+`files` is git pathspecs (a folder matches everything under it), the
+project's own plus `deploy_common_files`, so a change to the deploy machinery
+redeploys every project it deploys.
 """
 
 from __future__ import annotations
@@ -40,8 +46,30 @@ def groups(key: str, projects: list[dict] | None = None) -> dict[str, list[dict]
     return out
 
 
+def deploys(path: Path = LIST) -> dict[str, dict]:
+    return json.loads(path.read_text())["deploys"]
+
+
+def deploy_files(project: str, path: Path = LIST) -> list[str]:
+    """Git pathspecs whose change means `project` must be deployed."""
+    doc = json.loads(path.read_text())
+    return doc["deploy_common_files"] + doc["deploys"][project]["files"]
+
+
+USAGE = "usage: deployed_projects.py projects | deploys | compose-file <project> | files <project>"
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["projects"]:
-        print("\n".join(project_names()))
-    else:
-        sys.exit("usage: deployed_projects.py projects")
+    args = sys.argv[1:]
+    try:
+        if args == ["projects"]:
+            print("\n".join(project_names()))
+        elif args == ["deploys"]:
+            print("\n".join(deploys()))
+        elif len(args) == 2 and args[0] == "compose-file":
+            print(deploys()[args[1]]["compose_file"])
+        elif len(args) == 2 and args[0] == "files":
+            print("\n".join(deploy_files(args[1])))
+        else:
+            sys.exit(USAGE)
+    except KeyError:
+        sys.exit(f"deployed_projects.py: {args[1]} has no entry under deploys")

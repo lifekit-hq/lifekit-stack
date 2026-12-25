@@ -19,13 +19,13 @@ stdin) and fails (exit 1, one line per problem) when:
   - `nginx` does not depend on `web` with `restart: true`: its healthcheck goes
     through web, so without the restart a deploy that recreates web fails
     `up --wait` on the unhealthy state nginx reached while web was starting;
-  - with --require-secrets (deploy.sh passes it once WGER_SECRET_KEY is in the
+  - with --require-secrets (deploy-project.sh passes it once WGER_SECRET_KEY is in the
     env file, i.e. wger is meant to be up): `web` has an empty SECRET_KEY,
     DJANGO_DB_PASSWORD, JWT_PRIVATE_KEY or JWT_PUBLIC_KEY, or the PowerSync
     storage password is empty in `web`'s or `powersync`'s PS_STORAGE_PG_URI.
     Without the JWT pair the mobile app's token login answers a server error.
 
-Pure mechanism, no Docker. scripts/deploy.sh runs it before `up`; the tests
+Pure mechanism, no Docker. scripts/deploy-project.sh wger runs it before `up`; the tests
 (scripts/tests/test_wger_compose.py) hold the blocked and the allowed case.
 """
 

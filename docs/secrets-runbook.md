@@ -109,7 +109,8 @@ infinitary-secrets-axi inject --env '{"SOPS_AGE_KEY":"<crew key>"}' \
 sudo bash scripts/secrets/render-stack-env.sh      # -> /srv/lifekit-secrets/stack.env
 
 # 3. redeploy (recreates the services whose env changed, reloads gateway refs)
-gh workflow run ci.yml --ref main                  # or on the box: bash scripts/deploy.sh
+gh workflow run ci.yml --ref main                  # deploys the platform and all four projects; on the box:
+                                                   # bash scripts/deploy.sh, then scripts/deploy-project.sh <project> for each
 
 # 4. re-key a file after a recipient change in .sops.yaml (an operator key
 #    that is already a recipient: SOPS_AGE_KEY in an approved run, or

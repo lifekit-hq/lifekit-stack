@@ -15,7 +15,7 @@ Exit codes: 0 every copy agrees (a copy that does not exist agrees), 1 drift,
 2 usage or a bad manifest, 3 the check could not run. Drift wins over 3 when
 both happen; the table names every copy either way.
 
-deploy.sh runs it on every deploy (scripts/check-health-declarations.sh), and
+scripts/deploy-project.sh wger runs it on every wger deploy (scripts/check-health-declarations.sh), and
 drift-alert.py beside this file runs it daily, since a page edit triggers no
 deploy (docs/runbook.md, "Health declarations check"). DOCKER, HEALTH_MANIFEST
 and LIFEKIT_LIFE_DIR (the vault) override the defaults for tests.

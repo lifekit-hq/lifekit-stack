@@ -4904,8 +4904,8 @@ public: a routine day that differs is named by its position under `gym:`. Exit 0
 1 on drift, 2 on bad usage or a bad manifest, 3 when something could not be read (the page or its
 block, the wger database). A box with no `wger` compose project has no wger copy.
 
-Two callers run it. `deploy.sh` runs `scripts/check-health-declarations.sh` on every deploy and
-fails the deploy at the end on any non-zero exit. A page edit triggers no deploy, so
+Two callers run it. The wger deploy (`scripts/deploy-project.sh wger`) runs `scripts/check-health-declarations.sh` and
+fails that run at the end on any non-zero exit. A page edit triggers no deploy, so
 `lifekit-health-declarations.timer` runs `scripts/health/drift-alert.py` daily: silent on
 agreement, one notify-relay message on drift (again each day until fixed), and a failed unit
 (the "host systemd unit is down or failed" rule) when the check cannot run or the message is
@@ -5002,8 +5002,8 @@ always on `workflow_dispatch` or a manual `bash scripts/deploy.sh`
 
 ## Deploy host lock
 
-`scripts/deploy.sh` and `scripts/rehearse-openclaw-bump.sh` never run on the box
-at the same time. Each takes one host lock before it starts its work:
+`scripts/deploy.sh`, `scripts/deploy-project.sh` and `scripts/rehearse-openclaw-bump.sh`
+never run on the box at the same time. Each takes one host lock before it starts its work:
 `/var/lib/lifekit/deploy.lock` (`flock`, `scripts/lib/deploy-lock.sh`), held
 until the script exits. While one holds it, the other waits and logs
 `deploy lock: waiting up to 3600s for ..., held by <script> pid <pid> (run <id>) since <time>`.
@@ -5024,6 +5024,68 @@ starting, and a deploy ends red. A manual run on the box takes the lock too.
   (`fuser` is in Debian's `psmisc` package). The lock ends when its holder exits,
   so there is no file to delete after a crash.
 
+## Per-project deploys
+
+wger, learn-mcp, memory-mcp and reminder-bot each deploy through their own
+workflow, so a failure turns only that project's run red and never the platform's
+(`deploy.yml`, which deploys the platform, identity and edge).
+
+- `scripts/deploy-project.sh <project>` is the one entry. In order: the host
+  lock, the pull to `DEPLOY_REF` and a re-exec, the shared networks the project
+  declares external, the compose label check (`platform-contract.py --static`;
+  wger adds `check-wger-compose.py`), the project's `up` with the recreate
+  helpers of `scripts/lib/deploy-common.sh`, then its own checks: wger, PowerSync
+  through nginx and the health-page copies; learn-mcp, its Prometheus targets
+  file and the contract check of its running containers (retried once after the
+  targets refresh); memory-mcp, its targets file; reminder-bot, the hand-built
+  image of `scripts/reminder-bot/build-image.sh`. A project whose token is not
+  rendered is skipped with a warning, as before.
+- Which compose file and which repo paths belong to a project is the `deploys`
+  object of `scripts/lib/deployed-projects.json`, read by
+  `scripts/lib/deployed_projects.py` (`compose-file <project>`, `files
+  <project>`). Every project also redeploys when `deploy_common_files` change.
+  learn-mcp lists `skills/learning-record` and `compose/mcp-gate`, memory-mcp
+  lists `compose/mcp-gate`, reminder-bot lists `scripts/reminder-bot` (a PIN
+  bump deploys it).
+- `.github/workflows/deploy-<project>.yml` is a thin caller of the reusable
+  `deploy-project.yml`, one concurrency group per project (`deploy-<project>`).
+  After CI passes on `main`, a GitHub-hosted job runs
+  `scripts/deploy-project-changed.sh`: it diffs the project's files between
+  the commit CI passed on (`HEAD_SHA`, read from a full-history checkout of main's
+  tip) and the commit that workflow's last green run deployed, and only a change
+  starts the lifekit-vps job. Each caller's `run-name` ends with that commit
+  (`workflow_run.head_sha`, else `github.sha`) and the script reads it from the
+  run's title: a run's own `headSha` is main's tip when CI triggered it, newer
+  than what it deployed when a merge landed while CI ran. No green run, a last green commit that is not an
+  ancestor, or an unreadable diff deploys. `workflow_dispatch` (and a dispatched
+  CI run) always deploys. Run one by hand: `gh workflow run deploy-wger.yml`.
+- A run that finds a newer run queued behind it skips the deploy and cancels
+  itself, so it is never green: a green run is what the next diff starts from,
+  and this one's commit was not deployed. A failed run stays red for the same
+  reason, so its change is inside the next diff.
+- The log masking is the platform's (`deploy.yml`, "Deploy log masking"); the
+  mask rules are identical, and `test_deploy_project_workflows.py` fails when
+  they differ.
+- The host lock of "Deploy host lock" above keeps `deploy.sh` and every
+  `deploy-project.sh` from overlapping on the one checkout. `deploy-project.sh`
+  never moves the checkout backward: pinned to a commit the checkout already
+  contains on main (a platform deploy of a later commit ran first), it leaves
+  it where it is.
+- Each project keeps `/var/lib/lifekit/deploy-state-<project>.json`
+  (`scripts/lib/deploy-state.sh`), so one project's failure never overwrites
+  another's record; the platform's stays `deploy-state.json`. Only that one has
+  host steps.
+- The shared networks stay created by every script that needs them:
+  `deploy.sh` makes `lifekit-shared`, `wger-gateway`, `openclaw-ingress` and
+  `identity-oidc`; `deploy-project.sh` makes the ones its project declares
+  external.
+- First deploy after this split: the workflows run the script already on the
+  box, so until the platform deploy of the merge has put `deploy-project.sh` in
+  `/srv/lifekit-stack` a project run fails with a missing file. Dispatch it
+  again once `deploy.yml` is green.
+- The host lock covers scripts, not hand work: `docker compose` by hand while a
+  deploy runs is still yours to time.
+
 ## Deploy log masking
 
 This repository is public, so the Deploy to VPS job log is too. The Deploy step of
@@ -5041,7 +5103,8 @@ To see a real value, run the command that printed it on the VPS, for example
 `docker exec openclaw-openclaw-gateway-1 openclaw secrets audit --allow-exec`;
 a manual `bash scripts/deploy.sh` there prints unmasked, to your own terminal.
 A new kind of identifier in deploy output gets its own `-e` rule in that step
-and a case in `scripts/tests/test_ci_deploy_log_mask.py`.
+and a case in `scripts/tests/test_ci_deploy_log_mask.py`, and the same rule in
+`.github/workflows/deploy-project.yml` (see "Per-project deploys").
 
 ## Recurring openclaw CLI calls (idle CPU)
 
@@ -5215,11 +5278,9 @@ gh workflow run ci.yml --ref main -R lifekit-hq/lifekit-stack # full deploy, rec
 bash /srv/lifekit-stack/scripts/docker-builder-gc.sh --check  # exit 0: Max Used Space 50GiB, live-restore true, /24 pools, log opts everywhere
 ```
 
-Log opts apply at container creation only. After the restart, the next full
-deploy (`workflow_dispatch`, or `scripts/deploy.sh` on the box; a push that
-skips the OpenClaw phases leaves the `openclaw` project for a later full one)
-recreates every running container of this repository's projects that lacks the
-log tag, project by project right after that project's `up`, with
+Log opts apply at container creation only. After the restart, the next deploy
+of each project (a dispatched CI run starts all five deploy workflows) recreates its running containers that lack the log
+tag, right after that project's `up`, with
 `up -d --no-deps --force-recreate <services>`. Before the restart it only
 prints which services are waiting (`--log-opts-live` exits 1), so no deploy
 recreates for nothing; once every container carries the tag it is a no-op.
@@ -8224,9 +8285,10 @@ bash scripts/reminder-bot/build-image.sh --check    # exit 1 if the tag is absen
 
 **Build before the merge that adds or bumps the pin**, then deploy. A pin bump
 is a PR that edits `PIN`; the new tag is a different image, so the old one stays
-for rollback until a prune. `deploy.sh` runs the `--check` before it brings the
+for rollback until a prune. `deploy-project.sh reminder-bot` runs the `--check` before it brings the
 project up: with the image absent it prints a red failure naming the build
-command, leaves the other projects as they were, and goes red at the end. It
+command, leaves the other projects as they were, and turns only the
+reminder-bot run red. It
 skips the project with a yellow warning while `REMINDER_BOT_TOKEN` is not yet in
 the rendered env file (`docs/secrets.md`).
 
@@ -8276,7 +8338,7 @@ declared the same way and recreate only their own service.
 **Setup.** The secrets (`WGER_SECRET_KEY`, `WGER_DB_PASSWORD`, the sign-in pair below and the PowerSync storage password, "PowerSync" below) are keys in the master
 file with inventory rows in `docs/secrets.md`, so the next deploy renders them into the
 env file and brings the project up; until `WGER_SECRET_KEY` and `WGER_DB_PASSWORD` are
-present `deploy.sh` prints a warning and skips it. Values never in git. To rotate one, set a fresh value and redeploy (the
+present `deploy-project.sh wger` prints a warning and skips it. Values never in git. To rotate one, set a fresh value and redeploy (the
 database password also needs the role changed, see the inventory row):
 
 Mint each with a `bring` whose source runs `openssl rand -hex 32`
@@ -8471,7 +8533,7 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
   browser and phone use `https://<host>.<tailnet>.ts.net:8480`, the tailnet-only Tailscale
   Serve front (above); that URL is not reachable from inside the gateway container (checked
   2026-11-23: connection refused). So the external network `wger-gateway` (internal, no
-  route off the box; `scripts/deploy.sh` creates it before either project's `up`) carries
+  route off the box; `scripts/deploy.sh` and `scripts/deploy-project.sh wger` create it before either project's `up`) carries
   the call: `compose/wger/docker-compose.yml` puts nginx on it and
   `compose/openclaw/docker-compose.yml` puts the gateway on it, and nothing else joins it.
   No new published port, wger stays tailnet-only; `web`, `db` and `cache` stay on their own
@@ -8665,7 +8727,7 @@ source IP, method, status, and the JSON-RPC method and tool name. A successful
 are never logged.
 
 **Off until the token exists.** Merging changes nothing for the service:
-`deploy.sh` brings the project up only once `LEARN_MCP_TOKEN` is non-empty in
+`deploy-project.sh learn-mcp` brings the project up only once `LEARN_MCP_TOKEN` is non-empty in
 the rendered env file, and warns and skips otherwise. Its Prometheus targets
 file is rendered only while it runs, so an absent service fires no
 target-down. The edge's entrypoint goes live on the
@@ -8697,7 +8759,7 @@ every run (see "Public Funnel", below).
    (`"reads":"value"`, `"trim":"newline"`, `"replace"` its reference), so the
    store holds what the file does.
 2. After that PR merges, render the env (`docs/secrets-runbook.md` "The four moves", move 2) and redeploy,
-   then re-run the CI deploy.
+   then re-run the learn-mcp deploy (`gh workflow run deploy-learn-mcp.yml --ref main`).
    Then `docker compose -p learn-mcp ps` should show the service healthy.
 3. Publish the path: 443 `/learn-mcp` → `http://127.0.0.1:18896/mcp` is
    declared in `compose/edge/funnel.json`. Apply the declaration as root; it
@@ -8795,7 +8857,7 @@ the bearer, with no Funnel in between. The note leaves over SSH with the key in
 `/srv/lifekit-secrets/mcp-relay` (mounted read-only at `/run/lifekit/mcp-relay`)
 to the root-owned kit-relay forced command.
 
-**Off until the token and the relay key exist.** `deploy.sh` brings the project
+**Off until the token and the relay key exist.** `deploy-project.sh memory-mcp` brings the project
 up only when `MEMORY_MCP_TOKEN` is in the env file and
 `scripts/mcp-relay/install-mcp-relay.sh --check` passes; otherwise it warns and
 skips, and no deploy goes red. The Prometheus targets file is rendered only

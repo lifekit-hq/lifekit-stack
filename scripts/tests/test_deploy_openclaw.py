@@ -218,13 +218,6 @@ echo "agent-declarations" >> "$DOCKER_CALL_LOG"
 exit "${AGENT_SWEEP_EXIT:-0}"
 """
 
-# Stands in for scripts/check-health-declarations.sh: logs, then exits with
-# HEALTH_SWEEP_EXIT (default 0, every copy matches the health page).
-HEALTH_SWEEP_SH = """#!/bin/sh
-echo "health-declarations" >> "$DOCKER_CALL_LOG"
-exit "${HEALTH_SWEEP_EXIT:-0}"
-"""
-
 # Stands in for scripts/check-persona-layers.py: logs, then exits with
 # PERSONA_LAYERS_EXIT (default 0, every persona file is rules only).
 PERSONA_LAYERS_PY = """import os, sys
@@ -241,18 +234,6 @@ print("ledger persona: stub " + cmd)
 sys.exit(int(os.environ.get("LEDGER_" + cmd.upper() + "_EXIT", "0")))
 """
 
-# Stands in for scripts/reminder-bot/build-image.sh: --tag prints a fixed tag,
-# --check exits 1 while $REMINDER_IMAGE_MISSING is set.
-REMINDER_BUILD_SH = """#!/bin/sh
-case "$1" in
-  --tag) echo abc1234 ;;
-  --check)
-    echo "reminder-check" >> "$DOCKER_CALL_LOG"
-    [ -z "$REMINDER_IMAGE_MISSING" ]
-    ;;
-esac
-"""
-
 PHASES = ["prepare", "modules", "build", "up", "configure", "post_up", "smoke"]
 
 # Platform steps and OpenClaw phases in the order deploy.sh ran them before the
@@ -262,7 +243,7 @@ DEPLOY_ORDER = [
     "embed-origin",
     "openclaw:modules",
     "render-heartbeat",
-    *["contract-static"] * 8,
+    *["contract-static"] * 4,
     "openclaw:build",
     "compose-up",
     "openclaw:up",
@@ -407,14 +388,9 @@ def full_deploy(
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
     stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
     stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
-    stub(fake / "scripts/check-health-declarations.sh", HEALTH_SWEEP_SH)
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", oc_relay)
-    stub(
-        fake / "scripts/mcp-relay/install-mcp-relay.sh",
-        "#!/bin/sh\nexit ${MCP_RELAY_RC:-0}\n",
-    )
     stub(
         fake / "scripts/crew-limits/install-crew-limits.sh",
         crew_limits or '#!/bin/sh\necho "crew-limits $*" >> "$DOCKER_CALL_LOG"\n',
@@ -422,16 +398,11 @@ def full_deploy(
     stub(fake / "scripts/vault-pages/vault-pages.sh", vault_pages)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
-    stub(fake / "scripts/reminder-bot/build-image.sh", REMINDER_BUILD_SH)
     stub(
         fake / "scripts/platform-contract.py",
         "import os, sys\n"
         "sys.stdin.read()  # drain, like the real one: a writer must not hit a closed pipe\n"
         'open(os.environ["DOCKER_CALL_LOG"], "a").write("contract-" + sys.argv[1].lstrip("-") + "\\n")\n',
-    )
-    stub(
-        fake / "scripts/check-wger-compose.py",
-        "import sys\nsys.stdin.read()  # drain, like the real one\n",
     )
     alert_dir = fake / "compose/observability/grafana/provisioning/alerting"
     alert_dir.mkdir(parents=True)
@@ -519,17 +490,12 @@ def test_a_vault_without_the_learning_directory_gets_it_and_every_phase_still_ru
     # learnclaw's record has no page yet, and holds nothing back.
     (tmp_path / "memory/domains/learning/learning.md").unlink()
     (tmp_path / "memory/domains/learning").rmdir()
-    (tmp_path / "repo/compose/observability/prometheus").mkdir(parents=True)
-    r, trace, _fake = full_deploy(
-        env, tmp_path, env_text="LIFEKIT_TELEGRAM_CHAT=123\nLEARN_MCP_TOKEN=x\n"
-    )
+    r, trace, _fake = full_deploy(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert [m for m in map(marker, trace) if m and m.startswith("openclaw:")] == [
         f"openclaw:{p}" for p in PHASES
     ]
-    assert [
-        line for line in trace if " -p learn-mcp " in f" {line} " and " up " in line
-    ]
+    assert "✓ deploy complete." in r.stdout
     learning = tmp_path / "memory/domains/learning"
     assert learning.is_dir()
     assert learning.stat().st_uid == os.getuid()
@@ -601,17 +567,6 @@ def test_agent_declaration_drift_fails_the_deploy_after_the_rest_ran(
     assert "builder-gc" in trace and "tmp-scratch" in trace
     assert (r.returncode == 0) is ok, r.stdout + r.stderr
     assert ("agent declarations:" in r.stderr) is not ok
-
-
-@pytest.mark.parametrize(("sweep_exit", "ok"), [(0, True), (1, False), (3, False)])
-def test_health_declaration_drift_fails_the_deploy_after_the_rest_ran(
-    env, tmp_path, sweep_exit, ok
-):
-    r, trace, _ = full_deploy({**env, "HEALTH_SWEEP_EXIT": str(sweep_exit)}, tmp_path)
-    assert trace.count("health-declarations") == 1
-    assert "builder-gc" in trace and "tmp-scratch" in trace
-    assert (r.returncode == 0) is ok, r.stdout + r.stderr
-    assert ("health declarations:" in r.stderr) is not ok
 
 
 @pytest.mark.parametrize(("check_exit", "ok"), [(0, True), (1, False)])
@@ -2083,7 +2038,6 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
     stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
     stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
-    stub(fake / "scripts/check-health-declarations.sh", HEALTH_SWEEP_SH)
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", "#!/bin/sh\nexit 0\n")
@@ -2096,10 +2050,6 @@ def run_gated_deploy(env, tmp_path, mode, touched):
         "import os, sys\n"
         "sys.stdin.read()  # drain, like the real one: a writer must not hit a closed pipe\n"
         'open(os.environ["DOCKER_CALL_LOG"], "a").write("contract-" + sys.argv[1].lstrip("-") + "\\n")\n',
-    )
-    stub(
-        fake / "scripts/check-wger-compose.py",
-        "import sys\nsys.stdin.read()  # drain, like the real one\n",
     )
     alert_dir = fake / "compose/observability/grafana/provisioning/alerting"
     alert_dir.mkdir(parents=True)
@@ -2339,118 +2289,6 @@ def test_a_failed_upgrade_is_checked_again_on_the_next_deploy(env, smoke_repo):
     commit(smoke_repo, "docs/runbook.md")
     _, failures, _, _ = smoke_phase(env, smoke_repo, {"OPENCLAW_SMOKE": "FAIL"})
     assert failures == ["upgrade smoke openclaw: FAIL (summary line above)"]
-
-
-REMINDER_PREFIX = "compose -p reminder-bot --env-file {env} -f {fake}/compose/reminder-bot/docker-compose.yml "
-
-
-def reminder_calls(env, trace, fake):
-    prefix = REMINDER_PREFIX.format(env=env["ENV_FILE"], fake=fake)
-    return [
-        line[len(prefix) :] if line.startswith(prefix) else line
-        for line in trace
-        if line.startswith(prefix) or line == "reminder-check"
-    ]
-
-
-def test_reminder_bot_is_declared_but_skipped_until_its_token_is_rendered(
-    env, tmp_path
-):
-    r, trace, fake = full_deploy(env, tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert reminder_calls(env, trace, fake) == ["config --format json"]
-    assert "REMINDER_BOT_TOKEN is not in" in r.stderr
-
-
-def test_reminder_bot_comes_up_once_its_token_is_rendered_and_image_built(
-    env, tmp_path
-):
-    r, trace, fake = full_deploy(
-        env, tmp_path, env_text="LIFEKIT_TELEGRAM_CHAT=123\nREMINDER_BOT_TOKEN=abc\n"
-    )
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert reminder_calls(env, trace, fake) == [
-        "config --format json",
-        "reminder-check",
-        "up -d --wait --wait-timeout 120",
-    ]
-
-
-def test_reminder_bot_missing_image_goes_red_without_stopping_other_projects(
-    env, tmp_path
-):
-    r, trace, fake = full_deploy(
-        {**env, "REMINDER_IMAGE_MISSING": "1"},
-        tmp_path,
-        env_text="LIFEKIT_TELEGRAM_CHAT=123\nREMINDER_BOT_TOKEN=abc\n",
-    )
-    assert r.returncode != 0
-    assert "reminder-bot:abc1234 is not built" in r.stderr
-    assert "bash scripts/reminder-bot/build-image.sh" in r.stderr
-    assert reminder_calls(env, trace, fake) == [
-        "config --format json",
-        "reminder-check",
-    ]
-    # Everything after the reminder-bot step still ran.
-    assert "builder-gc" in trace
-    assert "✓ deploy complete." not in r.stdout
-
-
-LEARN_MCP_PREFIX = "compose -p learn-mcp --env-file {env} -f {fake}/compose/learn-mcp/docker-compose.yml "
-LEARN_MCP_ENV = "LIFEKIT_TELEGRAM_CHAT=123\nLEARN_MCP_TOKEN=t\n"
-
-
-def learn_mcp_calls(env, trace, fake):
-    prefix = LEARN_MCP_PREFIX.format(env=env["ENV_FILE"], fake=fake)
-    return [line[len(prefix) :] for line in trace if line.startswith(prefix)]
-
-
-def learn_mcp_targets(tmp_path):
-    return tmp_path / "repo/compose/observability/prometheus/learn-mcp-targets.json"
-
-
-def test_learn_mcp_is_declared_but_not_touched_until_its_token_is_rendered(
-    env, tmp_path
-):
-    learn_mcp_targets(tmp_path).parent.mkdir(parents=True)
-    learn_mcp_targets(tmp_path).write_text("[]")
-    r, trace, fake = full_deploy(env, tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert learn_mcp_calls(env, trace, fake) == ["config --format json"]
-    assert "learn-mcp: LEARN_MCP_TOKEN is not in" in r.stderr
-    assert not learn_mcp_targets(tmp_path).exists()
-
-
-def test_learn_mcp_comes_up_and_is_scraped_once_its_token_is_rendered(env, tmp_path):
-    learn_mcp_targets(tmp_path).parent.mkdir(parents=True)
-    r, trace, fake = full_deploy(env, tmp_path, env_text=LEARN_MCP_ENV)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert learn_mcp_calls(env, trace, fake) == [
-        "config --format json",
-        "up -d --build --wait --wait-timeout 120",
-    ]
-    assert json.loads(learn_mcp_targets(tmp_path).read_text()) == [
-        {"targets": ["learn-mcp:8099"]}
-    ]
-    assert "contract-enforce" in trace
-
-
-def test_learn_mcp_that_does_not_come_up_goes_red_and_is_not_scraped(env, tmp_path):
-    learn_mcp_targets(tmp_path).parent.mkdir(parents=True)
-    learn_mcp_targets(tmp_path).write_text("[]")
-    failing = {**env, "PATH": f"{tmp_path}/failbin:{env['PATH']}"}
-    (tmp_path / "failbin").mkdir()
-    docker = tmp_path / "failbin/docker"
-    docker.write_text(
-        '#!/bin/sh\ncase "$*" in *"-p learn-mcp"*" up "*) exit 1 ;; esac\n'
-        f'exec {tmp_path}/bin/docker "$@"\n'
-    )
-    docker.chmod(0o755)
-    r, trace, fake = full_deploy(failing, tmp_path, env_text=LEARN_MCP_ENV)
-    assert r.returncode != 0
-    assert "learn-mcp: project learn-mcp did not come up healthy" in r.stderr
-    assert not learn_mcp_targets(tmp_path).exists()
-    assert "builder-gc" in trace
 
 
 def test_deploy_asks_the_crew_limiter_for_its_report_line(env, tmp_path):

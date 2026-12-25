@@ -7,7 +7,7 @@
 # compares them: this runs its --check, which writes nothing, prints one line per
 # copy (field names and the fixing command, never a value) and exits non-zero on
 # any drift or when the check could not run.
-# deploy.sh runs it on every deploy and fails the deploy on a non-zero exit.
+# scripts/deploy-project.sh wger runs it and fails that deploy on a non-zero exit.
 # scripts/health/drift-alert.py runs the same check daily.
 #
 # Usage: scripts/check-health-declarations.sh
