@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Installs lifekit-guard for the current user: copies the hook's three files next to Claude Code's user hooks and
+// Installs lifekit-guard for the current user: copies the hook's one file next to Claude Code's user hooks and
 // registers one PreToolUse entry in ~/.claude/settings.json. The settings file is read, merged and
 // written back, never replaced, so another change to it (a hook, an allow rule) survives, and a
 // second run changes nothing. `--check` only reports. Infinitary runs the hook only after the
@@ -9,13 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The hook is three files, each under the K3 cap. Infinitary keeps a copy of each file the command
-// names, so the command names all three, and the hook finds the two modules among its own arguments.
-export const FILES = ['lifekit-guard.mjs', 'lifekit-guard-shell.mjs', 'lifekit-guard-judge.mjs'];
-export const COMMAND = `node ${FILES.map((f) => `~/.claude/hooks/${f}`).join(' ')}`;
-// What the single-file hook registered; an install replaces it, or the old entry would run beside the new.
-const OLD_COMMAND = 'node ~/.claude/hooks/lifekit-guard.mjs';
-export const MATCHER = 'Bash|Read|Grep';
+export const FILE = 'lifekit-guard.mjs';
+export const COMMAND = `node ~/.claude/hooks/${FILE}`;
+// The earlier hook was three files; its command is replaced by an
+// install, or the old entry would run beside the new one. Its two modules are deleted from the hooks folder.
+const OLD_MODULES = ['lifekit-guard-shell.mjs', 'lifekit-guard-judge.mjs'];
+const OLD_COMMANDS = [`${COMMAND} ${OLD_MODULES.map((f) => `~/.claude/hooks/${f}`).join(' ')}`];
+export const MATCHER = 'Bash|Read|Edit|Write|Grep';
 // The hook runs as `node <file>`, so it needs no executable bit, and it must not carry one.
 // Infinitary carries a turned-on hook's file to each computer that runs crew work, and that
 // set's fingerprint includes each file's executable bit. Windows keeps no executable bit, so an
@@ -30,11 +30,14 @@ export function register(settings) {
   const out = structuredClone(settings);
   out.hooks ??= {};
   out.hooks.PreToolUse ??= [];
-  const present = out.hooks.PreToolUse.some((g) => (g.hooks ?? []).some((h) => h.command === COMMAND));
-  let replaced = false;
-  for (const g of out.hooks.PreToolUse) for (const h of g.hooks ?? []) if (h.command === OLD_COMMAND) { h.command = COMMAND; replaced = true; }
-  if (!present && !replaced) out.hooks.PreToolUse.push({ matcher: MATCHER, hooks: [{ type: 'command', command: COMMAND, timeout: 10 }] });
-  return { settings: out, changed: !present };
+  const guards = out.hooks.PreToolUse.filter((g) => (g.hooks ?? []).some((h) => h.command === COMMAND || OLD_COMMANDS.includes(h.command)));
+  const current = guards.length === 1 && guards[0].matcher === MATCHER && guards[0].hooks.length === 1 && guards[0].hooks[0].command === COMMAND;
+  if (current) return { settings: out, changed: false };
+  // Another hook sharing a group with the old entry stays; only the guard's own command and matcher change.
+  for (const g of guards) { g.hooks = g.hooks.filter((h) => h.command !== COMMAND && !OLD_COMMANDS.includes(h.command)); }
+  out.hooks.PreToolUse = out.hooks.PreToolUse.filter((g) => !guards.includes(g) || g.hooks.length > 0);
+  out.hooks.PreToolUse.push({ matcher: MATCHER, hooks: [{ type: 'command', command: COMMAND, timeout: 10 }] });
+  return { settings: out, changed: true };
 }
 
 function main() {
@@ -43,15 +46,17 @@ function main() {
   const srcDir = path.dirname(fileURLToPath(import.meta.url));
   const dstDir = path.join(home, '.claude', 'hooks');
   const file = path.join(home, '.claude', 'settings.json');
-  const wanted = FILES.map((f) => ({ dst: path.join(dstDir, f), want: fs.readFileSync(path.join(srcDir, f)) }));
+  const wanted = [{ dst: path.join(dstDir, FILE), want: fs.readFileSync(path.join(srcDir, FILE)) }];
+  const leftovers = OLD_MODULES.map((f) => path.join(dstDir, f)).filter((f) => fs.existsSync(f));
   const sameBytes = wanted.every((w) => fs.existsSync(w.dst) && fs.readFileSync(w.dst).equals(w.want));
-  const haveHook = sameBytes && wanted.every((w) => !executable(w.dst));
+  const haveHook = sameBytes && leftovers.length === 0 && wanted.every((w) => !executable(w.dst));
   const current = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const { settings, changed } = register(current);
-  const hookState = haveHook ? 'current' : sameBytes ? 'executable, which Windows cannot keep' : 'differs';
+  const hookState = haveHook ? 'current' : sameBytes && leftovers.length ? 'old modules still present' : sameBytes ? 'executable, which Windows cannot keep' : 'differs';
   console.log(`hook files: ${hookState}; settings entry: ${changed ? 'missing' : 'present'}`);
   if (check) process.exit(haveHook && !changed ? 0 : 1);
   if (!haveHook) {
+    for (const f of leftovers) fs.rmSync(f);
     fs.mkdirSync(dstDir, { recursive: true });
     for (const w of wanted) {
       if (!fs.existsSync(w.dst) || !fs.readFileSync(w.dst).equals(w.want)) fs.writeFileSync(w.dst, w.want, { mode: HOOK_MODE });
