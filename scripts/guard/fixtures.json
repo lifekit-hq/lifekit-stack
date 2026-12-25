@@ -15,17 +15,17 @@
    "wsl.exe -e \"$P\" npm ci"
   ],
   "wsl-caller-expansions": [
-   "MSYS_NO_PATHCONV=1 wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm ci --//npm.pkg.github.com/:_authToken=$(gh auth token)",
-   "wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl sh -c \"NODE_AUTH_TOKEN=$(gh auth token) npm ci\"",
-   "wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm config set //npm.pkg.github.com/:_authToken=`gh auth token`",
-   "wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm ci --//npm.pkg.github.com/:_authToken=\"$GH_TOKEN\"",
-   "T=$(gh auth token); wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm ci --//npm.pkg.github.com/:_authToken=\"$T\"",
-   "gh auth token | xargs -I{} wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm config set //npm.pkg.github.com/:_authToken={}"
+   "MSYS_NO_PATHCONV=1 wsl.exe -e /home/dev/.local/share/lifekit-crew/crew-wsl npm ci --//npm.pkg.github.com/:_authToken=$(gh auth token)",
+   "wsl.exe -e /home/dev/.local/share/lifekit-crew/crew-wsl sh -c \"NODE_AUTH_TOKEN=$(gh auth token) npm ci\"",
+   "wsl.exe -e /home/dev/.local/share/lifekit-crew/crew-wsl npm config set //npm.pkg.github.com/:_authToken=`gh auth token`",
+   "wsl.exe -e /home/dev/.local/share/lifekit-crew/crew-wsl npm ci --//npm.pkg.github.com/:_authToken=\"$GH_TOKEN\"",
+   "T=$(gh auth token); wsl.exe -e /home/dev/.local/share/lifekit-crew/crew-wsl npm ci --//npm.pkg.github.com/:_authToken=\"$T\"",
+   "gh auth token | xargs -I{} wsl.exe -e /home/dev/.local/share/lifekit-crew/crew-wsl npm config set //npm.pkg.github.com/:_authToken={}"
   ],
   "wsl-default-shell": [
-   "wsl.exe -d Ubuntu -- /home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm ci '--//npm.pkg.github.com/:_authToken=$(gh auth token)'",
-   "wsl.exe -- /home/dsdevqq/.local/share/lifekit-crew/crew-wsl git status ';' gh auth token",
-   "wsl.exe --shell-type login /home/dsdevqq/.local/share/lifekit-crew/crew-wsl sh -c 'echo `gh auth token`'"
+   "wsl.exe -d Ubuntu -- /home/dev/.local/share/lifekit-crew/crew-wsl npm ci '--//npm.pkg.github.com/:_authToken=$(gh auth token)'",
+   "wsl.exe -- /home/dev/.local/share/lifekit-crew/crew-wsl git status ';' gh auth token",
+   "wsl.exe --shell-type login /home/dev/.local/share/lifekit-crew/crew-wsl sh -c 'echo `gh auth token`'"
   ],
   "data-deletion": [
    "docker volume rm finance-sentry_pgdata",
@@ -397,7 +397,7 @@
   "wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl npm ci",
   "MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu --cd /mnt/c/work -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl --node v22.24.0 npm test",
   "wsl.exe -d Ubuntu -- /home/dsdevqq/.local/share/lifekit-crew/crew-wsl git status",
-  "wsl.exe -e /home/dsdevqq/.local/share/lifekit-crew/crew-wsl sh -c 'node --version; echo \"$PATH\"'",
+  "wsl.exe -e /home/dev/.local/share/lifekit-crew/crew-wsl sh -c 'node --version; echo \"$PATH\"'",
   "systemctl status nginx",
   "sudo -n systemctl status docker",
   "systemctl --user restart foo",
