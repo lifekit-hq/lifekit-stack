@@ -6812,6 +6812,19 @@ Limits: it covers the `npm` command only. A crewmate can still run `gh auth toke
 holds a literal token sends it with no shim involved, and a process that drops the variables and
 also leaves the task's process tree (a new PID namespace, or `setsid` with `env -i`) gets the token.
 
+**Chrome in the PC's WSL.** `gnome-keyring` came in with the Infinitary package install and its keyring
+folder is empty, so every headless `google-chrome` a task starts raises a "Choose password for new
+keyring" window until Chrome exits, about a second later. A wrapper keeps Chrome on its own built-in key and leaves
+the keyring service and Infinitary Secrets as they are. `~/.local/bin` comes before `/usr/bin` on a task's
+PATH, so every `google-chrome` started by name picks it up, scripts included (Playwright and Puppeteer
+already pass the setting):
+
+```bash
+printf '#!/bin/sh\nexec /usr/bin/google-chrome --password-store=basic "$@"\n' > ~/.local/bin/google-chrome
+chmod 755 ~/.local/bin/google-chrome
+rm ~/.local/bin/google-chrome                     # undo: the one file
+```
+
 
 ## Identity provider (Logto)
 
