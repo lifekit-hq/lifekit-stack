@@ -85,6 +85,8 @@ No path holds a merge. Only a merge that runs a destructive migration waits for 
   installed prune timer.
 - Green pull requests merge themselves, except one that runs a destructive migration: it waits for
   the owner's click. A red pull request never merges without the owner's explicit
-  waiver. Dependabot bumps are merged by a human, not by the bot.
+  waiver. A Dependabot patch or minor bump merges itself once its checks pass (the caller
+  `.github/workflows/dependabot-auto-merge.yml` runs the shared rule in lifekit-hq/.github). A major or
+  a 0.x minor gets the label `major` and a person merges it.
 - Personal-AI discussions touch personal data. Treat details others share in issues with discretion,
   and keep names, IDs, schedules and account details out of the repo: skills are `{{ user.* }}` templated.
