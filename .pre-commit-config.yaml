@@ -61,3 +61,13 @@ repos:
         additional_dependencies: [pyyaml]
         pass_filenames: false
         files: ^(docs/(metrics-census|runbook)\.md|compose/observability/.*|scripts/.*)$
+      # Compose stamps its project and service labels on the gateway image, so every
+      # container started from it (a canary, a measurement gateway) matches a docker ps
+      # filter on them; only the compose gateway has the name. --multiline lets a lookup
+      # span a backslash line break, and makes pygrep report a file's first match only.
+      - id: gateway-by-name-in-docs
+        name: docs select the OpenClaw gateway as openclaw-openclaw-gateway-1, not by docker ps compose labels
+        language: pygrep
+        entry: '\$\(\s*docker ps[^)]*com\.docker\.compose\.service=openclaw-gateway'
+        args: [--multiline]
+        files: \.md$
