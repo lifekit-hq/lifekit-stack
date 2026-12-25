@@ -862,4 +862,4 @@ def test_an_agent_whose_cap_no_longer_holds_makes_the_rehearsal_red(rig):
     assert r.returncode == 1
     assert "red because: agent-canary-kit" in r.stdout
     assert "failed: kit" in r.stdout
-    assert "holds ['x_tool'] beyond what the agent's cap grants" in r.stdout
+    assert "holds ['x_tool'] beyond what the agent's cap grants" in r.stderr

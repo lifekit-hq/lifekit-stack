@@ -374,10 +374,9 @@ probe_agent_canaries() {
       failed+=("${agent}")
       RED+=("agent-canary-${agent}")
       # The log stays in ${DEST}, which the job does not upload, so the verdict that
-      # names the leaked call or the extra tool is printed here.
-      echo "==> ${agent} canary log (last 25 lines)"
-      tail -n 25 "${DEST}/agent-canary-${agent}.log" | sed 's/^/    /'
-
+      # names the leaked call or the extra tool goes to stderr, where the job log reads it.
+      say "${agent} canary log (last 25 lines)"
+      tail -n 25 "${DEST}/agent-canary-${agent}.log" | sed 's/^/    /' >&2
     fi
   done
   AGENT_CANARY="${passed} passed${failed[*]:+, failed: ${failed[*]}} in $(($(date +%s) - started)) s"
