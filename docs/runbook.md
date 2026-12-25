@@ -6706,7 +6706,9 @@ from scratch creates it again: a `bring` of `openssl rand -hex 32` into Infinita
 
 Every deploy then prints a report-only "identity provider (host facts)"
 block (`scripts/deploy-identity.sh check`): each Serve port published
-tailnet-only, and the sign-in mode `SignIn`. A red `✗` there means a step
+tailnet-only, the sign-in mode `SignIn`, and Google still accepting the connector's
+redirect URI and, with One Tap on, the sign-in page's origin (probed without a sign-in
+or a secret; an unreachable Google is reported, not failed). A red `✗` there means a step
 here is not done yet. A Funnel on either port is called out by name.
 
 **First boot, in the admin console** (`https://<name>:3002`). Do it as soon
@@ -6722,7 +6724,12 @@ tailnet who opens the console can create it.
    application*. Then *Connectors > Social connectors > Add > Google*: paste
    its client id and secret. Copy the connector's redirect URI,
    `https://<name>:3001/callback/<connectorId>`, into the Google client's
-   *Authorized redirect URIs*. Add Google to the sign-in page. Under *Social
+   *Authorized redirect URIs*. If you turn on *Google One Tap* (*Sign-in
+   experience > Sign-up and sign-in*), also add `https://<name>:3001` to the
+   client's *Authorized JavaScript origins*: One Tap loads Google's script on
+   the sign-in page, and without the origin Google answers
+   `Error 400: origin_mismatch`. A client reused from another app keeps that
+   app's origins, so check them. Add Google to the sign-in page. Under *Social
    sign-in* turn on automatic account linking, so a member's first Google
    sign-in attaches to the user created for that address instead of
    prompting.

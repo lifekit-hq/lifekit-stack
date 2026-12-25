@@ -24,7 +24,24 @@ TS_STUB = """#!/bin/sh
 if [ "$1" = serve ]; then printf '%s' "$TS_SERVE"; else printf '%s' "$TS_JSON"; fi
 """
 
+# Google's auth endpoint answers a registered redirect URI or JavaScript origin
+# with a 302 to its sign-in page and an unregistered one with a 302 to
+# /signin/oauth/error; GOOGLE_REJECT names the request kinds it refuses
+# ("callback", "storagerelay"), GOOGLE_DOWN makes it unreachable.
 CURL_STUB = """#!/bin/sh
+case "$*" in
+  *accounts.google.com*)
+    [ -n "$GOOGLE_DOWN" ] && exit 7
+    case "$*" in
+      *callback*) kind=callback ;;
+      *) kind=storagerelay ;;
+    esac
+    case " $GOOGLE_REJECT " in
+      *" $kind "*) printf 'https://accounts.google.com/signin/oauth/error?authError=x' ;;
+      *) printf 'https://accounts.google.com/v3/signin/identifier?flowName=GeneralOAuthLite' ;;
+    esac
+    exit 0 ;;
+esac
 [ -z "$SIGNIN_JSON" ] && exit 7
 printf '%s' "$SIGNIN_JSON"
 """
@@ -66,11 +83,18 @@ def run(tmp_path):
         shell=None,
         serve=None,
         mode="SignIn",
+        google=None,
+        reject="",
+        google_down=False,
     ):
         env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
         env["TS_JSON"] = json.dumps({"Self": {"DNSName": dns}})
         env["TS_SERVE"] = serve if serve is not None else serve_json()
-        env["SIGNIN_JSON"] = json.dumps({"signInMode": mode}) if mode else ""
+        sign_in = {"signInMode": mode, **(google or {})}
+        env["SIGNIN_JSON"] = json.dumps(sign_in) if mode else ""
+        env["GOOGLE_REJECT"] = reject
+        if google_down:
+            env["GOOGLE_DOWN"] = "1"
         if fail:
             env["TS_FAIL"] = "1"
         ef = tmp_path / "env"
@@ -188,6 +212,55 @@ def test_check_flags_sign_in_mode(run, mode, expect):
     r = run("check", mode=mode)
     assert r.returncode == 1
     assert expect in r.stdout
+
+
+# Shape of Logto's public GET /api/.well-known/sign-in-exp for a Google
+# connector with One Tap, as read from the live instance.
+def google_exp(one_tap=True):
+    return {
+        "socialConnectors": [{"id": "te2qkl0qe7l2kwu9rcm81", "target": "google"}],
+        "googleOneTap": {
+            "isEnabled": one_tap,
+            "clientId": "687161855116-abc.apps.googleusercontent.com",
+        },
+    }
+
+
+def test_check_passes_when_google_accepts_redirect_uri_and_origin(run):
+    r = run("check", google=google_exp())
+    assert r.returncode == 0, r.stdout
+    assert (
+        f"redirect URI https://{NAME}:3001/callback/te2qkl0qe7l2kwu9rcm81 registered"
+        in r.stdout
+    )
+    assert f"One Tap on, JavaScript origin https://{NAME}:3001 authorized" in r.stdout
+
+
+# Intent: the captain's origin_mismatch at the sign-in page (Google refused
+# the page's origin while the redirect URI was registered).
+def test_check_flags_one_tap_origin_google_refuses(run):
+    r = run("check", google=google_exp(), reject="storagerelay")
+    assert r.returncode == 1
+    assert "NOT an Authorized JavaScript origin" in r.stdout
+    assert "registered" in r.stdout and "NOT registered" not in r.stdout
+
+
+def test_check_flags_redirect_uri_google_refuses(run):
+    r = run("check", google=google_exp(), reject="callback")
+    assert r.returncode == 1
+    assert "NOT registered" in r.stdout
+
+
+def test_check_needs_no_origin_with_one_tap_off(run):
+    r = run("check", google=google_exp(one_tap=False), reject="storagerelay")
+    assert r.returncode == 0, r.stdout
+    assert "One Tap off" in r.stdout
+
+
+def test_check_reports_google_unreachable_without_failing(run):
+    r = run("check", google=google_exp(), google_down=True)
+    assert r.returncode == 0, r.stdout
+    assert "Google unreachable" in r.stdout
 
 
 def test_usage(run):
