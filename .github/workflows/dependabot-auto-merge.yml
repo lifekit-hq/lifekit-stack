@@ -3,7 +3,12 @@ name: Dependabot auto-merge
 # Caller of the shared rule in lifekit-hq/.github (REPO-STANDARD G4). The shared job acts
 # only on Dependabot pull requests: a major or a 0.x minor gets the label `major` and waits
 # for a person. A patch or minor waits for a person too until the auto-merge drill has run
-# here (AGENTS.md Gotchas); then auto-merge: false comes off.
+# here (AGENTS.md Gotchas); then the Hold job's AUTO_MERGE becomes "true".
+#
+# The Hold job runs first, because the shared rule has no per-image hold: an update of an
+# image in .github/dependabot-hold.txt never gets auto-merge, whatever its update type, and
+# gets the label `held`. It checks out the base commit, not the pull request's, so the hold
+# list and script it runs are the reviewed ones on main.
 #
 # The pin is the major tag v8, not v9.0.0: this repository's standard (v4, G3) accepts only a
 # major-tag pin, and v8 has the same workflow and merge script as v9.0.0 except the runner default.
@@ -18,13 +23,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  hold:
+    name: Hold
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Labels a held update. Dependabot's pull requests get a read-only token unless the
+      # workflow asks for more.
+      issues: write
+      pull-requests: write
+    outputs:
+      auto-merge: ${{ steps.decide.outputs.auto-merge }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
+        with:
+          github-token: ${{ github.token }}
+      - id: decide
+        env:
+          UPDATES_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          AUTO_MERGE: "false"
+        run: scripts/dependabot-hold.sh >> "$GITHUB_OUTPUT"
+      - name: Label a held update
+        if: steps.decide.outputs.held != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh label create held --force --color FBCA04 \
+            --description "A Dependabot update a person merges (.github/dependabot-hold.txt)"
+          gh api --method POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f 'labels[]=held' >/dev/null
+
   dependabot:
+    needs: hold
     permissions:
       contents: read
       pull-requests: read
     uses: lifekit-hq/.github/.github/workflows/dependabot-auto-merge.yml@v8
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
-      auto-merge: false
+      auto-merge: ${{ needs.hold.outputs.auto-merge == 'true' }}
     secrets:
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

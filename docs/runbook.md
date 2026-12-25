@@ -7,9 +7,10 @@ Operational guide. How to update, roll back, back up, and recover when things br
 ## Updating OpenClaw
 
 The OpenClaw version is the `FROM` tag in `compose/openclaw-gateway/Dockerfile`
-and nothing else. Dependabot does not bump it: its docker updater is off for
-this image, and `.github/dependabot.yml` keeps only the npm pins. A bump is a
-PR we make by hand, under the channel rules below.
+and nothing else. Dependabot does not bump it: its `docker` entry leaves
+`compose/openclaw-gateway` out, so only the npm pins there get Dependabot PRs
+("Updating images (Dependabot)"). A bump is a PR we make by hand, under the
+channel rules below.
 
 ### Channel
 
@@ -274,10 +275,11 @@ or stored secret and about 100 MiB of RAM.
   (`docker exec openclaw-searxng-1 wget -qO- http://127.0.0.1:8080/stats/errors`).
 - **Secret.** SearXNG refuses upstream's placeholder `secret_key`; the
   service's entrypoint generates a fresh one at every start, so none is stored.
-- **Upkeep.** Upstream publishes a dated image tag per build and Dependabot
-  does not track it: bump the tag by hand when a search engine starts failing
-  or every few months, and keep the README's OpenClaw services table in step.
-  A deploy recreates only `searxng` for a tag bump, and for an edit to its
+- **Upkeep.** Upstream publishes a dated image tag per build, and Dependabot
+  proposes the newest one past its 7-day wait with the `openclaw` project's other
+  minor and patch updates ("Updating images (Dependabot)"); the first tag of a new
+  year reads as a major, so it comes alone with the label `major`. Bump the tag by hand
+  sooner when a search engine starts failing. A deploy recreates only `searxng` for a tag bump, and for an edit to its
   settings, which its `lifekit.config-files` label declares
   (`recreate_on_config_change` in `scripts/lib/deploy-common.sh`).
 
@@ -5284,6 +5286,86 @@ little low. A call's launcher and its child count as two processes. To see
 which caller made a call, use `ps -o ppid=` on the `docker exec` process,
 which is on the host.
 
+## Updating images (Dependabot)
+
+Dependabot proposes image updates every Monday (`.github/dependabot.yml`): its
+`docker-compose` entry reads the `image:` tags of the compose projects, its `docker`
+entry the `FROM` lines of the Dockerfiles built here. It proposes Docker Hub images
+only, each tag 7 days after its push: Dependabot dates tags on Docker Hub alone, and
+would propose a release from any other registry on its first Monday. The rest:
+
+| Image | Bumped by |
+| --- | --- |
+| `ghcr.io/openclaw/openclaw` (the gateway's base) | a PR by hand, "Updating OpenClaw" |
+| `ghcr.io/browserless/chromium` | `.github/workflows/openclaw-browser-bump.yml`, "The browser container" |
+| `ghcr.io/logto-io/logto` | a PR by hand, "Upgrading Logto" |
+| `quay.io/oauth2-proxy/oauth2-proxy`, `ghcr.io/taylorwilsdon/google_workspace_mcp` | a PR by hand |
+| `*:local` (built here) | nothing: their base images are the `docker` entry's |
+
+Each directory's minor and patch updates come as one PR (`chore(deps): bump the
+minor-and-patch group ...`); the observability images in `compose/` share one. A
+major, or a minor of a 0.x image such as the OpenTelemetry collector (which comes
+alone), gets the label `major` and waits for a person. A Postgres major (Logto's and
+wger's databases, 17 to 18) is a data migration, not a tag bump: a new major's server
+does not open the old major's data directory, so merging its PR alone stops that
+database, and with Logto's, sign-in. Take one only with a `pg_upgrade` or a dump and
+restore into a new volume. The routine PRs wait for a
+person too until the auto-merge drill (AGENTS.md Gotchas), then merge themselves
+once green. Images are not built per PR: CI's Tests job runs the otel-collector,
+Prometheus and Grafana images at the tags the PR pins, and the deploy builds the
+rest after merge. Roll a bad update back by reverting its PR ("Rolling back the
+stack").
+
+### Updating held images
+
+`.github/dependabot-hold.txt` lists the images whose updates a person merges. Each
+comes as its own PR, and the Hold job of `.github/workflows/dependabot-auto-merge.yml`
+labels it `held` and never lets it merge itself, whatever its update type, before or
+after the drill.
+
+`wger/server` and `journeyapps/powersync-service` migrate their database on start,
+even on a minor update, and a migration that ran does not roll back with the tag. To
+take one:
+
+1. Read the release notes between the two tags.
+2. Take the database dump ("Workout manager (wger)", "Backup and restore").
+3. Merge; the deploy recreates the service. Check it: `GET /api/v2/version/` for
+   wger, `scripts/check-wger-powersync.py` for PowerSync.
+4. To roll back, revert the PR and restore the dump.
+
+`python` is the base of container-exporter, learn-mcp, memory-mcp and people-serve.
+Its tags name a minor (`3.12-alpine`), so each update is a Python version jump such as
+3.12 to 3.14. CI's Tests job runs on Python 3.12 and builds no image, so the deploy is
+the update's first build. To take one:
+
+1. Read the "What's New" page of each Python version it crosses, for removed modules.
+2. On the PR's branch, from the repository root, build the service under a scratch
+   tag, never its `:local` tag: the running service uses that one, and a
+   `docker compose up` before the next deploy would start the unmerged build. The
+   build installs its requirements on the new Python. The build contexts are the
+   compose files':
+
+   ```bash
+   docker build -t container-exporter:python-check compose/container-exporter
+   docker build -t learn-mcp:python-check --build-context skills=skills --build-context gate=compose/mcp-gate compose/learn-mcp
+   docker build -t memory-mcp:python-check --build-context gate=compose/mcp-gate compose/memory-mcp
+   docker build -t people-serve:python-check -f compose/people-serve/Dockerfile scripts
+   docker image rm <service>:python-check    # after step 3
+   ```
+
+3. Run its tests on the new Python, from the repository root, with the PR's new tag
+   and the service's tests (`compose/<service>/tests`, or `scripts/tests/test_people*.py`
+   for people-serve):
+   `docker run --rm -v "$PWD:/w:ro" -w /w python:<new tag> sh -c 'pip install -q -r requirements.txt && python -m pytest -q -p no:cacheprovider <tests>'`.
+4. Merge; the deploy rebuilds and recreates the service. Check its healthcheck
+   (`docker compose -f <compose file> ps <service>`).
+5. To roll back, revert the PR.
+
+To hold another image, add its Dependabot name (the image name without its registry
+host) to the hold file and to its directory group's `exclude-patterns` in
+`.github/dependabot.yml`. `scripts/tests/test_dependabot_images.py` fails while a held
+image is grouped or not proposed at all.
+
 ## Rolling back the stack
 
 If a deploy of anything else breaks something, revert on `main` and let CI
@@ -8423,11 +8505,12 @@ re-run (it updates in place).
 (tailnet only), header `Authorization: Token <token>`. `GET /api/v2/version/`
 needs no credentials and is the health probe.
 
-**Update.** Change the pinned tags in `compose/wger/docker-compose.yml` in a
-PR (wger first; read its release notes, minor bumps run migrations on start),
-take a database dump first (below), merge; the deploy recreates the project.
+**Update.** Dependabot proposes the images in `compose/wger/docker-compose.yml`.
+`wger/server` comes as its own PR that a person merges, since even its minor
+updates run migrations on start: read its release notes, take a database dump
+first (below), merge; the deploy recreates the project ("Updating held images").
 Roll back by reverting the tag; a migration that already ran needs the dump
-restored too.
+restored too. nginx, Postgres and Redis minor and patch updates come as one PR.
 
 **Backup and restore.** The Postgres database (accounts, routines, logged
 sets) goes off-box nightly with the other databases: `wger.dump.age`
@@ -8474,6 +8557,11 @@ recreates it when one changes, through its `lifekit.config-files` label). How it
   `docs/secrets.md`; a new value is a `bring` of `openssl rand -hex 32` into Infinitary Secrets,
   published with `--publish master --add WGER_POWERSYNC_STORAGE_PASSWORD`, see [`docs/secrets-runbook.md` "Replacing a value"](./secrets-runbook.md#replacing-a-value)). `check-wger-compose.py` fails the deploy while
   it is empty.
+
+**Update.** Dependabot proposes each new `journeyapps/powersync-service` tag as its
+own PR that a person merges, as for `wger/server` ("Updating held images"): the service
+migrates its storage in the `powersync` schema on start. Take the dump first, merge,
+then run the check under "Verify".
 
 **Bring up.** Merge to `main`; the CI deploy does it all, with the secret in the
 master file first (the deploy fails before `up` otherwise):

@@ -14,8 +14,8 @@ pre-1.0 (v0.x).
 pre-commit run --all-files                 # THE local gate: exactly what CI's lint job runs
 python3 -m venv .venv && .venv/bin/pip install --quiet -r requirements.txt
 .venv/bin/python -m pytest compose/container-exporter/tests compose/learn-mcp/tests compose/memory-mcp/tests scripts/quota-share/tests scripts/ops-report/tests scripts/tests   # the CI tests job
-(cd compose/notify-relay && node --test)   # notify-relay renderer + route tests (CI runs them in node:22-trixie-slim)
-(cd scripts/guard && node --test)          # guard hook + installer tests (same CI image)
+(cd compose/notify-relay && node --test)   # notify-relay renderer + route tests (CI runs them in the image its Dockerfile names)
+(cd scripts/guard && node --test)          # guard hook + installer tests (CI runs them in node:22-trixie-slim)
 bash scripts/check-doc-drift.sh            # README <-> compose service-count parity
 ```
 
@@ -98,7 +98,9 @@ No path holds a merge. Only a merge that runs a destructive migration waits for 
   the owner's click. A red pull request never merges without the owner's explicit
   waiver. Dependabot bumps wait for a person: a major or a 0.x minor gets the label `major`, and
   routine bumps stay with a person until the auto-merge drill has run here. The drill is one revert and
-  redeploy of a merged routine bump; after it, the caller `.github/workflows/dependabot-auto-merge.yml`
-  sets `auto-merge` to true, Allow auto-merge is turned on, and a patch or minor merges itself once the required checks pass (Pre-commit, Gitleaks, the three Tests jobs and Standard). Main's ruleset requires those checks by their exact names, so a rename of any of them updates the ruleset in the same change, or every pull request waits on a check that no longer reports.
+  redeploy of a merged routine bump; after it, the Hold job of the caller `.github/workflows/dependabot-auto-merge.yml`
+  sets `AUTO_MERGE` to true, Allow auto-merge is turned on, and a patch or minor merges itself once the required checks pass (Pre-commit, Gitleaks, the three Tests jobs and Standard). Main's ruleset requires those checks by their exact names, so a rename of any of them updates the ruleset in the same change, or every pull request waits on a check that no longer reports.
+  Dependabot proposes Docker Hub images only. An update of an image in `.github/dependabot-hold.txt` (wger and PowerSync
+  migrate their database on start; a Python base update is a Python version jump CI does not test) never merges itself: the Hold job labels it `held` (runbook "Updating held images").
 - Personal-AI discussions touch personal data. Treat details others share in issues with discretion,
   and keep names, IDs, schedules and account details out of the repo: skills are `{{ user.* }}` templated.

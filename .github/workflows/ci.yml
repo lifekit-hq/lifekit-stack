@@ -133,13 +133,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # notify-relay's renderer + route tests (node:test, no deps), run in the
-      # image the relay itself is built from; --network none proves nothing
-      # reaches Telegram.
+      # image the relay itself is built from, read from its Dockerfile's last
+      # FROM, so a Dependabot bump of that base runs the tests in the new one;
+      # --network none proves nothing reaches Telegram.
       - name: Run notify-relay tests
         run: |
+          set -euo pipefail
+          image="$(awk 'toupper($1) == "FROM" { image = $2 } END { print image }' compose/notify-relay/Dockerfile)"
           docker run --rm --network none \
             -v "$GITHUB_WORKSPACE/compose/notify-relay:/app:ro" -w /app \
-            node:22-trixie-slim node --test
+            "${image:?no FROM line in compose/notify-relay/Dockerfile}" node --test
 
   guard-tests:
     name: Tests (guard hook)
