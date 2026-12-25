@@ -37,10 +37,11 @@ import sys
 from pathlib import Path
 
 import yaml
+from changed_rows import changed_rows
 from prompt_rules import prompt_findings
 from trigger_tools import trigger_exec_refusal, trigger_tool_gaps
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(os.environ.get("CRON_REPO") or Path(__file__).resolve().parents[2])
 MANIFEST = Path(os.environ.get("CRON_MANIFEST") or REPO / "scripts/cron/manifest.yaml")
 DECLARER = "scripts/cron/manifest.yaml"
 CONTAINER_STATE = "/home/node/.openclaw"
@@ -905,7 +906,8 @@ def cmd_check(manifest: dict) -> int:
     return print_table(lines)
 
 
-def cmd_apply(manifest: dict) -> int:
+def cmd_apply(manifest: dict, since: str | None = None) -> int:
+    only, model_moved = changed_rows(manifest, since)
     gw = gateway_id()
     rows = live_rows(gw)
     ctx = context(rows, needs_owner(manifest))
@@ -913,6 +915,8 @@ def cmd_apply(manifest: dict) -> int:
     declared = {j["name"]: j for j in manifest["jobs"]}
     for job in manifest["jobs"]:
         name, res = job["name"], results[job["name"]]
+        if only is not None and name not in only:
+            continue
         install_gate_files(job)
         if res["state"] in ("ok", "error"):
             continue
@@ -957,7 +961,7 @@ def cmd_apply(manifest: dict) -> int:
     for name, state, detail, row in rule_findings(
         rows, manifest["rules"], declared, ctx
     ):
-        if state == "drift" and "rule cron_model_agents" in detail:
+        if model_moved and state == "drift" and "rule cron_model_agents" in detail:
             run_cli(gw, "cron", "edit", row["id"], "--model", ctx["model"])
             print(f"edited {name}: model (rule cron_model_agents)")
     print("--- check after apply")
@@ -968,10 +972,18 @@ def cmd_apply(manifest: dict) -> int:
 
 def main(argv: list[str]) -> int:
     modes = {"--check": cmd_check, "apply": cmd_apply, "--list": cmd_list}
+    since = None
+    if len(argv) == 3 and argv[:2] == ["apply", "--since"]:
+        since, argv = argv[2], argv[:1]
     if len(argv) != 1 or argv[0] not in modes:
-        print("usage: reconcile.py --check | apply | --list", file=sys.stderr)
+        print(
+            "usage: reconcile.py --check | apply [--since REV] | --list",
+            file=sys.stderr,
+        )
         return 2
     try:
+        if since:
+            return cmd_apply(load_manifest(), since)
         return modes[argv[0]](load_manifest())
     except BadManifest as e:
         print(f"manifest: {e}", file=sys.stderr)
