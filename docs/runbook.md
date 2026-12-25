@@ -6513,258 +6513,82 @@ it is meant for the fresh box `bootstrap-vps.sh` sets up.
 
 ## Guard hook (production and secret files)
 
-`scripts/guard/lifekit-guard.mjs` (with `lifekit-guard-shell.mjs` and `lifekit-guard-judge.mjs` beside it, each under the 1,000-line cap) is a Claude Code `PreToolUse` hook. Before a crewmate
-deletes production data, changes the host outside a deploy or reads a secret file, it
-answers `ask`, so Infinitary raises a consent card for that exact call. It never answers
-`deny` or exits 2. A read-only command prints nothing and runs with no card.
+`scripts/guard/lifekit-guard.mjs` is one file of at most 300 lines, with no dependency beyond node. It is a
+Claude Code `PreToolUse` hook that Infinitary runs before each crew command and each `Read`, `Edit`, `Write`
+and `Grep`. Before a crewmate does one of the things below it answers `ask`, so Infinitary raises a consent
+card for that exact call. It never answers `deny` or exits 2, and a call it cannot read is held, not passed.
+**The hook is frozen.** A change needs a real command that did harm or was wrongly held; a gap found by
+reading the code is not enough. Its one test file replays the 75 holds of Dec 17 to Dec 24 it was drawn from
+(`holds-dec17-24.json`: 31 real, which must ask, and 44 false, which must not) and one plain form per rule.
 
-It asks on:
+**What it asks on**, when the words are typed plainly in the command:
 
-- **Data deletion:** `docker volume rm|prune` outside the cache volumes
-  (`devclaw-toolchains-*`, `*nuget*`, `*pnpm-store*`), `docker system prune --volumes`,
-  `docker compose down -v`, and `rm -r`, `mv`, `truncate`, `shred`, `find -delete` or `-exec rm`, `tee` or a
-  `>` redirect under `/var/lib/docker/volumes`, `/var/lib/lifekit`, `/srv/openclaw`,
-  `/srv/memory`, `/srv/google-workspace-mcp`, `/srv/google-workspace-mcp-fleet` and
-  `/srv/finance-sentry/backups`.
-- **Host change:** `docker stop|restart|rm|kill` and `docker compose up|down|stop|restart|rm`
-  (unless the container or project is a throwaway: `devclaw-*`, `nm-*`, `tmp-*`, `*-scratch*`,
-  `*-rehearsal*`, `*-test-*`, or the daemon is another unix socket than `/var/run/docker.sock`
-  and `/run/docker.sock`), `systemctl stop|restart|disable|mask|kill|isolate|rescue|emergency|
-  suspend|hibernate`, `reboot`, `shutdown`, `mkfs`, `dd of=/dev/...`, `tailscale serve`,
-  `funnel`, `down`, `logout`, `up` and `set`, and a shell through `sudo -i` or `-s` (`--login`,
-  `--shell`). `docker compose up` asks because `compose/docker-compose.yml` has no `name:`: from
-  any checkout it recreates the production project. A `docker exec` that prints the container's
-  environment asks too: `printenv`, or `env` with no command after its options and `NAME=value`
-  words, run directly or in a shell's `-c` script.
-- **Secret read:** reading, copying or decoding `/srv/lifekit-secrets`, `~/.config/sops`,
-  `~/.ssh` (not `*.pub`, `known_hosts`), `~/.config/lifekit`, `~/.claude/.credentials.json`,
-  `/etc/shadow`, `/etc/gshadow`, `/root/.ssh`, `/proc/*/environ`, `/srv/openclaw/secret-key`,
-  `/srv/dashboard/.env*`, `/srv/devclaw/.env*` and `secrets.env`, the Google Workspace
-  `credentials` folders, `~/.claude-infinitary-*/.credentials.json`, and other accounts'
-  `/home/*/.ssh` and `/home/*/.claude/.credentials.json`; `sops -d` of the stack's
-  `secrets/` files; the `Read` and `Grep` tools on those paths; a recursive `tar`, `rsync`,
-  `rg` or `grep -r` of a directory that holds one. Also under `sudo`, and `sudoedit` or
-  `sudo -e` (`--edit`) of one of those paths, which opens it as root in the caller's editor.
+- **Deleting data:** `rm`, `rmdir`, `shred`, `unlink`, `truncate`, `find -delete` or `find -exec rm` under
+  `/var/lib/lifekit`, `/srv/openclaw`, `/srv/memory`, `/srv/google-workspace-mcp`,
+  `/srv/google-workspace-mcp-fleet`, `/srv/finance-sentry/backups` or `/var/lib/docker/volumes`;
+  `docker volume rm|prune`, every docker `prune`, `docker compose down` with `-v` or `--volumes`;
+  `mkfs`, `wipefs`, `blkdiscard`, `dd` to a `/dev/` device.
+- **The host and Tailscale:** `reboot`, `poweroff`, `halt`, `shutdown` and the like; `stop`, `restart`,
+  `disable`, `mask` or `kill` of the Docker daemon, containerd, tailscaled or sshd; `tailscale serve`,
+  `funnel`, `up`, `down`, `logout`, `set` (not `status` or `help`).
+- **Secrets:** a command that names, or a `Read`, `Edit`, `Write` or `Grep` call on, the secrets folder of
+  the stack, `~/.ssh` (not `*.pub` or `known_hosts`), `~/.config/sops`, `~/.config/lifekit`, `~/.config/gh`,
+  `~/.npmrc`, `~/.git-credentials`, a Claude `.credentials.json`, the system password hashes, a process's
+  environment file, and the stack's key, `.env` and Google Workspace `credentials` paths (the list is `SECRET`
+  in the script); a recursive `tar`, `rsync`, `zip`, `rg`, `scp`, `grep -r` or `cp -r` of a folder
+  holding one; `docker exec` or `run` of a bare `env` or `printenv`.
+- **WSL:** every `wsl` and `wsl.exe` call unless the call runs `crew-wsl` (below). This stays until the gh
+  token that crew npm runs get in WSL is fixed at its source.
 
-The hook does not judge whether code being installed or deployed is merged; it cannot tell
-from the command text. Running a deploy or install script is itself a root step, and under
-the standing direction on sudo and root steps it waits for the captain's yes, with or
-without a `sudo` prefix. Nothing mechanical stops it; that yes is where an install of
-unmerged code is stopped.
+**What it reads.** The words of a command, the string after `sh -c` or `eval`, `NAME=value` words on the same
+line, `~` and `cd`, `sudo` and the other wrappers (`env`, `timeout`, `nice`, `xargs` and so on), and
+a heredoc fed to a shell. **What it does not read:** interpreter text (`python3 -c`, `node -e`), a script
+file, a variable built from pieces, an encoded payload, docker's state, or a command run from a
+file or another program. So it does not know which container is throwaway: `docker stop`, `restart`, `rm`
+of one container and `docker compose up` run with no card. It does not ask on `sops -d` (the key it needs
+is a secret path and asks on its own when typed), on `mv` out of a data root, on a `>` redirect that
+empties a data file, or on `sudo -e` of a secret path. Each of those was a choice, not an oversight: the
+hook asks on what did harm in the record, and the record has none of them.
 
-Commands are split the way the shell splits them: `bash -c`, `eval`, `$(...)`, heredocs and
-here-strings fed to a shell, and the commands an inline `python3 -c` or `node -e` script
-visibly runs. A heredoc or here-string fed to `python3`, `node`, `perl`, `ruby` or `php` with no
-script option is read as that inline script, so `python3 <<< 'import os; os.system("sudo reboot")'`
-asks as the same script after `-c` does. In such a script each string literal is read as a command line of its own, since
-`os.system` or a variable can run it. The one exception is a literal that a read-only call only
-compares text against: either side of `in` or `not in` (a list, tuple or set after it included),
-either side of `==`, `!=`, `===`, `!==` or Perl's `eq` and `ne`, and the argument of a test that
-answers a bool or a count (Python's `startswith`, `endswith` and `count`, Node's `includes`,
-`startsWith` and `has`, Ruby's `include?` and `start_with?`, PHP's `str_contains` and `in_array`;
-the full lists are `TEST_CALLS` in the script). A call that answers a match or a position
-(`re.search`, `find`, `indexOf`, `match`, `strpos`, `preg_match`, Perl's `index` and `=~`) is not
-a comparison, since the script can cut the command it found out of the line, and neither is a
-loop's source (`for c in [...]`). A call is read-only when its script starts no process, evaluates
-no code, reaches no name chosen at run time (`getattr`, `__import__`, `send`), writes no file and
-imports only modules on a short list, with none of the options that read other code or edit files
-(`python3 -m` or `-i`, `perl -i` or `-I`, `node -r`). It must also stand first on its command
-line, beside commands that only print (`head`, `sort`, `uniq`, `grep`, `jq`), with no `$(...)`,
-wrapper, `NAME=value` word or redirect to a file. The lists are `READ_ONLY` and `PRINT_ONLY` in
-the script. A script that can launch could run the line it narrowed down, and output fed to `sh`
-runs too. So `"tailscale serve" in l` in a log filter runs with no card, while
-`cmd = "sudo reboot"; os.system(cmd)`, `os.system(re.search("sudo reboot", t).group())`,
-`c == "sudo reboot" and os.system(c)` and a filter whose output goes to `| sh` ask, and so does one
-that writes `> run.sh` unless it is launch-free (below). The whole script, comments included, is
-still read for the secret paths it names, and backticks and Perl's `qx` run unless the call is
-launch-free. String literals in a row are read as one command line only where they form an argument
-list: a list or tuple literal, the arguments of a call that starts a process (`subprocess.run`,
-`os.execvp`, `create_subprocess_exec`, `spawnSync`, `execFile`, `system`, `exec`, a pipe `open`,
-Ruby's `Open3`, PHP's `proc_open`), or Perl's and Ruby's `system "docker", "volume", "rm", "x"`. So
-`["sudo", "systemctl", "restart", "docker"]` asks, also when a variable holds it, while
-`print("tailscale", "serve")` and a log filter with `'tailscale' in l and 'serve' in l` run with no
-card. One reading still asks on a read-only script: a held command line or list of held words that
-the script prints or keeps in a variable without comparing against it (`print("sudo reboot")`,
-`words = ["tailscale", "serve"]`), since only a comparison is left unread, unless the call is
-launch-free. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of the
-interpreters are read from each tool's own option table, long forms and clusters included, so
-`sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. A
-shell's options are read as bash, dash and busybox `sh` read them: every word that starts with `-`
-or `+` up to a `-` or `--`, with `-o` (and bash's `-O`) taking the next word. So `-c`'s script is
-its first word after them, and `bash -c -e 'sudo reboot'`, `sh -c -- 'docker volume rm x'` and
-`bash -c -o pipefail 'sudo reboot'` ask as `bash -c 'sudo reboot'` does. The lists are the `POLICY`
-object at the top of the script.
+**It stops mistakes, not a determined agent.** The crewmate account has passwordless sudo and the hook
+reads only the command text. A crewmate that means to get around it can. The consent card guards against
+the careless `docker volume rm` or the `cat` of a key file, which is what the fleet's own logs show. A
+hook that grew to close every such gap went from 634 to 1,857 lines and caught no extra real command, which
+is why this one is short and frozen. Built-in alternatives and `destructive_command_guard` v0.18.1 were
+checked and left out (a model review per command costs tokens each time, the sandbox cannot run docker,
+and that tool judges `Bash` calls only and keeps no secret list).
 
-**The crew's own work runs with no card.** Three kinds of call that the lists above would hold are
-the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.json` in
-`scripts/guard` has the 75 holds of one week they were drawn from, 44 of them false):
-
-- *A container the task started.* `docker stop|restart|kill|rm` of a name or id that the same
-  command created (`--name x`, `cid=$(docker run ...)`, until the variable is set again), that the
-  local daemon has no record of, or that has no restart policy and is no compose service. Every
-  production container runs under compose with a restart policy. A compose service counts only when its
-  project folder is in the task's temp folder, its files are readable, and the project name (`-p`,
-  `COMPOSE_PROJECT_NAME` in the line or `.env`, the file's `name:`, then the folder name, each cleaned
-  the way compose cleans it) is not one a production container runs under. `COMPOSE_FILE`, `--env-file`
-  and a name holding `$` are unknown and ask. `up`, `create` and `run` of such a project also ask unless
-  `docker compose config --format json` (read only, every profile on, given the compose and `.env` text the
-  hook judged and a stand-in path for each variable set from a value it could not read) shows every bind source, device
-  and secret or config file inside the task's folders, no existing volume (external, named other than
-  compose names it, or with a driver), no `volumes_from`, no build whose context, extra context or
-  Dockerfile is outside them or forwards ssh, and a project name no production container runs under.
-  An error from compose is unknown. A file with `env_file`, `include`, `extends`, flow style, a quoted
-  key, an anchor or a block scalar asks before compose is called. A list
-  fed to `xargs` is judged by what it holds: the hook runs the `docker ps` again and passes the lines
-  through the stages (the real `grep` with no file or folder option, `awk '{print $N}'`, `sort` and
-  `uniq` with no option, `head` and `tail` with only a line count; any other stage asks), and every word
-  left must be a container of the task's own. The daemon is asked only for the local `docker`;
-  a remote one (`-H`, `--context`, `DOCKER_HOST` or `DOCKER_CONTEXT` in the line, exported, or before
-  a `bash -c`) and `podman` follow the production rules. A detached `docker run` and `docker create`
-  print the id a variable then holds; an attached run prints text and does not count. A daemon that does not answer reads as "not known" and asks. Containers of another task that
-  were started the same way are not told apart from the calling task's own.
-- *An edit inside the task's own folders.* A Python or Node script that starts no process, evaluates
-  no code and names no path outside the task's working copy, its temp folder and `/tmp`, run from one of
-  those folders and printing only to the terminal, is not read for commands: the new text of a
-  README or a test is text it writes. A `sops` call whose key sources are all under the task's folders
-  (`HOME` always, and `XDG_CONFIG_HOME` and `SOPS_AGE_KEY_FILE` when set; assignments before a `bash -c` count, but nothing set before `sudo` does, and a `sops` under `sudo` always asks; `SOPS_AGE_KEY_CMD` and the SSH key variables never do) decodes a throwaway file. A command that
-  writes a stand-in into a folder of the task, makes it executable and puts that folder first on
-  `PATH` runs the stand-in, unless `sudo`, `env` or another wrapper sits before the name; `sudo` also hides a `PATH`, `HOME` or `COMPOSE_*` set before it from the script or command it runs. `export`, `declare` and
-  `readonly` only name a path. `HOME=` and other plain variables set in the command line are read when a
-  later word uses them.
-- *A grep or a help read.* The pattern of `grep`, `egrep`, `fgrep` and `rg` is text, not a file
-  (`-f` still names one). `--help` on `tailscale`, `systemctl` and the docker verbs reads help.
-
-The words a script gets as its own arguments are read as well. A shell's `-c` script gets the
-words after it as `$0`, `$1`, ... (and `-s` the words after its options as `$1`, ...): the hook puts them
-in place of the script's positional parameters and reads the result as if typed, so
-`bash -c '"$@"' _ sudo systemctl restart docker`, `sh -c 'eval "$1"' _ 'docker volume rm x'` and
-`sh -c 'rm -rf "$1"' _ /srv/memory/vault` ask, while `sh -c 'echo "$1"' _ 'sudo reboot'` runs
-with no card, as `echo 'sudo reboot'` does. The script as written is still read too, so a
-parameter where a name must be known (`docker volume rm "$1"`) asks whatever it holds. A
-`shift` or a `${@:2}` slice is followed up to eight places. An inline `python3 -c`, `node -e`,
-`perl -e`, `ruby -e` or `php -r` script, or one read from stdin after `-`, cannot be followed
-that way. So unless the call is read-only (above) or launch-free (below), each of its argument words
-is read as a command line, as is the value of an option word (`--cmd=...`), and the words from each
-of the first eight to the end are read as one command.
-`python3 -c 'import os, sys; os.system(sys.argv[1])' 'sudo reboot'`, `subprocess.run(sys.argv[1:])`
-with `sudo systemctl restart docker` and `perl -e 'system @ARGV' sudo reboot` ask, while the same
-calls with `ls -la` run with no card. A read-only call can only print its arguments, so
-`python3 -c 'import sys; print(sys.argv[1])' 'sudo reboot'` runs with no card. Every word an
-interpreter or a shell script file gets, other than the inline script's own text, is read for secret
-paths as any command's words are, so `python3 x.py ~/.ssh/id_ed25519` and
-`perl -ne 'print' ~/.ssh/id_ed25519` ask as `cat ~/.ssh/id_ed25519` does. Not followed: `getopts`,
-`${!n}`, an `eval` of an escaped `\$1`, and quotes inside a `$(...)` in the script.
-
-A `python3` call that can start no process is launch-free: none of its literals, backticks or
-argument words is read as a command, whatever text it prints or writes. So a heredoc that rewrites
-`docs/runbook.md` with `str.replace` and `write_text` runs with no card when the new text names
-`sudo systemctl restart docker`, while the same edit followed by `os.system(...)` asks. The script's
-code, read with its string literals and comments blanked, must name no launcher, no way to evaluate
-code and no name looked up at run time (`subprocess`, `os.system`, `exec`, `eval`, `compile`,
-`getattr`, `__import__`, `importlib`, a frame's `f_builtins`), and may import only the read-only
-modules plus `shutil`, `tempfile` and `io`; `typing` and `functools` are out, since they evaluate a
-string annotation as code. The call must stand first on its command line with only the options a
-read-only call may use, and no pipe on the line may hand output to a command that is not print-only,
-nor `>(...)` take it. Since it may write anywhere, a script run in a production data root, handed a
-path under one or naming one in a one-word string (`open("/srv/openclaw/x", "w")`) is read as
-before, so a held command it writes there still asks; prose that only mentions such a path opens
-nothing. The edit rule above, for a call inside the task's own folders, is checked first. The hook
-must also see the text Python runs: a quoted heredoc (`<<'PY'`), an unquoted one with no `$`,
-backtick or backslash, or a `-c` word or here-string the shell expands nothing in, with f-string
-braces that balance, a UTF-8 coding line and no non-ASCII character outside strings (Python reads
-`os.ｓｙｓｔｅｍ` as `os.system`). Node, Perl, Ruby and PHP have no launch-free reading: in Node,
-`x["constr" + "uctor"]` reaches any launcher by a name built at run time. A file such a script
-writes and a later command on the same line runs is the limit `cat > run.sh <<'EOF'` followed by
-`bash run.sh` already has. The lists are `launches` and `freeModules` in `READ_ONLY`.
-
-**It stops mistakes, not a determined agent.** The crewmate account has passwordless sudo and
-the hook reads only the command text. A script it writes to disk and runs, a variable built
-from pieces, an encoded payload, an abbreviated long option (`sudo --sh`) or a tool the hook
-does not match walks past it. A crewmate that means to get around it can. The consent card
-guards against the careless `docker volume rm` or the `cat` of a key file, which is what the
-fleet's own logs show.
-
-**Why a script, not destructive_command_guard.** It was evaluated first
-(github.com/Dicklesworthstone/destructive_command_guard, v0.18.1). It can answer `ask` per
-rule and has a Windows build, but it judges `Bash` calls only, so the `Read` and `Grep` tools
-on `~/.ssh` stay open; it keeps no list of secret paths or data roots, so each would be a
-hand-written regex in a custom pack; it has no `~`, `$HOME` or `cd` tracking; and it is a
-compiled binary to install and keep current on two computers, one of them behind cmd.exe.
-fleet-policy's own P2 hook (`~/.claude/settings.json`, `fleet-policy hook p2`) covered most of
-this scope until this stack retired it, so it was the first thing to reuse; it was not reused
-because it was a 9,000-line Python tool in another project that the plan retired, and it ran
-only under the first mate's own home. The script is three dependency-free files in this repo that do all three.
-
-**Install on lifekit-vps** (as the `denys` account, from a checkout of this repo):
+**Install** (as the account that runs crew work; from a checkout of this repo):
 
 ```bash
 node scripts/guard/install.mjs --check   # reports; exit 1 when something is missing or executable
-node scripts/guard/install.mjs           # copies the hook's three files (mode 0644), adds one PreToolUse entry
+node scripts/guard/install.mjs           # copies the hook (mode 0644), adds one PreToolUse entry, removes the old modules
 ```
 
-The installer reads `~/.claude/settings.json`, adds the entry only when absent (it turns the single-file entry of an earlier install into the three-file one in place, not a second entry), keeps every
-other key, and writes a `.bak-lifekit-guard` copy first. Read-merge-write keeps edits made
-before it runs; an edit made by another tool between its read and its write is lost, and the
-backup is how to recover it. Another tool that rewrites the file must keep the
-`lifekit-guard` entry; `node scripts/guard/install.mjs --check` tells.
+The installer reads `~/.claude/settings.json`, adds the entry (and turns the earlier three-file entry into
+this one in place, not a second entry), keeps every other key, and writes a `.bak-lifekit-guard` copy first.
+A plain `claude` session started by that account runs the hook at once. Infinitary's own sessions load no
+settings file: there it runs for crewmates only after the captain turns it on (Settings, General, Hooks,
+Turn on for the `lifekit-guard` row), and the row asks again after any change to the hook's command or file.
+**Remove it:** delete the `PreToolUse` group whose command starts `node ~/.claude/hooks/lifekit-guard.mjs`
+from `~/.claude/settings.json`, delete `~/.claude/hooks/lifekit-guard.mjs`, and turn the row off.
 
-**It is live as soon as the installer writes it.** A plain `claude` session
-started as the `denys` account loads `~/.claude/settings.json` and runs the hook with no
-Infinitary step. Infinitary's own sessions load no settings file. In Infinitary it runs for crewmates only after
-the captain turns it on: Settings, General, Hooks, Turn on for the `lifekit-guard` row. Turning
-it on keeps a copy, which then runs; re-run the installer after a change to the hook and
-turn it on again.
+**The PC.** Infinitary runs a hook on the computer that runs the crewmate, through `cmd.exe` on Windows. The
+command is `node ~/.claude/hooks/lifekit-guard.mjs`: node is the only program it needs, and it reads home
+from `os.homedir()` and folds Windows paths to forward slashes. Infinitary keeps a copy of the file in a
+folder of its own and runs that copy by absolute path; the copy guards under whatever name it has. One Turn on
+carries the hook to every computer that runs crew work. The set's fingerprint includes the executable bit,
+which Windows lacks, so the installer writes the hook 0644 and clears an executable bit an earlier install
+left (`--check` reports it). Windows swaps the folder Infinitary keeps the hook in (issue 2693), so when
+the hook changes, re-point the PC's hook folder in the same step as the one Turn on, or its crew calls
+stop. A PC task that still runs after turning it on, and one held call, are the proof.
 
-**Remove it.** Delete the `PreToolUse` group whose command starts
-`node ~/.claude/hooks/lifekit-guard.mjs` from `~/.claude/settings.json` (the
-`.bak-lifekit-guard` copy holds the file as it was before the install), delete the three
-`~/.claude/hooks/lifekit-guard*.mjs` files, and turn the row off in Settings, General, Hooks.
+**WSL on the PC (the captain's own logins).** The WSL Ubuntu on a PC can hold the captain's `gh` login, Git
+Credential Manager, an npm user config with a token, and a `~/.local/bin/npm` shim that exports
+`gh auth token` as `NODE_AUTH_TOKEN`. The hook asks for every `wsl` and `wsl.exe` call except one whose
+program is `crew-wsl`, in any folder. Words filled in by the calling shell before `crew-wsl` starts are not
+read, so keep a `crew-wsl` call's command written out.
 
-**When the hook itself breaks** (an exception, unreadable input) it lets the call run and exits
-1 with `lifekit-guard: NOT GUARDING this call: ...`, which the crewmate reads. Fix the hook
-when that line shows.
-
-**The PC.** Infinitary runs a hook on the computer that runs the crewmate, through
-`cmd.exe` on Windows, and a hook that cannot start stops every call there. The command is
-`node ~/.claude/hooks/lifekit-guard.mjs ~/.claude/hooks/lifekit-guard-shell.mjs ~/.claude/hooks/lifekit-guard-judge.mjs`:
-node is the only program it needs, the files name no shell syntax and read home from `os.homedir()`.
-Infinitary keeps a copy of each file the command names, each in a folder of its own, and puts those
-paths in the command, so the hook finds its two modules by name among its arguments, not by a
-relative import. A module missing from the command or failing to load makes the hook answer ask on every
-call, naming the module, rather than letting calls pass. Infinitary has no per-computer
-switch: one Turn on in Settings, General, Hooks carries the hook to every computer that runs
-crew work, so check `where node` on the PC before anyone turns it on at all.
-The `~` in the command never reaches `cmd.exe`: Infinitary runs the kept copy's absolute path
-in its place. The PC runs that copy from the set Infinitary sends it. The set's fingerprint
-includes each file's executable bit, and Windows keeps none. An executable hook file makes the PC
-refuse the whole set, so every call the hook covers stops there with its copy missing. The
-installer therefore writes the hook 0644 and clears an executable bit an earlier install left;
-`--check` reports such a file as `executable`. After that change, turn the row on again, since the
-mode is part of what it approved. The home's journal (`journalctl --user | grep 'could not send
-the personal instructions'`) names a set the PC refused. A PC task that
-still runs after turning it on is the proof.
-On Windows the secret-read, `wsl.exe` and remote-daemon docker rules apply: production data
-and units are on the VPS, not on the PC.
-
-**WSL on the PC (the captain's own logins).** The WSL Ubuntu on a PC can hold the captain's
-`gh` login, Git Credential Manager, an npm user config with a token, and a `~/.local/bin/npm`
-shim that exports `gh auth token` as `NODE_AUTH_TOKEN` (an earlier shim did so whenever the variable
-was unset, and sent that token to the GitHub Packages registry in one crew run; the one from this repo
-does so only outside an Infinitary task, below). The hook asks for every `wsl.exe` call
-(`wsl`, with `-d`, `-u`, `--cd`, `-e`, `--` and the like) except two kinds: listing and version
-flags (`-l`, `--list`, `-v`, `--status`, `--version`, `--help`), and a call whose program is
-`crew-wsl`, in any folder, with every word of its command written out. A `crew-wsl` call still
-asks when one of its words is filled in before `crew-wsl` starts: by the calling shell
-(`$(gh auth token)`, backticks, `$GH_TOKEN`, or words `xargs` adds), which would hand the command a
-login the caller holds, or, without `-e` (or `--shell-type none`), by WSL's default shell, which reads
-`$`, backticks, `;`, `|`, `&`, `<`, `>` and parentheses in the WSL environment that holds the logins.
-The other ways into the same WSL ask the same way: `wsl.exe` in any letter case (`WSL.exe`, `Wsl`),
-`wslg.exe`, System32's `bash.exe` (`/c/Windows/System32/bash.exe`, which hands every word to WSL's
-bash; a `bash` found on PATH is Git Bash's own), and a distro launcher (`ubuntu.exe`, `ubuntu2404.exe`,
-`debian.exe`, `kali.exe`, `opensuse-*`, `sles-*`, `oraclelinux*`, `almalinux*`, `fedoraremix.exe`,
-`pengwin*`). Through `bash.exe` or a launcher's `run` or `-c`, WSL's default shell always reads the
-words, so only a `crew-wsl` call with none of those characters runs without a card; a launcher also drops
-its words' quotes, so its `crew-wsl` path may hold no space.
 `crew-wsl` is `scripts/guard/crew-wsl.sh`: it runs the command in an empty
 environment with a PATH of the newest nvm node (or `--node v22.24.0`) plus `/usr/local/bin:/usr/bin:/bin`,
 so neither `~/.local/bin` nor the Windows PATH is reachable, and with an empty `gh` config
@@ -6779,13 +6603,10 @@ MSYS_NO_PATHCONV=1 wsl.exe -e /home/<wsl-user>/.local/share/lifekit-crew/crew-ws
 ```
 
 The first command is itself a `wsl.exe` call, so it asks once; re-run it after a change to the
-script. Limits: the hook reads command text, so `cmd /c wsl`, a PowerShell call, `\wsl$` paths,
-a script that calls `wsl.exe`, a distro launcher named outside that list, or a copy of `wsl.exe` under
-another name walk past it, and a program installed under the name `crew-wsl` is trusted. What
-reaches `crew-wsl`'s command through its standard input (a pipe, a redirect or a heredoc), a Windows
-variable shared through `WSLENV`, or a file written in one call and read in WSL in the next is not
-read. WSL's git cannot read a crew worktree's `.git` (it names a Windows path), so
-git work stays on Windows.
+script. The hook reads command text only, so another way into WSL (`cmd /c wsl`, a PowerShell call, a
+script that calls `wsl.exe`, a copy of `wsl.exe` under another name) walks past it, and a program
+installed under the name `crew-wsl` is trusted. WSL's git cannot read a crew worktree's `.git` (it names a
+Windows path), so git work stays on Windows.
 
 **A task that runs inside the PC's WSL.** The `wsl.exe` rule reads only calls made from Windows. A
 task Infinitary places in WSL itself calls `npm` directly, under the same account and logins, so the
