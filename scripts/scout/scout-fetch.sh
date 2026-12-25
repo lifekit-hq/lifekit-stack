@@ -4,8 +4,8 @@
 # Runs feed2exec over the feed list of every vault lens page with `scout: on`,
 # keeps only items it has not seen before and writes them to a candidates file.
 # It sends no note for items. Its only notes are alerts, to the Infinitary Inbox
-# through kit-relay as sender `scout`: a lens skipped as broken, and a failed
-# copy of the candidates. A normal run sends nothing. See scripts/scout/README.md.
+# through kit-relay as sender `scout`: a lens skipped as broken, a feed with no
+# new item for QUIET_DAYS days, and a failed copy of the candidates. A normal run sends nothing. See scripts/scout/README.md.
 #
 # The last SHARE_DAYS days of candidates are also copied to SCOUT_SHARE_DIR,
 # which the OpenClaw gateway mounts; Kit's Monday ai-brief and the weekly
@@ -46,6 +46,7 @@ TODAY="${SCOUT_DATE:-$(date -u +%F)}"
 LENS_CAP=60  # the rest go to candidates/<date>.overflow
 SHARE="${SCOUT_SHARE_DIR:-/var/lib/lifekit/state/scout-candidates}"
 SHARE_DAYS=14
+QUIET_DAYS=14  # a feed with no new item this long, from its first day, is reported
 RELAY="${SCOUT_RELAY:-/usr/local/libexec/kit-relay}"
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 CAND="$STATE/candidates"
@@ -53,7 +54,7 @@ CAND="$STATE/candidates"
 command -v "$FEED2EXEC" >/dev/null 2>&1 || { echo "scout-fetch: $FEED2EXEC not found (run scripts/scout/install-scout.sh)" >&2; exit 2; }
 [[ -d "$LENS_DIR" ]] || { echo "scout-fetch: no lens directory $LENS_DIR; nothing to do" >&2; exit 0; }
 
-mkdir -p "$STATE/db" "$STATE/broken" "$CAND"
+mkdir -p "$STATE/db" "$STATE/broken" "$STATE/feeds" "$CAND"
 exec 9>"$STATE/lock"
 flock -n 9 || { echo "scout-fetch: another run holds the lock" >&2; exit 0; }
 WORK="$(mktemp -d)"
@@ -114,6 +115,24 @@ report_broken() {  # <lens> <reason> - once per breakage, on the transition
   fi
 }
 
+# A feed that yields nothing is not a failed run, so nothing else would tell:
+# each feed's last new-item day is kept in $STATE/feeds/<lens>.tsv, and one that
+# has given none for QUIET_DAYS days (counted from its added day) is reported
+# once per quiet streak; a new item clears it.
+report_quiet() {  # <lens> <had-db 0|1>; stdin: the run's scout_echo lines
+  local lens="$1" legacy="$2" feed since id
+  ((CATCHUP)) && return
+  python3 "$HERE/scout_order.py" quiet "$WORK/$lens.ini" "$STATE/feeds/$lens.tsv" "$TODAY" "$QUIET_DAYS" "$CAND" "$legacy" \
+    >"$WORK/$lens.quiet" || { echo "scout-fetch: cannot update the feed state of lens $lens" >&2; return; }
+  while IFS=$'\t' read -r feed since; do
+    id="scout-quiet-$lens-$feed-$TODAY"
+    id="${id//[^A-Za-z0-9._:-]/_}"
+    if note "${id:0:126}" "scout: feed '$feed' of lens '$lens' has given no new item for $QUIET_DAYS days (last new item: $since)"; then
+      python3 "$HERE/scout_order.py" quiet-sent "$STATE/feeds/$lens.tsv" "$feed" "$TODAY" || true
+    fi
+  done <"$WORK/$lens.quiet"
+}
+
 for page in "$LENS_DIR"/*.md; do
   [[ -f "$page" ]] || continue
   lens="$(basename "$page" .md)"
@@ -128,6 +147,7 @@ for page in "$LENS_DIR"/*.md; do
   [[ -z "$reason" ]] || { report_broken "$lens" "$reason"; continue; }
 
   db="$STATE/db/$lens.sqlite"
+  had_db=0; [[ -f "$db" ]] && had_db=1
   if ((CATCHUP)); then
     "$FEED2EXEC" -v --config "$WORK/$lens.ini" --database "$db" fetch --catchup \
       >/dev/null 2>"$WORK/$lens.err"; rc=$?
@@ -173,6 +193,7 @@ for page in "$LENS_DIR"/*.md; do
       fi
     fi
   fi
+  ((CATCHUP)) || report_quiet "$lens" "$had_db" <"$WORK/$lens.out"
   if ((rc != 0)); then
     report_broken "$lens" "feed2exec failed ($(tail -n1 "$WORK/$lens.err" | cut -c1-160))"
     continue
