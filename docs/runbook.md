@@ -6905,8 +6905,8 @@ Windows path), so git work stays on Windows.
 
 **A task that runs inside the PC's WSL.** The `wsl.exe` rule reads only calls made from Windows. A task
 Infinitary places in WSL itself calls `npm` directly, under the same account and logins, so the shim
-decides there: `scripts/guard/npm-shim.sh`, installed as `~/.local/bin/npm`, `~/.local/bin/npx` and
-`~/.local/bin/pnpm`, runs the next `npm` (or `npx`) on PATH and sets `NODE_AUTH_TOKEN` from
+decides there: `scripts/guard/npm-shim.sh`, installed as `~/.local/bin/npm`, `~/.local/bin/npx`,
+`~/.local/bin/pnpm` and `~/.local/bin/pnpx`, runs the next `npm` (or `npx`) on PATH and sets `NODE_AUTH_TOKEN` from
 `gh auth token` only when the variable is unset and the call is not inside an Infinitary task; inside
 one it never asks `gh`. As `pnpm` it runs `corepack pnpm`, as the file it replaces did, and never asks `gh`,
 since pnpm hands its environment to every dependency's install script. A PATH directory whose `node`
@@ -6932,21 +6932,40 @@ run carries is a yes. The file itself is not changed, and the captain's own runs
 task's `npm config set` writes to the copy and does not last. The captain's yes for one command is
 `npm --userconfig ~/.npmrc …` (or `pnpm --userconfig ~/.npmrc …`) typed out in full, which the guard
 hook asks about because it names the file; the command-line flag wins over the copy. Install or update
-the shim inside WSL from a checkout. The first backups, `npm.~1~`, `npx.~1~` and `pnpm.~1~`, are the
-files it first replaced; for npx that is the link into the nvm version, and for pnpm the two-line file
-that ran `corepack pnpm`:
+the shim inside WSL from a checkout. As `pnpx` it runs `corepack pnpm dlx`, the standalone pnpm's own
+`pnpx`, and is pnpm in every other way. Each install keeps the file it replaces as the next numbered
+backup. The numbers differ per file, so the newest backup, found by version order, is the file the last
+install replaced; the lowest, `npm.~1~`, is the file before any shim, so moving it back undoes every
+install:
 
 ```bash
 install -D --backup=numbered -m 0755 scripts/guard/npm-shim.sh ~/.local/bin/npm
 install -D --backup=numbered -m 0755 scripts/guard/npm-shim.sh ~/.local/bin/npx
 install -D --backup=numbered -m 0755 scripts/guard/npm-shim.sh ~/.local/bin/pnpm
-mv ~/.local/bin/npm.~1~ ~/.local/bin/npm          # undo: the shim as it was before the first install
-mv ~/.local/bin/npx.~1~ ~/.local/bin/npx          # undo: the npx link as it was before
-mv ~/.local/bin/pnpm.~1~ ~/.local/bin/pnpm        # undo: the corepack pnpm file as it was before
+install -D --backup=numbered -m 0755 scripts/guard/npm-shim.sh ~/.local/bin/pnpx
+# undo the last install of each: the newest backup goes back (pnpx had no file before its first install: rm it)
+for p in npm npx pnpm pnpx; do
+  b=$(ls -v ~/.local/bin/"$p".~*~ 2>/dev/null | tail -n 1)
+  if [ -n "$b" ]; then mv "$b" ~/.local/bin/"$p"; else rm -f ~/.local/bin/"$p"; fi
+done
 ```
 
-Limits: it covers the `npm`, `npx` and `pnpm` commands only. A pnpm reached another way (a standalone
-install's own directory on PATH, `pnpx`) and any other program that reads the npm user config itself
+To go back to before any shim, move `~/.local/bin/npm.~1~`, `npx.~1~` and `pnpm.~1~` back by hand: for
+npx that is the link into the nvm version, and for pnpm the two-line file that ran `corepack pnpm`. Do
+not use them to undo a later install: the files `npm.~1~` and `npx.~1~` are older than the shim's
+first version, so they undo every fix after it.
+
+An interactive shell puts `~/.local/share/pnpm` (the standalone pnpm and its `pnpx`) ahead of
+`~/.local/bin` when `~/.bashrc` prepends `PNPM_HOME` after its own `~/.local/bin` line. Add one line
+after that block so `~/.local/bin` comes first again, and the shim sees every `pnpm` and `pnpx` the
+shell runs:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"   # after the PNPM_HOME block; undo: delete the line
+```
+
+Limits: it covers the `npm`, `npx`, `pnpm` and `pnpx` commands only, and only where `~/.local/bin` comes
+first on PATH, so a pnpm reached by its full path (the standalone install's own file) and any other program that reads the npm user config itself
 still find its literal token inside a task. The global npm config and pnpm's own global config (its
 `config.yaml` and `auth.ini`, where `pnpm login` writes) are read as they are. The guard hook asks on
 `gh auth token` and on a read of `~/.config/gh`, but a typed `gh` call uses the captain's login with no
