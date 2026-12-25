@@ -764,6 +764,25 @@ fail the deploy with a clear message; `deploy-trusted-proxies.sh` falls back to
 the one-shot, since there is no owner to verify. The upgrade steps run with the
 gateway stopped and stay `run --rm`.
 
+#### openclaw-cli shares the gateway's PID namespace
+
+The deploy's `doctor`, `health` and `channels status` run in `openclaw-cli`,
+which shares the gateway's network namespace and so its hostname. It shares the
+gateway's PID namespace too (`pid: service:openclaw-gateway`), as OpenClaw's own
+compose does since 2026.12.1 (OpenClaw docs, `install/docker/compose-operations`).
+OpenClaw takes a state lock written under its own container hostname from another
+PID namespace for the same container's before a restart, whose owner is gone
+(`gateway/gateway-lock`, "Container restarts and replacements"). With the network
+alone, a cli command that took state ownership reclaimed the running gateway's
+lock: the gateway logged `owner lock was removed or replaced; restart the
+Gateway` and restarted mid-deploy (2026-12-25), and the smoke turn and the checks
+after it ran against a restarting gateway. In the shared PID namespace the
+gateway is a live holder and the cli backs off. Stopping or recreating the
+gateway container ends a running cli container, since the gateway's init is the
+namespace's first process. `scripts/tests/test_openclaw_cli_pid_namespace.py`
+keeps every service that shares the gateway's network and state in its PID
+namespace.
+
 #### DevClaw MCP server (retired)
 
 DevClaw is retired: its server and runner are stopped on the box, and its repositories are archived. Kit

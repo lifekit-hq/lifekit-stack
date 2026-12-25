@@ -392,6 +392,18 @@ services:
     labels:
       lifekit.contract: "none"  # on-demand CLI, serves no traffic
     network_mode: "service:openclaw-gateway"
+    # The gateway's PID namespace too, never only its network (OpenClaw's own
+    # compose does the same since 2026.12.1, docs/install/docker/compose-operations.md).
+    # Joining the network gives this container the gateway's hostname, and
+    # OpenClaw takes a state lock written under its own container hostname
+    # from another PID namespace for the same container's before a restart,
+    # whose owner is gone (docs/gateway/gateway-lock.md, "Container restarts
+    # and replacements"). So a cli command that takes state ownership
+    # reclaimed the running gateway's lock, and the gateway restarted
+    # mid-deploy ("owner lock was removed or replaced", 2026-12-25). In the
+    # gateway's PID namespace the holder is a live process and the cli backs
+    # off. Stopping or recreating the gateway also ends a running cli.
+    pid: "service:openclaw-gateway"
     depends_on:
       - openclaw-gateway
     deploy:
