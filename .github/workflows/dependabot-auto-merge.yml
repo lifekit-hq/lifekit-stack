@@ -5,8 +5,8 @@ name: Dependabot auto-merge
 # for a person. A patch or minor waits for a person too until the auto-merge drill has run
 # here (AGENTS.md Gotchas); then auto-merge: false comes off.
 #
-# The pin is a major tag, so the shared rule moves on when Dependabot proposes the next major
-# (labelled `major`) or a newer patch of the same major (routine, merged under the same rule).
+# The pin is the major tag v8, not v9.0.0: this repository's standard (v4, G3) accepts only a
+# major-tag pin, and v8 has the same workflow and merge script as v9.0.0 except the runner default.
 
 on:
   pull_request:
