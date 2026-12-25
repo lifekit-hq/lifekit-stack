@@ -28,8 +28,9 @@ config; `last-new` the last day it yielded an item; `reported` the day its quiet
 alert was confirmed, cleared when the feed yields again. A feed is quiet when
 today is at least <days> past the later of the two dates. A lens with a
 database but no state yet (legacy: <legacy> 1) takes its feeds' dates from the
-candidates files, whose lines start with the feed's source tag; the earliest
-file is the added day.
+candidates files, whose lines start with the feed's source tag: the latest file
+with a tagged line is both its added and its last-new day; a feed with none is
+added today.
 
 A section is seen once it has a row in feedcache or is recorded by `seeded`
 (a feed caught up while still empty has no row, and must not be caught up again
@@ -209,17 +210,16 @@ def day(text: str) -> date:
     return date.fromisoformat(text)
 
 
-def history(cand_dir: str, lens: str, feeds: list[str]) -> tuple[str, dict[str, str]]:
-    """Earliest candidates day, and each feed's latest day with a line tagged by it."""
+def history(cand_dir: str, lens: str, feeds: list[str]) -> dict[str, str]:
+    """Each feed's latest candidates day with a line tagged by it."""
     files = sorted(Path(cand_dir).glob("????-??-??.txt"))
-    first = files[0].stem if files else ""
     last: dict[str, str] = {}
     for f in files:
         for line in f.read_text(errors="replace").splitlines():
             parts = line.split("\t", 1)
             if len(parts) == 2 and parts[0] == lens:
                 last[tag(parts[1])] = f.stem
-    return first, {name: last[name] for name in feeds if name in last}
+    return {name: last[name] for name in feeds if name in last}
 
 
 def read_state(path: str) -> dict[str, list[str]]:
@@ -249,14 +249,12 @@ def quiet(
         ln.split("\t", 1)[0] for ln in sys.stdin.read().splitlines() if ln.strip()
     }
     old = read_state(state)
-    first, last = (
-        history(cand_dir, Path(state).stem, feeds) if legacy and not old else ("", {})
-    )
+    last = history(cand_dir, Path(state).stem, feeds) if legacy and not old else {}
     rows: dict[str, list[str]] = {}
     out: list[str] = []
     for name in feeds:
         added, last_new, reported = old.get(
-            name, [first or today, last.get(name, ""), ""]
+            name, [last.get(name, today), last.get(name, ""), ""]
         )
         if name in produced:
             last_new, reported = today, ""

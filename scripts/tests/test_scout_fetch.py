@@ -693,6 +693,24 @@ def test_a_lens_that_ran_before_the_feed_state_dates_its_feeds_from_the_candidat
     assert "(last new item: 2026-11-20)" in quiet_notes(e)[0]
 
 
+def test_a_legacy_lens_with_no_candidates_lines_is_dated_today_not_from_other_lenses(
+    tmp_path,
+):
+    # Live case behind this: the web lens had a database and no candidates
+    # lines, while another lens's files went back to 16 Nov.
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.run(F2E_GROW="1", date="2026-11-17")
+    e.lens("web")
+    e.run(date="2026-11-18")  # web is caught up: database, no candidates lines
+    shutil.rmtree(e.state / "feeds")
+    e.run(date="2026-12-01")
+    assert [n for n in quiet_notes(e) if "scout-quiet-web-" in n] == []
+    e.run(date="2026-12-15")
+    assert len([n for n in quiet_notes(e) if "scout-quiet-web-" in n]) == 2
+
+
 def test_scout_echo_prints_feed_date_and_the_echo_line(capsys):
     import calendar
     import sys

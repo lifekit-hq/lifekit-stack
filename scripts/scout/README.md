@@ -114,10 +114,9 @@ keeps every feed's last new-item day in `feeds/<lens>.tsv`. A feed of a
 added day and its last new item, is reported once to the Inbox; a new item
 clears the marker, so a later quiet streak is reported again. A feed added less
 than 14 days ago is never reported. A lens that ran before this state existed
-takes its feeds' days from the candidates files (the earliest file is the added
-day; a feed's last day is the latest file with a line tagged by its section
-name), so a feed that was already dead is reported within one run of the first
-deploy once the candidates history shows 14 quiet days. A feed that is both quiet and failing is reported
+takes its feeds' days from the candidates files (a feed's added and last-new day is the latest file with a line tagged by its
+section name; a feed with none is added that day), so a feed that was already dead is reported on the first run after the deploy
+once its last tagged line is 14 days old. A feed that is both quiet and failing is reported
 under both alerts.
 
 ## Alerts
