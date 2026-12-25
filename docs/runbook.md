@@ -6635,7 +6635,7 @@ mv ~/.local/bin/npm.~1~ ~/.local/bin/npm          # undo: the shim as it was bef
 ```
 
 Limits: it covers the `npm` command only. The guard hook asks on `gh auth token` and on a read of
-`~/.config/gh`, but a typed `gh` call outside WSL uses the captain's login with no card, an npm user config that
+`~/.config/gh`, but a typed `gh` call uses the captain's login with no card, an npm user config that
 holds a literal token sends it with no shim involved, and a process that drops the variables and
 also leaves the task's process tree (a new PID namespace, or `setsid` with `env -i`) gets the token.
 
