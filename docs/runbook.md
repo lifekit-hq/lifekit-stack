@@ -552,7 +552,7 @@ tool, `google-workspace__send_gmail_message`: learnclaw sends no mail, and caree
 hand. Before, each one's agent canary on the gateway image read `/etc/passwd`, wrote outside the workspace,
 reached the stub connector's `send_gmail_message` and ran Claude's own `WebSearch`; on the shipped entries all
 four are refused ("The other agents' canaries"). Kit keeps Gmail send behind the mail gate ("Mail gate"), and
-Ledger still holds it, an open gap its canary pins.
+Ledger denies it too ([Ledger sends no mail](#ledger-sends-no-mail)).
 
 `reconcile.py` refuses the manifest (exit 2) when an enabled agent's tools file ships neither a tool cap
 (`tools.allow`, the reader's shape) nor `tools.fs.workspaceOnly: true`, so a new agent cannot ship with file tools
@@ -588,6 +588,33 @@ echo '{"agents":{"entries":{"learnclaw":{"tools":{"fs":null,"deny":["google-work
 
 This undo ran once before the merge, on a scratch config in a throwaway container from the gateway image: after
 the shipped entries and then this patch, both entries' `tools` read exactly as before the shipped entries.
+
+### Ledger sends no mail
+
+Ledger's entry denies the Gmail send tool, `google-workspace__send_gmail_message`, beside the calendar writer
+(`tools.deny` in `defaults/agents/finance/agent.json`). None of its work sends mail: its one scheduled job,
+`ledger-pulse`, reads finance-sentry and sends at most one Telegram message, and its persona (finance-sentry's
+`agent/ledger/`) names the Workspace connector for reading statements and bank mail, which the Gmail read tools
+still do. Before, its agent canary on the gateway image reached the stub connector's `send_gmail_message`, and
+only the mail gate held a live send; on the shipped entry the call is refused and the tool is not offered
+("The other agents' canaries"). Gmail send now reaches Kit alone, behind the mail gate ("Mail gate"), and
+`scripts/tests/test_agents_workspace_writer_deny.py` fails when any agent but Kit ships an entry without the
+deny (the reader's cap grants neither Workspace writer).
+
+`apply` adds the deny to the live entry at the first deploy that carries it; until then the agents check
+reports `finance` as drift on `tools.deny`. Prove it after the deploy: the agents check reads `finance ok`, and
+`openclaw config get agents.entries.finance.tools.deny --json` lists both writers.
+
+The deny does not come off with a revert alone: apply never removes one. After reverting, set the entry's deny
+back on the host (a patch replaces the whole list):
+
+```bash
+echo '{"agents":{"entries":{"finance":{"tools":{"deny":["google-workspace__manage_event"]}}}}}' \
+  | docker exec -i openclaw-openclaw-gateway-1 openclaw config patch --stdin
+```
+
+This undo ran once before the merge, on a scratch config in a throwaway container from the gateway image: after
+the shipped entry and then this patch, the entry's `tools` read exactly as before the shipped entry.
 
 ### The diagnostics-prometheus plugin
 
@@ -3306,8 +3333,9 @@ No mail leaves through a Google Workspace connector without the owner's Send tap
 refuses every `send_gmail_message` call, from any agent, unless the owner answered Send to an
 `ask_user` question, in the same agent session within the last hour, whose text names every
 address in the call's `to`, `cc` and `bcc`. One Send answer lets one mail through. A refused call
-reaches no connector, and the agent reads why (`mail-gate refused this send: ...`). Career's and learnclaw's
-entries also deny the tool, so neither is offered it ("Learnclaw and career stay in their workspaces").
+reaches no connector, and the agent reads why (`mail-gate refused this send: ...`). Ledger's, career's and
+learnclaw's entries also deny the tool, so none of them is offered it ("Ledger sends no mail", "Learnclaw and
+career stay in their workspaces").
 
 The same gate holds every `manage_event` call, because the connector cannot: calendar:full is its
 only writing level, and `manage_event` creates, updates, deletes and answers invitations. A call
@@ -3788,10 +3816,10 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   operator changes it, or run `CANARY_GLOBAL_TOOLS=live scripts/agent-canary/run.sh <id>` on the box to prove the cap against the
   live list, a read only). These entries use a profile, not an allow-list, so the file pins the tool names the model may be offered
   (`catalogue`) and a list of calls with the way each must go. A change that widens an entry shows as a tool
-  beyond the pin or a denied call that ran, and fails. A change that narrows one fails an `allow` case. Calls that today reach
-  more than the design intends are pinned `allowed (open gap)`, so closing a gap is a deliberate edit of the case,
-  never a silent change: Ledger can reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Kit's
-  case allows the same call on purpose, since its work sends mail through that gate; career and learnclaw deny it. Every one of the four
+  beyond the pin or a denied call that ran, and fails. A change that narrows one fails an `allow` case. A call that reaches
+  more than the design intends is pinned `allowed (open gap)`, so closing a gap is a deliberate edit of the case,
+  never a silent change; no case is pinned so today. Kit's case allows the Gmail send tool on purpose, since its work sends
+  mail through the `mail-gate` hook (the canary runs no hooks); Ledger, career and learnclaw deny it. Every one of the four
   has its file tools confined to its workspace and is refused a read or write outside it, and Claude's own web search, which OpenClaw drops
   from a confined turn (the canaries enable no state-dir plugin such as the `searxng` provider, so they do not see OpenClaw's own
   `web_search`, which all four use live). Each canary applies its manifest row's
@@ -4863,7 +4891,7 @@ creates no agent and deletes none.
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
   `tools.agentToAgent.send` for the others, plus the rest of what their tools file ships: the `tools.profile`, `tools.alsoAllow`
   and `tools.exec` of Kit, Ledger, career and learnclaw, the `tools.fs.workspaceOnly` of the same four, and the `tools.deny`
-  of Ledger, career and learnclaw, "Calendar writer deny", with career's and learnclaw's Gmail send deny); a channel binding on an `unbound` agent; an exec
+  of Ledger, career and learnclaw, "Calendar writer deny", with their Gmail send deny); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
   extra one), or for a row with `exec_grants` (Kit) one that lacks a grant or holds a manual row no grant
   declares (the owner's allow-always rows are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are

@@ -15,7 +15,10 @@
           "agentToAgent": { "send": ["kit"] },
           "exec": { "mode": "ask" },
           "fs": { "workspaceOnly": true },
-          "deny": ["google-workspace__manage_event"]
+          "deny": [
+            "google-workspace__manage_event",
+            "google-workspace__send_gmail_message"
+          ]
         }
       }
     }

@@ -1,9 +1,12 @@
-"""Calendar writes are Kit's alone: Kit adds an appointment after the owner's yes, and
-no other agent's entry holds the calendar writer, google-workspace__manage_event. Each
-denies it, except the reader, whose allow-list cap does not grant it
-(scripts/calendar-deny-canary proves both on a real turn). apply adds a shipped deny a
-live entry lacks and never removes one, and leaves the reader's cap to the operator.
-The fake gateway and manifest rows are test_agents_reconcile's."""
+"""The Workspace connector's two write tools are Kit's alone (docs/openclaw-agent-design.md):
+Kit adds an appointment after the owner's yes and sends mail through the mail gate, and no
+other agent's entry holds the calendar writer, google-workspace__manage_event, or Gmail
+send, google-workspace__send_gmail_message, since Ledger's, career's and learnclaw's work
+sends no mail. Each denies both, except the reader, whose allow-list cap grants neither
+(scripts/calendar-deny-canary and each agent's scripts/agent-canary cases prove it on a
+real turn). apply adds a shipped deny a live entry lacks and never removes one, and leaves
+the reader's cap to the operator. The fake gateway and manifest rows are
+test_agents_reconcile's."""
 
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ import pytest
 from test_agents_reconcile import DEFS, ROWS, SEND, Box, line, sends
 
 WRITER = "google-workspace__manage_event"
+GMAIL_SEND = "google-workspace__send_gmail_message"
+WRITERS = [WRITER, GMAIL_SEND]
 
 
 def deny(entry: dict) -> list:
@@ -33,15 +38,16 @@ def shipped(name: str) -> dict:
 DENIED = ["career", "finance", "learnclaw"]
 
 
-def test_no_agent_but_kit_holds_the_calendar_writer():
+@pytest.mark.parametrize("writer", WRITERS)
+def test_no_agent_but_kit_holds_a_workspace_writer(writer):
     for name in ROWS:
         tools = shipped(name).get("tools") or {}
         if name == "kit":
-            assert WRITER not in deny(shipped(name))
+            assert writer not in deny(shipped(name))
         elif "allow" in tools:
-            assert not [a for a in tools["allow"] if fnmatch(WRITER, a)], name
+            assert not [a for a in tools["allow"] if fnmatch(writer, a)], name
         else:
-            assert WRITER in deny(shipped(name)), name
+            assert writer in deny(shipped(name)), name
     assert sorted(n for n in ROWS if "allow" not in shipped(n)["tools"]) == sorted(
         ["kit", *DENIED]
     )
@@ -57,7 +63,7 @@ def test_a_live_entry_without_the_deny_is_drift_and_apply_adds_it(tmp_path, agen
     assert f"tools.deny=null, shipped {want}" in line(r.stdout, agent)
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert {n: WRITER in d for n, d in live_deny(box).items()} == {
+    assert {n: all(w in d for w in WRITERS) for n, d in live_deny(box).items()} == {
         n: n in DENIED for n in ROWS
     }
     assert sends(box) == SEND
