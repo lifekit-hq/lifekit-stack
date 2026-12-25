@@ -711,16 +711,22 @@ def test_a_legacy_lens_with_no_candidates_lines_is_dated_today_not_from_other_le
     assert len([n for n in quiet_notes(e) if "scout-quiet-web-" in n]) == 2
 
 
-def test_scout_echo_prints_feed_date_and_the_echo_line(capsys):
-    import calendar
+def load_scout_echo():
     import sys
-    import time
 
     sys.path.insert(0, str(DIR))
     try:
         import scout_echo
     finally:
         sys.path.remove(str(DIR))
+    return scout_echo
+
+
+def test_scout_echo_prints_feed_date_and_the_echo_line(capsys):
+    import calendar
+    import time
+
+    scout_echo = load_scout_echo()
     feed = {"name": "web:b"}
     when = time.strptime("2026-11-26 10:00:00", "%Y-%m-%d %H:%M:%S")
     assert scout_echo.output(
@@ -738,17 +744,6 @@ def test_scout_echo_prints_feed_date_and_the_echo_line(capsys):
         "web:b\t1700000000\tweb:b u",
         "web:b\t0\tweb:b u",
     ]
-
-
-def load_scout_echo():
-    import sys
-
-    sys.path.insert(0, str(DIR))
-    try:
-        import scout_echo
-    finally:
-        sys.path.remove(str(DIR))
-    return scout_echo
 
 
 def test_scout_echo_adds_the_feed_summary_and_first_category_to_the_line(capsys):
