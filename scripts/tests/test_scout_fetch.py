@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import configparser
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -99,6 +100,20 @@ FAKE_RELAY = """#!/usr/bin/env bash
 echo "$1|$SSH_ORIGINAL_COMMAND|$(cat)" >> "__DIR__/notes"
 """
 
+# docker, as scripts/ledger-persona/drift-alert.py's transport calls it: `ps -q`
+# names the notify-relay container, `exec -i <id> node -e <js>` takes the
+# envelope on stdin. It records each envelope as one JSON line, and refuses
+# (exit 1) while the file `fail` beside it exists.
+FAKE_DOCKER = """#!/usr/bin/env bash
+case "$1" in
+  ps) echo cid123 ;;
+  exec)
+    [[ ! -e "__DIR__/docker-fail" ]] || { echo "502 telegram refused"; exit 1; }
+    python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)))' >> "__DIR__/envelopes"
+    echo '200 {"ok":true}' ;;
+esac
+"""
+
 LENS = """---
 name: scout-lens-test
 status: active
@@ -140,6 +155,7 @@ class Env:
         for name, body in (
             ("feed2exec", FAKE_FEED2EXEC),
             ("kit-relay", FAKE_RELAY),
+            ("docker", FAKE_DOCKER),
         ):
             p = self.stub / name
             p.write_text(body.replace("__DIR__", str(self.stub_state)))
@@ -167,8 +183,14 @@ class Env:
             "SCOUT_RELAY": str(self.stub / "kit-relay"),
             "STATE_DIR": str(self.stub_state),
             "SCOUT_DATE": date,
+            "DOCKER": str(self.stub / "docker"),
             **extra,
         }
+        docker_fail = self.stub_state / "docker-fail"
+        if env.pop("RELAY_FAIL", None):
+            docker_fail.touch()
+        else:
+            docker_fail.unlink(missing_ok=True)
         fail = self.stub_state / "fail"
         if env.pop("NOTE_FAIL", None):
             fail.touch()
@@ -191,6 +213,14 @@ class Env:
     def notes(self) -> list[str]:
         f = self.stub_state / "notes"
         return f.read_text().splitlines() if f.exists() else []
+
+    def envelopes(self) -> list[dict]:
+        f = self.stub_state / "envelopes"
+        return (
+            [json.loads(line) for line in f.read_text().splitlines()]
+            if f.exists()
+            else []
+        )
 
     def candidates(self, date: str = "2026-11-16") -> list[str]:
         f = self.state / f"candidates/{date}.txt"
@@ -915,3 +945,169 @@ def test_installer_needs_root_outside_a_test_root():
     )
     if os.geteuid() != 0:
         assert r.returncode == 1 and "root" in r.stderr
+
+
+# LIS-404 same-day-launches: a launch (OpenAI news in category Product or
+# Release, or a web:openai-news / web:claude-articles title starting
+# "Introducing" or "Meet") reaches the owner's Telegram the morning it is
+# fetched, once, without a model turn.
+LAUNCH_LENS = """---
+name: scout-lens-launch
+status: active
+scout: on
+---
+
+## Sources
+```ini
+[DEFAULT]
+output = feed2exec.plugins.echo
+
+[web:openai-news]
+url = https://x.test/openai.atom
+args = web:openai-news https://openai.com/index/meet-skydive 'Meet Skydive' 'summary=Skydive is a fast on-device agent runtime for OpenAI models.' category=Product
+
+[web:claude-articles]
+url = https://x.test/claude.atom
+args = web:claude-articles https://claude.com/resources/articles/auto-model-router 'Introducing a model router for Claude Enterprise' 'summary=Route each request to the right Claude model automatically.'
+
+[web:customer]
+url = https://x.test/customer.atom
+args = web:openai-news https://openai.com/business/customer-stories/mixi-codex 'How teams across MIXI build software with Codex' category=Customer
+```
+"""
+
+
+def launch_env(tmp_path) -> Env:
+    e = Env(tmp_path)
+    e.lens("launch", LAUNCH_LENS)
+    e.run()  # first sighting: the back catalogue is caught up, not announced
+    return e
+
+
+def test_a_run_with_launches_sends_one_info_message_and_each_launch_only_once(tmp_path):
+    e = launch_env(tmp_path)
+    assert e.envelopes() == []
+
+    r = e.run(F2E_GROW="1", date="2026-11-17")
+    assert r.returncode == 0
+    [env] = e.envelopes()
+    assert env["level"] == "info" and env["source"] == "scout"
+    assert env["headline"] == (
+        "2 new launches: Meet Skydive; Introducing a model router for Claude Enterprise"
+    )
+    assert env["body"].splitlines() == [
+        "• Meet Skydive: Skydive is a fast on-device agent runtime for OpenAI models.",
+        "• Introducing a model router for Claude Enterprise: Route each request to the right Claude model automatically.",
+    ]
+    assert [x["url"] for x in env["links"]] == [
+        "https://openai.com/index/meet-skydive",
+        "https://claude.com/resources/articles/auto-model-router",
+    ]
+    assert quiet_notes(e) == [] and not [
+        n for n in e.notes() if "launch" in n
+    ]  # the Inbox hears nothing
+
+    e.run(F2E_GROW="1", date="2026-11-17")  # same candidates, nothing new
+    e.run(F2E_GROW="2", date="2026-11-18")  # the same two links again, another day
+    assert len(e.envelopes()) == 1
+
+
+def test_a_run_without_a_launch_sends_nothing(tmp_path):
+    e = Env(tmp_path)
+    e.lens(
+        "launch",
+        LAUNCH_LENS.replace("[web:openai-news]", "[web:customer-a]")
+        .replace("'Meet Skydive'", "'Skydive pricing'")
+        .replace("category=Product", "category=Research")
+        .replace(
+            "'Introducing a model router for Claude Enterprise'",
+            "'A model router for Claude'",
+        ),
+    )
+    e.run()
+    e.run(F2E_GROW="1", date="2026-11-17")
+    assert e.candidates("2026-11-17")  # items were fetched
+    assert e.envelopes() == []
+
+
+def test_an_openai_item_in_category_product_is_a_launch_whatever_its_title(tmp_path):
+    e = Env(tmp_path)
+    e.lens(
+        "launch",
+        LAUNCH_LENS.replace("'Meet Skydive'", "'GPT-Live-1.2 is rolling out'")
+        .replace(
+            "https://claude.com/resources/articles/auto-model-router",
+            "https://claude.com/x",
+        )
+        .replace(
+            "'Introducing a model router for Claude Enterprise'", "'Router notes'"
+        ),
+    )
+    e.run()
+    e.run(F2E_GROW="1", date="2026-11-17")
+    [env] = e.envelopes()
+    assert env["headline"] == "new launch: GPT-Live-1.2 is rolling out"
+
+
+def test_a_launch_fetched_before_the_first_message_run_is_not_announced(tmp_path):
+    e = Env(tmp_path)
+    e.lens(
+        "empty", LENS.replace("scout: on", "scout: off")
+    )  # a lens dir with nothing to fetch
+    old = e.state / "candidates/2026-12-15.txt"
+    old.parent.mkdir(parents=True)
+    old.write_text(
+        "harness\tweb:openai-news https://openai.com/index/meet-skydive 'Meet Skydive'\n"
+    )
+    e.run(date="2026-12-16")
+    assert (
+        e.envelopes() == []
+    )  # the back catalogue before the deploy is recorded as sent
+
+    (e.state / "candidates/2026-12-17.txt").write_text(
+        "harness\tweb:openai-news https://openai.com/index/meet-skydive 'Meet Skydive'\n"
+        "harness\tweb:openai-news https://openai.com/index/meet-next 'Meet Next' 'summary=A new thing.'\n"
+    )
+    e.run(date="2026-12-17")
+    [env] = e.envelopes()
+    assert env["headline"] == "new launch: Meet Next"
+
+
+def test_a_relay_failure_never_fails_the_fetch_and_the_launch_is_sent_next_run(
+    tmp_path,
+):
+    e = launch_env(tmp_path)
+    r = e.run(F2E_GROW="1", date="2026-11-17", RELAY_FAIL="1")
+    assert r.returncode == 0
+    assert e.envelopes() == []
+    assert "launch message not sent" in r.stderr
+
+    e.run(
+        date="2026-11-18"
+    )  # the relay is back; no new item, the launches are still unsent
+    [env] = e.envelopes()
+    assert env["headline"].startswith("2 new launches: Meet Skydive")
+    e.run(date="2026-11-19")
+    assert len(e.envelopes()) == 1
+
+
+def test_a_long_summary_is_cut_to_150_characters_and_at_most_3_links_are_sent(tmp_path):
+    e = Env(tmp_path)
+    old = e.state / "candidates/2026-12-15.txt"
+    old.parent.mkdir(parents=True)
+    old.write_text("x\tweb:openai-news https://openai.com/index/seed 'Meet Seed'\n")
+    e.run(date="2026-12-16")
+    long = "word " * 60
+    (e.state / "candidates/2026-12-17.txt").write_text(
+        "".join(
+            f"h\tweb:claude-articles https://claude.com/a/{n} 'Introducing {n}' 'summary={long}'\n"
+            for n in range(4)
+        )
+    )
+    e.run(date="2026-12-17")
+    [env] = e.envelopes()
+    bullets = env["body"].splitlines()
+    assert len(bullets) == 4 and all(len(b) <= 152 for b in bullets)  # "• " plus 150
+    assert bullets[0].endswith("…")
+    assert len(env["links"]) == 3
+    assert env["headline"].startswith("4 new launches: Introducing 0; Introducing 1")

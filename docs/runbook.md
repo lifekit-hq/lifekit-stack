@@ -6176,12 +6176,26 @@ at a deploy. The folder stays until removed by hand; it holds only copies of vau
 
 `lifekit-scout.timer` runs `scripts/scout/scout-fetch.sh` daily. The run sends no note for new
 items; Kit's Monday AI brief and the weekly Freshness rule read the 14-day copy of the candidates
-themselves. Its only notes are alerts to the Infinitary Inbox, through `/usr/local/libexec/kit-relay`
+themselves. Besides the alerts, a run whose new candidates hold a launch sends one Telegram message
+to the owner through notify-relay (below). Its only Inbox notes are alerts to the Infinitary Inbox, through `/usr/local/libexec/kit-relay`
 as the keyless local sender `scout` (ids `scout-*`, source `scout`; "Kit's relay to Infinitary"): a
 lens skipped as broken (`scout-broken-<lens>-<date>`), a feed with no new item for 14 days
 (`scout-quiet-<lens>-<feed>-<date>`, once per quiet streak) and a failed copy of the candidates
 (`scout-copy-failed-<date>`). Each is sent once per breakage. `scripts/scout/README.md` has the
 details.
+
+**Launch message.** A launch is an OpenAI news item in category Product or Release, or a
+`web:openai-news` or `web:claude-articles` title starting `Introducing` or `Meet`. After the fetch,
+`scripts/scout/scout_launch.py` posts one `info` envelope (source `scout`, `docs/message-format.md`)
+to notify-relay with `docker exec`, no model turn: a headline naming the launches, one bullet per
+launch from its feed summary (at most 150 characters) and up to 3 links. A run with no new launch
+sends nothing; each launch link is sent once (`~/.local/state/lifekit-scout/launches-sent.txt`).
+If the relay refuses or docker is unreachable the run still succeeds, prints
+`scout-fetch: launch message not sent` to the journal and offers the launches again on each run for
+the next two days. The first run after the deploy sends nothing for launches already fetched. To
+check what a day's files would send:
+`python3 scripts/scout/scout_launch.py dry-run <candidates file>`. To resend one, delete its
+link from `launches-sent.txt`. Operator step: the scout user must be in the `docker` group.
 
 The firstmate inbox note and the judge job (`lifekit-scout-judge`) are gone. On a host that still
 has them, `sudo bash /srv/lifekit-stack/scripts/scout/install-scout.sh` removes the judge units and

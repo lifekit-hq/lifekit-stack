@@ -3,9 +3,11 @@
 Fetch step of the timed scouting pipeline. A daily host timer runs the Debian
 [`feed2exec`](https://gitlab.com/anarcat/feed2exec) package over the feed list
 of each vault lens page, keeps only items not seen before and writes them to a
-candidates file. It sends no note for items: Kit's Monday AI brief and the weekly
-Freshness rule read the candidate files themselves ("Copy for Kit" below). Its
-only notes are alerts to the Infinitary Inbox, through
+candidates file. It sends no Inbox note for items: Kit's Monday AI brief and the weekly
+Freshness rule read the candidate files themselves ("Copy for Kit" below). A run
+whose new candidates hold a launch also sends one Telegram message to the owner
+through notify-relay ("Launch message" below). Its
+only Inbox notes are alerts to the Infinitary Inbox, through
 `/usr/local/libexec/kit-relay` as the keyless local sender `scout` (note ids
 start `scout-`), the way `scripts/credential-expiry/expiry_inbox.py` sends as
 `expiry`: a lens skipped as broken, a feed that has given no new item for 14
@@ -17,6 +19,7 @@ days and a failed copy of the candidates. A normal run sends no note.
 | --- | --- |
 | `scout-fetch.sh` | the run: lens pages -> feed2exec -> candidates file -> the 14-day copy; alerts through kit-relay |
 | `scout_echo.py` | feed2exec output plugin: the echo plugin's line plus the item's feed, date, feed summary and first category |
+| `scout_launch.py` | the launch message: finds launches in the last 3 days of candidates, posts one envelope to notify-relay, keeps the sent links; `dry-run` prints the envelope |
 | `scout_order.py` | which feeds are new (to catch up), and each lens's order and cap |
 | `lifekit-scout.service` / `.timer` | oneshot unit, daily 05:30 Europe/London, `Persistent=true` |
 | `install-scout.sh` | `apt-get install feed2exec`, installs the fetch unit and timer, writes `SCOUT_LENS_DIR` to `/etc/lifekit/scout.env` when set and drops the retired `FM_INBOX_*` and judge entries and units. **Does not enable the timer.** |
@@ -57,6 +60,8 @@ runs clean, so a later breakage is reported again). Other lenses still run.
 - `feeds/<lens>.tsv` - one row per feed of the lens: feed, the day it was added
   to the lens, the last day it gave a new item, the day its quiet alert was sent
   (`Quiet feeds` below);
+- `launches-sent.txt` - the link of every launch already sent (or, on the first run
+  after the deploy, already in the files then), one per line;
 - `broken/<lens>` - the reason a lens is currently skipped (and reported);
 - `copy-failed` - present while the last copy to the shared directory failed
   (and was reported).
@@ -88,6 +93,38 @@ then written grouped by feed in config order, **each feed newest first**,
 whatever order the feed itself lists them in. At most 60 lines per lens and day go to the candidates file, shared fairly: a feed with fewer items than its share keeps
 them all and the larger feeds split the rest, so a big feed never crowds out a
 small one. A later same-day run gets what is left of the cap.
+
+## Launch message
+
+After the fetch and the copy, `scout_launch.py send` looks at the candidates files of the run's
+UTC day and the two days before it (the retry window). A **launch** is a candidate line with
+source tag `web:openai-news` and category `Product` or `Release` (the feed's first category), or
+source tag `web:openai-news` or `web:claude-articles` and a title starting `Introducing` or
+`Meet`. Launches whose link is not in `launches-sent.txt` go out as **one** envelope
+(`docs/message-format.md`: level `info`, source `scout`, subject `launches`) through
+`compose/notify-relay` to the owner's Telegram:
+
+- headline: `new launch: <title>` or `<N> new launches: <title>; <title>` (more than 10 are
+  counted as `and N more`);
+- body: one bullet per launch, `• <title>: <feed summary>`, at most 150 characters (the title
+  alone when the feed gave no summary);
+- links: the first 3 launches' links.
+
+No model turn runs: the message is built from the candidate lines. A run with no new launch
+sends nothing. The links are written to `launches-sent.txt` only after the relay accepted the
+message, so a relay that is down (or a docker daemon that is not reachable) leaves them unsent and
+the next run offers them again, up to two days later; the failure prints a warning and never
+changes the run's exit code. The envelope is POSTed from inside the notify-relay container with
+`docker exec`, the transport of `scripts/ledger-persona/drift-alert.py` (`DOCKER` overrides the
+binary), so the scout user must be able to use docker. The first run after the deploy records
+the launches already in the files as sent without a message, so only a launch fetched from then on
+reaches the owner.
+
+Dry run, which prints the envelope for given files and sends and records nothing:
+
+```bash
+python3 scripts/scout/scout_launch.py dry-run /var/lib/lifekit/state/scout-candidates/2026-12-15.txt
+```
 
 ## Use
 
@@ -149,6 +186,6 @@ and `/etc/lifekit/scout.env`, delete the state directory.
 
 ## Tests
 
-`scripts/tests/test_scout_fetch.py` runs the script against a stub `feed2exec`
-and a stub `kit-relay`, and checks the timer with `systemd-analyze calendar`
+`scripts/tests/test_scout_fetch.py` runs the script against a stub `feed2exec`,
+a stub `kit-relay` and a stub `docker` standing in for notify-relay, and checks the timer with `systemd-analyze calendar`
 and the installed units with `systemd-analyze verify`.

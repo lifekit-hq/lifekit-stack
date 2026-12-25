@@ -3,9 +3,12 @@
 #
 # Runs feed2exec over the feed list of every vault lens page with `scout: on`,
 # keeps only items it has not seen before and writes them to a candidates file.
-# It sends no note for items. Its only notes are alerts, to the Infinitary Inbox
+# It sends no note for items. Its only Inbox notes are alerts, to the Infinitary Inbox
 # through kit-relay as sender `scout`: a lens skipped as broken, a feed with no
-# new item for QUIET_DAYS days, and a failed copy of the candidates. A normal run sends nothing. See scripts/scout/README.md.
+# new item for QUIET_DAYS days, and a failed copy of the candidates. Besides the
+# alerts, a run whose new candidates hold a launch sends one Telegram message
+# through notify-relay (scout_launch.py); a normal run otherwise sends nothing.
+# See scripts/scout/README.md.
 #
 # The last SHARE_DAYS days of candidates are also copied to SCOUT_SHARE_DIR,
 # which the OpenClaw gateway mounts; Kit's Monday ai-brief and the weekly
@@ -233,6 +236,12 @@ share_candidates() {
   done
   return "$failed"
 }
+
+# Launches go to the owner's Telegram through notify-relay, one message per run
+# (scout_launch.py). A relay that is down leaves them unsent for the next run and
+# never fails this one.
+python3 "$HERE/scout_launch.py" send "$CAND" "$STATE/launches-sent.txt" "$TODAY" \
+  || echo "scout-fetch: launch message not sent; the next run offers it again" >&2
 
 # A failed copy turns the run red and is reported once, on the transition, like
 # a broken lens; a copy that works again clears the marker.
