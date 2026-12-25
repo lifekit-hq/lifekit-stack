@@ -52,22 +52,12 @@ const passes = ['echo "$(date) rm -rf /srv/memory/x"', 'echo "a `date` b" | wc -
 for (const [rule, cmds] of Object.entries(asks)) for (const c of cmds) test(`asks (${rule}): ${c}`, () => assert.equal(bash(c)?.permissionDecision, 'ask'));
 for (const c of passes) test(`runs with no card: ${c}`, () => assert.equal(bash(c), null));
 
-// Intent: LIS-427, the captain's gh, gcloud and hcloud logins in WSL: those calls ask inside WSL only; gh auth token asks everywhere.
-// `--wsl=yes|no` is the hook's own stand-in for the kernel's name, so both sides run on one computer.
-const judge = (command, wsl) => hook({ tool_name: 'Bash', tool_input: { command }, cwd: '/srv/lifekit-stack' }, script, [`--wsl=${wsl ? 'yes' : 'no'}`]);
-const call = (c) => c;
-test('gh, gcloud and hcloud ask inside WSL, by name or by a path, and not outside it', () => {
-  for (const c of ['gh pr view 12', 'gh api repos/x/y', '/home/u/.local/bin/gh auth token', 'gcloud compute instances list', 'hcloud server list', 'sudo gh repo view']) {
-    assert.ok(judge(call(c), true), `inside WSL: ${c}`);
-    if (!/gh auth token/.test(c)) assert.equal(judge(call(c), false), null, `outside WSL: ${c}`);
-  }
-  for (const c of ['gh --version', 'gh version', 'gh help', 'gh pr --help', 'gcloud -h', 'hcloud version', 'ghost', 'echo gh']) assert.equal(judge(call(c), true), null, c);
-  for (const c of ['gh issue create --title version', 'gh pr comment 12 --body help', 'gh.exe pr view 1']) assert.ok(judge(call(c), true), c);
-  assert.ok(judge(call('gh.exe auth token'), false));
+// Intent: LIS-427, decided by the captain: the gh login's token prints only after a card, on every computer; other gh, gcloud and hcloud calls run.
+test('other gh, gcloud and hcloud calls run with no card', () => {
+  for (const c of ['gh pr view 12', 'gh api repos/x/y', 'gh auth status', 'gcloud compute instances list', 'hcloud server list', 'gh --version']) assert.equal(bash(c), null, c);
 });
-test('gh auth token and gh auth status with --show-token or -t ask on every computer', () => {
-  for (const c of ['gh auth token', '/home/u/.local/bin/gh auth token', 'gh auth status --show-token', 'gh auth status -t', 'GH_HOST=x gh auth token']) assert.ok(judge(call(c), false), c);
-  assert.equal(judge(call('gh auth status'), false), null);
+test('gh auth token and gh auth status with --show-token or -t ask, gh.exe included', () => {
+  for (const c of ['gh auth token', '/home/u/.local/bin/gh auth token', 'gh auth status --show-token', 'gh auth status -t', 'GH_HOST=x gh auth token', 'gh.exe auth token']) assert.equal(bash(c)?.permissionDecision, 'ask', c);
 });
 test('gcloud and hcloud config folders are secret paths', () => {
   for (const f of ['.config/gcloud/credentials.db', '.config/hcloud/cli.toml']) assert.equal(tool('Read', { file_path: `${HOME}/${f}` })?.permissionDecision, 'ask', f);

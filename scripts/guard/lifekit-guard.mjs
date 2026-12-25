@@ -23,11 +23,6 @@ const SECRET = [/^\/srv\/lifekit-secrets(\/|$)/, /^\/etc\/g?shadow$/, /^\/proc\/
   new RegExp(`^(${USER})/\\.(ssh|git-credentials|npmrc)(/|$)`), new RegExp(`^(${USER})/\\.config/(sops|lifekit|gh|gcloud|hcloud)(/|$)`),
   new RegExp(`^(${USER})/\\.claude[^/]*/\\.credentials\\.json$`)];
 const SECRET_DIRS = [`${HOME}/.ssh`, `${HOME}/.config/sops`, `${HOME}/.config/gh`, `${HOME}/.config/gcloud`, `${HOME}/.config/hcloud`, '/srv/lifekit-secrets'];
-// Inside WSL the captain's own cloud logins are one command away; Node reads the kernel's name for it.
-// A `--wsl=yes|no` word in the hook's command line stands in for the kernel's name, for the tests; it switches no other rule.
-const WSL_ARG = process.argv.find((a) => /^--wsl=(yes|no)$/.test(a));
-const WSL = WSL_ARG ? WSL_ARG === '--wsl=yes' : /microsoft/i.test(os.release());
-const CLOUD = new Set(['gh', 'gcloud', 'hcloud']);
 const PUBLIC = /(\.pub|\/known_hosts(\.old)?)$/;
 // These name a path without opening it.
 const NAME_ONLY = new Set(['ls', 'stat', 'test', '[', '[[', 'du', 'find', 'echo', 'printf', 'cd', 'mkdir', 'realpath', 'readlink', 'dirname', 'basename', 'export', 'for']);
@@ -125,10 +120,9 @@ function judgeCommand(words, state) {
   // the program that `-e` or `--exec` runs must be crew-wsl itself, not a word further along a shell script.
   const entry = args.findIndex((a) => a === '-e' || a === '--exec');
   if ((cmd === 'wsl' || cmd === 'wsl.exe') && !(entry >= 0 && base(args[entry + 1]) === 'crew-wsl')) return 'It enters WSL, where the captain\'s own logins are.';
-  // gh auth token prints the login's token, so it asks on every computer; the rest of gh, gcloud and hcloud asks only in WSL.
+  // gh auth token prints the login's token: a secret read, on every computer.
   const tool = cmd.replace(/\.exe$/, '');
   if (tool === 'gh' && plain[0] === 'auth' && (plain[1] === 'token' || (plain[1] === 'status' && args.some((a) => a === '--show-token' || a === '-t')))) return 'It prints the gh login token.';
-  if (state.wsl && CLOUD.has(tool) && !args.some((a) => /^(--version|--help|-h)$/.test(a)) && !/^(version|help)$/.test(plain[0] ?? '')) return `It runs ${tool} with the captain's own login inside WSL.`;
   if (DELETERS.has(cmd) && plain.some((a) => touches(abs(a), DATA))) return 'It deletes files under a production data folder.';
   if (cmd === 'find' && args.some((a, k) => a === '-delete' || (/^-(exec|execdir|ok)$/.test(a) && DELETERS.has(base(args[k + 1])))) && args.slice(0, Math.max(0, args.findIndex((a) => a.startsWith('-')))).some((a) => touches(abs(a), DATA))) return 'It deletes files under a production data folder.';
   if (cmd === 'docker' || cmd === 'docker-compose') {
@@ -164,7 +158,7 @@ function judgeScript(src, state) {
 
 function judge(input) {
   const t = input.tool_input ?? {}; const cwd = fold(input.cwd || process.cwd());
-  if (input.tool_name === 'Bash') return judgeScript(String(t.command ?? ''), { cwd, wsl: WSL, vars: { HOME } });
+  if (input.tool_name === 'Bash') return judgeScript(String(t.command ?? ''), { cwd, vars: { HOME } });
   const file = t.file_path ?? t.path ?? t.notebook_path;
   if (!file || input.tool_name === 'Glob' || input.tool_name === 'LS') return null;
   const p = path.posix.resolve(cwd, fold(String(file)).replace(/^~(?=\/|$)/, HOME));

@@ -6537,9 +6537,8 @@ reading the code is not enough. Its one test file replays the 75 holds of Dec 17
   environment file, and the stack's key, `.env` and Google Workspace `credentials` paths (the list is `SECRET`
   in the script); a recursive `tar`, `rsync`, `zip`, `rg`, `scp`, `grep -r` or `cp -r` of a folder
   holding one; `docker exec` or `run` of a bare `env` or `printenv`.
-- **Cloud logins:** `gh auth token`, and `gh auth status` with `--show-token` or `-t`, on every computer. Inside
-  WSL (Node's `os.release()` names microsoft) also any plainly typed `gh`, `gcloud` or `hcloud` call, by name or
-  by a path ending in it, except `--version`, `--help` and `-h` anywhere and `version` or `help` as the first word.
+- **The gh login's token:** `gh auth token`, and `gh auth status` with `--show-token` or `-t` (`gh.exe` too), on every
+  computer. Other `gh`, `gcloud` and `hcloud` calls run with no card.
 - **WSL:** every `wsl` and `wsl.exe` call unless the program its `-e` or `--exec` runs is `crew-wsl` (below).
   The npm shim fix covers a task that runs inside WSL, but a `wsl.exe` call from Windows still starts outside
   the task's process tree and gets the token, so this ask stays until that is fixed at its source.
