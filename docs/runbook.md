@@ -5129,17 +5129,37 @@ stack").
 
 ### Updating held images
 
+`.github/dependabot-hold.txt` lists the images whose updates a person merges. Each
+comes as its own PR, and the Hold job of `.github/workflows/dependabot-auto-merge.yml`
+labels it `held` and never lets it merge itself, whatever its update type, before or
+after the drill.
+
 `wger/server` and `journeyapps/powersync-service` migrate their database on start,
-even on a minor update, and a migration that ran does not roll back with the tag.
-`.github/dependabot-hold.txt` lists them. Each comes as its own PR, and the Hold job
-of `.github/workflows/dependabot-auto-merge.yml` labels it `held` and never lets it
-merge itself, whatever its update type, before or after the drill. To take one:
+even on a minor update, and a migration that ran does not roll back with the tag. To
+take one:
 
 1. Read the release notes between the two tags.
 2. Take the database dump ("Workout manager (wger)", "Backup and restore").
 3. Merge; the deploy recreates the service. Check it: `GET /api/v2/version/` for
    wger, `scripts/check-wger-powersync.py` for PowerSync.
 4. To roll back, revert the PR and restore the dump.
+
+`python` is the base of container-exporter, learn-mcp, memory-mcp and people-serve.
+Its tags name a minor (`3.12-alpine`), so each update is a Python version jump such as
+3.12 to 3.14. CI's Tests job runs on Python 3.12 and builds no image, so the deploy is
+the update's first build. To take one:
+
+1. Read the "What's New" page of each Python version it crosses, for removed modules.
+2. Build the service from its compose file
+   (`docker compose -f <compose file> build <service>`); the build installs its
+   requirements on the new Python.
+3. Run its tests on the new Python, from the repository root, with the PR's new tag
+   and the service's tests (`compose/<service>/tests`, or `scripts/tests/test_people*.py`
+   for people-serve):
+   `docker run --rm -v "$PWD:/w:ro" -w /w python:<new tag> sh -c 'pip install -q -r requirements.txt && python -m pytest -q -p no:cacheprovider <tests>'`.
+4. Merge; the deploy rebuilds and recreates the service. Check its healthcheck
+   (`docker compose -f <compose file> ps <service>`).
+5. To roll back, revert the PR.
 
 To hold another image, add its Dependabot name (the image name without its registry
 host) to the hold file and to its directory group's `exclude-patterns` in

@@ -58,7 +58,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           gh label create held --force --color FBCA04 \
-            --description "A Dependabot update a person merges: the image migrates its database on start"
+            --description "A Dependabot update a person merges (.github/dependabot-hold.txt)"
           gh api --method POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f 'labels[]=held' >/dev/null
 
   dependabot:

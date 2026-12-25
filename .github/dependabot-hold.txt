@@ -1,6 +1,11 @@
-# Dependabot updates a person merges, never auto-merge: each of these images runs database
-# migrations on start, even on a minor update (docs/runbook.md "Updating held images").
+# Dependabot updates a person merges, never auto-merge (docs/runbook.md "Updating held images"):
+# - wger/server and journeyapps/powersync-service run database migrations on start, even on
+#   a minor update;
+# - python, the base of the Dockerfiles built here: its tags name a minor (3.12-alpine), so
+#   every update is a Python version jump, which CI (on Python 3.12) does not test and the
+#   deploy builds first.
 # One Dependabot dependency name per line: the image name without its registry host.
 # Read by scripts/dependabot-hold.sh; dependabot.yml keeps each out of its groups.
 wger/server
 journeyapps/powersync-service
+python

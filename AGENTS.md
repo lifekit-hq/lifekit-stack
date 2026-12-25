@@ -90,6 +90,6 @@ No path holds a merge. Only a merge that runs a destructive migration waits for 
   redeploy of a merged routine bump; after it, the Hold job of the caller `.github/workflows/dependabot-auto-merge.yml`
   sets `AUTO_MERGE` to true, Allow auto-merge is turned on, and a patch or minor merges itself once the required checks pass (Pre-commit, Gitleaks, the three Tests jobs and Standard). Main's ruleset requires those checks by their exact names, so a rename of any of them updates the ruleset in the same change, or every pull request waits on a check that no longer reports.
   Dependabot proposes Docker Hub images only. An update of an image in `.github/dependabot-hold.txt` (wger and PowerSync
-  migrate their database on start) never merges itself: the Hold job labels it `held` (runbook "Updating held images").
+  migrate their database on start; a Python base update is a Python version jump CI does not test) never merges itself: the Hold job labels it `held` (runbook "Updating held images").
 - Personal-AI discussions touch personal data. Treat details others share in issues with discretion,
   and keep names, IDs, schedules and account details out of the repo: skills are `{{ user.* }}` templated.

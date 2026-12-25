@@ -68,8 +68,8 @@ updates:
   # pull request (the observability images in /compose are one); a major comes alone, gets
   # the label `major` and waits for a person (Grafana 11 to 13, Prometheus 2 to 3).
   # Left out of the group, so each comes as its own pull request:
-  # - the images in .github/dependabot-hold.txt, whose updates run database migrations on
-  #   start; the caller's Hold job keeps them from auto-merge and labels them `held`.
+  # - the images in .github/dependabot-hold.txt that run database migrations on start; the
+  #   caller's Hold job keeps them from auto-merge and labels them `held`.
   # - the OpenTelemetry collector: it is 0.x, so its every minor counts as a major and would
   #   hold the whole observability group with it.
   # Images built here (`:local`) have no version tag, so Dependabot reads nothing for them.
@@ -109,7 +109,9 @@ updates:
 
   # The base images of the Dockerfiles built here, all on Docker Hub. The gateway's
   # directory is left out (its OpenClaw base, above). Images are not built per pull request:
-  # the deploy builds them, and its checks are what a base bump meets first.
+  # the deploy builds them, and its checks are what a base bump meets first. python is in
+  # .github/dependabot-hold.txt, so it is left out of the group and each of its updates
+  # comes as its own pull request that a person merges.
   - package-ecosystem: docker
     directories:
       - /compose/container-exporter
@@ -127,6 +129,8 @@ updates:
     groups:
       minor-and-patch:
         patterns: ["*"]
+        exclude-patterns:
+          - python
         update-types: [minor, patch]
     commit-message:
       prefix: "chore(deps)"
