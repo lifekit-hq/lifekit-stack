@@ -6,7 +6,7 @@
 # cron check instead (rule exec_grant_agents in scripts/cron/manifest.yaml).
 node /home/node/.openclaw/agents/kit/workspace/scripts/gym.js plan
 node /home/node/.openclaw/agents/kit/workspace/scripts/meal.js --list
-node /home/node/.openclaw/agents/kit/workspace/scripts/mealprep.js chicken-rice=5 usual-breakfast=7 shake=7
+node /home/node/.openclaw/agents/kit/workspace/scripts/mealprep.js breakfast=7 lunch=5
 python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py
 python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py plan
 python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week
