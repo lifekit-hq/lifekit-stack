@@ -118,7 +118,7 @@ Grafana's alert rules (`compose/observability/grafana/provisioning/alerting/`) p
 **directly** and re-implement this grammar in the Go template of
 `contact-points.yml.tmpl`. Routing them through the relay would let a dead relay swallow the critical
 alarms — the reason they were wired direct in #133. This is a named
-~15-line duplication, not an oversight: the template renders a firing alert as an `act` message
+~25-line duplication, not an oversight: the template renders a firing alert as an `act` message
 (`source` `grafana`, `subject` = the rule name, `headline` = the rule's `summary`, `body` = its
 `description`) and a resolved one as a `good` message with no description and no remediation.
 On the resolved line the `subject` is whatever identifies the alert that cleared: the `name` label
@@ -129,15 +129,29 @@ for every other rule. Those four rule families are multi-series
 and the notification policy groups by `alertname`, so a rule-name subject would render two
 recoveries in one group as the same line; every other rule fires once, and its `job` label names
 the exporter that produced the series rather than what the alert is about.
-A NoData or Error evaluation carries no values and no series labels, and Grafana sends an Error one
-as a `DatasourceError` message with the rule's summary and description. So a value read in either
-is guarded: `{{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }}`.
+A NoData or Error evaluation carries no values and no series labels. A rule whose `noDataState` or
+`execErrState` is `Alerting` sends it with the rule's summary and description, and the alerting UI
+shows them for every rule. So a value read in either is guarded:
+`{{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }}`.
 Unguarded, Grafana keeps the raw template or prints `%!f(<nil>)`. An annotation that reads a series
 label is guarded whole on the label it names, and says instead that its query failed or returned no series:
 `{{ if $labels.name -}} ... {{- else }}the container healthcheck query failed or returned no series{{ end }}`.
 Unguarded, each label prints `[no value]`.
 `scripts/tests/test_alert_annotations.py` renders every rule in the pinned Grafana, once with an
 empty Prometheus and once with none, and fails on any of these or on an empty annotation.
+
+A query error on a rule whose `execErrState` is `Error` reaches Telegram differently. Grafana renames
+the alert `DatasourceError` and labels it with the failed datasource (`datasource_uid`), and the policy
+groups by `alertname` and `datasource_uid`. So each datasource that stops answering is one message,
+not one block per rule. That message is an `act` message whose headline counts the rules that could
+not query the datasource and whose `body` names them (the `rulename` label). Its `detail` quotes the
+query error Grafana recorded on the first of them (the `Error` annotation). Its resolution is one
+`good` line that counts the rules. Grafana's provisioning expands `$NAME` in the template from the
+environment, so the template names no variable. The template cannot truncate, so the same test sends
+every paging `DatasourceError` group, from the evaluation with no Prometheus and no Loki, through the
+policy and the template as Grafana provisions it. It fails on a message over Telegram's 4096
+characters, on a tag left open, on a rule the message does not name, and on a datasource whose error
+it does not quote.
 Any future producer whose whole job is to report that other things are down gets the same
 exemption; everything else goes through the relay, except Kit's one-shot notices (below).
 

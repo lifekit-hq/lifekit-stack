@@ -46,13 +46,38 @@ contactPoints:
           # and collides across rules (all of node-exporter's would read
           # "node-exporter"). Without a subject two recoveries in one group
           # render identically.
+          #
+          # A DatasourceError group is one message, not one block per alert.
+          # When a query errors on a rule with execErrState Error, Grafana
+          # renames its alert DatasourceError, and policies.yml groups those by
+          # datasource, so a Prometheus outage puts every such Prometheus rule
+          # in one group. A block each would run past the 4096 runes at which
+          # Grafana 11.2's Telegram integration cuts a message, through an HTML
+          # tag if one is open there. An errored query has no series, so the
+          # summaries add nothing: the message names the rules (`rulename`)
+          # and quotes the query error Grafana recorded on the first one (its
+          # `Error` annotation); the others are in the alerting UI.
+          # Provisioning expands $NAME in these settings from the environment,
+          # as it does the bot token above, so the template names no variable
+          # ($i would arrive empty); `slice` stands in for a range index.
           message: |-
+            {{ if eq (index .CommonLabels "alertname") "DatasourceError" -}}
+            {{ if .Alerts.Firing -}}
+            🔴 <b>grafana</b> · <b>DatasourceError</b> — {{ len .Alerts.Firing }} rule{{ if gt (len .Alerts.Firing) 1 }}s{{ end }} could not query {{ if .CommonLabels.datasource_uid }}{{ .CommonLabels.datasource_uid | html }}{{ else }}their datasource{{ end }}
+            {{ with index .Alerts.Firing 0 }}{{ .Labels.rulename | html }}{{ end }}{{ range slice .Alerts.Firing 1 }}, {{ .Labels.rulename | html }}{{ end }}.
+            {{ with index .Alerts.Firing 0 }}{{ if .Annotations.Error }}<blockquote expandable>{{ .Labels.rulename | html }}: {{ .Annotations.Error | html }}</blockquote>{{ end }}{{ end }}
+            {{ end -}}
+            {{ if .Alerts.Resolved -}}
+            🟢 <b>grafana</b> · <b>DatasourceError</b> — resolved for {{ len .Alerts.Resolved }} rule{{ if gt (len .Alerts.Resolved) 1 }}s{{ end }} on {{ if .CommonLabels.datasource_uid }}{{ .CommonLabels.datasource_uid | html }}{{ else }}their datasource{{ end }}
+            {{ end -}}
+            {{ else -}}
             {{ range .Alerts -}}
             {{ if eq .Status "firing" -}}
             🔴 <b>grafana</b> · <b>{{ .Labels.alertname | html }}</b> — {{ .Annotations.summary | html }}
             {{ .Annotations.description | html }}
             {{ else -}}
             🟢 <b>grafana</b> · <b>{{ if .Labels.name }}{{ .Labels.name | html }}{{ else if .Labels.exported_job }}{{ .Labels.exported_job | html }}{{ else if .Labels.repo }}{{ .Labels.repo | html }}{{ else if and (eq .Labels.alertname "scrape target is down") .Labels.job }}{{ .Labels.job | html }}{{ else }}{{ .Labels.alertname | html }}{{ end }}</b> — resolved
+            {{ end -}}
             {{ end -}}
             {{ end }}
         disableResolveMessage: false

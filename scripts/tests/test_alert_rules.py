@@ -1270,11 +1270,12 @@ MATCH_OPS = {
 def deliveries(node: dict, labels: dict, parent: dict) -> list[dict]:
     """Alertmanager routing (Grafana's policy tree): each child is tried in
     order, a match descends and stops the search unless it has `continue`; a
-    node no child matched delivers itself. Receiver and repeat_interval are
-    inherited; mute timings are collected along the path."""
+    node no child matched delivers itself. Receiver, repeat_interval and
+    group_by are inherited; mute timings are collected along the path."""
     here = {
         "receiver": node.get("receiver", parent.get("receiver")),
         "repeat_interval": node.get("repeat_interval", parent.get("repeat_interval")),
+        "group_by": node.get("group_by", parent.get("group_by")),
         "mute": parent.get("mute", []) + node.get("mute_time_intervals", []),
         "continue": node.get("continue", False),
     }
@@ -1297,7 +1298,11 @@ def test_decay_rules_reach_telegram_and_repeat_no_sooner_than_4h():
     for uid in DECAY:
         labels = {"alertname": RULES[uid]["title"], **RULES[uid]["labels"]}
         sent = deliveries(root, labels, {})
-        assert [d for d in sent if not d["continue"]][0] == {
+        delivered = [d for d in sent if not d["continue"]][0]
+        assert {
+            key: delivered[key]
+            for key in ("receiver", "repeat_interval", "mute", "continue")
+        } == {
             "receiver": "telegram-lifekit",
             "repeat_interval": "4h",
             "mute": [],
