@@ -23,7 +23,7 @@
 # Exit 0 when every component it ran installed (or none was due), 1 when any
 # installer did not complete (failed or skipped), 2 when the stamps could not
 # be read (nothing is run).
-# deploy.sh treats every exit as report-only.
+# deploy.sh and deploy-openclaw.sh treat every exit as report-only.
 #
 # Env: LIFEKIT_INSTALLED_DIR (the stamps it checks; passed through to installed-behind.sh);
 # DEPLOY_INSTALL_TIMEOUT (seconds per installer, default 600); the installers'

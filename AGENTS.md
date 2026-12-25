@@ -60,7 +60,7 @@ Host-level changes use the `denys` account (sudo); see `docs/stack-reference.md`
 - The live OpenClaw config (`/srv/openclaw/config/openclaw.json`) has two halves. Platform keys
   (logging, diagnostics, plugin enables, auth rate limit, memory search, inbound hooks, each Telegram
   account's `botToken` as a `${VAR}` or SOPS reference) live in `compose/openclaw-gateway/platform.patch.json`.
-  `deploy.sh` compares it with the live file and applies it with `openclaw config patch` only when a
+  `deploy-openclaw.sh` compares it with the live file and applies it with `openclaw config patch` only when a
   key differs. The personal half (`agents.entries`, channels, auth profiles, MCP tokens) is host state,
   hand-edited and mirrored to a separate repo; a change that needs it ships as an operator step in
   the PR description. Check keys against the installed schema (`openclaw config schema` inside the

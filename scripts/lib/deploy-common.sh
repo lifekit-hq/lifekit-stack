@@ -3,8 +3,7 @@
 # scripts/deploy.sh, scripts/deploy-openclaw.sh and scripts/deploy-project.sh.
 #
 # Sourced, never executed. Sourcing it a second time is a no-op, so each
-# script sources it and deploy.sh can also source deploy-openclaw.sh without
-# resetting the step name or the queued failures.
+# script sources it without resetting the step name or the queued failures.
 
 [[ -z "${_LIFEKIT_DEPLOY_COMMON:-}" ]] || return 0
 _LIFEKIT_DEPLOY_COMMON=1
@@ -72,7 +71,7 @@ openclaw_compose() {
 # external, and so do the product projects deployed from their own repos.
 # This repo owns it: created here, before the OpenClaw prepare phase's onboard
 # `run` and every `up`, by every script that runs an `up` of a project that
-# declares it (deploy.sh, and deploy-project.sh for learn-mcp and memory-mcp). A plain bridge with Docker's default address pool,
+# declares it (deploy.sh and deploy-openclaw.sh, and deploy-project.sh for learn-mcp and memory-mcp). A plain bridge with Docker's default address pool,
 # neither internal nor labelled, the shape the network has on the box.
 # Created outside compose, so no compose project's `down` can remove it.
 LIFEKIT_SHARED_NETWORK="lifekit-shared"
@@ -101,7 +100,7 @@ openclaw_ingress_network_ensure() {
 # (compose/wger/docker-compose.yml, compose/openclaw/docker-compose.yml), so Kit's
 # wger client reaches http://wger-nginx-1:8080. Internal (no route out); nothing but
 # those two containers joins it. Created once, before either project's `up`, by
-# deploy.sh (the gateway side) and deploy-project.sh wger.
+# deploy-openclaw.sh (the gateway side) and deploy-project.sh wger.
 WGER_GATEWAY_NETWORK="wger-gateway"
 wger_gateway_network_ensure() {
   docker network inspect "${WGER_GATEWAY_NETWORK}" >/dev/null 2>&1 \

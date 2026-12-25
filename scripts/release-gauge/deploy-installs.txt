@@ -12,7 +12,7 @@
 # yt-tunnel, which install into the admin account's own home): this list and
 # its complement in components.txt are the whole split.
 #
-# After the reset, deploy.sh runs deploy-install.sh: every listed component that
+# After the reset, deploy.sh and deploy-openclaw.sh run deploy-install.sh: every listed component that
 # is behind main or unstamped is installed, in this order, before the installed
 # host components report reads the stamps again. The order follows the deploy's
 # OpenClaw phases (plugin files, shared skills, agents, persona blocks), then

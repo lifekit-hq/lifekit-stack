@@ -48,6 +48,7 @@ sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/boot
 # Restore the age key, then render the environment file from the encrypted secrets:
 ./scripts/secrets/render-stack-env.sh
 ./scripts/deploy.sh
+./scripts/deploy-openclaw.sh
 ```
 
 `bootstrap-vps.sh` is idempotent: it installs what is missing and changes nothing destructive. [`docs/runbook.md`](./docs/runbook.md) covers the steps after the first deploy.

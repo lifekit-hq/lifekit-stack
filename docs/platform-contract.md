@@ -148,7 +148,7 @@ that ships that piece. SKIP is never set per product.
      an empty body.
   2. **Config keys, from git.** `compose/openclaw-gateway/platform.patch.json`
      carries `logging.consoleStyle: "json"`, `diagnostics.otel` (stdout log
-     records, traces to `otel-collector`) and both plugin enables. `deploy.sh`
+     records, traces to `otel-collector`) and both plugin enables. `deploy-openclaw.sh`
      compares it with the live `openclaw.json`, applies it with
      `openclaw config patch` only when a key differs, and recreates the
      gateway only when the CLI's apply hint says the changed keys need it.

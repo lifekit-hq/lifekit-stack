@@ -136,7 +136,7 @@ Before you start, have these ready:
 
 ## Quickstart
 
-The flow: clone the repository onto the host, run `scripts/bootstrap-vps.sh`, render the environment file from `secrets/`, then run `scripts/deploy.sh`. The full walkthrough lives in [`docs/quickstart.md`](./quickstart.md).
+The flow: clone the repository onto the host, run `scripts/bootstrap-vps.sh`, render the environment file from `secrets/`, then run `scripts/deploy.sh` and `scripts/deploy-openclaw.sh`. The full walkthrough lives in [`docs/quickstart.md`](./quickstart.md).
 
 ### Reference walkthrough
 
@@ -151,6 +151,7 @@ cd /srv/lifekit-stack
 sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/bootstrap-vps.sh
 ./scripts/secrets/render-stack-env.sh
 ./scripts/deploy.sh
+./scripts/deploy-openclaw.sh
 ```
 
 Full walkthrough: [`docs/quickstart.md`](./quickstart.md).
@@ -195,6 +196,7 @@ The dashboard is then reachable at `https://<hostname>.<tailnet>.ts.net:<port>/`
 cd /srv/lifekit-stack
 git pull --ff-only
 ./scripts/deploy.sh   # idempotent; every merge to main also deploys through CI
+./scripts/deploy-openclaw.sh   # OpenClaw, same
 ```
 
 ## What's NOT in this repo

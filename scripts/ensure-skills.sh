@@ -11,7 +11,7 @@
 # when every step succeeded does it stamp the `skills` component
 # (scripts/lib/install-stamp.sh; the release gauge reads it).
 #
-# The deploy runs it (deploy-openclaw.sh, post-up phase), and deploy.sh then
+# The deploy runs it (deploy-openclaw.sh, post-up phase), and deploy-openclaw.sh then
 # runs scripts/check-skill-declarations.sh, the read-only check. By hand, on the
 # VPS host as lifekit, from the repo checkout:
 #   bash /srv/lifekit-stack/scripts/ensure-skills.sh

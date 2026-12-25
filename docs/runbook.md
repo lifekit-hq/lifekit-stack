@@ -828,7 +828,7 @@ record: vault `system/proposals.md`, `2026-09-18-memory-engines-as-derived-layer
 The gateway's `/home/node/memory` bind is read-only since issue 801, with
 `domains/learning/` and Kit's `agents/kit/memory` mounted read-write over it (see
 [Actor data contracts](#actor-data-contracts)). Applying it needs the gateway
-restart `deploy.sh` already triggers for this key (confirmed against the
+restart `deploy-openclaw.sh` already triggers for this key (confirmed against the
 2026.9.5 schema: this key's apply hint is "Restart the gateway to apply.",
 same as `plugins.entries`). After a deploy that changes this key, the owner
 verifies on the host: one real agent turn whose tool summary shows a
@@ -5085,9 +5085,11 @@ reads a ref in the VPS clone.
   mark and runs the OpenClaw phases only for changes since OpenClaw's last green
   deploy.
 - First deploy after the split: the workflow runs the script already on the box,
-  so until the platform deploy of the merge has put `deploy-openclaw.sh` in
-  `/srv/lifekit-stack` its first run fails on the old script. Dispatch it again
-  once `deploy.yml` is green.
+  so a run that starts before the platform deploy of the merge has pulled
+  `deploy-openclaw.sh` into `/srv/lifekit-stack` ends green having deployed and
+  checked nothing: the old script only defines functions, and its log has no
+  "OpenClaw phases:" line. The crew then dispatches `deploy-openclaw.yml` once
+  `deploy.yml` is green, which also proves the dispatched run.
 
 ## Deploy host lock
 
@@ -5268,8 +5270,8 @@ ssh <your-vps-tailscale-name>
 cd /srv/lifekit-stack
 git log --oneline -n 5             # find the last-known-good commit
 git checkout <good-commit>
-bash scripts/deploy.sh
-bash scripts/deploy-openclaw.sh
+DEPLOY_REF=<good-commit> bash scripts/deploy.sh
+DEPLOY_REF=<good-commit> bash scripts/deploy-openclaw.sh
 ```
 
 ## The OpenClaw compose project: cutover and rollback
@@ -5531,7 +5533,7 @@ weeks re-runs.
 which includes `lifekit-openclaw:prev` (the [one-rollback
 rule](#the-one-rollback-rule)) once it is older than 14 days. Only `:prev`
 carries the `lifekit.keep=rollback` label, so the `label!=` filter skips it
-and nothing else: the gateway Dockerfile stamps no label, and `deploy.sh`
+and nothing else: the gateway Dockerfile stamps no label, and `deploy-openclaw.sh`
 adds it when it makes `:prev`. A gateway image under any other tag, such as a
 test build, is pruned like any other image once no container uses it and it
 is older than 14 days. A label cannot be added to an existing image, so the
@@ -6411,7 +6413,7 @@ Only the installers are downgraded: every other assertion (smoke turns, platform
 door, cron declarations, ...) stays a hard failure, and a failure with host steps pending is
 `failed`. An `ensure-*.sh` the OpenClaw phases run and that fails there is still such a failure;
 the install step retries it and lists it if it fails again. A `needs-host-step` deploy is complete,
-so it advances the OpenClaw last-deployed ref. The state file is rewritten by the next deploy,
+so it advances the last-deployed ref of whichever deploy owns it (the platform deploy has none; the OpenClaw deploy has no host steps). The state file is rewritten by the next deploy,
 which replaces it.
 
 To clear the state, run the commands the deploy printed (they are in the log under "installed host
@@ -10059,7 +10061,7 @@ K=~/.config/sops/age/keys.txt
   age -d -i $K set/openclaw-sqlite.tar.zst.age | zstd -dc | sudo -u lifekit tar -x -C /srv/openclaw/config
   ```
 
-  Then reinstall the npm plugins (above) and start the gateway with `bash scripts/deploy.sh`.
+  Then reinstall the npm plugins (above) and start the gateway with `bash scripts/deploy-openclaw.sh`.
 
 **Retiring dead host data** (the owner's call, 2026-12-02: dead data is deleted
 only after a tar to an off-box backup whose listing is verified). `archive`
@@ -10253,7 +10255,7 @@ VPS.
 gateway container after rsync, and `compose/openclaw-gateway/Dockerfile`
 bakes in `python3 / make / g++` so native modules (sharp ships a vendored libvips;
 better-sqlite3, etc.) can rebuild on-host. That covers the per-skill
-`node_modules` case automatically — re-run `scripts/deploy.sh` and the
+`node_modules` case automatically — re-run `scripts/deploy-openclaw.sh` and the
 `sharp` error should clear.
 
 Skill CLIs that live outside this repo (e.g. `life-state`, which is built
@@ -10333,6 +10335,7 @@ sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/boot
 # Restore the age key that decrypts secrets/ (from your private backup, NOT this repo), then:
 ./scripts/secrets/render-stack-env.sh
 ./scripts/deploy.sh
+./scripts/deploy-openclaw.sh
 
 # 3. Restore /srv/memory/ from your private vault mirror (see "Backups" above -
 #    it is plaintext, and only as fresh as its last push). The deploy in step 2

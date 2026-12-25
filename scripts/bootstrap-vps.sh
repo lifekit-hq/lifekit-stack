@@ -18,7 +18,7 @@
 #
 # After this script: restore the captain's age key (~/.config/sops/age/keys.txt,
 # from KeePassXC), run scripts/secrets/render-stack-env.sh to produce
-# /srv/lifekit-secrets/stack.env, then run ./scripts/deploy.sh.
+# /srv/lifekit-secrets/stack.env, then run ./scripts/deploy.sh and ./scripts/deploy-openclaw.sh.
 
 set -euo pipefail
 
@@ -241,8 +241,8 @@ bash "$REPO_DIR/scripts/sync/install-memory-sync.sh"
 # ─── lifekit Claude Code home ─────────────────────────────────────────────────
 # Converges /home/lifekit/.claude (the gateway's ~/.claude) on the vault
 # harness: auto-memory off, the vault's SessionStart hooks, the CLAUDE.md
-# pointer (scripts/claude-home/install-claude-home.sh). deploy.sh re-runs it on
-# every deploy.
+# pointer (scripts/claude-home/install-claude-home.sh). deploy-openclaw.sh re-runs
+# it on every deploy.
 
 say "Configuring the lifekit Claude Code home"
 sudo -u "$LIFEKIT_USER" env LIFEKIT_CLAUDE_HOME="/home/$LIFEKIT_USER/.claude" \
@@ -391,7 +391,7 @@ Next steps:
   2. Optional: copy your private workspace skills onto the host:
        rsync -a ~/.openclaw/workspace/skills/ $LIFEKIT_USER@$TAILSCALE_HOSTNAME:/srv/openclaw/workspace/skills/
   3. Run the deploy script (on the host, as $LIFEKIT_USER):
-       cd $REPO_DIR && ./scripts/deploy.sh
+       cd $REPO_DIR && ./scripts/deploy.sh && ./scripts/deploy-openclaw.sh
   4. rsync your ~/memory/ data:
        rsync -a ~/memory/ $LIFEKIT_USER@$TAILSCALE_HOSTNAME:/srv/memory/
 
