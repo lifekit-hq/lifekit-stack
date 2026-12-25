@@ -204,7 +204,9 @@ def test_apply_restores_the_dropped_path_and_funnel_in_one_write(
     assert json.loads((tmp_path / "installed/funnel").read_text())["commit"]
 
 
-def test_adding_a_declared_path_keeps_every_other_path_and_funnel_on(tailscaled, run):
+def test_adding_a_declared_path_keeps_every_other_path_and_funnel_on(
+    tailscaled, run, tmp_path
+):
     ts = tailscaled(LIVE)
     declared = json.loads(DECLARATION.read_text())
     declared["funnel"]["443"]["/example"] = "http://127.0.0.1:18898/mcp"
@@ -220,6 +222,10 @@ def test_adding_a_declared_path_keeps_every_other_path_and_funnel_on(tailscaled,
         }
     }
     assert others(ts.cfg) == others(LIVE)
+    # An edited copy (the runbook's pause at once) never marks the checkout's
+    # declaration as applied.
+    assert not (tmp_path / "installed/funnel").exists()
+    assert "funnel is not stamped" in r.stdout
 
 
 def test_apply_makes_undeclared_funnel_private_and_keeps_the_port_served(
