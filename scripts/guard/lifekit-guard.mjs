@@ -26,10 +26,10 @@ const sibling = (name) => import(pathToFileURL(process.argv.find((a) => path.bas
 // A module that is missing or will not load must not end the process before main: node's exit 1 lets the
 // call go on unguarded, so the failure is kept and main answers ask on every call.
 let loadError = null;
-let { ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams, editCall, judgeData, judgeDocker, judgePaths, localDocker, makeEnvPath, memoDocker, readLiterals, readOnlyCall, readText, underData } = {};
+let { ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams, editCall, judgeData, judgeDocker, judgePaths, launchFreeCall, localDocker, memoDocker, readLiterals, readOnlyCall, readText, scriptPaths, underData } = {};
 try {
   ({ ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams } = await sibling('lifekit-guard-shell.mjs'));
-  ({ editCall, judgeData, judgeDocker, judgePaths, localDocker, makeEnvPath, memoDocker, readLiterals, readOnlyCall, readText, underData } = await sibling('lifekit-guard-judge.mjs'));
+  ({ editCall, judgeData, judgeDocker, judgePaths, launchFreeCall, localDocker, memoDocker, readLiterals, readOnlyCall, readText, scriptPaths, underData } = await sibling('lifekit-guard-judge.mjs'));
 } catch (e) { loadError = e; }
 export { POLICY, localDocker, makeEnv, parseShell, relate };
 
@@ -57,7 +57,7 @@ function judgeSegment(seg, ctx, v) {
   // Redirections: a read from a secret path, or any `>` overwrite of data under a production root.
   for (const r of seg.redirs) {
     const p = r.op === '<<<' ? null : toPath(r.target, env, cwd);
-    if (r.op === '<<<') seg.herestring = r.target.text;
+    if (r.op === '<<<') { seg.herestring = r.target.text; seg.herestringDynamic = r.target.dynamic; }
     else if (r.op === '<') {
       const hit = p && secretHit(p, env); if (hit) v.add(`reads secret path ${p} (${hit}) through a redirect`);
     } else if (p && ctx.hostRules && (r.op === '>' || r.op === '>|')) {
@@ -93,16 +93,21 @@ function judgeSegment(seg, ctx, v) {
   const lang = Object.hasOwn(INTERPRETERS, key) ? INTERPRETERS[key] : null;
   if (lang) {
     // With no script option the interpreter reads its script from stdin: a heredoc or a here-string.
-    const { scripts, at, end } = interpreterScripts(texts, lang); const stdin = seg.heredoc ?? seg.herestring;
+    const { scripts, at, end, dynamic } = interpreterScripts(args, lang); const stdin = seg.heredoc ?? seg.herestring;
     const fromStdin = !scripts.length && stdin != null;
     if (fromStdin) scripts.push(stdin);
     const readOnly = scripts.length > 0 && readOnlyCall(seg, words, ctx, key, scripts, fromStdin);
     if (scripts.length > 0 && !readOnly && editCall(seg, words, ctx, key, scripts)) return;
-    for (const script of scripts) judgeScript(script, inherit, v, key, readOnly);
+    // The shell expands $, backticks and \ in an unquoted heredoc and in a script word or here-string
+    // it reads as dynamic, so there the hook does not see the script the interpreter runs.
+    const literal = !fromStdin ? !dynamic : seg.heredoc != null ? seg.heredocQuoted || !/[$`\\]/.test(seg.heredoc) : !seg.herestringDynamic;
+    const launchFree = literal && scripts.length > 0 && launchFreeCall(seg, words, ctx, key, scripts, fromStdin);
+    for (const script of scripts) judgeScript(script, inherit, v, key, readOnly, launchFree);
     // An inline script's arguments follow its text, or the `-` that reads it from stdin. A read-only
-    // call can only print them. Every word but the script's text is read for paths, as any command's.
+    // call can only print them, and a launch-free one can start no process with them. Every word but
+    // the script's text is read for paths, as any command's.
     const dash = fromStdin ? texts.indexOf('-') : -1;
-    if (!readOnly) judgeArgs(end ? args.slice(end) : dash >= 0 ? args.slice(dash + 1) : [], inherit, v);
+    if (!readOnly && !launchFree) judgeArgs(end ? args.slice(end) : dash >= 0 ? args.slice(dash + 1) : [], inherit, v);
     const rest = args.filter((_, k) => !at.has(k));
     judgePaths(cmd, rest, rest.map((a) => a.text), env, cwd, v);
     return;
@@ -121,22 +126,20 @@ function judgeSegment(seg, ctx, v) {
 
 
 // Judges the commands a script visibly runs and the paths it names. Each literal is read as a command
-// line, since os.system("sudo reboot") or a variable holding it runs it, unless a read-only call only
-// compares text against it. Each is read for secret paths, and backticks and Perl's qx always run.
-function judgeScript(script, ctx, v, lang, readOnly) {
-  const quoted = [...script.matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)];
-  const { lists, tests } = readLiterals(script, quoted, lang);
-  const literals = quoted.map((m, n) => ({ text: m[1] ?? m[2], runs: !(readOnly && tests.has(n)) }));
-  for (const m of script.matchAll(/qx\s*[{(\[<]([^})\]>]*)[})\]>]|`([^`]*)`/g)) literals.push({ text: m[1] ?? m[2], runs: true });
-  for (const { text, runs } of literals) {
-    for (const piece of text.split(/[\s:,]+/)) {
-      if (!piece.startsWith('/') && !piece.startsWith('~')) continue;
-      const p = makeEnvPath(piece, ctx.env);
-      const hit = secretHit(p, ctx.env, { recursive: false });
-      if (hit) v.add(`a script names secret path ${p} (${hit})`);
-    }
-    if (runs) judgeText(text, ctx, v);
+// line, since os.system("sudo reboot") or a variable holding it runs it, unless the call is launch-free
+// or a read-only call only compares text against it. Backticks and Perl's qx run unless the call is
+// launch-free. Secret paths are read from the whole script (scriptPaths), not its literals: a launch-free
+// call has no command reading behind this one.
+function judgeScript(script, ctx, v, lang, readOnly, launchFree) {
+  for (const p of scriptPaths(script, ctx.env)) {
+    const hit = secretHit(p, ctx.env, { recursive: false });
+    if (hit) v.add(`a script names secret path ${p} (${hit})`);
   }
+  const quoted = [...script.matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)];
+  const { lists, tests } = launchFree ? { lists: [], tests: null } : readLiterals(script, quoted, lang);
+  const literals = quoted.map((m, n) => ({ text: m[1] ?? m[2], runs: !launchFree && !(readOnly && tests.has(n)) }));
+  for (const m of script.matchAll(/qx\s*[{(\[<]([^})\]>]*)[})\]>]|`([^`]*)`/g)) literals.push({ text: m[1] ?? m[2], runs: !launchFree });
+  for (const { text, runs } of literals) if (runs) judgeText(text, ctx, v);
   for (const words of lists) judgeText(words.join(' '), ctx, v);
 }
 

@@ -663,6 +663,35 @@ export function readOnlyCall(seg, words, ctx, key, scripts, fromStdin) {
 }
 
 
+// The absolute paths a script's text names, read over the whole text, comments too, and split where
+// Python, a shell or a format string could end one: an apostrophe in a comment pairs the wrong quotes,
+// so its literals alone miss some.
+export const scriptPaths = (script, env) => script.split(/[\s:,;=()[\]<>|&"'`]+/).filter((p) => /^[/~]/.test(p)).map((p) => makeEnvPath(p, env));
+
+// Whether an interpreter call can start no process, so no literal of its scripts reaches one: a Python
+// script whose `code` names none of `launches` and loads only `freeModules`, typed first on its command
+// line with read-only options, on a line where no pipe hands output to a command that is not print-only
+// and no >(...) takes it. It may write files: one it writes for a later command to run is the
+// limit `cat > run.sh <<EOF` followed by `bash run.sh` already has.
+export function launchFreeCall(seg, words, ctx, key, scripts, fromStdin) {
+  const ro = READ_ONLY[key]; const line = ctx.segments ?? [];
+  if (!ro.code || ctx.depth !== 1 || words[0] !== seg.words[0]) return false;
+  if (line.some((s, k) => s.outSub || (s.pipeOut && line[k + 1] !== seg && !(line[k + 1] && printOnly(line[k + 1]))))) return false;
+  const operands = scriptOperands(words, key);
+  if (!operands || (fromStdin && operands.length && operands[0].text !== '-')) return false;
+  // Since it may write, one that runs in a production data root, is handed a path under one or names one
+  // in a one-word literal (open("/srv/openclaw/x", "w")) is read as before: `> /srv/memory/x` asks, and so
+  // does a held command written into production data. Prose that mentions such a path opens nothing.
+  // scanScript finds no literals only in a string that never ends, where Python runs none of the script.
+  const literals = scripts.flatMap((script) => scanScript(script, key)?.literals ?? []);
+  const paths = [ctx.cwd, ...operands.filter((o) => o.text !== '-').map((o) => !o.dynamic && toPath(o, ctx.env, ctx.cwd)), ...literals.map((l) => literalPath(l, ctx))];
+  if (ctx.hostRules && paths.some((p) => p === false || (p && underData(p, ctx.env)))) return false;
+  return scripts.every((script) => {
+    const code = ro.code(script);
+    return code != null && !ro.launches.test(code) && ro.imports(code).every((m) => ro.freeModules.has(m));
+  });
+}
+
 // The code of a Python or JavaScript script with comments dropped and every string literal that holds
 // whitespace (prose, a file's new text, a command line) replaced by "", and the text of each literal.
 // A one-word literal stays, since getattr(os, "system") names a launcher in one. An f-string or
@@ -694,12 +723,17 @@ function scanScript(script, lang) {
 }
 
 
+// The path a literal that is one word reads as, or null. Relative names resolve against the working directory.
+function literalPath(text, ctx) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) || !/[/~]/.test(text) || /\s/.test(text)) return null;
+  return text.startsWith('~') || text.startsWith('/') ? makeEnvPath(text, ctx.env) : norm(`${ctx.cwd}/${text}`);
+}
+
 // Whether a literal that is one word reads as a path outside the places an edit may reach: the task's
-// own folders, /tmp and /dev/null. Relative names resolve against the working directory.
+// own folders, /tmp and /dev/null.
 function leavesOwnFolders(text, ctx) {
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) || !/[/~]/.test(text) || /\s/.test(text)) return false;
-  const p = text.startsWith('~') || text.startsWith('/') ? makeEnvPath(text, ctx.env) : norm(`${ctx.cwd}/${text}`);
-  return !(insideAny(p, ctx.env.own) || relate(p, '/tmp') === 'inside' || p === '/dev/null');
+  const p = literalPath(text, ctx);
+  return p != null && !(insideAny(p, ctx.env.own) || relate(p, '/tmp') === 'inside' || p === '/dev/null');
 }
 
 

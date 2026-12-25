@@ -1,6 +1,7 @@
 // Intent: the captain's ask that Infinitary raises a consent card before a crewmate deletes
 // production data, changes the host outside a deploy or reads a secret file, and nothing for
-// read-only commands. Commands are real ones from fleet-policy's tests (fixtures.json).
+// read-only commands or for an inline script that can start no process, whatever text it writes.
+// Commands are real ones from fleet-policy's tests and the fleet's own calls (fixtures.json).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

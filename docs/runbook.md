@@ -6226,25 +6226,26 @@ wrapper, `NAME=value` word or redirect to a file. The lists are `READ_ONLY` and 
 the script. A script that can launch could run the line it narrowed down, and output fed to `sh`
 runs too. So `"tailscale serve" in l` in a log filter runs with no card, while
 `cmd = "sudo reboot"; os.system(cmd)`, `os.system(re.search("sudo reboot", t).group())`,
-`c == "sudo reboot" and os.system(c)` and a filter whose output goes to `| sh` or `> run.sh` ask.
-Every literal is still read for the secret paths it names, and backticks and Perl's `qx` always
-run. String literals in a row are read as one command
-line only where they form an argument list: a list or tuple literal, the arguments of a call that
-starts a process (`subprocess.run`, `os.execvp`, `create_subprocess_exec`, `spawnSync`, `execFile`,
-`system`, `exec`, a pipe `open`, Ruby's `Open3`, PHP's `proc_open`), or Perl's and Ruby's
-`system "docker", "volume", "rm", "x"`. So `["sudo", "systemctl", "restart", "docker"]` asks, also
-when a variable holds it, while `print("tailscale", "serve")` and a log filter with `'tailscale' in
-l and 'serve' in l` run with no card. One reading still asks on a read-only script: a held command
-line or list of held words that the script prints or keeps in a variable without comparing against
-it (`print("sudo reboot")`, `words = ["tailscale", "serve"]`), since only a comparison is left
-unread. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of
-the interpreters are read from each tool's own option table, long forms and clusters included, so
+`c == "sudo reboot" and os.system(c)` and a filter whose output goes to `| sh` ask, and so does one
+that writes `> run.sh` unless it is launch-free (below). The whole script, comments included, is
+still read for the secret paths it names, and backticks and Perl's `qx` run unless the call is
+launch-free. String literals in a row are read as one command line only where they form an argument
+list: a list or tuple literal, the arguments of a call that starts a process (`subprocess.run`,
+`os.execvp`, `create_subprocess_exec`, `spawnSync`, `execFile`, `system`, `exec`, a pipe `open`,
+Ruby's `Open3`, PHP's `proc_open`), or Perl's and Ruby's `system "docker", "volume", "rm", "x"`. So
+`["sudo", "systemctl", "restart", "docker"]` asks, also when a variable holds it, while
+`print("tailscale", "serve")` and a log filter with `'tailscale' in l and 'serve' in l` run with no
+card. One reading still asks on a read-only script: a held command line or list of held words that
+the script prints or keeps in a variable without comparing against it (`print("sudo reboot")`,
+`words = ["tailscale", "serve"]`), since only a comparison is left unread, unless the call is
+launch-free. The options of wrappers (`sudo`, `env`, `timeout`, `nice`), of `docker exec` and of the
+interpreters are read from each tool's own option table, long forms and clusters included, so
 `sudo --user=lifekit --login` and `perl -MTime -e '...'` are read as those tools read them. A
 shell's options are read as bash, dash and busybox `sh` read them: every word that starts with `-`
 or `+` up to a `-` or `--`, with `-o` (and bash's `-O`) taking the next word. So `-c`'s script is
 its first word after them, and `bash -c -e 'sudo reboot'`, `sh -c -- 'docker volume rm x'` and
-`bash -c -o pipefail 'sudo reboot'` ask as `bash -c 'sudo reboot'` does. The
-lists are the `POLICY` object at the top of the script.
+`bash -c -o pipefail 'sudo reboot'` ask as `bash -c 'sudo reboot'` does. The lists are the `POLICY`
+object at the top of the script.
 
 **The crew's own work runs with no card.** Three kinds of call that the lists above would hold are
 the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.json` in
@@ -6294,17 +6295,39 @@ with no card, as `echo 'sudo reboot'` does. The script as written is still read 
 parameter where a name must be known (`docker volume rm "$1"`) asks whatever it holds. A
 `shift` or a `${@:2}` slice is followed up to eight places. An inline `python3 -c`, `node -e`,
 `perl -e`, `ruby -e` or `php -r` script, or one read from stdin after `-`, cannot be followed
-that way. So unless the call is read-only (above), each of its argument words is read as a
-command line, as is the value of an option word (`--cmd=...`), and the words from each of the
-first eight to the end are read as one command. `python3 -c 'import os, sys; os.system(sys.argv[1])'
-'sudo reboot'`, `subprocess.run(sys.argv[1:])` with `sudo systemctl restart docker` and
-`perl -e 'system @ARGV' sudo reboot` ask, while the same calls with `ls -la` run with no card. A
-read-only call can only print its arguments, so `python3 -c 'import sys; print(sys.argv[1])'
-'sudo reboot'` runs with no card. Every word an interpreter or a shell script file gets, other
-than the inline script's own text, is read for secret paths as any command's words are, so
-`python3 x.py ~/.ssh/id_ed25519` and `perl -ne 'print' ~/.ssh/id_ed25519` ask as
-`cat ~/.ssh/id_ed25519` does. Not followed: `getopts`, `${!n}`, an `eval` of an escaped `\$1`,
-and quotes inside a `$(...)` in the script.
+that way. So unless the call is read-only (above) or launch-free (below), each of its argument words
+is read as a command line, as is the value of an option word (`--cmd=...`), and the words from each
+of the first eight to the end are read as one command.
+`python3 -c 'import os, sys; os.system(sys.argv[1])' 'sudo reboot'`, `subprocess.run(sys.argv[1:])`
+with `sudo systemctl restart docker` and `perl -e 'system @ARGV' sudo reboot` ask, while the same
+calls with `ls -la` run with no card. A read-only call can only print its arguments, so
+`python3 -c 'import sys; print(sys.argv[1])' 'sudo reboot'` runs with no card. Every word an
+interpreter or a shell script file gets, other than the inline script's own text, is read for secret
+paths as any command's words are, so `python3 x.py ~/.ssh/id_ed25519` and
+`perl -ne 'print' ~/.ssh/id_ed25519` ask as `cat ~/.ssh/id_ed25519` does. Not followed: `getopts`,
+`${!n}`, an `eval` of an escaped `\$1`, and quotes inside a `$(...)` in the script.
+
+A `python3` call that can start no process is launch-free: none of its literals, backticks or
+argument words is read as a command, whatever text it prints or writes. So a heredoc that rewrites
+`docs/runbook.md` with `str.replace` and `write_text` runs with no card when the new text names
+`sudo systemctl restart docker`, while the same edit followed by `os.system(...)` asks. The script's
+code, read with its string literals and comments blanked, must name no launcher, no way to evaluate
+code and no name looked up at run time (`subprocess`, `os.system`, `exec`, `eval`, `compile`,
+`getattr`, `__import__`, `importlib`, a frame's `f_builtins`), and may import only the read-only
+modules plus `shutil`, `tempfile` and `io`; `typing` and `functools` are out, since they evaluate a
+string annotation as code. The call must stand first on its command line with only the options a
+read-only call may use, and no pipe on the line may hand output to a command that is not print-only,
+nor `>(...)` take it. Since it may write anywhere, a script run in a production data root, handed a
+path under one or naming one in a one-word string (`open("/srv/openclaw/x", "w")`) is read as
+before, so a held command it writes there still asks; prose that only mentions such a path opens
+nothing. The edit rule above, for a call inside the task's own folders, is checked first. The hook
+must also see the text Python runs: a quoted heredoc (`<<'PY'`), an unquoted one with no `$`,
+backtick or backslash, or a `-c` word or here-string the shell expands nothing in, with f-string
+braces that balance, a UTF-8 coding line and no non-ASCII character outside strings (Python reads
+`os.ｓｙｓｔｅｍ` as `os.system`). Node, Perl, Ruby and PHP have no launch-free reading: in Node,
+`x["constr" + "uctor"]` reaches any launcher by a name built at run time. A file such a script
+writes and a later command on the same line runs is the limit `cat > run.sh <<'EOF'` followed by
+`bash run.sh` already has. The lists are `launches` and `freeModules` in `READ_ONLY`.
 
 **It stops mistakes, not a determined agent.** The crewmate account has passwordless sudo and
 the hook reads only the command text. A script it writes to disk and runs, a variable built

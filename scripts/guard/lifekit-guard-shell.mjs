@@ -118,15 +118,22 @@ export const TEST_CALLS = {
 // (getattr(os, "system")) counts; `opens`, whether each open() reads; `imports`, the modules the
 // script loads, held to `modules`, null for one named at run time; `files`, whether the operands are
 // files the interpreter opens (perl -n, ruby -n), which must be plain names (Perl runs one ending in |).
+// Python also has `launches`, `code` and `freeModules`, what a launch-free call is read for (see
+// launchFreeCall). Node has none: x["constr" + "uctor"] reaches Function, and through it any launcher,
+// by a name built at run time.
 // What makes a Python or Node script start a process, evaluate code or reach a name chosen at run time
 // (see READ_ONLY.runs). `countWrites`: whether it also counts a script that writes files, which a read-only
 // call may not do and an edit of the task's own files does.
+const PYTHON_LAUNCHES = [
+  String.raw`(?<![\w$])(?:subprocess|system|popen\w*|spawn\w*|posix_spawn\w*|exec\w*|fork\w*|startfile|getoutput|getstatusoutput|check_call|check_output`,
+  String.raw`call|run|Popen|create_subprocess_\w+|eval|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint\w*|help|methodcaller|attrgetter|Formatter`,
+  String.raw`get_field|pty|ctypes|importlib|pickle|marshal|shelve|yaml|multiprocessing|pexpect|chdir|remote_exec|_getframe|f_builtins|f_globals|f_locals)(?![\w$])`,
+  String.raw`(?<![\w$])__\w+__|sys\s*\.\s*path`,
+];
 export function pythonRuns(countWrites) {
   return new RegExp([
-    String.raw`(?<![\w$])(?:subprocess|system|popen\w*|spawn\w*|posix_spawn\w*|exec\w*|fork\w*|startfile|getoutput|getstatusoutput|check_call|check_output`,
-    String.raw`call|run|Popen|create_subprocess_\w+|eval|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|help|methodcaller|attrgetter|Formatter`,
-    String.raw`get_field|pty|ctypes|importlib|pickle|marshal|shelve|yaml|multiprocessing|pexpect|shutil|FileType|stream|chdir${countWrites ? String.raw`|dump|fdopen|pwrite\w*|write\w*` : ''})(?![\w$])`,
-    String.raw`(?<![\w$])__\w+__|sys\s*\.\s*path|(?<![\w$])file\s*=(?!=)`,
+    ...PYTHON_LAUNCHES,
+    String.raw`(?<![\w$])(?:shutil|FileType|stream${countWrites ? String.raw`|dump|fdopen|pwrite\w*|write\w*` : ''})(?![\w$])|(?<![\w$])file\s*=(?!=)`,
   ].join('|'));
 }
 
@@ -143,6 +150,8 @@ export const READ_ONLY = {
       'shlex', 'tomllib']),
     quiet: /sys\s*\.\s*std(?:out|err)\s*\.\s*write(?![\w$])|file\s*=\s*sys\s*\.\s*std(?:out|err)(?![\w$])/g,
     runs: pythonRuns(true),
+    launches: new RegExp(PYTHON_LAUNCHES.join('|')),
+    code: pythonCode,
   },
   node: {
     options: 'ep', long: ['eval', 'print', 'input-type'],
@@ -187,6 +196,9 @@ export const READ_ONLY = {
     ].join('|')),
   },
 };
+// The modules a launch-free script may load: it may write files, but typing and functools are out, since
+// get_type_hints and singledispatch evaluate a string annotation as code and Python's `code` blanks strings.
+READ_ONLY.python.freeModules = new Set([...READ_ONLY.python.modules, 'shutil', 'tempfile', 'io'].filter((m) => !['typing', 'functools'].includes(m)));
 
 // Commands that may share a command line with a read-only call: none runs what it reads or writes a
 // file (sort -o and uniq's second operand are refused below). Read as typed, so never after a wrapper.
@@ -209,6 +221,7 @@ export function parseShell(src) {
   const segments = []; const pendingHeredocs = [];
   let seg = newSeg(); let cur = ''; let started = false; let glob = false; let dynamic = false; let pendingRedir = null; let i = 0;
 
+  // `outSub`: the command sends output into >(...).
   function newSeg() { return { words: [], redirs: [], heredoc: null, herestring: null, nested: [] }; }
   function endWord() {
     if (!started) return;
@@ -250,7 +263,8 @@ export function parseShell(src) {
     if (m) { cur += '~HOME~'; started = true; i += m[0].length; return; }
     const v = /^\$(\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!$-])/.exec(text.slice(i));
     if (v) { cur += v[0]; started = true; dynamic = true; i += v[0].length; return; }
-    cur += '$'; started = true; i++;
+    // $'...' is ANSI-C quoting, whose escapes the shell decodes and the hook does not.
+    cur += '$'; started = true; dynamic ||= text[i + 1] === "'"; i++;
   }
 
   while (i < text.length) {
@@ -267,7 +281,7 @@ export function parseShell(src) {
     if (c === '"') {
       i++; started = true;
       while (i < text.length && text[i] !== '"') {
-        if (text[i] === '\\' && i + 1 < text.length) { cur += text[i + 1]; i += 2; continue; }
+        if (text[i] === '\\' && i + 1 < text.length) { if (text[i + 1] !== '\n') cur += text[i + 1]; i += 2; continue; }
         if (text[i] === '$') { dollar(); continue; }
         if (text[i] === '`') { const end = readBacktick(i + 1); seg.nested.push(text.slice(i + 1, end)); cur += '`..`'; dynamic = true; i = end + 1; continue; }
         cur += text[i]; i++;
@@ -291,7 +305,7 @@ export function parseShell(src) {
           if ((h.strip ? line.replace(/^\t+/, '') : line) === h.word) break;
           lines.push(line);
         }
-        h.owner.heredoc = lines.join('\n');
+        h.owner.heredoc = lines.join('\n'); h.owner.heredocQuoted = h.quoted;
       }
       continue;
     }
@@ -312,11 +326,11 @@ export function parseShell(src) {
         while (text[i] === ' ' || text[i] === '\t') i++;
         let word = ''; let q = '';
         while (i < text.length && !/[\s;|&()<>]/.test(text[i])) { if (text[i] === "'" || text[i] === '"') { q = q || text[i]; } else word += text[i]; i++; }
-        pendingHeredocs.push({ word, strip, owner: seg });
+        pendingHeredocs.push({ word, strip, owner: seg, quoted: Boolean(q) });
         continue;
       }
       if (c === '<' && text[i + 1] === '(') { const end = readBalanced(i + 2, '(', ')'); seg.nested.push(text.slice(i + 2, end)); i = end + 1; continue; }
-      if (c === '>' && text[i + 1] === '(') { const end = readBalanced(i + 2, '(', ')'); seg.nested.push(text.slice(i + 2, end)); i = end + 1; continue; }
+      if (c === '>' && text[i + 1] === '(') { const end = readBalanced(i + 2, '(', ')'); seg.nested.push(text.slice(i + 2, end)); seg.outSub = true; i = end + 1; continue; }
       let op = c; i++;
       if (c === '>' && (text[i] === '>' || text[i] === '|')) { op = text[i] === '>' ? '>>' : '>'; i++; }
       if (c === '>' && text[i] === '&') { i++; op = '>&'; }
@@ -686,24 +700,25 @@ export function judgeHost(cmd, args, texts, v, hostRules, scratchKey) {
 // takes `-pe` as two options where perl and python take `-e'...'` as attached text. Also returns
 // which words hold script text (`at`) and where the script's arguments start (`end`): after attached
 // text the next word may be either, unless the text is only option letters, as node's -pe is.
-export function interpreterScripts(texts, lang) {
-  const scripts = []; const at = new Set(); let end = 0;
+// `dynamic`: a word read as script text holds a part the shell expands.
+export function interpreterScripts(args, lang) {
+  const texts = args.map((a) => a.text); const scripts = []; const at = new Set(); let end = 0; let dynamic = false;
   for (let k = 0; k < texts.length; k++) {
     if (!texts[k].startsWith('-') || texts[k] === '-') continue;
     const { letters, arg, used } = readOption(texts, k, lang);
     const last = letters.at(-1);
     if (last && lang.script.includes(last)) {
       const first = !(lang.ends && end);
-      if (arg) { scripts.push(arg); at.add(k + used - 1); if (first) end = k + used; }
+      if (arg) { scripts.push(arg); at.add(k + used - 1); dynamic ||= args[k + used - 1].dynamic; if (first) end = k + used; }
       if (used === 1 && texts[k + 1] != null) {
-        scripts.push(texts[k + 1]);
+        scripts.push(texts[k + 1]); dynamic ||= args[k + 1].dynamic;
         if ([...arg].every((l) => lang.script.includes(l))) { at.add(k + 1); if (first) end = k + 2; }
         continue;
       }
     }
     k += used - 1;
   }
-  return { scripts, at, end };
+  return { scripts, at, end, dynamic };
 }
 
 
@@ -763,4 +778,34 @@ function pythonOpens(text) {
 function pythonImports(text) {
   return [...text.matchAll(/(?<![\w$.])(?:from\s+([\w.]+)\s+)?import(?![\w$])([ \t\w,.]*)/g)]
     .flatMap((m) => (m[1] != null ? [m[1]] : m[2].split(',').map((part) => part.trim().split(/\s+/)[0]))).map((n) => n.split('.')[0]);
+}
+
+// The code of a Python script with its string literals and comments blanked, so text it writes is not
+// read as a launcher's name; only a name read at run time (getattr, __import__, eval) could reach one
+// kept in a string. Null when Python may read the text otherwise: an f-string whose braces do not
+// balance, a coding line other than UTF-8 (UTF-7 turns a comment into code), or a non-ASCII character in
+// the code (Python folds the letters of os.ｓｙｓｔｅｍ to os.system). A string that never ends needs
+// no care: Python compiles the whole script first, and a syntax error runs none of it.
+function pythonCode(text) {
+  const coding = /^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)/m.exec(text.split('\n', 2).join('\n'));
+  if (coding && !/^utf[-_]?8$/i.test(coding[1])) return null;
+  let code = ''; let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '#') { while (i < text.length && text[i] !== '\n') i++; continue; }
+    if (c !== '"' && c !== "'") { code += c; i++; continue; }
+    const q = text.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+    let j = i + q.length;
+    while (j < text.length && !text.startsWith(q, j)) j += text[j] === '\\' ? 2 : 1;
+    const body = text.slice(i + q.length, j);
+    i = j + q.length;
+    if (!/[ft]/i.test(/[A-Za-z]*$/.exec(code)[0])) { code += ' '; continue; }
+    // An f- or t-string's braces hold code, and from Python 3.12 they may reuse its quote. Counting every
+    // brace, doubled ones too, the count is back at 0 by the quote only when the quote ends the string.
+    let depth = 0;
+    for (const b of body) if ((depth += b === '{' ? 1 : b === '}' ? -1 : 0) < 0) return null;
+    if (depth) return null;
+    code += ` ${body} `;
+  }
+  return /[^\x00-\x7f]/.test(code) ? null : code.replace(/\\\n/g, ' ');
 }
