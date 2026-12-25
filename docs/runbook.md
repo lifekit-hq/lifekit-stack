@@ -5330,8 +5330,10 @@ would propose a release from any other registry on its first Monday. The rest:
 | `quay.io/oauth2-proxy/oauth2-proxy`, `ghcr.io/taylorwilsdon/google_workspace_mcp` | a PR by hand |
 | `*:local` (built here) | nothing: their base images are the `docker` entry's |
 
-Each directory's minor and patch updates come as one PR (`chore(deps): bump the
-minor-and-patch group ...`); the observability images in `compose/` share one. A
+The minor and patch updates of all the entry's directories come as one PR
+(`chore(deps): bump the minor-and-patch group across 3 directories ...`): a group
+spans every directory of its entry, so the observability images, Traefik and wger's
+nginx can share one PR, and reverting it takes them all back. A
 major, or a minor of a 0.x image such as the OpenTelemetry collector (which comes
 alone), gets the label `major` and waits for a person. A Postgres major (Logto's and
 wger's databases, 17 to 18) is a data migration, not a tag bump: a new major's server
