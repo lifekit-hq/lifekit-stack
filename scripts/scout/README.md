@@ -8,8 +8,8 @@ Freshness rule read the candidate files themselves ("Copy for Kit" below). Its
 only notes are alerts to the Infinitary Inbox, through
 `/usr/local/libexec/kit-relay` as the keyless local sender `scout` (note ids
 start `scout-`), the way `scripts/credential-expiry/expiry_inbox.py` sends as
-`expiry`: a lens skipped as broken and a failed copy of the candidates. A normal
-run sends no note.
+`expiry`: a lens skipped as broken, a feed that has given no new item for 14
+days and a failed copy of the candidates. A normal run sends no note.
 
 ## Files
 
@@ -54,6 +54,9 @@ runs clean, so a later breakage is reported again). Other lenses still run.
   returns, failed call included, because feed2exec has already marked them seen;
 - `candidates/<date>.overflow` - items past the lens cap (below), same format:
   seen, kept for the record, not copied;
+- `feeds/<lens>.tsv` - one row per feed of the lens: feed, the day it was added
+  to the lens, the last day it gave a new item, the day its quiet alert was sent
+  (`Quiet feeds` below);
 - `broken/<lens>` - the reason a lens is currently skipped (and reported);
 - `copy-failed` - present while the last copy to the shared directory failed
   (and was reported).
@@ -103,11 +106,25 @@ records every feed of every lens as seen by hand.
 To offer cut or overflow lines again (operator, once), append them to that
 day's `candidates/<date>.txt`, at most 60 per lens; the next run copies it.
 
+## Quiet feeds
+
+A feed that fails to answer or returns nothing is not a failed run, so each run
+keeps every feed's last new-item day in `feeds/<lens>.tsv`. A feed of a
+`scout: on` lens with no new item for 14 days, counted from the later of its
+added day and its last new item, is reported once to the Inbox; a new item
+clears the marker, so a later quiet streak is reported again. A feed added less
+than 14 days ago is never reported. A lens that ran before this state existed
+takes its feeds' days from the candidates files (a feed's added and last-new day is the latest file with a line tagged by its
+section name; a feed with none is added that day), so a feed that was already dead is reported on the first run after the deploy
+once its last tagged line is 14 days old. A feed that is both quiet and failing is reported
+under both alerts.
+
 ## Alerts
 
 | Request id | When | Text |
 | --- | --- | --- |
 | `scout-broken-<lens>-<date>` | a lens turns broken (once per breakage) | `scout: lens '<lens>' skipped, <reason>` |
+| `scout-quiet-<lens>-<feed>-<date>` | a feed of a lens with `scout: on` gave no new item for 14 days (once per quiet streak) | `scout: feed '<feed>' of lens '<lens>' has given no new item for 14 days (last new item: <date>)` |
 | `scout-copy-failed-<date>` | the copy to the shared directory fails (once per failure streak) | `scout: the candidates could not be copied ...` |
 
 The relay answers 75 when the app is closed or the rate limit is hit; the marker

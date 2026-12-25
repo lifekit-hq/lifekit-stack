@@ -5876,7 +5876,8 @@ at a deploy. The folder stays until removed by hand; it holds only copies of vau
 items; Kit's Monday AI brief and the weekly Freshness rule read the 14-day copy of the candidates
 themselves. Its only notes are alerts to the Infinitary Inbox, through `/usr/local/libexec/kit-relay`
 as the keyless local sender `scout` (ids `scout-*`, source `scout`; "Kit's relay to Infinitary"): a
-lens skipped as broken (`scout-broken-<lens>-<date>`) and a failed copy of the candidates
+lens skipped as broken (`scout-broken-<lens>-<date>`), a feed with no new item for 14 days
+(`scout-quiet-<lens>-<feed>-<date>`, once per quiet streak) and a failed copy of the candidates
 (`scout-copy-failed-<date>`). Each is sent once per breakage. `scripts/scout/README.md` has the
 details.
 

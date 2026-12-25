@@ -12,7 +12,8 @@ that cannot be fed to feed2exec safely is skipped and reported once (not every d
 `scout: off` and non-lens pages are ignored; `--catchup` records items as seen
 and sends nothing; the last 14 days of candidates are copied to the directory
 Kit reads; a normal run sends no note, and the only notes are the alerts for a
-broken lens and a failed copy, sent through kit-relay as sender `scout` and
+broken lens, a feed with no new item for 14 days (once per quiet
+streak, from the day it was added) and a failed copy, sent through kit-relay as sender `scout` and
 retried when the relay did not confirm; the installer puts down the unit and
 timer without enabling the timer, and drops the retired firstmate settings and
 judge units. feed2exec and kit-relay are stubs;
@@ -610,6 +611,104 @@ def test_a_broken_lens_alert_the_inbox_did_not_confirm_is_sent_again_next_run(tm
     assert note.split("|")[1] == "note scout-broken-bad-2026-11-17"
     e.run(date="2026-11-18")
     assert len(e.notes()) == 1
+
+
+def quiet_notes(e: Env) -> list[str]:
+    return [n for n in e.notes() if "|note scout-quiet-" in n]
+
+
+def test_a_feed_with_no_new_item_for_14_days_is_reported_once_and_clears_when_it_yields(
+    tmp_path,
+):
+    # LIS-404: reddit:harness and hn:agents went quiet and nobody heard.
+    # gh:a keeps growing; web:b never does.
+    e = Env(tmp_path)
+    e.lens("harness", LENS.replace("args = web:b", "grows = 0\nargs = web:b"))
+    e.run()  # first sighting, 16 Nov: both feeds are added that day
+    e.run(F2E_GROW="1", date="2026-11-29")  # gh:a yields on day 13
+    assert quiet_notes(e) == []  # web:b is 13 days in: too early
+
+    e.run(F2E_GROW="2", date="2026-11-30")  # day 14: web:b is quiet, gh:a yielded
+    [note] = quiet_notes(e)
+    assert note.split("|")[:2] == ["scout", "note scout-quiet-harness-web:b-2026-11-30"]
+    assert note.split("|", 2)[2] == (
+        "scout: feed 'web:b' of lens 'harness' has given no new item for 14 days"
+        " (last new item: none since 2026-11-16)"
+    )
+    e.run(F2E_GROW="2", date="2026-12-01")
+    assert len(quiet_notes(e)) == 1  # once per quiet streak
+
+    # web:b yields again: the marker clears; a second streak is reported anew
+    e.lens("harness", LENS.replace("args = web:b", "grows = 1\nargs = web:b"))
+    e.run(F2E_GROW="2", date="2026-12-02")
+    e.lens("harness", LENS.replace("args = web:b", "grows = 0\nargs = web:b"))
+    e.run(F2E_GROW="2", date="2026-12-16")
+    [first, second] = [n for n in quiet_notes(e) if "web:b" in n]
+    assert "web:b-2026-11-30" in first and "web:b-2026-12-16" in second
+    assert "(last new item: 2026-12-02)" in second
+
+
+def test_a_feed_added_less_than_14_days_ago_is_not_reported(tmp_path):
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.run(F2E_GROW="1", date="2026-11-17")
+    # a third feed joins on 1 Dec, 15 days after the others
+    page = (e.lenses / "harness.md").read_text().rstrip().removesuffix("```")
+    web_c = "\n[web:c]\nurl = https://x.test/c.atom\ngrows = 0\nargs = web:c {item.link} {item.title}\n"
+    e.lens("harness", page + web_c + "```\n")
+    e.run(date="2026-12-01")
+    e.run(date="2026-12-02")
+    quiet = quiet_notes(e)
+    assert [n.split("|")[1] for n in quiet] == [
+        "note scout-quiet-harness-gh:a-2026-12-01",
+        "note scout-quiet-harness-web:b-2026-12-01",
+    ]  # web:c, added 1 Dec, is 14 days off
+
+
+def test_a_quiet_alert_the_inbox_did_not_confirm_is_sent_again_next_run(tmp_path):
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.run(date="2026-11-30", NOTE_FAIL="1")
+    assert e.notes() == []
+    e.run(date="2026-12-01")
+    assert len(quiet_notes(e)) == 2
+    e.run(date="2026-12-02")
+    assert len(quiet_notes(e)) == 2
+
+
+def test_a_lens_that_ran_before_the_feed_state_dates_its_feeds_from_the_candidates(
+    tmp_path,
+):
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.run(F2E_GROW="1", date="2026-11-20")  # both feeds yield on 20 Nov
+    shutil.rmtree(e.state / "feeds")  # the state a deploy of this change finds: none
+    e.run(date="2026-12-03")
+    assert quiet_notes(e) == []  # 13 days since 20 Nov
+    e.run(date="2026-12-04")
+    assert len(quiet_notes(e)) == 2
+    assert "(last new item: 2026-11-20)" in quiet_notes(e)[0]
+
+
+def test_a_legacy_lens_with_no_candidates_lines_is_dated_today_not_from_other_lenses(
+    tmp_path,
+):
+    # Live case behind this: the web lens had a database and no candidates
+    # lines, while another lens's files went back to 16 Nov.
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.run(F2E_GROW="1", date="2026-11-17")
+    e.lens("web")
+    e.run(date="2026-11-18")  # web is caught up: database, no candidates lines
+    shutil.rmtree(e.state / "feeds")
+    e.run(date="2026-12-01")
+    assert [n for n in quiet_notes(e) if "scout-quiet-web-" in n] == []
+    e.run(date="2026-12-15")
+    assert len([n for n in quiet_notes(e) if "scout-quiet-web-" in n]) == 2
 
 
 def test_scout_echo_prints_feed_date_and_the_echo_line(capsys):

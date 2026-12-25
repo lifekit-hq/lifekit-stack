@@ -15,6 +15,23 @@
         stdout: candidate lines (<lens> TAB <echo line>), grouped by feed in
         config order, each feed newest first, at most <budget> in all
 
+    scout_order.py quiet <ini> <state tsv> <today> <days> <cand dir> <legacy 0|1>
+        stdin: the run's scout_echo lines. Updates the lens's feed state (see
+        below) and prints one `<feed> TAB <last new item or added date>` line per
+        feed quiet for <days> days and not yet reported
+    scout_order.py quiet-sent <state tsv> <feed> <today>
+                                             mark that feed's alert as sent
+
+Feed state (<state tsv>, one row per feed of the lens): feed TAB added TAB
+last-new TAB reported. `added` is the day the feed first appeared in the lens
+config; `last-new` the last day it yielded an item; `reported` the day its quiet
+alert was confirmed, cleared when the feed yields again. A feed is quiet when
+today is at least <days> past the later of the two dates. A lens with a
+database but no state yet (legacy: <legacy> 1) takes its feeds' dates from the
+candidates files, whose lines start with the feed's source tag: the latest file
+with a tagged line is both its added and its last-new day; a feed with none is
+added today.
+
 A section is seen once it has a row in feedcache or is recorded by `seeded`
 (a feed caught up while still empty has no row, and must not be caught up again
 when it first publishes). Both live in the lens database, so deleting it resets
@@ -37,6 +54,7 @@ import io
 import sqlite3
 import sys
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 ECHO = "feed2exec.plugins.echo"
@@ -188,6 +206,73 @@ def order(lens: str, budget: int, overflow: str) -> None:
             f.write("\n".join(over) + "\n")
 
 
+def day(text: str) -> date:
+    return date.fromisoformat(text)
+
+
+def history(cand_dir: str, lens: str, feeds: list[str]) -> dict[str, str]:
+    """Each feed's latest candidates day with a line tagged by it."""
+    files = sorted(Path(cand_dir).glob("????-??-??.txt"))
+    last: dict[str, str] = {}
+    for f in files:
+        for line in f.read_text(errors="replace").splitlines():
+            parts = line.split("\t", 1)
+            if len(parts) == 2 and parts[0] == lens:
+                last[tag(parts[1])] = f.stem
+    return {name: last[name] for name in feeds if name in last}
+
+
+def read_state(path: str) -> dict[str, list[str]]:
+    rows: dict[str, list[str]] = {}
+    p = Path(path)
+    if p.is_file():
+        for line in p.read_text().splitlines():
+            cols = (line.split("\t") + ["", "", ""])[:4]
+            if cols[0]:
+                rows[cols[0]] = cols[1:]
+    return rows
+
+
+def write_state(path: str, rows: dict[str, list[str]]) -> None:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text("".join("\t".join([n, *r]) + "\n" for n, r in rows.items()))
+    tmp.replace(p)
+
+
+def quiet(
+    ini: str, state: str, today: str, days: int, cand_dir: str, legacy: bool
+) -> str:
+    feeds = read_ini(ini).sections()
+    produced = {
+        ln.split("\t", 1)[0] for ln in sys.stdin.read().splitlines() if ln.strip()
+    }
+    old = read_state(state)
+    last = history(cand_dir, Path(state).stem, feeds) if legacy and not old else {}
+    rows: dict[str, list[str]] = {}
+    out: list[str] = []
+    for name in feeds:
+        added, last_new, reported = old.get(
+            name, [last.get(name, today), last.get(name, ""), ""]
+        )
+        if name in produced:
+            last_new, reported = today, ""
+        rows[name] = [added, last_new, reported]
+        since = max(added, last_new)
+        if not reported and (day(today) - day(since)).days >= days:
+            out.append(f"{name}\t{last_new or 'none since ' + added}")
+    write_state(state, rows)
+    return "".join(f"{ln}\n" for ln in out)
+
+
+def quiet_sent(state: str, feed: str, today: str) -> None:
+    rows = read_state(state)
+    if feed in rows:
+        rows[feed][2] = today
+        write_state(state, rows)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 4 and argv[0] == "seed":
         sys.stdout.write(seed(argv[1], argv[2], argv[3]))
@@ -200,6 +285,14 @@ def main(argv: list[str]) -> int:
         return 0
     if len(argv) == 4 and argv[0] == "order" and argv[2].isdigit():
         order(argv[1], int(argv[2]), argv[3])
+        return 0
+    if len(argv) == 7 and argv[0] == "quiet" and argv[4].isdigit():
+        sys.stdout.write(
+            quiet(argv[1], argv[2], argv[3], int(argv[4]), argv[5], argv[6] == "1")
+        )
+        return 0
+    if len(argv) == 4 and argv[0] == "quiet-sent":
+        quiet_sent(argv[1], argv[2], argv[3])
         return 0
     print(__doc__, file=sys.stderr)
     return 2
