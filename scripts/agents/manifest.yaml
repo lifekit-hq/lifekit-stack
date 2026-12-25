@@ -205,7 +205,7 @@ agents:
         argPattern: '^(-B )?/home/node/\.openclaw/agents/learnclaw/workspace/skills/learnharness/scripts/(sessions|graph)\.py( .+)?$'
 
   # The one agent that reads untrusted text (docs/runbook.md, "Reader agent").
-  # Its tools file is the whole tool cap, proved by scripts/reader-canary/run.sh
+  # Its tools file is the whole tool cap, proved by scripts/agent-canary/run.sh reader
   # before the operator applies it; its one command is the door script.
   - name: reader
     enabled: true

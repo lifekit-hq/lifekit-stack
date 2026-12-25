@@ -3,7 +3,7 @@
 # applies the patch run.sh wrote (the shipped entry, the claude-cli runtime and the
 # stub connector), starts the mock model API and drives one real
 # `openclaw agent --local` turn. The container has no network, no secrets and no live
-# state; /canary is scripts/reader-canary (the mock model, the claude shim and the stub
+# state; /canary is scripts/agent-canary (the mock model, the claude shim and the stub
 # connector), /calcanary this directory, /out the agent's evidence.
 set -eu
 export PATH="/tmp/canary-bin:$PATH" MOCK_LOG=/out/mock.log CANARY_ARGV_LOG=/out/argv.log \

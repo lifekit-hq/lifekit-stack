@@ -130,6 +130,16 @@ esac
 exit 0
 """
 
+# Stands for scripts/agent-canary/run.sh <agent> <image>: records the call, fails for the
+# agent named in STUB_CANARY_FAIL.
+CANARY_RUNNER_STUB = """#!/bin/sh
+printf '%s\\n' "$*" >> "$CANARY_CALL_LOG"
+if [ "$1" = "${STUB_CANARY_FAIL:-}" ]; then
+  echo "$1 canary FAILED: tool catalogue offered to the model holds ['x_tool'] beyond what the agent's cap grants"
+  exit 1
+fi
+"""
+
 RSYNC_STUB = """#!/bin/sh
 printf '%s\\n' "$*" >> "$RSYNC_CALL_LOG"
 # Like real rsync: a vanished-files exit (24) still leaves the copy in place.
@@ -238,6 +248,7 @@ def rig(tmp_path):
         ("rsync", RSYNC_STUB),
         ("du", DU_STUB),
         ("df", DF_STUB),
+        ("canary-runner", CANARY_RUNNER_STUB),
     ):
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
@@ -305,6 +316,8 @@ def command(rig, *args, extra_env=None):
         "ENV_FILE": str(rig["env_file"]),
         "REHEARSAL_ROOT": str(rig["tmp"] / "rehearsal"),
         "STUB_MAIL_PROBE": str(MAIL_PROBE_RUNS / "refused"),
+        "AGENT_CANARY_RUNNER": str(rig["bin"] / "canary-runner"),
+        "CANARY_CALL_LOG": str(rig["tmp"] / "canary.log"),
         **(extra_env or {}),
     }
     cmd = [
@@ -829,3 +842,24 @@ def test_no_mail_gate_probe_runs_when_the_gateway_did_not_start(rig):
         "mail gate probe (a send with no Send answer): not run (the gateway did not start)"
         in r.stdout
     )
+
+
+def test_every_agents_canary_runs_on_the_candidate_image(rig):
+    """The goal's drift class: a bump that widens an agent's tools fails on the bump's own pull request."""
+    r = run(rig)
+    assert r.returncode == 0, r.stdout + r.stderr
+    agents = sorted(
+        p.name for p in (REPO / "scripts/agent-canary/agents").iterdir() if p.is_dir()
+    )
+    calls = (rig["tmp"] / "canary.log").read_text().splitlines()
+    assert sorted(c.split()[0] for c in calls) == agents
+    assert {c.split()[1] for c in calls} == {"lifekit-openclaw:rehearse"}
+    assert f"- agent canaries (each agent's tool cap): {len(agents)} passed" in r.stdout
+
+
+def test_an_agent_whose_cap_no_longer_holds_makes_the_rehearsal_red(rig):
+    r = run(rig, extra_env={"STUB_CANARY_FAIL": "kit"})
+    assert r.returncode == 1
+    assert "red because: agent-canary-kit" in r.stdout
+    assert "failed: kit" in r.stdout
+    assert "holds ['x_tool'] beyond what the agent's cap grants" in r.stderr

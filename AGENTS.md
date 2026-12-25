@@ -78,7 +78,7 @@ No path holds a merge. Only a merge that runs a destructive migration waits for 
   `.github/workflows/openclaw-rehearsal.yml`, which rehearses the gateway image against a copy of live
   state (`scripts/rehearse-openclaw-bump.sh`) and is not a required check.
 - Only the jobs that need the box run on the VPS self-hosted runner (`deploy`, `secrets-gateway-decrypt`,
-  `data-flow`). Every other job runs on GitHub-hosted runners.
+  `data-flow`, `agent-canary`). Every other job runs on GitHub-hosted runners.
 - hadolint runs at `--failure-threshold error`. Its accepted warning backlog (DL3006, DL4006, DL3016,
   DL3042) prints but does not block; revisit it rather than loosen the threshold.
 - lifekit-vps is production: no daemon restart, no data or volume deletion, and no pruning outside the

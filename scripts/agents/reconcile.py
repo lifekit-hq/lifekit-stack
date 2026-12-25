@@ -17,13 +17,16 @@
     reconcile.py --list            print "<agent>\t<workspace>\t<model>\t<tools>\t<enabled>"
                                    per declared row, with no gateway
 
---check prints one line per declared agent and one for agent-to-agent, then a
-summary line. Exit codes: 0 everything agrees; 1 drift (an entry that is
+--check prints one line per declared agent, one for agent-to-agent and one for
+global-tools (the live tools.profile and tools.allow against
+scripts/agent-canary/global-tools.json), then a summary line. Exit codes: 0 everything agrees; 1 drift (an entry that is
 missing, retired but live, or differs from its row or its tools file; a
 workspace file that differs from git; an exec allowlist that is not exactly the
 declared one, or one missing a declared grant or holding a row no grant
 declares that is not the owner's allow-always; a binding on an unbound agent; an agent-to-agent allow list or
-send that differs from the declarations); 2 bad usage or a bad manifest (one
+send that differs from the declarations; a live tools.profile or tools.allow
+that differs from the canaries' copy, which apply never writes: it is host
+state); 2 bad usage or a bad manifest (one
 is an exec grant on a file outside the agent's workspace while its tools file
 does not confine its file tools to the workspace); 3 the
 check could not run (no gateway, two matched, a read failed; apply then
@@ -76,6 +79,7 @@ MANIFEST = Path(
 )
 DEFS = REPO / "defaults/agents"
 CONTAINER_STATE = "/home/node/.openclaw"
+GLOBAL_TOOLS = REPO / "scripts/agent-canary/global-tools.json"
 RUNBOOK = 'docs/runbook.md, "Agent declarations check"'
 CONTRACT_MODE = "0644"
 NOT_INSTALLED = 5
@@ -432,6 +436,7 @@ class Live:
 
     def __init__(self, gw: str):
         self.gw = gw
+        self.tools = config_get(gw, "tools", dict) or {}
         self.entries = config_get(gw, "agents.entries", dict) or {}
         self.a2a_on = bool(config_get(gw, "tools.agentToAgent.enabled", bool))
         self.allow = config_get(gw, "tools.agentToAgent.allow", list)
@@ -604,6 +609,30 @@ def a2a_drift(rows: list[dict], live: Live) -> list[str]:
     return []
 
 
+def global_tools_drift(live: Live) -> list[str]:
+    """The global tools.profile and tools.allow are host state every agent's tools are
+    cut from; the agent canary proves each cap against scripts/agent-canary/global-tools.json,
+    so a live list that differs means the canary proves a list nobody runs."""
+    want = json.loads(GLOBAL_TOOLS.read_text())
+    drift = []
+    if live.tools.get("profile") != want["profile"]:
+        drift.append(
+            f"tools.profile {live.tools.get('profile')!r}, want {want['profile']!r}"
+        )
+    have = live.tools.get("allow")
+    if not isinstance(have, list) or sorted(have) != sorted(want["allow"]):
+        have = have if isinstance(have, list) else []
+        extra, gone = (
+            sorted(set(have) - set(want["allow"])),
+            sorted(set(want["allow"]) - set(have)),
+        )
+        drift.append(
+            f"tools.allow differs from {GLOBAL_TOOLS.relative_to(REPO)}: extra {extra}, missing {gone}"
+            " (refresh the file once the canaries pass on the new list)"
+        )
+    return drift
+
+
 def check(
     rows: list[dict], live: Live, every: list[dict]
 ) -> tuple[list[tuple[str, str, str]], list[str]]:
@@ -623,6 +652,15 @@ def check(
         else "off: no agent can message another"
     )
     lines.append(("agent-to-agent", "drift" if drift else "ok", "; ".join(drift) or ok))
+    drift = global_tools_drift(live)
+    lines.append(
+        (
+            "global-tools",
+            "drift" if drift else "ok",
+            "; ".join(drift)
+            or "tools.profile and tools.allow as the canaries prove them",
+        )
+    )
     return lines, absent
 
 

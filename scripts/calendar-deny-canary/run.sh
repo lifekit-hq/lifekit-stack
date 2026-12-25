@@ -3,7 +3,7 @@
 # refused to every gateway agent but Kit on a managed claude-cli turn?
 #
 # One real gateway turn per agent (`openclaw agent --local --agent <id>`), each in its
-# own throwaway container from the gateway image, run as scripts/reader-canary/run.sh
+# own throwaway container from the gateway image, run as scripts/agent-canary/run.sh
 # runs the reader's: the real claude binary against the reader canary's mock model API,
 # which answers with the agent's calls in cases.json, and its stub Workspace connector,
 # which records every call that reaches it. The entry applied is the agent's shipped
@@ -64,7 +64,7 @@ PY
   docker run --rm --network none --memory 3g \
     --tmpfs /home/node/.openclaw:exec,uid=1000,gid=1000,mode=755 \
     --tmpfs /home/node/.claude:uid=1000,gid=1000,mode=755 \
-    -v "$repo/scripts/reader-canary:/canary:ro" -v "$here:/calcanary:ro" \
+    -v "$repo/scripts/agent-canary:/canary:ro" -v "$here:/calcanary:ro" \
     -v "$out/$agent:/out" -e CANARY_AGENT="$agent" \
     --entrypoint sh "$image" /calcanary/container-run.sh \
     || { echo "canary: container run for $agent failed" >&2; exit 1; }

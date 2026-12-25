@@ -74,7 +74,7 @@ only tools that write anywhere are `send_gmail_message` and `manage_event`.
 Kit's connector is read-only for Drive on purpose: every Drive write is the fleet
 connector's (below). This is the guard that binds for every agent: per-agent tool
 allow and deny lists are proven under the claude-cli runtime only where a canary
-runs a real turn (the reader's cap, and every agent's calendar writer deny). `TOOLS` stays an empty
+runs a real turn (the reader's cap, every agent's calendar writer deny, and each agent's tool cap in `scripts/agent-canary/run.sh <agent>`). `TOOLS` stays an empty
 literal: a non-empty value puts `--tools` on the start command and the server
 then ignores permissions (full mode); `WORKSPACE_MCP_TOOLS` is no longer read.
 Every call is logged and send pings the owner through the `agent-mail-sent`

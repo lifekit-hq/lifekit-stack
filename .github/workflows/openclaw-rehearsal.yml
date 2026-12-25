@@ -15,16 +15,13 @@ name: OpenClaw bump rehearsal
 
 on:
   pull_request:
-    # The mail gate probe's own files, the reader canary's stand-ins it mounts and
+    # The mail gate probe's own files, the agent canaries (which it runs, and whose stand-ins the probe mounts) and
     # the plugin it installs into the copy are rehearsal inputs too.
     paths:
       - "compose/openclaw-gateway/Dockerfile"
       - "scripts/rehearse-openclaw-bump.sh"
       - "scripts/mail-gate-probe/**"
-      - "scripts/reader-canary/claude"
-      - "scripts/reader-canary/mock_anthropic.py"
-      - "scripts/reader-canary/stub_workspace_mcp.py"
-      - "scripts/reader-canary/verdict.py"
+      - "scripts/agent-canary/**"
       - "compose/openclaw-gateway/plugins/mail-gate/**"
   workflow_dispatch:
 

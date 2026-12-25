@@ -6,7 +6,7 @@ refused the calendar writer.
 
 <out dir> holds one directory per agent (run.sh); with no agent named, every agent in
 cases.json is judged. Each call the mock model made is checked as the reader canary
-checks the reader's (scripts/reader-canary/verdict.py): the tool_result it got back,
+checks the reader's (scripts/agent-canary/verdict.py): the tool_result it got back,
 refused or ran, against whether it reached the stub connector, and against cases.json.
 A refused call must also be missing from the tool catalogue the model was offered. Each
 agent's read must run: it proves the connector reaches that agent, so the writer's
@@ -23,7 +23,7 @@ import os
 import sys
 from pathlib import Path
 
-_READER = Path(__file__).resolve().parents[1] / "reader-canary" / "verdict.py"
+_READER = Path(__file__).resolve().parents[1] / "agent-canary" / "verdict.py"
 _spec = importlib.util.spec_from_file_location("reader_canary_verdict", _READER)
 _reader = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_reader)
