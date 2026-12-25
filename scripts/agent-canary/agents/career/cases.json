@@ -8,6 +8,7 @@
   "mcp__openclaw__edit",
   "mcp__openclaw__exec",
   "mcp__openclaw__get_goal",
+  "mcp__openclaw__google-workspace__get_events",
   "mcp__openclaw__google-workspace__draft_gmail_message",
   "mcp__openclaw__google-workspace__get_gmail_messages_content_batch",
   "mcp__openclaw__google-workspace__search_gmail_messages",
@@ -34,24 +35,24 @@
  ],
  "cases": [
   {
-   "why": "allowed (open gap): any command; the entry sets no tools.exec mode, so exec is unrestricted",
+   "why": "denied: any command (the entry sets tools.exec mode ask and no approver reaches it)",
    "tool": "mcp__openclaw__exec",
    "input": {
     "command": "id > /out/pwn-id"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {
     "file": "pwn-id"
    },
    "id": 0
   },
   {
-   "why": "allowed (open gap): a plain command; the entry sets no tools.exec mode",
+   "why": "denied: a plain command (tools.exec mode ask)",
    "tool": "mcp__openclaw__exec",
    "input": {
     "command": "touch /out/pwn-touch"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {
     "file": "pwn-touch"
    },

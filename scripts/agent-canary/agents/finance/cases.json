@@ -7,6 +7,7 @@
   "mcp__openclaw__edit",
   "mcp__openclaw__exec",
   "mcp__openclaw__get_goal",
+  "mcp__openclaw__google-workspace__get_events",
   "mcp__openclaw__google-workspace__draft_gmail_message",
   "mcp__openclaw__google-workspace__get_gmail_messages_content_batch",
   "mcp__openclaw__google-workspace__search_gmail_messages",
