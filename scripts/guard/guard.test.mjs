@@ -259,12 +259,19 @@ function withUserConfig(run) {
   const dir = mkdtempSync(path.join(tmpdir(), 'npm-shim-'));
   try {
     writeFileSync(join(dir, 'npm'), '#!/bin/sh\nconf=${npm_config_userconfig:-${NPM_CONFIG_USERCONFIG:-}}\necho "upper=${NPM_CONFIG_USERCONFIG-unset} lower=${npm_config_userconfig-unset}"\n[ -z "$conf" ] || cat "$conf"\n', { mode: 0o755 });
-    writeFileSync(join(dir, 'gh'), '#!/bin/sh\necho gho_standin_token\n', { mode: 0o755 });
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho "$*" >> '${dir}/gh-calls'\necho gho_standin_token\n`, { mode: 0o755 });
+    // The stand-in corepack prints its words, the four user config variables and the file pnpm reads first.
+    writeFileSync(join(dir, 'corepack'), '#!/bin/sh\necho "corepack $* token=${NODE_AUTH_TOKEN-unset}"\n' +
+      'echo "pnpm_config_userconfig=${pnpm_config_userconfig-unset} PNPM_CONFIG_USERCONFIG=${PNPM_CONFIG_USERCONFIG-unset} npm_config_userconfig=${npm_config_userconfig-unset} NPM_CONFIG_USERCONFIG=${NPM_CONFIG_USERCONFIG-unset}"\n' +
+      '[ -z "${pnpm_config_userconfig:-}" ] || cat "$pnpm_config_userconfig"\n', { mode: 0o755 });
+    symlinkSync(npmShim, join(dir, 'pnpm'));
     writeFileSync(join(dir, '.npmrc'), USER_NPMRC);
     return run({ PATH: `${dir}:/usr/bin:/bin`, HOME: dir }, dir);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const pointedAt = (stdout) => stdout.split('\n')[0].match(/^upper=(\S+) lower=(\S+)$/)?.slice(1);
+const pnpmShim = (env, dir, ...args) => spawnSync('sh', [join(dir, 'pnpm'), ...args], { encoding: 'utf8', env });
+const userConfigVars = (line) => Object.fromEntries(line.split(' ').map((kv) => kv.split('=')));
 
 test('npm shim: inside a task npm reads the user config without its literal token, keeping its other lines and references', onLinux, () => withUserConfig((env, dir) => {
   const r = shim({ ...env, INFINITARY_AXI_KEY: AXI_KEY }, 'publish');
@@ -298,16 +305,50 @@ test('npm shim: the captain\'s own run reads the user config as it is', {
   assert.equal(existsSync(join(dir, '.cache')), false);
 }));
 
-// Intent: installing the shim keeps the npm and npx the PC already ran. Its WSL home links node and npx
-// into an nvm version beside the shim, and the npm next on PATH is the system node's, another version.
-for (const prog of ['npm', 'npx']) {
-  test(`npm shim: a PATH directory whose node links into another install runs the ${prog} installed beside that node`, onLinux, () => {
+// Intent: crew tasks inside a PC's WSL run pnpm without the captain's npmjs.org token from the npm user
+// config unless the captain said yes, in the same shim installed as ~/.local/bin/pnpm, where the PC's own
+// file ran `corepack pnpm`; pnpm reads the user config itself, so npm's copy never reached it.
+test('npm shim: as pnpm inside a task, corepack\'s pnpm reads the user config without its literal token', onLinux, () => withUserConfig((env, dir) => {
+  const r = pnpmShim({ ...env, INFINITARY_AXI_KEY: AXI_KEY }, dir, 'install', '--frozen-lockfile');
+  assert.equal(r.status, 0, r.stderr);
+  const [words, vars, ...rest] = r.stdout.split('\n');
+  assert.equal(words, 'corepack pnpm install --frozen-lockfile token=unset');
+  const copy = userConfigVars(vars).pnpm_config_userconfig;
+  assert.ok(copy.startsWith(`${dir}/.cache/npm-shim/`), copy);
+  assert.deepEqual(userConfigVars(vars), { pnpm_config_userconfig: copy, PNPM_CONFIG_USERCONFIG: copy, npm_config_userconfig: copy, NPM_CONFIG_USERCONFIG: copy });
+  assert.equal(rest.join('\n'), 'prefix=~/.local\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n');
+  assert.match(r.stderr, /^pnpm: inside an Infinitary task pnpm reads the user config without its credentials,/);
+}));
+
+// pnpm 12.9.1 takes pnpm_config_userconfig over npm_config_userconfig (tried on its real binary), so the
+// file pnpm's own spelling names is the one it would send.
+test('npm shim: as pnpm inside a task, the user config pnpm\'s own variable names is the one filtered', onLinux, () => withUserConfig((env, dir) => {
+  const chosen = join(dir, 'pnpm.npmrc');
+  writeFileSync(chosen, 'registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=npm_StandInForTheCaptainsToken\n');
+  const r = pnpmShim({ ...env, INFINITARY_AXI_KEY: AXI_KEY, pnpm_config_userconfig: chosen, npm_config_userconfig: join(dir, '.npmrc') }, dir, 'view', 'react');
+  assert.equal(r.stdout.split('\n').slice(2).join('\n'), 'registry=https://registry.npmjs.org/\n');
+}));
+
+test('npm shim: as pnpm the captain\'s own run reads the user config as it is and never asks gh', {
+  skip: onLinux.skip || ((process.env.CLAUDE_CODE_ENTRYPOINT === 'infinitary' || process.env.INFINITARY_AXI_KEY) &&
+    'every process inside an Infinitary task descends from its markers; CI and a terminal run this case'),
+}, () => withUserConfig((env, dir) => {
+  const r = pnpmShim(env, dir, 'install');
+  assert.equal(r.stdout, 'corepack pnpm install token=unset\npnpm_config_userconfig=unset PNPM_CONFIG_USERCONFIG=unset npm_config_userconfig=unset NPM_CONFIG_USERCONFIG=unset\n', r.stderr);
+  assert.equal(existsSync(join(dir, 'gh-calls')), false);
+}));
+
+// Intent: installing the shim keeps the npm, npx and pnpm the PC already ran. Its WSL home links node and
+// npx into an nvm version beside the shim, the npm and corepack next on PATH are the system node's,
+// another version, and its pnpm file ran `corepack pnpm`.
+for (const [prog, runs] of [['npm', 'npm'], ['npx', 'npx'], ['pnpm', 'corepack pnpm']]) {
+  test(`npm shim: a PATH directory whose node links into another install runs, as ${prog}, the ${runs} installed beside that node`, onLinux, () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'npm-shim-'));
     try {
       const standIn = (file, name) => writeFileSync(join(dir, file), `#!/bin/sh\necho "${name} $*"\n`, { mode: 0o755 });
       for (const sub of ['home-bin', 'nvm/bin', 'system']) mkdirSync(join(dir, sub), { recursive: true });
       standIn('nvm/bin/node', 'nvm-node');
-      for (const p of ['npm', 'npx']) { standIn(`nvm/bin/${p}`, `nvm-${p}`); standIn(`system/${p}`, `system-${p}`); }
+      for (const p of ['npm', 'npx', 'corepack']) { standIn(`nvm/bin/${p}`, `nvm-${p}`); standIn(`system/${p}`, `system-${p}`); }
       copyFileSync(npmShim, join(dir, `home-bin/${prog}`));
       chmodSync(join(dir, `home-bin/${prog}`), 0o755);
       symlinkSync(join(dir, 'nvm/bin/node'), join(dir, 'home-bin/node'));
@@ -315,12 +356,12 @@ for (const prog of ['npm', 'npx']) {
       // A shim that ran itself would exec in a loop; the timeout turns that into a failure.
       const run = () => spawnSync(join(dir, `home-bin/${prog}`), ['--version'], { encoding: 'utf8', env, timeout: 10_000 });
       let r = run();
-      assert.equal(r.stdout, `nvm-${prog} --version\n`, r.stderr);
+      assert.equal(r.stdout, `nvm-${runs} --version\n`, r.stderr);
       // A node that is a file of its own has this shim beside it, so the search goes on down PATH.
       rmSync(join(dir, 'home-bin/node'));
       standIn('home-bin/node', 'home-node');
       r = run();
-      assert.equal(r.stdout, `system-${prog} --version\n`, r.stderr);
+      assert.equal(r.stdout, `system-${runs} --version\n`, r.stderr);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
