@@ -3,9 +3,9 @@
 Intent: Dependabot proposes Docker Hub image bumps for compose and the
 Dockerfile bases, with ghcr.io, quay.io, OpenClaw's base and the images that
 migrate their database (wger/server, powersync-service) excluded from
-auto-merge, each under its own review; Python base updates are held the same way
-by the owner's answer on the review of this change. Dependabot holds its 7-day wait only for
-Docker Hub, so an image anywhere else is not tracked at all (the defect fixed in
+auto-merge, each under its own review. Python base updates are held the same way,
+since each is a Python version jump that CI does not test. Dependabot holds its
+7-day wait only for Docker Hub, so an image anywhere else is not tracked at all (the defect fixed in
 the browser image's bump workflow). The images are read from every compose file
 and Dockerfile in the repository, the files Dependabot's docker-compose and
 docker updaters read, with the image grammar of dependabot-core's file parsers.

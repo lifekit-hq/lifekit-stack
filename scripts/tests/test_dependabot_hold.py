@@ -2,9 +2,9 @@
 
 Intent: Dependabot proposes Docker Hub image bumps, with the images that migrate
 their database on start (wger/server, powersync-service) excluded from
-auto-merge, each under its own review; and, by the owner's answer on the review
-of this change, Python base updates are held for a person like wger.
-scripts/dependabot-hold.sh decides for the Hold job of
+auto-merge, each under its own review. Python base updates are held the same
+way, since each is a Python version jump that CI, on Python 3.12, does not test
+and the deploy builds first. scripts/dependabot-hold.sh decides for the Hold job of
 .github/workflows/dependabot-auto-merge.yml, which passes its answer to the
 shared rule as auto-merge.
 

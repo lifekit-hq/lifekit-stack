@@ -5150,9 +5150,20 @@ Its tags name a minor (`3.12-alpine`), so each update is a Python version jump s
 the update's first build. To take one:
 
 1. Read the "What's New" page of each Python version it crosses, for removed modules.
-2. Build the service from its compose file
-   (`docker compose -f <compose file> build <service>`); the build installs its
-   requirements on the new Python.
+2. On the PR's branch, from the repository root, build the service under a scratch
+   tag, never its `:local` tag: the running service uses that one, and a
+   `docker compose up` before the next deploy would start the unmerged build. The
+   build installs its requirements on the new Python. The build contexts are the
+   compose files':
+
+   ```bash
+   docker build -t container-exporter:python-check compose/container-exporter
+   docker build -t learn-mcp:python-check --build-context skills=skills --build-context gate=compose/mcp-gate compose/learn-mcp
+   docker build -t memory-mcp:python-check --build-context gate=compose/mcp-gate compose/memory-mcp
+   docker build -t people-serve:python-check -f compose/people-serve/Dockerfile scripts
+   docker image rm <service>:python-check    # after step 3
+   ```
+
 3. Run its tests on the new Python, from the repository root, with the PR's new tag
    and the service's tests (`compose/<service>/tests`, or `scripts/tests/test_people*.py`
    for people-serve):
