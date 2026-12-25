@@ -6,7 +6,9 @@ LIFEKIT_INSTALLED_DIR names another directory. CI runs this suite on the VPS as
 the lifekit account, which can write there, so a test that runs an installer
 would otherwise record a commit the host never installed. Point the variable at
 a throwaway directory before any test starts; a test that checks the default
-location drops it from its own subprocess environment.
+location drops it from its own subprocess environment. The host deploy lock
+(scripts/lib/deploy-lock.sh, /var/lib/lifekit/deploy.lock) moves there too, so a
+test that runs deploy.sh or the bump rehearsal never waits on a real deploy.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ _STAMPS = tempfile.mkdtemp(prefix="lifekit-installed-")
 
 def pytest_configure(config):
     os.environ["LIFEKIT_INSTALLED_DIR"] = _STAMPS
+    os.environ["LIFEKIT_DEPLOY_LOCK"] = os.path.join(_STAMPS, "deploy.lock")
     # The deploy tests run against fake dockers that have no browser container;
     # test_openclaw_browser_checks.py turns the check back on.
     os.environ["OPENCLAW_BROWSER_CHECKS"] = "off"

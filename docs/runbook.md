@@ -4971,6 +4971,30 @@ always on `workflow_dispatch` or a manual `bash scripts/deploy.sh`
   keep running as they are. A gateway that is down stays down until an OpenClaw
   deploy (dispatch CI or run `scripts/deploy.sh`).
 
+## Deploy host lock
+
+`scripts/deploy.sh` and `scripts/rehearse-openclaw-bump.sh` never run on the box
+at the same time. Each takes one host lock before it starts its work:
+`/var/lib/lifekit/deploy.lock` (`flock`, `scripts/lib/deploy-lock.sh`), held
+until the script exits. While one holds it, the other waits and logs
+`deploy lock: waiting up to 3600s for ..., held by <script> pid <pid> (run <id>) since <time>`.
+After `LIFEKIT_DEPLOY_LOCK_WAIT` seconds (default 3600) it exits 1 without
+starting, and a deploy ends red. A manual run on the box takes the lock too.
+
+- The lock replaces a shared GitHub concurrency group. GitHub keeps one pending
+  run per group and cancels it when another run queues, even with
+  `cancel-in-progress: false`. While the rehearsal shared deploy.yml's
+  `deploy-vps` group, a pull request's rehearsal cancelled main's pending Deploy
+  run 51739410984, and no later Deploy run replaced it.
+- Only the Deploy to VPS job joins `deploy-vps`. Every workflow keeps a
+  concurrency group of its own; `scripts/tests/test_workflow_concurrency.py`
+  fails when two workflow files share one. A script that must not overlap a
+  deploy calls `deploy_lock_acquire` from `scripts/lib/deploy-lock.sh` instead.
+- To see who holds it: `cat /var/lib/lifekit/deploy.lock` names the last holder,
+  and `fuser -v /var/lib/lifekit/deploy.lock` lists the processes holding it now
+  (`fuser` is in Debian's `psmisc` package). The lock ends when its holder exits,
+  so there is no file to delete after a crash.
+
 ## Deploy log masking
 
 This repository is public, so the Deploy to VPS job log is too. The Deploy step of

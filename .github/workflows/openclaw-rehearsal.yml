@@ -31,8 +31,14 @@ on:
 permissions:
   contents: read
 
+# Its own group, one per branch: a newer push's rehearsal replaces an older one
+# still waiting, and a run already going finishes. Never deploy.yml's group:
+# GitHub cancels a group's pending run when another queues, so a rehearsal
+# there dropped a pending Deploy of main (run 51739410984). Instead,
+# scripts/rehearse-openclaw-bump.sh takes the host deploy lock, so it never
+# runs on the box while a deploy does, whichever runner picks either up.
 concurrency:
-  group: deploy-vps
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

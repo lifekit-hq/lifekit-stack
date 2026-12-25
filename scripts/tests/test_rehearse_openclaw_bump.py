@@ -288,7 +288,7 @@ def plugin_list(**versions):
 AT_CORE = {"codex": "2026.9.5", **dict.fromkeys(STATE_PLUGIN_IDS, "2026.9.5")}
 
 
-def run(rig, *args, extra_env=None):
+def command(rig, *args, extra_env=None):
     plugins = plugin_list(**AT_CORE)
     env = {
         **os.environ,
@@ -318,6 +318,11 @@ def run(rig, *args, extra_env=None):
         str(rig["dest"]),
         *args,
     ]
+    return cmd, env
+
+
+def run(rig, *args, extra_env=None):
+    cmd, env = command(rig, *args, extra_env=extra_env)
     return subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
 
 

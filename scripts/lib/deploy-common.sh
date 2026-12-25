@@ -10,6 +10,8 @@
 _LIFEKIT_DEPLOY_COMMON=1
 # shellcheck source=scripts/lib/docker-inspect-listed.sh
 source "$(dirname "${BASH_SOURCE[0]}")/docker-inspect-listed.sh"
+# shellcheck source=scripts/lib/deploy-lock.sh
+source "$(dirname "${BASH_SOURCE[0]}")/deploy-lock.sh"
 
 REPO_DIR="${REPO_DIR:-/srv/lifekit-stack}"
 ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
