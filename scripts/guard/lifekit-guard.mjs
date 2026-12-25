@@ -88,9 +88,11 @@ function split(src) {
   return cmds;
 }
 
+// Variables set on the same line and a leading ~ are filled in before a word is read as a path.
+const expand = (w, state) => w.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, n) => state.vars[n] ?? m).replace(/^~(?=\/|$)/, HOME);
+
 function judgeCommand(words, state) {
-  const expand = (w) => w.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, n) => state.vars[n] ?? m).replace(/^~(?=\/|$)/, HOME);
-  let w = words.map(expand);
+  let w = words.map((x) => expand(x, state));
   for (;;) {
     const name = base(w[0]);
     if (/^[A-Za-z_]\w*=/.test(w[0] ?? '')) { const [, n, v] = w[0].match(/^([A-Za-z_]\w*)=(.*)$/s); state.vars[n] = v; w = w.slice(1); }
@@ -146,7 +148,7 @@ function judgeScript(src, state) {
   for (const words of split(src)) {
     const why = judgeCommand(words, state);
     if (why) return why;
-    for (const r of words.redirs) if (secret(path.posix.resolve(state.cwd, fold(r.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, n) => state.vars[n] ?? m).replace(/^~(?=\/|$)/, HOME))))) return 'It reads or writes a secret file.';
+    for (const r of words.redirs) if (secret(path.posix.resolve(state.cwd, fold(expand(r, state))))) return 'It reads or writes a secret file.';
   }
   return null;
 }
