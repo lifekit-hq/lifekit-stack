@@ -1,112 +1,90 @@
 # Quickstart
 
-This walks you through deploying `lifekit-stack` to a fresh Debian/Ubuntu VPS in about 15 minutes. The prose below stays provider-neutral; the [Reference walkthrough](#reference-walkthrough) at the bottom has the exact copy-pasteable commands for the tested combination (host, mesh VPN, chat transport).
+This walks you through deploying `lifekit-stack` to one fresh Debian-family VPS. The repository is the platform layer for that one server, not a one-command installer: setting it up is a manual process, and [`docs/runbook.md`](./runbook.md) covers what comes after the first deploy. The [Reference walkthrough](#reference-walkthrough) at the bottom lists the exact host, mesh VPN and chat transport the maintainer runs.
 
-> **Status:** wizard is under active development. Some steps below are aspirational until v0.1.0 ships. See the [main README](../README.md) for current status.
+> **Status:** pre-release. Each capability carries a tier (production, experimental or paper) in the [main README](../README.md#status).
 
 ## Before you start
 
 You'll need:
 
-1. **A VPS** running Debian or Ubuntu 24.04 with at least 2GB RAM. Other Debian-family providers should work but aren't actively tested in v0.x. See the [Reference walkthrough](#reference-walkthrough) for the exact host/plan the maintainer runs.
-2. **A mesh-VPN account** with an unattended-join auth key. Ephemeral or reusable, your call.
-3. **A chat-transport bot** that supports long-polling (or webhook) delivery, plus your own user ID for the owner allowlist. The [Reference walkthrough](#reference-walkthrough) has the concrete bot-creation steps for the tested transport.
-4. **Anthropic auth** — either:
-   - A working [Claude CLI](https://docs.claude.com/claude-code) login on your laptop (preferred — no API key needed), or
-   - An Anthropic API key.
+1. **A VPS** running Debian (Debian 13 is the reference) that you can reach over SSH, with enough memory for the compose projects. The [Reference walkthrough](#reference-walkthrough) names the host the maintainer runs.
+2. **A tailnet account** and an unattended-join auth key for the host. Ephemeral or reusable, your call.
+3. **The age key** that decrypts `secrets/`, and the API credentials the services need. [`docs/secrets.md`](./secrets.md) lists them.
+4. **A Telegram bot** and your numeric Telegram user ID for the owner allowlist. The Reference walkthrough has the steps.
+5. **Anthropic auth:** a Claude CLI login or an Anthropic API key.
 
-Optional but recommended:
-
-- A domain name — not needed in v0.x (long-polling is the default), but if you ever want webhook mode it's required.
-- OpenAI API key — only if you want Codex CLI integration for autonomous code builds.
-
-## Step 1 — Clone the template
+## Step 1 — Clone the repository on the host
 
 ```bash
-git clone https://github.com/lifekit-hq/lifekit-stack.git
-cd lifekit-stack
+git clone https://github.com/lifekit-hq/lifekit-stack.git /srv/lifekit-stack
+cd /srv/lifekit-stack
 ```
 
-## Step 2 — Run the wizard
+## Step 2 — Bootstrap the host
 
 ```bash
-lifekit init-stack
+sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/bootstrap-vps.sh
 ```
 
-The wizard will:
+The script installs what is missing: Docker, the Tailscale client, the nftables host firewall and the directories the stack writes to. It changes nothing destructive, so re-running it is safe. Set `RUNNER_REG_TOKEN` as well if you want it to install the GitHub Actions self-hosted runner that runs the `deploy` job.
 
-1. **Check prerequisites.** Verifies Docker is available on the target, the mesh-VPN auth key is valid, the chat-transport bot token works, Anthropic auth resolves.
-2. **Collect identity.** Your name, email, timezone, preferred language.
-3. **Collect tokens.** Chat transport, Anthropic, optional OpenAI, optional finance providers.
-4. **Let you select skills.** Multi-select from the bundled skills in `skills/`. Sensible defaults; opt out of anything you don't want.
-5. **Optionally bootstrap `~/.life/` domains.** If you have a `~/.claude/CLAUDE.md` describing yourself, the wizard can draft your domain files from it (reuse of existing `lifekit onboard`).
-6. **Render templates.** Generates real config files from the Jinja2 templates in `compose/` and `skills/` using the values you provided.
-7. **Provision the VPS.** Runs `scripts/bootstrap-vps.sh` on the host (installs Docker, the mesh-VPN client, the nftables host firewall, creates directories). The script is idempotent — re-running it is safe.
-8. **Start the stack.** Brings up the Docker Compose stack (`OpenClaw gateway` + `lifekit-curator` + your selected skills).
-9. **Verify.** Runs `openclaw doctor`, `openclaw health`, sends a synthetic message over the chat transport, confirms round-trip.
+## Step 3 — Render the environment file
 
-If anything fails, the wizard surfaces the error and tells you what to try next.
-
-## Step 3 — First message
-
-Open your chat client, find your bot, and say hello. The bot should respond. Try:
-
-- `/help` — see what your Kit can do.
-- `Hi Kit, what's on my calendar today?` — if you wired calendar.
-- `Log: I went for a 5km run` — capture into `queue.jsonl`.
-
-## Step 4 — Mount `~/.life/` on your laptop (optional but recommended)
-
-If you want to read/edit your knowledge layer from your laptop:
+Restore the age key that decrypts `secrets/`, then render the compose environment file from the encrypted secrets:
 
 ```bash
-# On the laptop
-sudo apt install sshfs
-mkdir -p ~/.life
-sshfs lifekit@<your-vps-mesh-name>:/srv/life ~/.life
+./scripts/secrets/render-stack-env.sh
 ```
 
-For auto-mount on boot, see [`docs/runbook.md`](./runbook.md#sshfs-auto-mount).
+The script writes `/srv/lifekit-secrets/stack.env`, readable by the deploy account and mounted into no container.
+
+## Step 4 — Deploy
+
+```bash
+./scripts/deploy.sh
+```
+
+The deploy is idempotent and runs the platform steps every time. Its OpenClaw phases run only when a path they depend on changed. Once the deploy is green, the steps after the first deploy (sign-in, Funnel paths, first checks) are in [`docs/runbook.md`](./runbook.md).
 
 ## Updating
 
-Pull the template and re-run the wizard:
+Every merge to `main` deploys through the `deploy` job on the host's self-hosted runner, so an updated host needs no manual step. To deploy by hand, run the same command as the job:
 
 ```bash
-cd lifekit-stack
-git pull
-lifekit init-stack --target <your-vps-mesh-name>
+cd /srv/lifekit-stack
+git pull --ff-only
+./scripts/deploy.sh
 ```
 
-The wizard reads `wizard.yaml` from the target (saved on first run), reapplies templates, and restarts only services touched by the changeset. Idempotent.
+[`docs/runbook.md`](./runbook.md) covers rollbacks and the OpenClaw upgrade procedure.
 
 ## Troubleshooting
 
-See [`docs/runbook.md`](./runbook.md) for common issues — failed mesh-VPN joins, OpenClaw not starting, chat-transport silence, queue.jsonl growing without drain, etc.
+See [`docs/runbook.md`](./runbook.md) for common issues: failed mesh-VPN joins, OpenClaw not starting, chat-transport silence, and the rest.
 
 ## Getting help
 
-- [GitHub Issues](https://github.com/lifekit-hq/lifekit-stack/issues) — bugs and feature requests.
-- [GitHub Discussions](https://github.com/lifekit-hq/lifekit-stack/discussions) — questions and ideas.
-- [OpenClaw docs](https://docs.openclaw.ai/) — for runtime-specific questions.
+- [GitHub Issues](https://github.com/lifekit-hq/lifekit-stack/issues): bugs and feature requests.
+- [OpenClaw docs](https://docs.openclaw.ai/): for runtime-specific questions.
 
 ## Reference walkthrough
 
-The exact provider/tooling combination the maintainer runs and tests against. Each of these is a swap-point via the adapter ports in [`docs/architecture.md`](./architecture.md#2-adapter-pattern-for-every-replaceable-component); the rest of the stack doesn't know or care which provider sits behind the port.
+The exact provider and tooling combination the maintainer runs and tests against. Each of these is a swap-point via the adapter ports in [`docs/architecture.md`](./architecture.md#2-adapter-pattern-for-every-replaceable-component); the rest of the stack doesn't know or care which provider sits behind the port.
 
 ### Host — arm64 VPS
 
-An arm64 VPS (10 vCPU / 15.6 GiB RAM), Debian 13. Provision it through your provider's console or CLI, with your SSH key, then run `scripts/bootstrap-vps.sh` on it.
+An arm64 VPS (10 vCPU / 15.6 GiB RAM), Debian 13. Provision it through your provider's console or CLI, with your SSH key, then run through Steps 1 to 4 above.
 
 ### Mesh VPN — Tailscale
 
-[Tailscale](https://tailscale.com/), with an [auth key](https://login.tailscale.com/admin/settings/keys) (ephemeral or reusable, your call). The wizard / `bootstrap-vps.sh` accepts the key via `TAILSCALE_AUTH_KEY=tskey-auth-...` and joins the host to your tailnet headlessly.
+[Tailscale](https://tailscale.com/), with an [auth key](https://login.tailscale.com/admin/settings/keys) (ephemeral or reusable, your call). `bootstrap-vps.sh` reads the key from `TAILSCALE_AUTH_KEY` and joins the host to your tailnet headlessly.
 
 ### Chat transport — Telegram
 
-Telegram long-polling — the gateway dials out to Telegram, no inbound webhook needed.
+Telegram long-polling: the gateway dials out to Telegram, so no inbound webhook is needed.
 
 - DM [@BotFather](https://t.me/BotFather), send `/newbot`, choose a name. Save the token.
-- DM [@userinfobot](https://t.me/userinfobot) to get your own numeric Telegram user ID. Save it — this becomes the owner allowlist.
+- DM [@userinfobot](https://t.me/userinfobot) to get your own numeric Telegram user ID. Save it; it becomes the owner allowlist.
 
-That's the full tested path; everything else in this document is intentionally written so a different host / mesh VPN / chat transport can drop in without doc churn.
+That is the full tested path. Other hosts, mesh VPNs and chat transports are not officially supported in v0.x.
