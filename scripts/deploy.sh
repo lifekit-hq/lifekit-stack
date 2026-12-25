@@ -95,7 +95,7 @@ deploy_lock_acquire
 # the remote's default branch, for running this directly on the VPS.
 
 say "git pull"
-deploy_pull_ref
+deploy_pull_ref --exact
 
 # The `main` wrapper above stops THIS run from corrupting on the hard-reset,
 # but it was still parsed from whatever revision was on disk when the caller

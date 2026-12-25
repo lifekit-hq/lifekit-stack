@@ -293,6 +293,7 @@ learning_dir_ensure() {
 # project are not ordered against each other, so one pinned to an older commit
 # can start after another has already put a newer one on disk, and resetting to
 # the older one would put older platform files and host-timer scripts back.
+# `--exact` (deploy.sh) resets to the ref whatever HEAD is.
 deploy_pull_ref() {
   local default ref
   default="$(git remote show origin | sed -n 's/.*HEAD branch: //p' | head -1)"
