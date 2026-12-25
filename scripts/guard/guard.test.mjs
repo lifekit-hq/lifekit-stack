@@ -60,6 +60,8 @@ test('gh, gcloud and hcloud ask inside WSL, by name or by a path, and not outsid
     if (!/gh auth token/.test(c)) assert.equal(judge(call(c), false), null, `outside WSL: ${c}`);
   }
   for (const c of ['gh --version', 'gh version', 'gh help', 'gh pr --help', 'gcloud -h', 'hcloud version', 'ghost', 'echo gh']) assert.equal(judge(call(c), true), null, c);
+  for (const c of ['gh issue create --title version', 'gh pr comment 12 --body help', 'gh.exe pr view 1']) assert.ok(judge(call(c), true), c);
+  assert.ok(judge(call('gh.exe auth token'), false));
 });
 test('gh auth token and gh auth status with --show-token or -t ask on every computer', () => {
   for (const c of ['gh auth token', '/home/u/.local/bin/gh auth token', 'gh auth status --show-token', 'gh auth status -t', 'GH_HOST=x gh auth token']) assert.ok(judge(call(c), false), c);

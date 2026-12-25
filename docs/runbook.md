@@ -6539,7 +6539,7 @@ reading the code is not enough. Its one test file replays the 75 holds of Dec 17
   holding one; `docker exec` or `run` of a bare `env` or `printenv`.
 - **Cloud logins:** `gh auth token`, and `gh auth status` with `--show-token` or `-t`, on every computer. Inside
   WSL (Node's `os.release()` names microsoft) also any plainly typed `gh`, `gcloud` or `hcloud` call, by name or
-  by a path ending in it, except their `--version`, `version`, `help`, `--help` and `-h` forms.
+  by a path ending in it, except `--version`, `--help` and `-h` anywhere and `version` or `help` as the first word.
 - **WSL:** every `wsl` and `wsl.exe` call unless the program its `-e` or `--exec` runs is `crew-wsl` (below).
   The npm shim fix covers a task that runs inside WSL, but a `wsl.exe` call from Windows still starts outside
   the task's process tree and gets the token, so this ask stays until that is fixed at its source.
@@ -6635,8 +6635,8 @@ install -D --backup=numbered -m 0755 scripts/guard/npm-shim.sh ~/.local/bin/npm
 mv ~/.local/bin/npm.~1~ ~/.local/bin/npm          # undo: the shim as it was before the first install
 ```
 
-Limits: it covers the `npm` command only. A crewmate can still run `gh auth token` or read
-`~/.config/gh/hosts.yml` itself, `gh` uses the captain's login for any call, an npm user config that
+Limits: it covers the `npm` command only. The guard hook asks on `gh auth token` and on a read of
+`~/.config/gh`, but a typed `gh` call outside WSL uses the captain's login with no card, an npm user config that
 holds a literal token sends it with no shim involved, and a process that drops the variables and
 also leaves the task's process tree (a new PID namespace, or `setsid` with `env -i`) gets the token.
 

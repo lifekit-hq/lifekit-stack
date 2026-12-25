@@ -114,8 +114,9 @@ function judgeCommand(words, state) {
   const entry = args.findIndex((a) => a === '-e' || a === '--exec');
   if ((cmd === 'wsl' || cmd === 'wsl.exe') && !(entry >= 0 && base(args[entry + 1]) === 'crew-wsl')) return 'It enters WSL, where the captain\'s own logins are.';
   // gh auth token prints the login's token, so it asks on every computer; the rest of gh, gcloud and hcloud asks only in WSL.
-  if (cmd === 'gh' && plain[0] === 'auth' && (plain[1] === 'token' || (plain[1] === 'status' && args.some((a) => a === '--show-token' || a === '-t')))) return 'It prints the gh login token.';
-  if (state.wsl && CLOUD.has(cmd) && !args.some((a) => /^(--version|version|help|--help|-h)$/.test(a))) return `It runs ${cmd} with the captain's own login inside WSL.`;
+  const tool = cmd.replace(/\.exe$/, '');
+  if (tool === 'gh' && plain[0] === 'auth' && (plain[1] === 'token' || (plain[1] === 'status' && args.some((a) => a === '--show-token' || a === '-t')))) return 'It prints the gh login token.';
+  if (state.wsl && CLOUD.has(tool) && !args.some((a) => /^(--version|--help|-h)$/.test(a)) && !/^(version|help)$/.test(plain[0] ?? '')) return `It runs ${tool} with the captain's own login inside WSL.`;
   if (DELETERS.has(cmd) && plain.some((a) => touches(abs(a), DATA))) return 'It deletes files under a production data folder.';
   if (cmd === 'find' && args.some((a, k) => a === '-delete' || (/^-(exec|execdir|ok)$/.test(a) && DELETERS.has(base(args[k + 1])))) && args.slice(0, Math.max(0, args.findIndex((a) => a.startsWith('-')))).some((a) => touches(abs(a), DATA))) return 'It deletes files under a production data folder.';
   if (cmd === 'docker' || cmd === 'docker-compose') {
