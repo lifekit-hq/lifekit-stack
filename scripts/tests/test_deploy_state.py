@@ -92,7 +92,6 @@ set -euo pipefail
 source {LIB}/deploy-common.sh
 source {LIB}/deploy-state.sh
 REPO_DIR={repo}
-OPENCLAW_LAST_DEPLOYED_REF=refs/lifekit/last-deployed
 DEPLOY_COMPLETE=0
 DEPLOY_ASSERTIONS_REPORTED=0
 cd {repo}
@@ -114,6 +113,25 @@ cd {repo}
     return proc, state, repo
 
 
+def has_gate_ref(repo):
+    return (
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "rev-parse",
+                "--verify",
+                "-q",
+                "refs/lifekit/last-deployed",
+            ],
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+
 def test_only_host_steps_pending_ends_complete_in_needs_host_step(tmp_path):
     proc, state, repo = run_end(tmp_path, [HOST, DEPLOY_STEP], status=1)
     assert proc.returncode == 0, proc.stderr
@@ -124,14 +142,9 @@ def test_only_host_steps_pending_ends_complete_in_needs_host_step(tmp_path):
     assert doc["state"] == "needs-host-step" and doc["failures"] == []
     assert doc["steps"] == [HOST, DEPLOY_STEP] and isinstance(doc["at"], int)
     assert len(doc["commit"]) == 40
-    # The deploy completed, so the OpenClaw gate advances.
-    ref = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "refs/lifekit/last-deployed"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert ref.stdout.strip() == doc["commit"]
+    # OpenClaw's mark is its own deploy's (scripts/deploy-openclaw.sh): a
+    # complete platform deploy leaves it where it was.
+    assert not has_gate_ref(repo)
 
 
 def test_a_current_install_ends_ok(tmp_path):
@@ -168,22 +181,7 @@ def test_another_failed_assertion_stays_a_hard_failure_even_with_host_steps(tmp_
     doc = json.loads(state.read_text())
     assert doc["state"] == "failed" and doc["failures"] == ["doc-door install failed"]
     assert doc["steps"] == [HOST]
-    # A failed deploy never advances the OpenClaw gate.
-    ref = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo),
-            "rev-parse",
-            "--verify",
-            "-q",
-            "refs/lifekit/last-deployed",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert ref.returncode != 0
+    assert not has_gate_ref(repo)
 
 
 def test_a_funnel_that_differs_from_its_declaration_is_one_more_host_step(tmp_path):

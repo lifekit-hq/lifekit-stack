@@ -17,7 +17,7 @@ scripts/upgrade-smoke/claude-code.sh [--expect-version 2.1.303] [--no-call]
 
 | Pillar | Upgrade path | When it runs | How |
 | --- | --- | --- | --- |
-| OpenClaw | `deploy.sh`, OpenClaw phases (`scripts/deploy-openclaw.sh`): the image bump in `compose/openclaw-gateway/Dockerfile` | End of the `smoke` phase, when the Dockerfile changed since the last complete deploy | `openclaw.sh --expect-version <the version just built>` |
+| OpenClaw | the OpenClaw deploy (`scripts/deploy-openclaw.sh`): the image bump in `compose/openclaw-gateway/Dockerfile` | End of the `smoke` phase, when the Dockerfile changed since the last complete deploy | `openclaw.sh --expect-version <the version just built>` |
 | Claude Code in the gateway image | Same deploy: the pin in `compose/openclaw-gateway/package.json` | End of the `smoke` phase, when package.json changed since the last complete deploy | `claude-code.sh --no-call --expect-version <the pin>`, piped into the gateway with `docker compose exec -T openclaw-gateway bash -s`, so it checks the CLI the agents use |
 | Claude Code of the host accounts | None in this repo: those installs update themselves | Not wired | Follow-up: call `claude-code.sh` from that update path |
 

@@ -54,7 +54,7 @@ sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/boot
 
 ## Usage
 
-Every merge to `main` deploys through the `deploy` job on the host's self-hosted runner. A manual run of `./scripts/deploy.sh` on the host does the same work and is safe to repeat. OpenClaw phases run only when a path they depend on changed. [`docs/runbook.md`](./docs/runbook.md) covers rollbacks and the OpenClaw upgrade procedure.
+Every merge to `main` deploys through jobs on the host's self-hosted runner: the platform, OpenClaw and each product project in their own workflows. A manual run of `./scripts/deploy.sh` on the host does the platform's work and is safe to repeat; `./scripts/deploy-openclaw.sh` does OpenClaw's. OpenClaw phases run only when a path they depend on changed; its checks run every time. [`docs/runbook.md`](./docs/runbook.md) covers rollbacks and the OpenClaw upgrade procedure.
 
 ## Services
 

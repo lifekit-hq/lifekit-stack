@@ -1,38 +1,30 @@
 #!/usr/bin/env bash
-# deploy-openclaw.sh — the OpenClaw phases of the deploy, split out of
-# deploy.sh so an OpenClaw change and a platform change can ship on their own.
+# deploy-openclaw.sh - the OpenClaw deploy: run on the VPS by
+# .github/workflows/deploy-openclaw.yml, apart from the platform's deploy.sh, so
+# a failure here is OpenClaw's red run and never the platform's.
 #
-# Each phase is a function, run at its own point in deploy.sh's sequence:
+# Run directly it pulls, decides the gate and runs the body in
+# scripts/lib/openclaw-deploy.sh: the seven phases below in order, around
+# OpenClaw's checks. Sourced it only defines the phases (the tests do).
 #
 #   prepare    claw state move, memory-audit sync, onboard (first deploy only),
 #              gateway.trustedProxies
 #   modules    defaults/modules.yaml -> the vault's system/modules.yaml
-#   build      build the gateway image; on a version change, tag :prev, stop
-#              the gateway and migrate its state with the new image
-#   up         move the services out of the platform project (once), check each
-#              Workspace connector holding a grant has its account and client, then
-#              `up -d` the openclaw project and recreate a service whose declared
-#              config file changed
-#   configure  install the declared state-dir plugins, apply
-#              compose/openclaw-gateway/platform.patch.json, then reload and
-#              audit the gateway's SOPS-backed secrets
-#   post-up    reattach openclaw-cli, reset stuck sessions, skill native deps,
-#              the youtube-transcript and video-eval skills, the declared
-#              agents, the shared persona blocks (install, then --check),
+#   build      build the gateway image; on a version change, migrate its state
+#   up         move the services out of the platform project (once), `up -d`
+#              the openclaw project, recreate a service whose config changed
+#   configure  state-dir plugins, platform.patch.json, gateway secrets
+#   post-up    cli reattach, stuck sessions, skills, agents, persona blocks,
 #              doctor / health / channels status
 #   smoke      one real agent turn per runtime, then the post-upgrade smoke
-#              check of each pillar the deployed range upgraded
 #
-# Sourced, never executed: deploy.sh sources this file before its main body
-# and calls the phases between its platform phases, in the original order.
-# deploy.sh stays the single deploy entry point (CI runs it on every push to
-# main); sourcing keeps the phases parsed in memory before its git pull can
-# rewrite them on disk.
-#
-# Re-runnable. Idempotent, like deploy.sh.
+# Re-runnable. Idempotent. Takes the host lock (scripts/lib/deploy-lock.sh).
 
-# shellcheck source=scripts/lib/deploy-common.sh
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")/lib/deploy-common.sh"
+_oc_lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")/lib"
+for _oc_file in deploy-common openclaw-paths deploy-state openclaw-deploy; do
+  # shellcheck source=/dev/null
+  source "${_oc_lib}/${_oc_file}.sh"
+done
 
 # ─── The platform project's copies of the OpenClaw services ─────────────────
 #
@@ -1148,3 +1140,9 @@ openclaw_pin_changed() {
   git -C "${REPO_DIR}" diff --quiet "${ref}" HEAD -- "$1" 2>/dev/null || rc=$?
   ((rc != 0))
 }
+
+# `exit` keeps bash from reading on past this block once the pull has rewritten the file.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  set -euo pipefail
+  { openclaw_deploy_main "$(readlink -f "${BASH_SOURCE[0]}")"; exit; }
+fi

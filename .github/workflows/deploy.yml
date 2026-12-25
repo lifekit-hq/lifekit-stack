@@ -71,11 +71,6 @@ jobs:
           # github.sha (which here is the default branch's latest commit) - see
           # the comment above and DEPLOY_REF in deploy.sh.
           DEPLOY_REF: ${{ github.event.workflow_run.head_sha }}
-          # A push deploys the platform always and the OpenClaw phases only when
-          # an OpenClaw path changed since the last successful deploy (the path
-          # list and the gate: scripts/lib/openclaw-paths.sh, decided inside
-          # deploy.sh). A dispatched CI run deploys everything.
-          LIFEKIT_DEPLOY_OPENCLAW: ${{ github.event.workflow_run.event == 'push' && 'auto' || 'always' }}
         # This repository is public, so this log is too. OpenClaw's secrets
         # audit and doctor name an OAuth auth profile by its account email
         # (`openai:<address>`), and doctor names a Telegram direct chat by the

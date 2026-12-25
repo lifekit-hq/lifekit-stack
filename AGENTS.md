@@ -20,17 +20,21 @@ bash scripts/check-doc-drift.sh            # README <-> compose service-count pa
 ```
 
 Deploy is not a laptop command. Every merge to `main` deploys through CI workflows on the VPS
-self-hosted runner. `deploy.yml` runs `deploy.sh` (`git reset --hard` to the commit CI passed on) for
-the platform, identity and edge, as the `lifekit` account; its OpenClaw phases run on a push only when
-an OpenClaw path changed (`scripts/lib/openclaw-paths.sh`, runbook "Path-gated OpenClaw deploys").
-wger, learn-mcp, memory-mcp and reminder-bot each deploy in their own workflow
+self-hosted runner. `deploy.yml` runs `deploy.sh` (`git reset --hard` to the commit CI passed on)
+for the platform, identity and edge, as the `lifekit` account. OpenClaw deploys in its own workflow,
+`deploy-openclaw.yml`, which runs `scripts/deploy-openclaw.sh` after CI passes: its checks (Ledger
+persona, cron, skill and agent declarations, persona layers, Kit's vault pages, the gateway relay key,
+the contract check of the `openclaw` project) run on every merge, and its seven phases only when an
+OpenClaw path changed since OpenClaw's own last green deploy (`refs/lifekit/last-deployed`, path list
+`scripts/lib/openclaw-paths.sh`, runbook "Path-gated OpenClaw deploys"). So an OpenClaw failure turns
+only that run red. wger, learn-mcp, memory-mcp and reminder-bot each deploy in their own workflow
 (`deploy-<project>.yml`, one reusable `deploy-project.yml`) through `scripts/deploy-project.sh
 <project>`: a GitHub-hosted job diffs the project's files (`scripts/lib/deployed-projects.json`,
 "deploys") against that workflow's last green run, and only a change starts the VPS job, so a failure
 turns only that project's run red (runbook "Per-project deploys"). One host lock keeps the deploy
-scripts from overlapping. Manual paths: `workflow_dispatch` on CI (deploys the platform and every project) or on a project's
-workflow (always deploys it), or `scripts/deploy.sh` and `scripts/deploy-project.sh <project>` on the
-VPS, which are idempotent.
+scripts from overlapping. Manual paths: `workflow_dispatch` on CI (deploys the platform, OpenClaw's
+every phase and every project) or on a workflow (always deploys it), or `scripts/deploy.sh`,
+`scripts/deploy-openclaw.sh` and `scripts/deploy-project.sh <project>` on the VPS, which are idempotent.
 Host-level changes use the `denys` account (sudo); see `docs/stack-reference.md` "VPS users".
 
 ## Where truth lives
@@ -41,8 +45,9 @@ Host-level changes use the `denys` account (sudo); see `docs/stack-reference.md`
   tailnet sign-in gate. Grafana reads provisioning at startup only, so provisioning changes need a
   `deploy.sh` reload after merge. Any other service that reads a mounted config file only at start
   names it in its `lifekit.config-files` label, and the deploy recreates the service when that file changes.
-- `scripts/`: `deploy.sh` (idempotent redeploy; sources `deploy-openclaw.sh` and
-  `lib/deploy-common.sh`), `deploy-project.sh` (one project's deploy, same library), `bootstrap-vps.sh`, `check-doc-drift.sh`, `host-firewall.sh` (nftables,
+- `scripts/`: `deploy.sh` (idempotent redeploy of the platform, identity and edge; sources
+  `lib/deploy-common.sh`), `deploy-openclaw.sh` (OpenClaw's phases and checks, same library),
+  `deploy-project.sh` (one project's deploy, same library), `bootstrap-vps.sh`, `check-doc-drift.sh`, `host-firewall.sh` (nftables,
   runbook "Host firewall (nftables)"), `docker-builder-gc.sh` and `tmp-scratch-policy.sh` (both need
   an operator step, see the runbook), `memory-audit/`, `quota-share/` (read-only report; see its
   README), `identity/` (scripted Logto admin), `ledger-persona/`.

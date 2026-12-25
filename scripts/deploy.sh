@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # deploy.sh — run on the VPS, after bootstrap-vps.sh has set up the host.
 #
-# Pulls the latest template, rebuilds containers, runs OpenClaw's health checks.
+# Pulls the latest template and redeploys the platform, identity and edge. OpenClaw,
+# wger, learn-mcp, memory-mcp and reminder-bot each deploy in their own workflow.
 #
 # Prerequisites on the VPS:
 #   /srv/lifekit-stack/                  ← cloned by bootstrap-vps.sh
@@ -23,17 +24,12 @@ set -euo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
 
 # Config defaults and the say / warn / fail_later helpers live in
-# scripts/lib/deploy-common.sh, shared with scripts/deploy-openclaw.sh, whose
-# OpenClaw phases are functions this script calls between its own. Both are
-# sourced here, before `main` runs, so - like `main` itself - they are parsed
-# into memory before the git pull below can rewrite them on disk.
+# scripts/lib/deploy-common.sh, shared with the other deploy entries. It is
+# sourced here, before `main` runs, so - like `main` itself - it is parsed
+# into memory before the git pull below can rewrite it on disk.
 SCRIPT_DIR="$(dirname "${SELF}")"
 # shellcheck source=scripts/lib/deploy-common.sh
 source "${SCRIPT_DIR}/lib/deploy-common.sh"
-# shellcheck source=scripts/deploy-openclaw.sh
-source "${SCRIPT_DIR}/deploy-openclaw.sh"
-# shellcheck source=scripts/lib/openclaw-paths.sh
-source "${SCRIPT_DIR}/lib/openclaw-paths.sh"
 # shellcheck source=scripts/lib/deploy-state.sh
 source "${SCRIPT_DIR}/lib/deploy-state.sh"
 
@@ -112,47 +108,13 @@ if [[ -z "${LIFEKIT_DEPLOY_REEXEC:-}" ]]; then
   exec bash "${SELF}" "$@"
 fi
 
-# ─── OpenClaw gate: run the OpenClaw phases, or leave the gateway alone ──────
+# ─── Networks the platform's own projects declare external ───────────────────
 #
-# scripts/lib/openclaw-paths.sh. CI sets LIFEKIT_DEPLOY_OPENCLAW=auto on a push
-# to main, so a platform-only merge skips every openclaw_phase_* call below
-# (no doctor, no smoke turns, no gateway build, no `up` of the openclaw
-# project). Decided here, after the re-exec, so the path list is
-# the one in the revision being deployed.
-openclaw_gate_decide
-learning_dir_ensure
-if [[ "${OPENCLAW_GATE_RUN}" == "1" ]]; then
-  say "OpenClaw phases: RUN (${OPENCLAW_GATE_REASON})"
-else
-  say "OpenClaw phases: SKIPPED (${OPENCLAW_GATE_REASON}); the gateway is left untouched"
-fi
-
-# One call per phase at its point in the sequence; a skipped phase is a no-op.
-openclaw_phase() {
-  if [[ "${OPENCLAW_GATE_RUN}" == "1" ]]; then "openclaw_phase_$1"; fi
-}
-
-# ─── OpenClaw: claw state, memory-audit sync, onboard, trustedProxies ────────
-#
-# scripts/deploy-openclaw.sh, phase `prepare`. Placed BEFORE the compose step
-# on purpose so memory-audit script drift heals even on a deploy that fails
-# later.
-#
-# lifekit-shared is the cross-project seam most projects declare external,
-# the gateway among them, so it exists before `prepare`'s onboard `run`.
+# lifekit-shared is the cross-project seam the platform and the edge declare;
+# openclaw-ingress joins the edge's Traefik to the gateway. OpenClaw's deploy
+# (scripts/deploy-openclaw.sh) creates both as well, before its own `up`.
 lifekit_shared_network_ensure
-# openclaw-ingress joins the edge's Traefik to the gateway (and nothing else).
-# The gateway and the edge both declare it external, and `prepare` already
-# runs the gateway image, so it is created first, on every deploy, gated or not.
 openclaw_ingress_network_ensure
-# `wger-gateway` joins the gateway to wger's nginx (and nothing else); both projects
-# declare it external, so it exists before either `up`.
-wger_gateway_network_ensure
-# The watch list script (lib/deploy-common.sh) is one file copy, so every deploy
-# makes it, gated or not.
-watch_list_install
-vault_pages_sync
-openclaw_phase prepare
 
 # Grafana's frame-ancestors origin: an explicit GRAFANA_EMBED_ORIGIN wins,
 # otherwise derived from the host's tailnet name + the dashboard's served
@@ -188,11 +150,6 @@ echo "grafana oidc: enabled=${GRAFANA_OIDC_ENABLED:-false} only=${GRAFANA_OIDC_O
 # (ghcr image + `dashboard` compose project + workflow_dispatch). This stack
 # no longer clones or builds it, and the 5-minute redeploy timer is retired.
 
-# ─── OpenClaw: modules.yaml → /srv/memory/system/ ────────────────────────────
-#
-# scripts/deploy-openclaw.sh, phase `modules`.
-openclaw_phase modules
-
 # Runtime-state dir — split from /srv/memory per proposal
 # 2026-05-27-runtime-knowledge-split. Idempotent guard so an in-place upgrade
 # (without a fresh bootstrap-vps.sh run) still ends up with the dirs the compose
@@ -205,26 +162,6 @@ if [ ! -d "${STATE_DIR}" ]; then
     "${STATE_DIR}/tasks" \
     "${STATE_DIR}/.curator-proposed"
 fi
-
-# ─── lifekit Claude Code home ─────────────────────────────────────────────────
-#
-# scripts/claude-home/install-claude-home.sh merges the vault harness into this
-# account's ~/.claude (the gateway's): CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, the
-# two SessionStart hooks, the CLAUDE.md pointer. Every other settings key is
-# kept; a run with nothing to change prints nothing.
-say "lifekit Claude Code home (vault harness)"
-bash "${REPO_DIR}/scripts/claude-home/install-claude-home.sh" \
-  || warn "claude home: install-claude-home.sh failed (lines above)"
-
-# ─── OpenClaw workspace memory files: vault pointer and profile ──────────────
-#
-# scripts/workspace-pointers/install-workspace-pointers.sh rewrites MEMORY.md to
-# the pointer in defaults/workspace-pointers/ (the vault is the one memory store)
-# and USER.md to the text of the vault's profile page (domains/profile.md,
-# frontmatter stripped). A run with nothing to change prints nothing.
-say "OpenClaw workspace memory files (vault pointer and profile)"
-bash "${REPO_DIR}/scripts/workspace-pointers/install-workspace-pointers.sh" \
-  || warn "workspace pointers: install-workspace-pointers.sh failed (lines above)"
 
 # ─── devclaw: deployed from its own repo now (devclaw spec 005) ─────────────
 #
@@ -291,14 +228,12 @@ say "platform contract: declarations"
 # get their declaration checked; the `up` below names no profile and starts none.
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" --profile '*' config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
-openclaw_compose --profile '*' config --format json \
-  | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
 identity_compose config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
 edge_compose config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
-# wger, learn-mcp, memory-mcp and reminder-bot declare theirs in their own deploy
-# (scripts/deploy-project.sh), so a broken one never stops this one.
+# OpenClaw (scripts/deploy-openclaw.sh), wger, learn-mcp, memory-mcp and
+# reminder-bot declare theirs in their own deploy, so a broken one never stops this one.
 
 # ─── Build + start ───────────────────────────────────────────────────────────
 
@@ -310,16 +245,10 @@ deploy_private_docker_config
 docker network inspect identity-oidc >/dev/null 2>&1 \
   || docker network create identity-oidc >/dev/null
 
-# ─── OpenClaw: gateway image build + version-bump state migration ────────────
-#
-# scripts/deploy-openclaw.sh, phase `build`. Migrates state BEFORE the new
-# gateway boots, so it runs ahead of `up`.
-openclaw_phase build
-
 say "docker compose up -d --build"
 # The platform project defines no OpenClaw service (they are compose project
-# `openclaw`, brought up by the `up` phase below), so this `up` never builds
-# the gateway image or recreates its container, whatever the gate decided.
+# `openclaw`, deployed by scripts/deploy-openclaw.sh), so this `up` never
+# builds the gateway image or recreates its container.
 # docker's recreate path can trip on a stale temp-name reservation
 # ("Conflict. The container name \"/<hash>_compose-<svc>-1\" is already in
 # use..."). One force-recreate of the conflicting service picks a fresh temp
@@ -436,17 +365,6 @@ fi
 # (.github/workflows/deploy-<project>.yml), so a failure there is that
 # project's red run and not this one's (docs/runbook.md "Per-project deploys").
 
-# ─── OpenClaw: move out of the platform project (once), up -d ───────────────
-#
-# scripts/deploy-openclaw.sh, phase `up`. OpenClaw is its own compose project
-# (compose/openclaw/); the platform `up` above no longer defines or starts it.
-openclaw_phase up
-
-# ─── OpenClaw: platform config patch + gateway secrets reload/audit ──────────
-#
-# scripts/deploy-openclaw.sh, phase `configure`.
-openclaw_phase configure
-
 # ─── Reload Prometheus' scrape config ────────────────────────────────────────
 #
 # Same shape as the Grafana reload below: prometheus.yml is bind-mounted, so
@@ -503,62 +421,24 @@ then
   exit 1
 fi
 
-# ─── OpenClaw: cli reattach, stuck sessions, skill deps, health checks ───────
-#
-# scripts/deploy-openclaw.sh, phase `post-up`.
-openclaw_phase post_up
-
-# Both projects' containers, after the OpenClaw health checks above.
+# The platform's projects' containers (OpenClaw's are in its own deploy's log).
 say "container status"
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" ps
-openclaw_compose ps
 if [[ "${IDENTITY_UP}" == 1 ]]; then identity_compose ps; fi
 if [[ "${EDGE_UP}" == 1 ]]; then edge_compose ps; fi
 
-# ─── OpenClaw: smoke turns ───────────────────────────────────────────────────
-#
-# scripts/deploy-openclaw.sh, phase `smoke`.
-openclaw_phase smoke
-
 # ─── Platform contract: running containers ──────────────────────────────────
 #
-# After the smoke turns on purpose: they are real traffic, so the gateway has
-# logged traced work, and Prometheus has scraped since the reload above. The
-# platform and openclaw projects' containers gate the deploy (a failure goes red like any other
-# post-deploy assertion - the containers are already up). The rest of the box
-# prints as a report-only census: finance-sentry and the dashboard
-# deploy from their own repos and run this same script on their own project.
+# Prometheus has scraped since the reload above. The platform, identity and edge
+# projects' containers gate the deploy (a failure goes red like any other
+# post-deploy assertion - the containers are already up); OpenClaw's are
+# enforced by its own deploy. The rest of the box prints as a report-only
+# census: finance-sentry and the dashboard deploy from their own repos and run
+# this same script on their own project.
 say "platform contract: running containers"
-python3 "${REPO_DIR}/scripts/platform-contract.py" --enforce "${STACK_PROJECT}" --enforce "${OPENCLAW_PROJECT}" \
+python3 "${REPO_DIR}/scripts/platform-contract.py" --enforce "${STACK_PROJECT}" \
   --enforce "${IDENTITY_PROJECT}" --enforce "${EDGE_PROJECT}" \
-  || fail_later "platform contract: ${STACK_PROJECT}, ${OPENCLAW_PROJECT}, ${IDENTITY_PROJECT} or ${EDGE_PROJECT} containers fail it (table above)"
-
-# ─── Ledger persona: install the pinned finance-sentry persona, then check ──
-#
-# scripts/ledger-persona/ledger-persona.py composes the finance agent's
-# AGENTS.md from the finance-sentry commit in scripts/ledger-persona/PIN. It
-# runs as this account (lifekit, no sudo, gh's existing login) on every
-# deploy: `install` is idempotent ("unchanged" when the file already matches),
-# so a PIN bump or a hand edit is corrected without an operator step. A failed
-# install (exit != 0: fetch, pin, oversize or workspace error) goes red after
-# the rest of the deploy, like the contract above - the deploy exists to leave
-# the persona in sync and did not. `check` then verifies it: exit 1 can only
-# be a retired big-picture copy in host-state files (the deploy does not own
-# those), so it prints in red and never fails the deploy; exit 2 (the check
-# itself could not run) fails it.
-say "ledger persona: install, then check"
-LEDGER_PERSONA="${REPO_DIR}/scripts/ledger-persona/ledger-persona.py"
-if python3 "${LEDGER_PERSONA}" install; then
-  LEDGER_CHECK_STATUS=0
-  python3 "${LEDGER_PERSONA}" check || LEDGER_CHECK_STATUS=$?
-  case "${LEDGER_CHECK_STATUS}" in
-    0) ;;
-    1) printf '\033[1;31m✗ ledger persona: installed, but the check still reports drift or a retired big-picture copy (lines above); clear the stale files per docs/runbook.md "Ledger persona from finance-sentry"\033[0m\n' >&2 ;;
-    *) fail_later "ledger persona: the check could not run (exit ${LEDGER_CHECK_STATUS}, output above)" ;;
-  esac
-else
-  fail_later "ledger persona: install failed (output above); the live persona is not the pinned one"
-fi
+  || fail_later "platform contract: ${STACK_PROJECT}, ${IDENTITY_PROJECT} or ${EDGE_PROJECT} containers fail it (table above)"
 
 # ─── Host components the deploy installs: a merge is an install ─────────────
 #
@@ -568,108 +448,13 @@ fi
 # each installer stamps the commit it installed. An installer that fails, or
 # exits 0 without stamping (a skip), stops that component only: its output is
 # shown and the installed host components report below lists it as a host
-# step, so it never fails the deploy (issue 845). It
-# runs before the cron declarations check because several of these installers
-# converge cron rows.
+# step, so it never fails the deploy (issue 845). OpenClaw's deploy runs the same
+# installers before its cron, skill and agent declaration checks, which read what
+# they converge; stamps make the second run a no-op.
 say "host components the deploy installs (no root)"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" ENV_FILE="${ENV_FILE}" \
   bash "${REPO_DIR}/scripts/release-gauge/deploy-install.sh" "${REPO_DIR}" \
   || warn "host components: not every no-root installer ran clean (output above); the report below lists what is left"
-
-# ─── Cron declarations: every declared job matches what runs live ──────────
-#
-# scripts/check-cron-declarations.sh runs scripts/cron/reconcile.py --check
-# (writes nothing): one line per row scripts/cron/manifest.yaml declares, and
-# per store-wide rule finding (an enabled row announcing on an unsupported
-# channel such as "last", a Kit row off the cron model). It runs on every
-# deploy, path gate or not: a live row can drift without a repo change (paused
-# by hand, moved to another agent, a refused edit). Drift, or a check that
-# could not run, goes red after the rest of the deploy like the contract above;
-# the fix is the operator's `reconcile.py apply`, or a manifest change
-# (docs/runbook.md, "Cron declarations check").
-say "cron declarations: declared jobs match live"
-ENV_FILE="${ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
-  bash "${REPO_DIR}/scripts/check-cron-declarations.sh" \
-  || fail_later "cron declarations: a cron row does not match scripts/cron/manifest.yaml (table above); run python3 scripts/cron/reconcile.py apply or fix the manifest per docs/runbook.md \"Cron declarations check\""
-
-# ─── Skill declarations: every declared skill is installed and seen ────────
-#
-# scripts/check-skill-declarations.sh runs scripts/skills/reconcile.py --check
-# (writes nothing): one line per skill and agent scripts/skills/manifest.yaml
-# declares - its files as git has them, its pinned fetches and upstream copy,
-# and what the agent sees (loaded from the declared copy, on the allowlist,
-# enabled, every requirement met). It runs on every deploy, path gate or not:
-# an allowlist or a skill entry can change by hand. The OpenClaw phase installs
-# the skills first (scripts/ensure-skills.sh) when its paths changed; drift
-# left after that, or a check that could not run, goes red after the rest of
-# the deploy like the cron check above (docs/runbook.md, "Skill declarations
-# check").
-say "skill declarations: declared skills match live"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
-  bash "${REPO_DIR}/scripts/check-skill-declarations.sh" \
-  || fail_later "skill declarations: a skill does not match scripts/skills/manifest.yaml (table above); run bash scripts/ensure-skills.sh, apply the printed allowlist patch, or fix the manifest per docs/runbook.md \"Skill declarations check\""
-
-# ─── Agent declarations: every declared agent is live as declared ──────────
-#
-# scripts/check-agent-declarations.sh runs scripts/agents/reconcile.py --check
-# (writes nothing): one line per agent scripts/agents/manifest.yaml declares -
-# its live entry (workspace, model, the keys its defaults/agents/<id>/agent.json
-# ships), its repo-owned workspace files, its exec allowlist and bindings - and
-# one for agent-to-agent (the allow list never reaches the reader) and one for the global tools list
-# (live tools.profile and tools.allow against scripts/agent-canary/global-tools.json). It runs on
-# every deploy, path gate or not: an entry can change by hand. The OpenClaw
-# phase installs the repo's part first (scripts/ensure-agents.sh) when its paths
-# changed; drift left after that, or a check that could not run, goes red after
-# the rest of the deploy like the checks above (docs/runbook.md, "Agent
-# declarations check").
-say "agent declarations: declared agents match live"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
-  bash "${REPO_DIR}/scripts/check-agent-declarations.sh" \
-  || fail_later "agent declarations: an agent does not match scripts/agents/manifest.yaml (table above); run bash scripts/ensure-agents.sh, re-apply the agent's defaults/agents/<id>/agent.json, undo a live tools.allow edit or refresh scripts/agent-canary/global-tools.json once the canaries pass (a global-tools line), or fix the manifest per docs/runbook.md \"Agent declarations check\""
-
-# ─── Kit's vault pages: Kit sees each page's current text ────────────────────
-#
-# scripts/vault-pages/vault-pages.sh run copies the pages Kit reads, compares
-# each as Kit sees it inside the gateway with the vault, and copies again. It
-# prints page names, never text. A stale page goes red after the rest of the
-# deploy; a check that could not run (no gateway, no vault) only warns. The
-# path, timer and service that keep the copies current between deploys are a
-# root step, reported here like the host facts below (docs/runbook.md "Kit's
-# vault pages").
-say "Kit's vault pages: Kit sees each page's current text"
-VAULT_PAGES_STATUS=0
-bash "${REPO_DIR}/scripts/vault-pages/vault-pages.sh" run || VAULT_PAGES_STATUS=$?
-case "${VAULT_PAGES_STATUS}" in
-  0) ;;
-  2) warn "Kit's vault pages: Kit's view was not checked (lines above)" ;;
-  *) fail_later "Kit's vault pages: Kit does not see a vault page's current text (lines above); see docs/runbook.md \"Kit's vault pages\"" ;;
-esac
-bash "${REPO_DIR}/scripts/vault-pages/install-vault-pages.sh" --check \
-  || printf "\033[1;31m✗ Kit's vault pages: the box has not converged on the repository units, so a saved page reaches Kit only at the next deploy; apply them with the root step in docs/runbook.md \"Kit's vault pages\"\033[0m\n" >&2
-
-# ─── Persona layers: AGENTS.md and SOUL.md hold rules only ──────────────────
-#
-# scripts/check-persona-layers.py reads every agent workspace's AGENTS.md and
-# SOUL.md (writes nothing) for a date, a state word, a personal identifier from
-# the vault profile page, and a size of 8 KB or more. It prints file, line and
-# kind, never the match: this log is public. A violation, or a check that could
-# not run, goes red after the rest of the deploy like the checks above
-# (docs/runbook.md, "Persona layer check").
-say "persona layers: AGENTS.md and SOUL.md hold rules only"
-python3 "${REPO_DIR}/scripts/check-persona-layers.py" \
-  || fail_later "persona layers: a workspace AGENTS.md or SOUL.md is not rules-only (lines above); move the fact to the vault, per docs/runbook.md \"Persona layer check\""
-
-# ─── Gateway relay key: the gateway can reach kit-relay ─────────────────────
-#
-# The gateway mounts ${LIFEKIT_SECRETS_DIR}/oc-relay at /run/lifekit/oc-relay:
-# its key for kit-relay's `openclaw` sender, which the intake door files
-# through. The deploy cannot create that key (no sudo, and the line goes into
-# the admin account's authorized_keys), so Docker leaves the directory empty
-# (issue 813). Without the ssh_config, key and pinned host key this goes red
-# like the assertions above; the fix is the one root step it names.
-say "gateway relay key: ssh_config in place"
-bash "${REPO_DIR}/scripts/oc-relay/install-oc-relay.sh" --check \
-  || fail_later "gateway relay: the gateway cannot reach kit-relay (no ssh_config, key or pinned host key, lines above); as root: sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/oc-relay/install-oc-relay.sh (docs/runbook.md \"openclaw sender\")"
 
 # ─── Docker builder cache cap + log opts: host fact the repo owns, report-only
 #
@@ -873,10 +658,6 @@ if (( ${#DEPLOY_FAILURES[@]} )); then
 fi
 
 DEPLOY_COMPLETE=1
-# The next auto-mode gate diffs from here. Recorded only on a complete deploy,
-# so a failed or superseded run never hides its OpenClaw change.
-git update-ref "${OPENCLAW_LAST_DEPLOYED_REF}" HEAD \
-  || warn "could not record ${OPENCLAW_LAST_DEPLOYED_REF}; the next deploy runs the OpenClaw phases"
 if [[ "${HOST_STEPS}" != 0 ]]; then
   deploy_state_write needs-host-step "${INSTALLED_STEPS}"
   say "✓ deploy complete - needs host step (${HOST_STEPS} installer(s) to run on the host)"
