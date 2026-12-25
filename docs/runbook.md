@@ -3742,8 +3742,12 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   beyond the pin or a denied call that ran, and fails. A change that narrows one fails an `allow` case. Calls that today reach
   more than the design intends are pinned `allowed (open gap)`, so closing a gap is a deliberate edit of the case,
   never a silent change: learnclaw and career read and write files outside their workspace (their entries set no `tools.fs.workspaceOnly`; Ledger's
-  does, and its canary cases hold that), learnclaw and career use Claude's own web search (their entries limit no web tool; Ledger's turn is refused it; the canaries enable no state-dir plugin such as the `searxng` provider, so they do not see OpenClaw's own `web_search`, which Kit and Ledger use live), and kit, finance, learnclaw
-  and career can all reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Each canary applies its manifest row's
+  does, and its canary cases hold that), and kit, finance, learnclaw
+  and career can all reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Claude's own web search
+  is not a gap: learnclaw and career keep it by design ([Web search through SearXNG](#web-search-through-searxng); career reads public
+  job listings with it), so their cases pin it `allowed` and a change that takes it away fails; Kit and Ledger, confined, get no WebSearch, and their canaries
+  hold that (Kit's pin leaves it out, Ledger's case expects it refused). The canaries enable no state-dir plugin such as the `searxng` provider, so they do not see OpenClaw's own `web_search`,
+  which Kit and Ledger use live. Each canary applies its manifest row's
   `exec_grants` and has one granted command that runs, a granted command chained with another that is refused, and an inline interpreter call that is refused, so a grant
   widened to cover them fails; with no approver, an ungranted command is refused, which proves none ran unasked, not what the owner is asked. The deploy's `reconcile.py --check` reads the live global `tools.profile` and `tools.allow` and reports a
   difference from `global-tools.json` as drift (row `global-tools`), so a live widening fails the check; after an intended change, run the canaries on the new list, then refresh the file. The OpenClaw bump rehearsal
