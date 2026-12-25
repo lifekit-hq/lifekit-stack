@@ -219,6 +219,16 @@ rm -v ~/.no-mistakes/evidence/*/api-*.env
 # stale root Claude login, unused GH secret
 sudo rm -v /root/.claude/.credentials.json
 gh secret delete TS_AUTHKEY -R lifekit-hq/lifekit-stack
+# a credential no live store holds that the deploy's Gate names: BACKUP_RESIDUE
+# in a copy of an auth store (OpenClaw's own migration copies included),
+# FREED_RESIDUE in a store's or copy's unused space. Copies are the undo of a
+# removal, so first let every agent that lost the profile complete a run; then
+# delete each copy by the path the Gate printed, and compact each store it
+# named while none of its agent's runs is going (no row changes; a 120 MB
+# store takes about 3 s, and its writes wait meanwhile). It prints (0, 0, 0)
+# once the write-ahead log is emptied too
+docker exec openclaw-openclaw-gateway-1 rm -v /home/node/.openclaw/<path the Gate printed>
+docker exec openclaw-openclaw-gateway-1 python3 -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1], timeout=60); db.execute("vacuum"); print(db.execute("pragma wal_checkpoint(truncate)").fetchone()); db.close()' /home/node/.openclaw/<store the Gate printed>
 ```
 
 Then `openclaw secrets audit --allow-exec` again: the `LEGACY_RESIDUE`
@@ -235,6 +245,28 @@ the `claude-cli` runtime forwards no stored profile to Claude Code, so it
 runs on the wrapper's token. All eight were removed through the running
 gateway on 2026-12-21 ("Removing a plaintext profile", below), and the Gate
 now fails the deploy on any such copy.
+
+Finance and Kit's value stayed on disk where the secrets audit does not
+look: in 12 of OpenClaw's own migration copies of their stores (the
+`auth-profile-migration` copy of 2026-12-16 and five `pre-startup-migration`
+copies from 2026-10-07 on; the oldest holds it only in the anthropic plugin's
+cached model list), and in the unused space of both live stores, which SQLite
+leaves as it was when a row is rewritten. Reader's value was the shared
+store's setup token, which stays (Gate, below). The off-box state archive
+carried the `auth-profile-migration` copies every night, and the SQLite
+archive copies each live store page by page, unused space included, so the
+off-box sets hold the value until they age out of retention after the purge
+(7 daily and 4 weekly sets, runbook "Off-box backup (R2)"). The three full
+`openclaw backup create` archives in `/srv/openclaw/backups` (2026-09-13 and two
+of 2026-12-16) held it too. On 2026-12-22, 11 of the copies and the three
+archives were deleted and both stores compacted (Purge, above); the hand-made
+folders in `/srv/openclaw/backups` held no Claude token. The last copy, kept to
+test the value, was deleted on 2026-12-24. The value still worked on
+2026-12-22 and was not revoked, by the owner's choice; it stops working a year
+after it was made. The Gate now reads every store and every copy beside one,
+unused space included. It does not read `/srv/openclaw/backups`: an archive
+there keeps every credential the stores held when it was taken, so one that
+holds a removed credential is deleted once its restore is no longer needed.
 
 ## Gate
 
@@ -255,6 +287,21 @@ The deploy log prints one line per finding, `accepted` or `NOT ACCEPTED`. A
 finding that should stay goes into the script's `ACCEPTED` list and this
 list in the same PR; anything else is removed on the box.
 
+The same script also reads every auth store and the copies beside each
+(`--state-dir`, the host's `/srv/openclaw/config`): every file named
+`openclaw-agent.sqlite.<suffix>` or `openclaw.sqlite.<suffix>`, OpenClaw's own
+migration copies included. A credential no live store holds any more is a
+finding: `BACKUP_RESIDUE` when a copy's row holds it, as a profile's `key` or
+`token` or as the `apiKey` the anthropic plugin caches with its model list,
+and `FREED_RESIDUE` when a store's or copy's unused space holds it whole.
+OAuth `access` and `refresh` values are not judged, since they change on every
+refresh. Clear either with the Purge entry above, after the owner's yes, since
+deleting a copy cannot be undone. A store or copy the script cannot read fails
+the deploy the same way, and so does a profile written in a form its
+unused-space scan does not match. When issue 815 turns the shared setup token
+into a SecretRef, the shared store's copies keep its plaintext value and fail
+the Gate until they are purged.
+
 **Removing a plaintext profile** nobody uses, while the gateway runs (the CLI
 `models auth logout` is offline-only). Name the profiles explicitly: with
 `profileIds` the call aborts no run. `provider` is the profile's own
@@ -270,9 +317,47 @@ log shows `res ✓ models.authLogout`); re-run the audit to see. Undo: read the
 value from the store's newest backup inside the container and pipe it, never
 to a terminal, into `openclaw models auth paste-api-key --agent <agent>
 --provider <provider> --profile-id <profile>`, then `openclaw config unset
-auth.profiles.<profile>` to drop the config entry that command adds. The
-agent stores' backups (`openclaw-agent.sqlite.*.bak`) still hold these
-values: they are not in the purge list above.
+auth.profiles.<profile>` to drop the config entry that command adds. Those
+backups keep the value, and so does the store's unused space, so the next
+OpenClaw deploy fails on them as `BACKUP_RESIDUE` and `FREED_RESIDUE` until
+they are purged (Purge, above). If the value may still work, test it and
+revoke it: "Revoking a removed Claude token", below.
+
+**Revoking a removed Claude token.** Removing a profile and purging its copies
+does not end the token: a `claude setup-token` token works for a year wherever
+a copy survives, the off-box sets included. `claude setup-token` has no list or
+revoke command. Revoke it at claude.ai, signed in as the account that made it,
+under Settings, Claude Code, Authorization tokens; the entries carry no name,
+so revoke only the one that matches the removed token and never one of the
+two live ones (the shared store's setup token and `CLAUDE_OAUTH_TOKEN`).
+Match it by date: the oldest copy that holds it tells when it already
+existed. Test it before revoking and again after, while one copy the Gate
+named is still on disk, and purge that copy last: a deleted entry has been
+reported to leave its token working (anthropics/claude-code issue 57320), so
+the token counts as revoked only when the test answers 401. The test sends
+the one request OpenClaw's own usage reader makes, which uses no allowance; a
+setup token that still works answers 403 for the `user:profile` scope it
+lacks. It prints the status, never the value:
+
+```bash
+docker exec -i openclaw-openclaw-gateway-1 python3 - /home/node/.openclaw/<copy the Gate printed> <profile> <<'PY'
+import json, sqlite3, sys, urllib.error, urllib.request
+copy, profile = sys.argv[1:]
+db = sqlite3.connect(f"file:{copy}?mode=ro&immutable=1", uri=True)
+[entry] = [json.loads(text)["profiles"][profile] for (text,) in db.execute(
+    "select store_json from auth_profile_store") if profile in json.loads(text)["profiles"]]
+request = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
+    "Authorization": "Bearer " + (entry.get("token") or entry["key"]), "User-Agent": "openclaw",
+    "anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20"})
+try:
+    print(urllib.request.urlopen(request, timeout=30).status)
+except urllib.error.HTTPError as err:
+    print(err.code, json.loads(err.read()).get("error", {}).get("type"))
+PY
+```
+
+Then check that both live tokens still work: `claude auth status` (next
+section) and the agents' next runs.
 
 CI, on every PR (`scripts/tests/test_secrets.py`): both files are SOPS
 dotenv with every value encrypted; their recipients equal `.sops.yaml`;
