@@ -33,9 +33,6 @@ from memory_paths import (
 
 INTERPRETERS = ("python3", "python", "node", "bash", "sh")
 SCRIPT = r"[^\s`'\"<>|;&,()]+\.(?:py|js|mjs|cjs|sh)(?![\w.])"
-# A placeholder the run fills in, such as <7 days ago> or <template>=<count>.
-# A < or > with a space on its inner side stays: that is a redirect.
-PLACEHOLDER = re.compile(r"<[^<>\s](?:[^<>\n]*[^<>\s])?>")
 # An apostrophe inside a word (owner's) opens and closes no quote.
 SPAN = re.compile(r"`([^`\n]+)`|(?<!\w)'([^'\n]+)'(?!\w)")
 BARE = re.compile(
@@ -100,6 +97,29 @@ def _bare_granted(m: re.Match, grants: list[dict]) -> bool:
     )
 
 
+def _fill_placeholders(text: str) -> str:
+    """Each placeholder the run fills in, such as <7 days ago> or
+    <template>=<count>, as the one word x. A < or > with a space on its inner
+    side stays: that is a redirect."""
+    # A string scan, not a regex: CodeQL reads a <...> regex as an HTML tag
+    # filter (py/bad-tag-filter).
+    out, i = [], 0
+    while (start := text.find("<", i)) != -1:
+        ends = [
+            k for k in (text.find("<", start + 1), text.find(">", start + 1)) if k != -1
+        ]
+        end = min(ends, default=-1)
+        inner = text[start + 1 : end] if end != -1 and text[end] == ">" else ""
+        if inner and inner == inner.strip() and "\n" not in inner:
+            out.append(text[i:start] + "x")
+            i = end + 1
+        else:
+            out.append(text[i : start + 1])
+            i = start + 1
+    out.append(text[i:])
+    return "".join(out)
+
+
 def ungranted_commands(
     message: str, grants: list[dict], known: set[str]
 ) -> list[tuple[int, str]]:
@@ -109,7 +129,7 @@ def ungranted_commands(
     for no, ln in enumerate(message.splitlines(), 1):
         rest = list(ln)
         for m in SPAN.finditer(ln):
-            text = PLACEHOLDER.sub("x", m.group(1) or m.group(2))
+            text = _fill_placeholders(m.group(1) or m.group(2))
             segments = _segments(text)
             if segments is None:  # quotes that do not close: no shell parses it
                 segments = [text.split()]
