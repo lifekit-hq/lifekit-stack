@@ -1460,8 +1460,7 @@ install check on the server. As the admin account, check whether a live entry
 or workspace exists:
 
 ```bash
-GW=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway | head -n 1)
+GW=openclaw-openclaw-gateway-1
 docker exec "$GW" openclaw config get agents.entries.study-panel --json
 sudo ls /srv/openclaw/config/agents/study-panel
 ```
@@ -2316,8 +2315,7 @@ sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh
 #    config patch replaces arrays, so derive the whole list from the live file.
 #    Skip this step when step 3 reported kit as unfiltered (no skills list): every
 #    skill is already allowed.
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
+G=openclaw-openclaw-gateway-1
 docker exec "$G" node -e 'const c=require(process.env.OPENCLAW_CONFIG_PATH);const s=c.agents.entries.kit.skills;if(!Array.isArray(s))process.exit(1);if(!s.includes("secondmate-relay"))s.push("secondmate-relay");process.stdout.write(JSON.stringify({agents:{entries:{kit:{skills:s}}}}))' > /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
@@ -2913,8 +2911,7 @@ Operator steps, once per host, after the PR has deployed (the deploy rebuilt and
 recreated the gateway). Run as lifekit on the VPS:
 
 ```bash
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
+G=openclaw-openclaw-gateway-1
 # 1. The skill into kit's workspace (the deploy runs it too).
 bash /srv/lifekit-stack/scripts/ensure-skills.sh
 
@@ -3042,8 +3039,7 @@ Limits, as OpenClaw works (`/app/docs/tools/skills.md` in the gateway):
 Operator steps, after the merge has deployed. As `lifekit`, from `/srv/lifekit-stack`:
 
 ```bash
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
+G=openclaw-openclaw-gateway-1
 # 1. Save what the steps change, the undo source: the two owner rows and Kit's skill list.
 #    Private (prompts, delivery targets): keep it off git.
 docker exec "$G" openclaw cron list --all --json | python3 -c '
@@ -3150,8 +3146,7 @@ Operator steps, once per host, after the skill is first deployed. Run as lifekit
    check for this one:
 
 ```bash
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
+G=openclaw-openclaw-gateway-1
 docker exec "$G" node -e 'const c=require(process.env.OPENCLAW_CONFIG_PATH);let s=c.agents.entries.kit.skills;if(!Array.isArray(s))process.exit(1);s=s.filter(n=>n!=="reel-claim-check");for(const n of ["video-eval"])if(!s.includes(n))s.push(n);process.stdout.write(JSON.stringify({agents:{entries:{kit:{skills:s}}}}))' > /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/kit-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
@@ -3489,7 +3484,7 @@ triages it, so a filing that cannot be sent is never the owner's to forward.
   It only adds; `--check` exits 1 naming each list without the tool. The agents with no door
   (the reader, "Agents with no door" above) get nothing.
 
-Check by hand (as `lifekit`; `G=$(docker ps -q --filter label=com.docker.compose.service=openclaw-gateway)`):
+Check by hand (as `lifekit`; `G=openclaw-openclaw-gateway-1`):
 
 ```bash
 /srv/lifekit-stack/scripts/ensure-intake-door.sh --check
@@ -3939,7 +3934,7 @@ one sitting. Who takes the sign-in and the consent click, and where, is in that 
    the job is still on Kit ("Reader agent"), use `agents/kit` instead.
 
    ```bash
-   G=$(docker ps -q --filter label=com.docker.compose.project=openclaw --filter label=com.docker.compose.service=openclaw-gateway)
+   G=openclaw-openclaw-gateway-1
    docker exec -it "$G" python3 /home/node/.openclaw/agents/reader/workspace/skills/doc-door/drive_upload.py configure
    ```
 
@@ -4080,8 +4075,7 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
 **Operator steps (once, after the merge deploys).** The agent entry is host state.
 
 ```bash
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
+G=openclaw-openclaw-gateway-1
 # 1. Create the agent (no --bind: it has no Telegram account).
 docker exec "$G" openclaw agents add learnclaw \
   --workspace /home/node/.openclaw/agents/learnclaw/workspace \
@@ -4191,8 +4185,7 @@ enabled accounts only", re-enabling: apply the patch first, then merge, or merge
 before the patch deletes the ref again). `LEARNING_BOT_TOKEN` is already in the gateway SOPS file.
 
 ```bash
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
+G=openclaw-openclaw-gateway-1
 # 1. Enable the reading account on its own token (the same keys platform.patch.json carries).
 cat > /tmp/reading.patch.json <<'JSON'
 {"channels":{"telegram":{"accounts":{"reading":{"enabled":true,"botToken":{"source":"exec","provider":"sops","id":"learning-bot-token"}}}}}}
@@ -4278,8 +4271,7 @@ synced` and line 1 says so. Restart the sync unit afterwards.
 **Test run** (one real delivery, in learnclaw's chat; a manual run ignores the schedule, so it delivers on any day):
 
 ```bash
-GW=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway | head -n 1)
+GW=openclaw-openclaw-gateway-1
 ID=$(docker exec "$GW" openclaw cron list --all --json | python3 -c 'import json,sys; t=sys.stdin.read(); print(next(j["id"] for j in json.JSONDecoder().raw_decode(t, t.find("{"))[0]["jobs"] if j["name"]=="learnclaw-morning"))')
 docker exec "$GW" openclaw cron run "$ID" --expect-final --json
 ```
@@ -4374,8 +4366,7 @@ restart, schedule, delivery and tools untouched). Ids differ per box, so read th
 from the list first:
 
 ```bash
-GW=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway | head -n 1)
+GW=openclaw-openclaw-gateway-1
 docker exec "$GW" openclaw cron list --all        # ids for today-brief, ledger-opportunity
 docker exec "$GW" openclaw cron edit <today-brief id> --light-context
 docker exec "$GW" openclaw cron edit <ledger-opportunity id> --light-context
@@ -4629,8 +4620,7 @@ The seven live rows are the operator's to remove (`reconcile.py apply` never rem
 the VPS, after the merge has deployed:
 
 ```bash
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
+G=openclaw-openclaw-gateway-1
 # 1. Save each row as the gateway holds it: the undo source. Private (delivery targets): keep it off git.
 docker exec "$G" openclaw cron list --all --json | python3 -c '
 import json, sys
@@ -9292,8 +9282,7 @@ anything but the PC-off line.
 **Verify** from inside the gateway (the tunnel must be up):
 
 ```bash
-G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-  --filter label=com.docker.compose.service=openclaw-gateway)
+G=openclaw-openclaw-gateway-1
 docker exec "$G" python3 /home/node/.openclaw/skills/youtube-transcript/transcript.py bQPU6UJ4iCw | head
 YT_TRANSCRIPT_PROXY=socks5h://host.docker.internal:1 \
   docker exec -e YT_TRANSCRIPT_PROXY "$G" python3 /home/node/.openclaw/skills/youtube-transcript/transcript.py bQPU6UJ4iCw
