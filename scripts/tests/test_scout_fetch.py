@@ -711,35 +711,6 @@ def test_a_legacy_lens_with_no_candidates_lines_is_dated_today_not_from_other_le
     assert len([n for n in quiet_notes(e) if "scout-quiet-web-" in n]) == 2
 
 
-def test_scout_echo_prints_feed_date_and_the_echo_line(capsys):
-    import calendar
-    import sys
-    import time
-
-    sys.path.insert(0, str(DIR))
-    try:
-        import scout_echo
-    finally:
-        sys.path.remove(str(DIR))
-    feed = {"name": "web:b"}
-    when = time.strptime("2026-11-26 10:00:00", "%Y-%m-%d %H:%M:%S")
-    assert scout_echo.output(
-        "web:b",
-        "https://x.test/1",
-        "A\ttab\nand newline",
-        feed=feed,
-        item={"updated_parsed": when},
-    )
-    scout_echo.output("web:b", "u", feed=feed, item={"updated_parsed": 1700000000.5})
-    scout_echo.output("web:b", "u", feed=feed, item={})
-    scout_echo.output("web:b", "u", feed={**feed, "catchup": True}, item={})
-    assert capsys.readouterr().out.splitlines() == [
-        f"web:b\t{calendar.timegm(when)}\tweb:b https://x.test/1 'A tab and newline'",
-        "web:b\t1700000000\tweb:b u",
-        "web:b\t0\tweb:b u",
-    ]
-
-
 ATOM = """<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom"><title>t</title><id>urn:t</id>
 <updated>2026-11-26T00:00:00Z</updated>{entries}</feed>

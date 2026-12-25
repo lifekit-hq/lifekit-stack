@@ -133,7 +133,7 @@ def test_a_page_saved_by_rename_reaches_kits_view_on_the_next_run(box):
     assert r.returncode == 0, r.stdout + r.stderr
     assert (box.view / "goals.md").read_text() == NEW_GOALS
     assert "copied goals.md" in r.stdout
-    assert "4 of 4 pages current in Kit's view" in r.stdout
+    assert f"{len(pages())} of {len(pages())} pages current in Kit's view" in r.stdout
     assert no_page_text(r)
 
 
@@ -148,7 +148,9 @@ def test_check_catches_a_view_pinned_to_the_old_page(box, tmp_path):
     r = box.run("run")
     assert r.returncode == 1
     assert "Kit's goals.md differs from the vault page saved" in r.stderr
-    assert "3 of 4 pages current in Kit's view" in r.stdout
+    assert (
+        f"{len(pages()) - 1} of {len(pages())} pages current in Kit's view" in r.stdout
+    )
     assert no_page_text(r)
 
 
@@ -162,7 +164,9 @@ def test_a_save_seconds_old_is_waiting_not_stale(box, tmp_path):
     r = box.run("check")
     assert r.returncode == 0, r.stderr
     assert "goals.md was saved" in r.stdout and "Kit does not see it yet" in r.stdout
-    assert "3 of 4 pages current in Kit's view" in r.stdout
+    assert (
+        f"{len(pages()) - 1} of {len(pages())} pages current in Kit's view" in r.stdout
+    )
     r = box.run("check", VAULT_PAGES_GRACE_SECONDS="0")
     assert r.returncode == 1
 
