@@ -846,15 +846,11 @@ openclaw_phase_post_up() {
 
 # ─── Reattach openclaw-cli to new gateway network namespace ──────────────────
 #
-# openclaw-cli uses network_mode: service:openclaw-gateway. When only the
-# gateway's config or image changes, compose recreates the gateway container
-# but may leave the CLI container alive with a stale reference to the old
-# network namespace — so ws://127.0.0.1:18789 silently fails and openclaw
-# commands (cron runs, health checks) can't reach the gateway. Since the CLI
-# also shares the gateway's PID namespace (compose/openclaw/docker-compose.yml),
-# a gateway recreate ends a running persistent CLI instead (exit 137, and its
-# restart cannot join the removed gateway's namespaces), so this step then
-# finds it exited and leaves it.
+# openclaw-cli uses network_mode: service:openclaw-gateway. A CLI container
+# left alive across a gateway recreate kept the old network namespace, so its
+# openclaw commands (cron runs, health checks) could not reach the gateway. It
+# shares the gateway's PID namespace too now, so a recreate ends it (exit 137;
+# its restart cannot join the removed gateway) and this step finds it exited.
 #
 # Force-recreate whenever the CLI is running (--profile cli covers the
 # profile gate; the command is a no-op if the CLI container is stopped).
