@@ -9,7 +9,7 @@
 # retired lifekit-hq/openclaw-config repo holds every version mirrored before. An agent joins
 # MEMORY_AGENTS only once the facts in its MEMORY.md are confirmed in the vault.
 #
-# Runs as the account that owns the workspaces (lifekit): deploy.sh runs it on
+# Runs as the account that owns the workspaces (lifekit): deploy-openclaw.sh runs it on
 # every deploy, so a hand edit or an agent-written fact is rewritten, and an edit
 # to the profile page lands with the next deploy. Idempotent; it prints one line
 # per file it changed.

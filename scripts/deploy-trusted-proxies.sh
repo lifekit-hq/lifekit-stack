@@ -102,7 +102,7 @@ fi
 if [[ "${CURRENT_TRUSTED_PROXIES}" == *UNREADABLE* ]]; then
   echo "Could not read gateway.trustedProxies from ${CONFIG_FILE} or via 'openclaw config get'." >&2
   echo "gateway.trustedProxies was not set — the gateway will reject all proxied" >&2
-  echo "requests with proxy_attribution_required. Fix config access and re-run deploy.sh; it is idempotent." >&2
+  echo "requests with proxy_attribution_required. Fix config access and re-run deploy-openclaw.sh; it is idempotent." >&2
   exit 1
 fi
 
@@ -142,7 +142,7 @@ fi
 if [[ -z "${TRUSTED_PROXY_ADDR}" ]]; then
   echo "Could not determine the gateway address of docker network ${TRUSTED_PROXY_NETWORK}." >&2
   echo "gateway.trustedProxies was not set — the gateway will reject all proxied" >&2
-  echo "requests with proxy_attribution_required. Fix docker networking and re-run deploy.sh; it is idempotent." >&2
+  echo "requests with proxy_attribution_required. Fix docker networking and re-run deploy-openclaw.sh; it is idempotent." >&2
   exit 1
 fi
 
@@ -170,7 +170,7 @@ case "${WANTED_TRUSTED_PROXIES}" in
     ;;
   INVALID)
     echo "gateway.trustedProxies is not a list (${CURRENT_TRUSTED_PROXIES}); not changed." >&2
-    echo "Fix it by hand and re-run deploy.sh; it is idempotent." >&2
+    echo "Fix it by hand and re-run deploy-openclaw.sh; it is idempotent." >&2
     exit 1
     ;;
 esac

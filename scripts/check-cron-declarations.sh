@@ -6,7 +6,7 @@
 # declares them, and scripts/cron/reconcile.py compares them: this runs its
 # --check, which writes nothing, prints one table line per declared row and per
 # store-wide rule finding (scripts/cron/manifest.yaml "rules"), and exits
-# non-zero on any drift or when the check could not run. deploy.sh runs it on
+# non-zero on any drift or when the check could not run. deploy-openclaw.sh runs it on
 # every deploy and fails the deploy on a non-zero exit, so a declared job that is
 # missing, paused, on another agent, carrying another prompt or routed to an
 # unsupported channel is a red deploy, not prose in the runbook.

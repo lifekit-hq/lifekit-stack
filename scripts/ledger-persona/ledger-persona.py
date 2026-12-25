@@ -22,7 +22,7 @@ byte, and nothing here writes them.
                        Any other failure (fetch, unreadable file, bad pin)
                        exits 2, so drift is never confused with an error.
   install              write the composed persona to the workspace.
-                       Idempotent; deploy.sh runs it, then `check`, on every
+                       Idempotent; deploy-openclaw.sh runs it, then `check`, on every
                        deploy. A live edit it replaces is kept in the keep
                        folder and its path printed; the workspace gets no copy.
 

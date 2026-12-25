@@ -6,7 +6,7 @@
 # enabled, files), and scripts/skills/reconcile.py compares them: this runs its
 # --check, which writes nothing, prints one table line per declared skill and
 # agent, and exits non-zero on any drift or when the check could not run.
-# deploy.sh runs it on every deploy and fails the deploy on a non-zero exit, so
+# deploy-openclaw.sh runs it on every deploy and fails the deploy on a non-zero exit, so
 # a skill whose files differ from git, that an agent does not load or see, or
 # that misses a requirement is a red deploy, not a line in a log.
 #

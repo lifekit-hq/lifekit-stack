@@ -2,7 +2,7 @@
 #
 # Cron rows live in the gateway's store, not in git. This file is their one
 # declaration, and scripts/cron/reconcile.py is the one reconciler:
-#   reconcile.py --check   read-only; deploy.sh runs it and goes red on drift
+#   reconcile.py --check   read-only; deploy-openclaw.sh runs it and goes red on drift
 #   reconcile.py apply     converges the rows; an operator step (docs/runbook.md,
 #                          "Cron declarations check"), never run by the deploy
 #   reconcile.py --list    the declared row names, for the operator

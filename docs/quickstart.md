@@ -50,7 +50,7 @@ Both deploys are idempotent. `deploy.sh` deploys the platform, identity and edge
 
 ## Updating
 
-Every merge to `main` deploys through the `deploy` job on the host's self-hosted runner, so an updated host needs no manual step. To deploy by hand, run the same command as the job:
+Every merge to `main` deploys through the `deploy` and `deploy-openclaw` workflows on the host's self-hosted runner, so an updated host needs no manual step. To deploy by hand, run the same commands as the jobs:
 
 ```bash
 cd /srv/lifekit-stack

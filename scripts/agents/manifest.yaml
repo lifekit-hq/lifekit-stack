@@ -3,7 +3,7 @@
 # An agent is a live entry (agents.entries.<id> in openclaw.json) plus a
 # workspace. This file is their one declaration, and scripts/agents/reconcile.py
 # is the one reconciler:
-#   reconcile.py --check   read-only; deploy.sh runs it on every deploy and goes
+#   reconcile.py --check   read-only; deploy-openclaw.sh runs it on every deploy and goes
 #                          red on drift
 #   reconcile.py apply     installs the repo-owned workspace files, allowlists
 #                          the declared exec paths and converges agent-to-agent,

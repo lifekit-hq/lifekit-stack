@@ -11,7 +11,7 @@
 detail) and a summary line. Exit codes: 0 every row agrees; 1 drift (a row is
 missing or differs, or a rule fails); 2 bad usage or a bad manifest; 3 the
 check could not run (no gateway, an unreadable cron list, no owner chat id).
-deploy.sh runs --check (through scripts/check-cron-declarations.sh) and fails
+deploy-openclaw.sh runs --check (through scripts/check-cron-declarations.sh) and fails
 on any non-zero exit. apply is an operator step (docs/runbook.md, "Cron
 declarations check"), never run by the deploy.
 

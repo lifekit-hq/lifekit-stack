@@ -49,7 +49,7 @@ grants added, rows no grant declares removed, the owner's allow-always rows kept
 then its tools.exec. Workspace files are compared and written on the host, under
 OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
 
-deploy.sh runs --check on every deploy (scripts/check-agent-declarations.sh); the
+deploy-openclaw.sh runs --check on every deploy (scripts/check-agent-declarations.sh); the
 deploy's OpenClaw phase runs `apply --no-check` first, through scripts/ensure-agents.sh,
 which stamps the install (docs/runbook.md, "Agent declarations check").
 
