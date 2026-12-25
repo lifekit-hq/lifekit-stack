@@ -46,8 +46,9 @@ runs clean, so a later breakage is reported again). Other lenses still run.
 `SCOUT_STATE_DIR` (default `~/.local/state/lifekit-scout`):
 
 - `db/<lens>.sqlite` - feed2exec's seen-items database, one per lens, plus a
-  `scout_seeded` table of the feeds a first-sighting catch-up recorded (deleting
-  the file resets both);
+  `scout_seeded` table of the feeds a first-sighting catch-up recorded and a
+  `scout_urls` table of the url each feed was caught up from (deleting the file
+  resets all three);
 - `candidates/<date>.txt` - new items of that UTC day, `lens<TAB>` plus the
   echo-plugin line with its `summary=` and `category=` fields as printed (shell-quoted: split with a quoting-aware parser,
   never `eval`). Each lens's lines are appended as soon as its feed2exec call
@@ -98,13 +99,17 @@ scripts/scout/scout-fetch.sh --catchup   # record current feed contents as seen;
 
 `SCOUT_RELAY` overrides the relay path (tests).
 
-A feed not yet in the lens's database (a new lens, or a source just added to
-one) is caught up automatically before the normal fetch: its back catalogue is
-recorded as seen and the first offered items are the ones published after
-that. The catch-up fetches each new feed itself and hands feed2exec a local
-copy only when the answer is an HTTP 2xx that parses as a feed; such a feed is
-recorded as seen even when it was empty, so its first item is offered, not
-caught up. An error page (404, 429, 5xx), an HTML page or a network error is
+A feed not yet in the lens's database at its url (a new lens, a source just
+added to one, or a section whose url changed while its name stayed) is caught
+up automatically before the normal fetch: its back catalogue is recorded as
+seen and the first offered items are the ones published after that.
+feed2exec's own seen items are keyed by section name only, so the url a feed
+was caught up from is kept beside them in `scout_urls`; a database from
+before that has its feeds taken as seen at the url they have on the first run,
+without a catch-up. The catch-up fetches each new feed itself and hands
+feed2exec a local copy only when the answer is an HTTP 2xx that parses as a
+feed; such a feed is recorded as seen even when it was empty, so its first
+item is offered, not caught up. An error page (404, 429, 5xx), an HTML page or a network error is
 not a feed: that source is left out of the normal fetch, the lens is reported
 broken naming it, and the next run tries its catch-up again. `--catchup`
 records every feed of every lens as seen by hand.

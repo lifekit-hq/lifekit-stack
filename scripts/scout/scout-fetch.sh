@@ -11,9 +11,10 @@
 # which the OpenClaw gateway mounts; Kit's Monday ai-brief and the weekly
 # Freshness rule read them there.
 #
-# A feed seen for the first time (not yet in the lens database: a new lens or
-# a source just added to one) is caught up before the normal fetch, so its back
-# catalogue is recorded as seen instead of reaching the readers as a backlog.
+# A feed seen for the first time (not yet in the lens database at its url: a new
+# lens, a source just added to one, or a section whose url changed) is caught up
+# before the normal fetch, so its back catalogue is recorded as seen instead of
+# reaching the readers as a backlog.
 # Each lens's items are written grouped by feed, newest first, at most LENS_CAP
 # per lens and day, shared fairly between its feeds.
 #
@@ -152,10 +153,10 @@ for page in "$LENS_DIR"/*.md; do
     "$FEED2EXEC" -v --config "$WORK/$lens.ini" --database "$db" fetch --catchup \
       >/dev/null 2>"$WORK/$lens.err"; rc=$?
   else
-    # First sighting: catch up the feeds not seen yet, so a new source's back
-    # catalogue is recorded as seen, not offered. scout_order.py fetches each
-    # one itself and hands feed2exec a local copy, only when the answer was a
-    # 2xx feed: an error page must not count as caught up.
+    # First sighting: catch up the feeds not seen yet at their url, so a new
+    # source's back catalogue is recorded as seen, not offered. scout_order.py
+    # fetches each one itself and hands feed2exec a local copy, only when the
+    # answer was a 2xx feed: an error page must not count as caught up.
     python3 "$HERE/scout_order.py" seed "$WORK/$lens.ini" "$db" "$WORK/$lens.seed" >"$WORK/$lens.seed.ini" \
       || { report_broken "$lens" "cannot read its feed config or database"; continue; }
     if [[ -s "$WORK/$lens.seed.ini" ]]; then
@@ -164,7 +165,7 @@ for page in "$LENS_DIR"/*.md; do
         report_broken "$lens" "first-sighting catch-up failed ($(tail -n1 "$WORK/$lens.err" | cut -c1-160))"
         continue
       fi
-      python3 "$HERE/scout_order.py" seeded "$WORK/$lens.seed.ini" "$db" \
+      python3 "$HERE/scout_order.py" seeded "$WORK/$lens.seed.ini" "$WORK/$lens.ini" "$db" \
         || { report_broken "$lens" "cannot record its caught-up feeds"; continue; }
     fi
     # The normal fetch covers only feeds seen before: one whose catch-up

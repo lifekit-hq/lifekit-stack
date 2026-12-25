@@ -9,7 +9,9 @@
                                              listed in <dir>/failed
     scout_order.py config <ini> <db>         the config cut to its other sections,
                                              echo output swapped for scout_echo
-    scout_order.py seeded <ini> <db>         record the sections of <ini> as seen
+    scout_order.py seeded <seed ini> <ini> <db>
+                                             record the sections of <seed ini> as
+                                             seen, at their url in <ini>
     scout_order.py order <lens> <budget> <overflow file>
         stdin: scout_echo lines (<feed> TAB <epoch> TAB <echo line>)
         stdout: candidate lines (<lens> TAB <echo line>), grouped by feed in
@@ -32,10 +34,17 @@ candidates files, whose lines start with the feed's source tag: the latest file
 with a tagged line is both its added and its last-new day; a feed with none is
 added today.
 
-A section is seen once it has a row in feedcache or is recorded by `seeded`
-(a feed caught up while still empty has no row, and must not be caught up again
-when it first publishes). Both live in the lens database, so deleting it resets
-both. feed2exec parses whatever body a server answers, error pages included, so
+A section is seen when it has a row in feedcache or `scout_seeded` and
+`scout_urls` records it at the url it has now. `seeded` records each section a
+catch-up took in, in both tables, with the lens's url (not the local copy's),
+so a feed caught up while still empty is not caught up again when it first
+publishes. A section whose url changed under the same name is not seen and is
+caught up again like a new source: feed2exec's feedcache keys items by section
+name alone, so the new feed's back catalogue would otherwise count as new
+items. A seen section with no `scout_urls` row (a database from before urls
+were recorded) is seen at any url, and `seed` records its current url. The
+three tables live in the lens database, so deleting it resets them all.
+feed2exec parses whatever body a server answers, error pages included, so
 `seed` checks the answer itself: only a 2xx body that feedparser reads as a feed
 (an empty one counts) is caught up and then recorded; anything else stays unseen
 and is tried again on the next run. `seed` and `config` print nothing when no
@@ -60,6 +69,7 @@ from pathlib import Path
 ECHO = "feed2exec.plugins.echo"
 PLUGIN = "scout_echo"
 SEEDED = "scout_seeded"
+URLS = "scout_urls"
 
 
 def read_ini(path: str) -> configparser.RawConfigParser:
@@ -69,10 +79,15 @@ def read_ini(path: str) -> configparser.RawConfigParser:
     return parser
 
 
-def seen_feeds(db: str) -> set[str]:
+def url_of(parser: configparser.RawConfigParser, section: str) -> str:
+    return parser.get(section, "url", fallback="").strip()
+
+
+def seen_feeds(db: str) -> dict[str, str | None]:
+    """Each seen section's recorded url; None when it was seen before urls were recorded."""
     if not Path(db).is_file():
-        return set()
-    seen: set[str] = set()
+        return {}
+    seen: dict[str, str | None] = {}
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
         for table in ("feedcache", SEEDED):
@@ -81,32 +96,79 @@ def seen_feeds(db: str) -> set[str]:
             except sqlite3.OperationalError:
                 # no such table yet: nothing recorded there
                 continue
-            seen.update(r[0] for r in rows)
+            seen.update((r[0], None) for r in rows)
+        try:
+            urls = con.execute(f"SELECT name, url FROM {URLS}").fetchall()
+        except sqlite3.OperationalError:
+            urls = []  # a database from before urls were recorded
+        seen.update((n, u) for n, u in urls if n in seen)
     finally:
         con.close()
     return seen
 
 
-def seeded(ini: str, db: str) -> None:
+def record_urls(con: sqlite3.Connection, rows: list[tuple[str, str]]) -> None:
+    # The urls get their own table and scout_seeded keeps its one column, so
+    # the code from before urls were recorded still reads and writes a database
+    # this one has written: a revert needs no change to the lens databases.
+    con.execute(
+        f"CREATE TABLE IF NOT EXISTS {URLS} (name text PRIMARY KEY, url text NOT NULL)"
+    )
+    con.executemany(f"INSERT OR REPLACE INTO {URLS} VALUES (?, ?)", rows)
+
+
+def seeded(seed_ini: str, ini: str, db: str) -> None:
+    lens = read_ini(ini)
+    rows = [(s, url_of(lens, s)) for s in read_ini(seed_ini).sections()]
     con = sqlite3.connect(db)
     try:
         con.execute(f"CREATE TABLE IF NOT EXISTS {SEEDED} (name text PRIMARY KEY)")
         con.executemany(
-            f"INSERT OR IGNORE INTO {SEEDED} VALUES (?)",
-            [(s,) for s in read_ini(ini).sections()],
+            f"INSERT OR IGNORE INTO {SEEDED} VALUES (?)", [(s,) for s, _ in rows]
         )
+        record_urls(con, rows)
         con.commit()
     finally:
         con.close()
+
+
+def is_seen(
+    seen: dict[str, str | None], parser: configparser.RawConfigParser, section: str
+) -> bool:
+    return section in seen and seen[section] in (None, url_of(parser, section))
 
 
 def select(ini: str, db: str, seen_ones: bool) -> configparser.RawConfigParser:
     parser = read_ini(ini)
     seen = seen_feeds(db)
     for section in parser.sections():
-        if (section in seen) != seen_ones:
+        if is_seen(seen, parser, section) != seen_ones:
             parser.remove_section(section)
     return parser
+
+
+def adopt(ini: str, db: str) -> None:
+    """Record the current url of each section seen before urls were recorded.
+
+    Such a database cannot tell whether a url changed since; its sections are
+    taken as seen at the url they have now, so the first run after the upgrade
+    does not catch every feed up again and drop the items new since the last run.
+    """
+    parser = read_ini(ini)
+    seen = seen_feeds(db)
+    rows = [
+        (s, url_of(parser, s))
+        for s in parser.sections()
+        if s in seen and seen[s] is None
+    ]
+    if not rows:
+        return
+    con = sqlite3.connect(db)
+    try:
+        record_urls(con, rows)
+        con.commit()
+    finally:
+        con.close()
 
 
 def dump(parser: configparser.RawConfigParser) -> str:
@@ -127,6 +189,7 @@ def download(url: str) -> bytes:
 def seed(ini: str, db: str, workdir: str) -> str:
     import feedparser
 
+    adopt(ini, db)
     parser = select(ini, db, seen_ones=False)
     work = Path(workdir)
     work.mkdir(parents=True, exist_ok=True)
@@ -280,8 +343,8 @@ def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[0] == "config":
         sys.stdout.write(config(argv[1], argv[2]))
         return 0
-    if len(argv) == 3 and argv[0] == "seeded":
-        seeded(argv[1], argv[2])
+    if len(argv) == 4 and argv[0] == "seeded":
+        seeded(argv[1], argv[2], argv[3])
         return 0
     if len(argv) == 4 and argv[0] == "order" and argv[2].isdigit():
         order(argv[1], int(argv[2]), argv[3])
