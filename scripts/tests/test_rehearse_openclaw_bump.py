@@ -134,7 +134,10 @@ exit 0
 # agent named in STUB_CANARY_FAIL.
 CANARY_RUNNER_STUB = """#!/bin/sh
 printf '%s\\n' "$*" >> "$CANARY_CALL_LOG"
-[ "$1" != "${STUB_CANARY_FAIL:-}" ]
+if [ "$1" = "${STUB_CANARY_FAIL:-}" ]; then
+  echo "$1 canary FAILED: tool catalogue offered to the model holds ['x_tool'] beyond what the agent's cap grants"
+  exit 1
+fi
 """
 
 RSYNC_STUB = """#!/bin/sh
@@ -859,3 +862,4 @@ def test_an_agent_whose_cap_no_longer_holds_makes_the_rehearsal_red(rig):
     assert r.returncode == 1
     assert "red because: agent-canary-kit" in r.stdout
     assert "failed: kit" in r.stdout
+    assert "holds ['x_tool'] beyond what the agent's cap grants" in r.stdout
