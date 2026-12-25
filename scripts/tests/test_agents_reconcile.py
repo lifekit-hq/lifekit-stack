@@ -421,6 +421,21 @@ def _segment_granted(tokens: list[str], agent: str) -> bool:
     )
 
 
+def test_no_exec_grant_names_a_retired_script():
+    # Intent (LIS-392): a grant on a retired path lets a file Kit writes there run
+    # unasked. The retired names are the cron rules' own list (rules.retired_names).
+    cron = yaml.safe_load((REPO / "scripts/cron/manifest.yaml").read_text())
+    retired = cron["rules"]["retired_names"]
+    named = [
+        (agent, g["argPattern"])
+        for agent, row in ROWS.items()
+        for g in row.get("exec_grants") or []
+        for name in retired
+        if re.escape(name) in g["argPattern"]
+    ]
+    assert named == []
+
+
 def test_kit_asks_on_a_miss_and_its_scheduled_commands_stay_granted():
     assert entry("kit")["tools"]["exec"] == {"mode": "ask"}
     cmds = kit_cron_commands()
