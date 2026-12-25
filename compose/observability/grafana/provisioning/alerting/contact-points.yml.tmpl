@@ -60,6 +60,21 @@ contactPoints:
           # Provisioning expands $NAME in these settings from the environment,
           # as it does the bot token above, so the template names no variable
           # ($i would arrive empty); `slice` stands in for a range index.
+          #
+          # Any other group of more than three alerts lists its firing alerts
+          # in one block: a compose project going down, or every scrape target,
+          # fails one rule for up to every container or target, and at about
+          # 270 to 460 characters an alert, 10 to 16 of them passed the 4096
+          # runes. Its line 1 counts the firing alerts, each one's summary
+          # (which names its container or target) follows on a line of its own,
+          # and the first one's description is quoted collapsed, the others
+          # differing only in the names. Without a variable the group's size
+          # cannot be read inside a range over .Alerts, so every group lists
+          # its firing alerts before its resolved ones and both forms share the
+          # resolved lines. A group lists at most 40 lines: past 40 alerts it
+          # lists at most 40 firing summaries, says how many more fire, and
+          # counts its resolved alerts on one line. At about 70 characters a
+          # line that leaves room for the description under the limit.
           message: |-
             {{ if eq (index .CommonLabels "alertname") "DatasourceError" -}}
             {{ if .Alerts.Firing -}}
@@ -71,13 +86,31 @@ contactPoints:
             🟢 <b>grafana</b> · <b>DatasourceError</b> — resolved for {{ len .Alerts.Resolved }} rule{{ if gt (len .Alerts.Resolved) 1 }}s{{ end }} on {{ if .CommonLabels.datasource_uid }}{{ .CommonLabels.datasource_uid | html }}{{ else }}their datasource{{ end }}
             {{ end -}}
             {{ else -}}
-            {{ range .Alerts -}}
-            {{ if eq .Status "firing" -}}
+            {{ if le (len .Alerts) 3 -}}
+            {{ range .Alerts.Firing -}}
             🔴 <b>grafana</b> · <b>{{ .Labels.alertname | html }}</b> — {{ .Annotations.summary | html }}
             {{ .Annotations.description | html }}
+            {{ end -}}
+            {{ else if .Alerts.Firing -}}
+            🔴 <b>grafana</b> · <b>{{ index .CommonLabels "alertname" | html }}</b> — {{ len .Alerts.Firing }} firing
+            {{ if le (len .Alerts.Firing) 40 -}}
+            {{ range .Alerts.Firing }}• {{ .Annotations.summary | html }}
+            {{ end -}}
             {{ else -}}
+            {{ range slice .Alerts.Firing 0 40 }}• {{ .Annotations.summary | html }}
+            {{ end -}}
+            • and {{ len (slice .Alerts.Firing 40) }} more
+            {{ end -}}
+            {{ with (index .Alerts.Firing 0).Annotations.description -}}
+            <blockquote expandable>{{ . | html }}</blockquote>
+            {{ end -}}
+            {{ end -}}
+            {{ if le (len .Alerts) 40 -}}
+            {{ range .Alerts.Resolved -}}
             🟢 <b>grafana</b> · <b>{{ if .Labels.name }}{{ .Labels.name | html }}{{ else if .Labels.exported_job }}{{ .Labels.exported_job | html }}{{ else if .Labels.repo }}{{ .Labels.repo | html }}{{ else if and (eq .Labels.alertname "scrape target is down") .Labels.job }}{{ .Labels.job | html }}{{ else }}{{ .Labels.alertname | html }}{{ end }}</b> — resolved
             {{ end -}}
+            {{ else if .Alerts.Resolved -}}
+            🟢 <b>grafana</b> · <b>{{ index .CommonLabels "alertname" | html }}</b> — {{ len .Alerts.Resolved }} resolved
             {{ end -}}
             {{ end }}
         disableResolveMessage: false
