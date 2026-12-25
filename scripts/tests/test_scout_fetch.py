@@ -15,7 +15,7 @@ that cannot be fed to feed2exec safely is skipped and reported once (not every d
 and sends nothing; the last 14 days of candidates are copied to the directory
 Kit reads; a normal run sends no note, and the only notes are the alerts for a
 broken lens, a feed with no new item for 14 days (once per quiet
-streak, from the day it was added) and a failed copy, sent through kit-relay as sender `scout` and
+streak, from the day it was added or its url last moved under the same name) and a failed copy, sent through kit-relay as sender `scout` and
 retried when the relay did not confirm; the installer puts down the unit and
 timer without enabling the timer, and drops the retired firstmate settings and
 judge units. The launch message is pinned in test_scout_launch.py, which uses
@@ -755,6 +755,54 @@ def test_a_feed_added_less_than_14_days_ago_is_not_reported(tmp_path):
         "note scout-quiet-harness-gh:a-2026-12-01",
         "note scout-quiet-harness-web:b-2026-12-01",
     ]  # web:c, added 1 Dec, is 14 days off
+
+
+QUIET_B = LENS.replace("args = web:b", "grows = 0\nargs = web:b")
+
+
+def test_a_section_whose_url_moves_gets_the_14_days_of_a_new_source_before_a_quiet_alert(
+    tmp_path,
+):
+    # The quiet state was kept by section name alone: a section moved to
+    # another feed kept the old feed's added day, so the new feed could be
+    # reported quiet after fewer than 14 days. Here web:b, quiet since 16 Nov,
+    # moves on 26 Nov; under the old feed's clock it would be reported on 30 Nov.
+    e = Env(tmp_path)
+    e.lens("harness", QUIET_B)
+    e.run()
+    e.lens("harness", QUIET_B.replace("/b.atom", "/b-newest.atom"))
+    e.run(F2E_GROW="1", date="2026-11-26")
+    e.run(F2E_GROW="2", date="2026-11-30")
+    e.run(F2E_GROW="3", date="2026-12-09")
+    assert quiet_notes(e) == []  # 13 days since the move
+    e.run(F2E_GROW="4", date="2026-12-10")
+    [note] = quiet_notes(e)
+    assert note.split("|")[1] == "note scout-quiet-harness-web:b-2026-12-10"
+    assert note.endswith("(last new item: none since 2026-11-26)")
+
+
+def test_a_feed_state_kept_before_urls_were_recorded_keeps_each_feeds_quiet_clock(
+    tmp_path,
+):
+    # A row of four columns, as the code before urls were kept wrote it, cannot
+    # tell whether its url moved since; resetting it would hold back every due
+    # quiet alert for 14 days after the deploy. A move after that still counts.
+    e = Env(tmp_path)
+    e.lens("harness", QUIET_B)
+    e.run()
+    tsv = e.state / "feeds/harness.tsv"
+    rows = [ln.split("\t") for ln in tsv.read_text().splitlines()]
+    tsv.write_text("".join("\t".join(r[:4]) + "\n" for r in rows))
+    e.run(F2E_GROW="1", date="2026-11-30")
+    [note] = quiet_notes(e)
+    assert note.split("|")[1] == "note scout-quiet-harness-web:b-2026-11-30"
+    assert note.endswith("(last new item: none since 2026-11-16)")
+    e.lens("harness", QUIET_B.replace("/b.atom", "/b-newest.atom"))
+    e.run(F2E_GROW="2", date="2026-12-01")
+    e.run(F2E_GROW="3", date="2026-12-15")
+    [_, moved] = quiet_notes(e)
+    assert moved.split("|")[1] == "note scout-quiet-harness-web:b-2026-12-15"
+    assert moved.endswith("(last new item: none since 2026-12-01)")
 
 
 def test_a_quiet_alert_the_inbox_did_not_confirm_is_sent_again_next_run(tmp_path):
