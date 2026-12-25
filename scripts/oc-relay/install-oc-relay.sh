@@ -15,7 +15,7 @@
 #
 #   bash install-oc-relay.sh --check
 #     no root, writes nothing: exit 1 unless the ssh_config, key and pinned
-#     host key are in place. deploy.sh runs it on every deploy.
+#     host key are in place. deploy-openclaw.sh runs it on every deploy.
 #
 # Env overrides: LIFEKIT_SECRETS_DIR (default /srv/lifekit-secrets, as in
 # compose/openclaw/docker-compose.yml), GATEWAY_UID (the gateway's node user,

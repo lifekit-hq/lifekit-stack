@@ -43,18 +43,20 @@ The script writes `/srv/lifekit-secrets/stack.env`, readable by the deploy accou
 
 ```bash
 ./scripts/deploy.sh
+./scripts/deploy-openclaw.sh
 ```
 
-The deploy is idempotent and runs the platform steps every time. Its OpenClaw phases run only when a path they depend on changed. Once the deploy is green, the steps after the first deploy (sign-in, Funnel paths, first checks) are in [`docs/runbook.md`](./runbook.md).
+Both deploys are idempotent. `deploy.sh` deploys the platform, identity and edge; `deploy-openclaw.sh` deploys OpenClaw. On a host with no OpenClaw deploy yet, its phases run in full. Once the deploy is green, the steps after the first deploy (sign-in, Funnel paths, first checks) are in [`docs/runbook.md`](./runbook.md).
 
 ## Updating
 
-Every merge to `main` deploys through the `deploy` job on the host's self-hosted runner, so an updated host needs no manual step. To deploy by hand, run the same command as the job:
+Every merge to `main` deploys through the `deploy` and `deploy-openclaw` workflows on the host's self-hosted runner, so an updated host needs no manual step. To deploy by hand, run the same commands as the jobs:
 
 ```bash
 cd /srv/lifekit-stack
 git pull --ff-only
 ./scripts/deploy.sh
+./scripts/deploy-openclaw.sh
 ```
 
 [`docs/runbook.md`](./runbook.md) covers rollbacks and the OpenClaw upgrade procedure.

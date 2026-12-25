@@ -1,16 +1,16 @@
 # shellcheck shell=bash
-# scripts/lib/openclaw-paths.sh - which repo paths belong to the OpenClaw side
-# of the deploy, and the gate that decides whether deploy.sh runs the OpenClaw
-# phases (scripts/deploy-openclaw.sh) on this run.
+# scripts/lib/openclaw-paths.sh - which repo paths belong to OpenClaw, and the
+# gate that decides whether scripts/deploy-openclaw.sh runs its phases on this
+# run. The checks of that deploy run whatever the gate says.
 #
-# Sourced by scripts/deploy.sh, never executed. The one place the path list
-# lives: openclaw_path_matches below.
+# Sourced by scripts/deploy-openclaw.sh, never executed. The one place the path
+# list lives: openclaw_path_matches below.
 #
 # LIFEKIT_DEPLOY_OPENCLAW picks the mode:
-#   always (default)  run every OpenClaw phase - a manual `bash scripts/deploy.sh`
-#                     and CI's workflow_dispatch deploy the whole stack
+#   always (default)  run every OpenClaw phase - a manual run of
+#                     deploy-openclaw.sh and a dispatch of its workflow
 #   auto              CI on a push to main: run them only when the range since
-#                     the last successful deploy touched an OpenClaw path
+#                     OpenClaw's last green deploy touched an OpenClaw path
 
 # Refs under refs/lifekit/ live in the VPS clone's .git: no new host path.
 OPENCLAW_LAST_DEPLOYED_REF="refs/lifekit/last-deployed"
@@ -25,6 +25,7 @@ openclaw_path_matches() {
     compose/openclaw-gateway/* | compose/openclaw/* | defaults/* | skills/*) return 0 ;;
     platform.patch.json | */platform.patch.json) return 0 ;;
     scripts/deploy-openclaw.sh | scripts/deploy-trusted-proxies.sh | scripts/memory-audit/*) return 0 ;;
+    scripts/lib/openclaw-deploy.sh | .github/workflows/deploy-openclaw.yml) return 0 ;;
     scripts/ensure-skills.sh | scripts/skills/* | scripts/ensure-agents.sh | scripts/agents/*) return 0 ;;
     scripts/ensure-video-drop-door.sh | scripts/ensure-mail-gate.sh | scripts/ensure-doc-door.sh) return 0 ;;
     scripts/lib/cron-model.sh | scripts/doc-door-gate/*) return 0 ;;
@@ -37,12 +38,12 @@ openclaw_path_matches() {
 }
 
 # Sets OPENCLAW_GATE_RUN (1 run the phases, 0 skip them) and OPENCLAW_GATE_REASON.
-# Runs in the repo (cwd), after deploy.sh has reset it to the ref being
+# Runs in the repo (cwd), after deploy-openclaw.sh has reset it to the ref being
 # deployed. The range is <last successfully deployed commit>..HEAD, not the
 # push's before..after: a deploy that was superseded, skipped or failed never
 # advances the ref, so its OpenClaw change stays inside the next range. Any
 # range that cannot be established runs the phases.
-# shellcheck disable=SC2034  # read by deploy.sh
+# shellcheck disable=SC2034  # read by scripts/lib/openclaw-deploy.sh
 openclaw_gate_decide() {
   local mode="${LIFEKIT_DEPLOY_OPENCLAW:-always}" base head f matched=""
   OPENCLAW_GATE_RUN=1

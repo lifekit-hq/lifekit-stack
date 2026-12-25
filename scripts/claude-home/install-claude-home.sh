@@ -19,7 +19,7 @@
 # The existing auto-memory files under projects/*/memory/ are left alone: the
 # env key stops new ones, and retiring the old ones is a separate call.
 #
-# Runs as the account that owns the directory (lifekit): deploy.sh runs it on
+# Runs as the account that owns the directory (lifekit): deploy-openclaw.sh runs it on
 # every deploy, bootstrap-vps.sh through `sudo -u lifekit`. Idempotent; it
 # prints one line per file it changed. `lifekit-stack migrate` copies the
 # laptop's settings.json over this one; the next deploy merges these keys back.

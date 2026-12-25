@@ -30,7 +30,7 @@ allowlist (agents.entries.<id>.skills) is host state: this never writes it, and
 reads it only to print the patch. Files are compared and written on the host,
 under OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
 
-deploy.sh runs --check on every deploy (scripts/check-skill-declarations.sh);
+deploy-openclaw.sh runs --check on every deploy (scripts/check-skill-declarations.sh);
 the deploy's OpenClaw phase runs `apply --no-check` first, through
 scripts/ensure-skills.sh, which stamps the install (docs/runbook.md, "Skill
 declarations check").

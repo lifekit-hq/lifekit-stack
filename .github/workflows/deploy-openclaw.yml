@@ -1,0 +1,94 @@
+name: Deploy OpenClaw
+run-name: Deploy OpenClaw ${{ github.event.workflow_run.head_sha || github.sha }}
+
+# Deploys OpenClaw (the gateway, its CLI and Workspace connector, and their
+# checks) on the VPS, apart from the platform: scripts/deploy-openclaw.sh. Its
+# own workflow and concurrency group, so a failure here turns only this run red
+# and the platform's Deploy never sees OpenClaw drift (docs/runbook.md
+# "Path-gated OpenClaw deploys").
+#
+# Runs after CI passes on main, on every merge: the checks (declarations,
+# persona, vault pages, relay key, contract) always run, so drift shows within
+# one merge. The phases run only when an OpenClaw path changed since OpenClaw's
+# own last green deploy, a ref on the box (scripts/lib/openclaw-paths.sh), which
+# is why this is one VPS job and not a GitHub-hosted diff like the project
+# deploys. A dispatch runs every phase.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy OpenClaw to VPS
+    # `branches` filters on the head branch of the CI run, so the release-please
+    # branch CI that Weekly Release dispatches never reaches here. CI's weekly
+    # schedule run on main must not deploy either, hence the event check. A
+    # dispatch runs on the ref it was started from: main only.
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_branch == 'main'
+      && (github.event.workflow_run.event == 'push'
+      || github.event.workflow_run.event == 'workflow_dispatch')) }}
+    runs-on: self-hosted
+    # gh run list (the superseded check below) reads this workflow's runs.
+    permissions:
+      actions: read
+      contents: read
+    # Only this job joins deploy-openclaw (scripts/tests/test_workflow_concurrency.py):
+    # GitHub cancels a group's pending run whenever another run queues in it, and
+    # the superseded check below counts only this workflow's runs. The host lock
+    # (scripts/lib/deploy-lock.sh), which deploy-openclaw.sh takes, orders it
+    # against the platform's and the projects' deploys.
+    concurrency:
+      group: deploy-openclaw
+      cancel-in-progress: false
+    steps:
+      # Same rule as deploy.yml: a run queued behind this group's current one
+      # deploys a newer commit moments after, so deploying now is wasted work.
+      # GitHub reports a run blocked by the group as "queued". The newer run
+      # diffs from the box's own mark, so this one's change is not lost.
+      - name: Skip if superseded
+        id: superseded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newer=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow deploy-openclaw.yml \
+            --status queued --json databaseId \
+            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID})] | length")
+          if [[ "${newer}" -gt 0 ]]; then
+            echo "Superseded by a newer queued run for main; skipping deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy
+        if: steps.superseded.outputs.skip != 'true'
+        env:
+          # The commit CI passed on, not "origin/main right now" and not
+          # github.sha when CI started this run: see DEPLOY_REF in deploy.sh.
+          DEPLOY_REF: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # A push runs the phases only when an OpenClaw path changed since the
+          # last green OpenClaw deploy; a dispatch, or a dispatched CI run,
+          # runs every phase.
+          LIFEKIT_DEPLOY_OPENCLAW: ${{ github.event.workflow_run.event == 'push' && 'auto' || 'always' }}
+        # This repository is public, so this log is too. OpenClaw's secrets
+        # audit and doctor name an OAuth auth profile by its account email
+        # (`openai:<address>`), and doctor names a Telegram direct chat by the
+        # person's user id; the sed masks both before a line leaves the box
+        # (docs/runbook.md "Deploy log masking"). The step's default shell has
+        # no pipefail, without which a failed deploy would end green.
+        run: |
+          set -o pipefail
+          cd /srv/lifekit-stack
+          bash scripts/deploy-openclaw.sh 2>&1 | sed -u -E \
+            -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/<email>/g' \
+            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g'

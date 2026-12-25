@@ -6,7 +6,7 @@
 # tools, enabled), and scripts/agents/reconcile.py compares them: this runs its
 # --check, which writes nothing, prints one table line per declared agent and
 # one for agent-to-agent, one for global-tools, and exits non-zero on any drift or when the check
-# could not run. deploy.sh runs it on every deploy and fails the deploy on a
+# could not run. deploy-openclaw.sh runs it on every deploy and fails the deploy on a
 # non-zero exit, so an agent entry that differs from its row or its
 # defaults/agents/<id>/agent.json, a repo-owned workspace file that differs from
 # git, an exec allowlist that is not the declared one, or an agent-to-agent list

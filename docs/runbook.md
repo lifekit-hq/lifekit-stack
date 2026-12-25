@@ -41,7 +41,8 @@ is never a bump target.
 
 The deploy then does:
 
-1. The main-push deploy job runs `scripts/deploy.sh`: builds the new image,
+1. The OpenClaw deploy (`deploy-openclaw.yml`, after CI passes on main) runs
+   `scripts/deploy-openclaw.sh`: builds the new image,
    and because the version changed: tags the running image as
    `lifekit-openclaw:prev` (the [one-rollback rule](#the-one-rollback-rule)),
    stops the gateway, writes a config-only archive
@@ -51,7 +52,7 @@ The deploy then does:
    state (config rewrite, SQLite migrations, official-plugin re-pin), then
    recreates the gateway and runs `openclaw doctor`, `health`,
    `channels status`. Read that log.
-2. deploy.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
+2. deploy-openclaw.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
    overrides) in a throwaway `deploy-smoke-<agent>` session - one turn per
    runtime, and every agent is Claude-primary since the 2026-09-16 all-agents
    switch (see the smoke-turn comment in `scripts/deploy-openclaw.sh`; the live
@@ -204,12 +205,13 @@ after `LINT_WAIT` s (default 600) per step. The race is never tolerated, by
 path or message.
 
 Skill/vault/compose changes without an OpenClaw bump deploy the same way:
-merge to `main`, and the Deploy workflow runs once CI has passed. Direct on the VPS only when CI is down:
+merge to `main`, and the Deploy and Deploy OpenClaw workflows run once CI has passed. Direct on the VPS only when CI is down:
 
 ```bash
 ssh <your-vps-tailscale-name>
 cd /srv/lifekit-stack && git pull
-bash scripts/deploy.sh
+bash scripts/deploy.sh            # platform, identity, edge
+bash scripts/deploy-openclaw.sh   # OpenClaw: every phase, then its checks
 ```
 
 ### Claude WebSearch on workspace-confined agents
@@ -614,7 +616,7 @@ file); rotating that token means recreating `prometheus` too. Check it with
 the openai provider's runtime pin (`models.providers.openai.agentRuntime`) and the
 reading Telegram door (learnclaw's own bot) - live in
 `compose/openclaw-gateway/platform.patch.json`. On every OpenClaw deploy (see
-[Path-gated OpenClaw deploys](#path-gated-openclaw-deploys)) `deploy.sh`
+[Path-gated OpenClaw deploys](#path-gated-openclaw-deploys)) `deploy-openclaw.sh`
 compares that file with the live config, applies it with
 `openclaw config patch` only when a key differs, and force-recreates the
 gateway only when the CLI's apply hint says the changed keys need it
@@ -826,7 +828,7 @@ record: vault `system/proposals.md`, `2026-09-18-memory-engines-as-derived-layer
 The gateway's `/home/node/memory` bind is read-only since issue 801, with
 `domains/learning/` and Kit's `agents/kit/memory` mounted read-write over it (see
 [Actor data contracts](#actor-data-contracts)). Applying it needs the gateway
-restart `deploy.sh` already triggers for this key (confirmed against the
+restart `deploy-openclaw.sh` already triggers for this key (confirmed against the
 2026.9.5 schema: this key's apply hint is "Restart the gateway to apply.",
 same as `plugins.entries`). After a deploy that changes this key, the owner
 verifies on the host: one real agent turn whose tool summary shows a
@@ -1793,7 +1795,7 @@ holds only `learning.md`, and every other `domains/` page is read-only in the ga
 and learn-mcp.
 
 **The learning page's directory (operator, once, before the issue 918 merge deploys).** The page
-moves in the vault, a vault commit this repo never makes. `deploy.sh` creates the empty
+moves in the vault, a vault commit this repo never makes. `deploy-openclaw.sh` creates the empty
 `domains/learning/` as the vault's owner before any compose call (docker would otherwise create
 the missing bind source root-owned in the vault) and runs every phase. Until the page is in it,
 the deploy warns that `domains/learning/learning.md` is missing, and learnclaw's `record.py`
@@ -1891,7 +1893,7 @@ write the vault at once, so the cron is switched off before the first Sunday, no
    success and `systemctl list-timers` has moved NEXT a week on: remove the cron with
    `... openclaw cron rm <id>`. The model pass ("Vault writer (host timers)") only reads the report.
 
-`deploy.sh` still rsyncs `scripts/memory-audit/` into the gateway workspace for the cron; that
+`deploy-openclaw.sh` still rsyncs `scripts/memory-audit/` into the gateway workspace for the cron; that
 copy is dead weight once the cron is removed and goes in a follow-up.
 
 **Reading a failure.** `journalctl -u lifekit-vault-audit -n 40` has the `AUDIT FAIL:` line and
@@ -2017,7 +2019,7 @@ while the mounts were live stay in the vault, under `agents/<id>/memory/`.
 
 `MEMORY.md` and `USER.md` are upstream OpenClaw bootstrap files: the gateway
 loads them into each agent's startup context. The vault is the one memory store,
-so `deploy.sh` runs `scripts/workspace-pointers/install-workspace-pointers.sh`
+so `deploy-openclaw.sh` runs `scripts/workspace-pointers/install-workspace-pointers.sh`
 as `lifekit` on every deploy, which writes over whatever is there:
 
 | File | Workspaces | Holds |
@@ -2915,8 +2917,8 @@ nothing and spends no fire, so the chat matcher's fire count and cooldown stay a
 scheduled run names a match each time it reads a matching item, until the intent ends or is
 cancelled. Channel and sender scope are not applied: every run sees every agent's intents.
 
-**The deploy installs it:** `scripts/deploy.sh` copies the script to
-`/srv/openclaw/config/gates/watch-list/watch.py` on every deploy, path gate or not
+**The deploy installs it:** `scripts/deploy-openclaw.sh` copies the script to
+`/srv/openclaw/config/gates/watch-list/watch.py` on every OpenClaw deploy, path gate or not
 (`watch_list_install` in `scripts/lib/deploy-common.sh`), once the state dir holds agents.
 The brief's block, the digest and pulse prompts and the pulse gate are cron rows, so after the
 merge the deploy's cron declarations check reports the three rows as drift until
@@ -4469,18 +4471,18 @@ from `/srv/lifekit-stack` applies the `today-brief` half of the operator step ab
 
 ### The one-rollback rule
 
-`deploy.sh` keeps exactly one fallback image, `lifekit-openclaw:prev`: the
+`deploy-openclaw.sh` keeps exactly one fallback image, `lifekit-openclaw:prev`: the
 image that ran the previous version, with the keep label the nightly prune
 skips ([Rollback images](#scheduled-docker-image-and-build-cache-prune)),
 made only on a version change (so later deploys of the same version do not
-overwrite it). When it moves `:prev` to a new image, `deploy.sh` also drops
+overwrite it). When it moves `:prev` to a new image, `deploy-openclaw.sh` also drops
 the image the old `:prev` pointed to, once nothing else tags or runs it - one
-rollback deep, never more. Left unchecked (pre-2026.9, `deploy.sh` also
+rollback deep, never more. Left unchecked (pre-2026.9, the deploy also
 stamped an ad-hoc `pre-<version>` tag on every bump) these pile up at ~14 GB
 apiece and sit on the box for months; don't reintroduce a second standing tag
 for this. If you need to keep a bad build around past its rollback window -
 for a bug report, or to compare two versions by hand - tag it explicitly for
-that one purpose and untag it yourself once you're done; `deploy.sh` will not
+that one purpose and untag it yourself once you're done; `deploy-openclaw.sh` will not
 do that bookkeeping for you. Such a tag carries no keep label, so the nightly
 prune removes it 14 days after you tag it unless a container uses it.
 
@@ -4488,7 +4490,7 @@ The old image is pinned before the build, not tagged after it. Under the
 containerd image store (the VPS's) an image id is addressable only while a tag
 references it, and `docker compose build` moves `lifekit-openclaw:local` to the
 new image, so the image the gateway is still running would be unreachable by
-then (the 2026-10-07 deploy of #280 failed that way). `deploy.sh` therefore
+then (the 2026-10-07 deploy of #280 failed that way). `deploy-openclaw.sh` therefore
 tags the gateway container's image `lifekit-openclaw:pin` first, builds
 `:prev` from the pin with the keep label on a version change (and stops before
 touching the gateway if that build fails), and removes the pin once no
@@ -4986,7 +4988,7 @@ layers"). An agent's `AGENTS.md` and `SOUL.md` are the rules layer; the profile
 reaches the agent as `USER.md` ([Workspace memory and profile files](#workspace-memory-and-profile-files)),
 knowledge lives on vault pages and state is read live.
 
-`deploy.sh` runs `scripts/check-persona-layers.py` on every deploy, over every
+`deploy-openclaw.sh` runs `scripts/check-persona-layers.py` on every deploy, over every
 `/srv/openclaw/config/agents/*/workspace/{AGENTS,SOUL}.md`. It writes nothing and
 fails the deploy at the end on any of:
 
@@ -5027,32 +5029,72 @@ where the edit goes:
 
 ## Path-gated OpenClaw deploys
 
-A push to `main` always deploys the platform (observability, notify-relay, the
-Grafana reloads, the contract check). The OpenClaw phases in
-`scripts/deploy-openclaw.sh` (doctor, health checks, smoke turns, gateway build
-and state migration) run only when a path listed in
-`scripts/lib/openclaw-paths.sh` changed since the last successful deploy, and
-always on `workflow_dispatch` or a manual `bash scripts/deploy.sh`
-(`LIFEKIT_DEPLOY_OPENCLAW=always`, the default; CI sets `auto` on push).
+OpenClaw deploys in its own workflow, `.github/workflows/deploy-openclaw.yml`,
+which runs `scripts/deploy-openclaw.sh`. A failure there turns only that run red,
+and the platform's Deploy (`deploy.yml`: platform, identity and edge) no longer
+fails on OpenClaw drift. The workflow runs after CI passes on `main`, on every
+merge, in its own concurrency group `deploy-openclaw` (a deploy already running
+is never cancelled). Its one job runs on the VPS runner because the gate below
+reads a ref in the VPS clone.
 
+- **The checks always run.** Ledger persona (install, then check); the host
+  components the deploy installs; cron, skill and agent declarations; Kit's vault
+  pages; persona layers; the gateway relay key; the platform contract of the
+  `openclaw` project (declarations before the build, running containers after the
+  smoke turns); and, as warnings, the Claude home and workspace pointers installs.
+  The watch list and the vault page copies are made on every run too. So drift
+  shows within one merge, whatever the gate decides.
+- **The phases run only when OpenClaw changed.** The seven phases of
+  `scripts/deploy-openclaw.sh` (`prepare`, `modules`, `build`, `up`, `configure`,
+  `post_up`, `smoke`: doctor, health checks, smoke turns, gateway build and state
+  migration) run only when a path listed in `scripts/lib/openclaw-paths.sh`
+  changed since OpenClaw's own last green deploy, and always on
+  `workflow_dispatch`, a dispatched CI run or a manual
+  `bash scripts/deploy-openclaw.sh` (`LIFEKIT_DEPLOY_OPENCLAW=always`, the
+  default; the workflow sets `auto` on a push).
 - The deploy log says which: `OpenClaw phases: RUN (<why>)` or `SKIPPED (<why>)`.
-- The range is `refs/lifekit/last-deployed..HEAD` in the VPS clone; the ref moves
-  only when a deploy completes, so a failed or superseded run cannot hide an
-  OpenClaw change. No ref, a non-ancestor ref (force push) or a failed diff runs
-  the phases. Force one by hand: `git update-ref -d refs/lifekit/last-deployed`.
-- `compose/openclaw/docker-compose.yml` counts as OpenClaw-relevant; the
-  platform's `compose/docker-compose.yml` does not, since it defines no
+- The range is `refs/lifekit/last-deployed..HEAD` in the VPS clone. The ref is
+  OpenClaw's own mark: only this deploy moves it, and only when every phase and
+  check passed, so a failed, red or superseded run cannot hide an OpenClaw change.
+  A run that skipped the phases moves it as well, since its checks passed on that
+  commit. No ref, a non-ancestor ref (force push) or a failed diff runs the
+  phases. Force one by hand: `git update-ref -d refs/lifekit/last-deployed`.
+- A persistent red check therefore reruns every phase on each merge until it is
+  fixed, because the mark does not move while the run is red.
+- `compose/openclaw/docker-compose.yml`, this script, its library
+  `scripts/lib/openclaw-deploy.sh` and its workflow count as OpenClaw-relevant;
+  the platform's `compose/docker-compose.yml` does not, since it defines no
   OpenClaw service. `secrets/lifekit-gateway.env.sops` counts too: the
   `secrets reload` that picks up a rotated gateway value is an OpenClaw phase.
-- On a platform-only deploy the `openclaw` compose project is not brought up:
+- On a platform-only merge the `openclaw` compose project is not brought up:
   the gateway, cli and google-workspace-mcp are not built, not recreated, and
   keep running as they are. A gateway that is down stays down until an OpenClaw
-  deploy (dispatch CI or run `scripts/deploy.sh`).
+  deploy (dispatch `deploy-openclaw.yml`, or run `scripts/deploy-openclaw.sh`).
+- The platform's Prometheus and Grafana reloads stay in `deploy.sh`.
+- Same as the platform's: the superseded-run skip (a run with a newer run queued
+  behind it deploys nothing; the newer run reads the same mark), the log masking
+  ("Deploy log masking" below) and the host lock ("Deploy host lock" above). The
+  script never moves the checkout backward, as `deploy-project.sh`.
+- OpenClaw keeps `/var/lib/lifekit/deploy-state-openclaw.json`
+  (`scripts/lib/deploy-state.sh`); the platform's stays `deploy-state.json`, the
+  only one with host steps.
+- The installers of `scripts/release-gauge/deploy-installs.txt` run in both
+  deploys (stamps make the second a no-op): several converge the cron rows and
+  agent files the declaration checks read, and the two runs have no fixed order.
+- Undo: revert the pull request. The combined `deploy.sh` then reads the same
+  mark and runs the OpenClaw phases only for changes since OpenClaw's last green
+  deploy.
+- First deploy after the split: the workflow runs the script already on the box,
+  so a run that starts before the platform deploy of the merge has pulled
+  `deploy-openclaw.sh` into `/srv/lifekit-stack` ends green having deployed and
+  checked nothing: the old script only defines functions, and its log has no
+  "OpenClaw phases:" line. The crew then dispatches `deploy-openclaw.yml` once
+  `deploy.yml` is green, which also proves the dispatched run.
 
 ## Deploy host lock
 
-`scripts/deploy.sh`, `scripts/deploy-project.sh` and `scripts/rehearse-openclaw-bump.sh`
-never run on the box at the same time. Each takes one host lock before it starts its work:
+`scripts/deploy.sh`, `scripts/deploy-openclaw.sh`, `scripts/deploy-project.sh` and
+`scripts/rehearse-openclaw-bump.sh` never run on the box at the same time. Each takes one host lock before it starts its work:
 `/var/lib/lifekit/deploy.lock` (`flock`, `scripts/lib/deploy-lock.sh`), held
 until the script exits. While one holds it, the other waits and logs
 `deploy lock: waiting up to 3600s for ..., held by <script> pid <pid> (run <id>) since <time>`.
@@ -5115,7 +5157,7 @@ workflow, so a failure turns only that project's run red and never the platform'
 - The log masking is the platform's (`deploy.yml`, "Deploy log masking"); the
   mask rules are identical, and `test_deploy_project_workflows.py` fails when
   they differ.
-- The host lock of "Deploy host lock" above keeps `deploy.sh` and every
+- The host lock of "Deploy host lock" above keeps `deploy.sh`, `deploy-openclaw.sh` and every
   `deploy-project.sh` from overlapping on the one checkout. `deploy-project.sh`
   never moves the checkout backward: pinned to a commit the checkout already
   contains on main (a platform deploy of a later commit ran first), it leaves
@@ -5125,9 +5167,9 @@ workflow, so a failure turns only that project's run red and never the platform'
   another's record; the platform's stays `deploy-state.json`. Only that one has
   host steps.
 - The shared networks stay created by every script that needs them:
-  `deploy.sh` makes `lifekit-shared`, `wger-gateway`, `openclaw-ingress` and
-  `identity-oidc`; `deploy-project.sh` makes the ones its project declares
-  external.
+  `deploy.sh` makes `lifekit-shared`, `openclaw-ingress` and `identity-oidc`;
+  `deploy-openclaw.sh` makes `lifekit-shared`, `openclaw-ingress` and
+  `wger-gateway`; `deploy-project.sh` makes the ones its project declares external.
 - First deploy after this split: the workflows run the script already on the
   box, so until the platform deploy of the merge has put `deploy-project.sh` in
   `/srv/lifekit-stack` a project run fails with a missing file. Dispatch it
@@ -5138,7 +5180,8 @@ workflow, so a failure turns only that project's run red and never the platform'
 ## Deploy log masking
 
 This repository is public, so the Deploy to VPS job log is too. The Deploy step of
-`.github/workflows/deploy.yml` pipes `deploy.sh`'s stdout and stderr through
+`.github/workflows/deploy.yml` pipes `deploy.sh`'s stdout and stderr (and that of
+`deploy-openclaw.yml`, `deploy-openclaw.sh`'s) through
 a `sed` that rewrites two kinds of personal identifier before a line reaches
 GitHub:
 
@@ -5150,10 +5193,11 @@ GitHub:
 
 To see a real value, run the command that printed it on the VPS, for example
 `docker exec openclaw-openclaw-gateway-1 openclaw secrets audit --allow-exec`;
-a manual `bash scripts/deploy.sh` there prints unmasked, to your own terminal.
+a manual `bash scripts/deploy.sh` or `bash scripts/deploy-openclaw.sh` there prints unmasked, to your own terminal.
 A new kind of identifier in deploy output gets its own `-e` rule in that step
 and a case in `scripts/tests/test_ci_deploy_log_mask.py`, and the same rule in
-`.github/workflows/deploy-project.yml` (see "Per-project deploys").
+`.github/workflows/deploy-openclaw.yml` and `.github/workflows/deploy-project.yml`
+(see "Path-gated OpenClaw deploys" and "Per-project deploys").
 
 ## Recurring openclaw CLI calls (idle CPU)
 
@@ -5226,7 +5270,8 @@ ssh <your-vps-tailscale-name>
 cd /srv/lifekit-stack
 git log --oneline -n 5             # find the last-known-good commit
 git checkout <good-commit>
-bash scripts/deploy.sh
+DEPLOY_REF=<good-commit> bash scripts/deploy.sh
+DEPLOY_REF=<good-commit> bash scripts/deploy-openclaw.sh
 ```
 
 ## The OpenClaw compose project: cutover and rollback
@@ -5488,7 +5533,7 @@ weeks re-runs.
 which includes `lifekit-openclaw:prev` (the [one-rollback
 rule](#the-one-rollback-rule)) once it is older than 14 days. Only `:prev`
 carries the `lifekit.keep=rollback` label, so the `label!=` filter skips it
-and nothing else: the gateway Dockerfile stamps no label, and `deploy.sh`
+and nothing else: the gateway Dockerfile stamps no label, and `deploy-openclaw.sh`
 adds it when it makes `:prev`. A gateway image under any other tag, such as a
 test build, is pruned like any other image once no container uses it and it
 is older than 14 days. A label cannot be added to an existing image, so the
@@ -5955,7 +6000,7 @@ names, never text.
 | 1 | Kit sees a page that differs from one saved 60 seconds ago or more, a page is missing from the vault, or a copy failed | the unit fails: the "host systemd unit is down or failed" alert after 10 minutes; a deploy goes red at the end |
 | 2 | nothing judged: no vault, or the gateway is not running or cannot be read | a deploy prints a warning; the unit stays green |
 
-`deploy.sh` copies the pages before anything runs the gateway's image (the folder is the gateway's bind source:
+`deploy-openclaw.sh` copies the pages before anything runs the gateway's image (the folder is the gateway's bind source:
 Docker would create a missing one as root), runs `vault-pages.sh run` after the gateway is up, and reports in red,
 without failing, when the installed units are not what the checkout renders (`install-vault-pages.sh --check`).
 A merge that changes a unit file or `pages.txt` needs the root step; a change to `vault-pages.sh` goes live with
@@ -6368,7 +6413,7 @@ Only the installers are downgraded: every other assertion (smoke turns, platform
 door, cron declarations, ...) stays a hard failure, and a failure with host steps pending is
 `failed`. An `ensure-*.sh` the OpenClaw phases run and that fails there is still such a failure;
 the install step retries it and lists it if it fails again. A `needs-host-step` deploy is complete,
-so it advances the OpenClaw last-deployed ref. The state file is rewritten by the next deploy,
+so it advances the last-deployed ref of whichever deploy owns it (the platform deploy has none; the OpenClaw deploy has no host steps). The state file is rewritten by the next deploy,
 which replaces it.
 
 To clear the state, run the commands the deploy printed (they are in the log under "installed host
@@ -8935,7 +8980,7 @@ watchlist are Ledger's own writes, with no confirm step. Step 7 reads
 gate as the Sunday digest), and stays silent when nothing changed.
 
 Every deploy runs `install` and then `check` as `lifekit` (no sudo; a step near
-the end of `scripts/deploy.sh`), so a merged `PIN` bump reaches the live persona
+the end of `scripts/deploy-openclaw.sh`), so a merged `PIN` bump reaches the live persona
 without a manual step. Before that, the pull request's `data-flow` job composes the
 persona at the new `PIN` and fails it when it names a vault write Ledger's contract
 does not declare ([Actor data contracts](#actor-data-contracts), "Persona writes").
@@ -9863,7 +9908,7 @@ K=~/.config/sops/age/keys.txt
   age -d -i $K set/openclaw-sqlite.tar.zst.age | zstd -dc | sudo -u lifekit tar -x -C /srv/openclaw/config
   ```
 
-  Then reinstall the npm plugins (above) and start the gateway with `bash scripts/deploy.sh`.
+  Then reinstall the npm plugins (above) and start the gateway with `bash scripts/deploy-openclaw.sh`.
 
 **Retiring dead host data** (the owner's call, 2026-12-02: dead data is deleted
 only after a tar to an off-box backup whose listing is verified). `archive`
@@ -10053,11 +10098,11 @@ platform-specific bits — `node_modules/` built for the wrong arch, or a CLI
 binary that was `npm install -g`'d on the laptop and never replayed on the
 VPS.
 
-`scripts/deploy.sh` now reinstalls every skill's `package.json` inside the
+`scripts/deploy-openclaw.sh` now reinstalls every skill's `package.json` inside the
 gateway container after rsync, and `compose/openclaw-gateway/Dockerfile`
 bakes in `python3 / make / g++` so native modules (sharp ships a vendored libvips;
 better-sqlite3, etc.) can rebuild on-host. That covers the per-skill
-`node_modules` case automatically — re-run `scripts/deploy.sh` and the
+`node_modules` case automatically — re-run `scripts/deploy-openclaw.sh` and the
 `sharp` error should clear.
 
 Skill CLIs that live outside this repo (e.g. `life-state`, which is built
@@ -10137,6 +10182,7 @@ sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/boot
 # Restore the age key that decrypts secrets/ (from your private backup, NOT this repo), then:
 ./scripts/secrets/render-stack-env.sh
 ./scripts/deploy.sh
+./scripts/deploy-openclaw.sh
 
 # 3. Restore /srv/memory/ from your private vault mirror (see "Backups" above -
 #    it is plaintext, and only as fresh as its last push). The deploy in step 2

@@ -21,7 +21,8 @@ from pathlib import Path
 
 import pytest
 import yaml
-from test_deploy_openclaw import env, full_deploy  # noqa: F401  (env is a fixture)
+from test_deploy_openclaw import env  # noqa: F401  (env is a fixture)
+from test_deploy_openclaw_entry import run_openclaw, trace_of
 
 REPO = Path(__file__).resolve().parents[2]
 HERE = REPO / "scripts/vault-pages"
@@ -211,19 +212,22 @@ def test_two_pages_with_one_copy_name_are_refused(tmp_path):
 
 # --- the deploy -----------------------------------------------------------------
 
-# vault-pages.sh as the deploy calls it: `sync`, then `run` after the gateway's `up`.
-RUN_EXITS = '#!/bin/sh\necho "vault-pages $1" >> "$DOCKER_CALL_LOG"\n[ "$1" = run ] && exit %d\nexit 0\n'
+# The OpenClaw deploy calls vault-pages.sh `sync`, then `run` after the gateway's `up`;
+# the entry's stand-in exits with VAULT_PAGES_EXIT on `run`.
 
 
 @pytest.mark.parametrize(("code", "ok"), [(0, True), (1, False), (2, True)])
 def test_a_deploy_goes_red_only_when_kit_sees_a_stale_page(env, tmp_path, code, ok):  # noqa: F811
-    r, trace, _ = full_deploy(env, tmp_path, vault_pages=RUN_EXITS % code)
+    r, _, _ = run_openclaw(
+        env, tmp_path, mode="always", extra_env={"VAULT_PAGES_EXIT": str(code)}
+    )
+    trace = trace_of(env)
     assert (r.returncode == 0) is ok, r.stdout + r.stderr
     assert ("Kit does not see a vault page's current text" in r.stderr) is not ok
     assert ("Kit's view was not checked" in r.stderr) is (code == 2)
     # Copied before anything runs the gateway's image; checked after its `up`.
-    assert trace.index("vault-pages sync") < trace.index("openclaw:prepare")
-    assert trace.index("openclaw:up") < trace.index("vault-pages run")
+    assert trace.index("vault-pages-sync") < trace.index("openclaw:prepare")
+    assert trace.index("openclaw:up") < trace.index("vault-pages-run")
 
 
 # --- every page Kit reads is one it gets; no compose file binds a vault file --

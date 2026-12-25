@@ -14,7 +14,7 @@ The deploy-time rule that every product on the box declares, in `lifekit.contrac
 _Avoid_: guardrail 1 (the doc's own header calls the same thing that)
 
 **Platform half / Host state**:
-The OpenClaw config is split in two. The platform half (`compose/openclaw-gateway/platform.patch.json`) is in git and applied by `deploy.sh`; the personal half (agent entries, bindings, channels, auth profiles) is host state, hand-edited and shipped as operator steps in the PR.
+The OpenClaw config is split in two. The platform half (`compose/openclaw-gateway/platform.patch.json`) is in git and applied by `deploy-openclaw.sh`; the personal half (agent entries, bindings, channels, auth profiles) is host state, hand-edited and shipped as operator steps in the PR.
 _Avoid_: per-agent half (used as a synonym for the personal half in the runbook)
 
 **OpenClaw gateway**:

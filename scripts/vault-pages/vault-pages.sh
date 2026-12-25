@@ -19,7 +19,7 @@
 #          gateway is not running or there is no vault, so nothing was judged.
 #   run    sync, check, then sync again: exit 1 when any found a fault, else 2
 #          when one judged nothing, else 0. lifekit-vault-pages.service runs it
-#          on every page save and every 5 minutes, and deploy.sh on every deploy.
+#          on every page save and every 5 minutes, and deploy-openclaw.sh on every deploy.
 #   list   the pages, one vault-relative path per line.
 #
 # It prints page names and states, never page text: the deploy log is public.

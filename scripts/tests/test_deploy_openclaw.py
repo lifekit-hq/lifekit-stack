@@ -1,16 +1,16 @@
-"""The deploy split: scripts/deploy-openclaw.sh and the deploy.sh that calls it.
+"""The OpenClaw phases of scripts/deploy-openclaw.sh, and the platform deploy.sh beside them.
 
-deploy.sh sources deploy-openclaw.sh and calls its OpenClaw phases between
-its own platform phases. These tests run deploy.sh end to end against a
-scratch copy of the repo (phase bodies and platform helper scripts replaced by
-trace-logging stubs) to pin the call order, and source deploy-openclaw.sh
-under `set -euo pipefail` to pin the build phase's return status (a phase
-whose last command is a false `[[ ]] && ...` would return 1 and trip
-deploy.sh's set -e), which compose project and file each phase drives, and
-the one-time cutover of the OpenClaw services out of the platform project.
-The same end-to-end run pins the gated `identity` and `edge` projects:
-declared on every deploy, brought up only once their secrets are rendered
-(and, for `edge`, once `identity` is up).
+deploy-openclaw.sh runs as its own deploy (test_deploy_openclaw_entry.py pins its
+order, its checks and its gate). These tests source it under `set -euo pipefail`
+to pin each phase: the build phase's return status (a phase whose last command
+is a false `[[ ]] && ...` would return 1 and trip the entry's set -e), which
+compose project and file each phase drives, and the one-time cutover of the
+OpenClaw services out of the platform project. They also run deploy.sh end to
+end against a scratch copy of the repo (helper scripts replaced by
+trace-logging stubs) to pin that the platform deploy touches no OpenClaw
+project, and the gated `identity` and `edge` projects: declared on every
+deploy, brought up only once their secrets are rendered (and, for `edge`, once
+`identity` is up).
 `docker` is a stub on PATH throughout; no test runs a real docker command,
 and every host path the phases touch points into the test's tmp dir.
 """
@@ -236,29 +236,17 @@ sys.exit(int(os.environ.get("LEDGER_" + cmd.upper() + "_EXIT", "0")))
 
 PHASES = ["prepare", "modules", "build", "up", "configure", "post_up", "smoke"]
 
-# Platform steps and OpenClaw phases in the order deploy.sh ran them before the
-# split; `openclaw:<phase>` marks a phase call, the rest are platform steps.
+# The platform's steps in the order deploy.sh runs them.
 DEPLOY_ORDER = [
-    "openclaw:prepare",
     "embed-origin",
-    "openclaw:modules",
     "render-heartbeat",
-    *["contract-static"] * 4,
-    "openclaw:build",
+    *["contract-static"] * 3,
     "compose-up",
-    "openclaw:up",
-    "openclaw:configure",
     "prometheus-reload",
     "grafana-alerting-reload",
     "grafana-datasources-reload",
-    "openclaw:post_up",
     "compose-ps",
-    "compose-ps",
-    "openclaw:smoke",
     "contract-enforce",
-    "ledger-install",
-    "ledger-check",
-    "cron-declarations",
     "builder-gc",
     "tmp-scratch",
 ]
@@ -328,10 +316,9 @@ def stub(path: Path, body: str) -> None:
 
 
 def marker(line: str) -> str | None:
-    if line.startswith(("openclaw:", "contract-", "ledger-")) or line in {
+    if line.startswith("contract-") or line in {
         "embed-origin",
         "render-heartbeat",
-        "cron-declarations",
         "builder-gc",
         "tmp-scratch",
     }:
@@ -355,8 +342,6 @@ def full_deploy(
     env_text="LIFEKIT_TELEGRAM_CHAT=123\n",
     identity=None,
     edge=None,
-    oc_relay="#!/bin/sh\nexit 0\n",
-    vault_pages="#!/bin/sh\nexit 0\n",
     crew_limits=None,
 ):
     """Run deploy.sh end to end in a scratch repo; return (result, trace, repo).
@@ -364,8 +349,7 @@ def full_deploy(
     `identity` is the body of a stub scripts/deploy-identity.sh, which the
     deploy calls only once LOGTO_DB_PASSWORD is in the env file; `edge` the
     body of a stub scripts/deploy-edge.sh, called only once identity is up
-    and the edge's three secrets are in it; `oc_relay` the body of
-    scripts/oc-relay/install-oc-relay.sh; `vault_pages` that of vault-pages.sh.
+    and the edge's three secrets are in it.
     """
     fake = tmp_path / "repo"
     (fake / "scripts/lib").mkdir(parents=True)
@@ -373,31 +357,16 @@ def full_deploy(
     shutil.copy(LIB, fake / "scripts/lib/deploy-common.sh")
     shutil.copy(INSPECT_LIB, fake / "scripts/lib/docker-inspect-listed.sh")
     shutil.copy(LOCK_LIB, fake / "scripts/lib/deploy-lock.sh")
-    shutil.copy(PATHS_LIB, fake / "scripts/lib/openclaw-paths.sh")
     shutil.copy(STATE_LIB, fake / "scripts/lib/deploy-state.sh")
-    stub(
-        fake / "scripts/deploy-openclaw.sh",
-        "".join(
-            f'openclaw_phase_{p}() {{ echo "openclaw:{p}" >> "$DOCKER_CALL_LOG"; }}\n'
-            for p in PHASES
-        ),
-    )
     stub(fake / "scripts/deploy-embed-origin.sh", LOGGING_SH % "embed-origin")
     stub(fake / "scripts/deploy-grafana-oidc.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/render-heartbeat.sh", LOGGING_SH % "render-heartbeat")
-    stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
-    stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
-    stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
-    stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
     stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
-    stub(fake / "scripts/oc-relay/install-oc-relay.sh", oc_relay)
     stub(
         fake / "scripts/crew-limits/install-crew-limits.sh",
         crew_limits or '#!/bin/sh\necho "crew-limits $*" >> "$DOCKER_CALL_LOG"\n',
     )
-    stub(fake / "scripts/vault-pages/vault-pages.sh", vault_pages)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
-    stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
     stub(
         fake / "scripts/platform-contract.py",
         "import os, sys\n"
@@ -435,7 +404,7 @@ def full_deploy(
     return r, Path(env["DOCKER_CALL_LOG"]).read_text().splitlines(), fake
 
 
-def test_deploy_runs_each_openclaw_phase_at_its_point_in_the_platform_sequence(
+def test_the_platform_deploy_runs_its_steps_in_order_and_never_touches_openclaw(
     env, tmp_path
 ):
     r, trace, fake = full_deploy(env, tmp_path)
@@ -454,12 +423,8 @@ def test_deploy_runs_each_openclaw_phase_at_its_point_in_the_platform_sequence(
         if any(svc in line.split() for svc in OPENCLAW_SERVICES)
         or "--remove-orphans" in line
     ]
-    openclaw = [line for line in trace if " -p openclaw " in f" {line} "]
-    assert openclaw == [
-        f"compose -p openclaw --env-file {env['ENV_FILE']} "
-        f"-f {fake}/compose/openclaw/docker-compose.yml {args}"
-        for args in ("--profile * config --format json", "ps")
-    ]
+    assert not [line for line in trace if " -p openclaw " in f" {line} "]
+    assert not [line for line in trace if "compose/openclaw/" in line]
     # No LOGTO_DB_PASSWORD rendered yet: the identity project is declared
     # (static check) but never brought up, and the deploy stays green.
     identity = [line for line in trace if " -p identity " in f" {line} "]
@@ -480,129 +445,6 @@ def test_deploy_runs_each_openclaw_phase_at_its_point_in_the_platform_sequence(
         )
     ]
     assert "(0/3); project edge brought up as traefik only" in r.stderr
-
-
-def test_a_vault_without_the_learning_directory_gets_it_and_every_phase_still_runs(
-    env, tmp_path
-):
-    # docker would create the missing bind source empty and root-owned in the
-    # vault; the deploy creates it as the vault's owner instead, warns that
-    # learnclaw's record has no page yet, and holds nothing back.
-    (tmp_path / "memory/domains/learning/learning.md").unlink()
-    (tmp_path / "memory/domains/learning").rmdir()
-    r, trace, _fake = full_deploy(env, tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert [m for m in map(marker, trace) if m and m.startswith("openclaw:")] == [
-        f"openclaw:{p}" for p in PHASES
-    ]
-    assert "✓ deploy complete." in r.stdout
-    learning = tmp_path / "memory/domains/learning"
-    assert learning.is_dir()
-    assert learning.stat().st_uid == os.getuid()
-    assert not list(learning.iterdir())
-    assert "learning.md is missing; learnclaw's record writes fail" in r.stderr
-
-
-@pytest.mark.parametrize(
-    ("install_exit", "check_exit", "ok", "ran", "message"),
-    [
-        (0, 0, True, ["ledger-install", "ledger-check"], None),
-        # Drift or a retired copy that install cannot clear: loud, not red.
-        (0, 1, True, ["ledger-install", "ledger-check"], "still reports drift"),
-        (0, 2, False, ["ledger-install", "ledger-check"], "the check could not run"),
-        # A failed install skips the check and fails the deploy.
-        (2, 0, False, ["ledger-install"], "install failed"),
-    ],
-)
-def test_ledger_persona_is_installed_then_checked_on_every_deploy(
-    env, tmp_path, install_exit, check_exit, ok, ran, message
-):
-    r, trace, _ = full_deploy(
-        {
-            **env,
-            "LEDGER_INSTALL_EXIT": str(install_exit),
-            "LEDGER_CHECK_EXIT": str(check_exit),
-        },
-        tmp_path,
-    )
-    assert [t for t in trace if t.startswith("ledger-")] == ran
-    # The rest of the deploy still ran either way.
-    assert "builder-gc" in trace
-    assert (r.returncode == 0) is ok, r.stdout + r.stderr
-    assert ("✓ deploy complete." in r.stdout) is ok
-    if message:
-        assert message in r.stderr
-    else:
-        assert "ledger persona:" not in r.stderr
-
-
-@pytest.mark.parametrize(("sweep_exit", "ok"), [(0, True), (1, False), (3, False)])
-def test_cron_declaration_drift_fails_the_deploy_after_the_rest_ran(
-    env, tmp_path, sweep_exit, ok
-):
-    r, trace, _ = full_deploy({**env, "CRON_SWEEP_EXIT": str(sweep_exit)}, tmp_path)
-    assert trace.count("cron-declarations") == 1
-    assert "builder-gc" in trace and "tmp-scratch" in trace
-    assert (r.returncode == 0) is ok, r.stdout + r.stderr
-    assert ("cron declarations:" in r.stderr) is not ok
-
-
-@pytest.mark.parametrize(("sweep_exit", "ok"), [(0, True), (1, False), (3, False)])
-def test_skill_declaration_drift_fails_the_deploy_after_the_rest_ran(
-    env, tmp_path, sweep_exit, ok
-):
-    r, trace, _ = full_deploy({**env, "SKILL_SWEEP_EXIT": str(sweep_exit)}, tmp_path)
-    assert trace.count("skill-declarations") == 1
-    assert "builder-gc" in trace and "tmp-scratch" in trace
-    assert (r.returncode == 0) is ok, r.stdout + r.stderr
-    assert ("skill declarations:" in r.stderr) is not ok
-
-
-@pytest.mark.parametrize(("sweep_exit", "ok"), [(0, True), (1, False), (3, False)])
-def test_agent_declaration_drift_fails_the_deploy_after_the_rest_ran(
-    env, tmp_path, sweep_exit, ok
-):
-    r, trace, _ = full_deploy({**env, "AGENT_SWEEP_EXIT": str(sweep_exit)}, tmp_path)
-    assert trace.count("agent-declarations") == 1
-    assert "builder-gc" in trace and "tmp-scratch" in trace
-    assert (r.returncode == 0) is ok, r.stdout + r.stderr
-    assert ("agent declarations:" in r.stderr) is not ok
-
-
-@pytest.mark.parametrize(("check_exit", "ok"), [(0, True), (1, False)])
-def test_a_persona_layer_violation_fails_the_deploy_after_the_rest_ran(
-    env, tmp_path, check_exit, ok
-):
-    r, trace, _ = full_deploy({**env, "PERSONA_LAYERS_EXIT": str(check_exit)}, tmp_path)
-    assert trace.count("persona-layers") == 1
-    assert "builder-gc" in trace and "tmp-scratch" in trace
-    assert (r.returncode == 0) is ok, r.stdout + r.stderr
-    assert ("persona layers:" in r.stderr) is not ok
-
-
-@pytest.mark.parametrize("installed", [True, False])
-def test_every_deploy_fails_while_the_gateway_relay_key_is_missing(
-    env, tmp_path, installed
-):
-    """Issue 813: the gateway mounted a relay ssh_config that was never
-    installed; the deploy runs the installer's own --check."""
-    secrets = tmp_path / "lifekit-secrets"
-    keydir = secrets / "oc-relay"
-    keydir.mkdir(parents=True)  # what Docker leaves behind
-    if installed:
-        for name in ("ssh_config", "id_ed25519", "known_hosts"):
-            (keydir / name).write_text("")
-    r, trace, _ = full_deploy(
-        {**env, "LIFEKIT_SECRETS_DIR": str(secrets)},
-        tmp_path,
-        oc_relay=(REPO / "scripts/oc-relay/install-oc-relay.sh").read_text(),
-    )
-    assert "builder-gc" in trace and "tmp-scratch" in trace
-    assert (r.returncode == 0) is installed, r.stdout + r.stderr
-    assert ("✓ deploy complete." in r.stdout) is installed
-    assert (
-        "gateway relay: the gateway cannot reach kit-relay" in r.stderr
-    ) is not installed
 
 
 def test_identity_oidc_network_is_created_before_the_platform_up(env, tmp_path):
@@ -641,30 +483,31 @@ def external_networks(compose_file: Path) -> set[str]:
     }
 
 
-def test_every_external_network_in_compose_is_created_before_its_first_user(
+def test_every_external_network_of_the_platform_projects_is_created_before_its_first_up(
     env, tmp_path
 ):
     """No compose project creates a network it declares external, so its `up`
     fails until something else has. lifekit-shared went missing that way once
-    the only project that created it was retired. This holds the whole class:
-    every network a compose file here declares external is created by the
-    deploy when missing, before the first `up`, and before `prepare` when the
-    OpenClaw project declares it (`prepare`'s onboard `run` joins the
-    gateway's networks)."""
+    the only project that created it was retired. This holds the class for the
+    projects this deploy brings up (platform, identity, edge): every network
+    their compose files declare external is created when missing, before the
+    first `up`. OpenClaw's and the projects' own deploys hold it for theirs."""
     declared: dict[str, list[str]] = {}
-    for compose_file in sorted(REPO.glob("compose/**/*.yml")):
-        for name in external_networks(compose_file):
-            declared.setdefault(name, []).append(str(compose_file.relative_to(REPO)))
+    for rel in (
+        "compose/docker-compose.yml",
+        "compose/identity/docker-compose.yml",
+        "compose/edge/docker-compose.yml",
+    ):
+        for name in external_networks(REPO / rel):
+            declared.setdefault(name, []).append(rel)
     # The discovery reads the files: an empty set would pass vacuously.
     assert "lifekit-shared" in declared
-    gateway = external_networks(REPO / "compose/openclaw/docker-compose.yml")
 
     r, trace, _ = full_deploy(
         {**env, "MISSING_NETWORKS": " ".join(sorted(declared))}, tmp_path
     )
     assert r.returncode == 0, r.stdout + r.stderr
     first_up = next(i for i, line in enumerate(trace) if " up " in f" {line} ")
-    prepare = trace.index("openclaw:prepare")
     for name, files in sorted(declared.items()):
         created = [
             i
@@ -673,8 +516,6 @@ def test_every_external_network_in_compose_is_created_before_its_first_user(
         ]
         assert created, f"{name}, external in {files}, is never created by the deploy"
         assert created[0] < first_up, f"{name} is created after the first up"
-        if name in gateway:
-            assert created[0] < prepare, f"{name} is created after prepare"
 
 
 @pytest.mark.parametrize("missing", [True, False])
@@ -694,14 +535,6 @@ def test_lifekit_shared_network_is_a_plain_bridge_created_only_when_missing(
         if line.startswith("network create") and "lifekit-shared" in line.split()
     ]
     assert creates == (["network create lifekit-shared"] if missing else [])
-
-
-def test_wger_gateway_network_is_ensured_before_either_up(env, tmp_path):
-    r, trace, _ = full_deploy(env, tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    inspect = trace.index("network inspect wger-gateway")
-    first_up = next(i for i, line in enumerate(trace) if " up " in f" {line} ")
-    assert inspect < first_up
 
 
 IDENTITY_STUB = """#!/bin/sh
@@ -1852,6 +1685,9 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("platform.patch.json", True),
         ("elsewhere/platform.patch.json", True),
         ("scripts/deploy-openclaw.sh", True),
+        ("scripts/lib/openclaw-deploy.sh", True),
+        (".github/workflows/deploy-openclaw.yml", True),
+        (".github/workflows/deploy.yml", False),
         ("scripts/deploy-trusted-proxies.sh", True),
         ("scripts/memory-audit/run.sh", True),
         ("scripts/ensure-skills.sh", True),
@@ -2008,134 +1844,6 @@ def test_gate_unknown_mode_runs_everything(gate_repo):
     run, reason = decide(gate_repo, "bogus")
     assert run == "1"
     assert "unknown" in reason
-
-
-# ─── deploy.sh with the gate on / off ────────────────────────────────────────
-
-PLATFORM_ORDER = [m for m in DEPLOY_ORDER if not m.startswith("openclaw:")]
-
-
-def run_gated_deploy(env, tmp_path, mode, touched):
-    """deploy.sh against a scratch git repo whose last commit touched `touched`."""
-    fake = tmp_path / "repo"
-    (fake / "scripts/lib").mkdir(parents=True)
-    shutil.copy(REPO / "scripts/deploy.sh", fake / "scripts/deploy.sh")
-    shutil.copy(LIB, fake / "scripts/lib/deploy-common.sh")
-    shutil.copy(INSPECT_LIB, fake / "scripts/lib/docker-inspect-listed.sh")
-    shutil.copy(LOCK_LIB, fake / "scripts/lib/deploy-lock.sh")
-    shutil.copy(PATHS_LIB, fake / "scripts/lib/openclaw-paths.sh")
-    shutil.copy(STATE_LIB, fake / "scripts/lib/deploy-state.sh")
-    stub(
-        fake / "scripts/deploy-openclaw.sh",
-        "".join(
-            f'openclaw_phase_{p}() {{ echo "openclaw:{p}" >> "$DOCKER_CALL_LOG"; }}\n'
-            for p in PHASES
-        ),
-    )
-    stub(fake / "scripts/deploy-embed-origin.sh", LOGGING_SH % "embed-origin")
-    stub(fake / "scripts/deploy-grafana-oidc.sh", "#!/bin/sh\nexit 0\n")
-    stub(fake / "scripts/render-heartbeat.sh", LOGGING_SH % "render-heartbeat")
-    stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
-    stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
-    stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
-    stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
-    stub(fake / "scripts/docker-builder-gc.sh", LOGGING_SH % "builder-gc")
-    stub(fake / "scripts/oc-relay/install-oc-relay.sh", "#!/bin/sh\nexit 0\n")
-    stub(fake / "scripts/vault-pages/vault-pages.sh", "#!/bin/sh\nexit 0\n")
-    stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
-    stub(fake / "scripts/crew-limits/install-crew-limits.sh", "#!/bin/sh\nexit 0\n")
-    stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
-    stub(
-        fake / "scripts/platform-contract.py",
-        "import os, sys\n"
-        "sys.stdin.read()  # drain, like the real one: a writer must not hit a closed pipe\n"
-        'open(os.environ["DOCKER_CALL_LOG"], "a").write("contract-" + sys.argv[1].lstrip("-") + "\\n")\n',
-    )
-    alert_dir = fake / "compose/observability/grafana/provisioning/alerting"
-    alert_dir.mkdir(parents=True)
-    (alert_dir / "contact-points.yml.tmpl").write_text("chat: __TELEGRAM_CHAT_ID__\n")
-    (fake / "compose/docker-compose.yml").write_text("")
-    (fake / ".gitignore").write_text("contact-points.yml\n")
-    git(fake, "init", "-q", "-b", "main")
-    base = commit(fake, "README.md")
-    git(fake, "update-ref", GATE_REF, base)
-    commit(fake, touched)
-    head = git(fake, "rev-parse", "HEAD")
-    bin_dir = tmp_path / "bin"
-    real_git = shutil.which("git")
-    # fetch/reset/remote would need a real origin; everything else is real git.
-    stub(
-        bin_dir / "git",
-        f"""#!/bin/sh
-case "$1" in
-  remote) echo "  HEAD branch: main" ;;
-  fetch|reset) ;;
-  *) exec {real_git} "$@" ;;
-esac
-""",
-    )
-    stub(bin_dir / "curl", '#!/bin/sh\necho "curl $*" >> "$DOCKER_CALL_LOG"\n')
-    state_dir = tmp_path / "state"
-    state_dir.mkdir()
-    Path(env["ENV_FILE"]).write_text("LIFEKIT_TELEGRAM_CHAT=123\n")
-    r = subprocess.run(
-        ["bash", str(fake / "scripts/deploy.sh")],
-        env={
-            **env,
-            "REPO_DIR": str(fake),
-            "LIFEKIT_DEPLOY_REEXEC": "1",
-            "LIFEKIT_DEPLOY_OPENCLAW": mode,
-            "LIFEKIT_STATE_DIR_HOST": str(state_dir),
-            "DOCKER_GID": "999",
-        },
-        cwd=fake,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return r, fake, head
-
-
-def test_gate_off_skips_every_openclaw_phase_and_leaves_the_gateway_out_of_up(
-    env, tmp_path
-):
-    r, fake, head = run_gated_deploy(
-        env, tmp_path, "auto", "compose/observability/prometheus/prometheus.yml"
-    )
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "OpenClaw phases: SKIPPED" in r.stdout
-    trace = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
-    assert [m for m in map(marker, trace) if m] == PLATFORM_ORDER
-    assert not [line for line in trace if line.startswith("openclaw:")]
-    # The platform project defines no OpenClaw service, so its plain `up` cannot
-    # touch the gateway, and nothing brings the openclaw project up (the
-    # edge's traefik is not the gateway).
-    up = [line for line in trace if " up " in line and " -p edge " not in line]
-    assert len(up) == 1 and up[0].endswith(
-        f"-f {fake}/compose/docker-compose.yml up -d --build"
-    )
-    assert git(fake, "rev-parse", GATE_REF) == head
-
-
-def test_gate_on_runs_every_openclaw_phase_in_order(env, tmp_path):
-    r, fake, head = run_gated_deploy(env, tmp_path, "auto", "defaults/modules.yaml")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "OpenClaw phases: RUN (defaults/modules.yaml changed" in r.stdout
-    trace = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
-    assert [m for m in map(marker, trace) if m] == DEPLOY_ORDER
-    # Every service is named implicitly: no service list on the up.
-    assert [line for line in trace if "up -d --build" in line][0].endswith(
-        "up -d --build"
-    )
-    assert git(fake, "rev-parse", GATE_REF) == head
-
-
-def test_gate_always_runs_every_phase_even_for_a_platform_only_change(env, tmp_path):
-    r, _, _ = run_gated_deploy(env, tmp_path, "always", "docs/runbook.md")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "OpenClaw phases: RUN (mode 'always'" in r.stdout
-    trace = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
-    assert [m for m in map(marker, trace) if m] == DEPLOY_ORDER
 
 
 # ─── post-upgrade smoke checks, end of the smoke phase ───────────────────────

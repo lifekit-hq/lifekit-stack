@@ -108,9 +108,9 @@ infinitary-secrets-axi inject --env '{"SOPS_AGE_KEY":"<crew key>"}' \
 #    With a key file:
 sudo bash scripts/secrets/render-stack-env.sh      # -> /srv/lifekit-secrets/stack.env
 
-# 3. redeploy (recreates the services whose env changed, reloads gateway refs)
-gh workflow run ci.yml --ref main                  # deploys the platform and all four projects; on the box:
-                                                   # bash scripts/deploy.sh, then scripts/deploy-project.sh <project> for each
+# 3. redeploy (recreates the services whose env changed; OpenClaw reloads gateway refs)
+gh workflow run ci.yml --ref main                  # deploys the platform, OpenClaw and all four projects; on the box:
+                                                   # bash scripts/deploy.sh, scripts/deploy-openclaw.sh, then scripts/deploy-project.sh <project> for each
 
 # 4. re-key a file after a recipient change in .sops.yaml (an operator key
 #    that is already a recipient: SOPS_AGE_KEY in an approved run, or
@@ -271,8 +271,8 @@ holds a removed credential is deleted once its restore is no longer needed.
 
 ## Gate
 
-The `configure` phase of `scripts/deploy-openclaw.sh` (run by
-`scripts/deploy.sh`) runs `openclaw secrets audit --allow-exec --json` after
+The `configure` phase of `scripts/deploy-openclaw.sh` (run by the
+OpenClaw deploy) runs `openclaw secrets audit --allow-exec --json` after
 every OpenClaw deploy and passes it to `scripts/openclaw-secrets-audit.py`.
 Any finding outside the two below fails the deploy (`fail_later`), and so
 does an audit exit other than 0 (2: an unresolved ref). What remains, both in
@@ -685,7 +685,7 @@ inputs (`scripts/bootstrap-vps.sh` header).
 4. Restore data: the vault from its mirror; the OpenClaw state, `/srv/openclaw/secret-key`,
    the identity dump and the backstage database from the newest R2 set
    (`docs/runbook.md` "Off-box backup (R2)", restoring by hand).
-5. `bash scripts/deploy.sh` as `lifekit`: the platform patch registers the
+5. `bash scripts/deploy-openclaw.sh` as `lifekit` (after `deploy.sh`): the platform patch registers the
    provider and the refs on the fresh `openclaw.json`; the dry run proves the
    gateway key opens the file before anything is written.
 6. Interactive re-issues, as before: the Codex OAuth login, the Google

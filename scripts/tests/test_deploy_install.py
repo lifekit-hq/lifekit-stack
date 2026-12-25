@@ -27,7 +27,7 @@ DEPLOY = (REPO / "scripts/deploy.sh").read_text()
 LIB = REPO / "scripts/lib"
 
 INSTALL_FROM = 'say "host components the deploy installs (no root)"'
-INSTALL_TO = "# ─── Cron declarations: every declared job matches what runs live"
+INSTALL_TO = "# ─── Docker builder cache cap + log opts"
 INSTALLED_FROM = 'say "installed host components (host fact, report-only)"'
 INSTALLED_TO = "# ─── Identity provider: host facts, report-only"
 CLOSING_FROM = (
@@ -179,7 +179,6 @@ set -euo pipefail
 source {LIB}/deploy-common.sh
 source {LIB}/deploy-state.sh
 REPO_DIR={repo}
-OPENCLAW_LAST_DEPLOYED_REF=refs/lifekit/last-deployed
 DEPLOY_COMPLETE=0
 DEPLOY_ASSERTIONS_REPORTED=0
 cd {repo}

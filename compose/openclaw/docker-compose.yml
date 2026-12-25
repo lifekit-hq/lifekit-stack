@@ -14,7 +14,7 @@
 #
 # Relative paths resolve from this directory (compose/openclaw/).
 #
-# scripts/deploy.sh drives this project through openclaw_compose
+# scripts/deploy-openclaw.sh drives this project through openclaw_compose
 # (scripts/lib/deploy-common.sh). Ad-hoc commands need the same project, file
 # and env file, or ${OPENCLAW_GATEWAY_TOKEN} and friends substitute to empty:
 #   docker compose -p openclaw --env-file /srv/lifekit-secrets/stack.env \
@@ -251,7 +251,7 @@ services:
       # The same shape as learn-mcp's. The page is the directory's only file
       # (issue 918), so the other domains/*.md pages stay read-only here; the
       # lint fails a read-write vault bind wider than the write it serves.
-      # deploy.sh creates the directory when the vault lacks it; record.py
+      # deploy-openclaw.sh and deploy-project.sh learn-mcp create the directory when the vault lacks it; record.py
       # fails until the page is moved there (docs/runbook.md "Actor data
       # contracts").
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning:/home/node/memory/domains/learning
@@ -737,7 +737,7 @@ services:
 # `openclaw-ingress` is the EXTERNAL network between the edge's Traefik and
 # the gateway, created by scripts/deploy.sh (openclaw_ingress_network_ensure).
 # `wger-gateway` is the EXTERNAL network between the gateway and wger's nginx,
-# created by scripts/deploy.sh (wger_gateway_network_ensure). Only the gateway joins it.
+# created by scripts/deploy-openclaw.sh (wger_gateway_network_ensure). Only the gateway joins it.
 networks:
   lifekit-shared:
     external: true

@@ -9,10 +9,11 @@ read-only). Its docstring is the label reference.
 
 ## Who runs it
 
-- **This repo's `deploy.sh`** runs it twice on each of its own four compose
-  projects, `compose` (the platform), `openclaw`, `identity` and `edge`.
-  `deploy-project.sh <project>` runs it the same way on wger, learn-mcp,
-  memory-mcp and reminder-bot, each in its own workflow:
+- **This repo's `deploy.sh`** runs it twice on each of its own three compose
+  projects, `compose` (the platform), `identity` and `edge`.
+  `deploy-openclaw.sh` runs it the same way on `openclaw`, and
+  `deploy-project.sh <project>` on wger, learn-mcp, memory-mcp and
+  reminder-bot, each in its own workflow:
   - Before `up`, `--static` checks the `docker compose config` declaration. A
     service with a missing or inconsistent declaration stops the deploy before
     anything changes.
@@ -147,7 +148,7 @@ that ships that piece. SKIP is never set per product.
      an empty body.
   2. **Config keys, from git.** `compose/openclaw-gateway/platform.patch.json`
      carries `logging.consoleStyle: "json"`, `diagnostics.otel` (stdout log
-     records, traces to `otel-collector`) and both plugin enables. `deploy.sh`
+     records, traces to `otel-collector`) and both plugin enables. `deploy-openclaw.sh`
      compares it with the live `openclaw.json`, applies it with
      `openclaw config patch` only when a key differs, and recreates the
      gateway only when the CLI's apply hint says the changed keys need it.

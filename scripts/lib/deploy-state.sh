@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/deploy-state.sh - how the last deploy ended
-# (issue 844). Sourced by deploy.sh.
+# (issue 844). Sourced by deploy.sh and deploy-openclaw.sh.
 #
 # A deploy ends in one of three states:
 #   ok               every assertion passed and no host installer is pending

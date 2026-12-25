@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # scripts/lib/deploy-lock.sh — the one host lock taken by every script that
-# deploys to the box or rehearses against its live state: scripts/deploy.sh
-# and scripts/deploy-project.sh (each through scripts/lib/deploy-common.sh), and
+# deploys to the box or rehearses against its live state: scripts/deploy.sh,
+# scripts/deploy-openclaw.sh and scripts/deploy-project.sh (each through scripts/lib/deploy-common.sh), and
 # scripts/rehearse-openclaw-bump.sh.
 #
 # Sourced, never executed; sourcing only defines.
