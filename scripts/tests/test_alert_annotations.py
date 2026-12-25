@@ -18,6 +18,10 @@ to an empty pinned Prometheus, so every query that reads a series returns none.
 In the other, Prometheus does not resolve, so every Prometheus query errors.
 Loki resolves in neither, so the Loki rules evaluate to Error in both.
 
+The Error evaluations also go through the notification policy and, in Grafana's
+template test, through the contact point's message as Grafana provisions it from
+the file, so the Telegram message an outage sends is read as the owner gets it.
+
 Skips when docker or either image is missing (no pull here). CI pulls both and
 names grafana in LIFEKIT_CI_TOOLS, so there it fails instead.
 """
@@ -32,15 +36,23 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
 from ci_tools import tool_missing
+from test_alert_rules import POLICIES, deliveries
 
 yaml = pytest.importorskip("yaml")
 
 REPO = Path(__file__).resolve().parents[2]
 PROVISIONING = REPO / "compose/observability/grafana/provisioning"
+CONTACT_POINTS = PROVISIONING / "alerting/contact-points.yml.tmpl"
+# Telegram's sendMessage takes at most 4096 characters, and Grafana 11.2's
+# Telegram integration cuts a longer message at 4096 runes, through an HTML tag
+# if one is open there. Counted on the HTML in UTF-16 units, the message is
+# under both.
+TELEGRAM_LIMIT = 4096
 SERVICES = yaml.safe_load((REPO / "compose/docker-compose.yml").read_text())["services"]
 GRAFANA_IMAGE = SERVICES["grafana"]["image"]
 PROMETHEUS_IMAGE = SERVICES["prometheus"]["image"]
@@ -99,6 +111,14 @@ def grafana():
         # The image runs Prometheus as nobody; a temporary directory is 0700.
         Path(tmp).chmod(0o755)
         (Path(tmp) / "prometheus.yml").chmod(0o644)
+        # The contact point as scripts/deploy.sh renders it, with a stand-in chat.
+        alerting = Path(tmp) / "alerting"
+        alerting.mkdir(mode=0o755)
+        rendered = alerting / "contact-points.yml"
+        rendered.write_text(
+            CONTACT_POINTS.read_text().replace("__TELEGRAM_CHAT_ID__", "1000001")
+        )
+        rendered.chmod(0o644)
         try:
             for network in networks.values():
                 docker("network", "create", network)
@@ -114,7 +134,9 @@ def grafana():
                     "run", "-d", "--network", network, "-p", "127.0.0.1::3000",
                     "-e", "GF_AUTH_ANONYMOUS_ENABLED=true",
                     "-e", "GF_AUTH_ANONYMOUS_ORG_ROLE=Admin",
+                    "-e", "TELEGRAM_BOT_TOKEN=stand-in",
                     "-v", f"{PROVISIONING / 'datasources'}:/etc/grafana/provisioning/datasources:ro",
+                    "-v", f"{alerting}:/etc/grafana/provisioning/alerting:ro",
                     GRAFANA_IMAGE,
                 ))  # fmt: skip
                 grafanas[name] = containers[-1]
@@ -198,3 +220,120 @@ def test_summary_and_description_render_without_a_series(
             if template.strip() and not text.strip():
                 left.append("nothing")
             assert not left, f"{key}: {text}"
+
+
+def provisioned_message(base: str) -> str:
+    """The Telegram contact point's message template as Grafana provisioned it
+    from the file. Provisioning expands $NAME in its settings from the
+    environment, so a template variable in the file arrives empty."""
+    for _ in range(60):
+        points = request(f"{base}/api/v1/provisioning/contact-points")
+        messages = [p["settings"]["message"] for p in points if p["type"] == "telegram"]
+        if messages:
+            (message,) = messages
+            return message
+        time.sleep(0.5)
+    pytest.fail(f"no Telegram contact point provisioned: {points}")
+
+
+def telegram_message(base: str, alerts: list[dict]) -> str:
+    """The contact point's Telegram message for one notification group, from
+    Grafana's template test, which runs the notifier's template engine."""
+    result = request(
+        f"{base}/api/alertmanager/grafana/config/api/v1/templates/test",
+        {
+            "name": "message",
+            "template": '{{ define "message" }}'
+            + provisioned_message(base)
+            + "{{ end }}",
+            "alerts": alerts,
+        },
+    )
+    assert not result.get("errors"), result
+    (text,) = [r["text"] for r in result["results"]]
+    return text
+
+
+class TelegramHTML(HTMLParser):
+    """The text Telegram shows for a message sent with parse_mode HTML. Telegram
+    refuses a message with a tag left open or closed out of order."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.open: list[str] = []
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        self.open.append(tag)
+
+    def handle_endtag(self, tag):
+        assert self.open and self.open.pop() == tag, f"</{tag}> closes nothing"
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+
+def shown(message: str) -> str:
+    parser = TelegramHTML()
+    parser.feed(message)
+    parser.close()
+    assert not parser.open, f"left open: {parser.open}"
+    return "".join(parser.text)
+
+
+def test_an_unanswering_datasource_pages_its_rules_and_error_within_telegrams_limit(
+    grafana,
+):
+    # Intent (the over-long DatasourceError message): when Prometheus or Loki
+    # stops answering, the owner gets a Telegram message within Telegram's 4096
+    # characters that names the rules that could not evaluate and the query
+    # error Grafana recorded.
+    base, folder = grafana["no-prometheus"]
+    # The policy as scripts/render-heartbeat.sh renders it with the heartbeat off.
+    (root,) = yaml.safe_load(POLICIES.read_text().replace("__HEARTBEAT_ROUTES__", ""))[
+        "policies"
+    ]
+    groups: dict[tuple, list[dict]] = {}
+    for group, rule in RULES:
+        for alert in preview(base, folder, group, rule):
+            if alert["labels"]["alertname"] != "DatasourceError":
+                continue
+            for route in deliveries(root, alert["labels"], {}):
+                if route["mute"]:
+                    continue
+                # Two routes with the same settings share a key here, which can
+                # only make a group larger than Grafana's.
+                key = (
+                    route["receiver"],
+                    route["repeat_interval"],
+                    *(alert["labels"].get(label, "") for label in route["group_by"]),
+                )
+                groups.setdefault(key, []).append(alert)
+    paged = {
+        a["labels"]["datasource_uid"] for alerts in groups.values() for a in alerts
+    }
+    assert paged == {"prometheus", "loki"}
+    for alerts in groups.values():
+        firing = telegram_message(base, alerts)
+        # Resolved: Grafana reads an alert whose end has passed as resolved.
+        resolved = telegram_message(
+            base, [{**a, "endsAt": a["startsAt"]} for a in alerts]
+        )
+        for message in (firing, resolved):
+            units = len(message.encode("utf-16-le")) // 2
+            assert units <= TELEGRAM_LIMIT, f"{units} UTF-16 units:\n{message}"
+            shown(message)
+        text = shown(firing)
+        missing = [
+            a["labels"]["rulename"]
+            for a in alerts
+            if a["labels"]["rulename"] not in text
+        ]
+        assert not missing, text
+        for datasource in {a["labels"]["datasource_uid"] for a in alerts}:
+            errors = [
+                a["annotations"]["Error"]
+                for a in alerts
+                if a["labels"]["datasource_uid"] == datasource
+            ]
+            assert any(error in text for error in errors), (datasource, text)

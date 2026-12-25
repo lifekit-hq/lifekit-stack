@@ -20,7 +20,12 @@ muteTimes:
 policies:
   - orgId: 1
     receiver: telegram-lifekit
-    group_by: ['alertname']
+    # When a query errors on a rule with execErrState Error, Grafana renames
+    # its alert DatasourceError and labels it with the failed datasource_uid,
+    # so each datasource that stops answering is one message, with its own
+    # query error (contact-points.yml.tmpl). No other alert carries the label,
+    # so their groups stay one per rule.
+    group_by: ['alertname', 'datasource_uid']
     group_wait: 30s
     group_interval: 5m
     repeat_interval: 4h
