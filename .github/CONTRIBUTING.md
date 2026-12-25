@@ -4,7 +4,7 @@ Thanks for thinking about contributing. This project is small, opinionated, and 
 
 ## Scope
 
-`lifekit-stack` is a deployment template for a personal-AI stack consisting of [OpenClaw](https://openclaw.ai/) + [lifekit](https://github.com/lifekit-hq/lifekit) + workspace skills, deployable to a Hetzner-style VPS via Docker Compose. That's it.
+`lifekit-stack` is a reference deployment of a personal-AI stack consisting of [OpenClaw](https://openclaw.ai/) + lifekit (archived) + workspace skills, deployable to a Hetzner-style VPS via Docker Compose. That's it.
 
 **In scope:**
 - Bug fixes in the bootstrap script, compose extras and deploy scripts.
