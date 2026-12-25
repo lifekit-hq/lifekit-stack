@@ -57,11 +57,17 @@
 #              every process's open files — a partial view is not proof that
 #              nothing holds an entry.
 #
+# Run from the installed copy, every mode but --sweep runs the repository copy
+# at SWEEP_REPO_COPY instead, so --check compares the installed copy with the
+# repository content, not with itself. It exits 2 when that copy is missing.
+#
 # Env overrides (mainly for testing — point these at temp paths to dry-run
 # without touching the real host):
 #   TMPFILES_DROPIN        drop-in path (default /etc/tmpfiles.d/lifekit-tmp-scratch.conf)
 #   SWEEP_UNIT_DIR         where the sweep units go (default /etc/systemd/system)
 #   SWEEP_BIN              where the sweep copy goes (default /usr/local/bin/lifekit-tmp-scratch-sweep.sh)
+#   SWEEP_REPO_COPY        the repository copy the installed copy hands its other
+#                          modes to (default /srv/lifekit-stack/scripts/tmp-scratch-policy.sh)
 #   SCRATCH_ROOT           the directory checked and swept (default /tmp)
 #   PROC_ROOT              process table the sweep reads (default /proc)
 #   TMP_SCRATCH_AGE_DAYS   sweep backstop age (default below)
@@ -82,6 +88,8 @@ PROC_ROOT="${PROC_ROOT:-/proc}"
 AGE_DAYS="${TMP_SCRATCH_AGE_DAYS:-${DEFAULT_AGE_DAYS}}"
 SWEEP_UNIT=lifekit-tmp-scratch-sweep
 SWEEP_BIN="${SWEEP_BIN:-/usr/local/bin/lifekit-tmp-scratch-sweep.sh}"
+# bootstrap-vps.sh clones the repository here and deploy.sh keeps it at main.
+SWEEP_REPO_COPY="${SWEEP_REPO_COPY:-/srv/lifekit-stack/scripts/tmp-scratch-policy.sh}"
 SELF="$(realpath "${BASH_SOURCE[0]}")"
 UNDETERMINED=2
 
@@ -224,6 +232,18 @@ sweep() {
   done < <(find "${root}" -mindepth 1 -maxdepth 1 -print0)
   rm -f "${held}" "${inodes}"
 }
+
+# The installed copy is this script byte for byte, so its own --check and
+# install would compare it with itself and read "matches" after any drift.
+if [[ "${1:-}" != --sweep && "${SELF}" == "$(realpath -m "${SWEEP_BIN}")" ]]; then
+  if [[ ! -f "${SWEEP_REPO_COPY}" || "$(realpath "${SWEEP_REPO_COPY}")" == "${SELF}" ]]; then
+    echo "${SELF} is the installed copy and cannot compare with itself;" \
+      "no repository copy at ${SWEEP_REPO_COPY} (set SWEEP_REPO_COPY)" >&2
+    exit "${UNDETERMINED}"
+  fi
+  echo "${SELF} is the installed copy; running the repository copy ${SWEEP_REPO_COPY}"
+  exec bash "${SWEEP_REPO_COPY}" "$@"
+fi
 
 case "${1:-}" in
   --check)

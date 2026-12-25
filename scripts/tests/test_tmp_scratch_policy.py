@@ -146,6 +146,7 @@ def converged(tmp_path):
         "TMPFILES_DROPIN": str(tmp_path / "tmpfiles.d/lifekit-tmp-scratch.conf"),
         "SWEEP_UNIT_DIR": str(tmp_path / "systemd"),
         "SWEEP_BIN": str(tmp_path / "bin-root/lifekit-tmp-scratch-sweep.sh"),
+        "SWEEP_REPO_COPY": str(SCRIPT),
     }
     applied = run(env={**env, "SCRATCH_ROOT": str(REPO)})
     assert applied.returncode == 0, applied.stderr
@@ -232,3 +233,67 @@ def test_apply_installs_a_runnable_sweep_copy_that_check_tracks(converged, tmp_p
 
     assert run(env=env).returncode == 0
     assert run("--check", env=env).returncode == 0
+
+
+def run_installed(env, *args):
+    return subprocess.run(
+        [env["SWEEP_BIN"], *args],
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+# The bug: the installed copy's own --check compared the file with itself, so it
+# read "matches" after the installed copy had drifted from the repository.
+def test_installed_copy_check_reports_drift_from_the_repository_copy(converged):
+    env = {**converged, "SCRATCH_ROOT": str(REPO)}
+    sweep_bin = Path(converged["SWEEP_BIN"])
+    with sweep_bin.open("a") as f:
+        f.write("# a line the repository copy does not have\n")
+
+    result = run_installed(env, "--check")
+
+    assert result.returncode == 1, result.stdout
+    assert (
+        f"  {sweep_bin}: present but does not match the repository content"
+        in result.stdout
+    )
+
+
+def test_installed_copy_without_a_repository_copy_cannot_check_but_still_sweeps(
+    converged, tmp_path
+):
+    missing = str(tmp_path / "no-checkout" / "tmp-scratch-policy.sh")
+    scratch = tmp_path / "scratch"
+    (scratch / "abandoned").mkdir(parents=True)
+    env = {
+        **converged,
+        "SWEEP_REPO_COPY": missing,
+        "SCRATCH_ROOT": str(scratch),
+        "PROC_ROOT": str(tmp_path / "no-processes"),
+        "TMP_SCRATCH_AGE_DAYS": "0",
+    }
+    (tmp_path / "no-processes").mkdir()
+
+    check = run_installed(env, "--check")
+    swept = run_installed(env, "--sweep")
+
+    assert check.returncode == 2, check.stdout
+    assert f"no repository copy at {missing}" in check.stderr
+    assert "matches" not in check.stdout
+    assert swept.returncode == 0, swept.stderr
+    assert not (scratch / "abandoned").exists()
+
+
+def test_install_run_from_the_installed_copy_writes_the_repository_copy(converged):
+    env = {**converged, "SCRATCH_ROOT": str(REPO)}
+    sweep_bin = Path(converged["SWEEP_BIN"])
+    with sweep_bin.open("a") as f:
+        f.write("# a line the repository copy does not have\n")
+
+    result = run_installed(env)
+
+    assert result.returncode == 0, result.stderr
+    assert sweep_bin.read_bytes() == SCRIPT.read_bytes()

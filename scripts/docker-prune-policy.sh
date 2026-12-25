@@ -69,12 +69,18 @@
 #              docker-group user; the timer runs it). Exits non-zero when
 #              any prune fails or is refused, after attempting the rest.
 #
+# Run from the installed copy, every mode but --prune runs the repository copy
+# at PRUNE_REPO_COPY instead, so --check compares the installed copy with the
+# repository content, not with itself. It exits 2 when that copy is missing.
+#
 # Nothing here touches /etc/docker/daemon.json or restarts dockerd.
 #
 # Env overrides (mainly for testing — point these at temp paths to dry-run
 # without touching the real host):
 #   PRUNE_UNIT_DIR      where the units go (default /etc/systemd/system)
 #   PRUNE_BIN           where the prune copy goes (default /usr/local/bin/lifekit-docker-prune.sh)
+#   PRUNE_REPO_COPY     the repository copy the installed copy hands its other
+#                       modes to (default /srv/lifekit-stack/scripts/docker-prune-policy.sh)
 #   DOCKER_PRUNE_UNTIL  age floor passed as the `until` filter (default below)
 #   DOCKER_PRUNE_CACHE_CAP  build-cache ceiling of the second builder pass, in bytes (default 25000000000)
 
@@ -86,6 +92,8 @@ DEFAULT_UNTIL=336h
 
 PRUNE_UNIT_DIR="${PRUNE_UNIT_DIR:-/etc/systemd/system}"
 PRUNE_BIN="${PRUNE_BIN:-/usr/local/bin/lifekit-docker-prune.sh}"
+# bootstrap-vps.sh clones the repository here and deploy.sh keeps it at main.
+PRUNE_REPO_COPY="${PRUNE_REPO_COPY:-/srv/lifekit-stack/scripts/docker-prune-policy.sh}"
 PRUNE_UNTIL="${DOCKER_PRUNE_UNTIL:-${DEFAULT_UNTIL}}"
 # Build-cache ceiling for the nightly prune. dockerd counts only the cache
 # records no image shares (measured: 24.66 GB private under a 25 GB cap while
@@ -238,6 +246,18 @@ prune() {
   run_prune volume -f || failed=1
   return "${failed}"
 }
+
+# The installed copy is this script byte for byte, so its own --check and
+# install would compare it with itself and read "matches" after any drift.
+if [[ "${1:-}" != --prune && "${SELF}" == "$(realpath -m "${PRUNE_BIN}")" ]]; then
+  if [[ ! -f "${PRUNE_REPO_COPY}" || "$(realpath "${PRUNE_REPO_COPY}")" == "${SELF}" ]]; then
+    echo "${SELF} is the installed copy and cannot compare with itself;" \
+      "no repository copy at ${PRUNE_REPO_COPY} (set PRUNE_REPO_COPY)" >&2
+    exit 2
+  fi
+  echo "${SELF} is the installed copy; running the repository copy ${PRUNE_REPO_COPY}"
+  exec bash "${PRUNE_REPO_COPY}" "$@"
+fi
 
 case "${1:-}" in
   --check)
