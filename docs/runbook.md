@@ -5002,8 +5002,8 @@ always on `workflow_dispatch` or a manual `bash scripts/deploy.sh`
 
 ## Deploy host lock
 
-`scripts/deploy.sh` and `scripts/rehearse-openclaw-bump.sh` never run on the box
-at the same time. Each takes one host lock before it starts its work:
+`scripts/deploy.sh`, `scripts/deploy-project.sh` and `scripts/rehearse-openclaw-bump.sh`
+never run on the box at the same time. Each takes one host lock before it starts its work:
 `/var/lib/lifekit/deploy.lock` (`flock`, `scripts/lib/deploy-lock.sh`), held
 until the script exits. While one holds it, the other waits and logs
 `deploy lock: waiting up to 3600s for ..., held by <script> pid <pid> (run <id>) since <time>`.
@@ -5046,8 +5046,7 @@ workflow, so a failure turns only that project's run red and never the platform'
   <project>`). Every project also redeploys when `deploy_common_files` change.
   learn-mcp lists `skills/learning-record` and `compose/mcp-gate`, memory-mcp
   lists `compose/mcp-gate`, reminder-bot lists `scripts/reminder-bot` (a PIN
-  bump deploys it). memory-mcp has a `deploys` entry but no budget row, so it is
-  not in `projects` yet.
+  bump deploys it).
 - `.github/workflows/deploy-<project>.yml` is a thin caller of the reusable
   `deploy-project.yml`, one concurrency group per project (`deploy-<project>`).
   After CI passes on `main`, a GitHub-hosted job runs
