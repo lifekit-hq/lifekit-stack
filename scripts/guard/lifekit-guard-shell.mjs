@@ -682,21 +682,44 @@ export function scratchKeys(assignments, ctx) {
 const WSL_ARG = new Set(['-d', '--distribution', '-u', '--user', '--cd', '--distribution-id', '--shell-type']);
 const WSL_LIST = new Set(['-l', '--list', '-v', '--verbose', '-q', '--quiet', '--all', '--running', '-o', '--online', '--version', '--status', '-h', '--help']);
 const WSL_SHELL_SYNTAX = /[$`;&|<>()\n]/;
-export function judgeWsl(args, v, viaXargs) {
+
+// The other names that run a command in the same WSL, read from microsoft/WSL (WslClient::Main) and
+// microsoft/WSL-DistroLauncher. Windows finds a program by its name in any letter case, and the WSL client
+// lowercases its own name, so WSL.exe and Wsl are wsl.exe. wslg.exe is the same client with wsl.exe's -d,
+// -u, --cd, --shell-type and --; it refuses -e and the listing flags before anything runs, so wsl.exe's
+// reading holds for it. System32's bash.exe is that client too: it runs bash -c "/bin/bash <its words>", so
+// WSL's shell reads every word; a bash found on PATH is Git Bash's own. A distro launcher runs the words
+// after `run` or `-c` in the default shell; every other use opens a shell, installs or sets the default
+// user. A launcher with a name outside DISTRO_LAUNCHER walks past; a distribution in WSL's newer .wsl
+// format has none.
+const DISTRO_LAUNCHER = /^(?:ubuntu(?:\d{4}|preview)?|debian|kali|opensuse(?:[-_.].*)?|sles(?:[-_.].*)?|oraclelinux.*|almalinux.*|fedoraremix|pengwin.*)$/;
+const SYSTEM32_BASH = /(?:^|[\\/])(?:system32|sysnative)[\\/]+bash(?:\.exe)?$/i;
+export function wslEntry(text) {
+  const name = base(text).toLowerCase();
+  if (name === 'wsl' || name === 'wslg') return { name: `${name}.exe`, kind: 'wsl' };
+  if (name === 'bash') return SYSTEM32_BASH.test(text) ? { name: "System32's bash.exe", kind: 'bash' } : null;
+  return DISTRO_LAUNCHER.test(name) ? { name: `${name}.exe`, kind: 'launcher' } : null;
+}
+
+export function judgeWsl(entry, args, v, viaXargs) {
   const texts = args.map((a) => a.text);
-  if (!viaXargs && texts.length && texts.every((t) => WSL_LIST.has(t))) return;
   let i = 0; let shell = true;
-  while (i < texts.length && texts[i].startsWith('-')) {
-    if (texts[i] === '-e' || texts[i] === '--exec' || (texts[i] === '--shell-type' && texts[i + 1] === 'none')) shell = false;
-    i += WSL_ARG.has(texts[i]) ? 2 : 1;
-  }
+  if (entry.kind === 'wsl') {
+    if (!viaXargs && texts.length && texts.every((t) => WSL_LIST.has(t))) return;
+    while (i < texts.length && texts[i].startsWith('-')) {
+      if (texts[i] === '-e' || texts[i] === '--exec' || (texts[i] === '--shell-type' && texts[i + 1] === 'none')) shell = false;
+      i += WSL_ARG.has(texts[i]) ? 2 : 1;
+    }
+  } else if (entry.kind === 'launcher') i = ['run', '-c'].includes(texts[0]) ? 1 : texts.length;
   const own = args.slice(i);
-  if (!own.length || base(own[0].text) !== 'crew-wsl' || /\$|`/.test(own[0].text)) {
-    v.add("wsl.exe runs a command in WSL, where the captain's own gh, git and npm logins are reachable; go through crew-wsl");
+  // A launcher joins its words with spaces and drops their quotes, so a space in the program's own word has
+  // its shell run another program first (run 'gh api user /x/crew-wsl').
+  if (!own.length || base(own[0].text) !== 'crew-wsl' || /\$|`/.test(own[0].text) || (entry.kind === 'launcher' && /\s/.test(own[0].text))) {
+    v.add(`${entry.name} runs a command in WSL, where the captain's own gh, git and npm logins are reachable; go through crew-wsl`);
   } else if (viaXargs || own.some((a) => a.dynamic)) {
-    v.add('wsl.exe hands crew-wsl a value the calling shell fills in first ($(...), backticks, a variable or xargs), which can carry a login into WSL; write each word out');
+    v.add(`${entry.name} hands crew-wsl a value the calling shell fills in first ($(...), backticks, a variable or xargs), which can carry a login into WSL; write each word out`);
   } else if (shell && own.some((a) => WSL_SHELL_SYNTAX.test(a.text))) {
-    v.add("wsl.exe without -e has WSL's default shell read crew-wsl's words first, where $(...) runs with the captain's logins and ; or | runs past crew-wsl; call it with -e");
+    v.add(`${entry.kind === 'wsl' ? `${entry.name} without -e` : entry.name} has WSL's default shell read crew-wsl's words first, where $(...) runs with the captain's logins and ; or | runs past crew-wsl; call it with wsl.exe -e`);
   }
 }
 
