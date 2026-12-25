@@ -25,7 +25,8 @@
 #               this checkout, the service is enabled and active, and no running
 #               crew container exceeds the limits; 1 otherwise. deploy.sh runs
 #               it after `up` as a report-only line.
-#   --uninstall stop and disable the service, remove the unit and the copy
+#   --uninstall stop and disable the service, remove the unit, the copy and the
+#               install stamp
 #               (root). Idempotent. Containers already limited keep their
 #               limits until they are recreated; new ones start unlimited.
 #
@@ -33,6 +34,7 @@
 #   CREW_LIMITS_UNIT_DIR  where the unit goes (default /etc/systemd/system)
 #   CREW_LIMITS_BIN       where the limiter copy goes (default /usr/local/lib/lifekit-crew-limits/crew_limits.py)
 #   CREW_LIMITS_LIST      the deployed-project list the service reads (default: this checkout's scripts/lib/deployed-projects.json)
+#   LIFEKIT_INSTALLED_DIR where the install stamp goes (scripts/lib/install-stamp.sh)
 
 set -euo pipefail
 
@@ -125,11 +127,13 @@ install_all() {
     systemctl start "${SERVICE}.service"
   fi
   say "${SERVICE}.service enabled and running"
+  # Record the installed commit (issue 689; the release gauge reads it).
+  bash "${SELF_DIR}/../lib/install-stamp.sh" crew-limits
 }
 
 uninstall_all() {
   systemctl disable --now "${SERVICE}.service" 2>/dev/null || true
-  rm -f "${UNIT}" "${BIN}"
+  rm -f "${UNIT}" "${BIN}" "${LIFEKIT_INSTALLED_DIR:-${INSTALL_ROOT:-}/var/lib/lifekit/installed}/crew-limits"
   rmdir "$(dirname "${BIN}")" 2>/dev/null || true
   systemctl daemon-reload
   say "${SERVICE}.service removed"

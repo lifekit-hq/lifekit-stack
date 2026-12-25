@@ -77,22 +77,26 @@ def test_an_unlabelled_container_and_an_unlisted_project_are_crew():
 
 
 def test_an_unlimited_container_gets_every_limit():
-    cpu, memory = crew.plan(container())
-    assert cpu == ["--cpu-shares", "126", "--cpus", "4"]
-    assert memory == ["--memory", str(3 * GIB), "--memory-swap", str(4 * GIB)]
+    assert crew.plan(container()) == [
+        ["--cpu-shares", "126"],
+        ["--cpus", "4"],
+        ["--memory", str(3 * GIB), "--memory-swap", str(4 * GIB)],
+    ]
 
 
 def test_a_lower_limit_is_kept_and_a_higher_one_is_cut():
     info = container(
         CpuShares=50, NanoCpus=2 * 10**9, Memory=512 * 1024**2, MemorySwap=1024**3
     )
-    assert crew.plan(info) == ([], [])
+    assert crew.plan(info) == []
     info = container(
         CpuShares=1024, NanoCpus=16 * 10**9, Memory=8 * GIB, MemorySwap=16 * GIB
     )
-    cpu, memory = crew.plan(info)
-    assert cpu == ["--cpu-shares", "126", "--cpus", "4"]
-    assert memory == ["--memory", str(3 * GIB), "--memory-swap", str(4 * GIB)]
+    assert crew.plan(info) == [
+        ["--cpu-shares", "126"],
+        ["--cpus", "4"],
+        ["--memory", str(3 * GIB), "--memory-swap", str(4 * GIB)],
+    ]
 
 
 def test_a_container_with_no_swap_gets_no_swap():
@@ -102,28 +106,45 @@ def test_a_container_with_no_swap_gets_no_swap():
         CpuShares=100,
         NanoCpus=4 * 10**9,
     )
-    assert crew.plan(info) == ([], [])
+    assert crew.plan(info) == []
 
 
 def test_unlimited_swap_under_a_memory_limit_is_cut_to_one_gib():
     info = container(Memory=2 * GIB, MemorySwap=-1, CpuShares=100, NanoCpus=4 * 10**9)
-    assert crew.plan(info) == (
-        [],
-        ["--memory", str(2 * GIB), "--memory-swap", str(3 * GIB)],
-    )
+    assert crew.plan(info) == [
+        ["--memory", str(2 * GIB), "--memory-swap", str(3 * GIB)]
+    ]
 
 
-def test_a_cpu_quota_container_is_cut_by_quota_never_with_cpus():
-    info = container(CpuQuota=800_000, CpuPeriod=100_000, CpuShares=100)
-    assert crew.plan(info)[0] == ["--cpu-quota", "400000"]
-    info = container(CpuQuota=200_000, CpuPeriod=100_000, CpuShares=100)
-    assert crew.plan(info)[0] == []
+@pytest.mark.parametrize(
+    ("host", "cut"),
+    [
+        # both set, over 4 periods
+        ({"CpuQuota": 800_000, "CpuPeriod": 100_000}, ["--cpu-quota", "400000"]),
+        # `docker run --cpu-quota 800000`: the period reads 0, the kernel's 100 ms applies
+        ({"CpuQuota": 800_000}, ["--cpu-quota", "400000"]),
+        # `docker run --cpu-period 50000`: no quota yet, so none is as good as 4 periods
+        ({"CpuPeriod": 50_000}, ["--cpu-quota", "200000"]),
+        ({"CpuQuota": 200_000, "CpuPeriod": 100_000}, None),
+        ({"CpuQuota": 200_000}, None),
+    ],
+)
+def test_a_cpu_quota_or_period_container_is_cut_by_quota_never_with_cpus(host, cut):
+    calls = crew.plan(container(CpuShares=100, Memory=GIB, MemorySwap=2 * GIB, **host))
+    assert calls == ([cut] if cut else [])
+
+
+def test_a_refused_processor_cap_does_not_drop_the_weight():
+    # the weight is its own call, so dockerd refusing --cpus cannot take it along
+    calls = crew.plan(container(CpuQuota=800_000))
+    assert ["--cpu-shares", "126"] in calls
+    assert all("--cpus" not in call for call in calls)
 
 
 def test_a_running_container_over_the_memory_cap_keeps_its_memory_limit():
     # Writing a limit below usage makes the kernel kill the container.
-    cpu, memory = crew.plan(container(), usage=4 * GIB)
-    assert cpu and memory == []
+    calls = crew.plan(container(), usage=4 * GIB)
+    assert calls and all("--memory" not in call for call in calls)
 
 
 # ── the deployed-project list ────────────────────────────────────────────────
@@ -149,30 +170,6 @@ def test_memory_mcp_is_deployed_and_never_crew():
         [],
         [],
     )  # the limits would apply to crew
-
-
-@pytest.mark.parametrize(
-    "deploys",
-    [
-        {"memory-mcp": {"workflow": "x"}},
-        ["memory-mcp"],
-        [{"project": "memory-mcp"}],
-        [{"name": "memory-mcp"}],
-    ],
-)
-def test_a_project_the_deploys_object_names_is_deployed(tmp_path, deploys):
-    lib = tmp_path / "scripts" / "lib"
-    lib.mkdir(parents=True)
-    (lib / "deployed_projects.py").write_text(
-        (REPO / "scripts/lib/deployed_projects.py").read_text()
-    )
-    (lib / "deployed-projects.json").write_text(
-        json.dumps({"projects": [{"project": "compose"}], "deploys": deploys})
-    )
-    assert crew.load_projects(lib / "deployed-projects.json") == {
-        "compose",
-        "memory-mcp",
-    }
 
 
 def test_an_empty_list_is_refused(tmp_path):
@@ -201,8 +198,9 @@ def fake_docker(tmp_path):
         f'case "$1" in\n'
         f'  inspect) [ -f "{state}/$2.json" ] && cat "{state}/$2.json" || exit 1 ;;\n'
         f'  update) echo "$@" >> "{log}"; [ -z "$DOCKER_REFUSE" ] || {{ echo refused >&2; exit 1; }} ;;\n'
-        f'  ps) ls "{state}" | sed s/.json// ;;\n'
-        f'  stats) echo "100MiB / 15.6GiB" ;;\n'
+        f'  ps) if [ -n "$LIST_ONLY" ]; then echo "$LIST_ONLY"; else ls "{state}" | sed s/.json//; fi ;;\n'
+        f'  events) echo events >> "{log}.order"; cat "{state}/.events" 2>/dev/null ;;\n'
+        f'  stats) echo stats >> "{log}.order"; echo "100MiB / 15.6GiB" ;;\n'
         "esac\n"
     )
     (bin_dir / "docker").chmod(0o755)
@@ -213,6 +211,15 @@ def fake_docker(tmp_path):
         @staticmethod
         def add(name, info):
             (state / f"{name}.json").write_text(json.dumps([info]))
+
+        @staticmethod
+        def start_event(name):
+            with (state / ".events").open("a") as events:
+                events.write(f"{name}\n")
+
+        @staticmethod
+        def order():
+            return Path(f"{log}.order").read_text().splitlines()
 
         @staticmethod
         def updates():
@@ -245,17 +252,51 @@ def test_sweep_limits_crew_and_leaves_a_service_alone(fake_docker):
     result = run_limiter(fake_docker, "sweep")
     assert result.returncode == 0, result.stderr
     assert fake_docker.updates() == [
-        "update --cpu-shares 126 --cpus 4 crew",
+        "update --cpu-shares 126 crew",
+        "update --cpus 4 crew",
         f"update --memory {3 * GIB} --memory-swap {4 * GIB} crew",
     ]
 
 
-def test_a_refused_update_fails_the_sweep_and_still_tries_the_memory_limit(fake_docker):
+def test_a_container_that_starts_during_the_sweep_is_limited(fake_docker):
+    # `ps` lists only the container the sweep sees; "late" started after the
+    # events subscription, so only the event stream names it.
+    fake_docker.add("early", container(name="early"))
+    fake_docker.start_event("early")
+    fake_docker.add("late", container(name="late"))
+    fake_docker.start_event("late")
+    result = run_limiter(fake_docker, "watch", LIST_ONLY="early")
+    assert result.returncode == 1  # the stream ended, which systemd restarts
+    limited = {u.rsplit(" ", 1)[1] for u in fake_docker.updates()}
+    assert limited == {"early", "late"}
+    # the subscription is opened before the sweep reads the first container
+    assert fake_docker.order()[0] == "events"
+
+
+def test_a_container_seen_by_the_sweep_and_the_stream_is_updated_once(fake_docker):
+    fake_docker.add(
+        "early",
+        container(
+            name="early",
+            CpuShares=126,
+            NanoCpus=4 * 10**9,
+            Memory=3 * GIB,
+            MemorySwap=4 * GIB,
+        ),
+    )
+    fake_docker.start_event("early")
+    run_limiter(fake_docker, "watch")
+    assert fake_docker.updates() == []
+
+
+def test_a_refused_update_fails_the_sweep_and_still_tries_every_other_limit(
+    fake_docker,
+):
     fake_docker.add("crew", container())
     result = run_limiter(fake_docker, "sweep", DOCKER_REFUSE="1")
     assert result.returncode == 1
     assert "refused" in result.stdout
-    assert len(fake_docker.updates()) == 2
+    assert len(fake_docker.updates()) == 3
 
 
 def test_an_unreadable_list_limits_nothing(fake_docker, tmp_path):
@@ -322,6 +363,7 @@ def host(tmp_path, fake_docker):
         "PATH": fake_docker.path,
         "CREW_LIMITS_UNIT_DIR": str(tmp_path / "units"),
         "CREW_LIMITS_BIN": str(tmp_path / "lib" / "crew_limits.py"),
+        "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
     }
 
     def run(*args):
@@ -334,6 +376,7 @@ def host(tmp_path, fake_docker):
         )
 
     run.tmp = tmp_path
+    run.stamp = tmp_path / "installed" / "crew-limits"
     run.units = tmp_path / "units"
     run.bin = tmp_path / "lib" / "crew_limits.py"
     run.calls = lambda: (tmp_path / "systemctl.log").read_text().splitlines()
@@ -349,6 +392,16 @@ def test_install_writes_the_copy_and_a_unit_that_reads_the_checkout_list(host):
     assert f"ExecStart=/usr/bin/python3 -B {host.bin} watch --list {LIST}" in unit
     assert "Restart=always" in unit
     assert "systemctl restart lifekit-crew-limits.service" in host.calls()
+
+
+def test_install_stamps_the_component_and_check_and_uninstall_do_not(host):
+    host("--check")
+    assert not host.stamp.exists()
+    assert host().returncode == 0
+    assert '"commit"' in host.stamp.read_text()
+    host("--check")
+    host("--uninstall")
+    assert not host.stamp.exists()
 
 
 def test_a_second_install_changes_nothing_and_restarts_nothing(host):

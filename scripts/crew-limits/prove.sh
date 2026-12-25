@@ -68,6 +68,15 @@ trap cleanup EXIT
 
 docker pull --quiet "${IMAGE}" >/dev/null
 
+# runc 1.3.2 and later convert --cpu-shares 126 to cgroup v2 weight 20; an older
+# runc reads it as 5. Say so, rather than blame the limiter for the runtime.
+start ref --cpu-shares 126
+if [[ "$(weight ref)" != 20 ]]; then
+  echo "this runc reads --cpu-shares 126 as cpu.weight $(weight ref), not 20; the conversion is runc's, so the weight checks fail here"
+  FAILED=1
+fi
+docker rm -f "${PREFIX}-ref" >/dev/null
+
 if [[ "${SYSTEMD}" == 1 ]]; then
   say "install"
   ${SUDO} bash "${HERE}/install-crew-limits.sh"
@@ -90,6 +99,8 @@ start lower --memory 512m --cpus 2 --cpu-shares 50
 start service --label "${LABEL_PROJECT}=${PROJECT}" --label "${LABEL_ONEOFF}=False"
 start noswap --memory 512m --memory-swap 512m
 start oneoff --label "${LABEL_PROJECT}=${PROJECT}" --label "${LABEL_ONEOFF}=True"
+start high --memory 6g --cpu-shares 1024
+start quota --cpu-quota 800000
 start crew
 settle crew
 
@@ -103,6 +114,12 @@ done
 expect "service (listed project, not one-off) memory" "$(field service '{{.HostConfig.Memory}}')" 0
 expect "service nano cpus" "$(field service '{{.HostConfig.NanoCpus}}')" 0
 expect "service cpu weight" "$(weight service)" 100
+expect "higher memory cut to the cap" "$(field high '{{.HostConfig.Memory}}')" "$((3 * GIB))"
+expect "higher swap cut to 1 GiB above the cap" "$(field high '{{.HostConfig.MemorySwap}}')" "$((4 * GIB))"
+expect "higher shares cut: cpu weight" "$(weight high)" 20
+expect "quota alone cut to 4 periods" "$(field quota '{{.HostConfig.CpuQuota}}')" 400000
+expect "quota alone: no --cpus conflict" "$(field quota '{{.HostConfig.NanoCpus}}')" 0
+expect "quota alone still gets the weight" "$(weight quota)" 20
 expect "lower memory kept" "$(field lower '{{.HostConfig.Memory}}')" 536870912
 expect "lower cpus kept" "$(field lower '{{.HostConfig.NanoCpus}}')" 2000000000
 expect "lower shares kept" "$(field lower '{{.HostConfig.CpuShares}}')" 50

@@ -414,6 +414,10 @@ def full_deploy(
         fake / "scripts/mcp-relay/install-mcp-relay.sh",
         "#!/bin/sh\nexit ${MCP_RELAY_RC:-0}\n",
     )
+    stub(
+        fake / "scripts/crew-limits/install-crew-limits.sh",
+        "#!/bin/sh\nexit ${CREW_LIMITS_RC:-0}\n",
+    )
     stub(fake / "scripts/vault-pages/vault-pages.sh", vault_pages)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
@@ -2445,3 +2449,21 @@ def test_learn_mcp_that_does_not_come_up_goes_red_and_is_not_scraped(env, tmp_pa
     assert "learn-mcp: project learn-mcp did not come up healthy" in r.stderr
     assert not learn_mcp_targets(tmp_path).exists()
     assert "builder-gc" in trace
+
+
+def test_deploy_reports_unconverged_crew_limits_in_red_and_still_succeeds(
+    env, tmp_path
+):
+    """Intent (crew-limits): deploy.sh reports the limiter's --check as a host
+    fact, like the prune timer, and never fails the deploy for it."""
+    env["CREW_LIMITS_RC"] = "1"
+    r, _, _ = full_deploy(env, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "✗ crew container limits: the box has not converged" in r.stderr
+    assert "✓ deploy complete." in r.stdout
+
+
+def test_deploy_says_nothing_red_when_the_crew_limits_converged(env, tmp_path):
+    r, _, _ = full_deploy(env, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "crew container limits: the box has not converged" not in r.stderr

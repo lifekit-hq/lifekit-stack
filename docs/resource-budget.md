@@ -66,7 +66,7 @@ no history under that name (wger, learn-mcp and reminder-bot).
 | CI runners | 1.75 | the CI runner services and their jobs (`actions.runner.*.service`) | busiest 2 hours 1.52 GiB, plus 15% = 1.75, rounded up |
 | **Sum** | **12.25** | | |
 | crew sessions | none | the crew's login slice (`user-1001.slice`): agent sessions, their browser helpers, tools | holds what the budgets leave of the 15.6 GiB; never alerts. Busiest 2 hours 4.4 GiB |
-| crew containers | none | every container no group above claims: `openclaw-cli` and gateway one-off runs, rehearsals, CI and worker validation containers, test compose projects, any orphan | holds the rest; never alerts, but runs below the services under the crew limits (below). Busiest 2 hours 2.5 GiB, with one worker container reaching 3164 MiB for a moment |
+| crew containers | none | every container no group above claims: `openclaw-cli` and gateway one-off runs, rehearsals, CI and worker validation containers, test compose projects, any orphan | holds the rest; never alerts, but runs below the services under the crew limits (below), except a deployed project that holds no group, memory-mcp. Busiest 2 hours 2.5 GiB, with one worker container reaching 3164 MiB for a moment |
 
 Membership is by compose project (and, for openclaw, service) from the deployed-project
 list, so a container in no listed project is a crew container until its project is
@@ -76,8 +76,9 @@ added there.
 
 Crew containers have no budget, but they do not compete with the services at equal weight.
 The `lifekit-crew-limits` service runs `docker update` on every container that starts and
-is not a service, meaning one with no compose project in the deployed-project list or a
-`com.docker.compose.oneoff` run of any project: CPU weight 20 (the gateway has 532, other
+is not a service, meaning one whose compose project is neither in the deployed-project list nor
+named by `name:` in a `compose/*/docker-compose.yml` of the checkout (memory-mcp, which holds no
+group, is exempt that way), or a `com.docker.compose.oneoff` run of any project: CPU weight 20 (the gateway has 532, other
 services 100), at most 4 processors, 3 GiB of memory and 1 GiB of swap. A lower limit the
 container already sets is kept. Why a service and how to install, check and undo it:
 docs/runbook.md "Crew container limits".

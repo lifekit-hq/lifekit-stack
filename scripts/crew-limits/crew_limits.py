@@ -9,7 +9,9 @@ services 100), at most 4 processors, 3 GiB of memory and 1 GiB of swap, keeping
 any lower limit the container already sets.
 
 A container is a service, and left alone, when it carries a compose project
-label named in scripts/lib/deployed-projects.json and is not a one-off
+label that is deployed - named in scripts/lib/deployed-projects.json or by
+`name:` in a compose/*/docker-compose.yml of the checkout (memory-mcp, in no
+budget group, is deployed that way) - and is not a one-off
 (`com.docker.compose.oneoff=True`). Everything else is crew.
 
 Modes:
@@ -41,24 +43,12 @@ GIB = 1024**3
 CPU_SHARES = 126
 NANO_CPUS = 4 * 10**9
 MEMORY = 3 * GIB
+DEFAULT_CPU_PERIOD = 100_000  # the kernel's CFS period in microseconds
 SWAP = 1 * GIB
 
 PROJECT_LABEL = "com.docker.compose.project"
 ONEOFF_LABEL = "com.docker.compose.oneoff"
 DEFAULT_LIST = Path(__file__).resolve().parents[1] / "lib" / "deployed-projects.json"
-
-
-def _deploy_names(deploys) -> set[str]:
-    """Project names a "deploys" entry of the list names, whether it is an object keyed by project or a list."""
-    if isinstance(deploys, dict):
-        return set(deploys)
-    names: set[str] = set()
-    for entry in deploys if isinstance(deploys, list) else []:
-        if isinstance(entry, str):
-            names.add(entry)
-        elif isinstance(entry, dict):
-            names.update(str(entry[k]) for k in ("project", "name") if k in entry)
-    return names
 
 
 def _compose_names(compose_dir: Path) -> set[str]:
@@ -73,10 +63,10 @@ def _compose_names(compose_dir: Path) -> set[str]:
 def load_projects(path: Path) -> set[str]:
     """The compose projects deployed on the box.
 
-    The budget part's "projects" list, the projects its "deploys" object adds
-    (a project deployed on its own, such as memory-mcp, that holds no budget
-    group), and the `name:` of every compose file in the checkout beside the
-    list, so a deployed project is never limited because one list lags it.
+    The budget part's list, through its one reader, plus the `name:` of every
+    compose file in the checkout beside it: a project deployed on its own with
+    no budget group (memory-mcp) is in a compose file and not in the list, and
+    must never be limited as crew because the list lags it.
     """
     sys.path.insert(0, str(path.parent))
     try:
@@ -87,7 +77,6 @@ def load_projects(path: Path) -> set[str]:
     names = {p["project"] for p in deployed_projects.load(path)}
     if not names:
         raise ValueError(f"{path}: no deployed projects listed")
-    names |= _deploy_names(json.loads(path.read_text()).get("deploys"))
     return names | _compose_names(path.parents[2] / "compose")
 
 
@@ -98,29 +87,31 @@ def is_crew(info: dict, projects: set[str]) -> bool:
     return labels.get(PROJECT_LABEL) not in projects
 
 
-def plan(info: dict, *, usage: int | None = None) -> tuple[list[str], list[str]]:
-    """The `docker update` arguments that bring a crew container to the limits.
+def plan(info: dict, *, usage: int | None = None) -> list[list[str]]:
+    """The `docker update` calls that bring a crew container to the limits.
 
-    Returns (cpu args, memory args), each empty when nothing is to change; the
-    two go in separate calls so a refused memory change leaves the CPU one in
-    place. `usage` is the container's memory in bytes when it is already
-    running: lowering a limit below it makes the kernel kill the container, so
-    the memory part is left out then.
+    Three calls at most, each its own so one refused change leaves the others
+    in place: the CPU weight, the processor cap and the memory with its swap.
+    `usage` is the container's memory in bytes when it is already running:
+    lowering a limit below it makes the kernel kill the container, so the
+    memory call is left out then.
     """
     host = info.get("HostConfig") or {}
-    cpu: list[str] = []
+    calls: list[list[str]] = []
     shares = host.get("CpuShares") or 0
     if not 0 < shares <= CPU_SHARES:
-        cpu += ["--cpu-shares", str(CPU_SHARES)]
+        calls.append(["--cpu-shares", str(CPU_SHARES)])
 
     quota, period = host.get("CpuQuota") or 0, host.get("CpuPeriod") or 0
     nano = host.get("NanoCpus") or 0
-    if quota > 0 and period > 0:
-        # --cpus conflicts with a quota the container already set.
-        if quota > 4 * period:
-            cpu += ["--cpu-quota", str(4 * period)]
+    if quota > 0 or period > 0:
+        # --cpus conflicts with a quota or period the container already set;
+        # a period alone means no quota yet, under the kernel's 100 ms default.
+        period = period or DEFAULT_CPU_PERIOD
+        if not 0 < quota <= 4 * period:
+            calls.append(["--cpu-quota", str(4 * period)])
     elif not 0 < nano <= NANO_CPUS:
-        cpu += ["--cpus", "4"]
+        calls.append(["--cpus", "4"])
 
     mem = host.get("Memory") or 0
     swap_total = host.get("MemorySwap") or 0
@@ -133,14 +124,12 @@ def plan(info: dict, *, usage: int | None = None) -> tuple[list[str], list[str]]
         extra = mem
     else:
         extra = SWAP
-    want_extra = min(SWAP, extra)
-    want_swap = want_mem + want_extra
-    memory: list[str] = []
+    want_swap = want_mem + min(SWAP, extra)
     if (want_mem, want_swap) != (mem, swap_total) and (
         usage is None or usage < want_mem
     ):
-        memory = ["--memory", str(want_mem), "--memory-swap", str(want_swap)]
-    return cpu, memory
+        calls.append(["--memory", str(want_mem), "--memory-swap", str(want_swap)])
+    return calls
 
 
 def docker(*args: str) -> subprocess.CompletedProcess:
@@ -191,8 +180,6 @@ def apply(container: str, list_path: Path, *, running: bool) -> bool:
     ok = True
     name = info["Name"].lstrip("/")
     for args in plan(info, usage=usage):
-        if not args:
-            continue
         res = docker("update", *args, container)
         ok &= res.returncode == 0
         shown = " ".join(args)
@@ -221,17 +208,20 @@ def audit(list_path: Path) -> int:
         info = inspect(container)
         if info is None or not is_crew(info, projects):
             continue
-        cpu, memory = plan(info)
-        if cpu or memory:
+        calls = plan(info)
+        if calls:
             over += 1
             print(
-                f"  {info['Name'].lstrip('/')}: not within the crew limits ({' '.join(cpu + memory)})"
+                f"  {info['Name'].lstrip('/')}: not within the crew limits ({' '.join(a for call in calls for a in call)})"
             )
     return 1 if over else 0
 
 
 def watch(list_path: Path) -> int:
-    sweep(list_path)
+    # Subscribe before the sweep: the sweep reads each container's memory and
+    # takes a second or more per container, and a container that starts
+    # meanwhile would otherwise be missed for its whole life. Events wait in
+    # the pipe; a container seen by both needs no second update.
     events = subprocess.Popen(
         [
             "docker",
@@ -248,6 +238,7 @@ def watch(list_path: Path) -> int:
     )
     assert events.stdout is not None
     try:
+        sweep(list_path)
         for line in events.stdout:
             if line.strip():
                 apply(line.strip(), list_path, running=False)

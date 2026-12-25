@@ -5452,7 +5452,7 @@ five other repositories' CI and tests, so a compose-file default is not one chan
 new crew container. It needs no daemon restart.
 
 **What it leaves alone.** A container with a compose project in
-`scripts/lib/deployed-projects.json` (its `projects` and any `deploys` entries) or named by
+`scripts/lib/deployed-projects.json` or named by
 `name:` in a `compose/*/docker-compose.yml` of the checkout (so memory-mcp, which holds no
 budget group, is never limited), and not a one-off. The list is the budget part's,
 read on every decision: a project joins it in one place (`docs/resource-budget.md`, "A new
@@ -5471,7 +5471,8 @@ sudo bash /srv/lifekit-stack/scripts/crew-limits/install-crew-limits.sh --uninst
 `--check` fails when the installed copy or unit differs from the checkout, the service is not
 enabled and active, or a running crew container exceeds a limit. Uninstalling leaves limits
 already applied on running containers until they are recreated. `deploy.sh` prints the check
-as a report-only line.
+as a report-only line. A successful install stamps the `crew-limits` component, so the
+release gauge and the host-steps inbox file a later drift of the installed copy.
 
 **Proof.** CI's "Crew limits" job runs `scripts/crew-limits/prove.sh` on a hosted runner's own
 Docker and systemd: install twice, `--check`, containers inside and outside the list, lower
@@ -5488,15 +5489,6 @@ failing, and a new container starting unlimited. It reads the cgroup weight, not
 - Docker refuses some updates (a swap limit on a kernel without swap accounting); the
   journal line says `refused` and the CPU and memory updates are tried independently.
 - `journalctl -u lifekit-crew-limits` lists each container it limited.
-
-**Placement rule** (for the first mate's standing direction for lifekit-vps; the limiter
-holds the boxes of what runs, this rule decides what runs there):
-
-> On lifekit-vps, the full test suites of lifekit-stack and finance-sentry run on their
-> GitHub-hosted CI, through the pull request or a `tmp/` branch. A task on lifekit-vps runs
-> only the tests its change touches, declares each heavy run with `infinitary-load-axi`, and
-> runs at most 2 heavy runs at once. Where a project's test script calls
-> `/srv/lifekit-stack/scripts/nm-heavy-slot.sh`, it uses that existing lock for the 2 slots.
 
 "Gateway processor waits" are the gateway container's cgroup `cpu.pressure` (`some` line,
 share of time at least one of its tasks waited for a processor): read
