@@ -299,9 +299,13 @@ deploy_pull_ref() {
   default="${default:-main}"
   git fetch -q origin "${default}"
   ref="${DEPLOY_REF:-origin/${default}}"
-  if [[ "${1:-}" == --forward-only ]] && git merge-base --is-ancestor "${ref}" HEAD 2>/dev/null; then
+  # Only a HEAD that is itself on the default branch counts as newer: a box
+  # left on an unmerged commit must go back to the pinned one, never run it.
+  if [[ "${1:-}" == --forward-only ]] \
+    && git merge-base --is-ancestor "${ref}" HEAD 2>/dev/null \
+    && git merge-base --is-ancestor HEAD "origin/${default}" 2>/dev/null; then
     say "checkout already at or past ${ref:0:7}; not moving it back"
-    return 0
+    ref=HEAD
   fi
   git reset -q --hard "${ref}"
 }

@@ -510,6 +510,7 @@ def test_the_first_pass_re_executes_itself_at_the_pulled_revision(env, tmp_path)
 GIT_ANCESTOR_SH = """#!/bin/sh
 case "$*" in
   "remote show origin") echo "  HEAD branch: main" ;;
+  "merge-base --is-ancestor HEAD origin/main") exit "${HEAD_ON_MAIN_RC:-0}" ;;
   merge-base*) exit "${ANCESTOR_RC:-0}" ;;
   reset*) echo "git $*" >> "$DOCKER_CALL_LOG" ;;
 esac
@@ -528,7 +529,23 @@ def test_a_project_deploy_pinned_to_an_older_commit_leaves_a_newer_checkout_alon
     )
     assert r.returncode == 0, r.stdout + r.stderr
     assert "not moving it back" in r.stdout
-    assert not [t for t in trace if t.startswith("git reset")]
+    assert [t for t in trace if t.startswith("git reset")] == [
+        "git reset -q --hard HEAD"
+    ]
+
+
+def test_a_checkout_on_an_unmerged_commit_goes_back_to_the_pinned_one(env, tmp_path):
+    """HEAD descends from the pinned commit but is not on main: it never passed CI."""
+    r, trace, _ = project_deploy(
+        {**env, "DEPLOY_REF": "a" * 40, "ANCESTOR_RC": "0", "HEAD_ON_MAIN_RC": "1"},
+        tmp_path,
+        "reminder-bot",
+        TOKEN_VAR["reminder-bot"],
+        git_sh=GIT_ANCESTOR_SH,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "not moving it back" not in r.stdout
+    assert f"git reset -q --hard {'a' * 40}" in trace
 
 
 def test_a_project_deploy_pinned_to_a_newer_commit_moves_the_checkout_forward(
