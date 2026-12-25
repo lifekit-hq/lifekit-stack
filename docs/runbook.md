@@ -5916,9 +5916,9 @@ docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --
 Check all four before relying on the row (the deploy of a change to the row, its mounts or Kit's confinement
 re-enables it, so run them after that deploy):
 
-1. The manual run opens both vault pages: in its transcript, the `read` calls on
-   `/home/node/.openclaw/agents/kit/workspace/vault-pages/career.md` and
-   `/home/node/.openclaw/agents/kit/workspace/vault-pages/goals.md` succeed.
+1. The manual run opens all seven vault pages: in its transcript, the `read` calls on `ideas-scout.md`,
+   `agentic.md`, `harness.md`, `web.md`, `gavin-cook.md`, `career.md` and `goals.md` under
+   `/home/node/.openclaw/agents/kit/workspace/vault-pages/` succeed.
 2. Kit's `read` cannot open `openclaw.json`. The turn below must answer `REFUSED`, from a `read` call:
 
    ```bash

@@ -208,3 +208,10 @@ def test_every_page_the_brief_reads_reaches_kit_through_the_vault_pages():
     }
     assert {"ideas-scout.md", "agentic.md", "harness.md", "web.md"} <= read
     assert read <= copied
+    # and the reverse: a copied lens page the prompt never names is a read the prompt denies
+    lens_pages = {
+        x.strip().rsplit("/", 1)[-1]
+        for x in lines
+        if x.strip().startswith("system/scout/")
+    }
+    assert lens_pages <= read
