@@ -457,3 +457,52 @@ while todo:
   "${compose_fn}" up -d --no-deps --force-recreate "${services[@]}" "${also[@]}" \
     || fail_later "${project}: recreating ${services[*]} ${also[*]} for a changed config file failed (output above)"
 }
+
+# deploy_funnel_check: compare the live Funnel with compose/edge/funnel.json
+# (scripts/funnel/install-funnel.sh --check, read-only, any account). Applying
+# it needs root, since tailscaled takes a path handler from root only, so it is
+# the `funnel` host step, which installed-behind.sh lists whenever the
+# declaration changed on main after its last apply. A declared path that is
+# not public, Funnel off on a declared port, anything public that is not
+# declared, or another target behind a path adds the same step to
+# ${INSTALLED_STEPS} and counts it in ${HOST_STEPS}, so the deploy ends in
+# "needs host step" and the step reaches the inbox: a hand-run `tailscale
+# serve` that drops a path or turns Funnel off is never a silent green deploy.
+# A check that cannot read either side only warns.
+deploy_funnel_check() {
+  local status=0 count
+  local command="sudo bash ${LIFEKIT_STACK_DIR:-/srv/lifekit-stack}/scripts/funnel/install-funnel.sh"
+  bash "${REPO_DIR}/scripts/funnel/install-funnel.sh" --check || status=$?
+  if [[ "${status}" == 0 ]]; then
+    return 0
+  elif [[ "${status}" != 1 ]]; then
+    warn "public Funnel: could not compare the live Funnel with compose/edge/funnel.json (lines above); drift undetermined"
+    return 0
+  fi
+  printf '\033[1;31m✗ public Funnel: the live Funnel differs from compose/edge/funnel.json (lines above); see docs/runbook.md "Public Funnel"\033[0m\n' >&2
+  count="$(python3 - "${INSTALLED_STEPS}" "${HOST_STEPS}" "${command}" << 'PY'
+import json
+import sys
+
+path, count, command = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+try:
+    with open(path) as f:
+        steps = json.load(f)
+except (OSError, ValueError):
+    steps = []
+if not any(s.get("component") == "funnel" for s in steps):
+    why = "the live Funnel differs from compose/edge/funnel.json"
+    steps.append({"component": "funnel", "why": why, "kind": "host", "command": command})
+    with open(path, "w") as f:
+        json.dump(steps, f)
+    count += 1
+    print(f"  needs host step:\n    # funnel: {why}\n    {command}", file=sys.stderr)
+print(count)
+PY
+  )" || count=""
+  if [[ "${count}" =~ ^[0-9]+$ ]]; then
+    HOST_STEPS="${count}"
+  else
+    warn "public Funnel: could not record its host step in the deploy state"
+  fi
+}
