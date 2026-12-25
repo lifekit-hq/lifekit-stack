@@ -71,6 +71,11 @@
       "project": "reminder-bot",
       "memory_group": "learn-mcp and reminder-bot",
       "disk_group": "reminder-bot"
+    },
+    {
+      "project": "memory-mcp",
+      "memory_group": "memory-mcp",
+      "disk_group": "memory-mcp"
     }
   ]
 }
