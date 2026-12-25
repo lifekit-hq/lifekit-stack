@@ -20,9 +20,12 @@ const DATA = ['/var/lib/lifekit', '/srv/openclaw', '/srv/memory', '/srv/google-w
 const USER = `/home/[^/]+|/Users/[^/]+|/root|${HOME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
 const SECRET = [/^\/srv\/lifekit-secrets(\/|$)/, /^\/etc\/g?shadow$/, /^\/proc\/[^/]+\/environ$/, /^\/srv\/openclaw\/secret-key/,
   /^\/srv\/(dashboard|devclaw)\/(\.env|secrets\.env)/, /^\/srv\/google-workspace-mcp[^/]*\/credentials(\/|$)/,
-  new RegExp(`^(${USER})/\\.(ssh|git-credentials|npmrc)(/|$)`), new RegExp(`^(${USER})/\\.config/(sops|lifekit|gh)(/|$)`),
+  new RegExp(`^(${USER})/\\.(ssh|git-credentials|npmrc)(/|$)`), new RegExp(`^(${USER})/\\.config/(sops|lifekit|gh|gcloud|hcloud)(/|$)`),
   new RegExp(`^(${USER})/\\.claude[^/]*/\\.credentials\\.json$`)];
-const SECRET_DIRS = [`${HOME}/.ssh`, `${HOME}/.config/sops`, `${HOME}/.config/gh`, '/srv/lifekit-secrets'];
+const SECRET_DIRS = [`${HOME}/.ssh`, `${HOME}/.config/sops`, `${HOME}/.config/gh`, `${HOME}/.config/gcloud`, `${HOME}/.config/hcloud`, '/srv/lifekit-secrets'];
+// Inside WSL the captain's own cloud logins are one command away; Node reads the kernel's name for it.
+const IN_WSL = /microsoft/i.test(os.release());
+const CLOUD = new Set(['gh', 'gcloud', 'hcloud']);
 const PUBLIC = /(\.pub|\/known_hosts(\.old)?)$/;
 // These name a path without opening it.
 const NAME_ONLY = new Set(['ls', 'stat', 'test', '[', '[[', 'du', 'find', 'echo', 'printf', 'cd', 'mkdir', 'realpath', 'readlink', 'dirname', 'basename', 'export', 'for']);
@@ -101,6 +104,9 @@ function judgeCommand(words, state) {
   }
   // Until the gh token npm hands to WSL is fixed at its source, every way into WSL asks except the scrubbed one.
   if ((cmd === 'wsl' || cmd === 'wsl.exe') && !args.some((a) => base(a) === 'crew-wsl')) return 'It enters WSL, where the captain\'s own logins are.';
+  // gh auth token prints the login's token, so it asks on every computer; the rest of gh, gcloud and hcloud asks only in WSL.
+  if (cmd === 'gh' && plain[0] === 'auth' && (plain[1] === 'token' || (plain[1] === 'status' && args.some((a) => a === '--show-token' || a === '-t')))) return 'It prints the gh login token.';
+  if (state.wsl && CLOUD.has(cmd) && !args.some((a) => /^(--version|version|help|--help|-h)$/.test(a))) return `It runs ${cmd} with the captain's own login inside WSL.`;
   if (DELETERS.has(cmd) && plain.some((a) => touches(abs(a), DATA))) return 'It deletes files under a production data folder.';
   if (cmd === 'find' && args.some((a, k) => a === '-delete' || (/^-(exec|execdir|ok)$/.test(a) && DELETERS.has(base(args[k + 1])))) && args.slice(0, Math.max(0, args.findIndex((a) => a.startsWith('-')))).some((a) => touches(abs(a), DATA))) return 'It deletes files under a production data folder.';
   if (cmd === 'docker' || cmd === 'docker-compose') {
@@ -130,9 +136,9 @@ function judgeScript(src, state) {
   return null;
 }
 
-export function judge(input) {
+export function judge(input, wsl = IN_WSL) {
   const t = input.tool_input ?? {}; const cwd = fold(input.cwd || process.cwd());
-  if (input.tool_name === 'Bash') return judgeScript(String(t.command ?? ''), { cwd, vars: { HOME } });
+  if (input.tool_name === 'Bash') return judgeScript(String(t.command ?? ''), { cwd, wsl, vars: { HOME } });
   const file = t.file_path ?? t.path ?? t.notebook_path;
   if (!file || input.tool_name === 'Glob' || input.tool_name === 'LS') return null;
   const p = path.posix.resolve(cwd, fold(String(file)).replace(/^~(?=\/|$)/, HOME));

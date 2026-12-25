@@ -6533,10 +6533,13 @@ reading the code is not enough. Its one test file replays the 75 holds of Dec 17
   `funnel`, `up`, `down`, `logout`, `set` (not `status` or `help`).
 - **Secrets:** a command that names, or a `Read`, `Edit`, `Write` or `Grep` call on, the secrets folder of
   the stack, `~/.ssh` (not `*.pub` or `known_hosts`), `~/.config/sops`, `~/.config/lifekit`, `~/.config/gh`,
-  `~/.npmrc`, `~/.git-credentials`, a Claude `.credentials.json`, the system password hashes, a process's
+  `~/.config/gcloud`, `~/.config/hcloud`, `~/.npmrc`, `~/.git-credentials`, a Claude `.credentials.json`, the system password hashes, a process's
   environment file, and the stack's key, `.env` and Google Workspace `credentials` paths (the list is `SECRET`
   in the script); a recursive `tar`, `rsync`, `zip`, `rg`, `scp`, `grep -r` or `cp -r` of a folder
   holding one; `docker exec` or `run` of a bare `env` or `printenv`.
+- **Cloud logins:** `gh auth token`, and `gh auth status` with `--show-token` or `-t`, on every computer. Inside
+  WSL (Node's `os.release()` names microsoft) also any plainly typed `gh`, `gcloud` or `hcloud` call, by name or
+  by a path ending in it, except their `--version`, `version`, `help`, `--help` and `-h` forms.
 - **WSL:** every `wsl` and `wsl.exe` call unless the call runs `crew-wsl` (below). This stays until the gh
   token that crew npm runs get in WSL is fixed at its source.
 

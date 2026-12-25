@@ -9,6 +9,9 @@ import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+process.env.LIFEKIT_GUARD_IMPORT = '1';
+const { judge } = await import('./lifekit-guard.mjs');
+delete process.env.LIFEKIT_GUARD_IMPORT;
 import { register, COMMAND, MATCHER, FILE } from './install.mjs';
 
 const script = fileURLToPath(new URL('./lifekit-guard.mjs', import.meta.url));
@@ -49,6 +52,23 @@ const passes = ['ls -la /srv/openclaw', 'cat /srv/openclaw/README.md', 'docker p
   'mv /srv/openclaw/a /tmp/a', 'true > /srv/openclaw/state.json'];
 for (const [rule, cmds] of Object.entries(asks)) for (const c of cmds) test(`asks (${rule}): ${c}`, () => assert.equal(bash(c)?.permissionDecision, 'ask'));
 for (const c of passes) test(`runs with no card: ${c}`, () => assert.equal(bash(c), null));
+
+// Intent: LIS-427, the captain's gh, gcloud and hcloud logins in WSL: those calls ask inside WSL only; gh auth token asks everywhere.
+const call = (command) => ({ tool_name: 'Bash', tool_input: { command }, cwd: '/srv/lifekit-stack' });
+test('gh, gcloud and hcloud ask inside WSL, by name or by a path, and not outside it', () => {
+  for (const c of ['gh pr view 12', 'gh api repos/x/y', '/home/u/.local/bin/gh auth token', 'gcloud compute instances list', 'hcloud server list', 'sudo gh repo view']) {
+    assert.ok(judge(call(c), true), `inside WSL: ${c}`);
+    if (!/gh auth token/.test(c)) assert.equal(judge(call(c), false), null, `outside WSL: ${c}`);
+  }
+  for (const c of ['gh --version', 'gh version', 'gh help', 'gh pr --help', 'gcloud -h', 'hcloud version', 'ghost', 'echo gh']) assert.equal(judge(call(c), true), null, c);
+});
+test('gh auth token and gh auth status with --show-token or -t ask on every computer', () => {
+  for (const c of ['gh auth token', '/home/u/.local/bin/gh auth token', 'gh auth status --show-token', 'gh auth status -t', 'GH_HOST=x gh auth token']) assert.ok(judge(call(c), false), c);
+  assert.equal(judge(call('gh auth status'), false), null);
+});
+test('gcloud and hcloud config folders are secret paths', () => {
+  for (const f of ['.config/gcloud/credentials.db', '.config/hcloud/cli.toml']) assert.equal(tool('Read', { file_path: `${HOME}/${f}` })?.permissionDecision, 'ask', f);
+});
 
 // Intent: the decisions the pull request states for sops -d, mv out of a data root, a redirect that
 // empties a data file and sudo -e: the hook does not read them, so the four lines above pass.
