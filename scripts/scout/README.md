@@ -113,8 +113,9 @@ source tag `web:openai-news` or `web:claude-articles` and a title starting `Intr
 No model turn runs: the message is built from the candidate lines. A run with no new launch
 sends nothing. The links are written to `launches-sent.txt` only after the relay accepted the
 message, so a relay that is down (or a docker daemon that is not reachable) leaves them unsent and
-the next run offers them again, up to two days later; the failure prints a warning and never
-changes the run's exit code. The envelope is POSTed from inside the notify-relay container with
+the next run offers them again, up to two days later; the failure prints a warning, sends one
+Inbox alert per failure streak (`scout-launch-failed-<date>`, marker `launch-failed`, cleared by
+the next accepted send) and never changes the run's exit code. The envelope is POSTed from inside the notify-relay container with
 `docker exec`, the transport of `scripts/ledger-persona/drift-alert.py` (`DOCKER` overrides the
 binary), so the scout user must be able to use docker. The first run after the deploy records
 the launches already in the files as sent without a message, so only a launch fetched from then on
@@ -168,6 +169,7 @@ under both alerts.
 | --- | --- | --- |
 | `scout-broken-<lens>-<date>` | a lens turns broken (once per breakage) | `scout: lens '<lens>' skipped, <reason>` |
 | `scout-quiet-<lens>-<feed>-<date>` | a feed of a lens with `scout: on` gave no new item for 14 days (once per quiet streak) | `scout: feed '<feed>' of lens '<lens>' has given no new item for 14 days (last new item: <date>)` |
+| `scout-launch-failed-<date>` | the launch message was not accepted by notify-relay (once per failure streak) | `scout: the launch message could not be sent to notify-relay; ...` |
 | `scout-copy-failed-<date>` | the copy to the shared directory fails (once per failure streak) | `scout: the candidates could not be copied ...` |
 
 The relay answers 75 when the app is closed or the rate limit is hit; the marker

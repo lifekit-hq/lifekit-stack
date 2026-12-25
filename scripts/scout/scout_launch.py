@@ -49,7 +49,14 @@ def parse(line: str) -> dict | None:
         return None
     if len(words) < 3:
         return None
-    item = {"lens": lens, "tag": words[0], "link": words[1], "title": words[2], "summary": "", "category": ""}
+    item = {
+        "lens": lens,
+        "tag": words[0],
+        "link": words[1],
+        "title": words[2],
+        "summary": "",
+        "category": "",
+    }
     for extra in words[3:]:
         key, _, value = extra.partition("=")
         if key in ("summary", "category"):
@@ -61,7 +68,9 @@ def is_launch(item: dict) -> bool:
     tag, title = item["tag"], item["title"].lower()
     if tag == "web:openai-news" and item["category"].lower() in PRODUCT_CATEGORIES:
         return True
-    return tag in ("web:openai-news", "web:claude-articles") and title.startswith(LAUNCH_PREFIXES)
+    return tag in ("web:openai-news", "web:claude-articles") and title.startswith(
+        LAUNCH_PREFIXES
+    )
 
 
 def launches(text: str) -> list[dict]:
@@ -69,8 +78,22 @@ def launches(text: str) -> list[dict]:
     return [item for item in found if item and is_launch(item)]
 
 
-def clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+def cost(char: str, quoted: bool) -> int:
+    """Characters `char` counts against the relay's limit: it counts after HTML escaping."""
+    return {"&": 5, "<": 4, ">": 4, '"': 6 if quoted else 1}.get(char, 1)
+
+
+def clip(text: str, limit: int, quoted: bool = False) -> str:
+    """`text` cut with … so its escaped length (docs/message-format.md rule 6) is within `limit`."""
+    if sum(cost(c, quoted) for c in text) <= limit:
+        return text
+    out, used = "", 1  # the … counts 1
+    for char in text:
+        used += cost(char, quoted)
+        if used > limit:
+            break
+        out += char
+    return out.rstrip() + "…"
 
 
 def bullet(item: dict) -> str:
@@ -90,18 +113,28 @@ def envelope(found: list[dict]) -> dict:
         "subject": "launches",
         "headline": clip(head + titles, HEADLINE_MAX),
         "body": "\n".join(bullet(item) for item in shown),
-        "links": [{"text": clip(item["title"], 100), "url": clip(item["link"], 500)} for item in shown[:LINKS_MAX]],
+        "links": [
+            {
+                "text": clip(item["title"], 100),
+                "url": clip(item["link"], 500, quoted=True),
+            }
+            for item in shown[:LINKS_MAX]
+        ],
     }
 
 
 def window(cand: Path, today: str) -> list[Path]:
     day = date.fromisoformat(today)
-    files = [cand / f"{day - timedelta(days=n)}.txt" for n in range(WINDOW_DAYS - 1, -1, -1)]
+    files = [
+        cand / f"{day - timedelta(days=n)}.txt" for n in range(WINDOW_DAYS - 1, -1, -1)
+    ]
     return [f for f in files if f.is_file()]
 
 
 def post(env: dict) -> None:
-    spec = importlib.util.spec_from_file_location("drift_alert", HERE.parent / "ledger-persona" / "drift-alert.py")
+    spec = importlib.util.spec_from_file_location(
+        "drift_alert", HERE.parent / "ledger-persona" / "drift-alert.py"
+    )
     transport = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(transport)
     transport.post(env)
@@ -128,7 +161,10 @@ def send(cand_dir: str, sent_file: str, today: str) -> int:
     try:
         post(envelope(pending))
     except (RuntimeError, subprocess.TimeoutExpired, OSError) as err:
-        print(f"scout-launch: relay did not take the message, retried next run: {err}", file=sys.stderr)
+        print(
+            f"scout-launch: relay did not take the message, retried next run: {err}",
+            file=sys.stderr,
+        )
         return 1
     with sent_path.open("a") as fh:
         fh.writelines(f"{item['link']}\n" for item in pending)

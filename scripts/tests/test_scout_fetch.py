@@ -16,7 +16,11 @@ broken lens, a feed with no new item for 14 days (once per quiet
 streak, from the day it was added) and a failed copy, sent through kit-relay as sender `scout` and
 retried when the relay did not confirm; the installer puts down the unit and
 timer without enabling the timer, and drops the retired firstmate settings and
-judge units. feed2exec and kit-relay are stubs;
+judge units. A run whose new candidates hold a launch (OpenAI Product or
+Release, or an "Introducing" / "Meet" title) sends one envelope to notify-relay,
+each launch once, none for launches already fetched before the first such run,
+retried after a relay failure that never fails the run and is reported once.
+feed2exec, kit-relay and docker (the notify-relay transport) are stubs;
 the lens pages' feeds are local files or a local HTTP server; one test runs the
 real feed2exec (with scout_echo) over a local feed file.
 """
@@ -103,7 +107,7 @@ echo "$1|$SSH_ORIGINAL_COMMAND|$(cat)" >> "__DIR__/notes"
 # docker, as scripts/ledger-persona/drift-alert.py's transport calls it: `ps -q`
 # names the notify-relay container, `exec -i <id> node -e <js>` takes the
 # envelope on stdin. It records each envelope as one JSON line, and refuses
-# (exit 1) while the file `fail` beside it exists.
+# (exit 1) while the file `docker-fail` beside it exists.
 FAKE_DOCKER = """#!/usr/bin/env bash
 case "$1" in
   ps) echo cid123 ;;
@@ -1081,6 +1085,11 @@ def test_a_relay_failure_never_fails_the_fetch_and_the_launch_is_sent_next_run(
     assert r.returncode == 0
     assert e.envelopes() == []
     assert "launch message not sent" in r.stderr
+    assert [n for n in e.notes() if "scout-launch-failed-2026-11-17" in n]
+    e.run(F2E_GROW="1", date="2026-11-17", RELAY_FAIL="1")
+    assert (
+        len([n for n in e.notes() if "scout-launch-failed" in n]) == 1
+    )  # once per streak
 
     e.run(
         date="2026-11-18"
@@ -1111,3 +1120,20 @@ def test_a_long_summary_is_cut_to_150_characters_and_at_most_3_links_are_sent(tm
     assert bullets[0].endswith("…")
     assert len(env["links"]) == 3
     assert env["headline"].startswith("4 new launches: Introducing 0; Introducing 1")
+
+
+def test_a_link_text_is_cut_by_its_escaped_length(tmp_path):
+    # notify-relay counts the 100-character limit of a link's text after HTML escaping.
+    e = Env(tmp_path)
+    old = e.state / "candidates/2026-12-15.txt"
+    old.parent.mkdir(parents=True)
+    old.write_text("x\tweb:openai-news https://openai.com/index/seed 'Meet Seed'\n")
+    e.run(date="2026-12-16")
+    title = "Introducing " + "R&D " * 24
+    (e.state / "candidates/2026-12-17.txt").write_text(
+        f"h\tweb:claude-articles https://claude.com/a/1 '{title}'\n"
+    )
+    e.run(date="2026-12-17")
+    [env] = e.envelopes()
+    text = env["links"][0]["text"]
+    assert len(text.replace("&", "&amp;")) <= 100 and text.endswith("…")

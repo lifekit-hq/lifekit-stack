@@ -6191,7 +6191,8 @@ to notify-relay with `docker exec`, no model turn: a headline naming the launche
 launch from its feed summary (at most 150 characters) and up to 3 links. A run with no new launch
 sends nothing; each launch link is sent once (`~/.local/state/lifekit-scout/launches-sent.txt`).
 If the relay refuses or docker is unreachable the run still succeeds, prints
-`scout-fetch: launch message not sent` to the journal and offers the launches again on each run for
+`scout-fetch: launch message not sent` to the journal, sends one Inbox alert
+(`scout-launch-failed-<date>`, once per failure streak) and offers the launches again on each run for
 the next two days. The first run after the deploy sends nothing for launches already fetched. To
 check what a day's files would send:
 `python3 scripts/scout/scout_launch.py dry-run <candidates file>`. To resend one, delete its

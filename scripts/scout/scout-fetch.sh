@@ -240,8 +240,17 @@ share_candidates() {
 # Launches go to the owner's Telegram through notify-relay, one message per run
 # (scout_launch.py). A relay that is down leaves them unsent for the next run and
 # never fails this one.
-python3 "$HERE/scout_launch.py" send "$CAND" "$STATE/launches-sent.txt" "$TODAY" \
-  || echo "scout-fetch: launch message not sent; the next run offers it again" >&2
+# A send that fails is reported once per streak, like a failed copy, and the
+# marker clears on the next accepted send.
+if python3 "$HERE/scout_launch.py" send "$CAND" "$STATE/launches-sent.txt" "$TODAY"; then
+  rm -f "$STATE/launch-failed"
+else
+  echo "scout-fetch: launch message not sent; the next run offers it again" >&2
+  if [[ ! -e "$STATE/launch-failed" ]] \
+    && note "scout-launch-failed-$TODAY" "scout: the launch message could not be sent to notify-relay; launches stay unsent and are dropped after 3 days"; then
+    : >"$STATE/launch-failed"
+  fi
+fi
 
 # A failed copy turns the run red and is reported once, on the transition, like
 # a broken lens; a copy that works again clears the marker.
