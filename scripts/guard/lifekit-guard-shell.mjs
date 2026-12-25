@@ -672,6 +672,18 @@ export function scratchKeys(assignments, ctx) {
 }
 
 
+// wsl.exe enters the captain's WSL, where gh, git and npm logins live: only crew-wsl (scripts/guard/crew-wsl.sh)
+// or a listing flag runs without a card. Options of wsl.exe that take an argument are skipped with it.
+const WSL_ARG = new Set(['-d', '--distribution', '-u', '--user', '--cd', '--distribution-id', '--shell-type']);
+const WSL_LIST = new Set(['-l', '--list', '-v', '--verbose', '-q', '--quiet', '--all', '--running', '-o', '--online', '--version', '--status', '-h', '--help']);
+export function judgeWsl(texts, v) {
+  if (texts.length && texts.every((t) => WSL_LIST.has(t))) return;
+  let i = 0;
+  while (i < texts.length && texts[i].startsWith('-')) i += WSL_ARG.has(texts[i]) ? 2 : 1;
+  if (texts[i] != null && base(texts[i]) === 'crew-wsl' && !/\$|`/.test(texts[i])) return;
+  v.add("wsl.exe runs a command in WSL, where the captain's own gh, git and npm logins are reachable; go through crew-wsl");
+}
+
 export function judgeHost(cmd, args, texts, v, hostRules, scratchKey) {
   const plain = texts.filter((t) => !t.startsWith('-'));
   if (cmd === 'sops') {
@@ -681,6 +693,7 @@ export function judgeHost(cmd, args, texts, v, hostRules, scratchKey) {
     if (decode && files.length) v.add(`sops decodes ${files[0]}`);
     return;
   }
+  if (cmd === 'wsl' || cmd === 'wsl.exe') { judgeWsl(texts, v); return; }
   if (!hostRules || texts.includes('--help')) return;
   if (cmd === 'systemctl') {
     if (texts.includes('--user')) return;
