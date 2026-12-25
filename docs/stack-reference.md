@@ -1,12 +1,12 @@
 # lifekit-stack reference
 
-> One-command personal-AI stack on your own VPS. Reference deployment for [lifekit](https://github.com/lifekit-hq/lifekit).
+> The platform layer for one self-hosted VPS that runs a personal-AI setup. It was built against the [lifekit](https://github.com/lifekit-hq/lifekit) framework, now archived.
 
-`lifekit-stack` is a starter-template that deploys a complete personal-AI environment to a fresh VPS in under 15 minutes:
+`lifekit-stack` is the code for that server. It holds these parts:
 
 - **[OpenClaw](https://openclaw.ai/)** — the runtime gateway (the `RuntimeGateway` adapter port). Chat bot, voice, scheduled briefs, conversational agent, workspace skills.
-- **[lifekit](https://github.com/lifekit-hq/lifekit)** — the Python framework that owns your `~/.life/` knowledge layer and the wizard.
-- **Workspace skills** — opt-in skills bundled with this template (morning brief, learning coach, brainstorm, calendar/gmail integration, and more — see [`skills/`](../skills/)).
+- **[lifekit](https://github.com/lifekit-hq/lifekit)** — the archived Python framework this stack was built against. Nothing here installs it.
+- **Workspace skills** — parameterized skill templates (`{{ user.* }}` placeholders, never personal data) in [`skills/`](../skills/).
 - **Docker Compose + a single bash bootstrap script** — infrastructure-as-code. Reproducible from `git clone`.
 - **Mesh-VPN + loopback-only** — no public ingress but two opt-in Tailscale Funnel paths (learn-mcp, the study coach's connector, and memory-mcp, the chat apps' connector), no domain, no TLS to manage. Outbound long-polling only.
 
@@ -75,7 +75,7 @@ Rationale lives in the [2026-05-20 VPS-freeze postmortem](#) — an unbounded lo
 
 | Service | Image | Role |
 | --- | --- | --- |
-| `traefik` | `traefik:v3.7.14` | Forward-auth proxy. Loopback entrypoints `:18890` (dashboard), which Tailscale Serve's `18790` points at after the cutover, and `:18892` (OpenClaw dashboard, behind Serve's `18789` after its cutover) plus an internal `openclaw-edge:18893` for Prometheus and finance-sentry, a loopback `:18896` that passes only `/mcp` to learn-mcp, the stack's one Funnel (public) path (`docs/runbook.md` "learn-mcp (the study coach's connector)"), and an unpublished `:8083` Prometheus metrics entrypoint (job `traefik`). Routes in `compose/edge/traefik/dynamic.yml`, `openclaw.yml` and `learn-mcp.yml`. |
+| `traefik` | `traefik:v3.7.14` | Forward-auth proxy. Loopback entrypoints `:18890` (dashboard), which Tailscale Serve's `18790` points at after the cutover, and `:18892` (OpenClaw dashboard, behind Serve's `18789` after its cutover) plus an internal `openclaw-edge:18893` for Prometheus and finance-sentry, a loopback `:18896` that passes only `/mcp` to learn-mcp, one of the two Funnel (public) paths (`docs/runbook.md` "learn-mcp (the study coach's connector)"; the other is memory-mcp on `:18897`), and an unpublished `:8083` Prometheus metrics entrypoint (job `traefik`). Routes in `compose/edge/traefik/dynamic.yml`, `openclaw.yml` and `learn-mcp.yml`. |
 | `oauth2-proxy` | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.5` | Confidential OIDC client of Logto. Answers Traefik's check from a 30-day session cookie that it refreshes against Logto hourly. Only users with the Logto role `admin` get through. Reaches Logto's token endpoints over `identity-oidc`. No host port; its metrics listener (`:44180`, job `oauth2-proxy`) is reachable only over `lifekit-shared`. |
 
 ## Monitoring
@@ -126,30 +126,31 @@ Your laptop SSHFS-mounts the VPS's `~/.life/` over a mesh VPN. The VPS is canoni
 
 ## Prerequisites
 
-Before you start the wizard, have these ready:
+Before you start, have these ready:
 
-- **A VPS.** Any Debian or Ubuntu 24.04+ host with at least 2GB RAM. (See [Reference deployment](#reference-deployment) for the exact provider/plan we test against.)
+- **A VPS.** Any Debian-family host with at least 2GB RAM. (See [Reference deployment](#reference-deployment) for the exact provider/plan we test against.)
 - **A mesh-VPN account** with an unattended-join auth key.
 - **A chat-transport bot** that supports long-polling (or webhook) delivery, plus your own user ID for the owner allowlist. The [Reference deployment](#reference-deployment) section has the concrete bot-creation steps for the tested transport.
-- **Anthropic auth.** Either an active Claude CLI login (`claude login`) or an API key.
-- **Optional:** OpenAI API key (for Codex CLI integration), provider keys for finance skills (Plaid, Monobank, IBKR, Binance).
+- **Anthropic auth.** Either an active Claude CLI login or an API key.
+- **Optional:** OpenAI API key (for Codex CLI integration).
 
 ## Quickstart
 
-The high-level flow: clone this template, run the wizard. The wizard handles the rest end-to-end. Full walkthrough (with the tested-stack copy-paste commands) lives in [`docs/quickstart.md`](./quickstart.md).
+The flow: clone the repository onto the host, run `scripts/bootstrap-vps.sh`, render the environment file from `secrets/`, then run `scripts/deploy.sh`. The full walkthrough lives in [`docs/quickstart.md`](./quickstart.md).
 
 ### Reference walkthrough
 
 The exact commands the maintainer runs against the reference deployment:
 
 ```bash
-# Clone this template
-git clone https://github.com/lifekit-hq/lifekit-stack.git
-cd lifekit-stack
+# Clone the repository onto the host
+git clone https://github.com/lifekit-hq/lifekit-stack.git /srv/lifekit-stack
+cd /srv/lifekit-stack
 
-# Run the wizard — prompts you for tokens + identity, generates configs,
-# bootstraps the VPS, starts the stack, verifies a Telegram round-trip
-lifekit init-stack
+# Bootstrap the host (idempotent), render the env file, deploy
+sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/bootstrap-vps.sh
+./scripts/secrets/render-stack-env.sh
+./scripts/deploy.sh
 ```
 
 Full walkthrough: [`docs/quickstart.md`](./quickstart.md).
@@ -164,7 +165,7 @@ lifekit-stack/
 │   ├── edge/             # docker-compose.yml for compose project `edge` (traefik, oauth2-proxy: the tailnet sign-in gate)
 │   └── observability/    # prometheus + loki config, Grafana provisioning (datasources, dashboard providers, ALERT RULES)
 ├── scripts/              # bootstrap-vps.sh, deploy.sh, oclaw
-├── skills/               # parameterized workspace skills (opt-in via wizard)
+├── skills/               # parameterized workspace skills (`{{ user.* }}` placeholders)
 ├── docs/                 # quickstart, architecture, runbook, google-mcp-setup, customizing-skills, PRIVATE.md (the never-commit audit checklist)
 └── .github/workflows/    # CI (pre-commit lint + doc-drift, gitleaks full-history, tests on hosted runners, deploy on the VPS self-hosted runner), release-please + weekly release
 ```
@@ -191,26 +192,24 @@ The dashboard is then reachable at `https://<hostname>.<tailnet>.ts.net:<port>/`
 ## Updating
 
 ```bash
-cd lifekit-stack
-git pull
-lifekit init-stack --target <your-host>   # idempotent — reapplies templates, restarts services
+cd /srv/lifekit-stack
+git pull --ff-only
+./scripts/deploy.sh   # idempotent; every merge to main also deploys through CI
 ```
-
-The wizard saves your choices to `wizard.yaml` on first run, so re-runs are non-interactive.
 
 ## What's NOT in this repo
 
 This repository contains **only code, config templates, and deploy logic**. Personal data and secrets stay out by design — see [`docs/PRIVATE.md`](./PRIVATE.md) for the full audit checklist. Briefly:
 
 - **Your `~/.life/` data** — your journal, domains, knowledge layer. Lives on your VPS. Optionally back it up to your own private git repo, never this one.
-- **Secrets** — bot tokens, API keys, encryption keys. Generated locally by the wizard, never committed.
-- **Anything PII** — names, schedules, locations, dietary constraints, financial details. These get injected into skills at deploy time via the wizard's user-context.
+- **Secrets** — bot tokens, API keys, encryption keys. Kept only encrypted under `secrets/`, decrypted on the host by `scripts/secrets/render-stack-env.sh`.
+- **Anything PII** — names, schedules, locations, dietary constraints, financial details. These are injected into skills at deploy time through their `{{ user.* }}` placeholders, never committed.
 
-The wizard enforces this; pre-commit hooks ([gitleaks](https://github.com/gitleaks/gitleaks)) catch slip-ups before they push.
+Pre-commit hooks ([gitleaks](https://github.com/gitleaks/gitleaks)) catch slip-ups before they push.
 
 ## Customizing skills
 
-Each skill in `skills/` is parameterized via Jinja2 templates that read from a user-context file the wizard generates. Want to write your own? See [`docs/customizing-skills.md`](./customizing-skills.md).
+Each skill in `skills/` is parameterized via Jinja2 templates that read `{{ user.* }}` values. Want to write your own? See [`docs/customizing-skills.md`](./customizing-skills.md).
 
 ## Architecture, in depth
 
@@ -228,7 +227,7 @@ Setups outside the [Reference deployment](#reference-deployment) are not officia
 
 ## Related
 
-- [lifekit-hq/lifekit](https://github.com/lifekit-hq/lifekit) — the Python framework + wizard CLI this template uses.
+- [lifekit-hq/lifekit](https://github.com/lifekit-hq/lifekit) — the archived Python framework this stack was built against.
 - [OpenClaw](https://openclaw.ai/) — the runtime gateway.
 - [The story behind it](#) — _coming soon: blog post on building a file-based framework for personal AI memory._
 

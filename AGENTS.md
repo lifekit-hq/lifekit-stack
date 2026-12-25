@@ -5,7 +5,7 @@
 A reference deployment of a personal-AI stack: a bash bootstrap and Docker Compose that run
 [OpenClaw](https://openclaw.ai/) and [lifekit](https://github.com/lifekit-hq/lifekit) with
 parameterized workspace skills on a VPS (reference: arm64, 15.6 GiB RAM, Debian 13, Tailscale-only,
-loopback binds, and one Funnel path for learn-mcp). Its maintainer is Denys; the release line is
+loopback binds, and two Funnel paths on 443, for learn-mcp and memory-mcp). Its maintainer is Denys; the release line is
 pre-1.0 (v0.x).
 
 ## Commands
