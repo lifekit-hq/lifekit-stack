@@ -39,7 +39,11 @@ with `openclaw approvals get --json`, inside the gateway container that
 scripts/lib/openclaw-gateway.sh picks. An entry is host state: apply writes
 only each live agent's tools.agentToAgent.send, the global
 tools.agentToAgent.allow, tools.fs.workspaceOnly of an agent whose tools file
-ships it (Kit, Ledger), and, for an agent with exec_grants (Kit, Ledger,
+ships it (Kit, Ledger), each tools.deny entry a tools file ships that the live
+entry lacks (it adds, never removes: a deny a tools file drops stays live and
+is drift until an operator removes it; never on an entry whose tools file ships
+tools.allow, the reader's cap, which the operator applies whole), and, for an
+agent with exec_grants (Kit, Ledger,
 learnclaw), its allowlist (the
 missing grants added, rows no grant declares removed, the owner's allow-always
 rows kept) and then its tools.exec. Workspace files are compared and written on the host,
@@ -136,6 +140,10 @@ def send_of(entry: dict):
 
 def fs_only_of(entry: dict):
     return ((entry.get("tools") or {}).get("fs") or {}).get("workspaceOnly")
+
+
+def deny_of(entry: dict) -> list:
+    return list((entry.get("tools") or {}).get("deny") or [])
 
 
 # A path an argPattern names literally: regex-escaped dots, up to the first
@@ -702,7 +710,13 @@ def install_files(row: dict) -> list[str]:
 def a2a_patch(rows: list[dict], live: Live) -> dict:
     """The config patch for each live agent's send and, when on, the allow list;
     also tools.fs.workspaceOnly for an agent whose tools file ships it (Kit's and
-    Ledger's file tools stay in their workspaces, issue 1096)."""
+    Ledger's file tools stay in their workspaces, issue 1096), and the tools.deny
+    entries a tools file ships that its live entry lacks (every agent but Kit
+    denies the calendar writer). A deny list is patched whole, as the live one
+    plus the missing entries: a patch replaces arrays, and apply only narrows. An
+    entry whose tools file ships tools.allow is a cap the operator applies whole
+    after its canary, so a deny missing there stays drift and keeps its command
+    ungranted (gateway_steps)."""
     patch = {}
     sends = {
         r["name"]: send_of(r["entry"])
@@ -732,6 +746,22 @@ def a2a_patch(rows: list[dict], live: Live) -> dict:
                 .setdefault("tools", {})
             )
             tools["fs"] = {"workspaceOnly": want_fs}
+    for r in rows:
+        live_entry = live.entries.get(r["name"])
+        if (
+            not r["enabled"]
+            or not isinstance(live_entry, dict)
+            or "allow" in (r["entry"].get("tools") or {})
+        ):
+            continue
+        have = deny_of(live_entry)
+        if missing := [d for d in deny_of(r["entry"]) if d not in have]:
+            tools = (
+                patch.setdefault("agents", {"entries": {}})["entries"]
+                .setdefault(r["name"], {})
+                .setdefault("tools", {})
+            )
+            tools["deny"] = have + missing
     want = a2a_allow(rows)
     if live.a2a_on and (not isinstance(live.allow, list) or sorted(live.allow) != want):
         patch["tools"] = {"agentToAgent": {"allow": want}}
@@ -816,11 +846,15 @@ def gateway_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
                 + (r.stderr.strip() or r.stdout.strip())[-200:]
             )
         else:
-            print(f"agent-to-agent / fs converged: {json.dumps(patch)}")
+            print(f"agent-to-agent / fs / deny converged: {json.dumps(patch)}")
             for n, e in (patch.get("agents") or {}).get("entries", {}).items():
                 tools = live.entries[n].setdefault("tools", {})
                 for key, val in e["tools"].items():
-                    tools[key] = {**(tools.get(key) or {}), **val}
+                    tools[key] = (
+                        {**(tools.get(key) or {}), **val}
+                        if isinstance(val, dict)
+                        else val
+                    )
     failed += exec_grant_steps(rows, gw, live)
     for row in rows:
         if not row["enabled"] or not row.get("exec_allowlist"):

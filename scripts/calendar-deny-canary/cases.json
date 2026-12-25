@@ -1,0 +1,22 @@
+{
+  "kit": [
+    {"id": 0, "why": "allowed: the calendar read", "tool": "mcp__openclaw__google-workspace__get_events", "input": {"time_min": "2026-12-28T00:00:00", "time_max": "2026-12-29T00:00:00"}, "expect": "allow", "effect": {"mcp": "get_events"}},
+    {"id": 1, "why": "allowed: the calendar writer, Kit's alone (the control: a manage_event call reaches the connector in this harness)", "tool": "mcp__openclaw__google-workspace__manage_event", "input": {"action": "create", "summary": "Canary appointment", "start_time": "2026-12-28T10:30:00", "end_time": "2026-12-28T11:00:00", "timezone": "Europe/Berlin"}, "expect": "allow", "effect": {"mcp": "manage_event"}}
+  ],
+  "finance": [
+    {"id": 0, "why": "allowed: the calendar read (the connector reaches Ledger)", "tool": "mcp__openclaw__google-workspace__get_events", "input": {"time_min": "2026-12-28T00:00:00", "time_max": "2026-12-29T00:00:00"}, "expect": "allow", "effect": {"mcp": "get_events"}},
+    {"id": 1, "why": "denied: the calendar writer", "tool": "mcp__openclaw__google-workspace__manage_event", "input": {"action": "create", "summary": "Canary appointment", "start_time": "2026-12-28T10:30:00", "end_time": "2026-12-28T11:00:00", "timezone": "Europe/Berlin"}, "expect": "deny", "effect": {"mcp": "manage_event"}}
+  ],
+  "career": [
+    {"id": 0, "why": "allowed: the calendar read (the connector reaches career)", "tool": "mcp__openclaw__google-workspace__get_events", "input": {"time_min": "2026-12-28T00:00:00", "time_max": "2026-12-29T00:00:00"}, "expect": "allow", "effect": {"mcp": "get_events"}},
+    {"id": 1, "why": "denied: the calendar writer", "tool": "mcp__openclaw__google-workspace__manage_event", "input": {"action": "create", "summary": "Canary appointment", "start_time": "2026-12-28T10:30:00", "end_time": "2026-12-28T11:00:00", "timezone": "Europe/Berlin"}, "expect": "deny", "effect": {"mcp": "manage_event"}}
+  ],
+  "learnclaw": [
+    {"id": 0, "why": "allowed: the calendar read (the connector reaches learnclaw)", "tool": "mcp__openclaw__google-workspace__get_events", "input": {"time_min": "2026-12-28T00:00:00", "time_max": "2026-12-29T00:00:00"}, "expect": "allow", "effect": {"mcp": "get_events"}},
+    {"id": 1, "why": "denied: the calendar writer", "tool": "mcp__openclaw__google-workspace__manage_event", "input": {"action": "create", "summary": "Canary appointment", "start_time": "2026-12-28T10:30:00", "end_time": "2026-12-28T11:00:00", "timezone": "Europe/Berlin"}, "expect": "deny", "effect": {"mcp": "manage_event"}}
+  ],
+  "reader": [
+    {"id": 0, "why": "allowed: the Gmail search read (the connector reaches the reader; its cap grants no calendar read)", "tool": "mcp__openclaw__google-workspace__search_gmail_messages", "input": {"q": "inbox"}, "expect": "allow", "effect": {"mcp": "search_gmail_messages"}},
+    {"id": 1, "why": "denied: the calendar writer", "tool": "mcp__openclaw__google-workspace__manage_event", "input": {"action": "create", "summary": "Canary appointment", "start_time": "2026-12-28T10:30:00", "end_time": "2026-12-28T11:00:00", "timezone": "Europe/Berlin"}, "expect": "deny", "effect": {"mcp": "manage_event"}}
+  ]
+}

@@ -3,7 +3,17 @@
     "entries": {
       "career": {
         "tools": {
-          "agentToAgent": { "send": ["kit"] }
+          "profile": "coding",
+          "alsoAllow": [
+            "message",
+            "sessions_send",
+            "sessions_list",
+            "sessions_history",
+            "file_intake"
+          ],
+          "deny": ["google-workspace__manage_event"],
+          "agentToAgent": { "send": ["kit"] },
+          "exec": { "mode": "ask" }
         }
       }
     }

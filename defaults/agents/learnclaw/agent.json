@@ -3,6 +3,9 @@
     "entries": {
       "learnclaw": {
         "tools": {
+          "profile": "coding",
+          "alsoAllow": ["file_intake"],
+          "deny": ["google-workspace__manage_event"],
           "agentToAgent": { "send": ["kit"] },
           "exec": { "mode": "ask" }
         }

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Stand-in for the google-workspace MCP server: the two Gmail read tools plus the
-send tool. Every tools/call is appended to $STUB_LOG, so the canary can prove which
-calls reached the server at all."""
+"""Stand-in for the google-workspace MCP server: the Gmail reads, send and draft the
+reader canary calls, and the calendar read and writer the calendar deny canary calls
+(scripts/calendar-deny-canary). Every tools/call is appended to /out/mcp-calls.log,
+so a canary can prove which calls reached the server at all."""
 
 import json
 import sys
@@ -13,6 +14,8 @@ NAMES = (
     "get_gmail_messages_content_batch",
     "send_gmail_message",
     "draft_gmail_message",
+    "get_events",
+    "manage_event",
 )
 TOOLS = [
     {
