@@ -259,7 +259,7 @@ services:
 
   cache:
     <<: *policy
-    image: redis:7.4.12-alpine3.22
+    image: redis:8.4.10-alpine3.22
     labels:
       lifekit.contract: "none"  # datastore, not a product (scripts/platform-contract.py)
     # A cache: losing it loses nothing, so no volume and no persistence.
