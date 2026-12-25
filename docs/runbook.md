@@ -6887,11 +6887,12 @@ Windows path), so git work stays on Windows.
 
 **A task that runs inside the PC's WSL.** The `wsl.exe` rule reads only calls made from Windows. A
 task Infinitary places in WSL itself calls `npm` directly, under the same account and logins, so the
-shim decides there: `scripts/guard/npm-shim.sh`, installed as `~/.local/bin/npm`, runs the next `npm`
-on PATH and sets `NODE_AUTH_TOKEN` from `gh auth token` only when the variable is unset and the call
-is not inside an Infinitary task; inside one it never asks `gh`. A PATH directory whose `node` links
-into another install offers that install's `npm`, so a `~/.local/bin` that links `node` and `npx` into
-an nvm version keeps that version's npm rather than the system one later on PATH. A task's processes
+shim decides there: `scripts/guard/npm-shim.sh`, installed as `~/.local/bin/npm` and `~/.local/bin/npx`,
+runs the next `npm` (or `npx`) on PATH and sets `NODE_AUTH_TOKEN` from `gh auth token` only when the
+variable is unset and the call is not inside an Infinitary task; inside one it never asks `gh`. A PATH
+directory whose `node` links into another install offers that install's `npm` and `npx`, so a
+`~/.local/bin` that links `node` into an nvm version keeps that version's npm rather than the system one
+later on PATH. A task's processes
 carry `CLAUDE_CODE_ENTRYPOINT=infinitary` (every Claude client Infinitary starts passes it to its commands)
 or `INFINITARY_AXI_KEY` (every task shell). The shim reads its own variables and each parent
 process's starting environment, so a command that drops them (`env -i`, a build tool's strict
@@ -6899,18 +6900,32 @@ environment) is still inside the task. There npm against GitHub Packages answers
 prints one line saying why. The captain's yes is a token already set, which the shim passes through
 unchanged: the packages token Infinitary Secrets hands a run after the captain's Allow on its card,
 or a value the captain exports. A plain `wsl.exe` call from Windows, which the guard card asked the
-captain about, starts outside the task's process tree and gets the token as before. Install or update
-it inside WSL from a checkout; the first backup, `npm.~1~`, is the file it first replaced:
+captain about, starts outside the task's process tree and gets the token as before.
+
+npm sends a token written into its user config (`~/.npmrc`, or the file `npm_config_userconfig` names)
+to that registry from every process, so inside a task the shim points npm at a copy in
+`~/.cache/npm-shim/` without the lines npm's own logout clears (`_authToken`, `_auth`, `_password`,
+`certfile`, `keyfile`). Every other line stays, and so does one whose whole value is a `${VAR}`
+reference, since a variable the run carries is a yes. The file itself is not changed, and the captain's
+own runs read it as it is. A task's `npm config set` writes to the copy and does not last. The
+captain's yes for one command is `npm --userconfig ~/.npmrc …` typed out in full, which the guard hook
+asks about because it names the file; the command-line flag wins over the copy. Install or update the
+shim inside WSL from a checkout. The first backups, `npm.~1~` and `npx.~1~`, are the files it first
+replaced; for npx that is the link into the nvm version:
 
 ```bash
 install -D --backup=numbered -m 0755 scripts/guard/npm-shim.sh ~/.local/bin/npm
+install -D --backup=numbered -m 0755 scripts/guard/npm-shim.sh ~/.local/bin/npx
 mv ~/.local/bin/npm.~1~ ~/.local/bin/npm          # undo: the shim as it was before the first install
+mv ~/.local/bin/npx.~1~ ~/.local/bin/npx          # undo: the npx link as it was before
 ```
 
-Limits: it covers the `npm` command only. The guard hook asks on `gh auth token` and on a read of
-`~/.config/gh`, but a typed `gh` call uses the captain's login with no card, an npm user config that
-holds a literal token sends it with no shim involved, and a process that drops the variables and
-also leaves the task's process tree (a new PID namespace, or `setsid` with `env -i`) gets the token.
+Limits: it covers the `npm` and `npx` commands only. `pnpm` (through corepack) and any other program
+that reads the npm user config itself still find its literal token inside a task, and the global npm
+config is read as it is. The guard hook asks on `gh auth token` and on a read of `~/.config/gh`, but a
+typed `gh` call uses the captain's login with no card, the hook does not read `--userconfig=~/.npmrc`
+written with `=`, and a process that drops the variables and also leaves the task's process tree (a new
+PID namespace, or `setsid` with `env -i`) gets the token and the whole user config.
 
 **Chrome in the PC's WSL.** `gnome-keyring` came in with the Infinitary package install and its keyring
 folder is empty, so every headless `google-chrome` a task starts raises a "Choose password for new

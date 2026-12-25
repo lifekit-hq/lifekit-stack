@@ -250,28 +250,77 @@ test('npm shim: a token already set, such as one Secrets hands a run the captain
   assert.equal(r.stderr, '');
 }));
 
-// Intent: installing the shim keeps the npm the PC already ran. Its WSL home links node and npx into an
-// nvm version beside the shim, and the npm next on PATH is the system node's, another version.
-test('npm shim: a PATH directory whose node links into another install runs the npm installed beside that node', onLinux, () => {
+// Intent: crew tasks inside a PC's WSL run npm without the captain's npmjs.org token from the npm user
+// config unless the captain said yes, in the same shim, while the captain's own runs read the file as it
+// is. The user config is the PC's (its prefix and a literal npmjs.org token) plus the GitHub Packages
+// reference line the shim's header names. The stand-in npm prints the user config it was pointed at.
+const USER_NPMRC = 'prefix=~/.local\n//registry.npmjs.org/:_authToken=npm_StandInForTheCaptainsToken\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n';
+function withUserConfig(run) {
   const dir = mkdtempSync(path.join(tmpdir(), 'npm-shim-'));
   try {
-    const standIn = (file, name) => writeFileSync(join(dir, file), `#!/bin/sh\necho "${name} $*"\n`, { mode: 0o755 });
-    for (const sub of ['home-bin', 'nvm/bin', 'system']) mkdirSync(join(dir, sub), { recursive: true });
-    standIn('nvm/bin/node', 'nvm-node');
-    standIn('nvm/bin/npm', 'nvm-npm');
-    standIn('system/npm', 'system-npm');
-    copyFileSync(npmShim, join(dir, 'home-bin/npm'));
-    chmodSync(join(dir, 'home-bin/npm'), 0o755);
-    symlinkSync(join(dir, 'nvm/bin/node'), join(dir, 'home-bin/node'));
-    const env = { PATH: `${join(dir, 'home-bin')}:${join(dir, 'system')}:/usr/bin:/bin`, HOME: dir, NODE_AUTH_TOKEN: 'preset' };
-    // A shim that ran itself would exec in a loop; the timeout turns that into a failure.
-    const run = () => spawnSync(join(dir, 'home-bin/npm'), ['--version'], { encoding: 'utf8', env, timeout: 10_000 });
-    let r = run();
-    assert.equal(r.stdout, 'nvm-npm --version\n', r.stderr);
-    // A node that is a file of its own has this shim beside it as npm, so the search goes on down PATH.
-    rmSync(join(dir, 'home-bin/node'));
-    standIn('home-bin/node', 'home-node');
-    r = run();
-    assert.equal(r.stdout, 'system-npm --version\n', r.stderr);
+    writeFileSync(join(dir, 'npm'), '#!/bin/sh\nconf=${npm_config_userconfig:-${NPM_CONFIG_USERCONFIG:-}}\necho "upper=${NPM_CONFIG_USERCONFIG-unset} lower=${npm_config_userconfig-unset}"\n[ -z "$conf" ] || cat "$conf"\n', { mode: 0o755 });
+    writeFileSync(join(dir, 'gh'), '#!/bin/sh\necho gho_standin_token\n', { mode: 0o755 });
+    writeFileSync(join(dir, '.npmrc'), USER_NPMRC);
+    return run({ PATH: `${dir}:/usr/bin:/bin`, HOME: dir }, dir);
   } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+}
+const pointedAt = (stdout) => stdout.split('\n')[0].match(/^upper=(\S+) lower=(\S+)$/)?.slice(1);
+
+test('npm shim: inside a task npm reads the user config without its literal token, keeping its other lines and references', onLinux, () => withUserConfig((env, dir) => {
+  const r = shim({ ...env, INFINITARY_AXI_KEY: AXI_KEY }, 'publish');
+  assert.equal(r.status, 0, r.stderr);
+  const [upper, lower] = pointedAt(r.stdout);
+  assert.equal(upper, lower);
+  assert.ok(upper.startsWith(`${dir}/.cache/npm-shim/`), upper);
+  assert.equal(r.stdout.slice(r.stdout.indexOf('\n') + 1), 'prefix=~/.local\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n');
+  assert.equal(readFileSync(join(dir, '.npmrc'), 'utf8'), USER_NPMRC, 'the user config itself is left as it was');
+  assert.match(r.stderr, /npm reads the user config without its credentials/);
+}));
+
+test('npm shim: inside a task the user config npm was pointed at is filtered, and one with nothing to drop is left as it is', onLinux, () => withUserConfig((env, dir) => {
+  const chosen = join(dir, 'project.npmrc');
+  writeFileSync(chosen, 'registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken = "npm_StandInForTheCaptainsToken"\n');
+  const r = shim({ ...env, INFINITARY_AXI_KEY: AXI_KEY, npm_config_userconfig: chosen }, 'ci');
+  const [copy] = pointedAt(r.stdout);
+  assert.equal(r.stdout, `upper=${copy} lower=${copy}\nregistry=https://registry.npmjs.org/\n`);
+  // npm hands its scripts the copy as npm_config_userconfig, so the npm a script calls keeps it untouched.
+  const nested = shim({ ...env, INFINITARY_AXI_KEY: AXI_KEY, npm_config_userconfig: copy, NPM_SHIM_NOTED: '1' }, 'test');
+  assert.equal(nested.stdout, `upper=unset lower=${copy}\nregistry=https://registry.npmjs.org/\n`);
+  assert.equal(nested.stderr, '');
+}));
+
+test('npm shim: the captain\'s own run reads the user config as it is', {
+  skip: onLinux.skip || ((process.env.CLAUDE_CODE_ENTRYPOINT === 'infinitary' || process.env.INFINITARY_AXI_KEY) &&
+    'every process inside an Infinitary task descends from its markers; CI and a terminal run this case'),
+}, () => withUserConfig((env, dir) => {
+  const r = shim(env, 'publish');
+  assert.equal(r.stdout, 'upper=unset lower=unset\n', r.stderr);
+  assert.equal(existsSync(join(dir, '.cache')), false);
+}));
+
+// Intent: installing the shim keeps the npm and npx the PC already ran. Its WSL home links node and npx
+// into an nvm version beside the shim, and the npm next on PATH is the system node's, another version.
+for (const prog of ['npm', 'npx']) {
+  test(`npm shim: a PATH directory whose node links into another install runs the ${prog} installed beside that node`, onLinux, () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'npm-shim-'));
+    try {
+      const standIn = (file, name) => writeFileSync(join(dir, file), `#!/bin/sh\necho "${name} $*"\n`, { mode: 0o755 });
+      for (const sub of ['home-bin', 'nvm/bin', 'system']) mkdirSync(join(dir, sub), { recursive: true });
+      standIn('nvm/bin/node', 'nvm-node');
+      for (const p of ['npm', 'npx']) { standIn(`nvm/bin/${p}`, `nvm-${p}`); standIn(`system/${p}`, `system-${p}`); }
+      copyFileSync(npmShim, join(dir, `home-bin/${prog}`));
+      chmodSync(join(dir, `home-bin/${prog}`), 0o755);
+      symlinkSync(join(dir, 'nvm/bin/node'), join(dir, 'home-bin/node'));
+      const env = { PATH: `${join(dir, 'home-bin')}:${join(dir, 'system')}:/usr/bin:/bin`, HOME: dir, NODE_AUTH_TOKEN: 'preset' };
+      // A shim that ran itself would exec in a loop; the timeout turns that into a failure.
+      const run = () => spawnSync(join(dir, `home-bin/${prog}`), ['--version'], { encoding: 'utf8', env, timeout: 10_000 });
+      let r = run();
+      assert.equal(r.stdout, `nvm-${prog} --version\n`, r.stderr);
+      // A node that is a file of its own has this shim beside it, so the search goes on down PATH.
+      rmSync(join(dir, 'home-bin/node'));
+      standIn('home-bin/node', 'home-node');
+      r = run();
+      assert.equal(r.stdout, `system-${prog} --version\n`, r.stderr);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}
