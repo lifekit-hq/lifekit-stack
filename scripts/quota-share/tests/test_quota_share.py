@@ -614,7 +614,8 @@ class LoadConfigTests(unittest.TestCase):
 
 
 class GatewaySessionsTests(unittest.TestCase):
-    """The docker fallback finds the gateway by compose labels, not a name."""
+    """The docker fallback execs into the gateway scripts/lib/openclaw_gateway.py
+    picks; scripts/tests/test_openclaw_gateway.py owns how it picks."""
 
     def _run(self, ps_stdout):
         calls = []
@@ -633,21 +634,10 @@ class GatewaySessionsTests(unittest.TestCase):
             result = quota_share.gateway_sessions(datetime.now(timezone.utc))
         return calls, result
 
-    def test_execs_into_the_openclaw_projects_gateway(self):
+    def test_execs_into_the_gateway_the_resolver_found(self):
         calls, (_sessions, warning) = self._run("abc123\n")
         self.assertIsNone(warning)
-        self.assertEqual(
-            calls[0],
-            [
-                "docker",
-                "ps",
-                "-q",
-                "--filter",
-                "label=com.docker.compose.project=openclaw",
-                "--filter",
-                "label=com.docker.compose.service=openclaw-gateway",
-            ],
-        )
+        self.assertEqual(calls[0][:3], ["docker", "ps", "-q"])
         self.assertEqual(calls[1][:3], ["docker", "exec", "abc123"])
 
     def test_warns_when_no_gateway_is_running(self):

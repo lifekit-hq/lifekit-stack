@@ -40,7 +40,9 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), "lib")]
+import openclaw_gateway  # noqa: E402
 from consumers import bucket, clip_pipeline, usd  # noqa: E402
 
 TASK = re.compile(r"fm-vps/state/([a-z0-9][a-z0-9.-]+?)\.inbox")
@@ -154,20 +156,19 @@ print(json.dumps(out))
 
 def oc_rows(cut, rows):
     try:
-        ids = subprocess.run(
-            ["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=openclaw",
-             "--filter", "label=com.docker.compose.service=openclaw-gateway"],
-            capture_output=True, text=True, timeout=30,
-        ).stdout.split()  # fmt: skip
-        if not ids:
+        gw = openclaw_gateway.gateway_id()
+        if not gw:
             return False
         r = subprocess.run(
-            ["docker", "exec", ids[0], "python3", "-I", "-c", OC_SCRIPT, cut.isoformat(), OC_ROOT],
+            ["docker", "exec", gw, "python3", "-I", "-c", OC_SCRIPT, cut.isoformat(), OC_ROOT],
             capture_output=True, text=True, timeout=300,
         )  # fmt: skip
         for job, (n, c) in json.loads(r.stdout).items():
             rows[("openclaw", job)] = [n, c]
         return True
+    except openclaw_gateway.GatewayLookupError as err:
+        print(f"jobs: {err}", file=sys.stderr)
+        return False
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
 

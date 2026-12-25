@@ -18,8 +18,8 @@ Usage: openclaw.sh [--expect-version <version>]
                         (e.g. 2026.9.8): proves the upgrade is the one running.
   -h, --help            Show this help.
 
-Environment: OPENCLAW_GATEWAY (container name; default: found by its compose
-labels), OPENCLAW_HEALTHZ (a URL to curl from the host instead of probing
+Environment: OPENCLAW_GATEWAY (container name; default: found by
+scripts/lib/openclaw-gateway.sh), OPENCLAW_HEALTHZ (a URL to curl from the host instead of probing
 /healthz inside the gateway container; the host port exists only in token
 mode), SMOKE_TIMEOUT (seconds per command, default 180), SMOKE_DOCTOR_TIMEOUT
 (seconds for the full `doctor --json` check set, default 900).
@@ -81,14 +81,14 @@ except Exception:
 # ---------------------------------------------------------------- container
 GW="${OPENCLAW_GATEWAY:-}"
 if [[ -z "${GW}" ]]; then
-  ids="$(docker ps -q --filter label=com.docker.compose.project=openclaw \
-    --filter label=com.docker.compose.service=openclaw-gateway \
-    --filter label=com.docker.compose.oneoff=False 2>/dev/null || true)"
-  if [[ "$(grep -c . <<<"${ids}")" != 1 ]]; then
+  # shellcheck source=scripts/lib/openclaw-gateway.sh
+  source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/openclaw-gateway.sh"
+  # Lenient: docker down reads as no gateway; two matches print the refusal.
+  GW="$(openclaw_gateway_id_lenient)" || GW=""
+  if [[ -z "${GW}" ]]; then
     RED+=("gateway-not-found")
     summary || exit 1
   fi
-  GW="${ids}"
 fi
 state="$(docker inspect --format '{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${GW}" 2>/dev/null || true)"
 if [[ "${state}" != "true healthy" ]]; then

@@ -52,8 +52,8 @@ builds loaded it: that command used about 205 s of CPU and took 199 to 322 s.
 Every other command is bounded by `SMOKE_TIMEOUT` (default 180 s). Doctor has
 its own bound, `SMOKE_DOCTOR_TIMEOUT` (default 900 s). A doctor stopped by its
 bound prints nothing, and the check reads that as `doctor-unreadable`.
-Every command runs inside the running gateway container (found by its compose
-labels, as `scripts/deploy-openclaw.sh` does) with `docker exec`.
+Every command runs inside the running gateway container (found by
+`scripts/lib/openclaw-gateway.sh`; more than one match reads as `gateway-not-found`) with `docker exec`.
 
 | Proves | How | Red reason |
 | --- | --- | --- |

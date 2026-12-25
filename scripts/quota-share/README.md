@@ -19,8 +19,8 @@ Runs on the VPS as the `lifekit` (or `denys`) account. Needs `quota-axi` on
 `PATH` unless `QUOTA_AXI_REPORT` names a `quota-axi --full --json` reading, which the host
 gauge passes after its hourly read on the gateway's setup token (SCR-225); reads the OpenClaw gateway's session logs directly if the account can
 (`/home/lifekit/.claude/projects`), else falls back to `docker exec` into
-the gateway container of the `openclaw` compose project (found by its compose
-labels). Any of those being unavailable
+the gateway container of the `openclaw` compose project (found by
+`scripts/lib/openclaw_gateway.py`; with more than one match it warns and reads none). Any of those being unavailable
 degrades that one consumer's numbers (a `warnings` entry says so; `--json` keeps
 config-mismatch `notes` separate, the table prints both as `note:` lines on stderr,
 and the hourly share gauge keeps its previous file while `warnings` is non-empty) —

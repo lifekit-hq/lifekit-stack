@@ -48,15 +48,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import openclaw_gateway  # noqa: E402
+
 DEFAULT_CONFIG = Path(__file__).with_name("quota-shares.json")
 LOCAL_PROJECTS_DIR = Path.home() / ".claude" / "projects"
 GATEWAY_PROJECTS_DIR = Path("/home/lifekit/.claude/projects")
-# The gateway runs in the `openclaw` compose project; its container is found by
-# compose labels rather than a fixed container name.
-GATEWAY_CONTAINER_FILTERS = (
-    "label=com.docker.compose.project=openclaw",
-    "label=com.docker.compose.service=openclaw-gateway",
-)
 GATEWAY_PROJECTS_IN_CONTAINER = "/home/node/.claude/projects"
 # Below the home dir: the config dir of each Claude account the Infinitary app
 # runs its crew on (CLAUDE_CONFIG_DIR), one per account.
@@ -266,17 +263,9 @@ def gateway_sessions(since: datetime) -> tuple[list[Session], str | None]:
         return sessions, None
 
     try:
-        ps = subprocess.run(
-            ["docker", "ps", "-q"]
-            + [arg for f in GATEWAY_CONTAINER_FILTERS for arg in ("--filter", f)],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return [], f"could not reach the gateway container: {exc}"
-    container = next(iter(ps.stdout.split()), "") if ps.returncode == 0 else ""
+        container = openclaw_gateway.gateway_id()
+    except openclaw_gateway.GatewayLookupError as exc:
+        return [], str(exc)
     if not container:
         return [], "no running openclaw-gateway container in compose project openclaw"
 
