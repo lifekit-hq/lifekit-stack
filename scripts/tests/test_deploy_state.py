@@ -3,7 +3,8 @@
 deploy.sh cannot run in a test (it drives docker and the live host), so the two
 blocks that decide the end state - the installed-components block and the
 closing block - are cut out of it by their marker comments and run against a
-stub installed-behind.sh and a scratch git repo. The state writer
+stub installed-behind.sh, a stub install-funnel.sh and a scratch git repo. The
+state writer
 (scripts/lib/deploy-state.sh) is also run on its own.
 """
 
@@ -37,6 +38,12 @@ DEPLOY_STEP = {
     "kind": "deploy",
     "command": "bash /srv/lifekit-stack/scripts/ensure-doc-door.sh",
 }
+FUNNEL = {
+    "component": "funnel",
+    "why": "the live Funnel differs from compose/edge/funnel.json",
+    "kind": "host",
+    "command": "sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh",
+}
 
 
 def cut(start: str, end: str) -> str:
@@ -44,10 +51,18 @@ def cut(start: str, end: str) -> str:
     return DEPLOY[a : DEPLOY.index(end, a)]
 
 
-def run_end(tmp_path, steps, status, failures=()):
-    """Run the installed block and the closing block; return (proc, state file)."""
+def run_end(tmp_path, steps, status, failures=(), funnel=0):
+    """Run the installed block and the closing block; return (proc, state file).
+
+    `funnel` is the exit status of install-funnel.sh --check: 0 as declared,
+    1 differs, 2 could not compare.
+    """
     repo = tmp_path / "repo"
     (repo / "scripts/release-gauge").mkdir(parents=True)
+    (repo / "scripts/funnel").mkdir(parents=True)
+    (repo / "scripts/funnel/install-funnel.sh").write_text(
+        f'#!/bin/bash\necho "funnel stub $*"\nexit {funnel}\n'
+    )
     (tmp_path / "steps.json").write_text(json.dumps(steps))
     (repo / "scripts/release-gauge/installed-behind.sh").write_text(
         f'#!/bin/bash\ncp "{tmp_path}/steps.json" "$INSTALLED_STEPS_FILE"\n'
@@ -169,6 +184,40 @@ def test_another_failed_assertion_stays_a_hard_failure_even_with_host_steps(tmp_
         check=False,
     )
     assert ref.returncode != 0
+
+
+def test_a_funnel_that_differs_from_its_declaration_is_one_more_host_step(tmp_path):
+    # A path dropped or Funnel turned off by hand (the --set-path publish that
+    # took :443 off Funnel) must not end in a plain green deploy.
+    proc, state, _ = run_end(tmp_path, [HOST], status=1, funnel=1)
+    assert proc.returncode == 0, proc.stderr
+    assert "funnel stub --check" in proc.stdout
+    assert "deploy complete - needs host step (2 installer(s)" in proc.stdout
+    assert '"Public Funnel"' in proc.stderr and FUNNEL["command"] in proc.stderr
+    doc = json.loads(state.read_text())
+    assert doc["state"] == "needs-host-step" and doc["steps"] == [HOST, FUNNEL]
+    sections = {
+        line.removeprefix("### ")
+        for line in (REPO / "docs/runbook.md").read_text().splitlines()
+    }
+    assert "Public Funnel" in sections
+
+
+def test_a_funnel_step_already_listed_is_not_added_twice(tmp_path):
+    # The declaration changed on main and the live Funnel differs from it:
+    # installed-behind.sh already lists the step.
+    proc, state, _ = run_end(tmp_path, [FUNNEL], status=1, funnel=1)
+    assert proc.returncode == 0, proc.stderr
+    assert "deploy complete - needs host step (1 installer(s)" in proc.stdout
+    assert json.loads(state.read_text())["steps"] == [FUNNEL]
+
+
+def test_a_funnel_it_cannot_compare_leaves_the_end_state_alone(tmp_path):
+    proc, state, _ = run_end(tmp_path, [], status=0, funnel=2)
+    assert proc.returncode == 0, proc.stderr
+    assert "public Funnel: could not compare the live Funnel" in proc.stderr
+    doc = json.loads(state.read_text())
+    assert doc["state"] == "ok" and doc["steps"] == []
 
 
 def write_state(tmp_path, *args):

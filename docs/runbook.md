@@ -5993,7 +5993,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `funnel`, `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
@@ -8297,9 +8297,9 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
 learn-mcp is a claude.ai custom connector (an MCP server, streamable HTTP, the
 official MCP Python SDK) over learnclaw's learning record. The browser study
 coach in claude.ai uses it to read today's problem and the owner's gaps, and to
-save a row when the owner says so. It is the one public path this stack
-serves (the other Funnel entry is the existing 443 root; see "Public Funnel
-allowlist"), and it has exactly two tools:
+save a row when the owner says so. It is one of the two public paths this
+stack serves (both declared in `compose/edge/funnel.json`; see "Public
+Funnel"), and it has exactly two tools:
 
 - **`learning_context`** (read only). It returns today's offered `leetcode:`
   row, or on Tue/Thu/Sun "no problem today" with the next pick. It also returns
@@ -8367,9 +8367,9 @@ are never logged.
 the rendered env file, and warns and skips otherwise. Its Prometheus targets
 file is rendered only while it runs, so an absent service fires no
 target-down. The edge's entrypoint goes live on the
-merge deploy and answers 502 while the service is off. The deploy's sign-in
-gate report (`scripts/deploy-edge.sh check`) lists every public Funnel path
-and goes red on anything off its "Public Funnel allowlist" (below).
+merge deploy and answers 502 while the service is off. The deploy's "public
+Funnel" step compares what Funnel serves with `compose/edge/funnel.json` on
+every run (see "Public Funnel", below).
 
 **Apply (once, on the server).**
 
@@ -8397,12 +8397,14 @@ and goes red on anything off its "Public Funnel allowlist" (below).
 2. After that PR merges, render the env (`docs/secrets-runbook.md` "The four moves", move 2) and redeploy,
    then re-run the CI deploy.
    Then `docker compose -p learn-mcp ps` should show the service healthy.
-3. Publish the path on the existing 443 Funnel (Funnel stays on for 443; this
-   adds one path):
+3. Publish the path: 443 `/learn-mcp` → `http://127.0.0.1:18896/mcp` is
+   declared in `compose/edge/funnel.json`. Apply the declaration as root; it
+   writes the whole public Funnel at once, so the other paths and Funnel stay
+   on (see "Public Funnel"):
 
    ```bash
-   sudo tailscale serve --bg --https=443 --set-path=/learn-mcp http://127.0.0.1:18896/mcp
-   tailscale serve status        # 443: / and /learn-mcp, "(Funnel on)"
+   sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh
+   bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh --check   # "as declared"
    ```
 
 **Connect claude.ai (owner).** Settings → Connectors → add a custom connector:
@@ -8444,10 +8446,11 @@ the recent rows. After the vault sync the row is on the vault's `main`.
 redeploy, then paste the new file value into the connector's header. The old
 value stops working when the service is recreated.
 
-**Pause.** `sudo tailscale serve --https=443 --set-path=/learn-mcp off`. The
-path stops being public and the rest of 443 is untouched. To also stop the
-service, use `docker compose -p learn-mcp down`. The next deploy brings it back
-while the token is set.
+**Pause.** Take `/learn-mcp` out of `compose/edge/funnel.json` and apply it
+("Public Funnel", "Remove or pause a path"). The path stops being public and
+the rest of the Funnel is untouched. To also stop the service, use
+`docker compose -p learn-mcp down`. The next deploy brings it back while the
+token is set.
 
 **Retire.** Pause as above. Empty `LEARN_MCP_TOKEN` in the master file
 (the owner's key-file step, `scripts/secrets/edit.sh master`; `--publish` refuses an empty value), forget the stored value, render, and redeploy (the deploy then skips
@@ -8519,11 +8522,13 @@ while it runs.
    redeploy; `docker compose -p memory-mcp ps` should show the service healthy.
    In the same PR move its `docs/secrets.md` row from "Outside the two files, or
    not set yet" to the master table: the inventory test fails until it does.
-3. Publish the path on the existing 443 Funnel:
+3. Publish the path: 443 `/memory-mcp` → `http://127.0.0.1:18897/mcp` is
+   declared in `compose/edge/funnel.json` beside learn-mcp's. Apply the
+   declaration as root (see "Public Funnel"):
 
    ```bash
-   sudo tailscale serve --bg --https=443 --set-path=/memory-mcp http://127.0.0.1:18897/mcp
-   tailscale serve status        # 443: /, /learn-mcp and /memory-mcp, "(Funnel on)"
+   sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh
+   bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh --check   # :443/learn-mcp, :443/memory-mcp, "as declared"
    ```
 
 **Add it to the apps (owner).**
@@ -8547,34 +8552,78 @@ note text. learn-mcp's client-address gap applies here as well: read
 `client_address` in the first lines.
 
 **Rotate, pause, retire** are learn-mcp's with the names changed: re-run the
-token step; stop the Funnel path with `--set-path=/memory-mcp off` and
-`docker compose -p memory-mcp down`; to retire, also empty `MEMORY_MCP_TOKEN`
+token step; take `/memory-mcp` out of `compose/edge/funnel.json` and apply it,
+and `docker compose -p memory-mcp down`; to retire, also empty `MEMORY_MCP_TOKEN`
 and remove the relay key and its authorized_keys line.
 
-### Public Funnel allowlist
+### Public Funnel
 
-Funnel (the public internet) is allowed on exactly two entries, both on 443:
+`compose/edge/funnel.json` is the whole public Funnel: each Funnel port, each
+path on it and the loopback target behind it. Nothing else may be public. It
+declares two paths, both on 443:
 
 - 443 `/learn-mcp` → `http://127.0.0.1:18896/mcp`, the study coach's connector;
 - 443 `/memory-mcp` → `http://127.0.0.1:18897/mcp`, the chat apps' connector.
 
-Any other public path, a different target behind either path, or Funnel on any
-other port turns `scripts/deploy-edge.sh check` red. The deploy then prints
-`✗ public Funnel: … see docs/runbook.md "Public Funnel allowlist"`, with the
-offending `tailscale funnel :<port><path> -> <target>: PUBLIC and not on the
-allowlist` lines above it. To see the live set, run `tailscale serve status`.
+A deployment with nothing public declares `{"funnel": {}}`.
 
-- **Remove an unapproved path** (the normal fix): `sudo tailscale serve
-  --https=<port> --set-path=<path> off`, or `sudo tailscale funnel
-  --https=<port> off` to take a whole port off Funnel. The next deploy's check
-  is green again.
-- **Add one deliberately**: only with the owner's approval. Add the
-  `(port, path)` entry and its target to `ALLOWED` in `scripts/deploy-edge.sh`
-  and to the test cases in `scripts/tests/test_deploy_edge.py`, and list it
-  here, in the same PR. Publish it after that PR merges.
+**Apply** (root: tailscaled accepts a path handler from root only, so the
+deploy account cannot):
 
-If the check is still red once no Funnel line is, the remaining lines are the
-sign-in gate's: see "Tailnet sign-in gate".
+```bash
+sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh      # apply, then stamp the funnel component
+bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh --print   # what an apply would write; writes nothing
+bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh --check   # the live Funnel against the file
+```
+
+The apply reads the node's serve config. Each declared port gets exactly the
+declared handlers with Funnel on, and Funnel goes off on every other port,
+which stays served, tailnet-only. The result is written in one LocalAPI call
+with `If-Match`, the call the `tailscale` CLI itself makes. No path is dropped,
+Funnel is never off along the way, and every tailnet-only port is copied
+through unchanged. A live config that already matches is not written. Before a
+write the apply saves the previous config, root-only, under
+`/var/lib/lifekit/funnel/`, and prints the undo:
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh --restore /var/lib/lifekit/funnel/serve-config-<time>.json
+```
+
+**Never change a Funnel port by hand** with `tailscale serve` or
+`tailscale funnel` (`--set-path`, `off`, a new target). Each call edits the
+shared listener from its own flags: `tailscale serve` on a Funnel port turns
+Funnel off for the whole port (serve means tailnet-only), and a sibling path
+has been lost the same way. Both happened on this host when a path was added
+by hand.
+
+**What the deploy does.** `funnel` is a root host step
+(`scripts/release-gauge/components.txt`): when the file changes on main, the
+deploy lists `sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh`
+under "needs host step" (see "Deploy ends needs host step"). Every deploy also
+runs `--check` in its "public Funnel" step and compares the live Funnel with
+the file exactly. Any of these is a difference:
+
+- a declared path that is not served, or Funnel off on a declared port;
+- a public path or port that the file does not name;
+- another target behind a declared path.
+
+The deploy then prints `✗ public Funnel: the live Funnel differs from
+compose/edge/funnel.json …`, with one `tailscale funnel :<port><path> …` line
+per difference above it. It adds the same `funnel` host step, so the deploy
+ends in "needs host step" and the step reaches the inbox.
+
+- **Add a path**: only with the owner's approval. Add it to the file in a PR,
+  with its edge entrypoint (as learn-mcp's and memory-mcp's), and apply it
+  after the merge.
+- **Remove or pause a path**: remove it from the file in a PR and apply it
+  after the merge. To take it off at once, apply an edited copy, which stamps
+  nothing:
+  `sudo FUNNEL_DECLARATION=<edited copy> bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh`.
+  Open the PR with the same edit right away: until it merges, the deploy
+  reports the difference and lists the host step, and applying the file from
+  main would publish the path again.
+- **A difference the deploy reports** (a path dropped, Funnel off, something
+  else public): apply the file. That restores exactly the declared set.
 
 ## Ledger persona from finance-sentry
 

@@ -1,7 +1,7 @@
 # Route for memory-mcp, the chat apps' connector (docs/runbook.md
 # "memory-mcp (the chat apps' connector)"). Entrypoint `memory-mcp` (:18897) is
 # published on 127.0.0.1 only; Tailscale Funnel on 443 maps the public path
-# /memory-mcp to it (`--set-path=/memory-mcp http://127.0.0.1:18897/mcp`). Only
+# /memory-mcp to it (compose/edge/funnel.json: http://127.0.0.1:18897/mcp). Only
 # /mcp reaches the service: every other path is a 404 from Traefik, so /health,
 # /ready and /metrics stay on the lifekit-shared network for Prometheus and the
 # platform contract.
