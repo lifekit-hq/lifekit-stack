@@ -26,9 +26,9 @@ const sibling = (name) => import(pathToFileURL(process.argv.find((a) => path.bas
 // A module that is missing or will not load must not end the process before main: node's exit 1 lets the
 // call go on unguarded, so the failure is kept and main answers ask on every call.
 let loadError = null;
-let { ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams, editCall, judgeData, judgeDocker, judgePaths, launchFreeCall, localDocker, memoDocker, readLiterals, readOnlyCall, readText, scriptPaths, underData } = {};
+let { ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, judgeWsl, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams, editCall, judgeData, judgeDocker, judgePaths, launchFreeCall, localDocker, memoDocker, readLiterals, readOnlyCall, readText, scriptPaths, underData } = {};
 try {
-  ({ ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams } = await sibling('lifekit-guard-shell.mjs'));
+  ({ ARG_STARTS, INTERPRETERS, POLICY, SHELLS, base, daemonOf, interpreterScripts, judgeHost, judgeWsl, makeEnv, parseShell, relate, scratchKeys, secretHit, shQuote, shellOptions, standsIn, stripWrappers, toPath, trackVariables, withParams } = await sibling('lifekit-guard-shell.mjs'));
   ({ editCall, judgeData, judgeDocker, judgePaths, launchFreeCall, localDocker, memoDocker, readLiterals, readOnlyCall, readText, scriptPaths, underData } = await sibling('lifekit-guard-judge.mjs'));
 } catch (e) { loadError = e; }
 export { POLICY, localDocker, makeEnv, parseShell, relate };
@@ -118,6 +118,8 @@ function judgeSegment(seg, ctx, v) {
   }
 
   if (standsIn(seg, words, assignments, ctx)) return;
+  // xargs puts words from its input after the typed ones, so the hook never reads them.
+  if (cmd === 'wsl') judgeWsl(args, v, seg.words.slice(0, seg.words.indexOf(words[0])).some((w) => base(w.text) === 'xargs'));
   judgeHost(cmd, args, texts, v, ctx.hostRules, !sudo && scratchKeys(assignments, ctx));
   // Production data lives on the VPS, not on a PC.
   if (ctx.hostRules) judgeData(cmd, args, texts, env, cwd, v);
