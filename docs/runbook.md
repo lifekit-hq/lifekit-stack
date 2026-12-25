@@ -6571,8 +6571,34 @@ installer therefore writes the hook 0644 and clears an executable bit an earlier
 mode is part of what it approved. The home's journal (`journalctl --user | grep 'could not send
 the personal instructions'`) names a set the PC refused. A PC task that
 still runs after turning it on is the proof.
-On Windows only the secret-read rules and remote-daemon docker rules apply: production data
+On Windows the secret-read, `wsl.exe` and remote-daemon docker rules apply: production data
 and units are on the VPS, not on the PC.
+
+**WSL on the PC (the captain's own logins).** The WSL Ubuntu on a PC can hold the captain's
+`gh` login, Git Credential Manager, an npm user config with a token, and a `~/.local/bin/npm`
+shim that exports `gh auth token` as `NODE_AUTH_TOKEN` whenever it is unset (it sent that token
+to the GitHub Packages registry in one crew run). The hook asks for every `wsl.exe` call
+(`wsl`, with `-d`, `-u`, `--cd`, `-e`, `--` and the like) except two kinds: listing and version
+flags (`-l`, `--list`, `-v`, `--status`, `--version`, `--help`), and a call whose program is
+`crew-wsl`, in any folder. `crew-wsl` is `scripts/guard/crew-wsl.sh`: it runs the command in an empty
+environment with a PATH of the newest nvm node (or `--node v22.24.0`) plus `/usr/local/bin:/usr/bin:/bin`,
+so neither `~/.local/bin` nor the Windows PATH is reachable, and with an empty `gh` config
+directory, no git config or credential helper, and empty npm user and global configs. A command
+that needs a login then fails with 401 or "not logged in"; that is intended. Using the
+captain's login in WSL is the captain's yes on the card for the plain `wsl.exe` call. Install it once
+in WSL, then call it by its absolute path (`wsl.exe -e` runs no shell, so `~` does not expand):
+
+```bash
+wsl.exe -e sh -c 'install -D -m 0755 /mnt/c/<checkout>/scripts/guard/crew-wsl.sh ~/.local/share/lifekit-crew/crew-wsl'
+MSYS_NO_PATHCONV=1 wsl.exe -e /home/<wsl-user>/.local/share/lifekit-crew/crew-wsl npm ci
+```
+
+The first command is itself a `wsl.exe` call, so it asks once; re-run it after a change to the
+script. Limits: the hook reads command text, so `cmd /c wsl`, a PowerShell call, `\wsl$` paths or
+a script that calls `wsl.exe` walk past it, and a program installed under the name `crew-wsl`
+is trusted. WSL's git cannot read a crew worktree's `.git` (it names a Windows path), so
+git work stays on Windows.
+
 
 ## Identity provider (Logto)
 
