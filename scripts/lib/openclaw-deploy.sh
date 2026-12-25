@@ -82,6 +82,22 @@ openclaw_install_host_components() {
     || warn "host components: not every no-root installer ran clean (output above)"
 }
 
+# A merged change to a cron row goes live here: apply converges only the rows
+# whose declaration (or a file it reads) changed since the last green deploy,
+# so a row the owner edited by hand and the repo did not touch is left alone
+# and still shows as drift in the check below. It runs gate or not: a
+# scripts/cron change is no OpenClaw path. With no recorded deploy nothing is
+# applied; the check then reports what differs.
+openclaw_apply_changed_cron_rows() {
+  local base
+  base="$(git rev-parse --verify -q "${OPENCLAW_LAST_DEPLOYED_REF}^{commit}")" \
+    || { warn "cron rows: no record of a previous deploy, none applied (the check below reports drift)"; return 0; }
+  say "cron rows: apply those changed since ${base:0:7}"
+  ENV_FILE="${ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
+    python3 "${REPO_DIR}/scripts/cron/reconcile.py" apply --since "${base}" \
+    || fail_later "cron rows: applying the changed rows failed (output above); see docs/runbook.md \"Cron declarations check\""
+}
+
 # Each check is read-only and runs on every deploy, gate or not: a live row, an
 # allowlist or an agent entry can change by hand without a repo change.
 openclaw_check_declarations() {
@@ -200,6 +216,7 @@ openclaw_deploy_main() {
   openclaw_check_contract_running
   openclaw_check_ledger_persona
   openclaw_install_host_components
+  openclaw_apply_changed_cron_rows
   openclaw_check_declarations
   openclaw_check_vault_pages
   openclaw_check_persona_layers

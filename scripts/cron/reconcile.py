@@ -40,7 +40,7 @@ import yaml
 from prompt_rules import prompt_findings
 from trigger_tools import trigger_exec_refusal, trigger_tool_gaps
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(os.environ.get("CRON_REPO") or Path(__file__).resolve().parents[2])
 MANIFEST = Path(os.environ.get("CRON_MANIFEST") or REPO / "scripts/cron/manifest.yaml")
 DECLARER = "scripts/cron/manifest.yaml"
 CONTAINER_STATE = "/home/node/.openclaw"
@@ -808,6 +808,65 @@ def add_row(gw: str, job: dict, ctx: dict) -> None:
         run_cli(gw, "cron", "edit", rows[job["name"]]["id"], *rest)
 
 
+# --- the rows a merge changed -----------------------------------------------
+
+
+def git_out(*args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(REPO), *args], capture_output=True, text=True
+    )
+    if done.returncode:
+        raise Unavailable(f"git {' '.join(args)}: {done.stderr.strip()}")
+    return done.stdout
+
+
+def referenced_paths(value) -> set[str]:
+    """Every repo file a declaration reads: {file: p}, {{file:p}}, a trigger's source."""
+    found: set[str] = set()
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k in ("file", "source") and isinstance(v, str):
+                found.add(v)
+            else:
+                found |= referenced_paths(v)
+    elif isinstance(value, list):
+        for v in value:
+            found |= referenced_paths(v)
+    elif isinstance(value, str):
+        found |= {m.group(1) for m in re.finditer(r"\{\{file:([^}]+)\}\}", value)}
+    return found
+
+
+def changed_rows(manifest: dict, since: str) -> tuple[set[str], bool]:
+    """(names of the declared rows a change since commit `since` altered, whether
+    the cron model changed).
+
+    A row is altered when its declaration differs from the one at `since`, it is
+    new there, or a file it reads changed. An unreadable old manifest alters
+    every row: an apply that cannot tell what changed converges them all.
+    """
+    paths = set(git_out("diff", "--name-only", since, "HEAD").split())
+    model_moved = bool(
+        paths
+        & {"scripts/lib/cron-model.sh", "compose/openclaw-gateway/platform.patch.json"}
+    )
+    try:
+        old = yaml.safe_load(git_out("show", f"{since}:scripts/cron/manifest.yaml"))
+        before = {j["name"]: j for j in old["jobs"]}
+    except (Unavailable, yaml.YAMLError, KeyError, TypeError):
+        return {j["name"] for j in manifest["jobs"]}, True
+    out = set()
+    for job in manifest["jobs"]:
+        uses_model = "{{cron_model}}" in json.dumps(job)
+        if (
+            before.get(job["name"]) != job
+            or referenced_paths(job) & paths
+            or (uses_model and model_moved)
+        ):
+            out.add(job["name"])
+    return out, model_moved
+
+
 # --- the modes --------------------------------------------------------------
 
 
@@ -905,7 +964,11 @@ def cmd_check(manifest: dict) -> int:
     return print_table(lines)
 
 
-def cmd_apply(manifest: dict) -> int:
+def cmd_apply(manifest: dict, since: str | None = None) -> int:
+    """Converge the declared rows; with `since`, only those a change since that commit altered."""
+    only, model_moved = (None, True) if since is None else changed_rows(manifest, since)
+    if only is not None:
+        print(f"rows changed since {since[:7]}: {', '.join(sorted(only)) or 'none'}")
     gw = gateway_id()
     rows = live_rows(gw)
     ctx = context(rows, needs_owner(manifest))
@@ -913,6 +976,8 @@ def cmd_apply(manifest: dict) -> int:
     declared = {j["name"]: j for j in manifest["jobs"]}
     for job in manifest["jobs"]:
         name, res = job["name"], results[job["name"]]
+        if only is not None and name not in only:
+            continue
         install_gate_files(job)
         if res["state"] in ("ok", "error"):
             continue
@@ -957,6 +1022,8 @@ def cmd_apply(manifest: dict) -> int:
     for name, state, detail, row in rule_findings(
         rows, manifest["rules"], declared, ctx
     ):
+        if not model_moved:
+            break
         if state == "drift" and "rule cron_model_agents" in detail:
             run_cli(gw, "cron", "edit", row["id"], "--model", ctx["model"])
             print(f"edited {name}: model (rule cron_model_agents)")
@@ -968,10 +1035,18 @@ def cmd_apply(manifest: dict) -> int:
 
 def main(argv: list[str]) -> int:
     modes = {"--check": cmd_check, "apply": cmd_apply, "--list": cmd_list}
+    since = None
+    if len(argv) == 3 and argv[:2] == ["apply", "--since"]:
+        since, argv = argv[2], argv[:1]
     if len(argv) != 1 or argv[0] not in modes:
-        print("usage: reconcile.py --check | apply | --list", file=sys.stderr)
+        print(
+            "usage: reconcile.py --check | apply [--since <commit>] | --list",
+            file=sys.stderr,
+        )
         return 2
     try:
+        if since is not None:
+            return cmd_apply(load_manifest(), since)
         return modes[argv[0]](load_manifest())
     except BadManifest as e:
         print(f"manifest: {e}", file=sys.stderr)

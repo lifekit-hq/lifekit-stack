@@ -4613,6 +4613,17 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   gateway container, no owner chat id, an unreadable cron list). A row created by hand (`create: false`:
   `ledger-pulse`, `goal-weekly-checkin`, `today-brief`, `evening-plan-note`) is checked only for the parts
   the repo owns.
+- `reconcile.py apply --since <commit>` converges only the rows a change since that commit altered: a
+  declaration that differs from the one at that commit, a new row, a file the row reads (`{file: ...}`,
+  `{{file:...}}`, a trigger's `source`), and, when `scripts/lib/cron-model.sh` or `platform.patch.json` changed,
+  the rows that use `{{cron_model}}` and the `cron_model_agents` repin. The OpenClaw deploy runs it with
+  `refs/lifekit/last-deployed` as the commit, before the check, on every deploy gate or not, so a merged routine
+  change is live when the deploy is green. A row the merge did not touch is left as it is, so a hand edit to it
+  still shows as drift in the check. With no recorded deploy nothing is applied. Plain `apply` is unchanged and
+  stays the operator step for a row the deploy did not cover (a failed deploy is retried on the next one, since
+  the ref only moves on green). The operator steps below that say "after the deploy, run apply" are now done by
+  the deploy for the rows their pull request changed; a step the deploy cannot do (a skill allowlist, a row created by hand that is not
+  live yet) stays.
 - The rules cover every live row, declared or not. `delivery_channels`: an enabled row that announces, or
   carries a failure alert, names a supported channel (`telegram`); `last` or no channel is drift (issue 896:
   the gateway answers `Unsupported channel: last`), and on a disabled row a `note`. `cron_model_agents`:

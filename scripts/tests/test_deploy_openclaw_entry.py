@@ -52,6 +52,7 @@ CHECKS_AFTER_SMOKE = [
     "ledger-install",
     "ledger-check",
     "host-components",
+    "cron-apply",
     "cron-declarations",
     "skill-declarations",
     "agent-declarations",
@@ -164,6 +165,14 @@ def run_openclaw(
     )
     stub(fake / "scripts/release-gauge/deploy-install.sh", HOST_COMPONENTS_SH)
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)
+    stub(
+        fake / "scripts/cron/reconcile.py",
+        "import os, sys\n"
+        "with open(os.environ['DOCKER_CALL_LOG'], 'a') as log:\n"
+        "    log.write('cron-apply\\n')\n"
+        "    log.write('cron-apply-args ' + ' '.join(sys.argv[1:]) + '\\n')\n"
+        "sys.exit(int(os.environ.get('CRON_APPLY_EXIT', '0')))\n",
+    )
     stub(fake / "scripts/check-skill-declarations.sh", SKILL_SWEEP_SH)
     stub(fake / "scripts/check-agent-declarations.sh", AGENT_SWEEP_SH)
     stub(fake / "scripts/check-persona-layers.py", PERSONA_LAYERS_PY)
@@ -272,7 +281,8 @@ def test_with_no_mark_recorded_the_phases_run(env, tmp_path):
     r, fake, head = run_openclaw(env, tmp_path, gate=False)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "no record of a previous successful deploy" in r.stdout
-    assert markers(trace_of(env)) == ORDER_WITH_PHASES
+    # With no recorded deploy there is no range to apply: the check reports drift.
+    assert markers(trace_of(env)) == [m for m in ORDER_WITH_PHASES if m != "cron-apply"]
     assert mark(fake) == head
 
 
@@ -527,3 +537,29 @@ def test_the_platform_deploy_no_longer_runs_the_openclaw_checks_or_moves_its_mar
         '--enforce "${OPENCLAW_PROJECT}"',
     ):
         assert gone not in text, gone
+
+
+def test_the_deploy_applies_the_cron_rows_changed_since_the_last_green_deploy(
+    env, tmp_path
+):
+    """Source: the LIS-365 answer, "Have the deploy apply the routine rows a merge
+    changed". A scripts/cron change is no OpenClaw path, so the phases are skipped
+    and the rows are applied all the same, from the recorded deploy."""
+    r, fake, head = run_openclaw(env, tmp_path, touched="scripts/cron/manifest.yaml")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "OpenClaw phases: SKIPPED" in r.stdout
+    base = git(fake, "rev-parse", GATE_REF + "^")
+    trace = trace_of(env)
+    assert f"cron-apply-args apply --since {base}" in trace
+
+
+def test_a_failed_cron_apply_turns_the_deploy_red(env, tmp_path):
+    r, fake, head = run_openclaw(
+        env,
+        tmp_path,
+        touched="scripts/cron/manifest.yaml",
+        extra_env={"CRON_APPLY_EXIT": "1"},
+    )
+    assert r.returncode == 1
+    assert "cron rows: applying the changed rows failed" in r.stderr
+    assert git(fake, "rev-parse", GATE_REF) != head
