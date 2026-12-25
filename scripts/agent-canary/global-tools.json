@@ -29,6 +29,7 @@
     "canvas",
     "tts",
     "nodes",
+    "computer",
     "subagents",
     "sessions_spawn",
     "sessions_yield",

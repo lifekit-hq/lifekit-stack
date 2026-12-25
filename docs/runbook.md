@@ -340,10 +340,13 @@ compares the file with live on every deploy.
 The global `tools.allow` list stays: it is a second filter on every agent, and it excludes about 26
 tools that the `coding` profile alone would give career, finance and learnclaw (`gateway`, `plugins`,
 `secrets`, `code_execution`, `terminal`, `github_publish`, `conversations_send`, among them). Widening
-the other agents is the later "Other agents" step, not this one. It holds `computer` out of Kit too,
-so adding `computer` to it is a host step for when a desktop node is paired (the list is a replacing
-array: send the whole list with `openclaw config patch`; `scripts/ensure-intake-door.sh` keeps
-`file_intake` in it).
+the other agents is the later "Other agents" step, not this one. It held `computer` out of Kit until
+the owner's desktop node was paired; it now carries `computer`, which only Kit's tools reach (Kit's
+canary runs it, and the other agents' canaries are offered no such tool). A change to the list is a
+host step (the list is a replacing array: send the whole list with `openclaw config patch`;
+`scripts/ensure-intake-door.sh` keeps `file_intake` in it), and `scripts/agent-canary/global-tools.json`
+follows it in a pull request once the canaries pass on the new list, or every deploy fails its
+`global-tools` check.
 
 `gateway call tools.effective --params '{"agentId":"kit","sessionKey":"agent:kit:main"}'` reports a tool
 as `unavailable: Not included in the session preview` when no policy excludes it but the tool was not
@@ -8011,9 +8014,12 @@ until its own retirement task.
 `openclaw plugins enable cua-computer`, then `openclaw doctor --lint --only
 cua-computer/driver-artifacts` (it must print `no findings`), restart the node
 from the owner's session and approve the pairing update that adds `computer.act`.
-On the gateway add `computer` to Kit's tools (the global `tools.allow` holds it
-out of Kit; send the whole list through `openclaw config patch`) and keep rule 8
-in Kit's `AGENTS.md`. A failure here leaves the browser node working.
+On the gateway add `computer` to Kit's tools (the global `tools.allow` held it
+out of Kit; send the whole list through `openclaw config patch`), add it to
+`scripts/agent-canary/global-tools.json` in a pull request once the canaries pass
+on the new list (the deploy's `global-tools` check fails until the two agree),
+and keep rule 8 in Kit's `AGENTS.md`. A failure here leaves the browser node
+working.
 
 **A separate Windows account for the node.** It would keep the agents' browser
 profile and files apart from the owner's, but `computer.act` acts on the desktop
