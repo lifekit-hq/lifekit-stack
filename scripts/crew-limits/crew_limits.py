@@ -10,8 +10,8 @@ any lower limit the container already sets.
 
 A container is a service, and left alone, when it carries a compose project
 label that is deployed - named in scripts/lib/deployed-projects.json or by
-`name:` in a compose/*/docker-compose.yml of the checkout (memory-mcp, in no
-budget group, is deployed that way) - and is not a one-off
+`name:` in a compose/*/docker-compose.yml of the checkout (a project deployed
+before the list names it, as memory-mcp was, is deployed that way) - and is not a one-off
 (`com.docker.compose.oneoff=True`). Everything else is crew.
 
 Modes:
@@ -64,8 +64,8 @@ def load_projects(path: Path) -> set[str]:
     """The compose projects deployed on the box.
 
     The budget part's list, through its one reader, plus the `name:` of every
-    compose file in the checkout beside it: a project deployed on its own with
-    no budget group (memory-mcp) is in a compose file and not in the list, and
+    compose file in the checkout beside it: a project deployed before the list
+    names it (memory-mcp was one) is in a compose file and not in the list, and
     must never be limited as crew because the list lags it.
     """
     sys.path.insert(0, str(path.parent))

@@ -154,22 +154,27 @@ def test_the_list_is_read_through_the_budget_part_reader():
     assert {"compose", "openclaw", "finance-sentry", "learn-mcp"} <= PROJECTS
 
 
-def test_memory_mcp_is_deployed_and_never_crew():
-    # memory-mcp deploys on its own and is in no budget group, so the list's
-    # "projects" array does not name it; its compose file does.
-    assert "memory-mcp" not in {
-        p["project"] for p in json.loads(LIST.read_text())["projects"]
-    }
-    assert "memory-mcp" in PROJECTS
+def test_a_compose_project_the_list_lacks_is_deployed_and_never_crew(tmp_path):
+    """Intent (crew-limits): a project deployed on its own, such as memory-mcp
+    was before the list named it, is never limited as crew because the list lags."""
+    lib = tmp_path / "scripts" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "deployed_projects.py").write_text(
+        (REPO / "scripts/lib/deployed_projects.py").read_text()
+    )
+    (lib / "deployed-projects.json").write_text(
+        json.dumps({"projects": [{"project": "compose"}]})
+    )
+    compose = tmp_path / "compose" / "memory-mcp"
+    compose.mkdir(parents=True)
+    (compose / "docker-compose.yml").write_text("name: memory-mcp\nservices: {}\n")
+    projects = crew.load_projects(lib / "deployed-projects.json")
+    assert projects == {"compose", "memory-mcp"}
     labels = {
         "com.docker.compose.project": "memory-mcp",
         "com.docker.compose.oneoff": "False",
     }
-    assert not crew.is_crew(container(labels=labels), PROJECTS)
-    assert crew.plan(container(labels=labels)) != (
-        [],
-        [],
-    )  # the limits would apply to crew
+    assert not crew.is_crew(container(labels=labels), projects)
 
 
 def test_an_empty_list_is_refused(tmp_path):
@@ -463,6 +468,16 @@ def test_check_fails_before_install_and_when_the_service_is_stopped(host):
     host()
     (host.tmp / "state" / "active").write_text("failed")
     assert host("--check").returncode == 1
+
+
+def test_report_prints_one_red_line_when_unconverged_and_still_exits_zero(host):
+    result = host("--report")
+    assert result.returncode == 0
+    assert "✗ crew container limits: the box has not converged" in result.stderr
+    host()
+    converged = host("--report")
+    assert converged.returncode == 0
+    assert "has not converged" not in converged.stderr
 
 
 def test_uninstall_removes_the_unit_and_the_copy_and_twice_is_fine(host):

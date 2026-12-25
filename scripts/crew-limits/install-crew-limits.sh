@@ -25,6 +25,9 @@
 #               this checkout, the service is enabled and active, and no running
 #               crew container exceeds the limits; 1 otherwise. deploy.sh runs
 #               it after `up` as a report-only line.
+#   --report    --check for the deploy: when it fails, print one red line saying
+#               how to apply the install, and exit 0, so a host fact the deploy
+#               has no sudo to fix never fails it
 #   --uninstall stop and disable the service, remove the unit, the copy and the
 #               install stamp
 #               (root). Idempotent. Containers already limited keep their
@@ -141,10 +144,13 @@ uninstall_all() {
 
 case "${1:-}" in
   --check) check ;;
+  --report)
+    check || printf '\033[1;31m✗ crew container limits: the box has not converged on the repository limiter (installed copy, unit, running service, containers within the limits); apply it with the root step in docs/runbook.md "Crew container limits"\033[0m\n' >&2
+    ;;
   --uninstall) uninstall_all ;;
   "") install_all ;;
   *)
-    echo "usage: $0 [--check|--uninstall]" >&2
+    echo "usage: $0 [--check|--report|--uninstall]" >&2
     exit 64
     ;;
 esac
