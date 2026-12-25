@@ -27,7 +27,7 @@ cd /srv/lifekit-stack
 sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/bootstrap-vps.sh
 ```
 
-The script installs what is missing: Docker, the Tailscale client, the nftables host firewall and the directories the stack writes to. It changes nothing destructive, so re-running it is safe. Set `RUNNER_REG_TOKEN` as well if you want it to install the GitHub Actions self-hosted runner that runs the `deploy` job.
+The script installs what is missing: Docker, the Tailscale client, the nftables host firewall and the directories the stack writes to. It changes nothing destructive, so re-running it is safe. Set `RUNNER_REG_TOKEN` as well if you want it to install the GitHub Actions self-hosted runner that runs the `deploy` job. It gets the label `lifekit-deploy`, which the deploy jobs ask for; a runner you registered yourself needs that label too ([`runbook.md`](./runbook.md) "Runner lanes").
 
 ## Step 3 — Render the environment file
 

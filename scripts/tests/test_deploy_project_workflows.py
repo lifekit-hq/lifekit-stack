@@ -23,6 +23,7 @@ import pytest
 yaml = pytest.importorskip("yaml")
 
 from test_deploy_openclaw import commit, git, stub  # noqa: E402
+from test_runner_lanes import DEPLOY_LANE  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github/workflows"
@@ -73,7 +74,7 @@ def test_the_four_workflows_share_no_concurrency_group_and_none_with_the_platfor
 
 def test_the_diff_runs_on_a_github_hosted_runner_and_only_the_deploy_on_the_vps():
     assert REUSABLE["jobs"]["changes"]["runs-on"] == "ubuntu-latest"
-    assert REUSABLE["jobs"]["deploy"]["runs-on"] == "self-hosted"
+    assert REUSABLE["jobs"]["deploy"]["runs-on"] == DEPLOY_LANE
     assert REUSABLE["jobs"]["deploy"]["needs"] == "changes"
     assert REUSABLE["jobs"]["deploy"]["if"] == "needs.changes.outputs.deploy == 'true'"
 

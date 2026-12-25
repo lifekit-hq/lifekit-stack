@@ -37,7 +37,8 @@ jobs:
       && github.event.workflow_run.head_branch == 'main'
       && (github.event.workflow_run.event == 'push'
       || github.event.workflow_run.event == 'workflow_dispatch')) }}
-    runs-on: self-hosted
+    # The deploy runner, which no pull request job can use (docs/runbook.md "Runner lanes").
+    runs-on: lifekit-deploy
     # gh run list (the superseded check below) reads this workflow's runs.
     permissions:
       actions: read

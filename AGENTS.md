@@ -20,7 +20,7 @@ bash scripts/check-doc-drift.sh            # README <-> compose service-count pa
 ```
 
 Deploy is not a laptop command. Every merge to `main` deploys through CI workflows on the VPS
-self-hosted runner. `deploy.yml` runs `deploy.sh` (`git reset --hard` to the commit CI passed on)
+deploy runner. `deploy.yml` runs `deploy.sh` (`git reset --hard` to the commit CI passed on)
 for the platform, identity and edge, as the `lifekit` account. OpenClaw deploys in its own workflow,
 `deploy-openclaw.yml`, which runs `scripts/deploy-openclaw.sh` after CI passes: its checks (Ledger
 persona, cron, skill and agent declarations, persona layers, Kit's vault pages, the gateway relay key,
@@ -88,8 +88,10 @@ No path holds a merge. Only a merge that runs a destructive migration waits for 
   every Dockerfile on every PR, and the images build at deploy. The one exception is
   `.github/workflows/openclaw-rehearsal.yml`, which rehearses the gateway image against a copy of live
   state (`scripts/rehearse-openclaw-bump.sh`) and is not a required check.
-- Only the jobs that need the box run on the VPS self-hosted runner (`deploy`, `secrets-gateway-decrypt`,
-  `data-flow`, `agent-canary`). Every other job runs on GitHub-hosted runners.
+- Only the jobs that need the box run on its two self-hosted runners (`deploy`, `secrets-gateway-decrypt`,
+  `data-flow`, `agent-canary`). Every other job runs on GitHub-hosted runners. A job main's deploy waits
+  on asks for `lifekit-deploy`, the deploy runner's one label; every other one asks for `self-hosted`,
+  so pull request jobs never fill the deploy runner (runbook "Runner lanes", `test_runner_lanes.py`).
 - hadolint runs at `--failure-threshold error`. Its accepted warning backlog (DL3006, DL4006, DL3016,
   DL3042) prints but does not block; revisit it rather than loosen the threshold.
 - lifekit-vps is production: no daemon restart, no data or volume deletion, and no pruning outside the
