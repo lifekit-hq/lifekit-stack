@@ -3347,8 +3347,8 @@ the agents check guards it.
   the canary's base config is empty. OpenClaw's rule is that deny always wins over every earlier layer
   ([Multi-agent sandbox and tools](https://docs.openclaw.ai/tools/multi-agent-sandbox-tools)), and
   when this shipped the canary also passed for each agent with the live global `tools.profile` and
-  `tools.allow` added to its config. What the profile and `alsoAllow` grant beside the writer is not
-  under test.
+  `tools.allow` added to its config. The profile and `alsoAllow` grants beside the writer are pinned by each agent's canary ("The other agents' canaries"), not by this one;
+  this canary does not test them.
 - **Install:** the deploy. `reconcile.py apply` (the OpenClaw phase's `ensure-agents.sh`) adds each
   `tools.deny` entry a tools file ships that the live entry lacks, in its one `openclaw config patch`
   (no gateway restart), and `--check` reports a live entry without it as drift ("Agent declarations
