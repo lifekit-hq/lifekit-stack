@@ -3742,7 +3742,7 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   beyond the pin or a denied call that ran, and fails. A change that narrows one fails an `allow` case. Calls that today reach
   more than the design intends are pinned `allowed (open gap)`, so closing a gap is a deliberate edit of the case,
   never a silent change: learnclaw and career read and write files outside their workspace (their entries set no `tools.fs.workspaceOnly`; Ledger's
-  does, and its canary cases hold that), learnclaw and career use Claude's own web search (their entries limit no web tool; Ledger's turn is refused it and searches through OpenClaw's `web_search`), career runs any command (its entry sets no `tools.exec`), and kit, finance, learnclaw
+  does, and its canary cases hold that), learnclaw and career use Claude's own web search (their entries limit no web tool; Ledger's turn is refused it; the canaries enable no state-dir plugin such as the `searxng` provider, so they do not see OpenClaw's own `web_search`, which Kit and Ledger use live), career runs any command (its entry sets no `tools.exec`), and kit, finance, learnclaw
   and career can all reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Each canary applies its manifest row's
   `exec_grants` and has one granted command that runs, a granted command chained with another that is refused, and an inline interpreter call that is refused, so a grant
   widened to cover them fails; with no approver, an ungranted command is refused, which proves none ran unasked, not what the owner is asked. The deploy's `reconcile.py --check` reads the live global `tools.profile` and `tools.allow` and reports a
