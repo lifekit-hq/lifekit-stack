@@ -64,9 +64,10 @@ updates:
       prefix: "chore(ci)"
     open-pull-requests-limit: 5
 
-  # The compose projects' images. Each directory's minor and patch updates come as one
-  # pull request (the observability images in /compose are one); a major comes alone, gets
-  # the label `major` and waits for a person (Grafana 11 to 13, Prometheus 2 to 3).
+  # The compose projects' images. The minor and patch updates of all five directories come
+  # as one pull request ("bump the minor-and-patch group across 3 directories"): a group
+  # spans every directory of its entry. A major comes alone, gets the label `major` and
+  # waits for a person (Grafana 11 to 13, Prometheus 2 to 3).
   # Left out of the group, so each comes as its own pull request:
   # - the images in .github/dependabot-hold.txt that run database migrations on start; the
   #   caller's Hold job keeps them from auto-merge and labels them `held`.
