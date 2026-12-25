@@ -1,8 +1,10 @@
 """The scout fetch glue (scripts/scout): lens pages -> feed2exec -> candidates.
 
-What this file pins: a feed seen for the first time (a new lens, or a source
-added to one) is caught up silently, so its back catalogue never reaches the
-judge, while a new source answering an error page, an HTML page or nothing is
+What this file pins: a feed seen for the first time (a new lens, a source
+added to one, or a section whose url moved under the same name) is caught up
+silently, so its back catalogue never reaches the
+judge, and a database from before urls were recorded keeps its feeds seen,
+while a new source answering an error page, an HTML page or nothing is
 reported and caught up on a later run instead; after that a run with new items sends exactly one note carrying the
 count and the candidates path, and a second run sends none; each feed's items
 are written newest first even when the feed lists them oldest first, and a big
@@ -28,6 +30,7 @@ import fcntl
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -340,6 +343,63 @@ def test_a_source_added_to_a_lens_is_caught_up_and_the_others_still_offered(
     assert r.returncode == 0, r.stderr
     assert tags(e.candidates("2026-11-17")) == ["gh:a", "web:b", "web:c"]
     assert "web:c https://x.test/42 'Title 42'" in e.candidates("2026-11-17")[2]
+
+
+# The stub keys items by section name and never reads the url, as feed2exec's
+# feedcache does: a url moved to a feed with a back catalogue is the url line
+# changing together with the section's `items`.
+MOVED = LENS.replace(
+    "url = https://x.test/b.atom", "url = https://x.test/b-newest.atom\nitems = 12"
+)
+
+
+def test_a_section_whose_url_moves_under_the_same_name_is_caught_up_like_a_new_source(
+    tmp_path,
+):
+    # The harness lens's hn:agents moved from one hnrss feed to another under the
+    # same name: counted as seen, it skipped the catch-up and the new feed's
+    # back catalogue went into the candidates.
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    e.lens("harness", MOVED)
+    r = e.run(F2E_GROW="1", date="2026-11-17")
+    assert r.returncode == 0, r.stderr
+    assert "--catchup sections=web:b " in e.calls()[-2]
+    assert "fetch sections=gh:a,web:b " in e.calls()[-1]
+    assert e.candidates("2026-11-17") == ["harness\tgh:a https://x.test/2 'Title 2'"]
+    assert e.notes() == []
+    r = e.run(F2E_GROW="2", date="2026-11-18")
+    assert r.returncode == 0, r.stderr
+    assert e.candidates("2026-11-18") == [
+        "harness\tgh:a https://x.test/3 'Title 3'",
+        "harness\tweb:b https://x.test/14 'Title 14'",
+    ]
+    assert sum("--catchup" in c for c in e.calls()) == 2
+
+
+def test_a_lens_database_from_before_urls_were_recorded_keeps_its_feeds_seen(
+    tmp_path,
+):
+    # A database the earlier scout_order.py wrote: feed2exec's feedcache and
+    # scout_seeded, with no scout_urls. Its feeds must not all be caught up
+    # again on the first run after the upgrade, and a url moved after that
+    # upgrade must still be caught.
+    e = Env(tmp_path)
+    e.lens("harness")
+    e.run()
+    con = sqlite3.connect(e.state / "db/harness.sqlite")
+    con.execute("DROP TABLE scout_urls")
+    con.close()
+    r = e.run(F2E_GROW="1", date="2026-11-17")
+    assert r.returncode == 0, r.stderr
+    assert sum("--catchup" in c for c in e.calls()) == 1
+    assert tags(e.candidates("2026-11-17")) == ["gh:a", "web:b"]
+    e.lens("harness", MOVED)
+    r = e.run(F2E_GROW="1", date="2026-11-18")
+    assert r.returncode == 0, r.stderr
+    assert "--catchup sections=web:b " in e.calls()[-2]
+    assert e.candidates("2026-11-18") == []
 
 
 def test_a_feed_listing_oldest_first_is_written_newest_first(tmp_path):
