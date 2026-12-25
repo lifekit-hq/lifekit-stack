@@ -5,7 +5,8 @@
 # keeps only items it has not seen before and writes them to a candidates file.
 # It sends no note for items. Its only Inbox notes are alerts, to the Infinitary Inbox
 # through kit-relay as sender `scout`: a lens skipped as broken, a feed with no
-# new item for QUIET_DAYS days, and a failed copy of the candidates. Besides the
+# new item for QUIET_DAYS days, a failed copy of the candidates and a launch
+# message notify-relay did not take. Besides the
 # alerts, a run whose new candidates hold a launch sends one Telegram message
 # through notify-relay (scout_launch.py); a normal run otherwise sends nothing.
 # See scripts/scout/README.md.
@@ -241,7 +242,7 @@ share_candidates() {
 # (scout_launch.py). A relay that is down leaves them unsent for the next run and
 # never fails this one.
 # A send that fails is reported once per streak, like a failed copy, and the
-# marker clears on the next accepted send.
+# marker clears on any run whose send exits 0, even one with nothing left to send.
 if python3 "$HERE/scout_launch.py" send "$CAND" "$STATE/launches-sent.txt" "$TODAY"; then
   rm -f "$STATE/launch-failed"
 else

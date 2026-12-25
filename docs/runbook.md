@@ -6181,7 +6181,8 @@ to the owner through notify-relay (below). Its only Inbox notes are alerts to th
 as the keyless local sender `scout` (ids `scout-*`, source `scout`; "Kit's relay to Infinitary"): a
 lens skipped as broken (`scout-broken-<lens>-<date>`), a feed with no new item for 14 days
 (`scout-quiet-<lens>-<feed>-<date>`, once per quiet streak) and a failed copy of the candidates
-(`scout-copy-failed-<date>`). Each is sent once per breakage. `scripts/scout/README.md` has the
+(`scout-copy-failed-<date>`) and a launch message notify-relay did not take
+(`scout-launch-failed-<date>`). Each is sent once per breakage. `scripts/scout/README.md` has the
 details.
 
 **Launch message.** A launch is an OpenAI news item in category Product or Release, or a

@@ -11,7 +11,7 @@ only Inbox notes are alerts to the Infinitary Inbox, through
 `/usr/local/libexec/kit-relay` as the keyless local sender `scout` (note ids
 start `scout-`), the way `scripts/credential-expiry/expiry_inbox.py` sends as
 `expiry`: a lens skipped as broken, a feed that has given no new item for 14
-days and a failed copy of the candidates. A normal run sends no note.
+days, a failed copy of the candidates and a launch message notify-relay did not take. A normal run sends no note.
 
 ## Files
 
@@ -115,7 +115,7 @@ sends nothing. The links are written to `launches-sent.txt` only after the relay
 message, so a relay that is down (or a docker daemon that is not reachable) leaves them unsent and
 the next run offers them again, up to two days later; the failure prints a warning, sends one
 Inbox alert per failure streak (`scout-launch-failed-<date>`, marker `launch-failed`, cleared by
-the next accepted send) and never changes the run's exit code. The envelope is POSTed from inside the notify-relay container with
+any run whose send exits 0, even one with nothing left to send) and never changes the run's exit code. The envelope is POSTed from inside the notify-relay container with
 `docker exec`, the transport of `scripts/ledger-persona/drift-alert.py` (`DOCKER` overrides the
 binary), so the scout user must be able to use docker. The first run after the deploy records
 the launches already in the files as sent without a message, so only a launch fetched from then on
