@@ -5,7 +5,7 @@ creates 4 GiB on a fresh host, and the file was grown since) and one 503 GB disk
 service group has a written memory budget and a disk budget, so "the box is slow" and "the
 disk is filling" each have an owner to look at. A group that stays over its memory budget
 for 2 hours, or a group that stays over its disk budget for a day, sends the owner one
-message (see Alerts). The memory budgets sum to **12 GiB**; the other **3.6 GiB** of the 15.6
+message (see Alerts). The memory budgets sum to **12.25 GiB**; the other **3.35 GiB** of the 15.6
 GiB is the crew's: crew sessions and crew containers have no budget and never alert. Swap
 is the margin behind all of it. The groups do not peak together, and the budgets are
 sized for each group's own busiest hours, not for one moment.
@@ -61,9 +61,10 @@ no history under that name (wger, learn-mcp and reminder-bot).
 | backstage | 0.25 | the Backstage service and its database (compose project `backstage`) | busiest 2 hours 0.14 GiB, plus 15% = 0.16, rounded up |
 | lifekit-dashboard | 0.25 | the dashboard service (compose project `dashboard`) | busiest 2 hours 0.12 GiB, plus 15% = 0.13, rounded up |
 | learn-mcp and reminder-bot | 0.25 | learn-mcp (compose project `learn-mcp`) and reminder-bot (compose project `reminder-bot`) | new group; busiest 2 hours 0.09 GiB (0.05 + 0.04, an upper bound), plus 15% = 0.10, rounded up |
+| memory-mcp | 0.25 | memory-mcp (compose project `memory-mcp`) | new group, not yet measured: no container has run on the box, so the budget is the service's own 256 MiB memory limit (`compose/memory-mcp/docker-compose.yml`), 0.25 GiB; re-measure after its first 30 days |
 | OS and daemons | 1.5 | dockerd, containerd, shims, tailscaled, journald (the `os` host gauge counts only these four units; cron and the other system services, about 80 MiB, are in no gauge) | busiest 2 hours 1.29 GiB, plus 15% = 1.48, rounded up |
 | CI runners | 1.75 | the CI runner services and their jobs (`actions.runner.*.service`) | busiest 2 hours 1.52 GiB, plus 15% = 1.75, rounded up |
-| **Sum** | **12** | | |
+| **Sum** | **12.25** | | |
 | crew sessions | none | the crew's login slice (`user-1001.slice`): agent sessions, their browser helpers, tools | holds what the budgets leave of the 15.6 GiB; never alerts. Busiest 2 hours 4.4 GiB |
 | crew containers | none | every container no group above claims: `openclaw-cli` and gateway one-off runs, rehearsals, CI and worker validation containers, test compose projects, any orphan | holds the rest; never alerts. Busiest 2 hours 2.5 GiB, with one worker container reaching 3164 MiB for a moment |
 
@@ -90,6 +91,7 @@ size retention (`--storage.tsdb.retention.size=8GB`).
 | basket | 2 | volumes of the `basket` project | each other service gets 2 |
 | learn-mcp | 2 | volumes of the `learn-mcp` project | each other service gets 2 |
 | reminder-bot | 2 | volumes of the `reminder-bot` project | each other service gets 2 |
+| memory-mcp | 2 | volumes of the `memory-mcp` project (it has none; its vault and relay key are read-only bind mounts owned elsewhere, so they are not counted) | each other service gets 2 |
 
 **The disk gauge.** `scripts/host-gauge/disk-by-owner.py`, section `disk-owner` of
 `lifekit-gauges.sh`, runs once a day from `lifekit-disk-owner.timer` as root with idle I/O

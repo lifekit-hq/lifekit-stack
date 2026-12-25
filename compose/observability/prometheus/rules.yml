@@ -37,6 +37,8 @@ groups:
             "name", "wger", "", ""))
           or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project=~"learn-mcp|reminder-bot", oneoff!="true"}),
             "name", "learn-mcp and reminder-bot", "", ""))
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="memory-mcp", oneoff!="true"}),
+            "name", "memory-mcp", "", ""))
           or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes unless (
               docker_container_memory_usage_bytes{project="compose", oneoff!="true"}
               or docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff!="true"}
@@ -46,7 +48,8 @@ groups:
               or docker_container_memory_usage_bytes{project="basket", oneoff!="true"}
               or docker_container_memory_usage_bytes{project=~"identity|edge", oneoff!="true"}
               or docker_container_memory_usage_bytes{project="wger", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project=~"learn-mcp|reminder-bot", oneoff!="true"})),
+              or docker_container_memory_usage_bytes{project=~"learn-mcp|reminder-bot", oneoff!="true"}
+              or docker_container_memory_usage_bytes{project="memory-mcp", oneoff!="true"})),
             "name", "crew containers", "", ""))
           or sum by (name) (label_replace(host_group_memory_bytes{group="operator"},
             "name", "crew sessions", "", ""))
@@ -66,6 +69,7 @@ groups:
           or label_replace(vector(268435456), "name", "backstage", "", "")
           or label_replace(vector(268435456), "name", "lifekit-dashboard", "", "")
           or label_replace(vector(268435456), "name", "learn-mcp and reminder-bot", "", "")
+          or label_replace(vector(268435456), "name", "memory-mcp", "", "")
           or label_replace(vector(1610612736), "name", "OS and daemons", "", "")
           or label_replace(vector(1879048192), "name", "CI runners", "", "")
       - record: lifekit:group_disk_budget_bytes
@@ -80,3 +84,4 @@ groups:
           or label_replace(vector(2147483648), "group", "basket", "", "")
           or label_replace(vector(2147483648), "group", "learn-mcp", "", "")
           or label_replace(vector(2147483648), "group", "reminder-bot", "", "")
+          or label_replace(vector(2147483648), "group", "memory-mcp", "", "")
