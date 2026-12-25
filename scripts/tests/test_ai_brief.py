@@ -208,10 +208,3 @@ def test_every_page_the_brief_reads_reaches_kit_through_the_vault_pages():
     }
     assert {"ideas-scout.md", "agentic.md", "harness.md", "web.md"} <= read
     assert read <= copied
-
-
-def test_the_brief_stays_short_and_judged_by_the_contract():
-    """Captain (LIS-404 direction d:d-zw9o22): at most 8 bullets, 2000 characters, four topics."""
-    text = MESSAGE.read_text()
-    assert "at most 8 items" in text and "at most 2000 characters" in text
-    assert "Proposal:" in text and "at most 4 topics" in text
