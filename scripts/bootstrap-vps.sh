@@ -217,6 +217,18 @@ bash "$REPO_DIR/scripts/tmp-scratch-policy.sh"
 say "Configuring Docker image + build-cache prune timer"
 bash "$REPO_DIR/scripts/docker-prune-policy.sh"
 
+# ─── Crew container limits ────────────────────────────────────────────────────
+# Installs the lifekit-crew-limits service: it runs `docker update` on every
+# container no deployed project owns (crew builds, tests, rehearsals, one-off
+# compose runs) the moment it starts, so it runs at CPU weight 20 with at most
+# 4 processors, 3 GiB of memory and 1 GiB of swap, keeping any lower limit
+# (scripts/crew-limits/install-crew-limits.sh, docs/runbook.md "Crew container
+# limits"). It never touches dockerd. deploy.sh runs the same script with --check
+# and only reports whether the box has converged.
+
+say "Installing the crew container limits service"
+bash "$REPO_DIR/scripts/crew-limits/install-crew-limits.sh"
+
 # ─── memory-vault sync timer ──────────────────────────────────────────────────
 # Every 15 minutes, commits the /srv/memory vault, rebases onto its GitHub
 # remote and pushes (scripts/sync/memory-sync.sh). Needs the vault clone and

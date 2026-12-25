@@ -376,6 +376,7 @@ def full_deploy(
     edge=None,
     oc_relay="#!/bin/sh\nexit 0\n",
     vault_pages="#!/bin/sh\nexit 0\n",
+    crew_limits=None,
 ):
     """Run deploy.sh end to end in a scratch repo; return (result, trace, repo).
 
@@ -413,6 +414,10 @@ def full_deploy(
     stub(
         fake / "scripts/mcp-relay/install-mcp-relay.sh",
         "#!/bin/sh\nexit ${MCP_RELAY_RC:-0}\n",
+    )
+    stub(
+        fake / "scripts/crew-limits/install-crew-limits.sh",
+        crew_limits or '#!/bin/sh\necho "crew-limits $*" >> "$DOCKER_CALL_LOG"\n',
     )
     stub(fake / "scripts/vault-pages/vault-pages.sh", vault_pages)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
@@ -2084,6 +2089,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/vault-pages/vault-pages.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
+    stub(fake / "scripts/crew-limits/install-crew-limits.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
     stub(
         fake / "scripts/platform-contract.py",
@@ -2445,3 +2451,19 @@ def test_learn_mcp_that_does_not_come_up_goes_red_and_is_not_scraped(env, tmp_pa
     assert "learn-mcp: project learn-mcp did not come up healthy" in r.stderr
     assert not learn_mcp_targets(tmp_path).exists()
     assert "builder-gc" in trace
+
+
+def test_deploy_asks_the_crew_limiter_for_its_report_line(env, tmp_path):
+    """Intent (crew-limits): deploy.sh reports the limiter's state as a host
+    fact through the installer's --report mode, which never fails the deploy."""
+    r, trace, _ = full_deploy(env, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert trace.count("crew-limits --report") == 1
+
+
+def test_a_failing_crew_limiter_report_never_fails_the_deploy(env, tmp_path):
+    """Intent (crew-limits): the limiter's report is a host fact, so an installer
+    that exits non-zero before its own check leaves the deploy green."""
+    r, trace, _ = full_deploy(env, tmp_path, crew_limits="#!/bin/sh\nexit 3\n")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "crew container limits: the report itself failed" in r.stderr

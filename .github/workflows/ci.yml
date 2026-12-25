@@ -154,6 +154,21 @@ jobs:
             -v "$GITHUB_WORKSPACE/scripts/guard:/app:ro" -w /app \
             node:22-trixie-slim node --test
 
+  crew-limits:
+    name: Crew limits (install and undo on a throwaway Docker)
+    # A hosted runner's own Docker daemon and systemd are discarded after the
+    # job, so the service can be installed, exercised and uninstalled for real
+    # before it is installed on lifekit-vps (scripts/crew-limits/prove.sh).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install, exercise and uninstall the crew limiter
+        run: bash scripts/crew-limits/prove.sh
+
   gitleaks-full:
     name: Gitleaks full-history scan
     uses: lifekit-hq/.github/.github/workflows/secrets-scan.yml@v4
