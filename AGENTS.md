@@ -14,8 +14,8 @@ pre-1.0 (v0.x).
 pre-commit run --all-files                 # THE local gate: exactly what CI's lint job runs
 python3 -m venv .venv && .venv/bin/pip install --quiet -r requirements.txt
 .venv/bin/python -m pytest compose/container-exporter/tests compose/learn-mcp/tests compose/memory-mcp/tests scripts/quota-share/tests scripts/ops-report/tests scripts/tests   # the CI tests job
-(cd compose/notify-relay && node --test)   # notify-relay renderer + route tests (CI runs them in node:22-trixie-slim)
-(cd scripts/guard && node --test)          # guard hook + installer tests (same CI image)
+(cd compose/notify-relay && node --test)   # notify-relay renderer + route tests (CI runs them in the image its Dockerfile names)
+(cd scripts/guard && node --test)          # guard hook + installer tests (CI runs them in node:22-trixie-slim)
 bash scripts/check-doc-drift.sh            # README <-> compose service-count parity
 ```
 
