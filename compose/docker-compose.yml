@@ -122,7 +122,7 @@ services:
 
   prometheus:
     <<: *policy
-    image: prom/prometheus:v2.54.1
+    image: prom/prometheus:v3.17.0
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
     command:
