@@ -32,11 +32,11 @@ def test_agent_calendar_rule_is_the_agent_mail_shape_and_pages():
     for key in ("noDataState", "execErrState", "for", "condition"):
         assert CAL_RULE[key] == MAIL_RULE[key]
     assert threshold(CAL_RULE) == threshold(MAIL_RULE)
-    description = CAL_RULE["annotations"]["description"]
     assert "{{" not in CAL_RULE["annotations"]["summary"]
-    assert re.findall(r"\{\{.*?\}\}", description) == [
-        '{{ printf "%.0f" $values.B.Value }}'
-    ]
+    actions = r"\{\{.*?\}\}"
+    assert re.findall(actions, CAL_RULE["annotations"]["description"]) == re.findall(
+        actions, MAIL_RULE["annotations"]["description"]
+    )
     (query,) = [d for d in CAL_RULE["data"] if d["datasourceUid"] == "loki"]
     assert query["model"]["instant"] is True
     (win,) = re.findall(r"\[(\d+)m\]\)\)$", query["model"]["expr"])

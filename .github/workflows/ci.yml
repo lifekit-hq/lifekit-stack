@@ -87,19 +87,21 @@ jobs:
           echo "age-keygen $("$bin/age-keygen" --version)"
           echo "$bin" >> "$GITHUB_PATH"
 
-      # The tests reach both images at the tags compose/docker-compose.yml pins:
+      # The tests reach these images at the tags compose/docker-compose.yml pins:
       # scripts/tests/test_otel_collector_deltas.py runs the committed collector
-      # config in its image, and the PromQL tests (test_alert_rules.py's
-      # promtool_cmd) run promtool. promtool is copied out of the Prometheus
-      # image onto PATH, so each of those tests runs the same binary without
-      # starting a container.
-      - name: Pull the otel-collector and Prometheus images
+      # config in its image, the PromQL tests (test_alert_rules.py's
+      # promtool_cmd) run promtool, and test_alert_annotations.py renders every
+      # alert rule in Grafana beside an empty Prometheus. promtool is copied out
+      # of the Prometheus image onto PATH, so each of those tests runs the same
+      # binary without starting a container.
+      - name: Pull the otel-collector, Prometheus and Grafana images
         run: |
           set -euo pipefail
           image() {
             python -c 'import sys, yaml; print(yaml.safe_load(open("compose/docker-compose.yml"))["services"][sys.argv[1]]["image"])' "$1"
           }
           docker pull "$(image otel-collector)"
+          docker pull "$(image grafana)"
           prometheus="$(image prometheus)"
           docker pull "$prometheus"
           bin="$RUNNER_TEMP/bin"
@@ -114,10 +116,10 @@ jobs:
       # splitting the suite later; -rs lists every skip with its reason.
       # LIFEKIT_CI_TOOLS: the tools this job installs, which a test gated by
       # scripts/tests/ci_tools.py must not skip for (see that file);
-      # otelcol-contrib is the collector in its image.
+      # otelcol-contrib is the collector in its image, grafana the Grafana image.
       - name: Run
         env:
-          LIFEKIT_CI_TOOLS: sops age-keygen promtool otelcol-contrib
+          LIFEKIT_CI_TOOLS: sops age-keygen promtool otelcol-contrib grafana
         run: >-
           python -m pytest -q -rs --durations=25
           compose/container-exporter/tests compose/learn-mcp/tests

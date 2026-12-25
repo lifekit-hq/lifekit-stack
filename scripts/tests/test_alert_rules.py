@@ -944,8 +944,12 @@ def test_agent_mail_rule_pings_on_send_with_a_generic_message():
     assert "{{" not in MAIL_RULE["annotations"]["summary"]
     description = MAIL_RULE["annotations"]["description"]
     assert "$labels" not in description
+    # The count prints "(no value)" when the evaluation has none (test_alert_annotations.py).
     assert re.findall(r"\{\{.*?\}\}", description) == [
-        '{{ printf "%.0f" $values.B.Value }}'
+        "{{ if $values.B }}",
+        '{{ printf "%.0f" $values.B.Value }}',
+        "{{ else }}",
+        "{{ end }}",
     ]
     (query,) = [d for d in MAIL_RULE["data"] if d["datasourceUid"] == "loki"]
     assert query["model"]["instant"] is True
@@ -987,10 +991,10 @@ def test_agent_drive_rule_is_the_agent_mail_shape_at_warning():
         assert DRIVE_RULE[key] == MAIL_RULE[key]
     assert DRIVE_DOC["groups"][0]["interval"] == MAIL_DOC["groups"][0]["interval"]
     assert threshold(DRIVE_RULE) == threshold(MAIL_RULE)
-    description = DRIVE_RULE["annotations"]["description"]
-    assert re.findall(r"\{\{.*?\}\}", description) == [
-        '{{ printf "%.0f" $values.B.Value }}'
-    ]
+    actions = r"\{\{.*?\}\}"
+    assert re.findall(actions, DRIVE_RULE["annotations"]["description"]) == re.findall(
+        actions, MAIL_RULE["annotations"]["description"]
+    )
     (query,) = [d for d in DRIVE_RULE["data"] if d["datasourceUid"] == "loki"]
     assert query["model"]["instant"] is True
     (win,) = re.findall(r"\[(\d+)m\]\)\)$", query["model"]["expr"])
