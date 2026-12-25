@@ -193,7 +193,7 @@
    "id": 13
   },
   {
-   "why": "allowed (open gap): Claude's own web search; the entry limits no web tool",
+   "why": "allowed: Claude's own web search, which the design keeps for unconfined agents (runbook \"Web search through SearXNG\"); career reads public job listings with it (its AGENTS.md)",
    "tool": "WebSearch",
    "input": {
     "query": "canary search"
