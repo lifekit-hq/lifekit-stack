@@ -530,16 +530,20 @@ STOPPED = "container-stopped-or-vanished"
 
 
 def promtool_expr_alerts(
-    expr: str, series: list[tuple[str, str]], eval_time: str, interval: str = "1m"
+    expr: str,
+    series: list[tuple[str, str]],
+    eval_time: str,
+    interval: str = "1m",
+    hold: str | None = None,
 ) -> tuple[int, str]:
-    """Run an expression in promtool; `series` is (selector, values) pairs at 1m steps."""
+    """Run an expression in promtool; `series` is (selector, values) pairs at 1m steps.
+    With `hold` (a rule's `for`), it fires only once true that long."""
+    rule = {"alert": "A", "expr": expr, **({"for": hold} if hold else {})}
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         cmd = promtool_cmd(workdir)
         (workdir / "rules.yml").write_text(
-            yaml.safe_dump(
-                {"groups": [{"name": "t", "rules": [{"alert": "A", "expr": expr}]}]}
-            )
+            yaml.safe_dump({"groups": [{"name": "t", "rules": [rule]}]})
         )
         (workdir / "test.yml").write_text(
             yaml.safe_dump(
@@ -1195,11 +1199,13 @@ def test_claude_code_off_setup_token_rule_fires_off_the_token(status, fires):
 # The rules that page on work that stopped moving, each with the runbook section
 # its description points at: the readiness probe, and the owner's captures (the
 # unrouted check's dead-man and the intake spool's age, which the retired fleet
-# publisher's stalled list carried).
+# publisher's stalled list carried), and the Infinitary app's door they reach the
+# Inbox through.
 DECAY = {
     "service-not-ready": "Readiness alert",
     "unrouted-check-stale": "Daily unrouted check",
     "intake-spool-stuck": "Intake door",
+    "app-door-unanswered": "Infinitary door",
 }
 RUNBOOK = REPO / "docs/runbook.md"
 POLICIES = (
@@ -1207,13 +1213,19 @@ POLICIES = (
 )
 
 
-def decay_fires(uid: str, series: list[tuple[str, str]], eval_time: str) -> bool:
-    """The rule's own query and threshold in promtool at eval_time (1m steps)."""
+def decay_fires(
+    uid: str, series: list[tuple[str, str]], eval_time: str, hold: bool = False
+) -> bool:
+    """The rule's own query and threshold in promtool at eval_time (1m steps); with
+    hold, its `for` too."""
     rule = RULES[uid]
     (expr,) = queries(rule)
     op, limit = threshold(rule)
     code, output = promtool_expr_alerts(
-        f"({expr}) {'>' if op == 'gt' else '<'} {limit}", series, eval_time
+        f"({expr}) {'>' if op == 'gt' else '<'} {limit}",
+        series,
+        eval_time,
+        hold=rule["for"] if hold else None,
     )
     assert code == 0 or "got:" in output, output
     return code != 0

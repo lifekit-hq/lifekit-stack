@@ -11,6 +11,9 @@
 # cache).
 #
 # Sections, in run order:
+#   app-door     lifekit_app_door.prom: how long the Infinitary app's local door
+#                took to answer, and since when it has not; before the slower
+#                sections, so its reads stay about 5 minutes apart
 #   host-group   host_group.prom: host_group_memory_bytes{group} and
 #                host_vmstat_pswpin_pages_total
 #   tmp          tmp_usage.prom: tmp_filesystem_{size,avail}_bytes
@@ -47,7 +50,7 @@
 # `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
 set -euo pipefail
 
-SECTIONS=(host-group tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit disk-owner)
+SECTIONS=(app-door host-group tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit disk-owner)
 ONLY=""
 if [[ "${1:-}" == --only ]]; then
   [[ -n "${2:-}" ]] || {
@@ -349,10 +352,11 @@ section_installed() {
 
 # --- quota: the shared Claude account quota ----------------------------------
 # One gauge per quota window from `quota-axi --json`, read once an hour (the
-# quota_read call before the sections run, shared with quota-share). The read
-# runs on the gateway's setup token, not the admin account's Claude login: a
-# one-year token has no usage scope, so quota-axi reads the quota by a bounded
-# inference request (--allow-claude-inference) and falls back to nothing else.
+# quota_report_once call before the first quota section, shared with
+# quota-share). The read runs on the gateway's setup token, not the admin
+# account's Claude login: a one-year token has no usage scope, so quota-axi
+# reads the quota by a bounded inference request (--allow-claude-inference) and
+# falls back to nothing else.
 # CLAUDE_CONFIG_DIR points at an empty folder so the admin login is never read.
 # Besides the per-window gauges it exports the account-wide runway (all-models
 # scope): seconds of usable quota left at the current pace, the projected
@@ -718,11 +722,82 @@ section_disk_owner() {
   publish "$tmp" disk_owner
 }
 
+# --- app-door: whether the Infinitary app's local door answers -----------------
+# Every hand-off from the box to the Infinitary Inbox goes through the running
+# app's local door with the person's own `infinitary-axi`: Kit's relay and
+# every sender behind it (the intake door, the expiry, host-step and scout
+# timers) and the unrouted check's receipts read. The app can keep running
+# while its door stops answering (its main thread pinned, docs/runbook.md
+# "Infinitary door"); the hand-offs then spool and retry, and nothing paged
+# before intake-spool-stuck, 6 hours later. Each run asks the door one read
+# that changes nothing - a receipts page past the end of the Inbox - within Kit's
+# relay's own 15 seconds (AXI_TIMEOUT in scripts/kit-relay/kit-relay: an answer
+# slower than that is one the relay never gets), and writes:
+#
+#   lifekit_app_door_answer_seconds  how long the read waited: until the app
+#       answered, or until it gave up when no answer came
+#   lifekit_app_door_unanswered_since_timestamp_seconds  when the first read of
+#       the current run of unanswered reads went out; absent while the door answers
+#
+# Any answer from the app counts, a refusal included (with its Inbox switched
+# off it answers `code: REFUSED`, exit 1). NO_CHANNEL - the app closed, or the
+# launcher's curl getting no answer - and the limit passing do not. A shell the
+# app starts for its own agents carries INFINITARY_AXI_KEY, which the launcher
+# refuses before it reads the door, so a run from one fails the section rather
+# than read that refusal as an answer.
+section_app_door() {
+  local axi="${INFINITARY_AXI:-/usr/bin/infinitary-axi}" limit="${APP_DOOR_TIMEOUT:-15}"
+  local since="" reason="" started ended out rc=0
+  [[ -z "${INFINITARY_AXI_KEY:-}" ]] || {
+    echo "lifekit-gauges: app-door: a shell the Infinitary app started cannot read its door (infinitary-axi is the person's own)" >&2
+    return 1
+  }
+  [[ -x "$axi" ]] || {
+    echo "lifekit-gauges: app-door: no infinitary-axi at $axi" >&2
+    return 1
+  }
+  if [[ -r "$OUT_DIR/lifekit_app_door.prom" ]]; then
+    since="$(awk '$1 == "lifekit_app_door_unanswered_since_timestamp_seconds" {print $2}' \
+      "$OUT_DIR/lifekit_app_door.prom")"
+  fi
+  started="$(date +%s%N)"
+  out="$(timeout -k 5 "$limit" "$axi" receipts --after 2147483647 --json 2>&1)" || rc=$?
+  ended="$(date +%s%N)"
+  # timeout answers 124 when the limit passed and 137 when -k had to kill it.
+  if ((rc == 124 || rc == 137)); then
+    reason="no answer within ${limit}s"
+  elif grep -qx 'code: NO_CHANNEL' <<< "$out"; then
+    reason="$(head -n 1 <<< "$out")"
+  fi
+  if [[ -n "$reason" ]]; then
+    since="${since:-$((started / 1000000000))}"
+    echo "lifekit-gauges: app-door: the door did not answer: $reason" >&2
+  else
+    since=""
+  fi
+  tmp="$(mktemp "$OUT_DIR/.lifekit_app_door.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "# HELP lifekit_app_door_answer_seconds How long the last read of the Infinitary app's local door waited for its answer, or until it gave up."
+    echo "# TYPE lifekit_app_door_answer_seconds gauge"
+    awk -v ns="$((ended - started))" 'BEGIN {printf "lifekit_app_door_answer_seconds %.3f\n", ns / 1e9}'
+    echo "# HELP lifekit_app_door_unanswered_since_timestamp_seconds When the first of the door reads that have gone unanswered in a row went out."
+    echo "# TYPE lifekit_app_door_unanswered_since_timestamp_seconds gauge"
+    if [[ -n "$since" ]]; then echo "lifekit_app_door_unanswered_since_timestamp_seconds $since"; fi
+  } > "$tmp"
+  publish "$tmp" lifekit_app_door
+}
+
 # One quota-axi reading serves both quota sections of a run, so the hourly
-# inference read happens once. A failed read leaves both sections without a
-# report: each fails and keeps its previous file.
+# inference read happens once, just before the first of them: up to two minutes
+# that would otherwise delay app-door's read and stretch the gap between door
+# reads past the five minutes its alert allows for. A failed read leaves both
+# sections without a report: each fails and keeps its previous file.
 QUOTA_REPORT=""
-if selected quota || selected quota-share; then
+QUOTA_READ=""
+quota_report_once() {
+  [[ -z "$QUOTA_READ" ]] || return 0
+  QUOTA_READ=1
   QUOTA_REPORT="$(mktemp)"
   trap 'rm -f "$QUOTA_REPORT"' EXIT
   quota_read "$QUOTA_REPORT" || {
@@ -730,12 +805,13 @@ if selected quota || selected quota-share; then
     rm -f "$QUOTA_REPORT"
     QUOTA_REPORT=""
   }
-fi
+}
 export QUOTA_REPORT
 
 failed=()
 for s in "${SECTIONS[@]}"; do
   selected "$s" || continue
+  [[ "$s" != quota && "$s" != quota-share ]] || quota_report_once
   # Each section in its own subshell with errexit on: its traps, exits and
   # failures stay its own, and the next section still runs.
   set +e

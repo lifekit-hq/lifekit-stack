@@ -1472,7 +1472,7 @@
       "gridPos": {
         "x": 0,
         "y": 74,
-        "w": 24,
+        "w": 12,
         "h": 6
       },
       "datasource": {
@@ -1493,6 +1493,40 @@
           },
           "expr": "sum by (outcome) (rate(notify_relay_telegram_sends_total[15m]))",
           "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "title": "Infinitary door answer time",
+      "description": "How long each 5-minute read of the Infinitary app's local door waited for its answer, up to its 15-second limit. Runbook: \"Infinitary door\".",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 74,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "lifekit_app_door_answer_seconds",
+          "legendFormat": "answer time",
           "refId": "A"
         }
       ]

@@ -164,6 +164,7 @@ zero opens while no open is unattributed: that census PR removes it.
 | `host_group.prom` | textfile | 7 | 7 | 4 | `alert:host-memory-pressure`, `rule:lifekit:group_memory_bytes` | trim | Group memory feeds the memory-pressure alert and the recording rule; unread names go at scrape, and the per-group swap name is no longer written (issue 839). |
 | `host_unit.prom` | textfile | 72 | 72 | 72 | `alert:host-unit-down-or-failed` | keep | Every series feeds the host-unit alert. |
 | `ledger_finance_drift.prom` | textfile | 1 | 1 | 0 | `alert:ledger-finance-drift` | trim | `ledger_finance_drift_file`, written only while drift exists, feeds the ledger drift alert; the `ledger_finance_drift_files` count had no reader and is no longer written (issue 839). |
+| `lifekit_app_door.prom` | textfile | 0 | 0 | 0 | `alert:app-door-unanswered`, `panel:lifekit-box#45` | keep | Whether the Infinitary app's local door answers: the answer time of each 5-minute read (the Box door panel) and, while reads go unanswered, when the first went out (the 10-minute app-door-unanswered alert). Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
 | `lifekit_capability.prom` | textfile | 0 | 0 | 0 | `panel:lifekit-box#35` | keep | The capability register (issue 796): the box dashboard's Capabilities table reads both names. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
 | `lifekit_installed.prom` | textfile | 55 | 55 | 0 |  | drop | No reader queries it through Prometheus: `installed-behind.sh` (the release gauge) reads `lifekit_component_behind` and `lifekit_component_behind_since_seconds` (when a component fell behind) from the textfile itself. node-exporter's keep-list drops every name at scrape. |
 | `lifekit_ready.prom` | textfile | 0 | 0 | 0 | `alert:service-not-ready` | keep | Written while a service reports not-ready; feeds the service-not-ready alert. |
@@ -255,6 +256,8 @@ item).
 | `lifekit_capability_declared` | `lifekit_capability.prom` | 0 | `panel:lifekit-box#35` |
 | `lifekit_capability_ok` | `lifekit_capability.prom` | 0 | `panel:lifekit-box#35` |
 | `openclaw_api_fallback_active` | `openclaw_api_spend.prom` | 0 | `alert:openclaw-api-fallback-engaged` |
+| `lifekit_app_door_answer_seconds` | `lifekit_app_door.prom` | 0 | `panel:lifekit-box#45` |
+| `lifekit_app_door_unanswered_since_timestamp_seconds` | `lifekit_app_door.prom` | 0 | `alert:app-door-unanswered` |
 | `lifekit_intake_spool_oldest_timestamp_seconds` | `lifekit_intake_spool.prom` | 0 | `alert:intake-spool-stuck` |
 | `lifekit_openclaw_audit_critical_count` | `lifekit_openclaw_audit.prom` | 0 | `alert:openclaw-audit-critical` |
 | `lifekit_openclaw_audit_secrets_unaccepted_count` | `lifekit_openclaw_audit.prom` | 0 | `alert:openclaw-audit-plaintext` |
@@ -288,6 +291,7 @@ item).
 | `lifekit-box#32` | Box at a glance | Quota runway | `claude_quota_limiting_window`, `claude_quota_projected_exhausted_at_seconds`, `claude_quota_runway_seconds`, `claude_quota_runway_status` | `alert:claude-quota-runway-short` |
 | `lifekit-box#20` | Box at a glance | Runs completed (1h) | `openclaw_run_completed_total` | `alert:openclaw-run-failed` |
 | `lifekit-box#23` | Box at a glance | Telegram sends per second | `notify_relay_telegram_sends_total` | `alert:notify-relay-cannot-deliver` |
+| `lifekit-box#45` | Box at a glance | Infinitary door answer time | `lifekit_app_door_answer_seconds` | `alert:app-door-unanswered`, `runbook:Infinitary door` |
 | `lifekit-box#35` | Box at a glance | Capability register | `lifekit_capability_declared`, `lifekit_capability_ok` | `runbook:Capability gauge` |
 | `lifekit-box#25` | Box at a glance | Alert rules | (alert list) | `runbook:Metrics census` |
 | `lifekit-claude-code#2` | Claude Code usage | Imputed share of the account's used quota (native) | `claude_code_token_usage_tokens_total`, `claude_quota_percent_remaining` | `alert:claude-quota-nearly-exhausted`, `runbook:Claude Code OpenTelemetry` |
