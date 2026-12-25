@@ -6540,8 +6540,12 @@ reading the code is not enough. Its one test file replays the 75 holds of Dec 17
 - **Cloud logins:** `gh auth token`, and `gh auth status` with `--show-token` or `-t`, on every computer. Inside
   WSL (Node's `os.release()` names microsoft) also any plainly typed `gh`, `gcloud` or `hcloud` call, by name or
   by a path ending in it, except their `--version`, `version`, `help`, `--help` and `-h` forms.
-- **WSL:** every `wsl` and `wsl.exe` call unless the call runs `crew-wsl` (below). This stays until the gh
-  token that crew npm runs get in WSL is fixed at its source.
+- **WSL:** every `wsl` and `wsl.exe` call unless the program its `-e` or `--exec` runs is `crew-wsl` (below).
+  The npm shim fix covers a task that runs inside WSL, but a `wsl.exe` call from Windows still starts outside
+  the task's process tree and gets the token, so this ask stays until that is fixed at its source.
+
+It asks on the Docker daemon, containerd, tailscaled and sshd only: not on other units (nftables, networkd,
+resolved) and not on `sudo -i` or `-s`. A redirect's file counts as a path the command reads or writes.
 
 **What it reads.** The words of a command, the string after `sh -c` or `eval`, `NAME=value` words on the same
 line, `~` and `cd`, `sudo` and the other wrappers (`env`, `timeout`, `nice`, `xargs` and so on), and
@@ -6589,7 +6593,7 @@ stop. A PC task that still runs after turning it on, and one held call, are the 
 **WSL on the PC (the captain's own logins).** The WSL Ubuntu on a PC can hold the captain's `gh` login, Git
 Credential Manager, an npm user config with a token, and a `~/.local/bin/npm` shim that exports
 `gh auth token` as `NODE_AUTH_TOKEN`. The hook asks for every `wsl` and `wsl.exe` call except one whose
-program is `crew-wsl`, in any folder. Words filled in by the calling shell before `crew-wsl` starts are not
+`-e` program is `crew-wsl`, in any folder. Words filled in by the calling shell before `crew-wsl` starts are not
 read, so keep a `crew-wsl` call's command written out.
 
 `crew-wsl` is `scripts/guard/crew-wsl.sh`: it runs the command in an empty
