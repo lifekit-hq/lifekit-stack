@@ -34,7 +34,9 @@ from fakeserver import serve, stop
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/funnel/install-funnel.sh"
 DECLARATION = REPO / "compose/edge/funnel.json"
-LIVE = json.loads((Path(__file__).parent / "fixtures/funnel/serve-config-2026-12-25.json").read_text())
+LIVE = json.loads(
+    (Path(__file__).parent / "fixtures/funnel/serve-config-2026-12-25.json").read_text()
+)
 NAME = "box.example.ts.net"
 KEY = f"{NAME}:443"
 LEARN = {"/learn-mcp": {"Proxy": "http://127.0.0.1:18896/mcp"}}
@@ -77,7 +79,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.dumps(self.server.cfg).encode()
             return self._send(200, body, [("Etag", etag(self.server.cfg))])
         if self.path == "/localapi/v0/status?peers=false":
-            return self._send(200, json.dumps({"Self": {"DNSName": NAME + "."}}).encode())
+            return self._send(
+                200, json.dumps({"Self": {"DNSName": NAME + "."}}).encode()
+            )
         self._send(404)
 
     def do_POST(self):
@@ -130,10 +134,16 @@ def run(tmp_path, sock):
         }
         if declaration is not None:
             path = tmp_path / "declaration.json"
-            path.write_text(declaration if isinstance(declaration, str) else json.dumps(declaration))
+            path.write_text(
+                declaration if isinstance(declaration, str) else json.dumps(declaration)
+            )
             env["FUNNEL_DECLARATION"] = str(path)
         return subprocess.run(
-            ["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, check=False
+            ["bash", str(SCRIPT), *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
         )
 
     return _run
@@ -178,7 +188,9 @@ def test_each_declared_path_reaches_its_own_loopback_edge_entrypoint():
         assert f"127.0.0.1:{port}:{port}" in traefik["ports"]
 
 
-def test_apply_restores_the_dropped_path_and_funnel_in_one_write(tailscaled, run, tmp_path):
+def test_apply_restores_the_dropped_path_and_funnel_in_one_write(
+    tailscaled, run, tmp_path
+):
     ts = tailscaled(INCIDENT)
     r = run()
     assert r.returncode == 0, r.stderr
@@ -201,12 +213,18 @@ def test_adding_a_declared_path_keeps_every_other_path_and_funnel_on(tailscaled,
     assert len(ts.posts) == 1
     assert ts.cfg["AllowFunnel"] == {KEY: True}
     assert ts.cfg["Web"][KEY] == {
-        "Handlers": {**LEARN, **MEMORY, "/example": {"Proxy": "http://127.0.0.1:18898/mcp"}}
+        "Handlers": {
+            **LEARN,
+            **MEMORY,
+            "/example": {"Proxy": "http://127.0.0.1:18898/mcp"},
+        }
     }
     assert others(ts.cfg) == others(LIVE)
 
 
-def test_apply_makes_undeclared_funnel_private_and_keeps_the_port_served(tailscaled, run):
+def test_apply_makes_undeclared_funnel_private_and_keeps_the_port_served(
+    tailscaled, run
+):
     # `tailscale funnel --bg 443` once put 443 / -> http://127.0.0.1:443 on the
     # public edge; Funnel on a tailnet-only port is the other way to leak.
     cfg = with_443({"/": {"Proxy": "http://127.0.0.1:443"}, **LEARN, **MEMORY})
@@ -221,7 +239,9 @@ def test_apply_makes_undeclared_funnel_private_and_keeps_the_port_served(tailsca
     assert "  - :18790/ -> http://127.0.0.1:18890 (no longer public)" in r.stdout
 
 
-def test_apply_writes_nothing_when_the_live_funnel_is_already_declared(tailscaled, run, tmp_path):
+def test_apply_writes_nothing_when_the_live_funnel_is_already_declared(
+    tailscaled, run, tmp_path
+):
     ts = tailscaled(LIVE)
     r = run()
     assert r.returncode == 0, r.stderr
@@ -236,13 +256,17 @@ def test_apply_reads_again_when_the_config_changes_before_its_write(tailscaled, 
 
     def someone_adds_a_tailnet_port(cfg):
         cfg["TCP"]["8000"] = {"HTTPS": True}
-        cfg["Web"][f"{NAME}:8000"] = {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8000"}}}
+        cfg["Web"][f"{NAME}:8000"] = {
+            "Handlers": {"/": {"Proxy": "http://127.0.0.1:8000"}}
+        }
 
     ts.before_write = someone_adds_a_tailnet_port
     r = run()
     assert r.returncode == 0, r.stderr
     assert ts.refused == 1 and len(ts.posts) == 1
-    assert ts.cfg["Web"][f"{NAME}:8000"] == {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8000"}}}
+    assert ts.cfg["Web"][f"{NAME}:8000"] == {
+        "Handlers": {"/": {"Proxy": "http://127.0.0.1:8000"}}
+    }
     assert ts.cfg["Web"][KEY] == {"Handlers": {**LEARN, **MEMORY}}
     assert ts.cfg["AllowFunnel"] == {KEY: True}
 
@@ -267,7 +291,9 @@ def test_restore_puts_back_the_config_saved_before_the_apply(tailscaled, run, tm
         {"funnel": {"443": {}}},
     ],
 )
-def test_a_declaration_it_cannot_use_changes_nothing(tailscaled, run, tmp_path, declaration):
+def test_a_declaration_it_cannot_use_changes_nothing(
+    tailscaled, run, tmp_path, declaration
+):
     ts = tailscaled(INCIDENT)
     r = run(declaration=declaration)
     assert r.returncode == 2
@@ -280,7 +306,9 @@ def test_check_passes_when_the_live_funnel_is_the_declaration(tailscaled, run):
     tailscaled(LIVE)
     r = run("--check")
     assert r.returncode == 0, r.stdout
-    assert "  tailscale funnel: public paths :443/learn-mcp, :443/memory-mcp\n" in r.stdout
+    assert (
+        "  tailscale funnel: public paths :443/learn-mcp, :443/memory-mcp\n" in r.stdout
+    )
     assert "as declared in compose/edge/funnel.json" in r.stdout
 
 
@@ -288,24 +316,56 @@ def test_check_is_red_on_the_incident_and_names_the_apply(tailscaled, run):
     tailscaled(INCIDENT)
     r = run("--check")
     assert r.returncode == 1
-    assert "  tailscale funnel :443: declared public, but Funnel is off (tailnet only)\n" in r.stdout
+    assert (
+        "  tailscale funnel :443: declared public, but Funnel is off (tailnet only)\n"
+        in r.stdout
+    )
     assert "  tailscale funnel :443/learn-mcp: declared, but not served\n" in r.stdout
     assert "public paths none" in r.stdout
-    assert "apply it with: sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh" in r.stdout
+    assert (
+        "apply it with: sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh"
+        in r.stdout
+    )
 
 
 @pytest.mark.parametrize(
     ("handlers", "port", "shown"),
     [
-        ({**LEARN, **MEMORY, "/other": {"Proxy": "http://127.0.0.1:9999"}}, "443", ":443/other -> http://127.0.0.1:9999: PUBLIC and not declared"),
-        ({**LEARN, **MEMORY, "/": {"Proxy": "http://localhost:3200"}}, "443", ":443/ -> http://localhost:3200: PUBLIC and not declared"),
-        ({**LEARN, "/memory-mcp": {"Proxy": "http://127.0.0.1:18896/mcp"}}, "443", ":443/memory-mcp -> http://127.0.0.1:18896/mcp: PUBLIC, but declared -> http://127.0.0.1:18897/mcp"),
-        ({"/learn-mcp": {"Proxy": "http://127.0.0.1:8099/mcp"}, **MEMORY}, "443", ":443/learn-mcp -> http://127.0.0.1:8099/mcp: PUBLIC, but declared -> http://127.0.0.1:18896/mcp"),
-        ({**LEARN, **MEMORY}, "8443", ":8443/learn-mcp -> http://127.0.0.1:18896/mcp: PUBLIC and not declared"),
-        ({"/": {"Proxy": "http://localhost:3200"}}, "10000", ":10000/ -> http://localhost:3200: PUBLIC and not declared"),
+        (
+            {**LEARN, **MEMORY, "/other": {"Proxy": "http://127.0.0.1:9999"}},
+            "443",
+            ":443/other -> http://127.0.0.1:9999: PUBLIC and not declared",
+        ),
+        (
+            {**LEARN, **MEMORY, "/": {"Proxy": "http://localhost:3200"}},
+            "443",
+            ":443/ -> http://localhost:3200: PUBLIC and not declared",
+        ),
+        (
+            {**LEARN, "/memory-mcp": {"Proxy": "http://127.0.0.1:18896/mcp"}},
+            "443",
+            ":443/memory-mcp -> http://127.0.0.1:18896/mcp: PUBLIC, but declared -> http://127.0.0.1:18897/mcp",
+        ),
+        (
+            {"/learn-mcp": {"Proxy": "http://127.0.0.1:8099/mcp"}, **MEMORY},
+            "443",
+            ":443/learn-mcp -> http://127.0.0.1:8099/mcp: PUBLIC, but declared -> http://127.0.0.1:18896/mcp",
+        ),
+        (
+            {**LEARN, **MEMORY},
+            "8443",
+            ":8443/learn-mcp -> http://127.0.0.1:18896/mcp: PUBLIC and not declared",
+        ),
+        (
+            {"/": {"Proxy": "http://localhost:3200"}},
+            "10000",
+            ":10000/ -> http://localhost:3200: PUBLIC and not declared",
+        ),
     ],
 )
-def test_check_is_red_on_anything_public_that_is_not_declared(tailscaled, run, handlers, port, shown):
+def test_check_is_red_on_anything_public_that_is_not_declared(
+    tailscaled, run, handlers, port, shown
+):
     cfg = copy.deepcopy(LIVE)
     key = f"{NAME}:{port}"
     cfg["TCP"][port] = {"HTTPS": True}

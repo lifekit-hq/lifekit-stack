@@ -70,7 +70,9 @@ def load_declaration(path: Path) -> dict[str, dict[str, str]]:
         raise DeclarationError(f"{path}: unreadable ({e})") from e
     funnel = doc.get("funnel") if isinstance(doc, dict) else None
     if not isinstance(funnel, dict):
-        raise DeclarationError(f'{path}: needs a "funnel" object of port -> path -> target')
+        raise DeclarationError(
+            f'{path}: needs a "funnel" object of port -> path -> target'
+        )
     out: dict[str, dict[str, str]] = {}
     for port, paths in funnel.items():
         if port not in FUNNEL_PORTS:
@@ -134,7 +136,9 @@ def findings(cfg: dict, declared: dict[str, dict[str, str]]) -> list[str]:
             lines.append(f"  tailscale funnel :{port}: declared public, but {state}")
             for p in sorted(want):
                 if p not in served:
-                    lines.append(f"  tailscale funnel :{port}{p}: declared, but not served")
+                    lines.append(
+                        f"  tailscale funnel :{port}{p}: declared, but not served"
+                    )
                 elif served[p] != want[p]:
                     lines.append(
                         f"  tailscale funnel :{port}{p} -> {served[p]}: declared -> {want[p]}"
@@ -144,7 +148,9 @@ def findings(cfg: dict, declared: dict[str, dict[str, str]]) -> list[str]:
             lines.append(f"  tailscale funnel :{port}: PUBLIC and not declared")
         for p in sorted(set(have) | set(want)):
             if p not in want:
-                lines.append(f"  tailscale funnel :{port}{p} -> {have[p]}: PUBLIC and not declared")
+                lines.append(
+                    f"  tailscale funnel :{port}{p} -> {have[p]}: PUBLIC and not declared"
+                )
             elif p not in have:
                 lines.append(f"  tailscale funnel :{port}{p}: declared, but not served")
             elif have[p] != want[p]:
@@ -156,7 +162,9 @@ def findings(cfg: dict, declared: dict[str, dict[str, str]]) -> list[str]:
 
 def summary(cfg: dict) -> str:
     live = public(cfg)
-    paths = [f":{port}{p}" for port in sorted(live, key=int) for p in sorted(live[port])]
+    paths = [
+        f":{port}{p}" for port in sorted(live, key=int) for p in sorted(live[port])
+    ]
     return "  tailscale funnel: public paths " + (", ".join(paths) or "none")
 
 
@@ -216,7 +224,9 @@ class LocalAPI:
     def serve_config(self) -> tuple[dict, str]:
         status, etag, body = self._call("GET", "/localapi/v0/serve-config")
         if status != 200:
-            raise LocalAPIError(f"reading the serve config: HTTP {status} {body[:200]!r}")
+            raise LocalAPIError(
+                f"reading the serve config: HTTP {status} {body[:200]!r}"
+            )
         return json.loads(body or b"null") or {}, etag
 
     def set_serve_config(self, cfg: dict, etag: str) -> None:
@@ -229,13 +239,19 @@ class LocalAPI:
         if status == 412:
             raise ETagMismatch("the serve config changed since it was read")
         if status != 200:
-            raise LocalAPIError(f"writing the serve config: HTTP {status} {body[:200]!r}")
+            raise LocalAPIError(
+                f"writing the serve config: HTTP {status} {body[:200]!r}"
+            )
 
     def dns_name(self) -> str:
         status, _, body = self._call("GET", "/localapi/v0/status?peers=false")
         if status != 200:
             raise LocalAPIError(f"reading the node status: HTTP {status}")
-        name = ((json.loads(body).get("Self") or {}).get("DNSName") or "").rstrip(".").lower()
+        name = (
+            ((json.loads(body).get("Self") or {}).get("DNSName") or "")
+            .rstrip(".")
+            .lower()
+        )
         if not NAME.fullmatch(name):
             raise LocalAPIError("the node has no tailnet name (logged out?)")
         return name
@@ -314,15 +330,22 @@ def cmd_apply(api: LocalAPI, declared, args) -> int:
         try:
             api.set_serve_config(new, etag)
         except ETagMismatch:
-            print("funnel: the serve config changed while applying; reading it again", file=sys.stderr)
+            print(
+                "funnel: the serve config changed while applying; reading it again",
+                file=sys.stderr,
+            )
             continue
         print("funnel: wrote the serve config once:")
         print("\n".join(_changes(cfg, new)))
         print(f"funnel: previous config saved to {saved}")
-        print(f"funnel: undo: sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh --restore {saved}")
+        print(
+            f"funnel: undo: sudo bash /srv/lifekit-stack/scripts/funnel/install-funnel.sh --restore {saved}"
+        )
         break
     else:
-        print("funnel: the serve config kept changing; nothing applied", file=sys.stderr)
+        print(
+            "funnel: the serve config kept changing; nothing applied", file=sys.stderr
+        )
         return 1
     cfg, _ = api.serve_config()
     lines = findings(cfg, declared)
@@ -358,7 +381,9 @@ def main(argv=None) -> int:
     ap.add_argument("command", choices=["check", "plan", "apply", "restore"])
     ap.add_argument("file", nargs="?", help="restore: the saved config to put back")
     ap.add_argument("--declaration", required=True)
-    ap.add_argument("--socket", default=os.environ.get("TAILSCALED_SOCKET", DEFAULT_SOCKET))
+    ap.add_argument(
+        "--socket", default=os.environ.get("TAILSCALED_SOCKET", DEFAULT_SOCKET)
+    )
     ap.add_argument("--backup-dir", default="/var/lib/lifekit/funnel")
     args = ap.parse_args(argv)
     if args.command == "restore" and not args.file:
@@ -371,7 +396,12 @@ def main(argv=None) -> int:
             print(f"funnel: {e}; nothing applied", file=sys.stderr)
             return 2
     api = LocalAPI(args.socket)
-    run = {"check": cmd_check, "plan": cmd_plan, "apply": cmd_apply, "restore": cmd_restore}
+    run = {
+        "check": cmd_check,
+        "plan": cmd_plan,
+        "apply": cmd_apply,
+        "restore": cmd_restore,
+    }
     try:
         return run[args.command](api, declared, args)
     except (LocalAPIError, ValueError) as e:

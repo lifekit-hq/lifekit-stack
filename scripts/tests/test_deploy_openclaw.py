@@ -873,9 +873,7 @@ FINDING = (
 )
 
 
-def test_a_failed_edge_check_points_at_the_sign_in_gate_runbook_section(
-    env, tmp_path
-):
+def test_a_failed_edge_check_points_at_the_sign_in_gate_runbook_section(env, tmp_path):
     r, _, _ = full_deploy(
         env,
         tmp_path,
