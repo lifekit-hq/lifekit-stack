@@ -16,7 +16,7 @@ days and a failed copy of the candidates. A normal run sends no note.
 | File | Job |
 | --- | --- |
 | `scout-fetch.sh` | the run: lens pages -> feed2exec -> candidates file -> the 14-day copy; alerts through kit-relay |
-| `scout_echo.py` | feed2exec output plugin: the echo plugin's line plus the item's feed and date |
+| `scout_echo.py` | feed2exec output plugin: the echo plugin's line plus the item's feed, date, feed summary and first category |
 | `scout_order.py` | which feeds are new (to catch up), and each lens's order and cap |
 | `lifekit-scout.service` / `.timer` | oneshot unit, daily 05:30 Europe/London, `Persistent=true` |
 | `install-scout.sh` | `apt-get install feed2exec`, installs the fetch unit and timer, writes `SCOUT_LENS_DIR` to `/etc/lifekit/scout.env` when set and drops the retired `FM_INBOX_*` and judge entries and units. **Does not enable the timer.** |
@@ -49,7 +49,7 @@ runs clean, so a later breakage is reported again). Other lenses still run.
   `scout_seeded` table of the feeds a first-sighting catch-up recorded (deleting
   the file resets both);
 - `candidates/<date>.txt` - new items of that UTC day, `lens<TAB>` plus the
-  echo-plugin line as printed (shell-quoted: split with a quoting-aware parser,
+  echo-plugin line with its `summary=` and `category=` fields as printed (shell-quoted: split with a quoting-aware parser,
   never `eval`). Each lens's lines are appended as soon as its feed2exec call
   returns, failed call included, because feed2exec has already marked them seen;
 - `candidates/<date>.overflow` - items past the lens cap (below), same format:
@@ -77,7 +77,13 @@ until a copy works again.
 
 The normal fetch runs with the lens's `feed2exec.plugins.echo` swapped for
 `scout_echo`, which prints the same line plus the item's feed and date
-(feed2exec's normalized `updated_parsed`, always present). A lens's lines are
+(feed2exec's normalized `updated_parsed`, always present). The candidate line
+then ends with two optional quoted fields read with `item.get`, so a feed without
+them never crashes a run: `summary=<text>` (the item's own feed summary, HTML
+tags dropped, entities decoded, control characters removed, at most 200
+characters, cut with `…`) and `category=<name>` (the first category). A line is
+`lens TAB source-tag link 'title' ['summary=...'] [category=...]`; the source tag
+stays the first word, so `scout_order.py` and the Freshness rule read it as before. A lens's lines are
 then written grouped by feed in config order, **each feed newest first**,
 whatever order the feed itself lists them in. At most 60 lines per lens and day go to the candidates file, shared fairly: a feed with fewer items than its share keeps
 them all and the larger feeds split the rest, so a big feed never crowds out a

@@ -82,6 +82,41 @@ rows:
       1096), kept current by lifekit-vault-pages; the vault's row names only /srv/memory
     remove_by: 2027-02-26
   - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/ideas-scout.md
+    format: md
+    reason: >-
+      the vault's the scout contract page, a read-only copy in Kit's workspace for its ai-brief, kept
+      current by lifekit-vault-pages; the vault's row names only /srv/memory
+    remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/agentic.md
+    format: md
+    reason: >-
+      the vault's the agentic lens page, a read-only copy in Kit's workspace for its ai-brief, kept
+      current by lifekit-vault-pages; the vault's row names only /srv/memory
+    remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/harness.md
+    format: md
+    reason: >-
+      the vault's the harness lens page, a read-only copy in Kit's workspace for its ai-brief, kept
+      current by lifekit-vault-pages; the vault's row names only /srv/memory
+    remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/web.md
+    format: md
+    reason: >-
+      the vault's the web lens page, a read-only copy in Kit's workspace for its ai-brief, kept
+      current by lifekit-vault-pages; the vault's row names only /srv/memory
+    remove_by: 2027-02-26
+  - store: vault
+    path: /srv/openclaw/config/agents/kit/workspace/vault-pages/gavin-cook.md
+    format: md
+    reason: >-
+      the vault's the Gavin Cook lens page, a read-only copy in Kit's workspace for its ai-brief, kept
+      current by lifekit-vault-pages; the vault's row names only /srv/memory
+    remove_by: 2027-02-26
+  - store: vault
     path: /srv/openclaw/config/agents/kit/workspace/vault-pages/CORE.md
     format: md
     reason: >-

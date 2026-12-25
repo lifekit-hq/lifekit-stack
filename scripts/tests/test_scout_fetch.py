@@ -740,6 +740,113 @@ def test_scout_echo_prints_feed_date_and_the_echo_line(capsys):
     ]
 
 
+def load_scout_echo():
+    import sys
+
+    sys.path.insert(0, str(DIR))
+    try:
+        import scout_echo
+    finally:
+        sys.path.remove(str(DIR))
+    return scout_echo
+
+
+def test_scout_echo_adds_the_feed_summary_and_first_category_to_the_line(capsys):
+    """Captain (LIS-404): the brief judges a launch by its summary, not the title alone."""
+    import shlex
+
+    scout_echo = load_scout_echo()
+    feed = {"name": "web:openai-news"}
+    summary = (
+        "<p>Meet <b>Skydive</b> &amp; its\ttabs.</p>\n<p>" + "x" * 300 + "</p>\x07"
+    )
+    scout_echo.output(
+        "web:openai-news",
+        "https://openai.com/index/meet-skydive",
+        "Meet Skydive",
+        feed=feed,
+        item={
+            "updated_parsed": 1700000000,
+            "summary": summary,
+            "tags": [{"term": "Product"}, {"term": "Other"}],
+        },
+    )
+    (out,) = capsys.readouterr().out.splitlines()
+    assert "\t" not in out.split("\t", 2)[2] and "\x07" not in out
+    fields = shlex.split(out.split("\t", 2)[2])
+    assert fields[:3] == [
+        "web:openai-news",
+        "https://openai.com/index/meet-skydive",
+        "Meet Skydive",
+    ]
+    assert fields[3].startswith("summary=Meet Skydive & its tabs. xxx")
+    assert len(fields[3]) - len("summary=") == 200 and fields[3].endswith("…")
+    assert fields[4] == "category=Product"
+
+
+def test_scout_echo_survives_items_without_or_with_odd_summary_and_tags(capsys):
+    scout_echo = load_scout_echo()
+    feed = {"name": "web:b"}
+    for item in (
+        {"summary": None, "tags": None},
+        {"summary": "   ", "tags": []},
+        {"summary": 7, "tags": [{}]},
+        {"tags": ["plain"]},
+        None,
+    ):
+        scout_echo.output("web:b", "u", "T", feed=feed, item=item)
+    lines = [ln.split("\t", 2)[2] for ln in capsys.readouterr().out.splitlines()]
+    assert lines == [
+        "web:b u T",
+        "web:b u T",
+        "web:b u T",
+        "web:b u T category=plain",
+        "web:b u T",
+    ]
+
+
+def test_a_summary_line_still_orders_by_feed_and_keeps_its_source_tag(tmp_path):
+    """The Freshness rule and scout_order read the first token as the source tag."""
+    scout_echo = load_scout_echo()
+    import io
+    import contextlib
+    import subprocess
+    import sys
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        scout_echo.output(
+            "web:a",
+            "https://x.test/1",
+            "One",
+            feed={"name": "web:a"},
+            item={
+                "updated_parsed": 1700000100,
+                "summary": "tab\there",
+                "tags": [{"term": "News"}],
+            },
+        )
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(DIR / "scout_order.py"),
+            "order",
+            "agentic",
+            "60",
+            str(tmp_path / "over"),
+        ],
+        input=buf.getvalue(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    assert (
+        r.stdout
+        == "agentic\tweb:a https://x.test/1 One 'summary=tab here' category=News\n"
+    )
+
+
 ATOM = """<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom"><title>t</title><id>urn:t</id>
 <updated>2026-11-26T00:00:00Z</updated>{entries}</feed>

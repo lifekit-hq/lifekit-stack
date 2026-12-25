@@ -24,6 +24,10 @@ Fetches feeds with feed2exec (network). Sends its alerts to the Infinitary Inbox
 | scout | `~/.local/state/lifekit-scout` | txt, sqlite | scout-fetch.sh |
 | scout | `/var/lib/lifekit/state/scout-candidates` | txt | scout-fetch.sh |
 
+The candidates line format is `lens TAB source-tag link 'title' ['summary=...'] [category=...]`:
+the summary is the item's own feed summary (no HTML or control characters, at most 200
+characters) and the category its first one; both are left out when the feed gives none.
+
 ### Never touches
 
 | Store | Path |

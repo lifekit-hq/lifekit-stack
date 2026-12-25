@@ -5878,8 +5878,11 @@ alert rates). Groups and their budgets are in `docs/resource-budget.md`; the
 
 ## Weekly AI brief
 
-Kit's `ai-brief` cron row (issue 1077) sends one Telegram message on Monday 08:30 Europe/Dublin: at most 10
-items from the last 7 days of scout candidates, each with what happened, why it matters and a link. A week
+Kit's `ai-brief` cron row (issue 1077) sends one Telegram message on Monday 08:30 Europe/Dublin: at most 8
+one-line items from the last 7 days of scout candidates, grouped under four topics (New from the labs, Agent
+practice, Tools we run, Web practice), each with a link and at most 2000 characters in all. Kit judges them by the
+shared scout contract (`system/ideas-scout.md`) and the lens pages' Counts and Never counts lines; a line carries the
+feed's own summary and first category (`scripts/scout/README.md`). A week
 with nothing worth keeping sends nothing; `AI brief not built: <reason>` means a broken input, not a quiet
 week. `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
 `/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
@@ -5890,9 +5893,10 @@ Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.w
 `defaults/agents/kit/agent.json`, which `scripts/agents/reconcile.py apply` converges and `--check` compares),
 so the row's `read` cannot open gateway config. The vault pages Kit reads reach that workspace as read-only
 copies in one folder mounted at `workspace/vault-pages/` ("Kit's vault pages" below): `career.md` and `goals.md`
-(`domains/career.md`, `system/goals.md`; the two the brief judges against) and `CORE.md` and `health.md` (`CORE.md`,
+(`domains/career.md`, `system/goals.md`; the brief judges against them) and the scout contract and lens pages
+(`system/ideas-scout.md` and the `scout: on` pages under `system/scout/`: agentic, harness, web, gavin-cook) and `CORE.md` and `health.md` (`CORE.md`,
 `domains/health.md`; the two Kit's persona names, as `vault-pages/<file>`, so a confined Kit keeps its vault reads;
-the `video-eval` skill reads `goals.md` there too). Only those four pages, not the vault (a symlink out of the
+the `video-eval` skill reads `goals.md` there too). Only the pages `pages.txt` names, not the vault (a symlink out of the
 workspace would fail the confinement; the rest of the vault `CORE.md` points at is not reachable by Kit's file tools).
 Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
 so the live `AGENTS.md` alone needs the same two path edits (CORE, health) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy.

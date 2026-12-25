@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ensure-ai-brief.sh — idempotently declare Kit's weekly AI brief (issue 1077):
 # one scheduled agent turn, Monday 08:30 Europe/Dublin, that reads the last 7
-# days of scout candidates, keeps at most 10 judged against the vault's career
-# and goals pages and sends them, with the candidates' own links, as one Telegram
+# days of scout candidates, keeps at most 8 judged by the shared scout contract
+# (system/ideas-scout.md) and the lens pages, and sends them, grouped under four topics
+# with the candidates' own links, as one Telegram
 # message on Kit's `default` account. An empty week replies NO_REPLY, so nothing
 # is sent. The prompt is scripts/cron/messages/ai-brief.md.
 #
@@ -72,7 +73,7 @@ GATEWAY="$(openclaw_gateway_id)" || cron_check_fail "cannot pick the openclaw-ga
 
 MESSAGE="$(cat "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cron/messages/ai-brief.md")"
 
-DESCRIPTION="Monday 08:30: at most 10 items from the last 7 days of scout candidates, judged against the career and goals pages, with what happened, why it matters and the candidate's own link (no page is opened); an empty week sends nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack)."
+DESCRIPTION="Monday 08:30: at most 8 one-line items under four topics from the last 7 days of scout candidates, judged by the scout contract and the lens pages, with the candidate's own link (no page is opened); an empty week sends nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack)."
 
 # pick_json: first JSON object carrying the key (the CLI may interleave log lines).
 pick_json() {
