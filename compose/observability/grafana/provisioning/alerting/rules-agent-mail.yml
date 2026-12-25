@@ -81,7 +81,7 @@ groups:
         annotations:
           summary: "an agent sent an email"
           description: >-
-            Agents sent {{ printf "%.0f" $values.B.Value }} email(s) in the
+            Agents sent {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} email(s) in the
             last 2 minutes. Check the mailbox's Sent folder for what went out. Calls are in
             the container log: `docker logs --since 1h
             openclaw-google-workspace-mcp-1 | grep send_gmail_message`.

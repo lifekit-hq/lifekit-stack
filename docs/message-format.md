@@ -129,6 +129,11 @@ for every other rule. Those four rule families are multi-series
 and the notification policy groups by `alertname`, so a rule-name subject would render two
 recoveries in one group as the same line; every other rule fires once, and its `job` label names
 the exporter that produced the series rather than what the alert is about.
+A NoData or Error evaluation carries no values, and Grafana sends an Error one as a `DatasourceError`
+message with the rule's summary and description. So a value read in either is guarded:
+`{{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }}`. Unguarded,
+Grafana keeps the raw template or prints `%!f(<nil>)`. `scripts/tests/test_alert_annotations.py`
+renders every rule in the pinned Grafana with no values and fails on either.
 Any future producer whose whole job is to report that other things are down gets the same
 exemption; everything else goes through the relay, except Kit's one-shot notices (below).
 

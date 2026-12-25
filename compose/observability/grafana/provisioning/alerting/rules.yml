@@ -892,7 +892,7 @@ groups:
           summary: "Claude weekly quota remaining is below the fraction of the week left"
           description: >-
             claude_quota_reserve_percent_points{window="seven_day"} is
-            {{ printf "%.0f" $values.B.Value }} points for 15 minutes: the
+            {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} points for 15 minutes: the
             account has less of the week left than the week has time left.
             `quota-axi` on the box shows every window and the burn multiple;
             the brakes are `openclaw cron disable` for non-essential crons
@@ -943,7 +943,7 @@ groups:
           summary: "Claude weekly quota is under 10% with more than a day to the reset"
           description: >-
             claude_quota_percent_remaining{window="seven_day"} is
-            {{ printf "%.0f" $values.B.Value }}% and the reset is more than 24h
+            {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}%{{ else }}(no value){{ end }} and the reset is more than 24h
             away. Every consumer on the box shares this account; the next step
             is "You've hit your weekly limit" on every agent. Disable
             non-essential OpenClaw crons (`openclaw cron disable <id>`), pause
@@ -994,7 +994,7 @@ groups:
         annotations:
           summary: "Claude quota runs out within 12 hours, before the reset"
           description: >-
-            claude_quota_runway_seconds is {{ printf "%.0f" $values.B.Value }}
+            claude_quota_runway_seconds is {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }}
             seconds for 15 minutes while the limiting window resets more than 12h from
             now: at the current pace the account is exhausted first. `quota-axi`
             on the box shows the limiting window; the brakes are the same as
@@ -1117,9 +1117,9 @@ groups:
           description: >-
             Available RAM under 2 GiB or swap-in over 1000 pages/s, held for
             15 minutes. Top groups by resident memory right now:
-            1. {{ $values.R1.Labels.name }} {{ humanize1024 $values.R1.Value }}B,
-            2. {{ $values.R2.Labels.name }} {{ humanize1024 $values.R2.Value }}B,
-            3. {{ $values.R3.Labels.name }} {{ humanize1024 $values.R3.Value }}B
+            {{ if $values.R1 }}1. {{ $values.R1.Labels.name }} {{ humanize1024 $values.R1.Value }}B,{{ else }}1. (no value),{{ end }}
+            {{ if $values.R2 }}2. {{ $values.R2.Labels.name }} {{ humanize1024 $values.R2.Value }}B,{{ else }}2. (no value),{{ end }}
+            {{ if $values.R3 }}3. {{ $values.R3.Labels.name }} {{ humanize1024 $values.R3.Value }}B{{ else }}3. (no value){{ end }}
             (docs/resource-budget.md lists the members and what each is
             normally). `free -h`, `docker stats --no-stream`, `ps --sort=-rss`
             for the process. Never stop a compose-managed container, the
@@ -1170,7 +1170,7 @@ groups:
           summary: "{{ $labels.name }} is above 90% of its memory cap"
           description: >-
             {{ $labels.name }} (compose {{ $labels.project }}/{{ $labels.service }})
-            has used {{ printf "%.0f" $values.B.Value }}% of its memory cap
+            has used {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}%{{ else }}(no value){{ end }} of its memory cap
             for 10 minutes (page cache excluded). The next step is the OOM
             killer. `docker stats --no-stream {{ $labels.name }}` shows
             the number; raise its `mem_limit` (or its `docker run --memory`)
@@ -1220,7 +1220,7 @@ groups:
         annotations:
           summary: "swap has been over 75% used for 15 minutes"
           description: >-
-            Swap is {{ printf "%.0f" $values.B.Value }}% used, with or without
+            Swap is {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}%{{ else }}(no value){{ end }} used, with or without
             RAM pressure: the safety margin behind the memory budgets is
             nearly gone. `free -h`, then `smem -rk` or `ps --sort=-%mem` for
             who holds it, and `docker stats --no-stream`. Tmpfs `/tmp` pages
@@ -1271,7 +1271,7 @@ groups:
         annotations:
           summary: "{{ $labels.name }} has been over its memory budget for 2 hours"
           description: >-
-            {{ $labels.name }} has used {{ humanizePercentage $values.B.Value }} of
+            {{ $labels.name }} has used {{ if $values.B }}{{ humanizePercentage $values.B.Value }}{{ else }}(no value){{ end }} of
             its memory budget (30-minute average, page cache excluded) for 2 hours.
             docs/resource-budget.md lists the budget and the members. `docker stats
             --no-stream` shows each container; the Box dashboard's "Memory by group vs
@@ -1322,7 +1322,7 @@ groups:
         annotations:
           summary: "{{ $labels.group }} has been over its disk budget for a day"
           description: >-
-            {{ $labels.group }} holds {{ humanizePercentage $values.B.Value }} of its
+            {{ $labels.group }} holds {{ if $values.B }}{{ humanizePercentage $values.B.Value }}{{ else }}(no value){{ end }} of its
             disk budget (docs/resource-budget.md "Disk budgets") for a day. `docker system df -v`
             shows volume sizes, and the Box dashboard's "Disk by owner" panel shows
             where the rest of the disk is. This message is sent once, when the breach starts,
@@ -1524,7 +1524,7 @@ groups:
         annotations:
           summary: "OpenClaw {{ $labels.trigger }} runs ended {{ $labels.outcome }}"
           description: >-
-            {{ printf "%.0f" $values.B.Value }} OpenClaw agent run(s) with
+            {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} OpenClaw agent run(s) with
             trigger {{ $labels.trigger }} ended {{ $labels.outcome }} in the
             last 15 minutes. On the box: `docker exec
             openclaw-openclaw-gateway-1 openclaw cron list --all`, then `openclaw
@@ -1644,10 +1644,10 @@ groups:
         annotations:
           summary: >-
             {{ $labels.credential }} {{ $labels.home }} {{ $labels.slot }}
-            ends in {{ printf "%.1f" $values.B.Value }} days
+            ends in {{ if $values.B }}{{ printf "%.1f" $values.B.Value }}{{ else }}(no value){{ end }} days
           description: >-
             The {{ $labels.credential }} sign-in of {{ $labels.home }}
-            {{ $labels.slot }} ends in {{ printf "%.1f" $values.B.Value }} days
+            {{ $labels.slot }} ends in {{ if $values.B }}{{ printf "%.1f" $values.B.Value }}{{ else }}(no value){{ end }} days
             (negative: already ended). A Claude `/login` ends on a hard date
             and using it does not extend it. infinitary-login: sign in to that
             account again in Infinitary's settings. claude-code-login: the
@@ -1764,10 +1764,10 @@ groups:
         annotations:
           summary: >-
             {{ $labels.credential }} {{ $labels.home }} {{ $labels.slot }} ends in
-            {{ printf "%.1f" $values.B.Value }} days
+            {{ if $values.B }}{{ printf "%.1f" $values.B.Value }}{{ else }}(no value){{ end }} days
           description: >-
             The {{ $labels.credential }} of {{ $labels.home }} {{ $labels.slot }}
-            ends in {{ printf "%.1f" $values.B.Value }} days (negative: already
+            ends in {{ if $values.B }}{{ printf "%.1f" $values.B.Value }}{{ else }}(no value){{ end }} days (negative: already
             ended). setup-token is CLAUDE_OAUTH_TOKEN, which every agent turn on
             the gateway runs on: mint a new one with `claude setup-token`, put
             it in the gateway secrets, and move the date in
@@ -1919,9 +1919,12 @@ groups:
           service: openclaw
           severity: warning
         annotations:
-          summary: 'About {{ printf "%.0f" $values.B.Value }}% of the OpenClaw API credit is spent'
+          summary: >-
+            About {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}%{{ else }}(no value){{ end }}
+            of the OpenClaw API credit is spent
           description: >-
-            openclaw_api_credit_used_percent is {{ printf "%.0f" $values.B.Value }}: half of the prepaid credit
+            openclaw_api_credit_used_percent is
+            {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }}: half of the prepaid credit
             is gone by the guard's estimate. `scripts/openclaw-auth/auth-mode.sh status` shows the estimate and
             the key state. At 95% the guard flips OpenClaw to the subscription by itself (docs/runbook.md,
             "OpenClaw auth mode").
@@ -1969,9 +1972,12 @@ groups:
           service: openclaw
           severity: critical
         annotations:
-          summary: 'About {{ printf "%.0f" $values.B.Value }}% of the OpenClaw API credit is spent'
+          summary: >-
+            About {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}%{{ else }}(no value){{ end }}
+            of the OpenClaw API credit is spent
           description: >-
-            openclaw_api_credit_used_percent is {{ printf "%.0f" $values.B.Value }}: a quarter of the prepaid
+            openclaw_api_credit_used_percent is
+            {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }}: a quarter of the prepaid
             credit is left. Top up in the Anthropic Console and add the amount to credit_usd in
             scripts/openclaw-auth/credit.json, or leave it: at 95% the guard flips OpenClaw to the subscription
             by itself (docs/runbook.md, "OpenClaw auth mode").
@@ -2019,9 +2025,12 @@ groups:
           service: openclaw
           severity: critical
         annotations:
-          summary: 'About {{ printf "%.0f" $values.B.Value }}% of the OpenClaw API credit is spent - fallback is next'
+          summary: >-
+            About {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}%{{ else }}(no value){{ end }}
+            of the OpenClaw API credit is spent - fallback is next
           description: >-
-            openclaw_api_credit_used_percent is {{ printf "%.0f" $values.B.Value }}: the guard flips OpenClaw to
+            openclaw_api_credit_used_percent is
+            {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }}: the guard flips OpenClaw to
             the subscription at 95% (credit.json fallback_percent) and says so in a separate alert. To keep the
             API key, top up the Console credit and add the amount to credit_usd in scripts/openclaw-
             auth/credit.json before then (docs/runbook.md, "OpenClaw auth mode").
@@ -2138,11 +2147,12 @@ groups:
         annotations:
           summary: "finance-sentry has no verified backup for over 9 days"
           description: >-
-            {{ if gt $values.B.Value 31536000.0 }}finance_backup_last_verified_age_seconds
+            {{ if $values.B }}{{ if gt $values.B.Value 31536000.0 }}finance_backup_last_verified_age_seconds
             is absent while finance-sentry-api is up: no verified backup is
             recorded.{{ else }}finance_backup_last_verified_age_seconds is
             {{ humanizeDuration $values.B.Value }}: no backup has
-            provably restored since then.{{ end }} The weekly db-restore-verify Hangfire job
+            provably restored since then.{{ end }}{{ else }}finance_backup_last_verified_age_seconds
+            is (no value).{{ end }} The weekly db-restore-verify Hangfire job
             has stopped or is failing, or the db-backup job feeding it has. Check
             the finance-sentry-api logs and the Hangfire dashboard for
             db-backup and db-restore-verify.
@@ -2197,11 +2207,12 @@ groups:
         annotations:
           summary: "finance-sentry {{ $labels.run_type }} retention has not run for over 2 days"
           description: >-
-            {{ if gt $values.B.Value 31536000.0 }}finance_retention_last_run_age_seconds
+            {{ if $values.B }}{{ if gt $values.B.Value 31536000.0 }}finance_retention_last_run_age_seconds
             for run_type {{ $labels.run_type }} is absent while finance-sentry-api
             is up: no successful run is recorded.{{ else }}finance_retention_last_run_age_seconds
             for run_type {{ $labels.run_type }} is
-            {{ humanizeDuration $values.B.Value }}.{{ end }} The daily
+            {{ humanizeDuration $values.B.Value }}.{{ end }}{{ else }}finance_retention_last_run_age_seconds
+            for run_type {{ $labels.run_type }} is (no value).{{ end }} The daily
             retention-purge / retention-downsample Hangfire job has stopped or is
             failing, so expired data is not being removed. Check the
             finance-sentry-api logs and the Hangfire dashboard.
@@ -2254,10 +2265,12 @@ groups:
           service: finance-sentry
           severity: warning
         annotations:
-          summary: 'finance-sentry job {{ $labels.exported_job }} has failed {{ printf "%.0f" $values.B.Value }} times in a row'
+          summary: >-
+            finance-sentry job {{ $labels.exported_job }} has failed
+            {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} times in a row
           description: >-
             The Hangfire job {{ $labels.exported_job }} has
-            {{ printf "%.0f" $values.B.Value }} consecutive terminal failures
+            {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} consecutive terminal failures
             (finance_job_consecutive_failures; it resets to 0 on the next
             success). Check the finance-sentry-api logs and the Hangfire dashboard
             for the job's last exception.
@@ -2686,9 +2699,12 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "the daily unrouted check has not run for {{ humanizeDuration $values.B.Value }}"
+          summary: >-
+            the daily unrouted check has not run for
+            {{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }}
           description: >-
-            The daily unrouted check last reached a day {{ humanizeDuration $values.B.Value }} ago
+            The daily unrouted check last reached a day
+            {{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }} ago
             (a check that never ran counts from its install), so the owner's asks and the agents'
             promises since then have not been checked for a receipt. On the box,
             `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --check` names the first
@@ -2737,11 +2753,13 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "an intake hand-off has waited in the spool for {{ humanizeDuration $values.B.Value }}"
+          summary: >-
+            an intake hand-off has waited in the spool for
+            {{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }}
           description: >-
             The intake door could not file a hand-off into the Infinitary Inbox
-            {{ humanizeDuration $values.B.Value }} ago and its ten-minute retry still fails, so
-            an owner capture has reached no queue. On the box, `spool.mjs count` in the gateway
+            {{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }} ago and its ten-minute retry
+            still fails, so an owner capture has reached no queue. On the box, `spool.mjs count` in the gateway
             counts what waits, and each spooled file's last_reason holds the relay's reason:
             `docker exec openclaw-openclaw-gateway-1 grep -rho '"last_reason":"[^"]*"' /home/node/.openclaw/intake-spool`.
             Once the cause is fixed (the Infinitary app closed or its Inbox off, the relay
@@ -2793,9 +2811,12 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "the Infinitary app's local door has not answered for {{ humanizeDuration $values.B.Value }}"
+          summary: >-
+            the Infinitary app's local door has not answered for
+            {{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }}
           description: >-
-            Every read of the Infinitary app's local door for {{ humanizeDuration $values.B.Value }}
+            Every read of the Infinitary app's local door for
+            {{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }}
             went unanswered within 15 seconds, so Kit's relay cannot hand notes to the Infinitary
             Inbox: the intake door spools them and the unrouted check cannot read receipts.
             Either the app is closed, or it runs with its main process too busy to answer
@@ -2844,7 +2865,9 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "OpenClaw's deep security audit shows {{ $values.B.Value }} unsuppressed critical finding(s)"
+          summary: >-
+            OpenClaw's deep security audit shows
+            {{ if $values.B }}{{ $values.B.Value }}{{ else }}(no value){{ end }} unsuppressed critical finding(s)
           description: >-
             `openclaw security audit --deep --json` in the gateway lists a critical finding that
             compose/openclaw-gateway/platform.patch.json does not accept. The series
@@ -2890,7 +2913,9 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "OpenClaw's secrets audit shows {{ $values.B.Value }} finding(s) the Gate does not accept"
+          summary: >-
+            OpenClaw's secrets audit shows
+            {{ if $values.B }}{{ $values.B.Value }}{{ else }}(no value){{ end }} finding(s) the Gate does not accept
           description: >-
             `openclaw secrets audit --allow-exec --json` in the gateway lists a plaintext credential,
             unresolved reference or residue that docs/secrets-runbook.md "Gate" does not accept. The

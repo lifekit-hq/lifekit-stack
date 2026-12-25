@@ -75,7 +75,7 @@ groups:
         annotations:
           summary: "an agent wrote to the calendar"
           description: >-
-            Agents made {{ printf "%.0f" $values.B.Value }} calendar write(s)
+            Agents made {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} calendar write(s)
             in the last 2 minutes (create, update, delete or an invitation
             answer). Check the calendar for what changed. Calls are in the
             container log: `docker logs --since 1h

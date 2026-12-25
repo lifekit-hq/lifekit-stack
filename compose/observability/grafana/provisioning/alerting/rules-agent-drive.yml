@@ -68,7 +68,7 @@ groups:
         annotations:
           summary: "an agent created a Drive item"
           description: >-
-            Agents made {{ printf "%.0f" $values.B.Value }} Drive create call(s)
+            Agents made {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} Drive create call(s)
             in the last 2 minutes. Check the Drive subject folders for what was
             added. Calls are in the fleet connector's container log: `docker logs
             --since 1h openclaw-google-workspace-mcp-fleet-1 | grep create_drive_`.
