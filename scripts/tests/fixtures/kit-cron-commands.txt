@@ -1,9 +1,12 @@
 # One shell command per line, as Kit's scheduled prompts tell it to run them,
 # read from the live cron store (the owner-edited prompts included). Each must
 # match a Kit exec grant in scripts/agents/manifest.yaml: a cron run cannot be
-# asked, so a command with no grant is denied there.
+# asked, so a command with no grant is denied there. CI cannot read the live
+# store: a prompt edited live after this copy was read is caught by the deploy's
+# cron check instead (rule exec_grant_agents in scripts/cron/manifest.yaml).
 node /home/node/.openclaw/agents/kit/workspace/scripts/gym.js plan
 node /home/node/.openclaw/agents/kit/workspace/scripts/meal.js --list
+node /home/node/.openclaw/agents/kit/workspace/scripts/mealprep.js breakfast=7 lunch=5
 python3 /home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py
 python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py plan
 python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week

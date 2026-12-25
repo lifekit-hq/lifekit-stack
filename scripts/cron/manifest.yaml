@@ -73,6 +73,13 @@ rules:
   # workspace and a cron run cannot ask for exec. Every agent whose tools file ships
   # tools.fs.workspaceOnly true (test_cron_memory_rule.py holds the two lists equal).
   memory_path_agents: [kit, finance]
+  # A row of these agents whose prompt runs a command that no exec grant of its
+  # agent in scripts/agents/manifest.yaml covers is drift, enabled or not: their
+  # exec asks on a miss or runs an allowlist, and a cron run cannot wait for an
+  # approval, so the command is denied in every run (scripts/cron/prompt_rules.py
+  # reads what a prompt runs). Every agent whose tools file sets
+  # tools.exec.mode ask or allowlist (test_cron_exec_rule.py holds them equal).
+  exec_grant_agents: [career, finance, kit, learnclaw, reader]
   retired_names: [day-check.sh, nudge.sh, workout-claw, gym.js, "relay.sh status"]
 
 jobs:

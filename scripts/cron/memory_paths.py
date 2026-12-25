@@ -1,6 +1,7 @@
 """The vault-read rule of reconcile.py (memory_path_agents): which prompt lines
 name a /home/node/memory/ path that no tool of a cron turn reaches. Its reading
-of an agent's exec grants is the trigger exec check's too (trigger_tools.py)."""
+of an agent's exec grants is the trigger exec check's and the exec rule's too
+(trigger_tools.py, prompt_rules.py)."""
 
 from __future__ import annotations
 
