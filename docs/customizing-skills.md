@@ -23,7 +23,7 @@ Use `{{ user.* }}` substitutions for any value that varies by user.
 ```markdown
 # Workout planner
 
-You are helping Denys plan his weekly workouts. Denys goes to FlyeFit Phibsborough,
+You are helping Jane Doe plan their weekly workouts. Jane goes to Example Gym,
 trains 4x/week, focuses on push/pull splits, and is currently bulking.
 ```
 
@@ -111,13 +111,7 @@ The convention is that every skill reads from this file. There is exactly one pl
    gitleaks detect --source skills/your-skill/
    ```
 
-7. **Test render:**
-
-   ```bash
-   python scripts/test-render-skill.py skills/your-skill/
-   ```
-
-   This renders the template with `defaults.yaml` and asserts no `{{ }}` remain — i.e., every placeholder has a default.
+7. **Check every placeholder has a default.** Each `{{ user.* }}` in `SKILL.md` needs a matching key in `defaults.yaml`. No render-test script exists in this repository yet, so compare the two files by hand.
 
 8. **Open a PR** with `feat(skills): add your-skill` as the commit subject.
 
