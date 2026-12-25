@@ -1,21 +1,30 @@
 name: Dependabot auto-merge
 
 # Caller of the shared rule in lifekit-hq/.github (REPO-STANDARD G4). The shared job acts
-# only on Dependabot pull requests: a patch or minor merges once its checks pass, a major or a
-# 0.x minor gets the label `major` and waits for a person.
+# only on Dependabot pull requests: a major or a 0.x minor gets the label `major` and waits
+# for a person. A patch or minor waits for a person too until the auto-merge drill has run
+# here (AGENTS.md Gotchas); then auto-merge: false comes off.
 #
-# The pin is a tag, so moving to a newer shared rule is a reviewed change here, and Dependabot
-# proposes it under the github-actions ecosystem in dependabot.yml.
+# The pin is a major tag, so the shared rule moves on when Dependabot proposes the next major
+# (labelled `major`) or a newer patch of the same major (routine, merged under the same rule).
 
 on:
   pull_request:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   dependabot:
-    uses: lifekit-hq/.github/.github/workflows/dependabot-auto-merge.yml@v9.0.0
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: lifekit-hq/.github/.github/workflows/dependabot-auto-merge.yml@v8
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
+      auto-merge: false
     secrets:
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
