@@ -2289,3 +2289,19 @@ def test_a_failed_upgrade_is_checked_again_on_the_next_deploy(env, smoke_repo):
     commit(smoke_repo, "docs/runbook.md")
     _, failures, _, _ = smoke_phase(env, smoke_repo, {"OPENCLAW_SMOKE": "FAIL"})
     assert failures == ["upgrade smoke openclaw: FAIL (summary line above)"]
+
+
+def test_deploy_asks_the_crew_limiter_for_its_report_line(env, tmp_path):
+    """Intent (crew-limits): deploy.sh reports the limiter's state as a host
+    fact through the installer's --report mode, which never fails the deploy."""
+    r, trace, _ = full_deploy(env, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert trace.count("crew-limits --report") == 1
+
+
+def test_a_failing_crew_limiter_report_never_fails_the_deploy(env, tmp_path):
+    """Intent (crew-limits): the limiter's report is a host fact, so an installer
+    that exits non-zero before its own check leaves the deploy green."""
+    r, trace, _ = full_deploy(env, tmp_path, crew_limits="#!/bin/sh\nexit 3\n")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "crew container limits: the report itself failed" in r.stderr
