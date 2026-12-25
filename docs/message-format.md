@@ -118,7 +118,7 @@ Grafana's alert rules (`compose/observability/grafana/provisioning/alerting/`) p
 **directly** and re-implement this grammar in the Go template of
 `contact-points.yml.tmpl`. Routing them through the relay would let a dead relay swallow the critical
 alarms — the reason they were wired direct in #133. This is a named
-~25-line duplication, not an oversight: the template renders a firing alert as an `act` message
+~40-line duplication, not an oversight: the template renders a firing alert as an `act` message
 (`source` `grafana`, `subject` = the rule name, `headline` = the rule's `summary`, `body` = its
 `description`) and a resolved one as a `good` message with no description and no remediation.
 On the resolved line the `subject` is whatever identifies the alert that cleared: the `name` label
@@ -152,6 +152,22 @@ every paging `DatasourceError` group, from the evaluation with no Prometheus and
 policy and the template as Grafana provisions it. It fails on a message over Telegram's 4096
 characters, on a tag left open, on a rule the message does not name, and on a datasource whose error
 it does not quote.
+
+Those per-alert messages hold for a group of up to three alerts. A larger group lists its firing
+alerts in one block: a compose project going down, or every scrape target, fails one rule for up to
+every container or target at once, and one block per alert passed Telegram's limit at 10 to 16 of
+them. The block's line 1 is an `act` line whose headline counts the firing alerts, its `body` is each
+firing alert's summary on a line of its own (every summary names its container or target), and its
+`detail` quotes the first one's description. The resolved alerts keep their `good` line each, naming
+the instance that cleared, and every group lists its firing alerts before its resolved ones. A group
+lists at most 40 lines: past 40 alerts it lists at most 40 firing summaries, then how many more fire,
+and one `good` line that counts the resolved alerts. The same test previews every rule against a
+Prometheus that scrapes the real scrape config, where every target is unreachable except Prometheus,
+Grafana and container-exporter, and in container-exporter's place the exporter's own rendering
+reports every container of the box failing in one way after another. It sends each paging group
+through the policy and the template at every step of an onset and of a recovery, and fails on a
+message over 4096 characters, on a tag left open, and on an alert, firing or resolved, that the
+message does not name.
 Any future producer whose whole job is to report that other things are down gets the same
 exemption; everything else goes through the relay, except Kit's one-shot notices (below).
 
