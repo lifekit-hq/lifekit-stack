@@ -111,10 +111,9 @@ sys.exit(0 if ok else 1)
     status=1
   fi
 
-  # Funnel (public internet) is allowed on one port and two paths only: the
-  # existing 443 root, learn-mcp (the study coach's connector) and memory-mcp (the chat
-  # apps' connector) (docs/runbook.md
-  # "Public Funnel allowlist"). Anything else public is red.
+  # Funnel (public internet) is allowed on one port and two paths only: learn-mcp
+  # (the study coach's connector) and memory-mcp (the chat apps' connector)
+  # (docs/runbook.md "Public Funnel allowlist"). Anything else public is red.
   if ! printf '%s' "${serve}" | python3 -c '
 import json, re, sys
 try:
@@ -122,7 +121,6 @@ try:
 except Exception:
     sys.exit(0)  # already reported unreadable above
 ALLOWED = {
-    ("443", "/"): r"http://(127\.0\.0\.1|localhost):3200/?",
     ("443", "/learn-mcp"): r"http://(127\.0\.0\.1|localhost):18896/mcp",
     ("443", "/memory-mcp"): r"http://(127\.0\.0\.1|localhost):18897/mcp",
 }

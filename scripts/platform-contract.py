@@ -107,9 +107,7 @@ LABEL_EXCEPTIONS = {
 # a lifekit product: that project declares itself in its own compose file
 # instead (see docs/platform-contract.md, "Declaring a service"); there are
 # no waivers for products.
-OUT_OF_CONTRACT = {
-    "xui": "third-party admin panel, not a lifekit product",
-}
+OUT_OF_CONTRACT = {}
 PROM_TYPES = ("text/plain; version=0.0.4", "application/openmetrics-text")
 # Serilog compact JSON writes @tr; OpenClaw and most OTel log bridges traceId /
 # trace_id; ECS nests it as trace.id.

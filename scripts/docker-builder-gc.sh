@@ -99,8 +99,8 @@
 # SIGHUP reload list), so applying them requires `systemctl restart docker`.
 # Without live-restore that restart stops EVERY container on the host — this
 # stack's services run with restart: on-failure and do not come back on their
-# own, and the other projects on the box (finance-sentry, devclaw, dashboard,
-# xui) go down with them. live-restore IS on the reload list, so the order that
+# own, and the other projects on the box (finance-sentry, devclaw, dashboard)
+# go down with them. live-restore IS on the reload list, so the order that
 # avoids the outage is: write this file, `systemctl reload docker` (SIGHUP) and
 # confirm `docker info` shows live restore enabled, THEN `systemctl restart
 # docker` for the cap, log opts and pools. That order was rehearsed on

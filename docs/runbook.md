@@ -5032,7 +5032,7 @@ with images out of the pass, so it can free 0B while the total is over the cap.
 Why the order matters: `live-restore` is on dockerd's SIGHUP reload list and
 `builder.*` is not. A restart before live-restore reads `true` stops every
 container on the box (this stack's `restart: on-failure` services do not come
-back on their own; finance-sentry, devclaw, the dashboard and xui
+back on their own; finance-sentry, devclaw and the dashboard
 go down with them). With live-restore active first, the restart is a no-op
 for running containers.
 
@@ -8465,9 +8465,8 @@ and remove the relay key and its authorized_keys line.
 
 ### Public Funnel allowlist
 
-Funnel (the public internet) is allowed on exactly three entries, all on 443:
+Funnel (the public internet) is allowed on exactly two entries, both on 443:
 
-- 443 `/` → `http://127.0.0.1:3200`, the existing root;
 - 443 `/learn-mcp` → `http://127.0.0.1:18896/mcp`, the study coach's connector;
 - 443 `/memory-mcp` → `http://127.0.0.1:18897/mcp`, the chat apps' connector.
 
