@@ -50,11 +50,12 @@ start() { # start <name> [docker run args...]
   docker run -d --name "${PREFIX}-${name}" "$@" "${IMAGE}" sleep 600 >/dev/null
 }
 
-# The limiter updates a container just after its start event: wait for the
-# container to show a processor limit, at most 30 s.
+# The limiter updates a container just after its start event, in three calls
+# whose last sets the memory: wait for it, at most 30 s, so no check reads a
+# container between two of them.
 settle() {
   for _ in $(seq 1 30); do
-    [[ "$(field "$1" '{{.HostConfig.NanoCpus}}')" == 0 ]] || return 0
+    [[ "$(field "$1" '{{.HostConfig.Memory}}')" == 0 ]] || return 0
     sleep 1
   done
 }

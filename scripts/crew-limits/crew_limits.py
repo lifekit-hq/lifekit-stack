@@ -105,8 +105,9 @@ def plan(info: dict, *, usage: int | None = None) -> list[list[str]]:
     quota, period = host.get("CpuQuota") or 0, host.get("CpuPeriod") or 0
     nano = host.get("NanoCpus") or 0
     if quota > 0 or period > 0:
-        # --cpus conflicts with a quota or period the container already set;
-        # a period alone means no quota yet, under the kernel's 100 ms default.
+        # --cpus conflicts with a quota or period the container already set.
+        # A quota set alone reads period 0, and the kernel's 100 ms applies; a
+        # period set alone keeps its own period and has no quota yet.
         period = period or DEFAULT_CPU_PERIOD
         if not 0 < quota <= 4 * period:
             calls.append(["--cpu-quota", str(4 * period)])

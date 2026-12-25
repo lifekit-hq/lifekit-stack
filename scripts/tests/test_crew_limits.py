@@ -199,8 +199,8 @@ def fake_docker(tmp_path):
         f'  inspect) [ -f "{state}/$2.json" ] && cat "{state}/$2.json" || exit 1 ;;\n'
         f'  update) echo "$@" >> "{log}"; [ -z "$DOCKER_REFUSE" ] || {{ echo refused >&2; exit 1; }} ;;\n'
         f'  ps) if [ -n "$LIST_ONLY" ]; then echo "$LIST_ONLY"; else ls "{state}" | sed s/.json//; fi ;;\n'
-        f'  events) echo events >> "{log}.order"; cat "{state}/.events" 2>/dev/null ;;\n'
-        f'  stats) echo stats >> "{log}.order"; echo "100MiB / 15.6GiB" ;;\n'
+        f'  events) cat "{state}/.events" 2>/dev/null ;;\n'
+        f'  stats) echo "100MiB / 15.6GiB" ;;\n'
         "esac\n"
     )
     (bin_dir / "docker").chmod(0o755)
@@ -216,10 +216,6 @@ def fake_docker(tmp_path):
         def start_event(name):
             with (state / ".events").open("a") as events:
                 events.write(f"{name}\n")
-
-        @staticmethod
-        def order():
-            return Path(f"{log}.order").read_text().splitlines()
 
         @staticmethod
         def updates():
@@ -269,11 +265,39 @@ def test_a_container_that_starts_during_the_sweep_is_limited(fake_docker):
     assert result.returncode == 1  # the stream ended, which systemd restarts
     limited = {u.rsplit(" ", 1)[1] for u in fake_docker.updates()}
     assert limited == {"early", "late"}
-    # the subscription is opened before the sweep reads the first container
-    assert fake_docker.order()[0] == "events"
 
 
-def test_a_container_seen_by_the_sweep_and_the_stream_is_updated_once(fake_docker):
+def test_watch_subscribes_to_events_before_it_reads_any_container(monkeypatch):
+    """A container that starts during the sweep is named by the stream only if
+    the subscription is already open when the sweep begins."""
+    calls = []
+
+    class Stream:
+        stdout = iter(())
+
+        def wait(self):
+            return 0
+
+        def terminate(self):
+            calls.append("terminate")
+
+    def popen(argv, **_):
+        calls.append(argv[1])
+        return Stream()
+
+    def docker(*args):
+        calls.append(args[0])
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(crew.subprocess, "Popen", popen)
+    monkeypatch.setattr(crew, "docker", docker)
+    crew.watch(LIST)
+    assert calls == ["events", "ps", "terminate"]
+
+
+def test_a_container_already_within_the_limits_gets_no_update_from_sweep_or_stream(
+    fake_docker,
+):
     fake_docker.add(
         "early",
         container(
