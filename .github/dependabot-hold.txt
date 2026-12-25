@@ -1,0 +1,6 @@
+# Dependabot updates a person merges, never auto-merge: each of these images runs database
+# migrations on start, even on a minor update (docs/runbook.md "Updating held images").
+# One Dependabot dependency name per line: the image name without its registry host.
+# Read by scripts/dependabot-hold.sh; dependabot.yml keeps each out of its groups.
+wger/server
+journeyapps/powersync-service

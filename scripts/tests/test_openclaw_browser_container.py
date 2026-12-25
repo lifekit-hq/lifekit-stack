@@ -12,7 +12,6 @@ opens through it is the live turn recorded on the pull request.
 
 from __future__ import annotations
 
-import fnmatch
 import json
 import os
 import re
@@ -21,6 +20,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from dependabot_config import tracks
 
 REPO = Path(__file__).resolve().parents[2]
 COMPOSE = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
@@ -130,26 +131,6 @@ def test_network_bridge_name_is_the_one_the_firewall_restricts():
     assert not bridge.startswith("br-")
 
 
-def _dependabot_tracks(entry: dict, directory: str, name: str) -> bool:
-    if entry["package-ecosystem"] not in ("docker", "docker-compose"):
-        return False
-    dirs = [entry.get("directory")] + entry.get("directories", [])
-    if not any(d and fnmatch.fnmatch(directory, d) for d in dirs):
-        return False
-    allowed = [
-        a["dependency-name"] for a in entry.get("allow", []) if "dependency-name" in a
-    ]
-    if allowed and not any(fnmatch.fnmatch(name, a) for a in allowed):
-        return False
-    # An ignore with versions or update-types still lets other versions through.
-    ignored = [
-        i["dependency-name"]
-        for i in entry.get("ignore", [])
-        if "versions" not in i and "update-types" not in i
-    ]
-    return not any(fnmatch.fnmatch(name, i) for i in ignored)
-
-
 def test_the_browser_image_is_proposed_weekly_by_the_bump_workflow_not_dependabot():
     # The shared standard (G4) wants the 7-day wait before a version is
     # proposed; the age limit below is that wait plus the weekly check.
@@ -159,7 +140,7 @@ def test_the_browser_image_is_proposed_weekly_by_the_bump_workflow_not_dependabo
     assert [
         u
         for u in DEPENDABOT["updates"]
-        if _dependabot_tracks(u, "/compose/openclaw", "browserless/chromium")
+        if tracks(u, "/compose/openclaw", "browserless/chromium")
     ] == []
     on = BUMP_WORKFLOW[True]  # YAML 1.1 reads the bare key `on` as true
     [weekly] = on["schedule"]

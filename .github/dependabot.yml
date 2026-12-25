@@ -1,24 +1,26 @@
-# Dependabot: the gateway's npm pins and the shared workflows.
+# Dependabot: the gateway's npm pins, the shared workflows, and the Docker Hub images of the
+# compose projects and the Dockerfile bases.
 #
 # The gateway's OpenClaw image is not tracked here: its FROM tag in
 # compose/openclaw-gateway/Dockerfile is bumped by hand (docs/runbook.md
-# "Updating OpenClaw"), so this file has no docker entry for it. Rollback:
+# "Updating OpenClaw"), so the docker entry below leaves that directory out. Rollback:
 # docs/runbook.md "Rolling back OpenClaw".
 #
-# Nor is the browser container's image (ghcr.io/browserless/chromium): Dependabot
-# dates Docker tags on Docker Hub only and skips the cooldown for any other
-# registry ("No verified registry publication date source for ghcr.io"), so it
-# would propose each release at its first Monday run.
-# .github/workflows/openclaw-browser-bump.yml proposes it after the same 7-day
-# wait (docs/runbook.md "The browser container").
-# A docker entry here holds the wait only for an image on Docker Hub, and one
-# that covers compose/openclaw ignores browserless/chromium.
+# Nor is any image outside Docker Hub. Dependabot dates Docker tags on Docker Hub
+# only and skips the cooldown for any other registry ("No verified registry
+# publication date source for ghcr.io"), so it would propose each release at its
+# first Monday run. The docker entries ignore each such image by its name without
+# the registry host, the name Dependabot gives it (openclaw/openclaw for
+# ghcr.io/openclaw/openclaw). The browser container's image
+# (ghcr.io/browserless/chromium) is proposed after the same 7-day wait by
+# .github/workflows/openclaw-browser-bump.yml (docs/runbook.md "The browser
+# container"); Logto, oauth2-proxy and the Google connector are bumped by hand.
 #
 # cooldown: a release is held 7 days before Dependabot proposes it, so
 # upstream's own hotfix cycle (x.y.1 -> x.y.4) lands first, so the PR we get is
-# the settled build, not the day-one one. Both entries below get the wait:
-# Dependabot reads each npm version's publish time from the registry, and each
-# action tag's date from its repository.
+# the settled build, not the day-one one. Every entry below gets the wait:
+# Dependabot reads each npm version's publish time from the registry, each
+# action tag's date from its repository, and each Docker Hub tag's push time.
 #
 # labels: none set on purpose. Dependabot's default labels (`dependencies` plus
 # the ecosystem name) are created on first use; an explicit label that does not
@@ -61,3 +63,71 @@ updates:
     commit-message:
       prefix: "chore(ci)"
     open-pull-requests-limit: 5
+
+  # The compose projects' images. Each directory's minor and patch updates come as one
+  # pull request (the observability images in /compose are one); a major comes alone, gets
+  # the label `major` and waits for a person (Grafana 11 to 13, Prometheus 2 to 3).
+  # Left out of the group, so each comes as its own pull request:
+  # - the images in .github/dependabot-hold.txt, whose updates run database migrations on
+  #   start; the caller's Hold job keeps them from auto-merge and labels them `held`.
+  # - the OpenTelemetry collector: it is 0.x, so its every minor counts as a major and would
+  #   hold the whole observability group with it.
+  # Images built here (`:local`) have no version tag, so Dependabot reads nothing for them.
+  #
+  # open-pull-requests-limit: majors stay open until someone migrates them, so the limit
+  # leaves room for the routine pull requests beside them.
+  - package-ecosystem: docker-compose
+    directories:
+      - /compose
+      - /compose/edge
+      - /compose/identity
+      - /compose/openclaw
+      - /compose/wger
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Dublin
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: logto-io/logto  # ghcr.io
+      - dependency-name: oauth2-proxy/oauth2-proxy  # quay.io
+      - dependency-name: taylorwilsdon/google_workspace_mcp  # ghcr.io
+      - dependency-name: browserless/chromium  # ghcr.io, proposed by openclaw-browser-bump.yml
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        exclude-patterns:
+          - wger/server
+          - journeyapps/powersync-service
+          - otel/opentelemetry-collector-contrib
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 15
+
+  # The base images of the Dockerfiles built here, all on Docker Hub. The gateway's
+  # directory is left out (its OpenClaw base, above). Images are not built per pull request:
+  # the deploy builds them, and its checks are what a base bump meets first.
+  - package-ecosystem: docker
+    directories:
+      - /compose/container-exporter
+      - /compose/learn-mcp
+      - /compose/memory-mcp
+      - /compose/notify-relay
+      - /compose/people-serve
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Dublin
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 10
