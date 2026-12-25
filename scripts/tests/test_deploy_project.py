@@ -88,6 +88,7 @@ def project_deploy(
     for lib in (
         "deploy-common.sh",
         "deploy-state.sh",
+        "deploy-lock.sh",
         "docker-inspect-listed.sh",
         "deployed_projects.py",
         "deployed-projects.json",
@@ -488,7 +489,7 @@ def test_the_second_pass_does_not_wait_on_the_lock_its_first_pass_holds(env, tmp
     finally:
         held.close()
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "waiting for the host deploy lock" not in r.stdout
+    assert "deploy lock: waiting" not in r.stderr
 
 
 def test_the_first_pass_re_executes_itself_at_the_pulled_revision(env, tmp_path):

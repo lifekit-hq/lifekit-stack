@@ -5066,12 +5066,11 @@ workflow, so a failure turns only that project's run red and never the platform'
 - The log masking is the platform's (`deploy.yml`, "Deploy log masking"); the
   mask rules are identical, and `test_deploy_project_workflows.py` fails when
   they differ.
-- One host lock, `deploy.lock` in `/var/lib/lifekit` (`flock`, held on fd 9),
-  keeps `deploy.sh` and every `deploy-project.sh` from overlapping on the one
-  checkout. `deploy-project.sh` never moves the checkout backward: pinned to
-  a commit the checkout already contains (a platform deploy of a later commit
-  ran first), it leaves it where it is. A script waits up to `LIFEKIT_DEPLOY_LOCK_WAIT` seconds (default
-  3600) and then fails without changing anything.
+- The host lock of "Deploy host lock" above keeps `deploy.sh` and every
+  `deploy-project.sh` from overlapping on the one checkout. `deploy-project.sh`
+  never moves the checkout backward: pinned to a commit the checkout already
+  contains on main (a platform deploy of a later commit ran first), it leaves
+  it where it is.
 - Each project keeps `/var/lib/lifekit/deploy-state-<project>.json`
   (`scripts/lib/deploy-state.sh`), so one project's failure never overwrites
   another's record; the platform's stays `deploy-state.json`. Only that one has

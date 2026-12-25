@@ -89,6 +89,7 @@
     "scripts/deploy-project.sh",
     "scripts/lib/deploy-common.sh",
     "scripts/lib/deploy-state.sh",
+    "scripts/lib/deploy-lock.sh",
     "scripts/lib/docker-inspect-listed.sh",
     "scripts/lib/deployed-projects.json",
     "scripts/lib/deployed_projects.py",
