@@ -753,7 +753,7 @@ def a2a_patch(rows: list[dict], live: Live) -> dict:
     also tools.fs.workspaceOnly for an agent whose tools file ships it (every agent
     without a tool cap keeps its file tools in its workspace, issue 1096), and the
     tools.deny entries a tools file ships that its live entry lacks (every agent but
-    Kit denies the calendar writer, career and learnclaw Gmail send). A deny list is
+    Kit denies the calendar writer and Gmail send). A deny list is
     patched whole, as the live one plus the missing entries: a patch replaces arrays,
     and apply only narrows. An entry whose tools file ships tools.allow is a cap the
     operator applies whole after its canary, so a deny missing there stays drift and
