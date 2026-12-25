@@ -18,7 +18,8 @@ broken lens, a feed with no new item for 14 days (once per quiet
 streak, from the day it was added) and a failed copy, sent through kit-relay as sender `scout` and
 retried when the relay did not confirm; the installer puts down the unit and
 timer without enabling the timer, and drops the retired firstmate settings and
-judge units. feed2exec and kit-relay are stubs;
+judge units. The launch message is pinned in test_scout_launch.py, which uses
+this file's stub docker. feed2exec, kit-relay and docker (the notify-relay transport) are stubs;
 the lens pages' feeds are local files or a local HTTP server; one test runs the
 real feed2exec (with scout_echo) over a local feed file.
 """
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import configparser
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -102,6 +104,20 @@ FAKE_RELAY = """#!/usr/bin/env bash
 echo "$1|$SSH_ORIGINAL_COMMAND|$(cat)" >> "__DIR__/notes"
 """
 
+# docker, as scripts/ledger-persona/drift-alert.py's transport calls it: `ps -q`
+# names the notify-relay container, `exec -i <id> node -e <js>` takes the
+# envelope on stdin. It records each envelope as one JSON line, and refuses
+# (exit 1) while the file `docker-fail` beside it exists.
+FAKE_DOCKER = """#!/usr/bin/env bash
+case "$1" in
+  ps) echo cid123 ;;
+  exec)
+    [[ ! -e "__DIR__/docker-fail" ]] || { echo "502 telegram refused"; exit 1; }
+    python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)))' >> "__DIR__/envelopes"
+    echo '200 {"ok":true}' ;;
+esac
+"""
+
 LENS = """---
 name: scout-lens-test
 status: active
@@ -143,6 +159,7 @@ class Env:
         for name, body in (
             ("feed2exec", FAKE_FEED2EXEC),
             ("kit-relay", FAKE_RELAY),
+            ("docker", FAKE_DOCKER),
         ):
             p = self.stub / name
             p.write_text(body.replace("__DIR__", str(self.stub_state)))
@@ -170,8 +187,14 @@ class Env:
             "SCOUT_RELAY": str(self.stub / "kit-relay"),
             "STATE_DIR": str(self.stub_state),
             "SCOUT_DATE": date,
+            "DOCKER": str(self.stub / "docker"),
             **extra,
         }
+        docker_fail = self.stub_state / "docker-fail"
+        if env.pop("RELAY_FAIL", None):
+            docker_fail.touch()
+        else:
+            docker_fail.unlink(missing_ok=True)
         fail = self.stub_state / "fail"
         if env.pop("NOTE_FAIL", None):
             fail.touch()
@@ -194,6 +217,14 @@ class Env:
     def notes(self) -> list[str]:
         f = self.stub_state / "notes"
         return f.read_text().splitlines() if f.exists() else []
+
+    def envelopes(self) -> list[dict]:
+        f = self.stub_state / "envelopes"
+        return (
+            [json.loads(line) for line in f.read_text().splitlines()]
+            if f.exists()
+            else []
+        )
 
     def candidates(self, date: str = "2026-11-16") -> list[str]:
         f = self.state / f"candidates/{date}.txt"
