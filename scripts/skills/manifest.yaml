@@ -103,6 +103,16 @@ skills:
       video.py: "0755"
       rubric.md: "0644"
 
+  # Kit's replies through the owner's lens (docs/runbook.md, "Kit's lens
+  # routines"): keeps "j:" journal lines in the daily note; what Kit says is
+  # the vault lens page's Replies section.
+  - name: lens-replies
+    agent: kit
+    source: workspace
+    enabled: true
+    files:
+      SKILL.md: "0644"
+
   # Captions through the PC (docs/runbook.md, "YouTube transcripts through the
   # PC"), with the pinned yt-dlp zipapp beside it. The sum is the release's
   # SHA2-256SUMS line for yt-dlp.

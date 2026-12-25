@@ -2515,7 +2515,7 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
   turn sends no note.
 - **Morning brief:** the 08:30 `today-brief` row is declared in `scripts/cron/manifest.yaml`
   with `create: false`, so `reconcile.py` checks and converges its prompt without creating
-  it. The repo owns its gym step (`gym.py plan`, "Kit and wger") and its Google rule: the brief makes the real calendar and mail calls on
+  it. The repo owns its gym step (`gym.py plan`, "Kit and wger"), its lens block ("Kit's lens routines") and its Google rule: the brief makes the real calendar and mail calls on
   every run, with the tool server's own argument names (`page_size`, `calendar_id`), and
   prints "Google sign-in expired - mail and calendar skipped" (with the re-sign-in to-do)
   only when the tool's own error text says the sign-in is expired or revoked; any other
@@ -2998,6 +2998,80 @@ echo "delete on: $(date -d "$D + 30 days" +%F)"   # note it in the follow-up iss
 
 The deploy no longer recreates the directory (`deploy-openclaw.sh` dropped `workout-claw` from
 its one-time claw state move), and `/srv/workout-claw`, if still on the host, can be removed.
+
+### Kit's lens routines
+
+The owner's lens is the vault page `concepts/gavin-cook-lens.md`. Four Kit routines use it, and
+every word Kit says in them comes from one section of that page: the repo carries only when each
+routine runs, which section it follows and where a journal line is kept. To calibrate a routine the
+owner edits its section in any clone of the vault; the VPS vault sync pulls it within 15 minutes
+("Memory-vault sync"), and the next run reads it through `memory_get`. No deploy and no pull request
+here.
+
+| Routine | Runs | Repo part | Page section |
+| --- | --- | --- | --- |
+| Today brief | the owner's `today-brief` row | the `<<LENS` block, `scripts/cron/messages/today-brief/lens-block.md` | Today brief |
+| Evening journal | the `evening-journal` row, 21:30 Europe/Dublin | `scripts/cron/messages/evening-journal.md` | Evening journal |
+| Sunday review | the owner's `sunday-review` row | the `<<LENS` block, `scripts/cron/messages/sunday-review/lens-block.md` | Sunday review |
+| Replies | a message starting with `j:`, an answer to the journal prompt, a win or a slip | the `lens-replies` skill (`skills/lens-replies/SKILL.md`) | Replies |
+
+What a page edit cannot change, because the repo holds it:
+
+- **Where a journal line is kept.** `lens-replies` appends `- HH:MM <their words>` under
+  `## Journal` in Kit's daily note `memory/<YYYY-MM-DD>.md` (the vault's `agents/kit/memory/`,
+  "Agent memory in the vault"), and the Sunday review's block reads those sections of the last 7
+  notes back.
+- **When a message is sent.** The lens never makes the today brief send on its own: a brief that
+  would reply `NO_REPLY` still does. A page or section Kit cannot read shows as one line,
+  `Lens unavailable:` in the brief or the review and `Journal prompt unavailable:` at 21:30,
+  never as silence.
+- **What each run may call.** The evening journal row holds only `memory_get`; the brief and the
+  review keep the tools their rows already grant. A section that asks for anything else fails at
+  run time.
+
+Limits, as OpenClaw works (`/app/docs/tools/skills.md` in the gateway):
+
+- A skill is not matched by pattern. OpenClaw lists each eligible skill's name and description in
+  the prompt (on the claude-cli runtime, as a Claude Code plugin), and the model chooses to read it,
+  so a `j:` message the model does not connect to the description gets an ordinary reply and
+  nothing is kept. The note read-back is the check.
+- A renamed section heading breaks its routine until the heading or the hook matches again; the
+  unavailable line shows it.
+- The page's words are the owner's and nothing in the repo checks them.
+
+Operator steps, after the merge has deployed. As `lifekit`, from `/srv/lifekit-stack`:
+
+```bash
+G=$(docker ps -q --filter label=com.docker.compose.project=openclaw \
+  --filter label=com.docker.compose.service=openclaw-gateway)
+# 1. Save what the steps change, the undo source: the two owner rows and Kit's skill list.
+#    Private (prompts, delivery targets): keep it off git.
+docker exec "$G" openclaw cron list --all --json | python3 -c '
+import json, sys
+t = sys.stdin.read()
+for j in json.JSONDecoder().raw_decode(t, t.find("{"))[0]["jobs"]:
+    if j["name"] in ("today-brief", "sunday-review"):
+        print(json.dumps(j))' > ~/lens-routines-rows.jsonl
+docker exec "$G" openclaw config get agents.entries.kit.skills --json > ~/lens-routines-kit-skills.json
+chmod 600 ~/lens-routines-rows.jsonl ~/lens-routines-kit-skills.json
+# 2. Kit's skill allowlist: the check prints the whole-list patch for lens-replies; run its
+#    --dry-run line, then the same patch without it.
+bash scripts/check-skill-declarations.sh
+# 3. The two blocks and the new row; it ends with the check, and exit 0 is done.
+python3 scripts/cron/reconcile.py apply
+```
+
+**Verify.** `bash scripts/check-cron-declarations.sh` and `bash scripts/check-skill-declarations.sh`
+exit 0. `openclaw cron run <id>` on `evening-journal`, `today-brief` and `sunday-review` each
+delivers one Telegram message that follows its page section. `j: test` in Kit's chat lands as
+`- HH:MM test` under `## Journal` in today's note. A word changed in the Evening journal section
+shows in the next `evening-journal` run after the vault sync, with no deploy.
+
+**Undo.** `openclaw cron rm <evening-journal id>`; for each saved row,
+`openclaw cron edit <id> --message "<its saved message>"`; patch Kit's saved skill list back
+(`openclaw config patch --stdin` with `{"agents":{"entries":{"kit":{"skills":<saved list>}}}}`,
+dry-run first). A revert of the pull request alone leaves the live rows as applied, since
+`reconcile.py apply` never removes a block or a row.
 
 ### Video evaluation
 
