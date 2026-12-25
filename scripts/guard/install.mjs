@@ -52,7 +52,7 @@ function main() {
   const haveHook = sameBytes && leftovers.length === 0 && wanted.every((w) => !executable(w.dst));
   const current = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const { settings, changed } = register(current);
-  const hookState = haveHook ? 'current' : sameBytes ? 'executable, which Windows cannot keep' : 'differs';
+  const hookState = haveHook ? 'current' : sameBytes && leftovers.length ? 'old modules still present' : sameBytes ? 'executable, which Windows cannot keep' : 'differs';
   console.log(`hook files: ${hookState}; settings entry: ${changed ? 'missing' : 'present'}`);
   if (check) process.exit(haveHook && !changed ? 0 : 1);
   if (!haveHook) {

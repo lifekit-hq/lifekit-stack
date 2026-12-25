@@ -24,7 +24,9 @@ const SECRET = [/^\/srv\/lifekit-secrets(\/|$)/, /^\/etc\/g?shadow$/, /^\/proc\/
   new RegExp(`^(${USER})/\\.claude[^/]*/\\.credentials\\.json$`)];
 const SECRET_DIRS = [`${HOME}/.ssh`, `${HOME}/.config/sops`, `${HOME}/.config/gh`, `${HOME}/.config/gcloud`, `${HOME}/.config/hcloud`, '/srv/lifekit-secrets'];
 // Inside WSL the captain's own cloud logins are one command away; Node reads the kernel's name for it.
-const IN_WSL = /microsoft/i.test(os.release());
+// A `--wsl=yes|no` word in the hook's command line stands in for the kernel's name, for the tests; it switches no other rule.
+const WSL_ARG = process.argv.find((a) => /^--wsl=(yes|no)$/.test(a));
+const WSL = WSL_ARG ? WSL_ARG === '--wsl=yes' : /microsoft/i.test(os.release());
 const CLOUD = new Set(['gh', 'gcloud', 'hcloud']);
 const PUBLIC = /(\.pub|\/known_hosts(\.old)?)$/;
 // These name a path without opening it.
@@ -58,11 +60,13 @@ function dropHeredocs(src) {
   return out.join('\n');
 }
 
-// Split a command line into simple commands, each a list of words with its quotes taken off.
+// Split a command line into simple commands, each a list of words with its quotes taken off. The files a
+// command redirects to or from are kept apart on its `redirs`: they are not arguments of the command.
 function split(src) {
-  const cmds = []; let words = []; let cur = null; let q = null;
-  const endWord = () => { if (cur !== null) { words.push(cur); cur = null; } };
-  const endCmd = () => { endWord(); if (words.length) cmds.push(words); words = []; };
+  const cmds = []; let words = []; let cur = null; let q = null; let redir = false;
+  const endWord = () => { if (cur !== null) { (redir ? words.redirs : words).push(cur); cur = null; redir = false; } };
+  const endCmd = () => { endWord(); if (words.length || words.redirs.length) cmds.push(words); words = []; words.redirs = []; };
+  words.redirs = [];
   src = dropHeredocs(src);
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
@@ -72,8 +76,11 @@ function split(src) {
     if (c === '\\' && i + 1 < src.length) { i++; if (src[i] !== '\n') cur = (cur ?? '') + src[i]; continue; }
     if (c === '$' && src[i + 1] === '{') { const end = src.indexOf('}', i); if (end > 0) { cur = (cur ?? '') + src.slice(i, end + 1); i = end; continue; } }
     if (c === '$' && src[i + 1] === '(') { endCmd(); i++; continue; }
+    if ((c === '>' || c === '<') && src[i + 1] === '&') { i++; while (/[\d-]/.test(src[i + 1] ?? '')) i++; cur = null; continue; }
+    if (c === '&' && (src[i + 1] === '>' || src[i - 1] === '>')) continue;
+    if (c === '<' || c === '>') { if (/^\d+$/.test(cur ?? '')) cur = null; endWord(); redir = true; continue; }
     if (';&|\n()`'.includes(c)) { endCmd(); continue; }
-    if (' \t<>'.includes(c)) { endWord(); continue; }
+    if (' \t'.includes(c)) { endWord(); continue; }
     cur = (cur ?? '') + c;
   }
   endCmd();
@@ -102,8 +109,10 @@ function judgeCommand(words, state) {
     const k = cmd === 'eval' ? 0 : args.findIndex((a) => /^-[a-z]*c$/.test(a)) + 1;
     return cmd === 'eval' || k > 0 ? judgeScript(args.slice(k).join(' '), state) : null;
   }
-  // Until the gh token npm hands to WSL is fixed at its source, every way into WSL asks except the scrubbed one.
-  if ((cmd === 'wsl' || cmd === 'wsl.exe') && !args.some((a) => base(a) === 'crew-wsl')) return 'It enters WSL, where the captain\'s own logins are.';
+  // Until the gh token npm hands to WSL is fixed at its source, every way into WSL asks except the scrubbed one:
+  // the program that `-e` or `--exec` runs must be crew-wsl itself, not a word further along a shell script.
+  const entry = args.findIndex((a) => a === '-e' || a === '--exec');
+  if ((cmd === 'wsl' || cmd === 'wsl.exe') && !(entry >= 0 && base(args[entry + 1]) === 'crew-wsl')) return 'It enters WSL, where the captain\'s own logins are.';
   // gh auth token prints the login's token, so it asks on every computer; the rest of gh, gcloud and hcloud asks only in WSL.
   if (cmd === 'gh' && plain[0] === 'auth' && (plain[1] === 'token' || (plain[1] === 'status' && args.some((a) => a === '--show-token' || a === '-t')))) return 'It prints the gh login token.';
   if (state.wsl && CLOUD.has(cmd) && !args.some((a) => /^(--version|version|help|--help|-h)$/.test(a))) return `It runs ${cmd} with the captain's own login inside WSL.`;
@@ -132,13 +141,17 @@ function judgeCommand(words, state) {
 }
 
 function judgeScript(src, state) {
-  for (const words of split(src)) { const why = judgeCommand(words, state); if (why) return why; }
+  for (const words of split(src)) {
+    const why = judgeCommand(words, state);
+    if (why) return why;
+    for (const r of words.redirs) if (secret(path.posix.resolve(state.cwd, fold(r.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, n) => state.vars[n] ?? m).replace(/^~(?=\/|$)/, HOME))))) return 'It reads or writes a secret file.';
+  }
   return null;
 }
 
-export function judge(input, wsl = IN_WSL) {
+function judge(input) {
   const t = input.tool_input ?? {}; const cwd = fold(input.cwd || process.cwd());
-  if (input.tool_name === 'Bash') return judgeScript(String(t.command ?? ''), { cwd, wsl, vars: { HOME } });
+  if (input.tool_name === 'Bash') return judgeScript(String(t.command ?? ''), { cwd, wsl: WSL, vars: { HOME } });
   const file = t.file_path ?? t.path ?? t.notebook_path;
   if (!file || input.tool_name === 'Glob' || input.tool_name === 'LS') return null;
   const p = path.posix.resolve(cwd, fold(String(file)).replace(/^~(?=\/|$)/, HOME));
@@ -148,11 +161,8 @@ export function judge(input, wsl = IN_WSL) {
 }
 
 const ask = (why) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `lifekit-guard: ${why}` } }));
-// The default is to guard: only a test that imports `judge` sets the variable, so a copy under another name still runs.
-if (!process.env.LIFEKIT_GUARD_IMPORT) {
-  let raw = '';
-  process.stdin.on('data', (d) => { raw += d; }).on('end', () => {
-    // A call the hook cannot read is held, never waved through.
-    try { const why = judge(JSON.parse(raw)); if (why) ask(why); } catch (e) { ask(`the hook could not read this call (${e.message}).`); }
-  });
-}
+let raw = '';
+process.stdin.on('data', (d) => { raw += d; }).on('end', () => {
+  // A call the hook cannot read is held, never waved through.
+  try { const why = judge(JSON.parse(raw)); if (why) ask(why); } catch (e) { ask(`the hook could not read this call (${e.message}).`); }
+});

@@ -9,17 +9,14 @@ import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-process.env.LIFEKIT_GUARD_IMPORT = '1';
-const { judge } = await import('./lifekit-guard.mjs');
-delete process.env.LIFEKIT_GUARD_IMPORT;
 import { register, COMMAND, MATCHER, FILE } from './install.mjs';
 
 const script = fileURLToPath(new URL('./lifekit-guard.mjs', import.meta.url));
 const holds = JSON.parse(readFileSync(new URL('./holds-dec17-24.json', import.meta.url), 'utf8'));
 const HOME = process.env.HOME;
 // The hook as Infinitary runs it: a process fed one call on stdin.
-function hook(input, file = script) {
-  const r = spawnSync(process.execPath, [file], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8' });
+function hook(input, file = script, extra = []) {
+  const r = spawnSync(process.execPath, [file, ...extra], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
 }
@@ -40,21 +37,23 @@ const asks = {
   disk: ['mkfs.ext4 /dev/sdb1', 'wipefs -a /dev/sdb', 'dd if=/dev/zero of=/dev/sdb bs=1M'],
   'power and daemons': ['reboot', 'sudo shutdown -h now', 'systemctl poweroff', 'sudo systemctl restart docker', 'systemctl stop containerd', 'systemctl restart sshd', 'systemctl stop tailscaled', 'service docker restart'],
   tailscale: ['tailscale serve --bg 3000', 'tailscale funnel 443 on', 'tailscale up', 'tailscale down', 'tailscale logout', 'tailscale set --ssh'],
-  'secret paths': ['cat /srv/lifekit-secrets/stack.env', `cat ${HOME}/.ssh/id_ed25519`, 'cat ~/.config/gh/hosts.yml', 'cat ~/.npmrc', 'cp ~/.git-credentials /tmp/x',
+  'secret paths': ['echo KEY >> ~/.ssh/authorized_keys', 'printf x > ~/.npmrc', 'echo > /srv/lifekit-secrets/stack.env', 'cat < ~/.git-credentials', 'cat /srv/lifekit-secrets/stack.env',`cat ${HOME}/.ssh/id_ed25519`, 'cat ~/.config/gh/hosts.yml', 'cat ~/.npmrc', 'cp ~/.git-credentials /tmp/x',
     'sudo cat /etc/shadow', 'cat ~/.config/sops/age/keys.txt', 'grep -r token ~/.config/gh', 'tar c ~/.ssh', 'X=~/.npmrc; cat $X', 'cd ~/.ssh && cat id_ed25519'],
-  'env in docker exec': ['docker exec app env', 'docker exec app printenv', "docker exec app sh -c 'env | sort'"],
-  wsl: ['wsl.exe -e npm ci', 'wsl -d Ubuntu', 'WSL.EXE -l -v'],
+  'env in docker exec': ['docker exec app env', 'docker exec app printenv', "docker exec app sh -c 'env | sort'", 'docker exec app env > /tmp/env.txt', 'docker exec app env 2>&1 | grep -i token', 'docker exec app env &> /tmp/e'],
+  wsl: ['wsl.exe -e npm ci', "wsl.exe -e sh -c 'install -D -m 0755 /mnt/c/x/scripts/guard/crew-wsl.sh ~/.local/share/lifekit-crew/crew-wsl'", "wsl.exe -e sh -c 'ls ~/.local/share/lifekit-crew/crew-wsl'", 'wsl -d Ubuntu', 'WSL.EXE -l -v'],
 };
 const passes = ['ls -la /srv/openclaw', 'cat /srv/openclaw/README.md', 'docker ps', 'docker stop scratch-1', 'docker restart web', 'docker rm tmp-x', 'docker compose up -d', 'docker compose down',
   'docker exec app env FOO=1 true', 'rm -rf /tmp/scratch', 'tailscale status', 'tailscale up --help', 'systemctl restart nginx', 'systemctl status docker', 'cat ~/.ssh/id_ed25519.pub',
   'cat ~/.ssh/known_hosts', 'git status', 'echo reboot', 'grep -r reboot docs', 'MSYS_NO_PATHCONV=1 wsl.exe -e /home/x/.local/share/lifekit-crew/crew-wsl npm ci',
   'wsl.exe -e /home/x/.local/share/lifekit-crew/crew-wsl --node v22.24.0 node -v', 'find /srv/openclaw -name x', 'sops -d secrets/stack.env.sops', 'sudo -e /srv/lifekit-secrets/x.env',
-  'mv /srv/openclaw/a /tmp/a', 'true > /srv/openclaw/state.json'];
+  'mv /srv/openclaw/a /tmp/a', 'true > /srv/openclaw/state.json', 'echo hi > /tmp/x 2>&1', 'ls 2>/dev/null', 'cat /srv/lifekit-stack/AGENTS.md | wc -l >/tmp/n'];
 for (const [rule, cmds] of Object.entries(asks)) for (const c of cmds) test(`asks (${rule}): ${c}`, () => assert.equal(bash(c)?.permissionDecision, 'ask'));
 for (const c of passes) test(`runs with no card: ${c}`, () => assert.equal(bash(c), null));
 
 // Intent: LIS-427, the captain's gh, gcloud and hcloud logins in WSL: those calls ask inside WSL only; gh auth token asks everywhere.
-const call = (command) => ({ tool_name: 'Bash', tool_input: { command }, cwd: '/srv/lifekit-stack' });
+// `--wsl=yes|no` is the hook's own stand-in for the kernel's name, so both sides run on one computer.
+const judge = (command, wsl) => hook({ tool_name: 'Bash', tool_input: { command }, cwd: '/srv/lifekit-stack' }, script, [`--wsl=${wsl ? 'yes' : 'no'}`]);
+const call = (c) => c;
 test('gh, gcloud and hcloud ask inside WSL, by name or by a path, and not outside it', () => {
   for (const c of ['gh pr view 12', 'gh api repos/x/y', '/home/u/.local/bin/gh auth token', 'gcloud compute instances list', 'hcloud server list', 'sudo gh repo view']) {
     assert.ok(judge(call(c), true), `inside WSL: ${c}`);
@@ -115,7 +114,7 @@ test('installer: keeps the other hooks and settings, adds the guard once, on eve
   assert.equal(first.changed, true);
   assert.equal(first.settings.hooks.PreToolUse.length, 2);
   assert.deepEqual(first.settings.permissions, existing.permissions);
-  assert.equal(first.settings.hooks.PreToolUse[1].hooks[0].command, COMMAND);
+  assert.equal(first.settings.hooks.PreToolUse[1].hooks[0].command, 'node ~/.claude/hooks/lifekit-guard.mjs');
   assert.equal(first.settings.hooks.PreToolUse[1].matcher, 'Bash|Read|Edit|Write|Grep');
   assert.equal(MATCHER, 'Bash|Read|Edit|Write|Grep');
   const second = register(first.settings);
@@ -128,7 +127,7 @@ test('installer: the three-file entry of an earlier install is replaced, and its
   const old = { hooks: { PreToolUse: [{ matcher: 'Bash|Read|Grep', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lifekit-guard.mjs ~/.claude/hooks/lifekit-guard-shell.mjs ~/.claude/hooks/lifekit-guard-judge.mjs', timeout: 10 }] }] } };
   const r = register(old);
   assert.equal(r.changed, true);
-  assert.deepEqual(r.settings.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command)), [COMMAND]);
+  assert.deepEqual(r.settings.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command)), ['node ~/.claude/hooks/lifekit-guard.mjs']);
   assert.equal(r.settings.hooks.PreToolUse[0].matcher, MATCHER);
   assert.equal(register(r.settings).changed, false);
   assert.equal(FILE, 'lifekit-guard.mjs');
