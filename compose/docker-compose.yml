@@ -211,7 +211,7 @@ services:
     # so finance-sentry-api (compose_default there) can reach us. No hot reload -> config mounted as a directory, same as
     # prometheus; a config change means a recreate, which the deploy runs for
     # the file its lifekit.config-files label names.
-    image: otel/opentelemetry-collector-contrib:0.110.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
       lifekit.config-files: "observability/otel-collector/otel-collector-config.yml"
