@@ -18,6 +18,8 @@ import pytest
 
 yaml = pytest.importorskip("yaml")
 
+from test_runner_lanes import DEPLOY_LANE  # noqa: E402
+
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 OPENCLAW = yaml.safe_load((WORKFLOWS / "deploy-openclaw.yml").read_text())
 PLATFORM = yaml.safe_load((WORKFLOWS / "deploy.yml").read_text())
@@ -79,7 +81,7 @@ def test_the_checks_run_on_every_merge_so_nothing_is_decided_off_the_box():
     """The gate reads a ref in the VPS clone, so the one job runs there; there is no
     GitHub-hosted diff job that could skip the checks."""
     assert list(OPENCLAW["jobs"]) == ["deploy"]
-    assert JOB["runs-on"] == "self-hosted"
+    assert JOB["runs-on"] == DEPLOY_LANE
     assert "needs" not in JOB
 
 

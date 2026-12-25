@@ -39,7 +39,9 @@ REPO_DIR="${REPO_DIR:-/srv/lifekit-stack}"
 RUNNER_REG_TOKEN="${RUNNER_REG_TOKEN:-}"
 RUNNER_VERSION="${RUNNER_VERSION:-2.334.0}"
 RUNNER_NAME="${RUNNER_NAME:-${TAILSCALE_HOSTNAME}-netcup}"
-RUNNER_LABELS="${RUNNER_LABELS:-self-hosted,Linux,ARM64,arm64}"
+# lifekit-deploy: main's deploy jobs ask for it, so a host with this one runner
+# still deploys (docs/runbook.md "Runner lanes" adds the deploy runner).
+RUNNER_LABELS="${RUNNER_LABELS:-self-hosted,Linux,ARM64,arm64,lifekit-deploy}"
 RUNNER_REPO_URL="${RUNNER_REPO_URL:-${REPO_URL%.git}}"
 RUNNER_DIR="${RUNNER_DIR:-/home/${LIFEKIT_USER}/actions-runner}"
 

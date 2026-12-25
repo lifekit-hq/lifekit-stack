@@ -251,7 +251,10 @@ jobs:
     # always() lets push/dispatch/schedule run it although `changes` is skipped
     # for them; on a pull request it runs only when an input changed.
     if: ${{ always() && (github.event_name != 'pull_request' || needs.changes.outputs.decrypt == 'true') }}
-    runs-on: self-hosted
+    # A push to main's run is the one the deploys wait on, so it takes the deploy runner, which
+    # no pull request job can use; a pull request's run takes the shared runner
+    # (docs/runbook.md "Runner lanes", scripts/tests/test_runner_lanes.py).
+    runs-on: ${{ github.event_name == 'pull_request' && 'self-hosted' || 'lifekit-deploy' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

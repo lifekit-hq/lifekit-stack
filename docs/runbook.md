@@ -6475,6 +6475,85 @@ The file is `/var/lib/lifekit/deploy-state.json`, readable by the admin account 
 `lifekit` group. A file the deploy account cannot write warns in the deploy log and leaves the
 previous state; it never fails the deploy.
 
+## Runner lanes
+
+Two self-hosted runners on the box serve this repository, so a merge reaches its deploy
+within its GitHub-hosted CI time. GitHub hands self-hosted jobs out in no set order and has
+no priority. With one runner, on 2026-12-25, main CI's gateway decrypt check waited 136
+minutes (run 51804692412), and Deploy jobs waited up to 42 minutes, while the runner took
+pull request jobs that had queued after them.
+
+| Runner | Labels | Takes |
+| --- | --- | --- |
+| `lifekit-vps-netcup`, the shared runner | `self-hosted`, `Linux`, `ARM64`, `lifekit-deploy` | every job that asks for `self-hosted`: a pull request's data flow, agent canary and decrypt check, the bump rehearsal, the metrics census; and a deploy job when the deploy runner is busy or down |
+| `lifekit-vps-deploy`, the deploy runner | `lifekit-deploy` only (`--no-default-labels`) | main CI's decrypt check (push, dispatch and the weekly schedule), Deploy, Deploy OpenClaw and the four project deploys |
+
+A job that a main deploy waits on asks for `lifekit-deploy`; every other self-hosted job asks
+for `self-hosted`, which the deploy runner does not carry. `scripts/tests/test_runner_lanes.py`
+fails when a job a pull request starts asks for `lifekit-deploy`, or when a self-hosted job a
+main deploy waits on asks for anything else.
+
+The two runners run jobs at the same time, but every deploy script and the bump rehearsal
+still take the host lock (`scripts/lib/deploy-lock.sh`): a deploy never overlaps another
+deploy or a rehearsal, and one that starts while a rehearsal runs waits for it. Both runners
+run as `lifekit`, and an idle one uses 20 to 50 MiB. The "CI runners" row of
+[resource-budget.md](./resource-budget.md) counts both.
+
+A host with one runner, as `scripts/bootstrap-vps.sh` installs it, gives that runner both
+`self-hosted` and `lifekit-deploy`. Its deploys run, but they queue behind pull request jobs.
+A runner registered before the lanes lacks `lifekit-deploy`. Add the label to it, or main
+CI's decrypt check and every deploy job wait in the queue until GitHub drops them after a day:
+
+```bash
+gh api /repos/lifekit-hq/lifekit-stack/actions/runners --jq '.runners[] | [.id, .name] | @tsv'
+gh api -X POST /repos/lifekit-hq/lifekit-stack/actions/runners/<id>/labels -f 'labels[]=lifekit-deploy'
+```
+
+**Operator step: install the deploy runner.** Run on the box as the admin account. The
+registration token comes from a repository admin, lasts an hour and stays off the command
+line: `config.sh` reads it from `ACTIONS_RUNNER_INPUT_TOKEN`. Use the version the shared
+runner runs now (`readlink /home/lifekit/actions-runner/bin`); both update themselves after.
+
+```bash
+version=2.338.2
+dir=/home/lifekit/actions-runner-deploy
+sudo -u lifekit mkdir -p "$dir"
+sudo -u lifekit curl -fsSL -o "$dir/runner.tar.gz" \
+  "https://github.com/actions/runner/releases/download/v$version/actions-runner-linux-arm64-$version.tar.gz"
+sudo -u lifekit tar -C "$dir" -xzf "$dir/runner.tar.gz"
+# gh api -X POST /repos/lifekit-hq/lifekit-stack/actions/runners/registration-token --jq .token
+read -rs ACTIONS_RUNNER_INPUT_TOKEN && export ACTIONS_RUNNER_INPUT_TOKEN
+sudo -u lifekit --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN bash -c "cd $dir && ./config.sh \
+  --unattended --url https://github.com/lifekit-hq/lifekit-stack --name lifekit-vps-deploy \
+  --no-default-labels --labels lifekit-deploy --work _work"
+unset ACTIONS_RUNNER_INPUT_TOKEN
+(cd "$dir" && sudo ./svc.sh install lifekit && sudo ./svc.sh start)
+sudo bash /srv/lifekit-stack/scripts/runner-restart/install-runner-restart.sh
+```
+
+Check: the runners list shows both online, the deploy runner with `lifekit-deploy` alone, and
+the next main CI run's decrypt check names `lifekit-vps-deploy` or `lifekit-vps-netcup` as
+its runner.
+
+```bash
+gh api /repos/lifekit-hq/lifekit-stack/actions/runners \
+  --jq '.runners[] | [.name, .status, ([.labels[].name] | join(","))] | @tsv'
+```
+
+**Undo.** Stop the service and unregister the runner, which revokes its credential. Deploy
+jobs then run on the shared runner, which carries `lifekit-deploy`. Take that label off the
+shared runner only after the workflows ask for `self-hosted` again (a revert of the lanes
+change), or the deploy jobs find no runner.
+
+```bash
+dir=/home/lifekit/actions-runner-deploy
+(cd "$dir" && sudo ./svc.sh stop && sudo ./svc.sh uninstall)
+# gh api -X POST /repos/lifekit-hq/lifekit-stack/actions/runners/remove-token --jq .token
+read -rs ACTIONS_RUNNER_INPUT_TOKEN && export ACTIONS_RUNNER_INPUT_TOKEN
+sudo -u lifekit --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN bash -c "cd $dir && ./config.sh remove"
+unset ACTIONS_RUNNER_INPUT_TOKEN
+```
+
 ## Runner restart drop-ins
 
 `svc.sh` installs every `actions.runner.*` unit with `Restart=no`, so a crashed

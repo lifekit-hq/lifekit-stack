@@ -76,7 +76,8 @@ jobs:
     name: Deploy ${{ inputs.project }} to VPS
     needs: changes
     if: needs.changes.outputs.deploy == 'true'
-    runs-on: self-hosted
+    # The deploy runner, which no pull request job can use (docs/runbook.md "Runner lanes").
+    runs-on: lifekit-deploy
     # gh run list (the superseded check below) reads the caller's runs.
     permissions:
       actions: read
