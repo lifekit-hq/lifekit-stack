@@ -53,8 +53,10 @@ jobs:
         run: echo "sha=${WORKFLOW_RUN_SHA:-${GITHUB_SHA}}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        # The default ref (main's tip, which contains the commit CI passed on),
+        # so the decider script is main's and the passed commit is only read as
+        # a diff endpoint, never checked out in this privileged run.
         with:
-          ref: ${{ steps.sha.outputs.sha }}
           fetch-depth: 0  # the last green run's commit may be any age
 
       - name: Decide
