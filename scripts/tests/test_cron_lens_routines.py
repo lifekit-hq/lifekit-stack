@@ -1,0 +1,113 @@
+"""The owner's lens routines (docs/runbook.md, "Kit's lens routines").
+
+The owner asked for their lens in the today brief, the Sunday review and a
+nightly journal prompt, with the words on the vault lens page so a page edit
+changes the next run with no deploy. The repo carries only the hooks, and these
+tests hold the reconciler to them, through test_cron_reconcile's Box and
+fake_cron_gateway.py.
+"""
+
+from __future__ import annotations
+
+import yaml
+from test_cron_reconcile import MODEL, OWNER, REPO, Box, reconcile, table
+
+LENS_PAGE = "/home/node/memory/concepts/gavin-cook-lens.md"
+
+
+def lens_file(name: str) -> str:
+    return (REPO / "scripts/cron/messages" / name).read_text().rstrip("\n")
+
+
+def test_reapplying_the_today_brief_keeps_one_lens_block_and_replaces_an_old_one():
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "today-brief"]
+    blocks = row["turn"]["message_block"]
+    ctx = {"model": MODEL, "live": {}}
+    prompt = "Today brief (Kit).\n\nIf all are empty, reply exactly NO_REPLY.\n"
+    watch = lens_file("today-brief/watch-block.md")
+    lens = lens_file("today-brief/lens-block.md")
+    new, why = reconcile.block_message(prompt, blocks, ctx)
+    assert why == ""
+    assert new == prompt.rstrip("\n") + "\n\n" + watch + "\n\n" + lens
+    again, _ = reconcile.block_message(new, blocks, ctx)
+    assert again == new
+    # A stale lens block holding the routine's own words: apply swaps in the
+    # declared hook and leaves the watch list alone.
+    old = (
+        "<<LENS\nLens line: read the owner's lens page " + LENS_PAGE + " with"
+        " memory_get. Add one line directly under the Plan section.\nLENS>>"
+    )
+    fixed, _ = reconcile.block_message(new.replace(lens, old), blocks, ctx)
+    assert fixed == new
+    broken, why = reconcile.block_message(prompt + "<<LENS\n", blocks, ctx)
+    assert broken is None and "<<LENS" in why
+
+
+SUNDAY_PROMPT = (
+    "Sunday week review + meal prep (Kit). One Telegram message, max 14 lines.\n\n"
+    "{step}\n"
+    "2. Meal prep for the coming week: run `node /home/node/.openclaw/agents/kit/"
+    "workspace/scripts/meal.js --list`.\n"
+    "3. Coming week: deadlines due in the next 7 days.\n\n"
+    "{intents}"
+)
+
+
+def test_apply_adds_the_lens_block_after_the_standing_intents_in_the_sunday_review(
+    tmp_path,
+):
+    # The live Sunday review carries the gym step and the standing intents
+    # block already; apply adds only the lens hook, after them.
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "sunday-review"]
+    box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
+    intents = lens_file("sunday-review-intents-block.md")
+    prompt = SUNDAY_PROMPT.format(
+        step=lens_file("sunday-review/gym-food-step.md"), intents=intents
+    )
+    box.add_raw(
+        {
+            "id": "sr1",
+            "name": "sunday-review",
+            "agentId": "kit",
+            "enabled": True,
+            "payload": {
+                "kind": "agentTurn",
+                "message": prompt,
+                "model": MODEL,
+                "toolsAllow": ["*"],
+            },
+        }
+    )
+    state, detail = table(box.run("--check"))["sunday-review"]
+    assert state == "drift" and "lacks the declared block" in detail, detail
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    msg = box.jobs()["sunday-review"]["payload"]["message"]
+    assert msg == prompt + "\n\n" + lens_file("sunday-review/lens-block.md")
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert table(r)["sunday-review"] == ("ok", "agrees (sr1)")
+
+
+def test_apply_creates_the_evening_journal_prompt_worded_by_the_lens_page(tmp_path):
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "evening-journal"]
+    box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    job = box.jobs()["evening-journal"]
+    assert job["agentId"] == "kit"
+    assert job["schedule"]["expr"] == "30 21 * * *"
+    assert job["schedule"]["tz"] == "Europe/Dublin"
+    assert job["delivery"]["channel"] == "telegram" and job["delivery"]["to"] == OWNER
+    payload = job["payload"]
+    assert payload["toolsAllow"] == ["memory_get"]
+    assert payload["message"] == lens_file("evening-journal.md")
+    assert f"{LENS_PAGE} with memory_get" in payload["message"]
+    assert '"Evening journal" section' in payload["message"]
+    box.calls.unlink()
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.writes() == []
