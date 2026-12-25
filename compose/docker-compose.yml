@@ -254,7 +254,7 @@ services:
     # the box disk was 83% full at grounding time (2026-09-13) -> compactor
     # block_retention: 168h (7d) in tempo-config.yml. Only otel-collector and
     # grafana reach it, both in-project -> default network only.
-    image: grafana/tempo:2.6.1
+    image: grafana/tempo:3.1.2
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
       lifekit.config-files: "observability/tempo/tempo-config.yml"
