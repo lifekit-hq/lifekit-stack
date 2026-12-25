@@ -33,6 +33,7 @@ OPENCLAW = REPO / "scripts/deploy-openclaw.sh"
 LIB = REPO / "scripts/lib/deploy-common.sh"
 STATE_LIB = REPO / "scripts/lib/deploy-state.sh"
 INSPECT_LIB = REPO / "scripts/lib/docker-inspect-listed.sh"  # deploy-common sources it
+LOCK_LIB = REPO / "scripts/lib/deploy-lock.sh"  # deploy-common sources it
 GATEWAY_LIB = REPO / "scripts/lib/openclaw-gateway.sh"
 OPENCLAW_SERVICES = ("openclaw-cli", "openclaw-gateway", "google-workspace-mcp")
 # The declared state-dir plugins, as the deploy reads them.
@@ -389,6 +390,7 @@ def full_deploy(
     shutil.copy(REPO / "scripts/deploy.sh", fake / "scripts/deploy.sh")
     shutil.copy(LIB, fake / "scripts/lib/deploy-common.sh")
     shutil.copy(INSPECT_LIB, fake / "scripts/lib/docker-inspect-listed.sh")
+    shutil.copy(LOCK_LIB, fake / "scripts/lib/deploy-lock.sh")
     shutil.copy(PATHS_LIB, fake / "scripts/lib/openclaw-paths.sh")
     shutil.copy(STATE_LIB, fake / "scripts/lib/deploy-state.sh")
     stub(
@@ -2060,6 +2062,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     shutil.copy(REPO / "scripts/deploy.sh", fake / "scripts/deploy.sh")
     shutil.copy(LIB, fake / "scripts/lib/deploy-common.sh")
     shutil.copy(INSPECT_LIB, fake / "scripts/lib/docker-inspect-listed.sh")
+    shutil.copy(LOCK_LIB, fake / "scripts/lib/deploy-lock.sh")
     shutil.copy(PATHS_LIB, fake / "scripts/lib/openclaw-paths.sh")
     shutil.copy(STATE_LIB, fake / "scripts/lib/deploy-state.sh")
     stub(

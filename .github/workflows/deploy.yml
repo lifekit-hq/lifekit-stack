@@ -30,6 +30,12 @@ jobs:
     permissions:
       actions: read
       contents: read
+    # Only this job joins deploy-vps (scripts/tests/test_workflow_concurrency.py):
+    # GitHub cancels a group's pending run whenever another run queues in it,
+    # so a run of another workflow here would drop a waiting deploy, and the
+    # superseded check below counts only Deploy runs. A script that must not
+    # overlap a deploy takes the host lock deploy.sh holds
+    # (scripts/lib/deploy-lock.sh), as the bump rehearsal does.
     concurrency:
       group: deploy-vps
       cancel-in-progress: false

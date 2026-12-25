@@ -29,7 +29,12 @@ Rehearse `doctor --fix` for an OpenClaw image on a copy of the live state.
   -h, --help          Show this help.
 
 Environment: ENV_FILE (live env file, only its keys are read), REHEARSAL_ROOT
-(default ~/rehearsal), DOCKER_TIMEOUT (seconds per docker run, default 1800).
+(default ~/rehearsal), DOCKER_TIMEOUT (seconds per docker run, default 1800),
+LIFEKIT_DEPLOY_LOCK (the host deploy lock, default /var/lib/lifekit/deploy.lock)
+and LIFEKIT_DEPLOY_LOCK_WAIT (seconds to wait for it, default 3600).
+
+Every mode first takes the host deploy lock (scripts/lib/deploy-lock.sh), so a
+rehearsal never runs while scripts/deploy.sh does, and a deploy waits for it.
 
 A red run keeps the copy and names its path in the summary; an aborted run
 removes it. The rehearsal image tag is removed on every exit path. Copies older
@@ -51,6 +56,8 @@ BASELINE=""
 HEADROOM_KB=$((25 * 1024 * 1024))   # copy + one image + slack
 DOCKER_TIMEOUT="${DOCKER_TIMEOUT:-1800}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib/deploy-lock.sh
+source "${REPO}/scripts/lib/deploy-lock.sh"
 
 # Not copied: browser/tools/logs are rebuildable, workspace is mounted
 # separately, wiki/ only holds the retired memory-wiki vault mount point,
@@ -572,6 +579,8 @@ run_lint() {
 }
 
 # ---------------------------------------------------------------- main
+deploy_lock_acquire
+
 if ((!LINT_ONLY && DEFAULT_DEST)) && [[ -d "${ROOT}" ]]; then
   find "${ROOT}" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
 fi
