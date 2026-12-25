@@ -674,14 +674,30 @@ export function scratchKeys(assignments, ctx) {
 
 // wsl.exe enters the captain's WSL, where gh, git and npm logins live: only crew-wsl (scripts/guard/crew-wsl.sh)
 // or a listing flag runs without a card. Options of wsl.exe that take an argument are skipped with it.
+// crew-wsl scrubs the environment of the command it runs, not what fills in its words before it starts:
+// the calling shell ($(gh auth token), backticks, $GH_TOKEN, or words xargs adds from its input), whose
+// values the hook cannot read, and, without -e or --shell-type none, WSL's default shell, which reads the
+// words again in the captain's own WSL environment, so $(...) there runs with the logins and ; or | starts
+// a second command outside crew-wsl.
 const WSL_ARG = new Set(['-d', '--distribution', '-u', '--user', '--cd', '--distribution-id', '--shell-type']);
 const WSL_LIST = new Set(['-l', '--list', '-v', '--verbose', '-q', '--quiet', '--all', '--running', '-o', '--online', '--version', '--status', '-h', '--help']);
-export function judgeWsl(texts, v) {
-  if (texts.length && texts.every((t) => WSL_LIST.has(t))) return;
-  let i = 0;
-  while (i < texts.length && texts[i].startsWith('-')) i += WSL_ARG.has(texts[i]) ? 2 : 1;
-  if (texts[i] != null && base(texts[i]) === 'crew-wsl' && !/\$|`/.test(texts[i])) return;
-  v.add("wsl.exe runs a command in WSL, where the captain's own gh, git and npm logins are reachable; go through crew-wsl");
+const WSL_SHELL_SYNTAX = /[$`;&|<>()\n]/;
+export function judgeWsl(args, v, viaXargs) {
+  const texts = args.map((a) => a.text);
+  if (!viaXargs && texts.length && texts.every((t) => WSL_LIST.has(t))) return;
+  let i = 0; let shell = true;
+  while (i < texts.length && texts[i].startsWith('-')) {
+    if (texts[i] === '-e' || texts[i] === '--exec' || (texts[i] === '--shell-type' && texts[i + 1] === 'none')) shell = false;
+    i += WSL_ARG.has(texts[i]) ? 2 : 1;
+  }
+  const own = args.slice(i);
+  if (!own.length || base(own[0].text) !== 'crew-wsl' || /\$|`/.test(own[0].text)) {
+    v.add("wsl.exe runs a command in WSL, where the captain's own gh, git and npm logins are reachable; go through crew-wsl");
+  } else if (viaXargs || own.some((a) => a.dynamic)) {
+    v.add('wsl.exe hands crew-wsl a value the calling shell fills in first ($(...), backticks, a variable or xargs), which can carry a login into WSL; write each word out');
+  } else if (shell && own.some((a) => WSL_SHELL_SYNTAX.test(a.text))) {
+    v.add("wsl.exe without -e has WSL's default shell read crew-wsl's words first, where $(...) runs with the captain's logins and ; or | runs past crew-wsl; call it with -e");
+  }
 }
 
 export function judgeHost(cmd, args, texts, v, hostRules, scratchKey) {
@@ -693,7 +709,6 @@ export function judgeHost(cmd, args, texts, v, hostRules, scratchKey) {
     if (decode && files.length) v.add(`sops decodes ${files[0]}`);
     return;
   }
-  if (cmd === 'wsl' || cmd === 'wsl.exe') { judgeWsl(texts, v); return; }
   if (!hostRules || texts.includes('--help')) return;
   if (cmd === 'systemctl') {
     if (texts.includes('--user')) return;
