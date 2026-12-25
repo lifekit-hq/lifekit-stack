@@ -114,13 +114,19 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.job }} is not answering /metrics"
+          summary: >-
+            {{ if $labels.job -}}
+            {{ $labels.job }} is not answering /metrics
+            {{- else }}the scrape-target query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.job -}}
             Prometheus has not scraped {{ $labels.job }} ({{ $labels.instance }})
             for 3 minutes. The process is dead, crash-looping past the compose
             restart budget, or unreachable on the compose network. `docker ps`
             on the box, and restart it from its compose project if the
             restart budget is spent.
+            {{- else }}Without a series there is no scrape target to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: container-exited-abnormally
         title: container exited abnormally
@@ -161,12 +167,18 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.name }} exited and is not coming back"
+          summary: >-
+            {{ if $labels.name -}}
+            {{ $labels.name }} exited and is not coming back
+            {{- else }}the exited-container query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.name -}}
             Container {{ $labels.name }} (compose {{ $labels.project }}/{{ $labels.service }})
             has been stopped with a non-zero exit code for 3 minutes and the
             daemon is not restarting it. `docker logs --tail 100 {{ $labels.name }}`,
             then `docker compose -p {{ $labels.project }} up -d {{ $labels.service }}`.
+            {{- else }}Without a series there is no container to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: container-stopped-or-vanished
         title: long-running container is stopped or gone
@@ -237,14 +249,20 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.name }} is stopped or gone"
+          summary: >-
+            {{ if $labels.name -}}
+            {{ $labels.name }} is stopped or gone
+            {{- else }}the stopped-container query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.name -}}
             {{ $labels.name }} (compose {{ $labels.project }}/{{ $labels.service }})
             has not been running for 15 minutes - stopped cleanly, or removed
             with no replacement. If it was retired on purpose this fires once
             and clears itself within about 30 minutes. Otherwise
             `docker compose -p {{ $labels.project }} up -d {{ $labels.service }}`;
             `docker logs --tail 100 {{ $labels.name }}` shows how it stopped.
+            {{- else }}Without a series there is no container to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: container-restarting
         title: container is restart-looping
@@ -286,11 +304,17 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.name }} is restart-looping"
+          summary: >-
+            {{ if $labels.name -}}
+            {{ $labels.name }} is restart-looping
+            {{- else }}the restart-loop query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.name -}}
             The daemon restarted {{ $labels.name }} (compose {{ $labels.project }}/{{ $labels.service }})
             more than twice in the last 15 minutes and it is still happening.
             `docker logs --tail 50 {{ $labels.name }}` shows why each start dies.
+            {{- else }}Without a series there is no container to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: container-restarting-slow
         title: container keeps restarting
@@ -331,11 +355,17 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.name }} keeps restarting"
+          summary: >-
+            {{ if $labels.name -}}
+            {{ $labels.name }} keeps restarting
+            {{- else }}the 3-hour restart query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.name -}}
             The daemon restarted {{ $labels.name }} (compose {{ $labels.project }}/{{ $labels.service }})
             more than twice in the last 3 hours.
             `docker logs --tail 50 {{ $labels.name }}` shows why each start dies.
+            {{- else }}Without a series there is no container to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: container-unhealthy
         title: container healthcheck is failing
@@ -377,12 +407,18 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.name }} is unhealthy"
+          summary: >-
+            {{ if $labels.name -}}
+            {{ $labels.name }} is unhealthy
+            {{- else }}the container healthcheck query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.name -}}
             {{ $labels.name }} (compose {{ $labels.project }}/{{ $labels.service }})
             has failed its own healthcheck for 5 minutes: the process is up but
             not serving. `docker inspect --format '{{"{{"}}json .State.Health{{"}}"}}' {{ $labels.name }}`
             shows the last probe output.
+            {{- else }}Without a series there is no container to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: docker-exporter-scrape-errors
         title: docker exporter scrape errors above zero
@@ -470,13 +506,19 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.name }} was OOM-killed"
+          summary: >-
+            {{ if $labels.name -}}
+            {{ $labels.name }} was OOM-killed
+            {{- else }}the OOM-kill query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.name -}}
             docker_container_oom_killed is 1 for {{ $labels.name }} (compose
             {{ $labels.project }}/{{ $labels.service }}): the kernel killed a
             process in this container for using too much memory. `dmesg -T |
             grep -i "killed process"` and `docker logs --tail 100
             {{ $labels.name }}` show which process and what it was doing.
+            {{- else }}Without a series there is no container to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: root-filesystem-low-space
         title: root filesystem is low on free space
@@ -732,8 +774,12 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "textfile metric file {{ $labels.file }} has not been updated for over 15 minutes"
+          summary: >-
+            {{ if $labels.file -}}
+            textfile metric file {{ $labels.file }} has not been updated for over 15 minutes
+            {{- else }}the textfile age query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.file -}}
             node_textfile_mtime_seconds shows {{ $labels.file }} last written more than 15 minutes ago. Every gauge
             that writes into the textfile directory (the quota, /tmp usage, host-group, unit, release, unrouted-check and
             intake-spool gauges and the Ledger drift check, all systemd timers) refreshes its file every 5 minutes
@@ -741,6 +787,8 @@ groups:
             or script has stopped and rules
             reading that file are seeing stale values. `systemctl --failed`, the gauge unit's journal, and
             `systemctl list-timers` on the box.
+            {{- else }}Without a series there is no textfile to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: textfile-collector-scrape-error
         title: textfile collector cannot read a file
@@ -830,14 +878,20 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "host unit {{ $labels.unit }} is down or failed"
+          summary: >-
+            {{ if $labels.unit -}}
+            host unit {{ $labels.unit }} is down or failed
+            {{- else }}the host unit query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.unit -}}
             host_unit_active / host_unit_failed report {{ $labels.unit }} not active or failed
             for 10 minutes. `systemctl status {{ $labels.unit }}` and `journalctl -u {{ $labels.unit }}
             -n 50` on the box show why. A failed timer service stays reported until its next
             successful run; once the cause is fixed, `sudo systemctl reset-failed {{ $labels.unit }}.service`
             clears the state. For memory-sync, `cat /srv/memory/.sync-failed` names the failed step and
             docs/runbook.md "Memory-vault sync" has the response (a rebase conflict is resolved by hand).
+            {{- else }}Without a series there is no host unit to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       # The shared Claude account is a box-level resource like disk: one Max
       # subscription serves every consumer on the box (the operator's sessions,
@@ -1167,14 +1221,20 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.name }} is above 90% of its memory cap"
+          summary: >-
+            {{ if $labels.name -}}
+            {{ $labels.name }} is above 90% of its memory cap
+            {{- else }}the container memory-cap query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.name -}}
             {{ $labels.name }} (compose {{ $labels.project }}/{{ $labels.service }})
             has used {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}%{{ else }}(no value){{ end }} of its memory cap
             for 10 minutes (page cache excluded). The next step is the OOM
             killer. `docker stats --no-stream {{ $labels.name }}` shows
             the number; raise its `mem_limit` (or its `docker run --memory`)
             before it is killed, or find what grew.
+            {{- else }}Without a series there is no container to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: host-swap-high
         title: host swap is over 75% used
@@ -1269,8 +1329,12 @@ groups:
           severity: warning
           notify: once
         annotations:
-          summary: "{{ $labels.name }} has been over its memory budget for 2 hours"
+          summary: >-
+            {{ if $labels.name -}}
+            {{ $labels.name }} has been over its memory budget for 2 hours
+            {{- else }}the group memory-budget query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.name -}}
             {{ $labels.name }} has used {{ if $values.B }}{{ humanizePercentage $values.B.Value }}{{ else }}(no value){{ end }} of
             its memory budget (30-minute average, page cache excluded) for 2 hours.
             docs/resource-budget.md lists the budget and the members. `docker stats
@@ -1278,6 +1342,8 @@ groups:
             budget" panel shows the history. Either find what grew, or move the budget
             there on the evidence. This message is sent once, when the breach starts,
             and once when it ends.
+            {{- else }}Without a series there is no group to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: disk-over-budget
         title: a project is over its disk budget
@@ -1320,13 +1386,19 @@ groups:
           severity: warning
           notify: once
         annotations:
-          summary: "{{ $labels.group }} has been over its disk budget for a day"
+          summary: >-
+            {{ if $labels.group -}}
+            {{ $labels.group }} has been over its disk budget for a day
+            {{- else }}the disk-budget query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.group -}}
             {{ $labels.group }} holds {{ if $values.B }}{{ humanizePercentage $values.B.Value }}{{ else }}(no value){{ end }} of its
             disk budget (docs/resource-budget.md "Disk budgets") for a day. `docker system df -v`
             shows volume sizes, and the Box dashboard's "Disk by owner" panel shows
             where the rest of the disk is. This message is sent once, when the breach starts,
             and once when it ends.
+            {{- else }}Without a series there is no group to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: disk-fills-within-14-days
         title: the disk will fill within 14 days
@@ -1522,8 +1594,12 @@ groups:
           service: openclaw
           severity: critical
         annotations:
-          summary: "OpenClaw {{ $labels.trigger }} runs ended {{ $labels.outcome }}"
+          summary: >-
+            {{ if $labels.trigger -}}
+            OpenClaw {{ $labels.trigger }} runs ended {{ $labels.outcome }}
+            {{- else }}the OpenClaw run-outcome query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.trigger -}}
             {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} OpenClaw agent run(s) with
             trigger {{ $labels.trigger }} ended {{ $labels.outcome }} in the
             last 15 minutes. On the box: `docker exec
@@ -1532,6 +1608,8 @@ groups:
             failed` (also timed_out, lost) and `openclaw tasks audit` for
             background tasks. An expired Claude or OpenAI login fails every run
             at once.
+            {{- else }}Without a series there is no OpenClaw trigger to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: claude-code-off-setup-token
         title: Gateway Claude Code is not on the setup token
@@ -1643,9 +1721,12 @@ groups:
           severity: warning
         annotations:
           summary: >-
+            {{ if $labels.credential -}}
             {{ $labels.credential }} {{ $labels.home }} {{ $labels.slot }}
             ends in {{ if $values.B }}{{ printf "%.1f" $values.B.Value }}{{ else }}(no value){{ end }} days
+            {{- else }}the sign-in expiry query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.credential -}}
             The {{ $labels.credential }} sign-in of {{ $labels.home }}
             {{ $labels.slot }} ends in {{ if $values.B }}{{ printf "%.1f" $values.B.Value }}{{ else }}(no value){{ end }} days
             (negative: already ended). A Claude `/login` ends on a hard date
@@ -1653,6 +1734,8 @@ groups:
             account again in Infinitary's settings. claude-code-login: the
             gateway's Claude Code fell back from the setup token; fix the token
             instead of signing in. docs/secrets-runbook.md, "Credential expiry".
+            {{- else }}Without a series there is no credential to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: credential-expiry-unknown
         title: A host credential's end date cannot be read
@@ -1703,9 +1786,12 @@ groups:
           severity: warning
         annotations:
           summary: >-
+            {{ if $labels.credential -}}
             Cannot read {{ $labels.credential }} {{ $labels.home }}
             {{ $labels.slot }}
+            {{- else }}the credential end-date query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.credential -}}
             For three hours {{ $labels.credential }} {{ $labels.home }}
             {{ $labels.slot }} gave no end date or refresh verdict, so the
             expiry rules cannot see it. grant-refresh is
@@ -1714,6 +1800,8 @@ groups:
             journal; a home that is signed out needs a sign-in as its user, or
             its source removed from the unit if it is not meant to be signed
             in. docs/secrets-runbook.md, "Credential expiry".
+            {{- else }}Without a series there is no credential to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: setup-token-expiring
         title: A yearly Claude token ends within 30 days
@@ -1763,9 +1851,12 @@ groups:
           severity: warning
         annotations:
           summary: >-
+            {{ if $labels.credential -}}
             {{ $labels.credential }} {{ $labels.home }} {{ $labels.slot }} ends in
             {{ if $values.B }}{{ printf "%.1f" $values.B.Value }}{{ else }}(no value){{ end }} days
+            {{- else }}the yearly token expiry query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.credential -}}
             The {{ $labels.credential }} of {{ $labels.home }} {{ $labels.slot }}
             ends in {{ if $values.B }}{{ printf "%.1f" $values.B.Value }}{{ else }}(no value){{ end }} days (negative: already
             ended). setup-token is CLAUDE_OAUTH_TOKEN, which every agent turn on
@@ -1775,6 +1866,8 @@ groups:
             the same PR; the alert stays until the new date is installed
             (docs/secrets-runbook.md, "Claude service token"). openclaw-profile
             is an OpenClaw auth profile: renew it with `openclaw models auth`.
+            {{- else }}Without a series there is no credential to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: credential-refresh-failing
         title: A grant no longer refreshes
@@ -1815,13 +1908,19 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.credential }} {{ $labels.home }} no longer refreshes"
+          summary: >-
+            {{ if $labels.credential -}}
+            {{ $labels.credential }} {{ $labels.home }} no longer refreshes
+            {{- else }}the grant refresh query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.credential -}}
             Google refused to refresh {{ $labels.credential }} {{ $labels.home }}:
             the grant was revoked or its OAuth client is gone, and whatever uses
             it fails until the owner gives consent again. google-grant kit and
             fleet: docs/google-mcp-setup.md, "Token expired". drive-uploader-grant:
             docs/runbook.md, "Report copies in Drive (rclone)".
+            {{- else }}Without a series there is no grant to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: ledger-finance-drift
         title: Ledger finance drift
@@ -1866,8 +1965,12 @@ groups:
           service: openclaw
           severity: warning
         annotations:
-          summary: "Ledger {{ $labels.area }} has a file that may hold finance facts: {{ $labels.path }}"
+          summary: >-
+            {{ if $labels.path -}}
+            Ledger {{ $labels.area }} has a file that may hold finance facts: {{ $labels.path }}
+            {{- else }}the Ledger finance drift query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.path -}}
             {{ $labels.path }} is in the finance agent's {{ $labels.area }}
             (auto-memory: any file; workspace: outside the allowlist). Finance
             facts live only in finance-sentry, so the check reports and never
@@ -1875,6 +1978,8 @@ groups:
             finance-sentry as a proposal the owner confirms, then retire the
             file by hand; or, for a legitimate new workspace file, add it to
             WORKSPACE_ALLOW by PR (docs/runbook.md, "Ledger finance drift").
+            {{- else }}Without a series there is no Ledger file to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: openclaw-api-credit-50
         title: OpenClaw API credit half spent
@@ -2077,8 +2182,12 @@ groups:
           service: openclaw
           severity: critical
         annotations:
-          summary: "OpenClaw switched itself to the Claude subscription ({{ $labels.reason }})"
+          summary: >-
+            {{ if $labels.reason -}}
+            OpenClaw switched itself to the Claude subscription ({{ $labels.reason }})
+            {{- else }}the OpenClaw subscription fallback query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.reason -}}
             The OpenClaw spend guard flipped the anthropic models from the API key to
             the claude-cli runtime (subscription): reason {{ $labels.reason }}
             (spend: the estimated credit use reached the fallback threshold; billing:
@@ -2089,6 +2198,8 @@ groups:
             scripts/openclaw-auth/credit.json, or place a new key with
             scripts/secrets/edit.sh gateway), then
             `scripts/openclaw-auth/auth-mode.sh api` (docs/runbook.md, "OpenClaw auth mode").
+            {{- else }}Without a series there is no fallback reason to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
   # finance-sentry's backup and retention jobs export their own age gauges
   # (JobMetrics.cs); without these rules a silently stopped backup or purge
@@ -2205,8 +2316,12 @@ groups:
           service: finance-sentry
           severity: warning
         annotations:
-          summary: "finance-sentry {{ $labels.run_type }} retention has not run for over 2 days"
+          summary: >-
+            {{ if $labels.run_type -}}
+            finance-sentry {{ $labels.run_type }} retention has not run for over 2 days
+            {{- else }}the finance-sentry retention query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.run_type -}}
             {{ if $values.B }}{{ if gt $values.B.Value 31536000.0 }}finance_retention_last_run_age_seconds
             for run_type {{ $labels.run_type }} is absent while finance-sentry-api
             is up: no successful run is recorded.{{ else }}finance_retention_last_run_age_seconds
@@ -2216,6 +2331,8 @@ groups:
             retention-purge / retention-downsample Hangfire job has stopped or is
             failing, so expired data is not being removed. Check the
             finance-sentry-api logs and the Hangfire dashboard.
+            {{- else }}Without a series there is no run type to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: finance-job-consecutive-failures
         title: finance-sentry job keeps failing
@@ -2266,14 +2383,19 @@ groups:
           severity: warning
         annotations:
           summary: >-
+            {{ if $labels.exported_job -}}
             finance-sentry job {{ $labels.exported_job }} has failed
             {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} times in a row
+            {{- else }}the finance-sentry job-failure query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.exported_job -}}
             The Hangfire job {{ $labels.exported_job }} has
             {{ if $values.B }}{{ printf "%.0f" $values.B.Value }}{{ else }}(no value){{ end }} consecutive terminal failures
             (finance_job_consecutive_failures; it resets to 0 on the next
             success). Check the finance-sentry-api logs and the Hangfire dashboard
             for the job's last exception.
+            {{- else }}Without a series there is no job to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
   # ls-177 S1: the alerting system watching itself. Grafana and Prometheus
   # both now feed their own /metrics into Prometheus (prometheus.yml); these
@@ -2328,13 +2450,19 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $labels.service }} ({{ $labels.project }}) has not been ready for 30 minutes"
+          summary: >-
+            {{ if $labels.service -}}
+            {{ $labels.service }} ({{ $labels.project }}) has not been ready for 30 minutes
+            {{- else }}the service readiness query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.service -}}
             {{ $labels.service }} in compose project {{ $labels.project }} did not answer its
             lifekit.contract.ready path with a 2xx in any probe for 30 minutes (stopped, or up and
             answering an error such as 503). Check `docker ps -a` and the service's logs, then curl the
             ready path on its container address. Runbook: docs/runbook.md "Readiness alert", line
             "service-not-ready".
+            {{- else }}Without a series there is no service to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       - uid: grafana-notification-delivery-failing
         title: Grafana alert notification delivery is failing
@@ -2635,8 +2763,12 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.repo }} Weekly Release stopped without merging the release PR"
+          summary: >-
+            {{ if $labels.repo -}}
+            {{ $labels.repo }} Weekly Release stopped without merging the release PR
+            {{- else }}the Weekly Release query failed or returned no series{{ end }}
           description: >-
+            {{ if $labels.repo -}}
             The latest Weekly Release run {{ $labels.run_url }} did not succeed and
             the release PR {{ $labels.pr_url }} is still open, so nothing was
             released. weekly-release.yml aborts before the merge when a check on
@@ -2644,6 +2776,8 @@ groups:
             the run log names the cause. Fix the PR's checks, then
             `gh workflow run weekly-release.yml -R {{ $labels.repo }}`. This
             resolves once a run succeeds or the PR is merged.
+            {{- else }}Without a series there is no repo to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
   # The owner's captures: what the owner says or hands off must reach a queue.
   # The daily unrouted check finds an ask or a promise that left a chat with no
