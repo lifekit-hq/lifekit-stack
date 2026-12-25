@@ -5051,7 +5051,8 @@ workflow, so a failure turns only that project's run red and never the platform'
   `deploy-project.yml`, one concurrency group per project (`deploy-<project>`).
   After CI passes on `main`, a GitHub-hosted job runs
   `scripts/deploy-project-changed.sh`: it diffs the project's files between
-  HEAD and the commit that workflow's last green run deployed, and only a change
+  the commit CI passed on (`HEAD_SHA`, read from a full-history checkout of main's
+  tip) and the commit that workflow's last green run deployed, and only a change
   starts the lifekit-vps job. Each caller's `run-name` ends with that commit
   (`workflow_run.head_sha`, else `github.sha`) and the script reads it from the
   run's title: a run's own `headSha` is main's tip when CI triggered it, newer

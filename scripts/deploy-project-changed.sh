@@ -2,7 +2,7 @@
 # deploy-project-changed.sh - decide whether a project's deploy workflow must
 # deploy, on a GitHub-hosted runner (the VPS runner is only for the deploy
 # itself). Run by .github/workflows/deploy-project.yml in a full-history
-# checkout of the commit CI passed on.
+# checkout of main's tip; the diff ends at HEAD_SHA, the commit CI passed on.
 #
 # Environment: PROJECT (a key of deployed-projects.json "deploys"), WORKFLOW
 # (the calling workflow's file name), HEAD_SHA, MODE (`auto`, or `always` for a
