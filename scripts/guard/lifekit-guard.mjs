@@ -57,37 +57,41 @@ function dropHeredocs(src) {
 
 // Split a command line into simple commands, each a list of words with its quotes taken off. The files a
 // command redirects to or from are kept apart on its `redirs`: they are not arguments of the command.
+// A $( ), backtick or <( ) is judged as commands of its own; the outer command is set aside while it
+// runs and continues after it with one placeholder word, so words after a substitution stay its arguments.
 function split(src) {
-  const cmds = []; let words = []; let cur = null; let q = null; let redir = false; let skip = false; const closers = [];
+  const cmds = []; let words = []; let cur = null; let q = null; let redir = false; const frames = [];
   const endWord = () => { if (cur !== null) { (redir ? words.redirs : words).push(cur); cur = null; redir = false; } };
   const endCmd = () => { endWord(); redir = false; if (words.length || words.redirs.length) cmds.push(words); words = []; words.redirs = []; };
+  const open = (closer) => { frames.push({ words, cur, redir, q, closer, depth: 0 }); words = []; words.redirs = []; cur = null; redir = false; q = null; };
+  const close = () => { endCmd(); ({ words, redir, q } = frames.at(-1)); cur = `${frames.pop().cur ?? ''}$(...)`; };
   words.redirs = [];
   src = dropHeredocs(src);
   for (let i = 0; i < src.length; i++) {
-    const c = src[i];
+    const c = src[i]; const top = frames.at(-1);
     if (q === "'") { if (c === "'") q = null; else cur += c; continue; }
-    // A command inside a double-quoted $( ) or backticks is judged like an unquoted one; the quoted text around it is not a command.
     if (q === '"') {
-      if (c === '"') { q = null; skip = false; }
-      else if (c === '`' || (c === '$' && src[i + 1] === '(')) { endCmd(); closers.push(c === '`' ? '`' : ')'); if (c === '$') i++; q = null; }
-      else if (skip) continue;
+      if (c === '"') q = null;
+      else if (c === '`' || (c === '$' && src[i + 1] === '(')) { open(c === '`' ? '`' : ')'); if (c === '$') i++; }
       else if (c === '\\' && i + 1 < src.length) cur += src[++i];
       else cur += c;
       continue;
     }
-    if (q === null && c === closers.at(-1)) { endCmd(); closers.pop(); q = '"'; skip = true; continue; }
     if (c === "'" || c === '"') { q = c; cur ??= ''; continue; }
     if (c === '\\' && i + 1 < src.length) { i++; if (src[i] !== '\n') cur = (cur ?? '') + src[i]; continue; }
     if (c === '$' && src[i + 1] === '{') { const end = src.indexOf('}', i); if (end > 0) { cur = (cur ?? '') + src.slice(i, end + 1); i = end; continue; } }
-    if (c === '$' && src[i + 1] === '(') { endCmd(); i++; continue; }
-    if ((c === '>' || c === '<') && src[i + 1] === '(') { endCmd(); continue; }
+    if ((c === '$' || c === '<' || c === '>') && src[i + 1] === '(') { open(')'); i++; continue; }
+    if (c === '`') { if (top?.closer === '`') close(); else open('`'); continue; }
+    if (top && c === ')') { if (top.depth > 0) { top.depth--; endCmd(); } else if (top.closer === ')') close(); else endCmd(); continue; }
+    if (top && c === '(') { top.depth++; endCmd(); continue; }
     if ((c === '>' || c === '<') && src[i + 1] === '&') { if (/^\d*$/.test(cur ?? '')) cur = null; else endWord(); i++; while (/[\d-]/.test(src[i + 1] ?? '')) i++; continue; }
     if (c === '&' && src[i + 1] === '>') continue;
     if (c === '<' || c === '>') { if (/^\d+$/.test(cur ?? '')) cur = null; endWord(); redir = true; continue; }
-    if (';&|\n()`'.includes(c)) { endCmd(); continue; }
+    if (';&|\n()'.includes(c)) { endCmd(); continue; }
     if (' \t'.includes(c)) { endWord(); continue; }
     cur = (cur ?? '') + c;
   }
+  while (frames.length) close();
   endCmd();
   return cmds;
 }
