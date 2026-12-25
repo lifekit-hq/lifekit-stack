@@ -279,7 +279,7 @@ services:
 
   grafana:
     <<: *policy
-    image: grafana/grafana:11.2.0
+    image: grafana/grafana:13.4.0
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
       # The dashboard providers file is read at start only. The deploy reloads
