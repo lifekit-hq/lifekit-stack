@@ -473,6 +473,7 @@ def test_check_fails_before_install_and_when_the_service_is_stopped(host):
 def test_report_prints_one_red_line_when_unconverged_and_still_exits_zero(host):
     result = host("--report")
     assert result.returncode == 0
+    assert "crew container limits (host fact, report-only)" in result.stdout
     assert "✗ crew container limits: the box has not converged" in result.stderr
     host()
     converged = host("--report")

@@ -828,7 +828,7 @@ if [[ "${DOCKER_PRUNE_STATUS}" != 0 ]]; then
   printf '\033[1;31m✗ docker prune timer: the box has not converged on the repository policy (installed copy, units, enabled timer); apply it with the root step in docs/runbook.md "Scheduled Docker image and build-cache prune"\033[0m\n' >&2
 fi
 
-bash "${REPO_DIR}/scripts/crew-limits/install-crew-limits.sh" --report  # host fact, report-only (prints its own red line)
+bash "${REPO_DIR}/scripts/crew-limits/install-crew-limits.sh" --report || warn "crew container limits: the report itself failed (output above)"
 
 # ─── Memory-vault sync: host fact the repo owns, report-only ────────────────
 #

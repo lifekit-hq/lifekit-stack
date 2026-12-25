@@ -376,6 +376,7 @@ def full_deploy(
     edge=None,
     oc_relay="#!/bin/sh\nexit 0\n",
     vault_pages="#!/bin/sh\nexit 0\n",
+    crew_limits=None,
 ):
     """Run deploy.sh end to end in a scratch repo; return (result, trace, repo).
 
@@ -416,7 +417,7 @@ def full_deploy(
     )
     stub(
         fake / "scripts/crew-limits/install-crew-limits.sh",
-        '#!/bin/sh\necho "crew-limits $*" >> "$DOCKER_CALL_LOG"\n',
+        crew_limits or '#!/bin/sh\necho "crew-limits $*" >> "$DOCKER_CALL_LOG"\n',
     )
     stub(fake / "scripts/vault-pages/vault-pages.sh", vault_pages)
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
@@ -2458,3 +2459,11 @@ def test_deploy_asks_the_crew_limiter_for_its_report_line(env, tmp_path):
     r, trace, _ = full_deploy(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert trace.count("crew-limits --report") == 1
+
+
+def test_a_failing_crew_limiter_report_never_fails_the_deploy(env, tmp_path):
+    """Intent (crew-limits): the limiter's report is a host fact, so an installer
+    that exits non-zero before its own check leaves the deploy green."""
+    r, trace, _ = full_deploy(env, tmp_path, crew_limits="#!/bin/sh\nexit 3\n")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "crew container limits: the report itself failed" in r.stderr

@@ -5453,8 +5453,8 @@ new crew container. It needs no daemon restart.
 
 **What it leaves alone.** A container with a compose project in
 `scripts/lib/deployed-projects.json` or named by
-`name:` in a `compose/*/docker-compose.yml` of the checkout (so memory-mcp, which holds no
-budget group, is never limited), and not a one-off. The list is the budget part's,
+`name:` in a `compose/*/docker-compose.yml` of the checkout (so a project deployed before the list
+names it is never limited), and not a one-off. The list is the budget part's,
 read on every decision: a project joins it in one place (`docs/resource-budget.md`, "A new
 project"), and one that is missing is limited until it is added. A list that cannot be
 read or is empty limits nothing. A one-off run of a deployed project, such as `openclaw-cli`,

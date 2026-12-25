@@ -145,6 +145,7 @@ uninstall_all() {
 case "${1:-}" in
   --check) check ;;
   --report)
+    say "crew container limits (host fact, report-only)"
     check || printf '\033[1;31m✗ crew container limits: the box has not converged on the repository limiter (installed copy, unit, running service, containers within the limits); apply it with the root step in docs/runbook.md "Crew container limits"\033[0m\n' >&2
     ;;
   --uninstall) uninstall_all ;;
