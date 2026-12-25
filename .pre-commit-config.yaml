@@ -71,3 +71,12 @@ repos:
         entry: '\$\(\s*docker ps[^)]*com\.docker\.compose\.service=openclaw-gateway'
         args: [--multiline]
         files: \.md$
+      # The same lookup in a script: it finds the gateway through scripts/lib/openclaw-gateway.sh
+      # (from Python, scripts/lib/openclaw_gateway.py), which adds the oneoff and working-dir
+      # labels and refuses a second match. Tests type the label as an expected value.
+      - id: gateway-by-resolver-in-scripts
+        name: scripts find the OpenClaw gateway through scripts/lib/openclaw-gateway.sh, not their own docker ps filter
+        language: pygrep
+        entry: 'com\.docker\.compose\.service=openclaw-gateway'
+        types_or: [python, shell]
+        exclude: ^scripts/lib/openclaw-gateway\.sh$|(^|/)tests/

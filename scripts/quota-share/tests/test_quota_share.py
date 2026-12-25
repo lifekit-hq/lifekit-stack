@@ -381,8 +381,6 @@ class ModelCallRecordTests(unittest.TestCase):
         def gateway_container(projects):
             # The container's own `find ... -exec cat` runs here on the folder.
             def docker(argv, **kwargs):
-                if argv[:2] == ["docker", "ps"]:
-                    return mock.Mock(returncode=0, stdout="abc123\n", stderr="")
                 self.assertEqual(argv[:3], ["docker", "exec", "abc123"])
                 return run(argv[3:], **kwargs)
 
@@ -392,6 +390,9 @@ class ModelCallRecordTests(unittest.TestCase):
                 ),
                 mock.patch.object(
                     quota_share, "GATEWAY_PROJECTS_IN_CONTAINER", str(projects)
+                ),
+                mock.patch.object(
+                    quota_share.openclaw_gateway, "gateway_id", return_value="abc123"
                 ),
                 mock.patch.object(quota_share.subprocess, "run", side_effect=docker),
             ):
@@ -614,45 +615,36 @@ class LoadConfigTests(unittest.TestCase):
 
 
 class GatewaySessionsTests(unittest.TestCase):
-    """The docker fallback finds the gateway by compose labels, not a name."""
+    """The docker fallback execs into the gateway scripts/lib/openclaw_gateway.py
+    picks; scripts/tests/test_openclaw_gateway.py owns how it picks."""
 
-    def _run(self, ps_stdout):
+    def _run(self, gateway):
         calls = []
 
         def fake_run(argv, **_kwargs):
             calls.append(argv)
-            out = ps_stdout if argv[:2] == ["docker", "ps"] else ""
-            return mock.Mock(returncode=0, stdout=out, stderr="")
+            return mock.Mock(returncode=0, stdout="", stderr="")
 
         with (
             mock.patch.object(
                 quota_share, "GATEWAY_PROJECTS_DIR", quota_share.Path("/nonexistent")
+            ),
+            mock.patch.object(
+                quota_share.openclaw_gateway, "gateway_id", return_value=gateway
             ),
             mock.patch.object(quota_share.subprocess, "run", side_effect=fake_run),
         ):
             result = quota_share.gateway_sessions(datetime.now(timezone.utc))
         return calls, result
 
-    def test_execs_into_the_openclaw_projects_gateway(self):
-        calls, (_sessions, warning) = self._run("abc123\n")
+    def test_execs_into_the_gateway_the_resolver_found(self):
+        calls, (_sessions, warning) = self._run("abc123")
         self.assertIsNone(warning)
-        self.assertEqual(
-            calls[0],
-            [
-                "docker",
-                "ps",
-                "-q",
-                "--filter",
-                "label=com.docker.compose.project=openclaw",
-                "--filter",
-                "label=com.docker.compose.service=openclaw-gateway",
-            ],
-        )
-        self.assertEqual(calls[1][:3], ["docker", "exec", "abc123"])
+        self.assertEqual(calls[0][:3], ["docker", "exec", "abc123"])
 
     def test_warns_when_no_gateway_is_running(self):
         calls, (sessions, warning) = self._run("")
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls, [])
         self.assertEqual(sessions, [])
         self.assertIn("compose project openclaw", warning)
 

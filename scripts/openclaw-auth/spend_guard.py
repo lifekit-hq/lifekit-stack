@@ -65,6 +65,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "lib"))
+import openclaw_gateway  # noqa: E402
+
 DEFAULT_STATE_DIR = "/var/lib/lifekit-openclaw-spend"
 PROM_NAME = "openclaw_api_spend.prom"
 DAY_MS = 86_400_000
@@ -246,21 +249,12 @@ def extract(docker: str, container: str, since_ms: int) -> list[dict]:
 
 
 def gateway_container(docker: str) -> str:
-    proc = subprocess.run(
-        [
-            docker, "ps", "-q",
-            "--filter", "label=com.docker.compose.project=openclaw",
-            "--filter", "label=com.docker.compose.service=openclaw-gateway",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )  # fmt: skip
-    cid = proc.stdout.split()[0] if proc.returncode == 0 and proc.stdout.split() else ""
-    if not cid and proc.returncode == 0:
-        raise GatewayUnavailable("no running openclaw-gateway container")
+    try:
+        cid = openclaw_gateway.gateway_id(docker)
+    except openclaw_gateway.GatewayLookupError as err:
+        raise InputError(str(err)) from err
     if not cid:
-        raise InputError("no running openclaw-gateway container")
+        raise GatewayUnavailable("no running openclaw-gateway container")
     return cid
 
 

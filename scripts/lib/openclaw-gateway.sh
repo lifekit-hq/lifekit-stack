@@ -3,7 +3,8 @@
 # container (issue 716). Every host script that acts on the gateway resolves it
 # here, never with its own `docker ps ... | head -n 1`: a second container
 # carrying the same compose labels (a rehearsal, a throwaway measurement
-# gateway) would otherwise be picked at random and acted on.
+# gateway) would otherwise be picked at random and acted on. Python scripts
+# reach it through scripts/lib/openclaw_gateway.py, which runs this file.
 #
 # Sourced, never executed. `openclaw_gateway_id` prints the id of the one
 # running container that has all of:

@@ -101,6 +101,8 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "lib"))
+import openclaw_gateway  # noqa: E402
 
 SCHEMA = "lifekit-unrouted.v1"
 DEFAULT_STATE = "/var/lib/lifekit-fleet/unrouted"
@@ -114,11 +116,6 @@ QUOTE_CUT = 160
 MODEL_TIMEOUT = 600
 DOOR_TIMEOUT = 60
 AXI_TIMEOUT = 30
-GATEWAY_LABELS = (
-    "label=com.docker.compose.project=openclaw",
-    "label=com.docker.compose.service=openclaw-gateway",
-    "label=com.docker.compose.oneoff=False",
-)
 DOOR_JS = (
     'import { file } from "/home/node/.openclaw/extensions/intake-door/door.js";'
     'let s = ""; for await (const c of process.stdin) s += c;'
@@ -213,15 +210,13 @@ def day_window(day: str) -> tuple[int, int]:
 
 
 def gateway_container() -> str:
-    argv = ["docker", "ps", "-q", "--filter", "status=running"]
-    for f in GATEWAY_LABELS:
-        argv += ["--filter", f]
-    found = subprocess.run(
-        argv, capture_output=True, text=True, timeout=20, check=True
-    ).stdout.split()
-    if len(found) != 1:
-        raise OSError(f"{len(found)} running openclaw-gateway containers, want one")
-    return found[0]
+    try:
+        gw = openclaw_gateway.gateway_id(timeout=20)
+    except openclaw_gateway.GatewayLookupError as exc:
+        raise OSError(str(exc)) from exc
+    if not gw:
+        raise OSError("0 running openclaw-gateway containers, want one")
+    return gw
 
 
 def chats_from_gateway(since: int, until: int) -> list[dict[str, Any]]:

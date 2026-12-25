@@ -41,6 +41,11 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib")
+)
+import openclaw_gateway  # noqa: E402
+
 # List-price weighting (USD per million tokens: input, output, cache read), not spend.
 PRICES = {
     "fable": (10, 50, 0.25),
@@ -187,29 +192,17 @@ print(t)
 
 
 def openclaw(cut):
-    """Gateway-container scan, or None (n/a) when docker or the container is absent."""
+    """Gateway-container scan, or None (n/a) when docker fails, no gateway runs or
+    more than one matches (scripts/lib/openclaw_gateway.py says which on stderr)."""
     try:
-        ids = subprocess.run(
-            [
-                "docker",
-                "ps",
-                "-q",
-                "--filter",
-                "label=com.docker.compose.project=openclaw",
-                "--filter",
-                "label=com.docker.compose.service=openclaw-gateway",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        ).stdout.split()
-        if not ids:
+        gw = openclaw_gateway.gateway_id()
+        if not gw:
             return None
         r = subprocess.run(
             [
                 "docker",
                 "exec",
-                ids[0],
+                gw,
                 "python3",
                 "-I",
                 "-c",
@@ -221,6 +214,9 @@ def openclaw(cut):
             timeout=120,
         )
         return float(r.stdout) if r.returncode == 0 else None
+    except openclaw_gateway.GatewayLookupError as err:
+        print(f"consumers: {err}", file=sys.stderr)
+        return None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
