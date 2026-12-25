@@ -1,40 +1,60 @@
 # lifekit-stack
 
-Personal AI stack on your own VPS: OpenClaw and lifekit in Docker Compose, reached over your tailnet.
+The platform layer for one self-hosted VPS: a bash bootstrap, Docker Compose projects and deploy scripts that run the OpenClaw gateway, sign-in, notifications, metrics, logs and alerting on that box.
 
-`lifekit-stack` is a starter template that deploys a personal-AI environment to a fresh VPS in about 15 minutes. It runs [OpenClaw](https://openclaw.ai/), the runtime gateway, and [lifekit](https://github.com/lifekit-hq/lifekit), the framework that owns your `~/.life/` knowledge layer, with workspace skills, Docker Compose and one bash bootstrap script. Nothing is exposed publicly except one opt-in Tailscale Funnel path for learn-mcp; the stack only dials out.
+## What this repository is
 
-The service inventory, monitoring, the VPS accounts and the reference deployment are in [`docs/stack-reference.md`](./docs/stack-reference.md). The adapter ports that make each component swappable are in [`docs/architecture.md`](./docs/architecture.md).
+`lifekit-stack` is the code for the server that runs a personal-AI setup. It is reachable only over a tailnet, apart from opt-in Tailscale Funnel paths, and it only dials out. The repository is public so the setup can be read and reused; it is not a one-command installer.
+
+It holds four things:
+
+- **Platform services** in `compose/`: notifications, metrics, logs, traces, alerting, container facts and the edge sign-in gate that every product on the box shares.
+- **The OpenClaw gateway** and its agent fleet, in `compose/openclaw/` and `compose/openclaw-gateway/`, with the defaults and workspace skills they load from `defaults/` and `skills/`.
+- **Host scripts** in `scripts/`: the one-time bootstrap, the idempotent deploy, the secrets renderer, the firewall, backups and the doc-drift check.
+- **Docs** in `docs/`: the reference deployment, the runbook, the secrets procedures and the adapter architecture.
+
+The reference deployment is an arm64 VPS running Debian 13. [`docs/stack-reference.md`](./docs/stack-reference.md) lists its services, accounts and budgets. [`docs/architecture.md`](./docs/architecture.md) explains the design boundaries.
+
+## Compose projects
+
+Each directory under `compose/` is a Docker Compose project with its own file and name, so each deploys and restarts on its own.
+
+| Project | What it runs |
+| --- | --- |
+| `compose` | The platform services in the table below. |
+| `openclaw` | The OpenClaw gateway, its CLI, the Google Workspace MCP service, the search service and the browser. |
+| `identity` | The Logto identity provider. |
+| `edge` | Traefik and oauth2-proxy: the tailnet sign-in gate in front of the web services. |
+| `reminder-bot` | The reminder bot. |
+| `learn-mcp`, `memory-mcp` | MCP connectors for the learning and memory tools. |
+| `wger` | A self-hosted workout manager. |
 
 ## Install
 
-Have these ready before you start the wizard:
+Setting this up is a manual process. Read the runbook first, and expect to adapt it to your own accounts and hosts.
 
-- **A VPS.** Any Debian or Ubuntu 24.04+ host with at least 2GB RAM. The [reference deployment](./docs/stack-reference.md#reference-deployment) names the host the maintainer tests against.
-- **A mesh-VPN account** with an unattended-join auth key.
-- **A chat-transport bot** that supports long-polling (or webhook) delivery, plus your own user ID for the owner allowlist.
-- **Anthropic auth.** Either an active Claude CLI login (`claude login`) or an API key.
-- **Optional:** an OpenAI API key (Codex CLI integration) and provider keys for the finance skills.
+You need:
+
+- A fresh Debian-family VPS that you can reach over SSH.
+- A tailnet account and an unattended-join auth key for the host.
+- The age key that decrypts `secrets/`, and the API credentials the services need. [`docs/secrets.md`](./docs/secrets.md) lists them.
+
+Then, on the host:
 
 ```bash
-git clone https://github.com/lifekit-hq/lifekit-stack.git
-cd lifekit-stack
-lifekit init-stack
+git clone https://github.com/lifekit-hq/lifekit-stack.git /srv/lifekit-stack
+cd /srv/lifekit-stack
+sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/bootstrap-vps.sh
+# Restore the age key, then render the environment file from the encrypted secrets:
+./scripts/secrets/render-stack-env.sh
+./scripts/deploy.sh
 ```
 
-The wizard prompts for tokens and identity, generates the configs, bootstraps the VPS, starts the stack and verifies a Telegram round-trip. The copy-paste walkthrough for the tested combination is [`docs/quickstart.md`](./docs/quickstart.md).
+`bootstrap-vps.sh` is idempotent: it installs what is missing and changes nothing destructive. [`docs/runbook.md`](./docs/runbook.md) covers the steps after the first deploy.
 
 ## Usage
 
-To update a running stack:
-
-```bash
-cd lifekit-stack
-git pull
-lifekit init-stack --target <your-host>   # idempotent: reapplies templates and restarts services
-```
-
-The wizard saves your choices to `wizard.yaml` on the first run, so re-runs are non-interactive. When it works, your chat transport answers and the dashboard is reachable on your tailnet.
+Every merge to `main` deploys through the `deploy` job on the host's self-hosted runner. A manual run of `./scripts/deploy.sh` on the host does the same work and is safe to repeat. OpenClaw phases run only when a path they depend on changed. [`docs/runbook.md`](./docs/runbook.md) covers rollbacks and the OpenClaw upgrade procedure.
 
 ## Services
 
