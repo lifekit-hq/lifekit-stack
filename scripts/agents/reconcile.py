@@ -19,43 +19,39 @@
 
 --check prints one line per declared agent, one for agent-to-agent and one for
 global-tools (the live tools.profile and tools.allow against
-scripts/agent-canary/global-tools.json), then a summary line. Exit codes: 0 everything agrees; 1 drift (an entry that is
-missing, retired but live, or differs from its row or its tools file; a
-workspace file that differs from git; an exec allowlist that is not exactly the
-declared one, or one missing a declared grant or holding a row no grant
-declares that is not the owner's allow-always; a binding on an unbound agent; an agent-to-agent allow list or
-send that differs from the declarations; a live tools.profile or tools.allow
-that differs from the canaries' copy, which apply never writes: it is host
-state); 2 bad usage or a bad manifest (one
-is an exec grant on a file outside the agent's workspace while its tools file
-does not confine its file tools to the workspace); 3 the
-check could not run (no gateway, two matched, a read failed; apply then
-writes nothing when two matched); 5 (with agent names only) a
-named agent has no live entry, so it is not installed on this box: callers that
-move a job onto it (scripts/ensure-doc-door.sh) leave the job where it is.
-apply exits 4 when an install step failed (what it could install stays
-installed), else as --check.
+scripts/agent-canary/global-tools.json), then a summary line. Exit codes: 0 everything
+agrees; 1 drift (an entry that is missing, retired but live, or differs from its row or
+its tools file; a workspace file that differs from git; an exec allowlist that is not
+exactly the declared one, or one missing a declared grant or holding a row no grant
+declares that is not the owner's allow-always; a binding on an unbound agent; an
+agent-to-agent allow list or send that differs from the declarations; a live
+tools.profile or tools.allow that differs from the canaries' copy, which apply never
+writes: it is host state); 2 bad usage or a bad manifest (among them a tools file with
+neither a tool cap, tools.allow, nor tools.fs.workspaceOnly true, and an exec grant on a
+file outside the workspace of an agent whose file tools are not confined to it); 3 the
+check could not run (no gateway, two matched, a read failed; apply then writes nothing
+when two matched); 5 (with agent names only) a named agent has no live entry, so it is
+not installed on this box: callers that move a job onto it (scripts/ensure-doc-door.sh)
+leave the job where it is. apply exits 4 when an install step failed (what it could
+install stays installed), else as --check.
 
-The entries are read with `openclaw config get agents.entries --json`, the
-roster with `openclaw agents list --json --bindings` and the exec allowlists
-with `openclaw approvals get --json`, inside the gateway container that
-scripts/lib/openclaw-gateway.sh picks. An entry is host state: apply writes
-only each live agent's tools.agentToAgent.send, the global
-tools.agentToAgent.allow, tools.fs.workspaceOnly of an agent whose tools file
-ships it (Kit, Ledger), each tools.deny entry a tools file ships that the live
-entry lacks (it adds, never removes: a deny a tools file drops stays live and
-is drift until an operator removes it; never on an entry whose tools file ships
-tools.allow, the reader's cap, which the operator applies whole), and, for an
-agent with exec_grants (Kit, Ledger,
-learnclaw), its allowlist (the
-missing grants added, rows no grant declares removed, the owner's allow-always
-rows kept) and then its tools.exec. Workspace files are compared and written on the host,
-under OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
+The entries are read with `openclaw config get agents.entries --json`, the roster with
+`openclaw agents list --json --bindings` and the exec allowlists with `openclaw
+approvals get --json`, inside the gateway container that scripts/lib/openclaw-gateway.sh
+picks. An entry is host state: apply writes only each live agent's
+tools.agentToAgent.send, the global tools.agentToAgent.allow, tools.fs.workspaceOnly of
+an agent whose tools file ships it (every agent but the reader), each tools.deny entry a
+tools file ships that the live entry lacks (it adds, never removes: a deny a tools file
+drops stays live and is drift until an operator removes it; never on an entry whose
+tools file ships tools.allow, the reader's cap, which the operator applies whole), and,
+for an agent with exec_grants (Kit, Ledger, learnclaw), its allowlist (the missing
+grants added, rows no grant declares removed, the owner's allow-always rows kept) and
+then its tools.exec. Workspace files are compared and written on the host, under
+OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
 
-deploy.sh runs --check on every deploy (scripts/check-agent-declarations.sh);
-the deploy's OpenClaw phase runs `apply --no-check` first, through
-scripts/ensure-agents.sh, which stamps the install (docs/runbook.md, "Agent
-declarations check").
+deploy.sh runs --check on every deploy (scripts/check-agent-declarations.sh); the
+deploy's OpenClaw phase runs `apply --no-check` first, through scripts/ensure-agents.sh,
+which stamps the install (docs/runbook.md, "Agent declarations check").
 
 Environment: OPENCLAW_CONFIG_DIR (default /srv/openclaw/config), DOCKER (the
 docker binary), AGENTS_MANIFEST (another manifest, for tests).
@@ -265,6 +261,13 @@ def _check_row(path: Path, row) -> dict:
                 f"{where}: exec_grants without a tools.exec.mode that reads the allowlist "
                 f"in {row['tools']}"
             )
+    # Unconfined, a profile's file tools open the gateway config and state-dir scripts.
+    capped = "allow" in (entry.get("tools") or {})
+    if row["enabled"] and not capped and fs_only_of(entry) is not True:
+        raise BadManifest(
+            f"{where}: {row['tools']} ships neither a tool cap (tools.allow) nor "
+            "tools.fs.workspaceOnly true: its file tools reach files outside its workspace"
+        )
     outside = [
         p for p in granted_paths(row) if not p.startswith(row["workspace"] + "/")
     ]
@@ -747,14 +750,14 @@ def install_files(row: dict) -> list[str]:
 
 def a2a_patch(rows: list[dict], live: Live) -> dict:
     """The config patch for each live agent's send and, when on, the allow list;
-    also tools.fs.workspaceOnly for an agent whose tools file ships it (Kit's and
-    Ledger's file tools stay in their workspaces, issue 1096), and the tools.deny
-    entries a tools file ships that its live entry lacks (every agent but Kit
-    denies the calendar writer). A deny list is patched whole, as the live one
-    plus the missing entries: a patch replaces arrays, and apply only narrows. An
-    entry whose tools file ships tools.allow is a cap the operator applies whole
-    after its canary, so a deny missing there stays drift and keeps its command
-    ungranted (gateway_steps)."""
+    also tools.fs.workspaceOnly for an agent whose tools file ships it (every agent
+    without a tool cap keeps its file tools in its workspace, issue 1096), and the
+    tools.deny entries a tools file ships that its live entry lacks (every agent but
+    Kit denies the calendar writer, career and learnclaw Gmail send). A deny list is
+    patched whole, as the live one plus the missing entries: a patch replaces arrays,
+    and apply only narrows. An entry whose tools file ships tools.allow is a cap the
+    operator applies whole after its canary, so a deny missing there stays drift and
+    keeps its command ungranted (gateway_steps)."""
     patch = {}
     sends = {
         r["name"]: send_of(r["entry"])

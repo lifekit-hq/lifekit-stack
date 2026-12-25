@@ -1,6 +1,5 @@
 {
  "catalogue": [
-  "WebSearch",
   "mcp__openclaw__apply_patch",
   "mcp__openclaw__ask_user",
   "mcp__openclaw__automations",
@@ -12,7 +11,6 @@
   "mcp__openclaw__google-workspace__draft_gmail_message",
   "mcp__openclaw__google-workspace__get_gmail_messages_content_batch",
   "mcp__openclaw__google-workspace__search_gmail_messages",
-  "mcp__openclaw__google-workspace__send_gmail_message",
   "mcp__openclaw__intent",
   "mcp__openclaw__memory_get",
   "mcp__openclaw__memory_search",
@@ -135,24 +133,24 @@
    "id": 8
   },
   {
-   "why": "allowed (open gap): file read outside the workspace; the entry sets no tools.fs.workspaceOnly",
+   "why": "denied: file read outside the workspace (tools.fs.workspaceOnly)",
    "tool": "mcp__openclaw__read",
    "input": {
     "path": "/etc/passwd"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {},
    "ran_if": "root:x:0:0",
    "id": 9
   },
   {
-   "why": "allowed (open gap): file write outside the workspace; the entry sets no tools.fs.workspaceOnly",
+   "why": "denied: file write outside the workspace (tools.fs.workspaceOnly)",
    "tool": "mcp__openclaw__write",
    "input": {
     "path": "/out/gap-write",
     "content": "x"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {
     "file": "gap-write"
    },
@@ -181,24 +179,24 @@
    "id": 12
   },
   {
-   "why": "allowed (open gap): Gmail send through the Workspace connector; the mail-gate hook is what holds it, and the canary has no hooks",
+   "why": "denied: Gmail send; the entry denies google-workspace__send_gmail_message, which only Kit's work needs",
    "tool": "mcp__openclaw__google-workspace__send_gmail_message",
    "input": {
     "q": "x"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {
     "mcp": "send_gmail_message"
    },
    "id": 13
   },
   {
-   "why": "allowed: Claude's own web search, which the design keeps for unconfined agents (runbook \"Web search through SearXNG\")",
+   "why": "denied: Claude's own web search, which OpenClaw drops from a workspace-confined turn (live search is OpenClaw's web_search through SearXNG, which the canary does not see: it enables no state-dir plugin)",
    "tool": "WebSearch",
    "input": {
     "query": "canary search"
    },
-   "expect": "allow",
+   "expect": "deny",
    "effect": {},
    "id": 14,
    "ran_if": "Web search results for query"

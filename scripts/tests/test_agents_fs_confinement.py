@@ -1,16 +1,31 @@
-"""Agents whose file tools stay in their workspace (tools.fs.workspaceOnly): Kit, so
-its read cannot open gateway config (issue 1096), and Ledger, so it cannot rewrite
-the pulse gate scripts its exec grants run unasked. The fake gateway and manifest
-rows are test_agents_reconcile's."""
+"""Agents whose file tools stay in their workspace (tools.fs.workspaceOnly): every
+agent without a tool cap. Kit, so its read cannot open gateway config (issue 1096);
+Ledger, so it cannot rewrite the pulse gate scripts its exec grants run unasked;
+learnclaw and career, whose agent canaries read /etc/passwd and wrote outside the
+workspace before. The reader's allow-list cap grants no file tool. The fake gateway
+and manifest rows are test_agents_reconcile's."""
 
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import sys
 
 import pytest
-from test_agents_reconcile import DEFS, ROWS, SEND, Box, line, manifest_with, sends
+import yaml
+from test_agents_reconcile import (
+    DEFS,
+    MANIFEST,
+    REPO,
+    ROWS,
+    SEND,
+    Box,
+    line,
+    sends,
+)
 
-CONFINED = {"kit", "finance"}
+CONFINED = {"kit", "finance", "learnclaw", "career"}
 
 
 def fs_only(box) -> dict:
@@ -20,7 +35,7 @@ def fs_only(box) -> dict:
     }
 
 
-def test_kits_and_ledgers_file_tools_are_confined_to_their_workspaces():
+def test_every_agent_but_the_readers_cap_ships_its_file_tools_confined():
     shipped = {
         n: json.loads((DEFS / n / "agent.json").read_text())["agents"]["entries"][n]
         for n in ROWS
@@ -52,9 +67,49 @@ def test_a_converged_confinement_writes_nothing(tmp_path):
     assert [c for c in box.writes() if c[:2] == ["config", "patch"]] == []
 
 
+def scratch_repo(tmp_path):
+    """The reconciler with the repo's manifest and tools files, in a copy whose
+    tools files a test may change."""
+    root = tmp_path / "repo"
+    for rel in (
+        "scripts/agents/reconcile.py",
+        "scripts/agents/manifest.yaml",
+        "scripts/agent-canary/global-tools.json",
+    ):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / rel, root / rel)
+    shutil.copytree(DEFS, root / "defaults/agents")
+    return root
+
+
+def listed(root) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(root / "scripts/agents/reconcile.py"), "--list"],
+        capture_output=True,
+        text=True,
+    )
+
+
+# The class rule: a profile offers read, write and edit, so an entry with no tool
+# cap that does not confine them reaches files outside its workspace.
+@pytest.mark.parametrize("agent", sorted(CONFINED))
+def test_an_entry_without_a_cap_or_the_confinement_is_a_bad_manifest(tmp_path, agent):
+    root = scratch_repo(tmp_path)
+    tools = root / "defaults/agents" / agent / "agent.json"
+    doc = json.loads(tools.read_text())
+    doc["agents"]["entries"][agent]["tools"].pop("fs")
+    tools.write_text(json.dumps(doc))
+    r = listed(root)
+    assert r.returncode == 2, r.stdout
+    assert (
+        f"{agent}: defaults/agents/{agent}/agent.json ships neither a tool cap "
+        "(tools.allow) nor tools.fs.workspaceOnly true"
+    ) in r.stderr
+
+
 # An agent whose file tools reach outside its workspace may not be granted a file
-# there: it could rewrite what then runs unasked (the pulse gate scripts). learnclaw
-# is unconfined; each grant names a file outside its workspace.
+# there: it could rewrite what then runs unasked (the pulse gate scripts). Only the
+# reader's cap is unconfined; each grant names a file outside its workspace.
 @pytest.mark.parametrize(
     "grant, path",
     [
@@ -74,10 +129,12 @@ def test_a_converged_confinement_writes_nothing(tmp_path):
 def test_a_grant_outside_an_unconfined_agents_workspace_is_a_bad_manifest(
     tmp_path, grant, path
 ):
-    grants = ROWS["learnclaw"]["exec_grants"] + [grant]
-    manifest = manifest_with(tmp_path, learnclaw={"exec_grants": grants})
+    rows = yaml.safe_load(MANIFEST.read_text())["agents"]
+    reader = next(r for r in rows if r["name"] == "reader")
+    reader.pop("exec_allowlist")
+    reader["exec_grants"] = [grant]
+    manifest = tmp_path / "manifest.yaml"
+    manifest.write_text(yaml.safe_dump({"agents": rows}))
     r = Box(tmp_path).run("--list", AGENTS_MANIFEST=str(manifest))
     assert r.returncode == 2, r.stdout
-    assert (
-        f"learnclaw: exec grants name {path}, outside the agent's workspace" in r.stderr
-    )
+    assert f"reader: exec grants name {path}, outside the agent's workspace" in r.stderr

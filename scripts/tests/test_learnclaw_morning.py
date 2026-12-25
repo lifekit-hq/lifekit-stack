@@ -127,8 +127,9 @@ def test_the_job_is_declared_read_only_on_learnclaws_own_bot(tmp_path):
     }
     p = job["payload"]
     assert p["kind"] == "agentTurn" and p["model"].startswith("anthropic/")
-    # Read-only: no write, no subagent, no web, no send tool.
-    assert p["toolsAllow"] == ["read"]
+    # Read-only: no write, no subagent, no web, no send tool. learnclaw's read
+    # stays in its workspace, so the vault page needs memory_get.
+    assert p["toolsAllow"] == ["read", "memory_get"]
     msg = p["message"]
     assert "at most 3 lines" in msg
     assert "weekly-count.json" not in msg  # no writer since issue 840
@@ -220,7 +221,7 @@ def test_a_row_for_another_agent_is_repointed_or_fails_closed(tmp_path):
     assert r.returncode == 0, r.stderr
     (job,) = json.loads(state.read_text())["jobs"]
     assert job["id"] == "old1" and job["agentId"] == "learnclaw"
-    assert job["payload"]["toolsAllow"] == ["read"]
+    assert job["payload"]["toolsAllow"] == ["read", "memory_get"]
 
 
 def test_an_existing_row_takes_the_manifests_description(tmp_path):

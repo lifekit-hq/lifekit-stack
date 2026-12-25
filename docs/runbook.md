@@ -30,8 +30,8 @@ is never a bump target.
 
 1. Pick the target: the newest tag on the channel that passes the rehearsal
    below. Read its release notes.
-2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 gives Kit
-   and Ledger Claude's native web search back: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
+2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 gives Kit,
+   Ledger, career and learnclaw Claude's native web search back: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
 3. Rehearse. `scripts/rehearse-openclaw-bump.sh` builds the image from the repo
    and runs `doctor --fix` on a copy of the live state; it must end green, and
    the live state is not touched. Then rerun the proof asks saved in the vault
@@ -214,29 +214,31 @@ bash scripts/deploy.sh
 
 ### Claude WebSearch on workspace-confined agents
 
-The agents' web search is Claude Code's own `WebSearch` (#1034), except Kit's and Ledger's. Their file
-tools are confined to their workspaces (`tools.fs.workspaceOnly`: Kit's since issue 1096, Ledger's so it
-cannot rewrite the scripts its exec grants run, [Ledger and learnclaw ask on exec](#ledger-and-learnclaw-ask-on-exec)).
-OpenClaw 2026.12.2 removes every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined
-agent's turns, so neither has native web search; they search through OpenClaw's own `web_search` instead, served by SearXNG
-([Web search through SearXNG](#web-search-through-searxng)). The image carries no patch for this: the 2026.12.14 bump dropped
+No agent's web search is Claude Code's own `WebSearch` (#1034) today. Every agent but the reader has its file
+tools confined to its workspace (`tools.fs.workspaceOnly`: Kit's since issue 1096, Ledger's so it
+cannot rewrite the scripts its exec grants run, learnclaw's and career's so neither opens the gateway config
+or those scripts, [Ledger and learnclaw ask on exec](#ledger-and-learnclaw-ask-on-exec)), and the reader's cap
+grants no web tool. OpenClaw 2026.12.2 removes every kept Claude Code tool (`WebSearch`, `Agent`, `Workflow`) from a confined
+agent's turns, so none of the four has native web search; they search through OpenClaw's own `web_search` instead, served by SearXNG
+([Web search through SearXNG](#web-search-through-searxng)). Career's job-listing reads and learnclaw's searches
+go there too. The image carries no patch for this: the 2026.12.14 bump dropped
 `compose/openclaw-gateway/keep-native-websearch.py`. Its built code also refuses a confined
 claude-cli turn whose native tool list is only `WebSearch` unless the agent remembers native runtime
-consent, and neither agent's config has it, so keeping the patch would risk every confined turn.
+consent, and no agent's config has it, so keeping the patch would risk every confined turn.
 
 Confined turns get Claude's native `WebSearch` back with the first stable release that carries
 upstream's fix, openclaw/openclaw#225087. Neither 2026.12.14 nor 2026.12.15-beta.3 carries it.
 That release is the next bump to take. Nothing else changes with it: a turn that keeps native
-`WebSearch` leaves the managed `web_search` out, so Kit and Ledger move off SearXNG on their own. The extended-stable rule above fires only on an extended-stable move, so a stable release carrying #225087
+`WebSearch` leaves the managed `web_search` out, so the four agents move off SearXNG on their own. The extended-stable rule above fires only on an extended-stable move, so a stable release carrying #225087
 needs its own Infinitary automation rule on the same `release_published` trigger for openclaw/openclaw. It files
 a bump task when a stable release carries #225087. The first mate creates that rule after merge.
-Until then, a Kit or Ledger search shows a `web_search` call answered by the `searxng` provider,
+Until then, a search by any of them shows a `web_search` call answered by the `searxng` provider,
 not a `WebSearch` call, and the [Weekly AI brief](#weekly-ai-brief) check 2 (Kit's `read` cannot open
 `openclaw.json`) must still answer `REFUSED`.
 
 ### Web search through SearXNG
 
-Kit's `web_search` is OpenClaw's official `searxng` plugin querying the
+The agents' `web_search` is OpenClaw's official `searxng` plugin querying the
 `searxng` service of the openclaw compose project, a self-hosted SearXNG
 metasearch engine (image pinned in `compose/openclaw/docker-compose.yml`,
 settings in `compose/openclaw/searxng/settings.yml`). It costs no account, key
@@ -250,8 +252,8 @@ or stored secret and about 100 MiB of RAM.
   pinned provider is global and also replaces Claude Code's native
   `WebSearch` in every agent's turns. Unpinned, OpenClaw picks the only
   configured provider for the managed `web_search`, which a claude-cli turn
-  offers only when it keeps no native `WebSearch`: Kit and Ledger, confined,
-  get it; career and learnclaw keep native search.
+  offers only when it keeps no native `WebSearch`: Kit, Ledger, career and
+  learnclaw, all confined, get it.
 - **Engines.** Google (CSE), Bing and Yahoo. DuckDuckGo answers this host with
   "access denied", so the settings remove it, along with the engines that do
   not load here (Wikimedia's and OpenStreetMap's want a contact URL, the onion
@@ -481,7 +483,7 @@ are each agent's `exec_grants` in `scripts/agents/manifest.yaml`, set by `reconc
 
 - learnclaw: `record.py` and `daily.py` by exact path with any arguments (the `leetcode-daily` cron runs
   `daily.py next --record --push`), and the pinned LearnHarness `sessions.py` and `graph.py`, with or
-  without `python3 -B`. The other cron, `learnclaw-morning`, has only the read tool.
+  without `python3 -B`. The other cron, `learnclaw-morning`, has only the `read` and `memory_get` tools.
 - Ledger: the two commands of the `ledger-pulse` gate, each exactly as `scripts/finance-pulse-gate/gate.js`
   writes it: `pulse_gate.py check` and the watch list's `watch.py`, both through `python3`. A trigger script's
   exec runs under its row agent's policy and cannot wait for an approval: from 23 to 24 December 2026, with only
@@ -502,7 +504,8 @@ gateway image, a turn with the unconfined entry overwrote `pulse_gate.py` with `
 `python3 pulse_gate.py check` then ran the new text with no prompt. `reconcile.py` refuses the manifest (exit 2)
 when it grants an agent a file outside its workspace (a path a grant's `pattern` or `argPattern` names, or an
 `exec_allowlist` entry) and the agent's tools file ships no `tools.fs.workspaceOnly: true`, so the deploy check
-and the tests go red first. learnclaw's grants are all in its own workspace, so it stays unconfined. What the
+and the tests go red first. learnclaw and career are confined too, though their grants stay in their workspaces
+([Learnclaw and career stay in their workspaces](#learnclaw-and-career-stay-in-their-workspaces)). What the
 confinement leaves Ledger:
 
 - The vault through `memory_search` and `memory_get`, which memory-core serves outside the file-tool policy
@@ -540,6 +543,51 @@ echo '{"agents":{"entries":{"finance":{"tools":{"fs":null}}}}}' \
 
 This undo ran once before the merge, on a scratch config in a throwaway container from the gateway image: the
 key read `true` after the confinement patch and was unset after this one.
+
+### Learnclaw and career stay in their workspaces
+
+learnclaw's and career's file tools are confined to their workspaces (`tools.fs.workspaceOnly` in
+`defaults/agents/{learnclaw,career}/agent.json`), as Kit's and Ledger's are, and both entries deny the Gmail send
+tool, `google-workspace__send_gmail_message`: learnclaw sends no mail, and career drafts what the owner sends by
+hand. Before, each one's agent canary on the gateway image read `/etc/passwd`, wrote outside the workspace,
+reached the stub connector's `send_gmail_message` and ran Claude's own `WebSearch`; on the shipped entries all
+four are refused ("The other agents' canaries"). Kit keeps Gmail send behind the mail gate ("Mail gate"), and
+Ledger still holds it, an open gap its canary pins.
+
+`reconcile.py` refuses the manifest (exit 2) when an enabled agent's tools file ships neither a tool cap
+(`tools.allow`, the reader's shape) nor `tools.fs.workspaceOnly: true`, so a new agent cannot ship with file tools
+that reach outside its workspace. `apply` sets the key and adds the deny on the live entries at the first deploy
+that carries them; until then the agents check reports both as drift. What the confinement leaves them:
+
+- The vault through `memory_search` and `memory_get`, as for Ledger; `read` of a vault page is refused.
+  learnclaw's `AGENTS.md` (repo-owned) and the shared `MEMORY.md` pointer say to open vault pages with
+  `memory_get`. Career's live `AGENTS.md` is host state and names vault paths without a tool, so the pointer is
+  what sends it to `memory_get`.
+- learnclaw's writes and LearnHarness reads: `learning-record`, `leetcode-daily` and the `learnharness` readers
+  are granted exec commands, which the file-tool confinement does not cover, so they still write the learning
+  page and read `~/.life-state/learnharness/data`. The mirror the `read` tool opens is in its workspace.
+- `learnclaw-morning` opens the learning page with `memory_get` (its tools are `read` and `memory_get`) and the
+  mirror with `read`; `memory_path_agents` lists every confined agent ("Cron declarations check").
+- Their skills: OpenClaw 2026.12.14 adds the folders of the skills an agent sees as read roots of a confined
+  `read`, so career's managed `youtube-transcript` stays readable.
+- Web search through SearXNG, not Claude's native `WebSearch`
+  ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)).
+
+Prove it after the deploy: the agents check reads `learnclaw ok` and `career ok`; a learnclaw turn and a career
+turn each asked to `read` `/home/node/.openclaw/openclaw.json` get "Path escapes sandbox root", and `memory_get`
+on `/home/node/memory/domains/learning/learning.md` (learnclaw) or `/home/node/memory/domains/career.md` (career)
+still returns the page; the next `learnclaw-morning` run delivers its three lines.
+
+Neither change comes off with a revert alone: apply never removes a deny and writes `tools.fs.workspaceOnly`
+only for an agent whose tools file ships it. After reverting, set both entries back on the host:
+
+```bash
+echo '{"agents":{"entries":{"learnclaw":{"tools":{"fs":null,"deny":["google-workspace__manage_event"]}},"career":{"tools":{"fs":null,"deny":["google-workspace__manage_event"]}}}}}' \
+  | docker exec -i openclaw-openclaw-gateway-1 openclaw config patch --stdin
+```
+
+This undo ran once before the merge, on a scratch config in a throwaway container from the gateway image: after
+the shipped entries and then this patch, both entries' `tools` read exactly as before the shipped entries.
 
 ### The diagnostics-prometheus plugin
 
@@ -1362,7 +1410,7 @@ image tag and compose env changed, recreates the gateway once.
 - Web search is Claude Code's native `WebSearch`: no provider is pinned
   (`tools.web.search.provider: null` deletes the live key) and `duckduckgo` is not in
   `plugins.allow` (its HTML scraping is bot-blocked from the VPS, #1034). `api` auth mode has no
-  native search. Kit and Ledger, confined to their workspaces, have no native search until a stable carries
+  native search. Kit, Ledger, career and learnclaw, confined to their workspaces, have no native search until a stable carries
   openclaw/openclaw#225087 and search through SearXNG meanwhile
   ([Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents)). `lossless-claw`, `codex`, `browser-automation` and `duckduckgo`
   entries are dropped (`null`): `codex` and `browser-automation` were enabled but never in
@@ -3258,7 +3306,8 @@ No mail leaves through a Google Workspace connector without the owner's Send tap
 refuses every `send_gmail_message` call, from any agent, unless the owner answered Send to an
 `ask_user` question, in the same agent session within the last hour, whose text names every
 address in the call's `to`, `cc` and `bcc`. One Send answer lets one mail through. A refused call
-reaches no connector, and the agent reads why (`mail-gate refused this send: ...`).
+reaches no connector, and the agent reads why (`mail-gate refused this send: ...`). Career's and learnclaw's
+entries also deny the tool, so neither is offered it ("Learnclaw and career stay in their workspaces").
 
 The same gate holds every `manage_event` call, because the connector cannot: calendar:full is its
 only writing level, and `manage_event` creates, updates, deletes and answers invitations. A call
@@ -3690,7 +3739,7 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   and career cannot reach Ledger, and only Kit reaches Ledger.
   `scripts/agents/reconcile.py` derives the list and the sends on every deploy and converges
   them with `openclaw config patch` (the allow list, the `send` key of each agent that
-  has a live entry and the `tools.fs.workspaceOnly` of Kit and Ledger; an agent not installed on the box gets no entry), so a new agent (a row plus
+  has a live entry and the `tools.fs.workspaceOnly` of every agent but the reader; an agent not installed on the box gets no entry), so a new agent (a row plus
   its `defaults/agents/<id>/agent.json` with its `send`) joins without a code change; a
   definition with no `send` list, or one with no row, is refused, and `--check` fails when the
   live list or any live send differs ("Agent declarations check"). OpenClaw (2026.11.4 schema) has no one-way rule: the requester and the target
@@ -3741,13 +3790,11 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   (`catalogue`) and a list of calls with the way each must go. A change that widens an entry shows as a tool
   beyond the pin or a denied call that ran, and fails. A change that narrows one fails an `allow` case. Calls that today reach
   more than the design intends are pinned `allowed (open gap)`, so closing a gap is a deliberate edit of the case,
-  never a silent change: learnclaw and career read and write files outside their workspace (their entries set no `tools.fs.workspaceOnly`; Ledger's
-  does, and its canary cases hold that), and kit, finance, learnclaw
-  and career can all reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Claude's own web search
-  is not a gap: learnclaw and career keep it by design ([Web search through SearXNG](#web-search-through-searxng); career reads public
-  job listings with it), so their cases pin it `allowed` and a change that takes it away fails; Kit and Ledger, confined, get no WebSearch, and their canaries
-  hold that (Kit's pin leaves it out, Ledger's case expects it refused). The canaries enable no state-dir plugin such as the `searxng` provider, so they do not see OpenClaw's own `web_search`,
-  which Kit and Ledger use live. Each canary applies its manifest row's
+  never a silent change: Ledger can reach the Gmail send tool, which only the `mail-gate` hook holds (the canary runs no hooks). Kit's
+  case allows the same call on purpose, since its work sends mail through that gate; career and learnclaw deny it. Every one of the four
+  has its file tools confined to its workspace and is refused a read or write outside it, and Claude's own web search, which OpenClaw drops
+  from a confined turn (the canaries enable no state-dir plugin such as the `searxng` provider, so they do not see OpenClaw's own
+  `web_search`, which all four use live). Each canary applies its manifest row's
   `exec_grants` and has one granted command that runs, a granted command chained with another that is refused, and an inline interpreter call that is refused, so a grant
   widened to cover them fails; with no approver, an ungranted command is refused, which proves none ran unasked, not what the owner is asked. The deploy's `reconcile.py --check` reads the live global `tools.profile` and `tools.allow` and reports a
   difference from `global-tools.json` as drift (row `global-tools`), so a live widening fails the check; after an intended change, run the canaries on the new list, then refresh the file. The OpenClaw bump rehearsal
@@ -4261,13 +4308,14 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   `ensure-learnclaw-morning.sh` re-applies it: the deploy runs it while the component is behind main
   ("Deploy ends needs host step"), or by hand `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh`. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
 - **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`) and the vault page `domains/learning/learning.md`, and nothing
-  else. Its `read` tool reaches the agent's workspace and the vault, not `~/.life-state` (the first test run,
+  else. Its `read` tool reaches only the agent's workspace, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
   `/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror`. `learnharness-sync.service` refreshes
   it after each pull (`ExecStartPost`, same files and modes, `--delete`); `ensure-agents.sh` creates the
-  directory (learnclaw's `dirs` in `scripts/agents/manifest.yaml`). No path was added to the agent's file access. The row's tool
-  allow-list is exactly `read`, which the script re-checks on the live row: no exec, no write, no
-  `sessions_spawn`, no web, no send tool. It does not touch the `learning-record` skill.
+  directory (learnclaw's `dirs` in `scripts/agents/manifest.yaml`). No path was added to the agent's file access. Since
+  learnclaw's file tools are confined to its workspace ("Learnclaw and career stay in their workspaces"), the vault page
+  is opened with `memory_get`. The row's tool allow-list is exactly `read` and `memory_get`, which the script re-checks on
+  the live row: no exec, no write, no `sessions_spawn`, no web, no send tool. It does not touch the `learning-record` skill.
 - **The row.** `scripts/ensure-learnclaw-morning.sh` declares `learnclaw-morning`: agent `learnclaw`,
   `15 7 * * 1,2,3,4,5,6` Europe/Dublin, isolated, agent-turn payload on the repo's cron model
   (`scripts/lib/cron-model.sh`), `--light-context`, announce to Telegram `reading` at the owner chat, failure
@@ -4569,7 +4617,7 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   every model-turn row on Kit runs on exactly the cron model (`scripts/lib/cron-model.sh`); a row pinned to an
   account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts").
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
-  `workout-claw`, `gym.js`) is drift, enabled or not. `memory_path_agents`: a row of Kit or Ledger (the agents whose `read` is confined) with a line that names a
+  `workout-claw`, `gym.js`) is drift, enabled or not. `memory_path_agents`: a row of Kit, Ledger, career or learnclaw (the agents whose `read` is confined) with a line that names a
   `/home/node/memory/` path with neither `memory_get` nor a command the row's agent's exec grants cover that names the path itself is drift, enabled or not
   (`read` is confined to the workspace and a cron run cannot ask for `exec`). `apply` never fixes it: change the row's
   prompt, by a declared `message_patch` or by hand. `exec_grant_agents`: a model-turn row of an agent whose exec
@@ -4814,8 +4862,8 @@ creates no agent and deletes none.
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
   `tools.agentToAgent.send` for the others, plus the rest of what their tools file ships: the `tools.profile`, `tools.alsoAllow`
-  and `tools.exec` of Kit, Ledger, career and learnclaw, the `tools.fs.workspaceOnly` of Kit and Ledger, and the `tools.deny`
-  of Ledger, career and learnclaw, "Calendar writer deny"); a channel binding on an `unbound` agent; an exec
+  and `tools.exec` of Kit, Ledger, career and learnclaw, the `tools.fs.workspaceOnly` of the same four, and the `tools.deny`
+  of Ledger, career and learnclaw, "Calendar writer deny", with career's and learnclaw's Gmail send deny); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
   extra one), or for a row with `exec_grants` (Kit) one that lacks a grant or holds a manual row no grant
   declares (the owner's allow-always rows are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
@@ -4823,7 +4871,8 @@ creates no agent and deletes none.
   (`enabled: false`) agent still live; or an allow list that is unset, reaches the reader or differs
   from the declared one; or (row `global-tools`) a live `tools.profile` or `tools.allow` that differs
   from `scripts/agent-canary/global-tools.json`, the list the agent canaries prove every cap against. Exit 0 when all agree, 1 on drift, 2 on bad usage or a bad manifest
-  (including an `agent.json` with no row, or an exec grant on a file outside the workspace of an agent
+  (including an `agent.json` with no row, an enabled agent's `agent.json` that ships neither a tool cap,
+  `tools.allow`, nor `tools.fs.workspaceOnly: true`, or an exec grant on a file outside the workspace of an agent
   whose tools file does not confine its file tools there), 3 when it could not run (no gateway container, the lookup
   matched two, or a read failed), 5 when an agent named on the command line has no live entry (the
   doc-door and digest scripts read that as "the reader is not installed").
