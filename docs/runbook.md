@@ -6646,6 +6646,13 @@ asks when one of its words is filled in before `crew-wsl` starts: by the calling
 (`$(gh auth token)`, backticks, `$GH_TOKEN`, or words `xargs` adds), which would hand the command a
 login the caller holds, or, without `-e` (or `--shell-type none`), by WSL's default shell, which reads
 `$`, backticks, `;`, `|`, `&`, `<`, `>` and parentheses in the WSL environment that holds the logins.
+The other ways into the same WSL ask the same way: `wsl.exe` in any letter case (`WSL.exe`, `Wsl`),
+`wslg.exe`, System32's `bash.exe` (`/c/Windows/System32/bash.exe`, which hands every word to WSL's
+bash; a `bash` found on PATH is Git Bash's own), and a distro launcher (`ubuntu.exe`, `ubuntu2404.exe`,
+`debian.exe`, `kali.exe`, `opensuse-*`, `sles-*`, `oraclelinux*`, `almalinux*`, `fedoraremix.exe`,
+`pengwin*`). Through `bash.exe` or a launcher's `run` or `-c`, WSL's default shell always reads the
+words, so only a `crew-wsl` call with none of those characters runs without a card; a launcher also drops
+its words' quotes, so its `crew-wsl` path may hold no space.
 `crew-wsl` is `scripts/guard/crew-wsl.sh`: it runs the command in an empty
 environment with a PATH of the newest nvm node (or `--node v22.24.0`) plus `/usr/local/bin:/usr/bin:/bin`,
 so neither `~/.local/bin` nor the Windows PATH is reachable, and with an empty `gh` config
@@ -6660,11 +6667,12 @@ MSYS_NO_PATHCONV=1 wsl.exe -e /home/<wsl-user>/.local/share/lifekit-crew/crew-ws
 ```
 
 The first command is itself a `wsl.exe` call, so it asks once; re-run it after a change to the
-script. Limits: the hook reads command text, so `cmd /c wsl`, a PowerShell call, `\wsl$` paths or
-a script that calls `wsl.exe` walk past it, and a program installed under the name `crew-wsl`
-is trusted. What reaches `crew-wsl`'s command through its standard input (a pipe, a redirect or a
-heredoc), a Windows variable shared through `WSLENV`, or a file written in one call and read in WSL in
-the next is not read. WSL's git cannot read a crew worktree's `.git` (it names a Windows path), so
+script. Limits: the hook reads command text, so `cmd /c wsl`, a PowerShell call, `\wsl$` paths,
+a script that calls `wsl.exe`, a distro launcher named outside that list, or a copy of `wsl.exe` under
+another name walk past it, and a program installed under the name `crew-wsl` is trusted. What
+reaches `crew-wsl`'s command through its standard input (a pipe, a redirect or a heredoc), a Windows
+variable shared through `WSLENV`, or a file written in one call and read in WSL in the next is not
+read. WSL's git cannot read a crew worktree's `.git` (it names a Windows path), so
 git work stays on Windows.
 
 
