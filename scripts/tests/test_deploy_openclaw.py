@@ -2088,6 +2088,7 @@ def run_gated_deploy(env, tmp_path, mode, touched):
     stub(fake / "scripts/oc-relay/install-oc-relay.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/vault-pages/vault-pages.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/tmp-scratch-policy.sh", LOGGING_SH % "tmp-scratch")
+    stub(fake / "scripts/crew-limits/install-crew-limits.sh", "#!/bin/sh\nexit 0\n")
     stub(fake / "scripts/ledger-persona/ledger-persona.py", LEDGER_PERSONA_PY)
     stub(
         fake / "scripts/platform-contract.py",
