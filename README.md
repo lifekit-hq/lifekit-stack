@@ -52,7 +52,7 @@ sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/boot
 
 `bootstrap-vps.sh` is idempotent: it installs what is missing and changes nothing destructive. [`docs/runbook.md`](./docs/runbook.md) covers the steps after the first deploy.
 
-## Updating
+## Usage
 
 Every merge to `main` deploys through the `deploy` job on the host's self-hosted runner. A manual run of `./scripts/deploy.sh` on the host does the same work and is safe to repeat. OpenClaw phases run only when a path they depend on changed. [`docs/runbook.md`](./docs/runbook.md) covers rollbacks and the OpenClaw upgrade procedure.
 
