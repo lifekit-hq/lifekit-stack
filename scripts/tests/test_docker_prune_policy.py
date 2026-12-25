@@ -41,6 +41,7 @@ def host(tmp_path):
         "STATE_DIR": str(state),
         "PRUNE_UNIT_DIR": str(tmp_path / "units"),
         "PRUNE_BIN": str(tmp_path / "usr" / "lifekit-docker-prune.sh"),
+        "PRUNE_REPO_COPY": str(SCRIPT),
     }
 
     def run(*args, **extra):
@@ -52,6 +53,16 @@ def host(tmp_path):
             check=False,
         )
 
+    def run_installed(*args, **extra):
+        return subprocess.run(
+            [env["PRUNE_BIN"], *args],
+            env={**env, **extra},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    run.installed = run_installed
     run.log = log
     run.tmp = tmp_path
     return run
@@ -387,3 +398,46 @@ def test_check_flags_a_stale_installed_copy(host):
 
     assert result.returncode == 1
     assert "does not match the repository content" in result.stdout
+
+
+# The bug: the installed copy's own --check compared the file with itself, so it
+# read "matches" after the installed copy had drifted from the repository.
+def test_installed_copy_check_reports_drift_from_the_repository_copy(host):
+    host()
+    installed = host.tmp / "usr" / "lifekit-docker-prune.sh"
+    with installed.open("a") as f:
+        f.write("# a line the repository copy does not have\n")
+
+    result = host.installed("--check")
+
+    assert result.returncode == 1, result.stdout
+    assert (
+        f"  {installed}: present but does not match the repository content"
+        in result.stdout
+    )
+
+
+def test_installed_copy_without_a_repository_copy_cannot_check_but_still_prunes(host):
+    host()
+    missing = str(host.tmp / "no-checkout" / "docker-prune-policy.sh")
+
+    check = host.installed("--check", PRUNE_REPO_COPY=missing)
+    pruned = host.installed("--prune", PRUNE_REPO_COPY=missing)
+
+    assert check.returncode == 2, check.stdout
+    assert f"no repository copy at {missing}" in check.stderr
+    assert "matches" not in check.stdout
+    assert pruned.returncode == 0, pruned.stderr
+    assert "docker builder prune -f --max-used-space 25000000000" in host.log.read_text()
+
+
+def test_install_run_from_the_installed_copy_writes_the_repository_copy(host):
+    host()
+    installed = host.tmp / "usr" / "lifekit-docker-prune.sh"
+    with installed.open("a") as f:
+        f.write("# a line the repository copy does not have\n")
+
+    result = host.installed()
+
+    assert result.returncode == 0, result.stderr
+    assert installed.read_bytes() == SCRIPT.read_bytes()

@@ -5165,6 +5165,14 @@ bash /srv/lifekit-stack/scripts/docker-prune-policy.sh --check         # read-on
 sudo bash /srv/lifekit-stack/scripts/docker-prune-policy.sh --prune    # run the prunes now
 ```
 
+Running the installed copy itself (`/usr/local/bin/lifekit-docker-prune.sh
+--check`, or with no argument) runs the repository copy at
+`/srv/lifekit-stack/scripts/docker-prune-policy.sh` instead (`PRUNE_REPO_COPY`
+overrides the path): the installed copy is this script byte for byte, so its
+own comparison would read `matches` after any drift. With no repository copy
+there it exits 2. Only `--prune`, the timer's mode, runs the installed copy's
+own code.
+
 To undo: `sudo systemctl disable --now lifekit-docker-prune.timer`, remove the
 copy and the two unit files (paths printed by `--check`), then `sudo systemctl
 daemon-reload`.
@@ -5237,7 +5245,13 @@ the masked unit keeps `/tmp` off tmpfs at the next boot.
 `bash /srv/lifekit-stack/scripts/tmp-scratch-policy.sh --check` is read-only
 and can be run at any later time; `sudo bash
 /srv/lifekit-stack/scripts/tmp-scratch-policy.sh --sweep` runs the sweep on
-demand and prints what it removed or kept.
+demand and prints what it removed or kept. Running the installed copy
+(`/usr/local/bin/lifekit-tmp-scratch-sweep.sh`) with `--check` or with no
+argument runs the repository copy at
+`/srv/lifekit-stack/scripts/tmp-scratch-policy.sh` instead (`SWEEP_REPO_COPY`
+overrides the path), since the installed copy would only compare with itself;
+with no repository copy there it exits 2. Only `--sweep` runs the installed
+copy's own code.
 
 To undo: `sudo systemctl unmask tmp.mount && sudo systemctl start tmp.mount`
 puts `/tmp` back on tmpfs; `sudo systemctl disable --now
