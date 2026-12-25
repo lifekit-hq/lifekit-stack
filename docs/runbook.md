@@ -5070,8 +5070,8 @@ bash scripts/deploy.sh
 compose project, `openclaw` (`compose/openclaw/docker-compose.yml`), apart from
 the platform project `compose`. The gateway container is
 `openclaw-openclaw-gateway-1`; host scripts find it through
-`scripts/lib/openclaw-gateway.sh` (Python scripts through its twin
-`scripts/lib/openclaw_gateway.py`), by its compose labels
+`scripts/lib/openclaw-gateway.sh` (Python scripts through
+`scripts/lib/openclaw_gateway.py`, which runs it), by its compose labels
 (`com.docker.compose.project=openclaw`, `com.docker.compose.service=openclaw-gateway`,
 not a one-off, working dir `/srv/lifekit-stack/compose/openclaw`). When more
 than one running container matches, the helper names them all and the script

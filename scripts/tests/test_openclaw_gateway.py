@@ -1,5 +1,5 @@
-"""The one production gateway, or a refusal (issue 716): scripts/lib/openclaw-gateway.sh
-and its Python twin scripts/lib/openclaw_gateway.py, which every case runs against.
+"""The one production gateway, or a refusal (issue 716): scripts/lib/openclaw-gateway.sh,
+run from shell and from Python (scripts/lib/openclaw_gateway.py) in every case.
 
 A fake docker holds a list of containers with their labels and applies `ps`
 label filters the way docker does (every filter must match), so a second
