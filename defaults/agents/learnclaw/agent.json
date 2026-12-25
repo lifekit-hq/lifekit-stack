@@ -5,9 +5,13 @@
         "tools": {
           "profile": "coding",
           "alsoAllow": ["file_intake"],
-          "deny": ["google-workspace__manage_event"],
+          "deny": [
+            "google-workspace__manage_event",
+            "google-workspace__send_gmail_message"
+          ],
           "agentToAgent": { "send": ["kit"] },
-          "exec": { "mode": "ask" }
+          "exec": { "mode": "ask" },
+          "fs": { "workspaceOnly": true }
         }
       }
     }

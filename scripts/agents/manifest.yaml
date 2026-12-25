@@ -13,11 +13,12 @@
 #
 # The entry itself is host state: apply never creates, edits or deletes one
 # beyond the agent-to-agent keys below, tools.fs.workspaceOnly of an agent whose
-# tools file ships it (Kit, issue 1096; Ledger), each tools.deny entry a tools
-# file ships that the live entry lacks (added, never removed, and never on the
-# reader's cap: every agent but Kit and the reader denies
-# google-workspace__manage_event, which the reader's allow list does not grant;
-# scripts/calendar-deny-canary/run.sh proves both) and tools.exec of an agent with
+# tools file ships it (every agent but the reader; Kit since issue 1096), each
+# tools.deny entry a tools file ships that the live entry lacks (added, never
+# removed, and never on the reader's cap: every agent but Kit and the reader
+# denies google-workspace__manage_event, which the reader's allow list does not
+# grant, scripts/calendar-deny-canary/run.sh proves both; career and learnclaw
+# also deny google-workspace__send_gmail_message) and tools.exec of an agent with
 # exec_grants (Kit, Ledger, learnclaw), which it sets only after the grants. Creating an agent is an operator step
 # (`openclaw config patch` with its tools file, docs/runbook.md "Agent
 # declarations check"); retiring one is `openclaw agents delete <id>`.
@@ -34,8 +35,10 @@
 #              entry, as one `openclaw config patch`. Every key it ships under
 #              agents.entries.<id> is compared with live (lists in any order),
 #              except name and description; a file that ships tools.allow (a
-#              tool cap) also requires tools.profile unset. Each one ships
-#              tools.agentToAgent.send: whom the agent may message.
+#              tool cap) also requires tools.profile unset, and a file that
+#              ships none must ship tools.fs.workspaceOnly true, or the manifest
+#              is bad (exit 2). Each one ships tools.agentToAgent.send: whom the
+#              agent may message.
 #   contract   files under defaults/agents/<id>/workspace the repo owns: written
 #              over the live workspace (0644) on every apply. Only agents whose
 #              persona changes through this repo; the shared persona blocks

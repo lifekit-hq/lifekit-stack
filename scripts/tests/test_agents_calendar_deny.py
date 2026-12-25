@@ -53,7 +53,8 @@ def test_a_live_entry_without_the_deny_is_drift_and_apply_adds_it(tmp_path, agen
     box.edit(lambda c: c["agents"]["entries"][agent]["tools"].pop("deny"))
     r = box.run("--check")
     assert r.returncode == 1
-    assert f'tools.deny=null, shipped ["{WRITER}"]' in line(r.stdout, agent)
+    want = json.dumps(deny(shipped(agent)))
+    assert f"tools.deny=null, shipped {want}" in line(r.stdout, agent)
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
     assert {n: WRITER in d for n, d in live_deny(box).items()} == {
@@ -70,5 +71,5 @@ def test_a_deny_live_holds_beyond_the_shipped_ones_stays_and_is_drift(tmp_path):
         lambda c: c["agents"]["entries"]["career"]["tools"].update(deny=["browser"])
     )
     assert box.run("apply").returncode == 1
-    assert live_deny(box)["career"] == ["browser", WRITER]
+    assert live_deny(box)["career"] == ["browser", *deny(shipped("career"))]
     assert "tools.deny=" in line(box.run("--check").stdout, "career")

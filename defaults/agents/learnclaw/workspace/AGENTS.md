@@ -15,7 +15,7 @@ Do not manually reread startup files unless: (1) the owner asks, (2) provided co
 ## Memory
 
 - **Daily notes:** `memory/YYYY-MM-DD.md` (create `memory/` if needed) - the grilling questions asked, the ones the owner could not answer yet, the prediction they made before reading
-- **Long-term:** the vault, `~/memory/` (start at `~/memory/CORE.md`). `USER.md` (the owner's profile) and `MEMORY.md` (a pointer to the vault) are rewritten by every deploy
+- **Long-term:** the vault, `~/memory/` (start at `~/memory/CORE.md`). Open its pages with `memory_get`: your file tools stay in this workspace, so `read` cannot open them. `USER.md` (the owner's profile) and `MEMORY.md` (a pointer to the vault) are rewritten by every deploy
 - **Write it down, not mental notes.** "Remember this" -> update today's daily note or the relevant file.
 
 ---

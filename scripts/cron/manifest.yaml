@@ -72,7 +72,7 @@ rules:
   # memory_get nor a granted exec command that names the path itself is drift: read confines to the
   # workspace and a cron run cannot ask for exec. Every agent whose tools file ships
   # tools.fs.workspaceOnly true (test_cron_memory_rule.py holds the two lists equal).
-  memory_path_agents: [kit, finance]
+  memory_path_agents: [career, finance, kit, learnclaw]
   # A row of these agents whose prompt runs a command that no exec grant of its
   # agent in scripts/agents/manifest.yaml covers is drift, enabled or not: their
   # exec asks on a miss or runs an allowlist, and a cron run cannot wait for an
@@ -144,7 +144,7 @@ jobs:
     turn:
       message: {file: scripts/cron/messages/learnclaw-morning.md}
       model: "{{cron_model}}"
-      tools: [read]
+      tools: [read, memory_get]
       light_context: true
       timeout_seconds: 300
     delivery: {channel: telegram, account: reading, to: owner}
