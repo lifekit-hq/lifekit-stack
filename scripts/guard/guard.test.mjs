@@ -265,11 +265,13 @@ function withUserConfig(run) {
       'echo "pnpm_config_userconfig=${pnpm_config_userconfig-unset} PNPM_CONFIG_USERCONFIG=${PNPM_CONFIG_USERCONFIG-unset} npm_config_userconfig=${npm_config_userconfig-unset} NPM_CONFIG_USERCONFIG=${NPM_CONFIG_USERCONFIG-unset}"\n' +
       '[ -z "${pnpm_config_userconfig:-}" ] || cat "$pnpm_config_userconfig"\n', { mode: 0o755 });
     symlinkSync(npmShim, join(dir, 'pnpm'));
+    symlinkSync(npmShim, join(dir, 'pnpx'));
     writeFileSync(join(dir, '.npmrc'), USER_NPMRC);
     return run({ PATH: `${dir}:/usr/bin:/bin`, HOME: dir }, dir);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const pointedAt = (stdout) => stdout.split('\n')[0].match(/^upper=(\S+) lower=(\S+)$/)?.slice(1);
+const pnpxShim = (env, dir, ...args) => spawnSync('sh', [join(dir, 'pnpx'), ...args], { encoding: 'utf8', env });
 const pnpmShim = (env, dir, ...args) => spawnSync('sh', [join(dir, 'pnpm'), ...args], { encoding: 'utf8', env });
 const userConfigVars = (line) => Object.fromEntries(line.split(' ').map((kv) => kv.split('=')));
 
@@ -318,6 +320,23 @@ test('npm shim: as pnpm inside a task, corepack\'s pnpm reads the user config wi
   assert.deepEqual(userConfigVars(vars), { pnpm_config_userconfig: copy, PNPM_CONFIG_USERCONFIG: copy, npm_config_userconfig: copy, NPM_CONFIG_USERCONFIG: copy });
   assert.equal(rest.join('\n'), 'prefix=~/.local\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n');
   assert.match(r.stderr, /^pnpm: inside an Infinitary task pnpm reads the user config without its credentials,/);
+}));
+
+// Intent: the standalone pnpm's pnpx (`pnpm dlx`) reads the same user config as pnpm, so the shim installed
+// as ~/.local/bin/pnpx keeps the token out of it inside a task and runs corepack's `pnpm dlx` otherwise.
+test('npm shim: as pnpx inside a task, corepack\'s pnpm dlx reads the user config without its literal token', onLinux, () => withUserConfig((env, dir) => {
+  const r = pnpxShim({ ...env, INFINITARY_AXI_KEY: AXI_KEY }, dir, 'cowsay', 'hi');
+  const [words, , ...kept] = r.stdout.trimEnd().split('\n');
+  assert.equal(words, 'corepack pnpm dlx cowsay hi token=unset');
+  assert.deepEqual(kept, ['prefix=~/.local', '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}']);
+  assert.match(r.stderr, /^pnpm: inside an Infinitary task pnpm reads/);
+}));
+test('npm shim: as pnpx the captain\'s own run reads the user config as it is and never asks gh', {
+  skip: onLinux.skip || ((process.env.CLAUDE_CODE_ENTRYPOINT === 'infinitary' || process.env.INFINITARY_AXI_KEY) &&
+    'every process inside an Infinitary task descends from its markers; CI and a terminal run this case'),
+}, () => withUserConfig((env, dir) => {
+  const r = pnpxShim(env, dir, 'cowsay');
+  assert.equal(r.stdout, 'corepack pnpm dlx cowsay token=unset\npnpm_config_userconfig=unset PNPM_CONFIG_USERCONFIG=unset npm_config_userconfig=unset NPM_CONFIG_USERCONFIG=unset\n', r.stderr);
 }));
 
 // pnpm 12.9.1 takes pnpm_config_userconfig over npm_config_userconfig (tried on its real binary), so the

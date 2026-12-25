@@ -1,5 +1,5 @@
 #!/bin/sh
-# npm-shim: installed as ~/.local/bin/npm, ~/.local/bin/npx and ~/.local/bin/pnpm in a PC's WSL home,
+# npm-shim: installed as ~/.local/bin/npm, npx, pnpm and pnpx in a PC's WSL home,
 # where the captain and the crew share one account. As npm or npx it runs the one PATH offers next with
 # the gh login's token as NODE_AUTH_TOKEN (which an .npmrc line such as
 # //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN} sends to GitHub Packages), but only for the
@@ -36,7 +36,9 @@ in_task() {
 # through npm; the PC's WSL home ran it as `corepack pnpm` from the file this one replaces, and has no
 # pnpm of its own beside node. Any other name, such as the checkout's npm-shim.sh, runs npm.
 prog=${0##*/}
-case $prog in npx) find=npx ;; pnpm) find=corepack ;; *) prog=npm find=npm ;; esac
+# pnpx is the standalone pnpm's own `pnpm dlx`; as pnpx the shim runs `corepack pnpm dlx` and is pnpm in every other way.
+dlx=
+case $prog in npx) find=npx ;; pnpm) find=corepack ;; pnpx) prog=pnpm dlx=yes find=corepack ;; *) prog=npm find=npm ;; esac
 self=$(readlink -f -- "$0")
 is_real() { [ -f "$1" ] && [ -x "$1" ] && [ "$(readlink -f -- "$1")" != "$self" ]; }
 # A PATH directory offers its own npm (or npx, or corepack), or else the one installed beside the target
@@ -119,5 +121,7 @@ if in_task; then
 elif [ "$prog" != pnpm ] && [ -z "${NODE_AUTH_TOKEN:-}" ] && token=$(gh auth token 2>/dev/null) && [ -n "$token" ]; then
   NODE_AUTH_TOKEN=$token; export NODE_AUTH_TOKEN
 fi
-[ "$prog" != pnpm ] || set -- pnpm "$@"
+if [ "$prog" = pnpm ]; then
+  if [ -n "$dlx" ]; then set -- pnpm dlx "$@"; else set -- pnpm "$@"; fi
+fi
 exec "$real" "$@"
