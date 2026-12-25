@@ -7,7 +7,7 @@ Intent: on a busy box the Infinitary app kept running while its local door stopp
 answering for over 11 hours (2026-12-24); every hand-off spooled and nothing paged
 until intake-spool-stuck, 6 hours in. The door's answer time is now a gauge, and
 a run of unanswered reads is dated from its first read, which the
-app-door-unanswered rule (test_alert_rules.py) pages on after 10 minutes.
+app-door-unanswered rule (test_app_door_alert.py) pages on after 10 minutes.
 """
 
 from __future__ import annotations
