@@ -6699,8 +6699,9 @@ and units are on the VPS, not on the PC.
 
 **WSL on the PC (the captain's own logins).** The WSL Ubuntu on a PC can hold the captain's
 `gh` login, Git Credential Manager, an npm user config with a token, and a `~/.local/bin/npm`
-shim that exports `gh auth token` as `NODE_AUTH_TOKEN` whenever it is unset (it sent that token
-to the GitHub Packages registry in one crew run). The hook asks for every `wsl.exe` call
+shim that exports `gh auth token` as `NODE_AUTH_TOKEN` (an earlier shim did so whenever the variable
+was unset, and sent that token to the GitHub Packages registry in one crew run; the one from this repo
+does so only outside an Infinitary task, below). The hook asks for every `wsl.exe` call
 (`wsl`, with `-d`, `-u`, `--cd`, `-e`, `--` and the like) except two kinds: listing and version
 flags (`-l`, `--list`, `-v`, `--status`, `--version`, `--help`), and a call whose program is
 `crew-wsl`, in any folder, with every word of its command written out. A `crew-wsl` call still
@@ -6736,6 +6737,31 @@ reaches `crew-wsl`'s command through its standard input (a pipe, a redirect or a
 variable shared through `WSLENV`, or a file written in one call and read in WSL in the next is not
 read. WSL's git cannot read a crew worktree's `.git` (it names a Windows path), so
 git work stays on Windows.
+
+**A task that runs inside the PC's WSL.** The `wsl.exe` rule reads only calls made from Windows. A
+task Infinitary places in WSL itself calls `npm` directly, under the same account and logins, so the
+shim decides there: `scripts/guard/npm-shim.sh`, installed as `~/.local/bin/npm`, runs the next `npm`
+on PATH and sets `NODE_AUTH_TOKEN` from `gh auth token` only when the variable is unset and the call
+is not inside an Infinitary task; inside one it never asks `gh`. A task's processes carry
+`CLAUDE_CODE_ENTRYPOINT=infinitary` (every Claude client Infinitary starts passes it to its commands)
+or `INFINITARY_AXI_KEY` (every task shell). The shim reads its own variables and each parent
+process's starting environment, so a command that drops them (`env -i`, a build tool's strict
+environment) is still inside the task. There npm against GitHub Packages answers 401, and the shim
+prints one line saying why. The captain's yes is a token already set, which the shim passes through
+unchanged: the packages token Infinitary Secrets hands a run after the captain's Allow on its card,
+or a value the captain exports. A plain `wsl.exe` call from Windows, which the guard card asked the
+captain about, starts outside the task's process tree and gets the token as before. Install or update
+it inside WSL from a checkout; the first backup, `npm.~1~`, is the file it first replaced:
+
+```bash
+install -D --backup=numbered -m 0755 scripts/guard/npm-shim.sh ~/.local/bin/npm
+mv ~/.local/bin/npm.~1~ ~/.local/bin/npm          # undo: the shim as it was before the first install
+```
+
+Limits: it covers the `npm` command only. A crewmate can still run `gh auth token` or read
+`~/.config/gh/hosts.yml` itself, `gh` uses the captain's login for any call, an npm user config that
+holds a literal token sends it with no shim involved, and a process that drops the variables and
+also leaves the task's process tree (a new PID namespace, or `setsid` with `env -i`) gets the token.
 
 
 ## Identity provider (Logto)

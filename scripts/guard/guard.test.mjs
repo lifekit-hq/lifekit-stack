@@ -481,3 +481,52 @@ test('crew-wsl: --node picks a version, the command status passes through, no co
     assert.equal(spawnSync('sh', [crewWsl], { encoding: 'utf8', env }).status, 64);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+// Intent: a crew task that runs inside a PC's WSL itself never hands npm the captain's gh token unless the
+// captain said yes, fixed in the ~/.local/bin/npm shim that exports `gh auth token`, while the captain's own
+// npm runs keep the token. The stand-in npm prints what it was handed; the stand-in gh logs each call.
+const npmShim = fileURLToPath(new URL('./npm-shim.sh', import.meta.url));
+const onLinux = { skip: process.platform !== 'linux' && 'the shim reads /proc, which only Linux and WSL have' };
+const AXI_KEY = '/home/dev/.config/infinitary/axi/5d0c9e2b41a7f3e8.key';
+function withStandIns(run) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'npm-shim-'));
+  try {
+    writeFileSync(join(dir, 'npm'), '#!/bin/sh\necho "token=${NODE_AUTH_TOKEN-unset} args=$*"\nexit 7\n', { mode: 0o755 });
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho "$*" >> '${dir}/gh-calls'\necho gho_standin_token\n`, { mode: 0o755 });
+    const env = { PATH: `${dir}:/usr/bin:/bin`, HOME: dir };
+    return run(env, () => (existsSync(join(dir, 'gh-calls')) ? readFileSync(join(dir, 'gh-calls'), 'utf8') : ''));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const shim = (env, ...args) => spawnSync('sh', [npmShim, ...args], { encoding: 'utf8', env });
+
+test('npm shim: the captain\'s own run gets the gh token, its words and its exit status', {
+  skip: onLinux.skip || ((process.env.CLAUDE_CODE_ENTRYPOINT === 'infinitary' || process.env.INFINITARY_AXI_KEY) &&
+    'every process inside an Infinitary task descends from its markers; CI and a terminal run this case'),
+}, () => withStandIns((env, ghCalls) => {
+  const r = shim(env, 'ci', '--prefer-offline');
+  assert.equal(r.stdout, 'token=gho_standin_token args=ci --prefer-offline\n', r.stderr);
+  assert.equal(r.status, 7);
+  assert.equal(ghCalls(), 'auth token\n');
+}));
+
+for (const [name, value] of [['CLAUDE_CODE_ENTRYPOINT', 'infinitary'], ['INFINITARY_AXI_KEY', AXI_KEY]]) {
+  test(`npm shim: a task's command (${name}) gets no token and gh is never asked`, onLinux, () => withStandIns((env, ghCalls) => {
+    const r = shim({ ...env, [name]: value }, 'ci');
+    assert.equal(r.stdout, 'token=unset args=ci\n');
+    assert.equal(ghCalls(), '');
+    assert.match(r.stderr, /inside an Infinitary task NODE_AUTH_TOKEN stays unset/);
+  }));
+}
+
+test('npm shim: a task\'s command that dropped its variables (env -i) still gets no token', onLinux, () => withStandIns((env, ghCalls) => {
+  const r = spawnSync('sh', ['-c', `env -i PATH="$PATH" HOME="$HOME" sh '${npmShim}' ci`], { encoding: 'utf8', env: { ...env, INFINITARY_AXI_KEY: AXI_KEY } });
+  assert.equal(r.stdout, 'token=unset args=ci\n');
+  assert.equal(ghCalls(), '');
+}));
+
+test('npm shim: a token already set, such as one Secrets hands a run the captain allowed, passes through in a task', onLinux, () => withStandIns((env, ghCalls) => {
+  const r = shim({ ...env, INFINITARY_AXI_KEY: AXI_KEY, NODE_AUTH_TOKEN: 'ghp_from_secrets' }, 'ci');
+  assert.equal(r.stdout, 'token=ghp_from_secrets args=ci\n');
+  assert.equal(ghCalls(), '');
+  assert.equal(r.stderr, '');
+}));
