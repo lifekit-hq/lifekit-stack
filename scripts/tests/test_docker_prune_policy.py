@@ -428,7 +428,9 @@ def test_installed_copy_without_a_repository_copy_cannot_check_but_still_prunes(
     assert f"no repository copy at {missing}" in check.stderr
     assert "matches" not in check.stdout
     assert pruned.returncode == 0, pruned.stderr
-    assert "docker builder prune -f --max-used-space 25000000000" in host.log.read_text()
+    assert (
+        "docker builder prune -f --max-used-space 25000000000" in host.log.read_text()
+    )
 
 
 def test_install_run_from_the_installed_copy_writes_the_repository_copy(host):
