@@ -65,7 +65,7 @@ function dropHeredocs(src) {
 function split(src) {
   const cmds = []; let words = []; let cur = null; let q = null; let redir = false;
   const endWord = () => { if (cur !== null) { (redir ? words.redirs : words).push(cur); cur = null; redir = false; } };
-  const endCmd = () => { endWord(); if (words.length || words.redirs.length) cmds.push(words); words = []; words.redirs = []; };
+  const endCmd = () => { endWord(); redir = false; if (words.length || words.redirs.length) cmds.push(words); words = []; words.redirs = []; };
   words.redirs = [];
   src = dropHeredocs(src);
   for (let i = 0; i < src.length; i++) {
@@ -76,8 +76,9 @@ function split(src) {
     if (c === '\\' && i + 1 < src.length) { i++; if (src[i] !== '\n') cur = (cur ?? '') + src[i]; continue; }
     if (c === '$' && src[i + 1] === '{') { const end = src.indexOf('}', i); if (end > 0) { cur = (cur ?? '') + src.slice(i, end + 1); i = end; continue; } }
     if (c === '$' && src[i + 1] === '(') { endCmd(); i++; continue; }
-    if ((c === '>' || c === '<') && src[i + 1] === '&') { i++; while (/[\d-]/.test(src[i + 1] ?? '')) i++; cur = null; continue; }
-    if (c === '&' && (src[i + 1] === '>' || src[i - 1] === '>')) continue;
+    if ((c === '>' || c === '<') && src[i + 1] === '(') { endCmd(); continue; }
+    if ((c === '>' || c === '<') && src[i + 1] === '&') { if (/^\d*$/.test(cur ?? '')) cur = null; else endWord(); i++; while (/[\d-]/.test(src[i + 1] ?? '')) i++; continue; }
+    if (c === '&' && src[i + 1] === '>') continue;
     if (c === '<' || c === '>') { if (/^\d+$/.test(cur ?? '')) cur = null; endWord(); redir = true; continue; }
     if (';&|\n()`'.includes(c)) { endCmd(); continue; }
     if (' \t'.includes(c)) { endWord(); continue; }
