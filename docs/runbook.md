@@ -6077,7 +6077,7 @@ it is meant for the fresh box `bootstrap-vps.sh` sets up.
 
 ## Guard hook (production and secret files)
 
-`scripts/guard/lifekit-guard.mjs` is a Claude Code `PreToolUse` hook. Before a crewmate
+`scripts/guard/lifekit-guard.mjs` (with `lifekit-guard-shell.mjs` and `lifekit-guard-judge.mjs` beside it, each under the 1,000-line cap) is a Claude Code `PreToolUse` hook. Before a crewmate
 deletes production data, changes the host outside a deploy or reads a secret file, it
 answers `ask`, so Infinitary raises a consent card for that exact call. It never answers
 `deny` or exits 2. A read-only command prints nothing and runs with no card.
@@ -6158,6 +6158,45 @@ its first word after them, and `bash -c -e 'sudo reboot'`, `sh -c -- 'docker vol
 `bash -c -o pipefail 'sudo reboot'` ask as `bash -c 'sudo reboot'` does. The
 lists are the `POLICY` object at the top of the script.
 
+**The crew's own work runs with no card.** Three kinds of call that the lists above would hold are
+the crew's own throwaway work, and the hook lets them through (`holds-dec17-24.json` in
+`scripts/guard` has the 75 holds of one week they were drawn from, 44 of them false):
+
+- *A container the task started.* `docker stop|restart|kill|rm` of a name or id that the same
+  command created (`--name x`, `cid=$(docker run ...)`, until the variable is set again), that the
+  local daemon has no record of, or that has no restart policy and is no compose service. Every
+  production container runs under compose with a restart policy. A compose service counts only when its
+  project folder is in the task's temp folder, its files are readable, and the project name (`-p`,
+  `COMPOSE_PROJECT_NAME` in the line or `.env`, the file's `name:`, then the folder name, each cleaned
+  the way compose cleans it) is not one a production container runs under. `COMPOSE_FILE`, `--env-file`
+  and a name holding `$` are unknown and ask. `up`, `create` and `run` of such a project also ask unless
+  `docker compose config --format json` (read only, every profile on, given the compose and `.env` text the
+  hook judged and a stand-in path for each variable set from a value it could not read) shows every bind source, device
+  and secret or config file inside the task's folders, no existing volume (external, named other than
+  compose names it, or with a driver), no `volumes_from`, no build whose context, extra context or
+  Dockerfile is outside them or forwards ssh, and a project name no production container runs under.
+  An error from compose is unknown. A file with `env_file`, `include`, `extends`, flow style, a quoted
+  key, an anchor or a block scalar asks before compose is called. A list
+  fed to `xargs` is judged by what it holds: the hook runs the `docker ps` again and passes the lines
+  through the stages (the real `grep` with no file or folder option, `awk '{print $N}'`, `sort` and
+  `uniq` with no option, `head` and `tail` with only a line count; any other stage asks), and every word
+  left must be a container of the task's own. The daemon is asked only for the local `docker`;
+  a remote one (`-H`, `--context`, `DOCKER_HOST` or `DOCKER_CONTEXT` in the line, exported, or before
+  a `bash -c`) and `podman` follow the production rules. A detached `docker run` and `docker create`
+  print the id a variable then holds; an attached run prints text and does not count. A daemon that does not answer reads as "not known" and asks. Containers of another task that
+  were started the same way are not told apart from the calling task's own.
+- *An edit inside the task's own folders.* A Python or Node script that starts no process, evaluates
+  no code and names no path outside the task's working copy, its temp folder and `/tmp`, run from one of
+  those folders and printing only to the terminal, is not read for commands: the new text of a
+  README or a test is text it writes. A `sops` call whose key sources are all under the task's folders
+  (`HOME` always, and `XDG_CONFIG_HOME` and `SOPS_AGE_KEY_FILE` when set; assignments before a `bash -c` count, but nothing set before `sudo` does, and a `sops` under `sudo` always asks; `SOPS_AGE_KEY_CMD` and the SSH key variables never do) decodes a throwaway file. A command that
+  writes a stand-in into a folder of the task, makes it executable and puts that folder first on
+  `PATH` runs the stand-in, unless `sudo`, `env` or another wrapper sits before the name; `sudo` also hides a `PATH`, `HOME` or `COMPOSE_*` set before it from the script or command it runs. `export`, `declare` and
+  `readonly` only name a path. `HOME=` and other plain variables set in the command line are read when a
+  later word uses them.
+- *A grep or a help read.* The pattern of `grep`, `egrep`, `fgrep` and `rg` is text, not a file
+  (`-f` still names one). `--help` on `tailscale`, `systemctl` and the docker verbs reads help.
+
 The words a script gets as its own arguments are read as well. A shell's `-c` script gets the
 words after it as `$0`, `$1`, ... (and `-s` the words after its options as `$1`, ...): the hook puts them
 in place of the script's positional parameters and reads the result as if typed, so
@@ -6195,16 +6234,16 @@ compiled binary to install and keep current on two computers, one of them behind
 fleet-policy's own P2 hook (`~/.claude/settings.json`, `fleet-policy hook p2`) covered most of
 this scope until this stack retired it, so it was the first thing to reuse; it was not reused
 because it was a 9,000-line Python tool in another project that the plan retired, and it ran
-only under the first mate's own home. The script is one dependency-free file in this repo that does all three.
+only under the first mate's own home. The script is three dependency-free files in this repo that do all three.
 
 **Install on lifekit-vps** (as the `denys` account, from a checkout of this repo):
 
 ```bash
 node scripts/guard/install.mjs --check   # reports; exit 1 when something is missing or executable
-node scripts/guard/install.mjs           # copies the hook (mode 0644), adds one PreToolUse entry
+node scripts/guard/install.mjs           # copies the hook's three files (mode 0644), adds one PreToolUse entry
 ```
 
-The installer reads `~/.claude/settings.json`, adds the entry only when absent, keeps every
+The installer reads `~/.claude/settings.json`, adds the entry only when absent (it turns the single-file entry of an earlier install into the three-file one in place, not a second entry), keeps every
 other key, and writes a `.bak-lifekit-guard` copy first. Read-merge-write keeps edits made
 before it runs; an edit made by another tool between its read and its write is lost, and the
 backup is how to recover it. Another tool that rewrites the file must keep the
@@ -6217,10 +6256,10 @@ the captain turns it on: Settings, General, Hooks, Turn on for the `lifekit-guar
 it on keeps a copy, which then runs; re-run the installer after a change to the hook and
 turn it on again.
 
-**Remove it.** Delete the `PreToolUse` group whose command is
+**Remove it.** Delete the `PreToolUse` group whose command starts
 `node ~/.claude/hooks/lifekit-guard.mjs` from `~/.claude/settings.json` (the
-`.bak-lifekit-guard` copy holds the file as it was before the install), delete
-`~/.claude/hooks/lifekit-guard.mjs`, and turn the row off in Settings, General, Hooks.
+`.bak-lifekit-guard` copy holds the file as it was before the install), delete the three
+`~/.claude/hooks/lifekit-guard*.mjs` files, and turn the row off in Settings, General, Hooks.
 
 **When the hook itself breaks** (an exception, unreadable input) it lets the call run and exits
 1 with `lifekit-guard: NOT GUARDING this call: ...`, which the crewmate reads. Fix the hook
@@ -6228,8 +6267,12 @@ when that line shows.
 
 **The PC.** Infinitary runs a hook on the computer that runs the crewmate, through
 `cmd.exe` on Windows, and a hook that cannot start stops every call there. The command is
-`node ~/.claude/hooks/lifekit-guard.mjs`: node is the only program it needs, the file
-names no shell syntax and reads home from `os.homedir()`. Infinitary has no per-computer
+`node ~/.claude/hooks/lifekit-guard.mjs ~/.claude/hooks/lifekit-guard-shell.mjs ~/.claude/hooks/lifekit-guard-judge.mjs`:
+node is the only program it needs, the files name no shell syntax and read home from `os.homedir()`.
+Infinitary keeps a copy of each file the command names, each in a folder of its own, and puts those
+paths in the command, so the hook finds its two modules by name among its arguments, not by a
+relative import. A module missing from the command or failing to load makes the hook answer ask on every
+call, naming the module, rather than letting calls pass. Infinitary has no per-computer
 switch: one Turn on in Settings, General, Hooks carries the hook to every computer that runs
 crew work, so check `where node` on the PC before anyone turns it on at all.
 The `~` in the command never reaches `cmd.exe`: Infinitary runs the kept copy's absolute path
