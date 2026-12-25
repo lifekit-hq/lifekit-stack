@@ -27,7 +27,8 @@ version: 2
 updates:
   # Agent CLIs (claude-code, clawhub, summarize) baked into the gateway image
   # (lifekit-stack#146) via compose/openclaw-gateway/package.json. Dependabot
-  # opens the bump PR, a human merges it, CI ships it.
+  # opens the bump PR; a person merges it until the auto-merge drill runs
+  # (AGENTS.md Gotchas), then a patch or minor merges itself once green.
   #
   # open-pull-requests-limit: one slot per pinned package in package.json, so a
   # held bump for one CLI (e.g. clawhub) never blocks the bump of another (the
@@ -46,8 +47,8 @@ updates:
       prefix: "chore(openclaw)"
     open-pull-requests-limit: 3
 
-  # GitHub Actions: the shared workflows are pinned to a major tag, and Dependabot proposes the
-  # next one here. Same 7-day cooldown as the npm ecosystem above.
+  # GitHub Actions: the shared workflows are pinned to a major tag (the caller pins @v8). A new
+  # major is labelled `major` and a person merges it. The same 7-day cooldown as the npm ecosystem above applies.
   - package-ecosystem: github-actions
     directory: /
     schedule:
