@@ -4,7 +4,7 @@
 // 31 real, 44 false) and the plain forms each rule is written for.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, rmSync, mkdtempSync, mkdirSync, writeFileSync, statSync, chmodSync, copyFileSync } from 'node:fs';
+import { readFileSync, existsSync, rmSync, mkdtempSync, mkdirSync, writeFileSync, statSync, chmodSync, copyFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -249,3 +249,29 @@ test('npm shim: a token already set, such as one Secrets hands a run the captain
   assert.equal(ghCalls(), '');
   assert.equal(r.stderr, '');
 }));
+
+// Intent: installing the shim keeps the npm the PC already ran. Its WSL home links node and npx into an
+// nvm version beside the shim, and the npm next on PATH is the system node's, another version.
+test('npm shim: a PATH directory whose node links into another install runs the npm installed beside that node', onLinux, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'npm-shim-'));
+  try {
+    const standIn = (file, name) => writeFileSync(join(dir, file), `#!/bin/sh\necho "${name} $*"\n`, { mode: 0o755 });
+    for (const sub of ['home-bin', 'nvm/bin', 'system']) mkdirSync(join(dir, sub), { recursive: true });
+    standIn('nvm/bin/node', 'nvm-node');
+    standIn('nvm/bin/npm', 'nvm-npm');
+    standIn('system/npm', 'system-npm');
+    copyFileSync(npmShim, join(dir, 'home-bin/npm'));
+    chmodSync(join(dir, 'home-bin/npm'), 0o755);
+    symlinkSync(join(dir, 'nvm/bin/node'), join(dir, 'home-bin/node'));
+    const env = { PATH: `${join(dir, 'home-bin')}:${join(dir, 'system')}:/usr/bin:/bin`, HOME: dir, NODE_AUTH_TOKEN: 'preset' };
+    // A shim that ran itself would exec in a loop; the timeout turns that into a failure.
+    const run = () => spawnSync(join(dir, 'home-bin/npm'), ['--version'], { encoding: 'utf8', env, timeout: 10_000 });
+    let r = run();
+    assert.equal(r.stdout, 'nvm-npm --version\n', r.stderr);
+    // A node that is a file of its own has this shim beside it as npm, so the search goes on down PATH.
+    rmSync(join(dir, 'home-bin/node'));
+    standIn('home-bin/node', 'home-node');
+    r = run();
+    assert.equal(r.stdout, 'system-npm --version\n', r.stderr);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

@@ -1,6 +1,6 @@
 #!/bin/sh
 # npm-shim: installed as ~/.local/bin/npm in a PC's WSL home, where the captain and the crew share one
-# account. It runs the next npm on PATH with the gh login's token as NODE_AUTH_TOKEN (which an .npmrc
+# account. It runs the npm PATH offers next with the gh login's token as NODE_AUTH_TOKEN (which an .npmrc
 # line such as //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN} sends to GitHub Packages), but only
 # for the captain's own runs. Inside an Infinitary task it leaves the variable unset and never asks gh,
 # so a registry that needs a token answers 401; a token already set, such as one Infinitary Secrets
@@ -31,14 +31,21 @@ in_task() {
 }
 
 self=$(readlink -f -- "$0")
+is_npm() { [ -f "$1" ] && [ -x "$1" ] && [ "$(readlink -f -- "$1")" != "$self" ]; }
+# A PATH directory offers its own npm, or else the npm installed beside the target of its node. npm
+# runs on the first node on PATH (its launcher is `env node`), so a home bin that holds this file as
+# npm and links node into an nvm version keeps that version's npm; a plain search would run the
+# system npm on the nvm node.
 real=
 IFS=:
 set -f
 for dir in $PATH; do
-  if [ -z "$dir" ] || [ ! -f "$dir/npm" ] || [ ! -x "$dir/npm" ]; then continue; fi
-  [ "$(readlink -f -- "$dir/npm")" = "$self" ] && continue
-  real=$dir/npm
-  break
+  [ -n "$dir" ] || continue
+  if is_npm "$dir/npm"; then real=$dir/npm; break; fi
+  if [ -x "$dir/node" ]; then
+    node=$(readlink -f -- "$dir/node")
+    if is_npm "${node%/*}/npm"; then real=${node%/*}/npm; break; fi
+  fi
 done
 set +f
 unset IFS

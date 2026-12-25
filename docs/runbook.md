@@ -6618,8 +6618,10 @@ Windows path), so git work stays on Windows.
 task Infinitary places in WSL itself calls `npm` directly, under the same account and logins, so the
 shim decides there: `scripts/guard/npm-shim.sh`, installed as `~/.local/bin/npm`, runs the next `npm`
 on PATH and sets `NODE_AUTH_TOKEN` from `gh auth token` only when the variable is unset and the call
-is not inside an Infinitary task; inside one it never asks `gh`. A task's processes carry
-`CLAUDE_CODE_ENTRYPOINT=infinitary` (every Claude client Infinitary starts passes it to its commands)
+is not inside an Infinitary task; inside one it never asks `gh`. A PATH directory whose `node` links
+into another install offers that install's `npm`, so a `~/.local/bin` that links `node` and `npx` into
+an nvm version keeps that version's npm rather than the system one later on PATH. A task's processes
+carry `CLAUDE_CODE_ENTRYPOINT=infinitary` (every Claude client Infinitary starts passes it to its commands)
 or `INFINITARY_AXI_KEY` (every task shell). The shim reads its own variables and each parent
 process's starting environment, so a command that drops them (`env -i`, a build tool's strict
 environment) is still inside the task. There npm against GitHub Packages answers 401, and the shim
