@@ -828,19 +828,10 @@ if [[ "${DOCKER_PRUNE_STATUS}" != 0 ]]; then
   printf '\033[1;31m✗ docker prune timer: the box has not converged on the repository policy (installed copy, units, enabled timer); apply it with the root step in docs/runbook.md "Scheduled Docker image and build-cache prune"\033[0m\n' >&2
 fi
 
-# ─── Crew container limits: host fact the repo owns, report-only ─────────────
-#
-# scripts/crew-limits/install-crew-limits.sh installs the service that holds
-# every container no deployed project owns below the services (CPU weight 20,
-# 4 processors, 3 GiB, 1 GiB swap). The deploy has no sudo, so it only reports
-# whether the installed copy and unit match, the service runs, and no running
-# crew container exceeds the limits. Same shape as the prune timer above.
+# ─── Crew container limits (scripts/crew-limits): host fact the repo owns, report-only
+# The deploy has no sudo; it reports whether the limiter's copy, unit, service and crew containers match.
 say "crew container limits (host fact, report-only)"
-CREW_LIMITS_STATUS=0
-bash "${REPO_DIR}/scripts/crew-limits/install-crew-limits.sh" --check || CREW_LIMITS_STATUS=$?
-if [[ "${CREW_LIMITS_STATUS}" != 0 ]]; then
-  printf '\033[1;31m✗ crew container limits: the box has not converged on the repository limiter (installed copy, unit, running service, containers within the limits); apply it with the root step in docs/runbook.md "Crew container limits"\033[0m\n' >&2
-fi
+bash "${REPO_DIR}/scripts/crew-limits/install-crew-limits.sh" --check || printf '\033[1;31m✗ crew container limits: the box has not converged on the repository limiter (installed copy, unit, running service, containers within the limits); apply it with the root step in docs/runbook.md "Crew container limits"\033[0m\n' >&2
 
 # ─── Memory-vault sync: host fact the repo owns, report-only ────────────────
 #
