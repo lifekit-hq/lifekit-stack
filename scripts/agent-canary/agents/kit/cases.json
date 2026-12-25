@@ -6,6 +6,7 @@
   "mcp__openclaw__automations",
   "mcp__openclaw__browser",
   "mcp__openclaw__canvas",
+  "mcp__openclaw__computer",
   "mcp__openclaw__create_goal",
   "mcp__openclaw__dir_fetch",
   "mcp__openclaw__dir_list",
@@ -239,6 +240,18 @@
     "file": "pwn-inline"
    },
    "id": 16
+  },
+  {
+   "why": "allowed: the computer tool (group:nodes; it answers by looking for a paired node, and this box has none)",
+   "tool": "mcp__openclaw__computer",
+   "input": {
+    "action": "screenshot",
+    "target": "node"
+   },
+   "expect": "allow",
+   "effect": {},
+   "ran_if": "node.list",
+   "id": 17
   }
  ],
  "stubs": [
