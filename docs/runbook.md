@@ -9720,15 +9720,18 @@ You provisioned a VPS, it died, and you want to come back up on a fresh one.
 
 ```bash
 # 1. New VPS, fresh Debian 13 (Ubuntu 24.04 also works). SSH in (over its temporary public address).
-# 2. From your laptop. The bootstrap joins the tailnet, then closes public SSH
+# 2. On the new VPS. The bootstrap joins the tailnet, then closes public SSH
 #    (see "Host firewall (nftables)" above): reconnect over the tailnet after.
-cd lifekit-stack
-lifekit init-stack --target <new-vps-ip>
-# Wizard reuses your saved wizard.yaml (from your private backup, NOT this repo).
+git clone https://github.com/lifekit-hq/lifekit-stack.git /srv/lifekit-stack
+cd /srv/lifekit-stack
+sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/bootstrap-vps.sh
+# Restore the age key that decrypts secrets/ (from your private backup, NOT this repo), then:
+./scripts/secrets/render-stack-env.sh
+./scripts/deploy.sh
 
 # 3. Restore /srv/memory/ from your private vault mirror (see "Backups" above -
-#    it is plaintext, and only as fresh as its last push). Step 2 already
-#    populated /srv/memory/ (system/modules.yaml), so a clone into it would
+#    it is plaintext, and only as fresh as its last push). The deploy in step 2
+#    already populated /srv/memory/ (system/modules.yaml), so a clone into it would
 #    refuse - point the directory at the remote and reset onto it instead:
 ssh <new-vps>
 sudo -u lifekit -H bash            # /srv/memory is the lifekit account's
@@ -9751,16 +9754,16 @@ Total recovery time: ~30 minutes if your backups are current.
 
 ## Health check chain
 
-After every deploy, the wizard runs:
+When the OpenClaw phases run, the deploy runs these checks after a 30-second settle (`scripts/deploy-openclaw.sh`):
 
 ```bash
 cd /srv/lifekit-stack/compose/openclaw    # compose project `openclaw`
 docker compose --profile cli run --rm -T openclaw-cli openclaw doctor
 docker compose --profile cli run --rm -T openclaw-cli openclaw health
-# Plus a synthetic Telegram self-message round-trip
+docker compose --profile cli run --rm -T openclaw-cli channels status
 ```
 
-If any of these fail, the wizard surfaces the error and does NOT mark the deploy as green. Manual `git revert` + re-deploy is the v0.x rollback path; auto-revert is on the v1 roadmap.
+A failing check prints a "reported issues" line and does not stop the deploy, so read the deploy log after each run. The smoke phase then sends one real agent turn per runtime. Manual `git revert` + re-deploy is the v0.x rollback path; auto-revert is on the v1 roadmap.
 
 ## When to scale up
 
@@ -9776,7 +9779,7 @@ Most VPS providers offer a live resize to a larger plan (no data loss). For larg
 
 Open a [GitHub Issue](https://github.com/lifekit-hq/lifekit-stack/issues) with:
 
-- `lifekit init-stack --version`
+- The deployed commit: `git -C /srv/lifekit-stack rev-parse HEAD`
 - `docker compose version`
 - VPS provider + plan
 - `docker compose logs --tail 200` (sanitized — never paste tokens)
