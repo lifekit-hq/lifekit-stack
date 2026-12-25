@@ -21,7 +21,8 @@
 #                   no_output_timeout_seconds, output_max_bytes}
 #   turn            a model turn: {message, model, tools, light_context,
 #                   timeout_seconds}, or for a row whose prompt is the owner's,
-#                   message_block (a marked block apply adds or replaces),
+#                   message_block (a marked block apply adds or replaces, or
+#                   a list of them, a new one appended in list order),
 #                   message_patch (texts the prompt must carry, and the edits
 #                   that put them there; an edit names its `old` text, or
 #                   with `line` a prefix that takes that whole line) and
@@ -92,6 +93,31 @@ jobs:
       tools: [read]
       light_context: true
       timeout_seconds: 900
+    delivery: {channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
+  # The owner's evening journal prompt (docs/runbook.md, "Kit's lens routines").
+  # The repo owns only when it runs and where its words come from: the lens
+  # page's Evening journal section in the vault, which the owner edits with no
+  # deploy. The answer is kept by the lens-replies skill.
+  - name: evening-journal
+    agent: kit
+    enabled: true
+    display_name: Evening journal prompt
+    description: >-
+      21:30 daily: the owner's journal prompt, worded by the Evening journal
+      section of the vault page concepts/gavin-cook-lens.md (read with
+      memory_get); the answer is kept under "## Journal" in Kit's daily note
+      by the lens-replies skill. Declared by scripts/cron/manifest.yaml
+      (source: lifekit-stack).
+    schedule: {cron: "30 21 * * *", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/evening-journal.md}
+      model: "{{cron_model}}"
+      tools: [memory_get]
+      light_context: true
+      timeout_seconds: 120
     delivery: {channel: telegram, account: default, to: owner}
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
@@ -231,9 +257,11 @@ jobs:
       model: "{{cron_model}}"
 
   # The owner's prompt: the repo owns its first step, the gym sessions done and
-  # the food averages against the health page's declared targets, and one marked
-  # block: the line of standing intents that end within 7 days, read by
-  # scripts/standing-intents/ending.py (deploy installs it).
+  # the food averages against the health page's declared targets, and two marked
+  # blocks: the line of standing intents that end within 7 days, read by
+  # scripts/standing-intents/ending.py (deploy installs it), and the lens hook,
+  # whose words are the vault lens page's Sunday review section
+  # (docs/runbook.md, "Kit's lens routines").
   - name: sunday-review
     create: false
     turn:
@@ -248,9 +276,12 @@ jobs:
           - replace:
               - {line: "1. Gym and food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
       message_block:
-        start: <<STANDING-INTENTS
-        end: STANDING-INTENTS>>
-        text: {file: scripts/cron/messages/sunday-review-intents-block.md}
+        - start: <<STANDING-INTENTS
+          end: STANDING-INTENTS>>
+          text: {file: scripts/cron/messages/sunday-review-intents-block.md}
+        - start: <<LENS
+          end: LENS>>
+          text: {file: scripts/cron/messages/sunday-review/lens-block.md}
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
@@ -285,10 +316,12 @@ jobs:
       tools_include: [exec]
 
   # The owner's prompt: the repo owns the gym step, the Google calendar and mail
-  # rule (the brief's only live source), the light context and one marked block,
-  # the watch list of standing intents (docs/runbook.md, "The watch list:
-  # standing intents in scheduled runs") with the exec tool it needs. The block
-  # goes in first and the fixes below run on its result. The Fleet step (line 6),
+  # rule (the brief's only live source), the light context and two marked
+  # blocks: the watch list of standing intents (docs/runbook.md, "The watch list:
+  # standing intents in scheduled runs") with the exec tool it needs, and the
+  # lens hook with memory_get, whose words are the vault lens page's Today brief
+  # section (docs/runbook.md, "Kit's lens routines"). The blocks go in first
+  # and the fixes below run on their result. The Fleet step (line 6),
   # its outcome and problems lines and its closing sentence were firstmate's
   # status page, retired with relay.sh status; a fix takes
   # them out and restores the NO_REPLY sentence. A fix is applied only when
@@ -300,10 +333,13 @@ jobs:
       model: "{{cron_model}}"
       light_context: true
       message_block:
-        start: <<WATCH-LIST
-        end: WATCH-LIST>>
-        text: {file: scripts/cron/messages/today-brief/watch-block.md}
-      tools_include: [exec]
+        - start: <<WATCH-LIST
+          end: WATCH-LIST>>
+          text: {file: scripts/cron/messages/today-brief/watch-block.md}
+        - start: <<LENS
+          end: LENS>>
+          text: {file: scripts/cron/messages/today-brief/lens-block.md}
+      tools_include: [exec, memory_get]
       message_patch:
         require:
           - &google "{{file:scripts/cron/messages/today-brief/google-rule.md}}"

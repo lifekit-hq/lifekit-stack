@@ -18,6 +18,18 @@ Holds read only, no web_fetch (issue 1094): opens no link and makes no network c
 | vault | `/srv/openclaw/config/agents/kit/workspace/vault-pages/career.md` | md |
 | vault | `/srv/openclaw/config/agents/kit/workspace/vault-pages/goals.md` | md |
 
+## evening-journal
+
+Its words are the Evening journal section of the owner's lens page, read through
+memory_get; it runs nothing and sends nothing but its reply. The owner's answer reaches
+Kit's own chat, where the `lens-replies` skill keeps it in Kit's daily note.
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| vault | `/srv/memory/concepts/gavin-cook-lens.md` | md |
+
 ## learnclaw-morning
 
 ### Reads
@@ -130,7 +142,9 @@ Runs as: kit
 The repo owns the Google calendar and mail rule of the owner's prompt and takes out
 the retired Fleet step (`relay.sh status`, the fleet view) with its outcome and
 problems lines; the brief reads no fleet view. It also owns the watch list block,
-which reads every agent's standing intents through `watch.py`, read-only.
+which reads every agent's standing intents through `watch.py`, read-only, and the
+lens block, which reads the owner's lens page through memory_get and follows its
+Today brief section.
 
 ### Reads
 
@@ -138,6 +152,7 @@ which reads every agent's standing intents through `watch.py`, read-only.
 | --- | --- | --- |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json |
 | openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
+| vault | `/srv/memory/concepts/gavin-cook-lens.md` | md |
 
 ## ledger-opportunity
 
@@ -149,7 +164,7 @@ The repo declares only the row's model. Its prompt lives on the gateway, not in 
 
 Runs as: kit
 
-The repo declares the row's model, its first step and one block. The step runs `gym.py week` and `wger.py meals` and reads the health page (`domains/health.md`) through memory_get. The block lists the standing intents ending within 7 days, read through `ending.py`, read-only. The rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
+The repo declares the row's model, its first step and two blocks. The step runs `gym.py week` and `wger.py meals` and reads the health page (`domains/health.md`) through memory_get. The first block lists the standing intents ending within 7 days, read through `ending.py`, read-only. The lens block reads the owner's lens page through memory_get and follows its Sunday review section, over the `## Journal` sections of the last 7 daily notes, which the `lens-replies` skill writes. The rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
 
 ### Reads
 
@@ -158,3 +173,5 @@ The repo declares the row's model, its first step and one block. The step runs `
 | wger | `wger-db-1 / wger` | postgres |
 | openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
 | vault | `/srv/memory/domains/health.md` | md |
+| vault | `/srv/memory/concepts/gavin-cook-lens.md` | md |
+| vault | `/srv/memory/agents/kit/memory` | md |

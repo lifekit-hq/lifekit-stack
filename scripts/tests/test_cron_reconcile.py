@@ -849,9 +849,10 @@ def test_the_step_is_replaced_in_the_owners_prompt(row, before, gone, step):
 def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prompt(
     tmp_path,
 ):
-    # The today brief declares the watch list block and the gym step patch. The
-    # live prompt below has neither (gym.js is the retired step), so apply must
-    # write one message carrying both and the next check must agree.
+    # The today brief declares the watch list and lens blocks and the gym step
+    # patch. The live prompt below has none of them (gym.js is the retired
+    # step), so apply must write one message carrying all three, add the
+    # memory_get the lens hook reads with, and the next check must agree.
     declared = yaml.safe_load(reconcile.MANIFEST.read_text())
     (row,) = [j for j in declared["jobs"] if j["name"] == "today-brief"]
     box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
@@ -884,6 +885,9 @@ def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prom
     msg = box.jobs()["today-brief"]["payload"]["message"]
     gym = reconcile.repo_text("scripts/cron/messages/today-brief/gym-step.md")
     block = reconcile.repo_text("scripts/cron/messages/today-brief/watch-block.md")
+    lens = reconcile.repo_text("scripts/cron/messages/today-brief/lens-block.md")
     assert gym in msg and "gym.js" not in msg
-    assert msg.endswith("NO_REPLY.\n\n" + block)
+    assert msg.endswith("NO_REPLY.\n\n" + block + "\n\n" + lens)
+    allow = box.jobs()["today-brief"]["payload"]["toolsAllow"]
+    assert sorted(allow) == ["exec", "memory_get", "read"]
     assert table(box.run("--check"))["today-brief"] == ("ok", "agrees (tb1)")
