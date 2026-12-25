@@ -12,6 +12,7 @@ for --trigger-script), FAKE_NO_GATEWAY=1 (ps lists nothing), FAKE_LIST_FAILS=1
 import json
 import os
 import sys
+import uuid
 
 CONTAINER_STATE = "/home/node/.openclaw"
 
@@ -160,7 +161,9 @@ def main(argv: list[str]) -> int:
     if verb == "add":
         job = {"enabled": True, "sessionTarget": "isolated"}
         apply_flags(job, rest)
-        job["id"] = f"id-{job['name']}"
+        # OpenClaw gives a job a UUID, and the grant on the digest's `cron runs <id>`
+        # accepts only that shape; derived from the name so every run is the same.
+        job["id"] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cron-job/{job['name']}"))
         jobs.append(job)
         save(store)
         print(json.dumps(job))
