@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 import yaml
-from memory_paths import exec_grants, unreachable_memory_lines
+from prompt_rules import prompt_findings
 from trigger_tools import trigger_exec_refusal, trigger_tool_gaps
 
 REPO = Path(__file__).resolve().parents[2]
@@ -558,7 +558,6 @@ def rule_findings(
     channels = rules.get("delivery_channels")
     retired = rules.get("retired_names") or []
     agents = rules.get("cron_model_agents") or []
-    memory_agents = rules.get("memory_path_agents") or []
     for row in rows:
         name = row.get("name") or row.get("id")
         enabled = row.get("enabled") is not False
@@ -596,20 +595,9 @@ def rule_findings(
         agent = (
             row.get("agentId") or row.get("agent") or (agents[0] if agents else None)
         )
-        if agent in memory_agents and payload.get("kind") == "agentTurn":
-            bad = unreachable_memory_lines(
-                payload.get("message") or "", exec_grants(agent)
-            )
-            if bad:
-                out.append(
-                    (
-                        name,
-                        "drift",
-                        f"line {bad[0][0]} names {bad[0][1]} with neither memory_get"
-                        " nor a granted command (rule memory_path_agents)",
-                        row,
-                    )
-                )
+        if payload.get("kind") == "agentTurn":
+            for detail in prompt_findings(payload.get("message") or "", agent, rules):
+                out.append((name, "drift", detail, row))
         own_model = "model" in ((declared.get(name) or {}).get("turn") or {})
         if agent in agents and payload.get("kind") == "agentTurn" and not own_model:
             if payload.get("model") != ctx["model"]:

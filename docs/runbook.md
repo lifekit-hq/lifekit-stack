@@ -396,11 +396,11 @@ Kit's scheduled jobs run unattended, and OpenClaw sends no automation approval t
 off the list is denied at once, and a heredoc or redirect in a command is always sent for approval, so
 a cron prompt must use neither (the digest passes `needs_you.py reply --json '<object>'`). So
 `scripts/agents/manifest.yaml` declares Kit's `exec_grants`, every command its cron prompts run:
-the nine scheduled scripts, each by its exact path
+the ten scheduled scripts, each by its exact path
 with any arguments (`python3` or `node` on one file, so a meal log with a JSON list and
 `needs_you.py list`, `open`, `close` and `reply` run unasked in chat too; an argument is data after
 OpenClaw's own shell parse, and a chained command or redirect is checked per segment or asks). A
-script Kit writes or edits elsewhere asks first; the nine files inside Kit's own workspace stay
+script Kit writes or edits elsewhere asks first; the ten files inside Kit's own workspace stay
 editable by Kit, which the allowlist cannot see),
 `openclaw cron runs <mail reader id> --limit 1 --sort desc --json` and the one `grep` of the health page,
 each with its exact arguments. Every script of a skill Kit sees (its rows in `scripts/skills/manifest.yaml`)
@@ -429,7 +429,11 @@ with no grants. A cron prompt that learns a new command adds its grant and fixtu
 pull request. Kit's owner-owned jobs (`create: false` in `scripts/cron/manifest.yaml`, such as `today-brief`
 and `sunday-review`) are edited live, and the fixture holds their commands as read once: a command the
 owner adds to one of those prompts is denied in its scheduled run until a pull request grants it, so
-say so before editing such a prompt. `--check` reports a missing grant and a manual row no grant declares;
+say so before editing such a prompt. The deploy's cron check reads every live prompt and reports such a
+command as drift (rule `exec_grant_agents`, "Cron declarations check"), so it shows on the next deploy
+instead of only as a denial inside the run: `mealprep.js`, the shopping list step added live to
+`sunday-review`, had no grant, and a run on 25 December 2026 was denied it twice and sent no list.
+The agents `--check` reports a missing grant and a manual row no grant declares;
 entries the owner allowed always are not drift.
 
 `browser` and `computer` have no per-action prompt; a mail send waits for the owner's Send tap
@@ -4553,7 +4557,15 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   `workout-claw`, `gym.js`) is drift, enabled or not. `memory_path_agents`: a row of Kit or Ledger (the agents whose `read` is confined) with a line that names a
   `/home/node/memory/` path with neither `memory_get` nor a command the row's agent's exec grants cover that names the path itself is drift, enabled or not
   (`read` is confined to the workspace and a cron run cannot ask for `exec`). `apply` never fixes it: change the row's
-  prompt, by a declared `message_patch` or by hand.
+  prompt, by a declared `message_patch` or by hand. `exec_grant_agents`: a model-turn row of an agent whose exec
+  asks on a miss or runs an allowlist (every agent whose tools file sets `tools.exec.mode` `ask` or `allowlist`)
+  whose prompt runs a command that no exec grant of that agent in `scripts/agents/manifest.yaml` covers is drift,
+  enabled or not, since a cron run cannot wait for an approval and the command is denied in every run
+  (`scripts/cron/prompt_rules.py`). A prompt runs a command where it quotes one (in backticks or single quotes)
+  that starts with an interpreter, an executable some agent is granted or a script path, and where it names a
+  script path bare. The finding names the line, the executable and the script, never an argument. The fix is a
+  grant in a pull request (for a command the agent should run unasked) or a prompt that no longer runs it; a
+  prompt that names a script only to forbid it reads as running it, so word that without the path.
 - A declared trigger script calls only tools its row's `toolsAllow` grants, since OpenClaw gives the script no
   other ("What gating the mail reader takes"). The reconciler reads the script's calls as OpenClaw's save check
   does, in every branch (a bare `name(...)` the script does not declare and JavaScript does not define, and
