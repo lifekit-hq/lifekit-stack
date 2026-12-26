@@ -2155,15 +2155,15 @@ Until the page has that line, a sign-in from any place is a quiet FYI line; a se
 
 Follow-ups on threads the owner started (OpenClaw removed inferred follow-ups in v2026.8.1, so this is our own
 routine, the habit Claude Duet and ChatGPT Dots document). The same reader run also reads the owner's sent
-mail (`in:sent newer_than:30d`, the same two Gmail read tools, one more search per candidate for an answer from
-that recipient) and prints at most 3 `Quiet:` lines: a thread the owner started with a person or an office,
+mail (candidates from `in:sent older_than:7d newer_than:30d`, the recent `in:sent newer_than:7d` thread ids, and one search per candidate
+for any message from its recipients in the thread, archived mail included; the same two Gmail read tools) and prints at most 3 `Quiet:` lines: a thread the owner started with a person or an office,
 that asked something and has had no answer for 7 days. The digest opens a `reply-` entry for each with
 `needs_you.py reply` and `"followup": true`, so the automated-sender refusal and the once-per-mail rule apply
 unchanged; its context ends `followup=1`. It goes only after the owner's `Send`, through the mail gate. The
-reader's `Answered:` line names the threads that received mail from a person or an organisation, and the digest
+reader's `Answered:` line names the threads that received mail from a person or an organisation and the threads the owner wrote in during the last 7 days (already followed up), and the digest
 passes it to `needs_you.py answered`, which closes only open `followup=1` entries of those threads
-(`answered: a reply arrived in the thread`). An answer that arrives while no reader run sees it is caught when
-Kit reads the thread before sending, and the entry is closed unsent. Not proven live: it needs one real
+(`answered: the thread has a later message`). An answer that arrives while no reader run sees it is caught when
+Kit reads the thread before sending (any later message, the owner's own included), and the entry is closed unsent. Not proven live: it needs one real
 reader run on the VPS after merge (a quiet sent thread listed, the entry closed when an answer arrives).
 
 Kit's main session never reads mail. A second row, `needs-you-mail-reader`, runs
@@ -2177,7 +2177,7 @@ as the `reader` agent ("Reader agent"), whose own tool cap is proved on `claude-
 file-write or Gmail send/draft tool, and its one command is the document door script,
 whatever the mail says. It delivers nothing; its run stays in its run history, whose
 `summary` is all of the run's text, kept from the head and cut at 2000 characters. The
-reader writes no text but its final reply, a mail section of under 1500 characters
+reader writes no text but its final reply, a mail section of under 1700 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
 The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply and appointment entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
 (installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the mail section and the final message.

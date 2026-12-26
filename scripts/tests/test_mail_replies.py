@@ -106,8 +106,11 @@ def test_security_notices_become_one_fyi_line_or_a_check_yourself_line(cron_rows
 # quiet for 7 days, at most 3, through the same reply entry and mail gate.
 def test_reader_lists_quiet_sent_threads_with_two_read_tools_only(cron_rows):
     reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
-    assert "'in:sent newer_than:30d'" in reader
-    assert "7 or more days" in reader and "at most 3 quiet threads" in reader
+    assert "'in:sent older_than:7d newer_than:30d'" in reader
+    assert "'in:sent newer_than:7d'" in reader
+    assert "archived mail included" in reader
+    assert "every address the message went to" in reader
+    assert "7 or more days old" in reader and "at most 3 quiet threads" in reader
     assert "[quiet <sent message id> <thread id> <recipient email address>]" in reader
     assert "'Answered: <thread id>" in reader
     # an automated or own address is never nudged

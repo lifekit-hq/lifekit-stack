@@ -609,7 +609,7 @@ def test_answered_closes_only_the_followup_whose_thread_has_an_answer(tmp_path):
     ids = [e["id"] for e in json.loads((tmp_path / "needs-you/open.json").read_text())]
     assert ids == ["reply-18f3a0b1c2d3e4f7", plain["id"]]
     (line,) = (tmp_path / "needs-you/closed.jsonl").read_text().splitlines()
-    assert json.loads(line)["answer"] == "answered: a reply arrived in the thread"
+    assert json.loads(line)["answer"] == "answered: the thread has a later message"
 
 
 def test_answered_with_no_ledger_or_bad_list_writes_nothing(tmp_path):
@@ -617,3 +617,19 @@ def test_answered_with_no_ledger_or_bad_list_writes_nothing(tmp_path):
     assert rc == 1 and r["ok"] is False
     _, r = run(tmp_path, "answered", "--json", '{"thread_ids": ["18f3a0b1c2d3e4b0"]}')
     assert r["closed"] == []
+    assert not (tmp_path / "needs-you/closed.jsonl").exists()
+    assert not (tmp_path / "needs-you/open.json").exists()
+
+
+def test_answered_rerun_after_a_crash_adds_no_second_closed_line(tmp_path):
+    run(tmp_path, "reply", "--json", followup_json())
+    d = tmp_path / "needs-you"
+    # the crash left the decision in both files: closed line written, open.json not
+    entry = json.loads((d / "open.json").read_text())[0]
+    (d / "closed.jsonl").write_text(
+        json.dumps(dict(entry, answer="x", closed="2026-12-26")) + "\n"
+    )
+    _, r = run(tmp_path, "answered", "--json", '{"thread_ids": ["18f3a0b1c2d3e4b0"]}')
+    assert r["closed"] == ["reply-18f3a0b1c2d3e4f6"]
+    assert len((d / "closed.jsonl").read_text().splitlines()) == 1
+    assert json.loads((d / "open.json").read_text()) == []

@@ -341,6 +341,23 @@ def cmd_appointment(args: argparse.Namespace) -> dict:
     )
 
 
+ANSWERED_TEXT = "answered: the thread has a later message"
+
+
+def _archive(d: Path, entry: dict, answer: str, closed_on: str) -> None:
+    """Append the closed line unless this id and opened date is already there.
+
+    The guard is what makes a rerun after a crash between the append and the
+    open.json rewrite finish the move without a second line.
+    """
+    already = any(
+        c.get("id") == entry.get("id") and c.get("opened") == entry.get("opened")
+        for c in closed_lines(d / "closed.jsonl")
+    )
+    if not already:
+        append_closed(d / "closed.jsonl", dict(entry, answer=answer, closed=closed_on))
+
+
 def cmd_answered(args: argparse.Namespace) -> dict:
     """Close every open follow-up whose thread has an answer, from {"thread_ids": [...]}.
 
@@ -363,14 +380,7 @@ def cmd_answered(args: argparse.Namespace) -> dict:
             m = re.search(r" thread=([0-9a-f]+) .*followup=1$", ctx)
             if not (m and ctx.startswith("ref: msg=") and m.group(1) in threads):
                 continue
-            append_closed(
-                d / "closed.jsonl",
-                dict(
-                    entry,
-                    answer="answered: a reply arrived in the thread",
-                    closed=today(),
-                ),
-            )
+            _archive(d, entry, ANSWERED_TEXT, today())
             closed_ids.append(entry["id"])
         if closed_ids:
             write_open(
@@ -391,13 +401,7 @@ def cmd_close(args: argparse.Namespace) -> dict:
         entry = next((e for e in entries if e.get("id") == args.id), None)
         if entry is None:
             raise LedgerError(f"id '{args.id}' is not open; nothing was written")
-        done = dict(entry, answer=args.answer, closed=closed_on)
-        already = any(
-            c.get("id") == args.id and c.get("opened") == entry.get("opened")
-            for c in closed_lines(d / "closed.jsonl")
-        )
-        if not already:
-            append_closed(d / "closed.jsonl", done)
+        _archive(d, entry, args.answer, closed_on)
         write_open(d / "open.json", [e for e in entries if e is not entry])
         remaining = len(read_open(d / "open.json"))
         total = len(closed_lines(d / "closed.jsonl"))

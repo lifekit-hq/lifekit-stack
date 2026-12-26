@@ -151,22 +151,24 @@ entry for each with `needs_you.py reply` and `"followup": true`: its message id 
 the owner's own sent message, its address the recipient (an automated address is
 refused like any other), its proposed text a short nudge written only from the
 thread's own words, never a fact, date or commitment the thread does not hold. Its
-context ends `followup=1`. The digest sends nothing; the entry shows on the morning
-card and goes only after the owner's `Send`, through the mail gate.
+context ends `followup=1`. The digest sends nothing; the entry shows in its `Your call`
+list (on the digest card once LIS-486 ships it) and goes only after the owner's `Send`,
+through the mail gate.
 
 Answering such an entry in your main session differs from a reply in three ways:
 
-- `msg` is the owner's own sent message, so check that `to` is one of its
-  recipients (not its From) and that its thread id equals `thread`.
-- Read the thread first. When a message from anyone but the owner is in it after
-  `msg`, the thread has been answered: `close` the entry with the answer
-  `answered: a reply arrived in the thread` and send nothing.
+- `msg` is the owner's own sent message, so check that its From is the owner's
+  own address, that `to` is one of its recipients and that its thread id equals
+  `thread`. Anything else leaves the entry open.
+- Read the thread first. When any message is in it after `msg`, the owner's own
+  included (they already followed up, or it was answered): `close` the entry with the answer
+  `answered: the thread has a later message` and send nothing.
 - Otherwise the send is the same as a reply: `send_gmail_message` with the
   `Re: ` subject and `thread_id`, after the `ask_user` the mail gate needs.
 
 An answer that arrives while the entry is open closes it without the owner:
 the reader's `Answered:` line names the threads that received mail from a person
-or an organisation, and the digest runs `needs_you.py answered`, which closes only
+or an organisation or that the owner wrote in during the last 7 days, and the digest runs `needs_you.py answered`, which closes only
 open entries marked `followup=1` whose thread is on that line.
 
 ## Appointments
