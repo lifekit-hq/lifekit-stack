@@ -6701,10 +6701,10 @@ passed Standard with `scripts/tests/test_scout_fetch.py` at 948 lines, then merg
 where another fix had already grown the file to 977, and main stood at 1008 lines: K3 failed on
 every pull request after it, for a file none of them touched.
 
-Main's merge queue closes that gap, once the operator step below turns it on. A pull request
-whose checks pass then goes into the queue instead of straight onto main. GitHub builds main as
-it is now plus the pull requests ahead of it in the queue, runs CI on that commit (a
-`merge_group` event) and merges only once the required checks pass there. A pull request whose
+Main's merge queue closes that gap. It has been on since 2026-12-26. A pull request whose checks
+pass goes into the queue instead of straight onto main. GitHub builds main as it is now plus the
+pull requests ahead of it in the queue, runs CI on that commit (a `merge_group` event) and
+merges only once the required checks pass there. A pull request whose
 combination fails leaves the queue unmerged, and main stays green.
 
 Requiring pull requests to be up to date would close the same gap, and was not chosen: 56 of the
@@ -6731,39 +6731,44 @@ The queue squashes each pull request into its own commit and takes the commit's 
 repository's squash settings: the pull request's title (its one commit's subject when it has one)
 and its commit messages. Commit words sent with a merge request to the queue are not used.
 
-**Operator step: turn the queue on.** It goes on only after both of these hold. First, CI's
-`merge_group` trigger is on main: a queue on a main whose CI does not run on merge groups never
-gets its checks, and drops every pull request when its 60-minute wait runs out. Second,
+**Operator step: turn the queue on.** The queue is the `merge_queue` rule of the `main protection`
+ruleset. After an undo it goes on again only while both of these hold. First, CI's `merge_group`
+trigger is on main: a queue on a main whose CI does not run on merge groups never gets its checks,
+and drops every pull request when its 60-minute wait runs out. Second,
 `.github/workflows/weekly-release.yml` calls the shared `weekly-release.yml` at `v9.3.1` or later,
 which adds the release pull request to the queue. Its `v4` ran `gh pr merge --delete-branch`,
 which gh refuses on a branch with a merge queue, so the Monday release would fail. The sizes and
 waits are GitHub's defaults; the 60-minute wait for a check is longer than the Tests job's
-45-minute limit.
+45-minute limit. The step reads the ruleset as it is now and replaces only the `merge_queue` rule,
+so a second run changes nothing and every other rule stays as it is.
 
 ```bash
 id=$(gh api /repos/lifekit-hq/lifekit-stack/rulesets --jq '.[] | select(.name == "main protection") | .id')
 gh api "/repos/lifekit-hq/lifekit-stack/rulesets/$id" > main-protection-before.json
-jq '{name, target, enforcement, conditions, bypass_actors, rules: (.rules + [{type: "merge_queue",
-      parameters: {merge_method: "SQUASH", grouping_strategy: "ALLGREEN", max_entries_to_build: 5,
-        min_entries_to_merge: 1, max_entries_to_merge: 5, min_entries_to_merge_wait_minutes: 5,
-        check_response_timeout_minutes: 60}}])}' main-protection-before.json |
+jq '{name, target, enforcement, conditions, bypass_actors,
+     rules: ([.rules[] | select(.type != "merge_queue")] + [{type: "merge_queue",
+       parameters: {merge_method: "SQUASH", grouping_strategy: "ALLGREEN", max_entries_to_build: 5,
+         min_entries_to_merge: 1, max_entries_to_merge: 5, min_entries_to_merge_wait_minutes: 5,
+         check_response_timeout_minutes: 60}}])}' main-protection-before.json |
   gh api -X PUT "/repos/lifekit-hq/lifekit-stack/rulesets/$id" --input - > /dev/null
 ```
 
 Check: the next pull request to merge reads "Queued to merge", a CI run with the event
-`merge_group` runs every required check, and the pull request merges once they pass. Keep
-`main-protection-before.json` until then.
+`merge_group` runs every required check, and the pull request merges once they pass.
 
 ```bash
 gh run list --repo lifekit-hq/lifekit-stack --event merge_group --limit 3
 ```
 
-**Undo.** Put the saved ruleset back. Pull requests waiting in the queue leave it, and the next
-merge goes straight onto main again.
+**Undo.** Drop the `merge_queue` rule from the ruleset as it is now. Every other rule stays,
+including a required check added after the queue went on. Pull requests waiting in the queue
+leave it, and the next merge goes straight onto main again. Before the queue was relied on, the
+undo ran once on 2026-12-26 and left the ruleset equal to its copy from before the queue.
 
 ```bash
-id=$(jq .id main-protection-before.json)
-jq '{name, target, enforcement, conditions, bypass_actors, rules}' main-protection-before.json |
+id=$(gh api /repos/lifekit-hq/lifekit-stack/rulesets --jq '.[] | select(.name == "main protection") | .id')
+gh api "/repos/lifekit-hq/lifekit-stack/rulesets/$id" |
+  jq '{name, target, enforcement, conditions, bypass_actors, rules: [.rules[] | select(.type != "merge_queue")]}' |
   gh api -X PUT "/repos/lifekit-hq/lifekit-stack/rulesets/$id" --input - > /dev/null
 ```
 
