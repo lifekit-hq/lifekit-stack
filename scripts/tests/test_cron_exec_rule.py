@@ -79,6 +79,31 @@ def test_the_meal_prep_step_with_no_grant_for_mealprep_is_drift(tmp_path):
     assert "rule exec_grant_agents" in detail
 
 
+def test_the_lens_step_quoting_life_state_before_its_grant_is_drift(tmp_path):
+    # The bug: Kit's Sunday review quoted `life-state week` while no agent was
+    # granted life-state, the deploy check said nothing, and a run would have
+    # been denied it.
+    data = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())
+    for row in data["agents"]:
+        if "exec_grants" in row:
+            row["exec_grants"] = [
+                g for g in row["exec_grants"] if g["pattern"] != "life-state"
+            ]
+    manifest = tmp_path / "agents-manifest.yaml"
+    manifest.write_text(yaml.safe_dump(data))
+    lens = f"{KIT_WS}/skills/lens-replies/lens.py"
+    step = (
+        f"Lens: run `python3 {lens} week` (one command, nothing else). Then run"
+        " `life-state week` (one command, nothing else, read-only)."
+    )
+    r = check(tmp_path, f"Sunday review.\n{step}\n", AGENTS_MANIFEST=str(manifest))
+    assert r.returncode == 1, r.stdout + r.stderr
+    state, detail = table(r)["probe (rule)"]
+    assert state == "drift"
+    # One finding: lens.py on the same line is granted.
+    assert detail.startswith("line 2 runs life-state, which"), detail
+
+
 def test_the_meal_prep_step_agrees_with_the_repo_grants(tmp_path):
     r = check(tmp_path, f"Sunday review.\n{MEALPREP_STEP}\n")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -107,6 +132,8 @@ def test_the_meal_prep_step_agrees_with_the_repo_grants(tmp_path):
             " or redirected command",
         ),
         ("Then run 'gh pr merge 1143 --squash'.", "gh"),
+        # An executable no agent is granted, asked for by run.
+        ("Run exactly: `curl -s https://wttr.in/Dublin?format=3`.", "curl"),
         (
             f"Run `python3 {KIT_WS}/scripts/standing-intents-ending.py 'unclosed`.",
             f"python3 {KIT_WS}/scripts/standing-intents-ending.py",
@@ -140,11 +167,14 @@ def test_a_kit_row_running_a_command_no_grant_covers_is_drift(tmp_path, line, na
         f"run python3 {KIT_WS}/skills/needs-you/needs_you.py reply --json '<one JSON object>'.",
         "Read `/home/node/.openclaw/agents/kit/workspace/state/deadlines.json` with read; never use `grep`.",
         "Read the owner's lens page with memory_get; a page that cannot be read adds 'Lens unavailable: '.",
+        "the reason ('the mail read last ran at <its runAtMs as HH:MM Europe/Dublin>' for an old run,"
+        " 'reader reply unreadable' for a missing marker)",
+        "Run 'Friday works for me' by the owner before sending it.",
     ],
 )
 def test_a_kit_row_running_only_granted_commands_agrees(tmp_path, line):
     # Granted commands as live Kit prompts word them, and quoted words that run
-    # nothing.
+    # nothing, after the word run too.
     r = check(tmp_path, f"Steps:\n{line}\n")
     assert r.returncode == 0, r.stdout + r.stderr
 

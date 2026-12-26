@@ -4802,8 +4802,12 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   whose prompt runs a command that no exec grant of that agent in `scripts/agents/manifest.yaml` covers is drift,
   enabled or not, since a cron run cannot wait for an approval and the command is denied in every run
   (`scripts/cron/prompt_rules.py`). A prompt runs a command where it quotes one (in backticks or single quotes)
-  that starts with an interpreter, an executable some agent is granted or a script path, and where it names a
-  script path bare. The finding names the line, the executable and the script, never an argument. The fix is a
+  that starts with an interpreter, an executable some agent is granted or a script path; where it quotes one
+  right after run (`run`, `runs`, `Run exactly:`) that starts with a lowercase name or a path, so a CLI no agent
+  is granted (`life-state week` before Kit's grant) is drift too; and where it names a script path bare. A CLI
+  no agent is granted that a prompt quotes with no run right before it, or names without quotes, is not seen;
+  for Kit, a line for it in `scripts/tests/fixtures/kit-cron-commands.txt` fails CI until a grant covers it.
+  The finding names the line, the executable and the script, never an argument. The fix is a
   grant in a pull request (for a command the agent should run unasked) or a prompt that no longer runs it; a
   prompt that names a script only to forbid it reads as running it, so word that without the path.
 - A declared trigger script calls only tools its row's `toolsAllow` grants, since OpenClaw gives the script no
