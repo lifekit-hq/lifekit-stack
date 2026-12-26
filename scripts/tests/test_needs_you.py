@@ -534,3 +534,12 @@ def test_reply_opens_an_entry_for_a_person(tmp_path):
     assert r["ok"] and r["id"] == "reply-18c0ffee00112233"
     entries = json.loads((tmp_path / "needs-you/open.json").read_text())
     assert "<anna.murphy@example.com>" in entries[0]["ask"]
+
+
+# Live run on 6f86502: a no-reply line with made-up ids was refused only for
+# its ids; the automated-sender reason must come first.
+def test_automated_refusal_comes_before_the_id_check(tmp_path):
+    obj = json.loads(reply_json("noreply@github.com"))
+    obj.update(message_id="not-hex", thread_id="not-hex")
+    rc, r = run(tmp_path, "reply", "--json", json.dumps(obj), check=False)
+    assert rc == 1 and "automated sender" in r["error"]

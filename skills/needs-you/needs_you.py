@@ -254,15 +254,16 @@ def cmd_reply(args: argparse.Namespace) -> dict:
     msg = str(data.get("message_id", "")).lower()
     thread = str(data.get("thread_id", "")).lower()
     address = str(data.get("address", ""))
-    if not HEX_RE.match(msg) or not HEX_RE.match(thread):
-        raise LedgerError("message_id and thread_id must be hex Gmail ids")
     if not ADDR_RE.match(address):
         raise LedgerError("address must be one email address")
+    # Before the id check: a malformed id must not mask the real reason.
     if automated_address(address):
         raise LedgerError(
             f"{address} is an automated sender that takes no replies; "
             "no reply entry was opened, nothing was written"
         )
+    if not HEX_RE.match(msg) or not HEX_RE.match(thread):
+        raise LedgerError("message_id and thread_id must be hex Gmail ids")
     sender = _one_line(data.get("sender"), "sender", 80)
     subject = _one_line(data.get("subject"), "subject", 120)
     proposed = _one_line(data.get("proposed"), "proposed", 600)
