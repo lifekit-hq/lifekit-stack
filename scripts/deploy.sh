@@ -512,14 +512,14 @@ bash "${REPO_DIR}/scripts/crew-limits/install-crew-limits.sh" --report || warn "
 # ─── Memory-vault sync: host fact the repo owns, report-only ────────────────
 #
 # scripts/sync/install-memory-sync.sh installs the vault's 15-minute sync
-# (script + units, root). The deploy has no sudo; it only reports whether the
-# installed copy matches the repository and the timer is enabled. Same shape
-# as the prune timer above.
+# units (root); the service runs the vault's own bin/sync.sh. The deploy has no
+# sudo; it only reports whether the installed units match the repository and
+# the timer is enabled. Same shape as the prune timer above.
 say "memory-vault sync (host fact, report-only)"
 MEMORY_SYNC_STATUS=0
 bash "${REPO_DIR}/scripts/sync/install-memory-sync.sh" --check || MEMORY_SYNC_STATUS=$?
 if [[ "${MEMORY_SYNC_STATUS}" != 0 ]]; then
-  printf '\033[1;31m✗ memory-vault sync: the box has not converged on the repository script and units; apply them with the root step in docs/runbook.md "Memory-vault sync"\033[0m\n' >&2
+  printf '\033[1;31m✗ memory-vault sync: the box has not converged on the repository units; apply them with the root step in docs/runbook.md "Memory-vault sync"\033[0m\n' >&2
 fi
 
 # ─── Runtime-state rotation: host fact the repo owns, report-only ───────────
