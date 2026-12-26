@@ -231,12 +231,14 @@ jobs:
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
   # Runs as the reader agent (docs/runbook.md, "Reader agent"), so the turn that
-  # reads untrusted mail holds no write, send or relay tool. It is ungated, and
-  # mail.js cannot be its trigger as the row stands (the reconciler refuses
-  # it): a trigger script gets only the row's own tools, and mail.js needs
-  # exec, which would also hand door.py to the turn that reads the mail. Gating
-  # it is a decision about that cap (docs/runbook.md, "Gates for the scheduled
-  # mail jobs").
+  # reads untrusted mail holds no write, send or relay tool. Its trigger,
+  # query.js, calls no tool and fires on every run: it only appends the run's
+  # inbox query (docs/runbook.md, "The mail reader's inbox query"). The row is
+  # ungated, and mail.js cannot replace query.js as the row stands (the
+  # reconciler refuses it): a trigger script gets only the row's own tools, and
+  # mail.js needs exec, which would also hand door.py to the turn that reads
+  # the mail. Gating it is a decision about that cap (docs/runbook.md, "Gates
+  # for the scheduled mail jobs").
   - name: needs-you-mail-reader
     agent: reader
     enabled: true
@@ -255,7 +257,10 @@ jobs:
       light_context: true
       timeout_seconds: 300
     delivery: none
-    trigger: none
+    trigger:
+      script: /home/node/.openclaw/gates/needs-you-mail-reader/query.js
+      source: scripts/mail-reader-gate/query.js
+      install: [{source: scripts/mail-reader-gate/query.js, path: gates/needs-you-mail-reader/query.js}]
 
   # Issue 896: the digest runs as a turn of kit's main session and announces
   # its reply to the owner's Telegram chat on an explicit route (channel,

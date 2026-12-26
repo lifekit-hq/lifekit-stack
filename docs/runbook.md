@@ -1087,7 +1087,8 @@ every Kit row. No heartbeat runs (2026.11.9 retired the key;
 the finance pulse is the gated `ledger-pulse` row above), so it makes no model call.
 
 **Gates for the scheduled mail jobs.** Like `ledger-pulse`, the doc-door scan is gated by a trigger script,
-so a tick with nothing to do starts no model turn and leaves no run history. The needs-you mail reader is not gated: the gate
+so a tick with nothing to do starts no model turn and leaves no run history. The needs-you mail reader is not gated: its row's trigger,
+`scripts/mail-reader-gate/query.js`, fires on every run ("The mail reader's inbox query"), and the gate
 written for it, `scripts/doc-door-gate/mail.js`, cannot run on its row as the row stands (below). Both
 gates only ask `door.py` in the reader agent's workspace (`scripts/doc-door-gate/scan.js` runs `door.py check`,
 `mail.js` runs `door.py mail-check`; each is one read-only mail search, nothing filed, converted or reported). `check` wakes the
@@ -1100,7 +1101,8 @@ fails or an answer they cannot read, so a fault never silences the job. The depl
 trigger" too. Both gates reach `door.py` through `exec`. The doc-door row allows exactly `exec`, so `scan.js` runs there. The
 mail reader row allows only the two Gmail reads, so `mail.js` finds no `exec` and would fail on every tick; the gateway does
 not refuse saving it, since `exec` passes its save check as a built-in tool name, but the reconciler does ("Cron declarations
-check"). Gating the reader is therefore a decision about its cap, not a manifest line, and takes one of two changes:
+check"). Gating the reader is therefore a decision about its cap, not a manifest line, and takes one of two changes,
+each a gate that takes `query.js`'s place on the row and so also appends its inbox query line on every wake:
 
 - `exec` in the row's `toolsAllow`, with `mail.js` as its trigger and its install entry. The same list caps the model turn,
   so the turn that reads untrusted mail could then run `door.py` too, any subcommand of it, since the reader's exec allowlist
@@ -1140,7 +1142,14 @@ and a periodic digest is a fixed slot the run reads from its clock (the Sunday
 fails on memory-of-delivery phrasing in any declared cron payload
 (`scripts/finance-pulse.md`, the `ensure-*.sh` payloads, the runbook's `--message`
 examples). The test gate sees phrasing only; the rule is the review question
-"could a run with no memory answer this?".
+"could a run with no memory answer this?". The run's own date and time is a fact to print or
+compare, not a branch for the model to take: the model reads the clock unreliably (the mail
+reader's 08:45 run took its evening window on 15 of 47 runs, "The mail reader's inbox query"),
+so a choice that hangs on the run's time of day is made in code, by the row's trigger script,
+which appends the result to the prompt. `scripts/tests/test_cron_clock_branch.py` fails on a
+condition on a clock time (before, after, until or past a time of day) in any declared payload;
+the finance pulse's two steps that run only at or before 09:22 are the ones still left to the
+model, and the test holds their count until they move into its gate.
 
 **A timed-out run that already sent is retried (not fixed here).** The scheduler
 re-runs a recurring job after an execution error (30 s, 1 m, 5 m backoff) as a new
@@ -2216,6 +2225,22 @@ gate refuses a send in any run with no Send answer from the owner ("Mail gate"),
 `agent-mail-sent` alert pings the owner's phone on any send (`severity: critical`). A lapsed Google sign-in, a failed reader
 run or one more than 90 minutes old leaves the mail lines off the card and goes to the crew through Kit's relay, and the other
 parts still post.
+
+**The mail reader's inbox query.** The reader's row carries a trigger script,
+`scripts/mail-reader-gate/query.js` (installed to `gates/needs-you-mail-reader/query.js` in the state dir),
+that calls no tool, fires on every run and appends one line: `Inbox query for this run: 'in:inbox newer_than:16h'`
+before 12:00 Europe/Dublin, so the 08:45 run reads the mail since the 16:45 run, and `'in:inbox newer_than:8h'`
+after. The prompt has the model copy that query; with no such line it makes no mail call and its section is
+`mail unavailable: no inbox query for this run`. Until this, the prompt named both windows and left the choice
+to the model, which searched 8 hours on 15 of 47 runs at 08:45 (saved runs of 1 November to 26 December 2026),
+so mail that arrived between 16:45 and 00:45 never reached the morning digest. OpenClaw runs trigger scripts in
+QuickJS, which has no `Intl` and keeps local time at UTC, so the script takes Dublin's offset from the EU
+summer-time rule (UTC+1 from 01:00 UTC on the last Sunday of March to 01:00 UTC on the last Sunday of October).
+`scripts/tests/test_mail_reader_query.py` runs it at both slots in winter and summer time and every 15 minutes
+through both clock changes, and holds it to `door.py`'s `mail_window_query`. The deploy's `reconcile.py apply
+--since` installs the script and sets the trigger. To see which query a run used, read the first
+`search_gmail_messages` call of its session. **Undo:** revert the change; the deploy's apply then clears the
+trigger and puts the earlier prompt back.
 
 **Inference accounts.** Every declared row runs on the bare cron model (`anthropic/claude-sonnet-5-5`, no `@<account>` suffix), so it picks its account like a chat turn of its agent: the subscription runtime. The seven rows that were pinned to the Console key's account (`today-brief`, `needs-you-mail-reader`, `needs-you-digest`, `ledger-opportunity`, `ledger-pulse`, `sunday-review`, `evening-plan-note`) were moved to the bare model before the key and the agents' `anthropic:api-key` profiles were removed. A row still pinned to a profile that no longer exists stops before inference (OpenClaw 2026.12.14), so the reconciler's `--check` reports a row that reads `<cron model>@anthropic:api-key` as drift on its model, and `apply` sets it bare. Changing a row's model drops any account it was bound to, so a bare row can move to an agent that holds no profile.
 
