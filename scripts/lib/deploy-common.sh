@@ -11,9 +11,24 @@ _LIFEKIT_DEPLOY_COMMON=1
 source "$(dirname "${BASH_SOURCE[0]}")/docker-inspect-listed.sh"
 # shellcheck source=scripts/lib/deploy-lock.sh
 source "$(dirname "${BASH_SOURCE[0]}")/deploy-lock.sh"
+# shellcheck source=scripts/lib/env-files.sh
+source "$(dirname "${BASH_SOURCE[0]}")/env-files.sh"
 
 REPO_DIR="${REPO_DIR:-/srv/lifekit-stack}"
-ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
+# Each compose project interpolates only its own env file, which
+# scripts/secrets/render-stack-env.sh writes with the keys
+# scripts/secrets/env-files.txt routes to it; a project never sees another's
+# secrets. Every compose call and every read of a project's settings below
+# takes its project's file.
+# shellcheck disable=SC2034  # used by the scripts that source this file
+PLATFORM_ENV_FILE="$(env_file_of compose)"
+OPENCLAW_ENV_FILE="$(env_file_of openclaw)"
+IDENTITY_ENV_FILE="$(env_file_of identity)"
+EDGE_ENV_FILE="$(env_file_of edge)"
+WGER_ENV_FILE="$(env_file_of wger)"
+LEARN_MCP_ENV_FILE="$(env_file_of learn-mcp)"
+MEMORY_MCP_ENV_FILE="$(env_file_of memory-mcp)"
+REMINDER_BOT_ENV_FILE="$(env_file_of reminder-bot)"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}"
 # shellcheck disable=SC2034  # used by the scripts that source this file
 COMPOSE_FILE="${REPO_DIR}/compose/docker-compose.yml"
@@ -63,7 +78,7 @@ openclaw_compose() {
   if [[ "${mode}" == "trusted-proxy" ]]; then
     files+=(-f "${OPENCLAW_TRUSTED_PROXY_FILE}")
   fi
-  docker compose -p "${OPENCLAW_PROJECT}" --env-file "${ENV_FILE}" "${files[@]}" "$@"
+  docker compose -p "${OPENCLAW_PROJECT}" --env-file "${OPENCLAW_ENV_FILE}" "${files[@]}" "$@"
 }
 
 # The cross-project seam: every compose project in this repo that talks across
@@ -176,20 +191,20 @@ openclaw_tag_prev() {
 
 # The org identity provider (Logto + its Postgres) is compose project
 # `identity` (compose/identity/), brought up by deploy.sh once its secret is
-# in ENV_FILE. Same one-place rule as openclaw_compose.
+# in IDENTITY_ENV_FILE. Same one-place rule as openclaw_compose.
 IDENTITY_PROJECT="identity"
 IDENTITY_COMPOSE_FILE="${REPO_DIR}/compose/identity/docker-compose.yml"
 identity_compose() {
-  docker compose -p "${IDENTITY_PROJECT}" --env-file "${ENV_FILE}" -f "${IDENTITY_COMPOSE_FILE}" "$@"
+  docker compose -p "${IDENTITY_PROJECT}" --env-file "${IDENTITY_ENV_FILE}" -f "${IDENTITY_COMPOSE_FILE}" "$@"
 }
 
 # The tailnet sign-in gate (Traefik + oauth2-proxy, an OIDC client of the
 # identity project) is compose project `edge` (compose/edge/), brought up by
-# deploy.sh once identity is up and the edge's secrets are in ENV_FILE.
+# deploy.sh once identity is up and the edge's secrets are in EDGE_ENV_FILE.
 EDGE_PROJECT="edge"
 EDGE_COMPOSE_FILE="${REPO_DIR}/compose/edge/docker-compose.yml"
 edge_compose() {
-  docker compose -p "${EDGE_PROJECT}" --env-file "${ENV_FILE}" -f "${EDGE_COMPOSE_FILE}" "$@"
+  docker compose -p "${EDGE_PROJECT}" --env-file "${EDGE_ENV_FILE}" -f "${EDGE_COMPOSE_FILE}" "$@"
 }
 
 # The reminder bot (one Telegram long-polling worker) is compose project
@@ -201,23 +216,23 @@ REMINDER_BOT_COMPOSE_FILE="${REPO_DIR}/compose/reminder-bot/docker-compose.yml"
 REMINDER_BOT_BUILD="${REPO_DIR}/scripts/reminder-bot/build-image.sh"
 reminder_bot_compose() {
   REMINDER_BOT_TAG="$(bash "${REMINDER_BOT_BUILD}" --tag)" \
-    docker compose -p "${REMINDER_BOT_PROJECT}" --env-file "${ENV_FILE}" -f "${REMINDER_BOT_COMPOSE_FILE}" "$@"
+    docker compose -p "${REMINDER_BOT_PROJECT}" --env-file "${REMINDER_BOT_ENV_FILE}" -f "${REMINDER_BOT_COMPOSE_FILE}" "$@"
 }
 
 # The workout manager (wger: app, nginx, Postgres, Redis) is compose project
 # `wger` (compose/wger/, docs/runbook.md "Workout manager (wger)"), brought up
-# by scripts/deploy-project.sh once WGER_SECRET_KEY and WGER_DB_PASSWORD are in ENV_FILE. Its
+# by scripts/deploy-project.sh once WGER_SECRET_KEY and WGER_DB_PASSWORD are in WGER_ENV_FILE. Its
 # public URL is the tailnet name on the Serve port, unless WGER_SITE_URL is set.
 WGER_PROJECT="wger"
 WGER_COMPOSE_FILE="${REPO_DIR}/compose/wger/docker-compose.yml"
 WGER_PORT=8480
 wger_compose() {
-  docker compose -p "${WGER_PROJECT}" --env-file "${ENV_FILE}" -f "${WGER_COMPOSE_FILE}" "$@"
+  docker compose -p "${WGER_PROJECT}" --env-file "${WGER_ENV_FILE}" -f "${WGER_COMPOSE_FILE}" "$@"
 }
 # Prints the site URL, or nothing when it cannot be decided.
 wger_site_url() {
   local set name
-  set="$(sed -nE "s/^[[:space:]]*WGER_SITE_URL=[\"']?([^\"']*)[\"']?[[:space:]]*\$/\1/p" "${ENV_FILE}" 2>/dev/null | head -1)"
+  set="$(sed -nE "s/^[[:space:]]*WGER_SITE_URL=[\"']?([^\"']*)[\"']?[[:space:]]*\$/\1/p" "${WGER_ENV_FILE}" 2>/dev/null | head -1)"
   if [[ -n "${set}" ]]; then printf '%s\n' "${set}"; return 0; fi
   name="$(tailscale status --json 2>/dev/null | python3 -c '
 import json, re, sys
@@ -234,7 +249,7 @@ if re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)
 # learn-mcp, the study coach's claude.ai connector (compose/learn-mcp/,
 # docs/runbook.md "learn-mcp (the study coach's connector)"), is compose
 # project `learn-mcp`, brought up by scripts/deploy-project.sh once LEARN_MCP_TOKEN is in
-# ENV_FILE. Until then the project is not touched: merging the files starts
+# LEARN_MCP_ENV_FILE. Until then the project is not touched: merging the files starts
 # nothing.
 LEARN_MCP_PROJECT="learn-mcp"
 LEARN_MCP_COMPOSE_FILE="${REPO_DIR}/compose/learn-mcp/docker-compose.yml"
@@ -244,19 +259,19 @@ LEARN_MCP_COMPOSE_FILE="${REPO_DIR}/compose/learn-mcp/docker-compose.yml"
 # shellcheck disable=SC2034 # used by deploy-project.sh, which sources this file
 LEARN_MCP_TARGETS_FILE="${REPO_DIR}/compose/observability/prometheus/learn-mcp-targets.json"
 learn_mcp_compose() {
-  docker compose -p "${LEARN_MCP_PROJECT}" --env-file "${ENV_FILE}" -f "${LEARN_MCP_COMPOSE_FILE}" "$@"
+  docker compose -p "${LEARN_MCP_PROJECT}" --env-file "${LEARN_MCP_ENV_FILE}" -f "${LEARN_MCP_COMPOSE_FILE}" "$@"
 }
 
 # memory-mcp, the chat apps' one door into Infinitary (compose/memory-mcp/,
 # docs/runbook.md "memory-mcp (the chat apps' connector)"), is compose project
-# `memory-mcp`, brought up by scripts/deploy-project.sh once MEMORY_MCP_TOKEN is in ENV_FILE and
+# `memory-mcp`, brought up by scripts/deploy-project.sh once MEMORY_MCP_TOKEN is in MEMORY_MCP_ENV_FILE and
 # its relay key is installed. Until then the project is not touched.
 MEMORY_MCP_PROJECT="memory-mcp"
 MEMORY_MCP_COMPOSE_FILE="${REPO_DIR}/compose/memory-mcp/docker-compose.yml"
 # shellcheck disable=SC2034 # used by deploy-project.sh, which sources this file
 MEMORY_MCP_TARGETS_FILE="${REPO_DIR}/compose/observability/prometheus/memory-mcp-targets.json"
 memory_mcp_compose() {
-  docker compose -p "${MEMORY_MCP_PROJECT}" --env-file "${ENV_FILE}" -f "${MEMORY_MCP_COMPOSE_FILE}" "$@"
+  docker compose -p "${MEMORY_MCP_PROJECT}" --env-file "${MEMORY_MCP_ENV_FILE}" -f "${MEMORY_MCP_COMPOSE_FILE}" "$@"
 }
 
 # CURRENT_STEP is read by the callers' EXIT traps.
@@ -310,9 +325,14 @@ deploy_pull_ref() {
   git reset -q --hard "${ref}"
 }
 
+# deploy_require_env_file <file> [<file> ...]: the env files this deploy reads.
 deploy_require_env_file() {
-  if [[ ! -f "${ENV_FILE}" ]]; then
-    echo "Missing ${ENV_FILE}. Render it from the master secrets boundary:" >&2
+  local f missing=()
+  for f in "$@"; do
+    [[ -f "${f}" ]] || missing+=("${f}")
+  done
+  if ((${#missing[@]})); then
+    echo "Missing ${missing[*]}. Render the env files from the master secrets boundary:" >&2
     echo "  sudo bash scripts/secrets/render-stack-env.sh" >&2
     exit 1
   fi

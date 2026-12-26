@@ -57,4 +57,4 @@ echo "  1. On your PC, generate the refresh token (see docs/google-mcp-setup.md)
 echo "  2. scp ~/.google_workspace_mcp/credentials/* \\"
 echo "         ${LIFEKIT_USER}@<vps>:${CREDS_DIR}/"
 echo "  3. docker compose -p openclaw -f /srv/lifekit-stack/compose/openclaw/docker-compose.yml \\"
-echo "         --env-file /srv/lifekit-secrets/stack.env up -d ${SERVICE}"
+echo "         --env-file /srv/lifekit-secrets/env/openclaw.env up -d ${SERVICE}"

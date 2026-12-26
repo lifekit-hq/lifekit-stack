@@ -77,7 +77,7 @@ openclaw_check_ledger_persona() {
 # must read the result: the two deploys are separate runs in no fixed order.
 openclaw_install_host_components() {
   say "host components the deploy installs (no root)"
-  OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" ENV_FILE="${ENV_FILE}" \
+  OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" ENV_FILE="${OPENCLAW_ENV_FILE}" \
     bash "${REPO_DIR}/scripts/release-gauge/deploy-install.sh" "${REPO_DIR}" \
     || warn "host components: not every no-root installer ran clean (output above)"
 }
@@ -93,7 +93,7 @@ openclaw_apply_changed_cron_rows() {
   base="$(git rev-parse --verify -q "${OPENCLAW_LAST_DEPLOYED_REF}^{commit}")" \
     || { warn "cron rows: no record of a previous deploy, none applied (the check below reports drift)"; return 0; }
   say "cron rows: apply those changed since ${base:0:7}"
-  ENV_FILE="${ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
+  ENV_FILE="${OPENCLAW_ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
     python3 "${REPO_DIR}/scripts/cron/reconcile.py" apply --since "${base}" \
     || fail_later "cron rows: applying the changed rows failed (output above); see docs/runbook.md \"Cron declarations check\""
 }
@@ -102,7 +102,7 @@ openclaw_apply_changed_cron_rows() {
 # allowlist or an agent entry can change by hand without a repo change.
 openclaw_check_declarations() {
   say "cron declarations: declared jobs match live"
-  ENV_FILE="${ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
+  ENV_FILE="${OPENCLAW_ENV_FILE}" OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" \
     bash "${REPO_DIR}/scripts/check-cron-declarations.sh" \
     || fail_later "cron declarations: a cron row does not match scripts/cron/manifest.yaml (table above); run python3 scripts/cron/reconcile.py apply or fix the manifest per docs/runbook.md \"Cron declarations check\""
 
@@ -162,7 +162,7 @@ openclaw_deploy_main() {
   trap openclaw_deploy_on_exit EXIT
 
   cd "${REPO_DIR}" || exit 1
-  deploy_require_env_file
+  deploy_require_env_file "${OPENCLAW_ENV_FILE}" "${PLATFORM_ENV_FILE}"
   deploy_lock_acquire
 
   say "git pull"

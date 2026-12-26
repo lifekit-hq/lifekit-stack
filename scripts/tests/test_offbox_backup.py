@@ -176,7 +176,7 @@ def box(tmp_path):
             b"-- dump\n--\n-- PostgreSQL database cluster dump complete\n--\n"
         )
     )
-    env_file = tmp_path / "stack.env"
+    env_file = tmp_path / "offbox-backup.env"
     env_file.write_text(
         f"OTHER_SECRET=dont-read-me\nOFFBOX_BACKUP_AGE_IDENTITY={IDENTITY}\n"
         f"OPENCLAW_CONFIG_DIR={state}\nOPENCLAW_AUTH_PROFILE_SECRET_DIR={secret}\n"
@@ -186,7 +186,7 @@ def box(tmp_path):
     env = {
         **os.environ,
         "TMPDIR": str(tmp_path / "tmp"),
-        "OFFBOX_BACKUP_STACK_ENV": str(env_file),
+        "OFFBOX_BACKUP_ENV_FILE": str(env_file),
         "OFFBOX_BACKUP_REMOTE": str(tmp_path / "remote"),
         "OFFBOX_BACKUP_IDENTITY_DIR": str(ident),
         "OFFBOX_BACKUP_NOW": WEDNESDAY,
@@ -453,7 +453,7 @@ def test_a_missing_or_unsafe_prefix_refuses_to_run(box, monkeypatch, prefix):
     with pytest.raises(ob.Failed, match="refusing to run"):
         ob.Config({"OFFBOX_BACKUP_REMOTE": str(box.root / "remote")})
     env = {
-        "OFFBOX_BACKUP_STACK_ENV": str(box.root / "r2.env"),
+        "OFFBOX_BACKUP_ENV_FILE": str(box.root / "r2.env"),
         "OFFBOX_BACKUP_NOW": WEDNESDAY,
     }
     (box.root / "r2.env").write_text("".join(f"{k}=x\n" for k in ob.R2_KEYS))
@@ -465,7 +465,7 @@ def test_r2_paths_sit_under_bucket_slash_prefix(tmp_path):
     (tmp_path / "r2.env").write_text(
         "".join(f"{k}=bucket-or-value\n" for k in ob.R2_KEYS)
     )
-    cfg = ob.Config({"OFFBOX_BACKUP_STACK_ENV": str(tmp_path / "r2.env")})
+    cfg = ob.Config({"OFFBOX_BACKUP_ENV_FILE": str(tmp_path / "r2.env")})
     assert cfg.base == "offbox:bucket-or-value/lifekit"
     assert ob.scoped(cfg, "offbox:bucket-or-value/lifekit/daily/") is not None
     for bad in (

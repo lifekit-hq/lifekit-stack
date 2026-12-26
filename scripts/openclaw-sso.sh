@@ -46,7 +46,7 @@ source "${SCRIPT_DIR}/lib/deploy-common.sh"
 SERVE_PORT=18789
 EDGE_URL="http://127.0.0.1:18892"
 GATEWAY_URL="http://127.0.0.1:${OPENCLAW_GATEWAY_PORT:-18789}"
-ROLLBACK_FILE="${OPENCLAW_SSO_ROLLBACK_FILE:-$(dirname "${ENV_FILE}")/openclaw-sso-rollback.json}"
+ROLLBACK_FILE="${OPENCLAW_SSO_ROLLBACK_FILE:-${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/openclaw-sso-rollback.json}"
 PROMETHEUS_URL="${PROMETHEUS_URL:-http://127.0.0.1:${PROMETHEUS_PORT:-9090}}"
 POLL_TRIES="${OPENCLAW_SSO_POLL_TRIES:-30}"
 POLL_INTERVAL="${OPENCLAW_SSO_POLL_INTERVAL:-5}"
@@ -62,14 +62,14 @@ FINANCE_SENTRY_EDGE="openclaw-edge:18893"
 
 require_root() {
   if [[ "$(id -u)" != 0 ]]; then
-    echo "run as root (sudo): it changes Tailscale Serve and reads ${ENV_FILE}" >&2
+    echo "run as root (sudo): it changes Tailscale Serve and reads ${OPENCLAW_ENV_FILE}" >&2
     exit 2
   fi
 }
 
-# True when NAME has a non-empty value in ENV_FILE. Never prints it.
+# True when NAME has a non-empty value in OpenClaw's env file. Never prints it.
 env_set() {
-  grep -Eq "^[[:space:]]*$1=[\"']?[^\"'[:space:]]" "${ENV_FILE}" 2>/dev/null
+  grep -Eq "^[[:space:]]*$1=[\"']?[^\"'[:space:]]" "${OPENCLAW_ENV_FILE}" 2>/dev/null
 }
 
 tailnet_name() {
@@ -194,9 +194,9 @@ check() {
 preflight() {
   local email="$1" failures=() id ip fs code
   env_set OPENCLAW_GATEWAY_PASSWORD \
-    || failures+=("OPENCLAW_GATEWAY_PASSWORD is not in ${ENV_FILE} (docs/secrets.md; render after the merge)")
+    || failures+=("OPENCLAW_GATEWAY_PASSWORD is not in ${OPENCLAW_ENV_FILE} (docs/secrets.md; render after the merge)")
   env_set OPENCLAW_GATEWAY_TOKEN \
-    || failures+=("OPENCLAW_GATEWAY_TOKEN is not in ${ENV_FILE}: the edge's service routes match on it")
+    || failures+=("OPENCLAW_GATEWAY_TOKEN is not in ${OPENCLAW_ENV_FILE}: the edge's service routes match on it")
   [[ ! -e "${ROLLBACK_FILE}" ]] \
     || failures+=("${ROLLBACK_FILE} exists from an earlier cutover; run rollback first, or remove it if that state is gone")
   python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "${CONFIG_FILE}" 2>/dev/null \
@@ -309,7 +309,7 @@ cutover() {
     exit 2
   fi
   require_root
-  deploy_require_env_file
+  deploy_require_env_file "${OPENCLAW_ENV_FILE}"
   if [[ "$(openclaw_auth_mode)" == trusted-proxy ]]; then
     echo "cutover: the gateway is already in trusted-proxy mode; nothing to do"
     check
@@ -369,7 +369,7 @@ rollback_failed() {
 
 rollback() {
   require_root
-  deploy_require_env_file
+  deploy_require_env_file "${OPENCLAW_ENV_FILE}"
   local saved target patch
   if [[ -f "${ROLLBACK_FILE}" ]]; then
     saved="$(cat "${ROLLBACK_FILE}")"
@@ -398,7 +398,7 @@ print(json.dumps({"gateway": gw}))
   # address and the edge's back (scripts/deploy-trusted-proxies.sh, token
   # mode), so the internal routes keep working.
   if [[ "$(python3 -c 'import json, sys; print(json.loads(sys.argv[1]).get("trustedProxies") is None)' "${saved}")" == True ]]; then
-    ENV_FILE="${ENV_FILE}" COMPOSE_FILE="${OPENCLAW_COMPOSE_FILE}" COMPOSE_PROJECT_NAME="${OPENCLAW_PROJECT}" \
+    ENV_FILE="${OPENCLAW_ENV_FILE}" COMPOSE_FILE="${OPENCLAW_COMPOSE_FILE}" COMPOSE_PROJECT_NAME="${OPENCLAW_PROJECT}" \
       OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" OPENCLAW_AUTH_MODE=token OPENCLAW_EDGE_IP="${OPENCLAW_EDGE_IP}" \
       bash "${REPO_DIR}/scripts/deploy-trusted-proxies.sh" \
       || rollback_failed "restoring gateway.trustedProxies"

@@ -52,7 +52,7 @@
 #   LEARNCLAW_MORNING_MODEL  the job's model (default: the repo's cron model)
 #   LEARNCLAW_MORNING_CHAT   owner Telegram chat id for delivery and the failure
 #                            alert (default: LIFEKIT_TELEGRAM_CHAT from ENV_FILE)
-#   ENV_FILE                 host env file (default: /srv/lifekit-secrets/stack.env)
+#   ENV_FILE                 host env file (default: OpenClaw's, /srv/lifekit-secrets/env/openclaw.env)
 set -euo pipefail
 # The production gateway container, never a second labelled one (issue 716).
 # shellcheck source=scripts/lib/openclaw-gateway.sh
@@ -74,7 +74,9 @@ CRON_TZ="${LEARNCLAW_MORNING_TZ:-Europe/Dublin}"
 # Written by learnharness-sync after each pull that succeeded and copied with
 # the mirror (#691): its age tells a stale copy (the PC off) from a fresh one.
 SYNCED_FILE=/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror/.synced-at
-ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
+# shellcheck source=scripts/lib/env-files.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/env-files.sh"
+ENV_FILE="${ENV_FILE:-$(env_file_of openclaw)}"
 
 CHAT="${LEARNCLAW_MORNING_CHAT:-}"
 if [ -z "$CHAT" ] && [ -r "$ENV_FILE" ]; then

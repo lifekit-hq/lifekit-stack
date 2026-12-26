@@ -33,7 +33,7 @@
 #                     (default: LIFEKIT_TELEGRAM_CHAT from ENV_FILE)
 #   SCOUT_SHARE_DIR   the candidates directory on the host
 #                     (default: /var/lib/lifekit/state/scout-candidates)
-#   ENV_FILE          host env file (default: /srv/lifekit-secrets/stack.env)
+#   ENV_FILE          host env file (default: OpenClaw's, /srv/lifekit-secrets/env/openclaw.env)
 set -euo pipefail
 # The production gateway container, never a second labelled one (issue 716).
 # shellcheck source=scripts/lib/openclaw-gateway.sh
@@ -53,7 +53,9 @@ JOB_TOOLS="read"
 CRON_EXPR="30 8 * * 1"
 CRON_TZ=Europe/Dublin
 SHARE="${SCOUT_SHARE_DIR:-/var/lib/lifekit/state/scout-candidates}"
-ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
+# shellcheck source=scripts/lib/env-files.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/env-files.sh"
+ENV_FILE="${ENV_FILE:-$(env_file_of openclaw)}"
 
 CHAT="${AI_BRIEF_CHAT:-}"
 if [ -z "$CHAT" ] && [ -r "$ENV_FILE" ]; then

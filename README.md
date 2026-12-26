@@ -45,7 +45,7 @@ Then, on the host:
 git clone https://github.com/lifekit-hq/lifekit-stack.git /srv/lifekit-stack
 cd /srv/lifekit-stack
 sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/bootstrap-vps.sh
-# Restore the age key, then render the environment file from the encrypted secrets:
+# Restore the age key, then render the env files from the encrypted secrets:
 ./scripts/secrets/render-stack-env.sh
 ./scripts/deploy.sh
 ./scripts/deploy-openclaw.sh

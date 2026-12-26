@@ -567,6 +567,9 @@ def installers():
         for p in [
             *REPO.glob("scripts/ensure-*.sh"),
             *REPO.glob("scripts/*/install-*.sh"),
+            # Renders the master file onto the host, so a merged change to it
+            # reads as a host step until the render has run.
+            REPO / "scripts/secrets/render-stack-env.sh",
         ]
         if p.name not in NOT_DEPLOYING and p != STAMP
     )

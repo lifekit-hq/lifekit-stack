@@ -17,6 +17,7 @@ and every host path the phases touch points into the test's tmp dir.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -27,6 +28,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from test_env_files import manifest, readers
 
 REPO = Path(__file__).resolve().parents[2]
 OPENCLAW = REPO / "scripts/deploy-openclaw.sh"
@@ -34,6 +36,7 @@ LIB = REPO / "scripts/lib/deploy-common.sh"
 STATE_LIB = REPO / "scripts/lib/deploy-state.sh"
 INSPECT_LIB = REPO / "scripts/lib/docker-inspect-listed.sh"  # deploy-common sources it
 LOCK_LIB = REPO / "scripts/lib/deploy-lock.sh"  # deploy-common sources it
+ENV_LIB = REPO / "scripts/lib/env-files.sh"  # deploy-common sources it
 GATEWAY_LIB = REPO / "scripts/lib/openclaw-gateway.sh"
 OPENCLAW_SERVICES = ("openclaw-cli", "openclaw-gateway", "google-workspace-mcp")
 # The declared state-dir plugins, as the deploy reads them.
@@ -252,6 +255,30 @@ DEPLOY_ORDER = [
 ]
 
 
+@functools.cache
+def _routes() -> tuple[dict[str, list[str]], dict[str, set[str]]]:
+    return manifest(), readers()
+
+
+def write_env_files(secrets: Path, text: str) -> None:
+    """Write `text` the way scripts/secrets/render-stack-env.sh does: each line
+    into the env files scripts/secrets/env-files.txt routes its key to, and
+    every routed file, empty or not. A key the master file does not hold today
+    goes where scripts/tests/test_env_files.py would require its line to send
+    it: to each project that reads it."""
+    routes, reads = _routes()
+    files: dict[str, str] = {n: "" for names in routes.values() for n in names}
+    for line in text.splitlines():
+        key = line.split("=", 1)[0]
+        to = routes.get(key) or [n for n, names in reads.items() if key in names]
+        assert to, f"{key}: no env file would hold it"
+        for name in to:
+            files[name] += line + "\n"
+    (secrets / "env").mkdir(parents=True, exist_ok=True)
+    for name, body in files.items():
+        (secrets / "env" / f"{name}.env").write_text(body)
+
+
 @pytest.fixture
 def env(tmp_path):
     bin_dir = tmp_path / "bin"
@@ -259,8 +286,8 @@ def env(tmp_path):
     stub = bin_dir / "docker"
     stub.write_text(DOCKER_STUB)
     stub.chmod(0o755)
-    env_file = tmp_path / "stack.env"
-    env_file.write_text("OPENCLAW_GATEWAY_TOKEN=t\n")
+    secrets = tmp_path / "lifekit-secrets"
+    write_env_files(secrets, "OPENCLAW_GATEWAY_TOKEN=t\n")
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     call_log = tmp_path / "docker-calls.log"
@@ -275,7 +302,7 @@ def env(tmp_path):
         "TMPDIR": str(scratch),
         "DOCKER_CALL_LOG": str(call_log),
         "REPO_DIR": str(REPO),
-        "ENV_FILE": str(env_file),
+        "LIFEKIT_SECRETS_DIR": str(secrets),
         # Absent: the uid-1000 ownership check then finds nothing to refuse.
         "OPENCLAW_CONFIG_DIR": str(tmp_path / "no-config"),
         "OPENCLAW_WORKSPACE_DIR": str(tmp_path / "workspace"),
@@ -357,6 +384,7 @@ def full_deploy(
     shutil.copy(LIB, fake / "scripts/lib/deploy-common.sh")
     shutil.copy(INSPECT_LIB, fake / "scripts/lib/docker-inspect-listed.sh")
     shutil.copy(LOCK_LIB, fake / "scripts/lib/deploy-lock.sh")
+    shutil.copy(ENV_LIB, fake / "scripts/lib/env-files.sh")
     shutil.copy(STATE_LIB, fake / "scripts/lib/deploy-state.sh")
     stub(fake / "scripts/deploy-embed-origin.sh", LOGGING_SH % "embed-origin")
     stub(fake / "scripts/deploy-grafana-oidc.sh", "#!/bin/sh\nexit 0\n")
@@ -386,7 +414,7 @@ def full_deploy(
         stub(fake / "scripts/deploy-identity.sh", identity)
     if edge is not None:
         stub(fake / "scripts/deploy-edge.sh", edge)
-    Path(env["ENV_FILE"]).write_text(env_text)
+    write_env_files(Path(env["LIFEKIT_SECRETS_DIR"]), env_text)
 
     r = subprocess.run(
         ["bash", str(fake / "scripts/deploy.sh")],
@@ -429,7 +457,7 @@ def test_the_platform_deploy_runs_its_steps_in_order_and_never_touches_openclaw(
     # (static check) but never brought up, and the deploy stays green.
     identity = [line for line in trace if " -p identity " in f" {line} "]
     assert identity == [
-        f"compose -p identity --env-file {env['ENV_FILE']} "
+        f"compose -p identity --env-file {env['LIFEKIT_SECRETS_DIR']}/env/identity.env "
         f"-f {fake}/compose/identity/docker-compose.yml config --format json"
     ]
     assert "LOGTO_DB_PASSWORD is not in" in r.stderr
@@ -437,7 +465,7 @@ def test_the_platform_deploy_runs_its_steps_in_order_and_never_touches_openclaw(
     # OpenClaw scrape route that needs no sign-in.
     edge = [line for line in trace if " -p edge " in f" {line} "]
     assert edge == [
-        f"compose -p edge --env-file {env['ENV_FILE']} "
+        f"compose -p edge --env-file {env['LIFEKIT_SECRETS_DIR']}/env/edge.env "
         f"-f {fake}/compose/edge/docker-compose.yml {args}"
         for args in (
             "config --format json",
@@ -561,7 +589,7 @@ def test_identity_comes_up_once_its_password_is_rendered(env, tmp_path, drift):
     assert r.returncode == 0, r.stdout + r.stderr
     assert ("✗ identity provider: not yet converged" in r.stderr) == drift
     prefix = (
-        f"compose -p identity --env-file {env['ENV_FILE']} "
+        f"compose -p identity --env-file {env['LIFEKIT_SECRETS_DIR']}/env/identity.env "
         f"-f {fake}/compose/identity/docker-compose.yml "
     )
     steps = [
@@ -614,7 +642,7 @@ EDGE_SECRETS = (
 
 def edge_steps(trace, env, fake):
     prefix = (
-        f"compose -p edge --env-file {env['ENV_FILE']} "
+        f"compose -p edge --env-file {env['LIFEKIT_SECRETS_DIR']}/env/edge.env "
         f"-f {fake}/compose/edge/docker-compose.yml "
     )
     return [
@@ -918,13 +946,13 @@ def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path
         if line.startswith("compose ")
     ]
     prefix = (
-        f"compose -p openclaw --env-file {env['ENV_FILE']} "
+        f"compose -p openclaw --env-file {env['LIFEKIT_SECRETS_DIR']}/env/openclaw.env "
         f"-f {REPO}/compose/openclaw/docker-compose.yml "
     )
     # The one platform call reads the platform project's name for the cutover
     # lookup (the build phase's version bump runs the cutover too).
     platform_name = (
-        f"compose --env-file {env['ENV_FILE']} "
+        f"compose --env-file {env['LIFEKIT_SECRETS_DIR']}/env/compose.env "
         f"-f {REPO}/compose/docker-compose.yml config --format json"
     )
     assert [line for line in compose if not line.startswith(prefix)] == [platform_name]
@@ -968,7 +996,7 @@ def test_live_state_cli_calls_exec_into_the_running_gateway(env):
     r, calls = configure_calls(env)
     assert r.returncode == 0, r.stdout + r.stderr
     prefix = (
-        f"compose -p openclaw --env-file {env['ENV_FILE']} "
+        f"compose -p openclaw --env-file {env['LIFEKIT_SECRETS_DIR']}/env/openclaw.env "
         f"-f {REPO}/compose/openclaw/docker-compose.yml "
     )
     cli = [
@@ -1387,7 +1415,7 @@ def test_cutover_removes_only_the_old_openclaw_containers_before_the_new_up(env)
         "rm g1",
         "stop m1",
         "rm m1",
-        f"compose -p openclaw --env-file {env['ENV_FILE']} "
+        f"compose -p openclaw --env-file {env['LIFEKIT_SECRETS_DIR']}/env/openclaw.env "
         f"-f {REPO}/compose/openclaw/docker-compose.yml up -d",
     ]
 

@@ -258,7 +258,7 @@ On the VPS:
 
 ```bash
 docker compose -p openclaw -f /srv/lifekit-stack/compose/openclaw/docker-compose.yml \
-    --env-file /srv/lifekit-secrets/stack.env \
+    --env-file /srv/lifekit-secrets/env/openclaw.env \
     up -d google-workspace-mcp
 ```
 
@@ -289,7 +289,7 @@ Then restart the gateway so it picks up the new MCP block:
 
 ```bash
 docker compose -p openclaw -f /srv/lifekit-stack/compose/openclaw/docker-compose.yml \
-    --env-file /srv/lifekit-secrets/stack.env \
+    --env-file /srv/lifekit-secrets/env/openclaw.env \
     restart openclaw-gateway
 ```
 
@@ -324,7 +324,7 @@ its own account with nobody at the PC. The fleet holds a fleet-generated account
 password and the authenticator secret for 2-Step Verification, both in the fleet
 secret store ([`secrets.md`](./secrets.md)), never in this repo or in a doc. Both were rotated on
 2026-11-12 (stored as `PARKED_FLEET_GOOGLE_PASSWORD` and `PARKED_FLEET_GOOGLE_TOTP_SECRET`,
-read by the fleet with its own operator key, never rendered into `stack.env`) and 2-Step
+read by the fleet with its own operator key, never rendered into an env file) and 2-Step
 Verification is on. The owner's own passkeys on the PC profile and his recovery phone stay as
 fallbacks, and the sign-in below no longer needs him except to approve a passkey when Google
 asks for one in the fleet Chrome profile.

@@ -44,7 +44,7 @@ rsync -av --delete \
 Then on the VPS, restart the gateway so it picks up the new skill manifest:
 
 ```bash
-docker compose -p openclaw -f compose/openclaw/docker-compose.yml --env-file /srv/lifekit-secrets/stack.env \
+docker compose -p openclaw -f compose/openclaw/docker-compose.yml --env-file /srv/lifekit-secrets/env/openclaw.env \
   restart openclaw-gateway
 ```
 
