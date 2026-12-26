@@ -137,13 +137,6 @@ rows:
       the session-memory notes of every agent but kit, in its own workspace (kit's are
       the vault's agents/kit/memory); needs a row (issue 801)
     remove_by: 2027-02-26
-  - store: infinitary-record
-    path: infinitary-axi / v_tasks_v1
-    format: sqlite
-    reason: >-
-      the Infinitary app's task record, read through its published view by kit-relay's steps
-      verb for Kit's monthly review (two counts a month, never a row); needs a row
-    remove_by: 2027-02-26
   # The host units' contracts (scripts/<dir>/data-contract.md), issue 801.
   - store: kit-relay
     path: ~/.local/state/lifekit-kit-relay

@@ -21,7 +21,6 @@ write; empty means the agent writes with its own tools.
 | intake | `/var/lib/lifekit/intake` | md |
 | leetcode-daily | `learnclaw skills/leetcode-daily/problems.json` | json |
 | wger | `wger-db-1 / wger` | postgres |
-| infinitary-record | `infinitary-axi / v_tasks_v1` | sqlite |
 
 ### Writes
 
