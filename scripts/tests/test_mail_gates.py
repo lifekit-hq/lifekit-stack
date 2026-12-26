@@ -8,14 +8,18 @@ a canned fake that records the tools it is asked for.
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import shutil
 import subprocess
 import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from fakeserver import serve, stop
 
 REPO = Path(__file__).resolve().parents[2]
 GATES = REPO / "scripts/doc-door-gate"
@@ -26,6 +30,7 @@ spec = importlib.util.spec_from_file_location(
 door = importlib.util.module_from_spec(spec)
 sys.modules["door_gates"] = door
 spec.loader.exec_module(door)
+REAL_MCP = door.Mcp
 
 NONE = "No messages found for query 'x'."
 ONE = "Found 1 message\nMessage ID: M1\nThread ID: T1\n"
@@ -149,6 +154,53 @@ def test_mail_gate_wakes_on_a_reply_it_cannot_read(env, capsys, reply, why):
 def test_mail_gate_wakes_when_the_mailbox_is_down(env, capsys):
     FakeMcp.fail = True
     assert run(capsys, "mail-check")[1].startswith("MAIL wake\nmail check failed")
+
+
+class SlowMcp(BaseHTTPRequestHandler):
+    """A Workspace MCP that answers every request, each after LATENCY seconds."""
+
+    LATENCY = 0.6
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        time.sleep(self.LATENCY)
+        if "id" not in body:
+            self.send_response(202)
+            self.end_headers()
+            return
+        result = {"content": [{"type": "text", "text": NONE}]}
+        out = json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": result})
+        self.send_response(200)
+        self.send_header("Mcp-Session-Id", "sess-1")
+        self.end_headers()
+        self.wfile.write(out.encode())
+
+    def log_message(self, *a):
+        pass
+
+
+# Intent: a gate ends inside the trigger's 30 s however slowly the Workspace MCP
+# answers. Its three requests share one budget, so answers that each beat a
+# per-request limit cannot add up past it (docs/runbook.md, "Which limit a cron
+# timeout hit"); past the budget the job wakes, as on any failed search.
+@pytest.mark.parametrize("sub,head", [("check", "DOOR"), ("mail-check", "MAIL")])
+def test_a_gate_whose_requests_outlast_its_budget_wakes_in_time(
+    env, capsys, monkeypatch, sub, head
+):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), SlowMcp)
+    serve(srv)
+    url = f"http://127.0.0.1:{srv.server_port}/mcp"
+    monkeypatch.setattr(door, "Mcp", functools.partial(REAL_MCP, url))
+    monkeypatch.setattr(door, "GATE_BUDGET", 1)
+    try:
+        started = time.monotonic()
+        rc, out = run(capsys, sub)
+        took = time.monotonic() - started
+    finally:
+        stop(srv)
+    # Answered one after the other, the three requests take 1.8 s.
+    assert (rc, out) == (0, f"{head} wake\nmail check failed: timed out\n")
+    assert took < 1 + 1  # the budget, and a loaded runner's scheduling
 
 
 def test_a_gate_never_files_converts_or_reports(env, capsys):

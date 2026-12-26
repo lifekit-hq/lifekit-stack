@@ -1044,19 +1044,22 @@ exec"); that read-only check calls two finance-sentry MCP tools, plus the payday
 `FINANCE_SENTRY_MCP_TOKEN`, and acknowledges or records nothing. It wakes the agent when the run starts at
 or before 09:22 Europe/Dublin (the checklist's coverage-memo step, and the Sunday weekly digest), when any
 companion event is pending, or when an account provider's last good sync is over 24h old; otherwise the
-row fires nothing and leaves no run history. A fault (finance-sentry down, token
-refused) throws, so the row shows the error and its failure alert fires. What the agent does on a run is
-unchanged: the checklist is still its whole task list. A wake also carries the owner's standing intents
+row fires nothing and leaves no run history. The two reads share one MCP session and run at once, and the
+check waits for them 6 s in all (`READ_BUDGET`): a read still unanswered then wakes the agent with the reason
+`finance-sentry did not answer within 6 s: <tools>` beside any reason it did read, and the agent reads
+finance-sentry itself. A fault (finance-sentry down, token refused) throws, so the row shows the error and
+its failure alert fires. What the agent does on a run is unchanged: the checklist is still its whole task list. A wake also carries the owner's standing intents
 ("The watch list: standing intents in scheduled runs"), read after the decision; a failure there is one
 line in the wake reason and never fails the gate.
 
 **The payday line.** On the morning slot of the month's last working day (weekends counted, holidays not), the
 check also calls `get_cashflow_report` and `get_account_summary` and adds `payday: Cash buffer: ...` to its wake
-reasons; the checklist's step 8 sends it with any call parked until payday. The target is 3 times the median
+reasons; the checklist's step 8 sends it with any call parked until payday. The same 6 s bounds those two
+reads, and past it the line reads `payday: Cash buffer: figure unavailable (...)`. The target is 3 times the median
 `essentialOutflow` of the last three complete months with no coverage gap, a floor, since finance-sentry counts a
 recurring cost it has not detected as other outflow. Progress is the balance of each bank account whose
 `accountType` is `savings`, with its share of the target only when every such balance is in USD. To print the line
-by hand on any day:
+by hand on any day (this waits for finance-sentry, with no 6 s budget):
 `docker exec openclaw-openclaw-gateway-1 python3 /home/node/.openclaw/gates/ledger-pulse/pulse_gate.py payday`.
 `scripts/ensure-finance-pulse.sh` installs the two
 gate files to `/srv/openclaw/config/gates/ledger-pulse/` and sets the row's `--trigger-script`, only when
@@ -1068,10 +1071,18 @@ gated run: `openclaw cron run <id> --expect-final --json` (afternoon runs with n
 `openclaw cron edit <id> --clear-trigger`, and keep the script from re-adding it (revert this change).
 
 **When a ledger-pulse run times out**, read "Which limit a cron timeout hit" (under "Cron declarations
-check") first: the row's 300 s bounds only the turn. For this row, on a healthy gateway the gate's first
-finance-sentry call lands 2-24 s after the slot and its two calls take about 1 s, so the gateway's preparation
-uses most of the 30 s trigger limit. If finance-sentry logged no `ledger-pulse-gate` session for a failed slot,
-the gate never ran and the gateway's load was the cause.
+check") first: the row's 300 s bounds only the turn. The trigger's 30 s holds both the gateway's preparation
+and the gate. In the week to 26 December 2026 the gate's first request reached finance-sentry 4-19 s after the
+slot, and finance-sentry, idle for hours before each slot, took up to 9 s to open a session and up to 9 s
+for each read. Four afternoon and evening runs timed out. In three, the gate was still reading two
+finance-sentry sessions one after the other; in the fourth (21 December, 21:20), main-thread stalls in the
+gateway took almost the whole 30 s before the gate's first request. The check now reads both tools at once in
+one session within its 6 s budget, so a slow finance-sentry wakes the run instead of failing it. A gateway that
+uses the whole 30 s before the gate starts still fails the run; its retry 30 s later reuses the runtime the
+timed-out attempt prepared. To read a failed slot: the gateway's `Code Mode bridge request failed` line with
+`failureKind` `timeout` means the gate's exec was still running, and finance-sentry's log shows when each
+`ledger-pulse-gate` request arrived and how long it took. A run whose wake reason says `finance-sentry did not
+answer within 6 s` had a slow finance-sentry, not a failed gate.
 
 **The model for recurring jobs and the deploy smoke turn.** One model, defined once: `agents.defaults.model.primary`
 in `compose/openclaw-gateway/platform.patch.json`, the same file as `modelPolicy.allow`. `scripts/lib/cron-model.sh`
@@ -1095,7 +1106,8 @@ gates only ask `door.py` in the reader agent's workspace (`scripts/doc-door-gate
 `mail.js` runs `door.py mail-check`; each is one read-only mail search, nothing filed, converted or reported). `check` wakes the
 scan when a document waits for its report, a Drive filing or report copy is pending, or the search shows a message
 the scan has not seen; `mail-check` wakes the reader when the reader's own search window has mail. Both also wake on a search that
-fails or an answer they cannot read, so a fault never silences the job. The deploy installs `scan.js` (`ensure-doc-door.sh`).
+fails or an answer they cannot read, so a fault never silences the job. A gate's requests share one 8 s budget
+(`GATE_BUDGET`); past it the search counts as failed (`mail check failed: timed out`). The deploy installs `scan.js` (`ensure-doc-door.sh`).
 
 **What gating the mail reader takes.** A trigger script gets only the tools its own row's `toolsAllow` grants: OpenClaw
 2026.12.14 builds the script's tools from that list, and its cron docs say `--tools` caps "tools used by a condition
@@ -5077,7 +5089,11 @@ before it run under OpenClaw's own limits, set in its code with no job field (th
 | `cron: isolated agent setup timed out before runner start` | the agent's setup before its runner starts | 60 s |
 | `cron: job execution timed out` | the command or turn | the row's `timeout_seconds` |
 
-Only the last one is answered by raising `timeout_seconds`. Read a row's errors as the gateway admin with
+Only the last one is answered by raising `timeout_seconds`. A trigger script's own reads must end well
+inside its 30 s, since the gateway's preparation can take 20 s of it before the script starts: each gate gives
+its reads one budget in all (6 s for `pulse_gate.py check`, whose wake still runs the watch list, and 8 s for
+`door.py`'s gates) and wakes its job when the budget runs out, so a slow server costs a model turn, never a
+failed run. Read a row's errors as the gateway admin with
 `openclaw cron runs <id> --json` inside the gateway container (an agent cannot see its own rows' runs; a gated
 run that fired nothing leaves no entry). A timed-out trigger is retried after 30 s, 1 min and 5 min, then the
 row waits for its next slot. The first two errors point at the gateway's load: `main-thread stall` and

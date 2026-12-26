@@ -68,6 +68,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -173,8 +174,9 @@ def save_state(state: dict) -> None:
 
 
 class Mcp:
-    def __init__(self, url: str = MCP_URL, timeout: int = 120):
+    def __init__(self, url: str = MCP_URL, timeout: int = 120, budget: float = 0):
         self.url, self.sid, self.n, self.timeout = url, None, 0, timeout
+        self.end = time.monotonic() + (budget or float("inf"))  # 0: no total budget
         self._rpc(
             "initialize",
             {
@@ -195,8 +197,9 @@ class Mcp:
         data, url = json.dumps(body).encode(), self.url
         for hop in range(2):  # urllib will not replay a POST: follow one 307/308 here
             req = urllib.request.Request(url, data, headers)
+            left = min(self.timeout, self.end - time.monotonic())
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310 - fixed internal URL
+                with urllib.request.urlopen(req, timeout=max(left, 0.01)) as resp:  # noqa: S310 - fixed internal URL
                     self.sid = resp.headers.get("Mcp-Session-Id") or self.sid
                     raw = resp.read().decode()
                 break
@@ -946,7 +949,7 @@ def list_open() -> list[dict]:
 # --- gates: does a scheduled tick need a model turn at all? -------------------------------
 
 
-GATE_TIMEOUT = 12  # seconds per MCP request: a trigger script has a 30 s budget
+GATE_BUDGET = 8  # seconds for all of a gate's MCP requests: a trigger has 30 s
 
 
 def check() -> int:
@@ -970,13 +973,10 @@ def check() -> int:
         print("DOOR wake\na report copy is pending")
         return 0
     try:
-        ids = parse_search(
-            Mcp(timeout=GATE_TIMEOUT).call(
-                "search_gmail_messages",
-                query=SEARCH_QUERY.format(days=3),
-                page_size=25,
-            )
+        found = Mcp(budget=GATE_BUDGET).call(
+            "search_gmail_messages", query=SEARCH_QUERY.format(days=3), page_size=25
         )
+        ids = parse_search(found)
     except Exception as exc:  # noqa: BLE001 - the scan reports it as it always did
         print(f"DOOR wake\nmail check failed: {short_reason(exc)}")
         return 0
@@ -1010,7 +1010,7 @@ def mail_check() -> int:
     """
     at = datetime.now(timezone.utc)
     try:
-        text = Mcp(timeout=GATE_TIMEOUT).call(
+        text = Mcp(budget=GATE_BUDGET).call(
             "search_gmail_messages", query=mail_window_query(at), page_size=25
         )
     except Exception as exc:  # noqa: BLE001

@@ -25,6 +25,11 @@ It wakes the agent when any of these holds:
     24h old (step 4). A provider that never synced is not stale, and an external
     data source (kind data_source) is not a provider.
 
+The reads share one MCP session and run at once, and `check` waits for them
+READ_BUDGET seconds in all: a read still unanswered then wakes the agent, which
+reads finance-sentry itself, so the trigger ends inside its 30 s whatever
+finance-sentry's speed. `payday` run by hand waits for its reads.
+
 Output, first line: "PULSE idle" or "PULSE wake" (reason lines follow). A fault
 (finance-sentry unreachable, token refused, an answer of an unknown shape) prints
 "PULSE fault: ..." and exits 1, so the row shows the error and its failure alert
@@ -32,16 +37,21 @@ fires instead of the pulse going silently quiet.
 
 Environment: FINANCE_SENTRY_MCP_URL (default http://finance-sentry-mcp:5100/) and
 FINANCE_SENTRY_MCP_TOKEN, the bearer the gateway's finance-sentry MCP entry uses.
-PULSE_GATE_NOW (an ISO-8601 instant) replaces the clock, for tests.
+PULSE_GATE_NOW (an ISO-8601 instant) replaces the clock and
+PULSE_GATE_READ_BUDGET (seconds) the read budget, for tests.
 """
 
 from __future__ import annotations
 
 import calendar
+import functools
 import json
 import os
+import queue
 import statistics
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -52,6 +62,11 @@ MORNING_CUTOFF = (9, 22)  # the checklist's "at or before 09:22 Europe/Dublin"
 STALE_AFTER = timedelta(hours=24)
 HELD_REASON = "ledger-pulse gate check"
 TIMEOUT = 20
+# Seconds check's reads get in all, of the trigger's 30 s: in the week measured
+# the gateway's own preparation took up to 19.3 s before the gate started, and a
+# wake runs the watch list after them (docs/runbook.md, "When a ledger-pulse run
+# times out").
+READ_BUDGET = 6.0
 # The vault's finance page: an off-book buffer of this many months of essential
 # outflow.
 BUFFER_MONTHS = 3
@@ -115,8 +130,7 @@ def _message(text: str, rpc_id: int) -> dict:
     raise Fault("finance-sentry MCP answered with no JSON-RPC result")
 
 
-def call_tool(name: str, arguments: dict):
-    """One tools/call; returns the tool's JSON value."""
+def open_session() -> str | None:
     session, _ = _post(
         {
             "jsonrpc": "2.0",
@@ -130,16 +144,21 @@ def call_tool(name: str, arguments: dict):
         }
     )
     _post({"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
+    return session
+
+
+def call_tool(session: str | None, rpc_id: int, name: str, arguments: dict):
+    """One tools/call; returns the tool's JSON value."""
     _, text = _post(
         {
             "jsonrpc": "2.0",
-            "id": 2,
+            "id": rpc_id,
             "method": "tools/call",
             "params": {"name": name, "arguments": arguments},
         },
         session,
     )
-    msg = _message(text, 2)
+    msg = _message(text, rpc_id)
     result = msg.get("result")
     if msg.get("error") or not isinstance(result, dict) or result.get("isError"):
         raise Fault(f"{name} failed")
@@ -158,6 +177,55 @@ def call_tool(name: str, arguments: dict):
     raise Fault(f"{name} answered with no content")
 
 
+def read(calls: dict[str, dict], budget: float | None) -> dict:
+    """The JSON value of each tool in `calls` (name -> arguments) that answered.
+
+    The calls share one session and run at once. With a budget, the tools still
+    unanswered `budget` seconds after the start are left out, and their threads
+    end with the process; with none, every tool answers or faults. The first
+    Fault to arrive is raised.
+    """
+    answers: queue.Queue = queue.Queue()
+
+    def put(name: str | None, fn) -> None:
+        # A thread's own exception would only print: hand it to the caller,
+        # which reports it as a fault.
+        try:
+            answers.put((name, fn()))
+        except Exception as exc:  # noqa: BLE001
+            answers.put((name, exc if isinstance(exc, Fault) else Fault(repr(exc))))
+
+    def start() -> None:
+        session = open_session()
+        for rpc_id, (name, args) in enumerate(calls.items(), start=2):
+            call = functools.partial(call_tool, session, rpc_id, name, args)
+            threading.Thread(target=put, args=(name, call), daemon=True).start()
+
+    deadline = None if budget is None else time.monotonic() + budget
+    threading.Thread(target=put, args=(None, start), daemon=True).start()
+    got: dict = {}
+    while len(got) < len(calls):
+        wait = None if deadline is None else max(0.0, deadline - time.monotonic())
+        try:
+            name, value = answers.get(timeout=wait)
+        except queue.Empty:
+            break
+        if isinstance(value, Fault):
+            raise value
+        if name is not None:
+            got[name] = value
+    return got
+
+
+def read_budget() -> float:
+    return float(os.environ.get("PULSE_GATE_READ_BUDGET") or READ_BUDGET)
+
+
+def late(calls: dict[str, dict], got: dict, budget: float) -> str:
+    missing = ", ".join(name for name in calls if name not in got)
+    return f"finance-sentry did not answer within {budget:g} s: {missing}"
+
+
 def now() -> datetime:
     raw = os.environ.get("PULSE_GATE_NOW")
     if raw:
@@ -171,19 +239,14 @@ def morning_slot(at: datetime) -> bool:
     return (local.hour, local.minute) <= MORNING_CUTOFF
 
 
-def pending_events() -> int:
-    value = call_tool(
-        "get_pending_companion_events",
-        {"includeHeldForDigest": True, "heldOverrideReason": HELD_REASON},
-    )
+def pending_events(value) -> int:
     events = value.get("events") if isinstance(value, dict) else None
     if not isinstance(events, list):
         raise Fault("get_pending_companion_events answered in an unknown shape")
     return len(events)
 
 
-def stale_providers(at: datetime) -> list[str]:
-    value = call_tool("get_sync_health", {})
+def stale_providers(value, at: datetime) -> list[str]:
     if not isinstance(value, list):
         raise Fault("get_sync_health answered in an unknown shape")
     stale = []
@@ -213,9 +276,8 @@ def last_working_day(at: datetime) -> bool:
     return day == last
 
 
-def savings_accounts() -> list[tuple[str, float, str]]:
+def savings_accounts(value) -> list[tuple[str, float, str]]:
     """(currency, balance, label) for each bank account finance-sentry types as savings."""
-    value = call_tool("get_account_summary", {})
     if not isinstance(value, list):
         raise Fault("get_account_summary answered in an unknown shape")
     try:
@@ -232,11 +294,16 @@ def savings_accounts() -> list[tuple[str, float, str]]:
     return found
 
 
-def payday_line(at: datetime) -> str:
+def payday_line(at: datetime, budget: float | None = None) -> str:
     today = at.astimezone(TZ).date()
-    value = call_tool(
-        "get_cashflow_report", {"fromDate": (today - HISTORY).isoformat()}
-    )
+    calls = {
+        "get_cashflow_report": {"fromDate": (today - HISTORY).isoformat()},
+        "get_account_summary": {},
+    }
+    got = read(calls, budget)
+    if len(got) < len(calls):
+        raise Fault(late(calls, got, budget))
+    value = got["get_cashflow_report"]
     if not isinstance(value, list):
         raise Fault("get_cashflow_report answered in an unknown shape")
     try:
@@ -264,7 +331,7 @@ def payday_line(at: datetime) -> str:
             f"essential outflow of {names}; a floor, as finance-sentry counts "
             "only the recurring costs it has detected)"
         )
-    savings = savings_accounts()
+    savings = savings_accounts(got["get_account_summary"])
     if not savings:
         return (
             f"Cash buffer: {target}. Progress: finance-sentry lists no savings account."
@@ -287,17 +354,30 @@ def check() -> list[str]:
         if last_working_day(at):
             # A failed figure must not cost the rest of the morning pulse.
             try:
-                reasons.append(f"payday: {payday_line(at)}")
+                reasons.append(f"payday: {payday_line(at, read_budget())}")
             except Fault as exc:
                 reasons.append(f"payday: Cash buffer: figure unavailable ({exc}).")
         return reasons
+    calls = {
+        "get_pending_companion_events": {
+            "includeHeldForDigest": True,
+            "heldOverrideReason": HELD_REASON,
+        },
+        "get_sync_health": {},
+    }
+    budget = read_budget()
+    got = read(calls, budget)
     reasons = []
-    count = pending_events()
-    if count:
-        reasons.append(f"{count} pending companion event(s)")
-    stale = stale_providers(at)
-    if stale:
-        reasons.append("provider sync older than 24h: " + ", ".join(stale))
+    if "get_pending_companion_events" in got:
+        count = pending_events(got["get_pending_companion_events"])
+        if count:
+            reasons.append(f"{count} pending companion event(s)")
+    if "get_sync_health" in got:
+        stale = stale_providers(got["get_sync_health"], at)
+        if stale:
+            reasons.append("provider sync older than 24h: " + ", ".join(stale))
+    if len(got) < len(calls):
+        reasons.append(late(calls, got, budget))
     return reasons
 
 
