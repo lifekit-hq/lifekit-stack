@@ -98,7 +98,7 @@ services:
   # Only what a reader uses is kept: docs/metrics-census.md (issue #802).
   loki:
     <<: *policy
-    image: grafana/loki:3.7.11
+    image: grafana/loki:3.1.1
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
       lifekit.config-files: "observability/loki/loki-config.yml"
@@ -167,7 +167,7 @@ services:
     # read them again. Loopback-bound, no
     # --net=host: the filesystem collector reads its own /proc/self/mountinfo,
     # which does not require host PID/network namespaces.
-    image: prom/node-exporter:v1.13.1
+    image: prom/node-exporter:v1.8.2
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
     command:
