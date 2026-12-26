@@ -61,3 +61,39 @@ def test_appointments_flow_reader_to_ledger_and_calendar_write_only_in_main(cron
     # no other line exempts scheduling from the owner's yes
     assert "Scheduling and agreed work are done" not in kit
     assert "own calendar (an event or reminder for them alone) is reversible" not in kit
+
+
+# The owner's ruling (LIS-496, mail-sense): no reply entry to an automated
+# sender, and their own sign-ins are never a question.
+def test_reader_ranks_by_sender_and_only_reply_lines_carry_a_ref(cron_rows):
+    reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
+    for tier in (
+        "a person writing to the owner",
+        "an organisation the owner deals with",
+        "an automated notice",
+        "bulk",
+    ):
+        assert tier in reader
+    assert (
+        reader.index("a person writing")
+        < reader.index("an automated notice")
+        < reader.index("(4) bulk")
+    )
+    for kind in ("'reply'", "'act at <where>'", "'decide'"):
+        assert kind in reader
+    assert "only a reply line ends with the suffix ' [ref " in reader
+    assert "do-not-reply" in reader and "mailer-daemon" in reader
+    assert "no who-matters list" not in reader
+
+
+def test_security_notices_become_one_fyi_line_or_a_check_yourself_line(cron_rows):
+    reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
+    assert "'Security: <service> — <what happened" in reader
+    assert "withdrawal address" in reader and "2FA" in reader
+    assert "'FYI: <k> security notices about your accounts" in digest
+    assert "'Check <service> yourself — <what and where>'" in digest
+    assert "no option and no reply line" in digest
+    # the owner's usual places are read from the vault, never written in the repo
+    assert "Usual places:" in digest
+    assert "memory_get" in cron_rows["needs-you-digest"]["payload"]["toolsAllow"]

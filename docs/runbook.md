@@ -2140,8 +2140,19 @@ subagent is recorded, then handed to the main session with `sessions_send`.
 The `needs-you-digest` cron runs at 09:00 and 17:00 Europe/Dublin (one row, cron
 `0 9,17 * * *`) and posts what is still open (the ledger) into that same chat, followed by a read-only mail section: how many
 messages arrived since the last run (16h in the morning, 8h in the afternoon), which
-need the owner, which can wait, and the noise as a count. Mail is ranked from its
-content, not by sender, and the digest says so until a who-matters list exists.
+need the owner, which can wait, and the noise as a count. Mail is ranked by sender
+first (a person, an organisation the owner deals with, an automated notice, bulk). I wrote those
+tiers into the reader's prompt: ClawHub's `zero-trust-email-triage` is an instruction-only skill, and the
+reader is a cron prompt with two Gmail tools and no skill loader, so there is nothing to install it into.
+Each need-you line says `reply`, `act at <where>` or `decide`, and only `reply` lines carry the `[ref]`
+suffix that opens an entry; `needs_you.py reply` also refuses an automated address (`noreply`,
+`no-reply`, `donotreply`, `notifications`, `mailer-daemon`, `bounce` and the like). A security notice about
+the owner's own account is one counted `FYI:` line in the digest; one that names a place outside the
+owner's usual ones, or a password, 2FA, withdrawal-address or account-email change, is a
+`Check <service> yourself` line with no reply. The usual places are the `Usual places:` line of the
+vault page `domains/profile.md` (host state, never committed; the digest reads it with `memory_get`).
+Operator step after merge: add that line to the page, and close each open `reply-` entry to an
+automated sender with `needs_you.py close --id <id> --answer "skipped: automated sender"`.
 
 Kit's main session never reads mail. A second row, `needs-you-mail-reader`, runs
 15 minutes earlier (`45 8,16 * * *`, `--exact`) as an isolated session whose
