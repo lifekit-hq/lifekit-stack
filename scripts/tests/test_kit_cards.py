@@ -370,14 +370,15 @@ def test_the_shape_check_flags_long_messages_and_working_notes():
 
 @pytest.mark.parametrize("due", ["Sat 26 Dec", None])
 def test_done_clears_the_deadline_when_the_card_facts_word_its_due_differently(ws, due):
-    # Review LIS-494: the tick and the removal key on the file's own entry, not on
-    # the due string Kit wrote, or the deadline returns the next morning.
+    # The tick and the removal key on the file's own entry, not on the due string
+    # Kit wrote, or the deadline returns the next morning.
     fact = {"id": "rent", "text": "Rent due today"}
     if due:
         fact["due"] = due
     build(ws, {**BRIEF, "do": [fact]})
     sent(ws)
-    tap(ws, "brief:done:rent")
+    out = tap(ws, "brief:done:rent")
+    assert "Rent due today" not in out["content"]
     assert "rent" not in [
         i["id"] for i in json.loads((ws / "state/deadlines.json").read_text())["items"]
     ]
