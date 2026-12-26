@@ -26,4 +26,4 @@ jobs:
       id-token: write
       issues: read
       pull-requests: read
-    uses: lifekit-hq/.github/.github/workflows/health.yml@v4
+    uses: lifekit-hq/.github/.github/workflows/health.yml@v9.3.1

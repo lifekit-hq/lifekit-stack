@@ -178,44 +178,48 @@ jobs:
 
   gitleaks-full:
     name: Gitleaks full-history scan
-    uses: lifekit-hq/.github/.github/workflows/secrets-scan.yml@v4
+    uses: lifekit-hq/.github/.github/workflows/secrets-scan.yml@v9.3.1
     with:
       mode: git
       runner: '"ubuntu-latest"'
 
-  # REPO-STANDARD.md v4 items, run by the shared standard.yml (pinned to the major tag).
+  # REPO-STANDARD.md items, run by the shared standard.yml at the exact release tag below.
   # Waivers print on every run; the K3 list holds the files already over 1,000 lines, each at
   # its current length, which may not grow. On a merge group its items job judges the combined
-  # tree; its title job (C1) skips there, since merging leaves the title unchanged.
+  # tree; its title job (C1) skips there, since merging leaves the title unchanged, and so does
+  # its dangerous-workflows job (A9), which the shared workflow runs on pull requests only.
+  # The name keeps "v4" whatever the pin: main's ruleset requires this job's checks by name
+  # (scripts/tests/test_merge_queue.py), so a rename needs the ruleset changed at the same moment.
   standard:
     name: Standard (REPO-STANDARD v4)
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     permissions:
       contents: read
       pull-requests: read
-    uses: lifekit-hq/.github/.github/workflows/standard.yml@v4
+    uses: lifekit-hq/.github/.github/workflows/standard.yml@v9.3.1
     with:
       waivers: |
         F4: VISION.md lands with the backlog and milestones, planned separately
         S2: infrastructure deploy with no web app or smoke user for the Playwright smoke
+        G4: the npm entry keeps one pull request per agent CLI on purpose, so a held bump of one CLI never blocks another
       k3-exceptions: |
-        scripts/tests/test_deploy_openclaw.py=2568
+        scripts/tests/test_deploy_openclaw.py=2015
         scripts/tests/test_wger_skill.py=1883
         scripts/tests/test_logto_admin.py=1119
         skills/workout-log/wger.py=1559
         scripts/tests/test_video_eval.py=1432
-        scripts/tests/test_alert_rules.py=1382
-        scripts/offbox-backup/offbox_backup.py=1379
+        scripts/tests/test_alert_rules.py=1374
+        scripts/offbox-backup/offbox_backup.py=1374
         scripts/identity/logto-admin.py=1256
         scripts/tests/test_unrouted.py=1346
         scripts/tests/test_openclaw_auth.py=1255
-        scripts/tests/test_kit_relay.py=1239
+        scripts/tests/test_kit_relay.py=1238
         scripts/lint/data-flow.py=1106
         skills/doc-door/door.py=1083
-        scripts/deploy-openclaw.sh=1150
+        scripts/deploy-openclaw.sh=1148
         skills/video-eval/video.py=1060
         scripts/lint/metrics-census.py=1043
-        scripts/unrouted/unrouted.py=1025
+        scripts/unrouted/unrouted.py=1020
 
   # Decides whether a pull request touches the decrypt check's or the agent canary's inputs. A push
   # to main, a dispatch and the weekly schedule always run the check; a merge group never does.
