@@ -25,10 +25,14 @@
                                              mark that feed's alert as sent
 
 Feed state (<state tsv>, one row per feed of the lens): feed TAB added TAB
-last-new TAB reported. `added` is the day the feed first appeared in the lens
-config; `last-new` the last day it yielded an item; `reported` the day its quiet
-alert was confirmed, cleared when the feed yields again. A feed is quiet when
-today is at least <days> past the later of the two dates. A lens with a
+last-new TAB reported TAB url. `added` is the day the feed first appeared in the
+lens config at `url`; `last-new` the last day it yielded an item; `reported` the
+day its quiet alert was confirmed, cleared when the feed yields again. A feed is
+quiet when today is at least <days> past the later of the two dates. A section
+whose url changed under the same name is another feed: its row starts again as
+a new source's, added today with neither other date. A row from before urls
+were kept (four columns) cannot tell whether its url changed since, so it keeps
+its dates and takes the url the section has now. A lens with a
 database but no state yet (legacy: <legacy> 1) takes its feeds' dates from the
 candidates files, whose lines start with the feed's source tag: the latest file
 with a tagged line is both its added and its last-new day; a feed with none is
@@ -290,7 +294,9 @@ def read_state(path: str) -> dict[str, list[str]]:
     p = Path(path)
     if p.is_file():
         for line in p.read_text().splitlines():
-            cols = (line.split("\t") + ["", "", ""])[:4]
+            # url is the last column: the code from before urls were kept reads
+            # the first four, so a revert needs no change to the state files
+            cols = (line.split("\t") + ["", "", "", ""])[:5]
             if cols[0]:
                 rows[cols[0]] = cols[1:]
     return rows
@@ -307,7 +313,8 @@ def write_state(path: str, rows: dict[str, list[str]]) -> None:
 def quiet(
     ini: str, state: str, today: str, days: int, cand_dir: str, legacy: bool
 ) -> str:
-    feeds = read_ini(ini).sections()
+    parser = read_ini(ini)
+    feeds = parser.sections()
     produced = {
         ln.split("\t", 1)[0] for ln in sys.stdin.read().splitlines() if ln.strip()
     }
@@ -316,12 +323,15 @@ def quiet(
     rows: dict[str, list[str]] = {}
     out: list[str] = []
     for name in feeds:
-        added, last_new, reported = old.get(
-            name, [last.get(name, today), last.get(name, ""), ""]
+        url = url_of(parser, name)
+        added, last_new, reported, was = old.get(
+            name, [last.get(name, today), last.get(name, ""), "", url]
         )
+        if was and was != url:
+            added, last_new, reported = today, "", ""
         if name in produced:
             last_new, reported = today, ""
-        rows[name] = [added, last_new, reported]
+        rows[name] = [added, last_new, reported, url]
         since = max(added, last_new)
         if not reported and (day(today) - day(since)).days >= days:
             out.append(f"{name}\t{last_new or 'none since ' + added}")

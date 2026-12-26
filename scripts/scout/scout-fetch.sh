@@ -122,8 +122,9 @@ report_broken() {  # <lens> <reason> - once per breakage, on the transition
 
 # A feed that yields nothing is not a failed run, so nothing else would tell:
 # each feed's last new-item day is kept in $STATE/feeds/<lens>.tsv, and one that
-# has given none for QUIET_DAYS days (counted from its added day) is reported
-# once per quiet streak; a new item clears it.
+# has given none for QUIET_DAYS days (counted from its added day, which a url
+# change under the same name moves to that day) is reported once per quiet
+# streak; a new item clears it.
 report_quiet() {  # <lens> <had-db 0|1>; stdin: the run's scout_echo lines
   local lens="$1" legacy="$2" feed since id
   ((CATCHUP)) && return

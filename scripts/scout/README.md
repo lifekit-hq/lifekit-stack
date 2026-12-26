@@ -59,8 +59,8 @@ runs clean, so a later breakage is reported again). Other lenses still run.
 - `candidates/<date>.overflow` - items past the lens cap (below), same format:
   seen, kept for the record, not copied;
 - `feeds/<lens>.tsv` - one row per feed of the lens: feed, the day it was added
-  to the lens, the last day it gave a new item, the day its quiet alert was sent
-  (`Quiet feeds` below);
+  to the lens, the last day it gave a new item, the day its quiet alert was sent,
+  the url those days count for (`Quiet feeds` below);
 - `launches-sent.txt` - the link of every launch already sent (or, on the first run
   after the deploy, already in the files then), one per line;
 - `broken/<lens>` - the reason a lens is currently skipped (and reported);
@@ -162,7 +162,10 @@ keeps every feed's last new-item day in `feeds/<lens>.tsv`. A feed of a
 `scout: on` lens with no new item for 14 days, counted from the later of its
 added day and its last new item, is reported once to the Inbox; a new item
 clears the marker, so a later quiet streak is reported again. A feed added less
-than 14 days ago is never reported. A lens that ran before this state existed
+than 14 days ago is never reported. A section whose url changes while its name
+stays counts as added on the day of the change, with no new item and no alert
+sent yet, so the new feed gets the full 14 days. A row from before the url was
+kept takes the section's current url without a reset. A lens that ran before this state existed
 takes its feeds' days from the candidates files (a feed's added and last-new day is the latest file with a line tagged by its
 section name; a feed with none is added that day), so a feed that was already dead is reported on the first run after the deploy
 once its last tagged line is 14 days old. A feed that is both quiet and failing is reported
@@ -195,5 +198,6 @@ and `/etc/lifekit/scout.env`, delete the state directory.
 
 `scripts/tests/test_scout_fetch.py` runs the script against a stub `feed2exec`,
 a stub `kit-relay` and a stub `docker` standing in for notify-relay (the launch message's
-tests are in `scripts/tests/test_scout_launch.py`), and checks the timer with `systemd-analyze calendar`
+tests are in `scripts/tests/test_scout_launch.py` and the quiet-feed alert's in
+`scripts/tests/test_scout_quiet.py`, both on the same stubs), and checks the timer with `systemd-analyze calendar`
 and the installed units with `systemd-analyze verify`.
