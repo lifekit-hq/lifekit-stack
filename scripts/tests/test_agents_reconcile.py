@@ -518,6 +518,10 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
         "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh hold ../held.txt --origin x",
         "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh receipts; rm x",
         "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/other.sh receipts",
+        # The Sunday review reads the week's check-ins through a read-only
+        # life-state grant: a check-in write, alone or chained after it, still asks.
+        "life-state set --energy 7 --sleep ok",
+        "life-state week; life-state set --energy 1",
     ],
 )
 def test_a_grant_does_not_cover_an_off_list_command(command):

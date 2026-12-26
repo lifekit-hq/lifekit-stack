@@ -120,6 +120,11 @@ agents:
       # The Sunday review's health targets.
       - pattern: grep
         argPattern: '^kcal target\|protein target /home/node/memory/domains/health\.md$'
+      # The Sunday review's read of the week's energy, sleep and mood. Only
+      # `week` with no argument: `set` writes the day's state and `get` is a chat
+      # read, so both still ask.
+      - pattern: life-state
+        argPattern: '^week$'
       # The skill scripts no cron prompt runs. youtube-transcript is a managed
       # skill, outside Kit's workspace.
       - pattern: python3

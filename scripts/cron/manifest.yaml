@@ -294,8 +294,9 @@ jobs:
   # the food averages against the health page's declared targets, and two marked
   # blocks: the line of standing intents that end within 7 days, read by
   # scripts/standing-intents/ending.py (deploy installs it), and the lens hook,
-  # whose counts are lens.py week's and whose words are the vault lens page's
-  # Sunday review section (docs/runbook.md, "Kit's lens routines").
+  # whose counts are lens.py week's and life-state week's and whose words are
+  # the vault lens page's Sunday review section (docs/runbook.md, "Kit's lens
+  # routines").
   - name: sunday-review
     create: false
     turn:

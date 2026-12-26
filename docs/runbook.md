@@ -411,8 +411,9 @@ with any arguments (`python3` or `node` on one file, so a meal log with a JSON l
 OpenClaw's own shell parse; a line of several parts runs only when every part is granted, and the offline lab refused even two granted `python3` calls joined by `&&` or `;`, a granted read piped into `head`, and `echo` alone, so one command goes in each exec call, "Exec single-command rule"). A
 script Kit writes or edits elsewhere asks first; the ten files inside Kit's own workspace stay
 editable by Kit, which the allowlist cannot see),
-`openclaw cron runs <mail reader id> --limit 1 --sort desc --json` and the one `grep` of the health page,
-each with its exact arguments. Every script of a skill Kit sees (its rows in `scripts/skills/manifest.yaml`)
+`openclaw cron runs <mail reader id> --limit 1 --sort desc --json`, the one `grep` of the health page and
+the Sunday review's `life-state week`, each with its exact arguments (`life-state set` and `get` still
+ask). Every script of a skill Kit sees (its rows in `scripts/skills/manifest.yaml`)
 runs unasked the same way: `transcript.py` of `youtube-transcript` and `video.py` of `video-eval` with any
 arguments, and the relay's `relay.sh` only on the two files its skill writes in Kit's workspace
 (`note secondmate-relay/body.txt`, `hold secondmate-relay/held.txt ...`, `receipts`), because it sends a
@@ -3125,7 +3126,7 @@ floor is a page edit too.
 | --- | --- | --- | --- |
 | Today brief | the owner's `today-brief` row | the `<<LENS` block, `scripts/cron/messages/today-brief/lens-block.md` | Today brief |
 | Evening journal | the `evening-journal` row, 21:30 Europe/Dublin | `scripts/cron/messages/evening-journal.md` | Evening journal |
-| Sunday review | the owner's `sunday-review` row | the `<<LENS` block, `scripts/cron/messages/sunday-review/lens-block.md`, which runs `lens.py week` | Sunday review |
+| Sunday review | the owner's `sunday-review` row | the `<<LENS` block, `scripts/cron/messages/sunday-review/lens-block.md`, which runs `lens.py week` and `life-state week` | Sunday review |
 | Monthly review | the `monthly-review` row, 11:00 Europe/Dublin on the first Sunday of the month | `scripts/cron/messages/monthly-review.md`, which runs `lens.py month` and `wger.py logs` | Monthly review |
 | Replies | a message starting with `j:` or `floors:`, an answer to the journal prompt, an experiment and its verdict, a win or a slip | the `lens-replies` skill (`skills/lens-replies/SKILL.md`) | Replies |
 
@@ -3151,6 +3152,12 @@ What a page edit cannot change, because the repo holds it:
   with the first and last journal line. Daily notes rotate at 90 days, past the two months the
   monthly review reads. `LENS_NOTES` points it at another folder, and `--to` or `--month` at another
   period, for a replay.
+- **Where energy, sleep and mood come from.** The Sunday review runs `life-state week`, the
+  check-in CLI's own read, which writes nothing. It prints the days with a check-in from the date
+  7 days back through today, so its week is a day longer than `lens.py week`'s and takes in today's
+  check-in. The run uses its average energy and mood counts as printed and counts the sleep values
+  from the days it lists (at most eight). An experiment that watches energy, sleep or mood takes its
+  number from there; a week with no check-in, or a failed run, says the number is not readable.
 - **When a message is sent.** The lens never makes the today brief send on its own: a brief that
   would reply `NO_REPLY` still does. A page or section Kit cannot read shows as one line,
   `Lens unavailable:` in the brief or the Sunday review, `Journal prompt unavailable:` at 21:30 and
@@ -3158,16 +3165,14 @@ What a page edit cannot change, because the repo holds it:
 - **What each run may call.** The evening journal row holds only `memory_get`; the monthly review
   row holds `memory_get` and `exec`, whose two commands, `lens.py` and `wger.py`, Kit's exec grants
   cover (`scripts/agents/manifest.yaml`); the brief and the Sunday review keep the tools their rows
-  already grant. A section that asks for anything else fails at run time.
+  already grant, and Kit's grants cover the Sunday review's `lens.py week` and `life-state week`
+  (only `week`, with no argument: `life-state set` and `get` still ask). A section that asks for
+  anything else fails at run time.
 
 What Kit cannot read, so a routine says so instead of giving a number:
 
 - **The fleet's closed steps.** Kit has no read of Infinitary, so the monthly review gives the fleet
   lane's floors and says its steps closed are not readable.
-- **Energy, sleep and mood in a scheduled run.** Kit runs `life-state` in chat, where its exec can
-  ask the owner, but no exec grant in `scripts/agents/manifest.yaml` covers it and a cron run cannot
-  ask, so the Sunday review's block runs only `lens.py`, `gym.py` and `wger.py`. An experiment that
-  watches one of them gets no number there; one that watches the journal, the floors or a lift does.
 - **Taps.** The 21:30 prompt takes the floors as text (`floors: s b`). Telegram buttons need the
   run to hold the `message` tool and the account's inline buttons
   (`/app/docs/channels/telegram/rich-messages.md` in the gateway); the evening journal row holds
@@ -3196,15 +3201,18 @@ page has.
 `/srv/lifekit-stack`, `bash scripts/check-cron-declarations.sh`, `bash scripts/check-skill-declarations.sh`
 and `bash scripts/check-agent-declarations.sh` exit 0. In the gateway,
 `python3 /home/node/.openclaw/agents/kit/workspace/skills/lens-replies/lens.py week` prints the
-week's counts. `openclaw cron run <id>` on `evening-journal`, `today-brief`, `sunday-review` and
-`monthly-review` each delivers one Telegram message that follows its page section. `j: test` and
-`floors: <the first letter of each lane>` in Kit's chat land under `## Journal` and `## Floors` in
-today's note (take them out after). A word changed in the Evening journal section shows in the next
-`evening-journal` run after the vault sync, with no deploy.
+week's counts and `life-state week` prints a `window:` with the days captured; `openclaw approvals
+get --json` lists Kit's `life-state` grant with `argPattern` `^week$`. `openclaw cron run <id>` on
+`evening-journal`, `today-brief`, `sunday-review` and `monthly-review` each delivers one Telegram
+message that follows its page section. `j: test` and `floors: <the first letter of each lane>` in
+Kit's chat land under `## Journal` and `## Floors` in today's note (take them out after). A word
+changed in the Evening journal section shows in the next `evening-journal` run after the vault sync,
+with no deploy.
 
 **Undo.** Revert the pull request: the next deploy re-applies the hooks it changed as they were
 (their files changed again) and takes Kit's `lens.py` grant off, since `ensure-agents.sh` removes
-a grant the manifest no longer declares. `apply` never removes a row, so remove the monthly row by
+a grant the manifest no longer declares; reverting the change that granted `life-state week` takes
+that grant off the same way. `apply` never removes a row, so remove the monthly row by
 hand: `openclaw cron rm <monthly-review id>`. A `lens.py` left in the skill folder runs only when
 Kit's exec asks and the owner allows it. The lines already in the notes and `experiments.md` stay;
 nothing reads them.
