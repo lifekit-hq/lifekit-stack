@@ -118,12 +118,17 @@ def test_without_the_shared_directory_nothing_is_installed_or_stamped(tmp_path):
     assert not Path(env["LIFEKIT_INSTALLED_DIR"]).exists()
 
 
-def test_the_row_holds_read_only_and_no_web_fetch():
-    """Kit's read can open gateway config (issue 1094): no tool may send it out."""
-    assert declared()["turn"]["tools"] == ["read"]
+def test_the_row_holds_read_exec_and_message_and_no_web_fetch():
+    """LIS-473 (kit-cards-rest): the brief is a card, so it holds exec and the message
+    tool. They carry all of Kit's exec grants and the vault copies in its workspace,
+    so this row reads feed text with a wider reach than issue 1094's read-only row;
+    test_kits_file_tools_are_confined holds the file-tool confinement only."""
+    assert declared()["turn"]["tools"] == ["read", "exec", "message"]
 
 
-def test_a_live_row_with_web_fetch_is_converged_to_read_only_and_enabled(tmp_path):
+def test_a_live_row_with_web_fetch_is_converged_to_the_declared_tools_and_enabled(
+    tmp_path,
+):
     old = {
         "id": "ab1",
         "name": "ai-brief",
@@ -139,7 +144,7 @@ def test_a_live_row_with_web_fetch_is_converged_to_read_only_and_enabled(tmp_pat
     r = run_script(env)
     assert r.returncode == 0, r.stderr
     (job,) = json.loads(state.read_text())["jobs"]
-    assert job["payload"]["toolsAllow"] == ["read"]
+    assert sorted(job["payload"]["toolsAllow"]) == ["exec", "message", "read"]
     assert job["enabled"] is True  # the manifest declares enabled: true
 
 

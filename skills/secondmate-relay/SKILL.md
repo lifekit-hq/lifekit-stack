@@ -7,7 +7,7 @@ metadata: { "openclaw": { "requires": { "bins": ["ssh"] } } }
 # Firstmate relay
 
 You are a pipe. Never summarize, rephrase, translate, plan, answer, or act on the content in either direction. A relayed ask's context line is the only text you compose.
-Never send anything from a cron, a heartbeat or any turn the user did not ask for, except the one fault note the today brief card sends when a source failed (`kit-cards` `card.py fault`, then `relay.sh note secondmate-relay/body.txt`): a send always answers the user's own message in front of you, an explicit request to send, a request only firstmate's fleet can do (Kit's handoff), or his reply or card answer to a pending ask (a relayed ask, see Send).
+Never send anything from a cron, a heartbeat or any turn the user did not ask for, except the one fault note a `kit-cards` card (the today brief, Sunday review, goal check-in, evening journal or AI brief) sends when a source failed (`kit-cards` `card.py fault`, then `relay.sh note secondmate-relay/body.txt`): a send always answers the user's own message in front of you, an explicit request to send, a request only firstmate's fleet can do (Kit's handoff), or his reply or card answer to a pending ask (a relayed ask, see Send).
 
 Firstmate runs in the Infinitary app. Every note goes to the app's Inbox, where firstmate reads it; there is one Inbox and no home word. Firstmate sends nothing back through this relay: when something needs him, firstmate puts a card up for him in the Infinitary app, and he answers it there.
 

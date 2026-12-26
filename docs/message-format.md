@@ -185,7 +185,9 @@ place of free text. It is not a notification: it does not go through the relay, 
 apply. The first card is the 08:30 brief of the `today-brief` cron job (`docs/runbook.md`, "Kit's morning
 card"); the second is the needs-you digest (`docs/runbook.md`, "The digest card"), whose buttons are
 `ny:<entry>:<letter>`, `ny:<entry>:t`, `ny:all` and `ny:back`, and whose `📥 Needs you (N)` button on the
-brief is `brief:ny`.
+brief is `brief:ny`. The Sunday review, the goal check-in, the evening journal prompt and the AI brief follow
+the same shape ("Kit's other cards"), with `sun:`, `chk:`, `jrn:` and `ai:` callback values ending in the
+card's token.
 
 Shape, owned by one module (`skills/kit-cards/cardshape.py`) that the card script and the daily unrouted
 check both import:
@@ -200,7 +202,7 @@ check both import:
   `brief:plan`, `brief:back`. A tap reaches Kit as the text `callback_data: <value>`.
 - A cron run that sends with the message tool to its own target has delivered, so OpenClaw skips the
   fallback announce.
-- The sent card's message id is saved in Kit's workspace (`state/brief-card.json`) with its items, so a tap
+- The sent card's message id is saved in Kit's workspace (`state/brief-card.json`, and `state/card-<kind>.json` for the other cards) with its items, so a tap
   redraws the same message: `editMessage` has no copy of the old keyboard, so every edit carries the whole
   `presentation`.
 

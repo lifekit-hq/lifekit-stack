@@ -116,7 +116,7 @@ skills:
       lens.py: "0755"
 
   # Kit's Telegram cards (docs/message-format.md, "Agent cards"): card.py builds
-  # and checks every card's shape and redraws the morning brief on a brief:* tap;
+  # and checks every card's shape and redraws a card on a brief:*, sun:*, chk:*, jrn:* or ai:* tap;
   # cardshape.py holds the rules, which the unrouted check imports from the repo.
   - name: kit-cards
     agent: kit
@@ -126,6 +126,7 @@ skills:
       SKILL.md: "0644"
       card.py: "0755"
       cardshape.py: "0644"
+      cardkinds.py: "0644"
       digest.py: "0644"
       settings.json: "0644"
 

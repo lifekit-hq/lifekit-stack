@@ -70,3 +70,25 @@ def presentation_faults(presentation: dict | None) -> list[str]:
                     f"callback value over {MAX_CALLBACK_BYTES} bytes: {value[:30]}"
                 )
     return out
+
+
+LABEL_CUT = 22
+
+
+def short(text: str, n: int) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def button(label: str, value: str) -> dict:
+    return {
+        "label": short(label, LABEL_CUT),
+        "action": {"type": "callback", "value": value},
+    }
+
+
+def rows_of(buttons: list[dict]) -> list[list[dict]]:
+    return [
+        buttons[i : i + MAX_ROW_BUTTONS]
+        for i in range(0, len(buttons), MAX_ROW_BUTTONS)
+    ]
