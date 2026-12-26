@@ -386,3 +386,5 @@ def test_done_clears_the_deadline_when_the_card_facts_word_its_due_differently(w
         d["id"]
         for d in json.loads(card(ws, "deadlines", "--today", "2026-12-27").stdout)["do"]
     ]
+    january = build(ws, {**BRIEF, "do": [fact]}, today="2027-01-26")
+    assert "Rent due today" in january["content"]

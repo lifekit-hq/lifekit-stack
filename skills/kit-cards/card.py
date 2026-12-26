@@ -368,8 +368,9 @@ def tick(cid: str, kind: str, today: str, state: dict) -> str:
     entry = deadline_entry(data, cid, hit, today)
     # The key comes from the file's own entry: Kit's card facts may word the date differently.
     key = tick_key(cid, str(entry["due"])) if entry else (item_key(hit) if hit else cid)
-    # The redraw hides Do lines by the card facts' own key, so store that one too.
-    keys = {key, item_key(hit)} if hit else {key}
+    # The redraw hides Do lines by the card facts' own key; hold that one only until
+    # tomorrow so a recurring deadline the facts leave undated returns next month.
+    facts_key = item_key(hit) if hit else key
     t = read_json(ticked_path(), {})
     ticked = t.get("ticked") if isinstance(t.get("ticked"), dict) else {}
     cutoff = (
@@ -377,14 +378,16 @@ def tick(cid: str, kind: str, today: str, state: dict) -> str:
     ).isoformat()
     ticked = {k: d for k, d in ticked.items() if str(d) >= cutoff}
     snoozed = {k: u for k, u in (t.get("snoozed") or {}).items() if str(u) >= today}
+    tomorrow = (dt.date.fromisoformat(today) + dt.timedelta(days=1)).isoformat()
     if kind == "done":
-        ticked.update({k: today for k in keys})
+        ticked[key] = today
         if entry:
             data["items"] = [i for i in data["items"] if i is not entry]
             write_json(dl, data)
     else:
-        tomorrow = (dt.date.fromisoformat(today) + dt.timedelta(days=1)).isoformat()
-        snoozed.update({k: tomorrow for k in keys})
+        snoozed[key] = tomorrow
+    if facts_key != key:
+        snoozed[facts_key] = tomorrow
     write_json(ticked_path(), {"ticked": ticked, "snoozed": snoozed})
     return short(hit["text"], 50) if hit else cid
 
