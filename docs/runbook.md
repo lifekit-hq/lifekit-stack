@@ -3755,14 +3755,14 @@ So the tool is offered to Kit alone and gated.
   platform patch, `--check` (`enabled and loaded`), red when the gate is off. `@openclaw/lobster` itself is
   a trusted state plugin (`compose/openclaw-gateway/state-plugins.txt`), enabled in `platform.patch.json`.
 - **After merge, in this order** (the crew runs them on lifekit-vps once `openclaw.json` is in a root-only
-  backup with its restore command ready; the deploy runs none of steps 2 to 4): (1) let the deploy pass its `Lobster gate` check; (2) add
+  backup with its restore command ready; the deploy applies the changed `needs-you-digest` row itself, so steps 2 and 3 follow right after the deploy passes its gate check, or a digest run before them has no lobster tool and sends no card): (1) let the deploy pass its `Lobster gate` check; (2) add
   `lobster` to the live global `tools.allow` by appending it, as for `ask_user` in "Kit's needs-you decisions and the daily digest"
   (read the list with `openclaw config get tools.allow --json`, patch it back with `openclaw config patch
   --stdin`); the Lobster tool is offered only when the global allow,
   Kit's `alsoAllow` and the job's `tools` all name it; (3) add `lobster` to Kit's live
   `tools.alsoAllow` (no deploy step writes it: `ensure-agents.sh` and `reconcile.py apply` never touch an
-  entry's `alsoAllow`; the agent declarations check stays red until it is there); (4) `reconcile.py apply`
-  for the `needs-you-digest` row (its `tools` gains `lobster`); (5) read `openclaw security audit --deep` for a
+  entry's `alsoAllow`; the agent declarations check stays red until it is there); (4) check the cron declarations row
+  for `needs-you-digest` reads `ok` (the deploy applies it; run `reconcile.py apply` only when that apply failed); (5) read `openclaw security audit --deep` for a
   new `lobster` `plugins.code_safety` finding (the Lobster runtime spawns child processes; the hourly audit
   gauge raises an unsuppressed critical one as an alert). Until step 2 the deploy's `global-tools` row reports drift, which is
   the reminder, and Lobster is not offered to anyone. Never do step 2 before step 1 passes.
