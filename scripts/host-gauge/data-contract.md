@@ -20,7 +20,7 @@ a store) and GitHub over `gh`.
 
 | Store | Path | Format |
 | --- | --- | --- |
-| fleet-view | `/var/lib/lifekit-fleet/unrouted/unrouted.json` | fleet-status-page.v1 |
+| unrouted | `/var/lib/lifekit-fleet/unrouted/unrouted.json` | json |
 
 ### Writes
 
