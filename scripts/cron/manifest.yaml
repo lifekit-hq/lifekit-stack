@@ -88,7 +88,8 @@ jobs:
     enabled: true
     display_name: Weekly AI brief
     description: >-
-      Monday 08:30: at most 8 one-line items under four topics from the last 7
+      Monday 08:30: a short card (head, one line per topic, each topic's items behind a
+      button) of at most 8 items under four topics from the last 7
       days of scout candidates, judged by the scout contract and the lens pages,
       with the candidate's own link (no page is opened); an empty week
       sends nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack).
@@ -97,7 +98,7 @@ jobs:
     turn:
       message: {file: scripts/cron/messages/ai-brief.md}
       model: "{{cron_model}}"
-      tools: [read]
+      tools: [read, exec, message]
       light_context: true
       timeout_seconds: 900
     delivery: {channel: telegram, account: default, to: owner}
@@ -122,9 +123,9 @@ jobs:
     turn:
       message: {file: scripts/cron/messages/evening-journal.md}
       model: "{{cron_model}}"
-      tools: [memory_get]
+      tools: [memory_get, exec, message]
       light_context: true
-      timeout_seconds: 120
+      timeout_seconds: 180
     delivery: {channel: telegram, account: default, to: owner}
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
@@ -305,7 +306,9 @@ jobs:
     turn:
       model: "{{cron_model}}"
       message_patch:
-        require: ["{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}"]
+        require:
+          - "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}"
+          - "{{file:scripts/cron/messages/sunday-review/card-head.md}}"
         fixes:
           - replace:
               - {line: "1. Food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
@@ -313,6 +316,10 @@ jobs:
           # which named the health page with no tool that reaches it.
           - replace:
               - {line: "1. Gym and food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
+          # The card replaces the message format (CARD block, LIS-473 part kit-cards-rest).
+          - replace:
+              - old: "One Telegram message, max 14 lines, no preamble, no closing line."
+                new: "{{file:scripts/cron/messages/sunday-review/card-head.md}}"
       message_block:
         - start: <<STANDING-INTENTS
           end: STANDING-INTENTS>>
@@ -320,6 +327,10 @@ jobs:
         - start: <<LENS
           end: LENS>>
           text: {file: scripts/cron/messages/sunday-review/lens-block.md}
+        - start: <<CARD
+          end: CARD>>
+          text: {file: scripts/cron/messages/sunday-review-card-block.md}
+      tools_include: [exec, message]
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
@@ -347,11 +358,19 @@ jobs:
   - name: goal-weekly-checkin
     create: false
     turn:
+      message_patch:
+        require: ["{{file:scripts/cron/messages/goal-weekly-checkin-head.md}}"]
+        fixes:
+          - replace:
+              - {old: "ONE short Telegram message:", new: "{{file:scripts/cron/messages/goal-weekly-checkin-head.md}}"}
       message_block:
-        start: <<LEETCODE-COUNT
-        end: LEETCODE-COUNT>>
-        text: {file: scripts/cron/messages/goal-weekly-checkin-block.md}
-      tools_include: [exec]
+        - start: <<LEETCODE-COUNT
+          end: LEETCODE-COUNT>>
+          text: {file: scripts/cron/messages/goal-weekly-checkin-block.md}
+        - start: <<CARD
+          end: CARD>>
+          text: {file: scripts/cron/messages/goal-weekly-checkin-card-block.md}
+      tools_include: [exec, message]
 
   # The owner's prompt: the repo owns the gym step, the Google calendar and mail
   # rule (the brief's only live source), the light context and three marked

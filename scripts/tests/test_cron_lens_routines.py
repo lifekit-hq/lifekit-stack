@@ -46,7 +46,8 @@ def test_reapplying_the_today_brief_keeps_one_lens_block_and_replaces_an_old_one
 
 
 SUNDAY_PROMPT = (
-    "Sunday week review + meal prep (Kit). One Telegram message, max 14 lines.\n\n"
+    "Sunday week review + meal prep for Denys (Kit). Europe/Dublin. One Telegram message,"
+    " max 14 lines, no preamble, no closing line. Read-only except where stated.\n\n"
     "{step}\n"
     "2. Meal prep for the coming week: run `node /home/node/.openclaw/agents/kit/"
     "workspace/scripts/meal.js --list`.\n"
@@ -86,7 +87,19 @@ def test_apply_adds_the_lens_block_after_the_standing_intents_in_the_sunday_revi
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
     msg = box.jobs()["sunday-review"]["payload"]["message"]
-    assert msg == prompt + "\n\n" + lens_file("sunday-review/lens-block.md")
+    # LIS-473: the 14-line sentence gives way to the card's, and the CARD block follows the lens block.
+    assert msg == (
+        prompt.replace(
+            "One Telegram message, max 14 lines, no preamble, no closing line.",
+            lens_file("sunday-review/card-head.md"),
+        )
+        + "\n\n"
+        + lens_file("sunday-review/lens-block.md")
+        + "\n\n"
+        + lens_file("sunday-review-card-block.md")
+    )
+    assert "max 14 lines" not in msg
+    assert "message" in box.jobs()["sunday-review"]["payload"]["toolsAllow"]
     r = box.run("--check")
     assert r.returncode == 0, r.stdout + r.stderr
     assert table(r)["sunday-review"] == ("ok", "agrees (sr1)")
@@ -104,7 +117,7 @@ def test_apply_creates_the_evening_journal_prompt_worded_by_the_lens_page(tmp_pa
     assert job["schedule"]["tz"] == "Europe/Dublin"
     assert job["delivery"]["channel"] == "telegram" and job["delivery"]["to"] == OWNER
     payload = job["payload"]
-    assert payload["toolsAllow"] == ["memory_get"]
+    assert payload["toolsAllow"] == ["memory_get", "exec", "message"]
     assert payload["message"] == lens_file("evening-journal.md")
     assert f"{LENS_PAGE} with memory_get" in payload["message"]
     assert '"Evening journal" section' in payload["message"]
@@ -234,3 +247,113 @@ def test_the_documented_undo_returns_the_applied_brief_row_to_its_saved_state(tm
     assert undo.returncode == 0, undo.stderr
     back = box.jobs()["today-brief"]["payload"]
     assert (back["message"], back["toolsAllow"]) == (saved, ["read", "exec"])
+
+
+def test_the_goal_check_in_becomes_a_card_and_keeps_the_leetcode_count_block(tmp_path):
+    # LIS-473 part kit-cards-rest: the check-in prompt keeps its words; only the message phrase, the CARD block and the message tool change.
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "goal-weekly-checkin"]
+    box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
+    prompt = (
+        "Goal check-in for the owner. Send the owner ONE short Telegram message: the goal.\n\n"
+        + lens_file("goal-weekly-checkin-block.md")
+    )
+    box.add_raw(
+        {
+            "id": "gc1",
+            "name": "goal-weekly-checkin",
+            "agentId": "kit",
+            "enabled": True,
+            "payload": {
+                "kind": "agentTurn",
+                "message": prompt,
+                "model": MODEL,
+                "toolsAllow": ["*", "exec"],
+            },
+        }
+    )
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    job = box.jobs()["goal-weekly-checkin"]["payload"]
+    assert "ONE short Telegram message:" not in job["message"]
+    assert lens_file("goal-weekly-checkin-head.md") in job["message"]
+    assert lens_file("goal-weekly-checkin-block.md") in job["message"]
+    assert job["message"].endswith(lens_file("goal-weekly-checkin-card-block.md"))
+    assert job["message"].startswith("Goal check-in for the owner. Send the owner ")
+    assert "message" in job["toolsAllow"]
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_the_documented_undo_returns_the_two_owner_card_rows_to_their_saved_state(
+    tmp_path,
+):
+    # docs/runbook.md "Kit's other cards", Undo: the rows are saved before the merge and
+    # `cron edit <id> --message <saved> --tools <saved list>` restores them, since a
+    # revert never does (the deploy applies the changed rows itself).
+    import subprocess
+
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    rows = [
+        j
+        for j in declared["jobs"]
+        if j["name"] in ("sunday-review", "goal-weekly-checkin")
+    ]
+    box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": rows}))
+    saved = {
+        "sr1": (
+            "sunday-review",
+            "Sunday review. One Telegram message, max 14 lines, no preamble, no closing line.\n\n"
+            + lens_file("sunday-review/gym-food-step.md")
+            + "\n",
+            ["*"],
+        ),
+        "gc1": (
+            "goal-weekly-checkin",
+            "Goal check-in. Send the owner ONE short Telegram message: the goal.\n",
+            ["*", "exec"],
+        ),
+    }
+    for job_id, (name, message, tools) in saved.items():
+        box.add_raw(
+            {
+                "id": job_id,
+                "name": name,
+                "agentId": "kit",
+                "enabled": True,
+                "payload": {
+                    "kind": "agentTurn",
+                    "message": message,
+                    "model": MODEL,
+                    "toolsAllow": tools,
+                },
+            }
+        )
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    for name, message, tools in saved.values():
+        applied = box.jobs()[name]["payload"]
+        assert applied["message"] != message and "message" in applied["toolsAllow"]
+    for job_id, (_, message, tools) in saved.items():
+        undo = subprocess.run(
+            [
+                "docker",
+                "exec",
+                "gw1",
+                "openclaw",
+                "cron",
+                "edit",
+                job_id,
+                "--message",
+                message,
+                "--tools",
+                ",".join(tools),
+            ],
+            env=box.env,
+            capture_output=True,
+            text=True,
+        )
+        assert undo.returncode == 0, undo.stderr
+    for name, message, tools in saved.values():
+        back = box.jobs()[name]["payload"]
+        assert (back["message"], back["toolsAllow"]) == (message, tools)

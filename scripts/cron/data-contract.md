@@ -8,7 +8,7 @@ the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 
 ## ai-brief
 
-Holds read only, no web_fetch (issue 1094): opens no link and makes no network call; sends nothing but its reply. Kit's file tools stay in its workspace (issue 1096), so the vault pages are read-only copies of the vault's pages there, kept current by `lifekit-vault-pages` (`scripts/vault-pages`).
+Holds `read`, `exec` and `message`, no web_fetch (issue 1094): opens no link; sends one card with the message tool (a broken input goes to the crew through Kit's relay, never to the owner) and writes only `state/card-aibrief.json` of Kit's workspace and, for a broken input, `secondmate-relay/body.txt` through `card.py`. Kit's file tools stay in its workspace (issue 1096), so the vault pages are read-only copies of the vault's pages there, kept current by `lifekit-vault-pages` (`scripts/vault-pages`).
 
 ### Reads
 
@@ -26,7 +26,7 @@ Holds read only, no web_fetch (issue 1094): opens no link and makes no network c
 ## evening-journal
 
 Its words are the Evening journal section of the owner's lens page, and the sections it
-names, read through memory_get; it runs nothing and sends nothing but its reply. The
+names, read through memory_get; it sends one card through `card.py` and the message tool, and writes only `state/card-journal.json` of Kit's workspace and, for an unreadable page, `secondmate-relay/body.txt`. The
 owner's answer reaches Kit's own chat, where the `lens-replies` skill keeps it in Kit's
 daily note.
 
@@ -134,8 +134,8 @@ it adds to a wake.
 
 Runs as: kit
 
-The repo owns one block of the owner's prompt: the week's LeetCode count, read with
-`daily.py week`.
+The repo owns two blocks of the owner's prompt, one phrase and the `exec` and `message` tools: the card, and the week's LeetCode count, read with
+`daily.py week`. The card block builds the message with `card.py` and sends it with the message tool (writes `state/card-checkin.json`, and for a failed source `secondmate-relay/body.txt`).
 
 ### Reads
 
@@ -190,7 +190,7 @@ The repo declares only the row's model. Its prompt lives on the gateway, not in 
 
 Runs as: kit
 
-The repo declares the row's model, its first step and two blocks. The step runs `gym.py week` and `wger.py meals` and reads the health page (`domains/health.md`) through memory_get. The first block lists the standing intents ending within 7 days, read through `ending.py`, read-only. The lens block runs `lens.py week`, which reads the `## Journal` and `## Floors` lines of the last 14 daily notes and `memory/experiments.md`, all of which the `lens-replies` skill writes, read-only; it then reads the owner's lens page through memory_get and follows its Sunday review section. The rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
+The repo declares the row's model, its first step, a phrase fix, two tools (`exec` and `message`) and three blocks. The step runs `gym.py week` and `wger.py meals` and reads the health page (`domains/health.md`) through memory_get. The first block lists the standing intents ending within 7 days, read through `ending.py`, read-only. The lens block runs `lens.py week`, which reads the `## Journal` and `## Floors` lines of the last 14 daily notes and `memory/experiments.md`, all of which the `lens-replies` skill writes, read-only; it then reads the owner's lens page through memory_get and follows its Sunday review section. The card block builds the message with `card.py` and sends it with the message tool (writes `state/card-sunday.json`, and for a failed source `secondmate-relay/body.txt`). The rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
 
 ### Reads
 

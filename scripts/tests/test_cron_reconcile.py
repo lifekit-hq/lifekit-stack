@@ -885,7 +885,7 @@ def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tm
         ),
         (
             "sunday-review",
-            "Sunday week review (Kit).\n\n"
+            "Sunday week review (Kit). One Telegram message, max 14 lines, no preamble, no closing line.\n\n"
             "1. Food last 7 days: run `wger.py meals`; targets: grep the health page.\n"
             "2. Meal prep for the coming week.\n",
             "1. Food last 7 days",

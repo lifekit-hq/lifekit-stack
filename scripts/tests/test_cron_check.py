@@ -398,7 +398,11 @@ HAND_MADE_ROWS = (
     ("ledger-pulse", {"kind": "agentTurn", "message": "Pulse."}),
     (
         "goal-weekly-checkin",
-        {"kind": "agentTurn", "message": "Weekly check-in.", "toolsAllow": ["exec"]},
+        {
+            "kind": "agentTurn",
+            "message": "Weekly check-in. Send the owner ONE short Telegram message: the goal.",
+            "toolsAllow": ["exec"],
+        },
     ),
     (
         "today-brief",
@@ -410,7 +414,7 @@ HAND_MADE_ROWS = (
         "sunday-review",
         {
             "kind": "agentTurn",
-            "message": "Sunday review.\n1. Food last 7 days: run `wger.py meals`.\n",
+            "message": "Sunday review. One Telegram message, max 14 lines, no preamble, no closing line.\n1. Food last 7 days: run `wger.py meals`.\n",
         },
     ),
 )

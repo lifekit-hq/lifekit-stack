@@ -1,6 +1,6 @@
 ---
 name: kit-cards
-description: Redraw the morning brief card when the owner taps one of its buttons, and build and check every Kit card's shape. Use when a message starts with "callback_data: brief:" (a tap on the today brief card: done, snooze, gym, plan, ny or back), and before sending any card with buttons. kit only.
+description: Redraw a Kit card when the owner taps one of its buttons, and build and check every Kit card's shape. Use when a message starts with "callback_data: brief:", "callback_data: sun:", "callback_data: chk:", "callback_data: jrn:" or "callback_data: ai:" (a tap on the morning brief, Sunday review, goal check-in, journal or AI brief card), and before sending any card with buttons. kit only.
 metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
@@ -11,9 +11,9 @@ working notes, no fault lines, at most 3 buttons per row, every callback value a
 most 62 bytes. `card.py` builds a card and refuses one that breaks the shape, so
 send what it prints and nothing of your own.
 
-## A tap: `callback_data: brief:<verb>[:<id>]`
+## A tap: `callback_data: <card>:<verb>...`
 
-The owner pressed a button on the morning brief. Do exactly this, in order:
+The owner pressed a button on one of Kit's cards: `brief:` the morning brief, `sun:` the Sunday review, `chk:` the goal check-in, `jrn:` the evening journal, `ai:` the AI brief. Do exactly this, in order:
 
 1. Run `python3 {baseDir}/card.py tap '<the whole callback_data value>'` (one command, the value
    in single quotes). It saves the tap (a done tick is kept for 90 days, a snooze until tomorrow) and prints
@@ -27,7 +27,9 @@ The owner pressed a button on the morning brief. Do exactly this, in order:
 
 Verbs: `ny` opens the decisions the digest joined to the card (its buttons are `ny:` taps, which the `needs-you` skill handles), `done:<id>` ticks the item (a ticked item never returns), `snooze:<id>` hides
 it until tomorrow, `gym` shows the workout, `plan` shows the day's timed blocks and
-`back` returns to the card. A command that exits non-zero printed why on stderr: reply
+`back` returns to the card. The other cards' buttons open a detail (Shopping list, Journal,
+Experiments, Past weeks, a topic's items) or close the card (Skip tonight); their values end in a
+4-character token, and a tap on an older card of the same kind answers "stale" and changes nothing. A command that exits non-zero printed why on stderr: reply
 with that one line.
 
 ## Shape check

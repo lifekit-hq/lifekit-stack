@@ -10,10 +10,15 @@ One script owns every card's shape (cardshape.py) and the morning brief's state:
                                            (content + presentation); saves the
                                            items for the taps; exit 2 names why
                                            the card cannot be built
-  card.py sent <chat_id> <message_id>      saves the sent card's message id
-  card.py tap '<callback_data>'            applies a brief:* tap and prints the
-                                           editMessage arguments of the redrawn card
-  card.py fault '<source>' '<error line>'  writes the one-line relay note of a failed
+  card.py build sunday|checkin|journal|aibrief --json '<facts>'
+                                           the same for the other cards (cardkinds.py)
+  card.py sent <chat_id> <message_id> [--kind K]
+                                           saves the sent card's message id
+  card.py tap '<callback_data>'            applies a brief:*, sun:*, chk:*, jrn:* or ai:* tap
+                                           and prints the editMessage arguments of the
+                                           redrawn card
+  card.py fault '<source>' '<error line>' [--label L]
+                                           writes the one-line relay note of a failed
                                            source (secondmate-relay/body.txt)
   card.py check --text '<message>'         the shape faults of any Kit message
   card.py digest --json '<facts>' [--hour H]
@@ -44,6 +49,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cardkinds  # noqa: E402
 import cardshape  # noqa: E402
 import digest  # noqa: E402
 
@@ -51,7 +57,6 @@ HERE = Path(__file__).resolve().parent
 SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,36}$")
 MAX_DO = 3
 MAX_NEXT = 3
-LABEL_CUT = 22
 TICK_KEEP_DAYS = 90
 
 
@@ -173,9 +178,8 @@ def deadlines(today: str) -> dict:
     return {"do": sorted(do, key=key), "next": sorted(nxt, key=key)}
 
 
-def short(text: str, n: int) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+short = cardshape.short
+button = cardshape.button
 
 
 def pretty_due(due: str) -> str:
@@ -184,13 +188,6 @@ def pretty_due(due: str) -> str:
     except ValueError:
         return due
     return f"{d.strftime('%a')} {d.day} {d.strftime('%b')}"
-
-
-def button(label: str, value: str) -> dict:
-    return {
-        "label": short(label, LABEL_CUT),
-        "action": {"type": "callback", "value": value},
-    }
 
 
 def head(items: dict) -> str:
@@ -315,18 +312,11 @@ def detail_card(items: dict, view: str) -> dict:
 def finish(text: str, rows: list[list[dict]], ledger_words: bool = False) -> dict:
     """ledger_words: the lines are the owner's own decisions and mail words, which
     may say "unavailable"; only the card's fault-line rule is waived for them."""
-    presentation = (
-        {"blocks": [{"type": "buttons", "buttons": r} for r in rows]} if rows else None
-    )
-    check = cardshape.message_faults if ledger_words else cardshape.card_faults
-    faults = check(text) + cardshape.presentation_faults(presentation)
-    if faults:
-        print("card refused: " + "; ".join(faults), file=sys.stderr)
-        raise SystemExit(2)
-    out = {"content": text}
-    if presentation:
-        out["presentation"] = presentation
-    return out
+    try:
+        return cardkinds.finish(text, rows, ledger_words)
+    except cardkinds.Refused as e:
+        print(f"card refused: {e}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 def ny_state() -> dict | None:
@@ -353,6 +343,14 @@ def render(state: dict) -> dict:
 
 def cmd_build(args) -> int:
     items = json.loads(args.json)
+    if args.kind != "brief":
+        try:
+            card = cardkinds.build(args.kind, items, state_dir(), write_json)
+        except cardkinds.Refused as e:
+            print(f"card refused: {e}", file=sys.stderr)
+            return 2
+        print(json.dumps(card, ensure_ascii=False))
+        return 0
     today = today_str(args.today)
     state = {
         "date": today,
@@ -378,12 +376,17 @@ def cmd_sent(args) -> int:
         digest.mark_seen(CORE, ny.get("new_ids") or [], ny["date"])
         print("saved")
         return 0
-    state = read_json(card_path(), None)
+    path = (
+        card_path()
+        if args.kind == "brief"
+        else cardkinds.state_path(state_dir(), args.kind)
+    )
+    state = read_json(path, None)
     if not state:
         print("no card built", file=sys.stderr)
         return 1
     state["chat_id"], state["message_id"] = args.chat_id, args.message_id
-    write_json(card_path(), state)
+    write_json(path, state)
     print("saved")
     return 0
 
@@ -603,6 +606,16 @@ def cmd_tap(args) -> int:
     parts = value.split(":")
     if parts[0] == "ny" and len(parts) >= 2:
         return cmd_ny_tap(parts, today_str(args.today))
+    if parts[0] in cardkinds.PREFIXES and len(parts) >= 3:
+        try:
+            out = cardkinds.tap(
+                cardkinds.PREFIXES[parts[0]], parts, state_dir(), read_json, write_json
+            )
+        except (ValueError, cardkinds.Refused) as e:
+            print(e, file=sys.stderr)
+            return 1
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
     state = read_json(card_path(), None)
     if parts[0] != "brief" or len(parts) < 2:
         print("not a brief tap", file=sys.stderr)
@@ -671,7 +684,7 @@ def cmd_tap(args) -> int:
 
 
 def cmd_fault(args) -> int:
-    name = "Needs-you digest" if args.card == "digest" else "Today brief"
+    name = "Needs-you digest" if args.card == "digest" else args.label
     line = " ".join(f"{name}: {args.source} failed: {args.error}".split())[:300]
     body = workspace() / "secondmate-relay" / "body.txt"
     body.parent.mkdir(parents=True, exist_ok=True)
@@ -693,13 +706,14 @@ def main(argv=None) -> int:
     d = sub.add_parser("deadlines")
     d.add_argument("--today")
     b = sub.add_parser("build")
-    b.add_argument("kind", choices=["brief"])
+    b.add_argument("kind", choices=["brief", *cardkinds.KINDS])
     b.add_argument("--json", required=True)
     b.add_argument("--today")
     s = sub.add_parser("sent")
     s.add_argument("chat_id")
     s.add_argument("message_id")
     s.add_argument("--card", choices=["brief", "digest"], default="brief")
+    s.add_argument("--kind", default="brief", choices=["brief", *cardkinds.KINDS])
     t = sub.add_parser("tap")
     t.add_argument("value")
     t.add_argument("--today")
@@ -712,6 +726,7 @@ def main(argv=None) -> int:
     g.add_argument("--today")
     g.add_argument("--hour", type=int)
     sub.add_parser("redraw")
+    f.add_argument("--label", default="Today brief")
     c = sub.add_parser("check")
     c.add_argument("--text", required=True)
     args = p.parse_args(argv)
