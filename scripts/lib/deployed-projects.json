@@ -91,6 +91,7 @@
     "scripts/lib/deploy-state.sh",
     "scripts/lib/deploy-lock.sh",
     "scripts/lib/docker-inspect-listed.sh",
+    "scripts/lib/env-files.sh",
     "scripts/lib/deployed-projects.json",
     "scripts/lib/deployed_projects.py",
     "scripts/platform-contract.py"

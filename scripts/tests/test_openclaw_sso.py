@@ -206,8 +206,8 @@ def box(tmp_path):
     stub(bin_dir / "id", '#!/bin/sh\necho "${STUB_UID:-0}"\n')
     stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
     secrets = tmp_path / "secrets"
-    secrets.mkdir()
-    env_file = secrets / "stack.env"
+    (secrets / "env").mkdir(parents=True)
+    env_file = secrets / "env/openclaw.env"
     env_file.write_text(
         "OPENCLAW_GATEWAY_TOKEN=tok-value-7f3a\nOPENCLAW_GATEWAY_PASSWORD='pw-value-9c1e'\nOTHER=1\n"
     )
@@ -222,6 +222,7 @@ def box(tmp_path):
     return {
         "tmp": tmp_path,
         "bin": bin_dir,
+        "secrets": secrets,
         "env_file": env_file,
         "config_dir": config_dir,
         "config": config,
@@ -237,7 +238,7 @@ def run(box, *args, **extra):
         **os.environ,
         "PATH": f"{box['bin']}:{os.environ['PATH']}",
         "DOCKER_CALL_LOG": str(box["log"]),
-        "ENV_FILE": str(box["env_file"]),
+        "LIFEKIT_SECRETS_DIR": str(box["secrets"]),
         "OPENCLAW_CONFIG_DIR": str(box["config_dir"]),
         "STUB_CONFIG": str(box["config"]),
         "STUB_SERVE": str(box["serve"]),

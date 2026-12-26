@@ -77,7 +77,7 @@ When opening an issue, include:
 - Output of `docker compose version` and the commit you deployed (`git rev-parse HEAD` in the checkout).
 - The full error message and the last ~50 lines of relevant logs.
 
-**Do not** paste real tokens, real Telegram user IDs, or your real `stack.env`. Sanitize first.
+**Do not** paste real tokens, real Telegram user IDs, or your real rendered env files. Sanitize first.
 
 ## Code of conduct
 

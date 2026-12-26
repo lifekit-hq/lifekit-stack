@@ -37,6 +37,9 @@ export LIFEKIT_DEPLOY_STATE="${LIFEKIT_DEPLOY_STATE:-${LIFEKIT_STATE_DIR_HOST:-/
 source "${SCRIPT_DIR}/lib/deploy-common.sh"
 # shellcheck source=scripts/lib/deploy-state.sh
 source "${SCRIPT_DIR}/lib/deploy-state.sh"
+# The env file the project's compose calls read (deploy-common.sh): each
+# project's is named after it.
+PROJECT_ENV_FILE="$(env_file_of "${PROJECT}")"
 
 DEPLOY_COMPLETE=0
 DEPLOY_ASSERTIONS_REPORTED=0
@@ -56,7 +59,7 @@ on_exit() {
 trap on_exit EXIT
 
 env_has() {
-  grep -qE "^[[:space:]]*$1=[\"']?[^\"'[:space:]]" "${ENV_FILE}"
+  grep -qE "^[[:space:]]*$1=[\"']?[^\"'[:space:]]" "${PROJECT_ENV_FILE}"
 }
 
 # After a project's `up` succeeded: the log-opts recreate, then the recreate of
@@ -85,7 +88,7 @@ project_check_wger() {
 project_networks_wger() { wger_gateway_network_ensure; }
 project_up_wger() {
   if ! env_has WGER_SECRET_KEY || ! env_has WGER_DB_PASSWORD; then
-    warn "wger: WGER_SECRET_KEY / WGER_DB_PASSWORD are not both in ${ENV_FILE}; project ${WGER_PROJECT} not brought up (docs/runbook.md \"Workout manager (wger)\")"
+    warn "wger: WGER_SECRET_KEY / WGER_DB_PASSWORD are not both in ${PROJECT_ENV_FILE}; project ${WGER_PROJECT} not brought up (docs/runbook.md \"Workout manager (wger)\")"
     return 0
   fi
   WGER_SITE_URL="$(wger_site_url)"
@@ -137,7 +140,7 @@ project_networks_learn_mcp() {
 }
 project_up_learn_mcp() {
   if ! env_has LEARN_MCP_TOKEN; then
-    warn "learn-mcp: LEARN_MCP_TOKEN is not in ${ENV_FILE}; project ${LEARN_MCP_PROJECT} not brought up (docs/runbook.md \"learn-mcp (the study coach's connector)\")"
+    warn "learn-mcp: LEARN_MCP_TOKEN is not in ${PROJECT_ENV_FILE}; project ${LEARN_MCP_PROJECT} not brought up (docs/runbook.md \"learn-mcp (the study coach's connector)\")"
     rm -f "${LEARN_MCP_TARGETS_FILE}"
   elif learn_mcp_compose up -d --build --wait --wait-timeout 120; then
     after_up "${LEARN_MCP_PROJECT}" learn_mcp_compose
@@ -179,7 +182,7 @@ project_check_memory_mcp() {
 project_networks_memory_mcp() { lifekit_shared_network_ensure; }
 project_up_memory_mcp() {
   if ! env_has MEMORY_MCP_TOKEN; then
-    warn "memory-mcp: MEMORY_MCP_TOKEN is not in ${ENV_FILE}; project ${MEMORY_MCP_PROJECT} not brought up (docs/runbook.md \"memory-mcp (the chat apps' connector)\")"
+    warn "memory-mcp: MEMORY_MCP_TOKEN is not in ${PROJECT_ENV_FILE}; project ${MEMORY_MCP_PROJECT} not brought up (docs/runbook.md \"memory-mcp (the chat apps' connector)\")"
     rm -f "${MEMORY_MCP_TARGETS_FILE}"
   elif ! bash "${REPO_DIR}/scripts/mcp-relay/install-mcp-relay.sh" --check; then
     warn "memory-mcp: its relay key is not installed; project ${MEMORY_MCP_PROJECT} not brought up (as root: sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/mcp-relay/install-mcp-relay.sh)"
@@ -210,7 +213,7 @@ project_check_reminder_bot() {
 project_networks_reminder_bot() { :; }
 project_up_reminder_bot() {
   if ! env_has REMINDER_BOT_TOKEN; then
-    warn "reminder-bot: REMINDER_BOT_TOKEN is not in ${ENV_FILE}; project ${REMINDER_BOT_PROJECT} not brought up (docs/runbook.md \"Reminder bot\")"
+    warn "reminder-bot: REMINDER_BOT_TOKEN is not in ${PROJECT_ENV_FILE}; project ${REMINDER_BOT_PROJECT} not brought up (docs/runbook.md \"Reminder bot\")"
   elif ! bash "${REMINDER_BOT_BUILD}" --check; then
     fail_later "reminder-bot: image reminder-bot:$(bash "${REMINDER_BOT_BUILD}" --tag) is not built; project ${REMINDER_BOT_PROJECT} not brought up. As the operator account: bash scripts/reminder-bot/build-image.sh, then redeploy"
   elif ! reminder_bot_compose up -d --wait --wait-timeout 120; then
@@ -228,7 +231,7 @@ main() {
   local fn="${PROJECT//-/_}"
 
   cd "${REPO_DIR}"
-  deploy_require_env_file
+  deploy_require_env_file "${PROJECT_ENV_FILE}"
   deploy_lock_acquire
 
   say "git pull"

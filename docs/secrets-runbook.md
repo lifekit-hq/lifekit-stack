@@ -50,9 +50,13 @@ the reference of the secret that holds the age key.
    `-- bash scripts/set-secret.sh --publish --repo <finance-sentry checkout> JWT_SECRET`.
    Steps 4 and 5 then happen in finance-sentry (its `docs/secrets.md`).
 4. **Ship.** Update the inventory row ("Last rotated"), or add one for a name
-   new to the file (`test_secrets.py` fails until every name has its row), run
-   `.venv/bin/python -m pytest -q scripts/tests/test_secrets.py`, commit the
-   encrypted file and the row, open the pull request.
+   new to the file (`test_secrets.py` fails until every name has its row). A
+   name new to the master file also gets its line in
+   `scripts/secrets/env-files.txt`, naming the env file of each project that
+   reads it, or `-` for none (`test_env_files.py` fails until the lines match
+   the readers). Run
+   `.venv/bin/python -m pytest -q scripts/tests/test_secrets.py scripts/tests/test_env_files.py`,
+   commit the encrypted file, the row and the line, open the pull request.
 5. **Merge it** once CI is green.
 
 After the merge, a gateway value needs nothing more: the deploy runs
@@ -106,7 +110,7 @@ infinitary-secrets-axi inject --env '{"SOPS_AGE_KEY":"<crew key>"}' \
   --reason 'Render the merged master file' --id <id> \
   -- bash scripts/secrets/render-stack-env.sh
 #    With a key file:
-sudo bash scripts/secrets/render-stack-env.sh      # -> /srv/lifekit-secrets/stack.env
+sudo bash scripts/secrets/render-stack-env.sh      # -> /srv/lifekit-secrets/env/<project>.env
 
 # 3. redeploy (recreates the services whose env changed; OpenClaw reloads gateway refs)
 gh workflow run ci.yml --ref main                  # deploys the platform, OpenClaw and all four projects; on the box:
@@ -146,7 +150,7 @@ the captain's `~/.config/sops/age/keys.txt` when that is unset.
 | **parked** | `PARKED_LOGTO_SMTP_APP_PASSWORD` | create a new app password in the Google Account, then revoke the old one; `edit.sh master`, merge, then re-apply it to Logto (`docs/runbook.md` "Email sign-in (Gmail SMTP)", `set-email-connector` updates the connector in place; no render or redeploy needed, nothing interpolates it); also update `PEOPLE_SMTP_PASSWORD` in the people tool's SOPS file (`docs/runbook.md` "Sending the invite email"). Verify: `send-test-email`. |
 | **cookie-secret** | `EDGE_COOKIE_SECRET` | `openssl rand -hex 16` into `edit.sh master`, merge, render, redeploy (recreates `oauth2-proxy`). Every gate session ends; the next visit signs in again. |
 | **edge-proof** | `RELAY_EDGE_PROOF` | `openssl rand -hex 32` into `edit.sh master`, merge, render, redeploy (recreates the edge `traefik`, which reads it at start); then the same value as `RELAY_EDGE_PROOF` in the dashboard's `/srv/dashboard/.env` and a dashboard redeploy. Until both hold the same value the dashboard's relay endpoint refuses every note (a 503 while the dashboard has none, a 403 on a mismatch). Verify: the deploy's "sign-in gate (host facts)" block shows the proof set, and a note from the signed-in dashboard still lands. |
-| **storage-key** | `OFFBOX_BACKUP_R2_ACCESS_KEY_ID`, `OFFBOX_BACKUP_R2_SECRET_ACCESS_KEY` | the same R2 token as finance-sentry's `BACKUP_R2_ACCESS_KEY`/`BACKUP_R2_SECRET_KEY` (shared bucket, `lifekit/` prefix; `docs/runbook.md` "Off-box backup (R2)"), so a rotation is one change in both repos. Cloudflare dashboard, R2, Manage API tokens: a new token with the same scope ("Object Read & Write" on that bucket); the new values into finance-sentry `docker/.env.sops` and here, copied sops-to-sops (`sops decrypt --extract '["BACKUP_R2_ACCESS_KEY"]' <finance-sentry>/docker/.env.sops` piped through `json.dumps` into `sops set ... '["OFFBOX_BACKUP_R2_ACCESS_KEY_ID"]'`, likewise the secret), merge both, render, then delete the old token. No redeploy here: the host timer reads `stack.env` on each run. Verify: `sudo systemctl start lifekit-offbox-backup.service` and its journal. |
+| **storage-key** | `OFFBOX_BACKUP_R2_ACCESS_KEY_ID`, `OFFBOX_BACKUP_R2_SECRET_ACCESS_KEY` | the same R2 token as finance-sentry's `BACKUP_R2_ACCESS_KEY`/`BACKUP_R2_SECRET_KEY` (shared bucket, `lifekit/` prefix; `docs/runbook.md` "Off-box backup (R2)"), so a rotation is one change in both repos. Cloudflare dashboard, R2, Manage API tokens: a new token with the same scope ("Object Read & Write" on that bucket); the new values into finance-sentry `docker/.env.sops` and here, copied sops-to-sops (`sops decrypt --extract '["BACKUP_R2_ACCESS_KEY"]' <finance-sentry>/docker/.env.sops` piped through `json.dumps` into `sops set ... '["OFFBOX_BACKUP_R2_ACCESS_KEY_ID"]'`, likewise the secret), merge both, render, then delete the old token. No redeploy here: the host timer reads its env file (`env/offbox-backup.env`) on each run. Verify: `sudo systemctl start lifekit-offbox-backup.service` and its journal. |
 | **age-identity** | `OFFBOX_BACKUP_AGE_IDENTITY` | the on-box key the monthly restore check decrypts with. Mint it straight into Infinitary Secrets (a `bring` whose source runs `bash -c "age-keygen 2>/dev/null \| grep '^AGE-SECRET-KEY-1'"`, `"reads":"value"`, `"trim":"newline"`, `"replace"` its reference), publish it, update the public half in the inventory row (an approved run of `bash -c 'printf %s "$OFFBOX_BACKUP_AGE_IDENTITY" | age-keygen -y > <fresh path>'` writes the public half to a fresh file path you choose; the run's own output never reaches the crew), merge, render. Sets written before the change stay readable by the captain key only, so run a backup and then the restore check by hand right after. On compromise also treat every stored set as seen (it is the same data the box holds). |
 | **api-token, gateway file** | `CLAUDE_OAUTH_TOKEN` | yearly, before it expires: "Claude service token" below. |
 | **api-token, gateway file** | `ANTHROPIC_API_KEY` (not held) | Console key with prepaid credit, for `api` mode only. The gateway file holds none: the last one answered 401 and was removed. To place one: new key in the Anthropic Console,  "Replacing a value", its inventory row back in `docs/secrets.md`, merge; the deploy runs `openclaw secrets reload`. Verify with "Claude service token" below; `auth-mode.sh api` adds each agent's profile and switches OpenClaw onto it. |
@@ -365,7 +369,9 @@ dotenv with every value encrypted; their recipients equal `.sops.yaml`;
 every name is in the inventory and every inventory row is in its file; the
 gateway file holds exactly the names the platform patch references; every
 secret-shaped `${NAME}` a compose file interpolates has a row in the
-inventory; the resolver's protocol; and, on the box's runner, the gateway file really
+inventory; every master name has one line in `scripts/secrets/env-files.txt`
+and each rendered env file holds exactly the names its project reads
+(`scripts/tests/test_env_files.py`); the resolver's protocol; and, on the box's runner, the gateway file really
 decrypts with the gateway key (values checked for presence, never printed).
 That decrypt check runs on a PR only when it changes the gateway file, the
 sops installer or `ci.yml`; it always runs on push to `main` and on a weekly

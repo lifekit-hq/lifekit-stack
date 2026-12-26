@@ -19,7 +19,7 @@
 # explicitly), so an ad-hoc `up` needs both set by hand:
 #   IDENTITY_ENDPOINT=https://<host>.<tailnet>.ts.net:3001 \
 #   IDENTITY_ADMIN_ENDPOINT=https://<host>.<tailnet>.ts.net:3002 \
-#   docker compose -p identity --env-file /srv/lifekit-secrets/stack.env \
+#   docker compose -p identity --env-file /srv/lifekit-secrets/env/identity.env \
 #     -f compose/identity/docker-compose.yml ps
 #
 # Sign-in settings (sign-in mode, Google, passkeys, email) live in Logto's

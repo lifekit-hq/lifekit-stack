@@ -55,7 +55,7 @@ needs OFFBOX_BACKUP_AGE_IDENTITY. archive needs both too, but prints its
 "not configured" line and exits 1: a missing backup must block the delete.
 
 Env overrides, for tests and rehearsals:
-  OFFBOX_BACKUP_STACK_ENV  the env file (default /srv/lifekit-secrets/stack.env)
+  OFFBOX_BACKUP_ENV_FILE   the env file (default /srv/lifekit-secrets/env/offbox-backup.env)
   OFFBOX_BACKUP_REMOTE     an rclone path used instead of R2 (no R2 values needed)
   OFFBOX_BACKUP_IDENTITY_DIR, OFFBOX_BACKUP_NOW (UTC, %Y-%m-%dT%H-%M-%SZ)
   RCLONE, AGE, AGE_KEYGEN, DOCKER, ZSTD, TAR  binaries
@@ -82,6 +82,9 @@ import tempfile
 import threading
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import env_files  # noqa: E402
+
 # The captain's age key: the first master recipient in .sops.yaml (a test
 # holds the two together). Always a recipient; it is the off-box restore key.
 CAPTAIN_RECIPIENT = "age146hmku2m4667lmx63ysge7szjlyc48a6x7r5zg8ur56wxlq4t3pqsyv390"
@@ -97,7 +100,6 @@ SETTING_KEYS = (
     "OPENCLAW_AUTH_PROFILE_SECRET_DIR",
     "LIFEKIT_STATE_DIR_HOST",
 )
-STACK_ENV = "/srv/lifekit-secrets/stack.env"
 # The bucket is finance-sentry's, shared with the same key pair (captain's
 # call, 2026-10-14). finance-sentry writes, lists and prunes only daily/ and
 # weekly/ at the bucket root; this job only <bucket>/lifekit/. Every remote
@@ -182,28 +184,16 @@ def log(msg: str) -> None:
 
 def read_env(path: str) -> dict[str, str]:
     """Only the keys this job uses; the rest of the file is never kept."""
-    wanted = {*R2_KEYS, IDENTITY_KEY, *SETTING_KEYS}
-    out: dict[str, str] = {}
-    try:
-        text = Path(path).read_text()
-    except FileNotFoundError:
-        return out
-    for line in text.splitlines():
-        key, sep, value = line.strip().partition("=")
-        key = key.removeprefix("export ").strip()
-        if not sep or key not in wanted:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        out[key] = value
-    return out
+    return env_files.read_keys(path, {*R2_KEYS, IDENTITY_KEY, *SETTING_KEYS})
 
 
 class Config:
     def __init__(self, environ: dict[str, str] | None = None):
         environ = os.environ if environ is None else environ
-        env = read_env(environ.get("OFFBOX_BACKUP_STACK_ENV", STACK_ENV))
+        env = read_env(
+            environ.get("OFFBOX_BACKUP_ENV_FILE")
+            or str(env_files.env_file_of("offbox-backup"))
+        )
         self.state_dir = Path(env.get("OPENCLAW_CONFIG_DIR") or "/srv/openclaw/config")
         self.secret_dir = Path(
             env.get("OPENCLAW_AUTH_PROFILE_SECRET_DIR") or "/srv/openclaw/secret-key"

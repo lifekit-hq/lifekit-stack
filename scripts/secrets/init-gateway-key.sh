@@ -3,7 +3,7 @@
 #
 # Run once per box, as root (sudo). docs/secrets.md, docs/secrets-runbook.md.
 #
-#   /srv/lifekit-secrets/                       root:lifekit 0750  (holds the rendered stack.env; mounted nowhere)
+#   /srv/lifekit-secrets/                       root:lifekit 0750  (holds the rendered env/<project>.env files; mounted nowhere)
 #   /srv/lifekit-secrets/gateway/               root:lifekit 0750  (the only part any container sees)
 #   /srv/lifekit-secrets/gateway/lifekit-gateway.agekey   lifekit:lifekit 0400
 #

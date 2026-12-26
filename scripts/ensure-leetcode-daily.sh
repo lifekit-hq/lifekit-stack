@@ -46,7 +46,7 @@
 #   LEETCODE_DAILY_TZ     IANA tz (default: Europe/Dublin)
 #   LEETCODE_DAILY_CHAT   owner Telegram chat id for delivery and the failure
 #                         alert (default: LIFEKIT_TELEGRAM_CHAT from ENV_FILE)
-#   ENV_FILE              host env file (default: /srv/lifekit-secrets/stack.env)
+#   ENV_FILE              host env file (default: OpenClaw's, /srv/lifekit-secrets/env/openclaw.env)
 set -euo pipefail
 # The production gateway container, never a second labelled one (issue 716).
 # shellcheck source=scripts/lib/openclaw-gateway.sh
@@ -61,7 +61,9 @@ AGENT=learnclaw
 ACCOUNT=reading
 CRON_EXPR="${LEETCODE_DAILY_CRON:-30 17 * * 1,3,5,6}"
 CRON_TZ="${LEETCODE_DAILY_TZ:-Europe/Dublin}"
-ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
+# shellcheck source=scripts/lib/env-files.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/env-files.sh"
+ENV_FILE="${ENV_FILE:-$(env_file_of openclaw)}"
 
 CHAT="${LEETCODE_DAILY_CHAT:-}"
 if [ -z "$CHAT" ] && [ -r "$ENV_FILE" ]; then

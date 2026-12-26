@@ -101,7 +101,7 @@ ssh <your-vps-tailscale-name>
 sudo docker run -d --name openclaw-backup --entrypoint openclaw \
   -e HOME=/home/node -e OPENCLAW_STATE_DIR=/home/node/.openclaw \
   -e OPENCLAW_CONFIG_PATH=/home/node/.openclaw/openclaw.json \
-  --env-file /srv/lifekit-secrets/stack.env \
+  --env-file /srv/lifekit-secrets/env/openclaw.env \
   -v /srv/openclaw/config:/home/node/.openclaw \
   -v /srv/openclaw/workspace:/home/node/.openclaw/workspace \
   -v /srv/openclaw/backups:/backups \
@@ -976,7 +976,7 @@ agents:
   references `${OPENCLAW_HOOK_TOKEN}`, `${OPENCLAW_HOOK_PATH}` and
   `${OPENCLAW_FINANCE_CHAT}`; OpenClaw resolves
   them from the container environment, which compose fills from
-  `/srv/lifekit-secrets/stack.env` (see `.env.example`). `config patch` writes the reference back verbatim, so the
+  OpenClaw's env file, `/srv/lifekit-secrets/env/openclaw.env` (see `.env.example`). `config patch` writes the reference back verbatim, so the
   deploy's compare sees equal strings and stays idempotent. The hook token is
   its own secret, never the gateway token (the gateway warns at startup if
   they match).
@@ -2433,7 +2433,7 @@ docker exec -i "$G" openclaw config patch --stdin < /tmp/kit-skills.patch.json
 ```
 
 The skill watcher picks up the new `SKILL.md`. If Kit does not see it, force-recreate
-the gateway (`docker compose -p openclaw --env-file /srv/lifekit-secrets/stack.env -f
+the gateway (`docker compose -p openclaw --env-file /srv/lifekit-secrets/env/openclaw.env -f
 docker-compose.yml up -d --force-recreate openclaw-gateway` in `compose/openclaw/`).
 
 **Verify** from inside the gateway, with the app running and its Inbox on. The smoke note
@@ -4634,7 +4634,7 @@ oc() {
   local files=(-f "$dir/docker-compose.yml")
   sudo grep -Eq "[\"']?mode[\"']?[[:space:]]*:[[:space:]]*[\"']trusted-proxy[\"']" /srv/openclaw/config/openclaw.json &&
     files+=(-f "$dir/trusted-proxy.yml")
-  sudo docker compose -p openclaw --env-file /srv/lifekit-secrets/stack.env "${files[@]}" "$@"
+  sudo docker compose -p openclaw --env-file /srv/lifekit-secrets/env/openclaw.env "${files[@]}" "$@"
 }
 sudo docker tag lifekit-openclaw:prev lifekit-openclaw:local
 oc up -d --no-build --force-recreate openclaw-gateway
@@ -5265,6 +5265,11 @@ workflow, so a failure turns only that project's run red and never the platform'
   targets refresh); memory-mcp, its targets file; reminder-bot, the hand-built
   image of `scripts/reminder-bot/build-image.sh`. A project whose token is not
   rendered is skipped with a warning, as before.
+- Each project reads only its own env file, `/srv/lifekit-secrets/env/<project>.env`,
+  which holds the master keys `scripts/secrets/env-files.txt` routes to it
+  (`scripts/lib/env-files.sh` `env_file_of <project>`). Until the first render
+  that writes these files, a project falls back to the shared `stack.env` the
+  render used to write; the render then removes it.
 - Which compose file and which repo paths belong to a project is the `deploys`
   object of `scripts/lib/deployed-projects.json`, read by
   `scripts/lib/deployed_projects.py` (`compose-file <project>`, `files
@@ -6556,6 +6561,10 @@ A merge reaches the host only when the component's installer runs, and several (
 (issue 689). Each `install-*`/`ensure-*` script that deploys a component ends its success path
 with `scripts/lib/install-stamp.sh <component>`, which writes
 `/var/lib/lifekit/installed/<component>` as `{"commit": "<checkout HEAD>", "at": "<UTC>"}`.
+The secrets render (`scripts/secrets/render-stack-env.sh`) stamps `secrets-render` the same
+way, so a merged change to the master file or its routing (`scripts/secrets/env-files.txt`)
+reads as a host step until the render has run; a render into a scratch `LIFEKIT_SECRETS_DIR`
+stamps nothing.
 A `--check`, `--print` or dry run, a skip (no gateway, no agent), a subset run (agent
 arguments, `--files`) and a failed install write none, so the stamp only moves on a real install; a re-run at the same commit leaves it (and its
 `at`, the first install of that commit) as it was.
@@ -6622,7 +6631,7 @@ call, a write under `/etc` or into another account's home makes it a host step:
 
 | Installed by the deploy (no root) | Host step, as root | Host step, as the admin account (no sudo) |
 | --- | --- | --- |
-| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `funnel`, `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `runner-restart`, `scout`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
+| `claude-home`, `workspace-pointers`, and every `ensure-*.sh` component (the list is `scripts/release-gauge/deploy-installs.txt`) | `funnel`, `health-declarations`, `host-gauges`, `identity-backup`, `kit-relay`, `learnharness-sync`, `ledger-persona-check`, `media-prune`, `memory-rotate`, `memory-sync`, `oc-relay`, `offbox-backup`, `runner-restart`, `scout`, `secrets-render`, `unrouted`, `vault-writer`, `vault-audit`, `vault-door` | `user-skills` (the admin account's `~/.claude`), `yt-tunnel` (its systemd user units) |
 
 Whatever is still behind or unstamped after that is a host step. The "installed host components"
 step asks `installed-behind.sh` (`INSTALLED_STEPS_FILE`) for the exact installer command of each.
@@ -7267,7 +7276,7 @@ it. To restore, as the deploy account, from `/srv/lifekit-stack`:
 ```bash
 docker stop identity-logto-1
 docker rm -f identity-postgres-1 && docker volume rm identity_postgres_data
-docker compose -p identity --env-file /srv/lifekit-secrets/stack.env \
+docker compose -p identity --env-file /srv/lifekit-secrets/env/identity.env \
   -f compose/identity/docker-compose.yml up -d --wait postgres
 gunzip -c /srv/openclaw/backups/identity/identity-<stamp>.sql.gz \
   | docker exec -i identity-postgres-1 psql -q -U logto -d postgres
@@ -7825,7 +7834,8 @@ checks its contract label. Turning it on needs the owner's word (it puts real
 secrets in place and widens who can change sign-in):
 
 1. Choose the shared secret (32+ random characters) and put it, with the
-   people tool's credentials, in the stack env file the compose project reads:
+   people tool's credentials, in the master file, routed to the platform's env
+   file (`compose` in `scripts/secrets/env-files.txt`), which the compose project reads:
    `PEOPLE_SERVE_SECRET`, `PEOPLE_HOST` (the tailnet DNS name the products are
    served on), `PEOPLE_LOGTO_ENDPOINT` (a Logto URL the container can reach:
    Logto binds loopback, so the tailnet URL or the identity network),
@@ -7835,7 +7845,7 @@ secrets in place and widens who can change sign-in):
    (["People: the tailnet half"](#people-the-tailnet-half)) and the mail ones
    (["Sending the invite email"](#sending-the-invite-email)). An unset tailnet
    or mail block just skips that step, as on the CLI.
-2. On the VPS: `docker compose -p compose --env-file /srv/lifekit-secrets/stack.env
+2. On the VPS: `docker compose -p compose --env-file /srv/lifekit-secrets/env/compose.env
    -f compose/docker-compose.yml --profile people up -d --build people-serve`.
    This creates the `lifekit-people` network.
 3. In the dashboard's compose project, declare `lifekit-people` as an external
@@ -10180,7 +10190,8 @@ copies the eight stores that had no other copy to Cloudflare R2 each night,
 encrypted with `age` before they leave the box, and
 `lifekit-offbox-verify.timer` proves once a month that the newest copy
 restores. Both run `scripts/offbox-backup/offbox_backup.py` from the checkout
-as `lifekit` (it owns the state, reads `stack.env` and is in the docker group).
+as `lifekit` (it owns the state, reads its env file `env/offbox-backup.env`
+and is in the docker group).
 AWS is not involved.
 
 **What one set holds.** Nightly at 03:30 (server time, after the 02:45
@@ -10241,14 +10252,14 @@ under `<bucket>/lifekit/`; its prune deletes only directories named like a set
 `daily`/`weekly` stops the job before any call. `scripts/tests/test_offbox_backup.py`
 holds both sides.
 
-**Switching it on.** Until `stack.env` has the four R2 values, both timers run,
+**Switching it on.** Until `env/offbox-backup.env` has the four R2 values, both timers run,
 log one `not configured (missing ...)` line and exit 0: nothing is uploaded,
 nothing alerts. The values and `OFFBOX_BACKUP_AGE_IDENTITY` are in the master
 file already (firstmate copied them sops-to-sops and minted the identity
 straight into it); on the live box, once:
 
 1. Render: move 2 of `docs/secrets-runbook.md`, "The four moves". No redeploy:
-   the timers read `stack.env` on each run.
+   the timers read `env/offbox-backup.env` on each run.
 2. Install the units (the deploy has no sudo; the installer also adds `age`
    and `zstd` from Debian and a pinned rclone from rclone.org, checked
    against its sha256, at `/usr/local/lib/lifekit-offbox/rclone-<version>`):
@@ -10561,7 +10572,7 @@ automatically — they have to be installed once on the VPS after the first
 rsync. Inside the gateway container:
 
 ```bash
-docker compose -p openclaw -f compose/openclaw/docker-compose.yml --env-file /srv/lifekit-secrets/stack.env \
+docker compose -p openclaw -f compose/openclaw/docker-compose.yml --env-file /srv/lifekit-secrets/env/openclaw.env \
   exec openclaw-gateway npm install -g /home/node/.openclaw/workspace/external/life-state
 ```
 
@@ -10593,7 +10604,7 @@ ssh <your-vps-tailscale-name>
 sudo -u lifekit -H bash            # owns /var/lib/lifekit and the docker group
 cd /srv/lifekit-stack
 ls -l /var/lib/lifekit/queue.jsonl                 # is it still growing?
-docker compose -p openclaw -f compose/openclaw/docker-compose.yml --env-file /srv/lifekit-secrets/stack.env \
+docker compose -p openclaw -f compose/openclaw/docker-compose.yml --env-file /srv/lifekit-secrets/env/openclaw.env \
   exec openclaw-gateway ls -la /home/node/.life-state/queue.jsonl /home/node/memory/domains/
 ```
 
@@ -10748,7 +10759,7 @@ curl -s "http://${ip}:8888/metrics" | grep '^otelcol_deltatocumulative_datapoint
 
    ```bash
    cd /srv/lifekit-stack
-   docker compose --env-file /srv/lifekit-secrets/stack.env -f compose/docker-compose.yml \
+   docker compose --env-file /srv/lifekit-secrets/env/compose.env -f compose/docker-compose.yml \
      up -d --no-build --force-recreate otel-collector
    ```
 

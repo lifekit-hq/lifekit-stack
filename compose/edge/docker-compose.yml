@@ -33,7 +33,7 @@
 # Relative paths resolve from this directory (compose/edge/). An ad-hoc command
 # needs IDENTITY_ENDPOINT set by hand (deploy.sh exports it):
 #   IDENTITY_ENDPOINT=https://<host>.<tailnet>.ts.net:3001 \
-#   docker compose -p edge --env-file /srv/lifekit-secrets/stack.env \
+#   docker compose -p edge --env-file /srv/lifekit-secrets/env/edge.env \
 #     -f compose/edge/docker-compose.yml ps
 #
 # The x-policy anchor is a copy of the platform file's (YAML anchors do not

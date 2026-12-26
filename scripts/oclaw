@@ -10,13 +10,13 @@
 #
 # Env:
 #   VPS                 SSH target (default: denys@100.87.201.43)
-#   OCLAW_ENV_FILE      Compose env file on VPS (default: /srv/lifekit-secrets/stack.env)
+#   OCLAW_ENV_FILE      Compose env file on VPS (default: OpenClaw's, /srv/lifekit-secrets/env/openclaw.env)
 #   OCLAW_COMPOSE_DIR   OpenClaw compose dir on VPS (default: /srv/lifekit-stack/compose/openclaw)
 
 set -euo pipefail
 
 VPS="${VPS:-denys@100.87.201.43}"
-ENV_FILE="${OCLAW_ENV_FILE:-/srv/lifekit-secrets/stack.env}"
+ENV_FILE="${OCLAW_ENV_FILE:-/srv/lifekit-secrets/env/openclaw.env}"
 COMPOSE_DIR="${OCLAW_COMPOSE_DIR:-/srv/lifekit-stack/compose/openclaw}"
 
 # Decide whether to allocate a TTY. Many openclaw subcommands (login, configure)

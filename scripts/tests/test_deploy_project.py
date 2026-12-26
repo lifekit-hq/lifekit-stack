@@ -34,6 +34,7 @@ from test_deploy_openclaw import (
     full_deploy,
     stub,
 )
+from test_env_files import write_env_files
 
 PROJECTS = ["wger", "learn-mcp", "memory-mcp", "reminder-bot"]
 TOKEN_VAR = {
@@ -81,7 +82,10 @@ exit "${%s:-0}"
 def project_deploy(
     env, tmp_path, project, env_text="", extra_env=None, lock_fd=None, git_sh=None
 ):
-    """Run deploy-project.sh <project> in a scratch repo; return (result, trace, repo)."""
+    """Run deploy-project.sh <project> in a scratch repo; return (result, trace, repo).
+
+    `env_text` is rendered into the env files as the render would; None leaves
+    the secrets folder as the test set it up."""
     fake = tmp_path / "repo"
     (fake / "scripts/lib").mkdir(parents=True)
     shutil.copy(REPO / "scripts/deploy-project.sh", fake / "scripts/deploy-project.sh")
@@ -90,6 +94,7 @@ def project_deploy(
         "deploy-state.sh",
         "deploy-lock.sh",
         "docker-inspect-listed.sh",
+        "env-files.sh",
         "deployed_projects.py",
         "deployed-projects.json",
     ):
@@ -118,7 +123,8 @@ def project_deploy(
     )
     state_dir = tmp_path / "state"
     state_dir.mkdir(exist_ok=True)
-    Path(env["ENV_FILE"]).write_text(env_text)
+    if env_text is not None:
+        write_env_files(Path(env["LIFEKIT_SECRETS_DIR"]), env_text)
     r = subprocess.run(
         ["bash", str(fake / "scripts/deploy-project.sh"), project],
         env={
@@ -310,6 +316,25 @@ def test_reminder_bot_comes_up_on_its_pinned_image(env, tmp_path):
     )
     assert r.returncode == 0, r.stdout + r.stderr
     assert [t for t in trace if t == "reminder-check"] == ["reminder-check"]
+    assert "up -d --wait --wait-timeout 120" in compose_calls(
+        trace, "reminder-bot", fake
+    )
+
+
+def test_before_the_first_split_render_a_project_deploys_from_the_shared_file(
+    env, tmp_path
+):
+    # The deploy of the merge runs before the render: the host still has only
+    # the one file the earlier render wrote.
+    secrets = Path(env["LIFEKIT_SECRETS_DIR"])
+    shutil.rmtree(secrets / "env")
+    (secrets / "stack.env").write_text(
+        "LIFEKIT_TELEGRAM_CHAT=123\n" + TOKEN_VAR["reminder-bot"]
+    )
+    r, trace, fake = project_deploy(env, tmp_path, "reminder-bot", env_text=None)
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = [line for line in trace if line.startswith("compose -p reminder-bot ")]
+    assert calls and all(f" --env-file {secrets}/stack.env " in c for c in calls)
     assert "up -d --wait --wait-timeout 120" in compose_calls(
         trace, "reminder-bot", fake
     )
