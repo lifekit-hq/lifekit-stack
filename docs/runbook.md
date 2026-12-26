@@ -2280,7 +2280,7 @@ Operator steps, once per host. None of them restarts the gateway:
    digest and `45 8,16 * * *` for the reader; a change to either is a manifest PR, and
    each reader run stays within the hour before its digest. The
    same run moves a digest row declared before the reader split onto the new prompt
-   and the `read,exec,process` allow-list. The mail section needs a live Google sign-in: if the
+   and the `read,exec,process,memory_get` allow-list. The mail section needs a live Google sign-in: if the
    refresh token is revoked (`invalid_grant` in `docker logs openclaw-google-workspace-mcp-1`),
    redo the consent in `docs/google-mcp-setup.md` first.
 
