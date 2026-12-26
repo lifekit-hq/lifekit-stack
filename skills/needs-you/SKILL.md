@@ -97,7 +97,18 @@ owner.
 
 ## Mail replies
 
-The digest run opens one entry per mail the reader marked as needing the owner,
+Only a mail from a person, or from an address that takes replies, gets an entry:
+the reader labels each need-you line `reply`, `act at <where>` or `decide`, and
+only `reply` lines carry the `[ref]` suffix. `needs_you.py reply` refuses an
+automated address (a local part such as `noreply`, `no-reply`, `no_reply`,
+`donotreply`, `do-not-reply`, `notifications`, `mailer-daemon` or `bounce`) with an
+error and writes nothing; never retry it with another address, and never draft a
+message to one. A security notice about the owner's own account is not a mail to
+answer: the digest prints it as one FYI line, or as `Check <service> yourself`.
+An entry left open for an automated sender is closed with `close --answer
+"skipped: automated sender"`.
+
+The digest run opens one entry per mail the reader labelled `reply`,
 with `needs_you.py reply` (one JSON object, `--json '<object>'` or stdin; the script validates the ids
 and the address and refuses a mail it already proposed): id `reply-<message id>`,
 the ask `Reply to <sender> <address> — <subject>? Proposed reply: <lines separated by //>`,

@@ -181,6 +181,31 @@ HEX_RE = re.compile(r"^[0-9a-f]{8,32}$")
 ADDR_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 
+# Local parts of addresses that take no replies, compared with case, dots,
+# dashes, underscores and a +tag removed (do-not-reply, Do_Not_Reply, no.reply).
+# noreply and donotreply also match inside a longer part (security-noreply).
+AUTOMATED_LOCALS = {
+    "noreply",
+    "donotreply",
+    "noreplies",
+    "notification",
+    "notifications",
+    "mailerdaemon",
+    "postmaster",
+}
+
+
+def automated_address(address: str) -> bool:
+    local = address.rsplit("@", 1)[0].split("+", 1)[0].lower()
+    flat = re.sub(r"[._-]", "", local)
+    return (
+        flat in AUTOMATED_LOCALS
+        or flat.startswith("bounce")
+        or "noreply" in flat
+        or "donotreply" in flat
+    )
+
+
 def _one_line(value, field: str, limit: int) -> str:
     if not isinstance(value, str) or not value.strip():
         raise LedgerError(f"{field} must be a non-empty string")
@@ -229,10 +254,16 @@ def cmd_reply(args: argparse.Namespace) -> dict:
     msg = str(data.get("message_id", "")).lower()
     thread = str(data.get("thread_id", "")).lower()
     address = str(data.get("address", ""))
-    if not HEX_RE.match(msg) or not HEX_RE.match(thread):
-        raise LedgerError("message_id and thread_id must be hex Gmail ids")
     if not ADDR_RE.match(address):
         raise LedgerError("address must be one email address")
+    # Before the id check: a malformed id must not mask the real reason.
+    if automated_address(address):
+        raise LedgerError(
+            f"{address} is an automated sender that takes no replies; "
+            "no reply entry was opened, nothing was written"
+        )
+    if not HEX_RE.match(msg) or not HEX_RE.match(thread):
+        raise LedgerError("message_id and thread_id must be hex Gmail ids")
     sender = _one_line(data.get("sender"), "sender", 80)
     subject = _one_line(data.get("subject"), "subject", 120)
     proposed = _one_line(data.get("proposed"), "proposed", 600)

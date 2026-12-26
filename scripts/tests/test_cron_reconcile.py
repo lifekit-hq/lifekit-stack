@@ -639,7 +639,12 @@ def test_both_needs_you_rows_are_created_on_an_empty_store(tmp_path):
         "google-workspace__search_gmail_messages",
         "google-workspace__get_gmail_messages_content_batch",
     }
-    assert set(digest["payload"]["toolsAllow"]) == {"read", "exec", "process"}
+    assert set(digest["payload"]["toolsAllow"]) == {
+        "read",
+        "exec",
+        "process",
+        "memory_get",
+    }
     # the digest reads the reader row this run created
     assert (
         f"openclaw cron runs {reader['id']} --limit 1" in digest["payload"]["message"]

@@ -105,6 +105,7 @@ Reads mail through two Gmail read tools; its summary stays in the row's run hist
 | Store | Path | Format |
 | --- | --- | --- |
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json |
+| vault | `/srv/memory/domains/profile.md` | md |
 | openclaw-runtime | `/srv/openclaw/config/state` | sqlite |
 | openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
 

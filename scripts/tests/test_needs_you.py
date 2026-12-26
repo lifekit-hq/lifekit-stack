@@ -493,3 +493,53 @@ def test_appointment_proposes_a_mail_once_even_after_it_is_closed(tmp_path):
     run(tmp_path, "close", "--id", "appt-18f3a0b1c2d3e4f5", "--answer", "Skip")
     rc, r = run_appointment(tmp_path, APPT)
     assert rc == 1 and "already proposed" in r["error"]
+
+
+def reply_json(address, msg="18c0ffee00112233"):
+    return json.dumps(
+        {
+            "message_id": msg,
+            "thread_id": msg,
+            "address": address,
+            "sender": "Sender",
+            "subject": "Subject",
+            "proposed": "Thanks",
+        }
+    )
+
+
+# The owner's ruling: never ask them to reply to a no-reply sender.
+@pytest.mark.parametrize(
+    "address",
+    [
+        "noreply@github.com",
+        "no_reply@email.apple.com",
+        "donotreply@interactivebrokers.com",
+        "do-not-reply@ses.binance.com",
+        "Bounce+abc@mail.example.com",
+        "notifications@example.com",
+        "account-security-noreply@accountprotection.microsoft.com",
+        "security-noreply@linkedin.com",
+        "no-reply-aws@amazon.com",
+    ],
+)
+def test_reply_refuses_an_automated_sender(tmp_path, address):
+    rc, r = run(tmp_path, "reply", "--json", reply_json(address), check=False)
+    assert rc == 1 and r["ok"] is False and "automated sender" in r["error"]
+    assert not (tmp_path / "needs-you/open.json").exists()
+
+
+def test_reply_opens_an_entry_for_a_person(tmp_path):
+    _, r = run(tmp_path, "reply", "--json", reply_json("anna.murphy@example.com"))
+    assert r["ok"] and r["id"] == "reply-18c0ffee00112233"
+    entries = json.loads((tmp_path / "needs-you/open.json").read_text())
+    assert "<anna.murphy@example.com>" in entries[0]["ask"]
+
+
+# Live run on 6f86502: a no-reply line with made-up ids was refused only for
+# its ids; the automated-sender reason must come first.
+def test_automated_refusal_comes_before_the_id_check(tmp_path):
+    obj = json.loads(reply_json("noreply@github.com"))
+    obj.update(message_id="not-hex", thread_id="not-hex")
+    rc, r = run(tmp_path, "reply", "--json", json.dumps(obj), check=False)
+    assert rc == 1 and "automated sender" in r["error"]
