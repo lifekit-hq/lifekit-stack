@@ -226,7 +226,7 @@ jobs:
         scripts/identity/logto-admin.py=1256
         scripts/tests/test_unrouted.py=1346
         scripts/tests/test_openclaw_auth.py=1255
-        scripts/tests/test_kit_relay.py=1238
+        scripts/tests/test_kit_relay.py=1236
         scripts/lint/data-flow.py=1106
         skills/doc-door/door.py=1083
         scripts/deploy-openclaw.sh=1148
