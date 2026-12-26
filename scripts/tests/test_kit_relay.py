@@ -1050,9 +1050,8 @@ def test_digest_prompt_runs_the_digest_script_and_reads_the_reader(cron_rows):
     )
     assert digest_cmd in digest
     # the ledger and fleet reads are the script's; the prompt names no relay verb
-    # a failed source is filed with file_intake (LIS-496), never sent by a relay verb
-    assert re.findall(r"relay\.sh (\w+)", digest) == []
-    assert "file_intake" in digest
+    # a failed source is filed with file_intake, never sent by a relay verb
+    assert "file_intake" in digest and not re.findall(r"relay\.sh (\w+)", digest)
     assert "End your reply with exactly NO_REPLY" in digest
     assert "date (weekday, day, month, as 'Tue 13 Oct')" in digest
     # the digest reads the reader's latest run by its id, never Gmail itself
