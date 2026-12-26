@@ -194,19 +194,42 @@ def test_the_documented_undo_returns_the_applied_brief_row_to_its_saved_state(tm
         + "Message (Telegram, max 12 lines, no preamble, no closing line):\n"
         "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY.\n"
     )
-    box.add_raw({
-        "id": "tb1", "name": "today-brief", "agentId": "kit", "enabled": True,
-        "payload": {"kind": "agentTurn", "message": saved, "model": MODEL,
-                    "toolsAllow": ["read", "exec"], "lightContext": True},
-    })
+    box.add_raw(
+        {
+            "id": "tb1",
+            "name": "today-brief",
+            "agentId": "kit",
+            "enabled": True,
+            "payload": {
+                "kind": "agentTurn",
+                "message": saved,
+                "model": MODEL,
+                "toolsAllow": ["read", "exec"],
+                "lightContext": True,
+            },
+        }
+    )
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
     applied = box.jobs()["today-brief"]["payload"]
     assert applied["message"] != saved and "message" in applied["toolsAllow"]
     undo = subprocess.run(
-        ["docker", "exec", "gw1", "openclaw", "cron", "edit", "tb1",
-         "--message", saved, "--tools", "read,exec"],
-        env=box.env, capture_output=True, text=True,
+        [
+            "docker",
+            "exec",
+            "gw1",
+            "openclaw",
+            "cron",
+            "edit",
+            "tb1",
+            "--message",
+            saved,
+            "--tools",
+            "read,exec",
+        ],
+        env=box.env,
+        capture_output=True,
+        text=True,
     )
     assert undo.returncode == 0, undo.stderr
     back = box.jobs()["today-brief"]["payload"]

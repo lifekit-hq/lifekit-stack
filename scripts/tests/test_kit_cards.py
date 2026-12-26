@@ -31,8 +31,16 @@ MAIL = "m-18f3a0b1c2d3e4f5"
 DEADLINES = {
     "items": [
         {"id": "rent", "what": "Rent", "due": "2026-12-26", "source": "gmail"},
-        {"id": "revolut-cc-2026-12", "what": "Revolut card payment", "due": "2026-12-31"},
-        {"id": "paysera-tariff-change", "what": "Paysera tariff change", "due": "2027-01-12"},
+        {
+            "id": "revolut-cc-2026-12",
+            "what": "Revolut card payment",
+            "due": "2026-12-31",
+        },
+        {
+            "id": "paysera-tariff-change",
+            "what": "Paysera tariff change",
+            "due": "2027-01-12",
+        },
         {"id": "old-bill", "what": "Old bill", "due": "2026-12-20"},
     ]
 }
@@ -116,7 +124,10 @@ def test_the_brief_card_keeps_the_order_the_caps_and_the_planned_buttons(ws):
 def test_workout_shows_on_a_gym_day_only(ws):
     assert ("🏋 Workout", "brief:gym") not in buttons(build(ws))[-1]
     gym_day = build(ws, {**BRIEF, "gym": "Push A"})
-    assert buttons(gym_day)[-1] == [("🏋 Workout", "brief:gym"), ("🗓 Day plan", "brief:plan")]
+    assert buttons(gym_day)[-1] == [
+        ("🏋 Workout", "brief:gym"),
+        ("🗓 Day plan", "brief:plan"),
+    ]
 
 
 def test_a_busy_day_squeezes_to_ten_lines_and_never_over(ws):
@@ -133,7 +144,9 @@ def test_a_busy_day_squeezes_to_ten_lines_and_never_over(ws):
     lines = out["content"].splitlines()
     assert len(lines) <= 10
     assert lines[0] == "Sat 26 Dec · Push A" and "• mail not checked" in lines
-    assert sum(1 for ln in lines if ln[:2] in ("1.", "2.", "3.")) == 2  # mail line takes one of 3
+    assert (
+        sum(1 for ln in lines if ln[:2] in ("1.", "2.", "3.")) == 2
+    )  # mail line takes one of 3
     assert lines[-2:] == ["Watch", "• Acme: price drop"]
     assert buttons(out)[0] == [("✓ 1", "brief:done:d0"), ("✓ 2", "brief:done:d1")]
 
@@ -144,7 +157,12 @@ def test_three_do_items_pack_three_ticks_in_one_row(ws):
 
 
 def test_empty_parts_never_reach_the_card_and_fault_phrases_are_refused(ws):
-    quiet = {**BRIEF, "calendar": [], "next": [], "do": [{"id": "x", "text": "Pay rent"}]}
+    quiet = {
+        **BRIEF,
+        "calendar": [],
+        "next": [],
+        "do": [{"id": "x", "text": "Pay rent"}],
+    }
     assert build(ws, quiet)["content"].splitlines() == [
         "Sat 26 Dec · rest day",
         "Floor: 20 minutes on the book",
@@ -157,7 +175,10 @@ def test_empty_parts_never_reach_the_card_and_fault_phrases_are_refused(ws):
 
 
 def test_a_real_mail_about_a_failure_stays_on_the_card(ws):
-    bank = {**BRIEF, "do": [{"id": "m-bank", "text": "Bank: payment failed, update your card"}]}
+    bank = {
+        **BRIEF,
+        "do": [{"id": "m-bank", "text": "Bank: payment failed, update your card"}],
+    }
     assert "1. Bank: payment failed, update your card" in build(ws, bank)["content"]
 
 
@@ -167,43 +188,68 @@ def test_the_owners_picks_default_to_buttons_and_no_pr_count(ws):
     spec.loader.exec_module(mod)
     mod.HERE = ws  # no settings.json there: the defaults
     assert mod.settings() == {"plan_blocks": "button", "pr_count": "off"}
-    (ws / "settings.json").write_text('{"morning_card": {"plan_blocks": "sideways", "pr_count": 3}}')
+    (ws / "settings.json").write_text(
+        '{"morning_card": {"plan_blocks": "sideways", "pr_count": 3}}'
+    )
     assert mod.settings() == {"plan_blocks": "button", "pr_count": "off"}
     assert "PRs" not in build(ws)["content"]
 
 
 def test_a_long_or_odd_id_still_gives_a_callback_within_62_bytes(ws):
-    odd = {**BRIEF, "do": [{"id": "Revolut: card payment due 2026-12-31 (min EUR 0, remaining 2555)", "text": "Pay"}]}
+    odd = {
+        **BRIEF,
+        "do": [
+            {
+                "id": "Revolut: card payment due 2026-12-31 (min EUR 0, remaining 2555)",
+                "text": "Pay",
+            }
+        ],
+    }
     first_row = buttons(build(ws, odd))[0]
     for _, value in first_row:
         assert len(value.encode()) <= 62 and value.startswith("brief:done:h")
 
 
 def test_a_gmail_id_fits_whole_so_two_mails_seconds_apart_stay_apart(ws):
-    two = {**BRIEF, "do": [
-        {"id": "m-18f3a0b1c2d3e4f5", "text": "Mail one"},
-        {"id": "m-18f3a0b1c2d3e4f6", "text": "Mail two"},
-    ]}
+    two = {
+        **BRIEF,
+        "do": [
+            {"id": "m-18f3a0b1c2d3e4f5", "text": "Mail one"},
+            {"id": "m-18f3a0b1c2d3e4f6", "text": "Mail two"},
+        ],
+    }
     out = build(ws, two)
     assert [v for _, v in buttons(out)[0]] == [
-        "brief:done:m-18f3a0b1c2d3e4f5", "brief:done:m-18f3a0b1c2d3e4f6"]
+        "brief:done:m-18f3a0b1c2d3e4f5",
+        "brief:done:m-18f3a0b1c2d3e4f6",
+    ]
     sent(ws)
     redrawn = tap(ws, "brief:done:m-18f3a0b1c2d3e4f5")
     assert "Mail two" in redrawn["content"] and "Mail one" not in redrawn["content"]
 
 
 def test_done_removes_the_item_for_good_and_the_card_redraws_with_the_next(ws):
-    more = {**BRIEF, "do": BRIEF["do"] + [
-        {"id": "m-second", "text": "Bank: confirm"}, {"id": "m-third", "text": "Doc: reply"}]}
+    more = {
+        **BRIEF,
+        "do": BRIEF["do"]
+        + [
+            {"id": "m-second", "text": "Bank: confirm"},
+            {"id": "m-third", "text": "Doc: reply"},
+        ],
+    }
     build(ws, more)
     sent(ws)
     out = tap(ws, "callback_data: brief:done:rent")
     assert (out["chatId"], out["messageId"], out["action"]) == ("422", "9001", "edit")
     assert out["answer"] == "Done: Rent due today"
     assert "Rent" not in out["content"] and "Doc: reply" in out["content"]
-    assert [i["id"] for i in json.loads((ws / "state/deadlines.json").read_text())["items"]] == [
-        "revolut-cc-2026-12", "paysera-tariff-change", "old-bill"]
-    assert "rent" not in [d["id"] for d in json.loads(card(ws, "deadlines", "--today", TODAY).stdout)["do"]]
+    assert [
+        i["id"] for i in json.loads((ws / "state/deadlines.json").read_text())["items"]
+    ] == ["revolut-cc-2026-12", "paysera-tariff-change", "old-bill"]
+    assert "rent" not in [
+        d["id"]
+        for d in json.loads(card(ws, "deadlines", "--today", TODAY).stdout)["do"]
+    ]
     assert "Rent" not in build(ws, more)["content"]
 
 
@@ -215,13 +261,15 @@ def test_a_ticked_mail_does_not_come_back_the_next_morning(ws):
 
 
 def test_a_recurring_deadline_ticked_this_month_returns_next_month(ws):
-    (ws / "state/deadlines.json").write_text(json.dumps({"items": [
-        {"id": "rent", "what": "Rent", "due": "2026-12-26"}]}))
+    (ws / "state/deadlines.json").write_text(
+        json.dumps({"items": [{"id": "rent", "what": "Rent", "due": "2026-12-26"}]})
+    )
     build(ws)
     sent(ws)
     tap(ws, "brief:done:rent")
-    (ws / "state/deadlines.json").write_text(json.dumps({"items": [
-        {"id": "rent", "what": "Rent", "due": "2027-01-26"}]}))
+    (ws / "state/deadlines.json").write_text(
+        json.dumps({"items": [{"id": "rent", "what": "Rent", "due": "2027-01-26"}]})
+    )
     jan = json.loads(card(ws, "deadlines", "--today", "2027-01-26").stdout)
     assert [d["id"] for d in jan["do"]] == ["rent"]
 
@@ -254,10 +302,21 @@ def test_gym_and_plan_taps_redraw_a_detail_view_and_back_returns(ws):
     main = build(ws, {**BRIEF, "gym": "Push A"})["content"]
     sent(ws)
     gym = tap(ws, "brief:gym")
-    assert gym["content"].splitlines() == ["Sat 26 Dec · Push A", "Workout", "• Squat 5x5"]
-    assert gym["presentation"]["blocks"][0]["buttons"][0]["action"]["value"] == "brief:back"
+    assert gym["content"].splitlines() == [
+        "Sat 26 Dec · Push A",
+        "Workout",
+        "• Squat 5x5",
+    ]
+    assert (
+        gym["presentation"]["blocks"][0]["buttons"][0]["action"]["value"]
+        == "brief:back"
+    )
     plan = tap(ws, "brief:plan")
-    assert plan["content"].splitlines()[1:] == ["Plan", "• 09:00 deep work", "• 13:00 call"]
+    assert plan["content"].splitlines()[1:] == [
+        "Plan",
+        "• 09:00 deep work",
+        "• 13:00 call",
+    ]
     assert tap(ws, "brief:back")["content"] == main
 
 
@@ -267,22 +326,43 @@ def test_a_tap_on_yesterdays_card_or_an_unsent_card_changes_nothing(ws):
     assert unsent.returncode == 1 and "no sent card" in unsent.stderr
     sent(ws)
     assert tap(ws, "brief:done:rent", today="2026-12-27") == {
-        "stale": True, "answer": "That card is from an earlier day."}
+        "stale": True,
+        "answer": "That card is from an earlier day.",
+    }
     assert len(json.loads((ws / "state/deadlines.json").read_text())["items"]) == 4
 
 
 def test_a_failed_source_becomes_one_relay_line_without_a_write_tool(ws):
     res = card(ws, "fault", "watch list", "exec denied")
     assert res.returncode == 0
-    assert (ws / "secondmate-relay/body.txt").read_text() == "Today brief: watch list failed: exec denied\n"
+    assert (
+        ws / "secondmate-relay/body.txt"
+    ).read_text() == "Today brief: watch list failed: exec denied\n"
 
 
 def test_the_shape_check_flags_long_messages_and_working_notes():
-    digest = "Let me check the ledger first.\n" + "\n".join(f"line {i}" for i in range(11))
-    assert cardshape.message_faults(digest) == ["12 lines, at most 10", "opens with working notes"]
+    digest = "Let me check the ledger first.\n" + "\n".join(
+        f"line {i}" for i in range(11)
+    )
+    assert cardshape.message_faults(digest) == [
+        "12 lines, at most 10",
+        "opens with working notes",
+    ]
     assert cardshape.message_faults("Sat 26 Dec · rest day\nDo\n• Rent") == []
     assert cardshape.message_faults("I'll file it as ev-1a2b3c4d5e6f.") == []
     assert cardshape.card_faults("Do\n• mail not checked") == []
-    presentation = {"blocks": [{"type": "buttons", "buttons": [
-        {"label": "a", "action": {"type": "callback", "value": "brief:" + "x" * 60}}] * 4}]}
+    presentation = {
+        "blocks": [
+            {
+                "type": "buttons",
+                "buttons": [
+                    {
+                        "label": "a",
+                        "action": {"type": "callback", "value": "brief:" + "x" * 60},
+                    }
+                ]
+                * 4,
+            }
+        ]
+    }
     assert len(cardshape.presentation_faults(presentation)) == 5

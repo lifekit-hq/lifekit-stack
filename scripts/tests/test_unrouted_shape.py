@@ -73,11 +73,15 @@ def test_the_filing_names_no_words_and_the_shape_rule():
 
 def test_a_cron_run_counts_only_its_final_reply():
     key = "agent:kit:cron:4d30fae7:run:1"
-    notes = [msg("kit", "Let me read the deadlines.", key=key, ts="2026-12-26T08:30:01Z"),
-             msg("kit", CARD, key=key, ts="2026-12-26T08:31:00Z")]
+    notes = [
+        msg("kit", "Let me read the deadlines.", key=key, ts="2026-12-26T08:30:01Z"),
+        msg("kit", CARD, key=key, ts="2026-12-26T08:31:00Z"),
+    ]
     assert unrouted.shape_items(notes, "2026-12-26") == []
-    bad = [msg("kit", CARD, key=key, ts="2026-12-26T08:30:01Z"),
-           msg("kit", DIGEST, key=key, ts="2026-12-26T08:31:00Z")]
+    bad = [
+        msg("kit", CARD, key=key, ts="2026-12-26T08:30:01Z"),
+        msg("kit", DIGEST, key=key, ts="2026-12-26T08:31:00Z"),
+    ]
     assert len(unrouted.shape_items(bad, "2026-12-26")) == 1
 
 
@@ -91,5 +95,10 @@ def test_a_button_tap_is_not_an_owner_ask():
     tap["owner"] = True
     ask = msg("kit", "Please file the tax form", role="user", ts="2026-12-26T10:00:00Z")
     ask["owner"] = True
-    (conv,) = unrouted.conversations([tap, ask, msg("kit", "NO_REPLY", ts="2026-12-26T10:00:05Z")])
-    assert [m["text"] for m in conv.messages] == ["Please file the tax form", "NO_REPLY"]
+    (conv,) = unrouted.conversations(
+        [tap, ask, msg("kit", "NO_REPLY", ts="2026-12-26T10:00:05Z")]
+    )
+    assert [m["text"] for m in conv.messages] == [
+        "Please file the tax form",
+        "NO_REPLY",
+    ]

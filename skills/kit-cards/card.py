@@ -472,9 +472,7 @@ def main(argv=None) -> int:
         "tap": cmd_tap,
         "fault": cmd_fault,
         "check": cmd_check,
-    }[
-        args.cmd
-    ](args)
+    }[args.cmd](args)
 
 
 if __name__ == "__main__":
