@@ -25,10 +25,9 @@ import pytest
 
 from test_runner_lanes import DOCS, evaluate, triggers
 
-# The status checks main's ruleset ("main protection") requires, by the names GitHub reports, the
-# CodeQL alerts gate included: its ruleset step runs once its first pull request reports it
-# (docs/runbook.md "CodeQL alerts gate"). Renaming a job renames its check, so the same change
-# updates the ruleset (AGENTS.md Gotchas) and this list.
+# The status checks main's ruleset ("main protection") requires, by the names GitHub reports.
+# Renaming a job renames its check, so the same change updates the ruleset (AGENTS.md Gotchas)
+# and this list.
 REQUIRED = (
     "Pre-commit (gitleaks, yamllint, shellcheck, hadolint, ruff)",
     "Gitleaks full-history scan / secrets-scan",
