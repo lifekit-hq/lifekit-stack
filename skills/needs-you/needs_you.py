@@ -7,9 +7,13 @@
     needs_you.py close --id ID --answer TEXT [--closed YYYY-MM-DD]
     needs_you.py reply [--json OBJECT]
                         one JSON object (the argument, else stdin): opens a
-                        mail-reply decision
+                        mail-reply decision; "followup": true marks a nudge to
+                        a thread the owner started
     needs_you.py appointment [--json OBJECT]
                         the same for a calendar-add decision
+    needs_you.py answered [--json OBJECT]
+                        {"thread_ids": [...]}: closes the open follow-ups
+                        whose thread has an answer
     needs_you.py list   the open decisions, as JSON
 
 The ledger is two files in NEEDS_YOU_DIR (default: `needs-you/` in the agent
@@ -267,6 +271,10 @@ def cmd_reply(args: argparse.Namespace) -> dict:
     sender = _one_line(data.get("sender"), "sender", 80)
     subject = _one_line(data.get("subject"), "subject", 120)
     proposed = _one_line(data.get("proposed"), "proposed", 600)
+    # A follow-up nudges a thread the owner started: msg is the owner's own sent
+    # message and `to` its recipient. The marker lets the main session send to a
+    # recipient instead of a sender, and the digest close the entry on an answer.
+    followup = " followup=1" if data.get("followup") is True else ""
     return _propose_once(
         {
             "id": f"reply-{msg}",
@@ -274,7 +282,7 @@ def cmd_reply(args: argparse.Namespace) -> dict:
             "ask": f"Reply to {sender} <{address}> — {subject}? Proposed reply: {proposed}",
             "options": ["Send", "Skip"],
             "origin": "main",
-            "context": f"ref: msg={msg} thread={thread} to={address}",
+            "context": f"ref: msg={msg} thread={thread} to={address}{followup}",
             "opened": today(),
         },
         "reply",
@@ -331,6 +339,44 @@ def cmd_appointment(args: argparse.Namespace) -> dict:
         },
         "appointment",
     )
+
+
+def cmd_answered(args: argparse.Namespace) -> dict:
+    """Close every open follow-up whose thread has an answer, from {"thread_ids": [...]}.
+
+    The digest turn builds the list from untrusted mail text, so ids are
+    matched as plain strings against the entries' own context and a value that
+    is not a hex Gmail id is dropped. Only entries marked followup=1 can close
+    here: a reply or an appointment entry waits for the owner.
+    """
+    data = _read_object(args)
+    raw = data.get("thread_ids")
+    if not isinstance(raw, list):
+        raise LedgerError("thread_ids must be a list of hex Gmail thread ids")
+    threads = {str(t).lower() for t in raw if HEX_RE.match(str(t).lower())}
+    d = ledger_dir()
+    closed_ids = []
+    with Locked(d):
+        entries = read_open(d / "open.json")
+        for entry in entries:
+            ctx = str(entry.get("context", ""))
+            m = re.search(r" thread=([0-9a-f]+) .*followup=1$", ctx)
+            if not (m and ctx.startswith("ref: msg=") and m.group(1) in threads):
+                continue
+            append_closed(
+                d / "closed.jsonl",
+                dict(
+                    entry,
+                    answer="answered: a reply arrived in the thread",
+                    closed=today(),
+                ),
+            )
+            closed_ids.append(entry["id"])
+        if closed_ids:
+            write_open(
+                d / "open.json", [e for e in entries if e["id"] not in closed_ids]
+            )
+    return {"ok": True, "op": "answered", "closed": closed_ids, "ledger": str(d)}
 
 
 def cmd_close(args: argparse.Namespace) -> dict:
@@ -391,6 +437,10 @@ def main(argv: list[str] | None = None) -> int:
         "appointment", help="open a calendar-add decision from one JSON object"
     )
     r.add_argument("--json", help="the object; stdin when absent")
+    r = sub.add_parser(
+        "answered", help="close the follow-ups whose thread has an answer"
+    )
+    r.add_argument("--json", help="the object; stdin when absent")
     sub.add_parser("list", help="print the open decisions as JSON")
     args = p.parse_args(argv)
     try:
@@ -400,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
             "list": cmd_list,
             "reply": cmd_reply,
             "appointment": cmd_appointment,
+            "answered": cmd_answered,
         }[args.cmd](args)
     except LedgerError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))

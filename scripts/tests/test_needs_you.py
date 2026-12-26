@@ -543,3 +543,77 @@ def test_automated_refusal_comes_before_the_id_check(tmp_path):
     obj.update(message_id="not-hex", thread_id="not-hex")
     rc, r = run(tmp_path, "reply", "--json", json.dumps(obj), check=False)
     assert rc == 1 and "automated sender" in r["error"]
+
+
+# LIS-496 follow-ups: a nudge to a quiet sent thread is a reply entry marked
+# followup=1, and an answer in that thread closes only such entries.
+def followup_json(
+    address="office@clinic.example", msg="18f3a0b1c2d3e4f6", thread="18f3a0b1c2d3e4b0"
+):
+    return json.dumps(
+        {
+            "message_id": msg,
+            "thread_id": thread,
+            "address": address,
+            "sender": "Clinic office",
+            "subject": "Appointment letter",
+            "followup": True,
+            "proposed": "Checking whether you had a chance to look at my question. // Thanks.",
+        }
+    )
+
+
+def test_a_followup_reply_entry_is_marked_in_its_context(tmp_path):
+    _, r = run(tmp_path, "reply", "--json", followup_json())
+    assert r["id"] == "reply-18f3a0b1c2d3e4f6"
+    (e,) = json.loads((tmp_path / "needs-you/open.json").read_text())
+    assert e["context"] == (
+        "ref: msg=18f3a0b1c2d3e4f6 thread=18f3a0b1c2d3e4b0 "
+        "to=office@clinic.example followup=1"
+    )
+    assert e["options"] == ["Send", "Skip"]
+
+
+def test_a_followup_to_an_automated_address_is_refused(tmp_path):
+    rc, r = run(
+        tmp_path,
+        "reply",
+        "--json",
+        followup_json("no-reply@clinic.example"),
+        check=False,
+    )
+    assert rc == 1 and "automated sender" in r["error"]
+    assert not (tmp_path / "needs-you/open.json").exists()
+
+
+def test_answered_closes_only_the_followup_whose_thread_has_an_answer(tmp_path):
+    run(tmp_path, "reply", "--json", followup_json())
+    run(
+        tmp_path,
+        "reply",
+        "--json",
+        followup_json(msg="18f3a0b1c2d3e4f7", thread="18f3a0b1c2d3e4b1"),
+    )
+    # an ordinary reply entry in a thread named by the same line stays open
+    _, plain = run(tmp_path, "reply", "--json", reply_json("ana@example.com"))
+    plain_thread = "18c0ffee00112233"
+    _, r = run(
+        tmp_path,
+        "answered",
+        "--json",
+        json.dumps(
+            {"thread_ids": ["18F3A0B1C2D3E4B0", plain_thread, "not hex; rm -rf"]}
+        ),
+    )
+    assert r["closed"] == ["reply-18f3a0b1c2d3e4f6"]
+    ids = [e["id"] for e in json.loads((tmp_path / "needs-you/open.json").read_text())]
+    assert ids == ["reply-18f3a0b1c2d3e4f7", plain["id"]]
+    (line,) = (tmp_path / "needs-you/closed.jsonl").read_text().splitlines()
+    assert json.loads(line)["answer"] == "answered: a reply arrived in the thread"
+
+
+def test_answered_with_no_ledger_or_bad_list_writes_nothing(tmp_path):
+    rc, r = run(tmp_path, "answered", "--json", '{"thread_ids": "x"}', check=False)
+    assert rc == 1 and r["ok"] is False
+    _, r = run(tmp_path, "answered", "--json", '{"thread_ids": ["18f3a0b1c2d3e4b0"]}')
+    assert r["closed"] == []

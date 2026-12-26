@@ -2153,6 +2153,19 @@ owner's usual ones, or a password, 2FA, withdrawal-address or account-email chan
 vault page `domains/profile.md` (host state, never committed; the digest reads it with `memory_get`).
 Until the page has that line, a sign-in from any place is a quiet FYI line; a sensitive change is always a `Check` line. An open `reply-` entry to an automated sender is closed with `needs_you.py close --id <id> --answer "skipped: automated sender"`.
 
+Follow-ups on threads the owner started (OpenClaw removed inferred follow-ups in v2026.8.1, so this is our own
+routine, the habit Claude Duet and ChatGPT Dots document). The same reader run also reads the owner's sent
+mail (`in:sent newer_than:30d`, the same two Gmail read tools, one more search per candidate for an answer from
+that recipient) and prints at most 3 `Quiet:` lines: a thread the owner started with a person or an office,
+that asked something and has had no answer for 7 days. The digest opens a `reply-` entry for each with
+`needs_you.py reply` and `"followup": true`, so the automated-sender refusal and the once-per-mail rule apply
+unchanged; its context ends `followup=1`. It goes only after the owner's `Send`, through the mail gate. The
+reader's `Answered:` line names the threads that received mail from a person or an organisation, and the digest
+passes it to `needs_you.py answered`, which closes only open `followup=1` entries of those threads
+(`answered: a reply arrived in the thread`). An answer that arrives while no reader run sees it is caught when
+Kit reads the thread before sending, and the entry is closed unsent. Not proven live: it needs one real
+reader run on the VPS after merge (a quiet sent thread listed, the entry closed when an answer arrives).
+
 Kit's main session never reads mail. A second row, `needs-you-mail-reader`, runs
 15 minutes earlier (`45 8,16 * * *`, `--exact`) as an isolated session whose
 tool allow-list is exactly `google-workspace__search_gmail_messages` and
