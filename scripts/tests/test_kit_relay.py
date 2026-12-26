@@ -6,9 +6,7 @@ relay sends every sender's notes to the Infinitary Inbox and nothing to fm-inbox
 
 kit-relay runs rendered by install-kit-relay.sh --print, pinned to a stand-in
 infinitary-axi that answers in the launcher's own shapes (its NO_CHANNEL and
-REFUSED texts, the Inbox's note and receipts JSON, and `api inf:sql:query`'s
-answer, run with sqlite3 on a small record holding the columns of the app's
-published view v_tasks_v1) and records each call. sshd
+REFUSED texts, the Inbox's note and receipts JSON) and records each call. sshd
 is not started: SSH_ORIGINAL_COMMAND is set the way sshd sets it for a forced
 command, and the PTY/forwarding refusals belong to the key's `restrict`
 option, not to this script. `logger` is stubbed so no test writes the journal.
@@ -22,9 +20,7 @@ import json
 import os
 import re
 import subprocess
-import sqlite3
 import time
-import zoneinfo
 from pathlib import Path
 
 import pytest
@@ -37,13 +33,6 @@ CLIENT = REPO / "skills/secondmate-relay/relay.sh"
 SKILL_MD = REPO / "skills/secondmate-relay/SKILL.md"
 COMPOSE = REPO / "compose/openclaw/docker-compose.yml"
 CONF = "/run/lifekit/kit-relay/ssh_config"
-# v_tasks_v1's columns as the Infinitary app publishes the view.
-TASK_VIEW_COLUMNS = (
-    "task_id key project_key parent_id kind status activity closed_reason title goal"
-    " priority repo_name branch assignee model provider tier deliverable rigor delivery"
-    " created_at updated_at started_at closed_at basis"
-).split()
-DUBLIN = zoneinfo.ZoneInfo("Europe/Dublin")
 
 # relay.env gives it HOME=<tmp>; the forced command passes nothing else through.
 FAKE_AXI = r"""#!/usr/bin/env python3
@@ -103,23 +92,6 @@ elif verb == "receipts":
            for x in page]
     print(json.dumps({"receipts": out, "cursor": page[-1]["seq"] if page else after,
                       "more": len(due) > len(page)}))
-elif verb == "api":
-    import re, sqlite3
-    channel, ask = args[0], json.loads(args[1])
-    # The app's engine reads only the views a request names, and refuses others.
-    named = set(re.findall(r"\bv_[a-z_]+_v[0-9]+\b", ask["sql"]))
-    if mode == "sql-refused" or not named <= set(ask["views"]):
-        value = {"refused": "sql_view_not_declared",
-                 "message": 'the query reads "v_tasks_v1"; a query reads only these'
-                            " views, each by its plain name: v_tasks_v2, v_version_v1"}
-    else:
-        db = sqlite3.connect(state / "record.sqlite")
-        cur = db.execute(ask["sql"], ask.get("params", []))
-        cols = [d[0] for d in cur.description]
-        value = {"columns": cols, "rows": [dict(zip(cols, r)) for r in cur],
-                 "truncated": False, "elapsedMs": 4.18}
-    # api --json prints the answer as JSON.stringify(data, null, 2).
-    print(json.dumps({"channel": channel, "value": value}, indent=2))
 """
 
 FAKE_LOGGER = """#!/bin/sh
@@ -252,20 +224,6 @@ class Relay:
         with path.open("a") as f:
             f.writelines(json.dumps(row) + "\n" for row in rows)
         return event["id"]
-
-    def record(self, rows: list[dict]) -> None:
-        """The app's task record as its published view v_tasks_v1 shows it."""
-        db = sqlite3.connect(self.state / "record.sqlite")
-        db.execute(f"CREATE TABLE v_tasks_v1 ({', '.join(TASK_VIEW_COLUMNS)})")
-        for n, row in enumerate(rows, 1):
-            full = {"task_id": f"t{n:07x}", "key": f"APP-{n}", "priority": 2, **row}
-            db.execute(
-                f"INSERT INTO v_tasks_v1 ({', '.join(full)}) VALUES"
-                f" ({', '.join('?' * len(full))})",
-                list(full.values()),
-            )
-        db.commit()
-        db.close()
 
     def sent_already(self, count: int, prefix: str, age_s: int = 0) -> None:
         """Request ids this host has already delivered, as the rate bucket sees them."""
@@ -837,249 +795,6 @@ def test_receipts_still_accept_a_cursor(relay):
     assert [n["request_id"] for n in lines(result)[0]["pending"]] == ["kit-a"]
 
 
-# ─── steps: the fleet's closed steps for Kit's monthly review ────────────────
-#
-# Intent (the owner's lens-loop spec, Dec 25, 2026): the first-Sunday monthly
-# review sets the fleet's steps closed in Infinitary last month against the month
-# before. The rows below carry the kind, status and closed_reason pairs the app's
-# record holds, so each one the count must leave out is one the record writes.
-
-
-def ms(utc: str) -> int:
-    """An instant written in UTC, as the record keeps it: milliseconds since 1970."""
-    return int(datetime.datetime.fromisoformat(utc).timestamp() * 1000)
-
-
-def task(
-    kind: str, status: str, reason: str | None, closed: str | None, **more
-) -> dict:
-    created = more.pop("created", "2026-10-20T09:00:00+00:00")
-    return {
-        "kind": kind,
-        "status": status,
-        "closed_reason": reason,
-        "created_at": ms(created),
-        "closed_at": None if closed is None else ms(closed),
-        **more,
-    }
-
-
-def work(reason: str, closed: str, **more) -> dict:
-    return task(
-        "work",
-        "done",
-        reason,
-        closed,
-        tier="low",
-        deliverable="change",
-        rigor="standard",
-        delivery="direct-pr",
-        **more,
-    )
-
-
-def steps(relay, month: str | None = None, sender: tuple[str, ...] = ()):
-    result = relay.run("steps" + (f" {month}" if month else ""), sender=sender)
-    return result, (lines(result)[0] if result.returncode == 0 else None)
-
-
-def test_steps_count_last_months_closed_work_against_the_month_before(relay):
-    relay.record(
-        [
-            # December 2026: five steps, two of them merged pull requests.
-            work("merged", "2026-12-01T00:00:00+00:00"),
-            work("merged", "2026-12-31T23:59:59+00:00"),
-            work("finished", "2026-12-09T14:10:00+00:00"),
-            task(
-                "work",
-                "done",
-                "answered",
-                "2026-12-10T08:00:00+00:00",
-                tier="high",
-                deliverable="answer",
-                delivery="local-only",
-            ),
-            work("released", "2026-12-22T16:00:00+00:00"),
-            # Not steps: handed on to another task, dropped, the first mate's
-            # operations, the owner's own decisions, and work still open.
-            work("superseded", "2026-12-04T11:00:00+00:00"),
-            task("work", "dropped", "cancelled", "2026-12-05T11:00:00+00:00"),
-            task("work", "dropped", "failed", "2026-12-06T11:00:00+00:00"),
-            task("operation", "done", "settled", "2026-12-07T11:00:00+00:00"),
-            task("decision", "done", "answered", "2026-12-08T11:00:00+00:00"),
-            task("work", "active", None, None, tier="low", deliverable="change"),
-            # November 2026: two steps, one merged.
-            work("merged", "2026-11-14T10:00:00+00:00"),
-            work("finished", "2026-11-30T23:59:59+00:00"),
-            # Outside both months.
-            work("merged", "2026-10-31T23:59:59+00:00"),
-            work("merged", "2027-01-01T00:00:00+00:00"),
-        ]
-    )
-    write_exec(relay.bin / "ssh", FAKE_SSH_FORCED)
-    # Through Kit's client and the forced command, as the monthly review runs it.
-    result = subprocess.run(
-        ["sh", str(CLIENT), "steps", "2026-12"],
-        env=relay.env,
-        capture_output=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    assert lines(result) == [
-        {
-            "schema": "kit-relay-steps.v1",
-            "zone": "Europe/Dublin",
-            "record_from": "2026-10-20",
-            "months": [
-                {"month": "2026-12", "closed": 5, "merged": 2, "covered": "whole"},
-                {"month": "2026-11", "closed": 2, "merged": 1, "covered": "whole"},
-            ],
-        }
-    ]
-    # One read through the app's published view; the client named only the month.
-    [call] = relay.calls()
-    assert call["argv"][:2] == ["api", "inf:sql:query"]
-    assert call["argv"][3:] == ["--json"]
-    assert json.loads(call["argv"][2])["views"] == ["v_tasks_v1"]
-    assert call["env"] == {
-        "HOME": relay.env["HOME"],
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-    }
-    assert "steps month=2026-12 exit=0" in relay.logged()
-
-
-JUNE = "2026-06-15T08:00:00+00:00"
-
-
-def test_steps_months_are_the_owners_calendar_months(relay):
-    # Summer time in Dublin is UTC+1: 23:30 UTC on 31 July is 00:30 on 1 August.
-    relay.record(
-        [
-            work("merged", "2026-07-31T22:59:00+00:00", created=JUNE),
-            work("merged", "2026-07-31T23:30:00+00:00", created=JUNE),
-            work("finished", "2026-08-31T22:30:00+00:00", created=JUNE),
-            work("finished", "2026-08-31T23:00:00+00:00", created=JUNE),
-        ]
-    )
-    result, out = steps(relay, "2026-08")
-    assert result.returncode == 0, result.stderr
-    assert out["months"] == [
-        {"month": "2026-08", "closed": 2, "merged": 1, "covered": "whole"},
-        {"month": "2026-07", "closed": 1, "merged": 1, "covered": "whole"},
-    ]
-
-
-def test_steps_before_the_record_began_are_not_recorded_never_zero(relay):
-    # The record began mid-December, as the owner's did.
-    relay.record(
-        [
-            task(
-                "operation",
-                "done",
-                "settled",
-                "2026-12-15T20:43:22+00:00",
-                created="2026-12-15T20:43:22+00:00",
-            ),
-            work(
-                "merged",
-                "2026-12-20T10:00:00+00:00",
-                created="2026-12-16T09:00:00+00:00",
-            ),
-        ]
-    )
-    result, out = steps(relay, "2026-12")
-    assert result.returncode == 0, result.stderr
-    assert out["record_from"] == "2026-12-15"
-    assert out["months"] == [
-        {"month": "2026-12", "closed": 1, "merged": 1, "covered": "part"},
-        {"month": "2026-11", "closed": None, "merged": None, "covered": "none"},
-    ]
-    # In January's review December stays part: the record began inside it.
-    result, out = steps(relay, "2027-01")
-    assert out["months"] == [
-        {"month": "2027-01", "closed": 0, "merged": 0, "covered": "whole"},
-        {"month": "2026-12", "closed": 1, "merged": 1, "covered": "part"},
-    ]
-
-
-def test_steps_on_an_empty_record_count_nothing(relay):
-    relay.record([])
-    result, out = steps(relay, "2026-12")
-    assert result.returncode == 0, result.stderr
-    assert out["record_from"] is None
-    assert [m["covered"] for m in out["months"]] == ["none", "none"]
-    assert [m["closed"] for m in out["months"]] == [None, None]
-
-
-def test_steps_with_no_month_read_last_month_in_dublin(relay):
-    relay.record([])
-
-    def last_month() -> str:
-        first = datetime.datetime.now(DUBLIN).date().replace(day=1)
-        return (first - datetime.timedelta(days=1)).strftime("%Y-%m")
-
-    before = last_month()
-    result, out = steps(relay)
-    after = last_month()
-    assert result.returncode == 0, result.stderr
-    # A run across midnight on the 1st may read either month.
-    assert out["months"][0]["month"] in {before, after}
-    assert "steps month=last exit=0" in relay.logged()
-
-
-@pytest.mark.parametrize(
-    "sender", [("dashboard",), ("finance-sentry",), ("openclaw",), ("connector",)]
-)
-def test_steps_are_kits_read_alone(relay, sender):
-    relay.record([])
-    result, _ = steps(relay, "2026-12", sender)
-    assert result.returncode == 64
-    assert result.stderr.decode() == (
-        "kit-relay: refused: steps is Kit's read; this key has note and receipts\n"
-    )
-    assert relay.calls() == []
-
-
-@pytest.mark.parametrize(
-    "cmd",
-    [
-        "steps 2026-13",
-        "steps 2026-00",
-        "steps 2026-1",
-        "steps 26-12",
-        "steps last",
-        "steps 2026-12 2026-11",
-        "steps 1999-12",
-    ],
-)
-def test_steps_take_one_month_or_none(relay, cmd):
-    result = relay.run(cmd)
-    assert result.returncode == 64
-    assert result.stderr.decode().startswith("kit-relay: refused: ")
-    assert relay.calls() == []
-
-
-@pytest.mark.parametrize(
-    "mode, why",
-    [
-        ("closed", "Infinitary is not open, so infinitary-axi cannot reach it"),
-        ("off", "infinitary-axi is off in Settings \u2192 Integrations."),
-        ("garbage", "unreadable answer from Infinitary"),
-        ("sql-refused", 'the record refused the count: the query reads "v_tasks_v1"'),
-    ],
-)
-def test_steps_that_cannot_be_read_exit_75_and_print_nothing(relay, mode, why):
-    relay.record([work("merged", "2026-12-20T10:00:00+00:00")])
-    relay.set_mode(mode)
-    result, _ = steps(relay, "2026-12")
-    assert result.returncode == 75
-    assert result.stdout == b""
-    err = result.stderr.decode()
-    assert err.startswith("kit-relay: refused: steps not read from Infinitary (")
-    assert why in err
-
-
 # ─── the client ──────────────────────────────────────────────────────────────
 
 
@@ -1140,15 +855,6 @@ def test_client_receipts_with_and_without_cursor(recording_ssh):
     assert argv == ["-F", CONF, "relay", "receipts", "000000000003"]
 
 
-def test_client_steps_with_and_without_a_month(recording_ssh):
-    result, argv, sent = recording_ssh("steps")
-    assert result.returncode == 0
-    assert argv == ["-F", CONF, "relay", "steps"]
-    assert sent == b""
-    _, argv, _ = recording_ssh("steps", "2026-11")
-    assert argv == ["-F", CONF, "relay", "steps", "2026-11"]
-
-
 @pytest.mark.parametrize(
     "args",
     [
@@ -1160,9 +866,6 @@ def test_client_steps_with_and_without_a_month(recording_ssh):
         ["status", "extra"],
         ["replies"],
         ["receipts", "000000000003", "extra"],
-        ["steps", "last"],
-        ["steps", "2026-1"],
-        ["steps", "2026-12", "extra"],
     ],
 )
 def test_client_refuses_bad_usage(recording_ssh, tmp_path, args):
