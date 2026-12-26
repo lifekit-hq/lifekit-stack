@@ -195,5 +195,5 @@ and `/etc/lifekit/scout.env`, delete the state directory.
 
 `scripts/tests/test_scout_fetch.py` runs the script against a stub `feed2exec`,
 a stub `kit-relay` and a stub `docker` standing in for notify-relay (the launch message's
-tests are in `scripts/tests/test_scout_launch.py`), and checks the timer with `systemd-analyze calendar`
-and the installed units with `systemd-analyze verify`.
+tests are in `scripts/tests/test_scout_launch.py`). `scripts/tests/test_scout_install.py` checks
+the timer with `systemd-analyze calendar` and the installed units with `systemd-analyze verify`.
