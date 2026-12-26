@@ -49,6 +49,7 @@
     "ask_user",
     "file_intake",
     "skill_library",
-    "intent"
+    "intent",
+    "lobster"
   ]
 }

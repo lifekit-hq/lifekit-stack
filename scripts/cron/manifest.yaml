@@ -289,7 +289,7 @@ jobs:
     turn:
       message: {file: scripts/cron/messages/needs-you-digest.md}
       model: "{{cron_model}}"
-      tools: [read, exec, process, memory_get, message, file_intake]
+      tools: [read, exec, process, memory_get, message, file_intake, lobster]
       timeout_seconds: 300
     delivery: {channel: telegram, account: default, to: owner}
     trigger: none

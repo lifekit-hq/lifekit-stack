@@ -30,6 +30,10 @@ again finishes the move without a second line. That recovery matches on `id`
 and `opened`, so `open` refuses an id already closed with the same `opened`
 date. Each write prints a receipt, a
 one-line JSON object, read back from the files after the write.
+
+NEEDS_YOU_REFUSALS_EXIT_ZERO=1 makes a refused write print its {ok: false} line
+and exit 0. The Lobster digest workflow sets it, so one refused mail does not
+stop the rest of the run's mails.
 """
 
 from __future__ import annotations
@@ -458,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
         }[args.cmd](args)
     except LedgerError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
-        return 1
+        return 0 if os.environ.get("NEEDS_YOU_REFUSALS_EXIT_ZERO") == "1" else 1
     print(json.dumps(receipt, ensure_ascii=False))
     return 0
 

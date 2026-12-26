@@ -136,6 +136,22 @@ watch_list_install() {
   install -D -m 0755 "${REPO_DIR}/scripts/standing-intents/ending.py" \
     "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scripts/standing-intents-ending.py"
 }
+# Kit's needs-you digest as a Lobster workflow (docs/runbook.md, "Lobster digest
+# workflow"): the workflow file and a copy of every script it calls, in one
+# folder outside Kit's workspace. Kit can write its own skills folder, where the
+# originals live, so the workflow calls only these copies and the lobster-gate
+# lets only this one file run. watch.py is a second copy, so the folder holds
+# everything the workflow runs. Made on every deploy, like watch_list_install.
+needs_you_workflow_install() {
+  [ -d "${OPENCLAW_CONFIG_DIR}/agents" ] || return 0
+  local dest="${OPENCLAW_CONFIG_DIR}/gates/needs-you-digest"
+  install -D -m 0644 "${REPO_DIR}/scripts/needs-you-digest/needs-you-digest.lobster" \
+    "${dest}/needs-you-digest.lobster"
+  install -D -m 0755 "${REPO_DIR}/skills/needs-you/needs_you.py" "${dest}/needs_you.py"
+  install -D -m 0755 "${REPO_DIR}/skills/secondmate-relay/needs-you-digest.mjs" \
+    "${dest}/needs-you-digest.mjs"
+  install -D -m 0755 "${REPO_DIR}/scripts/standing-intents/watch.py" "${dest}/watch.py"
+}
 # The copies of the vault pages Kit reads (scripts/vault-pages), which the
 # gateway mounts read-only into Kit's workspace. Made on every deploy, gated or
 # not, before anything runs the gateway's image, so the bind source exists and

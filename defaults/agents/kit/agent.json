@@ -16,7 +16,8 @@
             "dir_list",
             "file_intake",
             "agents_list",
-            "intent"
+            "intent",
+            "lobster"
           ],
           "agentToAgent": {
             "send": [

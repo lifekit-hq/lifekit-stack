@@ -8,3 +8,4 @@
 # <plugin id> <package>
 diagnostics-prometheus @openclaw/diagnostics-prometheus
 searxng @openclaw/searxng-plugin
+lobster @openclaw/lobster

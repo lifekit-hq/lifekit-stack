@@ -174,6 +174,19 @@ jobs:
             -v "$GITHUB_WORKSPACE/compose/openclaw-gateway/plugins/exec-single:/app:ro" -w /app \
             node:22-trixie-slim node --test
 
+  lobster-gate-tests:
+    name: Tests (lobster-gate plugin)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # The Lobster gate is dependency-free node, like the exec-single rule.
+      - name: Run lobster-gate tests
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE/compose/openclaw-gateway/plugins/lobster-gate:/app:ro" -w /app \
+            node:22-trixie-slim node --test
+
   crew-limits:
     name: Crew limits (install and undo on a throwaway Docker)
     # A hosted runner's own Docker daemon and systemd are discarded after the

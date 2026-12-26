@@ -3737,6 +3737,64 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
 - **Turn it off:** remove `exec-single` from `plugins.allow` and its entry in `platform.patch.json`, and the
   deploy check with it (a PR); revert and redeploy undoes the whole change.
 
+### Lobster gate
+
+The `@openclaw/lobster` plugin runs a workflow's shell steps with the gateway's whole environment, under
+no exec allowlist, and its tool takes any pipeline, file or working directory (OpenClaw 2026.12.14, the
+LIS-502 trial). Another Kit chat could also resume a paused run with only the 8-character approval id.
+So the tool is offered to Kit alone and gated.
+
+- **Seam:** the `lobster-gate` gateway plugin (`compose/openclaw-gateway/plugins/lobster-gate`, the same
+  layout as `mail-gate`; `gate.js` decides, `gate.test.mjs` tests it). Its `before_tool_call` hook allows a
+  `lobster` call only as: agent `kit`; action `run` with `pipeline` exactly the listed workflow file
+  (`WORKFLOW_FILES` in `gate.js`), no `cwd`, and at most an `argsJson` of `{"reader": "<job id>"}`; or action
+  `resume` with the full resume token that a Lobster result gave this same agent and session in the last
+  15 minutes, and `responseJson` or `cancel`. An `approvalId`, an `approve` answer, any other parameter,
+  an unknown action and any error in the check are blocked. Tokens live in memory, so a gateway restart
+  forgets them. Lobster's approval steps stay unused: the approval is Kit's own tool call, never the
+  owner's tap, so it cannot stand in for `ask_user` or the mail gate.
+- **Install and verify:** the deploy's configure phase runs `scripts/ensure-lobster-gate.sh` and, after the
+  platform patch, `--check` (`enabled and loaded`), red when the gate is off. `@openclaw/lobster` itself is
+  a trusted state plugin (`compose/openclaw-gateway/state-plugins.txt`), enabled in `platform.patch.json`.
+- **Operator step, in this order:** (1) merge and let the deploy pass its `Lobster gate` check; (2) add
+  `lobster` to the live global `tools.allow` by appending it, as for `ask_user` in "Kit's needs-you decisions and the daily digest"
+  (read the list with `openclaw config get tools.allow --json`, patch it back with `openclaw config patch
+  --stdin`); the Lobster tool is offered only when the global allow,
+  Kit's `alsoAllow` and the job's `tools` all name it; (3) `reconcile.py apply` for the `needs-you-digest`
+  row (its `tools` gains `lobster`). Until step 2 the deploy's `global-tools` row reports drift, which is
+  the reminder, and Lobster is not offered to anyone. Never do step 2 before step 1 passes.
+- **Turn it off:** remove `lobster` from the global `tools.allow` first, then `lobster` and `lobster-gate`
+  from `plugins.allow` and `platform.patch.json` (a PR); revert and redeploy undoes the rest.
+
+### Lobster digest workflow
+
+Kit's needs-you digest (`scripts/cron/messages/needs-you-digest.md`) runs its reads and ledger writes as one
+workflow file, `scripts/needs-you-digest/needs-you-digest.lobster`, in two `lobster` calls: `run` (reads the
+reader's last run, then pauses on an input step) and `resume` with the model's answer (the objects, then the
+ledger writes, `needs-you-digest.mjs` and `watch.py`). The model's part stays the judgment calls: which lines
+become objects and the words of each proposed reply, then the card of step 5.
+
+- **Mail text never reaches a command line.** The input step's JSON is checked against the workflow's
+  schema; each object goes to `needs_you.py` on its standard input (`exec --stdin jsonl`, argv with no shell)
+  instead of the single-quoted argument the old prompt built. `needs_you.py` validates it again. The
+  workflow sets `NEEDS_YOU_REFUSALS_EXIT_ZERO=1` so one refused mail (an automated sender, a mail proposed
+  before) does not stop the rest. The three shell steps hold fixed text and no mail.
+- **Copies outside Kit's workspace.** Kit can write its own `skills/` folder, where `needs_you.py` and
+  `needs-you-digest.mjs` live, so every deploy copies the workflow and `needs_you.py`,
+  `needs-you-digest.mjs` and `watch.py` to `gates/needs-you-digest/` in the state dir
+  (`needs_you_workflow_install` in `scripts/lib/deploy-common.sh`), and the workflow calls only those
+  copies, with `NEEDS_YOU_DIR` set to Kit's ledger. A change to any of the four files is a change to what
+  the gateway runs: review it as such.
+- **Paused runs** are kept in `LOBSTER_STATE_DIR=/home/node/.openclaw/lobster/state` on the state volume
+  (`compose/openclaw/docker-compose.yml`), so a deploy does not drop a run waiting for its answer.
+- **Limits.** The card step still runs `card.py` through `exec`, so a run makes the two `lobster` calls, the
+  card calls and no exec call for the reads or ledger writes. Every Lobster step can read the gateway's
+  environment: write a step as if it can. The reader's exec grants and Kit's grants for `needs_you.py` in its
+  skills folder are unchanged; the main chat still uses them.
+- **Live proof:** a scheduled `needs-you-digest` run after the deploy and the operator steps above; the run's
+  tool calls show two `lobster` calls and no exec call for the reads, and `lobster-gate:` lines in the
+  gateway log show one `allowed a run call` and one `allowed a resume call`.
+
 ### Calendar writer deny
 
 Calendar writes are Kit's alone. The Workspace connector's `calendar:full` level is one tool,

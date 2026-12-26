@@ -28,6 +28,7 @@ workspace-pointers
 video-drop-door
 mail-gate
 exec-single
+lobster-gate
 intake-door
 agents
 skills

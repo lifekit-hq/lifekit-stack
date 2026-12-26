@@ -203,6 +203,10 @@ services:
       # ~1.5 GB busy), so heap exhaustion still exits 134 through V8 instead
       # of a cgroup OOM kill. The heap's growth itself is not fixed here.
       NODE_OPTIONS: --max-old-space-size=3072
+      # Lobster keeps a paused run in $HOME/.lobster, a container layer that a
+      # recreate drops. On the state volume a run paused for the model's answer
+      # survives a deploy (docs/runbook.md, "Lobster digest workflow").
+      LOBSTER_STATE_DIR: /home/node/.openclaw/lobster/state
       # The owner's chat: the video drop door (plugins/video-drop-door,
       # docs/runbook.md "Video drop door") opens only for a message from this
       # chat. Empty keeps it shut.

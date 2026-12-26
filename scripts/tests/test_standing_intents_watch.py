@@ -293,8 +293,9 @@ def test_the_deploy_installs_it_where_the_scheduled_runs_run_it(tmp_path):
     assert installed.read_bytes() == WATCH.read_bytes()
     assert installed.stat().st_mode & 0o777 == 0o755
     command = "python3 /home/node/.openclaw/gates/watch-list/watch.py"
+    # The needs-you digest runs its own copy through the Lobster workflow
+    # (test_needs_you.py holds that copy's install).
     for caller in (
-        "scripts/cron/messages/needs-you-digest.md",
         "scripts/cron/messages/today-brief/watch-block.md",
         "scripts/finance-pulse-gate/gate.js",
     ):
