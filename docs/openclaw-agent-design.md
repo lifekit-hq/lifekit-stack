@@ -57,7 +57,7 @@ A binding matches a channel and optionally an account or peer; the most specific
 
 ### Decisions waiting on the owner
 
-Decisions go to the OpenClaw app, not Telegram. kit keeps the one ledger of open decisions in its workspace and asks each one with `ask_user` in its main Control UI chat. A decision that comes up anywhere else is recorded and handed to that chat. A digest of the open decisions, the fleet and the new mail posts there too, twice daily (09:00 and 17:00); the mail is read beforehand by a separate isolated cron run allowed only the two Gmail read tools, and the digest copies its summary; when nothing is open and no mail needs you it says "Nothing needs you today." See the `needs-you` skill and `docs/runbook.md` ("Kit's needs-you decisions and the daily digest").
+Decisions are asked in the OpenClaw app and answered by tap in Telegram. kit keeps the one ledger of open decisions in its workspace. It asks each one with `ask_user` in its main Control UI chat, and a twice-daily digest card (09:00 and 17:00) puts every open decision in its Telegram chat, one line each with its options as buttons; a mail reply or calendar add taps Send or Add and then confirms in a second native prompt that names the address or event, which the mail gate accepts there as it does in the app. The 09:00 digest joins the morning brief's message. The mail is read beforehand by a separate isolated cron run allowed only the two Gmail read tools. See the `needs-you` skill and `docs/runbook.md` ("Kit's needs-you decisions and the daily digest", "The digest card").
 
 ### Workspaces and memory
 

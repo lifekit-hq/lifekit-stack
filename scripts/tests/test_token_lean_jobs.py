@@ -79,7 +79,7 @@ def test_the_digest_prompt_no_longer_gathers_the_ledger_by_hand(cron_rows):
 def test_the_digest_prompt_names_no_fleet_source(cron_rows):
     text = cron_rows["needs-you-digest"]["payload"]["message"]
     assert "fleet" not in text.lower()
-    assert "relay.sh" not in text
+    assert "relay.sh status" not in text
 
 
 @pytestmark_node

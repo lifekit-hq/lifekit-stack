@@ -246,7 +246,7 @@ jobs:
       Gmail read tools only and keeps its
       summary in run history for the needs-you digest; delivers nothing.
       Declared by scripts/cron/manifest.yaml (source: lifekit-stack).
-    schedule: {cron: "45 8,16 * * *", tz: Europe/Dublin, exact: true}
+    schedule: {cron: "15 8,16 * * *", tz: Europe/Dublin, exact: true}
     session: isolated
     turn:
       message: {file: scripts/cron/messages/needs-you-mail-reader.md}
@@ -269,17 +269,18 @@ jobs:
     display_name: Needs-you digest
     description: >-
       Twice-daily digest (09:00 and 17:00) of the decisions still open in
-      kit's needs-you ledger and the summary of the new mail written by
-      needs-you-mail-reader, run as a turn of kit's main
-      Control UI chat and announced to the owner's Telegram chat; says "Nothing
-      needs you today." when none are. Declared by scripts/cron/manifest.yaml
+      kit's needs-you ledger, sent as one short Telegram card with a button per
+      option (skills/kit-cards/card.py digest). The 09:00 run joins today's
+      morning brief message as its decisions view instead of sending a second
+      one. Reads the summary of the new mail written by needs-you-mail-reader
+      (08:15 and 16:15), run as a turn of kit's main session. Declared by scripts/cron/manifest.yaml
       (source: lifekit-stack).
     schedule: {cron: "0 9,17 * * *", tz: Europe/Dublin}
     session: session:agent:kit:main
     turn:
       message: {file: scripts/cron/messages/needs-you-digest.md}
       model: "{{cron_model}}"
-      tools: [read, exec, process, memory_get]
+      tools: [read, exec, process, memory_get, message]
       timeout_seconds: 300
     delivery: {channel: telegram, account: default, to: owner}
     trigger: none

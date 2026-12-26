@@ -95,8 +95,12 @@ def test_security_notices_become_one_fyi_line_or_a_check_yourself_line(cron_rows
     assert "'Check <service> yourself — <what and where>'" in digest
     assert "no option and no reply line" in digest
     assert "marked sensitive is never routine" in digest
-    assert "which step (5) already printed and is never printed twice" in digest
-    assert "left out when step (5) printed a 'Check' line" in digest
+    # both lines reach the card as facts; the card script prints them, once each
+    assert "fyi (the 'FYI: ...' line of step (5))" in digest
+    assert (
+        "checks (each 'Check <service> yourself — ...' line of step (5), never an option)"
+        in digest
+    )
     # the owner's usual places are read from the vault, never written in the repo
     assert "Usual places:" in digest
     assert "memory_get" in cron_rows["needs-you-digest"]["payload"]["toolsAllow"]

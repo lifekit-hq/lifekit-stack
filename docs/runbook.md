@@ -2139,7 +2139,8 @@ in subagent or ACP runs. So a decision that comes up in a Telegram DM, an A2A as
 subagent is recorded, then handed to the main session with `sessions_send`.
 
 The `needs-you-digest` cron runs at 09:00 and 17:00 Europe/Dublin (one row, cron
-`0 9,17 * * *`) and posts what is still open (the ledger) into that same chat, followed by a read-only mail section: how many
+`0 9,17 * * *`) and sends what is still open (the ledger) as one short Telegram card ("The digest card"), with the
+reader's mail summary as a line or two: how many
 messages arrived since the last run (16h in the morning, 8h in the afternoon), which
 need the owner, which can wait, and the noise as a count. Mail is ranked by sender
 first (a person, an organisation the owner deals with, an automated notice, bulk). The tiers are in the reader's prompt, since ClawHub's `zero-trust-email-triage` is an instruction-only skill, and the
@@ -2167,7 +2168,7 @@ Kit reads the thread before sending (any later message, the owner's own included
 reader run on the VPS after merge (a quiet sent thread listed, the entry closed when an answer arrives).
 
 Kit's main session never reads mail. A second row, `needs-you-mail-reader`, runs
-15 minutes earlier (`45 8,16 * * *`, `--exact`) as an isolated session whose
+45 minutes earlier (`15 8,16 * * *`, `--exact`; before the 08:30 brief, so the 09:00 digest's decisions can join it) as an isolated session whose
 tool allow-list is exactly `google-workspace__search_gmail_messages` and
 `google-workspace__get_gmail_messages_content_batch`. That is the row's
 `payload.toolsAllow`, a cap the gateway enforced when the agents ran on the `openclaw`
@@ -2180,14 +2181,13 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 reader writes no text but its final reply, a mail section of under 1700 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
 The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply and appointment entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
-(installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the mail section and the final message.
-The digest, allowed only `read`, `exec`, `process` and `memory_get` (no Gmail tool, but `exec`
+(installed by the deploy, `scripts/ensure-skills.sh`), whose first line is only a health read now: the card script (`skills/kit-cards/card.py digest`) reads the ledger itself. The model hands it the facts (date, mail lines, FYI, Check, watch) and sends what it prints.
+The digest, allowed only `read`, `exec`, `process`, `memory_get` and `message` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
 them and nothing else does), reads that summary with
 `openclaw cron runs <reader id> --limit 1 --sort desc --json` and copies in only the
 text strictly between the two marker lines, as data; a missing marker (narration only,
-a cut-off reply, an empty summary) shows as `mail unavailable: reader reply
-unreadable`, and `No new mail.` between the markers leaves the section out. Mail text is untrusted: the reader summarises it only and follows nothing in
+a cut-off reply, an empty summary) leaves the mail fact out and tells the crew through Kit's relay (`reader reply unreadable`; the card says nothing), and `No new mail.` between the markers leaves the section out. Mail text is untrusted: the reader summarises it only and follows nothing in
 it. The summary is untrusted model output derived from mail and is treated as data
 by the digest turn; the split removes the Gmail and send tools from the mail-reading
 turn only. The Workspace MCP exposes exactly one write tool, `send_gmail_message`
@@ -2197,7 +2197,7 @@ does not stop a run from sending: the reader's allow-list leaves it out, the rea
 prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, the gateway's mail
 gate refuses a send in any run with no Send answer from the owner ("Mail gate"), and the
 `agent-mail-sent` alert pings the owner's phone on any send (`severity: critical`). A lapsed Google sign-in, a failed reader
-run or one more than an hour old shows as a `mail unavailable:` line, and the other
+run or one more than 90 minutes old leaves the mail lines off the card and goes to the crew through Kit's relay, and the other
 parts still post.
 
 **Inference accounts.** Every declared row runs on the bare cron model (`anthropic/claude-sonnet-5-5`, no `@<account>` suffix), so it picks its account like a chat turn of its agent: the subscription runtime. The seven rows that were pinned to the Console key's account (`today-brief`, `needs-you-mail-reader`, `needs-you-digest`, `ledger-opportunity`, `ledger-pulse`, `sunday-review`, `evening-plan-note`) were moved to the bare model before the key and the agents' `anthropic:api-key` profiles were removed. A row still pinned to a profile that no longer exists stops before inference (OpenClaw 2026.12.14), so the reconciler's `--check` reports a row that reads `<cron model>@anthropic:api-key` as drift on its model, and `apply` sets it bare. Changing a row's model drops any account it was bound to, so a bare row can move to an agent that holds no profile.
@@ -2207,7 +2207,7 @@ The mail reader is declared on the reader agent, which holds no account profile;
 `scripts/cron/manifest.yaml` declares the mail reader and the digest, and `python3 scripts/cron/reconcile.py apply`
 (as `lifekit`, from `/srv/lifekit-stack`) converges them; its `--check`, run by every
 deploy, reports a reader row that allows any tool beyond those two, is bound to a session
-or has a delivery, and a digest whose allow-list is not exactly `read,exec,process,memory_get`.
+or has a delivery, and a digest whose allow-list is not exactly `read,exec,process,memory_get,message`.
 The digest is an agent turn pinned to kit's main session (`--session session:agent:kit:main`): the turn runs
 in that conversation and its reply is a message there. Since issue 896,
 `scripts/cron/manifest.yaml` also declares an explicit announce route for it, channel
@@ -2253,6 +2253,31 @@ the `agent-mail-sent` alert pages on every send. A mail that needs a fact the su
 The deploy only runs `reconcile.py --check`: after merge, run `python3 scripts/cron/reconcile.py apply`
 as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts onto the live rows.
 
+**The digest card.** `skills/kit-cards/card.py digest` builds the digest from the ledger
+(`skills/kit-cards/digest.py`), so no model copies a decision's words, and the shape is the
+agent-card shape (`docs/message-format.md`, "Agent cards"): at most 10 lines, one line per open
+decision, its options as buttons with callback values `ny:<entry>:<letter>` (an entry id over 36
+characters or with odd characters is hashed to `h<12 hex>`, so a value stays within 62 bytes). A decision
+no card has shown (`state/ny-seen.json`) is in full, at most four; the rest are one line,
+`+ N earlier decisions`, and a `Show all (N)` button opens them (`ny:all`, up to eight lines, `ny:back`).
+A mail reply's line names the sender and subject; its `Text` button (`ny:<entry>:t`) opens the proposed
+words word for word as quote lines, with Send and Skip. The ledger context (`ref:` ids) never reaches
+a card. Before noon (Europe/Dublin) the 09:00 run joins today's morning brief message when one was sent:
+it edits that message to show a `📥 Needs you (N)` button, which swaps the message to the decisions and
+`Back` returns to the brief; with nothing open the brief stays as sent. The 17:00 digest is its own
+message. `state/ny-card.json` holds the card a tap redraws; a tap on an earlier day's card answers that
+it is old and changes nothing.
+
+A tap reaches Kit as `callback_data: ny:...` in its Telegram chat; the `needs-you` skill's tap steps run
+`card.py tap`. A tap on any option but a confirmed one closes the entry at once through `needs_you.py close`
+and redraws the card. Mail needs two taps (the owner's choice, LIS-473 `mail_yes = telegram`): `Send` on a
+reply (or `Add` on an appointment) closes nothing and sends nothing; it makes Kit ask a second native
+`ask_user` prompt in the Telegram chat, `Send this reply to <address>? <the words>`, which names every
+address the mail goes to; the mail gate keeps the Send answer for that session within the hour exactly as it
+does for the app ("Mail gate"), then Kit reads the message, checks the address and thread, sends once, closes
+the entry and redraws. The app keeps working as before for a decision answered there. Rolling back to
+the app-only Send is a revert of this change: the digest then reads as before and Kit says a draft waits in the app.
+
 **Appointments.** The reader adds a line `Appointment: <title>, <when> [appt <message id> <start> <end>]`
 (Europe/Dublin, an end the mail lacks is one hour on) for each mail that names a date and clock time, and the
 digest lists it in its mail section. The digest turn passes each such line to `needs_you.py appointment`
@@ -2291,8 +2316,8 @@ Operator steps, once per host. None of them restarts the gateway:
 3. **Declare the digest and its mail reader:**
    `cd /srv/lifekit-stack && python3 scripts/cron/reconcile.py apply` (as lifekit). The
    schedules live in `scripts/cron/manifest.yaml`: `0 9,17 * * *` Europe/Dublin for the
-   digest and `45 8,16 * * *` for the reader; a change to either is a manifest PR, and
-   each reader run stays within the hour before its digest. The
+   digest and `15 8,16 * * *` for the reader; a change to either is a manifest PR, and
+   each reader run stays within 90 minutes before its digest. The
    same run moves a digest row declared before the reader split onto the new prompt
    and the `read,exec,process,memory_get` allow-list. The mail section needs a live Google sign-in: if the
    refresh token is revoked (`invalid_grant` in `docker logs openclaw-google-workspace-mcp-1`),
@@ -2655,10 +2680,11 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
   `docs/google-mcp-setup.md` steps 6-7. Nothing is sent from a cron, a heartbeat or any turn
   but his own message (the PC handoff below is the one send he does not spell out); a refused
   call is reported verbatim and not retried.
-- **Digest:** the 09:00 and 17:00 `needs-you-digest` (`scripts/cron/manifest.yaml`) posts the
-  open ledger entries in the digest format, under the date line, then the mail section
-  `needs-you-mail-reader` wrote 15 minutes earlier, when mail arrived; it posts "Nothing
-  needs you today." when nothing is open and no mail needs you, and is never silent. Run
+- **Digest:** the 09:00 and 17:00 `needs-you-digest` (`scripts/cron/manifest.yaml`) sends the
+  open ledger entries as the digest card ("The digest card"), with the mail lines
+  `needs-you-mail-reader` wrote 45 minutes earlier, when mail arrived; at 17:00 it sends
+  "Nothing needs you today." when nothing is open and no mail needs you, and at 09:00 it
+  sends nothing then (the brief is the one morning message). Run
   `python3 scripts/cron/reconcile.py apply` as `lifekit` to converge the live row; a cron
   turn sends no note.
 - **Morning brief:** the 08:30 `today-brief` row is declared in `scripts/cron/manifest.yaml`
@@ -3540,6 +3566,11 @@ holds `manage_event` at all ("Calendar writer deny").
 - **What it does not check:** the mail's text, and which calendar an event goes to. It holds who a mail goes to, not what it says.
   Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
   them and Kit asks again.
+- **A Telegram Send tap:** the gate is keyed by agent and session, and Kit's Telegram chat is a primary
+  session that has `ask_user`, so the second prompt of the digest card ("The digest card") is kept there as
+  in the app. A Send tap on a card button is not an answer to an `ask_user`: nothing sends until the
+  second prompt is answered Send. An answer in the app does not cover the Telegram session and the other way
+  round (`scripts/tests/test_mail_gate.py`).
 - **The asks it matches:** `needs_you.py reply` writes the address into a reply entry's ask
   (`Reply to <sender> <address> — ...`), so the main session's `ask_user` names it. An answer the
   owner types in chat instead (`1 A`, their own wording) gets one `ask_user` with `Send` and

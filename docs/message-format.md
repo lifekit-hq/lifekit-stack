@@ -183,7 +183,9 @@ checked for delivery by `scripts/kit-notify.sh`. The envelope does not apply to 
 A card is a Kit message built to be read at a glance: one short Telegram message with inline buttons, in
 place of free text. It is not a notification: it does not go through the relay, and the envelope does not
 apply. The first card is the 08:30 brief of the `today-brief` cron job (`docs/runbook.md`, "Kit's morning
-card").
+card"); the second is the needs-you digest (`docs/runbook.md`, "The digest card"), whose buttons are
+`ny:<entry>:<letter>`, `ny:<entry>:t`, `ny:all` and `ny:back`, and whose `📥 Needs you (N)` button on the
+brief is `brief:ny`.
 
 Shape, owned by one module (`skills/kit-cards/cardshape.py`) that the card script and the daily unrouted
 check both import:
@@ -216,8 +218,9 @@ Next 7 days (at most 3) and Watch (only on a match). The owner's picks are `morn
 ## Not a notification: in-app decisions
 
 This page governs messages pushed to the owner's Telegram. Kit's decision prompts
-(`ask_user` cards) and its twice-daily needs-you digest (open decisions, fleet and mail) are conversation instead: they are
-committed into kit's own Control UI chat, and the app renders them. They never pass through
+(`ask_user` cards) are conversation instead: they are
+committed into kit's own Control UI chat, or its Telegram chat for the mail second prompt, and the app renders
+them. The twice-daily needs-you digest is an agent card (above). None of them passes through
 the relay, and the envelope does not apply to them. The digest's failure alert is the
 OpenClaw cron alert, sent through kit's Telegram bot like the career weekly alert
 (`docs/runbook.md`, "Kit's needs-you decisions and the daily digest").
