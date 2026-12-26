@@ -27,7 +27,7 @@ openclaw_path_matches() {
     scripts/deploy-openclaw.sh | scripts/deploy-trusted-proxies.sh | scripts/memory-audit/*) return 0 ;;
     scripts/lib/openclaw-deploy.sh | .github/workflows/deploy-openclaw.yml) return 0 ;;
     scripts/ensure-skills.sh | scripts/skills/* | scripts/ensure-agents.sh | scripts/agents/*) return 0 ;;
-    scripts/ensure-video-drop-door.sh | scripts/ensure-mail-gate.sh | scripts/ensure-doc-door.sh) return 0 ;;
+    scripts/ensure-video-drop-door.sh | scripts/ensure-mail-gate.sh | scripts/ensure-exec-single.sh | scripts/ensure-doc-door.sh) return 0 ;;
     scripts/lib/cron-model.sh | scripts/doc-door-gate/*) return 0 ;;
     scripts/ensure-dev-problem-block.sh) return 0 ;;
     scripts/openclaw-smoke-verdict.py | scripts/ensure-intake-door.sh) return 0 ;;

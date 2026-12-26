@@ -230,6 +230,8 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-leetcode-daily.sh"],
     ["scripts/ensure-mail-gate.sh"],
     ["scripts/ensure-mail-gate.sh", "--check"],
+    ["scripts/ensure-exec-single.sh"],
+    ["scripts/ensure-exec-single.sh", "--check"],
     ["scripts/ensure-skills.sh"],
     ["scripts/ensure-video-drop-door.sh"],
     ["scripts/upgrade-smoke/openclaw.sh"],

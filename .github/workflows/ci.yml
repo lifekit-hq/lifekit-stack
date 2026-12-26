@@ -161,6 +161,19 @@ jobs:
             -v "$GITHUB_WORKSPACE/scripts/guard:/app:ro" -w /app \
             node:22-trixie-slim node --test
 
+  exec-single-tests:
+    name: Tests (exec-single plugin)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # The exec single-command rule is dependency-free node, like the guard hook.
+      - name: Run exec-single tests
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE/compose/openclaw-gateway/plugins/exec-single:/app:ro" -w /app \
+            node:22-trixie-slim node --test
+
   crew-limits:
     name: Crew limits (install and undo on a throwaway Docker)
     # A hosted runner's own Docker daemon and systemd are discarded after the

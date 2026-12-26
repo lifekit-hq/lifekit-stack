@@ -36,6 +36,7 @@
       "video-drop-door",
       "intake-door",
       "mail-gate",
+      "exec-single",
       "searxng"
     ],
     "slots": {
@@ -54,6 +55,9 @@
         "enabled": true
       },
       "mail-gate": {
+        "enabled": true
+      },
+      "exec-single": {
         "enabled": true
       },
       "diagnostics-prometheus": {

@@ -600,6 +600,8 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-d
   || fail_later "video drop door plugin install failed (output above)"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-mail-gate.sh" \
   || fail_later "mail gate plugin install failed (output above)"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-exec-single.sh" \
+  || fail_later "exec single-command plugin install failed (output above)"
 
 # ─── intake door plugin files ────────────────────────────────────────────────
 #
@@ -785,6 +787,7 @@ if [[ "${STATE_PLUGINS_INSTALLED}" -eq 1 && "${GATEWAY_RECREATED}" -ne 1 ]]; the
     up -d --no-deps --force-recreate openclaw-gateway
 fi
 "${REPO_DIR}/scripts/ensure-mail-gate.sh" --check || fail_later "mail gate is not running in the gateway; Gmail sends are not held (output above; runbook \"Mail gate\")"
+"${REPO_DIR}/scripts/ensure-exec-single.sh" --check || fail_later "exec single-command rule is not running in the gateway; scheduled runs are not told to send one command per call (output above; runbook \"Exec single-command rule\")"
 
 # ─── Reload and audit the gateway's SOPS-backed secrets ─────────────────────
 #

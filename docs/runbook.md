@@ -408,7 +408,7 @@ a cron prompt must use neither (the digest passes `needs_you.py reply --json '<o
 the ten scheduled scripts, each by its exact path
 with any arguments (`python3` or `node` on one file, so a meal log with a JSON list and
 `needs_you.py list`, `open`, `close` and `reply` run unasked in chat too; an argument is data after
-OpenClaw's own shell parse, and a chained command or redirect is checked per segment or asks). A
+OpenClaw's own shell parse; a line of several parts runs only when every part is granted, and the offline lab refused even two granted `python3` calls joined by `&&` or `;`, a granted read piped into `head`, and `echo` alone, so one command goes in each exec call, "Exec single-command rule"). A
 script Kit writes or edits elsewhere asks first; the ten files inside Kit's own workspace stay
 editable by Kit, which the allowlist cannot see),
 `openclaw cron runs <mail reader id> --limit 1 --sort desc --json` and the one `grep` of the health page,
@@ -3427,6 +3427,37 @@ holds `manage_event` at all ("Calendar writer deny").
 - **Turn it off** (only with the owner's yes: every agent can then send mail, and Kit can write the calendar, unasked): remove
   `mail-gate` from `plugins.allow` and its entry in `platform.patch.json` (a PR). The deploy's
   check then fails until the check is removed in the same PR.
+
+### Exec single-command rule
+
+A scheduled run cannot ask the owner. OpenClaw denies a command line of several parts (`;`, `&&`, `||`,
+`|`, `&`, a redirect, `cd ... &&`, a newline) unless every part passes the allowlist, and the offline lab
+(agent canary, 22 Dec to 26 Dec) shows it refuses more than the page "Exec approvals" says: two granted
+`python3` calls joined by `&&`, a granted read piped into `head`, and `echo ---` alone. Its message lists
+only operator fixes, which an agent cannot apply, so on 26 Dec the today-brief joined `gh search prs ...;
+echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watch list unavailable" and
+"PRs: unavailable". The grants were right; 12 such denials hit four jobs between 22 and 26 Dec.
+
+- **Seam:** the `exec-single` gateway plugin (`compose/openclaw-gateway/plugins/exec-single`, the same
+  layout as `mail-gate`; `rule.js` decides, `rule.test.mjs` tests it). Its `before_tool_call` hook sees
+  every `exec` call of kit, finance and learnclaw (the agents with `exec_grants`; `test_exec_single.py` keeps
+  the list equal to the manifest) in an automation run (`ctx.trigger` is `cron`, or the session key holds
+  `:cron:`). A line with control, expansion or redirect syntax outside quotes, or one opening with `cd`,
+  is blocked with a reason that lists each part to send as its own call, in order, without `echo`, `cd`,
+  redirects or the filter after a pipe. Chat turns are untouched: a compound line there still asks the owner
+  on Telegram. The rule only refuses, never grants, and a fault in it lets the call through to OpenClaw's own
+  check.
+- **Limit:** it gives the agent an actionable refusal; it cannot make the model retry. Each chained attempt
+  still costs one wasted call. The agent canary runs no plugin hooks, so the rule is proved live.
+- **Install and verify:** the deploy's configure phase runs `scripts/ensure-exec-single.sh` and, after the
+  platform patch, `--check` (`enabled and loaded`). The gateway log has one line per exec call of these
+  agents, `exec-single: exec by kit trigger=cron session=agent:kit:cron:... automation=true`, which shows
+  whether `ctx.trigger` reaches the hook (the needs-you digest runs in `agent:kit:main`), and
+  `exec-single: refused a compound exec line by kit` for each block. Live proof is the next today-brief run
+  (8:30 AM Dublin): single exec calls, or a block followed by single calls, and the PR list and watch list
+  in the brief.
+- **Turn it off:** remove `exec-single` from `plugins.allow` and its entry in `platform.patch.json`, and the
+  deploy check with it (a PR); revert and redeploy undoes the whole change.
 
 ### Calendar writer deny
 

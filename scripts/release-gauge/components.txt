@@ -58,3 +58,4 @@ leetcode-daily scripts/ensure-leetcode-daily.sh
 skills scripts/ensure-skills.sh scripts/skills skills/needs-you skills/secondmate-relay skills/workout-log skills/video-eval skills/youtube-transcript skills/doc-door skills/learning-record skills/leetcode-daily
 video-drop-door scripts/ensure-video-drop-door.sh compose/openclaw-gateway/plugins/video-drop-door
 mail-gate scripts/ensure-mail-gate.sh compose/openclaw-gateway/plugins/mail-gate
+exec-single scripts/ensure-exec-single.sh compose/openclaw-gateway/plugins/exec-single
