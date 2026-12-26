@@ -88,13 +88,12 @@ jobs:
             -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/<email>/g' \
             -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g'
 
-      - name: Smoke check
-        if: steps.superseded.outputs.skip != 'true'
-        run: |
-          cd /srv/lifekit-stack
-          source scripts/lib/env-files.sh
-          docker compose -f compose/docker-compose.yml --env-file "$(env_file_of compose)" ps \
-            --format "table {{.Service}}\t{{.State}}\t{{.Status}}"
+      # No step follows Deploy. GitHub runs this file as main's newest commit has
+      # it, while the clone is at DEPLOY_REF, which can be older and lack a file a
+      # later step reads (Deploy run 51981871730 went red that way after a complete
+      # deploy). Post-deploy checks, such as the container status, live in
+      # deploy.sh, which runs at DEPLOY_REF (docs/runbook.md "Deploy steps and the
+      # deployed commit").
 
       # (The post-deploy devclaw eval smoke was retired 2026-08-16: it targeted
       # the devclaw-mcp service in THIS compose file, which left with spec 005 —
