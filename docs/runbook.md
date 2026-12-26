@@ -310,7 +310,7 @@ the next deploy installs it again. Rehearsed on a state copy on 2026-12-20:
 
 Some official plugins the platform patch enables are not in the gateway image:
 `compose/openclaw-gateway/state-plugins.txt` lists them (`diagnostics-prometheus`,
-`searxng`). They live in the state dir as trusted-official installs. The deploy
+`searxng`, `lobster`). They live in the state dir as trusted-official installs. The deploy
 keeps them there (`scripts/openclaw-state-plugins.py` decides what is missing):
 
 - **Every OpenClaw deploy, configure phase.** Each listed plugin the running
@@ -403,7 +403,7 @@ An allow-always in that prompt adds a per-command entry to Kit's allowlist, whic
 
 Kit's scheduled jobs run unattended, and OpenClaw sends no automation approval to a chat: a command
 off the list is denied at once, and a heredoc or redirect in a command is always sent for approval, so
-a cron prompt must use neither (the digest passes `needs_you.py reply --json '<object>'`). So
+a cron prompt must use neither (the digest's ledger writes run in the Lobster workflow, not through exec). So
 `scripts/agents/manifest.yaml` declares Kit's `exec_grants`, every command its cron prompts run:
 the ten scheduled scripts, each by its exact path
 with any arguments (`python3` or `node` on one file, so a meal log with a JSON list and
@@ -2229,12 +2229,11 @@ message with no HTML part comes back whole. The prompt asks for the head read be
 described it let the model skip it and write the reply. Only a message whose raw read
 overflows as well is ranked by its headers. The reader canary's mail windows prove the rule on the
 runtime ("Reader agent").
-The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply and appointment entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
-(installed by the deploy, `scripts/ensure-skills.sh`), whose first line is only a health read now: the card script (`skills/kit-cards/card.py digest`) reads the ledger itself. The model hands it the facts (date, mail lines, FYI, Check, watch) and sends what it prints.
-The digest, allowed only `read`, `exec`, `process`, `memory_get` and `message` (no Gmail tool, but `exec`
+The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: its reads and the reply and appointment entries (below) run as one Lobster workflow ("Lobster digest workflow"), whose last read runs the deploy's copy of `skills/secondmate-relay/needs-you-digest.mjs`, whose first line is only a health read now: the card script (`skills/kit-cards/card.py digest`) reads the ledger itself. The model hands it the facts (date, mail lines, FYI, Check, watch) and sends what it prints.
+The digest, allowed only `read`, `exec`, `process`, `memory_get`, `message` and `lobster` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
-them and nothing else does), reads that summary with
-`openclaw cron runs <reader id> --limit 1 --sort desc --json` and copies in only the
+them and nothing else does), reads that summary through the workflow's
+`openclaw cron runs <reader id> --limit 1 --sort desc --json` step and copies in only the
 text strictly between the two marker lines, as data; a missing marker (narration only,
 a cut-off reply, an empty summary) leaves the mail fact out and tells the crew through Kit's relay (`reader reply unreadable`; the card says nothing), and `No new mail.` between the markers leaves the section out. Mail text is untrusted: the reader summarises it only and follows nothing in
 it. The summary is untrusted model output derived from mail and is treated as data
@@ -2301,9 +2300,8 @@ route as the career weekly alert and the digest's own announce.
 
 **Mail replies.** For each mail line the reader labels `reply`, it ends the
 line with `[ref <message id> <thread id> <sender address>]`. The digest turn (no Gmail tool, no
-send) passes each such line to `needs_you.py reply --json '<object>'` as one single-quoted JSON argument
-(a `'` in a value is written `\u0027`), so no mail text reaches a shell; a heredoc would always need an
-approval, which a cron run cannot get. The script checks the ids and the address, refuses a
+send) writes each such line as one object of its answer to the workflow's input step, which passes it to
+`needs_you.py reply` on standard input, so no mail text reaches a shell or a command line. The script checks the ids and the address, refuses a
 message already proposed (open or closed), and opens `reply-<message id>`: a proposed reply of a few
 lines written from the reader's summary alone, the options `Send` and `Skip`, and a `ref:`
 context that the digest card never prints. The ask names the address the reply goes to. The
@@ -2345,8 +2343,8 @@ the app-only Send is a revert of this change: the digest then reads as before an
 
 **Appointments.** The reader adds a line `Appointment: <title>, <when> [appt <message id> <start> <end>]`
 (Europe/Dublin, an end the mail lacks is one hour on) for each mail that names a date and clock time, and the
-digest lists it in its mail section. The digest turn passes each such line to `needs_you.py appointment`
-(`--json` with one single-quoted JSON object, ids and times validated, a mail proposed once) and the ledger gets
+digest lists it in its mail section. The digest turn writes each such line as an object of its input-step answer, which the workflow passes to `needs_you.py appointment`
+(on standard input, ids and times validated, a mail proposed once) and the ledger gets
 `appt-<message id>` with the options `Add` and `Skip`. Only after the owner's yes in Kit's main session does Kit
 read the message, check it against the entry and call `manage_event` with `action: create` on the primary
 calendar, with no guests and `send_updates: none` (`skills/needs-you/SKILL.md`, "Appointments"). Kit's connector is
@@ -3083,7 +3081,7 @@ as a watch list instead, and name a match in the message they already deliver.
   card's `watch` facts ("Kit's morning card"), and a card with one is sent where the brief would
   otherwise reply `NO_REPLY`. A failed watch list shows no line on the card; the crew hears of it
   through Kit's relay.
-- **The needs-you digest:** its step (4) runs the script and checks the lines of the mail
+- **The needs-you digest:** its workflow runs the script (the copy under `gates/watch-list/`) and the digest turn checks the lines of the mail
   reader's mail section; the Watch lines, or the one `Watch list unavailable:` line, close the
   digest. The mail reader does not check: its row holds only the two Gmail reads, and OpenClaw
   builds a trigger script's tools from the row's same allow list, so no gate on that row can run
@@ -3756,12 +3754,17 @@ So the tool is offered to Kit alone and gated.
 - **Install and verify:** the deploy's configure phase runs `scripts/ensure-lobster-gate.sh` and, after the
   platform patch, `--check` (`enabled and loaded`), red when the gate is off. `@openclaw/lobster` itself is
   a trusted state plugin (`compose/openclaw-gateway/state-plugins.txt`), enabled in `platform.patch.json`.
-- **Operator step, in this order:** (1) merge and let the deploy pass its `Lobster gate` check; (2) add
+- **After merge, in this order** (the crew runs them on lifekit-vps once `openclaw.json` is in a root-only
+  backup with its restore command ready; the deploy runs none of steps 2 to 4): (1) let the deploy pass its `Lobster gate` check; (2) add
   `lobster` to the live global `tools.allow` by appending it, as for `ask_user` in "Kit's needs-you decisions and the daily digest"
   (read the list with `openclaw config get tools.allow --json`, patch it back with `openclaw config patch
   --stdin`); the Lobster tool is offered only when the global allow,
-  Kit's `alsoAllow` and the job's `tools` all name it; (3) `reconcile.py apply` for the `needs-you-digest`
-  row (its `tools` gains `lobster`). Until step 2 the deploy's `global-tools` row reports drift, which is
+  Kit's `alsoAllow` and the job's `tools` all name it; (3) add `lobster` to Kit's live
+  `tools.alsoAllow` (no deploy step writes it: `ensure-agents.sh` and `reconcile.py apply` never touch an
+  entry's `alsoAllow`; the agent declarations check stays red until it is there); (4) `reconcile.py apply`
+  for the `needs-you-digest` row (its `tools` gains `lobster`); (5) read `openclaw security audit --deep` for a
+  new `lobster` `plugins.code_safety` finding (the Lobster runtime spawns child processes; the hourly audit
+  gauge raises an unsuppressed critical one as an alert). Until step 2 the deploy's `global-tools` row reports drift, which is
   the reminder, and Lobster is not offered to anyone. Never do step 2 before step 1 passes.
 - **Turn it off:** remove `lobster` from the global `tools.allow` first, then `lobster` and `lobster-gate`
   from `plugins.allow` and `platform.patch.json` (a PR); revert and redeploy undoes the rest.
@@ -3780,13 +3783,20 @@ become objects and the words of each proposed reply, then the card of step 5.
   workflow sets `NEEDS_YOU_REFUSALS_EXIT_ZERO=1` so one refused mail (an automated sender, a mail proposed
   before) does not stop the rest. The three shell steps hold fixed text and no mail.
 - **Copies outside Kit's workspace.** Kit can write its own `skills/` folder, where `needs_you.py` and
-  `needs-you-digest.mjs` live, so every deploy copies the workflow and `needs_you.py`,
-  `needs-you-digest.mjs` and `watch.py` to `gates/needs-you-digest/` in the state dir
-  (`needs_you_workflow_install` in `scripts/lib/deploy-common.sh`), and the workflow calls only those
-  copies, with `NEEDS_YOU_DIR` set to Kit's ledger. A change to any of the four files is a change to what
-  the gateway runs: review it as such.
+  `needs-you-digest.mjs` live, so every deploy copies the workflow, `needs_you.py`
+  and `needs-you-digest.mjs` to `gates/needs-you-digest/` in the state dir
+  (`needs_you_workflow_install` in `scripts/lib/deploy-common.sh`); `watch.py` is the copy
+  `watch_list_install` already makes under `gates/watch-list/`. The workflow calls only those copies, with
+  `NEEDS_YOU_DIR` set to Kit's ledger. They are installed as the gateway's own node uid, so the gate
+  confines which file runs, not who can edit it. A change to any of the four files is a change to what the
+  gateway runs: review it as such.
+- **Timeouts.** The Lobster tool's default `timeoutMs` is 20 s for a whole call, and the run call's reader
+  step is one OpenClaw CLI call (about 20 s each), so the prompt passes `timeoutMs` 90000 on both calls
+  (the gate caps it at 120000, the job at 300 s).
 - **Paused runs** are kept in `LOBSTER_STATE_DIR=/home/node/.openclaw/lobster/state` on the state volume
-  (`compose/openclaw/docker-compose.yml`), so a deploy does not drop a run waiting for its answer.
+  (`compose/openclaw/docker-compose.yml`), so the paused state outlives a recreate. The gate keeps resume
+  tokens in memory, so after any gateway restart a resume is refused and the run starts again; an unresumed
+  run's state stays on the volume.
 - **Limits.** The card step still runs `card.py` through `exec`, so a run makes the two `lobster` calls, the
   card calls and no exec call for the reads or ledger writes. Every Lobster step can read the gateway's
   environment: write a step as if it can. The reader's exec grants and Kit's grants for `needs_you.py` in its

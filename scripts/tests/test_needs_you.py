@@ -688,13 +688,13 @@ def test_the_deploy_copies_the_workflow_and_every_script_it_calls_outside_kits_w
         / "scripts/needs-you-digest/needs-you-digest.lobster",
         "needs_you.py": SCRIPT,
         "needs-you-digest.mjs": REPO / "skills/secondmate-relay/needs-you-digest.mjs",
-        "watch.py": REPO / "scripts/standing-intents/watch.py",
     }
     for name, source in copies.items():
         assert (dest / name).read_bytes() == source.read_bytes(), name
         if name != "needs-you-digest.lobster":
             assert f"/home/node/.openclaw/gates/needs-you-digest/{name}" in workflow
     assert "agents/kit/workspace/skills" not in workflow
+    assert "/home/node/.openclaw/gates/watch-list/watch.py" in workflow
     bare = tmp_path / "bare"
     r = subprocess.run(
         [

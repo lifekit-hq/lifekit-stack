@@ -1,6 +1,7 @@
 # Kit's needs-you digest as one Lobster workflow (docs/runbook.md, "Lobster
-# digest workflow"). The deploy copies this file and the three scripts it calls
-# to /home/node/.openclaw/gates/needs-you-digest/, outside Kit's workspace; the
+# digest workflow"). The deploy copies this file, needs_you.py and
+# needs-you-digest.mjs to /home/node/.openclaw/gates/needs-you-digest/ and
+# watch.py to gates/watch-list/, all outside Kit's workspace; the
 # lobster-gate lets only Kit run exactly this path.
 #
 # Mail text is untrusted and reaches no command line: the model's answer to the
@@ -122,7 +123,7 @@ steps:
 
   # 5. The watch list; a fault prints its own line and exits 1.
   - id: watch
-    run: python3 /home/node/.openclaw/gates/needs-you-digest/watch.py || true
+    run: python3 /home/node/.openclaw/gates/watch-list/watch.py || true
 
   # 6. One output for the model: the digest lines, then the watch lines.
   - id: report

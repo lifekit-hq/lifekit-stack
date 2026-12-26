@@ -53,6 +53,14 @@ SEARXNG = {
         "installSpec": "clawhub:@openclaw/searxng-plugin@2026.12.14",
     },
 }
+# Shape of the global npm records above; lobster is declared in state-plugins.txt.
+LOBSTER = {
+    "id": "lobster",
+    "version": "2026.12.14",
+    "origin": "global",
+    "enabled": True,
+    "trust": {"installSource": "npm", "installSpec": "@openclaw/lobster"},
+}
 
 
 def listing(*records: dict) -> str:
@@ -80,29 +88,33 @@ def run(stdin: str, core: str = "2026.12.14") -> subprocess.CompletedProcess:
 def test_the_production_list_before_searxng_asks_for_searxng_at_the_core():
     r = run(listing(CODEX, OTEL, PROMETHEUS))
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["searxng @openclaw/searxng-plugin@2026.12.14"]
+    assert r.stdout.splitlines() == [
+        "searxng @openclaw/searxng-plugin@2026.12.14",
+        "lobster @openclaw/lobster@2026.12.14",
+    ]
 
 
 def test_every_declared_plugin_at_the_core_asks_for_nothing():
-    r = run(listing(CODEX, OTEL, PROMETHEUS, SEARXNG))
+    r = run(listing(CODEX, OTEL, PROMETHEUS, SEARXNG, LOBSTER))
     assert r.returncode == 0, r.stderr
     assert r.stdout == ""
 
 
 def test_a_new_core_asks_for_every_declared_plugin_at_that_core():
     # The bump path: the new image's core is ahead of every state-dir install.
-    r = run(listing(CODEX, OTEL, PROMETHEUS, SEARXNG), core="2026.12.16")
+    r = run(listing(CODEX, OTEL, PROMETHEUS, SEARXNG, LOBSTER), core="2026.12.16")
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == [
         "diagnostics-prometheus @openclaw/diagnostics-prometheus@2026.12.16",
         "searxng @openclaw/searxng-plugin@2026.12.16",
+        "lobster @openclaw/lobster@2026.12.16",
     ]
 
 
 def test_json_log_lines_around_the_list_are_skipped():
     log = '{"time":"2026-12-20T11:43:21.183Z","level":"info","msg":"plugins.metadata.scan"}'
     r = run(
-        f"{log}\nnot json at all\n{listing(CODEX, OTEL, PROMETHEUS, SEARXNG)}\n{log}\n"
+        f"{log}\nnot json at all\n{listing(CODEX, OTEL, PROMETHEUS, SEARXNG, LOBSTER)}\n{log}\n"
     )
     assert r.returncode == 0, r.stderr
     assert r.stdout == ""

@@ -10,12 +10,14 @@
 //   resume  the full resume token that this same agent and session received from
 //           a Lobster result in the last 15 minutes, with responseJson or cancel
 // An approvalId resumes a paused step with only an 8-character id that any chat
-// can read from ~/.lobster, and an approval step is the agent's own tool call,
+// can read from Lobster's state folder (LOBSTER_STATE_DIR), and an approval step is the agent's own tool call,
 // never the owner's tap, so neither is allowed.
 
 export const ALLOWED_AGENT = "kit";
-// Files the deploy installs root-owned outside Kit's workspace
-// (scripts/lib/deploy-common.sh needs_you_workflow_install).
+// Files the deploy installs outside Kit's workspace, as the gateway's own node
+// uid (scripts/lib/deploy-common.sh needs_you_workflow_install). Kit's tools
+// cannot write there (fs.workspaceOnly, exec grants), but a process running as
+// that uid could: the gate confines which file runs, not who can edit it.
 export const WORKFLOW_FILES = new Set([
   "/home/node/.openclaw/gates/needs-you-digest/needs-you-digest.lobster",
 ]);

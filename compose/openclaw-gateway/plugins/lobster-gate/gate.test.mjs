@@ -94,6 +94,7 @@ test("unknown actions are refused", () => {
   const gate = issued();
   for (const action of ["list", "approve", "RUN", "", undefined, 3]) {
     assert.equal(gate.decide("kit", SESSION, { action, pipeline: FILE, token: TOKEN }).allow, false, String(action));
+    assert.equal(gate.decide("kit", SESSION, { action, token: TOKEN, responseJson: "{}" }).allow, false, String(action));
   }
   assert.equal(gate.decide("kit", SESSION, null).allow, false);
   assert.equal(gate.decide("kit", SESSION, "run").allow, false);
