@@ -414,10 +414,16 @@ def cmd_tap(args) -> int:
     if verb in ("done", "snooze") and len(parts) == 3:
         what = tick(parts[2], verb, today, state)
         answer = ("Done: " if verb == "done" else "Snoozed to tomorrow: ") + what
-    elif verb == "gym" and state["items"].get("gym_lines"):
-        state["view"] = "gym"
-    elif verb == "plan" and state["items"].get("plan"):
-        state["view"] = "plan"
+    elif verb in ("gym", "plan"):
+        shows = state["items"].get("gym_lines" if verb == "gym" else "plan")
+        if not shows:
+            # A button is drawn only when its view has content, so this tap is stale
+            # or typed by hand: answer it, change nothing, and exit 0 so Kit does not
+            # report a failure for a verb it knows.
+            what = "workout" if verb == "gym" else "day plan"
+            print(json.dumps({"unchanged": True, "answer": f"No {what} on this card."}))
+            return 0
+        state["view"] = verb
     elif verb == "back":
         state["view"] = "main"
     else:

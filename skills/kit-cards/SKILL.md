@@ -18,7 +18,7 @@ The owner pressed a button on the morning brief. Do exactly this, in order:
 1. Run `python3 {baseDir}/card.py tap '<the whole callback_data value>'` (one command, the value
    in single quotes). It saves the tap (done and snooze are kept for good) and prints
    one JSON line.
-2. When the line has `"stale": true`, reply with its `answer` and stop.
+2. When the line has `"stale": true` or `"unchanged": true`, reply with its `answer` and stop.
 3. Otherwise call the `message` tool with `action: "edit"`, `channel: "telegram"`,
    `chatId`, `messageId`, `content` and `presentation` taken as they are from the line
    (an edit has no copy of the old keyboard, so the whole `presentation` goes with it;

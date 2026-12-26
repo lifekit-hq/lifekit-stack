@@ -388,3 +388,24 @@ def test_done_clears_the_deadline_when_the_card_facts_word_its_due_differently(w
     ]
     january = build(ws, {**BRIEF, "do": [fact]}, today="2027-01-26")
     assert "Rent due today" in january["content"]
+
+
+@pytest.mark.parametrize(
+    ("verb", "empty", "answer"),
+    [
+        ("gym", {"gym_lines": []}, "No workout on this card."),
+        ("plan", {"plan": []}, "No day plan on this card."),
+    ],
+)
+def test_a_gym_or_plan_tap_with_nothing_to_show_is_answered_not_refused(
+    ws, verb, empty, answer
+):
+    # A tap on a rest-day card, which draws no Workout button, once exited 1 with
+    # "unknown brief tap" and left the card undrawn.
+    build(ws, {**BRIEF, **empty})
+    sent(ws)
+    res = card(ws, "tap", f"brief:{verb}", "--today", TODAY)
+    assert (res.returncode, json.loads(res.stdout)) == (
+        0,
+        {"unchanged": True, "answer": answer},
+    )
