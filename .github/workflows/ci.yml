@@ -189,6 +189,21 @@ jobs:
       - name: Install, exercise and uninstall the crew limiter
         run: bash scripts/crew-limits/prove.sh
 
+  memory-protection:
+    name: Memory protection (install and undo on a throwaway systemd)
+    # The same throwaway host as the crew limits job: the system.slice drop-in
+    # is installed, read back from the live cgroup and uninstalled for real
+    # before it is installed on lifekit-vps (scripts/memory-protection/prove.sh).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install, exercise and uninstall the memory protection
+        run: bash scripts/memory-protection/prove.sh
+
   gitleaks-full:
     name: Gitleaks full-history scan
     uses: lifekit-hq/.github/.github/workflows/secrets-scan.yml@v9.3.1

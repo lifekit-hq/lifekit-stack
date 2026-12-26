@@ -41,6 +41,10 @@ member: a group with none has no series.
 - A budget is not a cap. Caps are a separate, per-service decision (compose
   `mem_limit`, `docker run --memory`); the crew's sessions and containers and the
   runners and the OS are never capped by a budget, because a cap would kill work in progress.
+- A budget is not a protection either. One service has a protection: the OpenClaw gateway
+  reserves 3 GiB (compose `deploy.resources.reservations.memory`, its cgroup `memory.low`), so
+  under memory pressure the kernel reclaims other groups' memory, the crew's included, before
+  the gateway's first 3 GiB (docs/runbook.md "Gateway memory protection", issue 899).
 
 A **disk budget** is the most a group's own files and volumes may hold (see "Disk budgets").
 

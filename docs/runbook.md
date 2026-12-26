@@ -1082,7 +1082,9 @@ uses the whole 30 s before the gate starts still fails the run; its retry 30 s l
 timed-out attempt prepared. To read a failed slot: the gateway's `Code Mode bridge request failed` line with
 `failureKind` `timeout` means the gate's exec was still running, and finance-sentry's log shows when each
 `ledger-pulse-gate` request arrived and how long it took. A run whose wake reason says `finance-sentry did not
-answer within 6 s` had a slow finance-sentry, not a failed gate.
+answer within 6 s` had a slow finance-sentry, not a failed gate. Since 26 December the gateway logs
+`exec by finance trigger=cron` when the gate's command starts, so the gateway's share of a slot is that line's
+time minus the slot's; a share near 30 s points at the gateway's memory protection ("Gateway memory protection").
 
 **The model for recurring jobs and the deploy smoke turn.** One model, defined once: `agents.defaults.model.primary`
 in `compose/openclaw-gateway/platform.patch.json`, the same file as `modelPolicy.allow`. `scripts/lib/cron-model.sh`
@@ -5100,7 +5102,10 @@ row waits for its next slot. The first two errors point at the gateway's load: `
 `cron: slow list request` lines in its log, host swap (`node_memory_SwapFree_bytes`), and other rows failing
 in the same window (`openclaw cron runs --all --status error`). That is issue 899: on 15-16 December 2026 it
 failed `ledger-pulse` five runs in a row with host swap exhausted, and in the same week `doc-door` hit the
-trigger limit and `needs-you-digest` the setup limit.
+trigger limit and `needs-you-digest` the setup limit. The gateway keeps a prepared trigger runtime only until its
+next config change (a config write, a `secrets reload`, a restart), so most slots prepare it cold: 3-5 s with the
+gateway resident on 26 December, and up to the whole 30 s when its pages are in swap. Check the gateway's memory
+protection first (`scripts/memory-protection/install-memory-protection.sh --check`, "Gateway memory protection").
 
 ### Retired cron rows (issue 840)
 
@@ -6173,6 +6178,61 @@ failing, and a new container starting unlimited. It reads the cgroup weight, not
 share of time at least one of its tasks waited for a processor): read
 `/sys/fs/cgroup/system.slice/docker-<container id>.scope/cpu.pressure` and compare the
 `total` (microseconds) over an interval.
+
+## Gateway memory protection
+
+The OpenClaw gateway's container reserves 3 GiB (`deploy.resources.reservations.memory` in
+`compose/openclaw/docker-compose.yml`), which is its cgroup `memory.low`: under memory pressure
+the kernel reclaims other cgroups' memory before the gateway's first 3 GiB. Evidence, 2026-12-21
+to 26 (issue 899): the gateway's main thread logged 250-990 s of stalls a day, and after its CPU
+weight went up on 22 December half of the profiled stall time was waits for pages it had lost
+to swap or the page cache, with 0.5-1.3 GiB of the gateway in swap and host swap near full. A
+cron trigger's runtime preparation stalls the same way, and that preparation shares the trigger's
+30 s ("Which limit a cron timeout hit"). 3 GiB is the gateway's 95th percentile of memory plus swap
+over 14 days (2.83 GiB).
+
+**Why a drop-in.** The kernel caps a cgroup's protection at what its parent gives it. A container's
+parent is `system.slice`, whose `MemoryLow` is 0 by default, so on its own the reservation protects
+nothing. `scripts/memory-protection/install-memory-protection.sh` writes
+`/etc/systemd/system/system.slice.d/50-lifekit-memory-protection.conf` with `MemoryLow` set to the sum
+of every reservation in the checkout's `compose/*/docker-compose.yml`, and reads the live value back.
+Checked first, unchanged: `systemctl set-property` writes the same setting into systemd's own
+`system.control` file, which a hand run also writes, so a check could not tell the two apart; dockerd
+has no option for a slice's protection; and a compose `cgroup_parent` only moves the container under
+another slice that needs the same setting. No restart of anything is needed, in either direction.
+
+**Install, check, undo** (root; `bootstrap-vps.sh` runs the first):
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/memory-protection/install-memory-protection.sh              # install or update; idempotent
+bash /srv/lifekit-stack/scripts/memory-protection/install-memory-protection.sh --check           # what deploy.sh reports; exit 0 only when converged
+sudo bash /srv/lifekit-stack/scripts/memory-protection/install-memory-protection.sh --uninstall  # system.slice protects nothing again
+```
+
+`--check` fails when the drop-in differs from the checkout's reservations, `system.slice`'s live
+`memory.low` differs from it, or the running containers reserve more than it protects. `deploy.sh`
+prints the check as a report-only line, so a reservation added to a compose file shows red there
+until the install runs again. A successful install stamps the `memory-protection` component for the
+release gauge.
+
+**Proof.** CI's "Memory protection" job runs `scripts/memory-protection/prove.sh` on a hosted runner's
+own systemd and Docker: install twice, the live `memory.low` and systemd's `MemoryLow`, `--check` with a
+container inside and over the protection, a hand edit of the drop-in caught and repaired, uninstall twice,
+and `memory.low` back at 0.
+
+**Behaviour to know.**
+
+- `memory.low` is best effort: when nothing unprotected is left the kernel reclaims the gateway too, so
+  the protection never causes an out-of-memory kill. The `low` count in the gateway cgroup's
+  `memory.events` says how often that happened.
+- The part of the 3 GiB the gateway does not use goes to the other units and containers under
+  `system.slice`, crew containers included (the kernel's recursive protection). The crew's sessions
+  (`user.slice`) and everything over the protection are reclaimed first.
+- A `docker compose run` of `openclaw-gateway` carries the same reservation while it runs, so
+  `--check` reads red for that moment and the two containers share the protection.
+- To see what it does, compare the gateway's `memory.stat` (`workingset_refault_anon`,
+  `workingset_refault_file`, `pgmajfault`) and `memory.swap.current` under
+  `/sys/fs/cgroup/system.slice/docker-<container id>.scope/` over an interval, with and without the protection.
 
 ## Moving /tmp off RAM (agent scratch)
 
