@@ -230,8 +230,6 @@ file appears in one of the two inventory tables.
 | `OPENCLAW_FINANCE_CHAT` | master | setting | Telegram chat id the finance agent delivers to (personal id) |
 | `LIFEKIT_TELEGRAM_CHAT` | master | setting | orchestrator/alert chat id (personal id) |
 | `DEVCLAW_CHAT` | master | setting | devclaw alert chat id (personal id) |
-| `NOTIFY_BOARD_BASE_URL` | master | setting | none read since the decision contract was retired (notify-relay's `/decision` route); its master-file entry goes in an operator step |
-| `NOTIFY_DASHBOARD_BASE_URL` | master | setting | none read since the decision contract was retired (notify-relay's `/decision` route); its master-file entry goes in an operator step |
 | `TELEGRAM_OWNER_USER_ID` | master | setting | the owner's Telegram user id (personal id) |
 | `USER_GOOGLE_EMAIL` | master | setting | the Google account of the workspace MCP (personal) |
 | `FLEET_GOOGLE_EMAIL` | master | setting | the fleet's Google account, the second workspace MCP connector's identity (non-secret, but a real address) |
