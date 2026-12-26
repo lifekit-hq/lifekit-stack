@@ -8381,8 +8381,9 @@ owner's yes, and no agent types a password, card number or code.
 
 **Gateway side first (crew, on the VPS).** `platform.patch.json` carries
 `gateway.nodes.commands.deny` for `system.run`, `system.run.prepare`,
-`system.which`, `mcp.tools.call.v1`, the opt-in camera commands, `screen.record`
-and `desktop.stream`; the deploy applies it. The list wins over whatever a node
+`system.which`, `mcp.tools.call.v1`, the opt-in camera commands, `screen.record`,
+`desktop.stream`, `system.execApprovals.set` (so the gateway cannot loosen the PC's
+local exec approvals) and `terminal.upload`; the deploy applies it. The list wins over whatever a node
 declares and is global, so it leaves the phone app's own commands alone. It keeps
 shell, MCP calls, recording and the screen stream off the PC node, so Kit's `exec`
 cannot pick it. Do not pass `--commands` on the PC: an explicit allowlist also

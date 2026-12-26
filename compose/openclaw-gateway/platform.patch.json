@@ -113,7 +113,9 @@
           "camera.clip",
           "camera.ptz.control",
           "screen.record",
-          "desktop.stream"
+          "desktop.stream",
+          "system.execApprovals.set",
+          "terminal.upload"
         ]
       }
     },
