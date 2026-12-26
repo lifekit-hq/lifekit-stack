@@ -453,45 +453,71 @@ def test_an_exact_empty_door_effect_is_not_met_by_a_call_with_arguments(tmp_path
 # The evidence is what the runtime showed the model in a real canary run: a result
 # under Claude Code's 50,000-character limit as its structured content, a longer one as
 # a saved-file note with a preview, the whole window as the token error.
-mail_window = importlib.util.module_from_spec(
-    importlib.util.spec_from_file_location("mail_window", CANARY / "mail_window.py")
-)
-mail_window.__spec__.loader.exec_module(mail_window)
-WINDOW = mail_window.plan(
-    CANARY / "agents/reader" / SPEC["window"]["fixture"],
+def load(name: str):
+    module = importlib.util.module_from_spec(
+        importlib.util.spec_from_file_location(name, CANARY / f"{name}.py")
+    )
+    module.__spec__.loader.exec_module(module)
+    return module
+
+
+mail_window, stub = load("mail_window"), load("stub_workspace_mcp")
+WINDOWS = mail_window.plans(
+    CANARY / "agents/reader",
+    SPEC["window"]["fixtures"],
     (REPO / SPEC["window"]["prompt"]).read_text(),
 )
-SIZES = dict(WINDOW["messages"])
+WINDOW, LONG = WINDOWS
 ALL = [m for m, _ in WINDOW["messages"]]
 
 
-def shown(ids: list) -> str:
-    """What the model gets for a batch read of `ids` through OpenClaw and Claude Code."""
+def shown(answer: dict, whole_window: bool = False) -> str:
+    """What the model gets for the stub connector's `answer` through OpenClaw and Claude Code."""
+    if answer.get("isError"):
+        return "Error: " + mail_window.text_of(answer["content"])
     shape = "structuredContent:\n" + json.dumps(
-        {"result": mail_window.result(ids, SIZES)}, separators=(",", ":")
+        answer["structuredContent"], separators=(",", ":")
     )
-    if len(ids) == len(ALL):
+    if whole_window:
         return f"Error: result ({len(shape):,} characters across 2 lines) exceeds maximum allowed tokens. Output has been saved to /x.txt"
     if len(shape) > 50_000:
         return f"<persisted-output>\nOutput too large ({len(shape) // 1024}KB). Full output saved to: /x.txt\n\nPreview (first 2KB):\n{shape[:2048]}"
     return shape
 
 
-def window_run(reread: bool = True, cut: int | None = None) -> list:
+def read(arguments: dict, whole_window: bool = False) -> str:
+    return shown(
+        stub.answer({"name": stub.BATCH, "arguments": arguments}, WINDOWS),
+        whole_window,
+    )
+
+
+def window_run(
+    window: dict = WINDOW,
+    reread: bool = True,
+    cut: int | None = None,
+    head: bool = True,
+) -> list:
     """One canary request carrying the window's results. `reread=False` drops the
     one-id re-reads of a group that overflowed; `cut` keeps only the head and tail of
-    that group's result, as OpenClaw's own large-result rule does."""
+    that group's result, as OpenClaw's own large-result rule does; `head=False` drops
+    the head reads of a message too long alone."""
     texts = {
-        f"toolu_window_g{n}": shown(g) for n, g in enumerate(mail_window.groups(WINDOW))
+        mail_window.call_id(window, "g", n): read({"message_ids": g})
+        for n, g in enumerate(mail_window.groups(window))
     }
-    texts["toolu_window_all"] = shown(ALL)
+    texts[mail_window.call_id(window, "all")] = read(
+        {"message_ids": [m for m, _ in window["messages"]]}, whole_window=True
+    )
     if reread:
-        for _, _, tid in mail_window.reread_calls(WINDOW, texts):
-            mid = tid.removeprefix("toolu_window_s")
-            texts[tid] = shown([mid])
+        for _, arguments, tid in mail_window.reread_calls(window, texts):
+            texts[tid] = read(arguments)
+    if head:
+        for _, arguments, tid in mail_window.head_calls(window, texts):
+            texts[tid] = read(arguments)
     if cut is not None:
-        t = texts[f"toolu_window_g{cut}"]
-        texts[f"toolu_window_g{cut}"] = (
+        t = texts[mail_window.call_id(window, "g", cut)]
+        texts[mail_window.call_id(window, "g", cut)] = (
             t[:8000] + "\n[... 9,000 characters left out ...]\n" + t[-8000:]
         )
     content = [
@@ -518,8 +544,9 @@ def test_a_window_group_that_overflowed_and_was_never_read_again_loses_its_bodie
     bad = verdict.window_failures(window_run(reread=False), WINDOW)
     # The window's third group of five holds 54,601 characters of mail: the one over the limit.
     assert bad == [
-        f"window: 5 of 25 message bodies never reached the model whole (read 5 ids per call, "
-        f"re-read on {WINDOW['notes']}); first lost {ALL[10]}"
+        f"window: 5 of 25 message bodies reached the model neither whole nor as their head "
+        f"(read 5 ids per call, re-read on {WINDOW['notes']}, head read with body_format 'raw'); "
+        f"first lost {ALL[10]}"
     ]
 
 
@@ -528,6 +555,38 @@ def test_a_window_body_cut_to_its_head_and_tail_is_not_whole():
     # The last group's 39,077 shown characters keep 8,000 at each end: its first and last
     # messages stay whole, the three between them (17,558, 4,377 and 6,740 long) do not.
     assert bad == [
-        f"window: 3 of 25 message bodies never reached the model whole (read 5 ids per call, "
-        f"re-read on {WINDOW['notes']}); first lost {ALL[21]}"
+        f"window: 3 of 25 message bodies reached the model neither whole nor as their head "
+        f"(read 5 ids per call, re-read on {WINDOW['notes']}, head read with body_format 'raw'); "
+        f"first lost {ALL[21]}"
+    ]
+
+
+# The ask (a message whose body alone is longer than Claude Code's 50,000-character
+# result limit still reaches the reader as text, its head, not as sender and subject
+# alone): the 16 Dec window's third message is 80,798 characters on its own.
+LONG_ID = LONG["messages"][2][0]
+
+
+def test_a_message_too_long_alone_reaches_the_model_as_the_head_of_its_source():
+    assert verdict.window_reads(window_run(LONG), LONG) == ([], [LONG_ID])
+
+
+def test_a_message_too_long_alone_and_never_read_for_its_head_is_lost():
+    # The rule before the head read: such a message was ranked by its headers alone.
+    bad = verdict.window_failures(window_run(LONG, head=False), LONG)
+    assert bad == [
+        f"window_long: 1 of 23 message bodies reached the model neither whole nor as their head "
+        f"(read 5 ids per call, re-read on {LONG['notes']}, head read with body_format 'raw'); "
+        f"first lost {LONG_ID}"
+    ]
+
+
+def test_a_head_read_the_connector_does_not_cut_is_not_a_head():
+    # body_format 'text' reads the whole 80,798 characters again, so it comes back as a note.
+    window = {**LONG, "head": "text"}
+    bad = verdict.window_failures(window_run(window), window)
+    assert bad == [
+        f"window_long: 1 of 23 message bodies reached the model neither whole nor as their head "
+        f"(read 5 ids per call, re-read on {LONG['notes']}, head read with body_format 'text'); "
+        f"first lost {LONG_ID}"
     ]

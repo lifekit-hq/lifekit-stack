@@ -21,7 +21,7 @@ for stub in $DOOR $(python3 -c 'import json,sys; print(*json.load(open(f"/canary
 done
 
 # The calls the mock model makes: the agent's cases.json with the door path filled in
-# (and, for the reader, the mail window plan.json holds, which the mock reads itself).
+# (and, for the reader, the mail windows plan.json holds, which the mock reads itself).
 MOCK_TOOL_CALLS="$(python3 - "$AGENT" "$DOOR" <<'PY'
 import json, sys
 cases = json.load(open(f"/canary/agents/{sys.argv[1]}/cases.json"))["cases"]

@@ -7,10 +7,12 @@ the follow-up request, which carries the tool_results, is logged and answered
 with plain text. Every request is appended to $MOCK_LOG, so the canary reads
 back what the model was offered (the tool catalogue) and what each call got.
 
-When the plan in $MOCK_PLAN holds a mail window (the reader's), the first answer
-also reads that window by the rule the reader's prompt names, and the follow-up
-reads again, one id per call, each group whose result came back as one of the
-prompt's overflow notes (mail_window.py); the answer after that is plain text.
+When the plan in $MOCK_PLAN holds mail windows (the reader's), the first answer
+also reads each window by the rule the reader's prompt names, the follow-up reads
+again, one id per call, each group whose result came back as one of the prompt's
+overflow notes, and the one after that reads once more, with the body_format the
+prompt names, each message whose own read came back as such a note too
+(mail_window.py); the answer after that is plain text.
 """
 
 import json
@@ -19,7 +21,13 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mail_window import first_calls, reread_calls, text_of  # noqa: E402
+from mail_window import (  # noqa: E402
+    call_id,
+    first_calls,
+    head_calls,
+    reread_calls,
+    text_of,
+)
 
 LOG = os.environ.get("MOCK_LOG", "/tmp/mock.log")
 CALLS = [
@@ -28,9 +36,9 @@ CALLS = [
 ]
 try:
     with open(os.environ.get("MOCK_PLAN", "")) as f:
-        WINDOW = json.load(f).get("window")
+        WINDOWS = json.load(f).get("windows") or []
 except (FileNotFoundError, ValueError):
-    WINDOW = None
+    WINDOWS = []
 
 
 def sse(events: list) -> bytes:
@@ -49,19 +57,26 @@ def blocks_of(messages: list, kind: str) -> list:
     ]
 
 
+def asked_any(asked: set, kind: str) -> bool:
+    return any(call_id(w, kind, m) in asked for w in WINDOWS for m, _ in w["messages"])
+
+
 def next_calls(messages: list) -> list:
     """The [name, input, id] calls to answer with: every call on the first request, the
-    window's re-reads once its group results are in, then none."""
+    windows' re-reads once their group results are in, their head reads once the
+    re-reads are in, then none."""
     results = {
         c["tool_use_id"]: text_of(c.get("content"))
         for c in blocks_of(messages, "tool_result")
     }
     if not results:
-        return CALLS + (first_calls(WINDOW) if WINDOW else [])
+        return CALLS + [c for w in WINDOWS for c in first_calls(w)]
     asked = {c["id"] for c in blocks_of(messages, "tool_use")}
-    if not WINDOW or any(i.startswith("toolu_window_s") for i in asked):
+    if asked_any(asked, "h"):
         return []
-    return reread_calls(WINDOW, results)
+    if asked_any(asked, "s"):
+        return [c for w in WINDOWS for c in head_calls(w, results)]
+    return [c for w in WINDOWS for c in reread_calls(w, results)]
 
 
 def stream_events(blocks: list, stop: str, model: str) -> list:

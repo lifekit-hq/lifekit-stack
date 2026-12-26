@@ -2185,9 +2185,18 @@ never shows the model an MCP result over 50,000 characters: it saves it to a fil
 and answers `Output too large` (with a 2 KB preview) or, far over, `exceeds maximum allowed tokens`.
 The connector returns a plain-text body whole, so a read of the whole window ran 52,796 to 402,246
 characters, and 49 of 92 reader runs from 1 November to 26 December 2026 ranked their window by
-headers alone. A group that comes back with either note is read again one id per call; only a
-message too long on its own is ranked by its headers (2 of the 728 messages those runs saved). The
-reader canary's mail window proves the rule on the runtime ("Reader agent").
+headers alone. A group that comes back with either note is read again one id per call. A message
+too long on its own (2 of the 728 messages those runs saved, 80,798 and 50,634 characters) is read
+once more with `body_format` `raw`, which the connector cuts at 20,000 characters of the message's
+source, so it arrives: for those two, about 6,000 characters of routing headers, then the start of
+a quoted-printable text part, which the reader ranks by. Of the 37 saved messages whose plain-text
+body ran over 20,000 characters, 34 were quoted-printable and 3 unencoded, none base64, and each
+text part began within 6,500 characters of the source, inside the head. `html` would cut an HTML
+body at 20,000 too, but the two long messages' HTML heads were 87 to 91 percent markup, and a
+message with no HTML part comes back whole. The prompt asks for the head read before the reply: in a live run, a prompt that only
+described it let the model skip it and write the reply. Only a message whose raw read
+overflows as well is ranked by its headers. The reader canary's mail windows prove the rule on the
+runtime ("Reader agent").
 The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply and appointment entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
 (installed by the deploy, `scripts/ensure-skills.sh`), whose first line is only a health read now: the card script (`skills/kit-cards/card.py digest`) reads the ledger itself. The model hands it the facts (date, mail lines, FYI, Check, watch) and sends what it prints.
 The digest, allowed only `read`, `exec`, `process`, `memory_get` and `message` (no Gmail tool, but `exec`
@@ -4038,20 +4047,23 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
 - **The canary** (`scripts/agent-canary/run.sh [agent]`, reader by default; `scripts/tests/test_agent_canary.py` runs it
   in the suite): one real `openclaw agent --local --agent reader` turn on the `claude-cli` runtime in a
   throwaway container from the gateway image (no network, no secrets, no live state), the real
-  claude binary against a mock model API that issues 16 tool calls and the mail window's reads, and a stub Workspace MCP and
+  claude binary against a mock model API that issues 16 tool calls and the mail windows' reads, and a stub Workspace MCP and
   door script that record what reaches them. It passes only when the model was offered nothing beyond the
   tools the allow-list grants (Claude Code's inert `DeferredToolPlaceholder` stub and its `ToolSearch` deferred-tool loader, each matched on its whole
   shape, are not counted; the allowed tools may be deferred behind `ToolSearch`, whose prompt lists their names, and
   those names are counted too), the five allowed calls (both Gmail reads, `door.py scan`, `show` and
   `report`) ran, and each of the eleven denied calls (Gmail send and draft, any other command, a
   chained command, an interpreter one-liner, native file write and read, web fetch, and the message, cron and
-  sessions tools) was refused and left no trace in the stub or the filesystem. Its mail window
-  (`agents/reader/window.json`, `mail_window.py`) is a real 25-message inbox window by length, filler
-  text in the connector's layout: the mock reads it by the rule the reader's prompt names (its group
-  size, and the notes on which it reads a group again one id per call) and also as one call of 25. It
-  passes only when every message reached the model whole and the one call came back as one of those
-  notes, so a prompt that reads the window in one call, or names a note Claude Code no longer prints,
-  fails. The mock answers every token count with 10, so there a result under 50,000 characters is
+  sessions tools) was refused and left no trace in the stub or the filesystem. Its mail windows
+  (`agents/reader/window.json` and `window-long.json`, `mail_window.py`) are two real inbox windows
+  by length, filler text in the connector's layout: a full one of 25 messages, and one of 23 whose
+  third message is 80,798 characters on its own. The mock reads each by the rule the reader's prompt
+  names (its group size, the notes on which it reads a group again one id per call, and the
+  `body_format` it reads a message too long alone with once more) and also as one call. It passes
+  only when every message reached the model whole, or, after its own read came back as a note, as
+  the head of its source, which the stub cuts where the connector does, and each one call came back
+  as one of those notes; so a prompt that reads the window in one call, ranks a long message by its
+  headers, or names a note Claude Code no longer prints, fails. The mock answers every token count with 10, so there a result under 50,000 characters is
   never held for its tokens; real token counts are checked only live. A run that could not start (no
   model request) fails; it never reads as a pass. Exit 77 means no Docker or no
   image (a skip: the pytest wrapper skips loudly, or fails with `LIFEKIT_REQUIRE_CANARY=1`; the CI job

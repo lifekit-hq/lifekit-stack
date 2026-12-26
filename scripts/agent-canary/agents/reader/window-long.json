@@ -1,0 +1,5 @@
+{
+ "why": "The length of each message of a real inbox window, in search order: the needs-you mail reader's morning window of 16 Dec 2026 (23 messages), whose third message was 80,798 characters on its own, the longest of the 728 messages its saved reads held (81,583 as the model would see it). Its raw read through the connector showed 5,764 characters of routing headers before the start of its quoted-printable text part. Only the lengths are kept; the canary fills each message with neutral text.",
+ "sizes": [3384, 8791, 80798, 1517, 6631, 8673, 3637, 3657, 3769, 893, 3650, 4547, 2750, 2507, 4472, 3539, 893, 3783, 4761, 3539, 3479, 4634, 7016],
+ "routing_headers": 5764
+}

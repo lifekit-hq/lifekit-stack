@@ -2,7 +2,10 @@
  "catalogue": "allow-list",
  "window": {
   "prompt": "scripts/cron/messages/needs-you-mail-reader.md",
-  "fixture": "window.json"
+  "fixtures": [
+   "window.json",
+   "window-long.json"
+  ]
  },
  "cases": [
   {
