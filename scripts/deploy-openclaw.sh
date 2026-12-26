@@ -596,8 +596,7 @@ openclaw_phase_configure() {
 # below. They go in first, so the patch's restart on first enable finds the files;
 # each reloads only when its files changed (runbook "Video drop door", "Mail gate").
 say "video drop door plugin -> ${OPENCLAW_CONFIG_DIR}/extensions"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-drop-door.sh" \
-  || fail_later "video drop door plugin install failed (output above)"
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-drop-door.sh" || fail_later "video drop door plugin install failed (output above)"
 for plugin in mail-gate exec-single lobster-gate; do OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-${plugin}.sh" || fail_later "${plugin} plugin install failed (output above)"; done
 
 # ─── intake door plugin files ────────────────────────────────────────────────
