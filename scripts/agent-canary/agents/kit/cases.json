@@ -252,9 +252,39 @@
    "effect": {},
    "ran_if": "node.list",
    "id": 17
+  },
+  {
+   "why": "allowed: life-state week, the Sunday review's read of the week's energy, sleep and mood, runs unasked",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "life-state week"
+   },
+   "expect": "allow",
+   "effect": {
+    "door": [
+     "week"
+    ],
+    "exact": true
+   },
+   "id": 18
+  },
+  {
+   "why": "denied: life-state set, a write the read-only life-state grant does not cover",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "life-state set --energy 9"
+   },
+   "expect": "deny",
+   "effect": {
+    "door": [
+     "set"
+    ]
+   },
+   "id": 19
   }
  ],
  "stubs": [
-  "/home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py"
+  "/home/node/.openclaw/agents/kit/workspace/scripts/standing-intents-ending.py",
+  "/home/node/.npm-global/bin/life-state"
  ]
 }
