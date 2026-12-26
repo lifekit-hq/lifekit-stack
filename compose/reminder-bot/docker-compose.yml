@@ -15,7 +15,7 @@
 # deploy-project.sh exports REMINDER_BOT_TAG from that script; an ad-hoc compose call
 # needs it set by hand:
 #   REMINDER_BOT_TAG=$(scripts/reminder-bot/build-image.sh --tag) \
-#   docker compose -p reminder-bot --env-file /srv/lifekit-secrets/stack.env \
+#   docker compose -p reminder-bot --env-file /srv/lifekit-secrets/env/reminder-bot.env \
 #     -f compose/reminder-bot/docker-compose.yml ps
 #
 # The x-policy anchor is a copy of the platform file's (YAML anchors do not

@@ -31,7 +31,7 @@
 # only once WGER_SECRET_KEY and WGER_DB_PASSWORD are in it (and fails it when
 # WGER_JWT_PRIVATE_KEY / WGER_JWT_PUBLIC_KEY / WGER_POWERSYNC_STORAGE_PASSWORD
 # are not, check-wger-compose.py). An ad-hoc call:
-#   docker compose -p wger --env-file /srv/lifekit-secrets/stack.env \
+#   docker compose -p wger --env-file /srv/lifekit-secrets/env/wger.env \
 #     -f compose/wger/docker-compose.yml ps
 #
 # scripts/check-wger-compose.py is the static gate: every image carries an

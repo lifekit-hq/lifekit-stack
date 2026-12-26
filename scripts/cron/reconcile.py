@@ -20,7 +20,7 @@ container that scripts/lib/openclaw-gateway.sh picks; apply changes them only
 through `openclaw cron add|edit|enable|disable|rm`. The owner chat id
 (LIFEKIT_TELEGRAM_CHAT in ENV_FILE) and session keys are never printed.
 
-Environment: ENV_FILE (default /srv/lifekit-secrets/stack.env),
+Environment: ENV_FILE (default OpenClaw's, /srv/lifekit-secrets/env/openclaw.env),
 OPENCLAW_CONFIG_DIR (the gateway state dir on the host, default
 /srv/openclaw/config), DOCKER (the docker binary), CRON_MANIFEST (another
 manifest, for tests), AGENTS_MANIFEST (the agents manifest whose exec grants
@@ -251,7 +251,7 @@ def live_rows(gw: str) -> list[dict]:
 
 
 def owner_chat() -> str:
-    env = Path(os.environ.get("ENV_FILE") or "/srv/lifekit-secrets/stack.env")
+    env = Path(os.environ.get("ENV_FILE") or "/srv/lifekit-secrets/env/openclaw.env")
     try:
         body = env.read_text()
     except OSError as e:

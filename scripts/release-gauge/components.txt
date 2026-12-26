@@ -13,8 +13,8 @@
 # (__REPO_DIR__, /srv/lifekit-stack) or docs: those go live with the deploy's
 # `git reset --hard`, so a change to them must not read as install drift.
 # scripts/tests/test_release_gauge.py checks that
-# every install-*/ensure-* script that deploys a component stamps a name listed
-# here, and that every path exists.
+# every install-*/ensure-* script that deploys a component, and the secrets
+# render, stamps a name listed here, and that every path exists.
 
 # Host units and helpers (scripts/<dir>/install-*.sh)
 claude-home scripts/claude-home/install-claude-home.sh defaults/claude-home
@@ -35,6 +35,7 @@ mcp-relay scripts/mcp-relay/install-mcp-relay.sh
 oc-relay scripts/oc-relay/install-oc-relay.sh
 offbox-backup scripts/offbox-backup/install-offbox-backup.sh scripts/offbox-backup/lifekit-offbox-backup.service scripts/offbox-backup/lifekit-offbox-backup.timer scripts/offbox-backup/lifekit-offbox-verify.service scripts/offbox-backup/lifekit-offbox-verify.timer
 runner-restart scripts/runner-restart
+secrets-render scripts/secrets/render-stack-env.sh scripts/secrets/env-files.txt secrets/lifekit.env.sops
 scout scripts/scout/install-scout.sh scripts/scout/lifekit-scout.service scripts/scout/lifekit-scout.timer
 unrouted scripts/unrouted/install-unrouted.sh scripts/unrouted/lifekit-unrouted.service scripts/unrouted/lifekit-unrouted.timer
 vault-writer scripts/vault-writer/install-vault-writer.sh scripts/vault-writer/lifekit-vault-model-pass.service scripts/vault-writer/lifekit-vault-model-pass.timer scripts/vault-writer/lifekit-vault-owner-calls.service scripts/vault-writer/lifekit-vault-log-flush.service scripts/vault-writer/lifekit-vault-log-flush.timer

@@ -325,12 +325,12 @@ def test_the_installer_refuses_a_non_numeric_app_id(tmp_path, keypair):
     assert not root.exists()
 
 
-def test_the_render_keeps_the_app_key_out_of_the_stack_env(tmp_path):
+def test_the_render_keeps_the_app_key_out_of_every_env_file(tmp_path):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     sops = bindir / "sops"
     sops.write_text(
-        "#!/bin/sh\nprintf '%s\\n' KEEP_ME=yes PARKED_X=no GITHUB_APP_PRIVATE_KEY=LS0tLS1CRUdJTg==\n"
+        "#!/bin/sh\nprintf '%s\\n' OPENCLAW_TZ=Etc/UTC PARKED_X=no GITHUB_APP_PRIVATE_KEY=LS0tLS1CRUdJTg==\n"
     )
     sops.chmod(0o755)
     agekey = tmp_path / "age.txt"
@@ -349,7 +349,13 @@ def test_the_render_keeps_the_app_key_out_of_the_stack_env(tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert (out / "stack.env").read_text() == "KEEP_ME=yes\n"
+    rendered = [f.read_text() for f in (out / "env").iterdir()]
+    assert "OPENCLAW_TZ=Etc/UTC\n" in rendered
+    assert not [
+        body
+        for body in rendered
+        if "GITHUB_APP_PRIVATE_KEY" in body or "PARKED_" in body
+    ]
 
 
 def test_the_installer_takes_the_key_from_the_master_file_with_the_operators_sops(

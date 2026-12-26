@@ -37,7 +37,7 @@
 #   OPENCLAW_CONFIG_DIR  host path of the gateway state dir (default: /srv/openclaw/config, as in compose)
 #   FINANCE_PULSE_ALERT_CHAT  owner Telegram chat id for the failure alert
 #                        (default: LIFEKIT_TELEGRAM_CHAT from ENV_FILE)
-#   ENV_FILE             host env file (default: /srv/lifekit-secrets/stack.env)
+#   ENV_FILE             host env file (default: OpenClaw's, /srv/lifekit-secrets/env/openclaw.env)
 set -euo pipefail
 # The production gateway container, never a second labelled one (issue 716).
 # shellcheck source=scripts/lib/openclaw-gateway.sh
@@ -47,7 +47,9 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/openclaw-gateway.sh"
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/cron-check.sh"
 cron_check_args "$@"
 
-ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
+# shellcheck source=scripts/lib/env-files.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/env-files.sh"
+ENV_FILE="${ENV_FILE:-$(env_file_of openclaw)}"
 
 # The run's wall-clock limit. Successful pulse runs take 100-170 s (the model
 # call dominates), and a 180 s limit left ordinary variance failing runs

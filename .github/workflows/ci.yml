@@ -216,13 +216,13 @@ jobs:
         S2: infrastructure deploy with no web app or smoke user for the Playwright smoke
         G4: the npm entry keeps one pull request per agent CLI on purpose, so a held bump of one CLI never blocks another
       k3-exceptions: |
-        scripts/tests/test_deploy_openclaw.py=2015
+        scripts/tests/test_deploy_openclaw.py=2014
         scripts/tests/test_wger_skill.py=1883
         scripts/tests/test_logto_admin.py=1119
         skills/workout-log/wger.py=1559
         scripts/tests/test_video_eval.py=1432
         scripts/tests/test_alert_rules.py=1374
-        scripts/offbox-backup/offbox_backup.py=1374
+        scripts/offbox-backup/offbox_backup.py=1364
         scripts/identity/logto-admin.py=1256
         scripts/tests/test_unrouted.py=1346
         scripts/tests/test_openclaw_auth.py=1255

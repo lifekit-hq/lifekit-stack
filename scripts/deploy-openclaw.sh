@@ -45,7 +45,7 @@ OPENCLAW_SERVICES=(openclaw-cli openclaw-gateway google-workspace-mcp)
 # the value sticks.
 openclaw_resolve_platform_project() {
   if [[ -z "${OPENCLAW_PLATFORM_PROJECT:-}" ]]; then
-    OPENCLAW_PLATFORM_PROJECT="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" config --format json \
+    OPENCLAW_PLATFORM_PROJECT="$(docker compose --env-file "${PLATFORM_ENV_FILE}" -f "${COMPOSE_FILE}" config --format json \
       | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
   fi
 }
@@ -275,7 +275,7 @@ rsync -a --delete --exclude tests/ "${REPO_DIR}/scripts/memory-audit/" "${AUDIT_
 # ─── OpenClaw onboard (first deploy only) ────────────────────────────────────
 #
 # A fresh host has no /srv/openclaw/config/openclaw.json — without it the
-# gateway can't start. `openclaw onboard` materializes it from the stack env file using
+# gateway can't start. `openclaw onboard` materializes it from OpenClaw's env file using
 # the same non-interactive flags that produced a working config on cax11.
 # Skipped on every subsequent deploy because the file persists in the
 # host-mounted config dir (idempotent).
@@ -329,7 +329,7 @@ auth_mode="$(openclaw_auth_mode)"
 if [[ "${auth_mode}" == "trusted-proxy" ]]; then
   overlay="${OPENCLAW_TRUSTED_PROXY_FILE}"
 fi
-ENV_FILE="${ENV_FILE}" COMPOSE_FILE="${OPENCLAW_COMPOSE_FILE}" COMPOSE_PROJECT_NAME="${OPENCLAW_PROJECT}" \
+ENV_FILE="${OPENCLAW_ENV_FILE}" COMPOSE_FILE="${OPENCLAW_COMPOSE_FILE}" COMPOSE_PROJECT_NAME="${OPENCLAW_PROJECT}" \
   OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" OPENCLAW_AUTH_MODE="${auth_mode}" \
   OPENCLAW_EDGE_IP="${OPENCLAW_EDGE_IP}" COMPOSE_OVERLAY_FILE="${overlay}" \
   "${REPO_DIR}/scripts/deploy-trusted-proxies.sh"

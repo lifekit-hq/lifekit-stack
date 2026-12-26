@@ -92,7 +92,8 @@ jobs:
         if: steps.superseded.outputs.skip != 'true'
         run: |
           cd /srv/lifekit-stack
-          docker compose -f compose/docker-compose.yml --env-file /srv/lifekit-secrets/stack.env ps \
+          source scripts/lib/env-files.sh
+          docker compose -f compose/docker-compose.yml --env-file "$(env_file_of compose)" ps \
             --format "table {{.Service}}\t{{.State}}\t{{.Status}}"
 
       # (The post-deploy devclaw eval smoke was retired 2026-08-16: it targeted

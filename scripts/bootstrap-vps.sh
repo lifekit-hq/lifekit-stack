@@ -17,8 +17,9 @@
 #   gh api -X POST /repos/lifekit-hq/lifekit-stack/actions/runners/registration-token --jq .token
 #
 # After this script: restore the captain's age key (~/.config/sops/age/keys.txt,
-# from KeePassXC), run scripts/secrets/render-stack-env.sh to produce
-# /srv/lifekit-secrets/stack.env, then run ./scripts/deploy.sh and ./scripts/deploy-openclaw.sh.
+# from KeePassXC), run scripts/secrets/render-stack-env.sh to produce one env
+# file per compose project in /srv/lifekit-secrets/env/, then run
+# ./scripts/deploy.sh and ./scripts/deploy-openclaw.sh.
 
 set -euo pipefail
 

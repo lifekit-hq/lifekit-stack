@@ -339,9 +339,9 @@ def test_rendered_keypair_loads_as_pem_and_round_trips(tmp_path):
     from cryptography.hazmat.primitives.asymmetric import rsa
 
     priv, pub = _jwk_pair()
-    # The render writes `NAME=value` lines (sops dotenv -> stack.env); compose
-    # reads them back as one line each with no quoting.
-    env_file = tmp_path / "stack.env"
+    # The render writes `NAME=value` lines (sops dotenv -> env/wger.env);
+    # compose reads them back as one line each with no quoting.
+    env_file = tmp_path / "wger.env"
     env_file.write_text(f"WGER_JWT_PRIVATE_KEY={priv}\nWGER_JWT_PUBLIC_KEY={pub}\n")
     rendered = dict(
         line.split("=", 1) for line in env_file.read_text().splitlines() if line

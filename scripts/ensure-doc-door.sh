@@ -46,7 +46,7 @@
 #   DOC_DOOR_MODEL   the job's model (default: the repo's cron model, scripts/lib/cron-model.sh)
 #   DOC_DOOR_ALERT_CHAT  owner Telegram chat id for the failure alert
 #                    (default: LIFEKIT_TELEGRAM_CHAT from ENV_FILE)
-#   ENV_FILE         host env file (default: /srv/lifekit-secrets/stack.env)
+#   ENV_FILE         host env file (default: OpenClaw's, /srv/lifekit-secrets/env/openclaw.env)
 #   OPENCLAW_CONFIG_DIR  host path of the gateway state dir (default: /srv/openclaw/config)
 set -euo pipefail
 # The production gateway container, never a second labelled one (issue 716).
@@ -65,7 +65,9 @@ JOB_NAME=doc-door
 JOB_TOOLS="exec"
 CRON_EXPR="${DOC_DOOR_CRON:-20 7,13,19 * * *}"
 CRON_TZ="${DOC_DOOR_TZ:-Europe/Dublin}"
-ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
+# shellcheck source=scripts/lib/env-files.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/env-files.sh"
+ENV_FILE="${ENV_FILE:-$(env_file_of openclaw)}"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 workspace="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/agents/${AGENT}/workspace"
 skill_dest="${workspace}/skills/${SKILL}"

@@ -31,13 +31,13 @@ The script installs what is missing: Docker, the Tailscale client, the nftables 
 
 ## Step 3 — Render the environment file
 
-Restore the age key that decrypts `secrets/`, then render the compose environment file from the encrypted secrets:
+Restore the age key that decrypts `secrets/`, then render the compose projects' env files from the encrypted secrets:
 
 ```bash
 ./scripts/secrets/render-stack-env.sh
 ```
 
-The script writes `/srv/lifekit-secrets/stack.env`, readable by the deploy account and mounted into no container.
+The script writes one file per compose project, `/srv/lifekit-secrets/env/<project>.env`, each holding only the keys that project reads (`scripts/secrets/env-files.txt`). The files are readable by the deploy account and mounted into no container.
 
 ## Step 4 — Deploy
 

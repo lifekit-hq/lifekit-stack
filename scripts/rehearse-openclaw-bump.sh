@@ -28,7 +28,7 @@ Rehearse `doctor --fix` for an OpenClaw image on a copy of the live state.
                       (triage mode; not implemented yet - exits 2).
   -h, --help          Show this help.
 
-Environment: ENV_FILE (live env file, only its keys are read), REHEARSAL_ROOT
+Environment: ENV_FILE (OpenClaw's live env file, only its keys are read), REHEARSAL_ROOT
 (default ~/rehearsal), DOCKER_TIMEOUT (seconds per docker run, default 1800),
 LIFEKIT_DEPLOY_LOCK (the host deploy lock, default /var/lib/lifekit/deploy.lock)
 and LIFEKIT_DEPLOY_LOCK_WAIT (seconds to wait for it, default 3600).
@@ -47,7 +47,6 @@ IMAGE="${REHEARSE_TAG}"
 STATE="/srv/openclaw/config"
 WORKSPACE="/srv/openclaw/workspace"
 SECRET_DIR="${OPENCLAW_AUTH_PROFILE_SECRET_DIR:-/srv/openclaw/secret-key}"
-ENV_FILE="${ENV_FILE:-/srv/lifekit-secrets/stack.env}"
 ROOT="${REHEARSAL_ROOT:-${HOME}/rehearsal}"
 DEST=""
 KEEP=0
@@ -58,6 +57,9 @@ DOCKER_TIMEOUT="${DOCKER_TIMEOUT:-1800}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/lib/deploy-lock.sh
 source "${REPO}/scripts/lib/deploy-lock.sh"
+# shellcheck source=scripts/lib/env-files.sh
+source "${REPO}/scripts/lib/env-files.sh"
+ENV_FILE="${ENV_FILE:-$(env_file_of openclaw)}"
 
 # Not copied: browser/tools/logs are rebuildable, workspace is mounted
 # separately, wiki/ only holds the retired memory-wiki vault mount point,

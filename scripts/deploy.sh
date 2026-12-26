@@ -6,8 +6,9 @@
 #
 # Prerequisites on the VPS:
 #   /srv/lifekit-stack/                  ← cloned by bootstrap-vps.sh
-#   /srv/lifekit-secrets/stack.env       ← rendered by scripts/secrets/render-stack-env.sh
-#                                          from secrets/lifekit.env.sops (see .env.example
+#   /srv/lifekit-secrets/env/<project>.env ← one per compose project, rendered by
+#                                          scripts/secrets/render-stack-env.sh from
+#                                          secrets/lifekit.env.sops (see .env.example
 #                                          for what belongs in the master boundary)
 #   /srv/openclaw/workspace/skills/      ← rsync'd from your laptop's ~/.openclaw/workspace/skills/
 #   /srv/memory/                           ← rsync'd from your laptop's ~/memory/
@@ -74,7 +75,7 @@ cd "${REPO_DIR}"
 
 # ─── Sanity ──────────────────────────────────────────────────────────────────
 
-deploy_require_env_file
+deploy_require_env_file "${PLATFORM_ENV_FILE}" "${IDENTITY_ENV_FILE}" "${EDGE_ENV_FILE}" "${OPENCLAW_ENV_FILE}"
 deploy_lock_acquire
 
 # ─── Pull latest ─────────────────────────────────────────────────────────────
@@ -122,7 +123,7 @@ openclaw_ingress_network_ensure
 # embedding stays denied). Exported for compose interpolation only - the
 # live env file is never written. Logic in scripts/deploy-embed-origin.sh.
 say "grafana embed origin"
-GRAFANA_EMBED_ORIGIN="$(ENV_FILE="${ENV_FILE}" "${REPO_DIR}/scripts/deploy-embed-origin.sh" || true)"
+GRAFANA_EMBED_ORIGIN="$(ENV_FILE="${PLATFORM_ENV_FILE}" "${REPO_DIR}/scripts/deploy-embed-origin.sh" || true)"
 if [[ -n "${GRAFANA_EMBED_ORIGIN}" ]]; then
   export GRAFANA_EMBED_ORIGIN
 else
@@ -134,7 +135,7 @@ fi
 # off and the deploy red; the local admin login is never hidden unless the SSO
 # button can work. Exported for compose interpolation only.
 say "grafana oidc sign-in"
-GRAFANA_OIDC_DECISION="$(ENV_FILE="${ENV_FILE}" "${REPO_DIR}/scripts/deploy-grafana-oidc.sh")" \
+GRAFANA_OIDC_DECISION="$(ENV_FILE="${PLATFORM_ENV_FILE}" "${REPO_DIR}/scripts/deploy-grafana-oidc.sh")" \
   || fail_later "grafana oidc: see the message above (docs/runbook.md \"Grafana sign-in through Logto\")"
 unset GRAFANA_OIDC_ISSUER
 while IFS='=' read -r _k _v; do
@@ -191,9 +192,9 @@ fi
 say "rendering Grafana contact point"
 ALERT_DIR="${REPO_DIR}/compose/observability/grafana/provisioning/alerting"
 CHAT_ID="$(sed -nE 's/^[[:space:]]*(DEVCLAW_CHAT|LIFEKIT_TELEGRAM_CHAT)=["'"'"']?([0-9-]+)["'"'"']?[[:space:]]*$/\2/p' \
-  "${ENV_FILE}" | head -1)"
+  "${PLATFORM_ENV_FILE}" | head -1)"
 if [[ -z "${CHAT_ID}" ]]; then
-  echo "No DEVCLAW_CHAT or LIFEKIT_TELEGRAM_CHAT in ${ENV_FILE}." >&2
+  echo "No DEVCLAW_CHAT or LIFEKIT_TELEGRAM_CHAT in ${PLATFORM_ENV_FILE}." >&2
   echo "Grafana's alerts would go nowhere. Set one and re-run." >&2
   exit 1
 fi
@@ -203,14 +204,14 @@ sed "s/__TELEGRAM_CHAT_ID__/${CHAT_ID}/" \
 # Optional external dead-man heartbeat (docs/runbook.md "External heartbeat").
 # Unset = disabled: deploy continues and the watchdog rule is deleted.
 HEARTBEAT_URL="$(sed -nE 's/^[[:space:]]*LIFEKIT_EXTERNAL_HEARTBEAT_URL=["'"'"']?([^"'"'"'[:space:]]+)["'"'"']?[[:space:]]*$/\1/p' \
-  "${ENV_FILE}" | head -1)"
+  "${PLATFORM_ENV_FILE}" | head -1)"
 bash "${REPO_DIR}/scripts/render-heartbeat.sh" "${ALERT_DIR}" "${HEARTBEAT_URL}"
 if [[ -n "${HEARTBEAT_URL}" ]]; then say "external heartbeat: enabled"; else say "external heartbeat: disabled (LIFEKIT_EXTERNAL_HEARTBEAT_URL unset)"; fi
 
 # container-exporter reads the docker socket as nobody + the docker group; the
 # group id differs per box, so take it from the socket itself unless the env
 # file pins DOCKER_GID.
-if [[ -z "${DOCKER_GID:-}" ]] && ! grep -qE '^[[:space:]]*DOCKER_GID=' "${ENV_FILE}"; then
+if [[ -z "${DOCKER_GID:-}" ]] && ! grep -qE '^[[:space:]]*DOCKER_GID=' "${PLATFORM_ENV_FILE}"; then
   DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
   export DOCKER_GID
 fi
@@ -226,7 +227,7 @@ fi
 say "platform contract: declarations"
 # --profile '*' only widens this render so profile-gated services (people-serve)
 # get their declaration checked; the `up` below names no profile and starts none.
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" --profile '*' config --format json \
+docker compose --env-file "${PLATFORM_ENV_FILE}" -f "${COMPOSE_FILE}" --profile '*' config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
 identity_compose config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
@@ -254,14 +255,14 @@ say "docker compose up -d --build"
 # use..."). One force-recreate of the conflicting service picks a fresh temp
 # name and clears it; anything else stays a hard failure. #94
 UP_LOG="$(mktemp)"
-if ! docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --build 2>&1 | tee "${UP_LOG}"; then
+if ! docker compose --env-file "${PLATFORM_ENV_FILE}" -f "${COMPOSE_FILE}" up -d --build 2>&1 | tee "${UP_LOG}"; then
   CONFLICT_SVC="$(grep -oE '[0-9a-f]{12}_compose-[a-z0-9-]+-[0-9]+' "${UP_LOG}" \
     | head -1 | sed -E 's/^[0-9a-f]{12}_compose-//; s/-[0-9]+$//' || true)"
   if [[ -n "${CONFLICT_SVC}" ]]; then
     say "recreate conflict on '${CONFLICT_SVC}' — force-recreating once, retrying up"
-    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" \
+    docker compose --env-file "${PLATFORM_ENV_FILE}" -f "${COMPOSE_FILE}" \
       up -d --force-recreate "${CONFLICT_SVC}"
-    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --build
+    docker compose --env-file "${PLATFORM_ENV_FILE}" -f "${COMPOSE_FILE}" up -d --build
   else
     exit 1
   fi
@@ -270,7 +271,7 @@ rm -f "${UP_LOG}"
 # Each project's `up` below is followed by the same one-time recreate of the
 # containers created before the daemon's log opts, and by the recreate of a
 # service whose declared config file changed (lib/deploy-common.sh).
-stack_compose() { docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" "$@"; }
+stack_compose() { docker compose --env-file "${PLATFORM_ENV_FILE}" -f "${COMPOSE_FILE}" "$@"; }
 STACK_PROJECT="$(stack_compose config --format json \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
 recreate_predating_log_opts "${STACK_PROJECT}" stack_compose
@@ -287,10 +288,10 @@ recreate_on_config_change "${STACK_PROJECT}" stack_compose
 # (explicit, or the tailnet name); Logto never boots with a guessed issuer.
 say "identity provider (compose project ${IDENTITY_PROJECT})"
 IDENTITY_UP=0
-if ! grep -qE '^[[:space:]]*LOGTO_DB_PASSWORD=["'"'"']?[^"'"'"'[:space:]]' "${ENV_FILE}"; then
-  warn "identity: LOGTO_DB_PASSWORD is not in ${ENV_FILE}; project ${IDENTITY_PROJECT} not brought up (docs/runbook.md \"Identity provider (Logto)\")"
+if ! grep -qE '^[[:space:]]*LOGTO_DB_PASSWORD=["'"'"']?[^"'"'"'[:space:]]' "${IDENTITY_ENV_FILE}"; then
+  warn "identity: LOGTO_DB_PASSWORD is not in ${IDENTITY_ENV_FILE}; project ${IDENTITY_PROJECT} not brought up (docs/runbook.md \"Identity provider (Logto)\")"
 else
-  IDENTITY_ENV="$(ENV_FILE="${ENV_FILE}" "${REPO_DIR}/scripts/deploy-identity.sh" endpoints || true)"
+  IDENTITY_ENV="$(ENV_FILE="${IDENTITY_ENV_FILE}" "${REPO_DIR}/scripts/deploy-identity.sh" endpoints || true)"
   IDENTITY_ENDPOINT="$(sed -n 's/^IDENTITY_ENDPOINT=//p' <<<"${IDENTITY_ENV}")"
   IDENTITY_ADMIN_ENDPOINT="$(sed -n 's/^IDENTITY_ADMIN_ENDPOINT=//p' <<<"${IDENTITY_ENV}")"
   if [[ -z "${IDENTITY_ENDPOINT}" || -z "${IDENTITY_ADMIN_ENDPOINT}" ]]; then
@@ -321,7 +322,7 @@ say "sign-in gate (compose project ${EDGE_PROJECT})"
 EDGE_UP=0
 EDGE_SECRETS_SET=0
 for var in EDGE_OIDC_CLIENT_ID EDGE_OIDC_CLIENT_SECRET EDGE_COOKIE_SECRET; do
-  if grep -qE "^[[:space:]]*${var}=[\"']?[^\"'[:space:]]" "${ENV_FILE}"; then
+  if grep -qE "^[[:space:]]*${var}=[\"']?[^\"'[:space:]]" "${EDGE_ENV_FILE}"; then
     EDGE_SECRETS_SET=$((EDGE_SECRETS_SET + 1))
   fi
 done
@@ -337,7 +338,7 @@ edge_traefik_only() {
   fi
 }
 if [[ "${EDGE_SECRETS_SET}" != 3 ]]; then
-  edge_traefik_only "EDGE_OIDC_CLIENT_ID, EDGE_OIDC_CLIENT_SECRET and EDGE_COOKIE_SECRET are not all in ${ENV_FILE} (${EDGE_SECRETS_SET}/3)"
+  edge_traefik_only "EDGE_OIDC_CLIENT_ID, EDGE_OIDC_CLIENT_SECRET and EDGE_COOKIE_SECRET are not all in ${EDGE_ENV_FILE} (${EDGE_SECRETS_SET}/3)"
 elif [[ "${IDENTITY_UP}" != 1 ]]; then
   edge_traefik_only "the identity project is not up"
 else
@@ -375,7 +376,7 @@ fi
 # mounted as a DIRECTORY (a single-file bind mount keeps the old inode after
 # git replaces the file, and a reload would re-read the stale copy).
 say "reloading Prometheus config"
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" kill -s HUP prometheus
+docker compose --env-file "${PLATFORM_ENV_FILE}" -f "${COMPOSE_FILE}" kill -s HUP prometheus
 
 # ─── Reload Grafana's provisioned alerting ───────────────────────────────────
 #
@@ -386,9 +387,9 @@ docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" kill -s HUP prometh
 # policies from the files now. Fails the deploy if Grafana never answers:
 # alert rules that did not load are the failure this stack exists to prevent.
 say "reloading Grafana alerting provisioning"
-GRAFANA_USER="$(sed -nE 's/^[[:space:]]*GRAFANA_ADMIN_USER=["'"'"']?([^"'"'"']*)["'"'"']?[[:space:]]*$/\1/p' "${ENV_FILE}" | head -1)"
-GRAFANA_PASS="$(sed -nE 's/^[[:space:]]*GRAFANA_ADMIN_PASSWORD=["'"'"']?([^"'"'"']*)["'"'"']?[[:space:]]*$/\1/p' "${ENV_FILE}" | head -1)"
-GRAFANA_PORT_VALUE="$(sed -nE 's/^[[:space:]]*GRAFANA_PORT=["'"'"']?([0-9]+)["'"'"']?[[:space:]]*$/\1/p' "${ENV_FILE}" | head -1)"
+GRAFANA_USER="$(sed -nE 's/^[[:space:]]*GRAFANA_ADMIN_USER=["'"'"']?([^"'"'"']*)["'"'"']?[[:space:]]*$/\1/p' "${PLATFORM_ENV_FILE}" | head -1)"
+GRAFANA_PASS="$(sed -nE 's/^[[:space:]]*GRAFANA_ADMIN_PASSWORD=["'"'"']?([^"'"'"']*)["'"'"']?[[:space:]]*$/\1/p' "${PLATFORM_ENV_FILE}" | head -1)"
+GRAFANA_PORT_VALUE="$(sed -nE 's/^[[:space:]]*GRAFANA_PORT=["'"'"']?([0-9]+)["'"'"']?[[:space:]]*$/\1/p' "${PLATFORM_ENV_FILE}" | head -1)"
 GRAFANA_URL="http://127.0.0.1:${GRAFANA_PORT_VALUE:-3000}"
 for _ in $(seq 1 30); do
   if curl -sf -o /dev/null "${GRAFANA_URL}/api/health"; then break; fi
@@ -423,7 +424,7 @@ fi
 
 # The platform's projects' containers (OpenClaw's are in its own deploy's log).
 say "container status"
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" ps
+docker compose --env-file "${PLATFORM_ENV_FILE}" -f "${COMPOSE_FILE}" ps
 if [[ "${IDENTITY_UP}" == 1 ]]; then identity_compose ps; fi
 if [[ "${EDGE_UP}" == 1 ]]; then edge_compose ps; fi
 
@@ -452,7 +453,7 @@ python3 "${REPO_DIR}/scripts/platform-contract.py" --enforce "${STACK_PROJECT}" 
 # installers before its cron, skill and agent declaration checks, which read what
 # they converge; stamps make the second run a no-op.
 say "host components the deploy installs (no root)"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" ENV_FILE="${ENV_FILE}" \
+OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" ENV_FILE="${OPENCLAW_ENV_FILE}" \
   bash "${REPO_DIR}/scripts/release-gauge/deploy-install.sh" "${REPO_DIR}" \
   || warn "host components: not every no-root installer ran clean (output above); the report below lists what is left"
 
@@ -643,7 +644,7 @@ fi
 if [[ "${EDGE_UP}" == 1 ]]; then
   say "sign-in gate (host facts, report-only)"
   EDGE_CHECK_STATUS=0
-  ENV_FILE="${ENV_FILE}" bash "${REPO_DIR}/scripts/deploy-edge.sh" check || EDGE_CHECK_STATUS=$?
+  ENV_FILE="${EDGE_ENV_FILE}" bash "${REPO_DIR}/scripts/deploy-edge.sh" check || EDGE_CHECK_STATUS=$?
   if [[ "${EDGE_CHECK_STATUS}" != 0 ]]; then
     printf '\033[1;31m✗ sign-in gate: not yet converged (lines above); apply the operator steps in docs/runbook.md "Tailnet sign-in gate"\033[0m\n' >&2
   fi

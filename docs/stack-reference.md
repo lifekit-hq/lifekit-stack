@@ -147,7 +147,7 @@ The exact commands the maintainer runs against the reference deployment:
 git clone https://github.com/lifekit-hq/lifekit-stack.git /srv/lifekit-stack
 cd /srv/lifekit-stack
 
-# Bootstrap the host (idempotent), render the env file, deploy
+# Bootstrap the host (idempotent), render the env files, deploy
 sudo TAILSCALE_AUTH_KEY=<auth-key> TAILSCALE_HOSTNAME=<host-name> ./scripts/bootstrap-vps.sh
 ./scripts/secrets/render-stack-env.sh
 ./scripts/deploy.sh

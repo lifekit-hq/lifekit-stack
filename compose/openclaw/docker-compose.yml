@@ -17,7 +17,7 @@
 # scripts/deploy-openclaw.sh drives this project through openclaw_compose
 # (scripts/lib/deploy-common.sh). Ad-hoc commands need the same project, file
 # and env file, or ${OPENCLAW_GATEWAY_TOKEN} and friends substitute to empty:
-#   docker compose -p openclaw --env-file /srv/lifekit-secrets/stack.env \
+#   docker compose -p openclaw --env-file /srv/lifekit-secrets/env/openclaw.env \
 #     -f compose/openclaw/docker-compose.yml --profile cli run --rm openclaw-cli <command>
 #
 # Container names are compose's defaults (openclaw-openclaw-gateway-1, ...);
