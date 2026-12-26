@@ -110,6 +110,7 @@ def test_reader_lists_quiet_sent_threads_with_two_read_tools_only(cron_rows):
     assert "'in:sent newer_than:7d'" in reader
     assert "archived mail included" in reader
     assert "every address the message went to" in reader
+    assert "the newest candidate of its thread" in reader
     assert "7 or more days old" in reader and "at most 3 quiet threads" in reader
     assert "[quiet <sent message id> <thread id> <recipient email address>]" in reader
     assert "'Answered: <thread id>" in reader

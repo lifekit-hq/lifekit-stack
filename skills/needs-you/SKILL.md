@@ -144,7 +144,7 @@ blocked.
 
 ## Follow-ups on threads the owner started
 
-The reader also reads the owner's sent mail (`in:sent newer_than:30d`) and lists, as
+The reader also reads the owner's sent mail (the last 30 days) and lists, as
 `Quiet:` lines, at most 3 threads the owner started with a person or an office that
 asked something and have had no answer for 7 days. The digest opens one `reply-`
 entry for each with `needs_you.py reply` and `"followup": true`: its message id is
