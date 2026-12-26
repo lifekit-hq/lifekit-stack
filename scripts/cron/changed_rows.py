@@ -22,21 +22,54 @@ def git_out(*args: str) -> str:
     return done.stdout
 
 
-def referenced_paths(value) -> set[str]:
-    """Every repo file a declaration reads: {file: p}, {{file:p}}, a trigger's source."""
-    found: set[str] = set()
+FILE_PLACEHOLDER = re.compile(r"\{\{file:([^}]+)\}\}")
+
+
+def named_paths(value) -> tuple[set[str], set[str]]:
+    """(files read as text, files read as they are) a declaration names itself:
+    {file: p} and {{file:p}} are texts, a trigger's source is not."""
+    texts: set[str] = set()
+    raw: set[str] = set()
     if isinstance(value, dict):
         for k, v in value.items():
-            if k in ("file", "source") and isinstance(v, str):
-                found.add(v)
+            if k == "file" and isinstance(v, str):
+                texts.add(v)
+            elif k == "source" and isinstance(v, str):
+                raw.add(v)
             else:
-                found |= referenced_paths(v)
+                t, r = named_paths(v)
+                texts |= t
+                raw |= r
     elif isinstance(value, list):
         for v in value:
-            found |= referenced_paths(v)
+            t, r = named_paths(v)
+            texts |= t
+            raw |= r
     elif isinstance(value, str):
-        found |= {m.group(1) for m in re.finditer(r"\{\{file:([^}]+)\}\}", value)}
-    return found
+        texts |= set(FILE_PLACEHOLDER.findall(value))
+    return texts, raw
+
+
+def referenced_paths(value) -> set[str]:
+    """Every repo file a declaration reads: {file: p}, {{file:p}}, a trigger's
+    source, and each file a {{file:p}} inside a file read as text names, at any
+    depth (reconcile.text() expands the placeholders of a {file: p} file)."""
+    texts, raw = named_paths(value)
+    # Read at HEAD only: a file that only the old text included is reached
+    # through a file whose include changed, and that file is in the diff.
+    todo, seen = list(texts), set()
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        try:
+            body = (REPO / rel).read_text()
+        except OSError:
+            # It stays in the set, and the apply stops on it as a bad manifest.
+            continue
+        todo += FILE_PLACEHOLDER.findall(body)
+    return seen | raw
 
 
 def changed_rows(manifest: dict, since: str | None) -> tuple[set[str] | None, bool]:
