@@ -98,12 +98,14 @@ def test_session_maintenance_retires_trash_archives_only():
 
 # What each hook mapping may do. The session mode is what the mapping was
 # authorized under, and the fields are the only payload values its template may
-# splice in.
+# splice in. The account is the Telegram account bound to the mapping's agent
+# (host state: `openclaw agents list --bindings`), which its reply must go out on.
 MAPPING_BOUNDS = {
     "finance-sentry-companion": {
         "agent": "finance",
         "mode": "isolated",
         "fields": {"kind", "eventId"},
+        "account": "finance",
     },
 }
 # The agents the direct /hooks/agent endpoint may target besides the mappings':
@@ -146,6 +148,24 @@ def test_templates_interpolate_identifiers_only():
         for key in ("messageTemplate", "textTemplate", "sessionKey", "to"):
             fields = set(re.findall(r"\{\{\s*([^}\s]+)\s*\}\}", mapping.get(key, "")))
             assert fields <= allowed, f"{key} interpolates {fields}"
+
+
+def test_delivering_mappings_reply_from_their_own_agents_bot():
+    # Ledger's finance-sentry alerts reached the owner from Kit's bot. A mapping
+    # has no account field (OpenClaw 2026.12.14 hooks.mappings), and a recipient
+    # pinned with `to` goes out on Telegram's default account, Kit's, whatever
+    # agent ran the turn. With no `to`, the gateway sends from the account bound
+    # to the mapping's agent, to that account's defaultTo.
+    accounts = PATCH["channels"]["telegram"]["accounts"]
+    delivering = [m for m in HOOKS["mappings"] if m.get("deliver")]
+    assert delivering, "expected the finance-sentry mapping to deliver"
+    for mapping in delivering:
+        assert mapping["channel"] == "telegram", mapping["id"]
+        assert "to" not in mapping, f"{mapping['id']} would reply from the default bot"
+        account = accounts[MAPPING_BOUNDS[mapping["id"]]["account"]]
+        assert ENV_REF.fullmatch(
+            account.get("defaultTo", "")
+        ), f"{mapping['id']}: its agent's account has no ${{VAR}} defaultTo to deliver to"
 
 
 def test_no_chat_id_literal():
