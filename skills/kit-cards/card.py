@@ -491,7 +491,9 @@ def cmd_sent(args) -> int:
     write_json(path, state)
     if args.kind == "brief":
         # A mail the run did not read (Gmail failed) is not a mail seen done.
-        prune = ("deadline:", "next:") + (("mail:",) if state.get("mail_checked") else ())
+        prune = ("deadline:", "next:") + (
+            ("mail:",) if state.get("mail_checked") else ()
+        )
         fresh().commit(
             state["date"],
             shown=state.get("shown") or [],
