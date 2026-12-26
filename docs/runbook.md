@@ -4799,7 +4799,7 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   right after run (`run`, `runs`, `Run exactly:`) that starts with a lowercase name or a path, so a CLI no agent
   is granted (`life-state week` before Kit's grant) is drift too; and where it names a script path bare. A CLI
   no agent is granted that a prompt quotes with no run right before it, or names without quotes, is not seen;
-  for Kit, its line in `scripts/tests/fixtures/kit-cron-commands.txt` still fails CI until a grant covers it.
+  for Kit, a line for it in `scripts/tests/fixtures/kit-cron-commands.txt` fails CI until a grant covers it.
   The finding names the line, the executable and the script, never an argument. The fix is a
   grant in a pull request (for a command the agent should run unasked) or a prompt that no longer runs it; a
   prompt that names a script only to forbid it reads as running it, so word that without the path.
