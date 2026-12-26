@@ -64,7 +64,7 @@ FAKE_SYSTEMCTL = f"""#!/usr/bin/env bash
 FAKE_LOGINCTL = """#!/usr/bin/env bash
 [[ -n "${LOGINCTL_FAIL:-}" ]] && { echo "Failed to connect to bus" >&2; exit 1; }
 case "$1" in
-  list-sessions) awk '{printf "%5s %s denys - 1 user - no -\\n", $1, $2}' "$SESSIONS_FILE" ;;
+  list-sessions) awk '{printf "%5s %s admin - 1 user - no -\\n", $1, $2}' "$SESSIONS_FILE" ;;
   show-session)
     awk -v id="${@: -1}" '$1 == id {print "User=" $2; print "Scope=" ($3 == "-" ? "" : $3); print "State=" $4}' "$SESSIONS_FILE" ;;
 esac
