@@ -20,7 +20,7 @@ The vault's git writer: commits, rebases and pushes it to GitHub, and keeps its
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| vault | `/srv/memory` | md | memory-sync.sh (git) |
+| vault | `/srv/memory` | md | bin/sync.sh (git) |
 
 ### Never touches
 

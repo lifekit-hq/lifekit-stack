@@ -10015,20 +10015,27 @@ provider's backups or rsync to another box.
 
 ### Memory-vault sync
 
-`scripts/sync/memory-sync.sh`, installed as `/usr/local/bin/memory-sync.sh`,
-runs from `memory-sync.timer` as `lifekit` every 15 minutes. Each tick commits
-the vault's changes (`auto: lifekit-vps sync <time>`), fetches, rebases onto
-`origin/main` and pushes `HEAD:main`. It never stashes and never picks a side:
-a rebase conflict aborts the rebase, fails the run and leaves both versions
-where they were. `log.md` files merge by union through the vault's
-`.gitattributes`. The service skips (not fails) while `/srv/memory` has no
-`.git`, so a fresh box does not page before the vault is copied in.
+`memory-sync.timer` runs `memory-sync.service` as `lifekit` every 15 minutes,
+and the service runs the vault's own tick, `/srv/memory/bin/sync.sh`, the same
+script every live clone of the vault runs. The vault owns its behaviour and its
+tests (`bin/selftest.sh`), so the tick changes with a vault merge and the next
+rebase, not with a deploy here. The unit sets what is this box's: the commit
+identity (`Kit (lifekit-vps)`), the host label in the commit message
+(`MEMORY_SYNC_HOST=lifekit-vps`) and `HOME` (`MEMORY_SYNC_HOME=/home/lifekit`).
 
-Once the vault ships `bin/hooks/pre-commit`, each tick also:
+Each tick commits the vault's changes (`auto: lifekit-vps sync <time>`),
+fetches, rebases onto `origin/main` and pushes `HEAD:main`. It never stashes
+and never picks a side: a rebase conflict aborts the rebase, fails the run and
+leaves both versions where they were. `log.md` files merge by union through
+the vault's `.gitattributes`. The service skips (not fails) while
+`/srv/memory` has no `.git`, so a fresh box does not page before the vault is
+copied in. Each tick also:
 
 - re-sets `core.hooksPath=bin/hooks`, so every other commit in that clone
   (agents, `bin/log.sh`, the weekly model pass) goes through the hook;
-- runs `bin/lint.sh --changed`, commits every file it passes and leaves the red
+- stages every change and lints it with `bin/lint.sh --changed` the way the
+  commit hook does, so a page's `updatedAt` is judged on the day of the commit,
+  not the day of the edit. It commits every file that passes and leaves the red
   ones on disk uncommitted, named in `/srv/memory/.lint-failed`. The marker goes
   away on the first tick with no red file. The tick commits with `--no-verify`
   because it has just run the same check on exactly what it stages;
@@ -10036,8 +10043,7 @@ Once the vault ships `bin/hooks/pre-commit`, each tick also:
   then moves the branch with `git checkout`, which keeps them. If the remote
   changed one of those same files the checkout refuses and the run fails.
 
-Until that file exists the tick commits everything, as before the gate. While
-the model pass's lock (`/srv/memory/.model-pass`, see
+While the model pass's lock (`/srv/memory/.model-pass`, see
 [Vault writer (host timers)](#vault-writer-host-timers)) is under an
 hour old, the tick does nothing.
 
@@ -10045,12 +10051,13 @@ hour old, the tick does nothing.
 `memory-sync`, or the deploy's report-only line is red):
 
 ```bash
-cat /srv/memory/.sync-failed       # line 1: time, step=<lock|commit|lint|fetch|rebase|checkout|push>, exit code; then git's last 5 stderr lines
+cat /srv/memory/.sync-failed       # line 1: time, step=<lock|hooks|commit|lint|fetch|rebase|checkout|push>, exit code; then git's last 5 stderr lines
 cat /srv/memory/.lint-failed       # red files left uncommitted, if any
 journalctl -u memory-sync.service -n 50
 ```
 
-- `step=rebase`: a real conflict with the other clone. Resolve it by hand as
+- `step=rebase`: a real conflict with the other clone; the last line of
+  `.sync-failed` names the conflicted pages. Resolve it by hand as
   `lifekit` (`sudo -u lifekit -H bash`, then `cd /srv/memory`):
   `git rebase origin/main`, fix each conflicted file, `git add` it,
   `git rebase --continue`. The next tick pushes. Never `-X theirs`/`-X ours`.
@@ -10064,14 +10071,18 @@ journalctl -u memory-sync.service -n 50
   `sh bin/lint.sh --changed` in the vault to see why.
 - `step=fetch` / `step=push`: network or credentials; git's error is in the
   last lines of `.sync-failed` (credentials redacted) and in the journal.
+- No `.sync-failed` but the unit failed with exit 127: the clone has no
+  `bin/sync.sh` (the journal says so). Bring the clone back to the vault's
+  `main`, which ships it.
 
 The next successful tick removes `.sync-failed`; `sudo systemctl reset-failed
 memory-sync.service` clears the unit state once the cause is gone. A red file
 in `.lint-failed` is not a failure: the rest of the vault keeps syncing.
 
-**Operator step (live install):** the installer writes `/usr/local/bin` and
-`/etc/systemd/system`, so a merge does not install it (the deploy only reports
-drift). Run on the box, as the admin account:
+**Operator step (live install):** the installer writes `/etc/systemd/system`,
+so a merge does not install it (the deploy only reports drift). It also
+removes `/usr/local/bin/memory-sync.sh`, the copy of the tick the service ran
+before it moved into the vault. Run on the box, as the admin account:
 
 ```bash
 sudo bash /srv/lifekit-stack/scripts/sync/install-memory-sync.sh
