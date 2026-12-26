@@ -510,6 +510,10 @@ fi
 
 bash "${REPO_DIR}/scripts/crew-limits/install-crew-limits.sh" --report || warn "crew container limits: the report itself failed (output above)"
 
+# The gateway's compose memory reservation protects nothing until system.slice
+# backs it (issue 899); the drop-in is a root install, so the deploy reports it.
+bash "${REPO_DIR}/scripts/memory-protection/install-memory-protection.sh" --report || warn "service memory protection: the report itself failed (output above)"
+
 # ─── Memory-vault sync: host fact the repo owns, report-only ────────────────
 #
 # scripts/sync/install-memory-sync.sh installs the vault's 15-minute sync

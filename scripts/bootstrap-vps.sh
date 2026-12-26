@@ -232,6 +232,17 @@ bash "$REPO_DIR/scripts/docker-prune-policy.sh"
 say "Installing the crew container limits service"
 bash "$REPO_DIR/scripts/crew-limits/install-crew-limits.sh"
 
+# ─── Service memory protection ────────────────────────────────────────────────
+# A compose memory reservation (the OpenClaw gateway's 3 GiB) is the container's
+# cgroup memory.low, which protects nothing while its parent, system.slice, has
+# none. This drop-in gives system.slice the sum of the reservations, so the
+# kernel reclaims other memory before the gateway's
+# (scripts/memory-protection/install-memory-protection.sh, docs/runbook.md
+# "Gateway memory protection"). deploy.sh runs it with --report.
+
+say "Installing the service memory protection"
+bash "$REPO_DIR/scripts/memory-protection/install-memory-protection.sh"
+
 # ─── memory-vault sync timer ──────────────────────────────────────────────────
 # Every 15 minutes, commits the /srv/memory vault, rebases onto its GitHub
 # remote and pushes (the vault's own bin/sync.sh). Needs the vault clone and
