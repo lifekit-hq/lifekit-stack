@@ -2179,7 +2179,7 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 `summary` is all of the run's text, kept from the head and cut at 2000 characters. The
 reader writes no text but its final reply, a mail section of under 1700 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
-It reads the window's bodies at most 5 ids per `get_gmail_messages_content_batch` call. Claude Code
+It reads bodies, the window's and the sent candidates', at most 5 ids per `get_gmail_messages_content_batch` call. Claude Code
 never shows the model an MCP result over 50,000 characters: it saves it to a file this run cannot open
 and answers `Output too large` (with a 2 KB preview) or, far over, `exceeds maximum allowed tokens`.
 The connector returns a plain-text body whole, so a read of the whole window ran 52,796 to 402,246
