@@ -27,7 +27,7 @@ The owner pressed a button on one of Kit's cards: `brief:` the morning brief, `s
 
 Verbs: `ny` opens the decisions the digest joined to the card (its buttons are `ny:` taps, which the `needs-you` skill handles), `done:<id>` ticks the item (a ticked item never returns), `snooze:<id>` hides
 it until tomorrow, `gym` shows the workout, `plan` shows the day's timed blocks and
-`back` returns to the card. The other cards' buttons open a detail (Shopping list, Journal,
+`earlier` lists what the brief held back because an earlier brief showed it, and `back` returns to the card. The other cards' buttons open a detail (Shopping list, Journal,
 Experiments, Past weeks, a topic's items) or close the card (Skip tonight); their values end in a
 4-character token, and a tap on an older card of the same kind answers "stale" and changes nothing. A command that exits non-zero printed why on stderr: reply
 with that one line.

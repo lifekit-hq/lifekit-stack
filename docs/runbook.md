@@ -2322,7 +2322,7 @@ as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts ont
 agent-card shape (`docs/message-format.md`, "Agent cards"): at most 10 lines, one line per open
 decision, its options as buttons with callback values `ny:<entry>:<letter>` (an entry id over 36
 characters or with odd characters is hashed to `h<12 hex>`, so a value stays within 62 bytes). A decision
-no card has shown (`state/ny-seen.json`) is in full, at most four; the rest are one line,
+the record has not shown, or whose words changed since (`needs-you/shown.json`, "Show each item once"), is in full, at most four; the rest are one line,
 `+ N earlier decisions`, and a `Show all (N)` button opens them (`ny:all`, up to eight lines, `ny:back`).
 A mail reply's line names the sender and subject; its `Text` button (`ny:<entry>:t`) opens the proposed
 words word for word as quote lines, with Send and Skip. The ledger context (`ref:` ids) never reaches
@@ -3373,9 +3373,12 @@ send the card), the `message` tool the send needs, and fixes that replace the ol
   deadline from `state/deadlines.json`; `snooze` hides it until tomorrow. A mail is ticked by its whole Gmail id.
 - **Picks.** `skills/kit-cards/settings.json`, `morning_card`: `plan_blocks` `button|inline|off` (default
   `button`) and `pr_count` `off|on` (default `off`). A change is a pull request and a deploy.
-- **Faults.** A failed source never shows on the card except "mail not checked"; Kit runs `card.py fault`,
-  which writes one line to `secondmate-relay/body.txt`, then `relay.sh note` (the one note a scheduled run
-  may send). The run holds no write tool.
+- **Faults.** A failed source never shows on the card except "mail not checked"; Kit runs `card.py intake`,
+  which prints the `file_intake` arguments (project `fleet`, fingerprint `kit-<card>-<source>`), and calls
+  `file_intake` with them (the dev-problems rule): a tool failure or working note never reaches the owner, and
+  the run holds no other write tool. The brief and the digest rows carry `file_intake` in their tools.
+- **Earlier.** The brief shows an item in full once; a held item sits behind the `Earlier (N)` button
+  ("Show each item once").
 - **Checks.** The daily unrouted check ("Daily unrouted check") files each Kit session of a day whose
   delivered message was over 10 lines or opened with working notes to the Infinitary Inbox.
 
@@ -11446,3 +11449,37 @@ OpenClaw vault search (`memory.search.extraPaths` over the vault mount) is
 already in `compose/openclaw-gateway/platform.patch.json` (#192, see "Vault
 search for every agent"); nothing further was needed for vault decision 0013
 step 1.
+
+### Show each item once
+
+The morning brief and the digest say what changed since their last message (LIS-496, part fresh-list;
+the pattern of ChatGPT Pulse and Claude's daily digests). `skills/needs-you/fresh.py` keeps one record,
+`needs-you/shown.json`, beside the ledger and under the ledger's own lock. Every item has a stable key:
+`deadline:<id>@<due>`, `next:<slug>@<due>`, `mail:<Gmail message id>`, `line:<hash of sender and subject>` and
+`decision:<ledger id>`; each carries its first and last day shown, the count of cards that listed it and a
+fingerprint of its words. The card scripts read it when they build a card and write it when the send is
+confirmed (`card.py sent`), so a card that never went out records nothing.
+
+- An item shows in full once. It shows again when its fingerprint changed (a deadline's words or date, a
+  decision's ask or options; a mail's words never count, since every run rewords them, a new mail has a new
+  id), when its date is within 2 days (overdue ones included), or when the owner asks: the brief's
+  `Earlier (N)` button and the digest's `Show all` list what the card held back.
+- An item a sent card no longer carries is done and leaves the record, so the same deadline a month
+  later is new. A brief whose Gmail read failed (`mail_checked: false`) forgets no mail.
+- An open decision listed on 3 cards and opened 7 days ago is parked: out of the twice-daily card, counted
+  in one line on the first Monday digest, `N decisions waiting over a week`, behind `Show all`. Nothing
+  closes or decides it; it stays in `open.json` until the owner answers.
+- The digest's mail section is filtered the same way, a need-you line by the words before its colon.
+
+Job scratch was tried first. On 2026.12.14 (Dec 26, a throwaway `kit` cron job, `claude-cli`, no delivery,
+`tools: automations`): the `automations` tool was offered, `scratch_get` read revision 0, `scratch_set` with
+`expectedRevision 0` stored `PROOF-ONE`, `openclaw cron scratch <id>` read it back at revision 1, and the next
+run's context carried it. It was not used because scratch is private to one job (the docs: "They do not
+grant access to another job's scratch"), while the brief and the digest show the same decisions in one
+message, and because the cards are built by scripts that make no tool call; the model would have had to
+carry the record by hand. The job was removed afterwards. Two model turns were used.
+
+The deploy installs `fresh.py` with the skill; run `python3 scripts/cron/reconcile.py apply` and
+`scripts/ensure-skills.sh` after merge for the prompts, the `file_intake` tool and the script. Undo: revert
+the pull request and redeploy; `needs-you/shown.json` is then ignored, and deleting it only makes every
+item new once.

@@ -694,6 +694,7 @@ def test_both_needs_you_rows_are_created_on_an_empty_store(tmp_path):
         "process",
         "memory_get",
         "message",
+        "file_intake",
     }
     # the digest reads the reader row this run created
     assert (
@@ -956,5 +957,5 @@ def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prom
     card = reconcile.repo_text("scripts/cron/messages/today-brief/card-block.md")
     assert msg.endswith("NO_REPLY.\n\n" + block + "\n\n" + lens + "\n\n" + card)
     allow = box.jobs()["today-brief"]["payload"]["toolsAllow"]
-    assert sorted(allow) == ["exec", "memory_get", "message", "read"]
+    assert sorted(allow) == ["exec", "file_intake", "memory_get", "message", "read"]
     assert table(box.run("--check"))["today-brief"] == ("ok", "agrees (tb1)")

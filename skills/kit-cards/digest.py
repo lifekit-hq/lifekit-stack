@@ -14,6 +14,7 @@ by its 📥 button, so the owner gets one morning message).
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -39,18 +40,29 @@ def ny_path(core) -> Path:
     return core.state_dir() / "ny-card.json"
 
 
-def seen_path(core) -> Path:
-    return core.state_dir() / "ny-seen.json"
+def ny_dir(core) -> Path:
+    env = os.environ.get("NEEDS_YOU_DIR")
+    return Path(env) if env else core.workspace() / "needs-you"
 
 
 def ledger(core) -> list[dict]:
-    import os
-
-    env = os.environ.get("NEEDS_YOU_DIR")
-    path = (Path(env) if env else core.workspace() / "needs-you") / "open.json"
+    path = ny_dir(core) / "open.json"
     rows = core.read_json(path, [])
     rows = [r for r in rows if isinstance(r, dict) and r.get("id") and r.get("ask")]
     return sorted(rows, key=lambda r: str(r.get("opened") or ""))
+
+
+def live(core, state: dict | None = None) -> list[dict]:
+    """The decisions on the twice-daily card: the ledger less those parked."""
+    gone = set((state or {}).get("parked") or [])
+    return [e for e in ledger(core) if str(e["id"]) not in gone]
+
+
+def decision_row(core, entry: dict) -> dict:
+    return {
+        "key": f"decision:{entry['id']}",
+        "fp": core.fresh().fp(str(entry["ask"]), *options(entry)),
+    }
 
 
 def options(entry: dict) -> list[str]:
@@ -106,11 +118,17 @@ def split_rows(rows: list[list[dict]]) -> list[list[dict]]:
     return [r for r in rows if r]
 
 
-def main_view(core, facts: dict, new_ids: list, back: str | None) -> dict:
-    entries = list(enumerate(ledger(core), 1))
+def main_view(
+    core, facts: dict, new_ids: list, back: str | None, state: dict | None = None
+) -> dict:
+    gone = set((state or {}).get("parked") or [])
+    all_entries = list(enumerate(ledger(core), 1))
+    entries = [(n, e) for n, e in all_entries if str(e["id"]) not in gone]
     shown = [(n, e) for n, e in entries if str(e["id"]) in new_ids]
     earlier = len(entries) - len(shown)
+    waiting = [e for _, e in all_entries if str(e["id"]) in gone]
     date = facts.get("date") or ""
+    monday = (state or {}).get("monday_line") and waiting
     if entries:
         top = f"Needs you ({len(entries)})"
     elif facts.get("checks"):
@@ -124,6 +142,9 @@ def main_view(core, facts: dict, new_ids: list, back: str | None) -> dict:
     if earlier:
         word = "decision" if earlier == 1 else "decisions"
         lines.append(f"+ {earlier} earlier {word}")
+    if monday:
+        k = len(waiting)
+        lines.append(f"{k} {'decision' if k == 1 else 'decisions'} waiting over a week")
     # Room for the extras is what the ten lines leave after the decisions; the
     # mail line, last in line, is the first to go.
     extras = [facts.get("fyi")] + list(facts.get("checks") or [])[:MAX_CHECKS]
@@ -135,8 +156,8 @@ def main_view(core, facts: dict, new_ids: list, back: str | None) -> dict:
         if len(lines) < cardshape.MAX_LINES:
             lines.append(core.short(x, 90))
     rows = entry_rows(core, shown)
-    if earlier:
-        rows.append([core.button(f"Show all ({len(entries)})", "ny:all")])
+    if earlier or monday:
+        rows.append([core.button(f"Show all ({len(all_entries)})", "ny:all")])
     if back:
         rows.append([core.button("Back", back)])
     return core.finish("\n".join(lines), split_rows(rows), ledger_words=True)
@@ -164,7 +185,7 @@ def text_view(core, facts: dict, entry: dict, n: int, back: str) -> dict:
     parts = reply_parts(entry)
     cid = core.callback_id(str(entry["id"]))
     if not parts:
-        return main_view(core, facts, [], None)
+        return main_view(core, facts, [], None, None)
     body = [p.strip() for p in parts["body"].split(" // ") if p.strip()]
     head = [
         f"{n}. Reply to {parts['who']} <{parts['addr']}>",
@@ -198,23 +219,86 @@ def render(core, state: dict, back_to_brief: str | None = None) -> dict:
         for n, e in enumerate(ledger(core), 1):
             if core.callback_id(str(e["id"])) == cid:
                 return text_view(core, facts, e, n, back_main)
-    return main_view(core, facts, state.get("new_ids") or [], back_to_brief)
+    return main_view(core, facts, state.get("new_ids") or [], back_to_brief, state)
 
 
-def mark_seen(core, ids: list, today: str) -> None:
-    seen = core.read_json(seen_path(core), {})
-    open_ids = {str(e["id"]) for e in ledger(core)}
-    seen = {k: d for k, d in seen.items() if k in open_ids}
-    for i in ids:
-        seen.setdefault(str(i), today)
-    core.write_json(seen_path(core), seen)
+def plan(core, today: str) -> dict:
+    """What the next card shows of the ledger and the record: the decisions
+    printed in full (new, or changed since a card showed them; at most MAX_NEW,
+    oldest first), those parked, and whether the Monday line is due."""
+    fresh = core.fresh()
+    rows = ledger(core)
+    parked = fresh.parked(rows, today, ny_dir(core))
+    open_rows = [decision_row(core, e) for e in rows if str(e["id"]) not in parked]
+    shown, _ = fresh.select(open_rows, today, ny_dir(core))
+    return {
+        "new_ids": [r["key"].split(":", 1)[1] for r in shown][:MAX_NEW],
+        "parked": parked,
+        "monday_line": bool(parked) and fresh.monday_due(today, ny_dir(core)),
+    }
 
 
-def new_ids(core) -> list[str]:
-    """The decisions no card has shown yet, oldest first, as many as a card
-    shows in full; the rest of the ledger is counted as earlier."""
-    seen = core.read_json(seen_path(core), {})
-    return [str(e["id"]) for e in ledger(core) if str(e["id"]) not in seen][:MAX_NEW]
+MAIL_HEAD = re.compile(r"^(Mail:|No new mail)")
+
+
+def mail_rows(core, lines: list) -> list[dict]:
+    """The need-you lines of the digest's mail section, each keyed by its sender
+    and subject (the words before the first colon; the summary is reworded each
+    run, so it never counts as a change)."""
+    fresh = core.fresh()
+    out = []
+    for line in lines:
+        if MAIL_HEAD.match(line):
+            continue
+        who = " ".join(str(line).split(": ", 1)[0].split()).lower()
+        out.append({"key": "line:" + fresh.fp(who), "fp": "", "line": line})
+    return out
+
+
+def fresh_mail(core, facts: dict, today: str) -> tuple[dict, dict]:
+    """The facts with the mail lines the owner saw before left out, and what
+    to record once this card is sent."""
+    lines = [str(m) for m in facts.get("mail") or []]
+    if not lines:
+        return facts, {"shown": [], "present": None}
+    rows = mail_rows(core, lines)
+    shown, held = core.fresh().select(rows, today, ny_dir(core))
+    skip = {r["line"] for r in held}
+    kept = [m for m in lines if m not in skip]
+    return {**facts, "mail": kept}, {
+        "shown": [{k: r[k] for k in ("key", "fp")} for r in shown],
+        "present": [r["key"] for r in rows],
+    }
+
+
+def mark_seen(core, ny: dict) -> None:
+    """Record a sent digest: the decisions printed in full, one ask for every
+    decision the card listed, the mail lines shown, and the Monday line."""
+    fresh = core.fresh()
+    today = ny["date"]
+    open_rows = {str(e["id"]): e for e in ledger(core)}
+    parked = set(ny.get("parked") or [])
+    listed_ids = [i for i in open_rows if i not in parked]
+    shown = [
+        decision_row(core, open_rows[i])
+        for i in ny.get("new_ids") or []
+        if i in open_rows
+    ]
+    mail = ny.get("fresh_mail") or {"shown": [], "present": None}
+    present = [f"decision:{i}" for i in open_rows]
+    prune = ("decision:",)
+    if mail["present"] is not None:
+        present += mail["present"]
+        prune += ("line:",)
+    fresh.commit(
+        today,
+        shown=shown + mail["shown"],
+        listed=[f"decision:{i}" for i in listed_ids],
+        present=present,
+        prune=prune,
+        monday=bool(ny.get("monday_line")),
+        directory=ny_dir(core),
+    )
 
 
 def needs_you_script(core) -> Path:

@@ -20,6 +20,10 @@ One script owns every card's shape (cardshape.py) and the morning brief's state:
   card.py fault '<source>' '<error line>' [--label L]
                                            writes the one-line relay note of a failed
                                            source (secondmate-relay/body.txt)
+  card.py intake '<source>' '<error line>' [--card digest] [--label L]
+                                           the file_intake arguments of a failed
+                                           source, which the run files and leaves
+                                           off the card
   card.py check --text '<message>'         the shape faults of any Kit message
   card.py digest --json '<facts>' [--hour H]
                                            the needs-you digest card from the ledger
@@ -42,6 +46,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -69,6 +74,17 @@ class _Core:
 
 
 CORE = _Core()
+
+
+def fresh():
+    """needs-you/fresh.py, the record of what each card showed, loaded by path
+    (the skills are installed side by side, not as a package)."""
+    spec = importlib.util.spec_from_file_location(
+        "kit_fresh", HERE.parent / "needs-you" / "fresh.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def workspace() -> Path:
@@ -268,7 +284,7 @@ def main_lines(
     return out, shown
 
 
-def main_card(items: dict, today: str) -> dict:
+def main_card(items: dict, today: str, earlier: list | None = None) -> dict:
     cfg = settings()
     hide = hidden_keys(today)
     for squeeze in (0, 1, 2, 3):
@@ -299,13 +315,30 @@ def main_card(items: dict, today: str) -> dict:
     waiting = ny_open_in_brief(today)
     if waiting:
         last.append(button(f"📥 Needs you ({waiting})", "brief:ny"))
-    return finish("\n".join(lines), [r for r in (done, tomorrow, last) if r])
+    if earlier:
+        last.append(button(f"Earlier ({len(earlier)})", "brief:earlier"))
+    rows = [done, tomorrow] + [
+        last[i : i + cardshape.MAX_ROW_BUTTONS]
+        for i in range(0, len(last), cardshape.MAX_ROW_BUTTONS)
+    ]
+    return finish("\n".join(lines), [r for r in rows if r])
 
 
 def detail_card(items: dict, view: str) -> dict:
     body = items.get("gym_lines" if view == "gym" else "plan") or []
     lines = [head(items), "Workout" if view == "gym" else "Plan"]
     lines += [f"• {short(x, 80)}" for x in body[: cardshape.MAX_LINES - 2]]
+    return finish("\n".join(lines), [[button("Back", "brief:back")]])
+
+
+def earlier_card(items: dict, earlier: list) -> dict:
+    """What the brief held back because an earlier brief showed it: the owner's
+    own ask for it."""
+    lines = [head(items), f"Earlier ({len(earlier)})"]
+    for e in earlier[: cardshape.MAX_LINES - 2]:
+        due = f" ({pretty_due(e['due'])})" if e.get("due") else ""
+        seen = f", first shown {pretty_due(e['since'])}" if e.get("since") else ""
+        lines.append(f"• {short(e['text'], 60)}{due}{seen}")
     return finish("\n".join(lines), [[button("Back", "brief:back")]])
 
 
@@ -328,7 +361,8 @@ def ny_open_in_brief(today: str) -> int:
     morning digest joined to today's brief message."""
     ny = ny_state()
     if ny and ny.get("host") == "brief" and ny.get("date") == today:
-        return len(digest.ledger(CORE))
+        waiting = len(digest.live(CORE, ny))
+        return waiting or (len(ny.get("parked") or []) if ny.get("monday_line") else 0)
     return 0
 
 
@@ -338,7 +372,60 @@ def render(state: dict) -> dict:
         return digest.render(CORE, ny_state() or {}, back_to_brief="brief:back")
     if state.get("view") in ("gym", "plan"):
         return detail_card(items, state["view"])
-    return main_card(items, today)
+    if state.get("view") == "earlier":
+        return earlier_card(items, state.get("earlier") or [])
+    return main_card(items, today, state.get("earlier"))
+
+
+def do_row(it: dict) -> dict:
+    """The record's row of a Do item: a mail by its Gmail message id (its words
+    are reworded by every run, so only a new mail changes it), a deadline by id
+    and due date, whose words and date are the file's own."""
+    raw = str(it.get("id", ""))
+    if raw.startswith("m-"):
+        return {"key": f"mail:{raw[2:]}", "fp": "", "due": None}
+    return {
+        "key": f"deadline:{raw}@{it.get('due') or ''}",
+        "fp": fresh().fp(str(it.get("text", "")), str(it.get("due") or "")),
+        "due": it.get("due"),
+    }
+
+
+def next_row(it: dict) -> dict:
+    slug = re.sub(r"[^a-z0-9]+", "-", str(it.get("text", "")).lower()).strip("-")
+    return {
+        "key": f"next:{slug}@{it.get('due') or ''}",
+        "fp": fresh().fp(str(it.get("text", "")), str(it.get("due") or "")),
+        "due": it.get("due"),
+    }
+
+
+def keep_fresh(items: dict, today: str) -> tuple[dict, dict]:
+    """The brief's items less those an earlier brief showed in full and nothing
+    changed (fresh.py's rules), and the record to save once the card is sent."""
+    mod = fresh()
+    out = dict(items)
+    held, rows = [], []
+    for field, row_of in (("do", do_row), ("next", next_row)):
+        both = [(it, row_of(it)) for it in items.get(field) or [] if it.get("text")]
+        shown, _ = mod.select([r for _, r in both], today, mod_dir())
+        keys = {r["key"] for r in shown}
+        out[field] = [it for it, r in both if r["key"] in keys]
+        held += [(field, it, r) for it, r in both if r["key"] not in keys]
+        rows += [r for _, r in both]
+    earlier = [
+        {
+            "text": str(it["text"]),
+            "due": it.get("due"),
+            "since": mod.first_seen(r["key"], mod_dir()),
+        }
+        for _, it, r in held
+    ]
+    return out, {"earlier": earlier, "present": [r["key"] for r in rows]}
+
+
+def mod_dir() -> Path:
+    return digest.ny_dir(CORE)
 
 
 def cmd_build(args) -> int:
@@ -352,17 +439,32 @@ def cmd_build(args) -> int:
         print(json.dumps(card, ensure_ascii=False))
         return 0
     today = today_str(args.today)
+    items, saved = keep_fresh(items, today)
     state = {
         "date": today,
         "items": items,
         "view": "main",
         "chat_id": None,
         "message_id": None,
+        "earlier": saved["earlier"],
+        "present": saved["present"],
+        "mail_checked": items.get("mail_checked") is not False,
     }
     card = render(state)
+    state["shown"] = shown_rows(state, today)
     write_json(card_path(), state)
     print(json.dumps(card, ensure_ascii=False))
     return 0
+
+
+def shown_rows(state: dict, today: str) -> list[dict]:
+    """The record's rows of what the card prints: the Do lines past the cap are
+    not shown, so they stay new for the next brief."""
+    items = state["items"]
+    hide = hidden_keys(today)
+    do = do_items(items, hide)
+    nxt = [n for n in items.get("next") or [] if n.get("text")][:MAX_NEXT]
+    return [do_row(i) for i in do] + [next_row(n) for n in nxt]
 
 
 def cmd_sent(args) -> int:
@@ -373,7 +475,7 @@ def cmd_sent(args) -> int:
             return 1
         ny["chat_id"], ny["message_id"] = args.chat_id, args.message_id
         write_json(digest.ny_path(CORE), ny)
-        digest.mark_seen(CORE, ny.get("new_ids") or [], ny["date"])
+        digest.mark_seen(CORE, ny)
         print("saved")
         return 0
     path = (
@@ -387,6 +489,16 @@ def cmd_sent(args) -> int:
         return 1
     state["chat_id"], state["message_id"] = args.chat_id, args.message_id
     write_json(path, state)
+    if args.kind == "brief":
+        # A mail the run did not read (Gmail failed) is not a mail seen done.
+        prune = ("deadline:", "next:") + (("mail:",) if state.get("mail_checked") else ())
+        fresh().commit(
+            state["date"],
+            shown=state.get("shown") or [],
+            present=state.get("present") or [],
+            prune=prune,
+            directory=mod_dir(),
+        )
     print("saved")
     return 0
 
@@ -463,7 +575,7 @@ def ny_edit(ny: dict, answer: str, **extra) -> dict:
         if not brief:
             print("no brief card is saved", file=sys.stderr)
             raise SystemExit(1)
-        brief["view"] = "ny" if digest.ledger(CORE) else "main"
+        brief["view"] = "ny" if digest.live(CORE, ny) else "main"
         write_json(card_path(), brief)
         return edit_args(ny, render(brief), answer, **extra)
     return edit_args(ny, digest.render(CORE, ny), answer, **extra)
@@ -563,13 +675,15 @@ def cmd_digest(args) -> int:
     facts = json.loads(args.json)
     today = today_str(args.today)
     hour = dublin_hour() if args.hour is None else args.hour
+    facts, mail = digest.fresh_mail(CORE, facts, today)
     ny = {
         "date": today,
         "host": "digest",
         "chat_id": None,
         "message_id": None,
         "facts": facts,
-        "new_ids": digest.new_ids(CORE),
+        "fresh_mail": mail,
+        **digest.plan(CORE, today),
         "view": "main",
     }
     brief = read_json(card_path(), None)
@@ -578,14 +692,14 @@ def cmd_digest(args) -> int:
     )
     if joins:
         # One morning message: with nothing to decide the brief stays as sent.
-        if not digest.ledger(CORE):
+        if not digest.live(CORE, ny) and not ny["monday_line"]:
             print(json.dumps({"send": False}))
             return 0
         ny.update(
             host="brief", chat_id=brief["chat_id"], message_id=brief["message_id"]
         )
         write_json(digest.ny_path(CORE), ny)
-        digest.mark_seen(CORE, ny["new_ids"], today)
+        digest.mark_seen(CORE, ny)
         brief["view"] = "main"
         write_json(card_path(), brief)
         print(
@@ -654,6 +768,11 @@ def cmd_tap(args) -> int:
         ny["view"] = "main"
         write_json(digest.ny_path(CORE), ny)
         state["view"] = "ny"
+    elif verb == "earlier" and len(parts) == 2:
+        if not state.get("earlier"):
+            print(json.dumps({"unchanged": True, "answer": "Nothing is held back."}))
+            return 0
+        state["view"] = "earlier"
     elif verb == "back":
         state["view"] = "main"
     else:
@@ -693,6 +812,26 @@ def cmd_fault(args) -> int:
     return 0
 
 
+def cmd_intake(args) -> int:
+    """The file_intake call of a failed source (the dev-problems rule): the run
+    files it and leaves the line out, so a tool failure never reaches the owner."""
+    name = "Needs-you digest" if args.card == "digest" else args.label
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{name} {args.source}".lower()).strip("-")
+    error = " ".join(args.error.split())[:300]
+    print(
+        json.dumps(
+            {
+                "project": "fleet",
+                "title": f"{name}: {args.source} failed",
+                "body": f"{name} run, {args.source}: {error}",
+                "fingerprint": f"kit-{slug}",
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
 def cmd_check(args) -> int:
     faults = cardshape.card_faults(args.text)
     for f in faults:
@@ -727,6 +866,11 @@ def main(argv=None) -> int:
     g.add_argument("--hour", type=int)
     sub.add_parser("redraw")
     f.add_argument("--label", default="Today brief")
+    i = sub.add_parser("intake")
+    i.add_argument("--card", choices=["brief", "digest"], default="brief")
+    i.add_argument("--label", default="Today brief")
+    i.add_argument("source")
+    i.add_argument("error")
     c = sub.add_parser("check")
     c.add_argument("--text", required=True)
     args = p.parse_args(argv)
@@ -738,6 +882,7 @@ def main(argv=None) -> int:
         "sent": cmd_sent,
         "tap": cmd_tap,
         "fault": cmd_fault,
+        "intake": cmd_intake,
         "check": cmd_check,
         "digest": cmd_digest,
         "redraw": cmd_redraw,

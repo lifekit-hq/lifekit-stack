@@ -13,8 +13,8 @@ write; empty means the agent writes with its own tools.
 | Store | Path | Format |
 | --- | --- | --- |
 | vault | `/srv/memory` | md |
-| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json, jsonl |
-| kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts,brief-card,brief-ticked,ny-card,ny-seen,card-sunday,card-checkin,card-journal,card-aibrief}.json` | json |
+| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl,shown.json}` | json, jsonl |
+| kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts,brief-card,brief-ticked,ny-card,card-sunday,card-checkin,card-journal,card-aibrief}.json` | json |
 | kit-routines | `kit/workspace/routines/meals.json` | json |
 | nutrition | `/var/lib/lifekit/state/nutrition-claw` | json, txt |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day |
@@ -27,8 +27,8 @@ write; empty means the agent writes with its own tools.
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
 | vault | `/srv/memory/agents/kit/memory` | md | session-memory (the gateway, on /new and /reset) |
-| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json, jsonl | skills/needs-you/needs_you.py |
-| kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts,brief-card,brief-ticked,ny-card,ny-seen,card-sunday,card-checkin,card-journal,card-aibrief}.json` | json | skills/kit-cards/card.py |
+| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl,shown.json}` | json, jsonl | skills/needs-you/needs_you.py, skills/needs-you/fresh.py |
+| kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts,brief-card,brief-ticked,ny-card,card-sunday,card-checkin,card-journal,card-aibrief}.json` | json | skills/kit-cards/card.py |
 | kit-routines | `kit/workspace/routines/meals.json` | json | |
 | life-state | `/var/lib/lifekit/state/life-state` | json per day | life-state |
 | intake | `/var/lib/lifekit/intake` | md | skills/video-eval/video.py |

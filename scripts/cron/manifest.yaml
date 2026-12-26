@@ -289,7 +289,7 @@ jobs:
     turn:
       message: {file: scripts/cron/messages/needs-you-digest.md}
       model: "{{cron_model}}"
-      tools: [read, exec, process, memory_get, message]
+      tools: [read, exec, process, memory_get, message, file_intake]
       timeout_seconds: 300
     delivery: {channel: telegram, account: default, to: owner}
     trigger: none
@@ -408,7 +408,7 @@ jobs:
         - start: <<CARD
           end: CARD>>
           text: {file: scripts/cron/messages/today-brief/card-block.md}
-      tools_include: [exec, memory_get, message]
+      tools_include: [exec, memory_get, message, file_intake]
       message_patch:
         require:
           - &google "{{file:scripts/cron/messages/today-brief/google-rule.md}}"

@@ -97,7 +97,9 @@ Telegram chat, built by `kit-cards/card.py digest` from the ledger
 `needs-you-mail-reader` run wrote; it never reads mail itself and posts no
 working notes. One line per open decision, its options as buttons; a decision
 no card has shown is printed in full, the others are counted behind a Show all
-button, and a mail reply's proposed words sit word for word on the Text view. At
+button, and a mail reply's proposed words sit word for word on the Text view. A decision the card showed before is counted, not repeated, unless its words changed; one asked on
+3 cards and open a week is parked in one Monday line, `N decisions waiting over a week`, which you
+never decide for the owner (`fresh.py`, runbook "Show each item once"). At
 09:00 the decisions join the morning brief's message behind its "Needs you"
 button; the 17:00 digest is its own message. It says "Nothing needs you today."
 when nothing is open and sends nothing at 09:00 then. The run opens only
