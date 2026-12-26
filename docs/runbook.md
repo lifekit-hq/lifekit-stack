@@ -4866,7 +4866,8 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   the repo owns.
 - `reconcile.py apply --since <commit>` converges only the rows a change since that commit altered: a
   declaration that differs from the one at that commit, a new row, a file the row reads (`{file: ...}`,
-  `{{file:...}}`, a trigger's `source`), and, when `scripts/lib/cron-model.sh` or `platform.patch.json` changed,
+  `{{file:...}}`, a trigger's `source`, and a file that a `{{file:...}}` inside a file it reads pulls in, such
+  as `scripts/finance-pulse.md` in Ledger's pulse message), and, when `scripts/lib/cron-model.sh` or `platform.patch.json` changed,
   the rows that use `{{cron_model}}` and the `cron_model_agents` repin. The OpenClaw deploy runs it with
   `refs/lifekit/last-deployed` as the commit, before the check, on every deploy gate or not, so a merged routine
   change is live when the deploy is green. A row the merge did not touch is left as it is, so a hand edit to it

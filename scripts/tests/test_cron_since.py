@@ -40,6 +40,13 @@ jobs:
     session: isolated
     turn: {message: Brief the owner.}
     delivery: none
+  - name: ledger-pulse
+    agent: finance
+    enabled: true
+    schedule: {every: 30m}
+    session: isolated
+    turn: {message: {file: scripts/cron/messages/ledger-pulse.md}}
+    delivery: none
 """
 
 
@@ -66,6 +73,12 @@ def since_box(tmp_path):
     (repo / "scripts/cron/messages").mkdir(parents=True)
     (repo / "scripts/cron/manifest.yaml").write_text(SINCE_MANIFEST)
     (repo / "scripts/cron/messages/lens.md").write_text("Follow the lens page.\n")
+    (repo / "scripts/cron/messages/ledger-pulse.md").write_text(
+        "Periodic check-in for the finance agent.\n\n{{file:scripts/finance-pulse.md}}\n"
+    )
+    (repo / "scripts/finance-pulse.md").write_text(
+        "1. Budget: compare this month's spend with the plan.\n"
+    )
     shutil.copytree(REPO / "scripts/lib", repo / "scripts/lib")
     git(repo, "init", "-q")
     git(repo, "add", "-A")
@@ -97,6 +110,28 @@ def test_apply_since_edits_only_the_rows_a_merge_changed(since_box):
     edited = {w[5] for w in box.writes() if w[4] == "edit"}
     jobs = box.jobs()
     assert edited == {jobs["lens"]["id"], jobs["pulse"]["id"]}
+
+
+def test_apply_since_edits_a_row_when_only_a_file_its_message_file_includes_changed(
+    since_box,
+):
+    # Source: the bug where a merge that changed only the finance checklist, which
+    # ledger-pulse's message file pulls in with {{file:...}}, applied no row.
+    box, repo = since_box
+    base = git(repo, "rev-parse", "HEAD")
+    (repo / "scripts/finance-pulse.md").write_text(
+        "1. Budget: compare this month's spend with the plan, at 09:22.\n"
+    )
+    git(repo, "commit", "-q", "-am", "merge")
+
+    r = box.run("apply", "--since", base)
+
+    assert "rows changed since" in r.stdout and ": ledger-pulse\n" in r.stdout
+    edited = {w[5] for w in box.writes() if w[4] == "edit"}
+    pulse = box.jobs()["ledger-pulse"]
+    assert edited == {pulse["id"]}
+    assert "with the plan, at 09:22." in pulse["payload"]["message"]
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_apply_since_leaves_a_hand_edited_row_the_merge_did_not_touch(since_box):
