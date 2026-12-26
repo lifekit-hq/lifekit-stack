@@ -174,12 +174,9 @@ def save_state(state: dict) -> None:
 
 
 class Mcp:
-    def __init__(
-        self, url: str = MCP_URL, timeout: int = 120, budget: float | None = None
-    ):
-        """`timeout` bounds each request; `budget`, seconds, all of them together."""
+    def __init__(self, url: str = MCP_URL, timeout: int = 120, budget: float = 0):
         self.url, self.sid, self.n, self.timeout = url, None, 0, timeout
-        self.deadline = None if budget is None else time.monotonic() + budget
+        self.end = time.monotonic() + (budget or float("inf"))  # 0: no total budget
         self._rpc(
             "initialize",
             {
@@ -200,8 +197,9 @@ class Mcp:
         data, url = json.dumps(body).encode(), self.url
         for hop in range(2):  # urllib will not replay a POST: follow one 307/308 here
             req = urllib.request.Request(url, data, headers)
+            left = min(self.timeout, self.end - time.monotonic())
             try:
-                with urllib.request.urlopen(req, timeout=self._left()) as resp:  # noqa: S310 - fixed internal URL
+                with urllib.request.urlopen(req, timeout=max(left, 0.01)) as resp:  # noqa: S310 - fixed internal URL
                     self.sid = resp.headers.get("Mcp-Session-Id") or self.sid
                     raw = resp.read().decode()
                 break
@@ -220,14 +218,6 @@ class Mcp:
             if msg.get("id") == body["id"]:
                 return msg
         raise RuntimeError("no JSON-RPC reply")
-
-    def _left(self) -> float:
-        if self.deadline is None:
-            return self.timeout
-        left = self.deadline - time.monotonic()
-        if left <= 0:
-            raise TimeoutError("timed out")
-        return min(self.timeout, left)
 
     def _rpc(self, method: str, params: dict) -> dict:
         self.n += 1
@@ -959,10 +949,7 @@ def list_open() -> list[dict]:
 # --- gates: does a scheduled tick need a model turn at all? -------------------------------
 
 
-# Seconds a gate's mail search gets in all, of the trigger's 30 s: the gateway's
-# own preparation can take 20 s of them before the gate starts (docs/runbook.md,
-# "Which limit a cron timeout hit"). Past it the gate wakes the job.
-GATE_BUDGET = 8
+GATE_BUDGET = 8  # seconds for all of a gate's MCP requests: a trigger has 30 s
 
 
 def check() -> int:
@@ -986,13 +973,10 @@ def check() -> int:
         print("DOOR wake\na report copy is pending")
         return 0
     try:
-        ids = parse_search(
-            Mcp(budget=GATE_BUDGET).call(
-                "search_gmail_messages",
-                query=SEARCH_QUERY.format(days=3),
-                page_size=25,
-            )
+        found = Mcp(budget=GATE_BUDGET).call(
+            "search_gmail_messages", query=SEARCH_QUERY.format(days=3), page_size=25
         )
+        ids = parse_search(found)
     except Exception as exc:  # noqa: BLE001 - the scan reports it as it always did
         print(f"DOOR wake\nmail check failed: {short_reason(exc)}")
         return 0
