@@ -233,11 +233,11 @@ bash "$REPO_DIR/scripts/crew-limits/install-crew-limits.sh"
 
 # ─── memory-vault sync timer ──────────────────────────────────────────────────
 # Every 15 minutes, commits the /srv/memory vault, rebases onto its GitHub
-# remote and pushes (scripts/sync/memory-sync.sh). Needs the vault clone and
+# remote and pushes (the vault's own bin/sync.sh). Needs the vault clone and
 # lifekit's push credentials in place; a tick that cannot sync leaves
 # /srv/memory/.sync-failed (docs/runbook.md "Memory-vault sync").
 
-say "Installing memory-vault sync script + systemd units"
+say "Installing memory-vault sync systemd units"
 bash "$REPO_DIR/scripts/sync/install-memory-sync.sh"
 
 # ─── lifekit Claude Code home ─────────────────────────────────────────────────

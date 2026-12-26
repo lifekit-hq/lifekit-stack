@@ -9,7 +9,14 @@ ConditionPathExists=/srv/memory/.git
 Type=oneshot
 User=lifekit
 Group=lifekit
-ExecStart=/usr/local/bin/memory-sync.sh
+# The tick is the vault's own bin/sync.sh, the one every live clone runs, so no
+# copy of it drifts. The script takes the commit identity and host label from
+# here. A clone without bin/sync.sh fails the unit rather than skipping, so the
+# unit gauge sees a broken sync.
+Environment="GIT_AUTHOR_NAME=Kit (lifekit-vps)" GIT_AUTHOR_EMAIL=lifekit-vps@dsdevq.life
+Environment="GIT_COMMITTER_NAME=Kit (lifekit-vps)" GIT_COMMITTER_EMAIL=lifekit-vps@dsdevq.life
+Environment=MEMORY_SYNC_HOST=lifekit-vps MEMORY_SYNC_HOME=/home/lifekit
+ExecStart=/bin/bash /srv/memory/bin/sync.sh
 
 [Install]
 WantedBy=multi-user.target
