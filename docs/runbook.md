@@ -1042,9 +1042,11 @@ no model turn (the token-cost audit, `docs/token-cost-audit.md`: about 0.44 USD 
 exec"); that read-only check calls two finance-sentry MCP tools, plus the payday line's two below,
 (`get_pending_companion_events` with held events included, `get_sync_health`) with the gateway's
 `FINANCE_SENTRY_MCP_TOKEN`, and acknowledges or records nothing. It wakes the agent when the run starts at
-or before 09:22 Europe/Dublin (the checklist's coverage-memo step, and the Sunday weekly digest), when any
+or before 09:22 Europe/Dublin (the morning slot), when any
 companion event is pending, or when an account provider's last good sync is over 24h old; otherwise the
-row fires nothing and leaves no run history. The two reads share one MCP session and run at once, and the
+row fires nothing and leaves no run history. The morning slot's wake reasons name it: `coverage memos:` on every
+morning run and `weekly digest:` on Sunday's too. The checklist's coverage-memo step (7) and weekly positioning
+digest (6) run only on those words, so the model never reads the clock to decide them. The two reads share one MCP session and run at once, and the
 check waits for them 6 s in all (`READ_BUDGET`): a read still unanswered then wakes the agent with the reason
 `finance-sentry did not answer within 6 s: <tools>` beside any reason it did read, and the agent reads
 finance-sentry itself. A fault (finance-sentry down, token refused) throws, so the row shows the error and
@@ -1152,8 +1154,8 @@ alert's default dedupe (an open alert on the same thesis suppresses a new one, t
 a 24 h silence window) gives one alert and one event per break, which step 1 relays
 once it is held for the digest or older than 6 h, so a break is never dropped), live
 state such as allocation drift is context for a message that is going out anyway,
-and a periodic digest is a fixed slot the run reads from its clock (the Sunday
-09:20 run, `session_status` for the time). `scripts/tests/test_cron_payloads_stateless.py`
+and a periodic digest is a fixed slot its gate names in the wake reason (the Sunday
+09:20 run's `weekly digest:`, "The ledger-pulse gate"). `scripts/tests/test_cron_payloads_stateless.py`
 fails on memory-of-delivery phrasing in any declared cron payload
 (`scripts/finance-pulse.md`, the `ensure-*.sh` payloads, the runbook's `--message`
 examples). The test gate sees phrasing only; the rule is the review question
@@ -1162,9 +1164,9 @@ compare, not a branch for the model to take: the model reads the clock unreliabl
 reader's 08:45 run took its evening window on 15 of 47 runs, "The mail reader's inbox query"),
 so a choice that hangs on the run's time of day is made in code, by the row's trigger script,
 which appends the result to the prompt. `scripts/tests/test_cron_clock_branch.py` fails on a
-condition on a clock time (before, after, until or past a time of day) in any declared payload;
-the finance pulse's two steps that run only at or before 09:22 are the ones still left to the
-model, and the test holds their count until they move into its gate.
+condition on a clock time (before, after, until or past a time of day) in any declared payload,
+and none is left to the model: the finance pulse's Sunday digest and coverage-memo steps take
+their slot from the ledger-pulse gate's wake reason ("The ledger-pulse gate").
 
 **A timed-out run that already sent is retried (not fixed here).** The scheduler
 re-runs a recurring job after an execution error (30 s, 1 m, 5 m backoff) as a new
@@ -1177,8 +1179,8 @@ forbids. With the repeating steps gone a retry finds less to send, but it can st
 resend: after a timed-out run that already sent, events still pending because the
 run was cut off between the send and the acknowledgement (the verdict is recorded
 before the acknowledge on purpose), and the Sunday digest or the step 7 coverage read when the first run fails
-fast near 09:20, since the first retry starts 30 s after a failure, before the
-09:22 cutoff of steps 6 and 7. No guarantee covers these until the OpenClaw change below.
+fast near 09:20, since the first retry starts 30 s after a failure, before the gate's
+09:22 cutoff, so the retry's gate names the same slots. No guarantee covers these until the OpenClaw change below.
 Closing the gap properly takes an OpenClaw change: retry only when no outbound
 message settled in the failed run.
 
@@ -9856,8 +9858,9 @@ promotion is the owner's, filed as a proposal through P2. A thesis revision that
 comes from a coverage memo or news (step 7) is proposed through P2 the same way; Ledger
 does not ask the owner in a chat message to confirm either. Only candidates and the
 watchlist are Ledger's own writes, with no confirm step. Step 7 reads
-`list_coverage` and new memos once a day, on the first run (the 09:20 slot, same
-gate as the Sunday digest), and stays silent when nothing changed.
+`list_coverage` and new memos once a day, on the first run (the 09:20 run, whose gate
+wake reason holds `coverage memos:`, as the Sunday one holds `weekly digest:` for the
+digest), and stays silent when nothing changed.
 
 Every deploy runs `install` and then `check` as `lifekit` (no sudo; a step near
 the end of `scripts/deploy-openclaw.sh`), so a merged `PIN` bump reaches the live persona

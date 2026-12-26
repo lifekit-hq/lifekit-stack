@@ -23,8 +23,7 @@ from test_cron_payloads_stateless import declared_payloads
 CLOCK_BRANCH = re.compile(
     r"\b(?:before|after|until|past)\s+(?:\d{1,2}:\d{2}|\d{1,2}\s*[ap]m\b)", re.I
 )
-# The finance pulse's steps 6 and 7 run only "at or before 09:22", read from session_status.
-BRANCHES_LEFT = {"scripts/finance-pulse.md": 2}
+BRANCHES_LEFT: dict[str, int] = {}
 
 
 def branches(text: str) -> list[str]:

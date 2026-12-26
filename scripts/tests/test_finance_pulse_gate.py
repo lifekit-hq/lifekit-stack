@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ import pytest
 from fakeserver import serve, stop
 
 GATE = Path(__file__).resolve().parents[2] / "scripts/finance-pulse-gate"
+CHECKLIST = Path(__file__).resolve().parents[2] / "scripts/finance-pulse.md"
 TOKEN = "t0k3n"
 # 15:20 Europe/Dublin in November (UTC+0) - one of the two non-morning pulse runs.
 AFTERNOON = "2026-11-17T15:20:00Z"
@@ -165,8 +167,38 @@ def test_morning_slot_wakes_without_asking_finance_sentry(mcp):
         code, out = check(mcp, now=now)
         assert code == 0 and out.startswith("PULSE wake")
     assert FakeMcp.calls == []
-    # 09:23 is past the checklist's 09:22 cutoff.
+    # 09:23 is past the gate's 09:22 cutoff.
     assert check(mcp, now="2026-11-17T09:23:00Z") == (0, "PULSE idle")
+
+
+# Intent (the clock-branch rule, docs/runbook.md "The payload is stateless"): the
+# checklist's weekly digest (step 6) and coverage-memo step (7) run on a slot the
+# gate names in its wake reason, never on the model's reading of the clock. The
+# words each step waits for are read from the checklist, so a rename on either
+# side fails here.
+def slot_words() -> dict[str, str]:
+    found = re.findall(
+        r"^(\d)\. Only when the gate wake reason holds '([^']+)'",
+        CHECKLIST.read_text(),
+        re.M,
+    )
+    return {"digest": dict(found)["6"], "coverage": dict(found)["7"]}
+
+
+def named_slots(out: str) -> set[str]:
+    head, *reasons = out.splitlines()
+    assert head == "PULSE wake", out
+    words = slot_words()
+    return {s for s, w in words.items() for r in reasons if r.startswith(w)}
+
+
+def test_the_wake_reason_names_the_slot_steps_6_and_7_run_on(mcp):
+    FakeMcp.events = [{"id": "e1", "kind": "NewsCluster"}]
+    assert named_slots(check(mcp, now=SUNDAY_MORNING)[1]) == {"digest", "coverage"}
+    assert named_slots(check(mcp, now=MORNING)[1]) == {"coverage"}
+    # Sunday's 15:20 and 21:20 runs wake on the pending event alone.
+    for later in ("2026-11-22T15:20:00Z", "2026-11-22T21:20:00Z"):
+        assert named_slots(check(mcp, now=later)[1]) == set()
 
 
 def test_morning_cutoff_follows_dublin_summer_time(mcp):
