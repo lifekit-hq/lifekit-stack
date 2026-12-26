@@ -436,4 +436,7 @@ def test_the_needs_you_skill_tells_kit_what_to_do_with_an_undrawable_card():
     # card.py tap prints {"redrawn": false, answer, act} when the card cannot be
     # redrawn; the skill must not read it as an edit with no target.
     skill = " ".join((REPO / "skills/needs-you/SKILL.md").read_text().split())
-    assert '`"redrawn": false`: the entry is closed but the card could not be redrawn, so make no edit' in skill
+    assert (
+        '`"redrawn": false`: the entry is closed but the card could not be redrawn, so make no edit'
+        in skill
+    )
