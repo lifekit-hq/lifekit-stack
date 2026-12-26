@@ -66,7 +66,7 @@ skills:
     files:
       SKILL.md: "0644"
       needs_you.py: "0755"
-      fresh.py: "0755"
+      fresh.py: "0644"
     probe:
       - why: kit's needs-you ledger reads back (needs_you.py list)
         run: [python3, "{skill}/needs_you.py", list]
