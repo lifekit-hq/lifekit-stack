@@ -128,10 +128,11 @@ agents:
         argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/video-eval/video\.py( .+)?$'
       # The relay sends a file's bytes to the Infinitary Inbox, so only the two
       # files its skill writes in Kit's workspace, never a path Kit is handed.
+      # steps is the monthly review's read of the fleet's closed steps.
       - pattern: sh
         argPattern: >-
           ^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/relay\.sh
-          (note secondmate-relay/body\.txt|hold secondmate-relay/held\.txt( .+)?|receipts( [A-Za-z0-9._:-]+)?)$
+          (note secondmate-relay/body\.txt|hold secondmate-relay/held\.txt( .+)?|receipts( [A-Za-z0-9._:-]+)?|steps( [0-9]{4}-[0-9]{2})?)$
       # Routine reads in chat. A web address only: summarize of a local path would send a file to a provider.
       # The host needs a lowercase name ending in letters (a name in capitals
       # asks), so an IP literal in any notation, a single-label name (container,

@@ -517,6 +517,7 @@ def test_no_kit_cron_prompt_needs_a_heredoc_or_redirect_the_allowlist_cannot_rea
         "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh note ../../openclaw.json",
         "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh hold ../held.txt --origin x",
         "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh receipts; rm x",
+        "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh steps ../body.txt",
         "sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/other.sh receipts",
     ],
 )

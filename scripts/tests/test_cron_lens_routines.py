@@ -137,7 +137,8 @@ def test_apply_creates_the_first_sunday_monthly_review_worded_by_the_lens_page(
     assert f"{LENS_PAGE} with memory_get" in message
     assert '"Monthly review" section' in message
     # The check holds the row's commands to Kit's exec grants and its vault
-    # reads to memory_get: lens.py and wger.py run unasked in a cron run.
+    # reads to memory_get: lens.py, wger.py and relay.sh steps run unasked in a
+    # cron run.
     box.calls.unlink()
     r = box.run("--check")
     assert r.returncode == 0, r.stdout + r.stderr
