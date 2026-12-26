@@ -18,3 +18,4 @@ node /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/needs-you
 openclaw cron runs 64e7272e-b6d3-482f-a9de-00fe796cfbb9 --limit 1 --sort desc --json
 gh search prs --owner lifekit-hq --state open --json repository,number,title,isDraft,author
 grep "kcal target|protein target" /home/node/memory/domains/health.md
+life-state week
