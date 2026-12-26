@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """A fake `docker` for scripts/cron/reconcile.py: one gateway whose cron store is
 a JSON file. It answers `ps` and `exec <gw> openclaw cron list|add|edit|enable|
-disable|rm` the way the OpenClaw CLI stores the flags reconcile.py sends.
+disable|rm` the way the OpenClaw CLI stores the flags reconcile.py sends, and
+`cron scratch <id> --json` the way OpenClaw 2026.12.14 prints it. Scratch lives
+in the store's "scratch" map by job id, which `cron list` leaves out as the real
+one does; the fake refuses scratch writes, which reconcile.py never makes.
 
 Environment: FAKE_STORE (the {"jobs": [...]} file), FAKE_CALLS (each argv is
 appended as a JSON line), FAKE_STATE (the host dir behind /home/node/.openclaw,
 for --trigger-script), FAKE_NO_GATEWAY=1 (ps lists nothing), FAKE_LIST_FAILS=1
-(cron list exits 1).
+(cron list exits 1), FAKE_SCRATCH_FAILS=1 (cron scratch exits 1).
 """
 
 import json
@@ -156,7 +159,7 @@ def main(argv: list[str]) -> int:
             print("gateway unreachable", file=sys.stderr)
             return 1
         print("[plugins] a log line before the JSON")
-        print(json.dumps(store))
+        print(json.dumps({k: v for k, v in store.items() if k != "scratch"}))
         return 0
     if verb == "add":
         job = {"enabled": True, "sessionTarget": "isolated"}
@@ -171,6 +174,24 @@ def main(argv: list[str]) -> int:
     job = next((j for j in jobs if j["id"] == rest[0]), None)
     if job is None:
         sys.exit(f"fake openclaw: no job {rest[0]}")
+    if verb == "scratch":
+        if rest[1:] != ["--json"]:
+            sys.exit(f"fake openclaw: scratch {rest[1:]} is not a read")
+        if os.environ.get("FAKE_SCRATCH_FAILS"):
+            print("gateway unreachable", file=sys.stderr)
+            return 1
+        held = (store.get("scratch") or {}).get(job["id"])
+        print("[plugins] a log line before the JSON")
+        print(
+            json.dumps(
+                {
+                    "scratch": held,
+                    "currentRevision": held["revision"] if held else 0,
+                    "maxBytes": 262144,
+                }
+            )
+        )
+        return 0
     if verb == "edit":
         apply_flags(job, rest[1:])
     elif verb in ("enable", "disable"):

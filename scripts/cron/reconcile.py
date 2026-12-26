@@ -11,14 +11,14 @@
 detail) and a summary line. Exit codes: 0 every row agrees; 1 drift (a row is
 missing or differs, or a rule fails); 2 bad usage or a bad manifest; 3 the
 check could not run (no gateway, an unreadable cron list, no owner chat id).
-deploy-openclaw.sh runs --check (through scripts/check-cron-declarations.sh) and fails
-on any non-zero exit. apply is an operator step (docs/runbook.md, "Cron
-declarations check"), never run by the deploy.
+deploy-openclaw.sh runs apply --since and then --check, and fails on any non-zero
+exit; plain apply is an operator step (docs/runbook.md, "Cron declarations check").
 
 The live rows are read with `openclaw cron list --all --json` inside the gateway
-container that scripts/lib/openclaw-gateway.sh picks; apply changes them only
-through `openclaw cron add|edit|enable|disable|rm`. The owner chat id
-(LIFEKIT_TELEGRAM_CHAT in ENV_FILE) and session keys are never printed.
+container that scripts/lib/openclaw-gateway.sh picks, and their scratch as
+scratch.py reads it; apply changes rows only through `openclaw cron
+add|edit|enable|disable|rm`. The owner chat id (LIFEKIT_TELEGRAM_CHAT in
+ENV_FILE), session keys and scratch text are never printed.
 
 Environment: ENV_FILE (default OpenClaw's, /srv/lifekit-secrets/env/openclaw.env),
 OPENCLAW_CONFIG_DIR (the gateway state dir on the host, default
@@ -39,6 +39,7 @@ from pathlib import Path
 import yaml
 from changed_rows import changed_rows
 from prompt_rules import prompt_findings
+from scratch import Unreadable, pick_json, read_scratch, scratch_drift
 from trigger_tools import trigger_exec_refusal, trigger_tool_gaps
 
 REPO = Path(os.environ.get("CRON_REPO") or Path(__file__).resolve().parents[2])
@@ -223,21 +224,6 @@ def openclaw(gw: str, *args: str) -> subprocess.CompletedProcess:
     )
 
 
-def pick_json(out: str) -> dict:
-    """The first JSON object with a jobs key: the CLI may print log lines too."""
-    dec = json.JSONDecoder()
-    for i, ch in enumerate(out):
-        if ch != "{":
-            continue
-        try:
-            obj, _ = dec.raw_decode(out, i)
-        except ValueError:
-            continue
-        if isinstance(obj, dict) and "jobs" in obj:
-            return obj
-    raise Unavailable("the cron list printed no JSON with a jobs key")
-
-
 def live_rows(gw: str) -> list[dict]:
     try:
         r = openclaw(gw, "cron", "list", "--all", "--json")
@@ -247,7 +233,10 @@ def live_rows(gw: str) -> list[dict]:
         raise Unavailable(
             f"could not read the cron list from {gw}: {safe(r.stderr.strip()[-300:])}"
         )
-    return pick_json(r.stdout)["jobs"]
+    listed = pick_json(r.stdout, "jobs")
+    if listed is None:
+        raise Unavailable("the cron list printed no JSON with a jobs key")
+    return listed["jobs"]
 
 
 def owner_chat() -> str:
@@ -548,6 +537,9 @@ def compare(
                     )
                     bad("refuse", why)
                     refusals.append(why)
+    held = scratch_drift((ctx.get("scratch") or {}).get(job["name"]))
+    if held:
+        bad("scratch", held)
     return drift, refusals
 
 
@@ -902,6 +894,7 @@ def cmd_check(manifest: dict) -> int:
     gw = gateway_id()
     rows = live_rows(gw)
     ctx = context(rows, needs_owner(manifest))
+    read_scratch(lambda *a: openclaw(gw, *a), manifest, ctx, safe)
     lines, _ = check(manifest, rows, ctx)
     return print_table(lines)
 
@@ -967,6 +960,8 @@ def cmd_apply(manifest: dict, since: str | None = None) -> int:
     print("--- check after apply")
     rows = live_rows(gw)
     ctx = context(rows, needs_owner(manifest))
+    if since is None:  # apply --since leaves scratch to the deploy's --check after it
+        read_scratch(lambda *a: openclaw(gw, *a), manifest, ctx, safe)
     return print_table(check(manifest, rows, ctx)[0])
 
 
@@ -988,7 +983,7 @@ def main(argv: list[str]) -> int:
     except BadManifest as e:
         print(f"manifest: {e}", file=sys.stderr)
         return 2
-    except Unavailable as e:
+    except (Unavailable, Unreadable) as e:
         print(f"cannot check the cron rows: {e}", file=sys.stderr)
         return 3
     except (RuntimeError, subprocess.CalledProcessError) as e:

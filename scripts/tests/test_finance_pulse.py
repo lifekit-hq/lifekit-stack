@@ -1,5 +1,6 @@
 """ensure-finance-pulse.sh declares the pulse checklist in the `ledger-pulse`
-cron row's payload.message (an agentTurn run never sees job scratch).
+cron row's payload.message, the prompt git declares (job scratch is checked
+empty by scripts/cron/reconcile.py: docs/runbook.md, "Job scratch").
 
 `docker` is stubbed: `ps` returns a fake gateway id and `exec ... openclaw cron
 list` prints a state file, `cron edit` records its argv and applies --message

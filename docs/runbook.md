@@ -1016,10 +1016,12 @@ with exit 78 and a message naming the missing setting until then, exit 77 when t
 gateway refuses the token. It passes the token to curl on stdin only and never prints it.
 
 The pulse's checklist is not config. It is the `payload.message` of the
-`ledger-pulse` cron row: an `agentTurn` run receives only that message (the
-per-job scratch, and the workspace `HEARTBEAT.md`, which is a no-op in
-2026.9.4, never reach it; see "The finance heartbeat, retired for an isolated
-cron job" below for why the pulse is a cron row and not the heartbeat lane).
+`ledger-pulse` cron row: an `agentTurn` run receives that message, plus the
+row's job scratch whenever it holds text (OpenClaw puts it into the run's prompt
+from 2026.11.5 on, so the cron declarations check fails on text there; "Job scratch").
+The workspace `HEARTBEAT.md` never reaches it; see "The finance heartbeat,
+retired for an isolated cron job" below for why the pulse is a cron row and not
+the heartbeat lane.
 `scripts/ensure-finance-pulse.sh` declares it from `scripts/finance-pulse.md`:
 the message is a short contract preamble (`NO_REPLY` or exactly one message) followed by
 the checklist verbatim. The same script declares the row's `payload.timeoutSeconds`
@@ -1120,7 +1122,8 @@ change.
 **Lanes for market signals.** finance-sentry delivers a severe intraday move (a held name moving 2x its alert bar) immediately by wake; routine `MarketStructure` and `NewsCluster` signals are held and batched into the three-times-a-day `ledger-pulse`, step 1 of `scripts/finance-pulse.md`.
 
 **The payload is stateless (the rule).** Every `agentTurn` cron run is a fresh
-session that receives only its `payload.message`, so a rule that needs to know
+session that receives only its `payload.message` (and the row's scratch, which
+the cron declarations check keeps empty: "Job scratch"), so a rule that needs to know
 what an earlier run sent ("no message in the last 7 days", "not yet delivered",
 "since the last digest") is answered by guessing, and the guess is almost always
 "nothing sent": the run sends again, every slot. The pulse did exactly that with
@@ -1170,6 +1173,10 @@ A pulse whose message carries no checklist still runs the model (scratch does
 not gate an agentTurn run), but only calls the companion pull by chance - the
 failure mode of 2026-09-26 to 2026-10-05, when a checklist seeded into the
 scratch was never shown to the model and companion events went undelivered.
+That seeded checklist stayed in the row's scratch. Once OpenClaw put scratch into
+the prompt, every run from 2026-11-29 read it beside the declared checklist, with
+its memory-of-delivery rules and a quiet-week digest on no fixed slot, until it
+was saved and removed on 2026-12-26 ("Job scratch").
 After any change to `scripts/finance-pulse.md`, re-run the script on the host:
 
 ```bash
@@ -4952,11 +4959,18 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   string that the agent's `exec_grants` (or the reader's `exec_allowlist`) in `scripts/agents/manifest.yaml`
   cover, read as the allowlist reads them (the executable by name, the shell-split arguments joined by one
   space). A command no grant covers, one built at run time, or no agent makes the manifest bad (exit 2).
+- A declared model-turn row's job scratch holds no text. OpenClaw puts a row's scratch into every run's
+  prompt beside its message (2026.11.5 on) and leaves it out of `cron list`, so the check reads each such row
+  with `openclaw cron scratch <id> --json`: one CLI call of about 6 s per row, about 80 s for the 13 rows
+  today. Text there is drift, named by its length and revision and never printed; a read that fails exits 3.
+  The manifest declares no scratch and `apply` never writes it: removing it is the operator's step ("Job
+  scratch"). Plain `apply` reads scratch in its closing check; `apply --since` does not, since the deploy
+  runs the check right after it.
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
   adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
   payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never
-  removes a row the manifest does not name, never creates a hand-made one, and leaves a channel or
-  retired-name finding on an undeclared row to the operator.
+  removes a row the manifest does not name, never creates a hand-made one, never writes a row's scratch, and
+  leaves a channel or retired-name finding on an undeclared row to the operator.
 
 `scripts/check-cron-declarations.sh` runs the check; the deploy runs it on every deploy, path gate or not,
 and fails the deploy at the end on any non-zero exit. It never changes a row itself: a red deploy here
@@ -4971,12 +4985,47 @@ means git and live disagree, and the fix is a decision, not a retry.
   telegram ...`), or disable or remove it.
 - **An undeclared row fails `retired_names`**: edit its message or argv by hand (`openclaw cron edit <id>
   ...`), or remove it; disabling does not clear the finding.
+- **A declared row's scratch holds text**: save it and remove it ("Job scratch"). Text meant to steer the
+  job goes into the row's declared message in a pull request instead.
 
 Read-only, any time: `bash /srv/lifekit-stack/scripts/check-cron-declarations.sh`. The old per-row
 `scripts/ensure-*.sh --check` scripts stay until this check is clean on the box; the deploy still runs
 `ensure-doc-door.sh`, whose row the manifest declares the same way. Rows the manifest does not name
 (operator steps in this runbook and rows agents add themselves) get the rules only. Skills (stage 2) are
 the next section; agents (stage 3) follow in their own issue.
+
+### Job scratch
+
+Each cron row can hold private text, its scratch (`openclaw cron scratch <id>`). OpenClaw keeps it in its
+state database, leaves it out of `cron list`, `get` and `runs`, and puts it into every run's prompt as an
+`Automation scratch (revision N):` block after the message. A run whose tools include `automations` can
+write its own (`scratch_set`). The repo declares every prompt it owns, so text in a declared row's scratch
+is a second prompt no review saw, and the cron declarations check fails on it.
+
+To remove it, on the VPS as a user in the docker group with sudo, save the text root-only and pin the clear
+to the revision you saved:
+
+```bash
+G=openclaw-openclaw-gateway-1
+ID=<the row's id, from: docker exec "$G" openclaw cron list --all --json>
+B=/root/lifekit-backups/cron-scratch
+docker exec "$G" openclaw cron scratch "$ID" --json | python3 -c 'import json, sys; t = sys.stdin.read(); print(json.JSONDecoder().raw_decode(t, t.find("{"))[0]["currentRevision"])'   # N
+sudo install -d -m 0700 /root/lifekit-backups "$B"
+docker exec "$G" openclaw cron scratch "$ID" | sudo sh -c "umask 077; cat > $B/<row name>-rev<N>.txt"
+docker exec "$G" openclaw cron scratch "$ID" --unset --expected-revision <N>
+```
+
+The plain read prints the text byte for byte, with nothing added. `--expected-revision` refuses the clear
+(`cron scratch changed concurrently`) when the text changed after the save. A row with no scratch still runs;
+only a row with `--skip-if-scratch-empty`, which no declared row sets, treats empty scratch as nothing to
+do. **Undo:** `sudo cat "$B/<row name>-rev<N>.txt" | docker exec -i "$G" openclaw cron scratch "$ID" --file -`
+sets the same text again, at the next revision.
+
+On 2026-12-26 this removed `ledger-pulse`'s scratch: the retired September checklist (1,330 characters at
+revision 1, seeded in the 2026-09-26 to 2026-10-05 failure in "Inbound hooks and the finance pulse"),
+which every run from 2026-11-29 on had read beside the declared one. The undo ran first on a throwaway
+gateway from the same image (2026.12.14, no network): seeded with the saved text, cleared, and restored to
+the same text.
 
 ### Which limit a cron timeout hit
 

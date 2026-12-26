@@ -6,13 +6,13 @@
 # `ledger-pulse` cron row (docs/runbook.md, "The finance heartbeat, retired
 # for an isolated cron job"), created by hand on the gateway CLI, not in
 # git - but its CHECKLIST doesn't have to be. The row is an `agentTurn` job,
-# and an agentTurn run receives only its payload.message: the per-job scratch
-# (what a heartbeat tick reads) never reaches it, so a checklist seeded there
-# is silently never shown to the model. This script therefore writes the
-# checklist into payload.message: a short contract preamble (NO_REPLY or
-# exactly one message) followed by scripts/finance-pulse.md verbatim. This
-# script IS the git-side declaration, and scripts/finance-pulse.md is the
-# text it declares.
+# and an agentTurn run receives its payload.message, plus the row's scratch
+# when that holds text (OpenClaw 2026.11.5 on). Scratch is not in git, and the
+# cron declarations check fails on text there (docs/runbook.md, "Job scratch"),
+# so this script writes the checklist into payload.message: a short contract
+# preamble (NO_REPLY or exactly one message) followed by
+# scripts/finance-pulse.md verbatim. This script IS the git-side declaration,
+# and scripts/finance-pulse.md is the text it declares.
 #
 # Run on the VPS host as lifekit, from the repo checkout, AFTER the
 # `ledger-pulse` cron row has been created on the gateway (see docs/runbook.md):
@@ -27,7 +27,7 @@
 # are compared with the declared ones and rewritten with `openclaw cron edit
 # --message` / `--timeout-seconds` / `--model` / `--trigger-script` only when
 # they differ. The edit hot-reloads (cron rows are a no-op-restart category);
-# nothing is restarted. The row's schedule, delivery and the old scratch are not
+# nothing is restarted. The row's schedule, delivery and scratch are not
 # touched.
 #
 # It also converges the row's failure alert (`--failure-alert ...` to the owner
