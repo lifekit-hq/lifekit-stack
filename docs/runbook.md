@@ -3183,8 +3183,8 @@ What a page edit cannot change, because the repo holds it:
   `relay.sh steps <YYYY-MM>` reads another month for a replay.
 - **When a message is sent.** The lens never makes the today brief send on its own: a brief that
   would reply `NO_REPLY` still does. A page or section Kit cannot read shows as one line,
-  `Lens unavailable:` in the brief or the Sunday review, `Journal prompt unavailable:` at 21:30 and
-  `Monthly review unavailable:` on the first Sunday, never as silence.
+  `Lens unavailable:` in the Sunday review, `Journal prompt unavailable:` at 21:30 and
+  `Monthly review unavailable:` on the first Sunday, never as silence; the morning card shows no line for it (the crew hears of it through Kit's relay, "Kit's morning card").
 - **What each run may call.** The evening journal row holds only `memory_get`; the monthly review
   row holds `memory_get` and `exec`, whose three commands, `lens.py`, `wger.py` and
   `relay.sh steps`, Kit's exec grants cover (`scripts/agents/manifest.yaml`); the brief and the
@@ -3248,6 +3248,29 @@ list, patched `lens-replies` onto Kit's allowlist (`bash scripts/check-skill-dec
 the patch) and ran `python3 scripts/cron/reconcile.py apply`. A host without the skill on Kit's
 allowlist still needs that patch.
 
+
+### Kit's morning card
+
+Kit's 08:30 `today-brief` arrives in Telegram as one short card with inline buttons (shape rules:
+`docs/message-format.md`, "Agent cards"). The repo owns, in the owner's row, the `<<CARD` block
+(`scripts/cron/messages/today-brief/card-block.md`: the facts Kit gathers and the commands that build and
+send the card) and a fix that replaces the old "Message (Telegram, max 12 lines" header with
+`card-head.md` so the old format lines no longer stand; the row's other words stay the owner's.
+
+- **Build and redraw.** `skills/kit-cards/card.py` (skill `kit-cards`, declared in
+  `scripts/skills/manifest.yaml`, exec-granted in `scripts/agents/manifest.yaml`) builds the card, refuses
+  one over 10 lines or with a fault line, keeps the sent message id and the items in `state/brief-card.json`
+  of Kit's workspace and redraws the same message with `editMessage` on a `callback_data: brief:*` tap.
+  `done` and `snooze` are kept in `state/brief-ticked.json`; `done` also removes the item from
+  `state/deadlines.json`, so a ticked item never returns.
+- **Picks.** `skills/kit-cards/settings.json`, `morning_card`: `plan_blocks` `button|inline|off` (default
+  `button`) and `pr_count` `off|on` (default `off`). A change is a pull request and a deploy.
+- **Faults.** A failed source never shows on the card except "mail not checked"; Kit writes one line to
+  `secondmate-relay/body.txt` and runs `relay.sh note` (the one note a scheduled run may send).
+- **Operator step.** Kit's skill allowlist (`agents.entries.kit.skills`) must name `kit-cards`; the skill
+  check reports it until it does.
+- **Checks.** The daily unrouted check ("Daily unrouted check") files each Kit session of a day with a
+  message over 10 lines or opening with working notes to the Infinitary Inbox.
 ### Video evaluation
 
 One intake judge for what the owner might adopt - a link or an article, a repo or a tool, a
@@ -3769,6 +3792,10 @@ and never messages the owner.
   assistant messages; the text stays in the job's memory on the host. Only conversations
   with a message the gateway marked `senderIsOwner` are kept; cron runs and deploy smoke
   turns are left out.
+- **Shape.** Beside the asks, a pass with no model lists Kit's messages of the day (cron runs
+  included) that run past 10 lines or open with working notes, by the rules of
+  `skills/kit-cards/cardshape.py` (`docs/message-format.md`, "Agent cards"). A Kit session with any
+  is one item for the day, filed through the door like an unrouted ask, with no chat words in it.
 - **Extracting.** `claude -p` with no tools, no MCP and no settings lists the asks and
   promises of each conversation (`--model`, default `haiku`; see "Model choice" below).
 - **Receipts.** Each item of a turn needs its own: the id the model cited for it, counted
