@@ -5372,9 +5372,10 @@ workflow, so a failure turns only that project's run red and never the platform'
   rendered is skipped with a warning, as before.
 - Each project reads only its own env file, `/srv/lifekit-secrets/env/<project>.env`,
   which holds the master keys `scripts/secrets/env-files.txt` routes to it
-  (`scripts/lib/env-files.sh` `env_file_of <project>`). Until the first render
-  that writes these files, a project falls back to the shared `stack.env` the
-  render used to write; the render then removes it.
+  (`scripts/lib/env-files.sh` `env_file_of <project>`). A project whose file is
+  missing stops its deploy with the render command
+  (`sudo bash scripts/secrets/render-stack-env.sh`); the shared `stack.env`
+  earlier renders wrote is never read, and the render removes any copy it finds.
 - Which compose file and which repo paths belong to a project is the `deploys`
   object of `scripts/lib/deployed-projects.json`, read by
   `scripts/lib/deployed_projects.py` (`compose-file <project>`, `files

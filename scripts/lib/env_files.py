@@ -1,7 +1,7 @@
 """Where a reader's env file is, from Python.
 
-Runs `env_file_of` from env-files.sh beside it, so the path and the fallback
-to the shared file an earlier render wrote live in that one file.
+Runs `env_file_of` from env-files.sh beside it, so the path lives in that one
+file.
 
     path = env_files.env_file_of("openclaw")   # a Path; the file may not exist
     env = env_files.read_keys(path, {"NAME"})  # only those keys, values unquoted
