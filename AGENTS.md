@@ -102,6 +102,7 @@ No path holds a merge. Only a merge that runs a destructive migration waits for 
   routine bumps stay with a person until the auto-merge drill has run here. The drill is one revert and
   redeploy of a merged routine bump; after it, the Hold job of the caller `.github/workflows/dependabot-auto-merge.yml`
   sets `AUTO_MERGE` to true, Allow auto-merge is turned on, and a patch or minor merges itself once the required checks pass (Pre-commit, Gitleaks, the three Tests jobs and Standard). Main's ruleset requires those checks by their exact names, so a rename of any of them updates the ruleset in the same change, or every pull request waits on a check that no longer reports.
+  CI also runs on `merge_group`, so main's merge queue can run the required checks on main plus the queued pull requests before it merges them (runbook "Merge queue", whose operator step turns the queue on). `scripts/tests/test_merge_queue.py` holds the required names and fails a rename, or a required job that does not run on a merge group.
   Dependabot proposes Docker Hub images only. An update of an image in `.github/dependabot-hold.txt` (wger and PowerSync
   migrate their database on start; a Python base update is a Python version jump CI does not test) never merges itself: the Hold job labels it `held` (runbook "Updating held images").
 - Personal-AI discussions touch personal data. Treat details others share in issues with discretion,

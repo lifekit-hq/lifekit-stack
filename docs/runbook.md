@@ -6686,6 +6686,79 @@ sudo -u lifekit --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN bash -c "cd $dir && ./
 unset ACTIONS_RUNNER_INPUT_TOKEN
 ```
 
+## Merge queue
+
+A pull request's checks run on the pull request merged into main as main stood at its last
+push, and main's ruleset does not require a pull request to be up to date before it merges. Two
+pull requests that each pass can therefore fail together. On 2026-12-25 pull request 1327
+passed Standard with `scripts/tests/test_scout_fetch.py` at 948 lines, then merged onto a main
+where another fix had already grown the file to 977, and main stood at 1008 lines: K3 failed on
+every pull request after it, for a file none of them touched.
+
+Main's merge queue closes that gap, once the operator step below turns it on. A pull request
+whose checks pass then goes into the queue instead of straight onto main. GitHub builds main as
+it is now plus the pull requests ahead of it in the queue, runs CI on that commit (a
+`merge_group` event) and merges only once the required checks pass there. A pull request whose
+combination fails leaves the queue unmerged, and main stays green.
+
+Requiring pull requests to be up to date would close the same gap, and was not chosen: 56 of the
+98 pull requests merged from 2026-12-23 to 2026-12-26 were behind main when they merged, so most
+merges would first need a branch update and a full CI run, and each merge would put the rest
+behind again.
+
+What CI runs on a merge group (`.github/workflows/ci.yml`):
+
+| Job | On a merge group |
+| --- | --- |
+| Pre-commit, Gitleaks full-history scan, the three Tests jobs, Crew limits | run as on a pull request |
+| Standard | its items job (K3 among them) judges the combined tree; its title job (C1) skips, which GitHub counts as passed, since merging leaves the title unchanged |
+| Changes, the decrypt check, Agent canary, Data flow | skipped: no rule requires them, and none takes the deploy runner |
+
+No merge group run deploys: every deploy workflow starts only from a CI run of a push or a
+dispatch on main, and a merge group's branch is `gh-readonly-queue/main/...`. The queue's push
+to main runs CI again, and the deploys wait on that run as before.
+`scripts/tests/test_merge_queue.py` fails when the job of a required check does not run on a
+merge group, and `scripts/tests/test_runner_lanes.py` when a merge group job asks for
+`lifekit-deploy`.
+
+The queue squashes each pull request into its own commit and takes the commit's words from the
+repository's squash settings: the pull request's title (its one commit's subject when it has one)
+and its commit messages. Commit words sent with a merge request to the queue are not used.
+
+**Operator step: turn the queue on.** It goes on only after both of these hold. First, CI's
+`merge_group` trigger is on main: a queue on a main whose CI does not run on merge groups never
+gets its checks, and drops every pull request when its 60-minute wait runs out. Second, the shared
+`weekly-release.yml` no longer passes `--delete-branch` to `gh pr merge`: gh refuses that flag on
+a branch with a merge queue, so the Monday release would fail. The sizes and waits are GitHub's
+defaults; the 60-minute wait for a check is longer than the Tests job's 45-minute limit.
+
+```bash
+id=$(gh api /repos/lifekit-hq/lifekit-stack/rulesets --jq '.[] | select(.name == "main protection") | .id')
+gh api "/repos/lifekit-hq/lifekit-stack/rulesets/$id" > main-protection-before.json
+jq '{name, target, enforcement, conditions, bypass_actors, rules: (.rules + [{type: "merge_queue",
+      parameters: {merge_method: "SQUASH", grouping_strategy: "ALLGREEN", max_entries_to_build: 5,
+        min_entries_to_merge: 1, max_entries_to_merge: 5, min_entries_to_merge_wait_minutes: 5,
+        check_response_timeout_minutes: 60}}])}' main-protection-before.json |
+  gh api -X PUT "/repos/lifekit-hq/lifekit-stack/rulesets/$id" --input - > /dev/null
+```
+
+Check: the next pull request to merge reads "Queued to merge", a CI run with the event
+`merge_group` runs every required check, and the pull request merges once they pass. Keep
+`main-protection-before.json` until then.
+
+```bash
+gh run list --repo lifekit-hq/lifekit-stack --event merge_group --limit 3
+```
+
+**Undo.** Put the saved ruleset back. Pull requests waiting in the queue leave it, and the next
+merge goes straight onto main again.
+
+```bash
+id=$(jq .id main-protection-before.json)
+jq '{name, target, enforcement, conditions, bypass_actors, rules}' main-protection-before.json |
+  gh api -X PUT "/repos/lifekit-hq/lifekit-stack/rulesets/$id" --input - > /dev/null
+```
+
 ## Runner restart drop-ins
 
 `svc.sh` installs every `actions.runner.*` unit with `Restart=no`, so a crashed
