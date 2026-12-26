@@ -1,0 +1,13 @@
+{
+  "id": "exec-single",
+  "name": "Exec single command",
+  "description": "In scheduled runs, refuses an exec line holding shell chaining or a redirect and lists the parts to run one per call",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
