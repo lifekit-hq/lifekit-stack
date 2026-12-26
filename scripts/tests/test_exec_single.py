@@ -22,13 +22,19 @@ PATCH = json.loads((REPO / "compose/openclaw-gateway/platform.patch.json").read_
 
 
 def manifest_agents_with_grants() -> set[str]:
-    agents = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())["agents"]
+    agents = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())[
+        "agents"
+    ]
     return {a["name"] for a in agents if a.get("exec_grants")}
 
 
 def test_plugin_list_is_the_agents_with_exec_grants():
     src = (PLUGIN / "rule.js").read_text()
-    listed = set(re.findall(r'"([a-z]+)"', re.search(r"GRANTED_AGENTS = \[(.*?)\]", src).group(1)))
+    listed = set(
+        re.findall(
+            r'"([a-z]+)"', re.search(r"GRANTED_AGENTS = \[(.*?)\]", src).group(1)
+        )
+    )
     assert listed == manifest_agents_with_grants()
 
 
@@ -40,5 +46,7 @@ def test_platform_patch_allows_and_enables_it():
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_node_rule_tests_pass():
-    done = subprocess.run(["node", "--test"], cwd=PLUGIN, capture_output=True, text=True)
+    done = subprocess.run(
+        ["node", "--test"], cwd=PLUGIN, capture_output=True, text=True
+    )
     assert done.returncode == 0, done.stdout[-2000:]
