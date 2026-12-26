@@ -11,14 +11,16 @@
 detail) and a summary line. Exit codes: 0 every row agrees; 1 drift (a row is
 missing or differs, or a rule fails); 2 bad usage or a bad manifest; 3 the
 check could not run (no gateway, an unreadable cron list, no owner chat id).
-deploy-openclaw.sh runs --check (through scripts/check-cron-declarations.sh) and fails
-on any non-zero exit. apply is an operator step (docs/runbook.md, "Cron
-declarations check"), never run by the deploy.
+deploy-openclaw.sh runs apply --since <last deployed commit>, then --check
+(through scripts/check-cron-declarations.sh), and fails on any non-zero exit.
+Plain apply is an operator step (docs/runbook.md, "Cron declarations check").
 
 The live rows are read with `openclaw cron list --all --json` inside the gateway
-container that scripts/lib/openclaw-gateway.sh picks; apply changes them only
-through `openclaw cron add|edit|enable|disable|rm`. The owner chat id
-(LIFEKIT_TELEGRAM_CHAT in ENV_FILE) and session keys are never printed.
+container that scripts/lib/openclaw-gateway.sh picks, and each declared
+model-turn row's scratch with `openclaw cron scratch <id> --json`; apply changes
+rows only through `openclaw cron add|edit|enable|disable|rm` and never writes
+scratch. The owner chat id (LIFEKIT_TELEGRAM_CHAT in ENV_FILE), session keys
+and scratch text are never printed.
 
 Environment: ENV_FILE (default OpenClaw's, /srv/lifekit-secrets/env/openclaw.env),
 OPENCLAW_CONFIG_DIR (the gateway state dir on the host, default
@@ -223,8 +225,8 @@ def openclaw(gw: str, *args: str) -> subprocess.CompletedProcess:
     )
 
 
-def pick_json(out: str) -> dict:
-    """The first JSON object with a jobs key: the CLI may print log lines too."""
+def pick_json(out: str, key: str = "jobs") -> dict:
+    """The first JSON object with the key: the CLI may print log lines too."""
     dec = json.JSONDecoder()
     for i, ch in enumerate(out):
         if ch != "{":
@@ -233,9 +235,9 @@ def pick_json(out: str) -> dict:
             obj, _ = dec.raw_decode(out, i)
         except ValueError:
             continue
-        if isinstance(obj, dict) and "jobs" in obj:
+        if isinstance(obj, dict) and key in obj:
             return obj
-    raise Unavailable("the cron list printed no JSON with a jobs key")
+    raise Unavailable(f"the CLI printed no JSON with a {key} key")
 
 
 def live_rows(gw: str) -> list[dict]:
@@ -248,6 +250,34 @@ def live_rows(gw: str) -> list[dict]:
             f"could not read the cron list from {gw}: {safe(r.stderr.strip()[-300:])}"
         )
     return pick_json(r.stdout)["jobs"]
+
+
+def read_scratch(gw: str, manifest: dict, ctx: dict) -> None:
+    """ctx["scratch"]: the scratch (content, revision) of each declared live
+    model-turn row.
+
+    OpenClaw puts a row's scratch into every run's prompt beside its message
+    (2026.11.5 on), and `cron list` leaves scratch out, so each row takes its
+    own `cron scratch --json` call, a few seconds apiece. A command row runs no
+    model and is not read."""
+    ctx["scratch"] = {}
+    for job in manifest["jobs"]:
+        live = ctx["live"].get(job["name"])
+        if live is None or job["name"] in ctx["dupes"]:
+            continue
+        if (live.get("payload") or {}).get("kind") != "agentTurn":
+            continue
+        try:
+            r = openclaw(gw, "cron", "scratch", live["id"], "--json")
+        except subprocess.TimeoutExpired as e:
+            raise Unavailable(f"reading {job['name']}'s scratch timed out") from e
+        if r.returncode != 0:
+            raise Unavailable(
+                f"could not read {job['name']}'s scratch: {safe(r.stderr.strip()[-300:])}"
+            )
+        held = pick_json(r.stdout, "currentRevision").get("scratch")
+        if isinstance(held, dict):
+            ctx["scratch"][job["name"]] = held
 
 
 def owner_chat() -> str:
@@ -548,6 +578,18 @@ def compare(
                     )
                     bad("refuse", why)
                     refusals.append(why)
+
+    # The manifest declares no scratch, so any text in it is a second prompt
+    # no review saw. apply never writes it (no group in ALL_GROUPS): the text is
+    # someone's words, and removing it is the operator's step after saving it.
+    held = (ctx.get("scratch") or {}).get(job["name"])
+    if held and str(held.get("content") or "").strip():
+        bad(
+            "scratch",
+            f"scratch holds {len(held['content'])} characters (revision"
+            f" {held.get('revision')}) the manifest does not declare, and every run's"
+            ' prompt carries them: save and remove them (docs/runbook.md, "Job scratch")',
+        )
     return drift, refusals
 
 
@@ -902,6 +944,7 @@ def cmd_check(manifest: dict) -> int:
     gw = gateway_id()
     rows = live_rows(gw)
     ctx = context(rows, needs_owner(manifest))
+    read_scratch(gw, manifest, ctx)
     lines, _ = check(manifest, rows, ctx)
     return print_table(lines)
 
@@ -967,6 +1010,10 @@ def cmd_apply(manifest: dict, since: str | None = None) -> int:
     print("--- check after apply")
     rows = live_rows(gw)
     ctx = context(rows, needs_owner(manifest))
+    # The deploy runs --check right after apply --since, which reads scratch;
+    # reading it here too would add one CLI call per row to every deploy.
+    if since is None:
+        read_scratch(gw, manifest, ctx)
     return print_table(check(manifest, rows, ctx)[0])
 
 

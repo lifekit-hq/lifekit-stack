@@ -483,6 +483,30 @@ def test_declared_and_live_agree_after_the_operator_step(tmp_path):
     assert box.writes() == []
 
 
+@pytest.mark.parametrize(
+    "scratch,fails", [(rc.RETIRED_PULSE_LINE, True), ("", False)], ids=["text", "blank"]
+)
+def test_scratch_text_on_a_declared_row_fails_the_deploy_check(
+    tmp_path, scratch, fails
+):
+    # OpenClaw puts a row's scratch into each run's prompt, so text there is a
+    # second checklist; ledger-pulse carried the retired one for four weeks.
+    box = after_the_operator_step(tmp_path)
+    box.set_scratch("ledger-pulse", scratch)
+    r = box.run(script=SWEEP)
+    t = rc.table(r)
+    assert r.returncode == (1 if fails else 0), r.stdout + r.stderr
+    if fails:
+        state, detail = t["ledger-pulse"]
+        want = f"scratch holds {len(rc.RETIRED_PULSE_LINE)} characters (revision 1)"
+        assert state == "drift" and want in detail, r.stdout
+        assert "Silence is the default" not in r.stdout + r.stderr
+    assert {n for n, (s, _) in t.items() if s != "ok"} == (
+        {"ledger-pulse"} if fails else set()
+    )
+    assert box.writes() == []
+
+
 def test_a_declared_row_never_created_live_fails_the_check(tmp_path):
     box = after_the_operator_step(tmp_path)
     manifest = tmp_path / "with-planning-reminder.yaml"

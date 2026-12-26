@@ -113,6 +113,21 @@ class Box:
         store["jobs"].append(job)
         self.store.write_text(json.dumps(store))
 
+    def set_scratch(self, name: str, content: str, revision: int = 1) -> None:
+        store = json.loads(self.store.read_text())
+        (job_id,) = [j["id"] for j in store["jobs"] if j["name"] == name]
+        store.setdefault("scratch", {})[job_id] = {
+            "content": content,
+            "revision": revision,
+            "updatedAtMs": 1790584608597,
+        }
+        self.store.write_text(json.dumps(store))
+
+    def scratch(self, name: str) -> dict | None:
+        store = json.loads(self.store.read_text())
+        (job_id,) = [j["id"] for j in store["jobs"] if j["name"] == name]
+        return (store.get("scratch") or {}).get(job_id)
+
     def writes(self) -> list[list[str]]:
         if not self.calls.exists():
             return []
@@ -495,6 +510,32 @@ def test_apply_takes_the_fleet_and_week_step_out_of_the_evening_note(tmp_path, m
     assert again.run("--check").returncode == 0
 
 
+# --- job scratch: a second prompt the manifest does not declare -------------------
+
+# The opening line of the retired pulse checklist (scripts/finance-pulse.md as #173
+# shipped it), which sat in ledger-pulse's scratch until 2026-12-26.
+RETIRED_PULSE_LINE = (
+    "Finance pulse. Silence is the default: reply NO_REPLY unless one of these"
+    " changed since the last pulse. Read only through the finance-sentry MCP tools."
+)
+
+
+def test_apply_never_writes_scratch_and_the_drift_stays(tmp_path):
+    box = Box(tmp_path)
+    box.converged()
+    box.set_scratch("nightly", RETIRED_PULSE_LINE)
+    r = box.run("apply")
+    assert r.returncode == 1, r.stdout + r.stderr
+    after = r.stdout.split("--- check after apply", 1)[1]
+    state, detail = table(subprocess.CompletedProcess([], 0, after, ""))["nightly"]
+    assert state == "drift" and "scratch holds" in detail, after
+    assert box.scratch("nightly")["content"] == RETIRED_PULSE_LINE
+    calls = [json.loads(line) for line in box.calls.read_text().splitlines()]
+    scratch_calls = [c for c in calls if c[3:5] == ["cron", "scratch"]]
+    assert scratch_calls and all(c[6:] == ["--json"] for c in scratch_calls)
+    assert box.writes() == []
+
+
 # --- the check cannot run ---------------------------------------------------------
 
 
@@ -507,6 +548,14 @@ def test_no_gateway_or_an_unreadable_list_exits_3(tmp_path, env):
     r = box.run(script=CHECK, **env)
     assert r.returncode == 3
     assert box.writes() == []
+
+
+def test_a_scratch_read_that_fails_exits_3(tmp_path):
+    box = Box(tmp_path)
+    box.converged()
+    r = box.run("--check", FAKE_SCRATCH_FAILS="1")
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert "could not read nightly's scratch" in r.stderr
 
 
 def test_no_owner_chat_id_exits_3(tmp_path):
