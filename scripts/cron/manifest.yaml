@@ -128,6 +128,33 @@ jobs:
     delivery: {channel: telegram, account: default, to: owner}
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
+  # The owner's monthly review (docs/runbook.md, "Kit's lens routines"): its
+  # counts come from lens.py over Kit's daily notes, its lift from wger.py and
+  # its words from the lens page's Monthly review section. croner, OpenClaw's
+  # cron parser, reads 0#1 as the month's first Sunday; a day-of-month range
+  # beside a weekday would fire on every one of those days and every Sunday.
+  - name: monthly-review
+    agent: kit
+    enabled: true
+    display_name: Monthly lens review
+    description: >-
+      First Sunday of the month, 11:00: last month against the month before
+      (floors per lane, first and last journal line, one lift from wger),
+      worded by the Monthly review section of the vault page
+      concepts/gavin-cook-lens.md (read with memory_get); counts from the
+      lens-replies skill's lens.py. Declared by scripts/cron/manifest.yaml
+      (source: lifekit-stack).
+    schedule: {cron: "0 11 * * 0#1", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/monthly-review.md}
+      model: "{{cron_model}}"
+      tools: [memory_get, exec]
+      light_context: true
+      timeout_seconds: 300
+    delivery: {channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+
   - name: learnclaw-morning
     agent: learnclaw
     enabled: true
@@ -267,8 +294,8 @@ jobs:
   # the food averages against the health page's declared targets, and two marked
   # blocks: the line of standing intents that end within 7 days, read by
   # scripts/standing-intents/ending.py (deploy installs it), and the lens hook,
-  # whose words are the vault lens page's Sunday review section
-  # (docs/runbook.md, "Kit's lens routines").
+  # whose counts are lens.py week's and whose words are the vault lens page's
+  # Sunday review section (docs/runbook.md, "Kit's lens routines").
   - name: sunday-review
     create: false
     turn:

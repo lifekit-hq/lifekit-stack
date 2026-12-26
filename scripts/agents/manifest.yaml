@@ -99,6 +99,8 @@ agents:
       - pattern: python3
         argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/workout-log/wger\.py( .+)?$'
       - pattern: python3
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/lens-replies/lens\.py( .+)?$'
+      - pattern: python3
         argPattern: '^/home/node/\.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily\.py( .+)?$'
       - pattern: python3
         argPattern: '^/home/node/\.openclaw/gates/watch-list/watch\.py( .+)?$'
