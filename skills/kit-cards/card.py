@@ -16,6 +16,11 @@ One script owns every card's shape (cardshape.py) and the morning brief's state:
   card.py fault '<source>' '<error line>'  writes the one-line relay note of a failed
                                            source (secondmate-relay/body.txt)
   card.py check --text '<message>'         the shape faults of any Kit message
+  card.py digest --json '<facts>' [--hour H]
+                                           the needs-you digest card from the ledger
+                                           (digest.py); before noon it joins today's
+                                           sent brief card as its decisions view
+  card.py redraw                           the digest card as it stands now
 
 Items JSON of `build brief`: {date, gym, floor, calendar:[{time,what,clash}],
 do:[{id,text,due?}], next:[{text,due}], watch:[text], plan:[text], gym_lines:[text],
@@ -40,6 +45,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cardshape  # noqa: E402
+import digest  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,36}$")
@@ -47,6 +53,17 @@ MAX_DO = 3
 MAX_NEXT = 3
 LABEL_CUT = 22
 TICK_KEEP_DAYS = 90
+
+
+class _Core:
+    """This module's own names for digest.py, read at call time so a module
+    loaded by path (the tests do) works the same as the script."""
+
+    def __getattr__(self, name):
+        return globals()[name]
+
+
+CORE = _Core()
 
 
 def workspace() -> Path:
@@ -282,6 +299,9 @@ def main_card(items: dict, today: str) -> dict:
         last.append(button("🏋 Workout", "brief:gym"))
     if cfg["plan_blocks"] == "button" and items.get("plan"):
         last.append(button("🗓 Day plan", "brief:plan"))
+    waiting = ny_open_in_brief(today)
+    if waiting:
+        last.append(button(f"📥 Needs you ({waiting})", "brief:ny"))
     return finish("\n".join(lines), [r for r in (done, tomorrow, last) if r])
 
 
@@ -292,11 +312,14 @@ def detail_card(items: dict, view: str) -> dict:
     return finish("\n".join(lines), [[button("Back", "brief:back")]])
 
 
-def finish(text: str, rows: list[list[dict]]) -> dict:
+def finish(text: str, rows: list[list[dict]], ledger_words: bool = False) -> dict:
+    """ledger_words: the lines are the owner's own decisions and mail words, which
+    may say "unavailable"; only the card's fault-line rule is waived for them."""
     presentation = (
         {"blocks": [{"type": "buttons", "buttons": r} for r in rows]} if rows else None
     )
-    faults = cardshape.card_faults(text) + cardshape.presentation_faults(presentation)
+    check = cardshape.message_faults if ledger_words else cardshape.card_faults
+    faults = check(text) + cardshape.presentation_faults(presentation)
     if faults:
         print("card refused: " + "; ".join(faults), file=sys.stderr)
         raise SystemExit(2)
@@ -306,8 +329,23 @@ def finish(text: str, rows: list[list[dict]]) -> dict:
     return out
 
 
+def ny_state() -> dict | None:
+    return read_json(digest.ny_path(CORE), None)
+
+
+def ny_open_in_brief(today: str) -> int:
+    """How many decisions wait behind the brief's own 📥 button: those the
+    morning digest joined to today's brief message."""
+    ny = ny_state()
+    if ny and ny.get("host") == "brief" and ny.get("date") == today:
+        return len(digest.ledger(CORE))
+    return 0
+
+
 def render(state: dict) -> dict:
     items, today = state["items"], state["date"]
+    if state.get("view") == "ny":
+        return digest.render(CORE, ny_state() or {}, back_to_brief="brief:back")
     if state.get("view") in ("gym", "plan"):
         return detail_card(items, state["view"])
     return main_card(items, today)
@@ -330,6 +368,16 @@ def cmd_build(args) -> int:
 
 
 def cmd_sent(args) -> int:
+    if args.card == "digest":
+        ny = ny_state()
+        if not ny:
+            print("no digest card built", file=sys.stderr)
+            return 1
+        ny["chat_id"], ny["message_id"] = args.chat_id, args.message_id
+        write_json(digest.ny_path(CORE), ny)
+        digest.mark_seen(CORE, ny.get("new_ids") or [], ny["date"])
+        print("saved")
+        return 0
     state = read_json(card_path(), None)
     if not state:
         print("no card built", file=sys.stderr)
@@ -392,11 +440,170 @@ def tick(cid: str, kind: str, today: str, state: dict) -> str:
     return short(hit["text"], 50) if hit else cid
 
 
+def edit_args(state: dict, card: dict, answer: str, **extra) -> dict:
+    return {
+        "action": "edit",
+        "chatId": state["chat_id"],
+        "messageId": state["message_id"],
+        "content": card["content"],
+        **({"presentation": card["presentation"]} if "presentation" in card else {}),
+        "answer": answer,
+        **extra,
+    }
+
+
+def ny_edit(ny: dict, answer: str, **extra) -> dict:
+    """The redrawn message of a digest tap: the brief's own message when the
+    decisions joined it (back to the brief once none is left), else the digest's."""
+    if ny.get("host") == "brief":
+        brief = read_json(card_path(), None)
+        if not brief:
+            print("no brief card is saved", file=sys.stderr)
+            raise SystemExit(1)
+        brief["view"] = "ny" if digest.ledger(CORE) else "main"
+        write_json(card_path(), brief)
+        return edit_args(ny, render(brief), answer, **extra)
+    return edit_args(ny, digest.render(CORE, ny), answer, **extra)
+
+
+def cmd_ny_tap(parts: list[str], today: str) -> int:
+    ny = ny_state()
+    if not ny or not ny.get("message_id"):
+        print("no sent digest card is saved", file=sys.stderr)
+        return 1
+    if ny.get("date") != today:
+        print(
+            json.dumps({"stale": True, "answer": "That card is from an earlier day."})
+        )
+        return 0
+    answer, extra = "", {}
+    if parts[1] == "all" and len(parts) == 2:
+        ny["view"] = "all"
+    elif parts[1] == "back" and len(parts) == 2:
+        ny["view"] = "main"
+    elif len(parts) == 3 and len(parts[2]) == 1:
+        cid, pick = parts[1], parts[2]
+        entry = next(
+            (e for e in digest.ledger(CORE) if callback_id(str(e["id"])) == cid), None
+        )
+        opts = digest.options(entry) if entry else []
+        if not entry:
+            answer, ny["view"] = "That decision is already closed.", "main"
+        elif pick == "t":
+            ny["view"] = f"text:{cid}"
+        elif not ("A" <= pick <= "Z") or ord(pick) - 65 >= len(opts):
+            print(f"no option {pick} on that decision", file=sys.stderr)
+            return 1
+        else:
+            chosen = opts[ord(pick) - 65]
+            kind = digest.confirm_kind(entry, chosen)
+            if kind:
+                # Nothing closes and nothing sends yet: the owner's Send answers a
+                # second prompt that names the address (the mail gate's rule).
+                try:
+                    ask = digest.confirm_prompt(entry, kind)
+                except ValueError as err:
+                    print(str(err), file=sys.stderr)
+                    return 1
+                print(
+                    json.dumps(
+                        {"ask": ask, "entry": entry["id"], "chosen": chosen},
+                        ensure_ascii=False,
+                    )
+                )
+                return 0
+            failed = digest.close_entry(CORE, str(entry["id"]), chosen)
+            if failed:
+                print(failed, file=sys.stderr)
+                return 1
+            answer, ny["view"] = f"{chosen}: {digest.title(entry, CORE)}", "main"
+            # A skipped mail reply or calendar add has nothing to carry out; any other
+            # answer goes back to whoever asked (the needs-you skill).
+            skipped = chosen.strip().lower() == "skip"
+            if not (skipped and str(entry["id"]).startswith(tuple(digest.CONFIRMS))):
+                extra = {"act": {"id": entry["id"], "answer": chosen}}
+    else:
+        print(f"unknown digest tap: {':'.join(parts)[:40]}", file=sys.stderr)
+        return 1
+    write_json(digest.ny_path(CORE), ny)
+    try:
+        out = ny_edit(ny, answer, **extra)
+    except SystemExit:
+        # The entry is closed already: the answer and its act still go out, so a
+        # card that cannot be redrawn never loses the owner's decision.
+        out = {"redrawn": False, "answer": answer, **extra}
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+def cmd_redraw(args) -> int:
+    ny = ny_state()
+    if not ny or not ny.get("message_id"):
+        print("no sent digest card is saved", file=sys.stderr)
+        return 1
+    ny["view"] = "main"
+    write_json(digest.ny_path(CORE), ny)
+    print(json.dumps(ny_edit(ny, ""), ensure_ascii=False))
+    return 0
+
+
+def dublin_hour() -> int:
+    try:
+        from zoneinfo import ZoneInfo
+
+        return dt.datetime.now(ZoneInfo("Europe/Dublin")).hour
+    except Exception:  # noqa: BLE001 - no tz database: the host's hour
+        return dt.datetime.now().hour
+
+
+def cmd_digest(args) -> int:
+    facts = json.loads(args.json)
+    today = today_str(args.today)
+    hour = dublin_hour() if args.hour is None else args.hour
+    ny = {
+        "date": today,
+        "host": "digest",
+        "chat_id": None,
+        "message_id": None,
+        "facts": facts,
+        "new_ids": digest.new_ids(CORE),
+        "view": "main",
+    }
+    brief = read_json(card_path(), None)
+    joins = (
+        hour < 12 and brief and brief.get("date") == today and brief.get("message_id")
+    )
+    if joins:
+        # One morning message: with nothing to decide the brief stays as sent.
+        if not digest.ledger(CORE):
+            print(json.dumps({"send": False}))
+            return 0
+        ny.update(
+            host="brief", chat_id=brief["chat_id"], message_id=brief["message_id"]
+        )
+        write_json(digest.ny_path(CORE), ny)
+        digest.mark_seen(CORE, ny["new_ids"], today)
+        brief["view"] = "main"
+        write_json(card_path(), brief)
+        print(
+            json.dumps(
+                edit_args(ny, render(brief), "", joined=True), ensure_ascii=False
+            )
+        )
+        return 0
+    card = digest.render(CORE, ny)
+    write_json(digest.ny_path(CORE), ny)
+    print(json.dumps({"send": True, **card}, ensure_ascii=False))
+    return 0
+
+
 def cmd_tap(args) -> int:
     value = args.value.strip()
     value = value.removeprefix("callback_data:").strip()
-    state = read_json(card_path(), None)
     parts = value.split(":")
+    if parts[0] == "ny" and len(parts) >= 2:
+        return cmd_ny_tap(parts, today_str(args.today))
+    state = read_json(card_path(), None)
     if parts[0] != "brief" or len(parts) < 2:
         print("not a brief tap", file=sys.stderr)
         return 1
@@ -424,6 +631,16 @@ def cmd_tap(args) -> int:
             print(json.dumps({"unchanged": True, "answer": f"No {what} on this card."}))
             return 0
         state["view"] = verb
+    elif verb == "ny" and len(parts) == 2:
+        if not ny_open_in_brief(today):
+            print(
+                json.dumps({"unchanged": True, "answer": "No decisions are waiting."})
+            )
+            return 0
+        ny = ny_state()
+        ny["view"] = "main"
+        write_json(digest.ny_path(CORE), ny)
+        state["view"] = "ny"
     elif verb == "back":
         state["view"] = "main"
     else:
@@ -454,7 +671,8 @@ def cmd_tap(args) -> int:
 
 
 def cmd_fault(args) -> int:
-    line = " ".join(f"Today brief: {args.source} failed: {args.error}".split())[:300]
+    name = "Needs-you digest" if args.card == "digest" else "Today brief"
+    line = " ".join(f"{name}: {args.source} failed: {args.error}".split())[:300]
     body = workspace() / "secondmate-relay" / "body.txt"
     body.parent.mkdir(parents=True, exist_ok=True)
     body.write_text(line + "\n", encoding="utf-8")
@@ -481,12 +699,19 @@ def main(argv=None) -> int:
     s = sub.add_parser("sent")
     s.add_argument("chat_id")
     s.add_argument("message_id")
+    s.add_argument("--card", choices=["brief", "digest"], default="brief")
     t = sub.add_parser("tap")
     t.add_argument("value")
     t.add_argument("--today")
     f = sub.add_parser("fault")
+    f.add_argument("--card", choices=["brief", "digest"], default="brief")
     f.add_argument("source")
     f.add_argument("error")
+    g = sub.add_parser("digest")
+    g.add_argument("--json", required=True)
+    g.add_argument("--today")
+    g.add_argument("--hour", type=int)
+    sub.add_parser("redraw")
     c = sub.add_parser("check")
     c.add_argument("--text", required=True)
     args = p.parse_args(argv)
@@ -499,6 +724,8 @@ def main(argv=None) -> int:
         "tap": cmd_tap,
         "fault": cmd_fault,
         "check": cmd_check,
+        "digest": cmd_digest,
+        "redraw": cmd_redraw,
     }[args.cmd](args)
 
 

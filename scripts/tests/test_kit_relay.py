@@ -1050,13 +1050,14 @@ def test_digest_prompt_runs_the_digest_script_and_reads_the_reader(cron_rows):
     )
     assert digest_cmd in digest
     # the ledger and fleet reads are the script's; the prompt names no relay verb
-    assert not re.findall(r"relay\.sh (\w+)", digest)
-    assert "NO_REPLY" not in digest
-    assert "the first line is the date" in digest
+    # the one relay verb is the crew note for a failed source (the card never says it)
+    assert re.findall(r"relay\.sh (\w+)", digest) == ["note"]
+    assert "End your reply with exactly NO_REPLY" in digest
+    assert "date (weekday, day, month, as 'Tue 13 Oct')" in digest
     # the digest reads the reader's latest run by its id, never Gmail itself
     reader_id = cron_rows["needs-you-mail-reader"]["id"]
     assert f"openclaw cron runs {reader_id} --limit 1" in digest
-    assert "mail unavailable:" in digest
+    assert "the mail read has not run yet" in digest
     assert "gmail_" not in digest.lower()
 
 
@@ -1081,23 +1082,20 @@ def test_digest_and_reader_prompts_share_the_reply_markers(cron_rows):
     # the digest copies only what sits between the same two markers
     assert f"'{start}'" in digest and f"'{end}'" in digest
     assert "strictly between" in digest
-    assert "'mail unavailable:' and the reason" in digest
+    assert "leave the mail fact out" in digest
     assert "reader reply unreadable" in digest
-    assert "text between the markers, trimmed, is not 'No new mail.'" in digest
+    assert "and it is not 'No new mail.'" in digest
 
 
-def test_digest_all_clear_line_yields_to_mail_that_needs_the_owner(cron_rows):
+def test_digest_prompt_leaves_the_empty_day_and_the_decision_lines_to_the_card_script(
+    cron_rows,
+):
+    # LIS-473 part digest-card: the card script prints the decisions and the
+    # all-clear line (test_kit_digest_card.py owns them); the prompt copies none.
     digest = cron_rows["needs-you-digest"]["payload"]["message"]
-    all_clear = "'Nothing needs you today.'"
-    assert digest.count(all_clear) == 1
-    at = digest.index(all_clear)
-    # the delivered rule that introduces the all-clear line, up to its end
-    start = digest.rindex(". ", 0, at) + 2
-    rule = digest[start : digest.index(". No preamble", at)]
-    # it yields to the Mail section: an empty ledger and fleet with mail that
-    # needs a reply never prints the line above the Mail line
-    assert "mail section lists a message that needs you" in rule
-    assert "line is left out" in rule
+    assert "Nothing needs you today" not in digest
+    assert "Never put a decision, an entry id or a reply text in the facts" in digest
+    assert "with '\"send\": false' send nothing" in digest
 
 
 def test_gateway_mounts_the_relay_key_read_only_and_names_the_host():

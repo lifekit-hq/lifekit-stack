@@ -1,6 +1,6 @@
 ---
 name: kit-cards
-description: Redraw the morning brief card when the owner taps one of its buttons, and build and check every Kit card's shape. Use when a message starts with "callback_data: brief:" (a tap on the today brief card: done, snooze, gym, plan or back), and before sending any card with buttons. kit only.
+description: Redraw the morning brief card when the owner taps one of its buttons, and build and check every Kit card's shape. Use when a message starts with "callback_data: brief:" (a tap on the today brief card: done, snooze, gym, plan, ny or back), and before sending any card with buttons. kit only.
 metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
@@ -25,7 +25,7 @@ The owner pressed a button on the morning brief. Do exactly this, in order:
    a line with no `presentation` leaves the buttons off).
 4. Reply with `NO_REPLY` and nothing else: the card is the answer.
 
-Verbs: `done:<id>` ticks the item (a ticked item never returns), `snooze:<id>` hides
+Verbs: `ny` opens the decisions the digest joined to the card (its buttons are `ny:` taps, which the `needs-you` skill handles), `done:<id>` ticks the item (a ticked item never returns), `snooze:<id>` hides
 it until tomorrow, `gym` shows the workout, `plan` shows the day's timed blocks and
 `back` returns to the card. A command that exits non-zero printed why on stderr: reply
 with that one line.

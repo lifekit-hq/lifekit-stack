@@ -18,7 +18,7 @@ def test_reply_proposals_flow_reader_to_ledger_and_send_only_in_main(cron_rows):
     assert "grep" not in digest and "--ask" not in digest
     assert "needs_you.py open" not in digest
     assert "[ref <message id> <thread id> <address>]" in digest
-    assert "unchanged except each '[ref ...]' and '[appt ...]' suffix" in digest
+    assert "leave out each '[ref ...]', '[appt ...]' and '[quiet ...]' suffix" in digest
     assert "word for word" in digest
     skill = (REPO / "skills/needs-you/SKILL.md").read_text()
     assert "## Mail replies" in skill and "`thread_id`" in skill
@@ -95,8 +95,12 @@ def test_security_notices_become_one_fyi_line_or_a_check_yourself_line(cron_rows
     assert "'Check <service> yourself — <what and where>'" in digest
     assert "no option and no reply line" in digest
     assert "marked sensitive is never routine" in digest
-    assert "which step (5) already printed and is never printed twice" in digest
-    assert "left out when step (5) printed a 'Check' line" in digest
+    # both lines reach the card as facts; the card script prints them, once each
+    assert "fyi (the 'FYI: ...' line of step (5))" in digest
+    assert (
+        "checks (each 'Check <service> yourself — ...' line of step (5), never an option)"
+        in digest
+    )
     # the owner's usual places are read from the vault, never written in the repo
     assert "Usual places:" in digest
     assert "memory_get" in cron_rows["needs-you-digest"]["payload"]["toolsAllow"]
@@ -133,3 +137,23 @@ def test_digest_opens_a_reply_entry_per_quiet_line_and_closes_answered_ones(cron
     assert "never invents a fact, a date or a commitment" in digest
     assert "'[quiet ...]' suffix" in digest
     assert "gmail_" not in digest.lower()
+
+
+# LIS-473 part digest-card review: a mail that became a decision shows once.
+def test_the_digest_mail_fact_leaves_out_lines_that_are_decisions_already(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
+    assert (
+        "a line ending in a '[ref ...]', '[appt ...]' or '[quiet ...]' suffix is left out"
+        in digest
+    )
+    assert "each 'Security:', 'Quiet:' and 'Answered:' line" in digest
+    # the reader's own failure line is a failed source for the crew, not a card line
+    assert "a single line starting 'mail unavailable:'" in digest
+
+
+# LIS-473 part digest-card review: the reader at 08:15 and 16:15 leaves the digest
+# room for the cron stagger and a wait in Kit's main session.
+def test_the_digest_reads_a_mail_run_up_to_90_minutes_old(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
+    assert "its runAtMs is 90 minutes or more before now" in digest
+    assert "60 minutes" not in digest

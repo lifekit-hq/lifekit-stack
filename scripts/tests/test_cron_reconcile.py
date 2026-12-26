@@ -644,6 +644,7 @@ def test_both_needs_you_rows_are_created_on_an_empty_store(tmp_path):
         "exec",
         "process",
         "memory_get",
+        "message",
     }
     # the digest reads the reader row this run created
     assert (

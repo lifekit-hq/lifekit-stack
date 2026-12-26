@@ -126,6 +126,7 @@ skills:
       SKILL.md: "0644"
       card.py: "0755"
       cardshape.py: "0644"
+      digest.py: "0644"
       settings.json: "0644"
 
   # Captions through the PC (docs/runbook.md, "YouTube transcripts through the

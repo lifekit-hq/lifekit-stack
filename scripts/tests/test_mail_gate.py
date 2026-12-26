@@ -228,6 +228,38 @@ def test_a_tap_covers_only_the_chat_and_agent_where_it_was_asked(ctx):
     assert refused(play(after(ask("Send")), before(send(), ctx=ctx))[1])
 
 
+# LIS-473 part digest-card, the owner's pick mail_yes = telegram: the Send tap on
+# the digest card asks this second prompt (card.py's `ask.question`) in Kit's
+# Telegram chat, and the gate keeps the answer for that session as it does in the app.
+TELEGRAM = {"agentId": "kit", "sessionKey": "agent:kit:telegram:direct:424242"}
+SECOND_PROMPT = (
+    "Send this reply to ana@example.com?\nFriday works.\nSee you then.\n"
+    "(call reply-18f3a0b1c2d3e4f5)"
+)
+
+
+@needs_node
+def test_a_send_passes_in_kits_telegram_chat_after_the_second_prompts_send_answer():
+    got = play(
+        before(send(), ctx=TELEGRAM),
+        after(ask("Send", question=SECOND_PROMPT, qid="send_mail"), ctx=TELEGRAM),
+        before(send(), ctx=TELEGRAM),
+        before(send(), ctx=TELEGRAM),
+    )
+    assert refused(got[0])
+    assert got[2] is None
+    assert refused(got[3])
+
+
+@needs_node
+def test_a_telegram_send_answer_does_not_cover_the_app_session():
+    got = play(
+        after(ask("Send", question=SECOND_PROMPT, qid="send_mail"), ctx=TELEGRAM),
+        before(send(), ctx=KIT),
+    )
+    assert refused(got[1])
+
+
 @needs_node
 def test_another_agents_send_is_held_too():
     finance = {"agentId": "finance", "sessionKey": "agent:finance:main"}
