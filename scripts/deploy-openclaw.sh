@@ -598,10 +598,7 @@ openclaw_phase_configure() {
 say "video drop door plugin -> ${OPENCLAW_CONFIG_DIR}/extensions"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-drop-door.sh" \
   || fail_later "video drop door plugin install failed (output above)"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-mail-gate.sh" \
-  || fail_later "mail gate plugin install failed (output above)"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-exec-single.sh" \
-  || fail_later "exec single-command plugin install failed (output above)"
+for plugin in mail-gate exec-single; do OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-${plugin}.sh" || fail_later "${plugin} plugin install failed (output above)"; done
 
 # ─── intake door plugin files ────────────────────────────────────────────────
 #
