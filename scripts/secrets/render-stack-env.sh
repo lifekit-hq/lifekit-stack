@@ -11,8 +11,9 @@
 # routing says.
 #
 # The one shared stack.env earlier versions wrote beside the folder is removed,
-# and so is an env/<name>.env no line names any more. Readers fall back to
-# stack.env only while their own file does not exist (scripts/lib/env-files.sh).
+# and so is an env/<name>.env no line names any more. No reader opens stack.env
+# (scripts/lib/env-files.sh); a copy left behind, such as by an undo's render,
+# would only keep every key in one more file.
 #
 # The operator key, one of:
 #   - SOPS_AGE_KEY, which an approved Infinitary Secrets run sets. Run it as

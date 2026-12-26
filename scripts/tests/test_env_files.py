@@ -217,18 +217,11 @@ def test_compose_reads_sees_interpolations_and_environment_secrets():
     }
 
 
-def test_a_reader_falls_back_to_the_shared_file_only_while_its_own_is_missing(
-    tmp_path, monkeypatch
-):
+def test_a_reader_never_reads_a_leftover_shared_file(tmp_path, monkeypatch):
+    """Intent: once the host had rendered the per-project files, the fallback
+    to the shared stack.env was dropped, so a copy left behind (an undo's
+    render writes one) is never read, even while the reader's own file is
+    missing."""
     monkeypatch.setenv("LIFEKIT_SECRETS_DIR", str(tmp_path))
-    own = tmp_path / "env/wger.env"
-    # A fresh host, before any render.
-    assert env_files.env_file_of("wger") == own
-    # The deploy of the merge, before the first render that splits the file.
     (tmp_path / "stack.env").write_text("WGER_SECRET_KEY=k\n")
-    assert env_files.env_file_of("wger") == tmp_path / "stack.env"
-    # Once the project's own file exists, a shared file beside it (an undo's
-    # render writes one again) is never read.
-    own.parent.mkdir()
-    own.write_text("WGER_SECRET_KEY=k\n")
-    assert env_files.env_file_of("wger") == own
+    assert env_files.env_file_of("wger") == tmp_path / "env/wger.env"

@@ -90,9 +90,8 @@ git history is the change log (one rotation, one commit). Recipients are in
   env file was `/srv/openclaw/config/.env`, which the gateway also loaded as
   its global dotenv - every secret was readable from inside any exec-capable
   agent. Until the per-project split it was one shared
-  `/srv/lifekit-secrets/stack.env` that every project read; the first render
-  after the split removes it, and `scripts/lib/env-files.sh` reads it only
-  while a project's own file does not exist yet.)
+  `/srv/lifekit-secrets/stack.env` that every project read; no reader opens it
+  now, and the render removes any copy it finds.)
 - **gateway -> OpenClaw.** `compose/openclaw-gateway/platform.patch.json`
   registers an exec SecretRef provider `sops`
   (`/opt/lifekit-secrets/sops-resolver.py`, in the image) and points each
