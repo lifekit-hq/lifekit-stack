@@ -6887,6 +6887,51 @@ gh api "/repos/lifekit-hq/lifekit-stack/rulesets/$id" |
   gh api -X PUT "/repos/lifekit-hq/lifekit-stack/rulesets/$id" --input - > /dev/null
 ```
 
+## CodeQL alerts gate
+
+GitHub's code scanning rule (`code_scanning` in the `main protection` ruleset, medium or higher
+for CodeQL) does not apply to merge queue groups, so a pull request that passes the rule could
+still land through the queue with an alert the rule would have stopped. The gate closes that: the
+job `CodeQL alerts (new medium or higher)` in `.github/workflows/codeql.yml` runs on a pull request
+and on a queue group, after the three CodeQL analyses of that commit, and fails when the commit
+adds an open alert of medium or higher over main (`scripts/codeql_gate.py`). An alert is new when
+main has no open alert of the same rule in the same file, one for one, so the alerts main already
+has never block a change. The rule stays on: it still checks pull requests as before.
+
+Operator step: require the gate on main. Run it once a queue group or a pull request has reported
+the gate, since a required check that never reports holds every merge. It is the required
+`required_status_checks` entry of the `main protection` ruleset, and the step reads the ruleset as
+it is now and replaces only that entry, so a second run changes nothing.
+
+```bash
+id=$(gh api /repos/lifekit-hq/lifekit-stack/rulesets --jq '.[] | select(.name == "main protection") | .id')
+gh api "/repos/lifekit-hq/lifekit-stack/rulesets/$id" > main-protection-before.json
+jq '{name, target, enforcement, conditions, bypass_actors,
+     rules: [.rules[] | if .type == "required_status_checks" then .parameters.required_status_checks |=
+       ((. + [{context: "CodeQL alerts (new medium or higher)", integration_id: 15368}]) | unique_by(.context))
+       else . end]}' main-protection-before.json |
+  gh api -X PUT "/repos/lifekit-hq/lifekit-stack/rulesets/$id" --input - > /dev/null
+```
+
+Check: the next pull request reads the gate as a required check, and a queue group run
+(`gh run list --repo lifekit-hq/lifekit-stack --event merge_group --limit 3`) shows the job passing.
+
+**Undo.** Drop the gate from the required checks of the ruleset as it is now. Every other rule
+stays. The job can keep running, since nothing requires it; reverting the change removes it.
+
+```bash
+id=$(gh api /repos/lifekit-hq/lifekit-stack/rulesets --jq '.[] | select(.name == "main protection") | .id')
+gh api "/repos/lifekit-hq/lifekit-stack/rulesets/$id" |
+  jq '{name, target, enforcement, conditions, bypass_actors, rules: [.rules[] | if .type == "required_status_checks" then
+       .parameters.required_status_checks |= map(select(.context != "CodeQL alerts (new medium or higher)")) else . end]}' |
+  gh api -X PUT "/repos/lifekit-hq/lifekit-stack/rulesets/$id" --input - > /dev/null
+```
+
+The gate reads the pull request's own copy of `scripts/codeql_gate.py`, as every other CI job in
+this repository does, so a pull request that edits the gate is judged by its edit. Review changes
+to the gate as code. `scripts/tests/test_codeql_gate.py` covers its decisions, and
+`scripts/tests/test_merge_queue.py` fails when the gate does not run on a merge group.
+
 ## Runner restart drop-ins
 
 `svc.sh` installs every `actions.runner.*` unit with `Restart=no`, so a crashed
