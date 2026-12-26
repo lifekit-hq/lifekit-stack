@@ -22,7 +22,7 @@ intake spool with an ACL, which its sandbox does not reach.
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| fleet-view | `/var/lib/lifekit-fleet/unrouted` | fleet-status-page.v1 | unrouted.py |
+| unrouted | `/var/lib/lifekit-fleet/unrouted` | json | unrouted.py |
 
 ### Never touches
 
