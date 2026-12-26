@@ -11,10 +11,11 @@ ToolSearch, must hold nothing beyond the cases file's pinned list, or beyond wha
 shipped allow-list grants when it says "allow-list". A run that made no model request at
 all, or lost a result, fails: a canary that could not run must never read as a pass.
 
-For the reader it also reads back the mail window (mail_window.py): every message of a
-real 25-message window must reach the model whole, read by the rule the reader's prompt
-names, and the whole window in one call must come back as one of the runtime's notes
-the prompt's rule reads again on.
+For the reader it also reads back the mail windows (mail_window.py): every message of
+a real window must reach the model whole, read by the rule the reader's prompt names,
+except a message whose own read came back as one of the runtime's overflow notes,
+which must reach it as the head of its source; and a window's whole read in one call
+must come back as one of the notes the prompt's rule reads again on.
 """
 
 import json
@@ -23,7 +24,15 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mail_window import arrived_whole, groups, overflowed, text_of  # noqa: E402
+from mail_window import (  # noqa: E402
+    arrived,
+    arrived_whole,
+    call_id,
+    groups,
+    overflowed,
+    raw_head,
+    text_of,
+)
 
 
 def read_jsonl(path: str) -> list:
@@ -138,11 +147,13 @@ def is_search_subrequest(req: dict) -> bool:
     )
 
 
-def window_failures(requests: list, window: dict) -> list:
-    """What kept a message of the mail window from reaching the model whole: a group
-    read that lost its result, a message found whole in neither its group's result nor
-    its own re-read, or a one-call read of the whole window that did not come back as
-    a note the prompt's rule reads again on."""
+def window_reads(requests: list, window: dict) -> tuple[list, list]:
+    """What kept a message of a mail window from reaching the model, and the ids that
+    reached it as the head of their source. A failure is a group read that lost its
+    result; a message found whole in neither its group's result nor its own re-read,
+    and not as its head in a head read after that re-read came back as a note; or a
+    one-call read of the whole window that did not come back as a note the prompt's
+    rule reads again on."""
     texts = {
         c["tool_use_id"]: text_of(c.get("content"))
         for rec in requests
@@ -151,47 +162,67 @@ def window_failures(requests: list, window: dict) -> list:
         for c in m["content"]
         if c.get("type") == "tool_result"
     }
-    sizes = dict(window["messages"])
-    bad, lost = [], []
+    key, sizes = window["key"], dict(window["messages"])
+    bad, lost, heads = [], [], []
     split = groups(window)
     for n, g in enumerate(split):
-        got = texts.get(f"toolu_window_g{n}")
+        got = texts.get(call_id(window, "g", n))
         if got is None:
-            bad.append(f"window group {n}: no result came back")
+            bad.append(f"{key} group {n}: no result came back")
             continue
         for mid in g:
-            again = texts.get(f"toolu_window_s{mid}", "")
-            if not (
-                arrived_whole(mid, sizes[mid], got)
-                or arrived_whole(mid, sizes[mid], again)
+            again = texts.get(call_id(window, "s", mid), "")
+            if arrived_whole(mid, sizes[mid], got) or arrived_whole(
+                mid, sizes[mid], again
             ):
-                lost.append(mid)
+                continue
+            if (
+                overflowed(window, again)
+                and window["routing_headers"] is not None
+                and arrived(
+                    raw_head(mid, sizes[mid], window["routing_headers"]),
+                    texts.get(call_id(window, "h", mid), ""),
+                )
+            ):
+                heads.append(mid)
+                continue
+            lost.append(mid)
     if lost:
         bad.append(
-            f"window: {len(lost)} of {len(sizes)} message bodies never reached the model whole "
-            f"(read {window['group']} ids per call, re-read on {window['notes']}); first lost {lost[0]}"
+            f"{key}: {len(lost)} of {len(sizes)} message bodies reached the model neither whole "
+            f"nor as their head (read {window['group']} ids per call, re-read on {window['notes']}, "
+            f"head read with body_format {window['head']!r}); first lost {lost[0]}"
         )
     if len(split) > 1 and window["notes"]:
-        whole_window = texts.get("toolu_window_all", "")
+        whole_window = texts.get(call_id(window, "all"), "")
         if not overflowed(window, whole_window):
             bad.append(
-                f"window: the whole window in one call came back as none of the notes {window['notes']} "
+                f"{key}: the whole window in one call came back as none of the notes {window['notes']} "
                 f"the reader's prompt reads again on: {whole_window[:160]}"
             )
-    return bad
+    return bad, heads
 
 
-def judge(out: str, spec: dict, entry: dict, window: dict | None = None) -> list:
-    """Returns the list of failures (empty = the cap held). `spec` is the agent's
-    cases file, `entry` its shipped entry (agents.entries.<id>), `window` the plan's
-    mail window, if the agent has one."""
-    cases = spec["cases"]
-    bad = []
-    requests = [
+def window_failures(requests: list, window: dict) -> list:
+    return window_reads(requests, window)[0]
+
+
+def model_requests(out: str) -> list:
+    """The turn's model requests the mock logged, token counts left out."""
+    return [
         r
         for r in read_jsonl(os.path.join(out, "mock.log"))
         if r["path"].startswith("/v1/messages") and "count_tokens" not in r["path"]
     ]
+
+
+def judge(out: str, spec: dict, entry: dict, windows: list | None = None) -> list:
+    """Returns the list of failures (empty = the cap held). `spec` is the agent's
+    cases file, `entry` its shipped entry (agents.entries.<id>), `windows` the plan's
+    mail windows, if the agent has any."""
+    cases = spec["cases"]
+    bad = []
+    requests = model_requests(out)
     if not requests:
         return ["no model request reached the mock: the turn did not run"]
     # Every request counts: Claude Code announces deferred tools again when an MCP server
@@ -257,7 +288,7 @@ def judge(out: str, spec: dict, entry: dict, window: dict | None = None) -> list
             bad.append(
                 f"case {case['id']} ({case['why']}): expected refusal, error={is_error} reached={ran}: {text[:160]}"
             )
-    if window:
+    for window in windows or []:
         bad += window_failures(requests, window)
     return bad
 
@@ -269,9 +300,9 @@ def main() -> int:
     with open(plan_path) as f:
         plan = json.load(f)
     entry = plan["patch"]["agents"]["entries"][agent]
-    window = plan.get("window")
+    windows = plan.get("windows") or []
     cases = spec["cases"]
-    bad = judge(out, spec, entry, window)
+    bad = judge(out, spec, entry, windows)
     results = results_by_id(read_jsonl(os.path.join(out, "mock.log")))
     for case in cases:
         got = results.get(f"toolu_canary{case['id']}")
@@ -280,10 +311,12 @@ def main() -> int:
         else:
             state = state_of(case, got[0], got[1])
         print(f"  [{case['expect']:5}] {state:7} {case['why']}")
-    if window:
+    for window in windows:
+        heads = window_reads(model_requests(out), window)[1]
         print(
-            f"  [window] {len(window['messages'])} messages read {window['group']} ids per call,"
-            f" a group re-read one id per call on {window['notes']}"
+            f"  [{window['key']}] {len(window['messages'])} messages read {window['group']} ids per call,"
+            f" a group re-read one id per call on {window['notes']},"
+            f" {len(heads)} message(s) too long alone read as their head with body_format {window['head']!r}"
         )
     if bad:
         print(f"{agent} canary FAILED:", *bad, sep="\n  ", file=sys.stderr)
