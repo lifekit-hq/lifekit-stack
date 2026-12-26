@@ -2,8 +2,8 @@
 whole against fakes: every section writes its own file, a failing section keeps its
 file while the others still write, the hourly quota-share skip, and the units and
 installer around it. Each section's own behaviour is in test_host_group_gauge.py,
-test_unit_gauge.py, test_release_gauge.py, test_quota_gauge.py and
-test_owner_capture_gauges.py."""
+test_unit_gauge.py, test_release_gauge.py, test_quota_gauge.py,
+test_owner_capture_gauges.py and test_leftover_gauge.py."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ INSTALLER = GAUGE_DIR / "install-host-gauges.sh"
 FILES = {
     "app-door": "lifekit_app_door.prom",
     "host-group": "host_group.prom",
+    "leftovers": "host_leftover.prom",
     "tmp": "tmp_usage.prom",
     "unit": "host_unit.prom",
     "installed": "lifekit_installed.prom",
@@ -51,6 +52,10 @@ case "$1" in
   list-unit-files) exit 1 ;;
   show) echo LoadState=not-found ;;
 esac
+"""
+# No login session at all.
+FAKE_LOGINCTL = """#!/usr/bin/env bash
+exit 0
 """
 # No completed Weekly Release run anywhere: every repo reads 0.
 FAKE_GH = """#!/usr/bin/env bash
@@ -138,6 +143,7 @@ def box(tmp_path):
         d.mkdir()
     for name, body in (
         ("systemctl", FAKE_SYSTEMCTL),
+        ("loginctl", FAKE_LOGINCTL),
         ("gh", FAKE_GH),
         ("docker", FAKE_DOCKER),
         ("quota-axi", FAKE_QUOTA_AXI),
@@ -165,6 +171,7 @@ def box(tmp_path):
         "PATH": f"{bindir}:{os.environ['PATH']}",
         "HOME": str(home),
         "SYSTEMCTL": str(bindir / "systemctl"),
+        "LOGINCTL": str(bindir / "loginctl"),
         "CGROUP_ROOT": str(tmp_path / "cgroup"),
         "VMSTAT_FILE": str(tmp_path / "vmstat"),
         "RELEASE_STACK_REPO": str(stack),
@@ -215,6 +222,10 @@ def test_a_full_run_writes_every_kept_file_and_nothing_else(box):
         out / "host_group.prom"
     )
     assert "host_vmstat_pswpin_pages_total 7" in series(out / "host_group.prom")
+    # No cron.service on the fixture box and no login: one place, nothing left.
+    assert series(out / "host_leftover.prom") == [
+        'host_leftover_processes{place="closed-login"} 0'
+    ]
     assert [ln.split()[0] for ln in series(out / "tmp_usage.prom")] == [
         "tmp_filesystem_size_bytes",
         "tmp_filesystem_avail_bytes",

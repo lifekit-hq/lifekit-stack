@@ -16,6 +16,9 @@
 #                sections, so its reads stay about 5 minutes apart
 #   host-group   host_group.prom: host_group_memory_bytes{group} and
 #                host_vmstat_pswpin_pages_total
+#   leftovers    host_leftover.prom: host_leftover_processes{place} and
+#                host_leftover_memory_bytes{place,kind}, processes over a day
+#                old that a finished cron job or a closed login left behind
 #   tmp          tmp_usage.prom: tmp_filesystem_{size,avail}_bytes
 #   unit         host_unit.prom: host_unit_{active,failed}{unit}
 #   installed    lifekit_installed.prom: lifekit_component_behind{component}
@@ -50,7 +53,7 @@
 # `--only installed` into a temp directory (scripts/release-gauge/installed-behind.sh).
 set -euo pipefail
 
-SECTIONS=(app-door host-group tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit disk-owner)
+SECTIONS=(app-door host-group leftovers tmp unit installed quota quota-share release unrouted intake-spool openclaw-audit disk-owner)
 ONLY=""
 if [[ "${1:-}" == --only ]]; then
   [[ -n "${2:-}" ]] || {
@@ -143,6 +146,121 @@ section_host_group() {
     echo "host_vmstat_pswpin_pages_total $(awk '$1 == "pswpin" {print $2}' "$vmstat" 2> /dev/null | head -n1 | grep . || echo 0)"
   } > "$tmp"
   publish "$tmp" host_group
+}
+
+# --- leftovers: processes nothing cleans up after -----------------------------
+# Two places on the box keep a process after what started it has ended, and no
+# other gauge reads either: a host unit with KillMode=process (cron.service, as
+# Debian ships it), where a job's detached helper lives on after the job; and a
+# login session that is closing (logind's KillUserProcesses=no), where whatever
+# the login left running stays. In December 2026 four headless browsers and their
+# devtools helpers, started from agent sessions in October and November, held
+# 2.2 GiB of swap in cron.service unseen for 68 days (docs/runbook.md "Leftover
+# host processes"). Per place:
+#
+#   host_leftover_processes{place}  processes started more than
+#       LEFTOVER_MIN_AGE_SECONDS ago (default a day: no host job runs that long),
+#       the unit's own main process (the cron daemon) excluded. place is the
+#       unit's name without .service, or closed-login for every closing session.
+#   host_leftover_memory_bytes{place,kind}  only while the place holds a
+#       leftover: its cgroups' anonymous RAM (kind="ram", memory.stat anon) and
+#       swap (kind="swap", memory.swap.current) - what only stopping the
+#       processes frees. Page cache and kernel memory are left out: the cron
+#       jobs' own walks of /tmp charge hundreds of MiB of reclaimable dentries
+#       to cron.service.
+#
+# Inputs (env): LEFTOVER_UNITS (default cron.service), LEFTOVER_MIN_AGE_SECONDS,
+# CGROUP_ROOT, PROC_ROOT (default /proc), and SYSTEMCTL and LOGINCTL for tests. A
+# unit that is not on this host is skipped. A systemctl or loginctl that fails
+# fails the section and keeps the previous file.
+section_leftovers() {
+  local root="${CGROUP_ROOT:-/sys/fs/cgroup}" proc="${PROC_ROOT:-/proc}"
+  local systemctl="${SYSTEMCTL:-systemctl}" loginctl="${LOGINCTL:-loginctl}"
+  local min_age="${LEFTOVER_MIN_AGE_SECONDS:-86400}"
+  local hz uptime unit main id out key value uid scope state n
+  local -a counts=() memory=() dirs=()
+  hz="$(getconf CLK_TCK)"
+  read -r uptime _ < "$proc/uptime"
+
+  # old_count MAIN_PID DIR...: processes in the cgroups started at least
+  # min_age ago, MAIN_PID excluded. A process that exits between the cgroup read
+  # and its stat read is skipped. Field 22 of /proc/PID/stat is the start time
+  # in clock ticks after boot; it is the 20th field after the ") " that ends
+  # the command name, which may itself hold spaces or parentheses.
+  old_count() {
+    local main="$1" d pid stat starts=""
+    shift
+    for d in "$@"; do
+      [[ -r "$d/cgroup.procs" ]] || continue
+      while read -r pid; do
+        [[ "$pid" == "$main" ]] && continue
+        { read -r stat < "$proc/$pid/stat"; } 2> /dev/null || continue
+        starts+="${stat##*) }"$'\n'
+      done < "$d/cgroup.procs"
+    done
+    awk -v up="$uptime" -v hz="$hz" -v min="$min_age" \
+      'NF >= 20 && up - $20 / hz >= min { n++ } END { print n + 0 }' <<< "$starts"
+  }
+
+  # held PLACE N DIR...: the place's lines; memory only when it holds a leftover.
+  held() {
+    local place="$1" count="$2" d ram=0 swap=0 anon
+    shift 2
+    counts+=("host_leftover_processes{place=\"$place\"} $count")
+    ((count > 0)) || return 0
+    for d in "$@"; do
+      anon="$(awk '$1 == "anon" {print $2}' "$d/memory.stat" 2> /dev/null || true)"
+      ram=$((ram + ${anon:-0}))
+      [[ -r "$d/memory.swap.current" ]] && swap=$((swap + $(< "$d/memory.swap.current")))
+    done
+    memory+=("host_leftover_memory_bytes{place=\"$place\",kind=\"ram\"} $ram"
+      "host_leftover_memory_bytes{place=\"$place\",kind=\"swap\"} $swap")
+  }
+
+  for unit in ${LEFTOVER_UNITS:-cron.service}; do
+    [[ -d "$root/system.slice/$unit" ]] || continue
+    main="$("$systemctl" show -p MainPID --value "$unit")" || {
+      echo "lifekit-gauges: leftovers: systemctl show $unit failed" >&2
+      exit 1
+    }
+    n="$(old_count "$main" "$root/system.slice/$unit")"
+    held "${unit%.service}" "$n" "$root/system.slice/$unit"
+  done
+
+  out="$("$loginctl" list-sessions --no-legend --no-pager)" || {
+    echo "lifekit-gauges: leftovers: loginctl list-sessions failed" >&2
+    exit 1
+  }
+  dirs=()
+  while read -r id _; do
+    [[ -n "$id" ]] || continue
+    uid="" scope="" state=""
+    # A session that ends between the list and this read is no longer closing.
+    while IFS='=' read -r key value; do
+      case "$key" in
+        User) uid="$value" ;;
+        Scope) scope="$value" ;;
+        State) state="$value" ;;
+      esac
+    done < <("$loginctl" show-session -p User -p Scope -p State "$id" 2> /dev/null || true)
+    [[ "$state" == closing && -n "$scope" ]] || continue
+    dirs+=("$root/user.slice/user-$uid.slice/$scope")
+  done <<< "$out"
+  n=0
+  if ((${#dirs[@]})); then n="$(old_count "" "${dirs[@]}")"; fi
+  held closed-login "$n" "${dirs[@]}"
+
+  tmp="$(mktemp "$OUT_DIR/.host_leftover.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "# HELP host_leftover_processes Processes over a day old in a place nothing cleans up after: a host unit that keeps its jobs' leftovers (its own main process excluded), or a closing login session."
+    echo "# TYPE host_leftover_processes gauge"
+    printf '%s\n' "${counts[@]}"
+    echo "# HELP host_leftover_memory_bytes Anonymous RAM (kind=ram) and swap (kind=swap) of a place while it holds a leftover process."
+    echo "# TYPE host_leftover_memory_bytes gauge"
+    if ((${#memory[@]})); then printf '%s\n' "${memory[@]}"; fi
+  } > "$tmp"
+  publish "$tmp" host_leftover
 }
 
 # --- tmp: /tmp usage ---------------------------------------------------------

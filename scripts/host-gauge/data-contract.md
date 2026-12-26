@@ -7,7 +7,7 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## lifekit-gauges.service
 
-Reads /sys/fs/cgroup, /proc, `df /tmp` and systemctl; the install stamps under
+Reads /sys/fs/cgroup, /proc, `df /tmp`, systemctl and loginctl; the install stamps under
 `/var/lib/lifekit/installed` and the repo checkout's `origin/main` (no Data flow row); the
 Claude Code session logs (`~/.claude/projects`, the gateway's through `docker exec`; no Data
 flow row); the gateway's setup token through `docker exec` (the SOPS resolver, SCR-225; held in
@@ -26,7 +26,7 @@ a store) and GitHub over `gh`.
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| gauges | `/var/lib/node_exporter/textfile` | prom text | lifekit-gauges.sh (host_group, tmp_usage, host_unit, lifekit_installed, claude_quota, claude_quota_share, weekly_release, lifekit_unrouted, lifekit_intake_spool and lifekit_openclaw_audit .prom) |
+| gauges | `/var/lib/node_exporter/textfile` | prom text | lifekit-gauges.sh (host_group, host_leftover, tmp_usage, host_unit, lifekit_installed, claude_quota, claude_quota_share, weekly_release, lifekit_unrouted, lifekit_intake_spool and lifekit_openclaw_audit .prom) |
 
 ### Never touches
 

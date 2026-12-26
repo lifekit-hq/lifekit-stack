@@ -6365,6 +6365,7 @@ series are the ones the alerts and the dashboard already read:
 | --- | --- | --- | --- |
 | `app-door` | `lifekit_app_door.prom` | `lifekit_app_door_answer_seconds`, and `lifekit_app_door_unanswered_since_timestamp_seconds` while reads go unanswered | "Infinitary door" |
 | `host-group` | `host_group.prom` | `host_group_memory_bytes{group}`, `host_vmstat_pswpin_pages_total` | "Host group memory gauge" |
+| `leftovers` | `host_leftover.prom` | `host_leftover_processes{place}` (file only), and `host_leftover_memory_bytes{place,kind}` while a place holds a process over a day old | "Leftover host processes" |
 | `tmp` | `tmp_usage.prom` | `tmp_filesystem_size_bytes`, `tmp_filesystem_avail_bytes` | "/tmp usage alert" |
 | `unit` | `host_unit.prom` | `host_unit_active{unit}`, `host_unit_failed{unit}` | "Host unit gauge" |
 | `installed` | `lifekit_installed.prom` | `lifekit_component_behind{component}`, `lifekit_component_behind_since_seconds{component}` | "Installed components behind main" |
@@ -6529,6 +6530,54 @@ alert rates). Groups and their budgets are in `docs/resource-budget.md`; the
 *host memory is under pressure* alert reads them (it lists the top three groups).
 `cat /var/lib/node_exporter/textfile/host_group.prom` shows the current values;
 `systemd-cgtop -m` and `ps --sort=-rss` show who inside a group is growing.
+
+## Leftover host processes
+
+Two places on the box keep a process after what started it has ended, and nothing
+else measures either. `cron.service` runs with `KillMode=process` (as Debian ships it),
+so a cron job's detached helper, or anything started from a terminal a job opened,
+stays in the unit after the job, and after cron restarts. A login session that is
+closing keeps its processes, since logind's `KillUserProcesses` is off. In December
+2026, four headless Chromium browsers and their `chrome-devtools-axi` bridges, started
+by agent sessions running under a cron job in October and November, held 2.2 GiB of
+swap in `cron.service` for up to 68 days, while swap stood over 80 % and the OpenClaw
+gateway's own pages went to swap.
+
+The `leftovers` section of the host gauges ("Host textfile gauges") writes
+`host_leftover.prom` every 5 minutes: `host_leftover_processes{place}`, the processes
+started over a day ago in `cron.service` (place `cron`; the cron daemon itself is not
+counted) and in closing login sessions (place `closed-login`), and, while a place
+holds one, `host_leftover_memory_bytes{place,kind}`, its anonymous RAM (`kind="ram"`)
+and swap (`kind="swap"`). No host cron job runs for a day, so anything older is a
+leftover. Page cache and kernel memory are left out on purpose: the hourly `/tmp`
+cleanup job's walks charge hundreds of MiB of reclaimable dentries to `cron.service`.
+
+- `host-leftover-processes` (warning, told once when it starts and once when it ends,
+  `rules.yml`): a place's RAM plus swap over 256 MiB for 15 minutes. That is less than
+  one stray headless browser with its helper (about 600 MiB each in December 2026) and
+  more than a terminal server with its shells (tens of MiB).
+
+**When it fires**, list what the place holds, oldest first, with each process's folder:
+
+```bash
+cat /var/lib/node_exporter/textfile/host_leftover.prom
+systemd-cgls --no-pager -u cron.service
+for p in $(cat /sys/fs/cgroup/system.slice/cron.service/cgroup.procs); do
+  printf '%s %s %s %s\n' "$p" "$(ps -o etimes=,user= -p "$p")" \
+    "$(readlink "/proc/$p/cwd" 2>/dev/null)" "$(ps -o args= -p "$p" | cut -c1-120)"
+done | sort -k2 -rn   # second column: seconds since it started
+loginctl list-sessions   # closing sessions: loginctl show-session <id> -p State -p Scope
+```
+
+The folder and the session names usually name the owner: a worktree of the task that
+started it, or a `chrome-devtools-axi` session name in `~/.chrome-devtools-axi/sessions`.
+Before stopping anything, confirm nothing uses it (`ss -tnp` for connections to its
+ports, the owner's own record) and ask whoever started it, or the owner of the box.
+Stop a tree from its top: a `chrome-devtools-axi` bridge closes its MCP server and its
+browser on `SIGTERM`. Then force-stop any of the same processes still running after 30
+seconds, checking each one's start time first so a reused process number is never hit.
+Never stop the cron daemon itself (`systemctl show -p MainPID cron.service`) or a job
+that is still running.
 
 ## Weekly AI brief
 

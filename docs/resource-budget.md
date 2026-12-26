@@ -66,7 +66,7 @@ no history under that name (wger, learn-mcp and reminder-bot).
 | lifekit-dashboard | 0.25 | the dashboard service (compose project `dashboard`) | busiest 2 hours 0.12 GiB, plus 15% = 0.13, rounded up |
 | learn-mcp and reminder-bot | 0.25 | learn-mcp (compose project `learn-mcp`) and reminder-bot (compose project `reminder-bot`) | new group; busiest 2 hours 0.09 GiB (0.05 + 0.04, an upper bound), plus 15% = 0.10, rounded up |
 | memory-mcp | 0.25 | memory-mcp (compose project `memory-mcp`) | new group, not yet measured: no container has run on the box, so the budget is the service's own 256 MiB memory limit (`compose/memory-mcp/docker-compose.yml`), 0.25 GiB; re-measure after its first 30 days |
-| OS and daemons | 1.5 | dockerd, containerd, shims, tailscaled, journald (the `os` host gauge counts only these four units; cron and the other system services, about 80 MiB, are in no gauge) | busiest 2 hours 1.29 GiB, plus 15% = 1.48, rounded up |
+| OS and daemons | 1.5 | dockerd, containerd, shims, tailscaled, journald (the `os` host gauge counts only these four units; cron and the other system services, about 80 MiB, are in no group; what a finished cron job or a closed login leaves running has its own gauge and alert, docs/runbook.md "Leftover host processes") | busiest 2 hours 1.29 GiB, plus 15% = 1.48, rounded up |
 | CI runners | 1.75 | the CI runner services and their jobs (`actions.runner.*.service`) | busiest 2 hours 1.52 GiB, plus 15% = 1.75, rounded up |
 | **Sum** | **12.25** | | |
 | crew sessions | none | the crew's login slice (`user-1001.slice`): agent sessions, their browser helpers, tools | holds what the budgets leave of the 15.6 GiB; never alerts. Busiest 2 hours 4.4 GiB |
