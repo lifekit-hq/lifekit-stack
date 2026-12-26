@@ -5457,6 +5457,27 @@ and a case in `scripts/tests/test_ci_deploy_log_mask.py`, and the same rule in
 `.github/workflows/deploy-openclaw.yml` and `.github/workflows/deploy-project.yml`
 (see "Path-gated OpenClaw deploys" and "Per-project deploys").
 
+## Deploy steps and the deployed commit
+
+A deploy workflow starts from CI's `workflow_run`, so GitHub runs the workflow
+file as it stands on `main`'s newest commit. The VPS clone is at the commit being
+deployed (`DEPLOY_REF`), which is older when merges land close together. A step
+that reads a file of the clone fails when that commit lacks it: Deploy run
+51981871730 deployed f963bf9d, then its Smoke check, from the newer `main`'s
+`deploy.yml`, sourced `scripts/lib/env-files.sh`, which f963bf9d did not have.
+
+- In each deploy job the Deploy step runs only its entry point (`deploy.sh`,
+  `deploy-openclaw.sh` or `deploy-project.sh`), and no step after it uses the
+  clone. Each entry point re-executes itself from the clone after its pull, so
+  the rest of the deploy runs the code of the commit it deploys.
+- A check after the deploy, such as the platform's container status, goes in the
+  entry point, not in a workflow step.
+- `scripts/tests/test_deploy_workflow_checkout.py` runs each deploy job's steps,
+  from Deploy to the last, against a clone that holds only the entry point, and
+  fails when one of them needs another file.
+- A new entry point still has the first-deploy gap of "Per-project deploys": the
+  step runs the script already on the box, which is the previous deploy's commit.
+
 ## Recurring openclaw CLI calls (idle CPU)
 
 Every `openclaw` CLI call on the box is a `docker exec <gateway> openclaw ...`.
