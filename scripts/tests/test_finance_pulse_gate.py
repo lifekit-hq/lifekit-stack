@@ -8,8 +8,10 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -35,6 +37,12 @@ class FakeMcp(BaseHTTPRequestHandler):
     accounts: list = []
     sse = False
     calls: list = []
+    sessions = 0
+    # The methods or tools that never answer, until the test ends.
+    stalled: set = set()
+    release = threading.Event()
+    # Set, every tools/call waits here for the other gate read before answering.
+    together: threading.Barrier | None = None
 
     def log_message(self, *a):  # quiet
         pass
@@ -50,11 +58,22 @@ class FakeMcp(BaseHTTPRequestHandler):
             self.send_response(202)
             self.end_headers()
             return
+        name = body["params"]["name"] if method == "tools/call" else method
+        if name in self.stalled:
+            self.release.wait()
+            return
         if method == "initialize":
+            type(self).sessions += 1
             result = {"protocolVersion": "2025-03-26", "capabilities": {}}
         else:
-            name = body["params"]["name"]
             type(self).calls.append((name, body["params"]["arguments"]))
+            if self.together is not None:
+                try:
+                    self.together.wait()
+                except threading.BrokenBarrierError:
+                    self.send_response(500)
+                    self.end_headers()
+                    return
             value = {
                 "get_pending_companion_events": {
                     "events": self.events,
@@ -80,19 +99,24 @@ class FakeMcp(BaseHTTPRequestHandler):
 def mcp():
     FakeMcp.events, FakeMcp.health, FakeMcp.sse, FakeMcp.calls = [], [], False, []
     FakeMcp.report, FakeMcp.accounts = [], []
-    server = HTTPServer(("127.0.0.1", 0), FakeMcp)
+    FakeMcp.sessions, FakeMcp.stalled, FakeMcp.together = 0, set(), None
+    FakeMcp.release = threading.Event()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeMcp)
     serve(server)
     yield f"http://127.0.0.1:{server.server_port}/"
+    FakeMcp.release.set()
     stop(server)
 
 
-def check(url, now=AFTERNOON, token=TOKEN, command="check"):
+def check(url, now=AFTERNOON, token=TOKEN, command="check", budget=None):
     env = {
         **os.environ,
         "FINANCE_SENTRY_MCP_URL": url,
         "FINANCE_SENTRY_MCP_TOKEN": token,
         "PULSE_GATE_NOW": now,
     }
+    if budget is not None:
+        env["PULSE_GATE_READ_BUDGET"] = str(budget)
     r = subprocess.run(
         [sys.executable, "-I", str(GATE / "pulse_gate.py"), command],
         env=env,
@@ -109,10 +133,10 @@ def provider(name, hours, **extra):
 def test_empty_case_does_not_wake(mcp):
     FakeMcp.health = [provider("Monobank", 2), provider("IBKR", 5)]
     assert check(mcp) == (0, "PULSE idle")
-    assert FakeMcp.calls[0] == (
+    assert (
         "get_pending_companion_events",
         {"includeHeldForDigest": True, "heldOverrideReason": "ledger-pulse gate check"},
-    )
+    ) in FakeMcp.calls
 
 
 def test_pending_events_wake(mcp):
@@ -225,9 +249,9 @@ PAYDAY = "2026-12-31T09:20:00Z"
 def test_payday_prints_the_line_from_the_cashflow_report(mcp):
     FakeMcp.report, FakeMcp.accounts = REPORT, ACCOUNTS
     assert check(mcp, now="2026-12-21T15:20:00Z", command="payday") == (0, LINE)
-    assert FakeMcp.calls == [
-        ("get_cashflow_report", {"fromDate": "2025-12-20"}),
+    assert sorted(FakeMcp.calls) == [
         ("get_account_summary", {}),
+        ("get_cashflow_report", {"fromDate": "2025-12-20"}),
     ]
 
 
@@ -280,6 +304,62 @@ def test_an_unreadable_report_keeps_the_payday_morning_pulse(mcp):
         "(get_cashflow_report answered in an unknown shape)."
     )
     assert check(mcp, now=PAYDAY, command="payday")[0] == 1
+
+
+# Intent: the trigger ends inside its 30 s whatever finance-sentry's speed. In
+# December 2026 three evening runs timed out while the gate still waited on
+# finance-sentry (docs/runbook.md, "When a ledger-pulse run times out"). A read
+# still unanswered when the budget runs out wakes the run, whose agent reads
+# finance-sentry itself, and keeps every reason the gate could read.
+@pytest.mark.parametrize(
+    "stalled,want",
+    [
+        (
+            {"get_sync_health"},
+            [
+                "PULSE wake",
+                "1 pending companion event(s)",
+                "finance-sentry did not answer within 1 s: get_sync_health",
+            ],
+        ),
+        (
+            {"initialize"},
+            [
+                "PULSE wake",
+                "finance-sentry did not answer within 1 s: "
+                "get_pending_companion_events, get_sync_health",
+            ],
+        ),
+    ],
+)
+def test_a_read_past_the_budget_wakes_the_run_in_time(mcp, stalled, want):
+    FakeMcp.events, FakeMcp.stalled = [{"id": "e1"}], stalled
+    started = time.monotonic()
+    code, out = check(mcp, budget=1)
+    # Python's start and exit on a loaded runner; the old gate waited 20 s.
+    assert time.monotonic() - started < 1 + 4
+    assert (code, out.splitlines()) == (0, want)
+
+
+def test_the_payday_figure_past_the_budget_keeps_the_morning_pulse(mcp):
+    FakeMcp.report, FakeMcp.stalled = REPORT, {"get_account_summary"}
+    started = time.monotonic()
+    code, out = check(mcp, now=PAYDAY, budget=1)
+    assert time.monotonic() - started < 1 + 4
+    assert code == 0 and out.splitlines()[0] == "PULSE wake"
+    assert out.splitlines()[2] == (
+        "payday: Cash buffer: figure unavailable "
+        "(finance-sentry did not answer within 1 s: get_account_summary)."
+    )
+
+
+# Three of December's timeouts spent their time in two finance-sentry sessions
+# read one after the other: the reads now share one session and run at once, so
+# the gate waits only for the slower one.
+def test_the_two_reads_share_one_session_and_run_at_once(mcp):
+    FakeMcp.together = threading.Barrier(2, timeout=3)
+    assert check(mcp, budget=10) == (0, "PULSE idle")
+    assert FakeMcp.sessions == 1
 
 
 def test_sse_answers_are_read(mcp):

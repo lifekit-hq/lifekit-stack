@@ -40,7 +40,10 @@
 #                   wait for an approval, so a script that runs exec names its
 #                   agent, and each command must be one plain string that the
 #                   agent's exec grants (scripts/agents/manifest.yaml) cover;
-#                   anything else is a bad manifest
+#                   anything else is a bad manifest. The gate's own reads
+#                   share one budget well inside the trigger's 30 s and wake
+#                   the job when it runs out (docs/runbook.md, "Which limit a
+#                   cron timeout hit")
 #
 # timeout_seconds bounds the command or turn only. A trigger's 30 s and an
 # agent's 60 s setup are OpenClaw's fixed limits that no field sets
