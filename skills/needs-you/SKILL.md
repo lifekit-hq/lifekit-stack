@@ -113,6 +113,8 @@ Do exactly this, in order:
    (one command, the value in single quotes). It prints one JSON line; a
    non-zero exit printed why on stderr: reply with that one line.
 2. `"stale": true`: reply with its `answer` and stop.
+   A line with `"redrawn": false`: the entry is closed but the card could not be redrawn, so make no
+   edit: carry out its `act` (when it has one) as step 4 says, then reply with its `answer` line.
 3. A line with `"ask"`: the owner tapped `Send` on a mail reply or `Add` on an
    appointment, and nothing is closed or sent yet. Call `ask_user` once with its
    `ask.question`, `ask.options` and `ask.header` as given (the question names

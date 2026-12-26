@@ -149,3 +149,11 @@ def test_the_digest_mail_fact_leaves_out_lines_that_are_decisions_already(cron_r
     assert "each 'Security:', 'Quiet:' and 'Answered:' line" in digest
     # the reader's own failure line is a failed source for the crew, not a card line
     assert "a single line starting 'mail unavailable:'" in digest
+
+
+# LIS-473 part digest-card review: the reader at 08:15 and 16:15 leaves the digest
+# room for the cron stagger and a wait in Kit's main session.
+def test_the_digest_reads_a_mail_run_up_to_90_minutes_old(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
+    assert "its runAtMs is 90 minutes or more before now" in digest
+    assert "60 minutes" not in digest

@@ -2197,7 +2197,7 @@ does not stop a run from sending: the reader's allow-list leaves it out, the rea
 prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, the gateway's mail
 gate refuses a send in any run with no Send answer from the owner ("Mail gate"), and the
 `agent-mail-sent` alert pings the owner's phone on any send (`severity: critical`). A lapsed Google sign-in, a failed reader
-run or one more than an hour old leaves the mail lines off the card and goes to the crew through Kit's relay, and the other
+run or one more than 90 minutes old leaves the mail lines off the card and goes to the crew through Kit's relay, and the other
 parts still post.
 
 **Inference accounts.** Every declared row runs on the bare cron model (`anthropic/claude-sonnet-5-5`, no `@<account>` suffix), so it picks its account like a chat turn of its agent: the subscription runtime. The seven rows that were pinned to the Console key's account (`today-brief`, `needs-you-mail-reader`, `needs-you-digest`, `ledger-opportunity`, `ledger-pulse`, `sunday-review`, `evening-plan-note`) were moved to the bare model before the key and the agents' `anthropic:api-key` profiles were removed. A row still pinned to a profile that no longer exists stops before inference (OpenClaw 2026.12.14), so the reconciler's `--check` reports a row that reads `<cron model>@anthropic:api-key` as drift on its model, and `apply` sets it bare. Changing a row's model drops any account it was bound to, so a bare row can move to an agent that holds no profile.
@@ -2317,7 +2317,7 @@ Operator steps, once per host. None of them restarts the gateway:
    `cd /srv/lifekit-stack && python3 scripts/cron/reconcile.py apply` (as lifekit). The
    schedules live in `scripts/cron/manifest.yaml`: `0 9,17 * * *` Europe/Dublin for the
    digest and `15 8,16 * * *` for the reader; a change to either is a manifest PR, and
-   each reader run stays within the hour before its digest (08:15 and 16:15: the morning one before the 08:30 brief, the 09:00 digest joining it). The
+   each reader run stays within 90 minutes before its digest, which leaves room for the cron stagger and a wait behind a turn in Kit's main session (08:15 and 16:15: the morning one before the 08:30 brief, the 09:00 digest joining it). The
    same run moves a digest row declared before the reader split onto the new prompt
    and the `read,exec,process,memory_get,message` allow-list. The mail section needs a live Google sign-in: if the
    refresh token is revoked (`invalid_grant` in `docker logs openclaw-google-workspace-mcp-1`),
@@ -2331,7 +2331,7 @@ run the reader once, `cron run <reader id> --expect-final --json`, and confirm f
 `cron runs <reader id> --limit 1 --json` (or the `cron:<reader id>` session
 transcript) that it called only the two Gmail read tools, and read that entry's
 `summary` to check both marker lines are present with the mail section between
-them. Then, within the hour,
+them. Then, within 90 minutes,
 run the digest, `cron run <id> --expect-final --json`:
 against an empty ledger and no new mail it sends the one-line "Nothing needs you today." card (at 17:00; the 09:00 run sends nothing when the brief was sent). With one entry in `open.json`, the digest card arrives in Kit's Telegram chat with that entry's buttons and no working notes. Run alone, the digest says the mail read last ran at its
 time, or has not run yet.

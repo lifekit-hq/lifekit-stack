@@ -430,3 +430,10 @@ def test_an_empty_ledger_with_mail_that_needs_you_has_no_all_clear_line(ws):
 def test_the_crew_note_names_the_digest_not_the_brief(ws):
     res = card(ws, "fault", "--card", "digest", "mail read", "reader reply unreadable")
     assert res.stdout.startswith("Needs-you digest: mail read failed")
+
+
+def test_the_needs_you_skill_tells_kit_what_to_do_with_an_undrawable_card():
+    # card.py tap prints {"redrawn": false, answer, act} when the card cannot be
+    # redrawn; the skill must not read it as an edit with no target.
+    skill = " ".join((REPO / "skills/needs-you/SKILL.md").read_text().split())
+    assert '`"redrawn": false`: the entry is closed but the card could not be redrawn, so make no edit' in skill
