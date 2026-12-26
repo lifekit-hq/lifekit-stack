@@ -14,7 +14,6 @@ by its 📥 button, so the owner gets one morning message).
 
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import sys
@@ -79,7 +78,10 @@ def title(entry: dict, core) -> str:
 
 def confirm_kind(entry: dict, chosen: str) -> str | None:
     for prefix, word in CONFIRMS.items():
-        if str(entry["id"]).startswith(prefix) and chosen.strip().lower() == word.lower():
+        if (
+            str(entry["id"]).startswith(prefix)
+            and chosen.strip().lower() == word.lower()
+        ):
             return prefix
     return None
 
@@ -89,7 +91,9 @@ def entry_rows(core, entries: list[tuple[int, dict]]) -> list[list[dict]]:
     for n, e in entries:
         cid = core.callback_id(str(e["id"]))
         row = [
-            core.button(f"{n} {core.short(label(o), OPTION_CUT)}", f"ny:{cid}:{letter(i)}")
+            core.button(
+                f"{n} {core.short(label(o), OPTION_CUT)}", f"ny:{cid}:{letter(i)}"
+            )
             for i, o in enumerate(options(e)[:6])
         ]
         if REPLY_RE.match(" ".join(str(e["ask"]).split())) and len(row) <= 2:
@@ -170,8 +174,12 @@ def text_view(core, facts: dict, entry: dict, n: int, back: str) -> dict:
         body = [" ".join(body)]
     lines = head + [f"> {p}" for p in body]
     rows = [
-        [core.button(f"{n} {core.short(label(o), OPTION_CUT)}", f"ny:{cid}:{letter(i)}")
-         for i, o in enumerate(options(entry)[:3])],
+        [
+            core.button(
+                f"{n} {core.short(label(o), OPTION_CUT)}", f"ny:{cid}:{letter(i)}"
+            )
+            for i, o in enumerate(options(entry)[:3])
+        ],
         [core.button("Back", back)],
     ]
     return core.finish("\n".join(lines), rows, ledger_words=True)
@@ -216,7 +224,15 @@ def needs_you_script(core) -> Path:
 def close_entry(core, entry_id: str, answer: str) -> str | None:
     """Close through the one ledger writer; its error line, or None."""
     res = subprocess.run(
-        [sys.executable, str(needs_you_script(core)), "close", "--id", entry_id, "--answer", answer],
+        [
+            sys.executable,
+            str(needs_you_script(core)),
+            "close",
+            "--id",
+            entry_id,
+            "--answer",
+            answer,
+        ],
         capture_output=True,
         text=True,
     )
@@ -236,5 +252,13 @@ def confirm_prompt(entry: dict, kind: str) -> dict:
             raise ValueError("the reply entry's ask does not name its address")
         body = "\n".join(p.strip() for p in parts["body"].split(" // ") if p.strip())
         question = f"Send this reply to {parts['addr']}?\n{body}\n{call}"
-        return {"question": question, "options": ["Send", "Skip"], "header": "Send mail"}
-    return {"question": f"{ask} {call}", "options": ["Add", "Skip"], "header": "Add event"}
+        return {
+            "question": question,
+            "options": ["Send", "Skip"],
+            "header": "Send mail",
+        }
+    return {
+        "question": f"{ask} {call}",
+        "options": ["Add", "Skip"],
+        "header": "Add event",
+    }

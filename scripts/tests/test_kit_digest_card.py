@@ -107,7 +107,9 @@ def card(ws, *args):
 
 
 def digest(ws, facts=FACTS, hour=17):
-    res = card(ws, "digest", "--today", TODAY, "--hour", str(hour), "--json", json.dumps(facts))
+    res = card(
+        ws, "digest", "--today", TODAY, "--hour", str(hour), "--json", json.dumps(facts)
+    )
     assert res.returncode == 0, res.stderr
     return json.loads(res.stdout)
 
@@ -215,7 +217,10 @@ def test_skip_closes_the_entry_and_redraws_without_it(ws):
     sent_digest(ws)
     out = tap(ws, "ny:renew-gym-membership:B")
     assert out["answer"].startswith("Let it lapse: Renew the gym")
-    assert "act" in out and out["act"] == {"id": "renew-gym-membership", "answer": "Let it lapse"}
+    assert "act" in out and out["act"] == {
+        "id": "renew-gym-membership",
+        "answer": "Let it lapse",
+    }
     assert "Renew the gym" not in out["content"]
     left = [e["id"] for e in json.loads((ws / "needs-you/open.json").read_text())]
     assert "renew-gym-membership" not in left and len(left) == 6
@@ -227,7 +232,9 @@ def test_a_skip_on_a_mail_reply_needs_no_follow_up_act(ws):
     sent_digest(ws)
     out = tap(ws, f"ny:{ANNA}:B")
     assert "act" not in out
-    assert not any(e["id"] == ANNA for e in json.loads((ws / "needs-you/open.json").read_text()))
+    assert not any(
+        e["id"] == ANNA for e in json.loads((ws / "needs-you/open.json").read_text())
+    )
 
 
 def test_a_send_tap_asks_the_second_prompt_naming_the_address_and_closes_nothing(ws):
@@ -238,7 +245,9 @@ def test_a_send_tap_asks_the_second_prompt_naming_the_address_and_closes_nothing
     assert "anna.kovac@example.com" in ask["question"]
     assert "Friday 10:00 works for me." in ask["question"]
     assert f"(call {ANNA})" in ask["question"]
-    assert any(e["id"] == ANNA for e in json.loads((ws / "needs-you/open.json").read_text()))
+    assert any(
+        e["id"] == ANNA for e in json.loads((ws / "needs-you/open.json").read_text())
+    )
     assert "content" not in out
 
 
@@ -277,18 +286,28 @@ def test_check_lines_come_with_no_option(ws):
     write_ledger(ws, [])
     out = digest(
         ws,
-        facts={"date": "Sat 26 Dec", "checks": ["Check IBKR yourself — new login from Berlin"]},
+        facts={
+            "date": "Sat 26 Dec",
+            "checks": ["Check IBKR yourself — new login from Berlin"],
+        },
     )
     assert "Check IBKR yourself" in out["content"] and "presentation" not in out
 
 
 def test_a_big_ledger_never_runs_past_ten_lines(ws):
     many = [
-        {"id": f"d-{i}", "ask": f"Decision {i}?", "options": ["Yes", "No"], "opened": f"2026-12-{10 + i:02d}"}
+        {
+            "id": f"d-{i}",
+            "ask": f"Decision {i}?",
+            "options": ["Yes", "No"],
+            "opened": f"2026-12-{10 + i:02d}",
+        }
         for i in range(15)
     ]
     write_ledger(ws, many)
-    out = digest(ws, facts={**FACTS, "checks": ["Check A yourself — x", "Check B yourself — y"]})
+    out = digest(
+        ws, facts={**FACTS, "checks": ["Check A yourself — x", "Check B yourself — y"]}
+    )
     assert len(lines(out)) <= cardshape.MAX_LINES
     sent_digest(ws)
     assert len(lines(tap(ws, "ny:all"))) <= cardshape.MAX_LINES
@@ -317,16 +336,22 @@ def send_brief(ws):
 def test_before_noon_the_decisions_join_the_brief_message_behind_one_button(ws):
     send_brief(ws)
     out = digest(ws, hour=9)
-    assert out["joined"] is True and out["messageId"] == "9001" and out["action"] == "edit"
+    assert (
+        out["joined"] is True and out["messageId"] == "9001" and out["action"] == "edit"
+    )
     assert ("📥 Needs you (7)", "brief:ny") in [b for r in rows(out) for b in r]
     assert len(lines(out)) <= cardshape.MAX_LINES
 
 
-def test_the_brief_button_opens_the_decisions_and_a_tap_there_redraws_the_brief_message(ws):
+def test_the_brief_button_opens_the_decisions_and_a_tap_there_redraws_the_brief_message(
+    ws,
+):
     send_brief(ws)
     digest(ws, hour=9)
     view = tap(ws, "brief:ny")
-    assert view["messageId"] == "9001" and lines(view)[0] == "Sat 26 Dec · Needs you (7)"
+    assert (
+        view["messageId"] == "9001" and lines(view)[0] == "Sat 26 Dec · Needs you (7)"
+    )
     assert ("Back", "brief:back") in [b for r in rows(view) for b in r]
     after = tap(ws, "ny:vault-pr-go:B")
     assert after["messageId"] == "9001" and "Go on the lease" not in after["content"]
@@ -360,7 +385,9 @@ def test_words_in_the_ledger_never_stop_the_digest(ws):
     # A decision or reply that says "unavailable" is the owner's own data, not a fault line.
     rows_ = json.loads((ws / "needs-you/open.json").read_text())
     rows_[2]["ask"] = "Service unavailable on the gym site: renew by phone?"
-    rows_[0]["ask"] = rows_[0]["ask"].replace("Friday 10:00", "unavailable on Friday, Monday")
+    rows_[0]["ask"] = rows_[0]["ask"].replace(
+        "Friday 10:00", "unavailable on Friday, Monday"
+    )
     write_ledger(ws, rows_)
     sent_digest(ws)
     assert "Service unavailable" in lines(tap(ws, "ny:all"))[3]
@@ -386,12 +413,17 @@ def test_a_redraw_that_cannot_be_built_still_returns_the_closed_answer_and_act(w
     out = tap(ws, "ny:vault-pr-go:A")
     assert out["redrawn"] is False
     assert out["act"] == {"id": "vault-pr-go", "answer": "Go"}
-    assert not any(e["id"] == "vault-pr-go" for e in json.loads((ws / "needs-you/open.json").read_text()))
+    assert not any(
+        e["id"] == "vault-pr-go"
+        for e in json.loads((ws / "needs-you/open.json").read_text())
+    )
 
 
 def test_an_empty_ledger_with_mail_that_needs_you_has_no_all_clear_line(ws):
     write_ledger(ws, [])
-    out = digest(ws, facts={"date": "Sat 26 Dec", "mail": ["Mail: 4 new — 1 need you, 3 noise"]})
+    out = digest(
+        ws, facts={"date": "Sat 26 Dec", "mail": ["Mail: 4 new — 1 need you, 3 noise"]}
+    )
     assert lines(out) == ["Sat 26 Dec", "Mail: 4 new — 1 need you, 3 noise"]
 
 
