@@ -223,7 +223,7 @@ def test_skip_closes_the_entry_and_redraws_without_it(ws):
     assert '"answer": "Let it lapse"' in closed
 
 
-def test_skip_needs_no_follow_up_act(ws):
+def test_a_skip_on_a_mail_reply_needs_no_follow_up_act(ws):
     sent_digest(ws)
     out = tap(ws, f"ny:{ANNA}:B")
     assert "act" not in out
@@ -354,3 +354,47 @@ def test_the_afternoon_digest_is_its_own_message_even_after_a_brief(ws):
     send_brief(ws)
     out = digest(ws, hour=17)
     assert out["send"] is True and "joined" not in out
+
+
+def test_words_in_the_ledger_never_stop_the_digest(ws):
+    # A decision or reply that says "unavailable" is the owner's own data, not a fault line.
+    rows_ = json.loads((ws / "needs-you/open.json").read_text())
+    rows_[2]["ask"] = "Service unavailable on the gym site: renew by phone?"
+    rows_[0]["ask"] = rows_[0]["ask"].replace("Friday 10:00", "unavailable on Friday, Monday")
+    write_ledger(ws, rows_)
+    sent_digest(ws)
+    assert "Service unavailable" in lines(tap(ws, "ny:all"))[3]
+    assert "unavailable on Friday" in tap(ws, f"ny:{ANNA}:t")["content"]
+
+
+def test_a_fault_phrase_in_a_fact_is_dropped_from_the_card(ws):
+    out = digest(ws, facts={**FACTS, "fyi": "Watch list unavailable: exec denied"})
+    assert "unavailable" not in out["content"]
+
+
+def test_a_skip_on_an_a2a_or_vault_entry_is_still_carried_back(ws):
+    sent_digest(ws)
+    out = tap(ws, "ny:vault-pr-go:B")
+    assert out["act"] == {"id": "vault-pr-go", "answer": "Wait"}
+
+
+def test_a_redraw_that_cannot_be_built_still_returns_the_closed_answer_and_act(ws):
+    sent_digest(ws)
+    state = json.loads((ws / "state/ny-card.json").read_text())
+    state["host"] = "brief"  # the brief's own card was never saved
+    (ws / "state/ny-card.json").write_text(json.dumps(state))
+    out = tap(ws, "ny:vault-pr-go:A")
+    assert out["redrawn"] is False
+    assert out["act"] == {"id": "vault-pr-go", "answer": "Go"}
+    assert not any(e["id"] == "vault-pr-go" for e in json.loads((ws / "needs-you/open.json").read_text()))
+
+
+def test_an_empty_ledger_with_mail_that_needs_you_has_no_all_clear_line(ws):
+    write_ledger(ws, [])
+    out = digest(ws, facts={"date": "Sat 26 Dec", "mail": ["Mail: 4 new — 1 need you, 3 noise"]})
+    assert lines(out) == ["Sat 26 Dec", "Mail: 4 new — 1 need you, 3 noise"]
+
+
+def test_the_crew_note_names_the_digest_not_the_brief(ws):
+    res = card(ws, "fault", "--card", "digest", "mail read", "reader reply unreadable")
+    assert res.stdout.startswith("Needs-you digest: mail read failed")

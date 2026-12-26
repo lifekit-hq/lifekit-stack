@@ -478,5 +478,5 @@ for the fleet's), render and redeploy. The deploy names the missing setting.
 status, where Google expires refresh tokens after 7 days: check **Google Auth
 Platform → Audience**, choose **Publish app** if it says *Testing*, then
 repeat steps 6–7 to regenerate. Gmail tools then answer "ACTION REQUIRED: Google
-Authentication Needed" and Kit's needs-you digest shows `mail unavailable:` until the
+Authentication Needed" and Kit's needs-you digest leaves its mail lines off the card and tells the crew until the
 owner completes the consent in a browser.

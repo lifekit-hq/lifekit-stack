@@ -312,11 +312,14 @@ def detail_card(items: dict, view: str) -> dict:
     return finish("\n".join(lines), [[button("Back", "brief:back")]])
 
 
-def finish(text: str, rows: list[list[dict]]) -> dict:
+def finish(text: str, rows: list[list[dict]], ledger_words: bool = False) -> dict:
+    """ledger_words: the lines are the owner's own decisions and mail words, which
+    may say "unavailable"; only the card's fault-line rule is waived for them."""
     presentation = (
         {"blocks": [{"type": "buttons", "buttons": r} for r in rows]} if rows else None
     )
-    faults = cardshape.card_faults(text) + cardshape.presentation_faults(presentation)
+    check = cardshape.message_faults if ledger_words else cardshape.card_faults
+    faults = check(text) + cardshape.presentation_faults(presentation)
     if faults:
         print("card refused: " + "; ".join(faults), file=sys.stderr)
         raise SystemExit(2)
@@ -514,13 +517,22 @@ def cmd_ny_tap(parts: list[str], today: str) -> int:
                 print(failed, file=sys.stderr)
                 return 1
             answer, ny["view"] = f"{chosen}: {digest.title(entry, CORE)}", "main"
-            if chosen.strip().lower() != "skip":
+            # A skipped mail reply or calendar add has nothing to carry out; any other
+            # answer goes back to whoever asked (the needs-you skill).
+            skipped = chosen.strip().lower() == "skip"
+            if not (skipped and str(entry["id"]).startswith(tuple(digest.CONFIRMS))):
                 extra = {"act": {"id": entry["id"], "answer": chosen}}
     else:
         print(f"unknown digest tap: {':'.join(parts)[:40]}", file=sys.stderr)
         return 1
     write_json(digest.ny_path(CORE), ny)
-    print(json.dumps(ny_edit(ny, answer, **extra), ensure_ascii=False))
+    try:
+        out = ny_edit(ny, answer, **extra)
+    except SystemExit:
+        # The entry is closed already: the answer and its act still go out, so a
+        # card that cannot be redrawn never loses the owner's decision.
+        out = {"redrawn": False, "answer": answer, **extra}
+    print(json.dumps(out, ensure_ascii=False))
     return 0
 
 
@@ -659,7 +671,8 @@ def cmd_tap(args) -> int:
 
 
 def cmd_fault(args) -> int:
-    line = " ".join(f"Today brief: {args.source} failed: {args.error}".split())[:300]
+    name = "Needs-you digest" if args.card == "digest" else "Today brief"
+    line = " ".join(f"{name}: {args.source} failed: {args.error}".split())[:300]
     body = workspace() / "secondmate-relay" / "body.txt"
     body.parent.mkdir(parents=True, exist_ok=True)
     body.write_text(line + "\n", encoding="utf-8")
@@ -691,6 +704,7 @@ def main(argv=None) -> int:
     t.add_argument("value")
     t.add_argument("--today")
     f = sub.add_parser("fault")
+    f.add_argument("--card", choices=["brief", "digest"], default="brief")
     f.add_argument("source")
     f.add_argument("error")
     g = sub.add_parser("digest")

@@ -30,6 +30,7 @@ REPLY_RE = re.compile(
     r"^Reply to (?P<who>.+?) <(?P<addr>[^<>\s]+@[^<>\s]+)> — (?P<subject>.*?)\? Proposed reply: (?P<body>.*)$",
     re.S,
 )
+NEED_YOU = re.compile(r"(\d+) need you")
 # A reply or appointment entry confirms in a second native prompt before any
 # mail or calendar write: its Send / Add option does not close the entry.
 CONFIRMS = {"reply-": "Send", "appt-": "Add"}
@@ -108,8 +109,12 @@ def main_view(core, facts: dict, new_ids: list, back: str | None) -> dict:
     date = facts.get("date") or ""
     if entries:
         top = f"Needs you ({len(entries)})"
+    elif facts.get("checks"):
+        top = "Check yourself"
+    elif any(int(n) > 0 for m in facts.get("mail") or [] for n in NEED_YOU.findall(m)):
+        top = ""  # all-clear would sit above mail that needs the owner
     else:
-        top = "Check yourself" if facts.get("checks") else "Nothing needs you today."
+        top = "Nothing needs you today."
     lines = [f"{date} · {top}".strip(" ·")]
     lines += [f"{n}. {title(e, core)}" for n, e in shown]
     if earlier:
@@ -120,7 +125,9 @@ def main_view(core, facts: dict, new_ids: list, back: str | None) -> dict:
     extras = [facts.get("fyi")] + list(facts.get("checks") or [])[:MAX_CHECKS]
     extras += ["Watch: " + w for w in list(facts.get("watch") or [])[:1]]
     extras += list(facts.get("mail") or [])[:3]
-    for x in [x for x in extras if x]:
+    # The facts are Kit's own words about sources; a fault phrase in one is dropped,
+    # since a failed source goes to the crew, never to the card.
+    for x in [x for x in extras if x and not cardshape.FAULT.search(x)]:
         if len(lines) < cardshape.MAX_LINES:
             lines.append(core.short(x, 90))
     rows = entry_rows(core, shown)
@@ -128,7 +135,7 @@ def main_view(core, facts: dict, new_ids: list, back: str | None) -> dict:
         rows.append([core.button(f"Show all ({len(entries)})", "ny:all")])
     if back:
         rows.append([core.button("Back", back)])
-    return core.finish("\n".join(lines), split_rows(rows))
+    return core.finish("\n".join(lines), split_rows(rows), ledger_words=True)
 
 
 def all_view(core, facts: dict, back: str) -> dict:
@@ -138,7 +145,7 @@ def all_view(core, facts: dict, back: str) -> dict:
     lines += [f"{n}. {title(e, core)}" for n, e in shown]
     rows = entry_rows(core, shown)
     rows.append([core.button("Back", back)])
-    return core.finish("\n".join(lines), split_rows(rows))
+    return core.finish("\n".join(lines), split_rows(rows), ledger_words=True)
 
 
 def reply_parts(entry: dict) -> dict | None:
@@ -167,7 +174,7 @@ def text_view(core, facts: dict, entry: dict, n: int, back: str) -> dict:
          for i, o in enumerate(options(entry)[:3])],
         [core.button("Back", back)],
     ]
-    return core.finish("\n".join(lines), rows)
+    return core.finish("\n".join(lines), rows, ledger_words=True)
 
 
 def render(core, state: dict, back_to_brief: str | None = None) -> dict:

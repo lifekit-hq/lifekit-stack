@@ -18,7 +18,7 @@ def test_reply_proposals_flow_reader_to_ledger_and_send_only_in_main(cron_rows):
     assert "grep" not in digest and "--ask" not in digest
     assert "needs_you.py open" not in digest
     assert "[ref <message id> <thread id> <address>]" in digest
-    assert "unchanged except each '[ref ...]' and '[appt ...]' suffix" in digest
+    assert "leave out each '[ref ...]', '[appt ...]' and '[quiet ...]' suffix" in digest
     assert "word for word" in digest
     skill = (REPO / "skills/needs-you/SKILL.md").read_text()
     assert "## Mail replies" in skill and "`thread_id`" in skill
@@ -137,3 +137,15 @@ def test_digest_opens_a_reply_entry_per_quiet_line_and_closes_answered_ones(cron
     assert "never invents a fact, a date or a commitment" in digest
     assert "'[quiet ...]' suffix" in digest
     assert "gmail_" not in digest.lower()
+
+
+# LIS-473 part digest-card review: a mail that became a decision shows once.
+def test_the_digest_mail_fact_leaves_out_lines_that_are_decisions_already(cron_rows):
+    digest = cron_rows["needs-you-digest"]["payload"]["message"]
+    assert (
+        "a line ending in a '[ref ...]', '[appt ...]' or '[quiet ...]' suffix is left out"
+        in digest
+    )
+    assert "each 'Security:', 'Quiet:' and 'Answered:' line" in digest
+    # the reader's own failure line is a failed source for the crew, not a card line
+    assert "a single line starting 'mail unavailable:'" in digest

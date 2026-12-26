@@ -65,7 +65,7 @@ The stable key a door derives per item (per alert, per problem) so a repeat coun
 The only renderer of owner notifications. Producers `POST /notify` an envelope and it sends Telegram HTML; its `level` (`act`, `wait`, `good`, `info`) answers "do I act, now?".
 
 **Decision**:
-A typed ask that needs the owner, with options and a recommended one. Open ones live in Kit's needs-you ledger (`needs-you/open.json`) and are asked with `ask_user` in the OpenClaw app, not Telegram.
+A typed ask that needs the owner, with options and a recommended one. Open ones live in Kit's needs-you ledger (`needs-you/open.json`) and are asked with `ask_user` in the OpenClaw app and answered by button on the digest card in Telegram.
 
 **Relay**:
 A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send. Kit's key also reads `steps`, two counts a month of the fleet's closed steps for the monthly lens review.
