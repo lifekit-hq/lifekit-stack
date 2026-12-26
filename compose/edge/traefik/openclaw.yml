@@ -23,6 +23,14 @@
 #     per-IP rate-limited join code, then the bootstrap or device token on the
 #     socket's connect frame. A browser can never take these routes: it always
 #     sends `Origin` on a WebSocket, and the join route answers one path only.
+#   - The OpenClaw Windows desktop app (Windows Hub, openclaw-windows-node)
+#     cannot sign in either. Its socket is the upgrade on `/` that sends
+#     `Origin` (the gateway's own address) but no User-Agent, because .NET's
+#     WebSocket client sends none, and no `Cookie`. It carries no identity: a
+#     setup code's bootstrap token, then the device token, on the connect
+#     frame are the only gate, and the gateway checks the `Origin` against
+#     gateway.controlUi.allowedOrigins. A browser can never take this route:
+#     it always sends a User-Agent, and JavaScript cannot remove it.
 #   - Everything else (any browser) passes the `sso` check, which adds the
 #     signed-in email the gateway maps to the operator (trusted-proxy mode).
 #
@@ -88,6 +96,20 @@ http:
         Path(`/__openclaw__/worker`)
         && HeaderRegexp(`Upgrade`, `(?i)^websocket$`)
         && !HeaderRegexp(`Origin`, `.`)
+        && !HeaderRegexp(`Cookie`, `.`)
+      priority: 60
+      middlewares: [openclaw-no-identity]
+      service: openclaw
+    # The Windows desktop app's socket (docs/runbook.md "The Windows desktop
+    # app through the gateway edge"). It requires `Origin` so that it never
+    # overlaps openclaw-node-socket, which requires its absence.
+    openclaw-desktop-socket:
+      entryPoints: [openclaw]
+      rule: >-
+        Path(`/`)
+        && HeaderRegexp(`Upgrade`, `(?i)^websocket$`)
+        && HeaderRegexp(`Origin`, `.`)
+        && !HeaderRegexp(`User-Agent`, `.`)
         && !HeaderRegexp(`Cookie`, `.`)
       priority: 60
       middlewares: [openclaw-no-identity]

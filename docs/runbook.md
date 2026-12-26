@@ -8333,6 +8333,7 @@ this before the change merged.
 | `openclaw`, `127.0.0.1:18892` (Serve's `:18789`) | `/oauth2/*` | oauth2-proxy (sign-in callback, sign-out) | - |
 | | the phone app: User-Agent `OpenClaw/...` (native) or an iPhone/iPad WKWebView without `Safari/` (its dashboard tab) | the gateway | no identity (any client-sent copy is removed); its device token or pairing code, as today |
 | | a node host (`openclaw connect`): `GET /j/<22-char code>`, or a WebSocket upgrade with no `Origin` and no `Cookie` on `/` or on `/__openclaw__/worker` | the gateway | no identity (any client-sent copy is removed); the join code, then the node's bootstrap or device token, checked by the gateway |
+| | the Windows desktop app (Windows Hub): a WebSocket upgrade on `/` with `Origin` but no User-Agent and no `Cookie` | the gateway | no identity (any client-sent copy is removed); the setup code's bootstrap token, then the app's device token, checked by the gateway, which also checks `Origin` against `gateway.controlUi.allowedOrigins` |
 | | anything else: every browser, Mobile Safari included | the `sso` check, then the gateway | `X-Auth-Request-Email`, the signed-in Logto email, on HTTP and the WebSocket upgrade |
 | `openclaw-internal`, `openclaw-edge:18893` (`lifekit-shared` only, not published) | `/api/diagnostics/prometheus` with the gateway-token bearer | the gateway | `service:prometheus`, capped at `operator.read` |
 | | `/v1/*` with the gateway-token bearer | the gateway | `service:finance-sentry`, capped at `operator.write` |
@@ -8459,11 +8460,55 @@ join code on the replica; enrol a throwaway node through the edge routes with
 same routes: a join code replayed (404), a wrong code (404), a WebSocket with no
 token (refused by the gateway's connect), and a plain browser request to `/`
 (sign-in redirect). `test_edge_routes.py` evaluates the real `openclaw.yml`
-rules against sample requests (node join, both sockets, browser look-alikes
-with `Origin` or `Cookie`, other methods and paths, the worker-artifact paths,
-the phone app, the sign-in callback) and asserts which router wins each. It
-evaluates the rules in Python, so it does not replace a throwaway Traefik with
-the real file for a change to the rule grammar.
+rules against sample requests (node join, both sockets, the Windows desktop
+app's socket, browser look-alikes with `Origin` or `Cookie`, other methods and
+paths, the worker-artifact paths, the phone app, the sign-in callback, and real
+browser User-Agents on page loads and sockets) and asserts which router wins
+each. It evaluates the rules in Python, so it does not replace a throwaway
+Traefik with the real file for a change to the rule grammar.
+
+### The Windows desktop app through the gateway edge
+
+The OpenClaw Windows desktop app (Windows Hub, maintained in
+`openclaw/openclaw-windows-node`) connects to a remote gateway with its URL and
+a setup code, and it cannot follow a browser sign-in. Without its own route the
+edge answered its socket with the sign-in redirect, and the app showed
+"Transport error".
+
+**What it sends.** Neither the edge nor oauth2-proxy records request headers
+(Traefik has no access log, and oauth2-proxy's request logging is off), so the
+handshake comes from the app's source. Its socket client (`WebSocketClientBase`)
+opens the gateway URL as given, so the upgrade is on `/`. It sets `Origin` to
+the gateway's own address (`https://<name>:18789`). .NET's `ClientWebSocket`
+adds no User-Agent, and with no cookie container it sends no `Cookie`.
+
+**The route.** `openclaw-desktop-socket` in `compose/edge/traefik/openclaw.yml`
+takes exactly that: a WebSocket upgrade on `/` with `Origin`, no User-Agent and
+no `Cookie`, with no identity (any client-sent copy is removed). Requiring
+`Origin` keeps it apart from `openclaw-node-socket`, which requires none. A
+browser can never take it: every browser sends a User-Agent on every request,
+WebSocket upgrades included, and a page's JavaScript cannot remove it. A
+browser that has not signed in still gets the sign-in redirect on every path
+(`test_edge_routes.py`, the browser cases).
+
+**What still gates it.** The gateway itself: the setup code's single-use
+bootstrap token (10 minutes), then the device token the gateway issues to the
+app, on the socket's connect frame. Because the request carries `Origin`, the
+gateway checks it against `gateway.controlUi.allowedOrigins` for every client,
+and the tailnet origin is already listed there. Nothing new is reachable from
+outside the tailnet: the entrypoint stays loopback-only behind Tailscale Serve,
+and no Funnel path changes. The app's Chat window is an embedded browser
+(WebView2) and signs in like any browser.
+
+**Connecting the app (operator, after the route is deployed).**
+
+1. On the gateway: `openclaw qr --setup-code-only` prints a setup code for the
+   Serve address. It is a short-lived bearer credential: hand it only to the
+   owner, never in a shared place.
+2. In the app: Settings, Connection, Setup code, then paste it.
+3. `openclaw devices list` shows the app paired. A request left pending is
+   approved with `openclaw devices approve <requestId>`.
+4. To revoke the app later: `openclaw devices remove <deviceId>`.
 
 ### The owner's Windows PC as Kit's node (browser and desktop)
 
