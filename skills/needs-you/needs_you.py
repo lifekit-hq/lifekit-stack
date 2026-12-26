@@ -183,6 +183,7 @@ ADDR_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 # Local parts of addresses that take no replies, compared with case, dots,
 # dashes, underscores and a +tag removed (do-not-reply, Do_Not_Reply, no.reply).
+# noreply and donotreply also match inside a longer part (security-noreply).
 AUTOMATED_LOCALS = {
     "noreply",
     "donotreply",
@@ -197,7 +198,12 @@ AUTOMATED_LOCALS = {
 def automated_address(address: str) -> bool:
     local = address.rsplit("@", 1)[0].split("+", 1)[0].lower()
     flat = re.sub(r"[._-]", "", local)
-    return flat in AUTOMATED_LOCALS or flat.startswith("bounce")
+    return (
+        flat in AUTOMATED_LOCALS
+        or flat.startswith("bounce")
+        or "noreply" in flat
+        or "donotreply" in flat
+    )
 
 
 def _one_line(value, field: str, limit: int) -> str:

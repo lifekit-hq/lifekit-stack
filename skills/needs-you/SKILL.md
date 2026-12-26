@@ -108,7 +108,7 @@ answer: the digest prints it as one FYI line, or as `Check <service> yourself`.
 An entry left open for an automated sender is closed with `close --answer
 "skipped: automated sender"`.
 
-The digest run opens one entry per mail the reader marked as needing the owner,
+The digest run opens one entry per mail the reader labelled `reply`,
 with `needs_you.py reply` (one JSON object, `--json '<object>'` or stdin; the script validates the ids
 and the address and refuses a mail it already proposed): id `reply-<message id>`,
 the ask `Reply to <sender> <address> — <subject>? Proposed reply: <lines separated by //>`,

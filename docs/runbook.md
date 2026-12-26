@@ -2141,8 +2141,7 @@ The `needs-you-digest` cron runs at 09:00 and 17:00 Europe/Dublin (one row, cron
 `0 9,17 * * *`) and posts what is still open (the ledger) into that same chat, followed by a read-only mail section: how many
 messages arrived since the last run (16h in the morning, 8h in the afternoon), which
 need the owner, which can wait, and the noise as a count. Mail is ranked by sender
-first (a person, an organisation the owner deals with, an automated notice, bulk). I wrote those
-tiers into the reader's prompt: ClawHub's `zero-trust-email-triage` is an instruction-only skill, and the
+first (a person, an organisation the owner deals with, an automated notice, bulk). The tiers are in the reader's prompt, since ClawHub's `zero-trust-email-triage` is an instruction-only skill, and the
 reader is a cron prompt with two Gmail tools and no skill loader, so there is nothing to install it into.
 Each need-you line says `reply`, `act at <where>` or `decide`, and only `reply` lines carry the `[ref]`
 suffix that opens an entry; `needs_you.py reply` also refuses an automated address (`noreply`,
@@ -2151,8 +2150,7 @@ the owner's own account is one counted `FYI:` line in the digest; one that names
 owner's usual ones, or a password, 2FA, withdrawal-address or account-email change, is a
 `Check <service> yourself` line with no reply. The usual places are the `Usual places:` line of the
 vault page `domains/profile.md` (host state, never committed; the digest reads it with `memory_get`).
-Operator step after merge: add that line to the page, and close each open `reply-` entry to an
-automated sender with `needs_you.py close --id <id> --answer "skipped: automated sender"`.
+Until the page has that line, a sign-in from any place is a quiet FYI line; a sensitive change is always a `Check` line. An open `reply-` entry to an automated sender is closed with `needs_you.py close --id <id> --answer "skipped: automated sender"`.
 
 Kit's main session never reads mail. A second row, `needs-you-mail-reader`, runs
 15 minutes earlier (`45 8,16 * * *`, `--exact`) as an isolated session whose
@@ -2169,7 +2167,7 @@ reader writes no text but its final reply, a mail section of under 1500 characte
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
 The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply and appointment entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
 (installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the mail section and the final message.
-The digest, allowed only `read`, `exec` and `process` (no Gmail tool, but `exec`
+The digest, allowed only `read`, `exec`, `process` and `memory_get` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
 them and nothing else does), reads that summary with
 `openclaw cron runs <reader id> --limit 1 --sort desc --json` and copies in only the
@@ -2195,7 +2193,7 @@ The mail reader is declared on the reader agent, which holds no account profile;
 `scripts/cron/manifest.yaml` declares the mail reader and the digest, and `python3 scripts/cron/reconcile.py apply`
 (as `lifekit`, from `/srv/lifekit-stack`) converges them; its `--check`, run by every
 deploy, reports a reader row that allows any tool beyond those two, is bound to a session
-or has a delivery, and a digest whose allow-list is not exactly `read,exec,process`.
+or has a delivery, and a digest whose allow-list is not exactly `read,exec,process,memory_get`.
 The digest is an agent turn pinned to kit's main session (`--session session:agent:kit:main`): the turn runs
 in that conversation and its reply is a message there. Since issue 896,
 `scripts/cron/manifest.yaml` also declares an explicit announce route for it, channel
@@ -2223,7 +2221,7 @@ fails outright raises a failure alert after one failure. The alert goes through 
 `default` Telegram account to `LIFEKIT_TELEGRAM_CHAT` from the host env file, the same
 route as the career weekly alert and the digest's own announce.
 
-**Mail replies.** For each mail line the reader marks as needing the owner, it ends the
+**Mail replies.** For each mail line the reader labels `reply`, it ends the
 line with `[ref <message id> <thread id> <sender address>]`. The digest turn (no Gmail tool, no
 send) passes each such line to `needs_you.py reply --json '<object>'` as one single-quoted JSON argument
 (a `'` in a value is written `\u0027`), so no mail text reaches a shell; a heredoc would always need an

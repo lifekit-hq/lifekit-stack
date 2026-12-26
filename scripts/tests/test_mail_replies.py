@@ -82,7 +82,7 @@ def test_reader_ranks_by_sender_and_only_reply_lines_carry_a_ref(cron_rows):
     for kind in ("'reply'", "'act at <where>'", "'decide'"):
         assert kind in reader
     assert "only a reply line ends with the suffix ' [ref " in reader
-    assert "do-not-reply" in reader and "mailer-daemon" in reader
+    assert "contains noreply" in reader and "mailer-daemon" in reader
     assert "no who-matters list" not in reader
 
 
@@ -94,6 +94,9 @@ def test_security_notices_become_one_fyi_line_or_a_check_yourself_line(cron_rows
     assert "'FYI: <k> security notices about your accounts" in digest
     assert "'Check <service> yourself — <what and where>'" in digest
     assert "no option and no reply line" in digest
+    assert "marked sensitive is never routine" in digest
+    assert "which step (5) already printed and is never printed twice" in digest
+    assert "left out when step (5) printed a 'Check' line" in digest
     # the owner's usual places are read from the vault, never written in the repo
     assert "Usual places:" in digest
     assert "memory_get" in cron_rows["needs-you-digest"]["payload"]["toolsAllow"]

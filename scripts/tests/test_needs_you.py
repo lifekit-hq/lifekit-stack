@@ -508,8 +508,7 @@ def reply_json(address, msg="18c0ffee00112233"):
     )
 
 
-# The owner's ruling: never ask them to reply to a no-reply sender. The four
-# addresses are the ones that reached the digest on Dec 25-26.
+# The owner's ruling: never ask them to reply to a no-reply sender.
 @pytest.mark.parametrize(
     "address",
     [
@@ -519,6 +518,9 @@ def reply_json(address, msg="18c0ffee00112233"):
         "do-not-reply@ses.binance.com",
         "Bounce+abc@mail.example.com",
         "notifications@example.com",
+        "account-security-noreply@accountprotection.microsoft.com",
+        "security-noreply@linkedin.com",
+        "no-reply-aws@amazon.com",
     ],
 )
 def test_reply_refuses_an_automated_sender(tmp_path, address):
