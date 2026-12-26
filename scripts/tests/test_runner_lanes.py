@@ -27,7 +27,9 @@ yaml = pytest.importorskip("yaml")
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 DEPLOY_LANE = "lifekit-deploy"
-PULL_REQUEST_EVENTS = {"pull_request", "pull_request_target"}
+# A merge group is pull request work too: main's merge queue starts one for the pull requests
+# it is about to merge (docs/runbook.md "Merge queue"), and none of them deploys.
+PULL_REQUEST_EVENTS = {"pull_request", "pull_request_target", "merge_group"}
 # The events whose CI run on main starts the deploys (deploy.yml's `if:`).
 DEPLOYING_CI_EVENTS = ("push", "workflow_dispatch")
 HOSTED_PREFIXES = ("ubuntu-", "windows-", "macos-")
@@ -56,9 +58,9 @@ def evaluate(expr: str, event: str):
 
     Only the forms these workflows use: `github.event_name`, `always()`, a job output,
     quoted strings, ==, !=, && and ||. A job output reads empty: `if:` is evaluated only
-    for push and dispatch runs, where CI's `changes` job, which sets them, is skipped. Any
-    other form fails to evaluate, so a new one fails these tests loudly instead of being
-    read wrong.
+    for push, dispatch and merge group runs, where CI's `changes` job, which sets them, is
+    skipped. Any other form fails to evaluate, so a new one fails these tests loudly instead
+    of being read wrong.
     """
     py = expr.strip().removeprefix("${{").removesuffix("}}").strip()
     py = py.replace("github.event_name", repr(event))
@@ -102,16 +104,17 @@ def test_no_job_a_pull_request_starts_can_take_the_deploy_runner():
     for name, doc in DOCS.items():
         for event in triggers(doc) & PULL_REQUEST_EVENTS:
             for workflow, job_id, job in jobs(name, event):
-                seen.add((workflow, job_id))
+                seen.add((event, workflow, job_id))
                 assert DEPLOY_LANE not in labels(job, event), (
                     f"{workflow} job {job_id} asks for {DEPLOY_LANE} on {event}: "
                     "pull request jobs must use the shared runner (self-hosted)"
                 )
     assert {
-        ("ci.yml", "secrets-gateway-decrypt"),
-        ("ci.yml", "agent-canary"),
-        ("ci.yml", "data-flow"),
-        ("openclaw-rehearsal.yml", "rehearse"),
+        ("pull_request", "ci.yml", "secrets-gateway-decrypt"),
+        ("pull_request", "ci.yml", "agent-canary"),
+        ("pull_request", "ci.yml", "data-flow"),
+        ("pull_request", "openclaw-rehearsal.yml", "rehearse"),
+        ("merge_group", "ci.yml", "secrets-gateway-decrypt"),
     } <= seen
 
 

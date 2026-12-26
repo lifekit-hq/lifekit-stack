@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+  # Main's merge queue runs the required checks again on the commit it would merge: main as it
+  # is now plus the queued pull requests. A check passed against an older main is not enough,
+  # since two pull requests can each pass and still fail together (docs/runbook.md "Merge queue").
+  merge_group:
   push:
     branches: [main]
   workflow_dispatch:
@@ -181,10 +185,11 @@ jobs:
 
   # REPO-STANDARD.md v4 items, run by the shared standard.yml (pinned to the major tag).
   # Waivers print on every run; the K3 list holds the files already over 1,000 lines, each at
-  # its current length, which may not grow.
+  # its current length, which may not grow. On a merge group its items job judges the combined
+  # tree; its title job (C1) skips there, since merging leaves the title unchanged.
   standard:
     name: Standard (REPO-STANDARD v4)
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     permissions:
       contents: read
       pull-requests: read
@@ -212,8 +217,8 @@ jobs:
         scripts/lint/metrics-census.py=1043
         scripts/unrouted/unrouted.py=1025
 
-  # Decides whether a pull request touches the decrypt check's or the agent canary's inputs. Every
-  # other event (push to main, dispatch, weekly schedule) always runs the check.
+  # Decides whether a pull request touches the decrypt check's or the agent canary's inputs. A push
+  # to main, a dispatch and the weekly schedule always run the check; a merge group never does.
   changes:
     name: Changes (decrypt check inputs)
     if: github.event_name == 'pull_request'
@@ -252,12 +257,15 @@ jobs:
     name: Secrets (gateway file decrypts with the on-box gateway key)
     needs: [changes]
     # always() lets push/dispatch/schedule run it although `changes` is skipped
-    # for them; on a pull request it runs only when an input changed.
-    if: ${{ always() && (github.event_name != 'pull_request' || needs.changes.outputs.decrypt == 'true') }}
+    # for them; on a pull request it runs only when an input changed. A merge group skips it:
+    # no rule requires it, and the push to main that the merge makes runs it.
+    if: >-
+      ${{ always() && github.event_name != 'merge_group' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.decrypt == 'true') }}
     # A push to main's run is the one the deploys wait on, so it takes the deploy runner, which
-    # no pull request job can use; a pull request's run takes the shared runner
+    # no pull request or merge queue job can use; a pull request's run takes the shared runner
     # (docs/runbook.md "Runner lanes", scripts/tests/test_runner_lanes.py).
-    runs-on: ${{ github.event_name == 'pull_request' && 'self-hosted' || 'lifekit-deploy' }}
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'self-hosted' || 'lifekit-deploy' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
