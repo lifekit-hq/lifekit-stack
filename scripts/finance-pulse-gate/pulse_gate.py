@@ -16,9 +16,11 @@ working day, `check` adds the same line to its wake reasons: the agent repeats
 the figures and does no arithmetic of its own.
 
 It wakes the agent when any of these holds:
-  * the run starts at or before 09:22 Europe/Dublin - the morning slot, where
-    the checklist's coverage-memo step (7) and, on a Sunday, the weekly
-    positioning digest (6) belong to the run;
+  * the run starts at or before 09:22 Europe/Dublin - the morning slot. Its
+    wake reasons name the slot: "coverage memos:" on every morning run and
+    "weekly digest:" on Sunday's too, the words the checklist's coverage-memo
+    step (7) and weekly positioning digest (6) run on, so the model never
+    decides from its own reading of the clock;
   * get_pending_companion_events (held-for-digest events included, as step 1
     pulls them) returns any event;
   * get_sync_health shows an account provider whose last good sync is more than
@@ -58,7 +60,13 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Dublin")
-MORNING_CUTOFF = (9, 22)  # the checklist's "at or before 09:22 Europe/Dublin"
+# The row runs at 09:20, 15:20 and 21:20 Europe/Dublin: only the 09:20 run, and
+# a retry of it that starts within two minutes, falls in the morning slot.
+MORNING_CUTOFF = (9, 22)
+# Steps 7 and 6 of scripts/finance-pulse.md run only when the wake reason holds
+# the words up to each colon.
+COVERAGE_REASON = "coverage memos: the morning slot"
+DIGEST_REASON = "weekly digest: the Sunday morning slot"
 STALE_AFTER = timedelta(hours=24)
 HELD_REASON = "ledger-pulse gate check"
 TIMEOUT = 20
@@ -350,7 +358,9 @@ def check() -> list[str]:
     """The reasons to wake the agent; empty means this run needs no turn."""
     at = now()
     if morning_slot(at):
-        reasons = ["morning slot (coverage memos; the weekly digest on a Sunday)"]
+        reasons = [COVERAGE_REASON]
+        if at.astimezone(TZ).weekday() == calendar.SUNDAY:
+            reasons.append(DIGEST_REASON)
         if last_working_day(at):
             # A failed figure must not cost the rest of the morning pulse.
             try:
