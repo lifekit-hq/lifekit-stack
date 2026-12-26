@@ -12,10 +12,13 @@ added live, and its shopping list never printed.
 
 A prompt runs a command where it quotes one (in backticks or single quotes)
 that starts with an interpreter, an executable some agent is granted, or a
-script path, and where it names a script path bare, with or without its
-interpreter. The finding names the line, the executable and the script, never
-an argument or other prompt text: the check table is printed into the public
-deploy log.
+script path; where it quotes one right after run (run, runs, Run exactly:)
+that starts with a lowercase name or a path, whatever that executable is; and
+where it names a script path bare, with or without its interpreter. The second
+reading catches a CLI no agent is granted: Kit's Sunday review quoted
+`life-state week` before Kit had a grant for it, and the rule said nothing.
+The finding names the line, the executable and the script, never an argument
+or other prompt text: the check table is printed into the public deploy log.
 """
 
 from __future__ import annotations
@@ -40,6 +43,12 @@ BARE = re.compile(
     rf"|(/{SCRIPT}))"
 )
 OPERATOR = set(";&|()<>")
+# Only the verb right before the opening quote: in "for an old run, 'reader
+# reply unreadable'" (the needs-you digest) run is a noun.
+ASKED = re.compile(r"(?i)\bruns?(?: exactly)?:? *$")
+# A capitalised first word is prose ('Dentist on Friday'), and printing it
+# would put prompt text in the deploy log.
+COMMAND_NAME = re.compile(r"[a-z0-9][\w.+-]*|[~.]?/\S+")
 
 
 def granted_names() -> set[str]:
@@ -134,6 +143,8 @@ def ungranted_commands(
             if segments is None:  # quotes that do not close: no shell parses it
                 segments = [text.split()]
             runs = [s for s in segments if _runner(s, known)]
+            if not runs and ASKED.search(ln[: m.start()]):
+                runs = [s for s in segments[:1] if COMMAND_NAME.fullmatch(s[0])]
             if not runs:
                 continue
             rest[m.start() : m.end()] = " " * (m.end() - m.start())
