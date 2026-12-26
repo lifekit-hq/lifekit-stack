@@ -19,17 +19,17 @@
 #
 # Modes:
 #   (default)   write the drop-in (or remove it when no reservation is
-#               declared), reload systemd and read the live value back (root;
-#               bootstrap-vps.sh runs it). Idempotent.
+#               declared), reload systemd, write the live value and read it
+#               back (root; bootstrap-vps.sh runs it). Idempotent.
 #   --check     read-only: exit 0 only when the drop-in matches this checkout,
 #               system.slice's live memory.low equals it, and the running
 #               containers reserve no more than it protects; 1 otherwise.
 #   --report    --check for the deploy: when it fails, print one red line saying
 #               how to apply the install, and exit 0, so a host fact the deploy
 #               has no sudo to fix never fails it
-#   --uninstall remove the drop-in, reload systemd and the install stamp
-#               (root). Idempotent. The reservations stay declared and protect
-#               nothing again.
+#   --uninstall remove the drop-in and the install stamp, reload systemd and
+#               write the live value 0 (root). Idempotent. The reservations stay
+#               declared and protect nothing again.
 #
 # Env overrides (testing, to dry-run without touching the host):
 #   MEMORY_PROTECTION_DROPIN  the drop-in (default /etc/systemd/system/system.slice.d/50-lifekit-memory-protection.conf)
@@ -145,8 +145,17 @@ check() {
 }
 
 reload_and_verify() {
-  local want="$1" low
+  local want="$1" low unit
   systemctl daemon-reload
+  unit="$(systemctl show -p MemoryLow --value system.slice)"
+  if [[ "${unit}" != "${want}" ]]; then
+    echo "systemd reads system.slice MemoryLow ${unit} after the reload, want ${want}: another drop-in or a set-property file overrides it (systemctl cat system.slice)" >&2
+    return 1
+  fi
+  # systemd writes a slice's changed MemoryLow into its cgroup only when it next
+  # sets the cgroup up (a unit under the slice starting), not on daemon-reload,
+  # so the value is written here too; systemd's own later write is the same.
+  echo "${want}" >"${CGROUP}/memory.low"
   low="$(live_low)"
   if [[ "${low}" != "${want}" ]]; then
     echo "system.slice memory.low is ${low} after the reload, want ${want}" >&2

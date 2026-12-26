@@ -6195,7 +6195,9 @@ over 14 days (2.83 GiB).
 parent is `system.slice`, whose `MemoryLow` is 0 by default, so on its own the reservation protects
 nothing. `scripts/memory-protection/install-memory-protection.sh` writes
 `/etc/systemd/system/system.slice.d/50-lifekit-memory-protection.conf` with `MemoryLow` set to the sum
-of every reservation in the checkout's `compose/*/docker-compose.yml`, and reads the live value back.
+of every reservation in the checkout's `compose/*/docker-compose.yml`, reloads systemd, and writes the
+value into the live cgroup and reads it back: systemd applies a slice's changed `MemoryLow` only when a
+unit under the slice next starts, not on `daemon-reload`.
 Checked first, unchanged: `systemctl set-property` writes the same setting into systemd's own
 `system.control` file, which a hand run also writes, so a check could not tell the two apart; dockerd
 has no option for a slice's protection; and a compose `cgroup_parent` only moves the container under
