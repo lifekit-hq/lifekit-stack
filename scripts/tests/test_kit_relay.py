@@ -1076,7 +1076,7 @@ def test_digest_and_reader_prompts_share_the_reply_markers(cron_rows):
     reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
     start, end = "<<<MAIL-SECTION", "MAIL-SECTION>>>"
     assert reader.count(start) == 1 and reader.count(end) == 1
-    assert "under 1500 characters" in reader
+    assert "under 1700 characters" in reader
     assert "no narration" in reader
     # the digest copies only what sits between the same two markers
     assert f"'{start}'" in digest and f"'{end}'" in digest
