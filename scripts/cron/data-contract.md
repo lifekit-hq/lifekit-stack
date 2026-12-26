@@ -39,10 +39,12 @@ daily note.
 ## monthly-review
 
 Its counts come from `lens.py month`, which reads the `## Journal` and `## Floors` lines of
-the last two months of Kit's daily notes, and its lift from `wger.py logs`, both read-only;
-its words are the Monthly review section of the owner's lens page and the sections it
-names, read through memory_get (the goals page for the quarterly line). It writes nothing
-and sends nothing but its reply.
+the last two months of Kit's daily notes, its lift from `wger.py logs` and the fleet's
+closed steps from `relay.sh steps`, which the host answers with two counts a month from the
+Infinitary record (Infinitary's own, read through its tools, so it has no Data flow row), all
+read-only; its words are the Monthly review section of the owner's lens page and the
+sections it names, read through memory_get (the goals page for the quarterly line). It
+writes nothing and sends nothing but its reply.
 
 ### Reads
 

@@ -3,7 +3,7 @@
 #
 # authorized_keys pins this script with command="..."; sshd runs it for every
 # connection that key opens and puts what the client asked for in
-# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly two verbs:
+# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly three verbs:
 #
 #   note <request-id>            body on stdin, sent as one event to the Infinitary
 #                                Inbox (infinitary-axi note) with the key's sender
@@ -11,11 +11,24 @@
 #                                and go as source kit-held
 #   receipts [<cursor>]          infinitary-axi receipts, reduced to the notes this
 #                                key sent; the Inbox sends no replies
+#   steps [<YYYY-MM>]            Kit's key only: how many of the fleet's steps the
+#                                Infinitary record closed in that month (default
+#                                last month) and in the month before, as counts
+#                                and nothing else
 #
 # Everything else is refused (exit 64 usage, 65 body, 75 try again later). 75
 # covers the rate limit, the Infinitary app being closed and its Inbox being
 # switched off: the same request id is safe to send again, because the Inbox
 # records a request id once.
+#
+# A step is a work task the record closed as done, minus one closed as superseded
+# (handed on to another task, which counts when it closes); dropped tasks, the
+# first mate's operations and the owner's own decisions are not steps. steps runs
+# one fixed query through infinitary-axi api inf:sql:query over the app's
+# published view v_tasks_v1; the client picks only the month. Months are the
+# owner's calendar months in STEPS_ZONE. A month that ends before the record's
+# first task has no count (null, never 0), and the month the record starts in is
+# marked part.
 #
 # infinitary-axi takes a note's words as an argument only, so while a note is in
 # flight (up to AXI_TIMEOUT) they are on the command line, which every local
@@ -44,6 +57,8 @@ readonly MAX_BYTES=32768        # refuse, never truncate
 readonly MAX_NOTES_PER_HOUR=30  # every note wakes the first mate
 readonly AXI_TIMEOUT=15         # seconds; under the dashboard client's 20
 readonly RECEIPTS_DEADLINE=12   # seconds for all pages; plus the lock wait, under that 20
+# The owner's calendar, as Kit's lens.py keeps it: "last month" is the owner's.
+readonly STEPS_ZONE='Europe/Dublin'
 
 case "$AXI_BIN" in
   /*) ;;
@@ -99,7 +114,7 @@ case "$cmd" in
   *[!A-Za-z0-9._:\ -]*) refuse 64 "unexpected characters in command" ;;
 esac
 read -r -a words <<<"$cmd"
-[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>]"
+[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>] | steps [<YYYY-MM>]"
 
 case "${words[0]}" in
   note)
@@ -242,6 +257,75 @@ json.dump({
 ' "$AXI_BIN" "$ID_PREFIX" "$RECEIPTS_DEADLINE" "$seen_dir/$SENDER.json" 2>&1 9>&-) || status=$?
     [ "$status" -eq 0 ] || refuse 75 "receipts not read from the Infinitary Inbox (${out##*$'\n'}); try again later"
     printf '%s\n' "$out"
+    ;;
+  steps)
+    [ "$SENDER" = kit ] || refuse 64 "steps is Kit's read; this key has note and receipts"
+    [ "${#words[@]}" -le 2 ] || refuse 64 "usage: steps [<YYYY-MM>]"
+    month=${words[1]-}
+    if [ -n "$month" ]; then
+      [[ $month =~ ^2[0-9]{3}-(0[1-9]|1[0-2])$ ]] || refuse 64 "month must be YYYY-MM"
+    fi
+    [ -x "$AXI_BIN" ] || refuse 75 "$AXI_BIN is missing"
+    status=0
+    out=$("${axi_env[@]}" python3 -I -c '
+import datetime as dt, json, subprocess, sys, zoneinfo
+axi, zone, limit, asked = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+tz = zoneinfo.ZoneInfo(zone)
+if asked:
+    first = dt.date.fromisoformat(asked + "-01")
+else:
+    first = (dt.datetime.now(tz).date().replace(day=1) - dt.timedelta(days=1)).replace(day=1)
+before = (first - dt.timedelta(days=1)).replace(day=1)
+after = (first + dt.timedelta(days=31)).replace(day=1)
+def ms(day):
+    # Local midnight on the 1st: closed_at is milliseconds since 1970.
+    return int(dt.datetime(day.year, day.month, 1, tzinfo=tz).timestamp() * 1000)
+start, mid, end = ms(before), ms(first), ms(after)
+# Counted in the record, never fetched as rows: an answer stops at 2,000 rows.
+# Every literal is a param: this program sits inside single quotes in the shell.
+query = """SELECT (SELECT min(created_at) FROM v_tasks_v1) AS record_from,
+ count(CASE WHEN closed_at >= ? THEN 1 END) AS closed,
+ count(CASE WHEN closed_at >= ? AND closed_reason = ? THEN 1 END) AS merged,
+ count(CASE WHEN closed_at < ? THEN 1 END) AS before_closed,
+ count(CASE WHEN closed_at < ? AND closed_reason = ? THEN 1 END) AS before_merged
+FROM v_tasks_v1
+WHERE kind = ? AND status = ? AND closed_reason IS NOT ? AND closed_at >= ? AND closed_at < ?"""
+params = [mid, mid, "merged", mid, mid, "merged", "work", "done", "superseded", start, end]
+ask = {"sql": query, "params": params, "views": ["v_tasks_v1"]}
+try:
+    run = subprocess.run([axi, "api", "inf:sql:query", json.dumps(ask), "--json"],
+                         stdout=subprocess.PIPE, text=True, timeout=limit)
+except subprocess.TimeoutExpired:
+    sys.exit("Infinitary did not answer in %ds" % limit)
+if run.returncode != 0:
+    errors = [l[7:] for l in run.stdout.splitlines() if l.startswith("error: ")]
+    sys.exit(errors[0] if errors else "exit %d" % run.returncode)
+try:
+    value = json.loads(run.stdout)["value"]
+    if "refused" in value:
+        sys.exit("the record refused the count: %s" % value.get("message", value["refused"]))
+    (row,) = value["rows"]
+    counts = {k: int(row[k]) for k in ("closed", "merged", "before_closed", "before_merged")}
+    record_from = None if row["record_from"] is None else int(row["record_from"])
+except (ValueError, KeyError, TypeError):
+    sys.exit("unreadable answer from Infinitary")
+def month(day, lo, hi, closed, merged):
+    if record_from is None or record_from >= hi:
+        return {"month": day.strftime("%Y-%m"), "closed": None, "merged": None, "covered": "none"}
+    return {"month": day.strftime("%Y-%m"), "closed": closed, "merged": merged,
+            "covered": "part" if record_from > lo else "whole"}
+json.dump({
+    "schema": "kit-relay-steps.v1",
+    "zone": zone,
+    "record_from": None if record_from is None
+    else dt.datetime.fromtimestamp(record_from / 1000, tz).date().isoformat(),
+    "months": [month(first, mid, end, counts["closed"], counts["merged"]),
+               month(before, start, mid, counts["before_closed"], counts["before_merged"])],
+}, sys.stdout, separators=(",", ":"))
+' "$AXI_BIN" "$STEPS_ZONE" "$AXI_TIMEOUT" "$month" 2>&1) || status=$?
+    [ "$status" -eq 0 ] || refuse 75 "steps not read from Infinitary (${out##*$'\n'}); try again later"
+    printf '%s\n' "$out"
+    say_log "steps month=${month:-last} exit=0"
     ;;
   hold)
     refuse 64 "hold is folded into note: send the held item as note kit-held-<id>"

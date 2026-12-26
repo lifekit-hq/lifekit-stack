@@ -68,7 +68,7 @@ The only renderer of owner notifications. Producers `POST /notify` an envelope a
 A typed ask that needs the owner, with options and a recommended one. Open ones live in Kit's needs-you ledger (`needs-you/open.json`) and are asked with `ask_user` in the OpenClaw app, not Telegram.
 
 **Relay**:
-A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send.
+A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send. Kit's key also reads `steps`, two counts a month of the fleet's closed steps for the monthly lens review.
 
 **Sign-in gate**:
 The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in front of the dashboard and the OpenClaw dashboard, with Logto as the identity provider.

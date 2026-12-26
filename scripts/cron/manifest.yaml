@@ -142,8 +142,9 @@ jobs:
       (floors per lane, first and last journal line, one lift from wger),
       worded by the Monthly review section of the vault page
       concepts/gavin-cook-lens.md (read with memory_get); counts from the
-      lens-replies skill's lens.py. Declared by scripts/cron/manifest.yaml
-      (source: lifekit-stack).
+      lens-replies skill's lens.py, and the fleet's closed steps from the
+      secondmate-relay skill's relay.sh steps. Declared by
+      scripts/cron/manifest.yaml (source: lifekit-stack).
     schedule: {cron: "0 11 * * 0#1", tz: Europe/Dublin, exact: true}
     session: isolated
     turn:

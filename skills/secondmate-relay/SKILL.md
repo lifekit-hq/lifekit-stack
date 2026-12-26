@@ -47,6 +47,9 @@ Only when he asks whether firstmate got what you sent.
 1. Run `sh {baseDir}/relay.sh receipts`. It prints `kit-relay-receipts.v1`: `pending` notes firstmate has not handled yet, `handled` notes it has, and `replies`, which is always empty because the Inbox sends none.
 2. Say which of his notes are waiting and which are handled, by id. If there is nothing, say "Nothing waiting."
 
+## Steps
+A read that sends nothing, so a cron may run it: the monthly lens review runs `sh {baseDir}/relay.sh steps` for the fleet's closed steps, last month and the month before (`relay.sh steps <YYYY-MM>` names another month). It prints one `kit-relay-steps.v1` line; the review's own message says how to word it. Never run it to answer a note or a card.
+
 ## Failures
 Report a refused or failed call verbatim. Never retry it silently, and never route around a refusal.
 - exit 255 with "Connection refused"/"timed out": "The VPS is unreachable; not sent." Retry only when the user asks; the same text re-sends safely.

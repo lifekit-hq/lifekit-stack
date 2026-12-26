@@ -4,7 +4,8 @@
 # (docs/runbook.md, "Kit's relay to Infinitary"). Not run by bootstrap or deploy.
 #
 #   sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
-#     note and receipts go to the Infinitary Inbox through /usr/bin/infinitary-axi;
+#     note and receipts go to the Infinitary Inbox, and steps reads the record,
+#     through /usr/bin/infinitary-axi;
 #     INFINITARY_AXI=/abs/path/to/infinitary-axi pins another path
 #
 #   bash install-kit-relay.sh --print
