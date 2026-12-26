@@ -1,10 +1,10 @@
 """The owner's lens routines (docs/runbook.md, "Kit's lens routines").
 
-The owner asked for their lens in the today brief, the Sunday review and a
-nightly journal prompt, with the words on the vault lens page so a page edit
-changes the next run with no deploy. The repo carries only the hooks, and these
-tests hold the reconciler to them, through test_cron_reconcile's Box and
-fake_cron_gateway.py.
+The owner asked for their lens in the today brief, the Sunday review, a
+nightly journal prompt and a first-Sunday monthly review, with the words on the
+vault lens page so a page edit changes the next run with no deploy. The repo
+carries only the hooks, and these tests hold the reconciler to them, through
+test_cron_reconcile's Box and fake_cron_gateway.py.
 """
 
 from __future__ import annotations
@@ -107,6 +107,37 @@ def test_apply_creates_the_evening_journal_prompt_worded_by_the_lens_page(tmp_pa
     assert payload["message"] == lens_file("evening-journal.md")
     assert f"{LENS_PAGE} with memory_get" in payload["message"]
     assert '"Evening journal" section' in payload["message"]
+    box.calls.unlink()
+    r = box.run("--check")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.writes() == []
+
+
+def test_apply_creates_the_first_sunday_monthly_review_worded_by_the_lens_page(
+    tmp_path,
+):
+    # Intent (the owner's lens-loop spec, Dec 25, 2026): on the first Sunday of
+    # the month, last month against the month before, with the counts from
+    # lens.py and the words from the page's Monthly review section.
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "monthly-review"]
+    box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    job = box.jobs()["monthly-review"]
+    assert job["agentId"] == "kit"
+    # croner's n-th weekday: the first Sunday of every month.
+    assert job["schedule"]["expr"].split()[2:] == ["*", "*", "0#1"]
+    assert job["schedule"]["tz"] == "Europe/Dublin"
+    assert job["delivery"]["channel"] == "telegram" and job["delivery"]["to"] == OWNER
+    payload = job["payload"]
+    assert payload["toolsAllow"] == ["memory_get", "exec"]
+    message = payload["message"]
+    assert message == lens_file("monthly-review.md")
+    assert f"{LENS_PAGE} with memory_get" in message
+    assert '"Monthly review" section' in message
+    # The check holds the row's commands to Kit's exec grants and its vault
+    # reads to memory_get: lens.py and wger.py run unasked in a cron run.
     box.calls.unlink()
     r = box.run("--check")
     assert r.returncode == 0, r.stdout + r.stderr

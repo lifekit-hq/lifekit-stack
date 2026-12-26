@@ -3103,76 +3103,110 @@ its one-time claw state move), and `/srv/workout-claw`, if still on the host, ca
 
 ### Kit's lens routines
 
-The owner's lens is the vault page `concepts/gavin-cook-lens.md`. Four Kit routines use it, and
-every word Kit says in them comes from one section of that page: the repo carries only when each
-routine runs, which section it follows and where a journal line is kept. To calibrate a routine the
-owner edits its section in any clone of the vault; the VPS vault sync pulls it within 15 minutes
-("Memory-vault sync"), and the next run reads it through `memory_get`. No deploy and no pull request
-here.
+The owner's lens is the vault page `concepts/gavin-cook-lens.md`. Its loop is a few goal lanes,
+each with a daily floor (the smallest step that still counts): the morning brief names the floors,
+the 21:30 prompt asks what happened, how it felt and which floors were hit, Kit keeps the answers in
+its daily notes, the Sunday review counts the week, the first Sunday of a month sets that month
+against the one before, and an experiment is kept until its review date. Five Kit routines use the
+page, and every word Kit says in them comes from the page: the repo carries only when each routine
+runs, which section it follows, where a line is kept and how it is counted. To calibrate a routine
+the owner edits its section in any clone of the vault; the VPS vault sync pulls it within 15
+minutes ("Memory-vault sync"), and the next run reads it through `memory_get`. No deploy and no pull
+request here. The lanes and their floors are the page's "Floors" section, so a new lane or a raised
+floor is a page edit too.
 
 | Routine | Runs | Repo part | Page section |
 | --- | --- | --- | --- |
 | Today brief | the owner's `today-brief` row | the `<<LENS` block, `scripts/cron/messages/today-brief/lens-block.md` | Today brief |
 | Evening journal | the `evening-journal` row, 21:30 Europe/Dublin | `scripts/cron/messages/evening-journal.md` | Evening journal |
-| Sunday review | the owner's `sunday-review` row | the `<<LENS` block, `scripts/cron/messages/sunday-review/lens-block.md` | Sunday review |
-| Replies | a message starting with `j:`, an answer to the journal prompt, a win or a slip | the `lens-replies` skill (`skills/lens-replies/SKILL.md`) | Replies |
+| Sunday review | the owner's `sunday-review` row | the `<<LENS` block, `scripts/cron/messages/sunday-review/lens-block.md`, which runs `lens.py week` | Sunday review |
+| Monthly review | the `monthly-review` row, 11:00 Europe/Dublin on the first Sunday of the month | `scripts/cron/messages/monthly-review.md`, which runs `lens.py month` and `wger.py logs` | Monthly review |
+| Replies | a message starting with `j:` or `floors:`, an answer to the journal prompt, an experiment and its verdict, a win or a slip | the `lens-replies` skill (`skills/lens-replies/SKILL.md`) | Replies |
+
+Each routine follows its own section and any other section of the page that section names, such
+as Floors, Experiments or, in January, April, July and October, Quarterly (which may send the
+monthly review to `system/goals.md`). So a section that names no other one runs as it did, and a
+page that does not have a section yet breaks no routine that does not name it.
 
 What a page edit cannot change, because the repo holds it:
 
-- **Where a journal line is kept.** `lens-replies` appends `- HH:MM <their words>` under
-  `## Journal` in Kit's daily note `memory/<YYYY-MM-DD>.md` (the vault's `agents/kit/memory/`,
-  "Agent memory in the vault"), and the Sunday review's block reads those sections of the last 7
-  notes back.
+- **Where a line is kept, and its shape.** `lens-replies` appends to Kit's daily note
+  `memory/<YYYY-MM-DD>.md` (the vault's `agents/kit/memory/`, "Agent memory in the vault"):
+  `- HH:MM <their words>` under `## Journal`, and `- <lane> y, <lane> n, ...` under `## Floors`, every
+  lane the page names, in its order. A second floors line the same day corrects the first. An
+  experiment is one line of `memory/experiments.md`,
+  `- <start> | <what> | watch: <signal> | review: <date>` (21 days unless the page's Experiments
+  section gives others), which a keep, drop or adjust closes with `| <verdict> <date>`.
+- **How the reviews count.** `skills/lens-replies/lens.py` reads those lines back and writes
+  nothing. A lane is hit on a day only when that day's last Floors line says `y`, so a day with no
+  line counts as not hit and every count is out of all the days in the period. `lens.py week` is the
+  7 days ending yesterday against the 7 before, with the week's journal lines and the open
+  experiments whose review date has come; `lens.py month` is last month against the month before,
+  with the first and last journal line. Daily notes rotate at 90 days, past the two months the
+  monthly review reads. `LENS_NOTES` points it at another folder, and `--to` or `--month` at another
+  period, for a replay.
 - **When a message is sent.** The lens never makes the today brief send on its own: a brief that
   would reply `NO_REPLY` still does. A page or section Kit cannot read shows as one line,
-  `Lens unavailable:` in the brief or the review and `Journal prompt unavailable:` at 21:30,
-  never as silence.
-- **What each run may call.** The evening journal row holds only `memory_get`; the brief and the
-  review keep the tools their rows already grant. A section that asks for anything else fails at
-  run time.
+  `Lens unavailable:` in the brief or the Sunday review, `Journal prompt unavailable:` at 21:30 and
+  `Monthly review unavailable:` on the first Sunday, never as silence.
+- **What each run may call.** The evening journal row holds only `memory_get`; the monthly review
+  row holds `memory_get` and `exec`, whose two commands, `lens.py` and `wger.py`, Kit's exec grants
+  cover (`scripts/agents/manifest.yaml`); the brief and the Sunday review keep the tools their rows
+  already grant. A section that asks for anything else fails at run time.
 
-Limits, as OpenClaw works (`/app/docs/tools/skills.md` in the gateway):
+What Kit cannot read, so a routine says so instead of giving a number:
+
+- **The fleet's closed steps.** Kit has no read of Infinitary, so the monthly review gives the fleet
+  lane's floors and says its steps closed are not readable.
+- **Energy, sleep and mood in a scheduled run.** Kit runs `life-state` in chat, where its exec can
+  ask the owner, but no exec grant in `scripts/agents/manifest.yaml` covers it and a cron run cannot
+  ask, so the Sunday review's block runs only `lens.py`, `gym.py` and `wger.py`. An experiment that
+  watches one of them gets no number there; one that watches the journal, the floors or a lift does.
+- **Taps.** The 21:30 prompt takes the floors as text (`floors: s b`). Telegram buttons need the
+  run to hold the `message` tool and the account's inline buttons
+  (`/app/docs/channels/telegram/rich-messages.md` in the gateway); the evening journal row holds
+  only `memory_get`.
+
+Limits, as OpenClaw works (`/app/docs/tools/skills.md` and
+`/app/docs/automation/cron-jobs/schedules.md` in the gateway):
 
 - A skill is not matched by pattern. OpenClaw lists each eligible skill's name and description in
   the prompt (on the claude-cli runtime, as a Claude Code plugin), and the model chooses to read it,
-  so a `j:` message the model does not connect to the description gets an ordinary reply and
-  nothing is kept. The note read-back is the check.
+  so a `j:` or `floors:` message the model does not connect to the description gets an ordinary reply
+  and nothing is kept. The note read-back is the check.
+- croner parses the schedule: `0 11 * * 0#1` is the first Sunday of each month. A day-of-month range
+  beside a weekday (`1-7 * 0`) would fire on each of those days and on every Sunday.
 - A renamed section heading breaks its routine until the heading or the hook matches again; the
   unavailable line shows it.
 - The page's words are the owner's and nothing in the repo checks them.
 
-Operator steps, after the merge has deployed. As `lifekit`, from `/srv/lifekit-stack`:
+**Going live.** The deploy applies a merged change to these rows (`reconcile.py apply --since`,
+"Cron declarations check"), installs the skill's files and converges Kit's exec grants
+(`ensure-skills.sh`, `ensure-agents.sh`), so a merge needs no operator step here. The page's
+sections are a vault edit, made after the merge: until then the routines run on the sections the
+page has.
 
-```bash
-G=openclaw-openclaw-gateway-1
-# 1. Save what the steps change, the undo source: the two owner rows and Kit's skill list.
-#    Private (prompts, delivery targets): keep it off git.
-docker exec "$G" openclaw cron list --all --json | python3 -c '
-import json, sys
-t = sys.stdin.read()
-for j in json.JSONDecoder().raw_decode(t, t.find("{"))[0]["jobs"]:
-    if j["name"] in ("today-brief", "sunday-review"):
-        print(json.dumps(j))' > ~/lens-routines-rows.jsonl
-docker exec "$G" openclaw config get agents.entries.kit.skills --json > ~/lens-routines-kit-skills.json
-chmod 600 ~/lens-routines-rows.jsonl ~/lens-routines-kit-skills.json
-# 2. Kit's skill allowlist: the check prints the whole-list patch for lens-replies; run its
-#    --dry-run line, then the same patch without it.
-bash scripts/check-skill-declarations.sh
-# 3. The two blocks and the new row; it ends with the check, and exit 0 is done.
-python3 scripts/cron/reconcile.py apply
-```
+**Verify**, once the deploy is green and the page has its sections. As `lifekit`, from
+`/srv/lifekit-stack`, `bash scripts/check-cron-declarations.sh`, `bash scripts/check-skill-declarations.sh`
+and `bash scripts/check-agent-declarations.sh` exit 0. In the gateway,
+`python3 /home/node/.openclaw/agents/kit/workspace/skills/lens-replies/lens.py week` prints the
+week's counts. `openclaw cron run <id>` on `evening-journal`, `today-brief`, `sunday-review` and
+`monthly-review` each delivers one Telegram message that follows its page section. `j: test` and
+`floors: <the first letter of each lane>` in Kit's chat land under `## Journal` and `## Floors` in
+today's note (take them out after). A word changed in the Evening journal section shows in the next
+`evening-journal` run after the vault sync, with no deploy.
 
-**Verify.** `bash scripts/check-cron-declarations.sh` and `bash scripts/check-skill-declarations.sh`
-exit 0. `openclaw cron run <id>` on `evening-journal`, `today-brief` and `sunday-review` each
-delivers one Telegram message that follows its page section. `j: test` in Kit's chat lands as
-`- HH:MM test` under `## Journal` in today's note. A word changed in the Evening journal section
-shows in the next `evening-journal` run after the vault sync, with no deploy.
+**Undo.** Revert the pull request: the next deploy re-applies the hooks it changed as they were
+(their files changed again) and takes Kit's `lens.py` grant off, since `ensure-agents.sh` removes
+a grant the manifest no longer declares. `apply` never removes a row, so remove the monthly row by
+hand: `openclaw cron rm <monthly-review id>`. A `lens.py` left in the skill folder runs only when
+Kit's exec asks and the owner allows it. The lines already in the notes and `experiments.md` stay;
+nothing reads them.
 
-**Undo.** `openclaw cron rm <evening-journal id>`; for each saved row,
-`openclaw cron edit <id> --message "<its saved message>"`; patch Kit's saved skill list back
-(`openclaw config patch --stdin` with `{"agents":{"entries":{"kit":{"skills":<saved list>}}}}`,
-dry-run first). A revert of the pull request alone leaves the live rows as applied, since
-`reconcile.py apply` never removes a block or a row.
+The first install of the first three routines (Dec 2026) saved the two owner rows and Kit's skill
+list, patched `lens-replies` onto Kit's allowlist (`bash scripts/check-skill-declarations.sh` prints
+the patch) and ran `python3 scripts/cron/reconcile.py apply`. A host without the skill on Kit's
+allowlist still needs that patch.
 
 ### Video evaluation
 

@@ -104,14 +104,16 @@ skills:
       rubric.md: "0644"
 
   # Kit's replies through the owner's lens (docs/runbook.md, "Kit's lens
-  # routines"): keeps "j:" journal lines in the daily note; what Kit says is
-  # the vault lens page's Replies section.
+  # routines"): keeps "j:" journal lines and "floors:" lines in the daily note
+  # and experiments in memory/experiments.md; what Kit says is the vault lens
+  # page's Replies section. lens.py is the reviews' read of those lines.
   - name: lens-replies
     agent: kit
     source: workspace
     enabled: true
     files:
       SKILL.md: "0644"
+      lens.py: "0755"
 
   # Captions through the PC (docs/runbook.md, "YouTube transcripts through the
   # PC"), with the pinned yt-dlp zipapp beside it. The sum is the release's
