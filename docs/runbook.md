@@ -2188,9 +2188,11 @@ headers alone. A group that comes back with either note is read again one id per
 too long on its own (2 of the 728 messages those runs saved, 80,798 and 50,634 characters) is read
 once more with `body_format` `raw`, which the connector cuts at 20,000 characters of the message's
 source, so it arrives: for those two, about 6,000 characters of routing headers, then the start of
-a quoted-printable text part, which the reader ranks by. `html` would cut an HTML body at 20,000
-too, but those two HTML heads were 87 to 91 percent markup, and a message with no HTML part comes
-back whole. The prompt asks for the head read before the reply: in a live run, a prompt that only
+a quoted-printable text part, which the reader ranks by. Of the 37 saved messages whose plain-text
+body ran over 20,000 characters, 34 were quoted-printable and 3 unencoded, none base64, and each
+text part began within 6,500 characters of the source, inside the head. `html` would cut an HTML
+body at 20,000 too, but the two long messages' HTML heads were 87 to 91 percent markup, and a
+message with no HTML part comes back whole. The prompt asks for the head read before the reply: in a live run, a prompt that only
 described it let the model skip it and write the reply. Only a message whose raw read
 overflows as well is ranked by its headers. The reader canary's mail windows prove the rule on the
 runtime ("Reader agent").
