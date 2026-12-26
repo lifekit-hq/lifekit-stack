@@ -2,7 +2,7 @@ name: Release Please
 
 # The shared release-please.yml (lifekit-hq/.github) does the work: it signs in as the release
 # bot app, so the release PR's pushes trigger its pull_request checks (GITHUB_TOKEN pushes fire
-# no workflows). Pinned to the standard's major tag (REPO-STANDARD.md C2).
+# no workflows). Pinned to an exact release tag of the standard (REPO-STANDARD.md C2, G3).
 
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: lifekit-hq/.github/.github/workflows/release-please.yml@v4
+    uses: lifekit-hq/.github/.github/workflows/release-please.yml@v9.3.1
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
     secrets:

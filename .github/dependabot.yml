@@ -36,6 +36,8 @@ updates:
   # held bump for one CLI (e.g. clawhub) never blocks the bump of another (the
   # gateway's Claude Code pin). Dependabot replaces its own open PR for the
   # same package with the newer version, so each package holds at most one.
+  # It has no minor-and-patch group, since a group would put every CLI's bump
+  # in one PR; ci.yml's Standard job waives REPO-STANDARD G4 for it.
   - package-ecosystem: npm
     directory: /compose/openclaw-gateway
     schedule:
@@ -49,8 +51,11 @@ updates:
       prefix: "chore(openclaw)"
     open-pull-requests-limit: 3
 
-  # GitHub Actions: the shared workflows are pinned to a major tag (the caller pins @v8). A new
-  # major is labelled `major` and a person merges it. The same 7-day cooldown as the npm ecosystem above applies.
+  # GitHub Actions: the shared workflows of lifekit-hq/.github are pinned to an exact release tag
+  # (REPO-STANDARD G3), so Dependabot proposes each new release of the standard. Their minor and
+  # patch updates and those of the other actions come as one pull request; a major comes alone,
+  # is labelled `major` and a person merges it. The same 7-day cooldown as the npm ecosystem
+  # above applies.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -60,6 +65,10 @@ updates:
       timezone: Europe/Dublin
     cooldown:
       default-days: 7
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
     commit-message:
       prefix: "chore(ci)"
     open-pull-requests-limit: 5

@@ -9,9 +9,6 @@ name: Dependabot auto-merge
 # image in .github/dependabot-hold.txt never gets auto-merge, whatever its update type, and
 # gets the label `held`. It checks out the base commit, not the pull request's, so the hold
 # list and script it runs are the reviewed ones on main.
-#
-# The pin is the major tag v8, not v9.0.0: this repository's standard (v4, G3) accepts only a
-# major-tag pin, and v8 has the same workflow and merge script as v9.0.0 except the runner default.
 
 on:
   pull_request:
@@ -66,7 +63,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: lifekit-hq/.github/.github/workflows/dependabot-auto-merge.yml@v8
+    uses: lifekit-hq/.github/.github/workflows/dependabot-auto-merge.yml@v9.3.1
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
       auto-merge: ${{ needs.hold.outputs.auto-merge == 'true' }}

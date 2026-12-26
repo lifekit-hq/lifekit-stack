@@ -6711,7 +6711,7 @@ What CI runs on a merge group (`.github/workflows/ci.yml`):
 | Job | On a merge group |
 | --- | --- |
 | Pre-commit, Gitleaks full-history scan, the three Tests jobs, Crew limits | run as on a pull request |
-| Standard | its items job (K3 among them) judges the combined tree; its title job (C1) skips, which GitHub counts as passed, since merging leaves the title unchanged |
+| Standard | its items job (K3 among them) judges the combined tree; its title job (C1) skips, which GitHub counts as passed, since merging leaves the title unchanged; its dangerous-workflows job (A9), which no rule requires, runs on pull requests only |
 | Changes, the decrypt check, Agent canary, Data flow | skipped: no rule requires them, and none takes the deploy runner |
 
 No merge group run deploys: every deploy workflow starts only from a CI run of a push or a
@@ -6727,10 +6727,12 @@ and its commit messages. Commit words sent with a merge request to the queue are
 
 **Operator step: turn the queue on.** It goes on only after both of these hold. First, CI's
 `merge_group` trigger is on main: a queue on a main whose CI does not run on merge groups never
-gets its checks, and drops every pull request when its 60-minute wait runs out. Second, the shared
-`weekly-release.yml` no longer passes `--delete-branch` to `gh pr merge`: gh refuses that flag on
-a branch with a merge queue, so the Monday release would fail. The sizes and waits are GitHub's
-defaults; the 60-minute wait for a check is longer than the Tests job's 45-minute limit.
+gets its checks, and drops every pull request when its 60-minute wait runs out. Second,
+`.github/workflows/weekly-release.yml` calls the shared `weekly-release.yml` at `v9.3.1` or later,
+which adds the release pull request to the queue. Its `v4` ran `gh pr merge --delete-branch`,
+which gh refuses on a branch with a merge queue, so the Monday release would fail. The sizes and
+waits are GitHub's defaults; the 60-minute wait for a check is longer than the Tests job's
+45-minute limit.
 
 ```bash
 id=$(gh api /repos/lifekit-hq/lifekit-stack/rulesets --jq '.[] | select(.name == "main protection") | .id')

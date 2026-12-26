@@ -2,7 +2,8 @@ name: Weekly Release
 
 # Lands the release PR that release-please keeps on main, on a cadence; the shared
 # weekly-release.yml (lifekit-hq/.github) does the merge as the release bot app. No pending
-# release PR -> it no-ops. Pinned to the standard's major tag (REPO-STANDARD.md C2).
+# release PR -> it no-ops. Pinned to an exact release tag of the standard (REPO-STANDARD.md C2,
+# G3); main's merge queue needs v9.3.1 or later (docs/runbook.md "Merge queue").
 
 on:
   schedule:
@@ -20,7 +21,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: lifekit-hq/.github/.github/workflows/weekly-release.yml@v4
+    uses: lifekit-hq/.github/.github/workflows/weekly-release.yml@v9.3.1
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
     secrets:
