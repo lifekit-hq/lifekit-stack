@@ -193,7 +193,7 @@ check both import:
 - No fault lines. A source that failed goes to the crew through Kit's relay; the card says only "mail not
   checked" and leaves a failed calendar, watch list or gym plan out.
 - Buttons go in the message tool's `presentation` (one `buttons` block per row, at most 3 buttons a row,
-  labels cut at 64). Each callback value is at most 62 bytes (Telegram's 64 minus the 2 OpenClaw keeps),
+  OpenClaw cuts labels at 64; card.py keeps them to 22 characters). Each callback value is at most 62 bytes (Telegram's 64 minus the 2 OpenClaw keeps),
   shaped `<card>:<verb>[:<id>]`, for example `brief:done:<deadline-id>`, `brief:snooze:<id>`, `brief:gym`,
   `brief:plan`, `brief:back`. A tap reaches Kit as the text `callback_data: <value>`.
 - A cron run that sends with the message tool to its own target has delivered, so OpenClaw skips the

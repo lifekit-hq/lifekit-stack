@@ -129,6 +129,10 @@ DOOR_JS = (
 )
 # Not conversations with the owner: scheduled runs and the deploy smoke turn.
 SKIP_SESSION_RE = re.compile(r":cron:|:explicit:deploy-smoke-")
+SMOKE_SESSION_RE = re.compile(r":explicit:deploy-smoke-")
+CRON_SESSION_RE = re.compile(r":cron:")
+# A button tap reaches the agent as an owner message; it is not an ask.
+TAP_RE = re.compile(r"^\s*callback_data:")
 
 EVENT_RE = re.compile(r"\bev-[0-9a-f]{12}\b")
 SPOOL_RE = re.compile(r"\bspool:[0-9a-f]{16}\b")
@@ -281,6 +285,8 @@ def conversations(messages: list[dict[str, Any]]) -> list[Conversation]:
         agent = str(m.get("agent") or "")
         key = str(m.get("session_key") or "")
         if not agent or SKIP_SESSION_RE.search(key) or parse_ts(m.get("ts")) is None:
+            continue
+        if m.get("role") == "user" and TAP_RE.match(str(m.get("text") or "")):
             continue
         conv = by_key.setdefault(
             (agent, key), Conversation(agent, key, str(m.get("channel") or ""))
@@ -684,17 +690,32 @@ def shape_items(messages: list[dict[str, Any]], day: str) -> list[dict[str, Any]
     """Kit's messages of the day that break the message shape: more than
     cardshape.MAX_LINES lines, or opening with working notes. Cron runs count
     (the morning brief is one); the owner's own messages and other agents do not.
-    One item per Kit session and day, so a chatty session is filed once; its
-    fingerprint is built from the session and the day, never from the words."""
+    A scheduled run delivers only its final reply, so only its last text counts,
+    and a deploy smoke turn reaches no one. One item per Kit session and day, so a
+    chatty session is filed once; its fingerprint is built from the session and
+    the day, never from the words."""
     by_session: dict[str, list[tuple[str, str]]] = {}
     chan: dict[str, str] = {}
+    last_cron: dict[str, dict[str, Any]] = {}
+    for m in sorted(messages, key=lambda m: parse_ts(m.get("ts")) or 0):
+        if m.get("agent") != "kit" or m.get("role") != "assistant":
+            continue
+        key = str(m.get("session_key") or "")
+        if SMOKE_SESSION_RE.search(key):
+            continue
+        if CRON_SESSION_RE.search(key):
+            last_cron[key] = m
     for m in messages:
         if m.get("agent") != "kit" or m.get("role") != "assistant":
+            continue
+        key = str(m.get("session_key") or "")
+        if SMOKE_SESSION_RE.search(key) or (
+            CRON_SESSION_RE.search(key) and last_cron.get(key) is not m
+        ):
             continue
         faults = cardshape.message_faults(str(m.get("text") or ""))
         if not faults:
             continue
-        key = str(m.get("session_key") or "")
         chan.setdefault(key, str(m.get("channel") or ""))
         by_session.setdefault(key, []).append((str(m.get("ts") or ""), faults[0]))
     out = []

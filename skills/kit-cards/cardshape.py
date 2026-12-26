@@ -21,14 +21,13 @@ WORKING_NOTE = re.compile(
     re.IGNORECASE,
 )
 
-# A source that failed goes to the crew through Kit's relay; the owner's card
-# says only "mail not checked".
+# The brief's own failure phrases. A source that failed goes to the crew through
+# Kit's relay; the owner's card says only "mail not checked". Words such as
+# "failed" or "error" are not here: a real mail ("Bank: payment failed") needs them.
 FAULT = re.compile(
-    r"\b(unavailable|not available|exec denied|denied|failed|failure|error|"
-    r"exception|traceback|timed out|timeout|could not|couldn't|cannot)\b|\(assumed\)",
+    r"\b(unavailable|not available|exec denied|sign-in expired|traceback)\b|\(assumed\)",
     re.IGNORECASE,
 )
-ALLOWED_FAULT = re.compile(r"\bmail not checked\b", re.IGNORECASE)
 
 
 def text_lines(text: str) -> list[str]:
@@ -51,7 +50,7 @@ def card_faults(text: str) -> list[str]:
     """A card's own rules on top of the message rules: no fault lines."""
     out = message_faults(text)
     for ln in text_lines(text):
-        if FAULT.search(ALLOWED_FAULT.sub("", ln)):
+        if FAULT.search(ln):
             out.append(f"fault line: {ln.strip()[:60]}")
     return out
 

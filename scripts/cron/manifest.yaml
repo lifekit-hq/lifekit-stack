@@ -351,8 +351,9 @@ jobs:
       tools_include: [exec]
 
   # The owner's prompt: the repo owns the gym step, the Google calendar and mail
-  # rule (the brief's only live source), the light context and two marked
-  # blocks: the watch list of standing intents (docs/runbook.md, "The watch list:
+  # rule (the brief's only live source), the light context and three marked
+  # blocks: the card (docs/runbook.md, "Kit's morning card") with the message
+  # tool it sends with, the watch list of standing intents (docs/runbook.md, "The watch list:
   # standing intents in scheduled runs") with the exec tool it needs, and the
   # lens hook with memory_get, whose words are the vault lens page's Today brief
   # section (docs/runbook.md, "Kit's lens routines"). The blocks go in first

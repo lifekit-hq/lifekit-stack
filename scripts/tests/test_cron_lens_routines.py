@@ -176,3 +176,38 @@ def test_the_owners_today_brief_prompt_becomes_the_card_prompt():
     assert "Never ask him anything; never add reminders." in new
     blocked, why = reconcile.block_message(new, row["turn"]["message_block"], ctx)
     assert why == "" and blocked.endswith(lens_file("today-brief/card-block.md"))
+
+
+def test_the_documented_undo_returns_the_applied_brief_row_to_its_saved_state(tmp_path):
+    # docs/runbook.md "Kit's morning card", Undo: `cron edit <id> --message <saved>
+    # --tools <saved list>` restores what apply changed, since a revert never does.
+    import subprocess
+
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "today-brief"]
+    box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
+    saved = (
+        "Today brief for the owner (Kit).\n\n2. Gym: run gym.py plan.\n"
+        + lens_file("today-brief/google-rule.md")
+        + "\n"
+        + LIVE_PLAN_STEP
+        + "Message (Telegram, max 12 lines, no preamble, no closing line):\n"
+        "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY.\n"
+    )
+    box.add_raw({
+        "id": "tb1", "name": "today-brief", "agentId": "kit", "enabled": True,
+        "payload": {"kind": "agentTurn", "message": saved, "model": MODEL,
+                    "toolsAllow": ["read", "exec"], "lightContext": True},
+    })
+    r = box.run("apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    applied = box.jobs()["today-brief"]["payload"]
+    assert applied["message"] != saved and "message" in applied["toolsAllow"]
+    undo = subprocess.run(
+        ["docker", "exec", "gw1", "openclaw", "cron", "edit", "tb1",
+         "--message", saved, "--tools", "read,exec"],
+        env=box.env, capture_output=True, text=True,
+    )
+    assert undo.returncode == 0, undo.stderr
+    back = box.jobs()["today-brief"]["payload"]
+    assert (back["message"], back["toolsAllow"]) == (saved, ["read", "exec"])

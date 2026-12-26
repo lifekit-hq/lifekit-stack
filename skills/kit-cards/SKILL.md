@@ -11,18 +11,16 @@ working notes, no fault lines, at most 3 buttons per row, every callback value a
 most 62 bytes. `card.py` builds a card and refuses one that breaks the shape, so
 send what it prints and nothing of your own.
 
-`CARD=/home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py`
-
 ## A tap: `callback_data: brief:<verb>[:<id>]`
 
 The owner pressed a button on the morning brief. Do exactly this, in order:
 
-1. Run `python3 $CARD tap '<the whole callback_data value>'` (one command, the value
+1. Run `python3 {baseDir}/card.py tap '<the whole callback_data value>'` (one command, the value
    in single quotes). It saves the tap (done and snooze are kept for good) and prints
    one JSON line.
 2. When the line has `"stale": true`, reply with its `answer` and stop.
 3. Otherwise call the `message` tool with `action: "edit"`, `channel: "telegram"`,
-   `chatId`, `messageId`, `message` and `presentation` taken as they are from the line
+   `chatId`, `messageId`, `content` and `presentation` taken as they are from the line
    (an edit has no copy of the old keyboard, so the whole `presentation` goes with it;
    a line with no `presentation` leaves the buttons off).
 4. Reply with `NO_REPLY` and nothing else: the card is the answer.
@@ -34,6 +32,6 @@ with that one line.
 
 ## Shape check
 
-`python3 $CARD check --text '<message>'` prints each fault of a message and exits 1
+`python3 {baseDir}/card.py check --text '<message>'` prints each fault of a message and exits 1
 when it has any. Any Kit message to the owner stays within 10 lines and opens with its
 answer, never with what you are about to do.

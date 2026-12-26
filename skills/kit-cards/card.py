@@ -3,7 +3,6 @@
 
 One script owns every card's shape (cardshape.py) and the morning brief's state:
 
-  card.py settings                         the owner's morning_card picks
   card.py deadlines [--today D]            deadlines for the card: do (today and
                                            overdue) and next (the next 7 days),
                                            minus ticked and snoozed ones
@@ -14,14 +13,17 @@ One script owns every card's shape (cardshape.py) and the morning brief's state:
   card.py sent <chat_id> <message_id>      saves the sent card's message id
   card.py tap '<callback_data>'            applies a brief:* tap and prints the
                                            editMessage arguments of the redrawn card
+  card.py fault '<source>' '<error line>'  writes the one-line relay note of a failed
+                                           source (secondmate-relay/body.txt)
   card.py check --text '<message>'         the shape faults of any Kit message
 
 Items JSON of `build brief`: {date, gym, floor, calendar:[{time,what,clash}],
-do:[{id,text}], next:[{text,due}], watch:[text], plan:[text], gym_lines:[text],
+do:[{id,text,due?}], next:[{text,due}], watch:[text], plan:[text], gym_lines:[text],
 mail_checked, prs}. `do` and `next` come from `deadlines` and the mail Kit reads;
 the script caps every section, so the model sends all it found.
 
-State lives in the workspace (state/brief-card.json, state/brief-ticked.json);
+State lives in the workspace (state/brief-card.json, state/brief-ticked.json: ticks
+keyed by id and due date, kept 90 days);
 KIT_WORKSPACE moves it for tests.
 """
 
@@ -44,7 +46,7 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,36}$")
 MAX_DO = 3
 MAX_NEXT = 3
 LABEL_CUT = 22
-VIEWS = ("main", "gym", "plan")
+TICK_KEEP_DAYS = 90
 
 
 def workspace() -> Path:
@@ -109,23 +111,30 @@ def card_path() -> Path:
     return state_dir() / "brief-card.json"
 
 
-def hidden_ids(today: str) -> set[str]:
-    """Ids ticked for good, plus those snoozed to a day after today."""
+def tick_key(cid: str, due: str | None) -> str:
+    """A deadline is ticked for its due date only, so a recurring one that keeps
+    its id comes back next month; a mail has no due date and is ticked by id."""
+    return f"{cid}@{due}" if due else cid
+
+
+def hidden_keys(today: str) -> set[str]:
+    """Keys ticked (kept TICK_KEEP_DAYS) plus those snoozed to a day after today."""
     t = read_json(ticked_path(), {})
+    ticked = t.get("ticked")
     snoozed = {k for k, until in (t.get("snoozed") or {}).items() if str(until) > today}
-    return set(t.get("ticked") or []) | snoozed
+    return (set(ticked) if isinstance(ticked, dict) else set()) | snoozed
 
 
 def deadlines(today: str) -> dict:
     items = read_json(state_dir() / "deadlines.json", {}).get("items", [])
-    hide = hidden_ids(today)
+    hide = hidden_keys(today)
     t = dt.date.fromisoformat(today)
     do, nxt = [], []
     for it in items:
         if (
             not isinstance(it, dict)
             or not it.get("due")
-            or callback_id(str(it.get("id"))) in hide
+            or tick_key(callback_id(str(it.get("id"))), str(it["due"])) in hide
         ):
             continue
         try:
@@ -171,13 +180,17 @@ def head(items: dict) -> str:
     return f"{items.get('date', '')} · {items.get('gym') or 'rest day'}"
 
 
+def item_key(it: dict) -> str:
+    return tick_key(callback_id(str(it.get("id", ""))), it.get("due"))
+
+
 def do_items(items: dict, hide: set[str]) -> list[dict]:
     """The visible Do items: ticked or snoozed ones skipped, at most 3 lines
     with the "mail not checked" line one of them."""
     shown = [
         it
         for it in items.get("do") or []
-        if it.get("text") and callback_id(str(it.get("id", ""))) not in hide
+        if it.get("text") and item_key(it) not in hide
     ]
     return shown[: MAX_DO - (1 if items.get("mail_checked") is False else 0)]
 
@@ -204,8 +217,8 @@ def main_lines(
             out += [f"• {ev(e)}" for e in cal[:3]]
     shown = do_items(items, hide)
     dolines = [
-        f"• {short(it['text'], 70)}" + (" (overdue)" if it.get("overdue") else "")
-        for it in shown
+        f"{n}. {short(it['text'], 70)}" + (" (overdue)" if it.get("overdue") else "")
+        for n, it in enumerate(shown, 1)
     ]
     if items.get("mail_checked") is False:
         dolines.insert(0, "• mail not checked")
@@ -243,28 +256,33 @@ def main_lines(
 
 def main_card(items: dict, today: str) -> dict:
     cfg = settings()
-    hide = hidden_ids(today)
+    hide = hidden_keys(today)
     for squeeze in (0, 1, 2, 3):
         lines, shown = main_lines(items, hide, cfg, squeeze)
         if len(lines) <= cardshape.MAX_LINES:
             break
-    rows = []
-    for it in shown:
-        cid = callback_id(str(it["id"]))
-        rows.append(
-            [
-                button(f"Done: {it['text']}", f"brief:done:{cid}"),
-                button("Snooze", f"brief:snooze:{cid}"),
-            ]
+    done = [
+        button(f"✓ {n}", f"brief:done:{callback_id(str(it['id']))}")
+        for n, it in enumerate(shown, 1)
+    ]
+    later = [
+        (n, it)
+        for n, it in enumerate(shown, 1)
+        if it.get("due") and str(it["due"]) <= today
+    ]
+    tomorrow = [
+        button(
+            "⏰ Tomorrow" if len(later) == 1 else f"⏰ {n}",
+            f"brief:snooze:{callback_id(str(it['id']))}",
         )
+        for n, it in later
+    ]
     last = []
-    if items.get("gym_lines"):
-        last.append(button("Workout", "brief:gym"))
+    if items.get("gym") and items.get("gym_lines"):
+        last.append(button("🏋 Workout", "brief:gym"))
     if cfg["plan_blocks"] == "button" and items.get("plan"):
-        last.append(button("Plan", "brief:plan"))
-    if last:
-        rows.append(last)
-    return finish("\n".join(lines), rows)
+        last.append(button("🗓 Day plan", "brief:plan"))
+    return finish("\n".join(lines), [r for r in (done, tomorrow, last) if r])
 
 
 def detail_card(items: dict, view: str) -> dict:
@@ -322,30 +340,35 @@ def cmd_sent(args) -> int:
     return 0
 
 
-def tick(raw_id: str, kind: str, today: str, state: dict) -> str:
-    items = state["items"]
+def tick(cid: str, kind: str, today: str, state: dict) -> str:
     hit = next(
-        (i for i in items.get("do") or [] if callback_id(str(i["id"])) == raw_id), None
+        (i for i in state["items"].get("do") or [] if callback_id(str(i["id"])) == cid),
+        None,
     )
+    key = item_key(hit) if hit else cid
     t = read_json(ticked_path(), {})
+    ticked = t.get("ticked") if isinstance(t.get("ticked"), dict) else {}
+    cutoff = (
+        dt.date.fromisoformat(today) - dt.timedelta(days=TICK_KEEP_DAYS)
+    ).isoformat()
+    ticked = {k: d for k, d in ticked.items() if str(d) >= cutoff}
+    snoozed = {k: u for k, u in (t.get("snoozed") or {}).items() if str(u) >= today}
     if kind == "done":
-        t.setdefault("ticked", [])
-        if raw_id not in t["ticked"]:
-            t["ticked"].append(raw_id)
+        ticked[key] = today
         dl = state_dir() / "deadlines.json"
         data = read_json(dl, None)
-        if data and hit:
+        if data and hit and hit.get("due"):
             data["items"] = [
                 i
                 for i in data.get("items", [])
-                if callback_id(str(i.get("id"))) != raw_id
+                if tick_key(callback_id(str(i.get("id"))), str(i.get("due"))) != key
             ]
             write_json(dl, data)
     else:
         tomorrow = (dt.date.fromisoformat(today) + dt.timedelta(days=1)).isoformat()
-        t.setdefault("snoozed", {})[raw_id] = tomorrow
-    write_json(ticked_path(), t)
-    return short(hit["text"], 50) if hit else raw_id
+        snoozed[key] = tomorrow
+    write_json(ticked_path(), {"ticked": ticked, "snoozed": snoozed})
+    return short(hit["text"], 50) if hit else cid
 
 
 def cmd_tap(args) -> int:
@@ -389,7 +412,7 @@ def cmd_tap(args) -> int:
                 "action": "edit",
                 "chatId": state["chat_id"],
                 "messageId": state["message_id"],
-                **{"message": card["content"]},
+                "content": card["content"],
                 **(
                     {"presentation": card["presentation"]}
                     if "presentation" in card
@@ -403,6 +426,15 @@ def cmd_tap(args) -> int:
     return 0
 
 
+def cmd_fault(args) -> int:
+    line = " ".join(f"Today brief: {args.source} failed: {args.error}".split())[:300]
+    body = workspace() / "secondmate-relay" / "body.txt"
+    body.parent.mkdir(parents=True, exist_ok=True)
+    body.write_text(line + "\n", encoding="utf-8")
+    print(line)
+    return 0
+
+
 def cmd_check(args) -> int:
     faults = cardshape.card_faults(args.text)
     for f in faults:
@@ -413,7 +445,6 @@ def cmd_check(args) -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="card.py")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("settings")
     d = sub.add_parser("deadlines")
     d.add_argument("--today")
     b = sub.add_parser("build")
@@ -426,16 +457,22 @@ def main(argv=None) -> int:
     t = sub.add_parser("tap")
     t.add_argument("value")
     t.add_argument("--today")
+    f = sub.add_parser("fault")
+    f.add_argument("source")
+    f.add_argument("error")
     c = sub.add_parser("check")
     c.add_argument("--text", required=True)
     args = p.parse_args(argv)
-    if args.cmd == "settings":
-        print(json.dumps(settings()))
-        return 0
     if args.cmd == "deadlines":
         print(json.dumps(deadlines(today_str(args.today)), ensure_ascii=False))
         return 0
-    return {"build": cmd_build, "sent": cmd_sent, "tap": cmd_tap, "check": cmd_check}[
+    return {
+        "build": cmd_build,
+        "sent": cmd_sent,
+        "tap": cmd_tap,
+        "fault": cmd_fault,
+        "check": cmd_check,
+    }[
         args.cmd
     ](args)
 
