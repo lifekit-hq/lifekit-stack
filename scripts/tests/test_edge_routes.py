@@ -2,7 +2,8 @@
 openclaw.yml) and the compose environment they read: the dashboard gets the
 sign-in identity and the edge's proof, and the
 OpenClaw gateway gets the identity from the sign-in, none from the phone app,
-and a fixed service identity for each service client.
+a node host or the Windows desktop app, and a fixed service identity for each
+service client.
 
 Both files are Go templates, but their only actions sit inside YAML strings,
 so they parse as plain YAML. Traefik's file provider merges every file in the
@@ -305,14 +306,18 @@ def test_memory_mcp_entrypoint_is_loopback_published_and_keeps_funnels_client_ad
 # --- node-host enrolment (#558) ------------------------------------------
 
 NODE_ROUTES = ("openclaw-node-join", "openclaw-node-socket", "openclaw-node-worker")
+# The OpenClaw Windows desktop app's socket, which cannot follow a browser
+# sign-in either (the owner's ask: connect that app with a setup code).
+DESKTOP_ROUTE = "openclaw-desktop-socket"
+GATEWAY_AUTH_ROUTES = (*NODE_ROUTES, DESKTOP_ROUTE)
 
 
 def _rule(name):
     return re.sub(r"\s+", " ", ROUTERS[name]["rule"])
 
 
-def test_node_host_routes_carry_no_identity_and_reach_the_gateway():
-    for name in NODE_ROUTES:
+def test_node_host_and_desktop_routes_carry_no_identity_and_reach_the_gateway():
+    for name in GATEWAY_AUTH_ROUTES:
         r = ROUTERS[name]
         assert r["entryPoints"] == ["openclaw"]
         # Strip any client-sent identity; the gateway's own join code or
@@ -322,8 +327,8 @@ def test_node_host_routes_carry_no_identity_and_reach_the_gateway():
         assert r["service"] == "openclaw"
 
 
-def test_node_host_routes_rank_below_the_sign_in_callback_and_above_the_gate():
-    for name in NODE_ROUTES:
+def test_node_host_and_desktop_routes_rank_below_the_sign_in_callback_and_above_the_gate():
+    for name in GATEWAY_AUTH_ROUTES:
         assert (
             ROUTERS["openclaw-oauth2"]["priority"]
             > ROUTERS[name]["priority"]
@@ -337,7 +342,7 @@ def test_only_the_known_openclaw_routes_skip_the_sign_in_check():
         for n, r in _entrypoint_routers("openclaw").items()
         if "sso" not in r.get("middlewares", [])
     }
-    assert open_routes == {"openclaw-oauth2", "openclaw-app", *NODE_ROUTES}
+    assert open_routes == {"openclaw-oauth2", "openclaw-app", *GATEWAY_AUTH_ROUTES}
 
 
 _TOKEN = re.compile(r"\s*(&&|\|\||!|\(|\)|,|\w+|`[^`]*`)")
@@ -468,6 +473,31 @@ IPHONE_WEBVIEW = (
 MOBILE_SAFARI = IPHONE_WEBVIEW.replace(
     "Mobile/15E148", "Version/18.7 Mobile/15E148 Safari/604.1"
 )
+# The OpenClaw Windows desktop app's socket handshake: openclaw-windows-node's
+# WebSocketClientBase sets Origin to the gateway's own address, and .NET's
+# ClientWebSocket adds no User-Agent and, with no cookie container, no Cookie.
+# Sec-WebSocket-Key is left out: no route reads it, and gitleaks takes any
+# sample nonce for a key.
+GATEWAY_ORIGIN = "https://gateway.example.ts.net:18789"
+DESKTOP_APP_SOCKET = {
+    "Connection": "Upgrade",
+    "Upgrade": "websocket",
+    "Sec-WebSocket-Version": "13",
+    "Origin": GATEWAY_ORIGIN,
+}
+# Real browser User-Agents, Windows' WebView2 (Edge) among them. The phone
+# app's WKWebView is not here: its route is open on purpose (openclaw-app).
+BROWSERS = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/26.1 Safari/605.1.15",
+    MOBILE_SAFARI,
+)
+BROWSER_WS = {**WS, "User-Agent": BROWSERS[0]}
 
 
 @pytest.mark.parametrize(
@@ -479,18 +509,42 @@ MOBILE_SAFARI = IPHONE_WEBVIEW.replace(
         ({"path": "/", "headers": WS}, "openclaw-node-socket"),
         ({"path": "/", "headers": {"upgrade": "WebSocket"}}, "openclaw-node-socket"),
         ({"path": "/__openclaw__/worker", "headers": WS}, "openclaw-node-worker"),
+        # The Windows desktop app's socket: Origin, no User-Agent, no Cookie.
+        ({"path": "/", "headers": DESKTOP_APP_SOCKET}, "openclaw-desktop-socket"),
+        # The same handshake with a browser mark, a cookie or a User-Agent,
+        # signs in, and so does its shape on another path or without Upgrade.
+        (
+            {"path": "/", "headers": {**DESKTOP_APP_SOCKET, "Cookie": "a=b"}},
+            "openclaw",
+        ),
+        (
+            {"path": "/", "headers": {**DESKTOP_APP_SOCKET, "User-Agent": BROWSERS[1]}},
+            "openclaw",
+        ),
+        ({"path": "/chat", "headers": DESKTOP_APP_SOCKET}, "openclaw"),
+        ({"path": "/__openclaw__/worker", "headers": DESKTOP_APP_SOCKET}, "openclaw"),
+        ({"path": "/", "headers": {"Origin": GATEWAY_ORIGIN}}, "openclaw"),
         # A browser WebSocket always sends Origin, and a signed-in one a cookie.
-        ({"path": "/", "headers": {**WS, "Origin": "https://x.example"}}, "openclaw"),
-        ({"path": "/", "headers": {**WS, "Cookie": "_oauth2_proxy=abc"}}, "openclaw"),
+        (
+            {"path": "/", "headers": {**BROWSER_WS, "Origin": "https://x.example"}},
+            "openclaw",
+        ),
+        (
+            {"path": "/", "headers": {**BROWSER_WS, "Cookie": "_oauth2_proxy=abc"}},
+            "openclaw",
+        ),
         (
             {
                 "path": "/__openclaw__/worker",
-                "headers": {**WS, "Origin": "https://x.example"},
+                "headers": {**BROWSER_WS, "Origin": "https://x.example"},
             },
             "openclaw",
         ),
         (
-            {"path": "/__openclaw__/worker", "headers": {**WS, "Cookie": "a=b"}},
+            {
+                "path": "/__openclaw__/worker",
+                "headers": {**BROWSER_WS, "Cookie": "a=b"},
+            },
             "openclaw",
         ),
         # Without an Upgrade these are ordinary page loads.
@@ -545,3 +599,27 @@ def test_openclaw_requests_take_the_expected_router(request_, router):
         _winner(request_["path"], method=request_["method"], **request_["headers"])
         == router
     )
+
+
+@pytest.mark.parametrize(
+    "user_agent", BROWSERS, ids=["chrome", "edge", "firefox", "safari", "mobile-safari"]
+)
+@pytest.mark.parametrize("path", ["/", "/__openclaw__/worker", "/chat"])
+@pytest.mark.parametrize(
+    "shape",
+    [
+        {},
+        {**WS, "Origin": GATEWAY_ORIGIN},
+        {**WS, "Origin": "https://elsewhere.example"},
+    ],
+    ids=["page", "same-origin-socket", "cross-site-socket"],
+)
+def test_a_browser_that_has_not_signed_in_is_sent_to_the_sign_in(
+    user_agent, path, shape
+):
+    # The owner's ask: the desktop app skips the sign-in, but a browser that
+    # has not signed in is still redirected to it. A browser sends a
+    # User-Agent on every request and Origin on every WebSocket, so the only
+    # router it can reach is `openclaw`, whose `sso` check redirects a request
+    # without a session.
+    assert _winner(path, **shape, **{"User-Agent": user_agent}) == "openclaw"
