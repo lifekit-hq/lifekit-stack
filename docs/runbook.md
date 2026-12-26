@@ -3577,8 +3577,9 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   agents, `exec-single: exec by kit trigger=cron session=agent:kit:cron:... automation=true`, which shows
   whether `ctx.trigger` reaches the hook (the needs-you digest runs in `agent:kit:main`), and
   `exec-single: refused a compound exec line by kit` for each block. Live proof is the next today-brief run
-  (8:30 AM Dublin): single exec calls, or a block followed by single calls, and the PR list and watch list
-  in the brief.
+  (8:30 AM Dublin): single exec calls, or a block followed by single calls, and the card built from the PR
+  and watch facts ("Kit's morning card": the card shows the PR count only when `pr_count` is `on`, and the
+  watch line only on a match).
 - **Turn it off:** remove `exec-single` from `plugins.allow` and its entry in `platform.patch.json`, and the
   deploy check with it (a PR); revert and redeploy undoes the whole change.
 
