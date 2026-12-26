@@ -5,7 +5,7 @@
 # No docker socket, no inter-container exec, no extra binaries.
 # Just Node + HTTP. The bot token comes from $TELEGRAM_BOT_TOKEN in the env.
 
-FROM node:22-trixie-slim
+FROM node:26-trixie-slim
 
 WORKDIR /app
 COPY package.json server.js app.js render.js /app/
