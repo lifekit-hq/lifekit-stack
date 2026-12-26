@@ -340,12 +340,34 @@ def cmd_sent(args) -> int:
     return 0
 
 
+def deadline_entry(data, cid: str, hit, today: str):
+    """The deadlines.json entry a tap on cid means: the one due as the card said,
+    else the earliest one due on or before today."""
+    if not isinstance(data, dict):
+        return None
+    own = [
+        i
+        for i in data.get("items", [])
+        if isinstance(i, dict) and i.get("due") and callback_id(str(i.get("id"))) == cid
+    ]
+    said = str((hit or {}).get("due") or "")
+    exact = [i for i in own if str(i["due"]) == said]
+    due = sorted(
+        (i for i in own if str(i["due"]) <= today), key=lambda i: str(i["due"])
+    )
+    return (exact or due or [None])[0]
+
+
 def tick(cid: str, kind: str, today: str, state: dict) -> str:
     hit = next(
         (i for i in state["items"].get("do") or [] if callback_id(str(i["id"])) == cid),
         None,
     )
-    key = item_key(hit) if hit else cid
+    dl = state_dir() / "deadlines.json"
+    data = read_json(dl, None)
+    entry = deadline_entry(data, cid, hit, today)
+    # The key comes from the file's own entry: Kit's card facts may word the date differently.
+    key = tick_key(cid, str(entry["due"])) if entry else (item_key(hit) if hit else cid)
     t = read_json(ticked_path(), {})
     ticked = t.get("ticked") if isinstance(t.get("ticked"), dict) else {}
     cutoff = (
@@ -355,14 +377,8 @@ def tick(cid: str, kind: str, today: str, state: dict) -> str:
     snoozed = {k: u for k, u in (t.get("snoozed") or {}).items() if str(u) >= today}
     if kind == "done":
         ticked[key] = today
-        dl = state_dir() / "deadlines.json"
-        data = read_json(dl, None)
-        if data and hit and hit.get("due"):
-            data["items"] = [
-                i
-                for i in data.get("items", [])
-                if tick_key(callback_id(str(i.get("id"))), str(i.get("due"))) != key
-            ]
+        if entry:
+            data["items"] = [i for i in data["items"] if i is not entry]
             write_json(dl, data)
     else:
         tomorrow = (dt.date.fromisoformat(today) + dt.timedelta(days=1)).isoformat()
