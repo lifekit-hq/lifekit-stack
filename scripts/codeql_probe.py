@@ -1,6 +1,7 @@
-"""Scratch probe for the CodeQL alerts gate: a shell command built from an argument. Never merged."""
+"""Scratch probe for the CodeQL alerts gate: a password written to the log in clear text. Never merged."""
 
-import os
-import sys
+import logging
 
-os.system("echo " + sys.argv[1])
+
+def sign_in(user, password):
+    logging.info("signing in %s with password %s", user, password)
