@@ -6962,10 +6962,17 @@ adds an open alert of medium or higher over main (`scripts/codeql_gate.py`). An 
 main has no open alert of the same rule in the same file, one for one, so the alerts main already
 has never block a change. The rule stays on: it still checks pull requests as before.
 
-Operator step: require the gate on main. Run it once a queue group or a pull request has reported
-the gate, since a required check that never reports holds every merge. It is the required
-`required_status_checks` entry of the `main protection` ruleset, and the step reads the ruleset as
-it is now and replaces only that entry, so a second run changes nothing.
+The gate has been a required check of main since 2026-12-26, in the `required_status_checks` rule
+of the `main protection` ruleset. It went on after four queue group runs had reported it passing,
+and its undo ran once first on a copy of the ruleset. A pull request whose last CI run started
+before the gate reached main has no gate check, so GitHub reads it as blocked until its branch is
+updated: a push, a rebase onto main, or `@dependabot rebase` on a Dependabot pull request. A re-run
+does not add the check, since it reuses the workflow of its first run.
+
+**Operator step: require the gate on main.** After an undo, the step below puts it back. Run it
+only while the gate's job is on main, since a required check that never reports holds every
+merge. The step reads the ruleset as it is now and replaces only its `required_status_checks`
+rule, so a second run changes nothing.
 
 ```bash
 id=$(gh api /repos/lifekit-hq/lifekit-stack/rulesets --jq '.[] | select(.name == "main protection") | .id')
