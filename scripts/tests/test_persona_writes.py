@@ -22,8 +22,8 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/lint/persona-writes.py"
 
 # finance-sentry agent/ledger/adapters/openclaw.md, its Memory line at 13ccaae041d0
-# (scripts/ledger-persona/PIN until this fix) and at c144585e4e23 (finance-sentry
-# PR 1707, the pin since).
+# (scripts/ledger-persona/PIN until this fix), at c144585e4e23 (finance-sentry
+# PR 1707) and unchanged at 5a84bb377b, the pin after the verdict rework.
 OLD_MEMORY = (
     "- Vault ~/memory/: memory_search first (domains/finance.md). Durable fact: its "
     "bin/subjects.txt page + one log.sh line (<400 bytes); MEMORY.md/USER.md = "
