@@ -725,6 +725,10 @@ def test_no_command_row_runs_on_a_20_s_cap(tmp_path):
 
 
 # The gym step as the live prompt held it: the script read a retired log folder.
+PLAN_ASSUMED = (
+    "7. Plan: read the day's note. Without it build a short plan from today's"
+    ' calendar alone (mark assumed blocks "(assumed)").\n'
+)
 GYM_JS_STEP = (
     "2. Gym: if today is Mon/Wed/Fri run `node /home/node/.openclaw/agents/kit/"
     "workspace/scripts/gym.js plan` and keep its first line.\n"
@@ -753,7 +757,9 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
         + t(base + "google-rule.md")
         + t(base + "retired-outcome.md")
         + t(base + "retired-problems.md")
-        + "\n7. Plan: write the day.\n\n"
+        + "\n"
+        + PLAN_ASSUMED
+        + "\n"
         "Message (Telegram, max 12 lines before the fleet section, no preamble, "
         "no closing line, bullets only):\nLine 1: today.\n\n"
         + t("scripts/cron/messages/today-brief/retired-fleet.md")
@@ -763,15 +769,13 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
     )
     assert why == "" and new is not None, why
     assert t(base + "google-rule.md") in new
-    assert "7. Plan: write the day." in new and "Line 1: today." in new
+    assert "7. Plan: read the day" in new and "Line 1: today." in new
     assert (
         "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
         in new
     )
-    assert (
-        "Message (Telegram, max 12 lines, no preamble, no closing line, bullets only):"
-        in new
-    )
+    # LIS-473: the card replaces the Message section's 12-line text format.
+    assert t(base + "card-head.md") in new and "max 12 lines" not in new
     for gone in ("relay.sh status", "Fleet", "fleet", "Decision outcome", "Problems:"):
         assert gone not in new, gone
     again, why = reconcile.patch_message(
@@ -790,7 +794,8 @@ def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tm
         + GYM_JS_STEP
         + "5. PRs: `gh search prs --owner lifekit-hq`.\n"
         + rule.replace("6. Never call", "Never call", 1)
-        + "7. Plan: write the day.\n\n"
+        + PLAN_ASSUMED
+        + "\n"
         "Message (Telegram, max 12 lines before the fleet section, no preamble, "
         "no closing line, bullets only):\nLine 1: today.\n"
         "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, "
@@ -803,7 +808,7 @@ def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tm
     assert (
         new.index("5. PRs")
         < new.index("6. Never call")
-        < new.index("7. Plan: write the day.")
+        < new.index("7. Plan: read the day")
     )
     again, why = reconcile.patch_message(
         new, _today_brief_patch(), {"model": "m", "live": {}}
@@ -821,6 +826,8 @@ def test_apply_numbers_the_google_rule_on_a_row_the_first_fix_left_unnumbered(tm
             "today-brief",
             GYM_JS_STEP
             + "{{file:scripts/cron/messages/today-brief/google-rule.md}}\n"
+            + PLAN_ASSUMED
+            + "Message (Telegram, max 12 lines, no preamble, no closing line):\n"
             + "If calendar, mail, deadlines-within-7-days and non-bot PRs are all "
             "empty, reply exactly NO_REPLY.\n",
             "gym.js",
@@ -865,7 +872,11 @@ def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prom
         "Today brief (Kit).\n\n"
         + GYM_JS_STEP
         + reconcile.repo_text("scripts/cron/messages/today-brief/google-rule.md")
-        + "\nIf calendar, mail, deadlines-within-7-days and non-bot PRs are all empty,"
+        + "\n"
+        + PLAN_ASSUMED
+        + "Message (Telegram, max 12 lines, no preamble, no closing line):\n"
+        "Line 1: today.\n"
+        "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty,"
         " reply exactly NO_REPLY.\n"
     )
     box.add_raw(
@@ -892,7 +903,8 @@ def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prom
     block = reconcile.repo_text("scripts/cron/messages/today-brief/watch-block.md")
     lens = reconcile.repo_text("scripts/cron/messages/today-brief/lens-block.md")
     assert gym in msg and "gym.js" not in msg
-    assert msg.endswith("NO_REPLY.\n\n" + block + "\n\n" + lens)
+    card = reconcile.repo_text("scripts/cron/messages/today-brief/card-block.md")
+    assert msg.endswith("NO_REPLY.\n\n" + block + "\n\n" + lens + "\n\n" + card)
     allow = box.jobs()["today-brief"]["payload"]["toolsAllow"]
-    assert sorted(allow) == ["exec", "memory_get", "read"]
+    assert sorted(allow) == ["exec", "memory_get", "message", "read"]
     assert table(box.run("--check"))["today-brief"] == ("ok", "agrees (tb1)")

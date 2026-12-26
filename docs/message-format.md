@@ -178,6 +178,41 @@ one-shot OpenClaw cron job on agent `kit` that announces plain text to the owner
 checked for delivery by `scripts/kit-notify.sh`. The envelope does not apply to it. See `docs/runbook.md`,
 "Kit one-shot notice".
 
+## Agent cards
+
+A card is a Kit message built to be read at a glance: one short Telegram message with inline buttons, in
+place of free text. It is not a notification: it does not go through the relay, and the envelope does not
+apply. The first card is the 08:30 brief of the `today-brief` cron job (`docs/runbook.md`, "Kit's morning
+card").
+
+Shape, owned by one module (`skills/kit-cards/cardshape.py`) that the card script and the daily unrouted
+check both import:
+
+- At most 10 lines; empty parts are left out; the answer comes first, never working notes ("Let me
+  check ...").
+- No fault lines. A source that failed goes to the crew through Kit's relay; the card says only "mail not
+  checked" and leaves a failed calendar, watch list or gym plan out.
+- Buttons go in the message tool's `presentation` (one `buttons` block per row, at most 3 buttons a row,
+  OpenClaw cuts labels at 64; card.py keeps them to 22 characters). Each callback value is at most 62 bytes (Telegram's 64 minus the 2 OpenClaw keeps),
+  shaped `<card>:<verb>[:<id>]`, for example `brief:done:<deadline-id>`, `brief:snooze:<id>`, `brief:gym`,
+  `brief:plan`, `brief:back`. A tap reaches Kit as the text `callback_data: <value>`.
+- A cron run that sends with the message tool to its own target has delivered, so OpenClaw skips the
+  fallback announce.
+- The sent card's message id is saved in Kit's workspace (`state/brief-card.json`) with its items, so a tap
+  redraws the same message: `editMessage` has no copy of the old keyboard, so every edit carries the whole
+  `presentation`.
+
+`skills/kit-cards/card.py` builds a card from facts, refuses one that breaks the shape and redraws it on a
+tap; the Kit skill `kit-cards` holds the tap procedure, because Kit's `AGENTS.md` is at its size cap. The
+unrouted check files each Kit session of a day that sent a message over 10 lines or opening with working
+notes to the Infinitary Inbox (one item per session and day, no chat words in it).
+
+The morning card's order is: date line (weekday, day, month, gym split or "rest day"), the Floor line,
+Calendar (real events; a clash noted), Do (at most 3: mail needing action, today's and overdue deadlines),
+Next 7 days (at most 3) and Watch (only on a match). The owner's picks are `morning_card` in
+`skills/kit-cards/settings.json`: `plan_blocks` (`button`, `inline` or `off`; default `button`) and
+`pr_count` (`off` or `on`; default `off`).
+
 ## Not a notification: in-app decisions
 
 This page governs messages pushed to the owner's Telegram. Kit's decision prompts

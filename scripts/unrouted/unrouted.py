@@ -101,8 +101,10 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "lib"))
+sys.path[:0] = [str(HERE), str(HERE.parent / "lib")]
 import openclaw_gateway  # noqa: E402
+
+import shape  # noqa: E402
 
 SCHEMA = "lifekit-unrouted.v1"
 DEFAULT_STATE = "/var/lib/lifekit-fleet/unrouted"
@@ -269,10 +271,9 @@ class Conversation:
 
 
 def conversations(messages: list[dict[str, Any]]) -> list[Conversation]:
-    """The day's conversations the owner took part in, one per agent session,
-    messages in time order."""
+    """The owner's conversations of the day, one per agent session, in time order."""
     by_key: dict[tuple[str, str], Conversation] = {}
-    for m in messages:
+    for m in (m for m in messages if not shape.is_tap(m)):
         agent = str(m.get("agent") or "")
         key = str(m.get("session_key") or "")
         if not agent or SKIP_SESSION_RE.search(key) or parse_ts(m.get("ts")) is None:
@@ -710,15 +711,14 @@ def door_argv() -> tuple[list[str], bool]:
 
 
 def door_item(item: dict[str, Any]) -> dict[str, Any]:
-    """The file_intake arguments, redacted: a note's words are on a command line
-    every local account can read while it is sent, and then leave the agents'
-    store for the Infinitary Inbox. The title and body carry only the
-    agent, the day and the thread; the quote stays in unrouted.json under the
-    fingerprint. The thread names the agent, channel and day, never the session
-    key, which carries the owner's chat id."""
-    what = "ask" if item["kind"] == "ask" else "promise"
+    """The file_intake arguments, redacted: the words stay in unrouted.json, since
+    a command line is readable by every local account. Title and body name only
+    the agent, the day and the thread, never the session key (the chat id)."""
     thread = f"{item['agent']}/{item['channel'] or 'chat'}/{item['day']}"
     where = f"this fingerprint in {DEFAULT_STATE}/unrouted.json"
+    if item["kind"] == "shape":
+        return shape.door_item(item, thread, where)
+    what = "ask" if item["kind"] == "ask" else "promise"
     return {
         "project": "fleet",
         "title": f"Unrouted {what} ({item['agent']}, {item['day']}):"
@@ -839,7 +839,7 @@ def check_day(
     else:
         messages = chats_from_gateway(since, until)
     convs = conversations(messages)
-    found: list[dict[str, Any]] = []
+    found: list[dict[str, Any]] = shape.shape_items(messages, day)
     for conv in convs:
         found.extend(
             assess(conv, extract(conv, args.model, errors, costs), receipts, day)

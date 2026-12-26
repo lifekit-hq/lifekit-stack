@@ -352,8 +352,9 @@ jobs:
       tools_include: [exec]
 
   # The owner's prompt: the repo owns the gym step, the Google calendar and mail
-  # rule (the brief's only live source), the light context and two marked
-  # blocks: the watch list of standing intents (docs/runbook.md, "The watch list:
+  # rule (the brief's only live source), the light context and three marked
+  # blocks: the card (docs/runbook.md, "Kit's morning card") with the message
+  # tool it sends with, the watch list of standing intents (docs/runbook.md, "The watch list:
   # standing intents in scheduled runs") with the exec tool it needs, and the
   # lens hook with memory_get, whose words are the vault lens page's Today brief
   # section (docs/runbook.md, "Kit's lens routines"). The blocks go in first
@@ -375,12 +376,17 @@ jobs:
         - start: <<LENS
           end: LENS>>
           text: {file: scripts/cron/messages/today-brief/lens-block.md}
-      tools_include: [exec, memory_get]
+        - start: <<CARD
+          end: CARD>>
+          text: {file: scripts/cron/messages/today-brief/card-block.md}
+      tools_include: [exec, memory_get, message]
       message_patch:
         require:
           - &google "{{file:scripts/cron/messages/today-brief/google-rule.md}}"
           - "{{file:scripts/cron/messages/today-brief/gym-step.md}}"
           - &no-reply "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
+          - &card-head "{{file:scripts/cron/messages/today-brief/card-head.md}}"
+          - &no-assumed "build a short plan from today's calendar alone (never mark a block assumed)"
         forbid:
           - &retired "{{file:scripts/cron/messages/today-brief/retired-side.md}}"
           - &outcome "{{file:scripts/cron/messages/today-brief/retired-outcome.md}}"
@@ -399,6 +405,11 @@ jobs:
           - replace: [{old: *outcome, new: ""}, {old: *problems, new: ""}]
           - replace: [{old: *fleet, new: *no-reply}]
           - replace: [{old: " before the fleet section", new: ""}]
+          # The card replaces the Message section's format (CARD block, issue LIS-473).
+          - replace:
+              - {line: "Message (Telegram, max 12 lines", new: "{{file:scripts/cron/messages/today-brief/card-head.md}}\n"}
+          - replace:
+              - {old: 'build a short plan from today''s calendar alone (mark assumed blocks "(assumed)")', new: *no-assumed}
 
   # The owner's prompt: the repo owns the removal of the retired day check
   # (issue 1038): its step and its section in the note format; and of step 5,

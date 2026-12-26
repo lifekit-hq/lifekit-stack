@@ -2652,10 +2652,8 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
   with `create: false`, so `reconcile.py` checks and converges its prompt without creating
   it. The repo owns its gym step (`gym.py plan`, "Kit and wger"), its lens block ("Kit's lens routines") and its Google rule: the brief makes the real calendar and mail calls on
   every run, with the tool server's own argument names (`page_size`, `calendar_id`), and
-  prints "Google sign-in expired - mail and calendar skipped" (with the re-sign-in to-do)
-  only when the tool's own error text says the sign-in is expired or revoked; any other
-  failure, or Google tools not available, prints "Google mail and calendar unavailable:
-  <the error line, or tools not available>." and adds no to-do. The retired Fleet step, its
+  tells the crew, never the owner's card, when a source fails ("Kit's morning card"): the
+  rule's wording ("sign-in expired", "unavailable") is the failure line the relay note carries. The retired Fleet step, its
   outcome and problems lines and its fleet sentence are taken out, and the "If calendar,
   mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
   sentence is restored. **Operator step after a deploy that changes the brief:** as
@@ -2980,9 +2978,10 @@ as a watch list instead, and name a match in the message they already deliver.
 - **Kit's today brief:** the repo owns one marked block of the owner's prompt
   (`<<WATCH-LIST` ... `WATCH-LIST>>`, `scripts/cron/messages/today-brief/watch-block.md`). After
   step 5 the brief runs the script and checks the calendar, all the mail it read (the mail it
-  leaves out as not actionable too), the deadlines and the pull requests. Watch lines go under
-  the message's first line, and a message with one is sent where the brief would otherwise reply
-  `NO_REPLY`. A `Watch list unavailable:` line rides only a message sent anyway.
+  leaves out as not actionable too), the deadlines and the pull requests. Watch lines are the
+  card's `watch` facts ("Kit's morning card"), and a card with one is sent where the brief would
+  otherwise reply `NO_REPLY`. A failed watch list shows no line on the card; the crew hears of it
+  through Kit's relay.
 - **The needs-you digest:** its step (4) runs the script and checks the lines of the mail
   reader's mail section; the Watch lines, or the one `Watch list unavailable:` line, close the
   digest. The mail reader does not check: its row holds only the two Gmail reads, and OpenClaw
@@ -3162,6 +3161,9 @@ page that does not have a section yet breaks no routine that does not name it.
 
 What a page edit cannot change, because the repo holds it:
 
+- **What the morning card shows.** The card shows the page's Today brief section as one Floor line,
+  floors included, and drops any other line of that section (an Experiments line, for one); the
+  Sunday and monthly reviews read the rest.
 - **Where a line is kept, and its shape.** `lens-replies` appends to Kit's daily note
   `memory/<YYYY-MM-DD>.md` (the vault's `agents/kit/memory/`, "Agent memory in the vault"):
   `- HH:MM <their words>` under `## Journal`, and `- <lane> y, <lane> n, ...` under `## Floors`, every
@@ -3190,8 +3192,8 @@ What a page edit cannot change, because the repo holds it:
   `relay.sh steps <YYYY-MM>` reads another month for a replay.
 - **When a message is sent.** The lens never makes the today brief send on its own: a brief that
   would reply `NO_REPLY` still does. A page or section Kit cannot read shows as one line,
-  `Lens unavailable:` in the brief or the Sunday review, `Journal prompt unavailable:` at 21:30 and
-  `Monthly review unavailable:` on the first Sunday, never as silence.
+  `Lens unavailable:` in the Sunday review, `Journal prompt unavailable:` at 21:30 and
+  `Monthly review unavailable:` on the first Sunday, never as silence; the morning card shows no line for it (the crew hears of it through Kit's relay, "Kit's morning card").
 - **What each run may call.** The evening journal row holds only `memory_get`; the monthly review
   row holds `memory_get` and `exec`, whose three commands, `lens.py`, `wger.py` and
   `relay.sh steps`, Kit's exec grants cover (`scripts/agents/manifest.yaml`); the brief and the
@@ -3254,6 +3256,59 @@ The first install of the first three routines (Dec 2026) saved the two owner row
 list, patched `lens-replies` onto Kit's allowlist (`bash scripts/check-skill-declarations.sh` prints
 the patch) and ran `python3 scripts/cron/reconcile.py apply`. A host without the skill on Kit's
 allowlist still needs that patch.
+
+
+### Kit's morning card
+
+Kit's 08:30 `today-brief` arrives in Telegram as one short card with inline buttons (shape rules:
+`docs/message-format.md`, "Agent cards"). The repo owns, in the owner's row, the `<<CARD` block
+(`scripts/cron/messages/today-brief/card-block.md`: the facts Kit gathers and the commands that build and
+send the card), the `message` tool the send needs, and fixes that replace the old "Message (Telegram, max
+12 lines" header with `card-head.md` and the "(assumed)" plan wording; the row's other words stay the owner's.
+
+- **Build and redraw.** `skills/kit-cards/card.py` (skill `kit-cards`, declared in
+  `scripts/skills/manifest.yaml`, exec-granted in `scripts/agents/manifest.yaml`) builds the card, refuses
+  one over 10 lines or with a fault phrase, keeps the sent message id and the items in `state/brief-card.json`
+  of Kit's workspace and redraws the same message with `editMessage` on a `callback_data: brief:*` tap.
+  A tick (`done`) is kept in `state/brief-ticked.json` by id and due date for 90 days, and removes the
+  deadline from `state/deadlines.json`; `snooze` hides it until tomorrow. A mail is ticked by its whole Gmail id.
+- **Picks.** `skills/kit-cards/settings.json`, `morning_card`: `plan_blocks` `button|inline|off` (default
+  `button`) and `pr_count` `off|on` (default `off`). A change is a pull request and a deploy.
+- **Faults.** A failed source never shows on the card except "mail not checked"; Kit runs `card.py fault`,
+  which writes one line to `secondmate-relay/body.txt`, then `relay.sh note` (the one note a scheduled run
+  may send). The run holds no write tool.
+- **Checks.** The daily unrouted check ("Daily unrouted check") files each Kit session of a day whose
+  delivered message was over 10 lines or opened with working notes to the Infinitary Inbox.
+
+Operator steps, after the merge has deployed. As `lifekit`, from `/srv/lifekit-stack`:
+
+```bash
+G=openclaw-openclaw-gateway-1
+# 1. Save what the steps change, the undo source. Private (prompts, delivery targets): keep it off git.
+docker exec "$G" openclaw cron list --all --json | python3 -c '
+import json, sys
+t = sys.stdin.read()
+for j in json.JSONDecoder().raw_decode(t, t.find("{"))[0]["jobs"]:
+    if j["name"] == "today-brief":
+        print(json.dumps(j))' > ~/morning-card-row.jsonl
+docker exec "$G" openclaw config get agents.entries.kit.skills --json > ~/morning-card-kit-skills.json
+chmod 600 ~/morning-card-row.jsonl ~/morning-card-kit-skills.json
+# 2. Kit's skill allowlist: the check prints the whole-list patch naming kit-cards; run its
+#    --dry-run line, then the same patch without it.
+bash scripts/check-skill-declarations.sh
+# 3. The CARD block, the two prompt fixes and the message tool; it ends with the check.
+python3 scripts/cron/reconcile.py apply
+```
+
+**Verify.** `bash scripts/check-cron-declarations.sh` and `bash scripts/check-skill-declarations.sh` exit 0.
+`openclaw cron run <today-brief id>` delivers one Telegram card of at most 10 lines with buttons and no second
+message; a tap on a button redraws that message.
+
+**Undo.** `openclaw cron edit <today-brief id> --message "<the saved message>" --tools <the saved toolsAllow,
+comma-separated>`; patch Kit's saved skill list back (`openclaw config patch --stdin` with
+`{"agents":{"entries":{"kit":{"skills":<saved list>}}}}`, dry-run first). A revert of the pull request alone
+leaves the live row as applied, since `reconcile.py apply` never removes a block. The first line of the undo
+is exercised by `scripts/tests/test_cron_lens_routines.py` against the cron fake.
 
 ### Video evaluation
 
@@ -3529,8 +3584,9 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   agents, `exec-single: exec by kit trigger=cron session=agent:kit:cron:... automation=true`, which shows
   whether `ctx.trigger` reaches the hook (the needs-you digest runs in `agent:kit:main`), and
   `exec-single: refused a compound exec line by kit` for each block. Live proof is the next today-brief run
-  (8:30 AM Dublin): single exec calls, or a block followed by single calls, and the PR list and watch list
-  in the brief.
+  (8:30 AM Dublin): single exec calls, or a block followed by single calls, and the card built from the PR
+  and watch facts ("Kit's morning card": the card shows the PR count only when `pr_count` is `on`, and the
+  watch line only on a match).
 - **Turn it off:** remove `exec-single` from `plugins.allow` and its entry in `platform.patch.json`, and the
   deploy check with it (a PR); revert and redeploy undoes the whole change.
 
@@ -3776,6 +3832,10 @@ and never messages the owner.
   assistant messages; the text stays in the job's memory on the host. Only conversations
   with a message the gateway marked `senderIsOwner` are kept; cron runs and deploy smoke
   turns are left out.
+- **Shape.** Beside the asks, a pass with no model lists Kit's messages of the day (cron runs
+  included) that run past 10 lines or open with working notes, by the rules of
+  `skills/kit-cards/cardshape.py` (`docs/message-format.md`, "Agent cards"). A Kit session with any
+  is one item for the day, filed through the door like an unrouted ask, with no chat words in it.
 - **Extracting.** `claude -p` with no tools, no MCP and no settings lists the asks and
   promises of each conversation (`--model`, default `haiku`; see "Model choice" below).
 - **Receipts.** Each item of a turn needs its own: the id the model cited for it, counted
@@ -4618,8 +4678,8 @@ docker exec "$GW" openclaw cron show <id>         # payload shows lightContext: 
 **Verify:** after both rows have run once on their schedule (`today-brief` fires 08:30 Dublin),
 `python3 -I scripts/ops-report/jobs.py --days 1` should show `cron:today-brief` and
 `cron:ledger-opportunity` per-run well below the baseline. Read the delivered brief
-that day: it should still carry the calendar, the gym line, the deadlines and the
-PRs section; `ledger-opportunity` should still end in `NO_REPLY` or one message.
+that day: it should still carry the calendar, the gym button, the deadlines and
+the Next 7 days section; `ledger-opportunity` should still end in `NO_REPLY` or one message.
 Keep watching for a week (`--days 7`); a brief that loses a section or an opportunity
 message that stops following its prompt means the prompt leaned on the bootstrap.
 
