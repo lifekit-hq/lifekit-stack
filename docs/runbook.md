@@ -950,7 +950,13 @@ agents:
   `/hooks/agent` endpoint may target either; `scripts/ask-agent/ask-agent.sh`
   uses it, see "Asking another agent" below), caller-supplied session
   keys off, and one mapping: `POST <hook path>/finance-sentry` runs the
-  finance agent in an isolated session and delivers to its Telegram chat. The
+  finance agent in an isolated session and delivers to its Telegram chat from
+  Ledger's own bot. A mapping has no account field, and one that names a
+  recipient (`to`) sends from Telegram's default account, Kit's bot, whatever
+  agent ran it. So the mapping names only `channel: telegram`, and the
+  recipient is the `finance` account's `defaultTo`; the gateway then sends from
+  the account bound to the finance agent. `scripts/tests/test_platform_patch.py`
+  fails a delivering mapping that names `to`. The
   template interpolates `kind` and `eventId` only: the push carries
   identifiers, the agent reads the detail back through its MCP tools. The
   template also tells the agent to end its message with the absolute `appUrl`
