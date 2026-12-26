@@ -16,7 +16,7 @@ send what it prints and nothing of your own.
 The owner pressed a button on the morning brief. Do exactly this, in order:
 
 1. Run `python3 {baseDir}/card.py tap '<the whole callback_data value>'` (one command, the value
-   in single quotes). It saves the tap (done and snooze are kept for good) and prints
+   in single quotes). It saves the tap (a done tick is kept for 90 days, a snooze until tomorrow) and prints
    one JSON line.
 2. When the line has `"stale": true` or `"unchanged": true`, reply with its `answer` and stop.
 3. Otherwise call the `message` tool with `action: "edit"`, `channel: "telegram"`,

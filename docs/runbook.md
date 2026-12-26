@@ -3160,6 +3160,9 @@ page that does not have a section yet breaks no routine that does not name it.
 
 What a page edit cannot change, because the repo holds it:
 
+- **What the morning card shows.** The card shows the page's Today brief section as one Floor line,
+  floors included, and drops any other line of that section (an Experiments line, for one); the
+  Sunday and monthly reviews read the rest.
 - **Where a line is kept, and its shape.** `lens-replies` appends to Kit's daily note
   `memory/<YYYY-MM-DD>.md` (the vault's `agents/kit/memory/`, "Agent memory in the vault"):
   `- HH:MM <their words>` under `## Journal`, and `- <lane> y, <lane> n, ...` under `## Floors`, every

@@ -400,8 +400,8 @@ def test_done_clears_the_deadline_when_the_card_facts_word_its_due_differently(w
 def test_a_gym_or_plan_tap_with_nothing_to_show_is_answered_not_refused(
     ws, verb, empty, answer
 ):
-    # A tap on a rest-day card, which draws no Workout button, once exited 1 with
-    # "unknown brief tap" and left the card undrawn.
+    # A tap whose view the card does not draw (a rest day has no Workout button)
+    # is answered and changes nothing, so Kit has no failure to report.
     build(ws, {**BRIEF, **empty})
     sent(ws)
     res = card(ws, "tap", f"brief:{verb}", "--today", TODAY)
