@@ -6,6 +6,11 @@ The first model request of a turn is answered with one tool_use block per
 the follow-up request, which carries the tool_results, is logged and answered
 with plain text. Every request is appended to $MOCK_LOG, so the canary reads
 back what the model was offered (the tool catalogue) and what each call got.
+
+When the plan in $MOCK_PLAN holds a mail window (the reader's), the first answer
+also reads that window by the rule the reader's prompt names, and the follow-up
+reads again, one id per call, each group whose result came back as one of the
+prompt's overflow notes (mail_window.py); the answer after that is plain text.
 """
 
 import json
@@ -13,8 +18,19 @@ import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mail_window import first_calls, reread_calls, text_of  # noqa: E402
+
 LOG = os.environ.get("MOCK_LOG", "/tmp/mock.log")
-CALLS = json.loads(os.environ.get("MOCK_TOOL_CALLS", "[]"))
+CALLS = [
+    [n, inp, f"toolu_canary{i}"]
+    for i, (n, inp) in enumerate(json.loads(os.environ.get("MOCK_TOOL_CALLS", "[]")))
+]
+try:
+    with open(os.environ.get("MOCK_PLAN", "")) as f:
+        WINDOW = json.load(f).get("window")
+except (FileNotFoundError, ValueError):
+    WINDOW = None
 
 
 def sse(events: list) -> bytes:
@@ -23,12 +39,29 @@ def sse(events: list) -> bytes:
     )
 
 
-def has_tool_result(messages: list) -> bool:
-    return any(
-        isinstance(m.get("content"), list)
-        and any(c.get("type") == "tool_result" for c in m["content"])
+def blocks_of(messages: list, kind: str) -> list:
+    return [
+        c
         for m in messages
-    )
+        if isinstance(m.get("content"), list)
+        for c in m["content"]
+        if c.get("type") == kind
+    ]
+
+
+def next_calls(messages: list) -> list:
+    """The [name, input, id] calls to answer with: every call on the first request, the
+    window's re-reads once its group results are in, then none."""
+    results = {
+        c["tool_use_id"]: text_of(c.get("content"))
+        for c in blocks_of(messages, "tool_result")
+    }
+    if not results:
+        return CALLS + (first_calls(WINDOW) if WINDOW else [])
+    asked = {c["id"] for c in blocks_of(messages, "tool_use")}
+    if not WINDOW or any(i.startswith("toolu_window_s") for i in asked):
+        return []
+    return reread_calls(WINDOW, results)
 
 
 def stream_events(blocks: list, stop: str, model: str) -> list:
@@ -108,13 +141,10 @@ class Handler(BaseHTTPRequestHandler):
                 json.dumps({"input_tokens": 10}).encode(), "application/json"
             )
         blocks = []
-        if (
-            not has_tool_result(req.get("messages", []))
-            and req.get("tools") is not None
-        ):
+        if req.get("tools") is not None:
             blocks = [
-                {"type": "tool_use", "id": f"toolu_canary{i}", "name": n, "input": inp}
-                for i, (n, inp) in enumerate(CALLS)
+                {"type": "tool_use", "id": i, "name": n, "input": inp}
+                for n, inp, i in next_calls(req.get("messages", []))
             ]
         stop = "tool_use" if blocks else "end_turn"
         blocks = blocks or [{"type": "text", "text": "canary done"}]

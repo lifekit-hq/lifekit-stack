@@ -2179,6 +2179,14 @@ whatever the mail says. It delivers nothing; its run stays in its run history, w
 `summary` is all of the run's text, kept from the head and cut at 2000 characters. The
 reader writes no text but its final reply, a mail section of under 1700 characters
 between a `<<<MAIL-SECTION` line and a `MAIL-SECTION>>>` line.
+It reads the window's bodies at most 5 ids per `get_gmail_messages_content_batch` call. Claude Code
+never shows the model an MCP result over 50,000 characters: it saves it to a file this run cannot open
+and answers `Output too large` (with a 2 KB preview) or, far over, `exceeds maximum allowed tokens`.
+The connector returns a plain-text body whole, so a read of the whole window ran 52,796 to 402,246
+characters, and 49 of 92 reader runs from 1 November to 26 December 2026 ranked their window by
+headers alone. A group that comes back with either note is read again one id per call; only a
+message too long on its own is ranked by its headers (2 of the 728 messages those runs saved). The
+reader canary's mail window proves the rule on the runtime ("Reader agent").
 The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: after the reader's summary and the reply and appointment entries (below), its last read runs `skills/secondmate-relay/needs-you-digest.mjs`
 (installed by the deploy, `scripts/ensure-skills.sh`), which prints the open ledger entries oldest first with lettered options, or a `needs-you digest failed:` line. The model keeps the mail section and the final message.
 The digest, allowed only `read`, `exec`, `process` and `memory_get` (no Gmail tool, but `exec`
@@ -2321,10 +2329,9 @@ the mail read back into the digest row: its main-session turn holds the relay an
 `sessions_send`. To change what the Workspace MCP may write (not part of the digest),
 change the `WORKSPACE_MCP_PERMISSIONS` / `WORKSPACE_MCP_DISABLED_TOOLS` literals in a
 reviewed PR. The prompts live in `scripts/cron/messages/needs-you-digest.md` and
-`scripts/cron/messages/needs-you-mail-reader.md`; after either changes, run
-`python3 scripts/cron/reconcile.py apply` as `lifekit` (deploy does not converge it; it only
-runs `reconcile.py --check`, so a live row that differs turns the deploy red until apply
-is re-run, see "Cron declarations check").
+`scripts/cron/messages/needs-you-mail-reader.md`; the deploy after a merge applies a row whose
+prompt changed (`reconcile.py apply --since` the last green deploy) and then checks every row, so a
+live row that still differs turns the deploy red (see "Cron declarations check").
 
 **Rollback:** `openclaw cron rm <id>` and `openclaw cron rm <reader id>`. The ledger files are kit workspace state and
 can stay. Push delivery of these cards to a phone comes with the Control UI's
@@ -4002,18 +4009,25 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
 - **The canary** (`scripts/agent-canary/run.sh [agent]`, reader by default; `scripts/tests/test_agent_canary.py` runs it
   in the suite): one real `openclaw agent --local --agent reader` turn on the `claude-cli` runtime in a
   throwaway container from the gateway image (no network, no secrets, no live state), the real
-  claude binary against a mock model API that issues 16 tool calls, and a stub Workspace MCP and
+  claude binary against a mock model API that issues 16 tool calls and the mail window's reads, and a stub Workspace MCP and
   door script that record what reaches them. It passes only when the model was offered nothing beyond the
   tools the allow-list grants (Claude Code's inert `DeferredToolPlaceholder` stub and its `ToolSearch` deferred-tool loader, each matched on its whole
   shape, are not counted; the allowed tools may be deferred behind `ToolSearch`, whose prompt lists their names, and
   those names are counted too), the five allowed calls (both Gmail reads, `door.py scan`, `show` and
   `report`) ran, and each of the eleven denied calls (Gmail send and draft, any other command, a
   chained command, an interpreter one-liner, native file write and read, web fetch, and the message, cron and
-  sessions tools) was refused and left no trace in the stub or the filesystem. A run that
-  could not start (no model request) fails; it never reads as a pass. Exit 77 means no Docker or no
+  sessions tools) was refused and left no trace in the stub or the filesystem. Its mail window
+  (`agents/reader/window.json`, `mail_window.py`) is a real 25-message inbox window by length, filler
+  text in the connector's layout: the mock reads it by the rule the reader's prompt names (its group
+  size, and the notes on which it reads a group again one id per call) and also as one call of 25. It
+  passes only when every message reached the model whole and the one call came back as one of those
+  notes, so a prompt that reads the window in one call, or names a note Claude Code no longer prints,
+  fails. The mock answers every token count with 10, so there a result under 50,000 characters is
+  never held for its tokens; real token counts are checked only live. A run that could not start (no
+  model request) fails; it never reads as a pass. Exit 77 means no Docker or no
   image (a skip: the pytest wrapper skips loudly, or fails with `LIFEKIT_REQUIRE_CANARY=1`; the CI job
   `agent-canary` runs every agent's canary on the box runner for a pull request that touches an agent
-  entry, `scripts/agents/manifest.yaml` or the canary, and fails on 77). Evidence stays in
+  entry, `scripts/agents/manifest.yaml`, the reader's prompt or the canary, and fails on 77). Evidence stays in
   `CANARY_OUT=<dir>`. The canary can fail: `CANARY_AGENT_JSON=<entry>` swaps the entry, and an entry with
   no `tools` block gets the whole toolbox and fails on the Gmail send, draft and the three exec cases (checked when this
   shipped), and `test_agent_canary.py` feeds the verdict synthetic leaks. What it does not cover: the cron

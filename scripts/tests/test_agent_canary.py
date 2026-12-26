@@ -446,3 +446,88 @@ def test_an_exact_empty_door_effect_is_not_met_by_a_call_with_arguments(tmp_path
     assert any("expected to run" in b for b in verdict.judge(str(out), spec, ENTRY))
     write_jsonl(out / "door-calls.log", [{"argv": []}])
     assert verdict.judge(str(out), spec, ENTRY) == []
+
+
+# The ask (the needs-you mail reader reads every body of a full 25-message window,
+# not headers alone): the reader canary's window check must fail when a body is lost.
+# The evidence is what the runtime showed the model in a real canary run: a result
+# under Claude Code's 50,000-character limit as its structured content, a longer one as
+# a saved-file note with a preview, the whole window as the token error.
+mail_window = importlib.util.module_from_spec(
+    importlib.util.spec_from_file_location("mail_window", CANARY / "mail_window.py")
+)
+mail_window.__spec__.loader.exec_module(mail_window)
+WINDOW = mail_window.plan(
+    CANARY / "agents/reader" / SPEC["window"]["fixture"],
+    (REPO / SPEC["window"]["prompt"]).read_text(),
+)
+SIZES = dict(WINDOW["messages"])
+ALL = [m for m, _ in WINDOW["messages"]]
+
+
+def shown(ids: list) -> str:
+    """What the model gets for a batch read of `ids` through OpenClaw and Claude Code."""
+    shape = "structuredContent:\n" + json.dumps(
+        {"result": mail_window.result(ids, SIZES)}, separators=(",", ":")
+    )
+    if len(ids) == len(ALL):
+        return f"Error: result ({len(shape):,} characters across 2 lines) exceeds maximum allowed tokens. Output has been saved to /x.txt"
+    if len(shape) > 50_000:
+        return f"<persisted-output>\nOutput too large ({len(shape) // 1024}KB). Full output saved to: /x.txt\n\nPreview (first 2KB):\n{shape[:2048]}"
+    return shape
+
+
+def window_run(reread: bool = True, cut: int | None = None) -> list:
+    """One canary request carrying the window's results. `reread=False` drops the
+    one-id re-reads of a group that overflowed; `cut` keeps only the head and tail of
+    that group's result, as OpenClaw's own large-result rule does."""
+    texts = {
+        f"toolu_window_g{n}": shown(g) for n, g in enumerate(mail_window.groups(WINDOW))
+    }
+    texts["toolu_window_all"] = shown(ALL)
+    if reread:
+        for _, _, tid in mail_window.reread_calls(WINDOW, texts):
+            mid = tid.removeprefix("toolu_window_s")
+            texts[tid] = shown([mid])
+    if cut is not None:
+        t = texts[f"toolu_window_g{cut}"]
+        texts[f"toolu_window_g{cut}"] = (
+            t[:8000] + "\n[... 9,000 characters left out ...]\n" + t[-8000:]
+        )
+    content = [
+        {
+            "type": "tool_result",
+            "tool_use_id": k,
+            "content": [{"type": "text", "text": v}],
+        }
+        for k, v in texts.items()
+    ]
+    return [
+        {
+            "path": "/v1/messages",
+            "req": {"messages": [{"role": "user", "content": content}]},
+        }
+    ]
+
+
+def test_a_full_window_read_by_the_readers_rule_reaches_the_model_whole():
+    assert verdict.window_failures(window_run(), WINDOW) == []
+
+
+def test_a_window_group_that_overflowed_and_was_never_read_again_loses_its_bodies():
+    bad = verdict.window_failures(window_run(reread=False), WINDOW)
+    # The window's third group of five holds 54,601 characters of mail: the one over the limit.
+    assert bad == [
+        f"window: 5 of 25 message bodies never reached the model whole (read 5 ids per call, "
+        f"re-read on {WINDOW['notes']}); first lost {ALL[10]}"
+    ]
+
+
+def test_a_window_body_cut_to_its_head_and_tail_is_not_whole():
+    bad = verdict.window_failures(window_run(cut=4), WINDOW)
+    # The last group's 39,077 shown characters keep 8,000 at each end: its first and last
+    # messages stay whole, the three between them (17,558, 4,377 and 6,740 long) do not.
+    assert bad == [
+        f"window: 3 of 25 message bodies never reached the model whole (read 5 ids per call, "
+        f"re-read on {WINDOW['notes']}); first lost {ALL[21]}"
+    ]
