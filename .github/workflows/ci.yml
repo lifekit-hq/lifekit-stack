@@ -262,9 +262,11 @@ jobs:
             echo "decrypt=false" >> "$GITHUB_OUTPUT"
           fi
           # The agent canary's inputs: an agent's shipped entry, the declarations that
-          # name its model and exec allowlist, the canary itself and this job.
+          # name its model and exec allowlist, the reader prompt whose reading rule the
+          # reader canary's mail window follows, the canary itself and this job.
           if git diff --name-only "${BASE_SHA}...HEAD" | grep -qE \
-            '^(defaults/agents/[a-z]+/agent\.json|scripts/agent-canary/|scripts/agents/manifest\.yaml$|\.github/workflows/ci\.yml$)'; then
+            -e '^(defaults/agents/[a-z]+/agent\.json|scripts/agent-canary/|scripts/agents/manifest\.yaml$|\.github/workflows/ci\.yml$)' \
+            -e '^scripts/cron/messages/needs-you-mail-reader\.md$'; then
             echo "canary=true" >> "$GITHUB_OUTPUT"
           else
             echo "canary=false" >> "$GITHUB_OUTPUT"

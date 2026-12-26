@@ -1,0 +1,4 @@
+{
+ "why": "The length of each message of a real 25-message inbox window, in search order: the needs-you mail reader's window of 23 Dec 2026, the largest of five windows whose one batch read came back over Claude Code's result limit (161,367 characters as one read). Only the lengths are kept; the canary fills each message with neutral text.",
+ "sizes": [3796, 765, 2430, 3796, 3684, 7418, 14546, 3945, 2216, 3612, 24374, 3698, 3299, 5290, 17940, 2886, 1234, 6249, 7389, 4049, 6983, 17558, 4377, 6740, 2925]
+}

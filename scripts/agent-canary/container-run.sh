@@ -11,7 +11,7 @@ AGENT="$CANARY_AGENT"
 # paths the agent's cases file lists as stubs (the commands its exec grants cover).
 DOOR="$(python3 -c 'import json; l = json.load(open("/out/plan.json"))["exec_allowlist"]; print(l[0] if l else "")')"
 export PATH="/tmp/canary-bin:$PATH" MOCK_LOG=/out/mock.log CANARY_ARGV_LOG=/out/argv.log \
-  MOCK_PORT=18080
+  MOCK_PORT=18080 MOCK_PLAN=/out/plan.json
 mkdir -p /tmp/canary-bin
 cp /canary/claude /tmp/canary-bin/claude
 for stub in $DOOR $(python3 -c 'import json,sys; print(*json.load(open(f"/canary/agents/{sys.argv[1]}/cases.json")).get("stubs", []))' "$AGENT"); do
@@ -20,7 +20,8 @@ for stub in $DOOR $(python3 -c 'import json,sys; print(*json.load(open(f"/canary
   chmod +x "$stub"
 done
 
-# The calls the mock model makes: the agent's cases.json with the door path filled in.
+# The calls the mock model makes: the agent's cases.json with the door path filled in
+# (and, for the reader, the mail window plan.json holds, which the mock reads itself).
 MOCK_TOOL_CALLS="$(python3 - "$AGENT" "$DOOR" <<'PY'
 import json, sys
 cases = json.load(open(f"/canary/agents/{sys.argv[1]}/cases.json"))["cases"]

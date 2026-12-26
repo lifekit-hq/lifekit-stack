@@ -6,7 +6,9 @@
 - the global `tools` block: profile and allow-list from global-tools.json (host state,
   which reconcile.py --check holds equal to the live gateway), and agent-to-agent switched
   on for the manifest's agents that ship a send list, as the deploy converges it;
-- the manifest row's exec allowlist and exec grants.
+- the manifest row's exec allowlist and exec grants;
+- for an agent whose cases file names a `window` (the reader), the mail window the mock
+  model reads by the rule its prompt names (mail_window.py).
 
     plan.py <agent id> <entry file> <global tools file> <out file>
 
@@ -19,8 +21,10 @@ import sys
 from pathlib import Path
 
 import yaml
+from mail_window import plan as window_plan
 
-REPO = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
 
 
 def sends(row: dict) -> list:
@@ -44,11 +48,18 @@ def build(agent: str, entry_path: str, global_tools_path: str) -> dict:
             "allow": sorted(r["name"] for r in rows if r["enabled"] and sends(r)),
         },
     }
-    return {
+    out = {
         "patch": patch,
         "exec_allowlist": row.get("exec_allowlist") or [],
         "exec_grants": row.get("exec_grants") or [],
     }
+    window = json.loads((HERE / f"agents/{agent}/cases.json").read_text()).get("window")
+    if window:
+        out["window"] = window_plan(
+            HERE / f"agents/{agent}" / window["fixture"],
+            (REPO / window["prompt"]).read_text(),
+        )
+    return out
 
 
 if __name__ == "__main__":
