@@ -1,4 +1,4 @@
-"""The unrouted check's Kit message shape pass (scripts/unrouted/unrouted.py).
+"""The unrouted check's Kit message shape pass (scripts/unrouted/shape.py, called by unrouted.py).
 
 Intent: the owner's ask that Kit's messages be short (LIS-473): a Kit message over
 10 lines, or one that opens with working notes, is filed to the Infinitary Inbox.
@@ -39,7 +39,7 @@ def msg(agent, text, key="agent:kit:main", role="assistant", ts="2026-12-26T09:0
 
 
 def test_a_long_digest_is_one_item_and_a_good_card_is_none():
-    items = unrouted.shape_items(
+    items = unrouted.shape.shape_items(
         [
             msg("kit", DIGEST),
             msg("kit", DIGEST, ts="2026-12-26T09:01:00Z"),
@@ -54,7 +54,7 @@ def test_a_long_digest_is_one_item_and_a_good_card_is_none():
 
 def test_only_kits_own_messages_count():
     assert (
-        unrouted.shape_items(
+        unrouted.shape.shape_items(
             [msg("kit", DIGEST, role="user"), msg("finance", DIGEST)], "2026-12-26"
         )
         == []
@@ -62,7 +62,7 @@ def test_only_kits_own_messages_count():
 
 
 def test_the_filing_names_no_words_and_the_shape_rule():
-    (item,) = unrouted.shape_items([msg("kit", DIGEST)], "2026-12-26")
+    (item,) = unrouted.shape.shape_items([msg("kit", DIGEST)], "2026-12-26")
     filed = unrouted.door_item(item)
     assert filed["title"].startswith(
         "Kit message too long or opening with working notes"
@@ -77,17 +77,19 @@ def test_a_cron_run_counts_only_its_final_reply():
         msg("kit", "Let me read the deadlines.", key=key, ts="2026-12-26T08:30:01Z"),
         msg("kit", CARD, key=key, ts="2026-12-26T08:31:00Z"),
     ]
-    assert unrouted.shape_items(notes, "2026-12-26") == []
+    assert unrouted.shape.shape_items(notes, "2026-12-26") == []
     bad = [
         msg("kit", CARD, key=key, ts="2026-12-26T08:30:01Z"),
         msg("kit", DIGEST, key=key, ts="2026-12-26T08:31:00Z"),
     ]
-    assert len(unrouted.shape_items(bad, "2026-12-26")) == 1
+    assert len(unrouted.shape.shape_items(bad, "2026-12-26")) == 1
 
 
 def test_a_deploy_smoke_turn_reaches_no_one():
     smoke = "agent:kit:explicit:deploy-smoke-20261226"
-    assert unrouted.shape_items([msg("kit", DIGEST, key=smoke)], "2026-12-26") == []
+    assert (
+        unrouted.shape.shape_items([msg("kit", DIGEST, key=smoke)], "2026-12-26") == []
+    )
 
 
 def test_a_button_tap_is_not_an_owner_ask():

@@ -1,7 +1,7 @@
 """The shape every Kit message card keeps (docs/message-format.md, "Agent cards").
 
 One module owns the rules: card.py checks a card with it before it is sent, and
-the daily unrouted check (scripts/unrouted/unrouted.py) checks what Kit
+the daily unrouted check (scripts/unrouted/shape.py) checks what Kit
 delivered with it, so the two cannot drift apart.
 """
 

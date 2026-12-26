@@ -101,13 +101,10 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "lib"))
+sys.path[:0] = [str(HERE), str(HERE.parent / "lib")]
 import openclaw_gateway  # noqa: E402
 
-# The one owner of the card shape rules (skills/kit-cards/cardshape.py), so what
-# Kit's card script refuses and what this check flags cannot drift apart.
-sys.path.insert(0, str(HERE.parent.parent / "skills" / "kit-cards"))
-import cardshape  # noqa: E402
+import shape  # noqa: E402
 
 SCHEMA = "lifekit-unrouted.v1"
 DEFAULT_STATE = "/var/lib/lifekit-fleet/unrouted"
@@ -129,10 +126,6 @@ DOOR_JS = (
 )
 # Not conversations with the owner: scheduled runs and the deploy smoke turn.
 SKIP_SESSION_RE = re.compile(r":cron:|:explicit:deploy-smoke-")
-SMOKE_SESSION_RE = re.compile(r":explicit:deploy-smoke-")
-CRON_SESSION_RE = re.compile(r":cron:")
-# A button tap reaches the agent as an owner message; it is not an ask.
-TAP_RE = re.compile(r"^\s*callback_data:")
 
 EVENT_RE = re.compile(r"\bev-[0-9a-f]{12}\b")
 SPOOL_RE = re.compile(r"\bspool:[0-9a-f]{16}\b")
@@ -278,15 +271,12 @@ class Conversation:
 
 
 def conversations(messages: list[dict[str, Any]]) -> list[Conversation]:
-    """The day's conversations the owner took part in, one per agent session,
-    messages in time order."""
+    """The owner's conversations of the day, one per agent session, in time order."""
     by_key: dict[tuple[str, str], Conversation] = {}
-    for m in messages:
+    for m in (m for m in messages if not shape.is_tap(m)):
         agent = str(m.get("agent") or "")
         key = str(m.get("session_key") or "")
         if not agent or SKIP_SESSION_RE.search(key) or parse_ts(m.get("ts")) is None:
-            continue
-        if m.get("role") == "user" and TAP_RE.match(str(m.get("text") or "")):
             continue
         conv = by_key.setdefault(
             (agent, key), Conversation(agent, key, str(m.get("channel") or ""))
@@ -686,59 +676,6 @@ def assess(
     return out
 
 
-def shape_items(messages: list[dict[str, Any]], day: str) -> list[dict[str, Any]]:
-    """Kit's messages of the day that break the message shape: more than
-    cardshape.MAX_LINES lines, or opening with working notes. Cron runs count
-    (the morning brief is one); the owner's own messages and other agents do not.
-    A scheduled run delivers only its final reply, so only its last text counts,
-    and a deploy smoke turn reaches no one. One item per Kit session and day, so a
-    chatty session is filed once; its fingerprint is built from the session and
-    the day, never from the words."""
-    by_session: dict[str, list[tuple[str, str]]] = {}
-    chan: dict[str, str] = {}
-    last_cron: dict[str, dict[str, Any]] = {}
-    for m in sorted(messages, key=lambda m: parse_ts(m.get("ts")) or 0):
-        if m.get("agent") != "kit" or m.get("role") != "assistant":
-            continue
-        key = str(m.get("session_key") or "")
-        if SMOKE_SESSION_RE.search(key):
-            continue
-        if CRON_SESSION_RE.search(key):
-            last_cron[key] = m
-    for m in messages:
-        if m.get("agent") != "kit" or m.get("role") != "assistant":
-            continue
-        key = str(m.get("session_key") or "")
-        if SMOKE_SESSION_RE.search(key) or (
-            CRON_SESSION_RE.search(key) and last_cron.get(key) is not m
-        ):
-            continue
-        faults = cardshape.message_faults(str(m.get("text") or ""))
-        if not faults:
-            continue
-        chan.setdefault(key, str(m.get("channel") or ""))
-        by_session.setdefault(key, []).append((str(m.get("ts") or ""), faults[0]))
-    out = []
-    for key, hits in sorted(by_session.items()):
-        hits.sort()
-        out.append(
-            {
-                "agent": "kit",
-                "channel": chan[key],
-                "day": day,
-                "at": hits[0][0],
-                "ask_at": hits[0][0],
-                "kind": "shape",
-                "quote": f"{len(hits)} message(s): {hits[0][1]}",
-                "receipt": None,
-                "receipt_cited": None,
-                "routed": False,
-                "fingerprint": fingerprint("kit", day, key, "shape"),
-            }
-        )
-    return out
-
-
 def one_per_turn(unrouted: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The unrouted items with one record per fingerprint, that is per turn:
     the turn's first item, its quote joined with the others'. The words
@@ -774,41 +711,13 @@ def door_argv() -> tuple[list[str], bool]:
 
 
 def door_item(item: dict[str, Any]) -> dict[str, Any]:
-    """The file_intake arguments, redacted: a note's words are on a command line
-    every local account can read while it is sent, and then leave the agents'
-    store for the Infinitary Inbox. The title and body carry only the
-    agent, the day and the thread; the quote stays in unrouted.json under the
-    fingerprint. The thread names the agent, channel and day, never the session
-    key, which carries the owner's chat id."""
+    """The file_intake arguments, redacted: the words stay in unrouted.json, since
+    a command line is readable by every local account. Title and body name only
+    the agent, the day and the thread, never the session key (the chat id)."""
     thread = f"{item['agent']}/{item['channel'] or 'chat'}/{item['day']}"
     where = f"this fingerprint in {DEFAULT_STATE}/unrouted.json"
     if item["kind"] == "shape":
-        return {
-            "project": "fleet",
-            "title": f"Kit message too long or opening with working notes ({item['day']}):"
-            " read the thread on the host",
-            "body": "\n".join(
-                [
-                    "The daily unrouted check found Kit messages over"
-                    f" {cardshape.MAX_LINES} lines or opening with working notes"
-                    " (docs/message-format.md, Agent cards).",
-                    f"The words stay on the host: read the thread, or {where}.",
-                    "",
-                    f"- agent: {item['agent']}",
-                    f"- day: {item['day']}",
-                    f"- thread: {thread}",
-                ]
-            ),
-            "fingerprint": item["fingerprint"],
-            "envelope": {
-                "origin": f"unrouted-check/{item['agent']}",
-                "owner": "firstmate",
-                "class": "unclear",
-                "acceptance": "Kit's message keeps the card shape: at most"
-                f" {cardshape.MAX_LINES} lines, the answer first",
-                "thread": thread,
-            },
-        }
+        return shape.door_item(item, thread, where)
     what = "ask" if item["kind"] == "ask" else "promise"
     return {
         "project": "fleet",
@@ -930,7 +839,7 @@ def check_day(
     else:
         messages = chats_from_gateway(since, until)
     convs = conversations(messages)
-    found: list[dict[str, Any]] = shape_items(messages, day)
+    found: list[dict[str, Any]] = shape.shape_items(messages, day)
     for conv in convs:
         found.extend(
             assess(conv, extract(conv, args.model, errors, costs), receipts, day)
