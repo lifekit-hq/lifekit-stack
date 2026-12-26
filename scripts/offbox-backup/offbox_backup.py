@@ -184,22 +184,7 @@ def log(msg: str) -> None:
 
 def read_env(path: str) -> dict[str, str]:
     """Only the keys this job uses; the rest of the file is never kept."""
-    wanted = {*R2_KEYS, IDENTITY_KEY, *SETTING_KEYS}
-    out: dict[str, str] = {}
-    try:
-        text = Path(path).read_text()
-    except FileNotFoundError:
-        return out
-    for line in text.splitlines():
-        key, sep, value = line.strip().partition("=")
-        key = key.removeprefix("export ").strip()
-        if not sep or key not in wanted:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        out[key] = value
-    return out
+    return env_files.read_keys(path, {*R2_KEYS, IDENTITY_KEY, *SETTING_KEYS})
 
 
 class Config:

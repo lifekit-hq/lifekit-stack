@@ -33,8 +33,8 @@ from test_deploy_openclaw import (
     external_networks,
     full_deploy,
     stub,
-    write_env_files,
 )
+from test_env_files import write_env_files
 
 PROJECTS = ["wger", "learn-mcp", "memory-mcp", "reminder-bot"]
 TOKEN_VAR = {

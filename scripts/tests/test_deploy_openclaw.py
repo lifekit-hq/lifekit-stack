@@ -17,7 +17,6 @@ and every host path the phases touch points into the test's tmp dir.
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import json
 import os
@@ -28,15 +27,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from test_env_files import manifest, readers
+from test_env_files import write_env_files
 
 REPO = Path(__file__).resolve().parents[2]
 OPENCLAW = REPO / "scripts/deploy-openclaw.sh"
 LIB = REPO / "scripts/lib/deploy-common.sh"
 STATE_LIB = REPO / "scripts/lib/deploy-state.sh"
-INSPECT_LIB = REPO / "scripts/lib/docker-inspect-listed.sh"  # deploy-common sources it
-LOCK_LIB = REPO / "scripts/lib/deploy-lock.sh"  # deploy-common sources it
-ENV_LIB = REPO / "scripts/lib/env-files.sh"  # deploy-common sources it
 GATEWAY_LIB = REPO / "scripts/lib/openclaw-gateway.sh"
 OPENCLAW_SERVICES = ("openclaw-cli", "openclaw-gateway", "google-workspace-mcp")
 # The declared state-dir plugins, as the deploy reads them.
@@ -255,30 +251,6 @@ DEPLOY_ORDER = [
 ]
 
 
-@functools.cache
-def _routes() -> tuple[dict[str, list[str]], dict[str, set[str]]]:
-    return manifest(), readers()
-
-
-def write_env_files(secrets: Path, text: str) -> None:
-    """Write `text` the way scripts/secrets/render-stack-env.sh does: each line
-    into the env files scripts/secrets/env-files.txt routes its key to, and
-    every routed file, empty or not. A key the master file does not hold today
-    goes where scripts/tests/test_env_files.py would require its line to send
-    it: to each project that reads it."""
-    routes, reads = _routes()
-    files: dict[str, str] = {n: "" for names in routes.values() for n in names}
-    for line in text.splitlines():
-        key = line.split("=", 1)[0]
-        to = routes.get(key) or [n for n, names in reads.items() if key in names]
-        assert to, f"{key}: no env file would hold it"
-        for name in to:
-            files[name] += line + "\n"
-    (secrets / "env").mkdir(parents=True, exist_ok=True)
-    for name, body in files.items():
-        (secrets / "env" / f"{name}.env").write_text(body)
-
-
 @pytest.fixture
 def env(tmp_path):
     bin_dir = tmp_path / "bin"
@@ -286,8 +258,9 @@ def env(tmp_path):
     stub = bin_dir / "docker"
     stub.write_text(DOCKER_STUB)
     stub.chmod(0o755)
-    secrets = tmp_path / "lifekit-secrets"
-    write_env_files(secrets, "OPENCLAW_GATEWAY_TOKEN=t\n")
+    secrets = write_env_files(
+        tmp_path / "lifekit-secrets", "OPENCLAW_GATEWAY_TOKEN=t\n"
+    )
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     call_log = tmp_path / "docker-calls.log"
@@ -381,10 +354,8 @@ def full_deploy(
     fake = tmp_path / "repo"
     (fake / "scripts/lib").mkdir(parents=True)
     shutil.copy(REPO / "scripts/deploy.sh", fake / "scripts/deploy.sh")
-    shutil.copy(LIB, fake / "scripts/lib/deploy-common.sh")
-    shutil.copy(INSPECT_LIB, fake / "scripts/lib/docker-inspect-listed.sh")
-    shutil.copy(LOCK_LIB, fake / "scripts/lib/deploy-lock.sh")
-    shutil.copy(ENV_LIB, fake / "scripts/lib/env-files.sh")
+    for lib in ("deploy-common", "docker-inspect-listed", "deploy-lock", "env-files"):
+        shutil.copy(REPO / f"scripts/lib/{lib}.sh", fake / "scripts/lib")
     shutil.copy(STATE_LIB, fake / "scripts/lib/deploy-state.sh")
     stub(fake / "scripts/deploy-embed-origin.sh", LOGGING_SH % "embed-origin")
     stub(fake / "scripts/deploy-grafana-oidc.sh", "#!/bin/sh\nexit 0\n")

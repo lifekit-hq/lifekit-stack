@@ -11,6 +11,7 @@ dropped. No value is read: key names are plaintext in a sops dotenv file.
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import re
 import subprocess
@@ -134,6 +135,31 @@ def readers() -> dict[str, set[str]]:
             compose_reads(path.read_text())
         )
     return reads
+
+
+@functools.cache
+def _routes() -> tuple[dict[str, list[str]], dict[str, set[str]]]:
+    return manifest(), readers()
+
+
+def write_env_files(secrets: Path, text: str) -> Path:
+    """Write `text` the way scripts/secrets/render-stack-env.sh does: each line
+    into the env files scripts/secrets/env-files.txt routes its key to, and
+    every routed file, empty or not. A key the master file does not hold today
+    goes where scripts/tests/test_env_files.py would require its line to send
+    it: to each project that reads it."""
+    routes, reads = _routes()
+    files: dict[str, str] = {n: "" for names in routes.values() for n in names}
+    for line in text.splitlines():
+        key = line.split("=", 1)[0]
+        to = routes.get(key) or [n for n, names in reads.items() if key in names]
+        assert to, f"{key}: no env file would hold it"
+        for name in to:
+            files[name] += line + "\n"
+    (secrets / "env").mkdir(parents=True, exist_ok=True)
+    for name, body in files.items():
+        (secrets / "env" / f"{name}.env").write_text(body)
+    return secrets
 
 
 def test_every_rendered_master_key_has_one_line():

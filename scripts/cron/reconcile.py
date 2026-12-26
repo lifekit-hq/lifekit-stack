@@ -41,9 +41,6 @@ from changed_rows import changed_rows
 from prompt_rules import prompt_findings
 from trigger_tools import trigger_exec_refusal, trigger_tool_gaps
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-import env_files  # noqa: E402
-
 REPO = Path(os.environ.get("CRON_REPO") or Path(__file__).resolve().parents[2])
 MANIFEST = Path(os.environ.get("CRON_MANIFEST") or REPO / "scripts/cron/manifest.yaml")
 DECLARER = "scripts/cron/manifest.yaml"
@@ -254,7 +251,7 @@ def live_rows(gw: str) -> list[dict]:
 
 
 def owner_chat() -> str:
-    env = Path(os.environ.get("ENV_FILE") or env_files.env_file_of("openclaw"))
+    env = Path(os.environ.get("ENV_FILE") or "/srv/lifekit-secrets/env/openclaw.env")
     try:
         body = env.read_text()
     except OSError as e:
