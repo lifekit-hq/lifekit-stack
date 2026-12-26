@@ -52,7 +52,7 @@ jobs:
           WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: echo "sha=${WORKFLOW_RUN_SHA:-${GITHUB_SHA}}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # The default ref (main's tip, which contains the commit CI passed on),
         # so the decider script is main's and the passed commit is only read as
         # a diff endpoint, never checked out in this privileged run.
