@@ -156,7 +156,9 @@ def test_each_command_a_skill_or_persona_teaches_runs_unasked():
     assert any(c.startswith(f"python3 {CARD} tap ") for _, _, c in checked)  # not stale
     assert KIT_PERSONA in {source for _, source, _ in checked}
     for agent in ("finance", "career"):
-        assert any(a == agent and c == f'python3 {TRANSCRIPT} "x"' for a, _, c in checked)
+        assert any(
+            a == agent and c == f'python3 {TRANSCRIPT} "x"' for a, _, c in checked
+        )
     assert asking == []
 
 
