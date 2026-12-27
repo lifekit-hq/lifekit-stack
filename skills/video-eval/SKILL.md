@@ -11,7 +11,7 @@ You judge an item once, against the rubric beside this skill (`{baseDir}/rubric.
 ## 1. A video: intake is retired
 
 ```
-python3 {baseDir}/video.py "<the link, or the path of the video file>"
+python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video.py "<the link, or the path of the video file>"
 ```
 
 It prints one line saying video intake is retired. Your whole answer is that line. Nothing is queued, fetched or transcribed and no verdict will follow: do not offer one, and do not get the video another way to judge it (no `youtube-transcript`, no third-party downloader or transcript site). Exit 2 means it is not a YouTube or Instagram video link or a video file here.
@@ -23,7 +23,7 @@ It prints one line saying video intake is retired. Your whole answer is that lin
 3. File the report, the rubric's template exactly, as the item's kind. A web page or an article is `link`; a repo or a tool is `repo`; the owner's own text or voice note is `note`, with the extra header line `Note:` holding its text. The other two kinds add the header line `Source:`, the item's own link. Write the report with the Write tool to `intake-report.md` in your workspace (it replaces the last one), then pass that relative path; never a heredoc or a pipe, which the exec allowlist cannot read, so it would ask the owner first.
 
    ```
-   python3 {baseDir}/video.py link --origin kit intake-report.md
+   python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video.py link --origin kit intake-report.md
    ```
 
    Add `--check` when the owner asks whether it is true (a fact check of its claims). Exit 3 lists what does not follow the rubric: fix those and file it again. A report over the cap is cut to fit with a marker; that is not an error.
@@ -34,7 +34,7 @@ It prints one line saying video intake is retired. Your whole answer is that lin
 An idea the ideas scout proposes is filed the same way, with the idea's two extra header lines, `Claim:` and `Source:` (the link of the primary source opened in this pass); it is always filed as origin `scout`, and a `Source:` link over 160 characters is rejected:
 
 ```
-python3 {baseDir}/video.py idea intake-report.md
+python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video.py idea intake-report.md
 ```
 
 The report is kept in `reports/ideas/`, its row in the same `index.md`.
@@ -43,4 +43,4 @@ A caller that is a script (not the owner's chat) adds the envelope flags `--owne
 
 ## Where things are kept
 
-Everything is on this server, in a private directory (`~/.life-state/intake/`, not served, not in git): `reports/` (the full report per item and rubric version) and `index.md` (one row per item judged, appended only). Do not paste a report anywhere else: not a note to firstmate, not a GitHub issue, not the vault. An accepted report stays in the intake store; never write it to the vault yourself. The owner can ask for a full report, a video judged earlier included; then send the file its index row names (`python3 {baseDir}/video.py index`). Deleting anything is a host step (`docs/runbook.md`, "Video evaluation"); if the owner asks, say so rather than improvising a delete.
+Everything is on this server, in a private directory (`~/.life-state/intake/`, not served, not in git): `reports/` (the full report per item and rubric version) and `index.md` (one row per item judged, appended only). Do not paste a report anywhere else: not a note to firstmate, not a GitHub issue, not the vault. An accepted report stays in the intake store; never write it to the vault yourself. The owner can ask for a full report, a video judged earlier included; then send the file its index row names (`python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video.py index`). Deleting anything is a host step (`docs/runbook.md`, "Video evaluation"); if the owner asks, say so rather than improvising a delete.

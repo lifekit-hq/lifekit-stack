@@ -401,6 +401,17 @@ uses; the gateway and the CLI both receive it from compose), `target` is `dm`, s
 An allow-always in that prompt adds a per-command entry to Kit's allowlist, which OpenClaw marks
 `source: allow-always`, and the deploy keeps it.
 
+The exec call waits inside the chat turn for that answer, for up to 30 minutes. An owner chat turn has the
+48-hour default budget and the wait holds the Claude CLI's no-output watchdog, so the turn ends with Kit's
+answer: the command's result after an allow, or a denied result after a deny or the 30-minute expiry. Only a
+turn started with a shorter budget, such as `openclaw agent --timeout 300` into Kit's Telegram session, ends
+first as `CLI exceeded timeout`, and OpenClaw then closes its prompt as cancelled. To find the cause of such a
+timeout, look in Loki (`{service_name="openclaw-openclaw-gateway-1"}`) for an `exec.approval.requested`
+security event with trigger `user` a few seconds into the turn. Then read the turn's last exec call in Kit's
+Claude CLI session file (`~/.claude/projects/` of the `lifekit` account, the folder named after Kit's
+workspace). On 26 December 2026, three of four such timeouts were a card tap run as
+`skills/kit-cards/card.py`, a relative spelling of the skill's `{baseDir}/card.py` that no grant matches.
+
 Kit's scheduled jobs run unattended, and OpenClaw sends no automation approval to a chat: a command
 off the list is denied at once, and a heredoc or redirect in a command is always sent for approval, so
 a cron prompt must use neither (the digest's ledger writes run in the Lobster workflow, not through exec). So
@@ -427,10 +438,15 @@ and read-only `gh` verbs (list, view, status, checks, diff, search, and `release
 `clawhub install` still ask. Each prompt
 command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
 `scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
-traversal or off-list command matches one, when a cron message carries a heredoc, when a file with an
-execute bit in a skill Kit sees has no grant for its shebang's interpreter, or when a command such a skill's
-`SKILL.md` teaches (a line or code span running `{baseDir}/<file>`) matches none. A skill that gains a
-script adds its grant in the same pull request. `reconcile.py
+traversal or off-list command matches one, or when a cron message carries a heredoc.
+`test_skill_commands.py` fails when a file with an execute bit in a skill Kit sees has no grant for its
+shebang's interpreter, when a command that a skill teaches an agent which asks on exec (a fenced line or
+code span running one of its scripts) names the script by anything but its installed path, or when such a
+command matches none of the agent's grants. A grant matches the path as written, and Kit's agent canary
+(cases 20 to 22) shows what else happens: a relative path such as `skills/kit-cards/card.py` asks the owner,
+and a `~/.openclaw/...` path is refused outright. So each skill writes the full path, such as
+`python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap ...`, never `{baseDir}`,
+`<this skill's dir>` or a bare name. A skill that gains a script adds its grant in the same pull request. `reconcile.py
 apply` converges Kit's allowlist with one `openclaw approvals set --gateway --stdin`: it adds each missing
 grant and removes each row no grant declares that has no `source` (a manual row; the owner's allow-always
 rows stay), and only then patches Kit's `tools.exec`, so Kit never asks before its jobs are granted;
@@ -502,7 +518,9 @@ are each agent's `exec_grants` in `scripts/agents/manifest.yaml`, set by `reconc
   ([Actor data contracts](#actor-data-contracts), "Persona writes").
 
 A command either agent learns later adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py`
-fails when a learnclaw cron command is not granted, and `scripts/cron/reconcile.py` refuses a declared trigger
+fails when a learnclaw cron command is not granted, `scripts/tests/test_skill_commands.py` fails when a skill
+either agent sees names a script by any path but its installed one, or teaches a command that the agent's
+grant for that script does not cover, and `scripts/cron/reconcile.py` refuses a declared trigger
 script whose exec command no grant of its row's agent covers ("Cron declarations check"). Both agents can write into their own skills folder, as Kit can,
 so a grant on a script there does not stop an edited script.
 

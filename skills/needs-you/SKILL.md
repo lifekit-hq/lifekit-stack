@@ -42,9 +42,9 @@ prints a one-line JSON receipt; a failed call prints
 you have read `"ok": true`.
 
 ```
-python3 <this skill's dir>/needs_you.py open --id <id> --ask "<one line>" --option "<recommended>" --option "<other>" --origin main --context "<what you checked>"
-python3 <this skill's dir>/needs_you.py close --id <id> --answer "<chosen value or free text>"
-python3 <this skill's dir>/needs_you.py list
+python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py open --id <id> --ask "<one line>" --option "<recommended>" --option "<other>" --origin main --context "<what you checked>"
+python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py close --id <id> --answer "<chosen value or free text>"
+python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py list
 ```
 
 `--id` is a short kebab slug you pick for the decision (`renew-gym-membership`);
@@ -92,7 +92,7 @@ waiting on the card.
 ## The digest
 
 The `needs-you-digest` scheduled run sends one short card to the owner's
-Telegram chat, built by `kit-cards/card.py digest` from the ledger
+Telegram chat, built by kit-cards' `card.py` (its `digest` verb) from the ledger
 (`needs-you/open.json`) and the mail summary that the separate
 `needs-you-mail-reader` run wrote; it never reads mail itself and posts no
 working notes. One line per open decision, its options as buttons; a decision
@@ -103,7 +103,7 @@ never decide for the owner (`fresh.py`, runbook "Show each item once"). At
 09:00 the decisions join the morning brief's message behind its "Needs you"
 button; the 17:00 digest is its own message. It says "Nothing needs you today."
 when nothing is open and sends nothing at 09:00 then. The run opens only
-mail-reply, follow-up and appointment entries, through `needs_you.py reply` and
+mail-reply, follow-up and appointment entries, through `needs_you.py`'s `reply` and
 `appointment`, and closes answered follow-ups with `answered`.
 
 ### A tap: `callback_data: ny:<entry>:<letter>`
@@ -137,7 +137,7 @@ Do exactly this, in order:
 
 Only a mail from a person, or from an address that takes replies, gets an entry:
 the reader labels each need-you line `reply`, `act at <where>` or `decide`, and
-only `reply` lines carry the `[ref]` suffix. `needs_you.py reply` refuses an
+only `reply` lines carry the `[ref]` suffix. `needs_you.py`'s `reply` refuses an
 automated address (a local part such as `noreply`, `no-reply`, `no_reply`,
 `donotreply`, `do-not-reply`, `notifications`, `mailer-daemon` or `bounce`) with an
 error and writes nothing; never retry it with another address, and never draft a
@@ -147,7 +147,7 @@ An entry left open for an automated sender is closed with `close --answer
 "skipped: automated sender"`.
 
 The digest run opens one entry per mail the reader labelled `reply`,
-with `needs_you.py reply` (one JSON object, `--json '<object>'` or stdin; the script validates the ids
+with `needs_you.py`'s `reply` (one JSON object, `--json '<object>'` or stdin; the script validates the ids
 and the address and refuses a mail it already proposed): id `reply-<message id>`,
 the ask `Reply to <sender> <address> — <subject>? Proposed reply: <lines separated by //>`,
 options `Send` and `Skip`, and a context `ref: msg=<id> thread=<id> to=<address>`
@@ -187,7 +187,7 @@ blocked.
 The reader also reads the owner's sent mail (the last 30 days) and lists, as
 `Quiet:` lines, at most 3 threads the owner started with a person or an office that
 asked something and have had no answer for 7 days. The digest opens one `reply-`
-entry for each with `needs_you.py reply` and `"followup": true`: its message id is
+entry for each with `needs_you.py`'s `reply` and `"followup": true`: its message id is
 the owner's own sent message, its address the recipient (an automated address is
 refused like any other), its proposed text a short nudge written only from the
 thread's own words, never a fact, date or commitment the thread does not hold. Its
@@ -208,14 +208,14 @@ Answering such an entry, in your main session or on the digest card, differs fro
 
 An answer that arrives while the entry is open closes it without the owner:
 the reader's `Answered:` line names the threads that received mail from a person
-or an organisation or that the owner wrote in during the last 7 days, and the digest runs `needs_you.py answered`, which closes only
+or an organisation or that the owner wrote in during the last 7 days, and the digest runs `needs_you.py`'s `answered`, which closes only
 open entries marked `followup=1` whose thread is on that line.
 
 ## Appointments
 
 The reader lists each mail that names a date and clock time as an `Appointment:`
 line in the digest's mail section. For each, the digest run opens one entry with
-`needs_you.py appointment` (one JSON object as `--json`: message id, title, start,
+`needs_you.py`'s `appointment` (one JSON object as `--json`: message id, title, start,
 end, optional location; the script validates them and refuses a mail it already
 proposed): id `appt-<message id>`, the ask `Add to your calendar: <title>, <when>
 Europe/Dublin?`, options `Add` and `Skip`, and a context
