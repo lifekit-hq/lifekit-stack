@@ -98,6 +98,28 @@ writes nothing and sends nothing but its reply.
 Reads mail through two Gmail read tools; its summary stays in the row's run history
 (`openclaw-runtime`, the gateway's write, not the row's). No store.
 
+## urgent-mail-reader
+
+Reads mail through two Gmail read tools; its summary stays in the row's run history
+(`openclaw-runtime`, the gateway's write, not the row's). No store.
+
+## urgent-mail-check
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| kit-needs-you | `kit/workspace/needs-you/shown.json` | json |
+| vault | `/srv/memory/domains/profile.md` | md |
+| openclaw-runtime | `/srv/openclaw/config/state` | sqlite |
+| openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| kit-needs-you | `kit/workspace/needs-you/shown.json` | json | skills/needs-you/fresh.py |
+
 ## needs-you-digest
 
 ### Reads
