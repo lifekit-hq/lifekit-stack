@@ -481,7 +481,7 @@ def cmd_sent(args) -> int:
         print("no card built", file=sys.stderr)
         return 1
     state["chat_id"], state["message_id"] = args.chat_id, args.message_id
-    write_json(path, state)
+    write_json(card_path(), state)
     if args.kind == "brief":
         # A mail the run did not read (Gmail failed) is not a mail seen done.
         prune = ("deadline:", "next:") + (
