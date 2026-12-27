@@ -3654,8 +3654,25 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   redirects or the filter after a pipe. Chat turns are untouched: a compound line there still asks the owner
   on Telegram. The rule only refuses, never grants, and a fault in it lets the call through to OpenClaw's own
   check.
+- **What a listed step looks like:** each one is a call the agent's tools take unasked, because the 27 Dec
+  today-brief lost two of its four. Kit sent `cd .../kit/workspace && python3 skills/kit-cards/card.py
+  deadlines; ...; cat memory/2026-12-27.md 2>&1 | head -60; ...`; the list then held the relative
+  `card.py`, which misses Kit's grant for the full path, and `cat`, which no grant covers, so `card.py
+  deadlines` never ran. Now, after a `cd` to a literal path (or with the call's own `workdir`), an
+  interpreter's script (`python3`, `node`, `sh`, `bash` and its first operand) is listed with that
+  directory joined on: OpenClaw matches a grant's `argPattern` against the arguments as written. Every
+  other argument stays as written, because a grant may pin one relative to the workspace (`relay.sh note
+  secondmate-relay/body.txt`). A `cat`, `head` or `tail` of a file becomes a step for the read tool, by the
+  same joined path. `test_exec_single.py` checks each exec step listed for that line against Kit's
+  `exec_grants`.
 - **Limit:** it gives the agent an actionable refusal; it cannot make the model retry. Each chained attempt
-  still costs one wasted call. The agent canary runs no plugin hooks, so the rule is proved live.
+  still costs one wasted call. The agent canary runs no plugin hooks, so the rule is proved live. The hook
+  is not told the session's default directory, so a relative path on a line with no `cd` and no `workdir`
+  is listed as written, and a `cd` to `~`, `-` or a quoted or variable path ends the joining. A listed
+  command runs in the session's default directory, not the `cd`'s, which matters only for a script that
+  reads files relative to its working directory (Kit's `card.py` finds its files from its own path). Kit's
+  read tool is confined to its workspace (`fs.workspaceOnly`), so a read step for a file outside it is
+  refused, as the `cat` was.
 - **Install and verify:** the deploy's configure phase runs `scripts/ensure-exec-single.sh` and, after the
   platform patch, `--check` (`enabled and loaded`). The gateway log has one line per exec call of these
   agents, `exec-single: exec by kit trigger=cron session=agent:kit:cron:... automation=true`, which shows

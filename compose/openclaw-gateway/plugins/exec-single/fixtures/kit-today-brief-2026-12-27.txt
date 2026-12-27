@@ -1,0 +1,1 @@
+cd /home/node/.openclaw/agents/kit/workspace && python3 skills/kit-cards/card.py deadlines; echo ---; cat memory/2026-12-27.md 2>&1 | head -60; echo ---; gh search prs --owner lifekit-hq --state open --json repository,number,title,isDraft,author 2>&1; echo ---; python3 /home/node/.openclaw/gates/watch-list/watch.py 2>&1
