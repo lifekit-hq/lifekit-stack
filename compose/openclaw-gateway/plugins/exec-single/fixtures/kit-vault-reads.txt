@@ -1,0 +1,8 @@
+# Chained vault reads Kit sent in scheduled runs (OpenClaw 2026.12.14,
+# claude-cli), as its transcripts hold them; OpenClaw denied the first whole.
+# 2026-12-22 evening-plan-note
+cat /home/node/memory/system/goals.md; echo ----; cat /home/node/memory/domains/career.md 2>&1 | head -80; echo ----; ls /home/node/.openclaw/agents/kit/workspace/memory | tail -4
+# 2026-12-21 evening-plan-note
+cat /home/node/memory/system/goals.md; echo ----; cat /home/node/memory/domains/career.md 2>&1 | head -60; echo ----; ls -la /home/node/.openclaw/agents/kit/workspace/memory | tail -5; cat /home/node/.openclaw/agents/kit/workspace/memory/2026-12-22.md 2>&1
+# 2026-12-13 memory-vault-cleanup
+head -20 /home/node/memory/audits/latest.md; cat /home/node/memory/audits/needs-denys-state.json

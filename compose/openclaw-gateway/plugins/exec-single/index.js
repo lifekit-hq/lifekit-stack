@@ -19,7 +19,7 @@ function register(api) {
       const automation = isAutomationRun(ctx);
       log(`exec by ${ctx.agentId} trigger=${ctx?.trigger ?? "none"} session=${ctx?.sessionKey ?? "none"} automation=${automation}`);
       if (!automation) return undefined;
-      const d = decide(event?.params?.command, event?.params?.workdir);
+      const d = decide(event?.params?.command, event?.params?.workdir, ctx.agentId);
       if (d.allow) return undefined;
       log(`refused a compound exec line by ${ctx.agentId}`);
       return { block: true, blockReason: d.reason };

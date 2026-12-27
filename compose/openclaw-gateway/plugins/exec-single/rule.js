@@ -109,12 +109,25 @@ const SEPARATOR_VERBS = new Set(["echo", "printf", "true", ":"]);
 const INTERPRETERS = new Set(["python3", "python", "node", "bash", "sh"]);
 // After one of these the interpreter runs inline code or a module, not a file.
 const INLINE = new Set(["-c", "-m", "-e", "-p", "--eval", "--print"]);
-// A part that only prints files becomes a read-tool step. The rule reads no
-// grants: most agents have none for cat, head or tail, and Kit's cover only
-// absolute paths under its workspace, the vault and the docs.
+// A part that only prints files becomes a read-tool step, unless every file
+// lies under the agent's READ_ROOTS; then it is one exec step.
 const READERS = new Set(["cat", "head", "tail"]);
-// head and tail options that take the next word as their value.
+// head and tail options that take the next word as their value. cat takes
+// none: its -n numbers lines.
 const VALUED = new Set(["-n", "-c", "--lines", "--bytes"]);
+// The folders whose files an agent's exec_grants let cat, head and tail print
+// unasked (scripts/agents/manifest.yaml, Kit's read-only rows, which take only
+// absolute paths with no '..'); test_exec_single.py checks each against them.
+// Kit's read tool stops at its workspace (fs.workspaceOnly), so a read step of
+// a vault or docs file is refused, while its grants run the same read as exec.
+export const READ_ROOTS = {
+  kit: ["/home/node/.openclaw/agents/kit/workspace", "/home/node/memory", "/app/docs"],
+};
+// The option forms a listed cat, head or tail keeps, all of which Kit's grants
+// take; a part with any other option is listed as a plain cat of its files.
+const CAT_FLAGS = /^-[AbeEnstTuv]+$/;
+const COUNT_FLAG = /^-(?:[nc][+-]?[0-9]+|[0-9]+)$/;
+const COUNT = /^[+-]?[0-9]+$/;
 // A word the shell takes literally: no quote, escape, expansion or glob.
 const PLAIN = /^[^\s'"`$\\~*?[\]{}]+$/;
 
@@ -145,19 +158,47 @@ function execStep(words, dir) {
   return { exec: out.join(" ") };
 }
 
-function readSteps(words, dir) {
+function rootsOf(agentId) {
+  const id = String(agentId ?? "");
+  return Object.hasOwn(READ_ROOTS, id) ? READ_ROOTS[id] : [];
+}
+
+function underRoot(path, roots) {
+  return !path.includes("..") && roots.some((r) => path === r || path.startsWith(`${r}/`));
+}
+
+function keptOption(verb, option) {
+  const [word, value] = option;
+  if (verb === "cat") return CAT_FLAGS.test(word);
+  if (option.length === 2) return (word === "-n" || word === "-c") && COUNT.test(value ?? "");
+  return COUNT_FLAG.test(word);
+}
+
+// An exec step lists the options before the files, the only place Kit's
+// grants take them.
+function readSteps(words, dir, roots) {
+  const verb = words[0];
+  const options = [];
   const files = [];
   for (let i = 1; i < words.length; i++) {
-    if (VALUED.has(words[i])) i++;
-    else if (!words[i].startsWith("-")) files.push(words[i]);
+    const w = words[i];
+    if (verb !== "cat" && VALUED.has(w)) options.push([w, words[++i]]);
+    else if (w.startsWith("-")) options.push([w]);
+    else files.push(w);
   }
   if (!files.every((f) => PLAIN.test(f))) return [{ exec: words.join(" ") }];
-  return files.map((f) => ({ read: inDir(dir, f) }));
+  const paths = files.map((f) => inDir(dir, f));
+  if (paths.length > 0 && paths.every((p) => underRoot(p, roots))) {
+    const lead = options.every((o) => keptOption(verb, o)) ? [verb, ...options.flat()] : ["cat"];
+    return [{ exec: [...lead, ...paths].join(" ") }];
+  }
+  return paths.map((p) => ({ read: p }));
 }
 
 // The calls a refused line becomes, in order: {exec: command} or {read: path}.
 // workdir is the exec call's own working directory, the start of any cd.
-export function steps(command, workdir) {
+export function steps(command, workdir, agentId) {
+  const roots = rootsOf(agentId);
   const { parts } = parseCommand(String(command ?? ""));
   let dir = typeof workdir === "string" && workdir.startsWith("/") && PLAIN.test(workdir) ? posix.normalize(workdir) : null;
   const out = [];
@@ -172,7 +213,7 @@ export function steps(command, workdir) {
     }
     // A filter on the output, which the run reads whole, or a separator.
     if (part.afterPipe || SEPARATOR_VERBS.has(words[0])) return;
-    if (READERS.has(words[0])) out.push(...readSteps(words, dir));
+    if (READERS.has(words[0])) out.push(...readSteps(words, dir, roots));
     else out.push(execStep(words, dir));
   });
   return out;
@@ -185,14 +226,14 @@ export function refusal(list) {
     return `${head} Send nothing for this line; your next call must hold exactly one command.`;
   }
   const lines = list.map((s, i) => `${i + 1}. ${s.read !== undefined ? `read tool: ${s.read}` : s.exec}`).join("\n");
-  return `${head} Make each numbered step its own tool call and read each result whole. Send a command as one exec call, exactly as written, with no cd, echo, cat, head, pipe or redirect. For a step that starts with read tool, call the read tool with that path instead of exec:\n${lines}`;
+  return `${head} Make each numbered step its own tool call and read each result whole. Send a command as one exec call, exactly as written: add no cd, echo, pipe or redirect. For a step that starts with read tool, call the read tool with that path instead of exec:\n${lines}`;
 }
 
 // Returns {allow: true} or {allow: false, reason}.
-export function decide(command, workdir) {
+export function decide(command, workdir, agentId) {
   const text = String(command ?? "");
   const { chained } = parseCommand(text);
   const opensWithCd = /^\s*cd(\s|$)/.test(text);
   if (!chained && !opensWithCd) return { allow: true };
-  return { allow: false, reason: refusal(steps(text, workdir)) };
+  return { allow: false, reason: refusal(steps(text, workdir, agentId)) };
 }

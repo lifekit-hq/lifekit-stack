@@ -2,7 +2,11 @@
 // today-brief and the digest) gets a refusal listing each part as its own call;
 // a single command, and a chat turn, pass untouched. LIS-579: each listed step
 // is one the agent's tools take unasked, so a path after a cd carries the
-// directory and a cat or head of a file is a read-tool step.
+// directory and a cat or head of a file is a read-tool step. LIS-594: Kit's
+// read tool refuses a vault path, while its read-only grants run a cat, head or
+// tail of absolute paths under its workspace, the vault or /app/docs, so for
+// Kit such a part is one exec step; every other agent and path keeps the read
+// step.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,12 +20,16 @@ const NEEDS = "python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-yo
 const KIT = "/home/node/.openclaw/agents/kit/workspace";
 // Kit's today-brief line of 27 Dec, as its trajectory holds it.
 const BRIEF_27 = readFileSync(new URL("./fixtures/kit-today-brief-2026-12-27.txt", import.meta.url), "utf8").trim();
+const [EVENING_22, , CLEANUP_13] = readFileSync(new URL("./fixtures/kit-vault-reads.txt", import.meta.url), "utf8")
+  .split("\n")
+  .filter((l) => l !== "" && !l.startsWith("#"));
 
-const reasons = (cmd) => {
-  const d = decide(cmd);
+const reasons = (cmd, agentId = undefined) => {
+  const d = decide(cmd, undefined, agentId);
   assert.equal(d.allow, false, cmd);
   return d.reason;
 };
+const listed = (cmd, agentId) => reasons(cmd, agentId).split(":\n").pop();
 
 test("the 26 Dec today-brief chain lists the two commands, no echo", () => {
   const r = reasons(`${GH}; echo ---; ${WATCH}`);
@@ -39,15 +47,68 @@ test("the 23 Dec form drops cd, the pipe filter and the redirect", () => {
   assert.ok(r.endsWith(`1. ${WATCH}`), r);
 });
 
-test("the 27 Dec today-brief line lists card.py by its full path and the note as a read step", () => {
-  const r = reasons(BRIEF_27);
+test("the 27 Dec today-brief line lists card.py by its full path and Kit's note as a cat of it", () => {
   const list = [
     `1. python3 ${KIT}/skills/kit-cards/card.py deadlines`,
-    `2. read tool: ${KIT}/memory/2026-12-27.md`,
+    `2. cat ${KIT}/memory/2026-12-27.md`,
     `3. ${GH}`,
     `4. ${WATCH}`,
   ];
-  assert.ok(r.endsWith(list.join("\n")), r);
+  assert.equal(listed(BRIEF_27, "kit"), list.join("\n"));
+  assert.equal(listed(BRIEF_27, "finance").split("\n")[1], `2. read tool: ${KIT}/memory/2026-12-27.md`);
+});
+
+test("Kit's 22 Dec evening-plan line lists each vault read as one exec call, Ledger's as read steps", () => {
+  const ls = `3. ls ${KIT}/memory`;
+  assert.equal(
+    listed(EVENING_22, "kit"),
+    ["1. cat /home/node/memory/system/goals.md", "2. cat /home/node/memory/domains/career.md", ls].join("\n"),
+  );
+  assert.equal(
+    listed(EVENING_22, "finance"),
+    ["1. read tool: /home/node/memory/system/goals.md", "2. read tool: /home/node/memory/domains/career.md", ls].join("\n"),
+  );
+  assert.equal(listed(EVENING_22), listed(EVENING_22, "finance"));
+});
+
+test("Kit's head keeps its line count, and a part's files stay one step", () => {
+  assert.equal(
+    listed(CLEANUP_13, "kit"),
+    "1. head -20 /home/node/memory/audits/latest.md\n2. cat /home/node/memory/audits/needs-denys-state.json",
+  );
+  assert.equal(
+    listed(`cd ${KIT} && head -n 40 memory/2026-12-27.md /app/docs/tools/exec.md; tail -n +5 state/deadlines.json`, "kit"),
+    `1. head -n 40 ${KIT}/memory/2026-12-27.md /app/docs/tools/exec.md\n2. tail -n +5 ${KIT}/state/deadlines.json`,
+  );
+  // cat's -n numbers lines and takes no value, so the file stays a file.
+  assert.equal(listed(`cat -n /home/node/memory/README.md; ${WATCH}`, "kit"), `1. cat -n /home/node/memory/README.md\n2. ${WATCH}`);
+  assert.equal(listed(`cat -n /etc/hostname; ${WATCH}`, "finance"), `1. read tool: /etc/hostname\n2. ${WATCH}`);
+});
+
+test("an option Kit's grants do not take lists the files as a plain cat", () => {
+  for (const part of ["tail -f /home/node/memory/log.md", "head --lines 40 /home/node/memory/log.md", "cat -- /home/node/memory/log.md"]) {
+    assert.equal(listed(`${part}; ${WATCH}`, "kit"), `1. cat /home/node/memory/log.md\n2. ${WATCH}`, part);
+  }
+});
+
+test("a Kit read outside its three folders, with '..' or by a relative path keeps the read step", () => {
+  for (const file of [
+    "/etc/hostname",
+    "/home/node/memoryX/notes.md",
+    `${KIT}-old/state/deadlines.json`,
+    "/home/node/memory/../.openclaw/agents/finance/workspace/AGENTS.md",
+    "/app/docs/a..b.md",
+    "state/deadlines.json",
+  ]) {
+    assert.equal(listed(`cat ${file}; ${WATCH}`, "kit"), `1. read tool: ${file}\n2. ${WATCH}`, file);
+  }
+  // One file outside the folders keeps every file of the part a read step.
+  assert.equal(
+    listed(`cat /home/node/memory/README.md /etc/hostname; ${WATCH}`, "kit"),
+    `1. read tool: /home/node/memory/README.md\n2. read tool: /etc/hostname\n3. ${WATCH}`,
+  );
+  // A '..' that a cd join resolves to a folder outside them.
+  assert.equal(listed(`cd ${KIT}; cat ../../finance/workspace/AGENTS.md`, "kit"), "1. read tool: /home/node/.openclaw/agents/finance/workspace/AGENTS.md");
 });
 
 test("after a cd only the script takes the directory; an argument stays as written", () => {
@@ -108,10 +169,14 @@ test("the hook blocks a cron chain with the reason and lets chat through", () =>
   assert.equal(hook({ agentId: "kit", trigger: "cron" }, WATCH), undefined);
 });
 
-test("the exec call's workdir is the directory too, and a head of a file is a read step", () => {
-  const res = hook({ agentId: "kit", trigger: "cron" }, "head -n 40 memory/2026-12-27.md; echo ---; python3 skills/kit-cards/card.py deadlines", "exec", KIT);
-  assert.equal(res.block, true);
-  assert.ok(res.blockReason.endsWith(`1. read tool: ${KIT}/memory/2026-12-27.md\n2. python3 ${KIT}/skills/kit-cards/card.py deadlines`), res.blockReason);
+test("the exec call's workdir is the directory too, and the hook passes the agent on", () => {
+  const line = "head -n 40 memory/2026-12-27.md; echo ---; python3 skills/kit-cards/card.py deadlines";
+  const card = `2. python3 ${KIT}/skills/kit-cards/card.py deadlines`;
+  const kit = hook({ agentId: "kit", trigger: "cron" }, line, "exec", KIT);
+  assert.equal(kit.block, true);
+  assert.ok(kit.blockReason.endsWith(`1. head -n 40 ${KIT}/memory/2026-12-27.md\n${card}`), kit.blockReason);
+  const finance = hook({ agentId: "finance", trigger: "cron" }, line, "exec", KIT);
+  assert.ok(finance.blockReason.endsWith(`1. read tool: ${KIT}/memory/2026-12-27.md\n${card}`), finance.blockReason);
 });
 
 test("a fault lets the call through", () => {
