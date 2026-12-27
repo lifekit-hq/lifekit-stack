@@ -20,7 +20,7 @@ The owner pressed a button on one of Kit's cards: `brief:` the morning brief, `s
    one JSON line.
 2. When the line has `"stale": true` or `"unchanged": true`, reply with its `answer` and stop.
 3. Otherwise call the `message` tool with `action: "edit"`, `channel: "telegram"`,
-   `chatId`, `messageId`, `content` and `presentation` taken as they are from the line
+   `target`, `chatId`, `messageId`, `content` and `presentation` taken as they are from the line
    (an edit has no copy of the old keyboard, so the whole `presentation` goes with it;
    a line with no `presentation` leaves the buttons off).
 4. Reply with `NO_REPLY` and nothing else: the card is the answer.

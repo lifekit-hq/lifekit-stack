@@ -64,6 +64,8 @@
 #                      a row naming no agent counts as the first one
 #   retired_names      no row's message or argv names one of these retired
 #                      scripts or CLIs, on a disabled row too
+#   message_target     every message tool send or edit a model-turn prompt asks
+#                      for names a target
 #
 # Skills (stage 2) are scripts/skills/manifest.yaml; agents (stage 3) follow in
 # their own issue.
@@ -84,6 +86,10 @@ rules:
   # tools.exec.mode ask or allowlist (test_cron_exec_rule.py holds them equal).
   exec_grant_agents: [career, finance, kit, learnclaw, reader]
   retired_names: [day-check.sh, nudge.sh, workout-claw, gym.js, "relay.sh status"]
+  # A row whose prompt asks the message tool for a send or an edit that names no
+  # target is drift, enabled or not: a cron run's message tool refuses the call
+  # (scripts/cron/prompt_rules.py).
+  message_target: true
 
 jobs:
   - name: ai-brief
@@ -473,6 +479,7 @@ jobs:
           - &fleet "{{file:scripts/cron/messages/today-brief/retired-fleet.md}}"
           - "relay.sh status"
           - "fleet section"
+          - &drop-overdue "Remove items whose due date has passed by more than 1 day."
         fixes:
           - replace:
               - {line: "2. Gym:", new: "{{file:scripts/cron/messages/today-brief/gym-step.md}}\n"}
@@ -489,6 +496,13 @@ jobs:
               - {line: "Message (Telegram, max 12 lines", new: "{{file:scripts/cron/messages/today-brief/card-head.md}}\n"}
           - replace:
               - {old: 'build a short plan from today''s calendar alone (mark assumed blocks "(assumed)")', new: *no-assumed}
+          # Step 4 deleted a deadline two days late, so the card's Do list, which holds
+          # overdue deadlines with their tick and snooze buttons, never showed it.
+          - replace:
+              - old: *drop-overdue
+                new: >-
+                  Keep an item whose due date has passed: it stays on the card as an
+                  overdue to-do until the owner ticks it, which removes it, or snoozes it.
 
   # The owner's prompt: the repo owns the removal of the retired day check
   # (issue 1038): its step and its section in the note format; and of step 5,

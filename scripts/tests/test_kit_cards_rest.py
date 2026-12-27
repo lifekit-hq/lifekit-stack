@@ -157,8 +157,11 @@ def test_a_tap_on_shopping_list_redraws_the_message_with_the_list_and_back(ws):
     c = build(ws, "sunday", SUNDAY)
     sent(ws, "sunday")
     out = tap(ws, "callback_data: " + values(c)[0])
-    assert (
-        out["action"] == "edit" and out["chatId"] == CHAT and out["messageId"] == "77"
+    assert (out["action"], out["target"], out["chatId"], out["messageId"]) == (
+        "edit",
+        CHAT,
+        CHAT,
+        "77",
     )
     assert lines(out) == ["Sunday review · Sun 27 Dec", "Shopping list", *SHOPPING]
     assert labels(out) == ["Back"]

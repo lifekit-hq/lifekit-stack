@@ -562,18 +562,6 @@ def tick(cid: str, kind: str, today: str, state: dict) -> str:
     return short(hit["text"], 50) if hit else cid
 
 
-def edit_args(state: dict, card: dict, answer: str, **extra) -> dict:
-    return {
-        "action": "edit",
-        "chatId": state["chat_id"],
-        "messageId": state["message_id"],
-        "content": card["content"],
-        **({"presentation": card["presentation"]} if "presentation" in card else {}),
-        "answer": answer,
-        **extra,
-    }
-
-
 def ny_edit(ny: dict, answer: str, **extra) -> dict:
     """The redrawn message of a digest tap: the brief's own message when the
     decisions joined it (back to the brief once none is left), else the digest's."""
@@ -584,8 +572,8 @@ def ny_edit(ny: dict, answer: str, **extra) -> dict:
             raise SystemExit(1)
         brief["view"] = "ny" if digest.live(CORE, ny) else "main"
         write_json(card_path(), brief)
-        return edit_args(ny, render(brief), answer, **extra)
-    return edit_args(ny, digest.render(CORE, ny), answer, **extra)
+        return cardshape.edit_call(ny, render(brief), answer, **extra)
+    return cardshape.edit_call(ny, digest.render(CORE, ny), answer, **extra)
 
 
 def cmd_ny_tap(parts: list[str], today: str) -> int:
@@ -711,7 +699,8 @@ def cmd_digest(args) -> int:
         write_json(card_path(), brief)
         print(
             json.dumps(
-                edit_args(ny, render(brief), "", joined=True), ensure_ascii=False
+                cardshape.edit_call(ny, render(brief), "", joined=True),
+                ensure_ascii=False,
             )
         )
         return 0
@@ -803,22 +792,9 @@ def cmd_tap(args) -> int:
     if verb in ("done", "snooze"):
         state["view"] = "main"
     write_json(card_path(), state)
-    card = render(state)
     print(
         json.dumps(
-            {
-                "action": "edit",
-                "chatId": state["chat_id"],
-                "messageId": state["message_id"],
-                "content": card["content"],
-                **(
-                    {"presentation": card["presentation"]}
-                    if "presentation" in card
-                    else {}
-                ),
-                "answer": answer,
-            },
-            ensure_ascii=False,
+            cardshape.edit_call(state, render(state), answer), ensure_ascii=False
         )
     )
     return 0

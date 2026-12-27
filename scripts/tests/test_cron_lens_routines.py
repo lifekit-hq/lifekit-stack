@@ -191,6 +191,45 @@ def test_the_owners_today_brief_prompt_becomes_the_card_prompt():
     assert why == "" and blocked.endswith(lens_file("today-brief/card-block.md"))
 
 
+# Step 4 of the owner's today-brief prompt, as the live row words it.
+LIVE_DEADLINES_STEP = (
+    "4. Deadlines: read /home/node/.openclaw/agents/kit/workspace/state/deadlines.json."
+    ' Show items due within 7 days, plus undated items older than 14 days (as "still open").'
+    " If mail in step 3 carries a new dated obligation, append it there ({id, what, due,"
+    ' since, source:"gmail"}). Remove items whose due date has passed by more than 1 day.\n'
+)
+
+
+def test_the_brief_keeps_an_overdue_deadline_until_the_owner_ticks_or_snoozes_it():
+    # The 08:30 run of Dec 27, 2026 deleted a deadline due Dec 25 under step 4's
+    # removal rule, so the card, whose Do list holds overdue deadlines with a tick
+    # and a snooze button, never showed it.
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "today-brief"]
+    spec = row["turn"]["message_patch"]
+    ctx = {"model": MODEL, "live": {}}
+    prompt = (
+        "Today brief for the owner (Kit).\n\n2. Gym: run gym.py plan.\n"
+        + LIVE_DEADLINES_STEP
+        + lens_file("today-brief/google-rule.md")
+        + "\n"
+        + LIVE_PLAN_STEP
+        + "Message (Telegram, max 12 lines, no preamble, no closing line):\n"
+        "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY.\n"
+    )
+    new, why = reconcile.patch_message(prompt, spec, ctx)
+    assert why == "" and new is not None
+    (step,) = [ln for ln in new.splitlines() if ln.startswith("4. Deadlines:")]
+    assert step == (
+        "4. Deadlines: read /home/node/.openclaw/agents/kit/workspace/state/deadlines.json."
+        ' Show items due within 7 days, plus undated items older than 14 days (as "still open").'
+        " If mail in step 3 carries a new dated obligation, append it there ({id, what, due,"
+        ' since, source:"gmail"}). Keep an item whose due date has passed: it stays on the'
+        " card as an overdue to-do until the owner ticks it, which removes it, or snoozes it."
+    )
+    assert reconcile.patch_message(new, spec, ctx) == (new, "")
+
+
 def test_the_documented_undo_returns_the_applied_brief_row_to_its_saved_state(tmp_path):
     # docs/runbook.md "Kit's morning card", Undo: `cron edit <id> --message <saved>
     # --tools <saved list>` restores what apply changed, since a revert never does.
@@ -201,6 +240,7 @@ def test_the_documented_undo_returns_the_applied_brief_row_to_its_saved_state(tm
     box = Box(tmp_path, manifest=yaml.safe_dump({**declared, "jobs": [row]}))
     saved = (
         "Today brief for the owner (Kit).\n\n2. Gym: run gym.py plan.\n"
+        + LIVE_DEADLINES_STEP
         + lens_file("today-brief/google-rule.md")
         + "\n"
         + LIVE_PLAN_STEP

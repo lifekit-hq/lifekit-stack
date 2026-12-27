@@ -240,7 +240,13 @@ def test_done_removes_the_item_for_good_and_the_card_redraws_with_the_next(ws):
     build(ws, more)
     sent(ws)
     out = tap(ws, "callback_data: brief:done:rent")
-    assert (out["chatId"], out["messageId"], out["action"]) == ("422", "9001", "edit")
+    # target: a cron run's message tool refuses an edit without one (Dec 27, 2026).
+    assert (out["target"], out["chatId"], out["messageId"], out["action"]) == (
+        "422",
+        "422",
+        "9001",
+        "edit",
+    )
     assert out["answer"] == "Done: Rent due today"
     assert "Rent" not in out["content"] and "Doc: reply" in out["content"]
     assert [

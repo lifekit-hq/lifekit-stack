@@ -128,7 +128,7 @@ Do exactly this, in order:
    `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py redraw` and edit the card with its line as in step 4.
 4. Otherwise the line is an edit (the entry, when one was tapped, is closed
    already): call the `message` tool with `action: "edit"`, `channel: "telegram"`,
-   `chatId`, `messageId`, `content` and `presentation` as given. A line with `act` is
+   `target`, `chatId`, `messageId`, `content` and `presentation` as given. A line with `act` is
    an answer to carry out: do what "One answer closes its decision" says for
    that `id` and `answer` (the entry is closed, never close it again).
 5. Reply with `NO_REPLY` and nothing else unless an `act` needs a line to the owner.

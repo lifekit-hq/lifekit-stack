@@ -2,7 +2,9 @@
 
 One module owns the rules: card.py checks a card with it before it is sent, and
 the daily unrouted check (scripts/unrouted/shape.py) checks what Kit
-delivered with it, so the two cannot drift apart.
+delivered with it, so the two cannot drift apart. It also owns the message
+tool arguments of every redraw (edit_call), so each card's edit names its chat
+the same way.
 """
 
 from __future__ import annotations
@@ -84,6 +86,26 @@ def button(label: str, value: str) -> dict:
     return {
         "label": short(label, LABEL_CUT),
         "action": {"type": "callback", "value": value},
+    }
+
+
+def edit_call(state: dict, card: dict, answer: str, **extra) -> dict:
+    """The message tool's arguments that redraw a sent card in place.
+
+    target names the card's chat: in a cron run OpenClaw (2026.12.14) refuses a
+    message edit with no target ("Explicit message target required for this
+    run"), and chatId does not count as one. chatId stays because Telegram's
+    edit reads it first; the two always name the same chat.
+    """
+    return {
+        "action": "edit",
+        "target": state["chat_id"],
+        "chatId": state["chat_id"],
+        "messageId": state["message_id"],
+        "content": card["content"],
+        **({"presentation": card["presentation"]} if "presentation" in card else {}),
+        "answer": answer,
+        **extra,
     }
 
 
