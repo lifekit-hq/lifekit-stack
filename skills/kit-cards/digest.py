@@ -271,6 +271,21 @@ def fresh_mail(core, facts: dict, today: str) -> tuple[dict, dict]:
     }
 
 
+def urgent_lines(core, lines: list, today: str) -> tuple[list[str], list[dict]]:
+    """The urgent-check's lines the record has not shown, keyed like the digest's
+    mail lines so a line sent at noon is not repeated in the evening digest, and
+    the rows to record once the message is sent."""
+    rows = mail_rows(core, [str(m) for m in lines])
+    shown, _ = core.fresh().select(rows, today, ny_dir(core))
+    return [r["line"] for r in shown], [{k: r[k] for k in ("key", "fp")} for r in shown]
+
+
+def mark_urgent_sent(core, rows: list[dict], today: str) -> None:
+    """Record urgent lines as shown. No prune: only a digest decides which of
+    its mail lines are gone."""
+    core.fresh().commit(today, shown=rows, directory=ny_dir(core))
+
+
 def mark_seen(core, ny: dict) -> None:
     """Record a sent digest: the decisions printed in full, one ask for every
     decision the card listed, the mail lines shown, and the Monday line."""

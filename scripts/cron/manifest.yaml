@@ -295,6 +295,56 @@ jobs:
     trigger: none
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
+  # Runs as the reader agent (docs/runbook.md, "Reader agent"): the turn that
+  # reads untrusted mail holds only the two Gmail reads. Its query is fixed in
+  # the prompt, so it needs no trigger; delivers nothing, the urgent-mail-check
+  # row below reads its reply (docs/runbook.md, "Urgent mail check").
+  - name: urgent-mail-reader
+    agent: reader
+    enabled: true
+    display_name: Urgent mail reader
+    description: >-
+      Reads the last 4 hours of mail with the two Gmail read tools only and
+      keeps the mail that needs the owner today in run history for
+      urgent-mail-check; delivers nothing. Declared by scripts/cron/manifest.yaml
+      (source: lifekit-stack).
+    schedule: {cron: "15 11,14,17,20 * * *", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/urgent-mail-reader.md}
+      model: "{{cron_model}}"
+      tools: [google-workspace__search_gmail_messages, google-workspace__get_gmail_messages_content_batch]
+      light_context: true
+      timeout_seconds: 300
+    delivery: none
+    trigger: none
+
+  # Kit sends the reply as one short Telegram line (the announce below) only for
+  # mail that needs the owner today; every other run replies NO_REPLY, which
+  # announces nothing. The record of what was already shown is card.py urgent.
+  - name: urgent-mail-check
+    agent: kit
+    enabled: true
+    display_name: Urgent mail check
+    description: >-
+      Every 3 hours while the owner is awake (11:30 to 20:30), reads the reply of
+      urgent-mail-reader and sends one short Telegram line only for mail that
+      needs the owner today: a person waiting on a same-day answer, a travel or
+      appointment change today, a deadline today. Everything else waits for the
+      morning card and the run replies NO_REPLY. Declared by
+      scripts/cron/manifest.yaml (source: lifekit-stack).
+    schedule: {cron: "30 11,14,17,20 * * *", tz: Europe/Dublin}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/urgent-mail-check.md}
+      model: "{{cron_model}}"
+      tools: [exec, memory_get]
+      light_context: true
+      timeout_seconds: 180
+    delivery: {channel: telegram, account: default, to: owner}
+    trigger: none
+    failure_alert: {after: 3, channel: telegram, account: default, to: owner}
+
   # Created by hand. The repo declares only the model, the one field the move off
   # the Console key changes; apply never creates these rows.
   - name: ledger-opportunity

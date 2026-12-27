@@ -959,3 +959,26 @@ def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prom
     allow = box.jobs()["today-brief"]["payload"]["toolsAllow"]
     assert sorted(allow) == ["exec", "file_intake", "memory_get", "message", "read"]
     assert table(box.run("--check"))["today-brief"] == ("ok", "agrees (tb1)")
+
+
+def test_the_urgent_check_rows_are_created_with_the_readers_two_tools_and_no_delivery(
+    tmp_path,
+):
+    # LIS-496 part urgent-check: a reader row with the same two Gmail reads, no
+    # delivery and the cron model; a Kit row that reads its reply and announces.
+    box = Box(tmp_path, manifest=None)
+    box.run("apply")
+    jobs = box.jobs()
+    reader, check = jobs["urgent-mail-reader"], jobs["urgent-mail-check"]
+    assert reader["delivery"] == {"mode": "none"}
+    assert set(reader["payload"]["toolsAllow"]) == set(
+        jobs["needs-you-mail-reader"]["payload"]["toolsAllow"]
+    )
+    assert reader["schedule"]["expr"] == "15 11,14,17,20 * * *"
+    assert (
+        reader["payload"]["model"] == jobs["needs-you-mail-reader"]["payload"]["model"]
+    )
+    assert f"openclaw cron runs {reader['id']} --limit 1" in check["payload"]["message"]
+    assert check["delivery"]["mode"] == "announce"
+    assert "NO_REPLY" in check["payload"]["message"]
+    assert "google-workspace" not in " ".join(check["payload"]["toolsAllow"])
