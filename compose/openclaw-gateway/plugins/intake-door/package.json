@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "main": "index.js",
-  "files": ["index.js", "door.js", "exec-denial.js", "spool.mjs", "openclaw.plugin.json"],
+  "files": ["index.js", "door.js", "exec-denial.js", "working-notes.js", "spool.mjs", "openclaw.plugin.json"],
   "openclaw": {
     "extensions": ["./index.js"]
   }

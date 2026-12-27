@@ -50,6 +50,9 @@ Only when he asks whether firstmate got what you sent.
 ## Steps
 A read that sends nothing, so a cron may run it: the monthly lens review runs `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh steps` for the fleet's closed steps, last month and the month before (`sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh steps 2026-10` names another month). It prints one `kit-relay-steps.v1` line; the review's own message says how to word it. Never run it to answer a note or a card.
 
+## Day
+A read that sends nothing: the evening journal's prefill (lens.py day) runs `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh day` for the fleet floor, the cards the owner answered today and the fleet's changes merged today (`sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh day 2026-12-26` names another day). It prints one `kit-relay-day.v1` line. Never run it to answer a note or a card.
+
 ## Failures
 Report a refused or failed call verbatim. Never retry it silently, and never route around a refusal.
 - exit 255 with "Connection refused"/"timed out": "The VPS is unreachable; not sent." Retry only when the user asks; the same text re-sends safely.

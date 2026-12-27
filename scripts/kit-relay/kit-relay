@@ -3,7 +3,7 @@
 #
 # authorized_keys pins this script with command="..."; sshd runs it for every
 # connection that key opens and puts what the client asked for in
-# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly three verbs:
+# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly four verbs:
 #
 #   note <request-id>            body on stdin, sent as one event to the Infinitary
 #                                Inbox (infinitary-axi note) with the key's sender
@@ -15,6 +15,9 @@
 #                                Infinitary record closed in that month (default
 #                                last month) and in the month before, as counts
 #                                and nothing else
+#   day [<YYYY-MM-DD>]           Kit's key only: how many cards the owner answered
+#                                that day (default today) and how many of the
+#                                fleet's changes merged, as counts and nothing else
 #
 # Everything else is refused (exit 64 usage, 65 body, 75 try again later). 75
 # covers the rate limit, the Infinitary app being closed and its Inbox being
@@ -29,6 +32,12 @@
 # owner's calendar months in STEPS_ZONE. A month that ends before the record's
 # first task has no count (null, never 0), and the month the record starts in is
 # marked part.
+#
+# day is the evening journal's read of the fleet floor (docs/runbook.md, "Kit's
+# lens routines"). A card answered is one the owner closed with one of its
+# buttons (v_cards_v1 keeps the button's label; a card its author closed or that
+# expired has none); a change merged is a step closed as merged, as steps counts
+# it. The day is the owner's calendar day in STEPS_ZONE.
 #
 # infinitary-axi takes a note's words as an argument only, so while a note is in
 # flight (up to AXI_TIMEOUT) they are on the command line, which every local
@@ -114,7 +123,7 @@ case "$cmd" in
   *[!A-Za-z0-9._:\ -]*) refuse 64 "unexpected characters in command" ;;
 esac
 read -r -a words <<<"$cmd"
-[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>] | steps [<YYYY-MM>]"
+[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>] | steps [<YYYY-MM>] | day [<YYYY-MM-DD>]"
 
 case "${words[0]}" in
   note)
@@ -326,6 +335,60 @@ json.dump({
     [ "$status" -eq 0 ] || refuse 75 "steps not read from Infinitary (${out##*$'\n'}); try again later"
     printf '%s\n' "$out"
     say_log "steps month=${month:-last} exit=0"
+    ;;
+  day)
+    [ "$SENDER" = kit ] || refuse 64 "day is Kit's read; this key has note and receipts"
+    [ "${#words[@]}" -le 2 ] || refuse 64 "usage: day [<YYYY-MM-DD>]"
+    day=${words[1]-}
+    if [ -n "$day" ]; then
+      [[ $day =~ ^2[0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$ ]] || refuse 64 "day must be YYYY-MM-DD"
+      if ! python3 -I -c 'import datetime, sys; datetime.date.fromisoformat(sys.argv[1])' "$day" 2>/dev/null; then
+        refuse 64 "day must be YYYY-MM-DD"
+      fi
+    fi
+    [ -x "$AXI_BIN" ] || refuse 75 "$AXI_BIN is missing"
+    status=0
+    out=$("${axi_env[@]}" python3 -I -c '
+import datetime as dt, json, subprocess, sys, zoneinfo
+axi, zone, limit, asked = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+tz = zoneinfo.ZoneInfo(zone)
+day = dt.date.fromisoformat(asked) if asked else dt.datetime.now(tz).date()
+def ms(d):
+    # Local midnight: resolved_at and closed_at are milliseconds since 1970.
+    return int(dt.datetime(d.year, d.month, d.day, tzinfo=tz).timestamp() * 1000)
+start, end = ms(day), ms(day + dt.timedelta(days=1))
+# Counted in the record, never fetched as rows. Every literal is a param: this
+# program sits inside single quotes in the shell.
+query = """SELECT
+ (SELECT count(*) FROM v_cards_v1
+   WHERE action_label IS NOT NULL AND resolved_at >= ? AND resolved_at < ?) AS answered,
+ (SELECT count(*) FROM v_tasks_v1
+   WHERE kind = ? AND status = ? AND closed_reason = ? AND closed_at >= ? AND closed_at < ?) AS merged"""
+params = [start, end, "work", "done", "merged", start, end]
+ask = {"sql": query, "params": params, "views": ["v_cards_v1", "v_tasks_v1"]}
+try:
+    run = subprocess.run([axi, "api", "inf:sql:query", json.dumps(ask), "--json"],
+                         stdout=subprocess.PIPE, text=True, timeout=limit)
+except subprocess.TimeoutExpired:
+    sys.exit("Infinitary did not answer in %ds" % limit)
+if run.returncode != 0:
+    errors = [l[7:] for l in run.stdout.splitlines() if l.startswith("error: ")]
+    sys.exit(errors[0] if errors else "exit %d" % run.returncode)
+try:
+    value = json.loads(run.stdout)["value"]
+    if "refused" in value:
+        sys.exit("the record refused the count: %s" % value.get("message", value["refused"]))
+    (row,) = value["rows"]
+    answered, merged = int(row["answered"]), int(row["merged"])
+except (ValueError, KeyError, TypeError):
+    sys.exit("unreadable answer from Infinitary")
+json.dump({"schema": "kit-relay-day.v1", "zone": zone, "day": day.isoformat(),
+           "cards_answered": answered, "changes_merged": merged},
+          sys.stdout, separators=(",", ":"))
+' "$AXI_BIN" "$STEPS_ZONE" "$AXI_TIMEOUT" "$day" 2>&1) || status=$?
+    [ "$status" -eq 0 ] || refuse 75 "day not read from Infinitary (${out##*$'\n'}); try again later"
+    printf '%s\n' "$out"
+    say_log "day day=${day:-today} exit=0"
     ;;
   hold)
     refuse 64 "hold is folded into note: send the held item as note kit-held-<id>"

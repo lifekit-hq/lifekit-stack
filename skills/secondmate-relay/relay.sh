@@ -11,6 +11,9 @@
 #   relay.sh steps [<YYYY-MM>]           how many of the fleet's steps Infinitary
 #                                        closed in that month (default last month)
 #                                        and the month before; a read, sends nothing
+#   relay.sh day [<YYYY-MM-DD>]          how many cards the owner answered that day
+#                                        (default today) and how many of the fleet's
+#                                        changes merged; a read, sends nothing
 # The request id is derived from the body and the UTC day, so a retry of the same text is a replay, never a second note.
 #
 # ENVELOPE is --origin O --owner W --class C --acceptance A [--thread T]
@@ -29,7 +32,7 @@
 # "Held items".
 set -eu
 CONF=/run/lifekit/kit-relay/ssh_config
-USAGE="usage: relay.sh note <body-file> [--origin O --owner W --class C --acceptance A [--thread T]] | hold <item-file> --origin O --owner W --class C --acceptance A --thread T --fingerprint F | receipts [<cursor>] | steps [<YYYY-MM>]"
+USAGE="usage: relay.sh note <body-file> [--origin O --owner W --class C --acceptance A [--thread T]] | hold <item-file> --origin O --owner W --class C --acceptance A --thread T --fingerprint F | receipts [<cursor>] | steps [<YYYY-MM>] | day [<YYYY-MM-DD>]"
 NO_HOME="relay.sh: notes go to the Infinitary Inbox and take no home word; leave it off"
 
 # Sends $2 as note $1 and prints the host's two lines, then the receipt: the id
@@ -170,6 +173,15 @@ case "${1-}" in
       *) echo "relay.sh: steps takes a month as YYYY-MM, or none for last month" >&2; exit 64 ;;
     esac
     exec ssh -F "$CONF" relay steps ${month:+"$month"} </dev/null
+    ;;
+  day)
+    [ "$#" -le 2 ] || { echo "$USAGE" >&2; exit 64; }
+    day=${2-}
+    case "$day" in
+      '' | [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+      *) echo "relay.sh: day takes a date as YYYY-MM-DD, or none for today" >&2; exit 64 ;;
+    esac
+    exec ssh -F "$CONF" relay day ${day:+"$day"} </dev/null
     ;;
   *)
     echo "$USAGE" >&2
