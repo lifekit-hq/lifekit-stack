@@ -460,7 +460,7 @@ agent's `defaults/agents/<id>/workspace/` (Kit's live `AGENTS.md` is installed f
 matches the path as written, and Kit's agent canary (cases 20 to 22) shows what else happens: a relative path
 such as `skills/kit-cards/card.py` asks the owner, and a `~/.openclaw/...` path is refused outright. So each
 skill and persona writes the full path, such as
-`python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap ...`, never `{baseDir}`,
+`python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py check ...`, never `{baseDir}`,
 `<this skill's dir>` or a bare name. A skill that gains a script adds its grant in the same pull request. `reconcile.py
 apply` converges Kit's allowlist with one `openclaw approvals set --gateway --stdin`: it adds each missing
 grant and removes each row no grant declares that has no `source` (a manual row; the owner's allow-always
@@ -2210,11 +2210,11 @@ Control UI / WebChat session (`agent:kit:main`), which shows as a card with butt
 An answer closes the entry. The contract is the `needs-you` skill
 (`skills/needs-you/SKILL.md`), which kit's `AGENTS.md` section "Needs you" sends
 Kit to before any decision. `ask_user` exists only in primary sessions, never
-in subagent or ACP runs; Kit's Telegram chat has it too (the second prompt of a digest-card Send tap, "The digest card"). So a decision that comes up in an A2A ask or a
+in subagent or ACP runs; Kit's Telegram chat has it too (the Decide turn and the second prompt of a mail Send, "The digest and the Decide turn"). So a decision that comes up in an A2A ask or a
 subagent is recorded, then handed to the main session with `sessions_send`.
 
 The `needs-you-digest` cron runs at 09:00 and 17:00 Europe/Dublin (one row, cron
-`0 9,17 * * *`) and sends what is still open (the ledger) as one short Telegram card ("The digest card"), with the
+`0 9,17 * * *`) and sends what is still open (the ledger) as one short Telegram list with a Decide button ("The digest and the Decide turn"), with the
 reader's mail summary as a line or two: how many
 messages arrived since the last run (16h in the morning, 8h in the afternoon), which
 need the owner, which can wait, and the noise as a count. Mail is ranked by sender
@@ -2349,9 +2349,9 @@ send) writes each such line as one object of its answer to the workflow's input 
 `needs_you.py reply` on standard input, so no mail text reaches a shell or a command line. The script checks the ids and the address, refuses a
 message already proposed (open or closed), and opens `reply-<message id>`: a proposed reply of a few
 lines written from the reader's summary alone, the options `Send` and `Skip`, and a `ref:`
-context that the digest card never prints. The ask names the address the reply goes to. The
-card's Text view prints the proposed words word for word.
-The owner taps Send on the card, answers `<n> A` or gives their own wording; only then does Kit read
+context that the digest never prints. The ask names the address the reply goes to. The
+Decide turn prints the proposed words word for word before its question.
+The owner answers Send in a Decide turn, answers `<n> A` or gives their own wording; only then does Kit read
 the message by id, check the address and thread against it, call `send_gmail_message` in the same
 thread (`skills/needs-you/SKILL.md`, "Mail replies"), close the entry and log it. The send goes
 only after a Send answer to an `ask_user` naming the address ("Mail gate"), so an answer typed in
@@ -2360,30 +2360,45 @@ the `agent-mail-sent` alert pages on every send. A mail that needs a fact the su
 The deploy only runs `reconcile.py --check`: after merge, run `python3 scripts/cron/reconcile.py apply`
 as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts onto the live rows.
 
-**The digest card.** `skills/kit-cards/card.py digest` builds the digest from the ledger
-(`skills/kit-cards/digest.py`), so no model copies a decision's words, and the shape is the
-agent-card shape (`docs/message-format.md`, "Agent cards"): at most 10 lines, one line per open
-decision, its options as buttons with callback values `ny:<entry>:<letter>` (an entry id over 36
-characters or with odd characters is hashed to `h<12 hex>`, so a value stays within 62 bytes). A decision
-the record has not shown, or whose words changed since (`needs-you/shown.json`, "Show each item once"), is in full, at most four; the rest are one line,
-`+ N earlier decisions`, and a `Show all (N)` button opens them (`ny:all`, up to eight lines, `ny:back`).
-A mail reply's line names the sender and subject; its `Text` button (`ny:<entry>:t`) opens the proposed
-words word for word as quote lines, with Send and Skip. The ledger context (`ref:` ids) never reaches
-a card. The 09:00 and 17:00 digests are each their own message; before noon with nothing open the run sends nothing.
-The morning brief carries a `Decisions (N)` button (`ny:open`) that sends the same card on request, as its own
-message (LIS-585, part kit-brief-rich); the digest no longer joins the brief's message. `state/ny-card.json` holds the one newest digest card; a tap on an earlier day's card answers that
-it is old and changes nothing, and a tap on an older message of the same day acts on the decision it names
-and redraws the newest card.
+**The digest and the Decide turn.** `skills/kit-cards/card.py digest` builds the digest from the ledger
+(`skills/kit-cards/digest.py`), so no model copies a decision's words: at most 10 lines, one line per open
+decision, oldest first (at most six, then `+ k more`), a mail reply's line naming the sender and subject, the
+FYI, check, watch and mail lines of the run's facts, and one button `Decide (N)` with the callback value
+`ny:decide` (`docs/message-format.md`, "Needs-you digest and the Decide turn"). Every digest lists every open
+decision: the record no longer keeps a decision (`fresh.py` keeps mail lines and the brief's items only), so
+nothing is parked or counted behind a Show all button. Before noon, when today's brief went out, the run sends nothing (`"send": false`) unless a decision opened after the brief counted its button (`card.py brief` writes the ids its Decide button counted to `state/brief-ny.json`, before the send, so a brief whose send failed still counts); then it is a second morning message with that list. The 17:00 run always sends, "Nothing needs you today." on an empty day. The morning brief carries its own
+`Decide (N)` button, the same `ny:decide`, while the ledger has an open entry. `state/ny-card.json` holds the
+mail lines the newest digest showed, written by `card.py sent --card digest`.
 
-A tap reaches Kit as `callback_data: ny:...` in its Telegram chat; the `needs-you` skill's tap steps run
-`card.py tap`. A tap on any option but a confirmed one closes the entry at once through `needs_you.py close`
-and redraws the card. Mail needs two taps (the owner's choice, LIS-473 `mail_yes = telegram`): `Send` on a
-reply (or `Add` on an appointment) closes nothing and sends nothing; it makes Kit ask a second native
-`ask_user` prompt in the Telegram chat, `Send this reply to <address>? <the words>`, which names every
-address the mail goes to; the mail gate keeps the Send answer for that session within the hour exactly as it
-does for the app ("Mail gate"), then Kit reads the message, checks the address and thread, sends once, closes
-the entry and redraws. The app keeps working as before for a decision answered there. Rolling back to
-the app-only Send is a revert of this change: the digest then reads as before and Kit says a draft waits in the app.
+The tap reaches Kit as `callback_data: ny:decide` in its Telegram chat, a primary session, so it has OpenClaw's
+`ask_user` (a scheduled run never does). The `needs-you` skill's Decide steps: `needs_you.py list` by its
+absolute path, then for each open decision, oldest first, one `ask_user`
+call with the context in the question text (a reply's address and an event's time zone stay out of it, so the mail gate sees them only on the second prompt) (a text sent before the call shows only as a status line that is deleted when the turn ends) and one single-select question (`id` `decision`, 2 to 4 options from the ledger, the recommended one first
+with ` (Recommended)`, no authored Other option, `timeoutSeconds` 900) and, on `answered`, `needs_you.py close`; a picked `Skip` closes the entry and sends nothing, and typed words that
+do not answer the decision close nothing and are handled as a new message.
+No answer or a timeout leaves the decision open for the next digest, and Kit never decides
+it. A Skip press, where an app shows one, reaches an ordinary question as `no_answer` (OpenClaw's `tools/ask-user.md`, "Timeout and no answer"), so it leaves the decision open too; the Telegram question showed only the options and `Other…`. OpenClaw's tool result after no answer reads "proceed with best judgment", so the skill and Kit's
+`AGENTS.md` say it does not apply here. Mail needs two prompts (the owner's choice, LIS-473 `mail_yes = telegram`):
+`Send` on a reply (or `Add` on an appointment) closes nothing and sends nothing; Kit asks a second `ask_user`,
+`Send this reply to <address>? <the words>`, which names every address the mail goes to; the mail gate keeps
+the Send answer for that session within the hour exactly as it does for the app ("Mail gate"), then Kit reads the
+message, checks the address and thread, sends once and closes the entry. A wait lasts up to 900 seconds and is
+lost when the gateway restarts; the decision then stays open and the next digest raises it again. A button
+of a digest sent before this change (`ny:<entry>:<letter>`, `ny:all`, `ny:back`) is answered by the
+`needs-you` skill, and so is the old brief's `ny:open`, with "out of date, tap Decide"; neither changes anything.
+
+*Scratch-gateway proof (Dec 27, OpenClaw 2026.12.14, `claude-cli` runtime, a fake Bot API and a fake model,
+no owner chat, no model turn, 0 owner prompts):* `mcp__openclaw__ask_user` is found through Claude Code's
+tool search; one single-select question went out as one Telegram message with a full-width button per
+option plus OpenClaw's own `Other…`; the sentence before the call arrived after the question as a status line
+that is deleted when the turn ends, so the context goes in the question text; a tap on the first
+button removed the keyboard, edited the message to "Answered: ...", and gave the same turn
+`{"status":"answered","answers":{"answers":{"<id>":["<label>"]}}}`. With no tap and the 30 s floor the
+result was `{"status":"no_answer"}` with the text "proceed with best judgment". The tool needs a snake_case
+question `id`, a header of at most 12 characters (longer is cut) and option labels of at most 64 characters.
+The canary (`scripts/agent-canary/agents/kit/cases.json`) holds the Decide tap's exec: `needs_you.py close`
+by its installed absolute path runs unasked, the relative path is refused. Live proof after merge: the next
+digest's Decide tap asks the first decision with buttons. Undo: revert the pull request and redeploy; the digest then reads as the card did before.
 
 **Appointments.** The reader adds a line `Appointment: <title>, <when> [appt <message id> <start> <end>]`
 (Europe/Dublin, an end the mail lacks is one hour on) for each mail that names a date and clock time, and the
@@ -2440,7 +2455,7 @@ transcript) that it called only the two Gmail read tools, and read that entry's
 `summary` to check both marker lines are present with the mail section between
 them. Then, within 90 minutes,
 run the digest, `cron run <id> --expect-final --json`:
-against an empty ledger and no new mail it sends the one-line "Nothing needs you today." card (at 17:00; the 09:00 run sends nothing when the brief was sent). With one entry in `open.json`, the digest card arrives in Kit's Telegram chat with that entry's buttons and no working notes. Run alone, the digest says the mail read last ran at its
+against an empty ledger and no new mail it sends "Nothing needs you today." (before noon, after a brief that counted every open decision, nothing). With one entry in `open.json`, the digest arrives in Kit's Telegram chat with that entry's line and a Decide (1) button and no working notes. Run alone, the digest says the mail read last ran at its
 time, or has not run yet.
 
 **Mail section rollback:** `openclaw cron rm <reader id>` stops the mail read; the
@@ -2785,10 +2800,9 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
   but his own message (the PC handoff below is the one send he does not spell out); a refused
   call is reported verbatim and not retried.
 - **Digest:** the 09:00 and 17:00 `needs-you-digest` (`scripts/cron/manifest.yaml`) sends the
-  open ledger entries as the digest card ("The digest card"), with the mail lines
-  `needs-you-mail-reader` wrote 45 minutes earlier, when mail arrived; at 17:00 it sends
-  "Nothing needs you today." when nothing is open and no mail needs you, and at 09:00 it
-  sends nothing then (the brief is the one morning message). Run
+  open ledger entries as a list with a Decide button ("The digest and the Decide turn"), with the mail lines
+  `needs-you-mail-reader` wrote 45 minutes earlier, when mail arrived; before noon, after the brief, with nothing open and
+  nothing else for the owner it sends nothing. Run
   `python3 scripts/cron/reconcile.py apply` as `lifekit` to converge the live row; a cron
   turn sends no note.
 - **Morning brief:** the 09:30 `today-brief` row is declared in `scripts/cron/manifest.yaml`
@@ -3312,17 +3326,16 @@ deadline in the message until the owner says it is done or snoozes it; the row's
   `state/deadlines.json`, leaves out ticked and snoozed items and keeps LIS-500's show-once record
   ("Show each item once"): an item an earlier brief showed in full, unchanged and not due within 2 days, goes to
   `held` instead of `do` or `next`. It prints date, do (3), next (3), held, decisions and, when decisions is
-  above 0, the `presentation` with the one `Decisions (N)` button. It records what the message shows when it
+  above 0, the `presentation` with the one `Decide (N)` button (`ny:decide`). It records what the message shows when it
   runs, so a send that fails still counts that brief's items as shown.
 - **Done and snooze.** The owner says `done <item>` or `snooze <item>` in Kit's chat; Kit finds the item in
   `state/brief-do.json` (the Do items of the latest brief, written by `card.py brief`) and edits
   `state/deadlines.json` and `state/brief-ticked.json` with its file tools, no `exec` (`skills/kit-cards/SKILL.md`;
   one line in Kit's `AGENTS.md`). A tick is kept by id and due date for 90 days, a mail by its whole Gmail id;
   `card.py brief` drops old ticks and snoozes already over.
-- **Decisions.** The digest no longer joins the brief's message: the 09:00 digest is its own message, sent only
-  when a decision is open or the Monday line is due, and the brief's `Decisions (N)` button (`ny:open`) sends the
-  same card on request. When the decisions part (Telegram's own questions, LIS-585 part kit-decisions-ask-user)
-  lands, the button becomes `Decide (N)`.
+- **Decisions.** The digest no longer joins the brief's message. The brief's `Decide (N)` button (`ny:decide`)
+  starts the Decide turn ("The digest and the Decide turn"); the 09:00 digest is its own message, sent only
+  when a decision opened after the brief counted its button.
 - **Faults.** A failed source never shows in the message except "mail not checked"; Kit runs `card.py intake`,
   which prints the `file_intake` arguments (project `fleet`, fingerprint `kit-<card>-<source>`), and calls
   `file_intake` with them (the dev-problems rule). The brief and the digest rows carry `file_intake` in their tools.
@@ -3609,12 +3622,12 @@ holds `manage_event` at all ("Calendar writer deny").
   Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
   them and Kit asks again.
 - **A Telegram Send tap:** the gate is keyed by agent and session, and Kit's Telegram chat is a primary
-  session that has `ask_user`, so the second prompt of the digest card ("The digest card") is kept there as
-  in the app. A Send tap on a card button is not an answer to an `ask_user`: nothing sends until the
+  session that has `ask_user`, so the second prompt of a Decide turn ("The digest and the Decide turn") is kept there as
+  in the app. A Send answer in a Decide turn is not the second prompt: nothing sends until the
   second prompt is answered Send. An answer in the app does not cover the Telegram session and the other way
   round (`scripts/tests/test_mail_gate.py`).
 - **The asks it matches:** `needs_you.py reply` writes the address into a reply entry's ask
-  (`Reply to <sender> <address> — ...`), so the main session's `ask_user` names it. An answer the
+  (`Reply to <sender> <address> — ...`). The second prompt (`Send this reply to <address>?`) names that address from the entry; the Decide question leaves it out on purpose, so a Send there does not pass the gate. An answer the
   owner types in chat instead (`1 A`, their own wording) gets one `ask_user` with `Send` and
   `Skip` before the send (`skills/needs-you/SKILL.md`, "Mail replies").
 - **Install:** the deploy. The configure phase runs `scripts/ensure-mail-gate.sh`, which copies
@@ -11599,22 +11612,19 @@ step 1.
 The morning brief and the digest say what changed since their last message (LIS-496, part fresh-list;
 the pattern of ChatGPT Pulse and Claude's daily digests). `skills/needs-you/fresh.py` keeps one record,
 `needs-you/shown.json`, beside the ledger and under the ledger's own lock. Every item has a stable key:
-`deadline:<id>@<due>`, `next:<slug>@<due>`, `mail:<Gmail message id>`, `line:<hash of sender and subject>` and
-`decision:<ledger id>`; each carries its first and last day shown, the count of cards that listed it and a
+`deadline:<id>@<due>`, `next:<slug>@<due>`, `mail:<Gmail message id>`, `line:<hash of sender and subject>`; each carries its first and last day shown and a
 fingerprint of its words. The card scripts read it when they build a card and write it when the send is
-confirmed (`card.py sent`), so a digest card that never went out records nothing. The brief is the exception:
+confirmed (`card.py sent`), so a digest that never went out records nothing. The brief is the exception:
 `card.py brief` records what the message shows when it runs, before the send, since the brief has no saved
 message to confirm.
 
-- An item shows in full once. It shows again when its fingerprint changed (a deadline's words or date, a
-  decision's ask or options; a mail's words never count, since every run rewords them, a new mail has a new
+- An item shows in full once. It shows again when its fingerprint changed (a deadline's words or date; a mail's words never count, since every run rewords them, a new mail has a new
   id), when its date is within 2 days (overdue ones included), or when the owner asks: the brief's
-  Held back section and the digest's `Show all` list what the message held back.
+  Held back section lists what the message held back.
 - An item a sent card no longer carries is done and leaves the record, so the same deadline a month
   later is new. A brief whose Gmail read failed (`mail_checked: false`) forgets no mail.
-- An open decision listed on 3 cards and opened 7 days ago is parked: out of the twice-daily card, counted
-  in one line on the first Monday digest, `N decisions waiting over a week`, behind `Show all`. Nothing
-  closes or decides it; it stays in `open.json` until the owner answers.
+- The digest's open decisions are not in the record: each digest lists them all and its Decide turn asks every one
+  (until Dec 27 a decision listed on 3 cards and 7 days old was parked in a Monday line; that is cut).
 - The digest's mail section is filtered the same way, a need-you line by the words before its colon.
 
 Job scratch was tried first. On 2026.12.14 (Dec 26, a throwaway `kit` cron job, `claude-cli`, no delivery,

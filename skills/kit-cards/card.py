@@ -18,14 +18,12 @@
                                            source, which the run files and leaves
                                            off the message
   card.py digest --json '<facts>' [--hour H]
-                                           the needs-you digest card from the ledger
-                                           (digest.py)
+                                           the needs-you digest message from the ledger
+                                           (digest.py): one line per open decision and
+                                           one Decide button
   card.py sent <chat_id> <message_id> --card digest
-                                           saves the sent digest card's message id
-  card.py tap 'ny:...'                     applies a digest tap and prints the
-                                           editMessage arguments of the redrawn card;
-                                           ny:open sends the digest card on request
-  card.py redraw                           the digest card as it stands now
+                                           saves the sent digest's message id and the
+                                           mail lines it showed
   card.py urgent --json '{"lines":[...]}' [--record]
                                            the urgent check's lines not sent before
                                            (digest.py urgent_lines); --record, once
@@ -229,12 +227,12 @@ def finish(text: str, rows: list[list[dict]], ledger_words: bool = False) -> dic
     return {"content": text, **({"presentation": presentation} if presentation else {})}
 
 
+def brief_ny_path() -> Path:
+    return state_dir() / "brief-ny.json"
+
+
 def ny_state() -> dict | None:
     return read_json(digest.ny_path(CORE), None)
-
-
-def render(state: dict) -> dict:
-    return digest.render(CORE, state)
 
 
 def do_row(it: dict) -> dict:
@@ -323,7 +321,10 @@ def cmd_brief(args) -> int:
     # find an item's id (a mail's Gmail id is on no Do line).
     write_json(state_dir() / "brief-do.json", {"date": today, "items": shown_do})
     d = dt.date.fromisoformat(today)
-    parked = digest.plan(CORE, today)["parked"]
+    open_ids = [r["id"] for r in digest.ledger(CORE)]
+    # Written with the facts, before the send: the 09:00 digest reads which decisions
+    # this brief's Decide button counted.
+    write_json(brief_ny_path(), {"date": today, "ny_ids": open_ids})
     out = {
         "date": f"{d.strftime('%a')} {d.day} {d.strftime('%b')}",
         "do": shown_do,
@@ -336,7 +337,7 @@ def cmd_brief(args) -> int:
             }
             for e in saved["earlier"]
         ],
-        "decisions": len(digest.live(CORE, {"parked": parked})),
+        "decisions": len(open_ids),
     }
     if out["decisions"]:
         out["presentation"] = {
@@ -344,7 +345,7 @@ def cmd_brief(args) -> int:
                 {
                     "type": "buttons",
                     "buttons": [
-                        button(f"Decisions ({out['decisions']})", "ny:open"),
+                        button(f"Decide ({out['decisions']})", digest.DECIDE_VALUE),
                     ],
                 }
             ]
@@ -353,123 +354,10 @@ def cmd_brief(args) -> int:
     return 0
 
 
-def ny_edit(ny: dict, answer: str, **extra) -> dict:
-    """The redrawn message of a digest tap."""
-    return cardshape.edit_call(ny, digest.render(CORE, ny), answer, **extra)
-
-
-def cmd_ny_open(today: str) -> int:
-    """The owner's tap on the brief's Decisions button: the digest card with
-    every open decision in full, to be sent as its own message."""
-    d = dt.date.fromisoformat(today)
-    plan = digest.plan(CORE, today)
-    entries = digest.live(CORE, plan)
-    if not entries:
-        print(json.dumps({"unchanged": True, "answer": "No decisions are waiting."}))
-        return 0
-    ny = {
-        "date": today,
-        "host": "digest",
-        "chat_id": None,
-        "message_id": None,
-        "facts": {"date": f"{d.strftime('%a')} {d.day} {d.strftime('%b')}"},
-        "fresh_mail": {"shown": [], "present": None},
-        **plan,
-        "new_ids": [str(e["id"]) for e in entries][: digest.MAX_NEW],
-        "view": "main",
-    }
-    write_json(digest.ny_path(CORE), ny)
-    print(json.dumps({"send": True, **render(ny)}, ensure_ascii=False))
-    return 0
-
-
-def cmd_ny_tap(parts: list[str], today: str) -> int:
-    if parts[1] == "open" and len(parts) == 2:
-        return cmd_ny_open(today)
-    ny = ny_state()
-    if not ny or not ny.get("message_id"):
-        print("no sent digest card is saved", file=sys.stderr)
-        return 1
-    if ny.get("date") != today:
-        print(
-            json.dumps({"stale": True, "answer": "That card is from an earlier day."})
-        )
-        return 0
-    answer, extra = "", {}
-    if parts[1] == "all" and len(parts) == 2:
-        ny["view"] = "all"
-    elif parts[1] == "back" and len(parts) == 2:
-        ny["view"] = "main"
-    elif len(parts) == 3 and len(parts[2]) == 1:
-        cid, pick = parts[1], parts[2]
-        entry = next(
-            (e for e in digest.ledger(CORE) if callback_id(str(e["id"])) == cid), None
-        )
-        opts = digest.options(entry) if entry else []
-        if not entry:
-            answer, ny["view"] = "That decision is already closed.", "main"
-        elif pick == "t":
-            ny["view"] = f"text:{cid}"
-        elif not ("A" <= pick <= "Z") or ord(pick) - 65 >= len(opts):
-            print(f"no option {pick} on that decision", file=sys.stderr)
-            return 1
-        else:
-            chosen = opts[ord(pick) - 65]
-            kind = digest.confirm_kind(entry, chosen)
-            if kind:
-                # Nothing closes and nothing sends yet: the owner's Send answers a
-                # second prompt that names the address (the mail gate's rule).
-                try:
-                    ask = digest.confirm_prompt(entry, kind)
-                except ValueError as err:
-                    print(str(err), file=sys.stderr)
-                    return 1
-                print(
-                    json.dumps(
-                        {"ask": ask, "entry": entry["id"], "chosen": chosen},
-                        ensure_ascii=False,
-                    )
-                )
-                return 0
-            failed = digest.close_entry(CORE, str(entry["id"]), chosen)
-            if failed:
-                print(failed, file=sys.stderr)
-                return 1
-            answer, ny["view"] = f"{chosen}: {digest.title(entry, CORE)}", "main"
-            # A skipped mail reply or calendar add has nothing to carry out; any other
-            # answer goes back to whoever asked (the needs-you skill).
-            skipped = chosen.strip().lower() == "skip"
-            if not (skipped and str(entry["id"]).startswith(tuple(digest.CONFIRMS))):
-                extra = {"act": {"id": entry["id"], "answer": chosen}}
-    else:
-        print(f"unknown digest tap: {':'.join(parts)[:40]}", file=sys.stderr)
-        return 1
-    write_json(digest.ny_path(CORE), ny)
-    try:
-        out = ny_edit(ny, answer, **extra)
-    except SystemExit:
-        # The entry is closed already: the answer and its act still go out, so a
-        # card that cannot be redrawn never loses the owner's decision.
-        out = {"redrawn": False, "answer": answer, **extra}
-    print(json.dumps(out, ensure_ascii=False))
-    return 0
-
-
-def cmd_redraw(args) -> int:
-    ny = ny_state()
-    if not ny or not ny.get("message_id"):
-        print("no sent digest card is saved", file=sys.stderr)
-        return 1
-    ny["view"] = "main"
-    write_json(digest.ny_path(CORE), ny)
-    print(json.dumps(ny_edit(ny, ""), ensure_ascii=False))
-    return 0
-
-
 def cmd_sent(args) -> int:
     ny = ny_state()
     if not ny:
-        print("no digest card built", file=sys.stderr)
+        print("no digest built", file=sys.stderr)
         return 1
     ny["chat_id"], ny["message_id"] = args.chat_id, args.message_id
     write_json(digest.ny_path(CORE), ny)
@@ -491,23 +379,28 @@ def cmd_digest(args) -> int:
     facts = json.loads(args.json)
     today = today_str(args.today)
     facts, mail = digest.fresh_mail(CORE, facts, today)
-    ny = {
-        "date": today,
-        "host": "digest",
-        "chat_id": None,
-        "message_id": None,
-        "facts": facts,
-        "fresh_mail": mail,
-        **digest.plan(CORE, today),
-        "view": "main",
-    }
     hour = dublin_hour() if args.hour is None else args.hour
-    # Nothing to decide in the morning: no message (the brief has no button then).
-    if hour < 12 and not digest.live(CORE, ny) and not ny["monday_line"]:
+    brief = read_json(brief_ny_path(), None)
+    counted = (
+        set(brief.get("ny_ids") or [])
+        if brief and brief.get("date") == today
+        else set()
+    )
+    # The 09:00 run is a second morning message only when a decision opened after the
+    # brief counted its Decide button; the 17:00 run always sends.
+    if (
+        hour < 12
+        and brief
+        and brief.get("date") == today
+        and all(r["id"] in counted for r in digest.ledger(CORE))
+    ):
         print(json.dumps({"send": False}))
         return 0
-    card = digest.render(CORE, ny)
-    write_json(digest.ny_path(CORE), ny)
+    card = digest.message(CORE, facts)
+    write_json(
+        digest.ny_path(CORE),
+        {"date": today, "chat_id": None, "message_id": None, "fresh_mail": mail},
+    )
     print(json.dumps({"send": True, **card}, ensure_ascii=False))
     return 0
 
@@ -525,15 +418,6 @@ def cmd_urgent(args) -> int:
         json.dumps({"send": bool(kept), "content": "\n".join(kept)}, ensure_ascii=False)
     )
     return 0
-
-
-def cmd_tap(args) -> int:
-    value = args.value.strip().removeprefix("callback_data:").strip()
-    parts = value.split(":")
-    if parts[0] == "ny" and len(parts) >= 2:
-        return cmd_ny_tap(parts, today_str(args.today))
-    print("not a digest tap", file=sys.stderr)
-    return 1
 
 
 def cmd_fault(args) -> int:
@@ -583,9 +467,6 @@ def main(argv=None) -> int:
     s.add_argument("chat_id")
     s.add_argument("message_id")
     s.add_argument("--card", choices=["digest"], required=True)
-    t = sub.add_parser("tap")
-    t.add_argument("value")
-    t.add_argument("--today")
     f = sub.add_parser("fault")
     f.add_argument("--card", choices=["brief", "digest"], default="brief")
     f.add_argument("source")
@@ -599,7 +480,6 @@ def main(argv=None) -> int:
     u.add_argument("--json", required=True)
     u.add_argument("--today")
     u.add_argument("--record", action="store_true")
-    sub.add_parser("redraw")
     i = sub.add_parser("intake")
     i.add_argument("--card", choices=["brief", "digest"], default="brief")
     i.add_argument("--label", default="Today brief")
@@ -611,13 +491,11 @@ def main(argv=None) -> int:
     return {
         "brief": cmd_brief,
         "sent": cmd_sent,
-        "tap": cmd_tap,
         "fault": cmd_fault,
         "intake": cmd_intake,
         "check": cmd_check,
         "digest": cmd_digest,
         "urgent": cmd_urgent,
-        "redraw": cmd_redraw,
     }[args.cmd](args)
 
 

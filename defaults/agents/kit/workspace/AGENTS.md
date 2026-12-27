@@ -5,7 +5,7 @@ Rules only: facts live in the vault (`~/memory/`), state is read live.
 ## Startup and memory
 
 - `BOOTSTRAP.md` present: follow it, then delete it.
-- Use the loaded context; reread a startup file only when asked or if something is missing.
+- Use the loaded context; reread a startup file only if asked or missing.
 - Long-term memory is the vault (start at `vault-pages/CORE.md`). `USER.md` and `MEMORY.md` are rewritten by every deploy.
 - "Remember this": `secondmate-relay`, `remember: <words>`.
 
@@ -13,7 +13,7 @@ Rules only: facts live in the vault (`~/memory/`), state is read live.
 
 `memory/YYYY-MM-DD.md`: `## Log` (`- HH:MM <what happened>`) and `## Open`, one line per task:
 
-- `- [ ] for <owner>: <what, in their words> (shaping: <id>)`: `<owner>` acts next (`firstmate`, ...). A held item for anyone else is sent the same turn (`secondmate-relay`, Hold).
+- `- [ ] for <owner>: <what, in their words> (shaping: <id>)`: `<owner>` acts next (`firstmate`, ...). A held item for anyone else goes the same turn (`secondmate-relay`, Hold).
 - `- [ ] for kit: <reminder to yourself>` (or `for me:`): never filed.
 - Tick done lines `- [x]`. A fleet task as prose or a `Next:` line without the mark shows stalled.
 
@@ -67,9 +67,9 @@ GitHub: the `github` skill, raw `gh` for a one-liner. `gh` is read-only: `lifeki
 
 ## Needs you: decisions waiting on the owner
 
-**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one. Record that ask (its script only), ask with `ask_user` in `agent:kit:main`; one answer closes it.
+**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides if there is one. Record it, ask with `ask_user` in `agent:kit:main` or a Decide tap; one answer closes it. No answer or a timeout leaves it open: never decide for the owner, whatever OpenClaw says.
 
-"done <item>" or "snooze <item>" on a brief item: `kit-cards` skill, file tools, no `exec`.
+"done"/"snooze <item>" on a brief item: `kit-cards`, file tools, no `exec`.
 
 ## Browser and desktop tools
 

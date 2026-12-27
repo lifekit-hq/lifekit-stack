@@ -11,19 +11,17 @@ agent workspace). Every item has one stable key:
     next:<slug>@<due>     a deadline in the brief's next-7-days list
     mail:<message id>     a mail that needs an action
     line:<hash>           a need-you line of the digest's mail section
-    decision:<ledger id>  an open decision of the needs-you ledger
 
 Rules (LIS-496, part fresh-list): an item is shown in full once; again only when
 its fingerprint changed, its date is within FRESH_DAYS, or the owner asks (the
-cards' Earlier and Show all views list everything). An item a run no longer sees
-leaves the record: it is done. An open decision listed on PARK_ASKS cards that
-is also PARK_DAYS old is parked: out of the twice-daily card, counted in one
-Monday line, never closed or decided here.
+brief's Earlier view lists everything). An item a run no longer sees leaves the
+record: it is done. The digest's open decisions are not recorded: every digest
+lists all of them and its Decide turn asks each one.
 
 Why a script and not OpenClaw's job scratch: scratch_get and scratch_set work on
 a managed claude-cli turn (proved on 2026.12.14, docs/runbook.md "Show each item
 once"), but scratch is private to one job, and the brief and the digest show the
-same decisions in one message; the card scripts also run no tool call.
+same open ledger; the card scripts also run no tool call.
 
 The record is written only here, under the ledger's own exclusive lock
 (needs_you.Locked), replaced whole by a temp file and a rename.
@@ -43,8 +41,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs_you import Locked, ledger_dir  # noqa: E402
 
 FRESH_DAYS = 2
-PARK_ASKS = 3
-PARK_DAYS = 7
 FILE = "shown.json"
 
 
@@ -65,12 +61,7 @@ def load(directory: Path | None = None) -> dict:
     except (FileNotFoundError, json.JSONDecodeError):
         data = {}
     items = data.get("items") if isinstance(data, dict) else None
-    return {
-        "items": items if isinstance(items, dict) else {},
-        "monday": str((data or {}).get("monday") or "")
-        if isinstance(data, dict)
-        else "",
-    }
+    return {"items": items if isinstance(items, dict) else {}}
 
 
 def _write(directory: Path, rec: dict) -> None:
@@ -124,60 +115,28 @@ def first_seen(key: str, directory: Path | None = None) -> str:
 def commit(
     today: str,
     shown: list[dict] | None = None,
-    listed: list[str] | None = None,
     present: list[str] | None = None,
     prune: tuple[str, ...] = (),
-    monday: bool = False,
     directory: Path | None = None,
 ) -> None:
-    """Record a sent card. `shown` rows were printed in full; `listed` keys
-    were on the card in any form (each counts one ask); a key with a `prune`
-    prefix that is not in `present` is done and leaves the record."""
+    """Record a sent card. `shown` rows were printed in full; a key with a
+    `prune` prefix that is not in `present` is done and leaves the record."""
     directory = directory or ledger_dir()
     with Locked(directory):
         rec = load(directory)
         items = rec["items"]
         for row in shown or []:
-            it = items.setdefault(row["key"], {"first": today, "asks": 0})
+            it = items.setdefault(row["key"], {"first": today})
             it.update(fp=row["fp"], last=today)
             if row.get("due"):
                 it["due"] = row["due"]
             else:
                 it.pop("due", None)
-        for key in listed or []:
-            it = items.setdefault(key, {"first": today, "asks": 0})
-            it["asks"] = int(it.get("asks") or 0) + 1
-            it["last"] = today
         if present is not None:
             keep = set(present)
             for key in [k for k in items if k.startswith(prune) and k not in keep]:
                 del items[key]
-        if monday:
-            rec["monday"] = today
         _write(directory, rec)
-
-
-def parked(rows: list[dict], today: str, directory: Path | None = None) -> list[str]:
-    """Ids of open ledger rows asked on PARK_ASKS cards and opened PARK_DAYS ago."""
-    rec = load(directory)
-    cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=PARK_DAYS)).isoformat()
-    out = []
-    for r in rows:
-        it = rec["items"].get(f"decision:{r['id']}") or {}
-        if (
-            int(it.get("asks") or 0) >= PARK_ASKS
-            and str(r.get("opened") or "9") <= cutoff
-        ):
-            out.append(str(r["id"]))
-    return out
-
-
-def monday_due(today: str, directory: Path | None = None) -> bool:
-    """The Monday line goes once, on the first card of a Monday."""
-    return (
-        dt.date.fromisoformat(today).weekday() == 0
-        and load(directory)["monday"] != today
-    )
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -32,10 +32,10 @@ def card(ws, *args):
     )
 
 
-def test_a_tap_with_a_retired_prefix_exits_non_zero_with_one_line(ws):
-    for prefix in ("sun", "chk", "jrn", "ai"):
+def test_the_tap_command_is_gone_so_a_retired_prefix_changes_nothing(ws):
+    for prefix in ("sun", "chk", "jrn", "ai", "ny", "brief"):
         r = card(ws, "tap", f"callback_data: {prefix}:main:abcd")
-        assert r.returncode == 1 and r.stderr.strip().count("\n") == 0, prefix
+        assert r.returncode != 0 and not r.stdout, prefix
 
 
 # Intent: the weekly messages are rich Markdown with their lists folded in
