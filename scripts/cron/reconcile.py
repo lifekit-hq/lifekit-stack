@@ -37,6 +37,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from block_edit import cut_block, wanted_tools
 from changed_rows import changed_rows
 from prompt_rules import prompt_findings
 from scratch import Unreadable, pick_json, read_scratch, scratch_drift
@@ -307,11 +308,7 @@ def block_message(msg: str, spec: dict | list, ctx: dict) -> tuple[str | None, s
     block = text(spec["text"], ctx)
     # An older block this one replaces is cut out first, so a row never keeps
     # both the old and the new rules for one message.
-    old = spec.get("supersedes")
-    if old and old["start"] in msg and old["end"] in msg:
-        a = msg.index(old["start"])
-        b = msg.index(old["end"], a) + len(old["end"])
-        msg = (msg[:a].rstrip("\n") + "\n\n" + msg[b:].lstrip("\n")).rstrip("\n")
+    msg = cut_block(msg, spec.get("supersedes"))
     has_start, has_end = start in msg, end in msg
     if has_start != has_end:
         return None, f"only one of the {start} / {end} markers is in the prompt"
@@ -445,10 +442,9 @@ def compare(
                 missing = [t for t in turn["tools_include"] if t not in allow]
                 if missing:
                     bad("tools", f"tools lack {missing!r}")
-            if "tools_exclude" in turn and isinstance(allow, list):
-                listed = [t for t in turn["tools_exclude"] if t in allow]
-                if listed:
-                    bad("tools", f"tools list {listed!r}, want them out")
+            listed = [t for t in turn.get("tools_exclude") or [] if t in (allow or [])]
+            if listed:
+                bad("tools", f"tools list {listed!r}, want them out")
             if (
                 "light_context" in turn
                 and bool(payload.get("lightContext")) != turn["light_context"]
@@ -662,16 +658,7 @@ def edit_flags(job: dict, groups: set[str], ctx: dict) -> list[str]:
             allow = (ctx["live"][job["name"]].get("payload") or {}).get(
                 "toolsAllow"
             ) or []
-            drop = turn.get("tools_exclude") or []
-            f += [
-                "--tools",
-                ",".join(
-                    t
-                    for t in allow
-                    + [t for t in turn.get("tools_include") or [] if t not in allow]
-                    if t not in drop
-                ),
-            ]
+            f += ["--tools", ",".join(wanted_tools(allow, turn))]
     if "light_context" in groups:
         f += ["--light-context" if turn["light_context"] else "--no-light-context"]
     if "timeout" in groups:
