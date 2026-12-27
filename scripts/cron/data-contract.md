@@ -109,7 +109,7 @@ Reads mail through two Gmail read tools; its summary stays in the row's run hist
 
 | Store | Path | Format |
 | --- | --- | --- |
-| kit-needs-you | `kit/workspace/needs-you/shown.json` | json |
+| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl,shown.json}` | json, jsonl |
 | vault | `/srv/memory/domains/profile.md` | md |
 | openclaw-runtime | `/srv/openclaw/config/state` | sqlite |
 | openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
@@ -118,7 +118,7 @@ Reads mail through two Gmail read tools; its summary stays in the row's run hist
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| kit-needs-you | `kit/workspace/needs-you/shown.json` | json | skills/needs-you/fresh.py |
+| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl,shown.json}` | json, jsonl | skills/needs-you/fresh.py |
 
 ## needs-you-digest
 
