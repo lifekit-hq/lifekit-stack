@@ -6,7 +6,9 @@ with grants must join the plugin's list in the same change. LIS-579: each exec
 step the rule lists for a refused line is one the agent's grants cover. LIS-594:
 for Kit, a cat, head or tail of its workspace, the vault or /app/docs is listed
 as an exec step, which its read-only grants must run, since its read tool
-refuses a vault path.
+refuses a vault path. LIS-596: OpenClaw runs no ~ unasked, so a step listed
+for a ~/memory path (the 27 Dec goal check-in's grep) writes it in full, and
+Kit's grants must run it.
 """
 
 from __future__ import annotations
@@ -82,7 +84,7 @@ def listed_steps(line: str, agent: str) -> list[dict]:
 
 
 def kit_scheduled_lines() -> list:
-    """Chained lines Kit sent in scheduled runs: the 27 Dec today-brief and
+    """Lines Kit sent in scheduled runs: the 27 Dec today-brief and
     sunday-review, and the vault reads, each under its dated comment."""
     sunday = json.loads(
         (REPO / "scripts/tests/fixtures/kit-sunday-review-2026-12-27.json").read_text()
