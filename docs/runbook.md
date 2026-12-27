@@ -3687,7 +3687,8 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   command runs in the session's default directory, not the `cd`'s, which matters only for a script that
   reads files relative to its working directory (Kit's `card.py` finds its files from its own path). Kit's
   read tool is confined to its workspace (`fs.workspaceOnly`), so a read step for a file outside it is
-  refused, as the `cat` was. A single command OpenClaw still denies is filed by the intake door, and
+  refused, as the `cat` was. The rule reads no grants, so it lists a vault read as a read step too, though
+  Kit's read-only grants run that `cat`, `head` or `tail` as one exec call of its absolute path. A single command OpenClaw still denies is filed by the intake door, and
   OpenClaw's fix list is kept out of the run's message ("Exec denials in scheduled runs").
 - **Install and verify:** the deploy's configure phase runs `scripts/ensure-exec-single.sh` and, after the
   platform patch, `--check` (`enabled and loaded`). The gateway log has one line per exec call of these
