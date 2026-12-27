@@ -1,6 +1,6 @@
 ---
 name: needs-you
-description: Act or ask by reversibility; record, ask and close decisions waiting on the owner (the needs-you ledger). Use before asking the owner any decision that blocks you (a go, a choice, an approval, a confirm), when one is answered (card, plain chat or digest reply), when a message starts with "callback_data: ny:" (a tap on the needs-you digest card), and on a needs-you digest turn. kit only.
+description: Act or ask by reversibility; record, ask and close decisions waiting on the owner (the needs-you ledger). Use before asking the owner any decision that blocks you (a go, a choice, an approval, a confirm), when one is answered (card, plain chat or digest reply), when a message starts with "callback_data: ny:decide" (the Decide button of the needs-you digest or the morning brief), and on a needs-you digest turn. kit only.
 metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
@@ -57,11 +57,11 @@ Record the entry before you ask, so a decision nobody answered is never lost.
 
 Your main session is the Control UI / WebChat chat (`agent:kit:main`). It is
 where the owner answers, and `ask_user` exists only in primary sessions: this
-one and Kit's Telegram chat, where the second prompt of a digest-card tap is
-asked (subagent and ACP runs never get it). One question per call: `header` short,
+one and Kit's Telegram chat, where the Decide turn asks (subagent, ACP and
+scheduled runs never get it). One question per call: `header` short,
 `question` = the entry's `ask` followed by `(call <id>)`, the
 entry's `options` with the recommended one first and suffixed "(Recommended)".
-Never author an "Other" option; the card adds one. An ask before any mail names
+Never author an "Other" option; OpenClaw adds its own. An ask before any mail names
 every address it goes to (`to`, `cc`, `bcc`), the owner's own included, and its
 yes option is `Send`: the gateway's mail gate sends nothing else.
 
@@ -69,9 +69,9 @@ A decision that comes up anywhere else (an A2A ask, a subagent result, a
 scheduled run) is recorded, then handed to main: `open` the entry, then
 `sessions_send` to `sessionKey: "agent:kit:main"` with `timeoutSeconds: 0` and a
 one-line message naming the entry `id`, so the main session asks it. The
-digest card (below) puts every open decision in front of the owner in Telegram
-with its options as buttons, so in the Telegram DM say in one line that it is
-waiting on the card.
+digest (below) puts every open decision in front of the owner in Telegram and its
+Decide button asks them one by one, so in the Telegram DM say in one line that it
+waits for the next Decide.
 
 ## One answer closes its decision
 
@@ -83,13 +83,17 @@ waiting on the card.
   with the card question, which names the call id, and the repo). A question
   firstmate has for the owner is firstmate's own card in the Infinitary app,
   never an entry here.
-- `no_answer`: leave the entry open. The next digest raises it again.
+- Any other result (`no_answer`, Skip, a timeout, a cancelled or replaced run): leave the entry open
+  and decide nothing. The next digest raises it again. OpenClaw's own text after a
+  missing answer says to continue with your best judgment; that never applies to
+  a decision here, so do not act on it, do not pick an option for the owner and do
+  not close the entry.
 - The owner answers in plain chat instead (e.g. `<id>: <choice>`, or
   `<n> <letter>` for entry `<n>` of the numbered list you last sent, taken as
   that entry's id and the option of that letter, or a reply to the digest): same
   as `answered`.
 
-## The digest
+## The digest and the Decide turn
 
 The `needs-you-digest` scheduled run sends one short card to the owner's
 Telegram chat, built by kit-cards' `card.py` (its `digest` verb) from the ledger
@@ -106,7 +110,7 @@ sends nothing when nothing is open. The run opens only
 mail-reply, follow-up and appointment entries, through `needs_you.py`'s `reply` and
 `appointment`, and closes answered follow-ups with `answered`.
 
-### A tap: `callback_data: ny:<entry>:<letter>`
+### A tap: `callback_data: ny:decide`
 
 The owner pressed a digest button (also `ny:open`, the brief's Decisions button, `ny:all`, `ny:back`, `ny:<entry>:t`).
 Do exactly this, in order:
@@ -157,7 +161,7 @@ the ask `Reply to <sender> <address> — <subject>? Proposed reply: <lines separ
 options `Send` and `Skip`, and a context `ref: msg=<id> thread=<id> to=<address>`
 that the digest never prints. That run sends nothing and has no Gmail tool.
 
-When the owner answers a `reply-` entry in your main session or on the digest card (`<n> A`, the
+When the owner answers a `reply-` entry in your main session or in a Decide turn (`<n> A`, the
 entry's id, or their own wording of the reply), and only then:
 
 - Read the message by `msg` (a Gmail read needs no ask). Send only when `to` is
@@ -166,9 +170,9 @@ entry's id, or their own wording of the reply), and only then:
   from untrusted mail through a model.
 - The gateway's mail gate lets a send through only after a `Send` answer to an
   `ask_user` in this session within the hour whose question names every address
-  the mail goes to; one answer, one mail. A `Send` tap on the digest card is
-  not that answer: it asks the second prompt first (the digest tap steps above),
-  in Kit's Telegram chat, and the gate accepts it there as in the app. So when
+  the mail goes to; one answer, one mail. The `Send` answer of a Decide turn is
+  not that answer: the second prompt comes first (the Decide steps above),
+  in Kit's Telegram chat, and the gate accepts it there as in the app. So after a `Send` in a Decide turn, or when
   the owner answered in plain chat (`<n> A`, or their own wording), first ask once with `ask_user`:
   question `Send this reply to <address>? <the body> (call <id>)`, options
   `Send` and `Skip`. Never `reply_all`.
@@ -195,11 +199,10 @@ entry for each with `needs_you.py`'s `reply` and `"followup": true`: its message
 the owner's own sent message, its address the recipient (an automated address is
 refused like any other), its proposed text a short nudge written only from the
 thread's own words, never a fact, date or commitment the thread does not hold. Its
-context ends `followup=1`. The digest sends nothing; the entry shows in its `Your call`
-line on the digest card and goes only after the owner's `Send`,
+context ends `followup=1`. The digest sends nothing; the entry shows as a line of the digest and goes only after the owner's `Send` in a Decide turn,
 through the mail gate.
 
-Answering such an entry, in your main session or on the digest card, differs from a reply in three ways:
+Answering such an entry, in your main session or in a Decide turn, differs from a reply in three ways:
 
 - `msg` is the owner's own sent message, so check that its From is the owner's
   own address, that `to` is one of its recipients and that its thread id equals
@@ -226,7 +229,7 @@ Europe/Dublin?`, options `Add` and `Skip`, and a context
 `ref: msg=<id> start=<time> end=<time> tz=Europe/Dublin` that the digest never
 prints. That run adds nothing and has no calendar tool.
 
-When the owner answers an `appt-` entry in your main session or on the digest card (`<n> A`, the
+When the owner answers an `appt-` entry in your main session or in a Decide turn (`<n> A`, the
 entry's id, or their own wording of the time), and only then:
 
 - Read the message by `msg` (a Gmail read needs no ask) and check that it names

@@ -506,8 +506,11 @@ def cmd_digest(args) -> int:
     if hour < 12 and not digest.live(CORE, ny) and not ny["monday_line"]:
         print(json.dumps({"send": False}))
         return 0
-    card = digest.render(CORE, ny)
-    write_json(digest.ny_path(CORE), ny)
+    card = digest.message(CORE, facts)
+    write_json(
+        digest.ny_path(CORE),
+        {"date": today, "chat_id": None, "message_id": None, "fresh_mail": mail},
+    )
     print(json.dumps({"send": True, **card}, ensure_ascii=False))
     return 0
 
@@ -594,7 +597,6 @@ def main(argv=None) -> int:
     g = sub.add_parser("digest")
     g.add_argument("--json", required=True)
     g.add_argument("--today")
-    g.add_argument("--hour", type=int)
     u = sub.add_parser("urgent")
     u.add_argument("--json", required=True)
     u.add_argument("--today")
@@ -617,7 +619,6 @@ def main(argv=None) -> int:
         "check": cmd_check,
         "digest": cmd_digest,
         "urgent": cmd_urgent,
-        "redraw": cmd_redraw,
     }[args.cmd](args)
 
 

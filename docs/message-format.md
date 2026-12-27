@@ -277,12 +277,35 @@ Claude CLI turn as one record per text segment, with the turn's run id), nothing
 gateway's own delivery record in place of the turn's final, and one copy of an answer that two sessions hold
 (the main session's record and its Telegram mirror), filed under the later session.
 
+## Needs-you digest and the Decide turn
+
+The digest (the `needs-you-digest` cron, 09:00 and 17:00 Europe/Dublin, so 10:00 and 18:00 Berlin) is a short
+list the owner reads at a glance, not a card Kit redraws: at most 10 lines, a date and `Needs you (N)` line, one
+line per open decision (a mail reply names the sender and subject only), at most six, then `+ k more`, the
+digest's own FYI, check, watch and mail lines, and one inline button `Decide (N)` with the callback value
+`ny:decide` (62 bytes at most, like every callback). `skills/kit-cards/card.py digest` builds it from the
+ledger, so no model copies a decision's words. With no decision open it sends only what else needs the owner and
+nothing at all when there is none.
+
+The tap is an ordinary Kit chat turn (`callback_data: ny:decide`), so it can use OpenClaw's own question
+tool, which a scheduled run never has. For each open decision, oldest first, Kit says the context in a plain
+message, then calls `ask_user` once: one single-select question, 2 to 4 options from the ledger with the
+recommended one first and ` (Recommended)`, no authored Other option (Telegram adds its own `Other…` button),
+`timeoutSeconds` 900. On Telegram that is one message with a full-width button per option. Kit records the
+answer through `needs_you.py close`. A mail reply's `Send` and an appointment's `Add` still close nothing: Kit
+asks the mail gate's second prompt, which names the address or the event. On no answer, Skip or a new message
+from the owner the decision stays open for the next digest and Kit never decides it; OpenClaw's own text after a
+missing answer says to continue with best judgment, and Kit's `AGENTS.md` and the `needs-you` skill override
+it. The wait lasts up to 15 minutes and is lost if the gateway restarts, so the decision is simply asked again
+at the next digest. A button of a digest sent before this change (`ny:<entry>:<letter>`, `ny:all`, `ny:back`)
+answers that it is out of date and changes nothing.
+
 ## Not a notification: in-app decisions
 
 This page governs messages pushed to the owner's Telegram. Kit's decision prompts
 (`ask_user` cards) are conversation instead: they are
 committed into kit's own Control UI chat, or its Telegram chat for the mail second prompt, and the app renders
-them. The twice-daily needs-you digest is an agent card (above). None of them passes through
+them. The twice-daily needs-you digest is a plain list with one Decide button (above). None of them passes through
 the relay, and the envelope does not apply to them. The digest's failure alert is the
 OpenClaw cron alert, sent through kit's Telegram bot like the career weekly alert
 (`docs/runbook.md`, "Kit's needs-you decisions and the daily digest").
