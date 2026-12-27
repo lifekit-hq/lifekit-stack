@@ -174,7 +174,7 @@ def test_the_brief_leaves_the_items_it_printed_for_the_owners_done_and_snooze(ws
     assert saved["items"][2]["id"] == MAIL
 
 
-def test_open_decisions_come_with_the_one_decisions_button(ws):
+def test_open_decisions_come_with_the_one_decide_button(ws):
     (ws / "needs-you").mkdir()
     (ws / "needs-you/open.json").write_text(
         json.dumps(
@@ -202,8 +202,8 @@ def test_open_decisions_come_with_the_one_decisions_button(ws):
                 "type": "buttons",
                 "buttons": [
                     {
-                        "label": "Decisions (2)",
-                        "action": {"type": "callback", "value": "ny:open"},
+                        "label": "Decide (2)",
+                        "action": {"type": "callback", "value": "ny:decide"},
                     }
                 ],
             }

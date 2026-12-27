@@ -7,8 +7,8 @@ button `Decide (N)` with the callback value `ny:decide`. The tap starts Kit's ch
 turn, which asks each decision with ask_user (skills/needs-you/SKILL.md); nothing
 here redraws a message or answers a tap.
 
-State (state/ny-card.json): the card a tap redraws, the digest's own message. The
-brief's Decisions button (`ny:open`) asks for that message when the owner wants it.
+State (state/ny-card.json): the mail lines the sent message showed, recorded by
+`card.py sent --card digest` so the next message leaves them out.
 """
 
 from __future__ import annotations
@@ -98,37 +98,6 @@ def message(core, facts: dict) -> dict:
             lines.append(core.short(x, 90))
     rows = [[core.button(f"Decide ({len(entries)})", DECIDE_VALUE)]] if entries else []
     return core.finish("\n".join(lines), rows, ledger_words=True)
-
-
-def render(core, state: dict) -> dict:
-    """The card for the saved view."""
-    facts = state.get("facts") or {}
-    view = state.get("view", "main")
-    back_main = "ny:back"
-    if view == "all":
-        return all_view(core, facts, back_main)
-    if view.startswith("text:"):
-        cid = view[5:]
-        for n, e in enumerate(ledger(core), 1):
-            if core.callback_id(str(e["id"])) == cid:
-                return text_view(core, facts, e, n, back_main)
-    return main_view(core, facts, state.get("new_ids") or [], None, state)
-
-
-def plan(core, today: str) -> dict:
-    """What the next card shows of the ledger and the record: the decisions
-    printed in full (new, or changed since a card showed them; at most MAX_NEW,
-    oldest first), those parked, and whether the Monday line is due."""
-    fresh = core.fresh()
-    rows = ledger(core)
-    parked = fresh.parked(rows, today, ny_dir(core))
-    open_rows = [decision_row(core, e) for e in rows if str(e["id"]) not in parked]
-    shown, _ = fresh.select(open_rows, today, ny_dir(core))
-    return {
-        "new_ids": [r["key"].split(":", 1)[1] for r in shown][:MAX_NEW],
-        "parked": parked,
-        "monday_line": bool(parked) and fresh.monday_due(today, ny_dir(core)),
-    }
 
 
 MAIL_HEAD = re.compile(r"^(Mail:|No new mail)")

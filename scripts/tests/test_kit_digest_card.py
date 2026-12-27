@@ -113,12 +113,6 @@ def digest(ws, facts=FACTS, today=TODAY, hour=17):
     return json.loads(res.stdout)
 
 
-def tap(ws, value):
-    res = card(ws, "tap", value, "--today", TODAY)
-    assert res.returncode == 0, res.stderr
-    return json.loads(res.stdout)
-
-
 def rows(out):
     return [
         [(b["label"], b["action"]["value"]) for b in blk["buttons"]]
@@ -185,7 +179,6 @@ def test_the_evening_digest_on_an_empty_day_still_says_nothing_needs_you(ws):
 def test_the_morning_digest_after_a_brief_sends_nothing_on_an_empty_day(ws):
     write_ledger(ws, [])
     build_brief(ws)
-    card(ws, "sent", "422", "9001")
     out = digest(ws, facts={"date": "Sat 26 Dec", "mail": [], "checks": []}, hour=9)
     assert out == {"send": False}
 
@@ -196,7 +189,6 @@ def test_the_morning_digest_after_a_brief_that_counted_every_open_decision_sends
     ws,
 ):
     build_brief(ws)
-    card(ws, "sent", "422", "9001")
     out = digest(
         ws,
         facts={"date": "Sat 26 Dec", "mail": ["Mail: 3 new"], "fyi": "FYI: x"},
@@ -207,7 +199,6 @@ def test_the_morning_digest_after_a_brief_that_counted_every_open_decision_sends
 
 def test_the_morning_digest_is_sent_when_a_decision_opened_after_the_brief(ws):
     build_brief(ws)
-    card(ws, "sent", "422", "9001")
     ledger = json.loads((ws / "needs-you/open.json").read_text())
     ledger.append(
         {
@@ -251,42 +242,61 @@ def test_a_big_ledger_never_runs_past_ten_lines(ws):
     assert rows(out) == [[("Decide (15)", "ny:decide")]]
 
 
-# Intent: the morning brief is a rich message whose one Decisions (N) button opens
-# the digest's option buttons as built (LIS-585, part kit-brief-rich); the 09:00
-# digest no longer joins the brief, since the brief has no saved message to edit.
+def test_words_in_the_ledger_never_stop_the_digest(ws):
+    # A decision that says "unavailable" is the owner's own data, not a fault line.
+    rows_ = json.loads((ws / "needs-you/open.json").read_text())
+    rows_[2]["ask"] = "Service unavailable on the gym site: renew by phone?"
+    write_ledger(ws, rows_)
+    assert "Service unavailable" in lines(digest(ws))[3]
 
 
-def test_the_decisions_button_sends_the_digest_card_with_every_decision_in_full(ws):
-    out = tap(ws, "ny:open")
-    assert out["send"] is True and "messageId" not in out
-    assert lines(out)[0] == "Sat 26 Dec · Needs you (7)"
-    assert ("1 Send", f"ny:{ANNA}:A") in [b for r in rows(out) for b in r]
-    assert len(lines(out)) <= cardshape.MAX_LINES
+def test_a_fault_phrase_in_a_fact_is_dropped_from_the_message(ws):
+    out = digest(ws, facts={**FACTS, "fyi": "Watch list unavailable: exec denied"})
+    assert "unavailable" not in out["content"]
 
 
-def test_a_tap_on_the_sent_decisions_card_redraws_it_in_place(ws):
-    tap(ws, "ny:open")
-    assert card(ws, "sent", "422", "9100", "--card", "digest").returncode == 0
-    after = tap(ws, "ny:vault-pr-go:B")
-    assert after["messageId"] == "9100" and "Go on the lease" not in after["content"]
-
-
-def test_the_decisions_button_with_nothing_open_answers_and_sends_nothing(ws):
+def test_an_empty_ledger_with_mail_that_needs_you_has_no_all_clear_line(ws):
     write_ledger(ws, [])
-    assert tap(ws, "ny:open") == {
-        "unchanged": True,
-        "answer": "No decisions are waiting.",
-    }
+    out = digest(
+        ws, facts={"date": "Sat 26 Dec", "mail": ["Mail: 4 new — 1 need you, 3 noise"]}
+    )
+    assert lines(out) == ["Sat 26 Dec", "Mail: 4 new — 1 need you, 3 noise"]
+    assert "presentation" not in out
 
 
-def test_before_noon_with_nothing_open_the_digest_sends_nothing(ws):
+def test_the_intake_filing_names_the_digest_not_the_brief(ws):
+    res = card(ws, "intake", "--card", "digest", "mail read", "reader reply unreadable")
+    assert json.loads(res.stdout)["title"] == "Needs-you digest: mail read failed"
+    assert json.loads(res.stdout)["fingerprint"] == "kit-needs-you-digest-mail-read"
+
+
+# --- The brief's own button ------------------------------------------------------
+
+
+def build_brief(ws):
+    res = card(
+        ws,
+        "brief",
+        "--today",
+        TODAY,
+        "--json",
+        json.dumps({"mail": [], "mail_checked": True}),
+    )
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
+
+
+def test_the_brief_starts_the_same_decide_turn_with_its_own_button(ws):
+    flat = [b for r in rows(build_brief(ws)) for b in r]
+    assert ("Decide (7)", "ny:decide") in flat
+
+
+def test_the_brief_has_no_decide_button_when_nothing_is_open(ws):
     write_ledger(ws, [])
-    assert digest(ws, hour=9) == {"send": False}
+    assert "presentation" not in build_brief(ws)
 
 
-def test_the_morning_digest_with_decisions_open_is_its_own_message(ws):
-    out = digest(ws, hour=9)
-    assert out["send"] is True and "joined" not in out
+# --- The Decide turn's rules, as Kit reads them ----------------------------------
 
 
 def squash(path):
@@ -311,30 +321,13 @@ def test_the_decide_turn_asks_one_single_select_question_per_decision_with_ask_u
         assert part in skill, part
 
 
-def test_a_skip_on_an_a2a_or_vault_entry_is_still_carried_back(ws):
-    sent_digest(ws)
-    out = tap(ws, "ny:vault-pr-go:B")
-    assert out["act"] == {"id": "vault-pr-go", "answer": "Wait"}
-
-
-def test_an_empty_ledger_with_mail_that_needs_you_has_no_all_clear_line(ws):
-    write_ledger(ws, [])
-    out = digest(
-        ws, facts={"date": "Sat 26 Dec", "mail": ["Mail: 4 new — 1 need you, 3 noise"]}
+def test_no_answer_or_off_topic_words_leave_the_decision_open_and_never_decide_it():
+    skill = squash("skills/needs-you/SKILL.md")
+    assert (
+        "`no_answer`, a timeout, or a cancelled run: leave this entry open, run no `close`"
+        in skill
     )
-    assert lines(out) == ["Sat 26 Dec", "Mail: 4 new — 1 need you, 3 noise"]
-
-
-def test_the_intake_filing_names_the_digest_not_the_brief(ws):
-    res = card(ws, "intake", "--card", "digest", "mail read", "reader reply unreadable")
-    assert json.loads(res.stdout)["title"] == "Needs-you digest: mail read failed"
-    assert json.loads(res.stdout)["fingerprint"] == "kit-needs-you-digest-mail-read"
-
-
-def test_the_needs_you_skill_tells_kit_what_to_do_with_an_undrawable_card():
-    # card.py tap prints {"redrawn": false, answer, act} when the card cannot be
-    # redrawn; the skill must not read it as an edit with no target.
-    skill = " ".join((REPO / "skills/needs-you/SKILL.md").read_text().split())
+    assert "Free text that does not answer this decision" in skill
     assert (
         "Never choose for the owner, whatever OpenClaw's text after a missing answer says"
         in skill

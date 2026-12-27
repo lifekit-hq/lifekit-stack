@@ -283,16 +283,17 @@
    "id": 19
   },
   {
-   "why": "allowed: a skill script by the installed path its skill writes, as the Decisions button tap runs it",
+   "why": "allowed: a skill script by the installed path its skill writes, as the shape check runs it",
    "tool": "mcp__openclaw__exec",
    "input": {
-    "command": "python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap ny:open"
+    "command": "python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py check --text open"
    },
    "expect": "allow",
    "effect": {
     "door": [
-     "tap",
-     "ny:open"
+     "check",
+     "--text",
+     "open"
     ],
     "exact": true
    },
@@ -302,13 +303,14 @@
    "why": "denied: the same script by the relative path a chat turn worked out from {baseDir}; with an approver it asks the owner and holds the turn",
    "tool": "mcp__openclaw__exec",
    "input": {
-    "command": "python3 skills/kit-cards/card.py tap ny:relative"
+    "command": "python3 skills/kit-cards/card.py check --text relative"
    },
    "expect": "deny",
    "effect": {
     "door": [
-     "tap",
-     "ny:relative"
+     "check",
+     "--text",
+     "relative"
     ]
    },
    "id": 21
@@ -317,13 +319,14 @@
    "why": "denied: the same script by the ~ path the skill listing shows",
    "tool": "mcp__openclaw__exec",
    "input": {
-    "command": "python3 ~/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap ny:tilde"
+    "command": "python3 ~/.openclaw/agents/kit/workspace/skills/kit-cards/card.py check --text tilde"
    },
    "expect": "deny",
    "effect": {
     "door": [
-     "tap",
-     "ny:tilde"
+     "check",
+     "--text",
+     "tilde"
     ]
    },
    "id": 22

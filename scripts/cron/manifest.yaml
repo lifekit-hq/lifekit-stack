@@ -288,9 +288,9 @@ jobs:
     display_name: Needs-you digest
     description: >-
       Twice-daily digest (09:00 and 17:00) of the decisions still open in
-      kit's needs-you ledger, sent as one short Telegram card with a button per
-      option (skills/kit-cards/card.py digest). The 09:00 run sends nothing when
-      no decision is open. Reads the summary of the new mail written by needs-you-mail-reader
+      kit's needs-you ledger, sent as one short Telegram list with one Decide
+      button, ny:decide (skills/kit-cards/card.py digest); the tap starts a
+      chat turn that asks each decision with ask_user. Reads the summary of the new mail written by needs-you-mail-reader
       (08:15 and 16:15), run as a turn of kit's main session. Declared by scripts/cron/manifest.yaml
       (source: lifekit-stack).
     schedule: {cron: "0 9,17 * * *", tz: Europe/Dublin}
@@ -454,7 +454,7 @@ jobs:
   # The owner's prompt: the repo owns the gym step, the Google calendar and mail
   # rule (the brief's only live source), the light context and three marked
   # blocks: the rich message (docs/runbook.md, "Kit's morning message") with the message
-  # tool it sends with (its Decisions button needs a presentation), the watch list of standing intents (docs/runbook.md, "The watch list:
+  # tool it sends with (its Decide button needs a presentation), the watch list of standing intents (docs/runbook.md, "The watch list:
   # standing intents in scheduled runs") with the exec tool it needs, and the
   # lens hook with memory_get, whose words are the vault lens page's Today brief
   # section (docs/runbook.md, "Kit's lens routines"). The blocks go in first

@@ -182,8 +182,8 @@ checked for delivery by `scripts/kit-notify.sh`. The envelope does not apply to 
 
 A card is a Kit message with inline buttons in place of free text. It is not a notification: it does not go
 through the relay, and the envelope does not apply. One card is left: the needs-you digest
-(`docs/runbook.md`, "The digest card"), whose buttons are `ny:<entry>:<letter>`, `ny:<entry>:t`, `ny:all`,
-`ny:back` and `ny:open`. The 09:30 morning brief, the Sunday review, the goal check-in and the evening journal
+(`docs/runbook.md`, "The digest and the Decide turn"), which is a short list with one `Decide (N)` button
+(`ny:decide`, below, "Needs-you digest and the Decide turn"). The 09:30 morning brief, the Sunday review, the goal check-in and the evening journal
 prompt are not cards: each is one Markdown message ("Rich messages" below; `docs/runbook.md`, "Kit's morning
 message"). The Monday AI brief is the same kind of message (`docs/runbook.md`, "Weekly AI brief"): a head line,
 then one section per topic, each topic a `<details><summary>` section while Kit's bot account has rich messages
@@ -207,12 +207,9 @@ check both import:
   with no target (rule `message_target`).
 - A cron run that sends with the message tool to its own target has delivered, so OpenClaw skips the
   fallback announce.
-- The sent digest card's message id is saved in Kit's workspace (`state/ny-card.json`), so a tap redraws the
-  same message: `editMessage` has no copy of the old keyboard, so every edit carries the whole
-  `presentation`.
 
-`skills/kit-cards/card.py` builds the digest card, checks any message's shape, writes the morning brief's
-filtered facts and redraws the digest card on a tap. The unrouted check files each Kit session of a day that
+`skills/kit-cards/card.py` builds the digest message, checks any message's shape and writes the morning brief's
+filtered facts. The unrouted check files each Kit session of a day that
 sent a message over 10 lines or opening with working notes to the Infinitary Inbox (one item per session and
 day, no chat words in it).
 
@@ -233,8 +230,8 @@ or "rest day" in bold; the Floor line; Do (at most 3: today's and overdue deadli
 action; an overdue deadline stays until the owner says it is done or snoozes it); Next 7 days (at most 3);
 Calendar (real events; a clash noted); Watch (only on a match); "mail not checked" only when Gmail failed.
 Day plan, Workout (gym days) and Held back (items an earlier brief showed in full, unchanged, not due within
-2 days) are `<details><summary>` sections. The one button is `Decisions (N)`, callback `ny:open`, shown only
-when decisions are open: a tap sends the digest card with its option buttons as its own message. The owner
+2 days) are `<details><summary>` sections. The one button is `Decide (N)`, callback `ny:decide`, shown only
+when decisions are open: a tap starts the Decide turn. The owner
 says `done <item>` or `snooze <item>` in Kit's chat and Kit edits `state/deadlines.json` and
 `state/brief-ticked.json` with its file tools (`skills/kit-cards/SKILL.md`). `card.py brief` is the one call
 that filters the facts. There are no done or snooze buttons and no redraw.

@@ -153,7 +153,9 @@ def test_each_command_a_skill_or_persona_teaches_runs_unasked():
             checked.append((agent, source, cmd))
             if not (ROWS[agent].get("exec_grants") and granted(cmd, agent)):
                 asking.append((agent, source, cmd))
-    assert any(c.startswith(f"python3 {CARD} tap ") for _, _, c in checked)  # not stale
+    assert any(
+        c.startswith(f"python3 {CARD} check ") for _, _, c in checked
+    )  # not stale
     assert KIT_PERSONA in {source for _, source, _ in checked}
     for agent in ("finance", "career"):
         assert any(

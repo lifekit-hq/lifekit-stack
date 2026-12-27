@@ -67,9 +67,9 @@ GitHub: the `github` skill, raw `gh` for a one-liner. `gh` is read-only: `lifeki
 
 ## Needs you: decisions waiting on the owner
 
-**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one. Record that ask (its script only), ask with `ask_user` in `agent:kit:main` or a Decide tap (`ny:decide`); one answer closes it. No answer or a timeout leaves it open, whatever OpenClaw says of best judgment: never decide for the owner.
+**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides if there is one. Record it, ask with `ask_user` in `agent:kit:main` or a Decide tap; one answer closes it. No answer or a timeout leaves it open: never decide for the owner, whatever OpenClaw says.
 
-"done <item>" or "snooze <item>" on a brief item: `kit-cards` skill, file tools, no `exec`.
+"done"/"snooze <item>" on a brief item: `kit-cards`, file tools, no `exec`.
 
 ## Browser and desktop tools
 

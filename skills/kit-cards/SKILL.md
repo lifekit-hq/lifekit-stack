@@ -1,6 +1,6 @@
 ---
 name: kit-cards
-description: Keep the morning brief's deadlines and done or snooze answers, and check any Kit message's shape. Use when the owner says "done <item>" or "snooze <item>" about a brief item, in the today brief run (its facts come from card.py brief), and before sending any message to the owner. kit only.
+description: Keep the morning brief's deadlines and done or snooze answers, and check any Kit message's shape. Use when the owner says "done <item>" or "snooze <item>" about a brief item, in the today brief run (its facts come from card.py brief), and before sending any message to the owner. A tap `callback_data: ny:` (the Decide button) belongs to the `needs-you` skill. kit only.
 metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
@@ -28,12 +28,10 @@ Do it with your own file tools, no `exec`, and reply in one short line:
 4. Keep the file's other keys and entries as they are: it is `{"ticked": {...}, "snoozed": {...}}`.
    The brief verb drops ticks older than 90 days and snoozes already over.
 
-## Decisions button: `callback_data: ny:open`
+## Decide button: `callback_data: ny:decide`
 
-The owner pressed the brief's Decisions button. The `needs-you` skill's "A tap"
-steps apply: run `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap '<the whole callback_data value>'`; its line holds the
-digest card to send as a message (`"send": true`), or `"unchanged": true` with an
-`answer` to reply.
+The owner pressed the brief's or the digest's Decide button. The `needs-you` skill's
+"The digest and the Decide turn" applies; nothing here handles it.
 
 ## Shape check
 
