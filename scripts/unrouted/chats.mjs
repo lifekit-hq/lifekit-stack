@@ -7,7 +7,10 @@
 //
 // Prints one JSON line per user or assistant text message created in
 // [SINCE_MS, UNTIL_MS): {agent, session_key, channel, chat_type, ts, role,
-// owner, text}; `owner` is the gateway's senderIsOwner mark (null when absent).
+// owner, run_id, imported, stop, text}; `owner` is the gateway's senderIsOwner
+// mark (null when absent). A Claude CLI turn is stored as one record per text
+// segment: `imported` marks those, `run_id` is the turn's (null when absent)
+// and `stop` the model's stop reason ("error" for a turn that failed).
 // Every per-agent SQLite store is opened read-only; nothing is written and the
 // text never leaves the host (the caller keeps it in memory).
 import { DatabaseSync } from "node:sqlite";
@@ -74,6 +77,9 @@ for (const agent of existsSync(root) ? readdirSync(root).sort() : []) {
           ts: event.timestamp ?? null,
           role: m.role,
           owner: m.__openclaw?.senderIsOwner ?? null,
+          run_id: m.__openclaw?.runId ?? null,
+          imported: Boolean(m.__openclaw?.importedFrom),
+          stop: m.stopReason ?? null,
           text,
         })}\n`,
       );
