@@ -85,12 +85,39 @@ else if (req.op === "plugin") {
     props: Object.keys(tool.parameters.properties), result: res,
     service: services[0].id, scheduled,
   };
+} else if (req.op === "replay") {
+  // A run's exec results, as the gateway's MCP handler hands them to
+  // after_tool_call: a thrown denial is `error` (its message) with `result`
+  // the Error; a command that ran is `result` with its output as text.
+  const plugin = (await import(process.env.INDEX)).default;
+  const hooks = {};
+  plugin.register({
+    registrationMode: "full",
+    registerTool() {},
+    registerService() {},
+    on: (name, fn) => { hooks[name] = fn; },
+    logger: { info() {}, warn() {} },
+  });
+  const ctx = { agentId: req.agent, sessionKey: req.session, toolName: "exec" };
+  for (const c of req.calls) {
+    Date.now = () => Date.parse(c.at);
+    const event = { toolName: "exec", params: { command: c.command } };
+    if (c.error) Object.assign(event, { error: c.error, result: new Error(c.error) });
+    else event.result = { content: [{ type: "text", text: c.output }] };
+    hooks.after_tool_call(event, ctx);
+  }
+  out = { sent: [] };
+  for (const m of req.messages || []) {
+    const res = hooks.message_sending({ content: m.content, to: "123456789" }, { channelId: "telegram", sessionKey: m.session });
+    out.sent.push(res === undefined ? null : res);
+  }
+  if (req.wait_ms) await new Promise((r) => setTimeout(r, req.wait_ms));
 }
 process.stdout.write(JSON.stringify(out));
 """
 
 
-def step(relay, op, ssh_mode="", timeout_ms=20_000, **req):
+def step(relay, op, ssh_mode="", timeout_ms=20_000, quiet_ms=20_000, **req):
     tmp_path = Path(relay.env["HOME"])
     env = {
         **os.environ,
@@ -99,6 +126,7 @@ def step(relay, op, ssh_mode="", timeout_ms=20_000, **req):
         "INDEX": (PLUGIN / "index.js").as_uri(),
         "INTAKE_DOOR_SPOOL": str(tmp_path / "spool"),
         "INTAKE_DOOR_TIMEOUT_MS": str(timeout_ms),
+        "INTAKE_DOOR_DENIAL_QUIET_MS": str(quiet_ms),
         "SSH_TEST_MODE": ssh_mode,
     }
     r = subprocess.run(
@@ -415,6 +443,107 @@ def test_the_spool_cli_prints_the_count(relay):
     assert set(doc) == {"schema", "pending", "oldest_epoch"}
 
 
+# --- exec denials in scheduled runs ----------------------------------------------
+# Intent: the fault of Kit's sunday-review of 27 Dec. It was denied six exec
+# calls, its message to the owner passed on OpenClaw's fix list (add python3,
+# node and cat to the exec allowlist, or set tools.exec.mode="full"), and the run
+# filed nothing. In a scheduled run the gateway files the denials through this
+# door itself, and the run's message keeps only the routine's own lines.
+
+SUNDAY = json.loads(
+    (REPO / "scripts/tests/fixtures/kit-sunday-review-2026-12-27.json").read_text()
+)
+SUNDAY_MESSAGE = "\n".join(SUNDAY["delivered"])
+# The owner's own chat with Kit, never a scheduled run.
+CHAT = "agent:kit:telegram:direct:123456789"
+
+
+def replay(relay, messages=(), **kw):
+    return step(
+        relay,
+        "replay",
+        agent=SUNDAY["agent"],
+        session=SUNDAY["session_key"],
+        calls=SUNDAY["calls"],
+        messages=list(messages),
+        **kw,
+    )
+
+
+def denied_commands(event):
+    body = event["text"].split("body:\n", 1)[1]
+    return [ln.split(" ", 2)[2] for ln in body.splitlines() if ln.startswith("- 2026-")]
+
+
+@needs_node
+def test_the_27_dec_sunday_review_files_once_and_delivers_no_exec_policy(relay):
+    got = replay(
+        relay,
+        messages=[
+            {"session": SUNDAY["session_key"], "content": SUNDAY_MESSAGE},
+            {"session": CHAT, "content": SUNDAY_MESSAGE},
+        ],
+    )
+    scheduled, chat = got["sent"]
+    assert scheduled == {
+        "content": "\n".join(
+            [
+                "**Sunday review (27 Dec): partial. The card was not sent.**",
+                "- **Body:** `life-state week` found 0 check-ins since 20 Dec, so there is no energy, sleep or mood number.",
+            ]
+        )
+    }
+    # The same words in the owner's chat go out as written.
+    assert chat is None
+
+    # One Inbox event for the run, filed when its message went out.
+    (event,) = relay.events()
+    assert event["source"] == "openclaw"
+    assert event["request_id"].endswith("-2026-12-27")
+    text = event["text"]
+    assert "project: lifekit-stack" in text
+    assert (
+        "title: Scheduled run of kit (cron job 3f9d2b14) was denied exec:"
+        " gym.py, wger.py, meal.js, deadlines.json and 2 more"
+    ) in text
+    assert "  class: dev" in text
+    assert "  fingerprint: exec-denied.kit.3f9d2b14" in text
+    # The six OpenClaw denied; neither exec-single's refusal of the chain nor
+    # life-state week, which ran.
+    assert denied_commands(event) == [
+        "python3 skills/workout-log/gym.py week",
+        "python3 skills/workout-log/wger.py meals --from 2026-12-20 --to 2026-12-26",
+        "node scripts/meal.js --list",
+        "cat state/deadlines.json",
+        "python3 scripts/standing-intents-ending.py",
+        "python3 skills/lens-replies/lens.py week",
+    ]
+    assert (
+        "OpenClaw: exec denied: Automation runs cannot wait for interactive exec approval."
+        " Effective host exec policy: security=allowlist ask=on-miss askFallback=deny"
+    ) in text
+
+
+@needs_node
+def test_a_denied_runs_message_with_only_the_routines_lines_goes_out_as_written(relay):
+    routine = "\n".join([SUNDAY["delivered"][0], SUNDAY["delivered"][2]])
+    got = replay(
+        relay, messages=[{"session": SUNDAY["session_key"], "content": routine}]
+    )
+    assert got["sent"] == [None]
+    assert len(relay.events()) == 1
+
+
+@needs_node
+def test_a_scheduled_run_that_sends_no_message_still_files_its_denials(relay):
+    # A run can end with no message, as two ledger-pulse runs that held the same
+    # fix list did. Its denials are filed once the quiet time has passed.
+    replay(relay, quiet_ms=100, wait_ms=1000)
+    (event,) = relay.events()
+    assert "  fingerprint: exec-denied.kit.3f9d2b14" in event["text"]
+    assert len(denied_commands(event)) == 6
+
+
 # --- platform patch, manifest, install --------------------------------------------
 
 
@@ -432,6 +561,7 @@ def test_the_manifest_declares_the_tool():
     assert set(pkg["files"]) == {
         "index.js",
         "door.js",
+        "exec-denial.js",
         "spool.mjs",
         "openclaw.plugin.json",
     }
@@ -512,6 +642,7 @@ def test_ensure_installs_the_plugin_and_gives_every_agent_with_a_door_the_tool(
     for f in (
         "index.js",
         "door.js",
+        "exec-denial.js",
         "spool.mjs",
         "openclaw.plugin.json",
         "package.json",

@@ -9,11 +9,25 @@
 // owner's work. A service retries the spool every ten minutes in the gateway;
 // spool.mjs runs the same retry, and `spool.mjs count` prints what is still pending.
 // The logic lives in door.js.
+//
+// The door also files, for the agent, an exec call OpenClaw denies in a cron
+// run, and keeps OpenClaw's fix list out of that run's message (exec-denial.js;
+// docs/runbook.md, "Exec denials in scheduled runs"). Its hooks only observe a
+// tool result and rewrite one run's message; a fault in them leaves the message
+// as the agent wrote it, never stops a call or a delivery.
 
 import { count, file, retry } from "./door.js";
+import { cleanMessage, denialOf, intakeItem, isScheduledSession, label } from "./exec-denial.js";
 
 export const TOOL = "file_intake";
 const RETRY_MS = 10 * 60_000;
+// A run's denials come seconds apart (six within two seconds on 27 Dec), so one
+// item is filed this long after the last, or when the run's message goes out,
+// whichever is first. Each filing is one relay note, and the relay takes 30 an
+// hour (kit-relay, MAX_NOTES_PER_HOUR), so a run files once.
+const QUIET_MS = Number.parseInt(process.env.INTAKE_DOOR_DENIAL_QUIET_MS || "", 10) || 20_000;
+// A run is forgotten this long after its last denial; no cron run lasts longer.
+const KEEP_MS = 3 * 60 * 60_000;
 
 const PARAMETERS = {
   type: "object",
@@ -73,6 +87,8 @@ function register(api) {
     { name: TOOL },
   );
 
+  if (typeof api.on === "function") registerExecDenials(api);
+
   if (api.registrationMode && api.registrationMode !== "full") return;
   if (typeof api.registerService !== "function") return;
   const once = async () => {
@@ -103,9 +119,77 @@ function register(api) {
   });
 }
 
+function registerExecDenials(api) {
+  const log = (msg) => api.logger?.info?.(`intake-door: ${msg}`);
+  const warn = (msg) => api.logger?.warn?.(`intake-door: ${msg}`);
+  // Session key -> {sessionKey, agentId, denials, filed, timer, last}. Kept in
+  // memory only: a gateway restart within a run's quiet time loses its filing.
+  const runs = new Map();
+
+  const fileRun = (run) => {
+    if (run.filed) return;
+    run.filed = true;
+    clearTimeout(run.timer);
+    file(intakeItem(run), run.agentId).then(
+      (receipt) => log(`filed ${run.denials.length} exec denial(s) of ${run.sessionKey} as ${receipt.id || receipt.state}`),
+      (err) => warn(`could not file the exec denials of ${run.sessionKey}: ${String(err?.message || err).slice(0, 200)}`),
+    );
+  };
+
+  const forget = (now) => {
+    for (const [key, run] of runs) if (now - run.last > KEEP_MS) runs.delete(key);
+  };
+
+  api.on("after_tool_call", (event, ctx) => {
+    try {
+      const sessionKey = ctx?.sessionKey;
+      if (!isScheduledSession(sessionKey)) return;
+      const denial = denialOf(event);
+      if (!denial) return;
+      const now = Date.now();
+      forget(now);
+      let run = runs.get(sessionKey);
+      if (!run) {
+        run = { sessionKey, agentId: ctx?.agentId ?? "", denials: [], filed: false, timer: null, last: now };
+        runs.set(sessionKey, run);
+      }
+      const command = String(event?.params?.command ?? "");
+      run.denials.push({ command, label: label(command), denial, at: now });
+      run.last = now;
+      log(`exec denied in scheduled run ${sessionKey}: ${label(command)}`);
+      if (run.filed) return;
+      clearTimeout(run.timer);
+      run.timer = setTimeout(() => fileRun(run), QUIET_MS);
+      run.timer.unref?.();
+    } catch (err) {
+      warn(`could not read an exec result: ${String(err)}`);
+    }
+  });
+
+  api.on("message_sending", (event, ctx) => {
+    try {
+      const run = runs.get(ctx?.sessionKey);
+      if (!run) return undefined;
+      fileRun(run);
+      const content = cleanMessage(event?.content);
+      if (content === null) return undefined;
+      log(
+        content
+          ? `kept OpenClaw's exec policy out of the message of ${run.sessionKey}`
+          : `held back the message of ${run.sessionKey}: every line carried OpenClaw's exec policy`,
+      );
+      return { content };
+    } catch (err) {
+      warn(`could not check a scheduled run's message: ${String(err)}`);
+      return undefined;
+    }
+  });
+}
+
 export default {
   id: "intake-door",
   name: "Intake door",
-  description: "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off",
+  description:
+    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list out of that run's message",
   register,
 };
