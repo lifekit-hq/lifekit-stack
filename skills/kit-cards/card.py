@@ -10,11 +10,9 @@ One script owns every card's shape (cardshape.py) and the morning brief's state:
                                            (content + presentation); saves the
                                            items for the taps; exit 2 names why
                                            the card cannot be built
-  card.py build sunday|checkin|journal --json '<facts>'
-                                           the same for the other cards (cardkinds.py)
   card.py sent <chat_id> <message_id> [--kind K]
                                            saves the sent card's message id
-  card.py tap '<callback_data>'            applies a brief:*, sun:*, chk:* or jrn:* tap
+  card.py tap '<callback_data>'            applies a brief:* tap
                                            and prints the editMessage arguments of the
                                            redrawn card
   card.py fault '<source>' '<error line>' [--label L]
@@ -58,7 +56,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import cardkinds  # noqa: E402
 import cardshape  # noqa: E402
 import digest  # noqa: E402
 
@@ -350,11 +347,15 @@ def earlier_card(items: dict, earlier: list) -> dict:
 def finish(text: str, rows: list[list[dict]], ledger_words: bool = False) -> dict:
     """ledger_words: the lines are the owner's own decisions and mail words, which
     may say "unavailable"; only the card's fault-line rule is waived for them."""
-    try:
-        return cardkinds.finish(text, rows, ledger_words)
-    except cardkinds.Refused as e:
-        print(f"card refused: {e}", file=sys.stderr)
-        raise SystemExit(2) from None
+    presentation = (
+        {"blocks": [{"type": "buttons", "buttons": r} for r in rows]} if rows else None
+    )
+    check = cardshape.message_faults if ledger_words else cardshape.card_faults
+    faults = check(text) + cardshape.presentation_faults(presentation)
+    if faults:
+        print(f"card refused: {'; '.join(faults)}", file=sys.stderr)
+        raise SystemExit(2)
+    return {"content": text, **({"presentation": presentation} if presentation else {})}
 
 
 def ny_state() -> dict | None:
@@ -435,14 +436,6 @@ def mod_dir() -> Path:
 
 def cmd_build(args) -> int:
     items = json.loads(args.json)
-    if args.kind != "brief":
-        try:
-            card = cardkinds.build(args.kind, items, state_dir(), write_json)
-        except cardkinds.Refused as e:
-            print(f"card refused: {e}", file=sys.stderr)
-            return 2
-        print(json.dumps(card, ensure_ascii=False))
-        return 0
     today = today_str(args.today)
     items, saved = keep_fresh(items, today)
     state = {
@@ -483,17 +476,12 @@ def cmd_sent(args) -> int:
         digest.mark_seen(CORE, ny)
         print("saved")
         return 0
-    path = (
-        card_path()
-        if args.kind == "brief"
-        else cardkinds.state_path(state_dir(), args.kind)
-    )
-    state = read_json(path, None)
+    state = read_json(card_path(), None)
     if not state:
         print("no card built", file=sys.stderr)
         return 1
     state["chat_id"], state["message_id"] = args.chat_id, args.message_id
-    write_json(path, state)
+    write_json(card_path(), state)
     if args.kind == "brief":
         # A mail the run did not read (Gmail failed) is not a mail seen done.
         prune = ("deadline:", "next:") + (
@@ -731,16 +719,6 @@ def cmd_tap(args) -> int:
     parts = value.split(":")
     if parts[0] == "ny" and len(parts) >= 2:
         return cmd_ny_tap(parts, today_str(args.today))
-    if parts[0] in cardkinds.PREFIXES and len(parts) >= 3:
-        try:
-            out = cardkinds.tap(
-                cardkinds.PREFIXES[parts[0]], parts, state_dir(), read_json, write_json
-            )
-        except (ValueError, cardkinds.Refused) as e:
-            print(e, file=sys.stderr)
-            return 1
-        print(json.dumps(out, ensure_ascii=False))
-        return 0
     state = read_json(card_path(), None)
     if parts[0] != "brief" or len(parts) < 2:
         print("not a brief tap", file=sys.stderr)
@@ -843,14 +821,14 @@ def main(argv=None) -> int:
     d = sub.add_parser("deadlines")
     d.add_argument("--today")
     b = sub.add_parser("build")
-    b.add_argument("kind", choices=["brief", *cardkinds.KINDS])
+    b.add_argument("kind", choices=["brief"])
     b.add_argument("--json", required=True)
     b.add_argument("--today")
     s = sub.add_parser("sent")
     s.add_argument("chat_id")
     s.add_argument("message_id")
     s.add_argument("--card", choices=["brief", "digest"], default="brief")
-    s.add_argument("--kind", default="brief", choices=["brief", *cardkinds.KINDS])
+    s.add_argument("--kind", default="brief", choices=["brief"])
     t = sub.add_parser("tap")
     t.add_argument("value")
     t.add_argument("--today")

@@ -303,7 +303,8 @@
             "source": "exec",
             "provider": "sops",
             "id": "kit-bot-token"
-          }
+          },
+          "richMessages": true
         },
         "career": {
           "botToken": null

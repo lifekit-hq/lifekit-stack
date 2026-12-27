@@ -3236,19 +3236,16 @@ What a page edit cannot change, because the repo holds it:
   `relay.sh steps <YYYY-MM>` reads another month for a replay.
 - **When a message is sent.** The lens never makes the today brief send on its own: a brief that
   would reply `NO_REPLY` still does. A page or section Kit cannot read shows as one line,
-  `Monthly review unavailable:` on the first Sunday, never as silence. The cards leave a failed source out and the crew hears of it through Kit's relay: the morning brief, the Sunday review (`Lens unavailable:` is gone) and the 21:30 journal prompt (`Journal prompt unavailable:` is gone) ("Kit's morning card", "Kit's other cards").
-- **What each run may call.** The evening journal row holds `memory_get`, `exec` (for `card.py`) and `message`; the monthly review
+  `Monthly review unavailable:` on the first Sunday, never as silence. A failed source is left out of the morning card, the Sunday review (`Lens unavailable:` is gone) and the 21:30 journal prompt (`Journal prompt unavailable:` is gone), and the crew hears of it through `file_intake` ("Kit's morning card", "Kit's weekly rich messages").
+- **What each run may call.** The evening journal row holds `memory_get`, `exec` (for `card.py check` and `card.py intake`) and `file_intake`; the monthly review
   row holds `memory_get` and `exec`, whose three commands, `lens.py`, `wger.py` and
-  `relay.sh steps`, Kit's exec grants cover (`scripts/agents/manifest.yaml`); the brief keeps the tools its row already grants; the Sunday review and the goal check-in gain `exec` and `message` for their cards ("Kit's other cards"), and Kit's grants cover the Sunday review's
+  `relay.sh steps`, Kit's exec grants cover (`scripts/agents/manifest.yaml`); the brief keeps the tools its row already grants; the Sunday review and the goal check-in gain `exec` and `file_intake` and lose the `message` entry ("Kit's weekly rich messages"), and Kit's grants cover the Sunday review's
   `lens.py week` and `life-state week` (only `week`, with no argument: `life-state set` and `get`
   still ask). A section that asks for anything else fails at run time.
 
 What Kit cannot read, so a routine says so instead of giving a number:
 
-- **Taps.** The 21:30 prompt takes the floors as text (`floors: s b`). Telegram buttons need the
-  run to hold the `message` tool and the account's inline buttons
-  (`/app/docs/channels/telegram/rich-messages.md` in the gateway); the evening journal row holds
-  `memory_get`, `exec` and `message`.
+- **Taps.** The 21:30 prompt takes the floors as text (`floors: s b`); the message has no buttons, and not replying skips the night.
 
 Limits, as OpenClaw works (`/app/docs/tools/skills.md` and
 `/app/docs/automation/cron-jobs/schedules.md` in the gateway):
@@ -3358,38 +3355,38 @@ comma-separated>`; patch Kit's saved skill list back (`openclaw config patch --s
 leaves the live row as applied, since `reconcile.py apply` never removes a block. The first line of the undo
 is exercised by `scripts/tests/test_cron_lens_routines.py` against the cron fake.
 
-### Kit's other cards
+### Kit's weekly rich messages
 
-The Sunday review, the Sunday goal check-in and the 21:30 evening journal prompt use the
-morning card's shared script (`skills/kit-cards/card.py` with `cardkinds.py`, rules in `cardshape.py`):
-one card of at most 10 lines in a fixed order, no working notes, no fault lines, details behind buttons.
+The Sunday review, the Sunday goal check-in and the 21:30 evening journal prompt are Markdown messages, not
+cards: each run's final reply is the message and its cron announce delivers it, with no message-tool send, no
+buttons and no stored state (`docs/message-format.md`, "Rich messages"). They depend on
+`channels.telegram.accounts.default.richMessages` in `compose/openclaw-gateway/platform.patch.json`, which
+`deploy-openclaw.sh` applies with `openclaw config patch` when the live value differs.
 
-| Card | Row | Lines (fixed order) | Behind buttons |
-| --- | --- | --- | --- |
-| Sunday review (`sun:`) | `sunday-review` | head, gym, food, floors, body, meals, week, standing intents | Shopping list (per-day line and the list), Journal, Experiments |
-| Goal check-in (`chk:`) | `goal-weekly-checkin` | head, goal, days left, last week, the ask | Past weeks |
-| Evening journal (`jrn:`) | `evening-journal` | head, the lens page's prompt (at most 4 lines) | Skip tonight (closes the card) |
-
-- **Rules kept.** The lens page still owns the words of the floors, experiments, body and journal lines (LIS-472).
-  The Monday AI brief is not a card any more ("Weekly AI brief").
-- **Rows.** The two owner rows (`sunday-review`, `goal-weekly-checkin`) change only through marked `<<CARD` blocks,
-  one phrase fix each (the "One Telegram message, max 14 lines" and "ONE short Telegram message:" words) and the
-  `exec` and `message` tools. `evening-journal` is a repo-owned row.
-- **State.** `state/card-<kind>.json` in Kit's workspace holds the facts, the sent message id and a 4-character
-  token that ends every callback value; a tap on an older card of the same kind is answered "stale".
-- **Faults.** A failed source never reaches a card; Kit runs `card.py fault ... --label '<card>'` and `relay.sh note`.
-- **Apostrophes.** Kit writes an apostrophe inside a card's JSON as `\u0027` (the shell leaves it alone and the script reads
-  it back whole), so the lens page's words and the owner's lines stay as written.
+- **The key covers Kit's chat replies too.** OpenClaw reads it per bot account, and Kit's replies in its chat
+  use the same account, so every Kit message turns rich, not only these three. The finance, career and reading
+  accounts stay off. OpenClaw leaves the key off by default because some Desktop, Web, Android and
+  third-party Telegram clients render a rich message as unsupported
+  (`/app/docs/channels/telegram/rich-messages.md` in the gateway).
+- **Rows.** `sunday-review` and `goal-weekly-checkin` change only through a marked `<<RICH` block (the apply cuts
+  out the older `<<CARD` block, `supersedes` in `scripts/cron/manifest.yaml`), one phrase fix each, `exec` and
+  `file_intake` added to their tools and `message` taken out (`tools_exclude`; a live `*` entry still allows
+  every tool, so the prompt says to send nothing with it). `evening-journal` is repo-owned and holds
+  `memory_get`, `exec` and `file_intake`.
+- **Shape.** At most 10 visible lines, the answer first, no working notes, no fault lines; the Sunday review's
+  Shopping list, Journal and Experiments and the check-in's Past weeks sit in `<details><summary>` sections,
+  which Telegram folds shut and `cardshape.py` does not count. The run checks its draft with
+  `card.py check --text` before its final reply.
+- **Faults.** A failed source is left out and filed once with `card.py intake` and `file_intake`.
+- **Lost.** The Skip tonight button and the redraw on a tap. The shopping list, journal and experiments
+  were buttons that only opened text; they now open in the app.
+- **Undo.** If the owner sees a Kit message as unsupported in a Telegram app, set the key back to `false` in
+  `platform.patch.json` by pull request; the deploy applies it with no restart. A revert of this change alone leaves the live rows as applied.
+- **Live proof after the merge.** The next Sunday review and goal check-in arrive as rich messages.
 - **Streaming.** `platform.patch.json` pins Telegram's `streaming.mode` to `progress`, OpenClaw's default: working
   lines ("Checking which job posted that alert.") are the headline of a status draft that is deleted when the
   answer or the error notice is delivered, so only the answer stays. `off` would glue them into the answer
   (`docs/message-format.md`, "Kit chat replies", for the scratch-gateway test of each mode).
-
-**Deploy.** The deploy installs the skill (`cardkinds.py` included), converges `ai-brief` and applies the changed cron
-rows itself; there is no operator step. **Before the merge** the crew saves the card rows (`openclaw cron list --all
---json`, kept in a private file on the host, mode 600, never in git). **Undo:** `openclaw cron edit <id> --message "<saved message>" --tools <saved
-toolsAllow, comma-separated>` for each of those rows (the two owner rows are restored this way on the cron fake by
-`scripts/tests/test_cron_lens_routines.py`); a revert alone leaves the live rows as applied.
 
 ### Video evaluation
 
@@ -6673,8 +6670,8 @@ with nothing worth keeping sends nothing; a broken input, not a quiet week, make
 (the row has no tool to reach the crew's relay). The cron announce delivers the reply, so the run sends nothing itself.
 When Kit's bot account has rich messages on (`channels.telegram` `richMessages`), each topic is a `<details><summary>` section the
 Telegram app folds open; otherwise a plain heading with its bullets. The run cannot read config, so the prompt's line
-`Rich messages on Kit's bot account: off.` names the setting: the change that turns `richMessages` on for Kit's account
-flips that line to `on.` (`test_ai_brief.py` fails when the two differ). `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
+`Rich messages on Kit's bot account: on.` names the setting (`richMessages` is on for Kit's account in
+`platform.patch.json`, so the line reads `on.`; turning it off flips the line to `off.`) (`test_ai_brief.py` fails when the two differ). `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
 `/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
 candidates, and recreates the gateway when it first mounts that directory read-only at Kit's
 `workspace/scout-candidates`. The row holds `read` only (LIS-410): no `exec`, no `message`, no `web_fetch` (issue 1094).

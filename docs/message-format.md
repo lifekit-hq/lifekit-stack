@@ -185,12 +185,11 @@ place of free text. It is not a notification: it does not go through the relay, 
 apply. The first card is the 08:30 brief of the `today-brief` cron job (`docs/runbook.md`, "Kit's morning
 card"); the second is the needs-you digest (`docs/runbook.md`, "The digest card"), whose buttons are
 `ny:<entry>:<letter>`, `ny:<entry>:t`, `ny:all` and `ny:back`, and whose `📥 Needs you (N)` button on the
-brief is `brief:ny`. The Sunday review, the goal check-in and the evening journal prompt follow
-the same shape ("Kit's other cards"), with `sun:`, `chk:` and `jrn:` callback values ending in the
-card's token. The Monday AI brief is not a card: it is one Markdown message that the cron announce delivers
-(`docs/runbook.md`, "Weekly AI brief"): a head line, then one section per topic, each topic a
-`<details><summary>` section while Kit's bot account has rich messages on and a plain heading with its bullets
-otherwise.
+brief is `brief:ny`. The Sunday review, the goal check-in and the evening journal prompt are not
+cards: each is one Markdown message, the run's final reply, delivered by its cron announce ("Rich
+messages" below). The Monday AI brief is the same kind of message (`docs/runbook.md`, "Weekly AI brief"): a
+head line, then one section per topic, each topic a `<details><summary>` section while Kit's bot account has
+rich messages on and a plain heading with its bullets otherwise.
 
 Shape, owned by one module (`skills/kit-cards/cardshape.py`) that the card script and the daily unrouted
 check both import:
@@ -211,7 +210,7 @@ check both import:
   with no target (rule `message_target`).
 - A cron run that sends with the message tool to its own target has delivered, so OpenClaw skips the
   fallback announce.
-- The sent card's message id is saved in Kit's workspace (`state/brief-card.json`, and `state/card-<kind>.json` for the other cards) with its items, so a tap
+- The sent card's message id is saved in Kit's workspace (`state/brief-card.json`) with its items, so a tap
   redraws the same message: `editMessage` has no copy of the old keyboard, so every edit carries the whole
   `presentation`.
 
@@ -226,6 +225,30 @@ overdue deadline stays until the owner ticks or snoozes it),
 Next 7 days (at most 3) and Watch (only on a match). The owner's picks are `morning_card` in
 `skills/kit-cards/settings.json`: `plan_blocks` (`button`, `inline` or `off`; default `button`) and
 `pr_count` (`off` or `on`; default `off`).
+
+
+## Rich messages
+
+Kit's Telegram account has `channels.telegram.accounts.default.richMessages` on
+(`compose/openclaw-gateway/platform.patch.json`): OpenClaw turns the Markdown of every message the account
+sends into a Telegram rich message (Bot API 10.3), headings, lists and `<details><summary>` sections included.
+The key is per bot account, so it covers Kit's chat replies too; the finance, career and reading bots stay off.
+
+The Sunday review, the goal check-in and the evening journal prompt each write one Markdown message as the
+run's final reply and the cron announce delivers it: no message-tool send, no buttons, no stored state.
+
+- The shape is the card's: at most 10 visible lines, the answer first, no working notes, no fault lines. A
+  `<details><summary>` section is folded shut in Telegram, so only its `<summary>` line counts (the Sunday
+  review's Shopping list, Journal and Experiments, the check-in's Past weeks). The owner opens and closes it in
+  the app; nothing reaches Kit.
+- Before its final reply a run checks the draft with `card.py check --text '<message>'` (line breaks written
+  `\n`), which prints each fault and exits 1, and shortens the draft until it prints nothing.
+- A source that failed is left out of the message and filed once with `card.py intake` and the `file_intake`
+  tool, never sent to the owner.
+- The evening journal has no Skip tonight: not replying skips.
+- Some Desktop, Web, Android and third-party Telegram clients may draw a rich message as unsupported
+  (OpenClaw's `channels/telegram/rich-messages.md`). If the owner sees that, set the key back to `false` by
+  pull request; the deploy applies it with no restart.
 
 ## Kit chat replies
 
