@@ -2230,7 +2230,7 @@ described it let the model skip it and write the reply. Only a message whose raw
 overflows as well is ranked by its headers. The reader canary's mail windows prove the rule on the
 runtime ("Reader agent").
 The digest runs on the cron model (`scripts/cron/manifest.yaml`; the deploy's cron declarations check fails when the live row's `payload.model` differs) and does not read the ledger or the relay itself: its reads and the reply and appointment entries (below) run as one Lobster workflow ("Lobster digest workflow"), whose last read runs the deploy's copy of `skills/secondmate-relay/needs-you-digest.mjs`, whose first line is only a health read now: the card script (`skills/kit-cards/card.py digest`) reads the ledger itself. The model hands it the facts (date, mail lines, FYI, Check, watch) and sends what it prints.
-The digest, allowed only `read`, `exec`, `process`, `memory_get`, `message` and `lobster` (no Gmail tool, but `exec`
+The digest, allowed only `read`, `exec`, `process`, `memory_get`, `message`, `file_intake` and `lobster` (no Gmail tool, but `exec`
 is a shell, so `relay.sh` and its send verbs stay reachable; the prompt forbids
 them and nothing else does), reads that summary through the workflow's
 `openclaw cron runs <reader id> --limit 1 --sort desc --json` step and copies in only the
