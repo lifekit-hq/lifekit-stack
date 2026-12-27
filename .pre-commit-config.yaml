@@ -39,6 +39,15 @@ repos:
         # the Dockerfiles properly and drop this threshold.
         args: ["--failure-threshold", "error"]
 
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.25.0
+    hooks:
+      - id: markdownlint-cli2
+        name: no repeated sibling heading in markdown (markdownlint MD024)
+        # markdownlint-cli2 needs Node 22 or newer; a pinned Node keeps the hook off whatever
+        # Node the machine or runner has on its path.
+        language_version: 22.23.2
+
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.8.4
     hooks:

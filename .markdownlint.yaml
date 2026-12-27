@@ -1,0 +1,7 @@
+# Only the repeated-heading rule runs. A section pasted in twice leaves two sibling headings with
+# the same text, and this fails it. siblings_only lets a heading recur under different parents,
+# as each release's "Features" does in CHANGELOG.md. The other rules stay off: these docs do not
+# follow markdownlint's style defaults.
+default: false
+MD024:
+  siblings_only: true
