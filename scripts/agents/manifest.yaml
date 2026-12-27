@@ -110,14 +110,13 @@ agents:
         argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/meal\.js( .+)?$'
       - pattern: node
         argPattern: '^/home/node/\.openclaw/agents/kit/workspace/scripts/mealprep\.js( .+)?$'
-      - pattern: node
-        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/needs-you-digest\.mjs( .+)?$'
       # Chat runs it: list, open and close, never a heredoc. The digest's reply
       # and appointment writes run it inside the Lobster workflow, not through exec.
       - pattern: python3
         argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/needs-you/needs_you\.py( .+)?$'
-      # No cron prompt runs it through exec since the Lobster digest workflow
-      # (it reads the reader's last run itself); dropping it is a follow-up.
+      # urgent-mail-check (scripts/cron/messages/urgent-mail-check.md) reads the
+      # urgent reader's last run through exec. The digest reads the needs-you
+      # reader inside the Lobster workflow, so no prompt runs this for it.
       - pattern: openclaw
         argPattern: '^cron runs [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12} --limit 1 --sort desc --json$'
       # The Sunday review's health targets.

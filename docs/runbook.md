@@ -4202,7 +4202,7 @@ channel is bound to it, nothing chats with it, and no other agent can reach it.
   docker socket. Model `anthropic/claude-sonnet-5-5`. It has no read tool, so `door.py scan` prints
   the skill's reporting guide itself and a report is `door.py report <id> --title ... --fact ...`
   (single-line arguments). The send path is Kit's and is unchanged: the reader has a read-only
-  Workspace route only. The needs-you digest's `cron runs` marker pull stays Kit's.
+  Workspace route only. The needs-you digest's `cron runs` marker pull runs in its Lobster workflow, not through Kit's exec.
 - **The canary** (`scripts/agent-canary/run.sh [agent]`, reader by default; `scripts/tests/test_agent_canary.py` runs it
   in the suite): one real `openclaw agent --local --agent reader` turn on the `claude-cli` runtime in a
   throwaway container from the gateway image (no network, no secrets, no live state), the real
