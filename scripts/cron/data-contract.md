@@ -8,7 +8,7 @@ the vault's Data flow table; `scripts/lint/actor-contracts.py` checks this file
 
 ## ai-brief
 
-Holds `read`, `exec` and `message`, no web_fetch (issue 1094): opens no link; sends one card with the message tool (a broken input goes to the crew through Kit's relay, never to the owner) and writes only `state/card-aibrief.json` of Kit's workspace and, for a broken input, `secondmate-relay/body.txt` through `card.py`. Kit's file tools stay in its workspace (issue 1096), so the vault pages are read-only copies of the vault's pages there, kept current by `lifekit-vault-pages` (`scripts/vault-pages`).
+Holds `read` only, no exec, message or web_fetch (LIS-410, review of LIS-487): opens no link and writes nothing; its reply is one Markdown message that the announce delivers to the owner (a broken input is the reply `AI brief not built: <reason>`). Kit's file tools stay in its workspace (issue 1096), so the vault pages are read-only copies of the vault's pages there, kept current by `lifekit-vault-pages` (`scripts/vault-pages`).
 
 ### Reads
 

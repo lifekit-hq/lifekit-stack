@@ -185,9 +185,12 @@ place of free text. It is not a notification: it does not go through the relay, 
 apply. The first card is the 08:30 brief of the `today-brief` cron job (`docs/runbook.md`, "Kit's morning
 card"); the second is the needs-you digest (`docs/runbook.md`, "The digest card"), whose buttons are
 `ny:<entry>:<letter>`, `ny:<entry>:t`, `ny:all` and `ny:back`, and whose `📥 Needs you (N)` button on the
-brief is `brief:ny`. The Sunday review, the goal check-in, the evening journal prompt and the AI brief follow
-the same shape ("Kit's other cards"), with `sun:`, `chk:`, `jrn:` and `ai:` callback values ending in the
-card's token.
+brief is `brief:ny`. The Sunday review, the goal check-in and the evening journal prompt follow
+the same shape ("Kit's other cards"), with `sun:`, `chk:` and `jrn:` callback values ending in the
+card's token. The Monday AI brief is not a card: it is one Markdown message that the cron announce delivers
+(`docs/runbook.md`, "Weekly AI brief"): a head line, then one section per topic, each topic a
+`<details><summary>` section while Kit's bot account has rich messages on and a plain heading with its bullets
+otherwise.
 
 Shape, owned by one module (`skills/kit-cards/cardshape.py`) that the card script and the daily unrouted
 check both import:

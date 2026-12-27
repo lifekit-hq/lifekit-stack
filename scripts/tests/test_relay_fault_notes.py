@@ -55,7 +55,9 @@ def test_every_cron_card_fault_note_is_named_in_the_relay_exception(tmp_path):
             ).stdout
             noted[path.relative_to(REPO).as_posix()] = out.split(":", 1)[0]
 
-    assert "scripts/cron/messages/ai-brief.md" in noted
+    assert (
+        "scripts/cron/messages/ai-brief.md" not in noted
+    )  # read-only row: no exec, no relay note
     missing = {msg: card for msg, card in noted.items() if card.lower() not in names}
     assert (
         not missing

@@ -1,4 +1,4 @@
-"""The Sunday review, goal check-in, evening journal and AI brief cards.
+"""The Sunday review, goal check-in and evening journal cards.
 
 Same shape as the morning brief (cardshape.py): at most 10 lines in a fixed
 order, details behind buttons, every tap redrawing the same Telegram message.
@@ -60,13 +60,6 @@ KINDS = {
         "views": [],
         "actions": [("skip", "Skip tonight", "Skipped tonight.")],
     },
-    "aibrief": {
-        "prefix": "ai",
-        "head": "AI brief",
-        "lines": [],
-        "views": [],  # one per topic, from the facts
-        "actions": [],
-    },
 }
 PREFIXES = {k["prefix"]: name for name, k in KINDS.items()}
 
@@ -93,35 +86,7 @@ def head_line(kind: str, facts: dict) -> str:
     return f"{name} · {date}" if date else name
 
 
-def topic_views(facts: dict) -> list[tuple[str, str, str, list[list[str]]]]:
-    """The AI brief's detail views, one per topic: each item is a group of
-    lines (the bullet, its own link, an optional Proposal) that paging never
-    splits."""
-    out = []
-    for i, t in enumerate(facts.get("topics") or []):
-        groups = []
-        for it in t.get("items") or []:
-            g = [f"• {short(it.get('text', ''), 150)}"]
-            if it.get("link"):
-                g.append(str(it["link"]).strip())
-            if it.get("proposal"):
-                g.append(f"  Proposal: {short(it['proposal'], 150)}")
-            groups.append(g)
-        if groups:
-            out.append(
-                (
-                    f"t{i}",
-                    f"{short(t.get('name', ''), 14)} ({len(groups)})",
-                    str(t.get("name", "")),
-                    groups,
-                )
-            )
-    return out
-
-
 def views_of(kind: str, facts: dict) -> list[tuple[str, str, str, list[list[str]]]]:
-    if kind == "aibrief":
-        return topic_views(facts)
     out = []
     for key, label, title in KINDS[kind]["views"]:
         lines = as_list(facts.get(key))
@@ -132,14 +97,8 @@ def views_of(kind: str, facts: dict) -> list[tuple[str, str, str, list[list[str]
 
 def main_lines(kind: str, facts: dict) -> list[str]:
     lines = [head_line(kind, facts)]
-    if kind == "aibrief":
-        for _, _, name, groups in topic_views(facts):
-            lines.append(
-                f"{short(name, 30)} ({len(groups)}): {short(groups[0][0].lstrip('• '), 70)}"
-            )
-    else:
-        for key in KINDS[kind]["lines"]:
-            lines += as_list(facts.get(key))
+    for key in KINDS[kind]["lines"]:
+        lines += as_list(facts.get(key))
     return lines[: cardshape.MAX_LINES]
 
 

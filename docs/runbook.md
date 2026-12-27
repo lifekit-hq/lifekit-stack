@@ -3348,7 +3348,7 @@ is exercised by `scripts/tests/test_cron_lens_routines.py` against the cron fake
 
 ### Kit's other cards
 
-The Sunday review, the Sunday goal check-in, the 21:30 evening journal prompt and the Monday AI brief use the
+The Sunday review, the Sunday goal check-in and the 21:30 evening journal prompt use the
 morning card's shared script (`skills/kit-cards/card.py` with `cardkinds.py`, rules in `cardshape.py`):
 one card of at most 10 lines in a fixed order, no working notes, no fault lines, details behind buttons.
 
@@ -3357,18 +3357,12 @@ one card of at most 10 lines in a fixed order, no working notes, no fault lines,
 | Sunday review (`sun:`) | `sunday-review` | head, gym, food, floors, body, meals, week, standing intents | Shopping list (per-day line and the list), Journal, Experiments |
 | Goal check-in (`chk:`) | `goal-weekly-checkin` | head, goal, days left, last week, the ask | Past weeks |
 | Evening journal (`jrn:`) | `evening-journal` | head, the lens page's prompt (at most 4 lines) | Skip tonight (closes the card) |
-| AI brief (`ai:`) | `ai-brief` | head, one line per topic (at most 4) | one button per topic: its items, each with its own link and Proposal, paged |
 
-- **Rules kept.** The AI brief's selection is unchanged (LIS-410: both tests, at most 8 items under at most 4
-  topics, the candidate's own link, a Proposal only when the item suggests a step); the lens page still owns the
-  words of the floors, experiments, body and journal lines (LIS-472).
+- **Rules kept.** The lens page still owns the words of the floors, experiments, body and journal lines (LIS-472).
+  The Monday AI brief is not a card any more ("Weekly AI brief").
 - **Rows.** The two owner rows (`sunday-review`, `goal-weekly-checkin`) change only through marked `<<CARD` blocks,
   one phrase fix each (the "One Telegram message, max 14 lines" and "ONE short Telegram message:" words) and the
-  `exec` and `message` tools. `evening-journal` and `ai-brief` are repo-owned rows; `ai-brief` now holds
-  `read, exec, message` (`scripts/ensure-ai-brief.sh` converges it). Exposure: the row reads untrusted feed text and
-  its `exec` carries all of Kit's exec grants (`summarize` on a public address, read-only `gh`), and Kit's workspace
-  holds the vault-page copies and daily notes, which the `message` tool could send; its file tools stay confined to
-  the workspace (issue 1096), which does not cover this.
+  `exec` and `message` tools. `evening-journal` is a repo-owned row.
 - **State.** `state/card-<kind>.json` in Kit's workspace holds the facts, the sent message id and a 4-character
   token that ends every callback value; a tap on an older card of the same kind is answered "stale".
 - **Faults.** A failed source never reaches a card; Kit runs `card.py fault ... --label '<card>'` and `relay.sh note`.
@@ -3380,9 +3374,9 @@ one card of at most 10 lines in a fixed order, no working notes, no fault lines,
   (`docs/message-format.md`, "Kit chat replies", for the scratch-gateway test of each mode).
 
 **Deploy.** The deploy installs the skill (`cardkinds.py` included), converges `ai-brief` and applies the changed cron
-rows itself; there is no operator step. **Before the merge** the crew saves the four rows (`openclaw cron list --all
+rows itself; there is no operator step. **Before the merge** the crew saves the card rows (`openclaw cron list --all
 --json`, kept in a private file on the host, mode 600, never in git). **Undo:** `openclaw cron edit <id> --message "<saved message>" --tools <saved
-toolsAllow, comma-separated>` for each of the four rows (the two owner rows are restored this way on the cron fake by
+toolsAllow, comma-separated>` for each of those rows (the two owner rows are restored this way on the cron fake by
 `scripts/tests/test_cron_lens_routines.py`); a revert alone leaves the live rows as applied.
 
 ### Video evaluation
@@ -6657,19 +6651,26 @@ that is still running.
 
 ## Weekly AI brief
 
-Kit's `ai-brief` cron row (issue 1077) sends one Telegram card on Monday 08:30 Europe/Dublin ("Kit's other cards"): a
-head line and one line per topic, with at most 8 items from the last 7 days of scout candidates behind one button per
-topic (New from the labs, Agent practice, Tools we run, Web practice), each with a link. Kit judges them by the
+Kit's `ai-brief` cron row (issue 1077) sends one Markdown message on Monday 08:30 Europe/Dublin: a head line, then
+one section per topic (New from the labs, Agent practice, Tools we run, Web practice; at most 8 items in all), each
+item with its own link and, when it suggests a step, a Proposal line. Kit judges them by the
 shared scout contract (`system/ideas-scout.md`) and the lens pages' Counts and Never counts lines; a line carries the
 feed's own summary and first category (`scripts/scout/README.md`). A week
-with nothing worth keeping sends nothing; a broken input, not a quiet week, goes to the crew through Kit's relay and sends the owner nothing. `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
+with nothing worth keeping sends nothing; a broken input, not a quiet week, makes the run reply `AI brief not built: <reason>`
+(the row has no tool to reach the crew's relay). The cron announce delivers the reply, so the run sends nothing itself.
+When Kit's bot account has rich messages on (`channels.telegram` `richMessages`), each topic is a `<details><summary>` section the
+Telegram app folds open; otherwise a plain heading with its bullets. The run cannot read config, so the prompt's line
+`Rich messages on Kit's bot account: off.` names the setting: the change that turns `richMessages` on for Kit's account
+flips that line to `on.` (`test_ai_brief.py` fails when the two differ). `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
 `/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
 candidates, and recreates the gateway when it first mounts that directory read-only at Kit's
-`workspace/scout-candidates`. The row holds `read`, `exec` and `message` (no `web_fetch`, issue 1094; the card needs the other two, see "Kit's other cards" for the exposure). It reads feed titles, which are untrusted
+`workspace/scout-candidates`. The row holds `read` only (LIS-410): no `exec`, no `message`, no `web_fetch` (issue 1094).
+This replaces the card the owner chose on LIS-542 (Dec 26), which held `read, exec, message` and left the LIS-487 review's finding
+open: a feed title or summary could reach `exec`, which carries all of Kit's exec grants, and the `message` tool. It reads feed titles, which are untrusted
 text: it opens no link, so each pick comes from its candidate line and carries the candidate's own link, unchecked.
 Kit's file tools are confined to Kit's workspace (`agents.entries.kit.tools.fs.workspaceOnly`, issue 1096;
 `defaults/agents/kit/agent.json`, which `scripts/agents/reconcile.py apply` converges and `--check` compares),
-so the row's `read` cannot open gateway config (its `exec` and `message` are not covered by that). The vault pages Kit reads reach that workspace as read-only
+so the row's `read` cannot open gateway config. The vault pages Kit reads reach that workspace as read-only
 copies in one folder mounted at `workspace/vault-pages/` ("Kit's vault pages" below): `career.md` and `goals.md`
 (`domains/career.md`, `system/goals.md`; the brief judges against them) and the scout contract and lens pages
 (`system/ideas-scout.md` and the `scout: on` pages under `system/scout/`: agentic, harness, web, gavin-cook) and `CORE.md` and `health.md` (`CORE.md`,
@@ -6679,7 +6680,7 @@ workspace would fail the confinement; the rest of the vault `CORE.md` points at 
 Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
 so the live `AGENTS.md` alone needs the same two path edits (CORE, health) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy.
 A saved page reaches Kit's copy within seconds, with no gateway recreate. Running `scripts/ensure-ai-brief.sh` converges a live row that
-still holds `web_fetch` to `read, exec, message` and fails if the read-back differs. It also runs `cron enable`, so the deploy
+still holds `web_fetch`, `exec` or `message` to `read` and fails if the read-back differs. It also runs `cron enable`, so the deploy
 re-enables a row an operator disabled on the host, as the manifest declares (`enabled: true`).
 
 The scout no longer sends a daily note, and the judge job is removed: the brief and the Freshness rule read the candidates.
