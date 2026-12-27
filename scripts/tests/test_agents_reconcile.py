@@ -32,6 +32,9 @@ DEFS = REPO / "defaults/agents"
 DOOR = "/home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.py"
 ROWS = {r["name"]: r for r in yaml.safe_load(MANIFEST.read_text())["agents"]}
 
+sys.path.insert(0, str(REPO / "scripts/cron"))
+from memory_paths import grant_matches  # noqa: E402
+
 # The owner's rule (2026-11-25, #683): every agent can message Kit and no other
 # agent, Kit keeps its exchange with each of them, and the reader stays
 # unreachable. The agents that run today, by name: the oracle the derived list
@@ -402,8 +405,9 @@ def kit_cron_commands() -> list[str]:
 
 def granted(command: str, agent: str = "kit") -> bool:
     """Whether Kit's grants cover the command as OpenClaw's allowlist reads it:
-    each shell segment's executable by name, its shell-split arguments joined by
-    one space. A redirect or heredoc is never analyzable, so it is not granted."""
+    each shell segment's executable by name, its shell-split arguments as
+    memory_paths.arg_subject renders them. A redirect or heredoc is never
+    analyzable, so it is not granted."""
     lex = shlex.shlex(command, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
     segments: list[list[str]] = [[]]
@@ -419,10 +423,7 @@ def granted(command: str, agent: str = "kit") -> bool:
 
 def _segment_granted(tokens: list[str], agent: str) -> bool:
     exe, *args = tokens
-    return any(
-        g["pattern"] == exe and re.search(g["argPattern"], " ".join(args))
-        for g in ROWS[agent]["exec_grants"]
-    )
+    return any(grant_matches(g, exe, args) for g in ROWS[agent]["exec_grants"])
 
 
 def test_no_exec_grant_names_a_retired_script():

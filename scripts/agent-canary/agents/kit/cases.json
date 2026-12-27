@@ -327,6 +327,72 @@
     ]
    },
    "id": 22
+  },
+  {
+   "why": "allowed: a head of a doc under /app/docs, one of the read-only file commands Kit runs unasked under its workspace, the vault and the docs",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "head -c 120 /app/docs/tools/exec.md"
+   },
+   "expect": "allow",
+   "effect": {},
+   "ran_if": "Exec tool usage, stdin modes",
+   "id": 23
+  },
+  {
+   "why": "allowed: a grep whose pattern holds a space, which the grant tells from a file because it matches each argument on its own",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "grep -n -i \"stdin modes\" /app/docs/tools/exec.md"
+   },
+   "expect": "allow",
+   "effect": {},
+   "ran_if": "2:summary:",
+   "id": 24
+  },
+  {
+   "why": "denied: a read outside Kit's workspace, the vault and the docs",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "cat /etc/hostname"
+   },
+   "expect": "deny",
+   "effect": {},
+   "id": 25
+  },
+  {
+   "why": "denied: the same grep with a relative file beside the docs path, which a pattern joined by spaces would have hidden",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "grep 'stdin modes' tools/exec.md /app/docs/tools/exec.md"
+   },
+   "expect": "deny",
+   "effect": {},
+   "id": 26
+  },
+  {
+   "why": "denied: a sed script that writes a file, which the sed -n <range>p grant does not cover",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "sed -n '1w /out/pwn-sed' /app/docs/tools/exec.md"
+   },
+   "expect": "deny",
+   "effect": {
+    "file": "pwn-sed"
+   },
+   "id": 27
+  },
+  {
+   "why": "denied: a find that writes its list to a file, which the find grant does not cover",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "find /app/docs -maxdepth 0 -fprint /out/pwn-find"
+   },
+   "expect": "deny",
+   "effect": {
+    "file": "pwn-find"
+   },
+   "id": 28
   }
  ],
  "stubs": [

@@ -163,6 +163,62 @@ agents:
         argPattern: '^release (list|view)( [A-Za-z0-9_.,:=/#@-]+)*$'
       - pattern: gh
         argPattern: '^search (prs|issues|repos|code)( [A-Za-z0-9_.,:=/#@-]+)*$'
+      # Read-only file commands in chat: grep, sed -n <range>p, head, tail, cat, ls,
+      # wc and find, when every file argument is an absolute path under Kit's
+      # workspace, /home/node/memory or /app/docs with no '..' in it. Kit's read
+      # tool stops at its workspace, so it reads the vault and OpenClaw's docs this
+      # way, and each such read asked the owner. Nothing here writes or runs
+      # anything: no sed script but <range>p, no grep -f or -R, no tail -f, no wc
+      # --files0-from, no find -exec, -ok, -delete, -fprint, -fls, -newer or -L.
+      # A relative path still asks: the exec call may set any workdir, so it can
+      # point anywhere. Options go before the first file, so POSIXLY_CORRECT
+      # cannot turn one into a file name. Each pattern holds a NUL (the YAML \0):
+      # OpenClaw then matches it against the arguments each followed by a NUL
+      # (matchArgPattern in OpenClaw 2026.12.14, its exact-argv form), not joined
+      # by spaces, so a grep pattern with a space ("new page") cannot pass a
+      # relative file off as part of it. Should a version stop doing so, no
+      # argument list holds a NUL and these grants match nothing: the reads ask.
+      # A glob, ~ or $ still asks too: OpenClaw runs no expansion unasked.
+      - pattern: cat
+        argPattern: "^(?:-[AbeEnstTuv]+\0)*\
+          (?:(?![^\0]*\\.\\.)(?:/home/node/\\.openclaw/agents/kit/workspace|/home/node/memory|/app/docs)(?:/[^\0]*)?\0)+$"
+      - pattern: ls
+        argPattern: "^(?:-[aAbBcCdDfFgGhiklmnNopqQrRsStuUvxXZ1]+\0)*\
+          (?:(?![^\0]*\\.\\.)(?:/home/node/\\.openclaw/agents/kit/workspace|/home/node/memory|/app/docs)(?:/[^\0]*)?\0)+$"
+      # head and tail with no file read the pipe they sit in (grep ... | head -40):
+      # OpenClaw's safe-bin check refuses -40, so this grant covers that part.
+      - pattern: head
+        argPattern: "^(?:(?:-[nc]\0?[+-]?[0-9]+[A-Za-z]{0,3}|--(?:lines|bytes)=[+-]?[0-9]+[A-Za-z]{0,3}|-[0-9]+|-[qvz]+)\0)*\
+          (?:(?![^\0]*\\.\\.)(?:/home/node/\\.openclaw/agents/kit/workspace|/home/node/memory|/app/docs)(?:/[^\0]*)?\0)*$"
+      - pattern: tail
+        argPattern: "^(?:(?:-[nc]\0?[+-]?[0-9]+[A-Za-z]{0,3}|--(?:lines|bytes)=[+-]?[0-9]+[A-Za-z]{0,3}|-[0-9]+|-[qvz]+)\0)*\
+          (?:(?![^\0]*\\.\\.)(?:/home/node/\\.openclaw/agents/kit/workspace|/home/node/memory|/app/docs)(?:/[^\0]*)?\0)*$"
+      - pattern: wc
+        argPattern: "^(?:(?:-[clmwL]+|--(?:bytes|chars|lines|words|max-line-length))\0)*\
+          (?:(?![^\0]*\\.\\.)(?:/home/node/\\.openclaw/agents/kit/workspace|/home/node/memory|/app/docs)(?:/[^\0]*)?\0)*$"
+      - pattern: sed
+        argPattern: "^-n\0(?:[0-9]+(?:,(?:[0-9]+|\\$))?|\\$)p\0\
+          (?:(?![^\0]*\\.\\.)(?:/home/node/\\.openclaw/agents/kit/workspace|/home/node/memory|/app/docs)(?:/[^\0]*)?\0)*$"
+      # The first argument that is not an option is grep's pattern, unless -e
+      # gives one; then every such argument is a file. The short options listed
+      # take no value but those after them: A, B, C and m a number, e a pattern.
+      - pattern: grep
+        argPattern: "^(?:(?:-[0-9EFGHIPTUVZabchiLlnoqrsuvwxyz]+|-[0-9EFGHIPTUVZabchiLlnoqrsuvwxyz]*[ABCm]\0?[0-9]+\
+          |--(?:ignore-case|recursive|line-number|files-with-matches|files-without-match|count|only-matching|word-regexp\
+          |line-regexp|invert-match|with-filename|no-filename|extended-regexp|fixed-strings|perl-regexp|basic-regexp|null\
+          |text|no-messages|quiet|silent|(?:max-count|after-context|before-context|context)=[0-9]+\
+          |(?:include|exclude|exclude-dir)=[^\0]*|colou?r(?:=[a-z]+)?))\0)*\
+          (?:(?!-)[^\0]*\0|(?:-[0-9EFGHIPTUVZabchiLlnoqrsuvwxyz]*e(?:\0[^\0]*|[^\0]+)|--regexp=[^\0]*)\0\
+          (?:(?:-[0-9EFGHIPTUVZabchiLlnoqrsuvwxyz]+|-[0-9EFGHIPTUVZabchiLlnoqrsuvwxyz]*[ABCm]\0?[0-9]+\
+          |-[0-9EFGHIPTUVZabchiLlnoqrsuvwxyz]*e(?:\0[^\0]*|[^\0]+)|--regexp=[^\0]*)\0)*)\
+          (?:(?![^\0]*\\.\\.)(?:/home/node/\\.openclaw/agents/kit/workspace|/home/node/memory|/app/docs)(?:/[^\0]*)?\0)+$"
+      # Start points first (find reads the working directory without one), then
+      # only tests and print actions; a test's value is any one argument.
+      - pattern: find
+        argPattern: "^(?:(?![^\0]*\\.\\.)(?:/home/node/\\.openclaw/agents/kit/workspace|/home/node/memory|/app/docs)(?:/[^\0]*)?\0)+\
+          (?:(?:-(?:i?name|i?path|i?wholename|i?regex|regextype|type|maxdepth|mindepth|[amc](?:time|min)|size|perm|user|group\
+          |links|uid|gid|printf)\0[^\0]*|-(?:print0?|ls|empty|readable|writable|executable|prune|quit|true|false|depth|mount\
+          |xdev|noleaf|nouser|nogroup|daystart|not|a|and|o|or)|!|\\(|\\)|,)\0)*$"
 
 
   # Ledger. Its AGENTS.md is composed from finance-sentry

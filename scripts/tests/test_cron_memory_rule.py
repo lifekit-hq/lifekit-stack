@@ -83,9 +83,9 @@ def kit_memory_box(tmp_path: Path, message: str) -> Box:
 @pytest.mark.parametrize(
     "line",
     [
-        "Run `cat /home/node/memory/system/goals.md`.",
+        "Run `awk '/kcal/' /home/node/memory/domains/health.md`.",
         "Read /home/node/memory/domains/career.md with read.",
-        "Run `grep kcal /home/node/memory/domains/health.md`.",
+        "Run `sed 's/kcal/kJ/' /home/node/memory/domains/health.md`.",
         "Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week` and take targets from /home/node/memory/domains/health.md.",
     ],
 )
@@ -105,6 +105,7 @@ def test_a_kit_row_naming_a_vault_path_without_memory_get_or_a_grant_is_drift(
     [
         "Read /home/node/memory/system/goals.md with memory_get.",
         'Run `grep "kcal target|protein target" /home/node/memory/domains/health.md`.',
+        "Run `cat /home/node/memory/system/goals.md`.",
         "No vault path here.",
     ],
 )

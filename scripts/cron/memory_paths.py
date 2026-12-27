@@ -30,10 +30,26 @@ def exec_grants(agent: str) -> list[dict]:
     return []
 
 
+def arg_subject(args: list[str], arg_pattern: str) -> str:
+    """The text OpenClaw tests an argPattern against (matchArgPattern, 2026.12.14):
+    the arguments joined by one space, or, when the pattern holds a NUL, each
+    argument followed by a NUL, and two NULs for none."""
+    if "\0" in arg_pattern:
+        return "".join(a + "\0" for a in args) if args else "\0\0"
+    return " ".join(args)
+
+
+def grant_matches(grant: dict, exe: str, args: list[str]) -> bool:
+    pattern = grant.get("argPattern") or ""
+    return grant["pattern"] == exe and bool(
+        re.search(pattern, arg_subject(args, pattern))
+    )
+
+
 def command_granted(command: str, grants: list[dict]) -> bool:
     """Whether the grants cover one shell command as OpenClaw's allowlist reads
-    it: the executable by name, its shell-split arguments joined by one space.
-    Anything with a pipe, redirect or list operator is not analyzable here."""
+    it: the executable by name, its shell-split arguments as arg_subject renders
+    them. Anything with a pipe, redirect or list operator is not analyzable here."""
     lex = shlex.shlex(command, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
     try:
@@ -42,11 +58,7 @@ def command_granted(command: str, grants: list[dict]) -> bool:
         return False
     if not tokens or any(set(t) <= set(";&|()<>") for t in tokens):
         return False
-    exe, args = tokens[0], " ".join(tokens[1:])
-    return any(
-        g["pattern"] == exe and re.search(g.get("argPattern") or "", args)
-        for g in grants
-    )
+    return any(grant_matches(g, tokens[0], tokens[1:]) for g in grants)
 
 
 def unreachable_memory_lines(message: str, grants: list[dict]) -> list[tuple[int, str]]:
