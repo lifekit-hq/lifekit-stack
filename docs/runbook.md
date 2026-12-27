@@ -401,9 +401,11 @@ uses; the gateway and the CLI both receive it from compose), `target` is `dm`, s
 An allow-always in that prompt adds a per-command entry to Kit's allowlist, which OpenClaw marks
 `source: allow-always`, and the deploy keeps it.
 
-The exec call waits inside the chat turn for that answer, and the Claude CLI ends a turn long before the
-30 minutes (300 or 600 seconds). So a miss the owner does not answer at once ends the turn as `CLI exceeded
-timeout`, and the owner gets the gateway's error notice instead of an answer. To find the cause of such a
+The exec call waits inside the chat turn for that answer, for up to 30 minutes. An owner chat turn has the
+48-hour default budget and the wait holds the Claude CLI's no-output watchdog, so the turn ends with Kit's
+answer: the command's result after an allow, or a denied result after a deny or the 30-minute expiry. Only a
+turn started with a shorter budget, such as `openclaw agent --timeout 300` into Kit's Telegram session, ends
+first as `CLI exceeded timeout`, and OpenClaw then closes its prompt as cancelled. To find the cause of such a
 timeout, look in Loki (`{service_name="openclaw-openclaw-gateway-1"}`) for an `exec.approval.requested`
 security event with trigger `user` a few seconds into the turn. Then read the turn's last exec call in Kit's
 Claude CLI session file (`~/.claude/projects/` of the `lifekit` account, the folder named after Kit's

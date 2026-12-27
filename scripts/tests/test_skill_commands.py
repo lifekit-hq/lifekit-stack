@@ -1,12 +1,12 @@
 """Each command a skill teaches an agent that asks on exec runs unasked as written.
 
-Intent (Kit's Telegram chat, Dec 26, 2026): three of that day's four Claude CLI
-timeouts were one tap on a Kit card. kit-cards taught `python3 {baseDir}/card.py
-tap ...`, Kit worked the path out as `skills/kit-cards/card.py`, and its grant names
-the script by its absolute path only. So the call asked the owner on Telegram and
-held the chat turn until the CLI killed it. A skill names each script it runs by the
-path the gateway installs it at, never `{baseDir}`, `<this skill's dir>` or a bare
-name, and each command it teaches is one the agent's grants cover.
+Intent (Kit's Telegram chat, Dec 26, 2026): taps on a Kit card asked the owner on
+Telegram before they ran. kit-cards taught `python3 {baseDir}/card.py tap ...`, Kit
+worked the path out as `skills/kit-cards/card.py`, and its grant names the script by
+its absolute path only, so each call waited for the owner's approval. A skill names
+each script it runs by the path the gateway installs it at, never `{baseDir}`,
+`<this skill's dir>` or a bare name, and each command it teaches is one the agent's
+grants cover.
 """
 
 from __future__ import annotations
