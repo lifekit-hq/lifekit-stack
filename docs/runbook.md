@@ -462,6 +462,7 @@ say so before editing such a prompt. The deploy's cron check reads every live pr
 command as drift (rule `exec_grant_agents`, "Cron declarations check"), so it shows on the next deploy
 instead of only as a denial inside the run: `mealprep.js`, the shopping list step added live to
 `sunday-review`, had no grant, and a run on 25 December 2026 was denied it twice and sent no list.
+A denial inside a run is filed by the intake door ("Exec denials in scheduled runs").
 The agents `--check` reports a missing grant and a manual row no grant declares;
 entries the owner allowed always are not drift.
 
@@ -2840,7 +2841,9 @@ intake door (`file_intake`, "Intake door" below), says so once in one line of
 its own output, degrades and carries on, and never waits for the fix and never messages the
 owner about a failure. It names the repo's project when the owner is obvious and uses `fleet` when
 not. A failed filing is stated in the same line, never relayed. This is
-not a notification channel and adds no rule.
+not a notification channel and adds no rule. For one failure the gateway does this itself: an exec
+call OpenClaw denies in a cron run is filed by the intake door, and OpenClaw's fix list is kept out
+of the run's message ("Exec denials in scheduled runs").
 
 - **One source:** `defaults/agents/shared/dev-problems.md`, between its two marker lines.
   `scripts/ensure-dev-problem-block.sh [agent-id ...]` puts it into each workspace's
@@ -3672,7 +3675,8 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   command runs in the session's default directory, not the `cd`'s, which matters only for a script that
   reads files relative to its working directory (Kit's `card.py` finds its files from its own path). Kit's
   read tool is confined to its workspace (`fs.workspaceOnly`), so a read step for a file outside it is
-  refused, as the `cat` was.
+  refused, as the `cat` was. A single command OpenClaw still denies is filed by the intake door, and
+  OpenClaw's fix list is kept out of the run's message ("Exec denials in scheduled runs").
 - **Install and verify:** the deploy's configure phase runs `scripts/ensure-exec-single.sh` and, after the
   platform patch, `--check` (`enabled and loaded`). The gateway log has one line per exec call of these
   agents, `exec-single: exec by kit trigger=cron session=agent:kit:cron:... automation=true`, which shows
@@ -3936,6 +3940,50 @@ docker exec "$G" node /home/node/.openclaw/extensions/intake-door/spool.mjs retr
 `platform.patch.json` (a PR); agents then have no `file_intake` and fall back to the failure
 line in their persona blocks. A spool left behind is plain JSON, filed by hand or by turning the
 plugin back on.
+
+### Exec denials in scheduled runs
+
+A scheduled run cannot ask the owner, so OpenClaw denies an exec call its allowlist does not cover
+(`ask=on-miss`, `askFallback=deny`). Its message ends with a list of operator fixes: set
+`tools.exec.mode="full"` and the host approvals to `security="full"` and `ask="off"`, add an allowlist
+entry, or answer the next run's approval card. On 27 Dec Kit's sunday-review was denied six calls. Its
+Telegram message passed that list on ("add `python3`, `node` and `cat` ... to the exec allowlist. Or set
+`tools.exec.mode="full"`"), wrote no `Lens unavailable:` line, and filed nothing. Either fix would let Kit
+run any script unasked. Many cron rows also leave `file_intake` out of their tool list, so the agent
+could not have filed it there.
+
+- **Seam:** the `intake-door` plugin (`exec-denial.js` decides, `index.js` wires it). Its
+  `after_tool_call` hook sees every exec result in a cron run (the session key holds `:cron:`, for every
+  agent). On OpenClaw's own denial (`exec denied: Automation runs cannot wait for interactive exec
+  approval`), it keeps the command for that run. Twenty seconds after the run's last denial, or when the
+  run's message goes out if that comes first, it files one item through the door: project
+  `lifekit-stack`, class `dev`, fingerprint `exec-denied.<agent>.<job id prefix>`, each denied command
+  with its time, OpenClaw's first two lines, and the fix (a grant in `scripts/agents/manifest.yaml`, or a
+  prompt that names the granted path). A refusal by exec-single is not a denial and is not filed.
+- **The message:** its `message_sending` hook takes that run's deliveries (the cron announce and the
+  message tool's sends carry the run's session key). It drops each line that carries OpenClaw's exec
+  policy: `exec` as a word of its own (`exec-single` and `exec_grants` stay), an allowlist,
+  `tools.exec`, `exec.mode`, `security=`, `ask=`, `askFallback`, `openclaw doctor` or `approvals`, Allow
+  Always, an approval card or the Control UI. It adds nothing: the failure is filed, never told to the
+  owner (the dev-problems rule), so the message keeps only the routine's own lines, such as `Lens
+  unavailable:` or a number that is not readable. A message of policy lines only comes out empty, and
+  OpenClaw does not send it (`empty_after_message_sending_hook`). A message with no such line, and every
+  chat turn, goes out as written. The 27 Dec run's message would have kept its heading and its Body line.
+- **Limit:** it cannot change what the agent reads. OpenClaw gives a `claude-cli` run the denial as the
+  MCP tool result, and no plugin hook rewrites that result (`tool_result_persist` changes only the
+  transcript copy). So the agent may still write about the denial, and its lines are dropped only when
+  they use those words. A gateway restart inside a run's quiet time loses that run's filing, since the
+  runs are kept in memory. A denial after the run has filed is logged, not filed again. A job that is
+  denied again the same UTC day is the same Inbox event.
+- **Tests:** `scripts/tests/test_intake_door.py` replays the 27 Dec sunday-review
+  (`scripts/tests/fixtures/kit-sunday-review-2026-12-27.json`): one Inbox event naming the six
+  commands, and the message without the policy lines. It also covers a run that sends no message,
+  which still files after the quiet time.
+- **Verify live:** the gateway log has `intake-door: exec denied in scheduled run <session key>: <name>`
+  for each denial, `filed N exec denial(s) of <session key> as ev-...`, and `kept OpenClaw's exec policy
+  out of the message of <session key>` for each message it changed (`held back the message of ...` for
+  one it emptied).
+- **Turn it off:** revert the change and redeploy; the deploy reloads the plugin.
 
 ### Envelope and receipt
 

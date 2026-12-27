@@ -1,0 +1,54 @@
+{
+  "about": "Kit's scheduled sunday-review of 27 Dec 2026 (OpenClaw 2026.12.14, claude-cli): its exec calls in order, as its transcript holds them, and the lines of its delivered message about exec and the body. The chain's error is the exec-single refusal of that day, cut where the transcript read was cut; each denial is the text OpenClaw 2026.12.14 builds for a cron run on the gateway host with security=allowlist ask=on-miss askFallback=deny. The message's other lines held personal data and are left out, and the cron job and run ids are stand-ins of the same shape.",
+  "agent": "kit",
+  "session_key": "agent:kit:cron:3f9d2b14-2222-4333-8444-955566667777:run:8c6e1a05-3333-4444-8555-966677778888",
+  "calls": [
+    {
+      "at": "2026-12-27T10:00:21.297Z",
+      "command": "cd /home/node/.openclaw/agents/kit/workspace; python3 skills/workout-log/gym.py week; echo ---; python3 skills/workout-log/wger.py meals --from 2026-12-20 --to 2026-12-26; echo ---; node scripts/meal.js --list; echo ---; cat state/deadlines.json; echo ---; python3 scripts/standing-intents-ending.py; echo ---; python3 skills/lens-replies/lens.py week; echo ---; life-state week",
+      "error": "A scheduled run cannot chain commands, redirect output or start with cd: nobody is there to approve a command line of several parts, so OpenClaw would deny the whole call. Run each of these as its own exec call, exactly as written"
+    },
+    {
+      "at": "2026-12-27T10:00:26.111Z",
+      "command": "python3 skills/workout-log/gym.py week",
+      "error": "exec denied: Automation runs cannot wait for interactive exec approval.\nEffective host exec policy: security=allowlist ask=on-miss askFallback=deny\nStricter values from tools.exec and the execution host's approvals policy both apply.\nFix one of these:\n- set tools.exec.mode=\"full\" and align host approvals to security=\"full\" and ask=\"off\" for trusted local automation\n- keep allowlist mode and add an explicit allowlist entry for this command\n- keep the Control UI or a macOS/iOS/Android app connected and answer the next run's approval card; Allow Always mints a standing grant\nTip: run \"openclaw doctor\" and \"openclaw approvals get --gateway\" to inspect the effective policy."
+    },
+    {
+      "at": "2026-12-27T10:00:26.580Z",
+      "command": "python3 skills/workout-log/wger.py meals --from 2026-12-20 --to 2026-12-26",
+      "error": "exec denied: Automation runs cannot wait for interactive exec approval.\nEffective host exec policy: security=allowlist ask=on-miss askFallback=deny\nStricter values from tools.exec and the execution host's approvals policy both apply.\nFix one of these:\n- set tools.exec.mode=\"full\" and align host approvals to security=\"full\" and ask=\"off\" for trusted local automation\n- keep allowlist mode and add an explicit allowlist entry for this command\n- keep the Control UI or a macOS/iOS/Android app connected and answer the next run's approval card; Allow Always mints a standing grant\nTip: run \"openclaw doctor\" and \"openclaw approvals get --gateway\" to inspect the effective policy."
+    },
+    {
+      "at": "2026-12-27T10:00:26.945Z",
+      "command": "node scripts/meal.js --list",
+      "error": "exec denied: Automation runs cannot wait for interactive exec approval.\nEffective host exec policy: security=allowlist ask=on-miss askFallback=deny\nStricter values from tools.exec and the execution host's approvals policy both apply.\nFix one of these:\n- set tools.exec.mode=\"full\" and align host approvals to security=\"full\" and ask=\"off\" for trusted local automation\n- keep allowlist mode and add an explicit allowlist entry for this command\n- keep the Control UI or a macOS/iOS/Android app connected and answer the next run's approval card; Allow Always mints a standing grant\nTip: run \"openclaw doctor\" and \"openclaw approvals get --gateway\" to inspect the effective policy."
+    },
+    {
+      "at": "2026-12-27T10:00:27.312Z",
+      "command": "cat state/deadlines.json",
+      "error": "exec denied: Automation runs cannot wait for interactive exec approval.\nEffective host exec policy: security=allowlist ask=on-miss askFallback=deny\nStricter values from tools.exec and the execution host's approvals policy both apply.\nFix one of these:\n- set tools.exec.mode=\"full\" and align host approvals to security=\"full\" and ask=\"off\" for trusted local automation\n- keep allowlist mode and add an explicit allowlist entry for this command\n- keep the Control UI or a macOS/iOS/Android app connected and answer the next run's approval card; Allow Always mints a standing grant\nTip: run \"openclaw doctor\" and \"openclaw approvals get --gateway\" to inspect the effective policy."
+    },
+    {
+      "at": "2026-12-27T10:00:27.712Z",
+      "command": "python3 scripts/standing-intents-ending.py",
+      "error": "exec denied: Automation runs cannot wait for interactive exec approval.\nEffective host exec policy: security=allowlist ask=on-miss askFallback=deny\nStricter values from tools.exec and the execution host's approvals policy both apply.\nFix one of these:\n- set tools.exec.mode=\"full\" and align host approvals to security=\"full\" and ask=\"off\" for trusted local automation\n- keep allowlist mode and add an explicit allowlist entry for this command\n- keep the Control UI or a macOS/iOS/Android app connected and answer the next run's approval card; Allow Always mints a standing grant\nTip: run \"openclaw doctor\" and \"openclaw approvals get --gateway\" to inspect the effective policy."
+    },
+    {
+      "at": "2026-12-27T10:00:28.118Z",
+      "command": "python3 skills/lens-replies/lens.py week",
+      "error": "exec denied: Automation runs cannot wait for interactive exec approval.\nEffective host exec policy: security=allowlist ask=on-miss askFallback=deny\nStricter values from tools.exec and the execution host's approvals policy both apply.\nFix one of these:\n- set tools.exec.mode=\"full\" and align host approvals to security=\"full\" and ask=\"off\" for trusted local automation\n- keep allowlist mode and add an explicit allowlist entry for this command\n- keep the Control UI or a macOS/iOS/Android app connected and answer the next run's approval card; Allow Always mints a standing grant\nTip: run \"openclaw doctor\" and \"openclaw approvals get --gateway\" to inspect the effective policy."
+    },
+    {
+      "at": "2026-12-27T10:00:28.350Z",
+      "command": "life-state week",
+      "output": "window:\n  days: 7\n  since: 2026-12-20\n  captured: 0\ndays: []"
+    }
+  ],
+  "delivered": [
+    "**Sunday review (27 Dec): partial. The card was not sent.**",
+    "Exec is denied in this unattended run. The allowlist blocked every command except `life-state`, so I couldn't run `card.py`, `gym.py`, `wger.py`, `meal.js`, `mealprep.js` or `lens.py`. Nothing was lost, but it left this card unbuilt:",
+    "- **Body:** `life-state week` found 0 check-ins since 20 Dec, so there is no energy, sleep or mood number.",
+    "The fault note to the crew also needs exec, so it wasn't sent either.",
+    "To fix it, add `python3`, `node` and `cat` for these workspace scripts to the exec allowlist. Or set `tools.exec.mode=\"full\"` for trusted automation."
+  ]
+}

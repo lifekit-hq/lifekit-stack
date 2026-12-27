@@ -6,8 +6,10 @@
 #
 # The plugin is the one intake door every agent files through: it sends the
 # item to the Infinitary Inbox and, when that fails, holds it in the local
-# spool it retries, so the door never refuses. platform.patch.json allows and
-# enables it; this script carries its files and its allow-list entries.
+# spool it retries, so the door never refuses. It also files an exec call
+# OpenClaw denies in a cron run (docs/runbook.md, "Exec denials in scheduled
+# runs"). platform.patch.json allows and enables it; this script carries its
+# files and its allow-list entries.
 #
 # Allow lists (host state, converged by `openclaw config patch`, add-only):
 #   - the global tools.allow, when the live config has one, holds file_intake;
@@ -42,7 +44,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/openclaw-gateway.sh"
 
 PLUGIN=intake-door
 TOOL=file_intake
-FILES="index.js door.js spool.mjs openclaw.plugin.json package.json"
+FILES="index.js door.js exec-denial.js spool.mjs openclaw.plugin.json package.json"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 config_dir="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}"
 src="${repo_root}/compose/openclaw-gateway/plugins/${PLUGIN}"
