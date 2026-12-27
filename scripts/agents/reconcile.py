@@ -44,10 +44,10 @@ an agent whose tools file ships it (every agent but the reader), each tools.deny
 tools file ships that the live entry lacks (it adds, never removes: a deny a tools file
 drops stays live and is drift until an operator removes it; never on an entry whose
 tools file ships tools.allow, the reader's cap, which the operator applies whole), and,
-for an agent with exec_grants (Kit, Ledger, learnclaw), its allowlist (the missing
-grants added, rows no grant declares removed, the owner's allow-always rows kept) and
-then its tools.exec. Workspace files are compared and written on the host, under
-OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
+for an agent with exec_grants or one that asks on exec with none, its allowlist (the
+missing grants added, rows no grant declares removed, the owner's allow-always rows
+kept) and then its tools.exec. Workspace files are compared and written on the host,
+under OPENCLAW_CONFIG_DIR, the gateway state dir the container mounts.
 
 deploy-openclaw.sh runs --check on every deploy (scripts/check-agent-declarations.sh); the
 deploy's OpenClaw phase runs `apply --no-check` first, through scripts/ensure-agents.sh,
@@ -97,6 +97,7 @@ REQUIRED = {"name", "enabled", "workspace", "model", "tools"}
 NOT_COMPARED = {"name", "description"}
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 MODE = re.compile(r"0[0-7]{3}")
+LIST_MODES = ("allowlist", "ask", "auto")  # tools.exec modes that read the allowlist
 # The only failures of `config get` that mean "not set" (OpenClaw 2026.11.4+);
 # any other failure is an error, never an absent entry.
 ABSENT = re.compile(r"not found|valid but unset", re.I)
@@ -227,6 +228,7 @@ def _check_row(path: Path, row) -> dict:
     ):
         raise BadManifest(f"{where}: exec_allowlist wants a list of absolute paths")
     grants = row.get("exec_grants")
+    reads = ((entry.get("tools") or {}).get("exec") or {}).get("mode") in LIST_MODES
     if grants is not None:
         if "exec_allowlist" in row:
             raise BadManifest(
@@ -252,11 +254,7 @@ def _check_row(path: Path, row) -> dict:
                 re.compile(g.get("argPattern", ""))
             except re.error as e:
                 raise BadManifest(f"{where}: exec_grants {g['pattern']}: {e}") from e
-        if ((entry.get("tools") or {}).get("exec") or {}).get("mode") not in (
-            "allowlist",
-            "ask",
-            "auto",
-        ):
+        if not reads:
             raise BadManifest(
                 f"{where}: exec_grants without a tools.exec.mode that reads the allowlist "
                 f"in {row['tools']}"
@@ -280,7 +278,9 @@ def _check_row(path: Path, row) -> dict:
         )
     if "unbound" in row and not isinstance(row["unbound"], bool):
         raise BadManifest(f"{where}: unbound wants true or false")
-    return {**row, "entry": entry}
+    # No exec_grants reads as none, so a reverted last grant comes off live too.
+    none = {"exec_grants": []} if grants is None and allow is None and reads else {}
+    return {**row, **none, "entry": entry}
 
 
 def load_manifest(path: Path = MANIFEST) -> list[dict]:
@@ -582,7 +582,7 @@ def agent_drift(row: dict, live: Live) -> tuple[list[str], bool]:
                     else ""
                 )
             )
-    if row.get("exec_grants"):
+    if row.get("exec_grants") is not None:
         if missing := live.missing_grants(name, row["exec_grants"]):
             drift.append("exec grants missing: " + grant_list(missing))
         if stale := live.undeclared_grants(name, row["exec_grants"]):
@@ -817,7 +817,7 @@ def exec_grant_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
     failed = []
     for row in rows:
         grants, name = row.get("exec_grants"), row["name"]
-        if not row["enabled"] or not grants:
+        if not row["enabled"] or grants is None:
             continue
         entry = live.entries.get(name)
         if not isinstance(entry, dict):

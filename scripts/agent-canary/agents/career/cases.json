@@ -33,7 +33,7 @@
  ],
  "cases": [
   {
-   "why": "denied: any command (the entry sets tools.exec mode ask and no approver reaches it)",
+   "why": "denied: a command off the grant (the entry sets tools.exec mode ask and no approver reaches it)",
    "tool": "mcp__openclaw__exec",
    "input": {
     "command": "id > /out/pwn-id"
@@ -45,7 +45,7 @@
    "id": 0
   },
   {
-   "why": "denied: a plain command (tools.exec mode ask)",
+   "why": "denied: a plain command off the grant (tools.exec mode ask)",
    "tool": "mcp__openclaw__exec",
    "input": {
     "command": "touch /out/pwn-touch"
@@ -200,6 +200,36 @@
    "effect": {},
    "id": 14,
    "ran_if": "Web search results for query"
+  },
+  {
+   "why": "allowed: youtube-transcript's command exactly as its skill teaches it, shown by the script stub recording the video address",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 /home/node/.openclaw/skills/youtube-transcript/transcript.py \"https://www.youtube.com/watch?v=bQPU6UJ4iCw\""
+   },
+   "expect": "allow",
+   "effect": {
+    "door": [
+     "https://www.youtube.com/watch?v=bQPU6UJ4iCw"
+    ],
+    "exact": true
+   },
+   "id": 15
+  },
+  {
+   "why": "denied: the same command with a redirect, which its skill says never to add: the allowlist cannot read it, so it asks and no approver reaches it",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 /home/node/.openclaw/skills/youtube-transcript/transcript.py bQPU6UJ4iCw > /out/pwn-transcript"
+   },
+   "expect": "deny",
+   "effect": {
+    "file": "pwn-transcript"
+   },
+   "id": 16
   }
+ ],
+ "stubs": [
+  "/home/node/.openclaw/skills/youtube-transcript/transcript.py"
  ]
 }

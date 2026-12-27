@@ -144,37 +144,42 @@ def _script_named(arg_pattern: str) -> str:
 
 def test_each_command_a_skill_or_persona_teaches_runs_unasked():
     # A redirect, heredoc or chain never matches a grant, and a grant that pins
-    # its arguments must fit what the text says to run. Only scripts the agent
-    # holds a grant for: one it holds none for asks however it is written (Ledger
-    # and career with youtube-transcript).
+    # its arguments must fit what the text says to run. An agent that holds no
+    # grant for a script asks however the command is written (Ledger and career
+    # with youtube-transcript before they held one).
     checked, asking = [], []
     for agent in ASKING:
-        files = scripts(agent)
-        grants = ROWS[agent].get("exec_grants") or []
-        named = {_script_named(g["argPattern"]) for g in grants}
         for source, cmd in taught(agent):
-            if script_of(cmd, files) in named:
-                checked.append((source, cmd))
-                if not granted(cmd, agent):
-                    asking.append((agent, source, cmd))
-    assert any(c.startswith(f"python3 {CARD} tap ") for _, c in checked)  # not stale
-    assert KIT_PERSONA in {source for source, _ in checked}
+            checked.append((agent, source, cmd))
+            if not (ROWS[agent].get("exec_grants") and granted(cmd, agent)):
+                asking.append((agent, source, cmd))
+    assert any(c.startswith(f"python3 {CARD} tap ") for _, _, c in checked)  # not stale
+    assert KIT_PERSONA in {source for _, source, _ in checked}
+    for agent in ("finance", "career"):
+        assert any(
+            a == agent and c == f'python3 {TRANSCRIPT} "x"' for a, _, c in checked
+        )
     assert asking == []
 
 
-def test_every_script_of_a_skill_kit_sees_has_a_grant():
+def test_every_script_of_a_skill_an_asking_agent_sees_has_a_grant():
     # Intent (a real Kit turn, Dec 23, 2026): youtube-transcript's transcript.py was
-    # refused because no grant named it. Each script runs by its shebang's
-    # interpreter. A fetch (yt-dlp) is a tool the skill's script runs, never Kit.
+    # refused because no grant named it. Ledger and career saw the same skill with
+    # no grant, so each chat use would wait for the owner's approval on Telegram.
+    # Each script runs by its shebang's interpreter. A fetch (yt-dlp) is a tool the
+    # skill's script runs, never the agent.
     named = {
-        (g["pattern"], _script_named(g["argPattern"]))
-        for g in ROWS["kit"]["exec_grants"]
+        (agent, g["pattern"], _script_named(g["argPattern"]))
+        for agent in ASKING
+        for g in ROWS[agent].get("exec_grants") or []
     }
     run = []
-    for name, path in scripts("kit").items():
-        row = next(r for r, base in seen("kit") if path == f"{base}/{name}")
-        with (REPO / "skills" / row["name"] / name).open() as f:
-            interpreter = f.readline().split()[-1].rsplit("/", 1)[-1]
-        run.append((interpreter, path))
-    assert ("python3", TRANSCRIPT) in run  # a stale read finds none
+    for agent in ASKING:
+        for name, path in scripts(agent).items():
+            skill = path.rsplit("/", 2)[-2]
+            with (REPO / "skills" / skill / name).open() as f:
+                interpreter = f.readline().split()[-1].rsplit("/", 1)[-1]
+            run.append((agent, interpreter, path))
+    for agent in ("kit", "finance", "career"):  # a stale read finds none
+        assert (agent, "python3", TRANSCRIPT) in run
     assert [s for s in run if s not in named] == []

@@ -19,7 +19,7 @@
 # denies google-workspace__manage_event, which the reader's allow list does not
 # grant, scripts/calendar-deny-canary/run.sh proves both; Ledger, career and
 # learnclaw also deny google-workspace__send_gmail_message) and tools.exec of an agent with
-# exec_grants (Kit, Ledger, learnclaw), which it sets only after the grants. Creating an agent is an operator step
+# exec_grants (Kit, Ledger, career, learnclaw), which it sets only after the grants. Creating an agent is an operator step
 # (`openclaw config patch` with its tools file, docs/runbook.md "Agent
 # declarations check"); retiring one is `openclaw agents delete <id>`.
 #
@@ -56,7 +56,10 @@
 #              converges the agent's tools.exec from its tools file; it never
 #              does the second without the first, because an agent that asks on
 #              a miss with no grant for its scheduled commands gets every cron
-#              run denied. A grant or exec_allowlist path naming a file outside
+#              run denied. An agent whose tools file asks on exec and whose row
+#              declares neither exec_grants nor exec_allowlist holds no grant
+#              beside those rows, so a revert of its last grant takes it off
+#              live too. A grant or exec_allowlist path naming a file outside
 #              the workspace needs the tools file to ship
 #              tools.fs.workspaceOnly true, or the manifest is bad (exit 2)
 #   unbound    true: no channel binding; the agent runs only from cron jobs
@@ -83,7 +86,7 @@ agents:
     # the deploy's cron check flags a live prompt command off it (rule
     # exec_grant_agents in scripts/cron/manifest.yaml).
     # Second, every script of a skill Kit sees (its rows in
-    # scripts/skills/manifest.yaml; test_agents_reconcile fails on one with no
+    # scripts/skills/manifest.yaml; test_skill_commands fails on one with no
     # grant). Each script is granted by its exact path, with any arguments
     # unless its row pins them (an argument is data after OpenClaw's shell
     # parse), never a folder, because Kit can write into its own skills and
@@ -166,9 +169,10 @@ agents:
   # (scripts/ledger-persona), so the workspace id is that installer's.
   # Its exec asks the owner on Telegram like Kit's (docs/runbook.md, "Ledger and
   # learnclaw ask on exec"). Its pulse and chat work through the finance-sentry
-  # MCP tools, and it is taught no command: the vault is read-only to it, so a
-  # durable fact goes through file_intake (scripts/lint/persona-writes.py fails
-  # a grant of the vault's log.sh, which could only be refused). Its
+  # MCP tools; the one skill the repo installs for it, youtube-transcript, teaches
+  # it one command, granted below. The vault is read-only to it, so a durable fact
+  # goes through file_intake (scripts/lint/persona-writes.py fails a grant of the
+  # vault's log.sh, which could only be refused). Its
   # grants name files outside its workspace, so its tools file confines its file
   # tools there (reconcile.py refuses the row otherwise): it cannot rewrite what
   # they run unasked.
@@ -185,13 +189,23 @@ agents:
         argPattern: '^/home/node/\.openclaw/gates/ledger-pulse/pulse_gate\.py check$'
       - pattern: python3
         argPattern: '^/home/node/\.openclaw/gates/watch-list/watch\.py$'
+      # youtube-transcript's script by the path its SKILL.md writes, as Kit's grant
+      # names it: in chat a miss asks the owner on Telegram, and the turn waits for
+      # the answer.
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/transcript\.py( .+)?$'
 
-  # Paused (career-weekly is off), but the entry and its bot stay.
+  # Paused (career-weekly is off), but the entry and its bot stay. Its exec asks the
+  # owner on Telegram like Kit's, and its one grant is youtube-transcript's script,
+  # as Ledger's is.
   - name: career
     enabled: true
     workspace: /home/node/.openclaw/agents/career/workspace
     model: anthropic/claude-sonnet-5-5
     tools: defaults/agents/career/agent.json
+    exec_grants:
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/transcript\.py( .+)?$'
 
   # The learning loop (docs/runbook.md, "learnclaw (the learning loop)"). Its
   # skills are rows of scripts/skills/manifest.yaml; learnharness-mirror is

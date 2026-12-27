@@ -58,7 +58,7 @@ test("scope: automation runs of agents with grants only, exec only", () => {
   assert.equal(isAutomationRun({ trigger: "user", sessionKey: "agent:kit:main" }), false);
   assert.equal(isAutomationRun({}), false);
   assert.equal(isGrantedAgent("kit"), true);
-  assert.equal(isGrantedAgent("career"), false);
+  assert.equal(isGrantedAgent("reader"), false);
   assert.equal(isExecTool("exec"), true);
   assert.equal(isExecTool("mcp__openclaw__exec"), true);
   assert.equal(isExecTool("send_gmail_message"), false);
@@ -76,7 +76,7 @@ test("the hook blocks a cron chain with the reason and lets chat through", () =>
   assert.equal(res.block, true);
   assert.match(res.blockReason, /1\. gh search prs/);
   assert.equal(hook({ agentId: "kit", sessionKey: "agent:kit:main", trigger: "user" }, chain), undefined);
-  assert.equal(hook({ agentId: "career", trigger: "cron" }, chain), undefined);
+  assert.equal(hook({ agentId: "reader", trigger: "cron" }, chain), undefined);
   assert.equal(hook({ agentId: "kit", trigger: "cron" }, chain, "read"), undefined);
   assert.equal(hook({ agentId: "kit", trigger: "cron" }, WATCH), undefined);
 });

@@ -655,6 +655,34 @@ def test_a_grant_the_manifest_no_longer_declares_comes_off_live_at_apply(tmp_pat
     assert ["approvals", "set"] not in [c[:2] for c in box.writes()[before:]]
 
 
+def test_an_agents_last_grant_comes_off_live_when_a_revert_drops_it(tmp_path):
+    # Reverting the pull request that gave career its one grant (youtube-transcript's
+    # script) leaves its row with no exec_grants key; the next deploy still takes the
+    # grant off live and keeps the owner's allow-always rows.
+    (grant,) = ROWS["career"]["exec_grants"]
+    owners = {
+        "id": "4d2f7a91-8c3e-4b6a-9f1d-0e5c2b7a6d83",
+        "pattern": "/usr/bin/ls",
+        "argPattern": "sha256:argv:9f2c4e",
+        "source": "allow-always",
+    }
+    box = Box(tmp_path)
+    box.edit(lambda c: c["_approvals"].update(career=[dict(grant), owners]))
+    rows = yaml.safe_load(MANIFEST.read_text())["agents"]
+    next(r for r in rows if r["name"] == "career").pop("exec_grants")
+    reverted = tmp_path / "manifest.yaml"
+    reverted.write_text(yaml.safe_dump({"agents": rows}))
+    r = box.run("--check", "career", AGENTS_MANIFEST=str(reverted))
+    assert r.returncode == 1
+    assert f"exec grants no longer declared: python3 {grant['argPattern']}" in line(
+        r.stdout, "career"
+    )
+    r = box.run("apply", AGENTS_MANIFEST=str(reverted))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert line(r.stdout, "career").split()[1] == "ok"
+    assert box.get()["_approvals"]["career"] == [owners]
+
+
 # --- agent-to-agent -----------------------------------------------------------
 
 
