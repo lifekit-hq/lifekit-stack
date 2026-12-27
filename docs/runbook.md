@@ -435,7 +435,19 @@ that path. Routine reads run unasked: `summarize` on a web address (a lowercase 
 notation, `localhost`, a `.internal` name such as `host.docker.internal` and a single-label host such as a container
 name ask; a public name that resolves to an internal address, or a public page that redirects to one, is not seen), `clawhub search`
 and read-only `gh` verbs (list, view, status, checks, diff, search, and `release list` and `view`); `gh api`, writes, merges and
-`clawhub install` still ask. Each prompt
+`clawhub install` still ask. Read-only file commands run unasked in chat when every file is an absolute
+path under Kit's workspace (`/home/node/.openclaw/agents/kit/workspace`), the vault (`/home/node/memory`) or
+the docs (`/app/docs`) with no `..`: `cat`, `ls`, `head`, `tail`, `wc`, `sed -n <range>p`, `grep` (options
+before the first file; `-f`, `-R`, `-d` and `-D` ask) and `find` with tests, `-print` and `-ls` only (`-exec`,
+`-ok`, `-delete`, `-fprint`, `-fls`, `-newer` and `-L` ask). A relative path asks, because an exec call may
+set any `workdir`; so do a glob, `~` or `$` the shell would expand, a redirect, and `ls /home/node`. These
+are the grants whose `argPattern` holds a NUL: OpenClaw then tests each argument followed by a NUL
+(`matchArgPattern`, 2026.12.14) instead of the arguments joined by spaces, so a grep pattern with a space
+cannot pass a relative file off as part of it. That form is OpenClaw's code, not its documented grant
+syntax: if a version drops it, these grants match nothing and the reads ask again.
+`scripts/tests/fixtures/kit-chat-reads.txt` holds the 15 chat reads that asked the owner on 26 and 27
+December 2026; `test_kit_read_grants.py` checks that 13 run unasked and that the relative `grep ... -r
+memory` and `ls /home/node` still ask. Each prompt
 command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
 `scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
 traversal or off-list command matches one, or when a cron message carries a heredoc.
@@ -484,7 +496,7 @@ Roll back in this order: (1) on the host, `openclaw config patch` Kit's `tools.e
 `{"mode":"full"}` (dry-run first); (2) in a pull request, set `agent.json`'s `tools.exec.mode` to `full`,
 delete Kit's `exec_grants` (a row with grants and `full` fails the manifest check) and set
 `execApprovals.enabled` to `false`; (3) after the merge, remove Kit's `python3`, `node`, `sh`, `openclaw`,
-`gh`, `summarize`, `clawhub` and `grep` entries (`openclaw approvals allowlist remove --agent kit <pattern>`), or leave them
+`gh`, `summarize`, `clawhub`, `grep`, `cat`, `ls`, `head`, `tail`, `wc`, `sed` and `find` entries (`openclaw approvals allowlist remove --agent kit <pattern>`), or leave them
 unused: with no `exec_grants` the reconciler no longer manages Kit's allowlist and removes nothing.
 Reverting the pull request alone leaves Kit live on `ask`: the reverted reconciler never writes `tools.exec`. The whole order ran once on a scratch copy of the gateway state before the merge
 (Kit back to `full` and `off`).

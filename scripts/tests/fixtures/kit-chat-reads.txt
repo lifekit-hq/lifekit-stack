@@ -1,0 +1,21 @@
+# The 15 read commands Kit asked the owner to approve in its Telegram chat from
+# Dec 26 to Dec 27, 2026, one per line, as the gateway's operator approvals store
+# recorded them. Flags, paths and pipes are as recorded; the search words of two
+# lines are replaced because they named personal matters. Kit's read-only grants
+# (scripts/agents/manifest.yaml) run every line unasked but the two that
+# test_kit_read_grants.py names, which still ask.
+grep -l "## Journal" -r memory
+grep -n "unknown brief tap\|def tap\|verb\|'done'\|'snooze'\|'gym'\|'plan'\|'back'" /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py | head -4
+ls /home/node
+ls /home/node/memory /home/node/memory/domains
+grep -n -i "entity\|people\|person\|new page\|folder" /home/node/memory/README.md | head -40
+sed -n 1,60p /home/node/memory/README.md
+grep -n -i "role\|team lead\|since 20\|employer" /home/node/memory/domains/career.md /home/node/memory/domains/profile.md | head -40
+grep -n -A12 -i "^## Floors\|^## Replies" /home/node/memory/concepts/gavin-cook-lens.md
+grep 'lease-renewal' /home/node/.openclaw/agents/kit/workspace/needs-you/closed.jsonl | tail -1
+grep -ril -e lobster -e richMessages -e web-app /app/docs
+head -c 9000 /app/docs/tools/lobster.md
+head -c 9000 /app/docs/channels/telegram/rich-messages.md
+head -c 5000 /app/docs/web/lobster.md
+grep -n -i -e telegram -e button -e "approval id" -e channel -e card /app/docs/tools/lobster.md /app/docs/tools/progress-card.md /app/docs/plugins/message-presentation.md | head -60
+sed -n 330,420p /app/docs/tools/lobster.md

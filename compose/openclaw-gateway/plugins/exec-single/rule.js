@@ -109,8 +109,9 @@ const SEPARATOR_VERBS = new Set(["echo", "printf", "true", ":"]);
 const INTERPRETERS = new Set(["python3", "python", "node", "bash", "sh"]);
 // After one of these the interpreter runs inline code or a module, not a file.
 const INLINE = new Set(["-c", "-m", "-e", "-p", "--eval", "--print"]);
-// A part that only prints files becomes a read-tool step: no grant covers
-// cat, head or tail, so as an exec call it is denied in a scheduled run.
+// A part that only prints files becomes a read-tool step. The rule reads no
+// grants: most agents have none for cat, head or tail, and Kit's cover only
+// absolute paths under its workspace, the vault and the docs.
 const READERS = new Set(["cat", "head", "tail"]);
 // head and tail options that take the next word as their value.
 const VALUED = new Set(["-n", "-c", "--lines", "--bytes"]);
