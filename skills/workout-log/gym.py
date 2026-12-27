@@ -3,7 +3,8 @@
 
   gym.py plan [--date YYYY-MM-DD]    that day's split, each lift progressed from its last wger session
   gym.py week [--to YYYY-MM-DD]      days with a wger workout log in the 7 ending there (default yesterday)
-  gym.py routine [--name N]          the split as the routine definition `wger.py routine` reads
+  gym.py routine [--name N] [--out FILE]
+                                     the split as the routine definition `wger.py routine` reads
 
 The routine has one source: the "### Split" bullets of the owner's health page
 (LIFEKIT_HEALTH_PAGE), `- **Monday / Friday - full body** (hack squat, bench, incline walk)`.
@@ -242,7 +243,17 @@ def cmd_routine(args: argparse.Namespace, split: dict) -> int:
         for day in DAYS
         if day in split
     ]
-    print(json.dumps({"name": args.name, "days": days}, indent=2))
+    definition = json.dumps({"name": args.name, "days": days}, indent=2) + "\n"
+    if args.out:
+        # The exec allowlist cannot read a redirect, so Kit's chat writes the file
+        # through this flag instead of `> FILE`, which would ask the owner first.
+        try:
+            with open(args.out, "w", encoding="utf-8") as f:
+                f.write(definition)
+        except OSError as err:
+            raise wger.Fail(f"cannot write {args.out}: {err.strerror}") from None
+    else:
+        sys.stdout.write(definition)
     return 0
 
 
@@ -257,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     week.set_defaults(fn=cmd_week)
     routine = sub.add_parser("routine")
     routine.add_argument("--name", default="Gym full body")
+    routine.add_argument("--out")
     routine.set_defaults(fn=cmd_routine)
     args = p.parse_args(argv)
     try:

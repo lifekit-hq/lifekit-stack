@@ -15,7 +15,7 @@ send what it prints and nothing of your own.
 
 The owner pressed a button on one of Kit's cards: `brief:` the morning brief, `sun:` the Sunday review, `chk:` the goal check-in, `jrn:` the evening journal, `ai:` the AI brief. Do exactly this, in order:
 
-1. Run `python3 {baseDir}/card.py tap '<the whole callback_data value>'` (one command, the value
+1. Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap '<the whole callback_data value>'` (one command, the value
    in single quotes). It saves the tap (a done tick is kept for 90 days, a snooze until tomorrow) and prints
    one JSON line.
 2. When the line has `"stale": true` or `"unchanged": true`, reply with its `answer` and stop.
@@ -34,6 +34,6 @@ with that one line.
 
 ## Shape check
 
-`python3 {baseDir}/card.py check --text '<message>'` prints each fault of a message and exits 1
+`python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py check --text '<message>'` prints each fault of a message and exits 1
 when it has any. Any Kit message to the owner stays within 10 lines and opens with its
 answer, never with what you are about to do.

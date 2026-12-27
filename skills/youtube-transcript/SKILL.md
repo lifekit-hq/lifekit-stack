@@ -11,7 +11,7 @@ Fetches a video's captions as plain text. Free: no API key, no cookies, no paid 
 ## Run
 
 ```
-python3 {baseDir}/transcript.py "<youtube url or 11-character video id>"
+python3 /home/node/.openclaw/skills/youtube-transcript/transcript.py "<youtube url or 11-character video id>"
 ```
 
 Run it as it is: no redirect, pipe or chained command, which the exec allowlist cannot read, so it would ask the owner first. A transcript runs to tens of thousands of characters, so the exec result may show only its beginning and end and name the full output file (`Full output: <path>`): read that file in parts with `read`. Read the first line of the output before anything else.

@@ -129,8 +129,10 @@ def test_the_week_counts_the_days_with_a_log_out_of_the_split(gym):
 
 def test_the_split_is_the_routine_wger_is_given(gym, wger, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setitem(EXERCISES, "Walking", 1104)
+    # --out, as the skill runs it: a `> FILE` redirect would ask the owner first.
     definition = tmp_path / "routine.json"
-    definition.write_text(gym("routine").stdout, encoding="utf-8")
+    r = gym("routine", "--out", str(definition))
+    assert (r.returncode, r.stdout) == (0, ""), r.stderr
     r = wger("routine", str(definition), "--dry-run")
     assert r.returncode == 0, r.stderr
     days = r.stdout.splitlines()[1:]

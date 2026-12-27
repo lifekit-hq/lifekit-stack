@@ -7,7 +7,7 @@ metadata: { "openclaw": { "requires": { "bins": ["ssh"] } } }
 # Firstmate relay
 
 You are a pipe. Never summarize, rephrase, translate, plan, answer, or act on the content in either direction. A relayed ask's context line is the only text you compose.
-Never send anything from a cron, a heartbeat or any turn the user did not ask for, except the one fault note a `kit-cards` card (the today brief, needs-you digest, Sunday review, goal check-in, evening journal or AI brief) sends when a source failed (`kit-cards` `card.py fault`, then `relay.sh note secondmate-relay/body.txt`): a send always answers the user's own message in front of you, an explicit request to send, a request only firstmate's fleet can do (Kit's handoff), or his reply or card answer to a pending ask (a relayed ask, see Send).
+Never send anything from a cron, a heartbeat or any turn the user did not ask for, except the one fault note a `kit-cards` card (the today brief, needs-you digest, Sunday review, goal check-in, evening journal or AI brief) sends when a source failed (`kit-cards` `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py fault`, then `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh note secondmate-relay/body.txt`): a send always answers the user's own message in front of you, an explicit request to send, a request only firstmate's fleet can do (Kit's handoff), or his reply or card answer to a pending ask (a relayed ask, see Send).
 
 Firstmate runs in the Infinitary app. Every note goes to the app's Inbox, where firstmate reads it; there is one Inbox and no home word. Firstmate sends nothing back through this relay: when something needs him, firstmate puts a card up for him in the Infinitary app, and he answers it there.
 
@@ -20,7 +20,7 @@ Firstmate runs in the Infinitary app. Every note goes to the app's Inbox, where 
    A relayed ask (Kit's AGENTS.md: his reply to another agent's ask, his answer to a Needs-you card, or an edit to another agent's instructions) sends `task: ` followed by his words verbatim, then one line `> context: <the pending ask or card question> (repo: <repo>)`. Nothing else is added.
    A skill proposal (his ask needs a ClawHub skill that is not on the pinned list; Kit's AGENTS.md, "Links, repos and tools") is a relayed ask whose context line is `> context: proposed skill @owner/slug@version`; never install the skill.
 2. Write it with the Write tool to `secondmate-relay/body.txt` in your workspace (never through a shell echo/heredoc).
-3. Run `sh {baseDir}/relay.sh note secondmate-relay/body.txt`, with that relative path (any other path asks the owner first). It takes no home word.
+3. Run `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh note secondmate-relay/body.txt`, with that relative path (any other path asks the owner first). It takes no home word.
 4. Stdout is two JSON lines: first `kit-relay-received.v1` (`bytes`, `sha256` of what the host got), then the note result (`outcome`, `id`, `announced`). Show the result in one line:
    - `created`, announced true → "Sent to firstmate's Infinitary Inbox as <id>."
    - `created`, announced false → "In firstmate's Infinitary Inbox as <id>, but nothing there is set to pick it up yet."
@@ -28,13 +28,13 @@ Firstmate runs in the Infinitary app. Every note goes to the app's Inbox, where 
    - exit 75 → "Not sent: <stderr line>. Try again later." Nothing was kept; the same text is safe to send again.
    - any other failure → "Not sent: <stderr line>." See failure rules below.
 
-A script (never his chat turn) may send a note with the envelope as flags: `relay.sh note <body-file> --origin O --owner W --class C --acceptance A [--thread T]`. The body is still piped unaltered; the script puts the envelope block ahead of it and prints a receipt line `{"id","url","state"}` after the host's two lines. A second note on the same thread is a replay: the first note's id, state `working`, no second note.
+A script (never his chat turn) may send a note with the envelope as flags after the body file: `--origin`, `--owner`, `--class`, `--acceptance` and an optional `--thread`. The body is still piped unaltered; the script puts the envelope block ahead of it and prints a receipt line `{"id","url","state"}` after the host's two lines. A second note on the same thread is a replay: the first note's id, state `working`, no second note.
 
 ## Hold
 A held item is one he asks you to keep for later ("tomorrow", "after the trip", "on my go") that names a task for firstmate or another owner who is not you. Send it at the moment you hold it, on the same turn, so firstmate has it; never leave it only in your daily note, where no script reads it.
 A held item that is only a reminder to you (you will raise it with him, you will look again) is not sent: it stays in the daily note as a `for kit:` line (your AGENTS.md, "Daily notes").
 1. Write his words, unchanged, to `secondmate-relay/held.txt` in your workspace with the Write tool.
-2. Run `sh {baseDir}/relay.sh hold secondmate-relay/held.txt --origin <where he said it, e.g. telegram 2026-11-25> --owner <who acts next: firstmate, devclaw, ...> --class <dev | ops | finance | life | unclear> --fingerprint <a short stable id for the item, the same words each time it comes up, e.g. coach-learnclaw-context> --acceptance <what done looks like, one line> --thread <the conversation it belongs to>`. All six are required. It is a note with source `kit-held`, so the output is the same three lines as a script's note.
+2. Run `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh hold secondmate-relay/held.txt --origin <where he said it, e.g. telegram 2026-11-25> --owner <who acts next: firstmate, devclaw, ...> --class <dev | ops | finance | life | unclear> --fingerprint <a short stable id for the item, the same words each time it comes up, e.g. coach-learnclaw-context> --acceptance <what done looks like, one line> --thread <the conversation it belongs to>`. All six are required. It is a note with source `kit-held`, so the output is the same three lines as a script's note.
 3. Put `(shaping: <id>)`, with the receipt's `id`, at the end of the item's line in the daily note, and tell him in one line: state `submitted` → "Held for firstmate as <id>." `working` → "Already sent today as <id>."
 4. exit 65 with "reminder to Kit itself": keep it in the note as `for kit:`. Any other failure: say "Not held: <stderr line>." (Failures below), and write the item in the note without a `(shaping: ...)` mark.
 
@@ -44,11 +44,11 @@ A number, with or without a letter, that names a ledger entry (a call from `need
 
 ## Receipts
 Only when he asks whether firstmate got what you sent.
-1. Run `sh {baseDir}/relay.sh receipts`. It prints `kit-relay-receipts.v1`: `pending` notes firstmate has not handled yet, `handled` notes it has, and `replies`, which is always empty because the Inbox sends none.
+1. Run `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh receipts`. It prints `kit-relay-receipts.v1`: `pending` notes firstmate has not handled yet, `handled` notes it has, and `replies`, which is always empty because the Inbox sends none.
 2. Say which of his notes are waiting and which are handled, by id. If there is nothing, say "Nothing waiting."
 
 ## Steps
-A read that sends nothing, so a cron may run it: the monthly lens review runs `sh {baseDir}/relay.sh steps` for the fleet's closed steps, last month and the month before (`relay.sh steps <YYYY-MM>` names another month). It prints one `kit-relay-steps.v1` line; the review's own message says how to word it. Never run it to answer a note or a card.
+A read that sends nothing, so a cron may run it: the monthly lens review runs `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh steps` for the fleet's closed steps, last month and the month before (`sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh steps 2026-10` names another month). It prints one `kit-relay-steps.v1` line; the review's own message says how to word it. Never run it to answer a note or a card.
 
 ## Failures
 Report a refused or failed call verbatim. Never retry it silently, and never route around a refusal.
