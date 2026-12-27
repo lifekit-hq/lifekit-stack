@@ -530,3 +530,59 @@ def test_a_mail_line_shown_before_is_left_out_of_the_next_card(ws):
     second = digest(ws, facts=reworded)
     assert "Card payment due" not in second["content"]
     assert "Mail: 3 new" in second["content"]
+
+
+# --- Urgent check (LIS-496, part urgent-check) -------------------------------
+# Intent: the owner's mail check every 3 hours interrupts only for same-day mail,
+# and nothing already shown (by an earlier check or the digest) is sent again.
+
+URGENT = [
+    "Anna Kovac — Viewing moved: the viewing is today at 15:00, reply by 13:00 — waiting for an answer",
+    "Ryanair — Flight FR123 delayed: departs 18:40 today instead of 16:10 — change today",
+]
+
+
+def urgent(ws, lines, *extra):
+    res = card(
+        ws, "urgent", "--today", TODAY, "--json", json.dumps({"lines": lines}), *extra
+    )
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
+
+
+def test_urgent_lines_are_sent_once_and_the_next_check_with_the_same_lines_sends_nothing(
+    ws,
+):
+    first = urgent(ws, URGENT, "--record")
+    assert first == {"send": True, "content": "\n".join(URGENT)}
+    assert urgent(ws, URGENT) == {"send": False, "content": ""}
+
+
+def test_urgent_lines_are_not_recorded_until_the_message_has_gone(ws):
+    urgent(ws, URGENT)
+    assert urgent(ws, URGENT)["send"] is True
+
+
+def test_a_reworded_urgent_line_of_the_same_mail_is_not_sent_again(ws):
+    urgent(ws, URGENT, "--record")
+    reworded = [URGENT[0].replace("reply by 13:00", "answer before 13:00"), URGENT[1]]
+    assert urgent(ws, reworded)["send"] is False
+
+
+def test_a_mail_line_the_digest_showed_is_not_sent_as_urgent(ws):
+    facts = {
+        **FACTS,
+        "mail": ["Mail: 1 new — 1 needs you, 0 can wait, 0 noise", URGENT[0]],
+    }
+    sent_digest(ws, facts=facts)
+    assert urgent(ws, URGENT) == {"send": True, "content": URGENT[1]}
+
+
+def test_at_most_three_urgent_lines_go_in_one_message(ws):
+    many = [
+        f"Person {i} — Question {i}: needs an answer today — waiting for an answer"
+        for i in range(5)
+    ]
+    out = urgent(ws, many, "--record")
+    assert out["content"].splitlines() == many[:3]
+    assert urgent(ws, many)["content"].splitlines() == many[3:5]

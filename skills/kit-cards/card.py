@@ -29,6 +29,10 @@ One script owns every card's shape (cardshape.py) and the morning brief's state:
                                            the needs-you digest card from the ledger
                                            (digest.py); before noon it joins today's
                                            sent brief card as its decisions view
+  card.py urgent --json '{"lines":[...]}' [--record]
+                                           the urgent check's lines not sent before
+                                           (digest.py urgent_lines); --record, once
+                                           the message has gone, keeps them as shown
   card.py redraw                           the digest card as it stands now
 
 Items JSON of `build brief`: {date, gym, floor, calendar:[{time,what,clash}],
@@ -63,6 +67,7 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,36}$")
 MAX_DO = 3
 MAX_NEXT = 3
 TICK_KEEP_DAYS = 90
+URGENT_MAX = 3
 
 
 class _Core:
@@ -716,6 +721,21 @@ def cmd_digest(args) -> int:
     return 0
 
 
+def cmd_urgent(args) -> int:
+    """The urgent check's lines not sent before, as the one message's text. With
+    --record the lines are written to the record, once the message has gone."""
+    lines = [str(m) for m in json.loads(args.json).get("lines") or []]
+    today = today_str(args.today)
+    kept, rows = digest.urgent_lines(CORE, lines, today)
+    kept, rows = kept[:URGENT_MAX], rows[:URGENT_MAX]
+    if args.record:
+        digest.mark_urgent_sent(CORE, rows, today)
+    print(
+        json.dumps({"send": bool(kept), "content": "\n".join(kept)}, ensure_ascii=False)
+    )
+    return 0
+
+
 def cmd_tap(args) -> int:
     value = args.value.strip()
     value = value.removeprefix("callback_data:").strip()
@@ -866,6 +886,10 @@ def main(argv=None) -> int:
     g.add_argument("--json", required=True)
     g.add_argument("--today")
     g.add_argument("--hour", type=int)
+    u = sub.add_parser("urgent")
+    u.add_argument("--json", required=True)
+    u.add_argument("--today")
+    u.add_argument("--record", action="store_true")
     sub.add_parser("redraw")
     f.add_argument("--label", default="Today brief")
     i = sub.add_parser("intake")
@@ -887,6 +911,7 @@ def main(argv=None) -> int:
         "intake": cmd_intake,
         "check": cmd_check,
         "digest": cmd_digest,
+        "urgent": cmd_urgent,
         "redraw": cmd_redraw,
     }[args.cmd](args)
 
