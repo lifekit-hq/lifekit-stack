@@ -217,6 +217,31 @@ Next 7 days (at most 3) and Watch (only on a match). The owner's picks are `morn
 `skills/kit-cards/settings.json`: `plan_blocks` (`button`, `inline` or `off`; default `button`) and
 `pr_count` (`off` or `on`; default `off`).
 
+## Kit chat replies
+
+A free-form chat reply follows the card's rule, as every Kit message does: the answer comes first, at most 10
+lines (`cardshape.MAX_LINES`), what is empty left out, never working notes. Method, sources and caveats wait
+until the owner asks ("detail", "why"), and the detail also comes in at most 10 lines. Kit reads the rule in
+its `SOUL.md` "Answer shape" section, whose budget line the shared `reply-shape` block replaces
+(`defaults/agents/shared/reply-shape.md`, `docs/runbook.md` "Kit's chat replies keep the card shape").
+
+Working notes on Telegram, as a scratch gateway showed them (OpenClaw 2026.12.14, Claude CLI runtime, a fake
+Bot API and model):
+
+- OpenClaw's own system prompt asks for one short sentence before each tool batch. With `streaming.mode:
+  "progress"`, Telegram's default and pinned in `compose/openclaw-gateway/platform.patch.json`, that sentence
+  is only the headline of a status draft. The gateway deletes the draft once the reply or the error notice
+  lands, and the reply leaves the sentence out. No mode keeps it off the screen while Kit works.
+- `off` glues the sentence into the reply. `partial` and `block` show it in a `Working` preview, deleted the
+  same way as the draft.
+- A cron run's fallback announce sends every text of the run joined by a blank line, the notes included. A run
+  that sends with the message tool and ends with `NO_REPLY` sends nothing more.
+
+The unrouted check counts what reached the owner: the final text of each turn once (the gateway stores a
+Claude CLI turn as one record per text segment, with the turn's run id), nothing of a turn that failed, the
+gateway's own delivery record in place of the turn's final, and one copy of an answer that two sessions hold
+(the main session's record and its Telegram mirror), filed under the later session.
+
 ## Not a notification: in-app decisions
 
 This page governs messages pushed to the owner's Telegram. Kit's decision prompts

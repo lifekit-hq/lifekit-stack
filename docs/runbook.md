@@ -2778,6 +2778,29 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
 - **Rollback:** revert the skill and re-run `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh`. Notes already sent stay
   in the Inbox.
 
+#### Kit's chat replies keep the card shape
+
+Every Kit message, a free-form chat reply included, follows the card's rule: the answer first, at most 10 lines,
+details only when the owner asks, no working notes (`docs/message-format.md`, "Kit chat replies"). Kit carries it as
+the persona block `reply-shape`, which also tells a scheduled run to write no text before or between its tool calls,
+since the run's announce sends every text of the run joined.
+
+- **One source:** `defaults/agents/shared/reply-shape.md`, between its `lifekit:reply-shape` marker lines,
+  spliced by `scripts/ensure-dev-problem-block.sh` into Kit's `SOUL.md` only. Where the markers are absent, it
+  replaces in place the "2. Budget: ≤75 words ..." line of Kit's "Answer shape" section, which it extends, so the
+  file stays under the persona layer check's 8,192-byte cap ([Persona layer check](#persona-layer-check)).
+- **Working notes:** `platform.patch.json` pins `channels.telegram.streaming.mode` to `progress`, so a sentence
+  before a tool call is only the headline of a status draft, deleted when the reply lands. A scratch gateway
+  showed `off` gluing it into the reply.
+- **Check:** the daily unrouted check ("Daily unrouted check", **Shape**) files each Kit session of a day with a
+  delivered message over 10 lines or opening with working notes.
+
+No operator step: the deploy installs the block and runs `--check` ("The deploy installs it" below), and the
+platform patch applies without a gateway restart. **Verify:** `grep -c 'lifekit:reply-shape:begin'
+/srv/openclaw/config/agents/kit/workspace/SOUL.md` prints 1, and the Answer shape section holds no second budget
+line. **Rollback:** revert the block in git, then replace the text between and including the two
+`lifekit:reply-shape` marker lines with the budget line the block replaced.
+
 #### Development-class problems: file and carry on
 
 The owner is never the messenger. Every OpenClaw agent with a door carries the same persona block,
@@ -3440,11 +3463,10 @@ one card of at most 10 lines in a fixed order, no working notes, no fault lines,
 - **Faults.** A failed source never reaches a card; Kit runs `card.py fault ... --label '<card>'` and `relay.sh note`.
 - **Apostrophes.** Kit writes an apostrophe inside a card's JSON as `\u0027` (the shell leaves it alone and the script reads
   it back whole), so the lens page's words and the owner's lines stay as written.
-- **Streaming.** Telegram's `streaming.mode` is unset, so OpenClaw's default `progress` applies: working lines
-  ("Checking which job posted that alert.") are an editable status draft that is deleted when the answer is
-  delivered (OpenClaw `concepts/streaming`), so only the answer stays and `platform.patch.json` sets nothing. If
-  working lines stay on the phone, set `channels.telegram.streaming.mode` to `off` there (the installed schema's
-  enum is `off|partial|block|progress`).
+- **Streaming.** `platform.patch.json` pins Telegram's `streaming.mode` to `progress`, OpenClaw's default: working
+  lines ("Checking which job posted that alert.") are the headline of a status draft that is deleted when the
+  answer or the error notice is delivered, so only the answer stays. `off` would glue them into the answer
+  (`docs/message-format.md`, "Kit chat replies", for the scratch-gateway test of each mode).
 
 **Deploy.** The deploy installs the skill (`cardkinds.py` included), converges `ai-brief` and applies the changed cron
 rows itself; there is no operator step. **Before the merge** the crew saves the four rows (`openclaw cron list --all
@@ -4051,8 +4073,10 @@ and never messages the owner.
   turns are left out.
 - **Shape.** Beside the asks, a pass with no model lists Kit's messages of the day (cron runs
   included) that run past 10 lines or open with working notes, by the rules of
-  `skills/kit-cards/cardshape.py` (`docs/message-format.md`, "Agent cards"). A Kit session with any
-  is one item for the day, filed through the door like an unrouted ask, with no chat words in it.
+  `skills/kit-cards/cardshape.py` (`docs/message-format.md`, "Agent cards" and "Kit chat replies"). It
+  counts what reached the owner (`scripts/unrouted/shape.py`, `delivered`): each turn's final text once,
+  nothing of a failed turn, and one copy of an answer two sessions hold. A Kit session with any is one
+  item for the day, filed through the door like an unrouted ask, with no chat words in it.
 - **Extracting.** `claude -p` with no tools, no MCP and no settings lists the asks and
   promises of each conversation (`--model`, default `haiku`; see "Model choice" below).
 - **Receipts.** Each item of a turn needs its own: the id the model cited for it, counted

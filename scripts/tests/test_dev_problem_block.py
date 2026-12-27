@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -31,9 +32,13 @@ LEGACY_INTENT_LINE = (
     " with the `intent` tool (trigger, what to say, expiry). A clock-time reminder"
     " is a scheduled task instead."
 )
+REPLY_SHAPE = REPO / "defaults/agents/shared/reply-shape.md"
+REPLY_SHAPE_BEGIN = "<!-- lifekit:reply-shape:begin -->"
 BLOCKS = 3
 # Kit and Ledger also get the standing-intents block.
 INTENT_AGENTS = ("kit", "finance")
+# Kit alone gets the reply-shape block.
+REPLY_SHAPE_AGENTS = ("kit",)
 
 # What each agent's persona holds before the block lands (host state: free text).
 PERSONAS = {
@@ -47,13 +52,19 @@ PERSONAS = {
 
 def block_text(agent: str = "career") -> str:
     """The shared blocks as they land in a SOUL.md: dev-problems, a2a, receipts,
-    and standing-intents for Kit and Ledger."""
-    parts = (SHARED, A2A, RECEIPTS) + ((INTENTS,) if agent in INTENT_AGENTS else ())
+    standing-intents for Kit and Ledger, and reply-shape for Kit."""
+    parts = (
+        (SHARED, A2A, RECEIPTS)
+        + ((INTENTS,) if agent in INTENT_AGENTS else ())
+        + ((REPLY_SHAPE,) if agent in REPLY_SHAPE_AGENTS else ())
+    )
     return "\n\n".join(p.read_text().strip("\n") for p in parts)
 
 
 def block_count(agents) -> int:
-    return sum(BLOCKS + (a in INTENT_AGENTS) for a in agents)
+    return sum(
+        BLOCKS + (a in INTENT_AGENTS) + (a in REPLY_SHAPE_AGENTS) for a in agents
+    )
 
 
 def state(tmp_path, personas=None):
@@ -117,7 +128,7 @@ def test_a_changed_block_replaces_in_place_without_a_second_copy(tmp_path):
     assert soul(root, "kit") == (
         f"# Kit\n\nintro\n\n{BEGIN}\n## Development-class problems\n\nnew text\n{END}"
         f"\n\nafter the block\n\n{A2A.read_text().strip()}\n\n{RECEIPTS.read_text().strip()}"
-        f"\n\n{INTENTS.read_text().strip()}\n"
+        f"\n\n{INTENTS.read_text().strip()}\n\n{REPLY_SHAPE.read_text().strip()}\n"
     )
     assert "dev-problem block updated" in r.stdout
     assert "a2a-envelope block installed" in r.stdout
@@ -395,4 +406,30 @@ def test_the_standing_intents_block_replaces_the_one_line_rule_in_place(tmp_path
     second = run(root)
     assert second.returncode == 0
     assert "standing-intents block unchanged" in second.stdout
+    assert run(root, "--check").returncode == 0
+
+
+def test_kits_budget_line_becomes_the_reply_shape_block_with_the_card_cap(tmp_path):
+    # Intent: the owner's ask that Kit's chat replies follow the card's rule, at
+    # most cardshape.MAX_LINES lines (docs/message-format.md, "Kit chat replies");
+    # the cap Kit reads is the one the unrouted check counts.
+    sys.path.insert(0, str(REPO / "skills/kit-cards"))
+    import cardshape
+
+    seed = (REPO / "defaults/agents/kit/workspace/SOUL.md").read_text()
+    (budget,) = [line for line in seed.split("\n") if line.startswith("2. Budget:")]
+    root = state(tmp_path, {**PERSONAS, "kit": seed})
+    r = run(root)
+    assert r.returncode == 0, r.stderr
+    for agent in PERSONAS:
+        assert soul(root, agent).count(REPLY_SHAPE_BEGIN) == (
+            agent in REPLY_SHAPE_AGENTS
+        )
+    kit = soul(root, "kit")
+    block = REPLY_SHAPE.read_text().strip("\n")
+    assert budget not in kit
+    assert kit.startswith(seed.split(budget)[0] + block + "\n3. ")
+    assert f"at most {cardshape.MAX_LINES} lines" in block
+    second = run(root)
+    assert "reply-shape block unchanged" in second.stdout
     assert run(root, "--check").returncode == 0

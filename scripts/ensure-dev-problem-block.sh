@@ -17,6 +17,13 @@
 #                 intents carry an end date"). Where the markers are absent and
 #                 the SOUL.md still holds the one-line rule this block grew from
 #                 (LEGACY below), the block replaces that line in place.
+#   reply-shape   (defaults/agents/shared/reply-shape.md): Kit only (id kit):
+#                 every message has at most 10 lines, the card cap, and a
+#                 scheduled run writes no text around its tool calls
+#                 (docs/runbook.md, "Kit's chat replies keep the card shape").
+#                 It replaces in place the budget line of Kit's "Answer shape"
+#                 section (LEGACY below), which it extends; SOUL.md stays under
+#                 the persona layer check's size cap that way.
 #
 # One source per block: the text lives only in its shared file. The script
 # finds every workspace under <config>/agents/*/workspace and replaces each
@@ -55,6 +62,7 @@
 #   A2A_BLOCK_FILE          the a2a-envelope block to install (default: the shared file)
 #   RECEIPTS_BLOCK_FILE     the receipts block to install (default: the shared file)
 #   STANDING_INTENTS_BLOCK_FILE  the standing-intents block (default: the shared file)
+#   REPLY_SHAPE_BLOCK_FILE  the reply-shape block (default: the shared file)
 #   AGENT_DEFS_DIR          the agent definitions (default: the repo's defaults/agents)
 #   DRY_RUN=1               same as --dry-run: report what would change, write nothing
 set -euo pipefail
@@ -82,6 +90,7 @@ blocks=(
   "a2a-envelope|a2a-envelope|${A2A_BLOCK_FILE:-${repo_root}/defaults/agents/shared/a2a-envelope.md}|"
   "receipts|receipts|${RECEIPTS_BLOCK_FILE:-${repo_root}/defaults/agents/shared/receipts.md}|"
   "standing-intents|standing-intents|${STANDING_INTENTS_BLOCK_FILE:-${repo_root}/defaults/agents/shared/standing-intents.md}|kit finance"
+  "reply-shape|reply-shape|${REPLY_SHAPE_BLOCK_FILE:-${repo_root}/defaults/agents/shared/reply-shape.md}|kit"
 )
 for spec in "${blocks[@]}"; do
   file="${spec%|*}"
@@ -143,6 +152,8 @@ LEGACY = {
     "standing-intents": 'A "when X comes up, remind me" ask is a standing intent, not a note:'
     " create it with the `intent` tool (trigger, what to say, expiry). A clock-time"
     " reminder is a scheduled task instead.",
+    "reply-shape": "2. Budget: ≤75 words for a reply. A scheduled digest or brief follows its"
+    ' own prompt. Go longer only when the owner asks ("detail", "deep dive", "why").',
 }
 path, mode = sys.argv[1], sys.argv[2]
 dry = bool(mode)

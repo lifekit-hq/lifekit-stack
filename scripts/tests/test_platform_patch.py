@@ -542,3 +542,14 @@ def test_extra_skill_dirs_are_pinned_so_a_deploy_resets_a_hand_added_one():
     """The unlisted-skill check trusts openclaw-extra, which also carries skills.load.extraDirs."""
     dirs = PATCH["skills"]["load"]["extraDirs"]
     assert dirs and all(d.startswith("/home/node/.claude/plugins/cache/") for d in dirs)
+
+
+def test_telegram_streaming_keeps_working_notes_out_of_the_reply():
+    # Intent: the owner's ask that Kit's chat replies stay short, answer first.
+    # On a scratch gateway (OpenClaw 2026.12.14, Claude CLI runtime) the model's
+    # sentence before a tool call was the headline of the progress draft, which
+    # the gateway deleted once the reply or the error notice landed; with "off"
+    # it was glued into the reply. "partial" and "block" showed it in a preview,
+    # deleted the same way. Progress is Telegram's default, pinned so neither a
+    # hand edit nor an upstream default puts the notes back into replies.
+    assert PATCH["channels"]["telegram"]["streaming"] == {"mode": "progress"}

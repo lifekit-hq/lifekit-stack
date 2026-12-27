@@ -104,3 +104,61 @@ def test_a_button_tap_is_not_an_owner_ask():
         "Please file the tax form",
         "NO_REPLY",
     ]
+
+
+# Intent for the tests below: the owner's ask that Kit's chat replies keep the
+# card's rule (answer first, at most 10 lines), checked by what reached the chat.
+# The records have the shape chats.mjs printed for a scratch gateway (OpenClaw
+# 2026.12.14, Claude CLI runtime) and for Kit's Dec 26 sessions: one record per
+# text segment of a turn, carrying the turn's run id.
+TG = "agent:kit:telegram:direct:4242"
+NOTE = "Reading the ledger first."
+
+
+def segment(text, run, key=TG, ts="2026-12-26T12:26:09Z", stop="stop"):
+    return {
+        **msg("kit", text, key=key, ts=ts),
+        "run_id": run,
+        "imported": True,
+        "stop": stop,
+    }
+
+
+def test_a_chat_turn_counts_its_final_text_once():
+    # The status line before a tool call was a draft the gateway deleted.
+    short = [
+        segment(NOTE, "run-1"),
+        segment("Rent is paid.\nNext: the tax form.", "run-1"),
+    ]
+    assert unrouted.shape.shape_items(short, "2026-12-26") == []
+    long = "\n".join(f"{n}. Entry {n}" for n in range(1, 13))
+    (item,) = unrouted.shape.shape_items(
+        short
+        + [
+            segment(NOTE, "run-2", ts="2026-12-26T13:00:00Z"),
+            segment(long, "run-2", ts="2026-12-26T13:00:01Z"),
+        ],
+        "2026-12-26",
+    )
+    assert item["quote"] == "1 message(s): 12 lines, at most 10"
+
+
+def test_a_failed_turn_sent_no_text():
+    # The owner got the gateway's error notice; the draft with the note was deleted.
+    failed = [segment(NOTE, "run-1", stop="error")]
+    assert unrouted.shape.shape_items(failed, "2026-12-26") == []
+
+
+def test_the_same_answer_in_two_sessions_counts_once_under_the_chat():
+    notes = ["Running step 1 of the digest.", "Reading the ledger."]
+    partial = "\n".join(f"{n}. Entry {n}" for n in range(1, 25))
+    run = [
+        segment(t, "run-9", key="agent:kit:main", ts=f"2026-12-26T09:01:0{i}Z")
+        for i, t in enumerate(notes + [partial])
+    ]
+    joined = "\n\n".join(notes + [partial])
+    sent = msg("kit", joined, key="agent:kit:main", ts="2026-12-26T09:01:05Z")
+    mirror = msg("kit", joined, key=TG, ts="2026-12-26T09:01:07Z")
+    items = unrouted.shape.shape_items(run + [sent, mirror], "2026-12-26")
+    assert [i["quote"] for i in items] == ["1 message(s): 26 lines, at most 10"]
+    assert items == unrouted.shape.shape_items([mirror], "2026-12-26")

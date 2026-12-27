@@ -32,33 +32,85 @@ def is_tap(m: dict[str, Any]) -> bool:
     return m.get("role") == "user" and bool(TAP_RE.match(str(m.get("text") or "")))
 
 
-def shape_items(messages: list[dict[str, Any]], day: str) -> list[dict[str, Any]]:
-    """Kit's messages of the day that break the message shape: more than
-    cardshape.MAX_LINES lines, or opening with working notes. Cron runs count
-    (the morning brief is one); the owner's own messages and other agents do not.
-    A scheduled run delivers only its final reply, so only its last text counts,
-    and a deploy smoke turn reaches no one. One item per Kit session and day, so a
-    chatty session is filed once; its fingerprint is built from the session and
-    the day, never from the words."""
-    by_session: dict[str, list[tuple[str, str]]] = {}
-    chan: dict[str, str] = {}
-    last_cron: dict[str, dict[str, Any]] = {}
-    for m in sorted(messages, key=lambda m: str(m.get("ts") or "")):
-        if m.get("agent") != "kit" or m.get("role") != "assistant":
-            continue
+def _text(m: dict[str, Any]) -> str:
+    return str(m.get("text") or "").strip()
+
+
+def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Kit's messages of the day as the owner's chat kept them, oldest first.
+
+    The transcript holds more than was sent: a Claude CLI turn is stored as one
+    record per text segment (each carries the turn's run id), and in Telegram's
+    progress mode (pinned in compose/openclaw-gateway/platform.patch.json) every
+    segment before the last was the status line of a draft the gateway deletes
+    once the reply lands, so a turn counts its final text once. A turn
+    that failed sent the gateway's error notice, not its text. The gateway's
+    own record of a turn's delivery (no run id) joins the turn's texts and
+    stands for its final; the same answer mirrored into a second session (the
+    main session's record and its Telegram copy) counts once, under the later
+    session, the thread the owner read. A scheduled run delivers only its last
+    text, and a deploy smoke turn reaches no one."""
+    kit = sorted(
+        (
+            m
+            for m in messages
+            if m.get("agent") == "kit"
+            and m.get("role") == "assistant"
+            and not SMOKE_SESSION_RE.search(str(m.get("session_key") or ""))
+            and m.get("stop") != "error"
+        ),
+        key=lambda m: str(m.get("ts") or ""),
+    )
+    kept: list[dict[str, Any]] = []
+    dropped: set[int] = set()
+    finals: dict[tuple[str, str], dict[str, Any]] = {}
+    for m in kit:
         key = str(m.get("session_key") or "")
-        if SMOKE_SESSION_RE.search(key):
-            continue
+        run = m.get("run_id")
+        if m.get("imported") and run:
+            earlier = finals.get((key, run))
+            if earlier is not None:
+                dropped.add(id(earlier))
+            finals[(key, run)] = m
+        elif not m.get("imported"):
+            for (k, _), final in reversed(finals.items()):
+                if (
+                    k == key
+                    and id(final) not in dropped
+                    and _text(m).endswith(_text(final))
+                ):
+                    dropped.add(id(final))
+                    break
+        kept.append(m)
+    kept = [m for m in kept if id(m) not in dropped]
+    last_cron: dict[str, dict[str, Any]] = {}
+    for m in kept:
+        key = str(m.get("session_key") or "")
         if CRON_SESSION_RE.search(key):
             last_cron[key] = m
-    for m in messages:
-        if m.get("agent") != "kit" or m.get("role") != "assistant":
-            continue
+    kept = [
+        m
+        for m in kept
+        if not CRON_SESSION_RE.search(str(m.get("session_key") or ""))
+        or last_cron[str(m.get("session_key") or "")] is m
+    ]
+    latest_session = {_text(m): str(m.get("session_key") or "") for m in kept}
+    return [
+        m for m in kept if latest_session[_text(m)] == str(m.get("session_key") or "")
+    ]
+
+
+def shape_items(messages: list[dict[str, Any]], day: str) -> list[dict[str, Any]]:
+    """Kit's messages of the day that break the message shape: more than
+    cardshape.MAX_LINES lines, or opening with working notes. Only what reached
+    the owner counts (delivered); cron runs count (the morning brief is one),
+    the owner's own messages and other agents do not. One item per Kit session
+    and day, so a chatty session is filed once; its fingerprint is built from
+    the session and the day, never from the words."""
+    by_session: dict[str, list[tuple[str, str]]] = {}
+    chan: dict[str, str] = {}
+    for m in delivered(messages):
         key = str(m.get("session_key") or "")
-        if SMOKE_SESSION_RE.search(key) or (
-            CRON_SESSION_RE.search(key) and last_cron.get(key) is not m
-        ):
-            continue
         faults = cardshape.message_faults(str(m.get("text") or ""))
         if not faults:
             continue

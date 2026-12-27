@@ -334,6 +334,9 @@
           "${LIFEKIT_TELEGRAM_CHAT}"
         ],
         "target": "dm"
+      },
+      "streaming": {
+        "mode": "progress"
       }
     }
   },
