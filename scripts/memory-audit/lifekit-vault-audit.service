@@ -3,6 +3,9 @@ Description=Weekly vault audit and log rotation over /srv/memory (lint, index, r
 After=network-online.target docker.service
 # A fresh box has no vault clone until the operator copies it in; skip, not fail.
 ConditionPathExists=/srv/memory/.git
+# The week's judgment items go to the Infinitary Inbox from their own unit, which
+# runs as the account that owns the Infinitary app (docs/runbook.md "Weekly vault audit (host timer)").
+OnSuccess=lifekit-vault-audit-inbox.service
 
 [Service]
 Type=oneshot

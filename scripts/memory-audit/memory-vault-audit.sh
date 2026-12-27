@@ -6,7 +6,7 @@
 #
 # Since 2026-12-15 the vault's three weekly steps run here in order: bin/rotate.sh --apply
 # (rotation), bin/index.sh (index.md) and bin/report.sh --log (lint report: audits/latest.md
-# and audits/findings.json, which the vault model pass reads). bin/audit.sh is gone. This
+# and audits/findings.json, which the vault's own report.sh diffs against). bin/audit.sh is gone. This
 # wrapper only locates the vault, runs the steps, and keeps the delivery-required guard so a
 # silent no-op registers as a failure. Its stdout is the one-line summary; run-vault-audit.py
 # delivers it.

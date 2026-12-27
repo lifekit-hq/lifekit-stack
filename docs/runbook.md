@@ -1659,158 +1659,48 @@ If neither exists, there is nothing to do. Not verified live.
 
 ### Vault writer (host timers)
 
-The gateway mounts the vault read-only (issue 801), so the two jobs that wrote it from there are
-host timers in `scripts/vault-writer/` (issue 917), each with its section in that directory's
-`data-contract.md`:
+The gateway mounts the vault read-only (issue 801), so the one job that writes it from outside
+the gateway is a host timer in `scripts/vault-writer/` (issue 917), with its section in that
+directory's `data-contract.md`:
 
 | Unit | When | Runs as | Does |
 | --- | --- | --- | --- |
-| `lifekit-vault-model-pass.timer` | Sunday 03:50 London | the admin account | the weekly model pass below: one `claude -p` turn in `/srv/memory` |
-| `lifekit-vault-owner-calls.service` | when the pass's unit succeeds | the admin account | sends the owner calls the turn listed to Kit (below) |
 | `lifekit-vault-log-flush.timer` | hourly | `lifekit` | `door.py log-flush`: appends each reported document's vault log line ("Document door") |
 
-All run their code from the deploy checkout, so a merge is live on the next run; only the five
-unit files are installed. All have `ProtectSystem=strict` with `/srv/memory` their one vault write
-path, and skip while `/srv/memory` has no clone.
+It runs its code from the deploy checkout, so a merge is live on the next run; only the two unit
+files are installed. It has `ProtectSystem=strict` with `/srv/memory` its one vault write path, and
+skips while `/srv/memory` has no clone.
 
-**The weekly model pass.** It succeeds the `memory-vault-cleanup` Kit cron, which was still enabled
-until the install step below removed it (live check 2026-12-15; the row had run on 13 Dec). It runs 20 minutes after the weekly vault audit (`scripts/memory-audit/`, "Weekly vault audit
-(host timer)" below) and does the vault design's model jobs, only on the findings that audit just
-wrote (`audits/findings.json`, plus the contradiction candidates and the Rotation section of
-`audits/latest.md`):
-
-| Job | Input | Does |
-| --- | --- | --- |
-| M1 | `page-too-long` | splits the page by subject into its owning pages, keeping every fact |
-| M2 | `restated-subject` | replaces the copy with a link to the owning page, updating the owner first when the copy is newer |
-| M3 | SUSPECT contradiction candidates | the newest dated evidence wins; two owner rulings with nothing newer become an M6 call |
-| M4 | log items in the Rotation section | lifts any lasting fact from the moved entries into a page |
-| M6 | what M3 cannot settle, findings on files it may not edit | one owner call each in Kit's needs-you ledger, with a recommendation |
-
-`scripts/vault-writer/model_pass.py` does what no model turn should decide. A report not dated today
-(UTC) gets one `audit | skipped: audits/findings.json is stale (<date>)` line and no turn. Otherwise
-it holds `.model-pass` for the whole turn and removes it afterwards, also on a failure. It runs the
-turn as `memory-model` (`GIT_AUTHOR_*` and `GIT_COMMITTER_*`). It fails the unit when the turn errors,
-times out (25 minutes), leaves no `audit | model pass:` line for today in `log.md` or writes no
-`audits/m6-calls.json`, so the unit gauge and the "host systemd unit is down or failed" rule report
-it. The turn gets the prompt in `scripts/vault-writer/model-pass.md` on stdin, with Claude Code's
-file tools and shell, no MCP server, no settings and no session kept, on the `sonnet` alias
-(`MODEL_PASS_MODEL` overrides). The admin account is in the `docker` group, so the unit hides the
-docker socket, the account's user-manager bus and its ssh keys (`InaccessiblePaths=/run/docker.sock
-/run/user ~/.ssh`): the turn, which reads vault text, has no docker socket, no `systemd-run --user`
-and no key for a loopback `ssh` session, the ways to docker or the gateway outside this sandbox. That does not confine
-what it writes: the vault is still run later by accounts in the `docker` group (memory-sync's git,
-the audit's scripts, the owner-calls unit's commit), and Claude Code's home (`~/.claude`,
-`~/.claude.json`) stays writable for its session, so a hook or MCP server written there runs in the
-admin's next interactive Claude Code session, outside this sandbox. Its reply goes to the journal:
-`journalctl -u lifekit-vault-model-pass.service`.
-
-Deterministic work (lint, index, rotation, archive moves) stays in the vault's
-scripts. Every edit is a git commit by `memory-model` with a `model:` subject, so
-`git log --author=memory-model` lists the pass and any commit reverts on its own.
-Each job gates itself: it runs `bin/lint.sh --changed --tsv`, reads only the rows
-for the files a finding changed and is all-or-nothing per finding: if any stays red
-it restores every file the finding touched (`git checkout` of a tracked file,
-removal of one it created) and names the finding as skipped in its closing log
-line, otherwise it commits them together with `git commit --no-verify -- <its
-paths>`. The vault hook is skipped because it lints every changed file on
-disk, including the red ones memory-sync leaves uncommitted, which would refuse the
-commit for files the job never touched. When `bin/log.sh` reports its entry
-uncommitted (the same hook refuses it), the job commits that log file itself the
-same way, as `model: log ...`. Before editing a file a job runs `git status
---porcelain -- <path>`: a path that is already dirty holds someone else's
-uncommitted edits (a red file memory-sync kept), so the job skips that finding
-this week, never restores or commits the file, and names it in its closing log
-line; the next week's run retries it. No edit is left on disk for memory-sync to
-sweep into an `auto:` commit; a crash past the one-hour `.model-pass` window can
-still do that, and is a known residual risk. The pass never pushes:
-[memory-sync](#memory-vault-sync) pushes its commits on the next tick, and skips
-its ticks while the pass holds `/srv/memory/.model-pass` (an hour at most); so do
-intake-to-vault and the log flush. It never edits `sources/`, `PLAN.md`, `audits/`
-or generated blocks; such a finding becomes an M6 call.
-
-The audit rotates (`bin/rotate.sh --apply`) before this pass runs, so M4 reads
-entries rotation has already moved rather than distilling before the move. That
-loses nothing once the vault's rotation moves logs verbatim; running M4 before the
-move needs the audit to report due rotations without applying them, a vault
-change.
-
-**Owner calls go to Kit's needs-you ledger, never notify-relay** (lifekit-stack#731). The pass
-reaches Kit through `scripts/vault-writer/kit.py`, which runs Kit's own installed
-`skills/needs-you/needs_you.py open` in the gateway with `docker exec`. The turn has no socket,
-so it never runs `kit.py`: it lists each call as `{key, ask, options}` in `audits/m6-calls.json`
-(2 to 4 options, the recommendation first), and `lifekit-vault-owner-calls.service`
-(`model_pass.py relay`, no model) records them after it, holding `.model-pass`. Each entry's id is
-`vault-<sha256(key)[:16]>` and its context is `vault <key>`; an id the ledger already holds open
-counts as recorded, and a call the ledger refuses fails the unit and is left out, so the next
-week's run sends it again. Kit's main session raises every open entry at its next needs-you
-digest.
-
-Each call is sent once: `audits/m6-decided.json` (vault-side state, not a knowledge page) holds one
-`{key, verdict: "filed", id}` per recorded call; a key settled by an earlier version of the pass
-(`recorded`, `refused-ruled`, `refused-repeat`) stays settled. There is one call per finding, keyed
-on its rule and path plus the one thing its detail names when the rule can flag several on that
-path (the adapter of an `adapter-unverified` finding), and one per M3 subject, keyed
-`contradiction <subject>` on its `audits/latest.md` heading; never on counts or the call's wording,
-so a call reworded or recounted the next week is not asked again, and a new adapter on an
-already-flagged page still is. A key no longer among the run's calls drops out. The old
-notify-relay list in `audits/needs-denys-state.json` is never read.
+**The weekly model pass is retired** (task MEMO-30, reversing the 2026-12-15 decision to keep
+it). Its timer was installed disabled and never ran. The weekly audit's judgment items now go to
+the Infinitary Inbox as one note, and a memory task settles them ("Weekly vault audit (host
+timer)"). `model_pass.py`, its prompt, `kit.py`, `lifekit-vault-model-pass.{service,timer}` and
+`lifekit-vault-owner-calls.service` are gone from the repo. `audits/findings.json` stays: the
+vault's `bin/report.sh` reads it to diff one week against the next. Nothing reads
+`audits/m6-calls.json`, `audits/m6-decided.json` or `.model-pass` any more; the vault's own
+tools may still skip while a `.model-pass` file is fresh, and none is written.
 
 **The doc-door log flush.** In the gateway `door.py` files each report and marks its vault log line
 pending (`logged: false`); the flush appends every pending line through the vault's `bin/log.sh`
 (committed as `Kit (lifekit-vps)`, like intake-to-vault) and marks it logged. It runs as `lifekit`,
-the only account that can read the 0700 doc-door state, and does nothing while `.model-pass` is
-under an hour old. A line that fails stays pending for the next tick and fails the unit.
+the only account that can read the 0700 doc-door state. A line that fails stays pending for the
+next tick and fails the unit.
 
-**Install** (operator, root; the host step is lifekit-stack#949):
+**Install** (operator, root): `sudo bash /srv/lifekit-stack/scripts/vault-writer/install-vault-writer.sh`.
+It installs the two flush units, enables the timer (a re-run leaves a timer that is already
+installed and disabled or masked off, and says so: `scripts/lib/timers.sh`), and, on a host that
+still has the model pass, runs `systemctl disable --now lifekit-vault-model-pass.timer` and removes
+the three retired unit files.
 
-1. Kit's `needs-you` skill must be installed in Kit's workspace first: the model pass's owner calls
-   are recorded with it. `sudo -u lifekit bash /srv/lifekit-stack/scripts/ensure-skills.sh` (the deploy
-   runs it; "Skill declarations check").
-2. Rehearse one weekly run on a copy of the vault, as the admin account (below).
-3. `sudo bash /srv/lifekit-stack/scripts/vault-writer/install-vault-writer.sh`. It finds Claude
-   Code as the admin account (`CLAUDE_BIN` overrides), installs the five units and enables both
-   timers. A re-run rewrites the units but leaves a timer that is already installed and disabled
-   (or masked) off, and says so (`scripts/lib/timers.sh`): a timer turned off stays off until
-   `sudo systemctl enable --now <timer>`.
-4. Remove the cron row (it was enabled, not paused, on 2026-12-15): save it with `docker exec "$GW" openclaw cron list --all --json | jq
-   -c '.jobs[] | select(.name == "memory-vault-cleanup")' > ~/cron-retired-917.jsonl`, then `docker
-   exec "$GW" openclaw cron rm <id>` ("Retired cron rows (issue 840)" has the pattern). The manifest
-   no longer declares it.
-5. Add the vault Data flow rows for the three units (the vault repo, `system/system-map.md`).
-6. Show one run: `sudo systemctl start lifekit-vault-log-flush.service` and, on the Sunday,
-   `journalctl -u lifekit-vault-model-pass.service -u lifekit-vault-owner-calls.service` after 03:50.
-
-**Rehearsal on a copy.** `KIT_DRY_RUN=<dir>` makes `kit.py` append each ledger entry to
-`<dir>/needs-you.jsonl` instead of reaching the gateway, so nothing reaches Kit. The copy needs an audit report dated today, so run the audit in it
-first:
-
-```bash
-COPY=$(mktemp -d)/memory && cp -a /srv/memory "$COPY"
-sh "$COPY/bin/rotate.sh" --apply && sh "$COPY/bin/index.sh" && sh "$COPY/bin/report.sh" --log
-MODEL_PASS_VAULT="$COPY" python3 /srv/lifekit-stack/scripts/vault-writer/model_pass.py; echo "exit $?"
-KIT_DRY_RUN="${COPY%/memory}/kit" MODEL_PASS_VAULT="$COPY" \
-  python3 /srv/lifekit-stack/scripts/vault-writer/model_pass.py relay; echo "exit $?"
-git -C "$COPY" log --author=memory-model --oneline; tail -n 3 "$COPY/log.md"
-ls "${COPY%/memory}/kit"; cat "$COPY/audits/m6-decided.json"
-```
-
-A good run exits 0, leaves `model:` commits by `memory-model`, today's `audit | model pass: ...`
-line, an `audits/m6-calls.json` commit, no `$COPY/.model-pass`, one `needs-you.jsonl` line per new call
-and an `audits/m6-decided.json` entry per listed call. Delete the copy after. The flush has no rehearsal of its own: it is `door.py
-log-flush`, which the doc-door tests cover, and a tick with nothing pending only reads the state.
-
-**Verify** after install: `systemctl list-timers 'lifekit-vault-*'` lists both. After the first
-Sunday run, the vault's `log.md` has the `audit | model pass:` line (or a `skipped:` one) and the
-pass's commits are on the vault remote after memory-sync's next tick; each new owner call is open in
-Kit's `needs_you.py list` under its `vault-` id. For the flush, `docker exec "$GW" python3
+**Verify:** `systemctl list-timers 'lifekit-vault-*'` lists the flush and the audit, and
+`systemctl list-unit-files 'lifekit-vault-model-pass*' 'lifekit-vault-owner-calls*'` lists nothing.
+For the flush, `docker exec "$GW" python3
 /home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.py list --json` shows no
 `log-pending` item after a tick.
 
-**Rollback:** `sudo systemctl disable --now lifekit-vault-model-pass.timer
-lifekit-vault-log-flush.timer` (the owner-calls unit has no timer); a later installer run keeps
-them off. Nothing else depends on them: the weekly audit keeps running and its
-findings wait, and doc-door's log lines stay pending (`logged: false`, nothing lost).
+**Rollback:** `sudo systemctl disable --now lifekit-vault-log-flush.timer` (a later installer run
+keeps it off). Doc-door's log lines stay pending (`logged: false`, nothing lost). The model pass
+comes back only by reverting the change that retired it and installing again.
 
 ### Data-flow lint
 
@@ -1991,18 +1881,47 @@ unchanged.
 
 | What | Value |
 | --- | --- |
-| Schedule | Sunday 03:30 `Europe/London` (the cron's slot; the model pass follows at 03:50), `Persistent=true`: a Sunday the box was off runs at the next boot |
+| Schedule | Sunday 03:30 `Europe/London` (the cron's slot), `Persistent=true`: a Sunday the box was off runs at the next boot |
 | Runs as | `lifekit` (owns `/srv/memory`; in the `docker` group for the notification) |
-| Command | `run-vault-audit.py` from the checkout in `/srv/lifekit-stack`, which runs the wrapper with `MEMORY_VAULT=/srv/memory`. A merge changes the next run; only the two unit files are installed |
+| Command | `run-vault-audit.py` from the checkout in `/srv/lifekit-stack`, which runs the wrapper with `MEMORY_VAULT=/srv/memory`. A merge changes the next run; only the three unit files are installed |
 | Output | `audits/latest.md` (with the `## Data flow drift` section appended, see "Data-flow lint"), `audits/findings.json`, the rotation moves and one `audit` line in the vault `log.md`; `memory-sync.timer` commits and pushes them |
 | Notification | one `info` envelope through notify-relay with the wrapper's summary line (`Vault audit \| 0 high / ...`); on failure an `act` envelope with the `AUDIT FAIL:` line and the service fails, which the unit gauge and the "host systemd unit is down or failed" rule report. The cron's Telegram announce and its failure alert are replaced by these two |
+| Inbox note | when the report has new findings, a rotation item, a data flow drift row or a page past its review date, `lifekit-vault-audit-inbox.service` (below) sends one note to the Infinitary Inbox; a quiet week sends nothing |
+
+**The Inbox note.** `lifekit-vault-audit.service` has `OnSuccess=lifekit-vault-audit-inbox.service`,
+which runs `scripts/memory-audit/audit_inbox.py` as the admin account (the one that owns the Infinitary
+app; no model runs). It reads `audits/latest.md` and `audits/findings.json` and, when the week
+has something to judge, sends one note through kit-relay's `vault-audit` sender (request ids
+`va-*`, Inbox `source` `vault-audit`; "Kit's relay to Infinitary") that names `audits/latest.md`
+and asks the first mate to start one memory task that runs the vault's memory-audit skill. The
+request id is `va-<report date>` and the Inbox records an id once, so a re-run is a replay: at
+most one note a week, and the script keeps no state. Something to judge is any of: `new findings`
+above 0 (a new orphan is one), a Rotation item, a `Stores with no row` or `Stale rows` count above 0
+in the drift section, or a lint finding whose rule contains `review`. A failed audit sends no note
+(its own `act` envelope reports it). Exit 75 means the Infinitary app was closed or its Inbox off:
+the unit retries every 30 minutes (`Restart=on-failure`); any other failure fails the unit once and
+the unit gauge reports it.
+
+Rehearse it on a copy, which sends nothing:
+
+```bash
+COPY=$(mktemp -d)/memory && cp -a /srv/memory "$COPY"
+python3 /srv/lifekit-stack/scripts/memory-audit/audit_inbox.py --vault "$COPY" --dry-run
+```
+
+It prints the request id and the note, or `quiet week`. After the next Sunday run,
+`journalctl -u lifekit-vault-audit-inbox.service` has `in the Inbox: va-<date>` (or the quiet
+line) and the note is in the Inbox under source `vault-audit`. To undo, revert the change and
+redeploy; the retired model pass is not restored by that.
 
 What changed in the wrapper for the host: its temp file is a `mktemp` file instead of a fixed
 `/tmp` path (a host `/tmp` is shared, the container's was not), and `jq` exists on the host,
 so `findings.json` is written by the `jq` branch of `audit.sh` instead of the `awk` one (same
 shape). The `/home/node/memory` default stays so the cron keeps working until it is removed.
 
-**Install (operator, `denys`, once, after the merge has deployed):**
+**Install (operator, `denys`, once, after the merge has deployed):** it also installs the Inbox
+unit (`ADMIN_USER` picks the account, default `denys`) and needs the `vault-audit` sender, so
+install kit-relay first (`sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh`).
 
 ```bash
 sudo bash /srv/lifekit-stack/scripts/memory-audit/install-vault-audit.sh
@@ -2024,7 +1943,7 @@ write the vault at once, so the cron is switched off before the first Sunday, no
    --json` for the id of `memory_vault_audit`, then `... openclaw cron edit <id> --disable`.
 4. After the first **scheduled** run (the Sunday after install) the journal shows the same
    success and `systemctl list-timers` has moved NEXT a week on: remove the cron with
-   `... openclaw cron rm <id>`. The model pass ("Vault writer (host timers)") only reads the report.
+   `... openclaw cron rm <id>`.
 
 `deploy-openclaw.sh` still rsyncs `scripts/memory-audit/` into the gateway workspace for the cron; that
 copy is dead weight once the cron is removed and goes in a follow-up.
@@ -2537,6 +2456,7 @@ for the evening journal's fleet lane.
   | `devclaw` | `dc-*` | `devclaw` |
   | `expiry` (no key: the admin account's own `lifekit-expiry-inbox.timer` runs the relay, `docs/secrets-runbook.md` "Credential expiry") | `exp-*` | `credential-expiry` |
   | `deploy` (no key: the admin account's `lifekit-host-steps-inbox.timer` runs the relay, "Deploy ends needs host step") | `dep-*` | `deploy` |
+  | `vault-audit` (no key: the admin account's `lifekit-vault-audit-inbox.service` runs the relay, "Weekly vault audit (host timer)") | `va-*` | `vault-audit` |
   | `scout` (no key: the admin account's `lifekit-scout.service` runs the relay for the scout's alerts, `scripts/scout/README.md`) | `scout-*` | `scout` |
 
 - **Key:** `/srv/lifekit-secrets/kit-relay/` (`id_ed25519`, pinned `known_hosts`,
@@ -10731,7 +10651,7 @@ the vault's `.gitattributes`. The service skips (not fails) while
 copied in. Each tick also:
 
 - re-sets `core.hooksPath=bin/hooks`, so every other commit in that clone
-  (agents, `bin/log.sh`, the weekly model pass) goes through the hook;
+  (agents, `bin/log.sh`) goes through the hook;
 - stages every change and lints it with `bin/lint.sh --changed` the way the
   commit hook does, so a page's `updatedAt` is judged on the day of the commit,
   not the day of the edit. It commits every file that passes and leaves the red
@@ -10742,9 +10662,10 @@ copied in. Each tick also:
   then moves the branch with `git checkout`, which keeps them. If the remote
   changed one of those same files the checkout refuses and the run fails.
 
-While the model pass's lock (`/srv/memory/.model-pass`, see
-[Vault writer (host timers)](#vault-writer-host-timers)) is under an
-hour old, the tick does nothing.
+While a `/srv/memory/.model-pass` lock file is under an hour old, the
+tick does nothing. Nothing writes one since the model pass was retired
+([Vault writer (host timers)](#vault-writer-host-timers)); the vault's own
+sync keeps the check.
 
 **When it fails** (the *host systemd unit is down or failed* alert names
 `memory-sync`, or the deploy's report-only line is red):

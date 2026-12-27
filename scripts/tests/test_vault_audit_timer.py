@@ -76,7 +76,7 @@ def test_the_timer_keeps_the_crons_slot_and_catches_up():
     assert "WantedBy=timers.target" in timer
 
 
-def test_the_installer_installs_both_units_and_enables_the_timer(tmp_path):
+def test_the_installer_installs_the_units_and_enables_the_timer(tmp_path):
     root = tmp_path / "root"
     systemctl = tmp_path / "systemctl"
     systemctl.write_text(f"#!/bin/sh\necho \"$@\" >> '{tmp_path}/calls'\n")
@@ -94,6 +94,8 @@ def test_the_installer_installs_both_units_and_enables_the_timer(tmp_path):
         SERVICE.read_text()
     )
     assert (unit_dir / "lifekit-vault-audit.timer").read_text() == TIMER.read_text()
+    inbox_unit = (unit_dir / "lifekit-vault-audit-inbox.service").read_text()
+    assert "User=denys" in inbox_unit and "__" not in inbox_unit
     calls = (tmp_path / "calls").read_text().splitlines()
     assert calls == ["daemon-reload", "enable --now lifekit-vault-audit.timer"]
 

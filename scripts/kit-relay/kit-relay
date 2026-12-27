@@ -50,7 +50,7 @@
 # "connector" is memory-mcp's key (cn-*), the
 # chat apps' one door into the Inbox; "expiry" has no key: the host's
 # lifekit-expiry-inbox.service runs this script itself (exp-*); "scout" has no key
-# either: lifekit-scout.service's scout-fetch.sh runs it for its alerts (scout-*). "deploy" has no key: lifekit-host-steps-inbox.service's host_steps_inbox.py runs it for each pending host step (dep-*). Each sender has its own request-id
+# either: lifekit-scout.service's scout-fetch.sh runs it for its alerts (scout-*). "vault-audit" has no key: lifekit-vault-audit-inbox.service's audit_inbox.py runs it for the weekly vault audit (va-*). "deploy" has no key: lifekit-host-steps-inbox.service's host_steps_inbox.py runs it for each pending host step (dep-*). Each sender has its own request-id
 # prefix, source, rate bucket and receipts view; nothing in the client's input
 # picks them.
 #
@@ -84,6 +84,7 @@ case "${1-kit}" in
   scout) SENDER=scout ID_PREFIX=scout- ;;
   deploy) SENDER=deploy ID_PREFIX=dep- ;;
   connector) SENDER=connector ID_PREFIX=cn- ;;
+  vault-audit) SENDER=vault-audit ID_PREFIX=va- ;;
   *) printf 'kit-relay: unknown sender\n' >&2; exit 78 ;;
 esac
 readonly SENDER ID_PREFIX
