@@ -58,7 +58,12 @@ def report(new=(), rotation=(), stores=0, stale=0) -> str:
     out += list(rotation) or ["Nothing due."]
     out += ["", "## Data flow drift", "", "Generated 2026-12-27 on the host.", ""]
     if stores:
-        out += [f"### Stores with no row ({stores})", "", "- `/var/lib/lifekit/x` (bind)", ""]
+        out += [
+            f"### Stores with no row ({stores})",
+            "",
+            "- `/var/lib/lifekit/x` (bind)",
+            "",
+        ]
     if stale:
         out += [f"### Stale rows ({stale})", "", "- row", ""]
     return "\n".join(out) + "\n"
@@ -121,7 +126,12 @@ def test_each_judgment_item_alone_sends_the_note(tmp_path, relay, kwargs, phrase
 
 
 def test_a_page_past_its_review_date_sends_the_note(tmp_path, relay):
-    finding = {"severity": "low", "rule": "review-overdue", "path": "PLAN.md", "detail": "62d"}
+    finding = {
+        "severity": "low",
+        "rule": "review-overdue",
+        "path": "PLAN.md",
+        "detail": "62d",
+    }
     assert run(vault(tmp_path, report(), [finding]), relay) == 0
     (event,) = relay.events()
     assert "1 page(s) past their review date" in event["text"]
@@ -169,9 +179,7 @@ def test_a_report_without_its_heading_fails(tmp_path, relay, capsys):
 
 
 def test_the_relay_has_a_vault_audit_sender_with_its_own_prefix(tmp_path, relay):
-    result = relay.run(
-        "note cn-wrong-prefix", b"words\n", ("vault-audit",)
-    )
+    result = relay.run("note cn-wrong-prefix", b"words\n", ("vault-audit",))
     assert result.returncode == 64
     assert "request id must match va-" in result.stderr.decode()
 
@@ -184,7 +192,10 @@ def test_the_audit_unit_hands_off_to_the_inbox_unit_only_on_success():
     assert "OnSuccess=lifekit-vault-audit-inbox.service" in audit
     unit = (DIR / "lifekit-vault-audit-inbox.service").read_text()
     assert "User=__ADMIN_USER__" in unit
-    assert "ExecStart=/usr/bin/python3 /srv/lifekit-stack/scripts/memory-audit/audit_inbox.py" in unit
+    assert (
+        "ExecStart=/usr/bin/python3 /srv/lifekit-stack/scripts/memory-audit/audit_inbox.py"
+        in unit
+    )
     assert "ReadOnlyPaths=/srv/memory" in unit
     assert "ReadWritePaths=__ADMIN_HOME__/.local/state/lifekit-kit-relay" in unit
     # exit 75 (app closed) retries; exit 1 (refused note) does not

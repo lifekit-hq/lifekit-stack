@@ -43,7 +43,9 @@ ROTATION_ITEM = re.compile(r"^- \[[a-z-]+\] ", re.M)
 
 def section(report: str, heading: str) -> str:
     """The text under `## <heading>...` up to the next `## `."""
-    match = re.search(rf"^## {re.escape(heading)}.*?$(.*?)(?=^## |\Z)", report, re.M | re.S)
+    match = re.search(
+        rf"^## {re.escape(heading)}.*?$(.*?)(?=^## |\Z)", report, re.M | re.S
+    )
     return match.group(1) if match else ""
 
 
@@ -64,7 +66,9 @@ def judgment_items(vault: Path) -> tuple[str, list[str]]:
         if int(count):
             items.append(f"data flow drift: {count} {what.lower()}")
     try:
-        findings = json.loads((vault / "audits" / "findings.json").read_text())["findings"]
+        findings = json.loads((vault / "audits" / "findings.json").read_text())[
+            "findings"
+        ]
     except (OSError, ValueError, KeyError):
         findings = []
     overdue = sum(1 for f in findings if "review" in str(f.get("rule", "")))
@@ -103,7 +107,11 @@ def send(relay: str, rid: str, body: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--vault", type=Path, default=Path(os.environ.get("MEMORY_VAULT", "/srv/memory")))
+    parser.add_argument(
+        "--vault",
+        type=Path,
+        default=Path(os.environ.get("MEMORY_VAULT", "/srv/memory")),
+    )
     parser.add_argument("--relay", default=RELAY)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
