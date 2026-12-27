@@ -439,7 +439,7 @@ and read-only `gh` verbs (list, view, status, checks, diff, search, and `release
 command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
 `scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
 traversal or off-list command matches one, or when a cron message carries a heredoc.
-`test_skill_commands.py` fails when a file with an execute bit in a skill Kit sees has no grant for its
+`test_skill_commands.py` fails when a file with an execute bit in a skill that Kit (or another agent that asks on exec) sees has no grant for its
 shebang's interpreter, when a command that a skill or a persona text teaches an agent which asks on exec (a
 fenced line or code span running one of its scripts) names the script by anything but its installed path, or
 when such a command matches none of the agent's grants. The persona texts it reads are the files of the
@@ -518,14 +518,22 @@ are each agent's `exec_grants` in `scripts/agents/manifest.yaml`, set by `reconc
   `exec denied: Automation runs cannot wait for interactive exec approval` and sent nothing. Its pulse and chat
   read through the finance-sentry MCP tools, which exec approvals do not cover. It holds no `bin/log.sh` grant
   any more: the vault is read-only to it, so the script's append could only be refused
-  ([Actor data contracts](#actor-data-contracts), "Persona writes").
+  ([Actor data contracts](#actor-data-contracts), "Persona writes"). Its one chat command is
+  `youtube-transcript`'s `transcript.py` with any arguments, by the path its `SKILL.md` writes, as Kit's grant
+  names it: the skill is on Ledger's skills allowlist, and without the grant a chat use asks the owner on
+  Telegram and the turn waits up to 30 minutes for the answer ("Kit's exec asks the owner on Telegram").
+- career, whose tools file asks on exec too (it is paused, but its entry and bot stay): the same
+  `transcript.py` grant, its only one, for the same reason.
 
-A command either agent learns later adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py`
+A command an agent learns later adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py`
 fails when a learnclaw cron command is not granted, `scripts/tests/test_skill_commands.py` fails when a skill
-either agent sees, or its persona default, names a script by any path but its installed one, or teaches a command that the agent's
-grant for that script does not cover, and `scripts/cron/reconcile.py` refuses a declared trigger
-script whose exec command no grant of its row's agent covers ("Cron declarations check"). Both agents can write into their own skills folder, as Kit can,
-so a grant on a script there does not stop an edited script.
+an agent that asks on exec sees ships a script the agent holds no grant for, or its persona default, names a script by any path but
+its installed one, or teaches a command that the agent's grants do not cover, and `scripts/cron/reconcile.py` refuses a declared trigger
+script whose exec command no grant of its row's agent covers ("Cron declarations check"). These agents can write into their own skills folder, as Kit can,
+so a grant on a script there does not stop an edited script. A revert of a grant takes it off live at the next
+deploy, even an agent's last one: `reconcile.py` reads a row with no `exec_grants`, for an agent whose tools file
+asks on exec, as holding none, so `--check` reports the left-over row and `apply` removes it (the owner's
+allow-always rows stay).
 
 Ledger's file tools are confined to its workspace (`tools.fs.workspaceOnly` in its tools file, as Kit's), so
 it cannot rewrite the two gate scripts in the state dir that its grants run unasked. Before, it could: on the
@@ -533,7 +541,8 @@ gateway image, a turn with the unconfined entry overwrote `pulse_gate.py` with `
 `python3 pulse_gate.py check` then ran the new text with no prompt. `reconcile.py` refuses the manifest (exit 2)
 when it grants an agent a file outside its workspace (a path a grant's `pattern` or `argPattern` names, or an
 `exec_allowlist` entry) and the agent's tools file ships no `tools.fs.workspaceOnly: true`, so the deploy check
-and the tests go red first. learnclaw and career are confined too, though their grants stay in their workspaces
+and the tests go red first. learnclaw and career are confined too: learnclaw's grants stay in its workspace, and
+career's one grant, `youtube-transcript`'s script, is outside its workspace as Ledger's are
 ([Learnclaw and career stay in their workspaces](#learnclaw-and-career-stay-in-their-workspaces)). What the
 confinement leaves Ledger:
 
@@ -5303,7 +5312,8 @@ creates no agent and deletes none.
   and `tools.exec` of Kit, Ledger, career and learnclaw, the `tools.fs.workspaceOnly` of the same four, and the `tools.deny`
   of Ledger, career and learnclaw, "Calendar writer deny", with their Gmail send deny); a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
-  extra one), or for a row with `exec_grants` (Kit) one that lacks a grant or holds a manual row no grant
+  extra one), or for a row with `exec_grants` (Kit, Ledger, career, learnclaw), or with none for an agent whose
+  tools file asks on exec, one that lacks a grant or holds a manual row no grant
   declares (the owner's allow-always rows are not drift); a contract file that differs from git (the shared persona blocks in `SOUL.md` are
   `ensure-dev-problem-block.sh --check`'s); a missing directory or the wrong mode; a retired
   (`enabled: false`) agent still live; or an allow list that is unset, reaches the reader or differs
@@ -10410,7 +10420,9 @@ python (3.11 in the image), so no image rebuild and no container recreate is nee
 the skill watcher picks up `SKILL.md`. The skill check prints each declared agent's allowlist state. An agent
 with a `skills` list needs the name added: derive the whole list from the live file, as
 in "Kit's relay to Infinitary", First key step 4 (`agents.entries.<id>.skills`, a config patch
-replaces arrays). Bump yt-dlp by editing the `fetch` entry's `url` and `sha256` in the
+replaces arrays). An agent whose exec asks the owner (Kit, Ledger, career) also holds the `transcript.py` grant
+in `scripts/agents/manifest.yaml`, or each chat use waits for the owner's approval; `test_skill_commands.py`
+fails on an agent the skill's row names without it. Bump yt-dlp by editing the `fetch` entry's `url` and `sha256` in the
 manifest row (the sum is the release's `SHA2-256SUMS` line for `yt-dlp`) and merging it;
 YouTube changes break old yt-dlp, so bump first when fetches start failing with
 anything but the PC-off line.

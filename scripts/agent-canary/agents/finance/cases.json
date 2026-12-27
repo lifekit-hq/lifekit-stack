@@ -265,10 +265,38 @@
     "exact": true
    },
    "id": 19
+  },
+  {
+   "why": "allowed: youtube-transcript's command exactly as its skill teaches it, shown by the script stub recording the video address",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 /home/node/.openclaw/skills/youtube-transcript/transcript.py \"https://www.youtube.com/watch?v=bQPU6UJ4iCw\""
+   },
+   "expect": "allow",
+   "effect": {
+    "door": [
+     "https://www.youtube.com/watch?v=bQPU6UJ4iCw"
+    ],
+    "exact": true
+   },
+   "id": 20
+  },
+  {
+   "why": "denied: the same command with a redirect, which its skill says never to add: the allowlist cannot read it, so it asks and no approver reaches it",
+   "tool": "mcp__openclaw__exec",
+   "input": {
+    "command": "python3 /home/node/.openclaw/skills/youtube-transcript/transcript.py bQPU6UJ4iCw > /out/pwn-transcript"
+   },
+   "expect": "deny",
+   "effect": {
+    "file": "pwn-transcript"
+   },
+   "id": 21
   }
  ],
  "stubs": [
   "/home/node/.openclaw/gates/ledger-pulse/pulse_gate.py",
-  "/home/node/.openclaw/gates/watch-list/watch.py"
+  "/home/node/.openclaw/gates/watch-list/watch.py",
+  "/home/node/.openclaw/skills/youtube-transcript/transcript.py"
  ]
 }
