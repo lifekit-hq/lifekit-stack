@@ -90,7 +90,7 @@ def test_the_declared_payloads_are_all_found():
         "scripts/finance-pulse.md",
         "scripts/cron/messages/needs-you-digest.md",
         "scripts/cron/messages/needs-you-mail-reader.md",
-        "scripts/cron/messages/today-brief/card-block.md",
+        "scripts/cron/messages/today-brief/rich-block.md",
     ):
         assert (
             expected in found

@@ -180,28 +180,25 @@ checked for delivery by `scripts/kit-notify.sh`. The envelope does not apply to 
 
 ## Agent cards
 
-A card is a Kit message built to be read at a glance: one short Telegram message with inline buttons, in
-place of free text. It is not a notification: it does not go through the relay, and the envelope does not
-apply. The first card is the 08:30 brief of the `today-brief` cron job (`docs/runbook.md`, "Kit's morning
-card"); the second is the needs-you digest (`docs/runbook.md`, "The digest card"), whose buttons are
-`ny:<entry>:<letter>`, `ny:<entry>:t`, `ny:all` and `ny:back`, and whose `📥 Needs you (N)` button on the
-brief is `brief:ny`. The Sunday review, the goal check-in and the evening journal prompt are not
-cards: each is one Markdown message, the run's final reply, delivered by its cron announce ("Rich
-messages" below). The Monday AI brief is the same kind of message (`docs/runbook.md`, "Weekly AI brief"): a
-head line, then one section per topic, each topic a `<details><summary>` section while Kit's bot account has
-rich messages on and a plain heading with its bullets otherwise.
+A card is a Kit message with inline buttons in place of free text. It is not a notification: it does not go
+through the relay, and the envelope does not apply. One card is left: the needs-you digest
+(`docs/runbook.md`, "The digest card"), whose buttons are `ny:<entry>:<letter>`, `ny:<entry>:t`, `ny:all`,
+`ny:back` and `ny:open`. The 09:30 morning brief, the Sunday review, the goal check-in and the evening journal
+prompt are not cards: each is one Markdown message ("Rich messages" below; `docs/runbook.md`, "Kit's morning
+message"). The Monday AI brief is the same kind of message (`docs/runbook.md`, "Weekly AI brief"): a head line,
+then one section per topic, each topic a `<details><summary>` section while Kit's bot account has rich messages
+on and a plain heading with its bullets otherwise.
 
 Shape, owned by one module (`skills/kit-cards/cardshape.py`) that the card script and the daily unrouted
 check both import:
 
 - At most 10 lines; empty parts are left out; the answer comes first, never working notes ("Let me
   check ...").
-- No fault lines. A source that failed goes to the crew through Kit's relay; the card says only "mail not
+- No fault lines. A source that failed goes to the crew through Kit's relay; the message says only "mail not
   checked" and leaves a failed calendar, watch list or gym plan out.
 - Buttons go in the message tool's `presentation` (one `buttons` block per row, at most 3 buttons a row,
   OpenClaw cuts labels at 64; card.py keeps them to 22 characters). Each callback value is at most 62 bytes (Telegram's 64 minus the 2 OpenClaw keeps),
-  shaped `<card>:<verb>[:<id>]`, for example `brief:done:<deadline-id>`, `brief:snooze:<id>`, `brief:gym`,
-  `brief:plan`, `brief:back`. A tap reaches Kit as the text `callback_data: <value>`.
+  shaped `ny:<verb>` or `ny:<entry>:<letter>`. A tap reaches Kit as the text `callback_data: <value>`.
 - Every send and edit names its `target`: a cron run's message tool refuses one that does not ("Explicit
   message target required for this run", OpenClaw 2026.12.14). A send copies `channel`, `target` and
   `accountId` from the "Message delivery destination metadata" OpenClaw adds after an announcing row's
@@ -210,21 +207,14 @@ check both import:
   with no target (rule `message_target`).
 - A cron run that sends with the message tool to its own target has delivered, so OpenClaw skips the
   fallback announce.
-- The sent card's message id is saved in Kit's workspace (`state/brief-card.json`) with its items, so a tap
-  redraws the same message: `editMessage` has no copy of the old keyboard, so every edit carries the whole
+- The sent digest card's message id is saved in Kit's workspace (`state/ny-card.json`), so a tap redraws the
+  same message: `editMessage` has no copy of the old keyboard, so every edit carries the whole
   `presentation`.
 
-`skills/kit-cards/card.py` builds a card from facts, refuses one that breaks the shape and redraws it on a
-tap; the Kit skill `kit-cards` holds the tap procedure, because Kit's `AGENTS.md` is at its size cap. The
-unrouted check files each Kit session of a day that sent a message over 10 lines or opening with working
-notes to the Infinitary Inbox (one item per session and day, no chat words in it).
-
-The morning card's order is: date line (weekday, day, month, gym split or "rest day"), the Floor line,
-Calendar (real events; a clash noted), Do (at most 3: mail needing action, today's and overdue deadlines; an
-overdue deadline stays until the owner ticks or snoozes it),
-Next 7 days (at most 3) and Watch (only on a match). The owner's picks are `morning_card` in
-`skills/kit-cards/settings.json`: `plan_blocks` (`button`, `inline` or `off`; default `button`) and
-`pr_count` (`off` or `on`; default `off`).
+`skills/kit-cards/card.py` builds the digest card, checks any message's shape, writes the morning brief's
+filtered facts and redraws the digest card on a tap. The unrouted check files each Kit session of a day that
+sent a message over 10 lines or opening with working notes to the Infinitary Inbox (one item per session and
+day, no chat words in it).
 
 
 ## Rich messages
@@ -236,6 +226,18 @@ The key is per bot account, so it covers Kit's chat replies too; the finance, ca
 
 The Sunday review, the goal check-in and the evening journal prompt each write one Markdown message as the
 run's final reply and the cron announce delivers it: no message-tool send, no buttons, no stored state.
+
+The 09:30 morning brief is the same Markdown message, sent with the message tool (to the row's own target,
+as the card rules above say) because it may carry one button. Its order is: line 1, the date and the gym split
+or "rest day" in bold; the Floor line; Do (at most 3: today's and overdue deadlines, then mail that needs an
+action; an overdue deadline stays until the owner says it is done or snoozes it); Next 7 days (at most 3);
+Calendar (real events; a clash noted); Watch (only on a match); "mail not checked" only when Gmail failed.
+Day plan, Workout (gym days) and Held back (items an earlier brief showed in full, unchanged, not due within
+2 days) are `<details><summary>` sections. The one button is `Decisions (N)`, callback `ny:open`, shown only
+when decisions are open: a tap sends the digest card with its option buttons as its own message. The owner
+says `done <item>` or `snooze <item>` in Kit's chat and Kit edits `state/deadlines.json` and
+`state/brief-ticked.json` with its file tools (`skills/kit-cards/SKILL.md`). `card.py brief` is the one call
+that filters the facts. There are no done or snooze buttons and no redraw.
 
 - The shape is the card's: at most 10 visible lines, the answer first, no working notes, no fault lines. A
   `<details><summary>` section is folded shut in Telegram, so only its `<summary>` line counts (the Sunday

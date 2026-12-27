@@ -86,7 +86,7 @@ def declared_texts() -> dict[str, str]:
 # The prompts that send or edit a card with the message tool.
 CARD_PROMPTS = [
     "scripts/cron/messages/needs-you-digest.md",
-    "scripts/cron/messages/today-brief/card-block.md",
+    "scripts/cron/messages/today-brief/rich-block.md",
 ]
 
 

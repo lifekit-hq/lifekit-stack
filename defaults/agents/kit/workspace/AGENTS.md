@@ -69,6 +69,8 @@ GitHub: the `github` skill, raw `gh` for a one-liner. `gh` is read-only: `lifeki
 
 **Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one. Record that ask (its script only), ask with `ask_user` in `agent:kit:main`; one answer closes it.
 
+"done <item>" or "snooze <item>" on a brief item: `kit-cards` skill, file tools, no `exec`.
+
 ## Browser and desktop tools
 
 `exec` off your allowlist asks the owner on Telegram; never route around it. `browser` and `computer` have no prompt, so CORE rule 8 is the gate: reversible work runs and is logged; money, no-undo steps, credentials and anything outside the agents' space ask first. Never ask for or type a password, card number or 2FA code: the owner signs in (ask them to take control) and presses the final pay button.

@@ -289,9 +289,8 @@ jobs:
     description: >-
       Twice-daily digest (09:00 and 17:00) of the decisions still open in
       kit's needs-you ledger, sent as one short Telegram card with a button per
-      option (skills/kit-cards/card.py digest). The 09:00 run joins today's
-      morning brief message as its decisions view instead of sending a second
-      one. Reads the summary of the new mail written by needs-you-mail-reader
+      option (skills/kit-cards/card.py digest). The 09:00 run sends nothing when
+      no decision is open. Reads the summary of the new mail written by needs-you-mail-reader
       (08:15 and 16:15), run as a turn of kit's main session. Declared by scripts/cron/manifest.yaml
       (source: lifekit-stack).
     schedule: {cron: "0 9,17 * * *", tz: Europe/Dublin}
@@ -454,8 +453,8 @@ jobs:
 
   # The owner's prompt: the repo owns the gym step, the Google calendar and mail
   # rule (the brief's only live source), the light context and three marked
-  # blocks: the card (docs/runbook.md, "Kit's morning card") with the message
-  # tool it sends with, the watch list of standing intents (docs/runbook.md, "The watch list:
+  # blocks: the rich message (docs/runbook.md, "Kit's morning message") with the message
+  # tool it sends with (its Decisions button needs a presentation), the watch list of standing intents (docs/runbook.md, "The watch list:
   # standing intents in scheduled runs") with the exec tool it needs, and the
   # lens hook with memory_get, whose words are the vault lens page's Today brief
   # section (docs/runbook.md, "Kit's lens routines"). The blocks go in first
@@ -477,16 +476,17 @@ jobs:
         - start: <<LENS
           end: LENS>>
           text: {file: scripts/cron/messages/today-brief/lens-block.md}
-        - start: <<CARD
-          end: CARD>>
-          text: {file: scripts/cron/messages/today-brief/card-block.md}
+        - start: <<RICH
+          end: RICH>>
+          supersedes: {start: <<CARD, end: CARD>>}
+          text: {file: scripts/cron/messages/today-brief/rich-block.md}
       tools_include: [exec, memory_get, message, file_intake]
       message_patch:
         require:
           - &google "{{file:scripts/cron/messages/today-brief/google-rule.md}}"
           - "{{file:scripts/cron/messages/today-brief/gym-step.md}}"
           - &no-reply "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
-          - &card-head "{{file:scripts/cron/messages/today-brief/card-head.md}}"
+          - &rich-head "{{file:scripts/cron/messages/today-brief/rich-head.md}}"
           - &no-assumed "build a short plan from today's calendar alone (never mark a block assumed)"
         forbid:
           - &retired "{{file:scripts/cron/messages/today-brief/retired-side.md}}"
@@ -507,18 +507,29 @@ jobs:
           - replace: [{old: *outcome, new: ""}, {old: *problems, new: ""}]
           - replace: [{old: *fleet, new: *no-reply}]
           - replace: [{old: " before the fleet section", new: ""}]
-          # The card replaces the Message section's format (CARD block, issue LIS-473).
+          # The rich message replaces the Message section's format (RICH block).
           - replace:
-              - {line: "Message (Telegram, max 12 lines", new: "{{file:scripts/cron/messages/today-brief/card-head.md}}\n"}
+              - {line: "Message (Telegram, max 12 lines", new: "{{file:scripts/cron/messages/today-brief/rich-head.md}}\n"}
+          # A row still carrying the card's head, from before the rich message.
+          - replace:
+              - {line: "Message: the card of the CARD block", new: "{{file:scripts/cron/messages/today-brief/rich-head.md}}\n"}
           - replace:
               - {old: 'build a short plan from today''s calendar alone (mark assumed blocks "(assumed)")', new: *no-assumed}
-          # Step 4 deleted a deadline two days late, so the card's Do list, which holds
-          # overdue deadlines with their tick and snooze buttons, never showed it.
+          # Step 4 deleted a deadline two days late, so the message's Do list, which holds
+          # overdue deadlines until the owner says done or snooze, never showed it.
           - replace:
               - old: *drop-overdue
                 new: >-
+                  Keep an item whose due date has passed: it stays in the message as an
+                  overdue to-do until the owner says it is done, which removes it, or snoozes it.
+          # A row carrying the card's wording of the same rule.
+          - replace:
+              - old: >-
                   Keep an item whose due date has passed: it stays on the card as an
                   overdue to-do until the owner ticks it, which removes it, or snoozes it.
+                new: >-
+                  Keep an item whose due date has passed: it stays in the message as an
+                  overdue to-do until the owner says it is done, which removes it, or snoozes it.
 
   # The owner's prompt: the repo owns the removal of the retired day check
   # (issue 1038): its step and its section in the note format; and of step 5,

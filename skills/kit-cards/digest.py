@@ -7,9 +7,8 @@ its options as buttons `ny:<entry>:<letter>`, a decision already shown once
 counted behind a Show all button, and a mail reply's proposed text kept word for
 word in a quote on its own view.
 
-State (state/ny-card.json): the card a tap redraws. `host` is "digest" (its own
-message) or "brief" (the 08:30 brief's message, switched to the decisions view
-by its 📥 button, so the owner gets one morning message).
+State (state/ny-card.json): the card a tap redraws, the digest's own message. The
+brief's Decisions button (`ny:open`) asks for that message when the owner wants it.
 """
 
 from __future__ import annotations
@@ -206,9 +205,8 @@ def text_view(core, facts: dict, entry: dict, n: int, back: str) -> dict:
     return core.finish("\n".join(lines), rows, ledger_words=True)
 
 
-def render(core, state: dict, back_to_brief: str | None = None) -> dict:
-    """The card for the saved view. `back_to_brief` is the brief's own back
-    value when the digest lives in the brief's message."""
+def render(core, state: dict) -> dict:
+    """The card for the saved view."""
     facts = state.get("facts") or {}
     view = state.get("view", "main")
     back_main = "ny:back"
@@ -219,7 +217,7 @@ def render(core, state: dict, back_to_brief: str | None = None) -> dict:
         for n, e in enumerate(ledger(core), 1):
             if core.callback_id(str(e["id"])) == cid:
                 return text_view(core, facts, e, n, back_main)
-    return main_view(core, facts, state.get("new_ids") or [], back_to_brief, state)
+    return main_view(core, facts, state.get("new_ids") or [], None, state)
 
 
 def plan(core, today: str) -> dict:

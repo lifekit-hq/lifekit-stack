@@ -826,7 +826,7 @@ def test_today_brief_converges_the_main_shaped_prompt_to_the_google_rule(tmp_pat
         in new
     )
     # LIS-473: the card replaces the Message section's 12-line text format.
-    assert t(base + "card-head.md") in new and "max 12 lines" not in new
+    assert t(base + "rich-head.md") in new and "max 12 lines" not in new
     for gone in ("relay.sh status", "Fleet", "fleet", "Decision outcome", "Problems:"):
         assert gone not in new, gone
     again, why = reconcile.patch_message(
@@ -954,7 +954,7 @@ def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prom
     block = reconcile.repo_text("scripts/cron/messages/today-brief/watch-block.md")
     lens = reconcile.repo_text("scripts/cron/messages/today-brief/lens-block.md")
     assert gym in msg and "gym.js" not in msg
-    card = reconcile.repo_text("scripts/cron/messages/today-brief/card-block.md")
+    card = reconcile.repo_text("scripts/cron/messages/today-brief/rich-block.md")
     assert msg.endswith("NO_REPLY.\n\n" + block + "\n\n" + lens + "\n\n" + card)
     allow = box.jobs()["today-brief"]["payload"]["toolsAllow"]
     assert sorted(allow) == ["exec", "file_intake", "memory_get", "message", "read"]
