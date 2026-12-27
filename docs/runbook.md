@@ -3673,7 +3673,10 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   the list equal to the manifest) in an automation run (`ctx.trigger` is `cron`, or the session key holds
   `:cron:`). A line with control, expansion or redirect syntax outside quotes, or one opening with `cd`,
   is blocked with a reason that lists each part to send as its own call, in order, without `echo`, `cd`,
-  redirects or the filter after a pipe. Chat turns are untouched: a compound line there still asks the owner
+  redirects or the filter after a pipe. A single command that writes the home folder as `~` is blocked the
+  same way and listed with the full path, since OpenClaw's allowlist runs no `~` unasked: on 27 Dec the goal
+  check-in's refusal listed `grep ... ~/memory/domains/career.md` as written, and Kit sent it and was
+  denied. Chat turns are untouched: a compound line there still asks the owner
   on Telegram. The rule only refuses, never grants, and a fault in it lets the call through to OpenClaw's own
   check.
 - **What a listed step looks like:** each one is a call the agent's tools take unasked, because the 27 Dec
@@ -3692,11 +3695,15 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   evening-plan-note of 22 Dec sent `cat /home/node/memory/system/goals.md; echo ----; cat ...`, which OpenClaw
   denied whole; that line now lists two `cat` calls. `test_exec_single.py` checks each exec step listed for
   Kit's real scheduled lines (the two 27 Dec lines and `fixtures/kit-vault-reads.txt`), and each option form
-  in each `READ_ROOTS` folder, against Kit's `exec_grants`.
+  in each `READ_ROOTS` folder, against Kit's `exec_grants`. Every listed step writes the home folder in full:
+  each `~` the shell expands (unquoted, at the start of a word, alone or before `/`) becomes `/home/node`,
+  the gateway's `HOME`, in arguments and `cd` targets alike, so `cd ~/memory && cat domains/career.md`
+  lists `cat /home/node/memory/domains/career.md`. A quoted or escaped `~`, one inside a word and `~user`
+  stay as written.
 - **Limit:** it gives the agent an actionable refusal; it cannot make the model retry. Each chained attempt
   still costs one wasted call. The agent canary runs no plugin hooks, so the rule is proved live. The hook
   is not told the session's default directory, so a relative path on a line with no `cd` and no `workdir`
-  is listed as written, and a `cd` to `~`, `-` or a quoted or variable path ends the joining. A listed
+  is listed as written, and a `cd` to `-` or a quoted or variable path ends the joining. A listed
   command runs in the session's default directory, not the `cd`'s, which matters only for a script that
   reads files relative to its working directory (Kit's `card.py` finds its files from its own path). Kit's
   read tool is confined to its workspace (`fs.workspaceOnly`), so a read step for a file outside it is
@@ -3708,7 +3715,7 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   platform patch, `--check` (`enabled and loaded`). The gateway log has one line per exec call of these
   agents, `exec-single: exec by kit trigger=cron session=agent:kit:cron:... automation=true`, which shows
   whether `ctx.trigger` reaches the hook (the needs-you digest runs in `agent:kit:main`), and
-  `exec-single: refused a compound exec line by kit` for each block. Live proof is the next today-brief run
+  `exec-single: refused a compound exec line by kit` (or `refused a ~ exec line by kit`) for each block. Live proof is the next today-brief run
   (8:30 AM Dublin): single exec calls, or a block followed by single calls, and the message built from the brief
   facts and the watch list ("Kit's morning message": the watch line shows only on a match).
 - **Turn it off:** remove `exec-single` from `plugins.allow` and its entry in `platform.patch.json`, and the

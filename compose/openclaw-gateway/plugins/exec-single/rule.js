@@ -6,7 +6,10 @@
 // is a python3 call never does (docs/runbook.md, Kit's exec paragraph). It
 // answers with operator fixes only, which the agent cannot apply, and the
 // agent then stops. This rule refuses such a line first and tells the agent to
-// send each part as its own call. It only ever refuses; it grants nothing.
+// send each part as its own call. A command that writes the home folder as ~
+// is refused the same way, since OpenClaw denies it unasked too, and every
+// listed step writes it as the full path. It only ever refuses; it grants
+// nothing.
 
 import { posix } from "node:path";
 
@@ -130,6 +133,36 @@ const COUNT_FLAG = /^-(?:[nc][+-]?[0-9]+|[0-9]+)$/;
 const COUNT = /^[+-]?[0-9]+$/;
 // A word the shell takes literally: no quote, escape, expansion or glob.
 const PLAIN = /^[^\s'"`$\\~*?[\]{}]+$/;
+// The gateway's HOME, where every agent's exec runs. OpenClaw's allowlist runs
+// no ~ unasked (a grant's argPattern sees the ~ as written), so a listed step
+// carries this folder in its place.
+export const HOME = "/home/node";
+
+// The text with each ~ that the shell expands to HOME written as HOME: a ~ that
+// starts an unquoted word and stands alone or before a slash. A ~ inside quotes
+// or after a backslash is literal, and ~user names another user's home.
+export function expandHome(text) {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      out += c;
+      if (c === quote) quote = "";
+      else if (c === "\\" && quote === '"' && i + 1 < text.length) out += text[++i];
+      continue;
+    }
+    if (c === "\\" && i + 1 < text.length) {
+      out += c + text[++i];
+      continue;
+    }
+    if (c === "'" || c === '"') quote = c;
+    const wordStart = i === 0 || /\s/.test(text[i - 1]);
+    if (c === "~" && wordStart && (i + 1 === text.length || /[\s/]/.test(text[i + 1]))) out += HOME;
+    else out += c;
+  }
+  return out;
+}
 
 function inDir(dir, word) {
   if (!dir || !PLAIN.test(word) || word.startsWith("/")) return word;
@@ -203,7 +236,7 @@ export function steps(command, workdir, agentId) {
   let dir = typeof workdir === "string" && workdir.startsWith("/") && PLAIN.test(workdir) ? posix.normalize(workdir) : null;
   const out = [];
   parts.forEach((part, i) => {
-    const text = stripRedirects(part.text);
+    const text = expandHome(stripRedirects(part.text));
     if (text === "") return;
     const words = text.split(" ");
     if (words[0] === "cd") {
@@ -219,9 +252,11 @@ export function steps(command, workdir, agentId) {
   return out;
 }
 
-export function refusal(list) {
-  const head =
-    "A scheduled run cannot chain commands, redirect output or start with cd: nobody is there to approve a command line of several parts, so OpenClaw would deny the whole call.";
+const CHAINED =
+  "A scheduled run cannot chain commands, redirect output or start with cd: nobody is there to approve a command line of several parts, so OpenClaw would deny the whole call.";
+const TILDE = `A scheduled run cannot use ~ for the home folder: OpenClaw runs no ~ unasked and nobody is there to approve it, so it would deny the call. Write the home folder as ${HOME}.`;
+
+export function refusal(list, head = CHAINED) {
   if (list.length === 0) {
     return `${head} Send nothing for this line; your next call must hold exactly one command.`;
   }
@@ -229,11 +264,15 @@ export function refusal(list) {
   return `${head} Make each numbered step its own tool call and read each result whole. Send a command as one exec call, exactly as written: add no cd, echo, pipe or redirect. For a step that starts with read tool, call the read tool with that path instead of exec:\n${lines}`;
 }
 
-// Returns {allow: true} or {allow: false, reason}.
+// Returns {allow: true} or {allow: false, kind, reason}, kind "compound" or
+// "home". A single command that names the home folder as ~ is refused too:
+// OpenClaw would deny it unasked, while the same command with the full path
+// can match a grant.
 export function decide(command, workdir, agentId) {
   const text = String(command ?? "");
   const { chained } = parseCommand(text);
   const opensWithCd = /^\s*cd(\s|$)/.test(text);
-  if (!chained && !opensWithCd) return { allow: true };
-  return { allow: false, reason: refusal(steps(text, workdir, agentId)) };
+  if (chained || opensWithCd) return { allow: false, kind: "compound", reason: refusal(steps(text, workdir, agentId)) };
+  if (expandHome(text) !== text) return { allow: false, kind: "home", reason: refusal(steps(text, workdir, agentId), TILDE) };
+  return { allow: true };
 }

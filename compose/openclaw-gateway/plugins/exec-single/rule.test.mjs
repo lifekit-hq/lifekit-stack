@@ -6,7 +6,10 @@
 // read tool refuses a vault path, while its read-only grants run a cat, head or
 // tail of absolute paths under its workspace, the vault or /app/docs, so for
 // Kit such a part is one exec step; every other agent and path keeps the read
-// step.
+// step. LIS-596: OpenClaw runs no ~ unasked, and on 27 Dec the refusal listed
+// the goal check-in's grep of ~/memory as written, so the run sent it and was
+// denied; each listed step writes the home folder in full, and a lone command
+// with a ~ the shell expands is refused with that step.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,7 +23,7 @@ const NEEDS = "python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-yo
 const KIT = "/home/node/.openclaw/agents/kit/workspace";
 // Kit's today-brief line of 27 Dec, as its trajectory holds it.
 const BRIEF_27 = readFileSync(new URL("./fixtures/kit-today-brief-2026-12-27.txt", import.meta.url), "utf8").trim();
-const [EVENING_22, , CLEANUP_13] = readFileSync(new URL("./fixtures/kit-vault-reads.txt", import.meta.url), "utf8")
+const [EVENING_22, , CLEANUP_13, GOAL_27, GOAL_27_ALONE] = readFileSync(new URL("./fixtures/kit-vault-reads.txt", import.meta.url), "utf8")
   .split("\n")
   .filter((l) => l !== "" && !l.startsWith("#"));
 
@@ -111,6 +114,42 @@ test("a Kit read outside its three folders, with '..' or by a relative path keep
   assert.equal(listed(`cd ${KIT}; cat ../../finance/workspace/AGENTS.md`, "kit"), "1. read tool: /home/node/.openclaw/agents/finance/workspace/AGENTS.md");
 });
 
+test("Kit's 27 Dec goal check-in line lists its grep of ~/memory by the full path", () => {
+  const list = [
+    "1. python3 /home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py week",
+    "2. grep -n -i -A15 '90-day goal' /home/node/memory/domains/career.md",
+    `3. grep -rn -i 'goal check-in' ${KIT}/memory/`,
+  ];
+  assert.equal(listed(GOAL_27, "kit"), list.join("\n"));
+});
+
+test("a lone command with a ~ the shell expands is refused with the full path", () => {
+  const r = reasons(GOAL_27_ALONE, "kit");
+  assert.match(r, /^A scheduled run cannot use ~ for the home folder/);
+  assert.ok(r.endsWith("\n1. grep -n -i -A15 '90-day goal' /home/node/memory/domains/career.md"), r);
+  assert.equal(listed("cat ~/memory/system/goals.md", "kit"), "1. cat /home/node/memory/system/goals.md");
+  assert.equal(listed("cat ~/memory/system/goals.md", "finance"), "1. read tool: /home/node/memory/system/goals.md");
+  assert.equal(listed("ls -la ~", "kit"), "1. ls -la /home/node");
+  assert.equal(listed("python3 ~/.openclaw/gates/watch-list/watch.py", "kit"), `1. ${WATCH}`);
+});
+
+test("a cd to ~ carries the home folder into the listed read", () => {
+  assert.equal(listed("cd ~/memory && cat domains/career.md", "kit"), "1. cat /home/node/memory/domains/career.md");
+});
+
+test("a ~ the shell leaves as written passes untouched", () => {
+  for (const c of [
+    "grep -n '~/memory' /home/node/memory/index.md",
+    'grep -n "~/memory" /home/node/memory/index.md',
+    "grep -n \\~/memory /home/node/memory/index.md",
+    "grep -n a~/b /home/node/memory/index.md",
+    "ls ~node/memory",
+    "grep --file=~/patterns /home/node/memory/index.md",
+  ]) {
+    assert.deepEqual(decide(c, undefined, "kit"), { allow: true }, c);
+  }
+});
+
 test("after a cd only the script takes the directory; an argument stays as written", () => {
   // relay.sh's grant pins its argument relative to Kit's workspace.
   const r = reasons(`cd ${KIT} && sh skills/secondmate-relay/relay.sh note secondmate-relay/body.txt; cd skills/kit-cards; python3 card.py deadlines`);
@@ -167,6 +206,13 @@ test("the hook blocks a cron chain with the reason and lets chat through", () =>
   assert.equal(hook({ agentId: "reader", trigger: "cron" }, chain), undefined);
   assert.equal(hook({ agentId: "kit", trigger: "cron" }, chain, "read"), undefined);
   assert.equal(hook({ agentId: "kit", trigger: "cron" }, WATCH), undefined);
+});
+
+test("the hook blocks a cron command with a ~ and lets the same command through in chat", () => {
+  const res = hook({ agentId: "kit", trigger: "cron" }, GOAL_27_ALONE);
+  assert.equal(res.block, true);
+  assert.ok(res.blockReason.endsWith("1. grep -n -i -A15 '90-day goal' /home/node/memory/domains/career.md"), res.blockReason);
+  assert.equal(hook({ agentId: "kit", trigger: "user" }, GOAL_27_ALONE), undefined);
 });
 
 test("the exec call's workdir is the directory too, and the hook passes the agent on", () => {

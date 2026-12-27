@@ -1,6 +1,6 @@
-// exec-single - in an unattended run, an exec command line of several parts is
-// refused with the list of parts to send one per call (rule.js decides;
-// docs/runbook.md, "Exec single-command rule").
+// exec-single - in an unattended run, an exec command line of several parts, or
+// one that writes the home folder as ~, is refused with the list of parts to
+// send one per call (rule.js decides; docs/runbook.md, "Exec single-command rule").
 //
 // Chat turns are untouched: there a compound line asks the owner. Every call
 // outside the rule's scope returns before any parsing, and a fault here lets the
@@ -21,7 +21,7 @@ function register(api) {
       if (!automation) return undefined;
       const d = decide(event?.params?.command, event?.params?.workdir, ctx.agentId);
       if (d.allow) return undefined;
-      log(`refused a compound exec line by ${ctx.agentId}`);
+      log(d.kind === "home" ? `refused a ~ exec line by ${ctx.agentId}` : `refused a compound exec line by ${ctx.agentId}`);
       return { block: true, blockReason: d.reason };
     } catch (err) {
       api.logger?.warn?.(`exec-single: could not check an exec call: ${String(err)}`);
@@ -33,6 +33,6 @@ function register(api) {
 export default {
   id: "exec-single",
   name: "Exec single command",
-  description: "In scheduled runs, refuses an exec line holding shell chaining or a redirect and lists the parts to run one per call",
+  description: "In scheduled runs, refuses an exec line holding shell chaining, a redirect or a ~ path and lists the parts to run one per call",
   register,
 };

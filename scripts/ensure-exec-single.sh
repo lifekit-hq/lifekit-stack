@@ -4,8 +4,8 @@
 # running gateway has it enabled and loaded (scripts/lib/gateway-plugin.sh).
 #
 # The plugin refuses, in a scheduled run of an agent with exec_grants, an exec
-# line holding shell chaining or a redirect and lists the parts to send one per
-# call (docs/runbook.md, "Exec single-command rule"). platform.patch.json allows
+# line holding shell chaining, a redirect or a ~ path and lists the parts to
+# send one per call (docs/runbook.md, "Exec single-command rule"). platform.patch.json allows
 # and enables it; this script carries its files. A rule that is not loaded
 # refuses nothing, so the deploy runs --check after the platform patch and goes
 # red when it is off.
