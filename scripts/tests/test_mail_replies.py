@@ -21,7 +21,7 @@ def test_reply_proposals_flow_reader_to_ledger_and_send_only_in_main(cron_rows):
     assert "leave out each '[ref ...]', '[appt ...]' and '[quiet ...]' suffix" in digest
     skill = (REPO / "skills/needs-you/SKILL.md").read_text()
     # the digest lists only the sender and subject; the proposed words reach the
-    # owner whole, before the Decide turn's question
+    # owner whole, in the Decide turn's question
     assert "the proposed words word for word" in " ".join(skill.split())
     assert "## Mail replies" in skill and "`thread_id`" in skill
     assert "Read the message by `msg`" in skill

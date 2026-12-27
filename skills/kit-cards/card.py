@@ -487,6 +487,15 @@ def dublin_hour() -> int:
         return dt.datetime.now().hour
 
 
+def dublin_hour() -> int:
+    try:
+        from zoneinfo import ZoneInfo
+
+        return dt.datetime.now(ZoneInfo("Europe/Dublin")).hour
+    except Exception:  # noqa: BLE001 - no tz database: the host's hour
+        return dt.datetime.now().hour
+
+
 def cmd_digest(args) -> int:
     facts = json.loads(args.json)
     today = today_str(args.today)
@@ -597,6 +606,7 @@ def main(argv=None) -> int:
     g = sub.add_parser("digest")
     g.add_argument("--json", required=True)
     g.add_argument("--today")
+    g.add_argument("--hour", type=int)
     u = sub.add_parser("urgent")
     u.add_argument("--json", required=True)
     u.add_argument("--today")

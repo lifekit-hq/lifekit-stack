@@ -105,8 +105,10 @@ def card(ws, *args):
     )
 
 
-def digest(ws, facts=FACTS, today=TODAY):
-    res = card(ws, "digest", "--today", today, "--json", json.dumps(facts))
+def digest(ws, facts=FACTS, today=TODAY, hour=17):
+    res = card(
+        ws, "digest", "--today", today, "--hour", str(hour), "--json", json.dumps(facts)
+    )
     assert res.returncode == 0, res.stderr
     return json.loads(res.stdout)
 
@@ -173,10 +175,25 @@ def test_a_reply_line_names_sender_and_subject_only(ws):
     assert "msg=" not in text and "thread=" not in text
 
 
-def test_an_empty_ledger_with_nothing_else_to_say_sends_nothing(ws):
+def test_the_evening_digest_on_an_empty_day_still_says_nothing_needs_you(ws):
     write_ledger(ws, [])
     out = digest(ws, facts={"date": "Sat 26 Dec", "mail": [], "checks": []})
+    assert out["content"] == "Sat 26 Dec · Nothing needs you today."
+    assert "presentation" not in out
+
+
+def test_the_morning_digest_after_a_brief_sends_nothing_on_an_empty_day(ws):
+    write_ledger(ws, [])
+    build_brief(ws)
+    card(ws, "sent", "422", "9001")
+    out = digest(ws, facts={"date": "Sat 26 Dec", "mail": [], "checks": []}, hour=9)
     assert out == {"send": False}
+
+
+def test_the_morning_digest_with_a_decision_open_is_sent_after_a_brief(ws):
+    build_brief(ws)
+    card(ws, "sent", "422", "9001")
+    assert rows(digest(ws, hour=9)) == [[("Decide (7)", "ny:decide")]]
 
 
 def test_check_lines_come_with_no_button(ws):
@@ -260,7 +277,8 @@ def test_the_decide_turn_asks_one_single_select_question_per_decision_with_ask_u
         "recommended one first and ` (Recommended)` after its label",
         "never an `Other` option",
         "`timeoutSeconds` 900",
-        "in a plain message before the call",
+        "Put the context in the question itself, never in a message before the call",
+        "the proposed words word for word",
         "needs_you.py close --id <id> --answer",
         "skills/needs-you/needs_you.py list` (by this absolute path",
     ):
@@ -296,7 +314,7 @@ def test_the_needs_you_skill_tells_kit_what_to_do_with_an_undrawable_card():
         in skill
     )
     persona = squash("defaults/agents/kit/workspace/AGENTS.md")
-    assert "No answer, Skip or a new message leaves it open" in persona
+    assert "No answer or a timeout leaves it open" in persona
     assert "never decide for the owner" in persona
 
 
@@ -398,3 +416,14 @@ def test_at_most_three_urgent_lines_go_in_one_message(ws):
     out = urgent(ws, many, "--record")
     assert out["content"].splitlines() == many[:3]
     assert urgent(ws, many)["content"].splitlines() == many[3:5]
+
+
+def test_a_picked_skip_closes_the_entry_while_a_missing_answer_leaves_it_open():
+    # A mail or event the owner skipped must not return in every digest
+    # (the Mail replies and Appointments sections close on Skip).
+    skill = squash("skills/needs-you/SKILL.md")
+    assert (
+        "A chosen option labelled `Skip` is the owner's answer: run `close --id <id> --answer Skip`"
+        in skill
+    )
+    assert "`Skip` (B): `close` it" in skill

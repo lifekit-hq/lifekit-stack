@@ -228,8 +228,8 @@ def test_a_tap_covers_only_the_chat_and_agent_where_it_was_asked(ctx):
     assert refused(play(after(ask("Send")), before(send(), ctx=ctx))[1])
 
 
-# LIS-473 part digest-card, the owner's pick mail_yes = telegram: the Send tap on
-# the digest card asks this second prompt (card.py's `ask.question`) in Kit's
+# LIS-473 part digest-card, the owner's pick mail_yes = telegram: a Send answer in
+# the Decide turn is followed by this second prompt, asked in Kit's
 # Telegram chat, and the gate keeps the answer for that session as it does in the app.
 TELEGRAM = {"agentId": "kit", "sessionKey": "agent:kit:telegram:direct:424242"}
 SECOND_PROMPT = (
