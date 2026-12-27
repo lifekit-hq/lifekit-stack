@@ -435,4 +435,4 @@ def test_the_decide_question_names_no_address_so_the_mail_gate_waits_for_the_sec
     # address (SCR-393); the Decide question must not, or the second prompt is moot.
     skill = squash("skills/needs-you/SKILL.md")
     assert "`Reply to <sender>: <subject>?`" in skill
-    assert "`Add to your calendar: <title>, <when>?`" in skill
+    assert "`Add to your calendar: <title>, <when>?` (`<title>, <when>, <place>?` when its ask names a place)" in skill

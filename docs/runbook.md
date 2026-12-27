@@ -2381,8 +2381,8 @@ absolute path, then for each open decision, oldest first, one `ask_user`
 call with the context in the question text (a reply's address and an event's time zone stay out of it, so the mail gate sees them only on the second prompt) (a text sent before the call shows only as a status line that is deleted when the turn ends) and one single-select question (`id` `decision`, 2 to 4 options from the ledger, the recommended one first
 with ` (Recommended)`, no authored Other option, `timeoutSeconds` 900) and, on `answered`, `needs_you.py close`; a picked `Skip` closes the entry and sends nothing, and typed words that
 do not answer the decision close nothing and are handled as a new message.
-No answer, a timeout or the tool's own Skip (`cancelled`; OpenClaw's `tools/ask-user.md`, "Platform behavior": Skip declines the prompt; the Telegram question showed only the options and `Other…`) leaves the decision open for the next digest, and Kit never decides
-it: OpenClaw's tool result after no answer reads "proceed with best judgment", so the skill and Kit's
+No answer or a timeout leaves the decision open for the next digest, and Kit never decides
+it. A Skip press, where an app shows one, reaches an ordinary question as `no_answer` (OpenClaw's `tools/ask-user.md`, "Timeout and no answer"), so it leaves the decision open too; the Telegram question showed only the options and `Other…`. OpenClaw's tool result after no answer reads "proceed with best judgment", so the skill and Kit's
 `AGENTS.md` say it does not apply here. Mail needs two prompts (the owner's choice, LIS-473 `mail_yes = telegram`):
 `Send` on a reply (or `Add` on an appointment) closes nothing and sends nothing; Kit asks a second `ask_user`,
 `Send this reply to <address>? <the words>`, which names every address the mail goes to; the mail gate keeps
@@ -3633,7 +3633,7 @@ holds `manage_event` at all ("Calendar writer deny").
   second prompt is answered Send. An answer in the app does not cover the Telegram session and the other way
   round (`scripts/tests/test_mail_gate.py`).
 - **The asks it matches:** `needs_you.py reply` writes the address into a reply entry's ask
-  (`Reply to <sender> <address> — ...`), so the main session's `ask_user` names it. An answer the
+  (`Reply to <sender> <address> — ...`). The second prompt (`Send this reply to <address>?`) names that address from the entry; the Decide question leaves it out on purpose, so a Send there does not pass the gate. An answer the
   owner types in chat instead (`1 A`, their own wording) gets one `ask_user` with `Send` and
   `Skip` before the send (`skills/needs-you/SKILL.md`, "Mail replies").
 - **Install:** the deploy. The configure phase runs `scripts/ensure-mail-gate.sh`, which copies
