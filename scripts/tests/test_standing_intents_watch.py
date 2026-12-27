@@ -294,7 +294,7 @@ def test_the_deploy_installs_it_where_the_scheduled_runs_run_it(tmp_path):
     assert installed.stat().st_mode & 0o777 == 0o755
     command = "python3 /home/node/.openclaw/gates/watch-list/watch.py"
     for caller in (
-        "scripts/cron/messages/needs-you-digest.md",
+        "scripts/needs-you-digest/needs-you-digest.lobster",
         "scripts/cron/messages/today-brief/watch-block.md",
         "scripts/finance-pulse-gate/gate.js",
     ):

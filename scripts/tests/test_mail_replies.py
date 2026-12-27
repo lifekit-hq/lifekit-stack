@@ -10,13 +10,13 @@ def test_reply_proposals_flow_reader_to_ledger_and_send_only_in_main(cron_rows):
     reader = cron_rows["needs-you-mail-reader"]["payload"]["message"]
     digest = cron_rows["needs-you-digest"]["payload"]["message"]
     assert "[ref <message id> <thread id> <sender email address>]" in reader
-    # the mail text reaches needs_you.py only as one single-quoted JSON argument:
-    # an allowlisted command cannot carry a heredoc (OpenClaw always asks for one,
-    # and a cron run's ask is denied)
-    assert "needs_you.py reply --json '<one JSON object" in digest
+    # the model writes objects for the workflow's input step and runs no ledger
+    # command: the mail text reaches needs_you.py only on its standard input,
+    # from the workflow file
+    assert "needs_you.py" not in digest
+    assert "needs-you-digest.lobster" in digest and "responseJson" in digest
     assert "<<" not in digest.replace("<<<MAIL-SECTION", "")
     assert "grep" not in digest and "--ask" not in digest
-    assert "needs_you.py open" not in digest
     assert "[ref <message id> <thread id> <address>]" in digest
     assert "leave out each '[ref ...]', '[appt ...]' and '[quiet ...]' suffix" in digest
     assert "word for word" in digest
@@ -42,7 +42,7 @@ def test_appointments_flow_reader_to_ledger_and_calendar_write_only_in_main(cron
         t.startswith("google-workspace")
         for t in cron_rows["needs-you-digest"]["payload"]["toolsAllow"]
     )
-    assert "needs_you.py appointment --json '" in digest
+    assert "appointments:" in digest and "message_id, title" in digest
     assert "[appt <message id> <start> <end>]" in digest
     assert "you never call a calendar tool" in digest
     skill = " ".join((REPO / "skills/needs-you/SKILL.md").read_text().split())
@@ -96,9 +96,9 @@ def test_security_notices_become_one_fyi_line_or_a_check_yourself_line(cron_rows
     assert "no option and no reply line" in digest
     assert "marked sensitive is never routine" in digest
     # both lines reach the card as facts; the card script prints them, once each
-    assert "fyi (the 'FYI: ...' line of step (5))" in digest
+    assert "fyi (the 'FYI: ...' line of step (4))" in digest
     assert (
-        "checks (each 'Check <service> yourself — ...' line of step (5), never an option)"
+        "checks (each 'Check <service> yourself — ...' line of step (4), never an option)"
         in digest
     )
     # the owner's usual places are read from the vault, never written in the repo
@@ -129,9 +129,13 @@ def test_reader_lists_quiet_sent_threads_with_two_read_tools_only(cron_rows):
 def test_digest_opens_a_reply_entry_per_quiet_line_and_closes_answered_ones(cron_rows):
     digest = cron_rows["needs-you-digest"]["payload"]["message"]
     assert "'[quiet <sent message id> <thread id> <address>]'" in digest
-    assert "followup (the JSON value true)" in digest
+    assert "followup true and proposed" in digest
     assert (
-        "needs_you.py answered --json '<one JSON object with the key thread_ids"
+        "answered: when the mail section has an 'Answered: <thread id>, ...' line"
+        in digest
+    )
+    assert (
+        "closes each open follow-up of those threads as answered, before it opens"
         in digest
     )
     assert "never invents a fact, a date or a commitment" in digest

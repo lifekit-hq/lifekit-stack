@@ -191,6 +191,7 @@ openclaw_deploy_main() {
   learning_dir_ensure
   # One file copy and one page sync, so every run makes them, gated or not.
   watch_list_install
+  needs_you_workflow_install
   vault_pages_sync
   openclaw_phase prepare
   openclaw_phase modules

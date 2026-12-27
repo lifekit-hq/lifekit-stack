@@ -17,8 +17,8 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "skills/needs-you/needs_you.py"
 
 
-def run(tmp_path, *args, check=True):
-    env = dict(os.environ, NEEDS_YOU_DIR=str(tmp_path / "needs-you"))
+def run(tmp_path, *args, check=True, **extra_env):
+    env = dict(os.environ, NEEDS_YOU_DIR=str(tmp_path / "needs-you"), **extra_env)
     p = subprocess.run(
         [sys.executable, str(SCRIPT), *args], env=env, capture_output=True, text=True
     )
@@ -633,3 +633,118 @@ def test_answered_rerun_after_a_crash_adds_no_second_closed_line(tmp_path):
     assert r["closed"] == ["reply-18f3a0b1c2d3e4f6"]
     assert len((d / "closed.jsonl").read_text().splitlines()) == 1
     assert json.loads((d / "open.json").read_text()) == []
+
+
+def test_a_refusal_exits_one_unless_asked_to_exit_zero(tmp_path):
+    # The Lobster digest workflow proposes every mail of a run and must not stop
+    # at one refusal, such as a no-reply sender or a mail proposed before.
+    noreply = {
+        "message_id": "18f3a2b4c5d6e7f8",
+        "thread_id": "18f3a2b4c5d6e7f8",
+        "address": "no-reply@accounts.example.com",
+        "sender": "Example",
+        "subject": "New sign-in",
+        "proposed": "Thanks",
+    }
+    args = ["reply", "--json", json.dumps(noreply)]
+    code, refusal = run(tmp_path, *args, check=False)
+    assert (
+        code == 1 and refusal["ok"] is False and "automated sender" in refusal["error"]
+    )
+    code, same = run(tmp_path, *args, check=False, NEEDS_YOU_REFUSALS_EXIT_ZERO="1")
+    assert code == 0 and same == refusal
+
+
+def test_the_deploy_copies_the_workflow_and_every_script_it_calls_outside_kits_workspace(
+    tmp_path,
+):
+    # Source: the task goal, "deploy the workflow files and a copy of every script
+    # they call outside Kit's workspace, as watch_list_install does; the workflow
+    # calls only those copies". The workflow's own commands name the gates folder.
+    state = tmp_path / "config"
+    (state / "agents/kit/agent").mkdir(parents=True)
+    r = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1" && needs_you_workflow_install',
+            "-",
+            str(REPO / "scripts/lib/deploy-common.sh"),
+        ],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "REPO_DIR": str(REPO),
+            "OPENCLAW_CONFIG_DIR": str(state),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    dest = state / "gates/needs-you-digest"
+    workflow = (REPO / "scripts/needs-you-digest/needs-you-digest.lobster").read_text()
+    copies = {
+        "needs-you-digest.lobster": REPO
+        / "scripts/needs-you-digest/needs-you-digest.lobster",
+        "needs_you.py": SCRIPT,
+        "needs-you-digest.mjs": REPO / "skills/secondmate-relay/needs-you-digest.mjs",
+    }
+    for name, source in copies.items():
+        assert (dest / name).read_bytes() == source.read_bytes(), name
+        if name != "needs-you-digest.lobster":
+            assert f"/home/node/.openclaw/gates/needs-you-digest/{name}" in workflow
+    assert "agents/kit/workspace/skills" not in workflow
+    assert "/home/node/.openclaw/gates/watch-list/watch.py" in workflow
+    bare = tmp_path / "bare"
+    r = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1" && needs_you_workflow_install',
+            "-",
+            str(REPO / "scripts/lib/deploy-common.sh"),
+        ],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "REPO_DIR": str(REPO),
+            "OPENCLAW_CONFIG_DIR": str(bare),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0 and not bare.exists()
+
+
+def test_the_workflow_runs_needs_you_per_object_without_a_shell_and_the_gate_lists_it():
+    # Source: the task goal, "needs_you.py per object as argv, never through a
+    # shell" and "the gate lets only listed workflow files run": the mail-derived
+    # objects reach only exec stages (no shell), and the file the digest prompt
+    # runs is the one the gate lists.
+    import re
+    import yaml
+
+    workflow = yaml.safe_load(
+        (REPO / "scripts/needs-you-digest/needs-you-digest.lobster").read_text()
+    )
+    loops = [s for s in workflow["steps"] if "for_each" in s]
+    assert [s["id"] for s in loops] == [
+        "answered",
+        "replies",
+        "followups",
+        "appointments",
+    ]
+    for loop in loops:
+        (step,) = loop["steps"]
+        assert step["pipeline"].startswith("exec --stdin jsonl python3 ")
+        assert "run" not in step and "$" not in step["pipeline"]
+        assert step["stdin"] == "$item.json"
+    shell = [s["run"] for s in workflow["steps"] if "run" in s]
+    assert shell and not any("$item" in c or "$mail" in c for c in shell)
+    gate = (REPO / "compose/openclaw-gateway/plugins/lobster-gate/gate.js").read_text()
+    listed = re.search(r'WORKFLOW_FILES = new Set\(\[\s*"([^"]+)"', gate).group(1)
+    prompt = (REPO / "scripts/cron/messages/needs-you-digest.md").read_text()
+    assert f"pipeline '{listed}'" in prompt
+    assert (
+        listed == "/home/node/.openclaw/gates/needs-you-digest/needs-you-digest.lobster"
+    )

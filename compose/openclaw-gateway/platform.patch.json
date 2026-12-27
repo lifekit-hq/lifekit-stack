@@ -37,6 +37,8 @@
       "intake-door",
       "mail-gate",
       "exec-single",
+      "lobster-gate",
+      "lobster",
       "searxng"
     ],
     "slots": {
@@ -58,6 +60,12 @@
         "enabled": true
       },
       "exec-single": {
+        "enabled": true
+      },
+      "lobster-gate": {
+        "enabled": true
+      },
+      "lobster": {
         "enabled": true
       },
       "diagnostics-prometheus": {

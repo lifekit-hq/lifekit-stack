@@ -695,11 +695,11 @@ def test_both_needs_you_rows_are_created_on_an_empty_store(tmp_path):
         "memory_get",
         "message",
         "file_intake",
+        "lobster",
     }
     # the digest reads the reader row this run created
-    assert (
-        f"openclaw cron runs {reader['id']} --limit 1" in digest["payload"]["message"]
-    )
+    # and hands its live id to the workflow, which runs the read
+    assert f'argsJson \'{{"reader":"{reader["id"]}"}}\'' in digest["payload"]["message"]
     t = table(subprocess.CompletedProcess([], 0, r.stdout.split("after apply")[1], ""))
     assert t["needs-you-mail-reader"][0] == t["needs-you-digest"][0] == "ok"
 

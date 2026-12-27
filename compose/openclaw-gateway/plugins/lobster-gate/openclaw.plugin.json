@@ -1,0 +1,13 @@
+{
+  "id": "lobster-gate",
+  "name": "Lobster gate",
+  "description": "Lets only Kit run the listed Lobster workflow files, and resume only a run its own session started",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
