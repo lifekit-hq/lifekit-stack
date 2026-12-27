@@ -32,8 +32,22 @@ FAULT = re.compile(
 )
 
 
+# A Telegram rich message folds a <details> body shut: only its <summary> is
+# read until the owner opens it, so the body does not count toward MAX_LINES.
+DETAILS = re.compile(r"<details>(.*?)</details>", re.IGNORECASE | re.DOTALL)
+SUMMARY = re.compile(r"<summary>(.*?)</summary>", re.IGNORECASE | re.DOTALL)
+
+
+def visible_text(text: str) -> str:
+    def folded(m: re.Match) -> str:
+        found = SUMMARY.search(m.group(1))
+        return found.group(1) if found else ""
+
+    return DETAILS.sub(folded, text or "")
+
+
 def text_lines(text: str) -> list[str]:
-    return [ln for ln in (text or "").splitlines() if ln.strip()]
+    return [ln for ln in visible_text(text).splitlines() if ln.strip()]
 
 
 def message_faults(text: str) -> list[str]:

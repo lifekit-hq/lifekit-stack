@@ -158,5 +158,5 @@ def test_apply_replaces_the_old_sunday_review_gym_and_food_step(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     step = reconcile.repo_text("scripts/cron/messages/sunday-review/gym-food-step.md")
     msg = box.jobs()["sunday-review"]["payload"]["message"]
-    head = reconcile.repo_text("scripts/cron/messages/sunday-review/card-head.md")
+    head = reconcile.repo_text("scripts/cron/messages/sunday-review/rich-head.md")
     assert msg == f"Sunday review. {head}\n\n{step}\n2. Meal prep.\n"

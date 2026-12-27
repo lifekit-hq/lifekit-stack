@@ -26,7 +26,7 @@ Holds `read` only, no exec, message or web_fetch (LIS-410, review of LIS-487): o
 ## evening-journal
 
 Its words are the Evening journal section of the owner's lens page, and the sections it
-names, read through memory_get; it sends one card through `card.py` and the message tool, and writes only `state/card-journal.json` of Kit's workspace and, for an unreadable page, `secondmate-relay/body.txt`. The
+names, read through memory_get; its reply is one Markdown message that the cron announce delivers (no message tool), checked with `card.py check` first; it writes nothing, and an unreadable page is filed with `file_intake`. The
 owner's answer reaches Kit's own chat, where the `lens-replies` skill keeps it in Kit's
 daily note.
 
@@ -156,8 +156,8 @@ it adds to a wake.
 
 Runs as: kit
 
-The repo owns two blocks of the owner's prompt, one phrase and the `exec` and `message` tools: the card, and the week's LeetCode count, read with
-`daily.py week`. The card block builds the message with `card.py` and sends it with the message tool (writes `state/card-checkin.json`, and for a failed source `secondmate-relay/body.txt`).
+The repo owns two blocks of the owner's prompt, one phrase and the `exec` and `file_intake` tools: the rich message block, and the week's LeetCode count, read with
+`daily.py week`. The rich block has the run reply with the message, which the announce delivers, after `card.py check` (it writes nothing; a failed source is filed with `file_intake`).
 
 ### Reads
 
@@ -212,7 +212,7 @@ The repo declares only the row's model. Its prompt lives on the gateway, not in 
 
 Runs as: kit
 
-The repo declares the row's model, its first step, a phrase fix, two tools (`exec` and `message`) and three blocks. The step runs `gym.py week` and `wger.py meals` and reads the health page (`domains/health.md`) through memory_get. The first block lists the standing intents ending within 7 days, read through `ending.py`, read-only. The lens block runs `lens.py week`, which reads the `## Journal` and `## Floors` lines of the last 14 daily notes and `memory/experiments.md`, all of which the `lens-replies` skill writes, read-only; it then reads the owner's lens page through memory_get and follows its Sunday review section. The card block builds the message with `card.py` and sends it with the message tool (writes `state/card-sunday.json`, and for a failed source `secondmate-relay/body.txt`). The rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
+The repo declares the row's model, its first step, a phrase fix, two tools (`exec` and `file_intake`) and three blocks. The step runs `gym.py week` and `wger.py meals` and reads the health page (`domains/health.md`) through memory_get. The first block lists the standing intents ending within 7 days, read through `ending.py`, read-only. The lens block runs `lens.py week`, which reads the `## Journal` and `## Floors` lines of the last 14 daily notes and `memory/experiments.md`, all of which the `lens-replies` skill writes, read-only; it then reads the owner's lens page through memory_get and follows its Sunday review section. The rich block has the run reply with the message, which the announce delivers, after `card.py check` (it writes nothing; a failed source is filed with `file_intake`). The rest of the prompt lives on the gateway, and the row writes only the stores the kit agent's contract declares (`defaults/agents/kit/data-contract.md`).
 
 ### Reads
 

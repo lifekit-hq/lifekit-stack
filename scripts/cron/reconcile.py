@@ -72,6 +72,7 @@ TURN_KEYS = {
     "message_block",
     "message_patch",
     "tools_include",
+    "tools_exclude",
 }
 COMMAND_KEYS = {
     "argv",
@@ -304,6 +305,13 @@ def block_message(msg: str, spec: dict | list, ctx: dict) -> tuple[str | None, s
         return msg, ""
     start, end = spec["start"], spec["end"]
     block = text(spec["text"], ctx)
+    # An older block this one replaces is cut out first, so a row never keeps
+    # both the old and the new rules for one message.
+    old = spec.get("supersedes")
+    if old and old["start"] in msg and old["end"] in msg:
+        a = msg.index(old["start"])
+        b = msg.index(old["end"], a) + len(old["end"])
+        msg = (msg[:a].rstrip("\n") + "\n\n" + msg[b:].lstrip("\n")).rstrip("\n")
     has_start, has_end = start in msg, end in msg
     if has_start != has_end:
         return None, f"only one of the {start} / {end} markers is in the prompt"
@@ -437,6 +445,10 @@ def compare(
                 missing = [t for t in turn["tools_include"] if t not in allow]
                 if missing:
                     bad("tools", f"tools lack {missing!r}")
+            if "tools_exclude" in turn and isinstance(allow, list):
+                listed = [t for t in turn["tools_exclude"] if t in allow]
+                if listed:
+                    bad("tools", f"tools list {listed!r}, want them out")
             if (
                 "light_context" in turn
                 and bool(payload.get("lightContext")) != turn["light_context"]
@@ -650,9 +662,15 @@ def edit_flags(job: dict, groups: set[str], ctx: dict) -> list[str]:
             allow = (ctx["live"][job["name"]].get("payload") or {}).get(
                 "toolsAllow"
             ) or []
+            drop = turn.get("tools_exclude") or []
             f += [
                 "--tools",
-                ",".join(allow + [t for t in turn["tools_include"] if t not in allow]),
+                ",".join(
+                    t
+                    for t in allow
+                    + [t for t in turn.get("tools_include") or [] if t not in allow]
+                    if t not in drop
+                ),
             ]
     if "light_context" in groups:
         f += ["--light-context" if turn["light_context"] else "--no-light-context"]

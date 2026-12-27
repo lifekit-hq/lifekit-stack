@@ -26,7 +26,10 @@
 #                   message_patch (texts the prompt must carry, and the edits
 #                   that put them there; an edit names its `old` text, or
 #                   with `line` a prefix that takes that whole line) and
-#                   tools_include (tools the allow-list must hold)
+#                   tools_include (tools the allow-list must hold) and
+#                   tools_exclude (tools it must not list), a block's
+#                   `supersedes` naming the markers of an older block that
+#                   apply cuts out when it adds the new one
 #   delivery        none, or {channel, account, to}: announce, not best-effort
 #   failure_alert   {after, channel, account, to}: announce after N failures
 #   trigger         none, or {script, source, install}: the gate script path
@@ -124,15 +127,16 @@ jobs:
     description: >-
       21:30 daily: the owner's journal prompt, worded by the Evening journal
       section of the vault page concepts/gavin-cook-lens.md (read with
-      memory_get); the answer is kept under "## Journal" in Kit's daily note
-      by the lens-replies skill. Declared by scripts/cron/manifest.yaml
+      memory_get), sent as one Markdown message by the cron announce (a rich
+      message in Telegram; no button, not replying skips the night); the answer
+      is kept under "## Journal" in Kit's daily note by the lens-replies skill. Declared by scripts/cron/manifest.yaml
       (source: lifekit-stack).
     schedule: {cron: "30 21 * * *", tz: Europe/Dublin, exact: true}
     session: isolated
     turn:
       message: {file: scripts/cron/messages/evening-journal.md}
       model: "{{cron_model}}"
-      tools: [memory_get, exec, message]
+      tools: [memory_get, exec, file_intake]
       light_context: true
       timeout_seconds: 180
     delivery: {channel: telegram, account: default, to: owner}
@@ -364,7 +368,9 @@ jobs:
   # scripts/standing-intents/ending.py (deploy installs it), and the lens hook,
   # whose counts are lens.py week's and life-state week's and whose words are
   # the vault lens page's Sunday review section (docs/runbook.md, "Kit's lens
-  # routines").
+  # routines"). Its reply is one rich Markdown message the cron announce
+  # delivers (docs/runbook.md, "Kit's weekly rich messages"), so the row holds
+  # no message tool.
   - name: sunday-review
     create: false
     turn:
@@ -372,7 +378,7 @@ jobs:
       message_patch:
         require:
           - "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}"
-          - "{{file:scripts/cron/messages/sunday-review/card-head.md}}"
+          - "{{file:scripts/cron/messages/sunday-review/rich-head.md}}"
         fixes:
           - replace:
               - {line: "1. Food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
@@ -380,10 +386,16 @@ jobs:
           # which named the health page with no tool that reaches it.
           - replace:
               - {line: "1. Gym and food last 7 days:", new: "{{file:scripts/cron/messages/sunday-review/gym-food-step.md}}\n"}
-          # The card replaces the message format (CARD block, LIS-473 part kit-cards-rest).
+          # The rich message replaces the message format (RICH block).
           - replace:
               - old: "One Telegram message, max 14 lines, no preamble, no closing line."
-                new: "{{file:scripts/cron/messages/sunday-review/card-head.md}}"
+                new: "{{file:scripts/cron/messages/sunday-review/rich-head.md}}"
+          # A row still carrying the card's head, from before the rich message.
+          - replace:
+              - old: >-
+                  One Telegram card (the CARD block at the end of this prompt: its rules replace the
+                  format lines below it, the 14-line cap included).
+                new: "{{file:scripts/cron/messages/sunday-review/rich-head.md}}"
       message_block:
         - start: <<STANDING-INTENTS
           end: STANDING-INTENTS>>
@@ -391,10 +403,12 @@ jobs:
         - start: <<LENS
           end: LENS>>
           text: {file: scripts/cron/messages/sunday-review/lens-block.md}
-        - start: <<CARD
-          end: CARD>>
-          text: {file: scripts/cron/messages/sunday-review-card-block.md}
-      tools_include: [exec, message]
+        - start: <<RICH
+          end: RICH>>
+          supersedes: {start: <<CARD, end: CARD>>}
+          text: {file: scripts/cron/messages/sunday-review-rich-block.md}
+      tools_include: [exec, file_intake]
+      tools_exclude: [message]
 
   # Created by hand (docs/runbook.md, "The finance heartbeat, retired for an
   # isolated cron job"); the repo owns its checklist, gate, timeout and alert.
@@ -431,10 +445,12 @@ jobs:
         - start: <<LEETCODE-COUNT
           end: LEETCODE-COUNT>>
           text: {file: scripts/cron/messages/goal-weekly-checkin-block.md}
-        - start: <<CARD
-          end: CARD>>
-          text: {file: scripts/cron/messages/goal-weekly-checkin-card-block.md}
-      tools_include: [exec, message]
+        - start: <<RICH
+          end: RICH>>
+          supersedes: {start: <<CARD, end: CARD>>}
+          text: {file: scripts/cron/messages/goal-weekly-checkin-rich-block.md}
+      tools_include: [exec, file_intake]
+      tools_exclude: [message]
 
   # The owner's prompt: the repo owns the gym step, the Google calendar and mail
   # rule (the brief's only live source), the light context and three marked
