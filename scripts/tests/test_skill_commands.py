@@ -7,6 +7,13 @@ its absolute path only, so each call waited for the owner's approval. A skill na
 each script it runs by the path the gateway installs it at, never `{baseDir}`,
 `<this skill's dir>` or a bare name, and each command it teaches is one the agent's
 grants cover.
+
+Intent (Kit's persona, Dec 27, 2026): Kit's AGENTS.md taught `wger.py meals --from
+<d>`, `wger.py foods <word>`, `needs_you.py list` and `relay.sh hold` by bare name,
+which the same grants do not match. The persona texts the repo writes for such an
+agent are read the same way as its skills: its workspace defaults, from which Kit's
+live persona is installed by hand, and the shared blocks the deploy puts into its
+SOUL.md.
 """
 
 from __future__ import annotations
@@ -20,6 +27,8 @@ from test_agents_reconcile import REPO, ROWS, entry, granted
 SKILLS = yaml.safe_load((REPO / "scripts/skills/manifest.yaml").read_text())["skills"]
 TRANSCRIPT = "/home/node/.openclaw/skills/youtube-transcript/transcript.py"
 CARD = f"{ROWS['kit']['workspace']}/skills/kit-cards/card.py"
+DEFAULTS = REPO / "defaults/agents"
+KIT_PERSONA = "defaults/agents/kit/workspace/AGENTS.md"
 INTERPRETERS = {"python3", "node", "sh", "bash"}
 # An agent whose exec asks the owner on a miss: the ask holds the turn it came from.
 # The reader's allowlist refuses a miss at once, and it reads no skill file.
@@ -64,27 +73,45 @@ def words(command: str) -> list[str]:
         return command.split()
 
 
-def taught(agent: str) -> list[tuple[str, str]]:
-    """(skill, command) for each command a SKILL.md the repo writes for the agent
-    teaches: a fenced line or inline code span that is an interpreter then one of
-    the agent's skill scripts, or such a script then an argument; placeholders such
-    as `<one line>` filled in. A script named alone (`card.py`) is a mention. A
-    ClawHub or upstream skill brings its own SKILL.md."""
-    files = scripts(agent)
+def persona(agent: str) -> list[tuple[str, str]]:
+    """(file, text) of each persona text the repo writes for the agent: the files
+    of its workspace default and every shared block. Ledger's AGENTS.md is composed
+    from finance-sentry, so the shared blocks are all of its persona read here."""
+    paths = sorted((DEFAULTS / agent / "workspace").glob("*.md"))
+    paths += sorted((DEFAULTS / "shared").glob("*.md"))
+    return [(str(f.relative_to(REPO)), f.read_text()) for f in paths]
+
+
+def commands(text: str, files: dict[str, str]) -> list[str]:
+    """Each command the text teaches: a fenced line or inline code span that is an
+    interpreter then one of the agent's skill scripts, or such a script then an
+    argument; placeholders such as `<one line>` filled in. A script named alone
+    (`card.py`) is a mention."""
     fence = re.compile(r"^\s*```[^\n]*\n(.*?)^\s*```", re.M | re.S)
+    lines = [ln.strip() for b in fence.findall(text) for ln in b.splitlines()]
+    spans = re.findall(r"`([^`\n]+)`", fence.sub("", text))
+    found = []
+    for span in lines + spans:
+        cmd = re.sub(r"<[^<>\n]+>", "x", span)
+        w = words(cmd)
+        runs = w[1:2] if w and w[0] in INTERPRETERS else w[:1] if len(w) > 1 else []
+        if runs and runs[0].rsplit("/", 1)[-1] in files:
+            found.append(cmd)
+    return found
+
+
+def taught(agent: str) -> list[tuple[str, str]]:
+    """(source, command) for each command a SKILL.md or persona text the repo
+    writes for the agent teaches; the source is the skill's name or the persona
+    file's path. A ClawHub or upstream skill brings its own SKILL.md."""
+    files = scripts(agent)
     found = []
     for row, _ in seen(agent):
-        if "SKILL.md" not in (row.get("files") or {}):
-            continue
-        text = (REPO / "skills" / row["name"] / "SKILL.md").read_text()
-        lines = [ln.strip() for b in fence.findall(text) for ln in b.splitlines()]
-        spans = re.findall(r"`([^`\n]+)`", fence.sub("", text))
-        for span in lines + spans:
-            cmd = re.sub(r"<[^<>\n]+>", "x", span)
-            w = words(cmd)
-            runs = w[1:2] if w and w[0] in INTERPRETERS else w[:1] if len(w) > 1 else []
-            if runs and runs[0].rsplit("/", 1)[-1] in files:
-                found.append((row["name"], cmd))
+        if "SKILL.md" in (row.get("files") or {}):
+            text = (REPO / "skills" / row["name"] / "SKILL.md").read_text()
+            found += [(row["name"], cmd) for cmd in commands(text, files)]
+    for path, text in persona(agent):
+        found += [(path, cmd) for cmd in commands(text, files)]
     return found
 
 
@@ -95,16 +122,17 @@ def script_of(command: str, files: dict[str, str]) -> str:
     return files[name]
 
 
-def test_a_skill_names_each_script_it_runs_by_its_installed_path():
+def test_a_skill_or_persona_names_each_script_it_runs_by_its_installed_path():
     wrong = []
     for agent in ASKING:
         files = scripts(agent)
         cmds = taught(agent)
         assert cmds, f"no command found for {agent}: a stale read"
-        for skill, cmd in cmds:
+        for source, cmd in cmds:
             spelled = [w for w in words(cmd) if w.rsplit("/", 1)[-1] in files]
             if any(w != files[w.rsplit("/", 1)[-1]] for w in spelled):
-                wrong.append((agent, skill, cmd))
+                wrong.append((agent, source, cmd))
+    assert KIT_PERSONA in {source for source, _ in taught("kit")}  # not stale
     assert wrong == []
 
 
@@ -114,9 +142,9 @@ def _script_named(arg_pattern: str) -> str:
     return re.sub(r"\\(.)", r"\1", m.group(1)) if m else ""
 
 
-def test_each_command_a_skill_teaches_runs_unasked():
+def test_each_command_a_skill_or_persona_teaches_runs_unasked():
     # A redirect, heredoc or chain never matches a grant, and a grant that pins
-    # its arguments must fit what the skill says to run. Only scripts the agent
+    # its arguments must fit what the text says to run. Only scripts the agent
     # holds a grant for: one it holds none for asks however it is written (Ledger
     # and career with youtube-transcript).
     checked, asking = [], []
@@ -124,12 +152,13 @@ def test_each_command_a_skill_teaches_runs_unasked():
         files = scripts(agent)
         grants = ROWS[agent].get("exec_grants") or []
         named = {_script_named(g["argPattern"]) for g in grants}
-        for skill, cmd in taught(agent):
+        for source, cmd in taught(agent):
             if script_of(cmd, files) in named:
-                checked.append(cmd)
+                checked.append((source, cmd))
                 if not granted(cmd, agent):
-                    asking.append((agent, skill, cmd))
-    assert any(c.startswith(f"python3 {CARD} tap ") for c in checked)  # not stale
+                    asking.append((agent, source, cmd))
+    assert any(c.startswith(f"python3 {CARD} tap ") for _, c in checked)  # not stale
+    assert KIT_PERSONA in {source for source, _ in checked}
     assert asking == []
 
 

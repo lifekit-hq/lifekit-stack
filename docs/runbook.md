@@ -440,11 +440,14 @@ command is a line of `scripts/tests/fixtures/kit-cron-commands.txt` or a path in
 `scripts/cron/messages`; `test_agents_reconcile.py` fails when one matches no grant, when a
 traversal or off-list command matches one, or when a cron message carries a heredoc.
 `test_skill_commands.py` fails when a file with an execute bit in a skill Kit sees has no grant for its
-shebang's interpreter, when a command that a skill teaches an agent which asks on exec (a fenced line or
-code span running one of its scripts) names the script by anything but its installed path, or when such a
-command matches none of the agent's grants. A grant matches the path as written, and Kit's agent canary
-(cases 20 to 22) shows what else happens: a relative path such as `skills/kit-cards/card.py` asks the owner,
-and a `~/.openclaw/...` path is refused outright. So each skill writes the full path, such as
+shebang's interpreter, when a command that a skill or a persona text teaches an agent which asks on exec (a
+fenced line or code span running one of its scripts) names the script by anything but its installed path, or
+when such a command matches none of the agent's grants. The persona texts it reads are the files of the
+agent's `defaults/agents/<id>/workspace/` (Kit's live `AGENTS.md` is installed from that default by hand,
+[Persona layer check](#persona-layer-check)) and the shared blocks of `defaults/agents/shared/`. A grant
+matches the path as written, and Kit's agent canary (cases 20 to 22) shows what else happens: a relative path
+such as `skills/kit-cards/card.py` asks the owner, and a `~/.openclaw/...` path is refused outright. So each
+skill and persona writes the full path, such as
 `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap ...`, never `{baseDir}`,
 `<this skill's dir>` or a bare name. A skill that gains a script adds its grant in the same pull request. `reconcile.py
 apply` converges Kit's allowlist with one `openclaw approvals set --gateway --stdin`: it adds each missing
@@ -519,7 +522,7 @@ are each agent's `exec_grants` in `scripts/agents/manifest.yaml`, set by `reconc
 
 A command either agent learns later adds its grant in the same pull request; `scripts/tests/test_agents_reconcile.py`
 fails when a learnclaw cron command is not granted, `scripts/tests/test_skill_commands.py` fails when a skill
-either agent sees names a script by any path but its installed one, or teaches a command that the agent's
+either agent sees, or its persona default, names a script by any path but its installed one, or teaches a command that the agent's
 grant for that script does not cover, and `scripts/cron/reconcile.py` refuses a declared trigger
 script whose exec command no grant of its row's agent covers ("Cron declarations check"). Both agents can write into their own skills folder, as Kit can,
 so a grant on a script there does not stop an edited script.
