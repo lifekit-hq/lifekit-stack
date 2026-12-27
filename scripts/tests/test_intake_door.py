@@ -558,13 +558,8 @@ def test_the_manifest_declares_the_tool():
     assert manifest["contracts"]["tools"] == ["file_intake"]
     pkg = json.loads((PLUGIN / "package.json").read_text())
     assert pkg["openclaw"]["extensions"] == ["./index.js"]
-    assert set(pkg["files"]) == {
-        "index.js",
-        "door.js",
-        "exec-denial.js",
-        "spool.mjs",
-        "openclaw.plugin.json",
-    }
+    # Every module the plugin folder holds ships, or its import fails at load.
+    assert set(pkg["files"]) == {p.name for p in PLUGIN.iterdir()} - {"package.json"}
 
 
 LIVE = {
@@ -639,14 +634,7 @@ def test_ensure_installs_the_plugin_and_gives_every_agent_with_a_door_the_tool(
     r, live, docker = _ensure(tmp_path, LIVE)
     assert r.returncode == 0, r.stderr + r.stdout
     dest = tmp_path / "config/extensions/intake-door"
-    for f in (
-        "index.js",
-        "door.js",
-        "exec-denial.js",
-        "spool.mjs",
-        "openclaw.plugin.json",
-        "package.json",
-    ):
+    for f in sorted(p.name for p in PLUGIN.iterdir()):
         assert (dest / f).read_bytes() == (PLUGIN / f).read_bytes()
         assert stat.S_IMODE((dest / f).stat().st_mode) == 0o644
     assert "exec gw1 openclaw plugins reload intake-door" in docker

@@ -1,0 +1,155 @@
+{
+ "about": "The first lines of scheduled runs' final replies in the gateway's transcripts, 1 to 27 Dec 2026 (OpenClaw 2026.12.14, claude-cli for Kit), as chats.mjs reads them. working_notes are lines that narrate the run and were followed by its answer; answers are real first lines of answers, which must go out as written. Lines that held personal data (holdings, tickers, travel, goals) are left out. evening_journal is the 27 Dec 21:30 message whole; its cron job and run ids are stand-ins of the same shape.",
+ "evening_journal": {
+  "session_key": "agent:kit:cron:ea38953e-1111-4222-8333-944455556666:run:96e0c62c-2222-4333-8444-955566667777",
+  "delivered": "The draft passed the check with no faults, so I'm sending it as the final reply.\n\n**Evening journal · Sun 27 Dec**\nJournal: what happened today, and how did it feel? One sentence each.\nFloors hit today: interview, learning, body, fleet?\nReply \"j: ...\" and \"floors: i l b f\" with the lanes you hit - I’ll keep both in today’s note."
+ },
+ "working_notes": [
+  {
+   "agent": "kit",
+   "job": "evening-journal",
+   "at": "2026-12-27T21:30Z",
+   "line": "The draft passed the check with no faults, so I'm sending it as the final reply."
+  },
+  {
+   "agent": "finance",
+   "job": "ledger brief",
+   "at": "2026-12-07T07:00Z",
+   "line": "Direct send was blocked, so I'm returning the message as the final reply for automatic delivery."
+  },
+  {
+   "agent": "kit",
+   "job": "today-brief",
+   "at": "2026-12-09T08:30Z",
+   "line": "Brief is assembled, and I'm sending it now."
+  },
+  {
+   "agent": "kit",
+   "job": "today-brief",
+   "at": "2026-12-06T08:30Z",
+   "line": "Composing the brief now: all the data is in, and I'm checking the Today brief details before sending."
+  },
+  {
+   "agent": "finance",
+   "job": "ledger brief",
+   "at": "2026-12-22T08:01Z",
+   "line": "Verdicts are recorded and the events acknowledged. Here is the digest."
+  },
+  {
+   "agent": "kit",
+   "job": "relay reply",
+   "at": "2026-12-01T08:24Z",
+   "line": "Pulled the reply for note 1796113368-ZWKYGC. Here it is."
+  },
+  {
+   "agent": "reader",
+   "job": "doc scan",
+   "at": "2026-12-05T07:20Z",
+   "line": "Filed the one document the scan found. Here is the report line:"
+  },
+  {
+   "agent": "reader",
+   "job": "doc scan",
+   "at": "2026-12-24T13:21Z",
+   "line": "Both reports are filed, so I'm finishing with the summary lines."
+  },
+  {
+   "agent": "kit",
+   "job": "sunday-review",
+   "at": "2026-12-25T03:36Z",
+   "line": "Status: the tool runs are done, except `mealprep.js`, which exec approval blocked. I computed that plan by hand from `meal.js --list`. Final message:"
+  },
+  {
+   "agent": "kit",
+   "job": "needs-you mail",
+   "at": "2026-12-17T16:45Z",
+   "line": "Reading the mail is done; I'm writing up the section now."
+  },
+  {
+   "agent": "learnclaw",
+   "job": "learnclaw-morning",
+   "at": "2026-12-12T07:15Z",
+   "line": "Checked the learning page, the mirror's `.synced-at`, and the usual `chats/` and `graph/` paths. None are readable, so I'm sending the report with that stated."
+  },
+  {
+   "agent": "kit",
+   "job": "evening-plan-note",
+   "at": "2026-12-01T21:01Z",
+   "line": "Gathering the last two inputs, the open-calls count and the week sheet pointer, and then I'll write the note."
+  },
+  {
+   "agent": "kit",
+   "job": "evening-plan-note",
+   "at": "2026-12-03T21:01Z",
+   "line": "Still gathering. I need the open-calls count from the fleet status, so I'm re-running it with the output saved to a file."
+  }
+ ],
+ "answers": [
+  {
+   "agent": "kit",
+   "job": "evening-journal",
+   "at": "2026-12-27T21:30Z",
+   "line": "**Evening journal · Sun 27 Dec**"
+  },
+  {
+   "agent": "kit",
+   "job": "today-brief",
+   "at": "2026-12-22T08:31Z",
+   "line": "Today, Tue 22 Dec"
+  },
+  {
+   "agent": "kit",
+   "job": "ai-brief",
+   "at": "2026-12-21T08:30Z",
+   "line": "AI brief, Mon 21 Dec"
+  },
+  {
+   "agent": "kit",
+   "job": "sunday-review",
+   "at": "2026-12-27T10:00Z",
+   "line": "**Sunday review (27 Dec): partial. The card was not sent.**"
+  },
+  {
+   "agent": "finance",
+   "job": "ledger-pulse",
+   "at": "2026-12-01T21:21Z",
+   "line": "Finance pulse, 1 Dec, 21:20. Six held events were judged and acknowledged."
+  },
+  {
+   "agent": "finance",
+   "job": "ledger-pulse",
+   "at": "2026-12-16T15:22Z",
+   "line": "Ledger pulse, 16 Dec: 7 events held for the digest. I reviewed each one and none needs action from you."
+  },
+  {
+   "agent": "finance",
+   "job": "ledger-pulse",
+   "at": "2026-12-01T15:21Z",
+   "line": "Held news digest (3 names). I reviewed the three theses behind them and none changed."
+  },
+  {
+   "agent": "finance",
+   "job": "ledger brief",
+   "at": "2026-12-05T08:00Z",
+   "line": "📊 BRIEF · Daily digest"
+  },
+  {
+   "agent": "reader",
+   "job": "doc scan",
+   "at": "2026-12-04T19:21Z",
+   "line": "I couldn't file the report for the one document the scan found, so nothing was recorded."
+  },
+  {
+   "agent": "reader",
+   "job": "doc scan",
+   "at": "2026-12-19T19:20Z",
+   "line": "No new documents."
+  },
+  {
+   "agent": "learnclaw",
+   "job": "learnclaw-morning",
+   "at": "2026-12-01T07:15Z",
+   "line": "Today is Tuesday, an office day, so the goal is LearnHarness only. Line 1 below is built from the learning page, since I couldn't read the mirror."
+  }
+ ]
+}

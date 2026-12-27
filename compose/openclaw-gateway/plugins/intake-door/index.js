@@ -12,12 +12,15 @@
 //
 // The door also files, for the agent, an exec call OpenClaw denies in a cron
 // run, and keeps OpenClaw's fix list out of that run's message (exec-denial.js;
-// docs/runbook.md, "Exec denials in scheduled runs"). Its hooks only observe a
-// tool result and rewrite one run's message; a fault in them leaves the message
-// as the agent wrote it, never stops a call or a delivery.
+// docs/runbook.md, "Exec denials in scheduled runs"), and drops the working-note
+// lines a cron run's message opens with (working-notes.js; "Working notes in
+// scheduled runs"). Its hooks only observe a tool result and rewrite one run's
+// message; a fault in them leaves the message as the agent wrote it, never stops
+// a call or a delivery.
 
 import { count, file, retry } from "./door.js";
 import { cleanMessage, denialOf, intakeItem, isScheduledSession, label } from "./exec-denial.js";
+import { dropWorkingNotes } from "./working-notes.js";
 
 export const TOOL = "file_intake";
 const RETRY_MS = 10 * 60_000;
@@ -166,19 +169,33 @@ function registerExecDenials(api) {
     }
   });
 
+  // A cron announce goes out under the run's session key (agent:<id>:cron:<job>:run:<id>),
+  // the key after_tool_call saw.
   api.on("message_sending", (event, ctx) => {
     try {
-      const run = runs.get(ctx?.sessionKey);
-      if (!run) return undefined;
-      fileRun(run);
-      const content = cleanMessage(event?.content);
-      if (content === null) return undefined;
-      log(
-        content
-          ? `kept OpenClaw's exec policy out of the message of ${run.sessionKey}`
-          : `held back the message of ${run.sessionKey}: every line carried OpenClaw's exec policy`,
-      );
-      return { content };
+      const sessionKey = ctx?.sessionKey;
+      if (!isScheduledSession(sessionKey) || typeof event?.content !== "string") return undefined;
+      let content = event.content;
+      const run = runs.get(sessionKey);
+      if (run) {
+        fileRun(run);
+        const cleaned = cleanMessage(content);
+        if (cleaned !== null) {
+          log(
+            cleaned
+              ? `kept OpenClaw's exec policy out of the message of ${sessionKey}`
+              : `held back the message of ${sessionKey}: every line carried OpenClaw's exec policy`,
+          );
+          if (!cleaned) return { content: cleaned };
+          content = cleaned;
+        }
+      }
+      const answer = dropWorkingNotes(content);
+      if (answer !== null) {
+        log(`kept the run's working notes out of the message of ${sessionKey}`);
+        content = answer;
+      }
+      return content === event.content ? undefined : { content };
     } catch (err) {
       warn(`could not check a scheduled run's message: ${String(err)}`);
       return undefined;
@@ -190,6 +207,6 @@ export default {
   id: "intake-door",
   name: "Intake door",
   description:
-    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list out of that run's message",
+    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message",
   register,
 };

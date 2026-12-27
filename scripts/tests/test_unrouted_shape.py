@@ -162,3 +162,18 @@ def test_the_same_answer_in_two_sessions_counts_once_under_the_chat():
     items = unrouted.shape.shape_items(run + [sent, mirror], "2026-12-26")
     assert [i["quote"] for i in items] == ["1 message(s): 26 lines, at most 10"]
     assert items == unrouted.shape.shape_items([mirror], "2026-12-26")
+
+
+def test_a_scheduled_reply_the_gateway_shortened_counts_as_its_chat_copy():
+    # Intent: the owner's ask of 27 Dec that no scheduled message carry working
+    # notes. The intake-door plugin drops them on the way out, so the owner's
+    # chat keeps the shortened copy; the stored reply still holds the note.
+    note = "Reading the mail is done; I'm writing up the section now."
+    key = "agent:kit:cron:64e7272e:run:1"
+    stored = segment(f"{note}\n\n{CARD}", "run-1", key=key, ts="2026-12-17T16:45:10Z")
+    copy = msg("kit", CARD, key=TG, ts="2026-12-17T16:45:12Z")
+    assert unrouted.shape.shape_items([stored, copy], "2026-12-17") == []
+    # A copy that still holds the note is what the owner read, and it counts.
+    unchanged = msg("kit", stored["text"], key=TG, ts="2026-12-17T16:45:12Z")
+    (item,) = unrouted.shape.shape_items([stored, unchanged], "2026-12-17")
+    assert item["quote"] == "1 message(s): opens with working notes"

@@ -4018,6 +4018,34 @@ could not have filed it there.
   one it emptied).
 - **Turn it off:** revert the change and redeploy; the deploy reloads the plugin.
 
+### Working notes in scheduled runs
+
+A `claude-cli` run's final reply is all its text after the last tool call, and the model often opens it
+with a line about its own work. On 27 Dec Kit's evening journal opened with "The draft passed the check
+with no faults, so I'm sending it as the final reply." The run had checked its draft with `card.py
+check`, which cannot see a line written after the check. December's transcripts held 14 such openers in
+290 scheduled replies, from Kit, Ledger, the reader and learnclaw.
+
+- **Seam:** the same `message_sending` hook of the `intake-door` plugin (`working-notes.js` decides). For
+  every cron run of every agent, it drops the lines at the top of the message that narrate the run:
+  delivering this reply ("final reply", "I'm sending it now", "before sending"), handing over what
+  follows ("Here is the digest.", "Here it is."), the run's own next step in the first person ("I'm
+  writing up the section now", "then I'll write the note", "Still gathering"), its draft and check
+  ("passed the check", "no faults"), and the openers the shape check flags (`let me`, `okay,` and the
+  rest of `cardshape.WORKING_NOTE`, less its bare `checking`, `reading` and the like, which can open an answer). It stops at the first line of the answer, so a line inside the
+  answer stays, and a message of narration only goes out as written. Nothing is filed: the line is the
+  run's wording, not a fault. Chat turns go out as written.
+- **The unrouted check:** the stored reply keeps the note, and the owner's chat keeps the shortened
+  copy. `scripts/unrouted/shape.py` counts that copy, so a dropped note is not filed as a shape fault.
+- **Limit:** a terse note with no such words ("Need top-level structure for calls and week sheet.")
+  goes out; the rule matches wording, and a line of an answer must never match it.
+- **Tests:** `scripts/tests/test_scheduled_working_notes.py` replays the 27 Dec evening journal and the
+  December openers of `scripts/tests/fixtures/scheduled-working-notes.json`, and checks that real first
+  lines of answers go out as written.
+- **Verify live:** the gateway log has `intake-door: kept the run's working notes out of the message of
+  <session key>` for each message it changed.
+- **Turn it off:** revert the change and redeploy; the deploy reloads the plugin.
+
 ### Envelope and receipt
 
 Every door that takes work carries one envelope and returns one receipt at once. The text

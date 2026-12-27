@@ -36,6 +36,25 @@ def _text(m: dict[str, Any]) -> str:
     return str(m.get("text") or "").strip()
 
 
+def _rewritten(m: dict[str, Any], kept: list[dict[str, Any]]) -> bool:
+    """A scheduled run's final reply the gateway shortened on its way out: the
+    intake-door plugin drops its leading working notes, so the owner's chat keeps
+    a later copy that the stored reply ends with, and that copy is what was
+    delivered."""
+    if not CRON_SESSION_RE.search(str(m.get("session_key") or "")):
+        return False
+    text = _text(m)
+    return any(
+        not n.get("imported")
+        and not CRON_SESSION_RE.search(str(n.get("session_key") or ""))
+        and str(n.get("ts") or "") > str(m.get("ts") or "")
+        and _text(n)
+        and _text(n) != text
+        and text.endswith(_text(n))
+        for n in kept
+    )
+
+
 def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Kit's messages of the day as the owner's chat kept them, oldest first.
 
@@ -49,7 +68,8 @@ def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     stands for its final; the same answer mirrored into a second session (the
     main session's record and its Telegram copy) counts once, under the later
     session, the thread the owner read. A scheduled run delivers only its last
-    text, and a deploy smoke turn reaches no one."""
+    text, which the owner's chat copy stands for when the gateway dropped its
+    leading working notes (_rewritten), and a deploy smoke turn reaches no one."""
     kit = sorted(
         (
             m
@@ -94,6 +114,7 @@ def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not CRON_SESSION_RE.search(str(m.get("session_key") or ""))
         or last_cron[str(m.get("session_key") or "")] is m
     ]
+    kept = [m for m in kept if not _rewritten(m, kept)]
     latest_session = {_text(m): str(m.get("session_key") or "") for m in kept}
     return [
         m for m in kept if latest_session[_text(m)] == str(m.get("session_key") or "")
