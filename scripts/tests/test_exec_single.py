@@ -3,7 +3,10 @@
 Intent: LIS-483. The plugin's rule applies to the agents that have exec_grants,
 since only their scheduled runs hit OpenClaw's allowlist denial; a new agent
 with grants must join the plugin's list in the same change. LIS-579: each exec
-step the rule lists for a refused line is one the agent's grants cover.
+step the rule lists for a refused line is one the agent's grants cover. LIS-594:
+for Kit, a cat, head or tail of its workspace, the vault or /app/docs is listed
+as an exec step, which its read-only grants must run, since its read tool
+refuses a vault path.
 """
 
 from __future__ import annotations
@@ -57,27 +60,88 @@ def test_node_rule_tests_pass():
     assert done.returncode == 0, done.stdout[-2000:]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_each_step_listed_for_the_27_dec_brief_passes_kits_grants():
-    """On 27 Dec the refusal listed card.py by a path relative to the line's cd,
-    and cat; OpenClaw denied both, so card.py deadlines never ran."""
-    line = (PLUGIN / "fixtures/kit-today-brief-2026-12-27.txt").read_text().strip()
+def rule(script: str, *args: str):
+    """The JSON a node script prints, run in the plugin folder with args as process.argv."""
     done = subprocess.run(
-        [
-            "node",
-            "--input-type=module",
-            "-e",
-            "import { steps } from './rule.js';"
-            " console.log(JSON.stringify(steps(process.argv[1])));",
-            line,
-        ],
+        ["node", "--input-type=module", "-e", script, *args],
         cwd=PLUGIN,
         capture_output=True,
         text=True,
         check=True,
     )
-    listed = json.loads(done.stdout)
+    return json.loads(done.stdout)
+
+
+def listed_steps(line: str, agent: str) -> list[dict]:
+    return rule(
+        "import { steps } from './rule.js';"
+        " console.log(JSON.stringify(steps(process.argv[1], undefined, process.argv[2])));",
+        line,
+        agent,
+    )
+
+
+def kit_scheduled_lines() -> list:
+    """Chained lines Kit sent in scheduled runs: the 27 Dec today-brief and
+    sunday-review, and the vault reads, each under its dated comment."""
+    sunday = json.loads(
+        (REPO / "scripts/tests/fixtures/kit-sunday-review-2026-12-27.json").read_text()
+    )
+    lines = [
+        pytest.param(
+            (PLUGIN / "fixtures/kit-today-brief-2026-12-27.txt").read_text().strip(),
+            id="2026-12-27 today-brief",
+        ),
+        pytest.param(sunday["calls"][0]["command"], id="2026-12-27 sunday-review"),
+    ]
+    label = ""
+    for ln in (PLUGIN / "fixtures/kit-vault-reads.txt").read_text().splitlines():
+        if ln.startswith("# 2026-"):
+            label = ln[2:]
+        elif ln and not ln.startswith("#"):
+            lines.append(pytest.param(ln, id=label))
+    return lines
+
+
+needs_node = pytest.mark.skipif(
+    shutil.which("node") is None, reason="node is not installed"
+)
+
+
+@needs_node
+@pytest.mark.parametrize("line", kit_scheduled_lines())
+def test_each_step_listed_for_a_kit_scheduled_line_runs_on_its_grants(line):
+    """On 27 Dec the refusal listed card.py by a path relative to the line's cd,
+    and cat; OpenClaw denied both, so card.py deadlines never ran. A vault read
+    listed as a read step is refused by Kit's read tool, so every step of these
+    lines must be an exec call Kit's grants cover."""
+    listed = listed_steps(line, "kit")
+    assert listed
     grants = exec_grants("kit")
-    execs = [s["exec"] for s in listed if "exec" in s]
-    assert execs, listed
-    assert [c for c in execs if not command_granted(c, grants)] == []
+    assert [s for s in listed if not command_granted(s.get("exec", ""), grants)] == []
+
+
+@needs_node
+def test_each_read_form_the_rule_lists_runs_on_the_agents_grants():
+    """Every folder in READ_ROOTS, with each option form the rule keeps and one
+    it drops, lists an exec step the agent's exec_grants run."""
+    roots = rule(
+        "import { READ_ROOTS } from './rule.js'; console.log(JSON.stringify(READ_ROOTS));"
+    )
+    assert roots
+    for agent, folders in roots.items():
+        grants = exec_grants(agent)
+        for folder in folders:
+            parts = [
+                f"cat {folder}/a.md {folder}",
+                f"cat -n {folder}/a.md",
+                f"head -n 40 {folder}/a.md",
+                f"head -c 100 {folder}/a.md",
+                f"head -60 {folder}/a.md",
+                f"tail -n +5 {folder}/a.md",
+                f"tail -n40 {folder}/a.md",
+                f"tail -f {folder}/a.md",
+            ]
+            for part in parts:
+                (step,) = listed_steps(f"{part}; echo ---", agent)
+                assert command_granted(step["exec"], grants), (agent, part, step)

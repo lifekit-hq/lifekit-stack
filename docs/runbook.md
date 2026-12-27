@@ -3669,8 +3669,14 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   directory joined on: OpenClaw matches a grant's `argPattern` against the arguments as written. Every
   other argument stays as written, because a grant may pin one relative to the workspace (`relay.sh note
   secondmate-relay/body.txt`). A `cat`, `head` or `tail` of a file becomes a step for the read tool, by the
-  same joined path. `test_exec_single.py` checks each exec step listed for that line against Kit's
-  `exec_grants`.
+  same joined path. For Kit, when every file of that part is an absolute path, as written or joined, under its
+  workspace, the vault (`/home/node/memory`) or `/app/docs` with no `..`, the part is one exec step instead,
+  which its read-only grants run (`READ_ROOTS` in `rule.js`): the step keeps `head` and `tail`'s `-n N`,
+  `-c N` and `-N` and `cat`'s display flags, and any other option makes it a plain `cat` of the files. Kit's
+  evening-plan-note of 22 Dec sent `cat /home/node/memory/system/goals.md; echo ----; cat ...`, which OpenClaw
+  denied whole; that line now lists two `cat` calls. `test_exec_single.py` checks each exec step listed for
+  Kit's real scheduled lines (the two 27 Dec lines and `fixtures/kit-vault-reads.txt`), and each option form
+  in each `READ_ROOTS` folder, against Kit's `exec_grants`.
 - **Limit:** it gives the agent an actionable refusal; it cannot make the model retry. Each chained attempt
   still costs one wasted call. The agent canary runs no plugin hooks, so the rule is proved live. The hook
   is not told the session's default directory, so a relative path on a line with no `cd` and no `workdir`
@@ -3678,8 +3684,9 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
   command runs in the session's default directory, not the `cd`'s, which matters only for a script that
   reads files relative to its working directory (Kit's `card.py` finds its files from its own path). Kit's
   read tool is confined to its workspace (`fs.workspaceOnly`), so a read step for a file outside it is
-  refused, as the `cat` was. The rule reads no grants, so it lists a vault read as a read step too, though
-  Kit's read-only grants run that `cat`, `head` or `tail` as one exec call of its absolute path. A single command OpenClaw still denies is filed by the intake door, and
+  refused, as the `cat` was. The rule reads no grants at run time: `READ_ROOTS` copies Kit's, so a change
+  that narrows those grants changes it too, or `test_exec_single.py` fails. Another agent's read of the vault,
+  and Kit's read of a file outside its three folders, stay read steps and are refused. A single command OpenClaw still denies is filed by the intake door, and
   OpenClaw's fix list is kept out of the run's message ("Exec denials in scheduled runs").
 - **Install and verify:** the deploy's configure phase runs `scripts/ensure-exec-single.sh` and, after the
   platform patch, `--check` (`enabled and loaded`). The gateway log has one line per exec call of these
