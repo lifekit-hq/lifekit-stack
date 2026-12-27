@@ -2460,7 +2460,7 @@ transcript) that it called only the two Gmail read tools, and read that entry's
 `summary` to check both marker lines are present with the mail section between
 them. Then, within 90 minutes,
 run the digest, `cron run <id> --expect-final --json`:
-against an empty ledger and no new mail it sends "Nothing needs you today." (before noon, after a brief, nothing). With one entry in `open.json`, the digest arrives in Kit's Telegram chat with that entry's line and a Decide (1) button and no working notes. Run alone, the digest says the mail read last ran at its
+against an empty ledger and no new mail it sends "Nothing needs you today." (before noon, after a brief that counted every open decision, nothing). With one entry in `open.json`, the digest arrives in Kit's Telegram chat with that entry's line and a Decide (1) button and no working notes. Run alone, the digest says the mail read last ran at its
 time, or has not run yet.
 
 **Mail section rollback:** `openclaw cron rm <reader id>` stops the mail read; the

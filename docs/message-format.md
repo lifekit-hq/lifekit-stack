@@ -285,7 +285,7 @@ line per open decision (a mail reply names the sender and subject only), at most
 digest's own FYI, check, watch and mail lines, and one inline button `Decide (N)` with the callback value
 `ny:decide` (62 bytes at most, like every callback). `skills/kit-cards/card.py digest` builds it from the
 ledger, so no model copies a decision's words. With no decision open the 17:00 digest still says so; the
-09:00 run sends nothing when it has nothing to add to the brief that went out.
+09:00 run sends nothing after a brief unless a decision opened after the brief counted its Decide button.
 
 The tap is an ordinary Kit chat turn (`callback_data: ny:decide`), so it can use OpenClaw's own question
 tool, which a scheduled run never has. For each open decision, oldest first, Kit calls `ask_user` once with the context in the question text (a text sent

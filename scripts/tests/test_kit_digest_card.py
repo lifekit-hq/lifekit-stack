@@ -190,10 +190,35 @@ def test_the_morning_digest_after_a_brief_sends_nothing_on_an_empty_day(ws):
     assert out == {"send": False}
 
 
-def test_the_morning_digest_with_a_decision_open_is_sent_after_a_brief(ws):
+# Intent: one morning message (the owner's Dec 26 pick on LIS-473); the captain chose
+# "a second 09:00 list only when a decision opened after the brief" on LIS-589.
+def test_the_morning_digest_after_a_brief_that_counted_every_open_decision_sends_nothing(
+    ws,
+):
     build_brief(ws)
     card(ws, "sent", "422", "9001")
-    assert rows(digest(ws, hour=9)) == [[("Decide (7)", "ny:decide")]]
+    out = digest(
+        ws,
+        facts={"date": "Sat 26 Dec", "mail": ["Mail: 3 new"], "fyi": "FYI: x"},
+        hour=9,
+    )
+    assert out == {"send": False}
+
+
+def test_the_morning_digest_is_sent_when_a_decision_opened_after_the_brief(ws):
+    build_brief(ws)
+    card(ws, "sent", "422", "9001")
+    ledger = json.loads((ws / "needs-you/open.json").read_text())
+    ledger.append(
+        {
+            "id": "late-one",
+            "ask": "Renew the passport?",
+            "options": [{"label": "Renew"}, {"label": "Skip"}],
+            "opened": "2026-12-26T09:00:00Z",
+        }
+    )
+    write_ledger(ws, ledger)
+    assert rows(digest(ws, hour=9)) == [[("Decide (8)", "ny:decide")]]
 
 
 def test_check_lines_come_with_no_button(ws):
@@ -435,4 +460,7 @@ def test_the_decide_question_names_no_address_so_the_mail_gate_waits_for_the_sec
     # address (SCR-393); the Decide question must not, or the second prompt is moot.
     skill = squash("skills/needs-you/SKILL.md")
     assert "`Reply to <sender>: <subject>?`" in skill
-    assert "`Add to your calendar: <title>, <when>?` (`<title>, <when>, <place>?` when its ask names a place)" in skill
+    assert (
+        "`Add to your calendar: <title>, <when>?` (`<title>, <when>, <place>?` when its ask names a place)"
+        in skill
+    )
