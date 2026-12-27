@@ -332,12 +332,18 @@ def test_a_tap_on_yesterdays_card_or_an_unsent_card_changes_nothing(ws):
     assert len(json.loads((ws / "state/deadlines.json").read_text())["items"]) == 4
 
 
-def test_a_failed_source_becomes_one_relay_line_without_a_write_tool(ws):
-    res = card(ws, "fault", "watch list", "exec denied")
+def test_a_failed_source_becomes_the_arguments_of_one_intake_filing(ws):
+    # Intent: a run's tool failure never reaches the owner; it is filed with
+    # file_intake (the dev-problems rule) and its line is left out.
+    res = card(ws, "intake", "watch list", "exec denied")
     assert res.returncode == 0
-    assert (
-        ws / "secondmate-relay/body.txt"
-    ).read_text() == "Today brief: watch list failed: exec denied\n"
+    assert json.loads(res.stdout) == {
+        "project": "fleet",
+        "title": "Today brief: watch list failed",
+        "body": "Today brief run, watch list: exec denied",
+        "fingerprint": "kit-today-brief-watch-list",
+    }
+    assert not (ws / "secondmate-relay").exists()
 
 
 def test_the_shape_check_flags_long_messages_and_working_notes():
@@ -386,6 +392,10 @@ def test_done_clears_the_deadline_when_the_card_facts_word_its_due_differently(w
         d["id"]
         for d in json.loads(card(ws, "deadlines", "--today", "2026-12-27").stdout)["do"]
     ]
+    # The next sent brief no longer carries the rent: it is done, and the record
+    # forgets it, so the same deadline a month later is new again.
+    build(ws, {**BRIEF, "do": []}, today="2026-12-27")
+    sent(ws)
     january = build(ws, {**BRIEF, "do": [fact]}, today="2027-01-26")
     assert "Rent due today" in january["content"]
 
@@ -409,3 +419,72 @@ def test_a_gym_or_plan_tap_with_nothing_to_show_is_answered_not_refused(
         0,
         {"unchanged": True, "answer": answer},
     )
+
+
+# --- Show each item once (LIS-496, part fresh-list) -------------------------
+# Intent: "Make them say what changed since the last message": the App Store
+# review notice sat on 5 of 8 morning briefs (Dec 22-26). An item shows once in
+# full, again only when it changed, its date is within 2 days, or the owner asks;
+# an item a later brief no longer carries (a mail closed it) leaves the record.
+
+APP_STORE = "m-18f3a0b1c2d3e4aa"
+REVIEW = {"id": APP_STORE, "text": "App Store: review finished, nothing to do"}
+
+
+def day(ws, brief, today):
+    out = build(ws, brief, today=today)
+    sent(ws)
+    return out
+
+
+def test_an_unchanged_mail_shows_once_and_the_earlier_button_lists_it(ws):
+    brief = {**BRIEF, "do": [REVIEW], "next": []}
+    assert "App Store: review finished" in day(ws, brief, "2026-12-22")["content"]
+    second = day(ws, brief, "2026-12-23")
+    assert "App Store" not in second["content"]
+    assert ("Earlier (1)", "brief:earlier") in buttons(second)[-1]
+    asked = tap(ws, "brief:earlier", today="2026-12-23")
+    assert (
+        "• App Store: review finished, nothing to do, first shown Tue 22 Dec"
+        in asked["content"].splitlines()
+    )
+    assert tap(ws, "brief:back", today="2026-12-23")["content"] == second["content"]
+
+
+def test_a_mail_a_later_brief_no_longer_carries_leaves_the_record(ws):
+    brief = {**BRIEF, "do": [REVIEW], "next": []}
+    day(ws, brief, "2026-12-22")
+    day(ws, {**brief, "do": []}, "2026-12-23")
+    assert "App Store" in day(ws, brief, "2026-12-24")["content"]
+
+
+def test_a_gmail_failure_does_not_count_as_a_mail_seen_done(ws):
+    brief = {**BRIEF, "do": [REVIEW], "next": []}
+    day(ws, brief, "2026-12-22")
+    day(ws, {**brief, "do": [], "mail_checked": False}, "2026-12-23")
+    assert "App Store" not in day(ws, brief, "2026-12-24")["content"]
+
+
+def test_a_deadline_shows_again_when_it_changed_or_is_within_two_days(ws):
+    brief = {
+        **BRIEF,
+        "do": [],
+        "next": [{"text": "Paysera tariff change", "due": "2027-01-12"}],
+    }
+    assert "Paysera tariff change" in day(ws, brief, "2026-12-26")["content"]
+    assert "Paysera" not in day(ws, brief, "2026-12-27")["content"]
+    moved = {
+        **BRIEF,
+        "do": [],
+        "next": [{"text": "Paysera tariff change", "due": "2027-01-11"}],
+    }
+    assert (
+        "Paysera tariff change (Mon 11 Jan)" in day(ws, moved, "2026-12-28")["content"]
+    )
+    assert "Paysera tariff change" in day(ws, moved, "2027-01-09")["content"]
+
+
+def test_an_item_never_sent_is_still_new(ws):
+    brief = {**BRIEF, "do": [REVIEW], "next": []}
+    build(ws, brief, today="2026-12-22")
+    assert "App Store" in build(ws, brief, today="2026-12-23")["content"]

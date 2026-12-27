@@ -106,9 +106,9 @@ def card(ws, *args):
     )
 
 
-def digest(ws, facts=FACTS, hour=17):
+def digest(ws, facts=FACTS, hour=17, today=TODAY):
     res = card(
-        ws, "digest", "--today", TODAY, "--hour", str(hour), "--json", json.dumps(facts)
+        ws, "digest", "--today", today, "--hour", str(hour), "--json", json.dumps(facts)
     )
     assert res.returncode == 0, res.stderr
     return json.loads(res.stdout)
@@ -427,9 +427,10 @@ def test_an_empty_ledger_with_mail_that_needs_you_has_no_all_clear_line(ws):
     assert lines(out) == ["Sat 26 Dec", "Mail: 4 new — 1 need you, 3 noise"]
 
 
-def test_the_crew_note_names_the_digest_not_the_brief(ws):
-    res = card(ws, "fault", "--card", "digest", "mail read", "reader reply unreadable")
-    assert res.stdout.startswith("Needs-you digest: mail read failed")
+def test_the_intake_filing_names_the_digest_not_the_brief(ws):
+    res = card(ws, "intake", "--card", "digest", "mail read", "reader reply unreadable")
+    assert json.loads(res.stdout)["title"] == "Needs-you digest: mail read failed"
+    assert json.loads(res.stdout)["fingerprint"] == "kit-needs-you-digest-mail-read"
 
 
 def test_the_needs_you_skill_tells_kit_what_to_do_with_an_undrawable_card():
@@ -440,3 +441,92 @@ def test_the_needs_you_skill_tells_kit_what_to_do_with_an_undrawable_card():
         '`"redrawn": false`: the entry is closed but the card could not be redrawn, so make no edit'
         in skill
     )
+
+
+# --- Show each item once (LIS-496, part fresh-list) -------------------------
+# Intent: the same open decisions were asked twice a day (the DRAM decision sat in
+# all 6 digest runs read). An open decision asked on 3 cards and a week old moves
+# out of the twice-daily list into one Monday line, and the digest never decides it.
+
+DRAM = {
+    "id": "dram-buy-or-wait",
+    "ask": "Buy the DRAM position now or wait for the dip?",
+    "options": ["Wait (Recommended)", "Buy"],
+    "opened": "2026-12-10",
+}
+SHOES = {
+    "id": "ask-seven",
+    "ask": "Order the new running shoes?",
+    "options": ["Order", "Not now"],
+    "opened": "2026-12-26",
+}
+
+
+def test_a_decision_asked_three_times_for_a_week_waits_in_one_monday_line(ws):
+    write_ledger(ws, [DRAM, SHOES])
+    for day in ("2026-12-25", "2026-12-26", "2026-12-27"):
+        sent_digest(ws, today=day)
+    monday = digest(ws, today="2026-12-28")
+    assert lines(monday) == [
+        "Sat 26 Dec · Needs you (1)",
+        "+ 1 earlier decision",
+        "1 decision waiting over a week",
+        "FYI: 2 security notices about your accounts",
+        "Mail: 6 new — 2 need you, 3 can wait, 1 noise",
+    ]
+    assert "DRAM" not in monday["content"]
+    assert rows(monday)[-1] == [("Show all (2)", "ny:all")]
+    assert card(ws, "sent", "422", "9101", "--card", "digest").returncode == 0
+    assert "waiting over a week" not in digest(ws, today="2026-12-28")["content"]
+    assert "waiting over a week" not in digest(ws, today="2026-12-29")["content"]
+    assert [e["id"] for e in json.loads((ws / "needs-you/open.json").read_text())] == [
+        "dram-buy-or-wait",
+        "ask-seven",
+    ]
+
+
+def test_a_young_decision_is_never_parked_however_often_it_is_listed(ws):
+    write_ledger(ws, [SHOES])
+    for day in ("2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"):
+        sent_digest(ws, today=day)
+    assert "+ 1 earlier decision" in lines(digest(ws, today="2026-12-30"))
+    assert "waiting over a week" not in digest(ws, today="2026-12-30")["content"]
+
+
+def test_a_decision_whose_words_changed_is_printed_in_full_again(ws):
+    write_ledger(ws, [SHOES])
+    sent_digest(ws)
+    assert "Order the new running shoes" not in digest(ws)["content"]
+    write_ledger(ws, [{**SHOES, "ask": "Order the new running shoes in size 43?"}])
+    assert "1. Order the new running shoes in size 43?" in lines(digest(ws))
+
+
+def test_a_closed_decision_leaves_the_record_so_a_reopened_one_is_new(ws):
+    write_ledger(ws, [SHOES])
+    sent_digest(ws)
+    write_ledger(ws, [])
+    sent_digest(ws)
+    write_ledger(ws, [SHOES])
+    assert "1. Order the new running shoes?" in lines(digest(ws))
+
+
+def test_a_mail_line_shown_before_is_left_out_of_the_next_card(ws):
+    facts = {
+        **FACTS,
+        "mail": [
+            "Mail: 3 new — 1 need you, 2 can wait, 0 noise",
+            "Revolut — Card payment due: pay by Dec 31 — act at the Revolut app",
+        ],
+    }
+    first = sent_digest(ws, facts=facts)
+    assert "Revolut — Card payment due" in first["content"]
+    reworded = {
+        **facts,
+        "mail": [
+            facts["mail"][0],
+            "Revolut — Card payment due: due on Dec 31 — act at Revolut",
+        ],
+    }
+    second = digest(ws, facts=reworded)
+    assert "Card payment due" not in second["content"]
+    assert "Mail: 3 new" in second["content"]
