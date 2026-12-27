@@ -1288,6 +1288,69 @@ groups:
             stop a compose-managed container, the Docker daemon, or a Claude
             session to free it.
 
+      - uid: host-leftover-processes
+        title: leftover processes hold memory nothing will free
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # RAM plus swap of each place holding a process over a day old
+              # that a finished cron job or a closed login left behind
+              # (lifekit-gauges.sh, section leftovers). The series exists only
+              # while such a process does. 256 MiB is under one stray headless
+              # browser with its devtools helper (about 600 MiB each in
+              # December 2026) and over a kept terminal server and its shells
+              # (tens of MiB).
+              expr: sum by (place) (host_leftover_memory_bytes)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [268435456]}
+        # No leftover writes no series; a stale gauge file is
+        # textfile-collector-stale's job.
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        labels:
+          severity: warning
+          notify: once
+        annotations:
+          summary: >-
+            {{ if $labels.place -}}
+            leftover processes in {{ $labels.place }} hold
+            {{ if $values.B }}{{ humanize1024 $values.B.Value }}B{{ else }}(no value){{ end }}
+            {{- else }}the leftover-process query failed or returned no series{{ end }}
+          description: >-
+            {{ if $labels.place -}}
+            Processes over a day old in {{ $labels.place }} hold
+            {{ if $values.B }}{{ humanize1024 $values.B.Value }}B{{ else }}(no value){{ end }} of RAM and swap,
+            and nothing will stop them: cron.service keeps what a finished job
+            left running (place cron), and a closed login keeps its processes
+            (place closed-login). docs/runbook.md "Leftover host processes"
+            lists them with their start time and folder. Find the owner and
+            stop them once nothing uses them. This message is sent once, when
+            it starts, and once when it ends.
+            {{- else }}Without a series there is no place to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
+
       - uid: memory-over-budget
         title: a group is over its memory budget
         condition: C

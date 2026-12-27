@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # install-host-gauges.sh — install the host's textfile gauges as systemd
 # timers (root): the one collector lifekit-gauges (whether the Infinitary app's
-# local door answers, host-group memory, /tmp usage, host unit state, installed
+# local door answers, host-group memory, processes left behind in cron.service
+# or a closed login, /tmp usage, host unit state, installed
 # components behind main, the Claude quota and its per-consumer share, the
 # weekly release gauge; issue 839; the daily unrouted check's last run and the
 # intake door's spool), the Ledger

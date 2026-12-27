@@ -162,6 +162,7 @@ zero opens while no open is unattributed: that census PR removes it.
 | `claude_quota_share.prom` | textfile | 3 | 3 | 3 | `panel:lifekit-claude-code#6` | keep | Read by the Claude Code dashboard's transcript-derived share panel, the comparison #901 added; on trial with that dashboard from 2026-12-07 until the 2027-01-01 census, which drops it unless the dashboard has been opened. |
 | `disk_owner.prom` | textfile | 0 | 0 | 0 | `alert:disk-over-budget`, `panel:lifekit-box#42`, `panel:lifekit-box#43` | keep | The daily disk gauge: bytes by owner (Docker build cache, images, volumes, home folders, /srv, /tmp) for the Disk by owner panel, and bytes by budget group for the disk-over-budget alert and its panel. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
 | `host_group.prom` | textfile | 7 | 7 | 4 | `alert:host-memory-pressure`, `rule:lifekit:group_memory_bytes` | trim | Group memory feeds the memory-pressure alert and the recording rule; unread names go at scrape, and the per-group swap name is no longer written (issue 839). |
+| `host_leftover.prom` | textfile | 6 | 0 | 0 | `alert:host-leftover-processes` | trim | RAM and swap of each place holding a process over a day old that a finished cron job or a closed login left behind feed the leftover-process alert; the per-place process count stays in the file for the runbook and goes at scrape. Added after the 2026-12-07 generation: Exposed is a run on the box on 2026-12-27 with leftovers in both places, and Kept and Read fill in at the next `--live`. |
 | `host_unit.prom` | textfile | 72 | 72 | 72 | `alert:host-unit-down-or-failed` | keep | Every series feeds the host-unit alert. |
 | `ledger_finance_drift.prom` | textfile | 1 | 1 | 0 | `alert:ledger-finance-drift` | trim | `ledger_finance_drift_file`, written only while drift exists, feeds the ledger drift alert; the `ledger_finance_drift_files` count had no reader and is no longer written (issue 839). |
 | `lifekit_app_door.prom` | textfile | 0 | 0 | 0 | `alert:app-door-unanswered`, `panel:lifekit-box#45` | keep | Whether the Infinitary app's local door answers: the answer time of each 5-minute read (the Box door panel) and, while reads go unanswered, when the first went out (the 10-minute app-door-unanswered alert). Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
@@ -214,6 +215,7 @@ item).
 | `grafana_alerting_rule_evaluation_failures_total` | `grafana` | 1 | `alert:grafana-rule-evaluation-failing` |
 | `grafana_http_request_duration_seconds_count` | `grafana` | 12 | `script:scripts/lint/metrics-census.py` |
 | `host_group_memory_bytes` | `host_group.prom` | 3 | `rule:lifekit:group_memory_bytes` |
+| `host_leftover_memory_bytes` | `host_leftover.prom` | 0 | `alert:host-leftover-processes` |
 | `host_unit_active` | `host_unit.prom` | 36 | `alert:host-unit-down-or-failed` |
 | `host_unit_failed` | `host_unit.prom` | 36 | `alert:host-unit-down-or-failed` |
 | `host_vmstat_pswpin_pages_total` | `host_group.prom` | 1 | `alert:host-memory-pressure` |
