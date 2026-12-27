@@ -1,6 +1,13 @@
 """The rules reconcile.py holds every model-turn prompt in the cron store to:
-the vault-read rule (memory_path_agents, memory_paths.py) and the exec rule
-(exec_grant_agents) here.
+the vault-read rule (memory_path_agents, memory_paths.py), and the exec rule
+(exec_grant_agents) and the message target rule (message_target) here.
+
+The message target rule: each message tool send or edit a prompt asks for names
+a target. A cron run's message tool refuses one that does not ("Explicit
+message target required for this run", OpenClaw 2026.12.14), so the call fails
+and only a retry the model happens to make delivers it: Kit's 08:30 brief and
+the 09:00 digest each failed their first call on Dec 27, 2026, because their
+prompts said to leave the target out.
 
 The exec rule: each command a prompt runs is one its agent's exec grants
 (scripts/agents/manifest.yaml) cover. Those agents' exec asks on a miss or runs
@@ -158,6 +165,31 @@ def ungranted_commands(
     return out
 
 
+MESSAGE_TOOL = re.compile(r"(?i)\bmessage`?\s+tool\b")
+# A clause ends at a semicolon or a full stop before a space: the digest's one
+# line holds its edit and its send in two clauses.
+CLAUSE_END = re.compile(r";|\.(?=\s|$)")
+CALL_ACTION = re.compile(r"(?i)\baction\W{0,3}(send|edit)\b")
+TARGET = re.compile(r"\btarget\b")
+# The words that sent the cards with no target until Dec 27, 2026.
+NO_TARGET = re.compile(r"(?i)\bno\s+`?(?:to|target)`?(?![\w-])")
+
+
+def untargeted_message_calls(message: str) -> list[tuple[int, str]]:
+    """(line number, action) for each message tool send or edit the prompt asks
+    for that names no target, or says to leave it out."""
+    out = []
+    for no, ln in enumerate(message.splitlines(), 1):
+        for m in MESSAGE_TOOL.finditer(ln):
+            rest = ln[m.end() :]
+            end = CLAUSE_END.search(rest)
+            clause = rest[: end.start()] if end else rest
+            action = CALL_ACTION.search(clause)
+            if action and (not TARGET.search(clause) or NO_TARGET.search(clause)):
+                out.append((no, action.group(1).lower()))
+    return out
+
+
 def prompt_findings(message: str, agent: str | None, rules: dict) -> list[str]:
     """The detail of each prompt rule a model-turn row of the agent fails."""
     out = []
@@ -177,5 +209,15 @@ def prompt_findings(message: str, agent: str | None, rules: dict) -> list[str]:
                 f"{runs}, which no exec grant of agent {agent} in"
                 " scripts/agents/manifest.yaml covers: a cron run cannot ask, so"
                 " it is denied (rule exec_grant_agents)"
+            )
+    if rules.get("message_target"):
+        bad = untargeted_message_calls(message)
+        if bad:
+            calls = "; ".join(f"line {no} has a message {what}" for no, what in bad)
+            out.append(
+                f"{calls} with no target, which a cron run's message tool refuses"
+                " (Explicit message target required): a send takes the run's"
+                " Message delivery destination metadata, an edit the target"
+                " card.py prints (rule message_target)"
             )
     return out

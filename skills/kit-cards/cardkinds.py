@@ -262,11 +262,4 @@ def tap(kind: str, parts: list[str], state_dir: Path, read_json, write_json) -> 
     else:
         raise ValueError(f"unknown {parts[0]} tap: {':'.join(parts)[:40]}")
     write_json(state_path(state_dir, kind), state)
-    card = render(kind, state)
-    return {
-        "action": "edit",
-        "chatId": state["chat_id"],
-        "messageId": state["message_id"],
-        **card,
-        "answer": "",
-    }
+    return cardshape.edit_call(state, render(kind, state), "")

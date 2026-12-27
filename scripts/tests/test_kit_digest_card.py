@@ -188,7 +188,11 @@ def test_every_callback_fits_62_bytes_even_for_a_long_entry_id(ws):
 def test_show_all_lists_every_decision_and_back_returns(ws):
     sent_digest(ws)
     shown = tap(ws, "ny:all")
-    assert shown["chatId"] == "422" and shown["messageId"] == "9100"
+    assert (shown["target"], shown["chatId"], shown["messageId"]) == (
+        "422",
+        "422",
+        "9100",
+    )
     assert lines(shown)[0] == "Sat 26 Dec · All decisions (7)"
     assert len(lines(shown)) == 8
     back = tap(ws, "ny:back")
@@ -336,8 +340,12 @@ def send_brief(ws):
 def test_before_noon_the_decisions_join_the_brief_message_behind_one_button(ws):
     send_brief(ws)
     out = digest(ws, hour=9)
-    assert (
-        out["joined"] is True and out["messageId"] == "9001" and out["action"] == "edit"
+    # The 09:00 digest's edit of Dec 27 was refused for naming its chat only as chatId.
+    assert (out["joined"], out["action"], out["target"], out["messageId"]) == (
+        True,
+        "edit",
+        "422",
+        "9001",
     )
     assert ("📥 Needs you (7)", "brief:ny") in [b for r in rows(out) for b in r]
     assert len(lines(out)) <= cardshape.MAX_LINES

@@ -3291,7 +3291,10 @@ Kit's 08:30 `today-brief` arrives in Telegram as one short card with inline butt
 `docs/message-format.md`, "Agent cards"). The repo owns, in the owner's row, the `<<CARD` block
 (`scripts/cron/messages/today-brief/card-block.md`: the facts Kit gathers and the commands that build and
 send the card), the `message` tool the send needs, and fixes that replace the old "Message (Telegram, max
-12 lines" header with `card-head.md` and the "(assumed)" plan wording; the row's other words stay the owner's.
+12 lines" header with `card-head.md`, the "(assumed)" plan wording, and step 4's "Remove items whose due date
+has passed by more than 1 day" with a rule that keeps an overdue deadline on the card until the owner ticks or
+snoozes it (the run of 2026-12-27 deleted one two days late, so its buttons never showed); the row's other
+words stay the owner's.
 
 - **Build and redraw.** `skills/kit-cards/card.py` (skill `kit-cards`, declared in
   `scripts/skills/manifest.yaml`, exec-granted in `scripts/agents/manifest.yaml`) builds the card, refuses
@@ -3326,7 +3329,7 @@ chmod 600 ~/morning-card-row.jsonl ~/morning-card-kit-skills.json
 # 2. Kit's skill allowlist: the check prints the whole-list patch naming kit-cards; run its
 #    --dry-run line, then the same patch without it.
 bash scripts/check-skill-declarations.sh
-# 3. The CARD block, the two prompt fixes and the message tool; it ends with the check.
+# 3. The CARD block, the prompt fixes and the message tool; it ends with the check.
 python3 scripts/cron/reconcile.py apply
 ```
 
@@ -5011,7 +5014,12 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   every model-turn row on Kit runs on exactly the cron model (`scripts/lib/cron-model.sh`); a row pinned to an
   account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts").
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
-  `workout-claw`, `gym.js`) is drift, enabled or not. `memory_path_agents`: a row of Kit, Ledger, career or learnclaw (the agents whose `read` is confined) with a line that names a
+  `workout-claw`, `gym.js`) is drift, enabled or not. `message_target`: a model-turn row whose prompt asks the
+  message tool for a send or an edit that names no target, or says to leave it out (`no to`), is drift, enabled
+  or not: a cron run's message tool refuses the call ("Explicit message target required for this run",
+  OpenClaw 2026.12.14), and only a retry the model happens to make delivers it (the 08:30 brief and the 09:00
+  digest of 2026-12-27). A send takes the "Message delivery destination metadata" OpenClaw adds after an
+  announcing row's prompt, an edit the `target` card.py prints (`docs/message-format.md`, "Agent cards"). `memory_path_agents`: a row of Kit, Ledger, career or learnclaw (the agents whose `read` is confined) with a line that names a
   `/home/node/memory/` path with neither `memory_get` nor a command the row's agent's exec grants cover that names the path itself is drift, enabled or not
   (`read` is confined to the workspace and a cron run cannot ask for `exec`). `apply` never fixes it: change the row's
   prompt, by a declared `message_patch` or by hand. `exec_grant_agents`: a model-turn row of an agent whose exec

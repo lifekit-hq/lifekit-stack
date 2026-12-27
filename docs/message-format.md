@@ -200,6 +200,12 @@ check both import:
   OpenClaw cuts labels at 64; card.py keeps them to 22 characters). Each callback value is at most 62 bytes (Telegram's 64 minus the 2 OpenClaw keeps),
   shaped `<card>:<verb>[:<id>]`, for example `brief:done:<deadline-id>`, `brief:snooze:<id>`, `brief:gym`,
   `brief:plan`, `brief:back`. A tap reaches Kit as the text `callback_data: <value>`.
+- Every send and edit names its `target`: a cron run's message tool refuses one that does not ("Explicit
+  message target required for this run", OpenClaw 2026.12.14). A send copies `channel`, `target` and
+  `accountId` from the "Message delivery destination metadata" OpenClaw adds after an announcing row's
+  prompt (the row's own delivery target, so no chat id is in git); an edit takes the `target` card.py prints,
+  the chat its `sent` call saved. The cron declarations check flags a prompt that asks for a send or an edit
+  with no target (rule `message_target`).
 - A cron run that sends with the message tool to its own target has delivered, so OpenClaw skips the
   fallback announce.
 - The sent card's message id is saved in Kit's workspace (`state/brief-card.json`, and `state/card-<kind>.json` for the other cards) with its items, so a tap
@@ -212,7 +218,8 @@ unrouted check files each Kit session of a day that sent a message over 10 lines
 notes to the Infinitary Inbox (one item per session and day, no chat words in it).
 
 The morning card's order is: date line (weekday, day, month, gym split or "rest day"), the Floor line,
-Calendar (real events; a clash noted), Do (at most 3: mail needing action, today's and overdue deadlines),
+Calendar (real events; a clash noted), Do (at most 3: mail needing action, today's and overdue deadlines; an
+overdue deadline stays until the owner ticks or snoozes it),
 Next 7 days (at most 3) and Watch (only on a match). The owner's picks are `morning_card` in
 `skills/kit-cards/settings.json`: `plan_blocks` (`button`, `inline` or `off`; default `button`) and
 `pr_count` (`off` or `on`; default `off`).
