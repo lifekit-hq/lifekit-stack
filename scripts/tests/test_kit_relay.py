@@ -1043,12 +1043,10 @@ def test_skill_frontmatter_names_its_folder_and_gates_on_ssh():
 
 def test_digest_prompt_runs_the_digest_script_and_reads_the_reader(cron_rows):
     digest = cron_rows["needs-you-digest"]["payload"]["message"]
-    digest_cmd = (
-        "node /home/node/.openclaw/agents/kit/workspace/skills/"
-        "secondmate-relay/needs-you-digest.mjs "
-        "/home/node/.openclaw/agents/kit/workspace/needs-you/open.json"
+    # the reads run as the deploy's workflow copy, which calls needs-you-digest.mjs
+    assert (
+        "/home/node/.openclaw/gates/needs-you-digest/needs-you-digest.lobster" in digest
     )
-    assert digest_cmd in digest
     # the ledger and fleet reads are the script's; the prompt names no relay verb
     # a failed source is filed with file_intake, never sent by a relay verb
     assert "file_intake" in digest and not re.findall(r"relay\.sh (\w+)", digest)
@@ -1056,7 +1054,7 @@ def test_digest_prompt_runs_the_digest_script_and_reads_the_reader(cron_rows):
     assert "date (weekday, day, month, as 'Tue 13 Oct')" in digest
     # the digest reads the reader's latest run by its id, never Gmail itself
     reader_id = cron_rows["needs-you-mail-reader"]["id"]
-    assert f"openclaw cron runs {reader_id} --limit 1" in digest
+    assert f"""argsJson '{{"reader":"{reader_id}"}}'""" in digest
     assert "the mail read has not run yet" in digest
     assert "gmail_" not in digest.lower()
 
