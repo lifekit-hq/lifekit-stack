@@ -11,7 +11,7 @@
 export const EXEC_TOOL = "exec";
 // Agents that have exec_grants in scripts/agents/manifest.yaml; a scripts/tests
 // test keeps the two lists equal.
-export const GRANTED_AGENTS = ["kit", "finance", "learnclaw"];
+export const GRANTED_AGENTS = ["kit", "finance", "career", "learnclaw"];
 
 function bareName(toolName) {
   const name = String(toolName ?? "").trim();

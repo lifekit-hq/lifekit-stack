@@ -3644,7 +3644,7 @@ echo ---; python3 .../watch.py`, was denied whole, did not retry and wrote "Watc
 
 - **Seam:** the `exec-single` gateway plugin (`compose/openclaw-gateway/plugins/exec-single`, the same
   layout as `mail-gate`; `rule.js` decides, `rule.test.mjs` tests it). Its `before_tool_call` hook sees
-  every `exec` call of kit, finance and learnclaw (the agents with `exec_grants`; `test_exec_single.py` keeps
+  every `exec` call of kit, finance, career and learnclaw (the agents with `exec_grants`; `test_exec_single.py` keeps
   the list equal to the manifest) in an automation run (`ctx.trigger` is `cron`, or the session key holds
   `:cron:`). A line with control, expansion or redirect syntax outside quotes, or one opening with `cd`,
   is blocked with a reason that lists each part to send as its own call, in order, without `echo`, `cd`,
