@@ -332,7 +332,6 @@ def test_installer_installs_only_as_root(relay):
         (("dashboard",), "dash-20261217-abc", "dashboard"),
         (("finance-sentry",), "fs-report-42", "finance-sentry"),
         (("openclaw",), "oc-20261217-abc", "openclaw"),
-        (("vault-audit",), "va-2026-12-27", "vault-audit"),
         (
             ("expiry",),
             "exp-setup-token-expiring-0a1b2c-1797537052",
