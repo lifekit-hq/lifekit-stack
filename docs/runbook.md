@@ -2378,10 +2378,10 @@ and redraws the newest card.
 The tap reaches Kit as `callback_data: ny:decide` in its Telegram chat, a primary session, so it has OpenClaw's
 `ask_user` (a scheduled run never does). The `needs-you` skill's Decide steps: `needs_you.py list` by its
 absolute path, then for each open decision, oldest first, one `ask_user`
-call with the context in the question text (a text sent before the call shows only as a status line that is deleted when the turn ends) and one single-select question (`id` `decision`, 2 to 4 options from the ledger, the recommended one first
+call with the context in the question text (a reply's address and an event's time zone stay out of it, so the mail gate sees them only on the second prompt) (a text sent before the call shows only as a status line that is deleted when the turn ends) and one single-select question (`id` `decision`, 2 to 4 options from the ledger, the recommended one first
 with ` (Recommended)`, no authored Other option, `timeoutSeconds` 900) and, on `answered`, `needs_you.py close`; a picked `Skip` closes the entry and sends nothing, and typed words that
 do not answer the decision close nothing and are handled as a new message.
-No answer, a timeout or the tool's own Skip control leaves the decision open for the next digest, and Kit never decides
+No answer, a timeout or the tool's own Skip (`cancelled`; OpenClaw's `tools/ask-user.md`, "Platform behavior": Skip declines the prompt; the Telegram question showed only the options and `Other…`) leaves the decision open for the next digest, and Kit never decides
 it: OpenClaw's tool result after no answer reads "proceed with best judgment", so the skill and Kit's
 `AGENTS.md` say it does not apply here. Mail needs two prompts (the owner's choice, LIS-473 `mail_yes = telegram`):
 `Send` on a reply (or `Add` on an appointment) closes nothing and sends nothing; Kit asks a second `ask_user`,
