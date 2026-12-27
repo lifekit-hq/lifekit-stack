@@ -35,11 +35,12 @@ Retired with this change: `vault-lint.py`, `vault-autofix.py`, `vault-rotate.py`
 `gen-report.py` and their pytest suite (git history keeps them). `openclaw wiki compile` is no longer part of the audit: the
 typed layer it compiled (`claims[]`, entities/syntheses/reports) was retired from the vault.
 
-## The model pass (`lifekit-vault-model-pass.timer`)
+## The Inbox note (`lifekit-vault-audit-inbox.service`)
 
-This job only does the mechanical half. The model pass is a host timer 20 minutes later
-(`../vault-writer/`, issue 917; it was the `memory-vault-cleanup` Kit cron until the vault went
-read-only in the gateway): one `claude -p` turn runs the vault's model jobs M1-M4 and M6 on the
-findings this job just wrote (`audits/findings.json` and two sections of `audits/latest.md`),
-commits each job as `memory-model` with a `model:` subject, and lists its owner calls, which
-`lifekit-vault-owner-calls.service` then records once each in Kit's needs-you ledger. See `docs/runbook.md` "Vault writer (host timers)".
+When the report has new findings or any judgment item (a rotation item, a data flow drift row, a
+page past its review date), `audit_inbox.py` sends one note to the Infinitary Inbox through
+kit-relay's `vault-audit` sender, naming `audits/latest.md`, so the first mate starts one memory
+task that runs the vault's memory-audit skill. The request id is `va-<report date>`: at most one
+note a week; a quiet week sends nothing. The service is the audit's `OnSuccess=` and runs as the
+admin account. The earlier model pass (a `claude -p` turn on a host timer) was retired for this;
+see `docs/runbook.md` "Weekly vault audit (host timer)".

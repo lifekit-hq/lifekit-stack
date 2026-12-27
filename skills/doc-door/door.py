@@ -42,8 +42,7 @@ Each accepted report also gets one line in the vault's root log.md, through the
 vault's bin/log.sh, which commits it. The gateway mounts the vault read-only, so
 the scan and the report only mark the record `logged: false`; `log-flush` is run
 on the host by lifekit-vault-log-flush.timer (scripts/vault-writer, issue 917),
-the vault's one writer for these lines. It skips while the vault's weekly model
-pass holds `.model-pass` (under an hour old).
+the vault's one writer for these lines.
 
 `check` and `mail-check` are the trigger scripts' read-only questions (docs/runbook.md,
 "Gates for the scheduled mail jobs"): one mail search each and no model, so a tick with
@@ -710,23 +709,9 @@ def flush_logs(state: dict) -> int:
     return left
 
 
-MODEL_PASS_LOCK = ".model-pass"
-MODEL_PASS_HOLD = 3600  # seconds: the pass's lock counts while it is this fresh
-
-
 def log_flush() -> int:
-    """The host writer's tick: 0 when every reported record is logged (or the
-    model pass holds the vault), 1 when a line stays pending."""
-    try:
-        age = (
-            datetime.now(timezone.utc).timestamp()
-            - (VAULT / MODEL_PASS_LOCK).stat().st_mtime
-        )
-    except OSError:
-        age = None
-    if age is not None and age < MODEL_PASS_HOLD:
-        print("model pass running, log flush skipped")
-        return 0
+    """The host writer's tick: 0 when every reported record is logged, 1 when a
+    line stays pending."""
     with state_lock():
         state = load_state()
         due = sum(

@@ -29,3 +29,29 @@ The audit logic is the vault's own `bin/rotate.sh`, `bin/index.sh` and `bin/repo
 | --- | --- |
 | intake | `/var/lib/lifekit/intake` |
 | learning-record | `/srv/memory/domains/learning/learning.md` |
+
+## lifekit-vault-audit-inbox.service
+
+Started when lifekit-vault-audit.service succeeds; no model runs. Reads the report the audit just
+wrote and, when the week has findings or judgment items, sends one note through
+`/usr/local/libexec/kit-relay` (its `vault-audit` sender) to the Infinitary Inbox. It never writes
+the vault.
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| vault | `/srv/memory` | md |
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| kit-relay | `~/.local/state/lifekit-kit-relay` | files | kit-relay (the sender's sent request ids and lock) |
+
+### Never touches
+
+| Store | Path |
+| --- | --- |
+| learning-record | `/srv/memory/domains/learning/learning.md` |
+| intake | `/var/lib/lifekit/intake` |

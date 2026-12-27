@@ -1,0 +1,26 @@
+[Unit]
+Description=Send the weekly vault audit's judgment items to the Infinitary Inbox
+# Started by lifekit-vault-audit.service when it succeeds; no timer.
+ConditionPathExists=/srv/memory/.git
+After=lifekit-vault-audit.service
+
+[Service]
+Type=oneshot
+# The admin account: it runs the Infinitary app, whose Inbox kit-relay sends to.
+# The script runs from the deploy checkout, so a merge is live on the next run
+# (docs/runbook.md "Weekly vault audit (host timer)"). No model runs here.
+User=__ADMIN_USER__
+Environment="MEMORY_VAULT=/srv/memory"
+ExecStart=/usr/bin/python3 /srv/lifekit-stack/scripts/memory-audit/audit_inbox.py
+TimeoutStartSec=5min
+# 75: the app was closed or its Inbox off. The note's request id is the report
+# date, so the retry is a replay at worst.
+Restart=on-failure
+RestartPreventExitStatus=1
+RestartSec=30min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadOnlyPaths=/srv/memory
+# kit-relay keeps its sent ids and its lock under the sender's home.
+ReadWritePaths=__ADMIN_HOME__/.local/state/lifekit-kit-relay

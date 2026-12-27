@@ -401,21 +401,6 @@ def test_log_failure_is_retried(env, capsys):
     assert (door.VAULT / "logged.txt").read_text().count(d) == 1
 
 
-def test_log_flush_waits_for_the_model_pass(env, capsys):
-    run(["scan"])
-    d = doc_id()
-    assert run(["report", d], GOOD) == 0
-    lock = door.VAULT / ".model-pass"
-    lock.touch()
-    assert run(["log-flush"]) == 0
-    assert "model pass running" in capsys.readouterr().out
-    assert door.load_state()["docs"][d].get("logged") is not True
-    old = time.time() - 2 * 3600  # a lock the pass left behind past its hour
-    os.utime(lock, (old, old))
-    assert run(["log-flush"]) == 0
-    assert door.load_state()["docs"][d]["logged"] is True
-
-
 @pytest.mark.parametrize(
     "mutate,needle",
     [
