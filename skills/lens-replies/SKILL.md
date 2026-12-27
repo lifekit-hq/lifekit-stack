@@ -1,6 +1,6 @@
 ---
 name: lens-replies
-description: Keep the owner's journal lines, daily floors and experiments in Kit's notes, and answer their wins and slips the way their lens page says. Use when a message starts with "j:" or "floors:", answers tonight's evening journal prompt, says they are trying something ("trying creatine", "experiment: no phone in bed"), says keep, drop or adjust about an experiment, reports a win ("gym done", a solved problem, a goal step done) or reports a slip ("skipped", "missed", "failed", a zero day). kit only.
+description: Keep the owner's journal lines, daily floors and experiments in Kit's notes, and answer their wins and slips the way their lens page says. Use when a message starts with "j:" or "floors:", answers tonight's evening journal prompt (an "ok" to its filled-in floors and journal draft included), says they are trying something ("trying creatine", "experiment: no phone in bed"), says keep, drop or adjust about an experiment, reports a win ("gym done", a solved problem, a goal step done) or reports a slip ("skipped", "missed", "failed", a zero day). kit only.
 ---
 
 # Lens replies
@@ -17,9 +17,30 @@ Today is the owner's local date, and today's note is `memory/<YYYY-MM-DD>.md` in
 your workspace. A note without the heading a line goes under gets the heading at
 its end; a missing note is created. Keep everything else in the note.
 
+## An answer to tonight's evening journal
+
+Tonight's evening journal message in this chat comes filled in: a `Floors:` line
+from what Kit's readers saw and a `Journal draft:` line. The owner's next reply
+answers it with one message, and keeps both lines:
+
+1. "ok", "yes", "looks right" or the like: keep the draft's sentence as the
+   journal line and the message's Floors line as the floors line, as below.
+2. A change: keep the message's lines with what they changed. A lane they name
+   takes their word ("body y", "not fleet", "floors: i b" sets exactly those);
+   words about the day replace the draft when they tell it ("no, it was a slow
+   day at home") and follow it as a second sentence when they add to it ("ok,
+   tired but good"). Their own words always win over the draft.
+3. Write the journal line under `## Journal` and the floors line under
+   `## Floors` exactly as the two sections below say, read the note back, and
+   reply once, as the Replies section says for a journal line.
+
+Only tonight's message is answered this way: on another day, or with no evening
+journal message in the chat today, "ok" is an ordinary message.
+
 ## A journal line
 
-A message starting with `j:`, or an answer to the evening journal prompt.
+A message starting with `j:`, or an answer to an evening journal prompt that
+carries no draft.
 
 1. Append it to today's note under the heading `## Journal`, as one line:
    `- HH:MM <their words>`, the `j:` taken off.

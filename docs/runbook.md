@@ -2480,11 +2480,12 @@ Kit sends the owner's words to firstmate, which runs in the Infinitary app on th
 one SSH key whose only power is a forced command on the host. It is a pipe: Kit copies the
 text into a file and runs one script; it never decides what to send. No words come back
 through it: firstmate's questions are cards in the Infinitary app, answered there. Kit's key
-also reads `steps`, two numbers a month for the monthly lens review.
+also reads `steps`, two numbers a month for the monthly lens review, and `day`, two numbers a day
+for the evening journal's fleet lane.
 
 - **Host:** `scripts/kit-relay/kit-relay`, installed root-owned at
   `/usr/local/libexec/kit-relay` by `scripts/kit-relay/install-kit-relay.sh`, which pins the
-  `infinitary-axi` launcher (`INFINITARY_AXI`, default `/usr/bin/infinitary-axi`). Three verbs:
+  `infinitary-axi` launcher (`INFINITARY_AXI`, default `/usr/bin/infinitary-axi`). Four verbs:
   - `note <request-id>`, body on stdin (1 B to 32 KiB of UTF-8 without NUL, not only
     whitespace, refused whole otherwise, exit 65). Runs
     `infinitary-axi note --request-id <id> --source <sender> --json -- <words>` and prints
@@ -2510,6 +2511,13 @@ also reads `steps`, two numbers a month for the monthly lens review.
     only, never a title or a key. Exit 75 when the app is closed, its Inbox is off or the
     record refuses the query (a later app that no longer publishes `v_tasks_v1`); the stderr
     line says which.
+  - `day [<YYYY-MM-DD>]`, Kit's key only: that day (default today, a calendar day in
+    Europe/Dublin) as `{"schema":"kit-relay-day.v1","zone","day","cards_answered","changes_merged"}`.
+    `cards_answered` counts the cards the owner closed with one of their buttons that day (the
+    published view `v_cards_v1` keeps the button's label; a card its author closed or a request that
+    ended has none), and `changes_merged` the work tasks closed as merged that day, as `steps` counts
+    them. One fixed query over the two views, counts only; exit 64 for a date that is not one, 75
+    as for `steps`.
 - **Refusals:** anything else exits 64, including the retired `hold` verb and a home word
   on `note` or `receipts` (there is one Inbox). At most 30 new notes per sender per rolling
   hour (exit 75); a replay is never limited. When the app is closed or its Inbox is off, the
@@ -3193,8 +3201,8 @@ its one-time claw state move), and `/srv/workout-claw`, if still on the host, ca
 
 The owner's lens is the vault page `concepts/gavin-cook-lens.md`. Its loop is a few goal lanes,
 each with a daily floor (the smallest step that still counts): the morning brief names the floors,
-the 21:30 prompt asks what happened, how it felt and which floors were hit, Kit keeps the answers in
-its daily notes, the Sunday review counts the week, the first Sunday of a month sets that month
+the 21:30 message comes filled in with the floors Kit saw hit and a draft of the day for the owner
+to confirm or edit, Kit keeps the answers in its daily notes, the Sunday review counts the week, the first Sunday of a month sets that month
 against the one before, and an experiment is kept until its review date. Five Kit routines use the
 page, and every word Kit says in them comes from the page: the repo carries only when each routine
 runs, which section it follows, where a line is kept and how it is counted. To calibrate a routine
@@ -3206,10 +3214,10 @@ floor is a page edit too.
 | Routine | Runs | Repo part | Page section |
 | --- | --- | --- | --- |
 | Today brief | the owner's `today-brief` row | the `<<LENS` block, `scripts/cron/messages/today-brief/lens-block.md` | Today brief |
-| Evening journal | the `evening-journal` row, 21:30 Europe/Dublin | `scripts/cron/messages/evening-journal.md` | Evening journal |
+| Evening journal | the `evening-journal` row, 21:30 Europe/Dublin | `scripts/cron/messages/evening-journal.md`, which runs `lens.py day` | Evening journal (its journal question) |
 | Sunday review | the owner's `sunday-review` row | the `<<LENS` block, `scripts/cron/messages/sunday-review/lens-block.md`, which runs `lens.py week` and `life-state week` | Sunday review |
 | Monthly review | the `monthly-review` row, 11:00 Europe/Dublin on the first Sunday of the month | `scripts/cron/messages/monthly-review.md`, which runs `lens.py month`, `wger.py logs` and `relay.sh steps` | Monthly review |
-| Replies | a message starting with `j:` or `floors:`, an answer to the journal prompt, an experiment and its verdict, a win or a slip | the `lens-replies` skill (`skills/lens-replies/SKILL.md`) | Replies |
+| Replies | a message starting with `j:` or `floors:`, an answer to the journal prompt (an "ok" to its filled-in lines included), an experiment and its verdict, a win or a slip | the `lens-replies` skill (`skills/lens-replies/SKILL.md`) | Replies |
 
 Each routine follows its own section and any other section of the page that section names, such
 as Floors, Experiments or, in January, April, July and October, Quarterly (which may send the
@@ -3218,6 +3226,26 @@ page that does not have a section yet breaks no routine that does not name it.
 
 What a page edit cannot change, because the repo holds it:
 
+- **What the evening journal shows.** Five lines: the day, the `Floors:` line and the `Seen:` line
+  exactly as `lens.py day` prints them, a one-sentence `Journal draft:` the run writes from the
+  note's `## Log` lines and what the readers saw, and a line asking for ok or a change and how the
+  day felt, in the page's words. The owner's one reply keeps both lines ("ok" keeps them as sent,
+  "body y" or a sentence of their own changes what it names), through `lens-replies`. The page's
+  Evening journal section gives only the journal question: its reply-format lines are this layout's
+  now.
+- **Who decides a floor.** `lens.py day`, never the model: a lane is y when its reader saw the
+  floor hit that day, or when a Floors line kept that day already says y. The readers are read-only
+  and run side by side, 40 s each: interview, a LeetCode problem marked solved that day in
+  learnclaw's record (`daily.py week`); learning, a LearnHarness session dated that day in the
+  mirror's `index.json` (its UTC day, an hour off in Irish summer time; a mirror the PC has not
+  synced today says so); body, a set logged in wger that day (`wger.py logs`); fleet, a card the
+  owner answered in Infinitary that day (`relay.sh day`, which also counts the changes merged). A 15
+  minute prep, a walk or a pull request reviewed leaves no reading, so its lane reads n until the
+  owner says otherwise. The lanes are the ones the last 14 days' Floors lines name, which
+  `lens-replies` takes from the page; a lane with no reader reads `no reader`. A reader that fails
+  reads `not read`, and the run files its `Not read:` line with `file_intake`. `LENS_DAILY`,
+  `LENS_MIRROR`, `LENS_WGER` and `LENS_RELAY` point at another copy of a reader, and `--date` at
+  another day, for a replay.
 - **What the morning message shows.** The message shows the page's Today brief section as one Floor line,
   floors included, and drops any other line of that section (an Experiments line, for one); the
   Sunday and monthly reviews read the rest.
@@ -3246,11 +3274,14 @@ What a page edit cannot change, because the repo holds it:
   host answers from the Infinitary record ("Kit's relay to Infinitary"): last month's work tasks
   closed as done, without the ones handed on to another task, against the month before, with the
   merged pull requests among them. A month before the record began reads as not recorded, never 0.
-  `relay.sh steps <YYYY-MM>` reads another month for a replay.
+  `relay.sh steps <YYYY-MM>` reads another month for a replay. The evening journal's fleet lane
+  comes from `relay.sh day`: the cards the owner closed with one of their buttons that day (a card
+  its author closed, or a request that ended, has no button label in `v_cards_v1` and does not
+  count), and the work tasks closed as merged that day. `relay.sh day <YYYY-MM-DD>` reads another day.
 - **When a message is sent.** The lens never makes the today brief send on its own: a brief that
   would reply `NO_REPLY` still does. A page or section Kit cannot read shows as one line,
   `Monthly review unavailable:` on the first Sunday, never as silence. A failed source is left out of the morning message, the Sunday review (`Lens unavailable:` is gone) and the 21:30 journal prompt (`Journal prompt unavailable:` is gone), and the crew hears of it through `file_intake` ("Kit's morning message", "Kit's weekly rich messages").
-- **What each run may call.** The evening journal row holds `memory_get`, `exec` (for `card.py check` and `card.py intake`) and `file_intake`; the monthly review
+- **What each run may call.** The evening journal row holds `memory_get`, `exec` (for `lens.py day`, `card.py check` and `card.py intake`) and `file_intake`; the monthly review
   row holds `memory_get` and `exec`, whose three commands, `lens.py`, `wger.py` and
   `relay.sh steps`, Kit's exec grants cover (`scripts/agents/manifest.yaml`); the brief keeps the tools its row already grants; the Sunday review and the goal check-in gain `exec` and `file_intake` and lose the `message` entry ("Kit's weekly rich messages"), and Kit's grants cover the Sunday review's
   `lens.py week` and `life-state week` (only `week`, with no argument: `life-state set` and `get`
@@ -3258,7 +3289,8 @@ What a page edit cannot change, because the repo holds it:
 
 What Kit cannot read, so a routine says so instead of giving a number:
 
-- **Taps.** The 21:30 prompt takes the floors as text (`floors: s b`); the message has no buttons, and not replying skips the night.
+- **Taps.** The 21:30 message takes its answer as text ("ok", `floors: i b`, a sentence); it has no buttons, and not replying skips the night: nothing is kept.
+- **How the day felt.** No reader sees it, so the draft says what happened and the owner adds the rest.
 
 Limits, as OpenClaw works (`/app/docs/tools/skills.md` and
 `/app/docs/automation/cron-jobs/schedules.md` in the gateway):
@@ -3276,10 +3308,10 @@ Limits, as OpenClaw works (`/app/docs/tools/skills.md` and
 **Going live.** The deploy applies a merged change to these rows (`reconcile.py apply --since`,
 "Cron declarations check"), installs the skill's files and converges Kit's exec grants
 (`ensure-skills.sh`, `ensure-agents.sh`), so a merge needs no operator step here, except a
-change to `scripts/kit-relay/kit-relay`, which `relay.sh steps` reaches: the deploy then ends in
-"needs host step" until `install-kit-relay.sh` re-installs it ("Deploy ends needs host step"), and
-until then the relay refuses `steps` as an unknown verb and the monthly review says the steps
-closed are not readable. The page's sections are a vault edit, made after the merge: until then
+change to `scripts/kit-relay/kit-relay`, which `relay.sh steps` and `relay.sh day` reach: the deploy
+then ends in "needs host step" until `install-kit-relay.sh` re-installs it ("Deploy ends needs host
+step"), and until then the relay refuses a new verb as unknown: the monthly review says the steps
+closed are not readable, and the evening journal's fleet lane reads `not read` (the run files it). The page's sections are a vault edit, made after the merge: until then
 the routines run on the sections the page has.
 
 **Verify**, once the deploy is green and the page has its sections. As `lifekit`, from
@@ -3288,7 +3320,9 @@ and `bash scripts/check-agent-declarations.sh` exit 0. In the gateway,
 `python3 /home/node/.openclaw/agents/kit/workspace/skills/lens-replies/lens.py week` prints the
 week's counts, `life-state week` prints a `window:` with the days captured, and
 `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh steps`
-prints last month's and the month before's steps closed; `openclaw approvals get --json` lists
+prints last month's and the month before's steps closed, `relay.sh day` prints today's cards
+answered and changes merged, and `lens.py day` prints today's `Floors:` and `Seen:` lines (its body
+lane reads `not read` outside a Kit run, which alone holds the wger token); `openclaw approvals get --json` lists
 Kit's `life-state` grant with `argPattern` `^week$`. `openclaw cron run <id>` on
 `evening-journal`, `today-brief`, `sunday-review` and
 `monthly-review` each delivers one Telegram message that follows its page section. `j: test` and

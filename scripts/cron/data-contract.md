@@ -25,16 +25,27 @@ Holds `read` only, no exec, message or web_fetch (LIS-410, review of LIS-487): o
 
 ## evening-journal
 
-Its words are the Evening journal section of the owner's lens page, and the sections it
-names, read through memory_get; its reply is one Markdown message that the cron announce delivers (no message tool), checked with `card.py check` first; it writes nothing, and an unreadable page is filed with `file_intake`. The
-owner's answer reaches Kit's own chat, where the `lens-replies` skill keeps it in Kit's
-daily note.
+Its floors and the day's lines come from `lens.py day`, which reads today's note and the last
+14 days' `## Floors` lines of Kit's daily notes, learnclaw's LeetCode record through
+`daily.py week`, the LearnHarness mirror's `index.json` and `.synced-at`, the day's sets
+through `wger.py logs`, and the day's cards answered and changes merged through `relay.sh day`,
+which the host answers from the Infinitary record (Infinitary's own, read through its tools, so
+it has no Data flow row), all read-only. Its journal question is the Evening journal section of
+the owner's lens page, read through memory_get; its reply is one Markdown message that the cron
+announce delivers (no message tool), checked with `card.py check` first; it writes nothing, and
+an unreadable page or reader is filed with `file_intake`. The owner's answer reaches Kit's own
+chat, where the `lens-replies` skill keeps it in Kit's daily note.
 
 ### Reads
 
 | Store | Path | Format |
 | --- | --- | --- |
 | vault | `/srv/memory/concepts/gavin-cook-lens.md` | md |
+| vault | `/srv/memory/agents/kit/memory` | md |
+| learning-record | `/srv/memory/domains/learning/learning.md` | md table |
+| leetcode-daily | `learnclaw skills/leetcode-daily/problems.json` | json |
+| learnharness-mirror | `openclaw agents/learnclaw/workspace/learnharness-mirror` | json |
+| wger | `wger-db-1 / wger` | postgres |
 
 ## monthly-review
 
