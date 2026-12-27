@@ -99,22 +99,26 @@ working notes. One line per open decision, its options as buttons; a decision
 no card has shown is printed in full, the others are counted behind a Show all
 button, and a mail reply's proposed words sit word for word on the Text view. A decision the card showed before is counted, not repeated, unless its words changed; one asked on
 3 cards and open a week is parked in one Monday line, `N decisions waiting over a week`, which you
-never decide for the owner (`fresh.py`, runbook "Show each item once"). At
-09:00 the decisions join the morning brief's message behind its "Needs you"
-button; the 17:00 digest is its own message. It says "Nothing needs you today."
-when nothing is open and sends nothing at 09:00 then. The run opens only
+never decide for the owner (`fresh.py`, runbook "Show each item once"). The
+09:00 and 17:00 digests are each their own message; the morning brief carries a
+"Decisions (N)" button that sends the same card on request. The 09:00 run
+sends nothing when nothing is open. The run opens only
 mail-reply, follow-up and appointment entries, through `needs_you.py`'s `reply` and
 `appointment`, and closes answered follow-ups with `answered`.
 
 ### A tap: `callback_data: ny:<entry>:<letter>`
 
-The owner pressed a digest button (also `ny:all`, `ny:back`, `ny:<entry>:t`).
+The owner pressed a digest button (also `ny:open`, the brief's Decisions button, `ny:all`, `ny:back`, `ny:<entry>:t`).
 Do exactly this, in order:
 
 1. Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap '<the whole callback_data value>'`
    (one command, the value in single quotes). It prints one JSON line; a
    non-zero exit printed why on stderr: reply with that one line.
-2. `"stale": true`: reply with its `answer` and stop.
+2. `"stale": true` or `"unchanged": true`: reply with its `answer` and stop.
+   A line with `"send": true` (from `ny:open`): call the `message` tool with `action: "send"`,
+   `channel: "telegram"`, `target` the chat the tap came from, `content` and `presentation` as given, then run
+   `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py sent <chatId> <messageId> --card digest`
+   with the ids the send returned, and reply with `NO_REPLY`.
    A line with `"redrawn": false`: the entry is closed but the card could not be redrawn, so make no
    edit: carry out its `act` (when it has one) as step 4 says, then reply with its `answer` line.
 3. A line with `"ask"`: the owner tapped `Send` on a mail reply or `Add` on an

@@ -317,75 +317,41 @@ def test_a_big_ledger_never_runs_past_ten_lines(ws):
     assert len(lines(tap(ws, "ny:all"))) <= cardshape.MAX_LINES
 
 
-BRIEF = {
-    "date": "Sat 26 Dec",
-    "gym": None,
-    "floor": "Floor: 20 minutes on the book",
-    "calendar": [{"time": "10:00", "what": "Dentist"}],
-    "do": [{"id": "rent", "text": "Rent due today", "due": "2026-12-26"}],
-    "next": [],
-    "watch": [],
-    "plan": ["09:00 deep work"],
-    "gym_lines": ["Squat 5x5"],
-    "mail_checked": True,
-}
+# Intent: the morning brief is a rich message whose one Decisions (N) button opens
+# the digest's option buttons as built (LIS-585, part kit-brief-rich); the 09:00
+# digest no longer joins the brief, since the brief has no saved message to edit.
 
 
-def send_brief(ws):
-    res = card(ws, "build", "brief", "--today", TODAY, "--json", json.dumps(BRIEF))
-    assert res.returncode == 0, res.stderr
-    card(ws, "sent", "422", "9001")
-
-
-def test_before_noon_the_decisions_join_the_brief_message_behind_one_button(ws):
-    send_brief(ws)
-    out = digest(ws, hour=9)
-    # The 09:00 digest's edit of Dec 27 was refused for naming its chat only as chatId.
-    assert (out["joined"], out["action"], out["target"], out["messageId"]) == (
-        True,
-        "edit",
-        "422",
-        "9001",
-    )
-    assert ("📥 Needs you (7)", "brief:ny") in [b for r in rows(out) for b in r]
+def test_the_decisions_button_sends_the_digest_card_with_every_decision_in_full(ws):
+    out = tap(ws, "ny:open")
+    assert out["send"] is True and "messageId" not in out
+    assert lines(out)[0] == "Sat 26 Dec · Needs you (7)"
+    assert ("1 Send", f"ny:{ANNA}:A") in [b for r in rows(out) for b in r]
     assert len(lines(out)) <= cardshape.MAX_LINES
 
 
-def test_the_brief_button_opens_the_decisions_and_a_tap_there_redraws_the_brief_message(
-    ws,
-):
-    send_brief(ws)
-    digest(ws, hour=9)
-    view = tap(ws, "brief:ny")
-    assert (
-        view["messageId"] == "9001" and lines(view)[0] == "Sat 26 Dec · Needs you (7)"
-    )
-    assert ("Back", "brief:back") in [b for r in rows(view) for b in r]
+def test_a_tap_on_the_sent_decisions_card_redraws_it_in_place(ws):
+    tap(ws, "ny:open")
+    assert card(ws, "sent", "422", "9100", "--card", "digest").returncode == 0
     after = tap(ws, "ny:vault-pr-go:B")
-    assert after["messageId"] == "9001" and "Go on the lease" not in after["content"]
-    back = tap(ws, "brief:back")
-    assert lines(back)[0] == "Sat 26 Dec · rest day"
+    assert after["messageId"] == "9100" and "Go on the lease" not in after["content"]
 
 
-def test_closing_the_last_decision_returns_the_brief_message_to_the_brief(ws):
-    write_ledger(ws, LEDGER[3:4])
-    send_brief(ws)
-    digest(ws, hour=9)
-    tap(ws, "brief:ny")
-    done = tap(ws, "ny:vault-pr-go:B")
-    assert lines(done)[0] == "Sat 26 Dec · rest day"
-    assert not any("Needs you" in b[0] for r in rows(done) for b in r)
-
-
-def test_before_noon_with_nothing_open_the_brief_stays_as_sent(ws):
+def test_the_decisions_button_with_nothing_open_answers_and_sends_nothing(ws):
     write_ledger(ws, [])
-    send_brief(ws)
+    assert tap(ws, "ny:open") == {
+        "unchanged": True,
+        "answer": "No decisions are waiting.",
+    }
+
+
+def test_before_noon_with_nothing_open_the_digest_sends_nothing(ws):
+    write_ledger(ws, [])
     assert digest(ws, hour=9) == {"send": False}
 
 
-def test_the_afternoon_digest_is_its_own_message_even_after_a_brief(ws):
-    send_brief(ws)
-    out = digest(ws, hour=17)
+def test_the_morning_digest_with_decisions_open_is_its_own_message(ws):
+    out = digest(ws, hour=9)
     assert out["send"] is True and "joined" not in out
 
 
@@ -411,20 +377,6 @@ def test_a_skip_on_an_a2a_or_vault_entry_is_still_carried_back(ws):
     sent_digest(ws)
     out = tap(ws, "ny:vault-pr-go:B")
     assert out["act"] == {"id": "vault-pr-go", "answer": "Wait"}
-
-
-def test_a_redraw_that_cannot_be_built_still_returns_the_closed_answer_and_act(ws):
-    sent_digest(ws)
-    state = json.loads((ws / "state/ny-card.json").read_text())
-    state["host"] = "brief"  # the brief's own card was never saved
-    (ws / "state/ny-card.json").write_text(json.dumps(state))
-    out = tap(ws, "ny:vault-pr-go:A")
-    assert out["redrawn"] is False
-    assert out["act"] == {"id": "vault-pr-go", "answer": "Go"}
-    assert not any(
-        e["id"] == "vault-pr-go"
-        for e in json.loads((ws / "needs-you/open.json").read_text())
-    )
 
 
 def test_an_empty_ledger_with_mail_that_needs_you_has_no_all_clear_line(ws):

@@ -192,7 +192,10 @@ the retired Fleet step (`relay.sh status`, the fleet view) with its outcome and
 problems lines; the brief reads no fleet view. It also owns the watch list block,
 which reads every agent's standing intents through `watch.py`, read-only, and the
 lens block, which reads the owner's lens page through memory_get and follows its
-Today brief section and the sections it names.
+Today brief section and the sections it names. The rich block runs `card.py brief`
+once (it reads `state/deadlines.json` and the needs-you ledger, writes the show-once
+record and `state/brief-do.json`), checks the draft with `card.py check`, and sends one
+Markdown message with the message tool.
 
 ### Reads
 

@@ -27,7 +27,7 @@ def test_reapplying_the_today_brief_keeps_one_lens_block_and_replaces_an_old_one
     prompt = "Today brief (Kit).\n\nIf all are empty, reply exactly NO_REPLY.\n"
     watch = lens_file("today-brief/watch-block.md")
     lens = lens_file("today-brief/lens-block.md")
-    card = lens_file("today-brief/card-block.md")
+    card = lens_file("today-brief/rich-block.md")
     new, why = reconcile.block_message(prompt, blocks, ctx)
     assert why == ""
     assert new == prompt.rstrip("\n") + "\n\n" + watch + "\n\n" + lens + "\n\n" + card
@@ -167,9 +167,9 @@ LIVE_PLAN_STEP = (
 )
 
 
-def test_the_owners_today_brief_prompt_becomes_the_card_prompt():
-    # LIS-473: the live prompt's Message section (12 lines, "(assumed)" blocks)
-    # gives way to the CARD block; the row's other words stay.
+def test_the_owners_today_brief_prompt_becomes_the_rich_message_prompt():
+    # LIS-585 part kit-brief-rich: the live prompt's Message section (12 lines,
+    # "(assumed)" blocks) gives way to the RICH block; the row's other words stay.
     declared = yaml.safe_load(reconcile.MANIFEST.read_text())
     (row,) = [j for j in declared["jobs"] if j["name"] == "today-brief"]
     spec = row["turn"]["message_patch"]
@@ -186,10 +186,10 @@ def test_the_owners_today_brief_prompt_becomes_the_card_prompt():
     new, why = reconcile.patch_message(prompt, spec, ctx)
     assert why == "" and new is not None
     assert "max 12 lines" not in new and "(assumed)" not in new
-    assert lens_file("today-brief/card-head.md") in new
+    assert lens_file("today-brief/rich-head.md") in new
     assert "Never ask him anything; never add reminders." in new
     blocked, why = reconcile.block_message(new, row["turn"]["message_block"], ctx)
-    assert why == "" and blocked.endswith(lens_file("today-brief/card-block.md"))
+    assert why == "" and blocked.endswith(lens_file("today-brief/rich-block.md"))
 
 
 # Step 4 of the owner's today-brief prompt, as the live row words it.
@@ -201,10 +201,10 @@ LIVE_DEADLINES_STEP = (
 )
 
 
-def test_the_brief_keeps_an_overdue_deadline_until_the_owner_ticks_or_snoozes_it():
+def test_the_brief_keeps_an_overdue_deadline_until_the_owner_says_done_or_snooze():
     # The 08:30 run of Dec 27, 2026 deleted a deadline due Dec 25 under step 4's
-    # removal rule, so the card, whose Do list holds overdue deadlines with a tick
-    # and a snooze button, never showed it.
+    # removal rule, so the brief, whose Do list holds overdue deadlines until the
+    # owner says done or snooze, never showed it.
     declared = yaml.safe_load(reconcile.MANIFEST.read_text())
     (row,) = [j for j in declared["jobs"] if j["name"] == "today-brief"]
     spec = row["turn"]["message_patch"]
@@ -225,14 +225,14 @@ def test_the_brief_keeps_an_overdue_deadline_until_the_owner_ticks_or_snoozes_it
         "4. Deadlines: read /home/node/.openclaw/agents/kit/workspace/state/deadlines.json."
         ' Show items due within 7 days, plus undated items older than 14 days (as "still open").'
         " If mail in step 3 carries a new dated obligation, append it there ({id, what, due,"
-        ' since, source:"gmail"}). Keep an item whose due date has passed: it stays on the'
-        " card as an overdue to-do until the owner ticks it, which removes it, or snoozes it."
+        ' since, source:"gmail"}). Keep an item whose due date has passed: it stays in the'
+        " message as an overdue to-do until the owner says it is done, which removes it, or snoozes it."
     )
     assert reconcile.patch_message(new, spec, ctx) == (new, "")
 
 
 def test_the_documented_undo_returns_the_applied_brief_row_to_its_saved_state(tmp_path):
-    # docs/runbook.md "Kit's morning card", Undo: `cron edit <id> --message <saved>
+    # docs/runbook.md "Kit's morning message", Undo: `cron edit <id> --message <saved>
     # --tools <saved list>` restores what apply changed, since a revert never does.
     import subprocess
 
@@ -360,3 +360,33 @@ def test_a_row_carrying_the_old_card_block_loses_it_and_the_message_tool(tmp_pat
     assert job["toolsAllow"] == ["*", "exec", "file_intake"]
     r = box.run("--check")
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+OLD_CARD_HEAD = (
+    "Message: the card of the CARD block at the end of this prompt; its rules"
+    " replace the format lines below it.\n"
+)
+
+
+def test_a_today_brief_row_still_on_the_card_converges_to_the_rich_message():
+    # The live row of Dec 27 carried the CARD block and its head; apply cuts the
+    # block, swaps the head and leaves no button instruction behind.
+    declared = yaml.safe_load(reconcile.MANIFEST.read_text())
+    (row,) = [j for j in declared["jobs"] if j["name"] == "today-brief"]
+    ctx = {"model": MODEL, "live": {}}
+    live = (
+        "Today brief for the owner (Kit).\n\n2. Gym: run gym.py plan.\n"
+        + lens_file("today-brief/google-rule.md")
+        + "\n"
+        + LIVE_PLAN_STEP
+        + OLD_CARD_HEAD
+        + "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY.\n\n"
+        + "<<CARD\nCard: one short card with buttons, built with card.py build.\nCARD>>"
+    )
+    new, why = reconcile.patch_message(live, row["turn"]["message_patch"], ctx)
+    assert why == "" and new is not None
+    new, why = reconcile.block_message(new, row["turn"]["message_block"], ctx)
+    assert why == "" and "<<CARD" not in new and "card.py build" not in new
+    assert "the card of the CARD block" not in new
+    assert lens_file("today-brief/rich-head.md") in new
+    assert new.endswith(lens_file("today-brief/rich-block.md"))
