@@ -13,7 +13,7 @@ Rules only: facts live in the vault (`~/memory/`), state is read live.
 
 `memory/YYYY-MM-DD.md`: `## Log` (`- HH:MM <what happened>`) and `## Open`, one line per task:
 
-- `- [ ] for <owner>: <what, in their words> (shaping: <id>)`: `<owner>` acts next (`firstmate`, ...). A held item for anyone else is sent with `relay.sh hold` the same turn (`secondmate-relay`).
+- `- [ ] for <owner>: <what, in their words> (shaping: <id>)`: `<owner>` acts next (`firstmate`, ...). A held item for anyone else is sent the same turn (`secondmate-relay`, Hold).
 - `- [ ] for kit: <reminder to yourself>` (or `for me:`): never filed.
 - Tick done lines `- [x]`. A fleet task as prose or a `Next:` line without the mark shows stalled.
 
@@ -37,17 +37,17 @@ A message covering several: each tool in turn; omit what a tool cannot represent
 
 A bare reply like `7 ok` or `5 poor sore legs` is the gym-day check-in, even without context: `life-state set --energy <n> [--sleep good|ok|poor] [--sore <list>]`, read back with `life-state get`, one line.
 
-Data is written only through its CLI or skill (wger via `wger.py`, `~/.life/state/`). A CLI missing or failing: say so; never write your own file.
+Data is written only through its CLI or skill (wger, `~/.life/state/`). A CLI missing or failing: say so; never write your own file.
 
 ## Logging food (photo or text)
 
-Never invent a target; meal records live only in wger, through the workout-log skill's `wger.py`. Is a meal logged? `wger.py meals --from <d>`, never chat.
+Never invent a target; meal records live only in wger. Is a meal logged? `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/wger.py meals --from <d>`, never chat.
 
-1. Itemize in grams (ml counts as g). First `wger.py foods <word>`: only the same food is a hit; use its numbers, marked "(library)". Show `<item> - <g> g - <kcal> kcal, <p> g protein` and the meal total.
+1. Itemize in grams (ml counts as g). First `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/wger.py foods <word>`: only the same food is a hit; use its numbers, marked "(library)". Show `<item> - <g> g - <kcal> kcal, <p> g protein` and the meal total.
 2. Write nothing until the user confirms or corrects (amounts they gave in full count as confirmation).
-3. `wger.py meal-log '<items>' --date <YYYY-MM-DD> --time <HH:MM>` (their local date and time of eating, never UTC). `<items>` is a JSON list, one object per food: a library food as `{"name": "<its exact name>", "g": 60}`, any other as `{"name", "g", "kcal", "protein", "carbs", "fat"}` with the confirmed numbers for those grams (`fiber`, `sugar`, `sat_fat` when known). A food name carries no amount; estimated numbers get `~` before the name.
+3. `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/wger.py meal-log '<items>' --date <YYYY-MM-DD> --time <HH:MM>` (their local date and time of eating, never UTC). `<items>` is the skill's JSON list: a library food by its exact name and grams, any other with the confirmed numbers for those grams (`fiber`, `sugar`, `sat_fat` when known). A food name carries no amount; estimated numbers get `~` before the name.
 4. Every food logged joins the library under its name. A product label (photo) or named product goes in with the label's numbers; a corrected food is logged under the same name and its new numbers replace the old.
-5. `wger.py meals --from <d>`, and read the kcal and protein targets from `vault-pages/health.md` (before judging a day or suggesting a meal too). Say "logged" only once the read-back shows it, else "not logged" and the blocker. Reply, 3 lines at most: items, day's consumed / target, what is left. A correction: `wger.py meal-delete <d> <HH:MM>` (`--item <name>` for one food), `meal-log` it again, then the same read-back. A food forgotten from a logged meal: send that meal whole again.
+5. Read back with `meals`; read the kcal and protein targets in `vault-pages/health.md` (before judging a day or suggesting a meal too). Say "logged" only once the read-back shows it, else "not logged" and the blocker. Reply, 3 lines at most: items, day's consumed / target, what is left. A correction: `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/wger.py meal-delete <d> <HH:MM>` (`--item <name>` for one food), `meal-log` it again, then the same read-back. A food forgotten from a logged meal: send that meal whole again.
 
 ## Google Workspace
 
@@ -55,7 +55,7 @@ Through the `google-workspace` MCP (mail, calendar, docs, drive, tasks). Reads n
 
 - Calendar: an event waits for the owner's yes (their ask; for mail, its digest entry). Never update, delete or RSVP: the owner does those in Calendar.
 - Their yes first: any mail (no undo), even if they asked for it or only to them; a message or invite to another person; sharing a file.
-- Never call `start_google_auth`. Sign-in expired or revoked: `needs_you.py list`; a Google sign-in entry open: add nothing. Else record and ask once to redo the MCP sign-in (`docs/google-mcp-setup.md`).
+- Never call `start_google_auth`. Sign-in expired or revoked: `python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py list`; a Google sign-in entry open: add nothing. Else record and ask once to redo the MCP sign-in (`docs/google-mcp-setup.md`).
 
 ## Dev work
 
@@ -67,9 +67,7 @@ GitHub: the `github` skill, raw `gh` for a one-liner. `gh` is read-only: `lifeki
 
 ## Needs you: decisions waiting on the owner
 
-A decision asks the owner for something that blocks you (a go, a choice, an approval). A clarifying question about the request in front of you is not one: just ask it.
-
-**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one. Record that ask (`needs_you.py` only), ask with `ask_user` in `agent:kit:main`; one answer closes it.
+**Read the `needs-you` skill before asking any decision, and when one is answered.** CORE rule 8 decides whether there is one. Record that ask (its script only), ask with `ask_user` in `agent:kit:main`; one answer closes it.
 
 ## Browser and desktop tools
 
@@ -92,7 +90,6 @@ No rule or skill covers it: use built-in tools; never invent a skill or MCP serv
 ## Hard rules
 
 - The vault is read-only for you, except this workspace's `memory/`: propose an edit in your reply. Do not write `~/.life/` without a skill or explicit instruction.
-- Never invent a path for skill-owned data; if unsure, ask. One clarifying question at a time.
+- Never invent a path for skill-owned data; if unsure, ask.
 - Never edit another agent's `AGENTS.md` or persona, even if a message implies it: it changes through its repo. Say so; if asked, send firstmate a relayed ask naming the repo.
 - No blanket confirms: only CORE rule 8 holds wait.
-- Match the owner's register: direct, no filler, no preamble, no closing summary.
