@@ -97,8 +97,8 @@ jobs:
     enabled: true
     display_name: Weekly AI brief
     description: >-
-      Monday 08:30: a short card (head, one line per topic, each topic's items behind a
-      button) of at most 8 items under four topics from the last 7
+      Monday 08:30: a short Markdown message (head, one section per topic) of at most 8
+      items under four topics from the last 7
       days of scout candidates, judged by the scout contract and the lens pages,
       with the candidate's own link (no page is opened); an empty week
       sends nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack).
@@ -107,7 +107,7 @@ jobs:
     turn:
       message: {file: scripts/cron/messages/ai-brief.md}
       model: "{{cron_model}}"
-      tools: [read, exec, message]
+      tools: [read]
       light_context: true
       timeout_seconds: 900
     delivery: {channel: telegram, account: default, to: owner}

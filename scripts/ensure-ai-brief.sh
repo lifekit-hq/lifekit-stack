@@ -3,25 +3,20 @@
 # one scheduled agent turn, Monday 08:30 Europe/Dublin, that reads the last 7
 # days of scout candidates, keeps at most 8 judged by the shared scout contract
 # (system/ideas-scout.md) and the lens pages, and sends them, grouped under four topics
-# with the candidates' own links, as one short card
-# with buttons (docs/message-format.md, "Agent cards") on Kit's `default` account. An empty week replies NO_REPLY, so nothing
-# is sent. The prompt is scripts/cron/messages/ai-brief.md.
+# with the candidates' own links, as one Markdown message (a topic folds open
+# when Kit's account has rich messages on) that the announce delivers to the owner
+# on Kit's `default` account. An empty week replies NO_REPLY, so nothing is sent. The prompt is scripts/cron/messages/ai-brief.md.
 #
 # The candidates reach the gateway through /var/lib/lifekit/state/scout-candidates
 # (scripts/scout/scout-fetch.sh copies them; the gateway mounts that directory
 # read-only into Kit's workspace). The deploy creates it
 # (scripts/deploy-openclaw.sh); without it this script installs nothing.
 #
-# Tools: read (the candidates and the vault pages), exec and message (the card:
-# card.py builds it, message sends it to the run's own target). No web_fetch.
-# Known exposure, accepted by the captain's choice to keep the card and its tools (review of LIS-487): exec carries all of Kit's
-# exec grants (scripts/agents/manifest.yaml: summarize on a public address, read-only
-# gh, card.py), and Kit's workspace holds the vault-page copies and daily notes, so
-# an injected feed title could move workspace text out through those. Kit's read
-# once opened gateway config (issue 1094); its file tools are now confined to its
-# workspace (test_kits_file_tools_are_confined), which does not cover this. An
-# existing live row with another set is converged by the `cron edit --tools` below,
-# and the read-back refuses any other set.
+# Tools: read only (the candidates and the vault pages), no exec, no message, no
+# web_fetch: feed titles and summaries are untrusted text, so they reach no tool that
+# could move workspace text out (review of LIS-487; LIS-410 set this list). The announce
+# delivers the reply. An existing live row with another set is converged by the
+# `cron edit --tools` below, and the read-back refuses any other set.
 #
 # Why a script and not config: cron jobs live in the gateway's SQLite state,
 # not in openclaw.json — same split as the other ensure-*.sh scripts. This
@@ -55,7 +50,7 @@ MODEL="${AI_BRIEF_MODEL:-$(cron_model)}"
 JOB_NAME=ai-brief
 AGENT=kit
 ACCOUNT=default
-JOB_TOOLS="read,exec,message"
+JOB_TOOLS="read"
 CRON_EXPR="30 8 * * 1"
 CRON_TZ=Europe/Dublin
 SHARE="${SCOUT_SHARE_DIR:-/var/lib/lifekit/state/scout-candidates}"
@@ -81,7 +76,7 @@ GATEWAY="$(openclaw_gateway_id)" || cron_check_fail "cannot pick the openclaw-ga
 
 MESSAGE="$(cat "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cron/messages/ai-brief.md")"
 
-DESCRIPTION="Monday 08:30: a short card (head, one line per topic, each topic's items behind a button) of at most 8 items under four topics from the last 7 days of scout candidates, judged by the scout contract and the lens pages, with the candidate's own link (no page is opened); an empty week sends nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack)."
+DESCRIPTION="Monday 08:30: a short Markdown message (head, one section per topic) of at most 8 items under four topics from the last 7 days of scout candidates, judged by the scout contract and the lens pages, with the candidate's own link (no page is opened); an empty week sends nothing. Declared by scripts/ensure-ai-brief.sh (source: lifekit-stack)."
 
 # pick_json: first JSON object carrying the key (the CLI may interleave log lines).
 pick_json() {

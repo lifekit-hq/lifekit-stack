@@ -1,6 +1,6 @@
 ---
 name: kit-cards
-description: Redraw a Kit card when the owner taps one of its buttons, and build and check every Kit card's shape. Use when a message starts with "callback_data: brief:", "callback_data: sun:", "callback_data: chk:", "callback_data: jrn:" or "callback_data: ai:" (a tap on the morning brief, Sunday review, goal check-in, journal or AI brief card), and before sending any card with buttons. kit only.
+description: Redraw a Kit card when the owner taps one of its buttons, and build and check every Kit card's shape. Use when a message starts with "callback_data: brief:", "callback_data: sun:", "callback_data: chk:" or "callback_data: jrn:" (a tap on the morning brief, Sunday review, goal check-in or journal card), and before sending any card with buttons. kit only.
 metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
@@ -13,7 +13,7 @@ send what it prints and nothing of your own.
 
 ## A tap: `callback_data: <card>:<verb>...`
 
-The owner pressed a button on one of Kit's cards: `brief:` the morning brief, `sun:` the Sunday review, `chk:` the goal check-in, `jrn:` the evening journal, `ai:` the AI brief. Do exactly this, in order:
+The owner pressed a button on one of Kit's cards: `brief:` the morning brief, `sun:` the Sunday review, `chk:` the goal check-in, `jrn:` the evening journal. Do exactly this, in order:
 
 1. Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py tap '<the whole callback_data value>'` (one command, the value
    in single quotes). It saves the tap (a done tick is kept for 90 days, a snooze until tomorrow) and prints

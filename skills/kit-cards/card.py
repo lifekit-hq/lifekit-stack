@@ -10,11 +10,11 @@ One script owns every card's shape (cardshape.py) and the morning brief's state:
                                            (content + presentation); saves the
                                            items for the taps; exit 2 names why
                                            the card cannot be built
-  card.py build sunday|checkin|journal|aibrief --json '<facts>'
+  card.py build sunday|checkin|journal --json '<facts>'
                                            the same for the other cards (cardkinds.py)
   card.py sent <chat_id> <message_id> [--kind K]
                                            saves the sent card's message id
-  card.py tap '<callback_data>'            applies a brief:*, sun:*, chk:*, jrn:* or ai:* tap
+  card.py tap '<callback_data>'            applies a brief:*, sun:*, chk:* or jrn:* tap
                                            and prints the editMessage arguments of the
                                            redrawn card
   card.py fault '<source>' '<error line>' [--label L]

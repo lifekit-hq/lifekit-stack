@@ -118,34 +118,56 @@ def test_without_the_shared_directory_nothing_is_installed_or_stamped(tmp_path):
     assert not Path(env["LIFEKIT_INSTALLED_DIR"]).exists()
 
 
-def test_the_row_holds_read_exec_and_message_and_no_web_fetch():
-    """LIS-473 (kit-cards-rest): the brief is a card, so it holds exec and the message
-    tool. They carry all of Kit's exec grants and the vault copies in its workspace,
-    so this row reads feed text with a wider reach than issue 1094's read-only row;
-    test_kits_file_tools_are_confined holds the file-tool confinement only."""
-    assert declared()["turn"]["tools"] == ["read", "exec", "message"]
+def test_the_row_holds_read_and_nothing_else():
+    """LIS-542 replaced by LIS-585 (kit-ai-brief-readonly): the brief reads feed titles and
+    summaries, which are untrusted, so no exec (all of Kit's grants) and no message tool
+    (it could send workspace text out) sits beside the read, as LIS-410 set it."""
+    assert declared()["turn"]["tools"] == ["read"]
+    assert declared()["delivery"]["channel"] == "telegram"
 
 
-def test_a_live_row_with_web_fetch_is_converged_to_the_declared_tools_and_enabled(
-    tmp_path,
-):
+def test_the_prompt_sends_nothing_itself_and_builds_no_card():
+    """The announce delivers the reply; a card script or message call would need a tool the row lacks."""
+    text = MESSAGE.read_text()
+    for gone in ("card.py", "message tool", "presentation", "relay.sh"):
+        assert gone not in text, gone
+    assert "NO_REPLY" in text
+    assert "AI brief not built:" in text
+
+
+def test_the_prompts_rich_line_follows_kits_account_setting():
+    """Rich messages fold a topic open only where Kit's account has them on, and the run
+    cannot read config: the prompt's own line must say what platform.patch.json sets."""
+    patch = json.loads(
+        (REPO / "compose/openclaw-gateway/platform.patch.json").read_text()
+    )
+    telegram = patch.get("channels", {}).get("telegram", {})
+    rich = bool(
+        telegram.get("richMessages")
+        or telegram.get("accounts", {}).get("default", {}).get("richMessages")
+    )
+    line = "Rich messages on Kit's bot account: " + ("on." if rich else "off.")
+    assert line in MESSAGE.read_text().splitlines()
+    assert "<details><summary>" in MESSAGE.read_text()
+
+
+def test_a_live_row_with_exec_and_message_is_converged_to_read_only(tmp_path):
     old = {
         "id": "ab1",
         "name": "ai-brief",
         "agentId": "kit",
-        "enabled": False,
+        "enabled": True,
         "payload": {
             "kind": "agentTurn",
             "message": "old",
-            "toolsAllow": ["read", "web_fetch"],
+            "toolsAllow": ["read", "exec", "message"],
         },
     }
     state, env = fake_box(tmp_path, [old])
     r = run_script(env)
     assert r.returncode == 0, r.stderr
     (job,) = json.loads(state.read_text())["jobs"]
-    assert sorted(job["payload"]["toolsAllow"]) == ["exec", "message", "read"]
-    assert job["enabled"] is True  # the manifest declares enabled: true
+    assert job["payload"]["toolsAllow"] == ["read"]
 
 
 def gateway_mounts(service):

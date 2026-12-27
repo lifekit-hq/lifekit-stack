@@ -1,13 +1,12 @@
 """Kit's other cards (skills/kit-cards/cardkinds.py): the Sunday review, goal check-in,
-evening journal and AI brief.
+and evening journal.
 
 Intent: the owner's ask that Kit's messages be "short and sharp, bullets" with the
 details behind buttons (LIS-473, part kit-cards-rest): at most 10 lines in a fixed
 order, no working notes, and the Sunday shopping list behind a Shopping list button.
 The facts are invented but shaped like Kit's real ones (a Sunday review with a gym
 line, a food line, a per-day line and a shopping list of one line per two or three
-items); the AI brief topics follow LIS-410's rules (at most 8 items under at most 4
-topics, each with its own link, a Proposal line only when the item suggests a step).
+items).
 """
 
 from __future__ import annotations
@@ -58,31 +57,6 @@ CHECKIN = {
 JOURNAL = {
     "date": "Sat 26 Dec",
     "prompt": ["What did you do today that counted?", "One line is enough."],
-}
-
-
-def topic(name, n):
-    return {
-        "name": name,
-        "items": [
-            {
-                "text": f"{name} item {i}: what it is and why it matters to us",
-                "link": f"https://example.com/{name[:3].lower()}/{i}",
-                **({"proposal": "Try it on one skill"} if i == 0 else {}),
-            }
-            for i in range(n)
-        ],
-    }
-
-
-AIBRIEF = {
-    "date": "Mon 28 Dec",
-    "topics": [
-        topic("New from the labs", 3),
-        topic("Agent practice", 3),
-        topic("Tools we run", 1),
-        topic("Web practice", 1),
-    ],
 }
 
 
@@ -215,7 +189,6 @@ def test_every_kind_stays_within_ten_lines_and_the_button_limits_on_every_view(w
         ),
         ("checkin", {**CHECKIN, "history": ["Dec 6: 5"] * 30}),
         ("journal", {**JOURNAL, "prompt": [long_text] * 8}),
-        ("aibrief", {"date": "Mon 28 Dec", "topics": [topic("Agent practice", 8)]}),
     ):
         for c in tap_all(ws, kind, facts):
             assert len(lines(c)) <= cardshape.MAX_LINES, kind
@@ -269,43 +242,6 @@ def test_the_journal_card_is_the_prompt_and_skip_closes_it_without_buttons(ws):
     assert "presentation" not in out
 
 
-def test_the_ai_brief_has_one_line_and_one_button_per_topic_and_links_behind_them(ws):
-    c = build(ws, "aibrief", AIBRIEF)
-    assert len(lines(c)) == 5
-    assert lines(c)[0] == "AI brief · Mon 28 Dec"
-    assert lines(c)[1].startswith("New from the labs (3): New from the labs item 0")
-    assert "https://" not in c["content"]
-    assert labels(c) == [
-        "New from the… (3)",
-        "Agent practice (3)",
-        "Tools we run (1)",
-        "Web practice (1)",
-    ]
-    sent(ws, "aibrief")
-    out = tap(ws, "callback_data: " + values(c)[0])
-    assert "https://example.com/new/0" in out["content"]
-    assert "  Proposal: Try it on one skill" in lines(out)
-    assert len(lines(out)) <= cardshape.MAX_LINES
-
-
-def test_a_topic_with_more_items_than_fit_pages_without_splitting_an_item(ws):
-    facts = {"date": "Mon 28 Dec", "topics": [topic("Agent practice", 6)]}
-    c = build(ws, "aibrief", facts)
-    sent(ws, "aibrief")
-    first = tap(ws, "callback_data: " + values(c)[0])
-    assert labels(first) == ["Back", "Next ›"]
-    second = tap(ws, "callback_data: " + values(first)[1])
-    assert labels(second) == ["‹ Prev", "Back"]
-    shown = first["content"] + second["content"]
-    for i in range(6):
-        assert f"https://example.com/age/{i}" in shown
-    for page in (first, second):
-        for i in range(6):
-            text = f"item {i}:"
-            if text in page["content"]:
-                assert f"https://example.com/age/{i}" in page["content"]
-
-
 def test_a_tap_on_an_older_card_of_the_same_kind_is_stale_and_changes_nothing(ws):
     old = build(ws, "sunday", SUNDAY)
     build(ws, "sunday", {**SUNDAY, "gym": "Gym: 3/3 sessions logged in wger"})
@@ -319,7 +255,6 @@ def test_callback_values_stay_within_62_bytes_for_every_kind(ws):
         ("sunday", SUNDAY),
         ("checkin", CHECKIN),
         ("journal", JOURNAL),
-        ("aibrief", AIBRIEF),
     ):
         for v in values(build(ws, kind, facts)):
             assert len(v.encode()) <= cardshape.MAX_CALLBACK_BYTES
