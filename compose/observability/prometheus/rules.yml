@@ -6,9 +6,11 @@
 # One series per memory group (name label), so the host-memory-pressure alert
 # can name the top three consumers and memory-over-budget can compare each
 # group with its budget. Membership is by compose project, and for OpenClaw by
-# service; only live containers count (`oneoff`), so a `docker compose run` of
-# the gateway is a crew container. Crew containers are every container no group
-# claims, and crew sessions and crew containers have no budget and never alert.
+# service; only containers compose created as a service count (oneoff "false"),
+# so a `docker compose run` of the gateway (oneoff "true") and a `docker run` of
+# its image (oneoff empty, with the image's project and service labels) are crew
+# containers. Crew containers are every container no group claims, and crew
+# sessions and crew containers have no budget and never alert.
 # Host groups come from host_group_memory_bytes (scripts/host-gauge). All values
 # exclude reclaimable page cache. deploy.sh reloads this with the same SIGHUP as
 # prometheus.yml; nothing is recreated.
@@ -19,37 +21,37 @@ groups:
       # yamllint disable rule:line-length
       - record: lifekit:group_memory_bytes
         expr: >-
-          sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="compose", oneoff!="true"}),
+          sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="compose", oneoff="false"}),
             "name", "platform", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff="false"}),
             "name", "openclaw", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="finance-sentry", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="finance-sentry", oneoff="false"}),
             "name", "finance-sentry", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="dashboard", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="dashboard", oneoff="false"}),
             "name", "lifekit-dashboard", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="backstage", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="backstage", oneoff="false"}),
             "name", "backstage", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="basket", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="basket", oneoff="false"}),
             "name", "basket", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project=~"identity|edge", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project=~"identity|edge", oneoff="false"}),
             "name", "identity and edge", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="wger", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="wger", oneoff="false"}),
             "name", "wger", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project=~"learn-mcp|reminder-bot", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project=~"learn-mcp|reminder-bot", oneoff="false"}),
             "name", "learn-mcp and reminder-bot", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="memory-mcp", oneoff!="true"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="memory-mcp", oneoff="false"}),
             "name", "memory-mcp", "", ""))
           or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes unless (
-              docker_container_memory_usage_bytes{project="compose", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project="finance-sentry", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project="dashboard", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project="backstage", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project="basket", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project=~"identity|edge", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project="wger", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project=~"learn-mcp|reminder-bot", oneoff!="true"}
-              or docker_container_memory_usage_bytes{project="memory-mcp", oneoff!="true"})),
+              docker_container_memory_usage_bytes{project="compose", oneoff="false"}
+              or docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff="false"}
+              or docker_container_memory_usage_bytes{project="finance-sentry", oneoff="false"}
+              or docker_container_memory_usage_bytes{project="dashboard", oneoff="false"}
+              or docker_container_memory_usage_bytes{project="backstage", oneoff="false"}
+              or docker_container_memory_usage_bytes{project="basket", oneoff="false"}
+              or docker_container_memory_usage_bytes{project=~"identity|edge", oneoff="false"}
+              or docker_container_memory_usage_bytes{project="wger", oneoff="false"}
+              or docker_container_memory_usage_bytes{project=~"learn-mcp|reminder-bot", oneoff="false"}
+              or docker_container_memory_usage_bytes{project="memory-mcp", oneoff="false"})),
             "name", "crew containers", "", ""))
           or sum by (name) (label_replace(host_group_memory_bytes{group="operator"},
             "name", "crew sessions", "", ""))

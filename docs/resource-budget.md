@@ -28,9 +28,10 @@ member: a group with none has no series.
 
 - Container groups read `docker_container_memory_usage_bytes` from
   `compose/container-exporter`, which is usage minus `inactive_file` - the number
-  `docker stats` shows, without reclaimable cache. Only live containers count: the
-  exporter's `oneoff` label marks a `docker compose run` container, which belongs to
-  crew containers.
+  `docker stats` shows, without reclaimable cache. Only containers compose created as a
+  service count, the exporter's `oneoff="false"`: a `docker compose run` container
+  (`oneoff="true"`) and a `docker run` of an image compose built (`oneoff` empty, though it
+  inherits the image's project and service labels) belong to crew containers.
 - Every container series carries an `image` label (the container's configured image),
   and `docker_container_memory_swap_bytes` gives each running container's swapped-out
   bytes, so an uncapped transient container traces to an owner.
@@ -70,7 +71,7 @@ no history under that name (wger, learn-mcp and reminder-bot).
 | CI runners | 1.75 | the CI runner services and their jobs (`actions.runner.*.service`) | busiest 2 hours 1.52 GiB, plus 15% = 1.75, rounded up |
 | **Sum** | **12.25** | | |
 | crew sessions | none | the crew's login slice (`user-1001.slice`): agent sessions, their browser helpers, tools | holds what the budgets leave of the 15.6 GiB; never alerts. Busiest 2 hours 4.4 GiB |
-| crew containers | none | every container no group above claims: `openclaw-cli` and gateway one-off runs, rehearsals, CI and worker validation containers, test compose projects, any orphan | holds the rest; never alerts, but runs below the services under the crew limits (below). Busiest 2 hours 2.5 GiB, with one worker container reaching 3164 MiB for a moment |
+| crew containers | none | every container no group above claims: `openclaw-cli` and gateway one-off runs, `docker run`s of a service's image such as scratch gateways, rehearsals, CI and worker validation containers, test compose projects, any orphan | holds the rest; never alerts, but runs below the services under the crew limits (below). Busiest 2 hours 2.5 GiB, with one worker container reaching 3164 MiB for a moment |
 
 Membership is by compose project (and, for openclaw, service) from the deployed-project
 list, so a container in no listed project is a crew container until its project is
@@ -80,12 +81,14 @@ added there.
 
 Crew containers have no budget, but they do not compete with the services at equal weight.
 The `lifekit-crew-limits` service runs `docker update` on every container that starts and
-is not a service, meaning one whose compose project is neither in the deployed-project list nor
-named by `name:` in a `compose/*/docker-compose.yml` of the checkout (so a project deployed before
-the list names it is never limited), or a `com.docker.compose.oneoff` run of any project: CPU weight 20 (the gateway has 532, other
-services 100), at most 4 processors, 3 GiB of memory and 1 GiB of swap. A lower limit the
-container already sets is kept. Why a service and how to install, check and undo it:
-docs/runbook.md "Crew container limits".
+is not a service. A service is a container compose created as a service
+(`com.docker.compose.oneoff=False`) of a project in the deployed-project list or named by
+`name:` in a `compose/*/docker-compose.yml` of the checkout (so a project deployed before the
+list names it is never limited). So a `docker compose run` one-off and a `docker run` of a
+service's image, which carries the image's project label but no oneoff label, are crew: CPU
+weight 20 (the gateway has 532, other services 100), at most 4 processors, 3 GiB of memory
+and 1 GiB of swap. A lower limit the container already sets is kept. Why a service and how
+to install, check and undo it: docs/runbook.md "Crew container limits".
 
 ## Disk budgets
 
