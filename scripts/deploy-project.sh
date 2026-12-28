@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # deploy-project.sh <project> — deploy one compose project on the VPS, apart
-# from the platform: wger, learn-mcp, memory-mcp or reminder-bot.
+# from the platform: wger, learn-mcp, memory-mcp, bugsink or reminder-bot.
 #
-# Run by .github/workflows/deploy-<project>.yml (one reusable workflow, four
+# Run by .github/workflows/deploy-<project>.yml (one reusable workflow, five
 # thin callers), so a failure here is that project's red run and never
 # deploy.sh's. Per project it runs the compose label check, the project's `up`
 # with the recreate helpers of scripts/lib/deploy-common.sh, then its own
@@ -10,6 +10,7 @@
 #   wger          PowerSync through nginx, the health-page copies
 #   learn-mcp     its Prometheus targets file, its platform contract check
 #   memory-mcp    its Prometheus targets file
+#   bugsink       the error tracker and its door; its Prometheus targets file
 #   reminder-bot  its hand-built image (scripts/reminder-bot/build-image.sh)
 # A project whose token is not rendered yet is skipped with a warning, so
 # merging its files starts nothing. Which compose file and which repo paths
@@ -197,6 +198,39 @@ project_up_memory_mcp() {
   fi
 }
 project_post_memory_mcp() { :; }
+
+# ─── bugsink ────────────────────────────────────────────────────────────────
+# The error tracker (Bugsink) and its door (compose/bugsink/, docs/runbook.md
+# "Error tracker and its door"). Skipped with a warning until BUGSINK_SECRET_KEY
+# and BUGSINK_CREATE_SUPERUSER are rendered into the env file and the door's
+# relay key is installed (scripts/errors-relay/install-errors-relay.sh --check).
+# Its Prometheus targets file follows the project, as memory-mcp's. The first
+# account, the Bugsink projects, their DSNs, the relay key and Tailscale Serve
+# for the ingest paths are operator steps in the runbook.
+project_check_bugsink() {
+  bugsink_compose config --format json \
+    | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
+}
+# The data directory and the door's spool are made by the root installer
+# (install-errors-relay.sh), which the deploy account cannot do.
+project_networks_bugsink() { lifekit_shared_network_ensure; }
+project_up_bugsink() {
+  if ! env_has BUGSINK_SECRET_KEY || ! env_has BUGSINK_CREATE_SUPERUSER; then
+    warn "bugsink: BUGSINK_SECRET_KEY / BUGSINK_CREATE_SUPERUSER are not both in ${PROJECT_ENV_FILE}; project ${BUGSINK_PROJECT} not brought up (docs/runbook.md \"Error tracker and its door\")"
+    rm -f "${BUGSINK_TARGETS_FILE}"
+  elif ! bash "${REPO_DIR}/scripts/errors-relay/install-errors-relay.sh" --check; then
+    warn "bugsink: the door's relay key is not installed; project ${BUGSINK_PROJECT} not brought up (as root: sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/errors-relay/install-errors-relay.sh)"
+    rm -f "${BUGSINK_TARGETS_FILE}"
+  elif bugsink_compose up -d --build --wait --wait-timeout 180; then
+    after_up "${BUGSINK_PROJECT}" bugsink_compose
+    printf '[{"targets": ["error-door:8100"]}]\n' >"${BUGSINK_TARGETS_FILE}"
+    chmod 644 "${BUGSINK_TARGETS_FILE}"
+  else
+    rm -f "${BUGSINK_TARGETS_FILE}"
+    fail_later "bugsink: project ${BUGSINK_PROJECT} did not come up healthy (bugsink_compose ps / logs bugsink error-door)"
+  fi
+}
+project_post_bugsink() { :; }
 
 # ─── reminder-bot ───────────────────────────────────────────────────────────
 # One Telegram long-polling worker (compose/reminder-bot/, docs/runbook.md

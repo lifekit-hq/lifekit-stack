@@ -89,6 +89,7 @@ updates:
   - package-ecosystem: docker-compose
     directories:
       - /compose
+      - /compose/bugsink
       - /compose/edge
       - /compose/identity
       - /compose/openclaw
@@ -110,6 +111,7 @@ updates:
         patterns: ["*"]
         exclude-patterns:
           - wger/server
+          - bugsink/bugsink
           - journeyapps/powersync-service
           - otel/opentelemetry-collector-contrib
         update-types: [minor, patch]
@@ -127,6 +129,7 @@ updates:
       - /compose/container-exporter
       - /compose/learn-mcp
       - /compose/memory-mcp
+      - /compose/bugsink/door
       - /compose/notify-relay
       - /compose/people-serve
     schedule:

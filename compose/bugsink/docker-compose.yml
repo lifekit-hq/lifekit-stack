@@ -1,0 +1,158 @@
+# bugsink compose project (`bugsink`): the one error tracker every kept project
+# reports to, and the door that turns each new or returning problem into one
+# Infinitary Inbox note (docs/runbook.md, "Error tracker and its door").
+#
+#   bugsink     - Bugsink, a Sentry-compatible tracker (Sentry's own SDKs send to
+#                 it). SQLite on /srv/bugsink, one Bugsink project per running
+#                 service. Its custom alert webhook (reasons NEW and REGRESSED)
+#                 posts to error-door; its outbound webhook policy allows that
+#                 one host and nothing else.
+#   error-door  - the receiver. Keeps names, places and counts, drops event
+#                 values, spools a note and sends it through kit-relay's
+#                 `errors` sender; reports a canary exception once a day.
+#
+# Way in: server-side SDKs reach bugsink:8000 on lifekit-shared. Browsers reach
+# only the ingest paths, through the edge's loopback entrypoint `errors-ingest`
+# (:18898, compose/edge/traefik/errors.yml), which Tailscale Serve publishes on
+# the tailnet; no Funnel path. Bugsink's own pages are on 127.0.0.1:18899 only.
+#
+# OFF until BUGSINK_SECRET_KEY and BUGSINK_CREATE_SUPERUSER are in the env file
+# and scripts/errors-relay/install-errors-relay.sh --check passes:
+# scripts/deploy-project.sh warns and skips otherwise, so merging this file
+# starts nothing.
+#
+# The x-policy anchor is a copy of the platform file's (YAML anchors do not
+# cross files); keep the two in step.
+---
+name: bugsink
+
+x-policy:
+  policy: &policy
+    init: true
+    restart: on-failure:5
+    logging:
+      driver: json-file
+      options:
+        max-size: '50m'
+        max-file: '3'
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          pids: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+services:
+  bugsink:
+    <<: *policy
+    # Pinned to a patch release: Bugsink migrates its database on start, so an
+    # update is a person's merge (.github/dependabot-hold.txt).
+    image: bugsink/bugsink:2.7.3
+    # An upstream image we configure, not a product (scripts/platform-contract.py).
+    labels:
+      lifekit.contract: "none"
+    # The image's own user; /srv/bugsink must belong to it
+    # (scripts/deploy-project.sh creates it).
+    user: "14237:14237"
+    networks:
+      - default
+      - lifekit-shared
+    ports:
+      - "127.0.0.1:18899:8000"
+    expose:
+      - "8000"
+    environment:
+      PORT: "8000"
+      SECRET_KEY: ${BUGSINK_SECRET_KEY:-}
+      # email:password of the first account, created once; by name only here.
+      CREATE_SUPERUSER: ${BUGSINK_CREATE_SUPERUSER:-}
+      BASE_URL: ${BUGSINK_BASE_URL:-http://127.0.0.1:18899}
+      # The edge sets Host to bugsink:8000 for the ingest paths
+      # (passHostHeader: false), so no tailnet name is needed here.
+      ALLOWED_HOSTS: bugsink,127.0.0.1,localhost
+      DATABASE_PATH: /data/db.sqlite3
+      USER_REGISTRATION: CB_NOBODY
+      PHONEHOME: "false"
+      # Alerts may go to error-door and to nowhere else, though it is a
+      # private address.
+      ALERTS_WEBHOOK_OUTBOUND_MODE: allowlist_only
+      ALERTS_WEBHOOK_ALLOW_LIST: error-door
+      ALERTS_WEBHOOK_DENY_NON_GLOBAL: "false"
+    volumes:
+      - ${BUGSINK_DATA_DIR:-/srv/bugsink}:/data
+    deploy:
+      resources:
+        limits:
+          memory: 448m
+          pids: 256
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/accounts/login/', timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  error-door:
+    <<: *policy
+    build:
+      context: ./door
+    image: error-door:local
+    # Contract: ingress `internal` means no published port; only Bugsink and
+    # Prometheus on the docker networks reach it.
+    labels:
+      lifekit.contract: "v1"
+      lifekit.contract.port: "8100"
+      lifekit.contract.health: /health
+      lifekit.contract.ready: /ready
+      lifekit.contract.metrics: /metrics
+      lifekit.contract.ingress: internal
+    networks:
+      - default
+      - lifekit-shared
+    # The relay key directory is owned by uid 1000 (install-errors-relay.sh).
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    # The host, by a stable name, for the relay's ssh_config (HostName
+    # host.docker.internal): docker0's address, which sshd listens on.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      ERRORS_DOOR_PORT: "8100"
+      ERRORS_SPOOL: /spool
+      ERRORS_SSH_CONFIG: /run/lifekit/errors-relay/ssh_config
+      # The `canary` project's DSN, by name only; empty turns the daily canary off.
+      ERRORS_CANARY_DSN: ${ERRORS_CANARY_DSN:-}
+    volumes:
+      - ${BUGSINK_DATA_DIR:-/srv/bugsink}/door-spool:/spool
+      - ${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/errors-relay:/run/lifekit/errors-relay:ro
+    expose:
+      - "8100"
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+          pids: 64
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  default: {}
+  lifekit-shared:
+    external: true

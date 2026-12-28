@@ -112,10 +112,10 @@ def test_the_runbook_production_test_names_every_listed_project():
 # Intent: "Each project's compose file and file list come from LIS-304's
 # deployed-project list; learn-mcp's list includes skills/learning-record and
 # compose/mcp-gate, memory-mcp's the shared gate."
-DEPLOYED_ON_THEIR_OWN = ["wger", "learn-mcp", "memory-mcp", "reminder-bot"]
+DEPLOYED_ON_THEIR_OWN = ["wger", "learn-mcp", "memory-mcp", "reminder-bot", "bugsink"]
 
 
-def test_the_four_projects_each_have_a_deploy_entry():
+def test_every_project_deployed_on_its_own_has_a_deploy_entry():
     assert list(deployed_projects.deploys()) == DEPLOYED_ON_THEIR_OWN
 
 

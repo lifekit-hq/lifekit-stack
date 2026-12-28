@@ -142,6 +142,7 @@ zero opens while no open is unattributed: that census PR removes it.
 | `notify-relay` | exporter | 15 | 15 | 7 | `alert:target-down`, `alert:notify-relay-cannot-deliver`, `panel:lifekit-box#23` | trim | Send counters feed the cannot-deliver alert and the Telegram sends panel; the readiness gauge lost its only panel. |
 | `learn-mcp` | exporter | 16 | 16 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `memory-mcp` | exporter | 16 | 16 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
+| `error-door` | exporter | 0 | 0 | 0 | `alert:target-down`, `alert:error-door-silent` | trim | The last-note-sent time feeds the error-door-silent alert; its counters have no reader. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
 | `lifekit-dashboard` | exporter | 577 | 577 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. Its page-hit evidence lives in its own route logs, not here. |
 | `backstage` | exporter | 626 | 626 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `basket` | exporter | 584 | 584 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
@@ -207,6 +208,7 @@ item).
 | `docker_container_restarting` | `containers` | 44 | `alert:container-exited-abnormally`, `alert:container-stopped-or-vanished` |
 | `docker_container_running` | `containers` | 44 | `alert:container-exited-abnormally`, `alert:container-stopped-or-vanished`, `panel:lifekit-box#3` |
 | `docker_exporter_scrape_errors` | `containers` | 1 | `alert:docker-exporter-scrape-errors`, `panel:lifekit-box#6` |
+| `error_door_last_note_sent_timestamp_seconds` | `error-door` | 0 | `alert:error-door-silent` |
 | `finance_backup_last_verified_age_seconds` | `finance-sentry-api` | 1 | `alert:finance-backup-verify-stale` |
 | `finance_job_consecutive_failures` | `finance-sentry-api` | 80 | `alert:finance-job-consecutive-failures` |
 | `finance_retention_last_run_age_seconds` | `finance-sentry-api` | 1 | `alert:finance-retention-stale` |

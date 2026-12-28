@@ -82,6 +82,14 @@
       "project": "memory-mcp",
       "memory_group": "memory-mcp",
       "disk_group": "memory-mcp"
+    },
+    {
+      "project": "bugsink",
+      "memory_group": "bugsink",
+      "disk_group": "bugsink",
+      "srv_dirs": [
+        "bugsink"
+      ]
     }
   ],
   "deploy_common_files": [
@@ -137,6 +145,15 @@
         "compose/reminder-bot",
         "scripts/reminder-bot",
         ".github/workflows/deploy-reminder-bot.yml"
+      ]
+    },
+    "bugsink": {
+      "workflow": "deploy-bugsink.yml",
+      "compose_file": "compose/bugsink/docker-compose.yml",
+      "files": [
+        "compose/bugsink",
+        "scripts/errors-relay",
+        ".github/workflows/deploy-bugsink.yml"
       ]
     }
   }

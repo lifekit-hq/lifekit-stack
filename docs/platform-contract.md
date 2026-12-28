@@ -12,7 +12,7 @@ read-only). Its docstring is the label reference.
 - **This repo's `deploy.sh`** runs it twice on each of its own three compose
   projects, `compose` (the platform), `identity` and `edge`.
   `deploy-openclaw.sh` runs it the same way on `openclaw`, and
-  `deploy-project.sh <project>` on wger, learn-mcp, memory-mcp and
+  `deploy-project.sh <project>` on wger, learn-mcp, memory-mcp, bugsink and
   reminder-bot, each in its own workflow:
   - Before `up`, `--static` checks the `docker compose config` declaration. A
     service with a missing or inconsistent declaration stops the deploy before
@@ -137,6 +137,10 @@ that ships that piece. SKIP is never set per product.
 - **memory-mcp** (its own compose project) meets the contract with the same
   gate as learn-mcp (`compose/mcp-gate/gate.py`), so its log, probe and metrics
   behave as described above.
+- **bugsink** (its own compose project) holds two services. `error-door` is ours and declares
+  `v1` with ingress `internal` (no published port: only Bugsink and Prometheus reach it); its
+  `/metrics` is the last-note gauge the 26-hour alert reads. `bugsink` is an upstream image we
+  configure, so it opts out with `none`, as Logto does.
 - **openclaw-gateway** meets the contract through one host step and one file
   in this repo:
   1. **Plugins, once per host.** The `diagnostics-prometheus` and

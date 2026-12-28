@@ -2490,9 +2490,10 @@ for the evening journal's fleet lane.
   | --- | --- | --- |
   | none (Kit) | `kit-*` | `kit`; `kit-held-*` is `kit-held` (held items, own bucket) |
   | `dashboard` | `dash-*` | `dashboard` |
-  | `finance-sentry` | `fs-*` | `finance-sentry` |
+  | `finance-sentry` | `fs-*` | `finance-sentry` (no key since finance-sentry dropped problem reports; its errors go to the tracker, "Error tracker and its door") |
   | `openclaw` | `oc-*` | `openclaw` |
   | `devclaw` | `dc-*` | `devclaw` |
+  | `errors` (error-door's key, `scripts/errors-relay/install-errors-relay.sh`) | `err-*` | `errors` |
   | `expiry` (no key: the admin account's own `lifekit-expiry-inbox.timer` runs the relay, `docs/secrets-runbook.md` "Credential expiry") | `exp-*` | `credential-expiry` |
   | `deploy` (no key: the admin account's `lifekit-host-steps-inbox.timer` runs the relay, "Deploy ends needs host step") | `dep-*` | `deploy` |
   | `vault-audit` (no key: the admin account's `lifekit-vault-audit-inbox.service` runs the relay, "Weekly vault audit (host timer)") | `va-*` | `vault-audit` |
@@ -2633,79 +2634,6 @@ answer-a-decision path (the retired decision contract's `POST /decision`).
 - **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/dashboard-relay`.
   Kit's relay is untouched.
 
-#### finance-sentry sender (problem reports)
-
-finance-sentry's API saves a user's problem report and a Hangfire job forwards it as
-`note fs-report-<id>`; it keeps the report and retries on exit 75. It is a third authorized
-key on the same root-owned forced command.
-
-- **Key:** `/srv/lifekit-secrets/fs-relay/` (`id_ed25519`, pinned `known_hosts`,
-  `ssh_config`, the same shape as `kit-relay/`), mounted read-only into finance-sentry's
-  API container at `/run/lifekit/fs-relay` (the mount, `extra_hosts: host-gateway` and
-  `openssh-client` live in finance-sentry). The body is the report text; the relay does
-  not interpret it.
-- **Operator step** (once per host, after "Install or re-install"). Run as the admin
-  account (`ADMIN_USER`, README "VPS users"), the account whose `authorized_keys` takes
-  the key:
-
-```bash
-ADMIN_USER=<admin account>
-
-# 1. Key, pinned host key and client config. The key is a per-box credential, never
-#    committed (docs/secrets.md). It is generated as lifekit, then handed to the uid the
-#    API container runs as: `docker exec <finance-sentry api container> id -u`.
-API_UID=<uid the API container runs as>
-sudo install -d -o lifekit -g lifekit -m 0700 /srv/lifekit-secrets/fs-relay
-sudo -u lifekit ssh-keygen -t ed25519 -N '' -C fs-relay@finance-sentry-api \
-  -f /srv/lifekit-secrets/fs-relay/id_ed25519
-printf 'lifekit-vps %s\n' "$(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" \
-  | sudo -u lifekit tee /srv/lifekit-secrets/fs-relay/known_hosts >/dev/null
-sudo -u lifekit tee /srv/lifekit-secrets/fs-relay/ssh_config >/dev/null <<EOF
-Host relay
-  HostName host.docker.internal
-  HostKeyAlias lifekit-vps
-  User ${ADMIN_USER}
-  IdentityFile /run/lifekit/fs-relay/id_ed25519
-  IdentitiesOnly yes
-  UserKnownHostsFile /run/lifekit/fs-relay/known_hosts
-  StrictHostKeyChecking yes
-  BatchMode yes
-  ConnectTimeout 10
-  ServerAliveInterval 10
-  ServerAliveCountMax 2
-  RequestTTY no
-  ForwardAgent no
-  ClearAllForwardings yes
-EOF
-sudo chown -R "$API_UID:$API_UID" /srv/lifekit-secrets/fs-relay
-sudo chmod 0400 /srv/lifekit-secrets/fs-relay/id_ed25519
-sudo chmod 0444 /srv/lifekit-secrets/fs-relay/known_hosts /srv/lifekit-secrets/fs-relay/ssh_config
-sudo chmod 0500 /srv/lifekit-secrets/fs-relay
-
-# 2. Authorize it for the admin account (append, never replace).
-printf 'restrict,command="/usr/local/libexec/kit-relay finance-sentry",from="172.16.0.0/12" %s\n' \
-  "$(sudo cat /srv/lifekit-secrets/fs-relay/id_ed25519.pub)" >> ~/.ssh/authorized_keys
-```
-
-  The block is flush-left so the heredoc terminator in step 1 sits at column 0.
-
-- **Verify one note end to end**, from inside finance-sentry's API container. `A` is the
-  API container:
-
-  ```bash
-  A=<finance-sentry api container>
-  printf 'relay smoke test - ignore\n' \
-    | docker exec -i "$A" ssh -F /run/lifekit/fs-relay/ssh_config relay 'note fs-smoke-20261012'
-  docker exec "$A" ssh -F /run/lifekit/fs-relay/ssh_config relay 'receipts'   # lists fs-smoke-20261012
-  docker exec "$A" ssh -F /run/lifekit/fs-relay/ssh_config relay 'note kit-x' </dev/null   # refused, exit 64
-  journalctl -t kit-relay --since -5min   # the note, and the refusal
-  ```
-
-- **Failures:** `Permission denied (publickey)` (line missing, `from=` mismatch, key perms)
-  and `Host key verification failed` need the operator; exit 78 `unknown sender` means the
-  installed copy is older than the key's sender; exit 75 is retry later.
-- **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/fs-relay`.
-
 #### openclaw sender
 
 The gateway's intake door hands a development-class problem over as a note with an `oc-*`
@@ -2745,6 +2673,13 @@ memory-mcp sends the chat apps' notes as `cn-*` request ids with source `connect
 its own rate bucket and receipts view, over a key of its own
 (`scripts/mcp-relay/install-mcp-relay.sh`). Its setup and rollback are in "memory-mcp
 (the chat apps' connector)".
+
+#### errors sender
+
+error-door sends one `err-<project>-<issue>-<reason>` note per new or returning problem, with
+source `errors`, its own rate bucket (30 notes an hour; past it the relay answers 75 and the
+door keeps the note) and a key of its own (`scripts/errors-relay/install-errors-relay.sh`).
+Its setup and rollback are in "Error tracker and its door".
 
 #### Kit as the owner's line to firstmate (note, hold, receipts)
 
@@ -10370,6 +10305,135 @@ ends in "needs host step" and the step reaches the inbox.
 - **A difference the deploy reports** (a path dropped, Funnel off, something
   else public): apply the file. That restores exactly the declared set.
 
+## Error tracker and its door
+
+One error tracker for every kept project, and one door that turns each new or returning
+problem into one Infinitary Inbox note (plan LIS-295, part tracker-door). People notice
+nothing in the apps; the first mate gains a note per problem to triage.
+
+**Parts.** Compose project `bugsink` (`compose/bugsink/`, deployed by
+`scripts/deploy-project.sh bugsink` through `deploy-bugsink.yml`):
+
+| Service | What it is | Memory limit |
+| --- | --- | --- |
+| `bugsink` | Bugsink 2.7.3 (pinned, multi-arch image), a Sentry-compatible tracker: Sentry's own SDKs send to it. SQLite on `/srv/bugsink`, no registration, no phone-home. | 448 MiB |
+| `error-door` | The webhook receiver (`compose/bugsink/door/error_door.py`, standard library only): keeps, spools and sends the note, and reports the daily canary. | 64 MiB |
+
+Together 512 MiB, the `bugsink` group of `docs/resource-budget.md` (0.5 GiB, taken from the
+crew's share). Bugsink migrates its database on start, so `bugsink/bugsink` is in
+`.github/dependabot-hold.txt`: an update is a person's merge.
+
+**One Bugsink project per running service.** The project's name is the service's name in
+lowercase words and hyphens, because the note's request id carries it. Server-side
+SDKs send to `http://<key>@bugsink:8000/<id>` on `lifekit-shared`. A browser reporter sends
+to the same project through the edge only: entrypoint `errors-ingest`,
+`127.0.0.1:18898` (`compose/edge/traefik/errors.yml`), which passes `POST` and `OPTIONS` on
+`/api/<id>/envelope/` and `/api/<id>/store/` and nothing else, published on the tailnet by
+Tailscale Serve (step 5). No Funnel path carries it (`compose/edge/funnel.json` is unchanged).
+Bugsink's own pages and API answer on `127.0.0.1:18899` only. Each DSN is a credential kept
+as a secret of the service that sends with it (`docs/secrets.md`); its key is the only thing
+that authorizes an event.
+
+**The door.** Bugsink's custom webhook (Alerting settings of each project, reasons NEW and
+REGRESSED; its Test button sends TEST) posts to `http://error-door:8100/hook`. Bugsink's
+outbound policy (`ALERTS_WEBHOOK_OUTBOUND_MODE=allowlist_only`, allow list `error-door`)
+lets it reach that host and no other. The door:
+
+- keeps the project, the issue number, the exception class as the title, the culprit
+  (Bugsink's transaction name, `not recorded` when the SDK sets none), the reason, the event
+  counts, first and last seen and the link; it drops the issue's event value and Bugsink's
+  own title, which both carry the value, since a value can hold a token or an account number;
+- spools the note first, answers Bugsink `200` at once, and a sender thread hands it to
+  kit-relay's `errors` sender as `err-<project>-<issue>-<reason>` (reason `new`,
+  `regressed` or `test`; a TEST message carries the day, `err-<project>-<YYYYMMDD>-test`);
+- on exit 75 (rate limit of 30 an hour, Infinitary closed, Inbox off) keeps the note and
+  asks again every minute, and after a restart; on 64 or 65 (refused for good) it drops the
+  note and logs why; past 500 waiting notes the oldest goes, loudly (`docker logs`);
+- sends nothing twice: the Inbox records a request id once, so a repeated webhook, a resend
+  after a crash or a second NEW for the same issue is a replay (`"outcome":"replay"`).
+  Bugsink itself alerts once per new issue and once per regression, so a problem that keeps
+  happening makes one note until someone resolves it and it returns (REGRESSED).
+
+An UNMUTED alert is answered `ignored`. A resolved issue that returns is the REGRESSED note;
+marking an issue resolved is the fix task's last step.
+
+**Watching the door.** Plain code, no model. Once a day (06:00 UTC, `ERRORS_CANARY_HOUR`)
+the door reports a `DailyCanary` exception to the Bugsink project `canary` with one new
+fingerprint a day, which is a NEW issue, a webhook, and the note
+`err-canary-<n>-new` ("the daily check of the error door; nothing needs fixing"). That one
+note a day proves the whole path. The critical Grafana alert `error-door-silent` (group
+`error-tracker`) fires when `error_door_last_note_sent_timestamp_seconds`, which the door
+keeps from the relay's last accepted note, is older than 26 hours, or absent. Its
+description lists where to look. The spool is `error_door_notes_waiting`.
+
+**Operator steps** (once, after the merge; the deploy cannot do them: no sudo, and a key goes
+into the admin account's `authorized_keys`). Until 1 and 2 are done, `deploy-project.sh bugsink`
+warns and skips, and no deploy goes red.
+
+1. The relay with its new `errors` sender, then the door's relay key, the data directory and the
+   spool (root, re-runnable; `--check` is the deploy's readiness test):
+
+   ```bash
+   sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
+   sudo ADMIN_USER=<admin account> bash /srv/lifekit-stack/scripts/errors-relay/install-errors-relay.sh
+   ```
+
+   It creates `/srv/bugsink` (owner uid 14237, Bugsink's user) with `door-spool` inside (uid
+   1000, the door's), mints the key under `/srv/lifekit-secrets/errors-relay`, pins the host key and
+   appends `restrict,command="/usr/local/libexec/kit-relay errors",from="172.16.0.0/12" <key>` to the admin account's
+   `authorized_keys`.
+2. The two secrets, by a publish run (`docs/secrets-runbook.md` "Replacing a value", `--add`):
+   `BUGSINK_SECRET_KEY` (at least 50 random characters) and `BUGSINK_CREATE_SUPERUSER`
+   (`<email>:<password>`, the first and only account). Then run the
+   deploy: `gh workflow run deploy-bugsink.yml`. The render adds both to
+   `/srv/lifekit-secrets/env/bugsink.env`.
+3. One project per service, `canary` first. The script creates the Bugsink project and its
+   alert webhook (it finds them again on a re-run) and prints the DSN as its only output, so
+   pipe it into the secret store and never into a terminal log:
+
+   ```bash
+   bash /srv/lifekit-stack/scripts/errors/add-project.sh canary
+   ```
+
+   `canary`'s DSN is the secret `ERRORS_CANARY_DSN` (publish run, `--add`), after which the door
+   reports the daily canary from its next start (`docker compose -p bugsink ... up -d`, or the
+   next deploy). Every other service's DSN is a secret of that service's own project.
+4. Check it from the box: the canary's note arrives within a day, or force one now by
+   removing the marker and restarting the door:
+   `docker exec bugsink-error-door-1 rm -f /spool/canary-last; docker restart bugsink-error-door-1`
+   (at or after 06:00 UTC), then
+   `docker exec bugsink-error-door-1 python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8100/metrics').read().decode())"`
+   shows `error_door_last_note_sent_timestamp_seconds` move and the Inbox holds `err-canary-<n>-new`.
+5. Browsers on the tailnet (needed once a browser reporter exists, part browser-reporter): root,
+   once. The ingest paths are published on the tailnet port 18898, never as a Funnel path:
+
+   ```bash
+   sudo tailscale serve --bg --https=18898 http://127.0.0.1:18898
+   tailscale serve status   # 18898 -> :18898, tailnet only
+   ```
+
+6. Retire the finance-sentry sender's key, since finance-sentry dropped problem reports
+   (admin account; the sender's section is gone from this runbook):
+
+   ```bash
+   sed -i '/kit-relay finance-sentry/d' ~/.ssh/authorized_keys
+   sudo rm -r /srv/lifekit-secrets/fs-relay
+   ```
+
+**Failures.** The alert's description names them. An issue created but no note: Bugsink's
+Alerting settings page for the project shows the webhook's last failure and status
+(`error-door` down, or a hostname other than `error-door`); `docker logs bugsink-error-door-1`
+shows a note the relay refused. A note stuck in `door-spool/pending` with exit 75 waits for
+Infinitary; exit 78 (`unknown sender`) means the installed kit-relay is older than the
+`errors` sender. `Permission denied (publickey)` means step 1's line is missing.
+
+**Rollback.** `docker compose -p bugsink --env-file /srv/lifekit-secrets/env/bugsink.env -f
+/srv/lifekit-stack/compose/bugsink/docker-compose.yml down` stops both services and keeps
+`/srv/bugsink`; delete the `errors` line from the admin account's `authorized_keys` and
+`sudo rm -r /srv/lifekit-secrets/errors-relay` to remove the key; `sudo tailscale serve
+--https=18898 off` unpublishes the ingest paths. Nothing else depends on the project; a
+service whose DSN points at it keeps running, since the SDKs drop events they cannot send.
+
 ## Ledger persona from finance-sentry
 
 finance-sentry's `agent/ledger/` is the source of truth for the finance agent's
@@ -11394,7 +11458,7 @@ logs/inspect/stats`, `journalctl`, `systemctl status` — at no cost.
 
 **Production test for containers.** A container is production only if its
 compose project label is one of `compose openclaw identity edge reminder-bot finance-sentry
-dashboard backstage basket wger learn-mcp memory-mcp` (the projects in
+dashboard backstage basket wger learn-mcp memory-mcp bugsink` (the projects in
 `scripts/lib/deployed-projects.json`) **and** its `com.docker.compose.oneoff`
 label is `False`, which `docker compose up` sets on the service containers it
 creates:

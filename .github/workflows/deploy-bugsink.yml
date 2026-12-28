@@ -1,0 +1,28 @@
+name: Deploy bugsink
+run-name: Deploy bugsink ${{ github.event.workflow_run.head_sha || github.sha }}
+
+# Deploys bugsink, the error tracker and its door
+# on the VPS, apart from the platform: scripts/deploy-project.sh bugsink, through the
+# reusable deploy-project.yml. Its own workflow and concurrency group, so a
+# failure here is only this run (docs/runbook.md "Per-project deploys").
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy bugsink
+    # actions: write is for the reusable workflow's superseded-run cancel.
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/deploy-project.yml
+    with:
+      project: bugsink
+      workflow: deploy-bugsink.yml

@@ -108,3 +108,4 @@ compose/observability/grafana/provisioning/alerting/heartbeat.yml
 /.vscode
 /.zprofile
 /.zshrc
+compose/observability/prometheus/bugsink-targets.json

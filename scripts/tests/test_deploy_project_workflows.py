@@ -28,7 +28,7 @@ from test_runner_lanes import DEPLOY_LANE  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github/workflows"
 LISTED = json.loads((REPO / "scripts/lib/deployed-projects.json").read_text())
-PROJECTS = ["wger", "learn-mcp", "memory-mcp", "reminder-bot"]
+PROJECTS = ["wger", "learn-mcp", "memory-mcp", "bugsink", "reminder-bot"]
 REUSABLE = yaml.safe_load((WORKFLOWS / "deploy-project.yml").read_text())
 PLATFORM = yaml.safe_load((WORKFLOWS / "deploy.yml").read_text())
 
