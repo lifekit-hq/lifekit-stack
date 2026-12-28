@@ -70,7 +70,7 @@ A decision that comes up anywhere else (an A2A ask, a subagent result, a
 scheduled run) is recorded, then handed to main: `open` the entry, then
 `sessions_send` to `sessionKey: "agent:kit:main"` with `timeoutSeconds: 0` and a
 one-line message naming the entry `id`, so the main session asks it. The
-digest (below) puts every open decision in front of the owner in Telegram and its
+digest (below) puts each open decision in front of the owner in Telegram and its
 Decide button asks them one by one, so in the Telegram DM say in one line that it
 waits for the next Decide.
 
@@ -85,10 +85,11 @@ waits for the next Decide.
   firstmate has for the owner is firstmate's own card in the Infinitary app,
   never an entry here.
 - Any other result (`no_answer`, Skip, a timeout, a cancelled or replaced run): leave the entry open
-  and decide nothing. The next digest raises it again. OpenClaw's own text after a
+  and decide nothing. A later digest raises it again. OpenClaw's own text after a
   missing answer says to continue with your best judgment; that never applies to
   a decision here, so do not act on it, do not pick an option for the owner and do
-  not close the entry.
+  not close the entry. The digest lists it at most once a day, on three days; after
+  that it files the entry for firstmate's Monday card and stops listing it.
 - The owner answers in plain chat instead (e.g. `<id>: <choice>`, or
   `<n> <letter>` for entry `<n>` of the numbered list you last sent, taken as
   that entry's id and the option of that letter, or a reply to the digest): same
@@ -102,7 +103,13 @@ verb) from the ledger (`needs-you/open.json`) and the mail summary that the
 separate `needs-you-mail-reader` run wrote; it never reads mail itself, posts no
 working notes and cannot ask anything: a scheduled run has no `ask_user`. One line
 per open decision, oldest first, and one `Decide (N)` button with the callback
-value `ny:decide`. The morning brief carries the same button while a decision is
+value `ny:decide`. A decision is listed in at most one digest a day and on three
+days at most; a later digest the same day only counts it. The digest after its
+third day leaves it out and files it with `file_intake` for firstmate's Monday
+card, and the entry gets a `moved` date: it stays open, and the owner's answer
+there brings it back (`needs_you.py ask-again --id <id>`, which lists it in the
+next digest) or closes it. `card.py sent` writes the days it was listed
+(`asked`) and the move into the ledger. The morning brief carries the same button while a decision is
 open. It says nothing when nothing is open and nothing else needs the owner. The run opens only
 mail-reply, follow-up and appointment entries, through `needs_you.py`'s `reply` and
 `appointment`, and closes answered follow-ups with `answered`.
@@ -111,8 +118,9 @@ mail-reply, follow-up and appointment entries, through `needs_you.py`'s `reply` 
 
 The owner pressed Decide. This is a chat turn, so `ask_user` is available. Do exactly this, in order:
 
-1. Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py list` (by this absolute path; a relative or `~` path asks the owner). With no open entry,
-   reply with the one line `Nothing is waiting.` and stop.
+1. Run `python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py list` (by this absolute path; a relative or `~` path asks the owner). Leave out every entry
+   with a `moved` date: it waits on firstmate's Monday card. With no open entry left, reply with the one line
+   `Nothing is waiting.` and stop.
 2. Take the open entries oldest first and ask one at a time, finishing an entry before the next:
    - Put the context in the question itself, never in a message before the call: Telegram keeps the question above its buttons, and a text sent
      before the call is shown only as a status line that is deleted when the turn ends.

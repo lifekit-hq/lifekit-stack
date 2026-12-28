@@ -15,8 +15,8 @@ agent workspace). Every item has one stable key:
 Rules (LIS-496, part fresh-list): an item is shown in full once; again only when
 its fingerprint changed, its date is within FRESH_DAYS, or the owner asks (the
 brief's Earlier view lists everything). An item a run no longer sees leaves the
-record: it is done. The digest's open decisions are not recorded: every digest
-lists all of them and its Decide turn asks each one.
+record: it is done. The digest's open decisions are not in this record: the
+ledger itself keeps the days each one was listed (needs_you.py, `asked`).
 
 Why a script and not OpenClaw's job scratch: scratch_get and scratch_set work on
 a managed claude-cli turn (proved on 2026.12.14, docs/runbook.md "Show each item

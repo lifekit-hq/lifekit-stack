@@ -7,6 +7,11 @@ turn, which asks each decision with ask_user and records the answer. The mail-li
 memory and the urgent check's not-sent-before memory stay (LIS-496). The ledger
 below is the shape of Kit's real one of Dec 26 (seven open decisions, two of them
 mail replies).
+
+Intent, too: the owner's ask that the stack not need his eye (an audit found one
+decision carried in 12 digests from Dec 21 to 26): the digest lists each open
+decision in at most one digest a day and on three days at most, then files it for
+firstmate's Monday card and stops asking it.
 """
 
 from __future__ import annotations
@@ -153,12 +158,97 @@ def test_the_decide_value_fits_a_callback_and_no_option_button_is_drawn(ws):
     assert values == ["ny:decide"] and all(len(v.encode()) <= 62 for v in values)
 
 
-def test_a_decision_listed_before_is_listed_again_however_old(ws):
-    # The Decide turn asks every open decision, so none is parked or counted away.
-    write_ledger(ws, [{**LEDGER[2], "opened": "2026-12-01"}])
-    for _ in range(4):
-        sent_digest(ws)
-    assert "1. Renew the gym membership for 2027?" in lines(digest(ws))
+QUIET = {"date": "Sat 26 Dec", "mail": [], "checks": []}
+GYM = LEDGER[2]
+
+
+def ledger_entry(ws, eid):
+    rows = json.loads((ws / "needs-you/open.json").read_text())
+    return next(r for r in rows if r["id"] == eid)
+
+
+def test_a_decision_listed_today_is_counted_not_listed_until_tomorrow(ws):
+    write_ledger(ws, [GYM])
+    sent_digest(ws, facts=QUIET, hour=9)
+    later = digest(ws, facts=QUIET, hour=17)
+    assert lines(later) == ["Sat 26 Dec · Needs you (1)", "1 asked earlier today"]
+    assert rows(later) == [[("Decide (1)", "ny:decide")]]
+    tomorrow = digest(ws, facts={**QUIET, "date": "Sun 27 Dec"}, today="2026-12-27")
+    assert lines(tomorrow) == [
+        "Sun 27 Dec · Needs you (1)",
+        "1. Renew the gym membership for 2027?",
+    ]
+
+
+def test_only_a_decision_whose_line_was_sent_counts_as_asked(ws):
+    # Seven open, six lines: the seventh was only counted, so the next digest that
+    # day lists it.
+    sent_digest(ws, facts=QUIET, hour=9)
+    assert lines(digest(ws, facts=QUIET)) == [
+        "Sat 26 Dec · Needs you (7)",
+        "1. Order the new running shoes?",
+        "+ 6 asked earlier today",
+    ]
+
+
+def test_a_digest_that_was_never_sent_asks_nothing(ws):
+    write_ledger(ws, [GYM])
+    digest(ws, facts=QUIET, hour=9)
+    assert "1. Renew the gym membership for 2027?" in lines(digest(ws, facts=QUIET))
+    assert "asked" not in ledger_entry(ws, GYM["id"])
+
+
+def three_days_asked(ws, entry):
+    write_ledger(ws, [entry])
+    for day in ("2026-12-24", "2026-12-25", "2026-12-26"):
+        sent_digest(ws, facts=QUIET, today=day)
+
+
+def test_a_decision_listed_on_three_days_goes_to_the_monday_card(ws):
+    three_days_asked(ws, GYM)
+    out = digest(ws, facts={**QUIET, "date": "Sun 27 Dec"}, today="2026-12-27")
+    assert lines(out) == ["Sun 27 Dec · Nothing needs you today."]
+    assert "presentation" not in out
+    [filed] = out["file"]
+    assert filed["project"] == "fleet"
+    assert filed["title"] == (
+        "Kit decision for the Monday card: Renew the gym membership for 2027?"
+    )
+    assert filed["fingerprint"] == "kit-needs-you-monday-renew-gym-membership"
+    assert "Options: Renew (Recommended) / Let it lapse" in filed["body"]
+    assert "3 days (2026-12-24, 2026-12-25, 2026-12-26)" in filed["body"]
+    assert "ask-again --id renew-gym-membership" in filed["body"]
+    assert filed["envelope"]["owner"] == "firstmate"
+
+
+def test_a_sent_move_marks_the_entry_moved_and_no_later_digest_lists_or_files_it(ws):
+    three_days_asked(ws, GYM)
+    sent_digest(ws, facts=QUIET, today="2026-12-27")
+    entry = ledger_entry(ws, GYM["id"])
+    assert entry["moved"] == "2026-12-27"
+    assert entry["asked"] == ["2026-12-24", "2026-12-25", "2026-12-26"]
+    later = digest(ws, facts={**QUIET, "date": "Mon 28 Dec"}, today="2026-12-28")
+    assert lines(later) == ["Mon 28 Dec · Nothing needs you today."]
+    assert "file" not in later
+
+
+def test_a_moved_decision_leaves_the_brief_button_and_the_morning_digest_alone(ws):
+    three_days_asked(ws, GYM)
+    sent_digest(ws, facts=QUIET, today="2026-12-27")
+    res = card(ws, "brief", "--today", "2026-12-28", "--json", '{"mail": []}')
+    brief = json.loads(res.stdout)
+    assert brief["decisions"] == 0 and "presentation" not in brief
+    morning = digest(ws, facts=QUIET, today="2026-12-28", hour=9)
+    assert morning == {"send": False}
+
+
+def test_a_moved_reply_is_filed_by_sender_and_subject_only(ws):
+    three_days_asked(ws, LEDGER[0])
+    [filed] = digest(ws, facts=QUIET, today="2026-12-27")["file"]
+    words = json.dumps(filed)
+    assert "Reply to Anna Kovac: Lease signing" in filed["body"]
+    assert "anna.kovac@example.com" not in words and "Friday 10:00" not in words
+    assert filed["envelope"]["class"] == "life"
 
 
 def test_a_reply_line_names_sender_and_subject_only(ws):

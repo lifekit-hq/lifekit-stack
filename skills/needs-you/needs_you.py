@@ -14,11 +14,19 @@
     needs_you.py answered [--json OBJECT]
                         {"thread_ids": [...]}: closes the open follow-ups
                         whose thread has an answer
+    needs_you.py ask-again --id ID
+                        puts a decision moved to firstmate's Monday card back
+                        in the next digest
     needs_you.py list   the open decisions, as JSON
 
 The ledger is two files in NEEDS_YOU_DIR (default: `needs-you/` in the agent
 workspace this skill is installed into): `open.json`, a JSON array of the open
 decisions, and `closed.jsonl`, one JSON line per closed decision.
+
+An open entry may carry `asked`, the days (YYYY-MM-DD) a sent digest listed
+it, and `moved`, the day the digest filed it for firstmate's Monday card and
+stopped listing it. Only `record_digest` (called by kit-cards' `card.py sent`)
+and `ask-again` write them; `close` keeps both on the closed line.
 
 Every write holds an exclusive flock on `.lock` in that directory, so two
 writers (a main session and a scheduled run) queue instead of overwriting each
@@ -419,6 +427,61 @@ def cmd_close(args: argparse.Namespace) -> dict:
     }
 
 
+def asked_days(entry: dict) -> list[str]:
+    """The days a sent digest listed this entry, oldest first; anything that is
+    not a YYYY-MM-DD date is ignored."""
+    raw = entry.get("asked")
+    if not isinstance(raw, list):
+        return []
+    return sorted({str(d) for d in raw if DATE_RE.match(str(d))})
+
+
+def record_digest(
+    day: str,
+    asked: list[str],
+    moved: list[str],
+    directory: Path | None = None,
+) -> dict:
+    """Record a sent digest: `asked` ids were listed on `day`, `moved` ids were
+    filed for firstmate's Monday card that day. An id that is no longer open
+    (answered between the build and the send) is skipped."""
+    if not DATE_RE.match(day):
+        raise LedgerError("the digest's day must be YYYY-MM-DD")
+    d = directory or ledger_dir()
+    asked_ids, moved_ids = set(asked), set(moved)
+    with Locked(d):
+        entries = read_open(d / "open.json")
+        changed = []
+        for entry in entries:
+            eid = entry.get("id")
+            if eid in asked_ids:
+                days = sorted({*asked_days(entry), day})
+                if entry.get("asked") != days:
+                    entry["asked"] = days
+                    changed.append(eid)
+            if eid in moved_ids and not entry.get("moved"):
+                entry["moved"] = day
+                changed.append(eid)
+        if changed:
+            write_open(d / "open.json", entries)
+    return {"ok": True, "op": "digest", "changed": sorted(set(changed))}
+
+
+def cmd_ask_again(args: argparse.Namespace) -> dict:
+    """Clear an entry's asked days and its move, so the next digest lists it as
+    if it were new, and the digest's own limit moves it again later."""
+    d = ledger_dir()
+    with Locked(d):
+        entries = read_open(d / "open.json")
+        entry = next((e for e in entries if e.get("id") == args.id), None)
+        if entry is None:
+            raise LedgerError(f"id '{args.id}' is not open; nothing was written")
+        entry.pop("asked", None)
+        entry.pop("moved", None)
+        write_open(d / "open.json", entries)
+    return {"ok": True, "op": "ask-again", "id": args.id, "ledger": str(d)}
+
+
 def cmd_list(_: argparse.Namespace) -> dict:
     d = ledger_dir()
     with Locked(d):
@@ -449,6 +512,10 @@ def main(argv: list[str] | None = None) -> int:
         "answered", help="close the follow-ups whose thread has an answer"
     )
     r.add_argument("--json", help="the object; stdin when absent")
+    a = sub.add_parser(
+        "ask-again", help="list a moved decision in the next digest once more"
+    )
+    a.add_argument("--id", required=True)
     sub.add_parser("list", help="print the open decisions as JSON")
     args = p.parse_args(argv)
     try:
@@ -459,6 +526,7 @@ def main(argv: list[str] | None = None) -> int:
             "reply": cmd_reply,
             "appointment": cmd_appointment,
             "answered": cmd_answered,
+            "ask-again": cmd_ask_again,
         }[args.cmd](args)
     except LedgerError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))

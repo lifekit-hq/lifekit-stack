@@ -635,6 +635,28 @@ def test_answered_rerun_after_a_crash_adds_no_second_closed_line(tmp_path):
     assert json.loads((d / "open.json").read_text()) == []
 
 
+# Intent: a decision the digest moved to firstmate's Monday card can be put back,
+# so the owner's answer there reaches Kit's Decide turn (a mail Send or a calendar
+# Add goes no other way).
+def test_ask_again_clears_the_asked_days_and_the_move_of_an_open_entry(tmp_path):
+    run(tmp_path, *open_args("renew-gym"))
+    d = tmp_path / "needs-you"
+    rows = json.loads((d / "open.json").read_text())
+    rows[0].update(asked=["2026-12-24", "2026-12-25", "2026-12-26"], moved="2026-12-27")
+    (d / "open.json").write_text(json.dumps(rows))
+    _, r = run(tmp_path, "ask-again", "--id", "renew-gym")
+    assert r["ok"] and r["op"] == "ask-again" and r["id"] == "renew-gym"
+    [entry] = json.loads((d / "open.json").read_text())
+    assert "asked" not in entry and "moved" not in entry
+    assert entry["ask"] == "Decide renew-gym?"
+
+
+def test_ask_again_refuses_an_id_that_is_not_open(tmp_path):
+    run(tmp_path, *open_args("renew-gym"))
+    rc, r = run(tmp_path, "ask-again", "--id", "renew-car", check=False)
+    assert rc == 1 and r["ok"] is False and "not open" in r["error"]
+
+
 def test_a_refusal_exits_one_unless_asked_to_exit_zero(tmp_path):
     # The Lobster digest workflow proposes every mail of a run and must not stop
     # at one refusal, such as a no-reply sender or a mail proposed before.

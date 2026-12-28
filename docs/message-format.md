@@ -292,7 +292,10 @@ list the owner reads at a glance, not a card Kit redraws: at most 10 lines, a da
 line per open decision (a mail reply names the sender and subject only), at most six, then `+ k more`, the
 digest's own FYI, check, watch and mail lines, and one inline button `Decide (N)` with the callback value
 `ny:decide` (62 bytes at most, like every callback). `skills/kit-cards/card.py digest` builds it from the
-ledger, so no model copies a decision's words. With no decision open the 17:00 digest still says so; the
+ledger, so no model copies a decision's words. A decision is listed in at most one digest a day: a later digest
+that day counts it in one `asked earlier today` line and in the button. After it was listed on three days the
+digest leaves it out and files it for firstmate's Monday card (`docs/runbook.md`, "Asking a decision once, then
+daily, then on the Monday card"). With no decision open the 17:00 digest still says so; the
 09:00 run sends nothing after a brief unless a decision opened after the brief counted its Decide button.
 
 The tap is an ordinary Kit chat turn (`callback_data: ny:decide`), so it can use OpenClaw's own question

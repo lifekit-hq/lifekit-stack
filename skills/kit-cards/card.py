@@ -19,11 +19,14 @@
                                            off the message
   card.py digest --json '<facts>' [--hour H]
                                            the needs-you digest message from the ledger
-                                           (digest.py): one line per open decision and
-                                           one Decide button
+                                           (digest.py): one line per open decision due
+                                           an ask today and one Decide button, plus a
+                                           file list of the file_intake filings that
+                                           move a decision to the Monday card
   card.py sent <chat_id> <message_id> --card digest
                                            saves the sent digest's message id and the
-                                           mail lines it showed
+                                           mail lines it showed, and records in the
+                                           ledger the decisions it listed and moved
   card.py urgent --json '{"lines":[...]}' [--record]
                                            the urgent check's lines not sent before
                                            (digest.py urgent_lines); --record, once
@@ -80,6 +83,16 @@ def fresh():
     (the skills are installed side by side, not as a package)."""
     spec = importlib.util.spec_from_file_location(
         "kit_fresh", HERE.parent / "needs-you" / "fresh.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def needs_you():
+    """needs-you/needs_you.py, the ledger's one writer, loaded by path like fresh()."""
+    spec = importlib.util.spec_from_file_location(
+        "kit_needs_you", HERE.parent / "needs-you" / "needs_you.py"
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -321,7 +334,7 @@ def cmd_brief(args) -> int:
     # find an item's id (a mail's Gmail id is on no Do line).
     write_json(state_dir() / "brief-do.json", {"date": today, "items": shown_do})
     d = dt.date.fromisoformat(today)
-    open_ids = [r["id"] for r in digest.ledger(CORE)]
+    open_ids = [r["id"] for r in digest.askable(CORE)]
     # Written with the facts, before the send: the 09:00 digest reads which decisions
     # this brief's Decide button counted.
     write_json(brief_ny_path(), {"date": today, "ny_ids": open_ids})
@@ -392,16 +405,24 @@ def cmd_digest(args) -> int:
         hour < 12
         and brief
         and brief.get("date") == today
-        and all(r["id"] in counted for r in digest.ledger(CORE))
+        and all(r["id"] in counted for r in digest.askable(CORE))
     ):
         print(json.dumps({"send": False}))
         return 0
-    card = digest.message(CORE, facts)
+    card, asks = digest.message(CORE, facts, today)
     write_json(
         digest.ny_path(CORE),
-        {"date": today, "chat_id": None, "message_id": None, "fresh_mail": mail},
+        {
+            "date": today,
+            "chat_id": None,
+            "message_id": None,
+            "fresh_mail": mail,
+            "asked": asks["asked"],
+            "moved": asks["moved"],
+        },
     )
-    print(json.dumps({"send": True, **card}, ensure_ascii=False))
+    files = {"file": asks["file"]} if asks["file"] else {}
+    print(json.dumps({"send": True, **card, **files}, ensure_ascii=False))
     return 0
 
 
