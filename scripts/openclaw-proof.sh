@@ -16,9 +16,9 @@
 #       failure alert. Prints the run's status and the text it would have
 #       delivered, then removes the copy. Exit 0 when the run ended ok. The copy
 #       does the row's work: what the row records as sent or shown stays recorded.
-#   openclaw-proof.sh turn [--agent <id>] [--model <model>] [--timeout <s>] <message>
-#       One turn in a new proof session (proof-<agent>-<time>). Prints the reply,
-#       the tools it called and its tokens.
+#   openclaw-proof.sh turn [--agent <id>] [--timeout <s>] <message>
+#       One turn in a new proof session (proof-<agent>-<time>), on the agent's own
+#       model. Prints the reply, the tools it called and its tokens.
 #       A stand-in button tap is a turn whose message is the tap's text, such as
 #       "callback_data: brief:...". The exit code is the CLI's.
 #
@@ -213,14 +213,13 @@ json.dump(hits[0], sys.stdout)' "$want")" || die "no automation with the id or n
 }
 
 cmd_turn() {
-  local agent=kit model="" timeout=300 message="" session out rc=0
+  local agent=kit timeout=300 message="" session out rc=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --agent | --model | --timeout)
+      --agent | --timeout)
         [ $# -ge 2 ] || usage
         case "$1" in
           --agent) agent="$2" ;;
-          --model) model="$2" ;;
           --timeout) timeout="$2" ;;
         esac
         shift 2
@@ -244,7 +243,6 @@ cmd_turn() {
   echo "proof turn: agent $agent, session $session (the gateway delivers nothing from it)"
   [[ "$timeout" =~ ^[0-9]+$ ]] || die "not a number of seconds: $timeout"
   local -a args=(agent --agent "$agent" --session-id "$session" --timeout "$timeout" --json)
-  [ -z "$model" ] || args+=(--model "$model")
   # The gateway holds back a proof session's exec approval prompt, so a command
   # that needs one waits for an answer nobody is asked for, past the CLI's own
   # --timeout. `timeout` inside the container ends the CLI, and the gateway then
