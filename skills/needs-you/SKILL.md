@@ -107,9 +107,11 @@ value `ny:decide`. A decision is listed in at most one digest a day and on three
 days at most; a later digest the same day only counts it. The digest after its
 third day leaves it out and files it with `file_intake` for firstmate's Monday
 card, and the entry gets a `moved` date: it stays open, and the owner's answer
-there brings it back (`needs_you.py ask-again --id <id>`, which lists it in the
-next digest) or closes it. `card.py sent` writes the days it was listed
-(`asked`) and the move into the ledger. The morning brief carries the same button while a decision is
+there brings it back
+(`python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py ask-again --id <id>`,
+which lists it in the next digest) or closes it. Once the digest is sent,
+kit-cards' `card.py` writes the days it was listed (`asked`) and the move into
+the ledger. The morning brief carries the same button while a decision is
 open. It says nothing when nothing is open and nothing else needs the owner. The run opens only
 mail-reply, follow-up and appointment entries, through `needs_you.py`'s `reply` and
 `appointment`, and closes answered follow-ups with `answered`.
