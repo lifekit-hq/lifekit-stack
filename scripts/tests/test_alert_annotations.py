@@ -493,6 +493,14 @@ def resolved(alert: dict) -> dict:
     return {**alert, "endsAt": alert["startsAt"]}
 
 
+def firing(alert: dict) -> dict:
+    """Grafana reads an alert with no end as firing. A preview ends its alerts
+    two minutes after the evaluation, and previewing every rule can take longer
+    than that (about 4 s a rule where a datasource name takes that long to fail
+    to resolve), so a preview's own end may have passed by the time it renders."""
+    return {key: value for key, value in alert.items() if key != "endsAt"}
+
+
 def sendable(message: str) -> str:
     """The text Telegram shows for a message that fits in one message."""
     units = len(message.encode("utf-16-le")) // 2
@@ -519,7 +527,7 @@ def test_an_unanswering_datasource_pages_its_rules_and_error_within_telegrams_li
     paged = {a["labels"]["datasource_uid"] for alerts in groups for a in alerts}
     assert paged == {"prometheus", "loki"}
     for alerts in groups:
-        text = sendable(telegram_message(base, alerts))
+        text = sendable(telegram_message(base, [firing(a) for a in alerts]))
         sendable(telegram_message(base, [resolved(a) for a in alerts]))
         missing = [
             a["labels"]["rulename"]

@@ -34,6 +34,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -164,6 +165,16 @@ class Env:
             p = self.stub / name
             p.write_text(body.replace("__DIR__", str(self.stub_state)))
             p.chmod(0o755)
+        # The fetch runs the python3 on PATH. On the host that is the system one,
+        # which has feedparser through the feed2exec package; a test run's PATH
+        # may lead to one without it, such as a venv's python run without
+        # activating the venv. This puts first the python3 running the tests,
+        # which has it from requirements.txt.
+        self.python = tmp / "python"
+        self.python.mkdir()
+        python3 = self.python / "python3"
+        python3.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        python3.chmod(0o755)
 
     def lens(self, name: str, text: str = LENS) -> None:
         """A lens page; each `url = https://x.test/<f>` becomes a local empty feed."""
@@ -189,6 +200,7 @@ class Env:
             "SCOUT_DATE": date,
             "DOCKER": str(self.stub / "docker"),
             "SCOUT_SEED_RETRY_WAITS": "0 0",  # the two retries, without the waits
+            "PATH": f"{self.python}{os.pathsep}{os.environ['PATH']}",
             **extra,
         }
         docker_fail = self.stub_state / "docker-fail"
