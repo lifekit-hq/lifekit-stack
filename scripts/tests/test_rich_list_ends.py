@@ -3,9 +3,9 @@ messages"): the intake-door plugin's message_sending hook puts a blank line
 before a line written flush left right after a list item, on every message a
 Telegram account with rich messages on sends.
 
-Intent: the owner's word on the 28 Dec morning brief and Monday AI brief, "In tg
-it looks ugly": the Next 7 days heading and the Day plan section's tags reached
-the chat inside the last Do item, as text. OpenClaw reads such a line as more of
+Intent: the owner's report that the 28 Dec morning brief and AI brief looked
+broken in Telegram: the Next 7 days heading and the Day plan section's tags
+reached the chat inside the last Do item, as text. OpenClaw reads such a line as more of
 the item (CommonMark's lazy continuation line). The brief is the shape of
 fixtures/kit-morning-brief-2026-12-28.json, replayed through the plugin as the
 gateway calls it.
