@@ -39,7 +39,8 @@ contactPoints:
           # alertname, so the resolved subject is the instance that recovered:
           # the `name` label for the container rules, `exported_job` for the
           # finance-sentry job-failure rule (one alert per Hangfire job), `repo`
-          # for the weekly-release rule (one alert per repo), `job`
+          # for the weekly-release rule (one alert per repo), `unit` for
+          # host-timer-failed (one alert per host timer), `job`
           # for target-down (the one rule that fires per scrape target), and
           # the rule title for every other rule — on those `job` is the incidental scrape job of
           # whichever exporter produced the series, so it names the wrong thing
@@ -107,7 +108,7 @@ contactPoints:
             {{ end -}}
             {{ if le (len .Alerts) 40 -}}
             {{ range .Alerts.Resolved -}}
-            🟢 <b>grafana</b> · <b>{{ if .Labels.name }}{{ .Labels.name | html }}{{ else if .Labels.exported_job }}{{ .Labels.exported_job | html }}{{ else if .Labels.repo }}{{ .Labels.repo | html }}{{ else if and (eq .Labels.alertname "scrape target is down") .Labels.job }}{{ .Labels.job | html }}{{ else }}{{ .Labels.alertname | html }}{{ end }}</b> — resolved
+            🟢 <b>grafana</b> · <b>{{ if .Labels.name }}{{ .Labels.name | html }}{{ else if .Labels.exported_job }}{{ .Labels.exported_job | html }}{{ else if .Labels.repo }}{{ .Labels.repo | html }}{{ else if .Labels.unit }}{{ .Labels.unit | html }}{{ else if and (eq .Labels.alertname "scrape target is down") .Labels.job }}{{ .Labels.job | html }}{{ else }}{{ .Labels.alertname | html }}{{ end }}</b> — resolved
             {{ end -}}
             {{ else if .Alerts.Resolved -}}
             🟢 <b>grafana</b> · <b>{{ index .CommonLabels "alertname" | html }}</b> — {{ len .Alerts.Resolved }} resolved

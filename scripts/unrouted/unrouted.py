@@ -51,10 +51,10 @@ MAX_BACKFILL_DAYS days, moves `last_day` over the rest and records the cut days
 in `gaps`, which the state file keeps (docs/runbook.md "A missed day"). The
 first run, with no `last_day`, checks yesterday only.
 
-The state dir holds `unrouted.json` (schema lifekit-unrouted.v1: the last run's
-time, day, `last_day`, model, the unrouted items of the last WINDOW_DAYS days,
-the cut gaps of those days and the run's errors) and `filed.json` (fingerprint
--> the door's receipt, so an item is filed once).
+The state dir holds `unrouted.json` (schema lifekit-unrouted.v1: `ran_at`, the
+last run's time; `ok_at`, the last run's that exited 0, which a failed run keeps;
+day, `last_day`, model, the unrouted items and cut gaps of the last WINDOW_DAYS
+days, the run's errors) and `filed.json` (fingerprint -> the door's receipt).
 
 Usage:
   unrouted.py [--day YYYY-MM-DD] [--state DIR] [--model M]
@@ -64,8 +64,8 @@ Usage:
 --chats reads a JSONL file of chats.mjs lines instead of the gateway (the
 replay test). --no-file lists and writes nothing to the door or the state dir
 and prints the run's items as JSON (a dry run). --check is the dead-man: it
-prints the last run's age and exits 1 when no run is recorded or the last one
-is older than --hours (26), naming the first day not yet processed.
+prints `ok_at`'s age and exits 1 when no run exited 0 or `ok_at` is older than
+--hours (26), naming the first day not yet processed.
 
 Environment: UNROUTED_MODEL_CMD (argv that takes the prompt on stdin and prints
 the model's answer; default `claude -p ...` with UNROUTED_CLAUDE, default
@@ -864,7 +864,7 @@ def run(args: argparse.Namespace) -> int:
         )
     if not days:
         if not args.no_file:
-            write_json(state / "unrouted.json", {**prev, "ran_at": now})
+            write_json(state / "unrouted.json", {**prev, "ran_at": now, "ok_at": now})
         print(f"unrouted: nothing to check after {marker}")
         return 0
     # `last_day` moves over a day only when the day right after it was
@@ -915,6 +915,8 @@ def run(args: argparse.Namespace) -> int:
         prev = {
             "schema": SCHEMA,
             "ran_at": now,
+            # The last day's write is the run's last: a clean run records its time.
+            "ok_at": now if day == days[-1] and not errors else prev.get("ok_at"),
             "day": day,
             "last_day": last,
             "model": args.model,
@@ -968,26 +970,24 @@ def check(args: argparse.Namespace) -> int:
         doc = read_json(Path(args.state) / "unrouted.json", None)
     except (OSError, ValueError):
         doc = None
-    ran = doc.get("ran_at") if isinstance(doc, dict) else None
-    if not isinstance(ran, int) or isinstance(ran, bool):
-        print(json.dumps({"ran_at": None, "stale": True, "reason": "no run recorded"}))
-        return 1
-    age = (now - ran) / 3600
-    stale = age > args.hours
-    print(
-        json.dumps(
-            {
-                "ran_at": ran,
-                "day": doc.get("day"),
-                "last_day": doc.get("last_day"),
-                "missed_day": next_day(doc.get("last_day")) if stale else None,
-                "age_hours": round(age, 1),
-                "stale": stale,
-                "unrouted": len(doc.get("items") or []),
-                "errors": len(doc.get("errors") or []),
-            }
-        )
-    )
+    doc = doc if isinstance(doc, dict) else {}
+    ok = doc["ok_at"] if type(doc.get("ok_at")) is int else None  # a bool is an int
+    age = None if ok is None else (now - ok) / 3600
+    stale = age is None or age > args.hours
+    out = {
+        "ran_at": doc.get("ran_at"),
+        "ok_at": ok,
+        "day": doc.get("day"),
+        "last_day": doc.get("last_day"),
+        "missed_day": next_day(doc.get("last_day")) if stale else None,
+        "age_hours": None if age is None else round(age, 1),
+        "stale": stale,
+        "unrouted": len(doc.get("items") or []),
+        "errors": len(doc.get("errors") or []),
+    }
+    if ok is None:
+        out["reason"] = "no run that exited 0 is recorded"
+    print(json.dumps(out))
     return 1 if stale else 0
 
 

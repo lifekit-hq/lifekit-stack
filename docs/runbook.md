@@ -4175,25 +4175,30 @@ and never messages the owner.
   one event, which names the thread to read. A later rerun that finds more unrouted work
   in a turn already filed files nothing more and leaves that event unchanged; the extra quote
   text appears only in `unrouted.json`.
-- **State.** `/var/lib/lifekit-fleet/unrouted/unrouted.json` keeps the last run's time, the
+- **State.** `/var/lib/lifekit-fleet/unrouted/unrouted.json` keeps the last run's time
+  (`ran_at`), the time of the last run that exited 0 (`ok_at`, which a failed run leaves), the
   unrouted items of the last 7 days, the cut gaps (below) and `last_day`, the last day
   processed: the one durable marker of the backfill, with `filed.json` (fingerprint ->
   door receipt) the only other state the job keeps. A run that cannot read the chats records
   nothing; the dead-man check below then names the first missed day, the day after `last_day`.
 - **Dead-man by hand.** `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --check`
-  prints the last run's age and exits 1 when there is none or it is older than 26 hours;
-  `missed_day` names the first day not yet processed.
+  prints the age of the last run that exited 0 and exits 1 when there is none or it is older
+  than 26 hours; `missed_day` names the first day not yet processed.
 - **Dead-man alert.** The `unrouted` section of the host gauges ("Host textfile gauges")
-  writes the state file's `ran_at` as `lifekit_unrouted_last_run_timestamp_seconds` every
+  writes the state file's `ok_at` as `lifekit_unrouted_last_run_timestamp_seconds` every
   5 minutes; before a first run it writes the state directory's mtime as
   `lifekit_unrouted_installed_timestamp_seconds` instead, and with no state directory (the
   check not installed) nothing. `unrouted-check-stale` (critical, `rules.yml` group
-  `owner-captures`) pages once that time is 26 hours old. Run the by-hand dead-man above for
+  `owner-captures`) pages once that time is 26 hours old, so a run that fails (exit 1, such
+  as an extraction the model could not answer) counts as a run that did not happen. The failed
+  run also fails `lifekit-unrouted.service`, which pages as `host-timer-failed` ("Host unit
+  gauge") 2 hours after it. Run the by-hand dead-man above for
   the first missed day, then `systemctl status lifekit-unrouted.timer
   lifekit-unrouted.service` and `journalctl -u lifekit-unrouted.service -n 50` for the
   cause; once it is fixed, the next run reads the missed days on its own ("A missed day").
-  A state file the gauge cannot read fails its section and keeps the previous file, whose
-  `ran_at` keeps ageing, so the alert still fires.
+  A state file the gauge cannot read, or one with no `ok_at` (a first run that failed, or a
+  file written before `ok_at` existed), fails its section and keeps the previous file, whose
+  time keeps ageing, so the alert still fires.
 - **A missed day.** Each run checks every day from the one after `last_day` up to yesterday
   (the first run, with no `last_day`, checks yesterday only), oldest first, so a day the
   timer missed (the gateway down at run time, the host off) is read by the next run that
@@ -6551,12 +6556,12 @@ series are the ones the alerts and the dashboard already read:
 | `host-group` | `host_group.prom` | `host_group_memory_bytes{group}`, `host_vmstat_pswpin_pages_total` | "Host group memory gauge" |
 | `leftovers` | `host_leftover.prom` | `host_leftover_processes{place}` (file only), and `host_leftover_memory_bytes{place,kind}` while a place holds a process over a day old | "Leftover host processes" |
 | `tmp` | `tmp_usage.prom` | `tmp_filesystem_size_bytes`, `tmp_filesystem_avail_bytes` | "/tmp usage alert" |
-| `unit` | `host_unit.prom` | `host_unit_active{unit}`, `host_unit_failed{unit}` | "Host unit gauge" |
+| `unit` | `host_unit.prom` | `host_unit_active{unit,kind}`, `host_unit_failed{unit,kind}` | "Host unit gauge" |
 | `installed` | `lifekit_installed.prom` | `lifekit_component_behind{component}`, `lifekit_component_behind_since_seconds{component}` | "Installed components behind main" |
 | `quota` | `claude_quota.prom` | `claude_quota_*` from `quota-axi --json`, hourly (skipped while the file is under 55 minutes old) | the `claude-quota-*` rules in `rules.yml` |
 | `quota-share` | `claude_quota_share.prom` | `claude_quota_share_*`, hourly (skipped while the file is under 55 minutes old) | `scripts/quota-share/README.md`, "Claude Code OpenTelemetry" |
 | `release` | `weekly_release.prom` | `weekly_release_blocked{repo,pr_url,run_url}` | "Weekly release gauge" |
-| `unrouted` | `lifekit_unrouted.prom` | `lifekit_unrouted_last_run_timestamp_seconds`, or `lifekit_unrouted_installed_timestamp_seconds` before a first run | "Daily unrouted check" |
+| `unrouted` | `lifekit_unrouted.prom` | `lifekit_unrouted_last_run_timestamp_seconds` (the last run that exited 0), or `lifekit_unrouted_installed_timestamp_seconds` before a first run | "Daily unrouted check" |
 | `intake-spool` | `lifekit_intake_spool.prom` | `lifekit_intake_spool_oldest_timestamp_seconds`, while a hand-off waits | "Intake door" |
 | `openclaw-audit` | `lifekit_openclaw_audit.prom` | `lifekit_openclaw_audit_critical_count` and `lifekit_openclaw_audit_secrets_unaccepted_count` (scraped; the file carries four more), hourly (skipped while the file is under 55 minutes old) | "OpenClaw audit gauge" |
 | `disk-owner` | `disk_owner.prom` | `disk_owner_bytes{owner}`, `disk_group_bytes{group}`, daily from `lifekit-disk-owner.timer` as root at idle I/O priority (a full run of the collector skips it) | `docs/resource-budget.md` "Disk budgets" |
@@ -7012,11 +7017,13 @@ docker exec openclaw-openclaw-gateway-1 gh api /installation/repositories \
 ## Host unit gauge
 
 The `unit` section of `scripts/host-gauge/lifekit-gauges.sh` writes
-`host_unit_active{unit}` and `host_unit_failed{unit}` every 5 minutes ("Host
-textfile gauges") into the textfile directory (`host_unit.prom`). Units: every `actions.runner.*`
-service, `tailscaled`, `docker`, `containerd`, `cron`, `unattended-upgrades`,
-the service of every `lifekit-*.timer`, and the services of two timers named
-before that convention (`memory-sync` and `memory-rotate`). For a
+`host_unit_active{unit,kind}` and `host_unit_failed{unit,kind}` every 5 minutes ("Host
+textfile gauges") into the textfile directory (`host_unit.prom`). Units watched
+directly (`kind="service"`): every `actions.runner.*` service, `tailscaled`,
+`docker`, `containerd`, `cron` and `unattended-upgrades`. Timers
+(`kind="timer"`, the unit named after the timer's service): every
+`lifekit-*.timer`, and four timers named outside that convention
+(`memory-sync`, `memory-rotate`, `learnharness-sync` and `media-prune`). For a
 timer, `active` tracks the
 `.timer` (its oneshot service is inactive between runs by design) and `failed`
 is the service's last `Result` not being `success`. A unit not installed on
@@ -7026,16 +7033,37 @@ rewriting `host_unit.prom`, so `lifekit-gauges.service` goes failed and the
 *textfile metrics are stale* alert fires. node-exporter's systemd collector
 stays off.
 
-The *host systemd unit is down or failed* alert (`host-unit-down-or-failed`,
-`rules.yml`) fires warning when any unit is inactive or failed for 10 minutes.
-`systemctl status <unit>` and `journalctl -u <unit> -n 50` show why. A failed
-timer run stays reported until the next successful run; after fixing the cause,
-`sudo systemctl reset-failed <unit>.service` clears it. A failed `memory-sync`
-has its own response in "Memory-vault sync".
+Two rules in `rules.yml` read the gauge:
+
+| Rule | Fires when | Reaches |
+| --- | --- | --- |
+| `host-unit-down-or-failed` | any unit, either kind, is inactive or failed for 10 minutes | warning: Telegram muted, the alerting UI |
+| `host-timer-failed` | a timer's last run failed, or the `.timer` is not active, for 2 hours | critical: pages Telegram, at most every 4 h |
+
+`host-timer-failed` is the page for every scheduled job on the host: a job that
+runs on a timer reports a failed run only through its unit, so nothing else
+would tell. Its 2 hours outlast the gap to an hourly job's next run, so a
+failed run that the next run repairs does not page; a daily job's failed run
+pages 2 hours after it. A rerun reads `Result` success while it runs, so the
+query holds the worst reading of the last 15 minutes and a rerun that fails
+again does not restart the count. The window sits inside the query (with an
+`offset` clause that needs the series 2 hours old), so a deploy's Grafana
+reload never restarts the clock, and a gauge reinstalled on an already failed
+timer gives it 2 hours. A daily job's own dead-man, such as
+`unrouted-check-stale`, may page beside it for the same failed run.
+
+`systemctl status <unit>.timer <unit>.service` and
+`journalctl -u <unit>.service -n 50` show why. A failed run stays reported until
+the next successful run: once the cause is fixed, `sudo systemctl start
+<unit>.service` runs it once, and the page resolves within 15 minutes of a
+clean run (`sudo systemctl reset-failed <unit>.service` clears the state
+without a run). A failed `memory-sync` has its own response in "Memory-vault
+sync".
 
 Adding a unit or a timer outside the `lifekit-*` naming means editing the
-allowlists in the script's `unit` section. A new `lifekit-*.timer` is picked up
-automatically. Install and checks: "Host textfile gauges".
+allowlists in the script's `unit` section; `scripts/tests/test_unit_gauge.py`
+fails while a timer in `scripts/` is not watched. A new `lifekit-*.timer` is
+picked up automatically. Install and checks: "Host textfile gauges".
 
 ## Readiness alert
 
@@ -11224,6 +11252,7 @@ the rule, labels, what was done and the verification result:
 | `textfile-collector-stale` (warning) | `journalctl -u <writer> -n 30`. Quota telemetry returning 429 is not exhaustion: log-only. Once the cause is fixed, start the writer unit once and verify the file's mtime advances | Unit file edits | Stale over 2 h for a non-quota file, or R2 |
 | `textfile-collector-scrape-error` (warning) | `docker logs compose-node-exporter-1 --tail 50`; a malformed repo gauge: ISSUE | | Still firing after 1 h |
 | `host-unit-down-or-failed` (warning) | `systemctl status <u>`, `journalctl -u <u> -n 50`. A failed one-shot unit may be reset (`reset-failed`) and started once after its cause is fixed; the `lifekit-docker-prune` red from an unlabelled `:prev` image is by design ("Rollback images"); repo bugs: ISSUE. Verify the unit is active | Runner units, docker, containerd, tailscaled and the prune units | Backup or verify unit red 2 nights; any unit red 24 h |
+| `host-timer-failed` (critical) | "Host unit gauge": `systemctl status <u>.timer <u>.service`, `journalctl -u <u>.service -n 50`. Once the cause is fixed (a sign-in refreshed, a service it calls back up), `sudo systemctl start <u>.service` once; verify the run exits 0 and the alert resolves within 15 min. Repo bugs: ISSUE | Unit file edits, re-installing the timer, a sign-in | First firing: the job has stopped doing its work |
 | `claude-quota-behind-pace` (warning) | Log-only: low usage is not a reason to change work | | Never |
 | `claude-quota-nearly-exhausted` (critical) | Log-only; pausing and resuming at the reset belongs to the fleet owner | | One report per weekly window, keyed by the reset date |
 | `claude-quota-runway-short` (warning) | Log-only: burning the quota down before the reset is intended | | Never |

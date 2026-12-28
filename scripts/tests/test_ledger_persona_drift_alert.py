@@ -307,8 +307,9 @@ def test_unit_gauge_reports_a_failed_check_run(tmp_path):
         capture_output=True,
     )
     prom = (out_dir / "host_unit.prom").read_text()
-    assert 'host_unit_failed{unit="lifekit-ledger-persona-check"} 1' in prom
-    assert 'host_unit_active{unit="lifekit-ledger-persona-check"} 1' in prom
+    labels = '{unit="lifekit-ledger-persona-check",kind="timer"}'
+    assert f"host_unit_failed{labels} 1" in prom
+    assert f"host_unit_active{labels} 1" in prom
 
 
 def test_stale_copy_alone_alerts_with_its_own_action(source, ws, state, tmp_path):

@@ -20,7 +20,7 @@
 #                host_leftover_memory_bytes{place,kind}, processes over a day
 #                old that a finished cron job or a closed login left behind
 #   tmp          tmp_usage.prom: tmp_filesystem_{size,avail}_bytes
-#   unit         host_unit.prom: host_unit_{active,failed}{unit}
+#   unit         host_unit.prom: host_unit_{active,failed}{unit,kind}
 #   installed    lifekit_installed.prom: lifekit_component_behind{component}
 #                and lifekit_component_behind_since_seconds{component}
 #   quota        claude_quota.prom: the claude_quota_* window and runway series;
@@ -31,6 +31,7 @@
 #                GAUGES_SHARE_EVERY_SECONDS (default 3300)
 #   release      weekly_release.prom: weekly_release_blocked{repo,pr_url,run_url}
 #   unrouted     lifekit_unrouted.prom: when the daily unrouted check last ran
+#                cleanly
 #   intake-spool lifekit_intake_spool.prom: when the oldest hand-off still
 #                waiting in the intake door's spool was spooled
 #   openclaw-audit lifekit_openclaw_audit.prom: unsuppressed critical findings
@@ -286,12 +287,16 @@ section_tmp() {
 # short allowlist instead (docs/runbook.md "Host unit gauge"; SYSTEMCTL
 # overrides the binary for tests).
 #
-#   host_unit_active{unit}  1 when the unit is active, else 0. For a watched
-#                           timer the unit is its service and active tracks the
-#                           .timer (the oneshot service is inactive between runs
-#                           by design).
-#   host_unit_failed{unit}  1 when the unit's state is failed or its last
+#   host_unit_active{unit,kind}  1 when the unit is active, else 0. For a
+#                           watched timer the unit is its service and active
+#                           tracks the .timer (the oneshot service is inactive
+#                           between runs by design).
+#   host_unit_failed{unit,kind}  1 when the unit's state is failed or its last
 #                           Result is not success, else 0.
+#
+# kind is timer for the service of a watched timer and service for a unit
+# watched directly. Only kind="timer" pages (host-timer-failed): a scheduled job
+# reports a failed run only through its unit, so nothing else would tell.
 #
 # A unit that is not installed on this host is skipped, not reported down. So
 # is a unit that is not enabled and not running (installed but switched off on
@@ -304,9 +309,11 @@ section_unit() {
   local runner_glob='actions.runner.*.service'
   local -a fixed_units=(tailscaled.service docker.service containerd.service cron.service unattended-upgrades.service)
   local timer_glob='lifekit-*.timer'
-  # Timers outside the lifekit-* naming: the vault sync and the vault rotation,
-  # named before the convention and kept for continuity.
-  local -a fixed_timers=(memory-sync.timer memory-rotate.timer)
+  # Timers outside the lifekit-* naming: the vault sync and rotation (named
+  # before the convention), the learn harness index sync and the media prune.
+  # test_unit_gauge.py fails when a timer in the repo is neither here nor
+  # matched by the glob.
+  local -a fixed_timers=(memory-sync.timer memory-rotate.timer learnharness-sync.timer media-prune.timer)
   local -A seen=()
   local -a lines=() units timers
   local LOAD ACTIVE RESULT FILE_STATE u t timer svc runners globbed timer_active timer_file_state
@@ -330,12 +337,12 @@ section_unit() {
     done <<< "$out"
   }
 
-  emit() { # label active_state result unit_file_state
+  emit() { # label kind active_state result unit_file_state
     local active=0 failed=0
-    [[ "$2" == "active" ]] && active=1
-    { [[ "$2" == "failed" ]] || { [[ -n "$3" ]] && [[ "$3" != "success" ]]; }; } && failed=1
-    [[ "$active" == 0 && "$failed" == 0 && "$4" != "enabled" ]] && return
-    lines+=("host_unit_active{unit=\"$1\"} $active" "host_unit_failed{unit=\"$1\"} $failed")
+    [[ "$3" == "active" ]] && active=1
+    { [[ "$3" == "failed" ]] || { [[ -n "$4" ]] && [[ "$4" != "success" ]]; }; } && failed=1
+    [[ "$active" == 0 && "$failed" == 0 && "$5" != "enabled" ]] && return
+    lines+=("host_unit_active{unit=\"$1\",kind=\"$2\"} $active" "host_unit_failed{unit=\"$1\",kind=\"$2\"} $failed")
   }
 
   # list_installed GLOB -> unit names. list-unit-files exits 1 with no output
@@ -358,7 +365,7 @@ section_unit() {
     seen[$u]=1
     state "$u"
     [[ -z "$LOAD" || "$LOAD" == "not-found" ]] && continue
-    emit "${u%.service}" "$ACTIVE" "$RESULT" "$FILE_STATE"
+    emit "${u%.service}" service "$ACTIVE" "$RESULT" "$FILE_STATE"
   done
 
   timers=("${fixed_timers[@]}")
@@ -374,7 +381,7 @@ section_unit() {
     state "$svc"
     # A timer whose service is missing is itself broken; report it failed.
     if [[ -z "$LOAD" || "$LOAD" == "not-found" ]]; then RESULT="not-found"; fi
-    emit "${svc%.service}" "$timer_active" "$RESULT" "$timer_file_state"
+    emit "${svc%.service}" timer "$timer_active" "$RESULT" "$timer_file_state"
   done
 
   tmp="$(mktemp "$OUT_DIR/.host_unit.XXXXXX")"
@@ -685,29 +692,32 @@ section_release() {
 
 # --- unrouted: the daily unrouted check's dead-man ----------------------------
 # The daily unrouted check (scripts/unrouted/unrouted.py, lifekit-unrouted.timer)
-# records the time of each run that reached a day as ran_at in its state file.
-# The unrouted-check-stale alert pages once that is 26 hours old: a daily job
-# that missed a day, so the owner's asks and the agents' promises since then
-# wait unchecked (docs/runbook.md "Daily unrouted check").
+# records the time of its last run that exited 0 as ok_at in its state file; a
+# run that exits 1 keeps the earlier ok_at. The unrouted-check-stale alert pages
+# once that is 26 hours old: a daily job that missed a day or failed it, so the
+# owner's asks and the agents' promises since then wait unchecked
+# (docs/runbook.md "Daily unrouted check"). ran_at, which every run moves, is
+# never read here: a failed run must age like one that never happened.
 #
-#   lifekit_unrouted_last_run_timestamp_seconds   ran_at of the last run
-#   lifekit_unrouted_installed_timestamp_seconds  only while no run is recorded:
+#   lifekit_unrouted_last_run_timestamp_seconds   ok_at, the last clean run
+#   lifekit_unrouted_installed_timestamp_seconds  only while no state file exists:
 #       the state directory's mtime (its installer made it), so a check that
 #       never runs pages 26 hours after its install
 #
 # No state directory: the check is not installed on this host, and the file
 # carries no series. A state file that cannot be read, or has no positive
-# integer ran_at, fails the section and keeps the previous file, whose ran_at
-# keeps ageing: the alert still fires 26 hours after the last good read.
+# integer ok_at (a first run that failed, or a file written before ok_at), fails
+# the section and keeps the previous file, whose time keeps ageing: the alert
+# still fires 26 hours after the last good read, or the install.
 # Input (env): UNROUTED_STATE (default /var/lib/lifekit-fleet/unrouted, the
 # unit's --state).
 section_unrouted() {
   local state="${UNROUTED_STATE:-/var/lib/lifekit-fleet/unrouted}"
   local ran="" installed=""
   if [[ -e "$state/unrouted.json" ]]; then
-    ran="$(jq -er '.ran_at | select(type == "number" and . > 0 and . == floor)' \
+    ran="$(jq -er '.ok_at | select(type == "number" and . > 0 and . == floor)' \
       "$state/unrouted.json")" || {
-      echo "lifekit-gauges: unrouted: $state/unrouted.json is unreadable or has no ran_at" >&2
+      echo "lifekit-gauges: unrouted: $state/unrouted.json is unreadable or records no clean run (ok_at)" >&2
       return 1
     }
   elif [[ -d "$state" ]]; then
@@ -716,10 +726,10 @@ section_unrouted() {
   tmp="$(mktemp "$OUT_DIR/.lifekit_unrouted.XXXXXX")"
   trap 'rm -f "$tmp"' EXIT
   {
-    echo "# HELP lifekit_unrouted_last_run_timestamp_seconds When the daily unrouted check last ran (ran_at in its state file)."
+    echo "# HELP lifekit_unrouted_last_run_timestamp_seconds When the daily unrouted check last ran cleanly (ok_at in its state file)."
     echo "# TYPE lifekit_unrouted_last_run_timestamp_seconds gauge"
     if [[ -n "$ran" ]]; then echo "lifekit_unrouted_last_run_timestamp_seconds $ran"; fi
-    echo "# HELP lifekit_unrouted_installed_timestamp_seconds When the unrouted check's state directory last changed, while no run is recorded."
+    echo "# HELP lifekit_unrouted_installed_timestamp_seconds When the unrouted check's state directory last changed, while it holds no state file."
     echo "# TYPE lifekit_unrouted_installed_timestamp_seconds gauge"
     if [[ -n "$installed" ]]; then echo "lifekit_unrouted_installed_timestamp_seconds $installed"; fi
   } > "$tmp"

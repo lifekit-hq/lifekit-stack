@@ -1171,15 +1171,15 @@ def test_claude_code_off_setup_token_rule_fires_off_the_token(status, fires):
 # --- the readiness alert (issue 793) ----------------------------------------
 
 # The rules that page on work that stopped moving, each with the runbook section
-# its description points at: the readiness probe, and the owner's captures (the
-# unrouted check's dead-man and the intake spool's age, which the retired fleet
-# publisher's stalled list carried), and the Infinitary app's door they reach the
-# Inbox through.
+# its description points at: the readiness probe, the owner's captures (the
+# unrouted dead-man and the intake spool's age, once the fleet publisher's
+# stalled list), the app door they reach the Inbox through, and host timers.
 DECAY = {
     "service-not-ready": "Readiness alert",
     "unrouted-check-stale": "Daily unrouted check",
     "intake-spool-stuck": "Intake door",
     "app-door-unanswered": "Infinitary door",
+    "host-timer-failed": "Host unit gauge",
 }
 RUNBOOK = REPO / "docs/runbook.md"
 POLICIES = (
