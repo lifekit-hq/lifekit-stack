@@ -9,6 +9,7 @@ run scenarios; GitHub's own scheduler is not exercised.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -122,6 +123,73 @@ def test_a_run_with_a_newer_one_queued_behind_it_skips_the_deploy():
     assert "--workflow deploy-openclaw.yml" in skip["run"]
     assert step(OPENCLAW, "Deploy")["if"] == "steps.superseded.outputs.skip != 'true'"
     assert JOB["permissions"] == {"actions": "read", "contents": "read"}
+
+
+# deploy-openclaw.yml's runs as GitHub listed them on 2026-12-28 while run 52398988656 deployed
+# a commit already superseded: the newer run 52406650579 waited in the group as "pending", and
+# the check, which counted "queued" runs alone, did not skip.
+RUNS_WHILE_A_NEWER_ONE_WAITED = [
+    {"databaseId": 52406650579, "status": "pending"},
+    {"databaseId": 52404487973, "status": "completed"},
+    {"databaseId": 52401543961, "status": "completed"},
+    {"databaseId": 52398988656, "status": "in_progress"},
+]
+
+# Answers `gh run list` from that listing: --status filters the way the API does, and --jq
+# runs through jq, as gh does.
+GH_RUN_LIST = """#!/bin/sh
+status=""; expr="."
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --status) status="$2"; shift 2 ;;
+    --jq) expr="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ -n "$status" ]; then
+  jq -c --arg s "$status" '[.[] | select(.status == $s)]' "$GH_RUNS" | jq -r "$expr"
+else
+  jq -r "$expr" "$GH_RUNS"
+fi
+"""
+
+
+@pytest.mark.parametrize(
+    "workflow", ["deploy.yml", "deploy-openclaw.yml", "deploy-project.yml"]
+)
+@pytest.mark.parametrize(
+    ("run_id", "skips"), [(52398988656, True), (52406650579, False)]
+)
+def test_a_run_skips_when_a_newer_one_waits_pending_in_its_group(
+    tmp_path, workflow, run_id, skips
+):
+    doc = yaml.safe_load((WORKFLOWS / workflow).read_text())
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(GH_RUN_LIST)
+    (bin_dir / "gh").chmod(0o755)
+    runs = tmp_path / "runs.json"
+    runs.write_text(json.dumps(RUNS_WHILE_A_NEWER_ONE_WAITED))
+    output = tmp_path / "output"
+    script = tmp_path / "step.sh"
+    script.write_text(step(doc, "Skip if superseded")["run"])
+    r = subprocess.run(
+        ["bash", "-e", str(script)],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GH_RUNS": str(runs),
+            "GITHUB_REPOSITORY": "lifekit-hq/lifekit-stack",
+            "GITHUB_RUN_ID": str(run_id),
+            "GITHUB_OUTPUT": str(output),
+            "WORKFLOW": workflow,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert r.returncode == 0, r.stderr
+    assert output.read_text() == f"skip={'true' if skips else 'false'}\n"
 
 
 def test_the_log_mask_is_the_platform_deploys():
