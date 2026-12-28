@@ -39,6 +39,7 @@ from pathlib import Path
 import yaml
 from block_edit import cut_block, wanted_tools
 from changed_rows import changed_rows
+from model_rule import model_finding
 from prompt_rules import prompt_findings
 from scratch import Unreadable, pick_json, read_scratch, scratch_drift
 from trigger_tools import trigger_exec_refusal, trigger_tool_gaps
@@ -599,28 +600,11 @@ def rule_findings(
         if payload.get("kind") == "agentTurn":
             for detail in prompt_findings(payload.get("message") or "", agent, rules):
                 out.append((name, "drift", detail, row))
-        own_model = "model" in ((declared.get(name) or {}).get("turn") or {})
-        if agent in agents and payload.get("kind") == "agentTurn" and not own_model:
-            if payload.get("model") != ctx["model"]:
-                detail = f"model {payload.get('model')!r}, want {ctx['model']!r} (rule cron_model_agents)"
-                if name not in declared and agent_made(row):
-                    # OpenClaw 2026.12.14 drops the requester a conversation granted
-                    # its row on any operator edit of the model, so the row's next run
-                    # may start without the owner's authority: apply never edits it.
-                    detail += f"; {agent} made it in a conversation, so apply leaves it"
-                    if not payload.get("model"):
-                        detail += f" on the model {agent}'s chat picks"
-                    out.append((name, "note", detail, row))
-                else:
-                    out.append((name, "drift", detail, row))
+        if agent in agents and (
+            found := model_finding(row, agent, declared.get(name), ctx["model"])
+        ):
+            out.append((name, *found, row))
     return out
-
-
-def agent_made(row: dict) -> bool:
-    """The row was made by an agent's automations tool in a conversation: only
-    that call records the owner's session key (`openclaw cron add` records none)."""
-    owner = row.get("owner")
-    return isinstance(owner, dict) and bool(owner.get("sessionKey"))
 
 
 # --- applying ---------------------------------------------------------------
