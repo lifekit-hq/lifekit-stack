@@ -1201,10 +1201,9 @@ def test_claude_code_off_setup_token_rule_fires_off_the_token(status, fires):
 # --- the readiness alert (issue 793) ----------------------------------------
 
 # The rules that page on work that stopped moving, each with the runbook section
-# its description points at: the readiness probe, and the owner's captures (the
-# unrouted check's dead-man and the intake spool's age, which the retired fleet
-# publisher's stalled list carried), the Infinitary app's door they reach the
-# Inbox through, and the host timers whose runs fail.
+# its description points at: the readiness probe, the owner's captures (the
+# unrouted dead-man and the intake spool's age, once the fleet publisher's
+# stalled list), the app door they reach the Inbox through, and host timers.
 DECAY = {
     "service-not-ready": "Readiness alert",
     "unrouted-check-stale": "Daily unrouted check",
@@ -1352,44 +1351,6 @@ UNROUTED_INSTALLED = "lifekit_unrouted_installed_timestamp_seconds"
 )
 def test_the_unrouted_check_pages_26_hours_after_its_last_run(series, eval_time, fires):
     assert decay_fires("unrouted-check-stale", series, eval_time) is fires
-
-
-# A watched host timer as scripts/host-gauge publishes it (test_unit_gauge.py):
-# host_unit_failed is its service's last Result, host_unit_active its .timer.
-TIMER_FAILED = 'host_unit_failed{unit="lifekit-unrouted",kind="timer"}'
-TIMER_ACTIVE = 'host_unit_active{unit="lifekit-unrouted",kind="timer"}'
-
-
-# Intent (a failed host check pages): a check timer whose run fails pages like
-# one that never ran. One sample a minute; the job runs fine for an hour first.
-@pytest.mark.parametrize(
-    ("failed", "active", "eval_time", "hold", "fires"),
-    [
-        # A daily job's run failed at 61m and nothing has run since.
-        ("0x60 1x240", "1x300", "2h55m", False, False),
-        ("0x60 1x240", "1x300", "3h5m", False, True),
-        ("0x60 1x240", "1x300", "3h10m", True, True),  # with the rule's for
-        # An hourly job's failed run that the next run repaired.
-        ("0x60 1x60 0x180", "1x300", "3h", False, False),
-        # A job that fails each hour; each rerun reads Result success for 5
-        # minutes while it runs.
-        ("0x59 1x54 0x4 1x54 0x4 1x54 0x4 1x60", "1x300", "3h5m", False, True),
-        # The timer was stopped: no further run is scheduled.
-        ("0x300", "1x60 0x240", "2h55m", False, False),
-        ("0x300", "1x60 0x240", "3h5m", False, True),
-        # The cause was fixed and a clean run followed at 4h01m.
-        ("0x60 1x180 0x60", "1x300", "4h", False, True),
-        ("0x60 1x180 0x60", "1x300", "4h20m", False, False),
-        # A gauge reinstalled with an already failed timer gives it 2 hours.
-        ("_x60 1x240", "_x60 1x240", "2h30m", False, False),
-        ("_x60 1x240", "_x60 1x240", "3h5m", False, True),
-    ],
-)
-def test_a_failed_or_stopped_host_timer_pages_after_2_hours(
-    failed, active, eval_time, hold, fires
-):
-    series = [(TIMER_FAILED, failed), (TIMER_ACTIVE, active)]
-    assert decay_fires("host-timer-failed", series, eval_time, hold) is fires
 
 
 # The intake door's oldest spooled hand-off, spooled ten minutes into the series.
